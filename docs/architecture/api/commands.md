@@ -44,6 +44,8 @@
 <!-- source: internal/component/command/provider_merge.go -- lineOperations.familyRefusal -->
 <!-- source: internal/component/iface/cmd/register_value_kinds.go -- checkNeighborFamily -->
 <!-- source: internal/component/bgp/plugins/bmp/show_rib_provider.go -- bmpRIBProvider, forwardBMPRIBProviderQuery -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- queryRoutes -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- prePolicyStore.show -->
 
 ## Facts
 

@@ -2,19 +2,19 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P2 |
 | Subsystem | config-cli |
 | Release reason | Rationalising the CLI command tree (one command per subject, old spellings deleted, such as the unified `show rib`) is release work filed under `plan/release/`: the commands that ship in the first release are the ones Ze then supports, so the tree is settled before it ships (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"; Thomas 2026-12-14, transcribed: "This work is a rationalisation before release so that we can make sure it is all support the cli once released") |
 | RFC gaps | - |
 | Depends | `spec-show-rib-1-command-providers` (provider partition, so `show rib bgp \| adj-rib-in` reaches the `bgp` provider), `spec-show-rib-2-plugin-declaration` (provider dispatch, canonical-line authorization), `spec-show-rib-3-sysrib` (the `show rib` selector, the shared keys and views, envelope rules E-1..E-5). Lands in one implementation commit with `spec-show-rib-4-bgp-commands` (it deletes `show bgp rib` and routes `\| adj-rib-in` and `\| pre-policy` to `bgp-adj-rib-in` through `request bgp rib provider-query`, its D-1), `spec-show-rib-5-bgp-rib` (`request bgp rib query-routes` and the BGP row), `spec-show-rib-6-bmp`, `spec-show-rib-12-bgp-product-senders`, `spec-show-rib-13-bgp-tooling-senders` and `spec-show-rib-14-bgp-example-rename` (A-1). Not `spec-cli-retired-command-hint`: Thomas (2026-12-14, transcribed): "spec-cli-retired-command-hint is post release ATM we do not need this feaure for the rib move" |
-| Phase | - |
+| Phase | 3 of 3 (closure ready) |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
 | Split from | `spec-show-rib-every-protocol` |
-| Updated | 2026-12-15 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -258,10 +258,10 @@ This is child 11 of the `show-rib` spec set, whose umbrella is `plan/release/fea
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| `bgp-cmd-rib` -> `bgp-adj-rib-in` | `ForwardToPlugin` to the hidden commands, internal or forked | No |
-| `bgp-adj-rib-in` -> `bgp-rib` | `DispatchCommandArgs` of the hidden `request bgp rib query-selected`, a JSON batch of path identities and an answer of one boolean each, internal or forked (C-3) | No |
-| Config -> `bgp-adj-rib-in` | The `policy` root through registry `ConfigReads`, verify and apply in the plugin's config transaction (C-4) | No |
-| Reactor test -> `bgp-rib` | `SendExecuteCommand` of `request bgp rib query-routes` | No |
+| `bgp-cmd-rib` -> `bgp-adj-rib-in` | `ForwardToPlugin` to the hidden commands, internal or forked | Yes (`test/plugin/show-rib-bgp-adj-rib-in-fixes.ci`, `test/plugin/show-rib-bgp-adj-rib-in-fixes-forked.ci`) |
+| `bgp-adj-rib-in` -> `bgp-rib` | `DispatchCommandArgs` of the hidden `request bgp rib query-selected`, a JSON batch of path identities and an answer of one boolean each, internal or forked (C-3) | Yes (`TestAdjRIBInSelectedFromBGPRib`, `TestQuerySelectedAnswersSelection`, `show-rib-bgp-adj-rib-in-fixes-forked.ci`) |
+| Config -> `bgp-adj-rib-in` | The `policy` root through registry `ConfigReads`, verify and apply in the plugin's config transaction (C-4) | Yes (`TestAdjRIBInReadsPolicyLists`, `show-rib-bgp-adj-rib-in-fixes.ci`, `show-rib-bgp-adj-rib-in-fixes-forked.ci`) |
+| Reactor test -> `bgp-rib` | `SendExecuteCommand` of `request bgp rib query-routes` | Yes (`reactor` unit tests: `bound_legacy_wire_test.go`, `relay_recovery_test.go`) |
 
 ### Changed-Wire Census
 
@@ -317,12 +317,12 @@ This is child 11 of the `show-rib` spec set, whose umbrella is `plan/release/fea
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Children 4, 5, 6, 11, 12, 13 and 14 land in one implementation commit | Main session split of 2026-12-15 and its review (R2) | A commit between them leaves a fix naming a deleted path or a test calling a command that no longer exists | The implementation steps of all seven | unvalidated |
-| A-2 | The reactor test binary that dispatches operator lines links `show rib`'s owner and the `bgp` provider, as it links `show bgp rib` today | Some reactor test files import `internal/component/plugin/all` | `show rib bgp` is unknown in the test | The converted reactor tests must reach `show rib`; a test binary that does not link it gets the import of `internal/component/plugin/all`, or of the registration it needs, in that test | unvalidated |
-| A-3 | `bgp-adj-rib-in` reads its declared operations in any order | `parseAdjRIBInQueryPipes` and `readPrePolicySelection` loop over every operation and key on its name | A fix with `\| limit` first is refused | `TestAdjRIBInFixesParse` | unvalidated |
-| A-4 | Child 4's partition hands every shared `\| limit` to `bgp-adj-rib-in` like the keys it forwards today | Child 4 AC-2, R8 | A shared key never reaches the view | `TestAdjRIBInLimitTable`, `TestAdjRIBInSharedKeys`, `show-rib-bgp-adj-rib-in-fixes` | unvalidated |
-| A-5 | `bgp-adj-rib-in` reaches `request bgp rib query-selected` with a `cli:` send grant, as it reaches `request bgp rib flowspec-gate`; the command's declaration (hidden node with `leaf query` under `request bgp rib` in `ze-rib-cmd.yang`, served by `bgp-cmd-rib`'s `positionalCommands`, write-authorized) is decided in C-3, not assumed | `adj_rib_in/register.go` `adjRIBInBusSends`; C-3 | The selection question is refused at dispatch | `TestAdjRIBInSelectedFromBGPRib`, forked and internal | unvalidated |
-| A-6 | `bgp-rib` holds one path per (peer address, family, NLRI with path-id) identity the Adj-RIB-In store also keys by, so the question names a path it can find | `bgp-rib` per-peer `storage` (`PeerRIB`, `FamilyRIB`); `adj_rib_in` `compactRouteKey` | A path `bgp-rib` holds is answered `false` as unknown | `TestQuerySelectedAnswersSelection` over ADD-PATH and VPN paths | unvalidated |
+| A-1 | Children 4, 5, 6, 11, 12, 13 and 14 land in one implementation commit | Main session split of 2026-12-15 and its review (R2) | A commit between them leaves a fix naming a deleted path or a test calling a command that no longer exists | Landed together in commit `e78b5dc8b7` (`bgp, bmp, rib: move BGP, BMP, and Adj-RIB-In onto show rib`) plus `8ddfc7d5e3` (`docs/architecture/api/commands.md` row amendment) | confirmed |
+| A-2 | The reactor test binary that dispatches operator lines links `show rib`'s owner and the `bgp` provider, as it links `show bgp rib` today | Some reactor test files import `internal/component/plugin/all` | `show rib bgp` is unknown in the test | `internal/component/bgp/reactor/fixture_operator_dispatch_test.go`, `llgr_lifecycle_writer_test.go`, and `reactor_readvertise_selected_test.go` dispatch `show rib bgp` and pass in the `reactor` unit suite | confirmed |
+| A-3 | `bgp-adj-rib-in` reads its declared operations in any order | `parseAdjRIBInQueryPipes` and `readPrePolicySelection` loop over every operation and key on its name | A fix with `\| limit` first is refused | `TestAdjRIBInFixesParse` (`internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go`) and `show-rib-bgp-adj-rib-in-fixes.ci` | confirmed |
+| A-4 | Child 4's partition hands every shared `\| limit` to `bgp-adj-rib-in` like the keys it forwards today | Child 4 AC-2, R8 | A shared key never reaches the view | `TestAdjRIBInLimitTable`, `TestAdjRIBInSharedKeys`, and `show-rib-bgp-adj-rib-in-fixes.ci` | confirmed |
+| A-5 | `bgp-adj-rib-in` reaches `request bgp rib query-selected` with a `cli:` send grant, as it reaches `request bgp rib flowspec-gate`; the command's declaration (hidden node with `leaf query` under `request bgp rib` in `ze-rib-cmd.yang`, served by `bgp-cmd-rib`'s `positionalCommands`, write-authorized) is decided in C-3, not assumed | `adj_rib_in/register.go` `adjRIBInBusSends`; C-3 | The selection question is refused at dispatch | `adjRIBInBusSends` (`adj_rib_in/register.go`), `query-selected` container (`cmd/rib/yang/ze-rib-cmd.yang`), `positionalCommands` (`cmd/rib/rib.go`), `TestAdjRIBInSelectedFromBGPRib`, and `show-rib-bgp-adj-rib-in-fixes-forked.ci` | confirmed |
+| A-6 | `bgp-rib` holds one path per (peer address, family, NLRI with path-id) identity the Adj-RIB-In store also keys by, so the question names a path it can find | `bgp-rib` per-peer `storage` (`PeerRIB`, `FamilyRIB`); `adj_rib_in` `compactRouteKey` | A path `bgp-rib` holds is answered `false` as unknown | `TestQuerySelectedAnswersSelection` (`internal/component/bgp/plugins/rib/show_rib_query_selected_test.go`) over CIDR winner/multipath/loser, ADD-PATH path-ids, relabeled VPN, and FlowSpec | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -612,3 +612,217 @@ None open. Decided by the main session on 2026-12-15:
 ### Closure
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] **Commit:** the main session commits the set; this child's implementation commit is shared with children 4, 5, 6, 12, 13, 14
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Landed in shared commit `e78b5dc8b7` (`bgp, bmp, rib: move BGP, BMP, and Adj-RIB-In onto show rib`) and companion design-decision amendment `8ddfc7d5e3` (`docs/architecture/api/commands.md`):
+  - **Shared filter predicates and configured-list evaluator (C-4, AC-18, AC-19):**
+    - Extended `internal/core/bgp/aspathmatch/aspathmatch.go` with `FlattenASPath`, `FlattenWireASPath`, and `RegexpMatcher` (`NewRegexpMatcher`, `RegexpMatcher.Matches`) with zero `internal/component` imports.
+    - Created core leaf `internal/core/bgp/attrmatch/attrmatch.go` holding `WireContainsCommunity`, `WireAttrsContainCommunity`, `ParseOrigin`, `MatchOrigin`, `MatchOriginWire`, and `WireAttrsMatchOrigin` (absent ORIGIN matches no value, including `OriginIGP`).
+    - Created `internal/component/bgp/ribinspect/list_filter.go` (`ListKind`, `ParseListKind`, `IsInspectionListFilter`, `ListFilter`, `CompileListFilter`, `Evaluator`) and `selection.go` (`CommandQuerySelected`, `SelectionBatchMax`, `SelectionQuery`, `SelectionAnswer`, `SelectionQueryError`, `QuerySelectedBatch`, `AnswerSelection`).
+    - Converted `internal/component/bgp/plugins/rib` (`rib_pipeline.go`, `rib_pipeline_filters.go`, `rib_pipeline_policy.go`) to call `aspathmatch`, `attrmatch`, and `ribinspect`; deleted `poolContainsCommunity`, `asPathRegexpMatch`, and the duplicate inspection-policy compiler.
+    - Added `ConfigReads: []string{policy.RootName}` in `internal/component/bgp/plugins/adj_rib_in/register.go` (`init`) and policy-registry parsing/atomic install in `pre_policy_config.go` (`parseAdjRIBInConfigSections`, `newAdjRIBInConfigTx`).
+  - **Batch BGP selection query (C-3, AC-17):**
+    - Added hidden YANG node `request > bgp > rib > query-selected` (`ze:hidden true`, `ze:command "ze-bgp:rib-query-selected"`, `leaf query` length `1..16777216`) in `internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang` and `positionalCommands` entry in `internal/component/bgp/plugins/cmd/rib/rib.go`.
+    - Implemented `querySelectedCommand`, `queryPathSelected`, and `queryFlowSpecSelected` in `internal/component/bgp/plugins/rib/rib_query_selected.go`, registered internal-only command guard in `rib/register.go` (`init`), and added `cli:request bgp rib query-selected` to `adjRIBInBusSends` (`adj_rib_in/register.go`).
+    - `queryRoutes` (`adj_rib_in/rib_commands.go`) releases `r.mu.RUnlock()` before dispatching `ribinspect.QuerySelectedBatch` after the walk, fails closed via `selectionUnavailableRefusal` (never writes `selected: false` on error), and skips querying on `| count` and `| status`.
+  - **Unified row contract, living fixes, shared and BGP `| limit` keys, and no-layering cleanup (C-1, C-2, AC-1..AC-16):**
+    - Created `internal/component/bgp/plugins/adj_rib_in/query_filters.go` (`parseAttrLimit`, `parseRPKILimit`, `missingFactLimitRefusal`, `undeclaredShowRIBOperationRefusal`, `unsupportedSharedViewRefusal`, `selectionUnavailableRefusal`, `countEnvelopeRows`, `rebuildShowRIBLine`).
+    - Updated `rib_commands.go`, `pre_policy_view.go`, `rib.go`, `register.go`, `register_doctor_codes.go`, `replay_failure_decls.go`, and `reactor/selected_origin.go` (`selectOrigin`): all fixes name `ze show rib bgp` with every `| limit` before the view, every pre-policy refusal returns `*opererr.Error` with problem/why/fix, former bare filter operations (`peer`, `family`, `prefix`, `exact`, `covering`) return the generic undeclared-operation refusal, both views answer every shared and supported BGP `| limit` key, and both views emit the 14-key `show rib` row + E-5 envelope (`selected`, `hidden`, `hidden-reason`, `routes-selected` JSON `null` on `| pre-policy`).
+    - Registered internal-only plumbing commands (`query-routes`, `query-pre-policy`, `query-status`) via `command.RegisterInternalOnlyCommand` in `adj_rib_in/register.go` (`init`).
+    - Converted every Adj-RIB-In row reader and reactor test (`adj_rib_in/*_test.go`, `reactor/*_test.go`, `cmd/rib/*_test.go`, `internal/le/interoplab/bgp/{check_rfc7947_filtered,check_rpki_reload,helper}.go`, `internal/le/site/terminaldemo/{validate_rpki,validate_policy_evidence}.go`, `demos/terminal/`).
+    - Added live functional tests `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` and `test/plugin/show-rib-bgp-adj-rib-in-fixes-forked.ci`.
+
+### Bugs Found/Fixed
+- Review Gate R1 on `e78b5dc8b7` caught shared-view refusals (`| hidden`, `| best`, `| ecmp`, `| totals`, `| histogram` on `| adj-rib-in` / `| pre-policy` falling through to `undeclaredShowRIBOperationRefusal`) and six pipe post-processing/filter edge cases (left-to-right `| first`/`| last`/`| match` order, post-processed `selection-totals.prefix-count`, multi-word `| match`, repeatable `community`/`community-list`/`as-path-list`, disabled-RPKI refusal, zero-count refusal, and whitespace quoting in `rebuildShowRIBLine`). All were fixed in `e78b5dc8b7` and covered by `TestAdjRIBInSharedViewRefusal` and `TestAdjRIBInPipePostProcessAndFilterEdgeCases` (`internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go`).
+
+### Documentation Updates
+- `docs/architecture/plugin/rib-storage-design.md` (updated in `e78b5dc8b7`):
+  - "Declared grammar of the RIB and Adj-RIB-In requests": lists `query-selected` with its 16 MiB `leaf query`, `positionalCommands` entry, `cli:request bgp rib query-selected` batching (`ribinspect.SelectionBatchMax`, `ribevents.GateLookupTimeout`), and hidden query forwarding through `request bgp rib provider-query` (`forwardRibRoutes`); anchors `internal/component/bgp/plugins/cmd/rib/rib.go` and `internal/component/bgp/ribinspect/selection.go`.
+  - "Opt-in original received routes": updated to `show rib bgp | pre-policy`, `| limit` before view, shared + BGP limit keys (`table`, `longer`, `next-hop`, `aspathmatch`, `attrmatch`, `ribinspect`, `ConfigReads`), 14-key unified row contract, E-5 counters, `null` pre-policy fields, and `query-selected`; anchors `pre_policy_view.go`, `query_filters.go`, and `import_observation.go`.
+  - "Validation eligibility" and "The longest-match read": updated to `show rib bgp | limit longest-match` on both `| adj-rib-in` and `| pre-policy`; anchors `rib_commands.go` (`resolveLongestMatchLocked`, `admitsLongestMatch`) and `pre_policy_view.go` (`filterPrePolicyLongestMatch`).
+- `docs/architecture/api/commands.md` (updated in `8ddfc7d5e3`): Design decisions "Uniform route payload shape and pipe lookup" row (amended 2026-12-17) updated for the approved departure to the 14-key unified `show rib` row layout with BGP facts under `attributes`.
+- `docs/guide/plugins.md` (updated in `e78b5dc8b7`): updated `bgp-adj-rib-in` plugin table row with `ConfigReads` `policy` and `cli:request bgp rib query-selected`, and `show rib bgp | limit community-list`.
+- `internal/component/bgp/README.md`, `internal/core/bgp/README.md`, `docs/architecture/wire/README.md`, and `internal/component/bgp/plugins/rib/README.md`: updated in `e78b5dc8b7` to document `ribinspect`, `attrmatch`, `aspathmatch` evaluation, and `request bgp rib query-selected`.
+- `./bin/le-show-rib/le doc check all`: all in-repo checks passed (YANG/handler contract 574 commands, usage contract, help shape, source anchors, rules render/round-trip/gate-map/format/digest, discovery indexes, doc hierarchy/coverage, 3189 digest anchors); only sibling-repo `../wiki` and `../gh-pages` stats were blocked by the subagent filesystem sandbox.
+
+### Deviations from Plan
+- **AC-13 `selection-totals` keys:** `prePolicyStore.show` (`internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go`) keeps `"selection-totals"` holding `prefix-count` and `path-count` alongside E-5's `routes-total`, `prefixes-total`, and `routes-selected` (`null`), rather than emptying `selection-totals`. Before this change `selection-totals` carried only those two keys, so dropping them would have left an empty object `{}`; `pre_policy_store_test.go`, `docs/architecture/plugin/rib-storage-design.md`, `docs/guide/command-reference.md`, and `spec-show-rib-5-bgp-rib` AC-19 all record preserving `prefix-count` and `path-count` in `selection-totals` on `| pre-policy`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Convert `bgp-adj-rib-in` refusal fixes and problem texts to `ze show rib bgp ...` with every `\| limit` before view; every pre-policy refusal gains why and fix | Done | `internal/component/bgp/plugins/adj_rib_in/rib_commands.go` (`adjRIBInStatusLimits`, `readPeerLimit`, `parsePositiveCountArg`, `parseAdjRIBInQueryPipes`), `pre_policy_view.go` (`readPrePolicySelection`, `prePolicyStore.snapshot`, `queryPrePolicyCommand`), `query_filters.go` (`parseAttrLimit`, `parseRPKILimit`, `missingFactLimitRefusal`, `rebuildShowRIBLine`) | Verified by `TestAdjRIBInFixesNameShowRib` and `TestAdjRIBInFixesParse` |
+| Convert `bgp-adj-rib-in` doctor codes and replay failure fixes to `ze show rib bgp \| adj-rib-in` / `\| status` | Done | `internal/component/bgp/plugins/adj_rib_in/register_doctor_codes.go` (`fixShowAdjRIBIn`, `doctorDiagnosticCodes`), `replay_failure_decls.go` (`fixShowAdjRIBInStatus`, `replayRoutesFailureDecls`) | Verified by `TestAdjRIBInFixesNameShowRib` and `TestAdjRIBInFixesParse` |
+| Answer every shared `\| limit` key (`family`, `longest-match`, `covering`, `longer`, `exact`, `prefix`, `next-hop`, `table`) and supported BGP keys on both views; refuse `stale` on both and `rpki` on pre-policy with living `\| received` fix | Done | `internal/component/bgp/plugins/adj_rib_in/query_filters.go` (`parseAttrLimit`, `parseRPKILimit`, `missingFactLimitRefusal`), `rib_commands.go` (`admitsSelection`, `parseAdjRIBInQueryPipes`), `pre_policy_view.go` (`readPrePolicySelection`, `admitsPath`, `filterPrePolicyLongestMatch`) | Verified by `TestAdjRIBInLimitTable`, `TestAdjRIBInSharedKeys`, `TestAdjRIBInBGPKeys`, and `TestAdjRIBInStaleAndPrePolicyRPKIRefusal` |
+| Delete former single-key filter recogniser ("moved under \| limit") | Done | `internal/component/bgp/plugins/adj_rib_in/rib_commands.go` (`parseAdjRIBInQueryPipes`), `pre_policy_view.go` (`readPrePolicySelection`), `query_filters.go` (`undeclaredShowRIBOperationRefusal`) | Returns generic `undeclaredShowRIBOperationRefusal`; verified by `TestAdjRIBInFormerFilterOperationRefused` |
+| Emit unified 14-key `show rib` rows and E-5 envelope on `\| adj-rib-in` and `\| pre-policy`; batch-query `bgp-rib` `selected` via `request bgp rib query-selected` | Done | `internal/component/bgp/plugins/adj_rib_in/rib_commands.go` (`queryRoutes`), `pre_policy_view.go` (`prePolicyStore.show`, `prePolicyViewPath.row`), `internal/component/bgp/plugins/rib/rib_query_selected.go` (`querySelectedCommand`, `queryPathSelected`), `internal/component/bgp/ribinspect/selection.go` (`QuerySelectedBatch`, `AnswerSelection`) | Verified by `TestAdjRIBInRowsCarryCoreKeys`, `TestPrePolicyRowsCarryCoreKeys`, `TestAdjRIBInSelectedFromBGPRib`, `TestAdjRIBInSelectionUnavailableRefused`, and `TestQuerySelectedAnswersSelection` |
+| Move `path`/`regexp`/`community`/`origin` predicates to `aspathmatch`/`attrmatch` and configured-list filters to `ribinspect`; `bgp-adj-rib-in` reads `policy` via `ConfigReads` | Done | `internal/core/bgp/aspathmatch/aspathmatch.go` (`FlattenASPath`, `FlattenWireASPath`, `RegexpMatcher`), `internal/core/bgp/attrmatch/attrmatch.go` (`WireContainsCommunity`, `WireAttrsContainCommunity`, `ParseOrigin`, `MatchOrigin`, `MatchOriginWire`, `WireAttrsMatchOrigin`), `internal/component/bgp/ribinspect/list_filter.go` (`CompileListFilter`, `Evaluator`), `adj_rib_in/register.go` (`init`), `adj_rib_in/pre_policy_config.go` (`parseAdjRIBInConfigSections`, `newAdjRIBInConfigTx`), `rib/rib_pipeline.go`, `rib/rib_pipeline_policy.go` | Verified by `TestASPathRegexpMatch`, `TestCommunityMembership`, `TestOriginMatch`, `TestInspectionListFilter`, and `TestAdjRIBInReadsPolicyLists` |
+| Convert reactor refusal fix, comments, and tests to `show rib bgp`, `\| advertised`, `request bgp rib query-routes`, and child 5 nested `attributes` row | Done | `internal/component/bgp/reactor/selected_origin.go` (`selectOrigin`), `import_observation.go` (`importSessionOf`), `llgr_lifecycle_writer_test.go`, `llgr_down_writer_test.go`, `reactor_readvertise_selected_test.go`, `bound_legacy_wire_test.go`, `relay_recovery_test.go` | Verified by `TestSelectedOriginNativeMismatchFix`, `reactor` unit suite, and AC-10 zero-hit grep |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestAdjRIBInFixesNameShowRib` (`adj_rib_in/show_rib_spec11_test.go`), `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` | Every refusal across `query-routes`, `query-pre-policy`, and `query-status` returns `*opererr.Error` with problem, why, and `ze show rib bgp` fix (`\| limit` before view) |
+| AC-2 | Done | `register_doctor_codes.go` (`fixShowAdjRIBIn`, `doctorDiagnosticCodes`), `replay_failure_decls.go` (`fixShowAdjRIBInStatus`), `TestAdjRIBInFixesNameShowRib` | Doctor code and replay failure fixes name `ze show rib bgp \| adj-rib-in` and `ze show rib bgp \| adj-rib-in \| status` |
+| AC-3 | Done | `TestAdjRIBInFixesParse` (`adj_rib_in/show_rib_spec11_test.go`), `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` | Every fix parses cleanly through `command.ReadDispatchLineWith(..., showRIBTestResolver)` with zero residual refusal |
+| AC-4 | Done | `internal/component/bgp/plugins/adj_rib_in/rib_shape_test.go` (`answerOf`), `rfc7947_filtered_test.go` | Drives `show rib bgp \| adj-rib-in ...` through the live `show rib` registry |
+| AC-5 | Done | `TestAdjRIBInLimitTable` (`adj_rib_in/show_rib_spec11_test.go`), `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` | `table default` keeps rows and counts, `table blue` answers empty and 0, `table nosuch` is refused by the `routing-table` kind |
+| AC-6 | Done | `TestAdjRIBInFormerFilterOperationRefused` (`adj_rib_in/show_rib_spec11_test.go`), `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` | Former bare filter ops return generic `undeclaredShowRIBOperationRefusal` (`show command help "show rib"`), with no "moved" hint |
+| AC-7 | Done | `test/plugin/show-rib-bgp-adj-rib-in-fixes-forked.ci` | Forked `bgp-adj-rib-in` and forked `bgp-rib` match in-process answers and refusals |
+| AC-8 | Done | `internal/component/bgp/reactor/selected_origin.go` (`selectOrigin`), `TestSelectedOriginNativeMismatchFix` (`reactor/selected_origin_writer_test.go`) | Unchanged problem and why, fix `ze show rib bgp` |
+| AC-9 | Done | `reactor/llgr_lifecycle_writer_test.go` (`llgrWriterRoutes`), `llgr_down_writer_test.go`, `reactor_readvertise_selected_test.go` (`showSentRowsForPeer`), `bound_legacy_wire_test.go` (`ribCount`), `relay_recovery_test.go` | Uses `show rib bgp \| limit peer <p> \| received`/`\| advertised`, `request bgp rib query-routes`, and nested `attributes` |
+| AC-10 | Done | `git grep -n 'show bgp rib' -- internal/component/bgp/plugins/adj_rib_in internal/component/bgp/reactor` returned 0 hits | No `show bgp rib` or `\| sent` BGP view remains in either directory |
+| AC-11 | Done | `docs/architecture/plugin/rib-storage-design.md` ("Opt-in original received routes", "Validation eligibility", "Declared grammar of the RIB and Adj-RIB-In requests", "The longest-match read") | All four sections updated with `show rib bgp`, `\| limit table`, row contract, `provider-query` forward, and `query-selected` 16 MiB `leaf query` |
+| AC-12 | Done | `TestAdjRIBInRowsCarryCoreKeys` (`adj_rib_in/show_rib_spec11_test.go`), `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` | All 5 path types, exact 14 core keys + `attributes`, `validation-ineligible` and `import-policy-denied`, E-5 counters |
+| AC-13 | Done | `TestPrePolicyRowsCarryCoreKeys` (`adj_rib_in/show_rib_spec11_test.go`), `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` | 14 core keys, `selected`/`hidden`/`hidden-reason`/`routes-selected` JSON `null` (never `false`), `coverage` and `selection-totals` kept (see Deviations) |
+| AC-14 | Done | `adj_rib_in/*_test.go`, `reactor/rfc7947_filtered_*_test.go`, `cmd/rib/{rib_stage3,adj_rib_in_nodes}_test.go`, `internal/le/interoplab/bgp/{check_rfc7947_filtered,check_rpki_reload,helper}.go`, `internal/le/site/terminaldemo/{validate_rpki,validate_policy_evidence}.go`, `demos/terminal/` | All readers read core top-level keys + nested `attributes`; `helper.go` uses canonical `show rib \| limit protocol bgp \| adj-rib-in` under `cli:show rib \| limit protocol bgp` |
+| AC-15 | Done | `TestAdjRIBInSharedKeys` (`adj_rib_in/show_rib_spec11_test.go`), `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` | All 8 shared `\| limit` keys work on both `\| adj-rib-in` and `\| pre-policy` |
+| AC-16 | Done | `TestAdjRIBInBGPKeys` and `TestAdjRIBInStaleAndPrePolicyRPKIRefusal` (`adj_rib_in/show_rib_spec11_test.go`), `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` | All supported BGP keys answered through shared `aspathmatch`/`attrmatch`/`ribinspect`; `stale` on both and `rpki` on pre-policy refused with `ze show rib bgp ... \| received` |
+| AC-17 | Done | `TestAdjRIBInSelectedFromBGPRib`, `TestAdjRIBInSelectionUnavailableRefused` (`adj_rib_in/show_rib_spec11_test.go`), `TestQuerySelectedAnswersSelection` (`rib/show_rib_query_selected_test.go`), `test/plugin/show-rib-bgp-adj-rib-in-fixes-forked.ci` | Batch query after unlock, fail closed on stopped/timeout/bad status/short answer, skipped on `\| count`/`\| status`, forked parity |
+| AC-18 | Done | `aspathmatch/aspathmatch_test.go`, `attrmatch/attrmatch_test.go`, `ribinspect/ribinspect_test.go`, `rib/rib_pipeline.go`, `rib/rib_pipeline_filters.go`, `rib/rib_pipeline_policy.go` | Single shared implementation; `poolContainsCommunity`/`asPathRegexpMatch`/duplicate compiler deleted from `rib`; 0 `internal/component` imports under `internal/core/bgp` |
+| AC-19 | Done | `TestAdjRIBInReadsPolicyLists` (`adj_rib_in/show_rib_spec11_test.go`), `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci`, `test/plugin/show-rib-bgp-adj-rib-in-fixes-forked.ci` | `ConfigReads` carries `policy` (never `ConfigRoots`); live reload adds `cl2` and removes `cl1` cleanly |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestAdjRIBInFixesNameShowRib` | Done | `internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` | Exact name |
+| `TestAdjRIBInFixesParse` | Done | `internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` | Exact name |
+| `TestAdjRIBInLimitTable` | Done | `internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` | Exact name |
+| `TestAdjRIBInSharedKeys` | Done | `internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` | Exact name |
+| `TestAdjRIBInBGPKeys` | Done | `internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` | Exact name |
+| `TestAdjRIBInFormerFilterOperationRefused` | Done | `internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` | Exact name |
+| `TestSelectedOriginNativeMismatchFix` | Done | `internal/component/bgp/reactor/selected_origin_writer_test.go` | Exact name |
+| `TestAdjRIBInRowsCarryCoreKeys` | Done | `internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` | Exact name |
+| `TestPrePolicyRowsCarryCoreKeys` | Done | `internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` | Exact name |
+| `TestAdjRIBInSelectedFromBGPRib` | Done | `internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` | Exact name |
+| `TestAdjRIBInSelectionUnavailableRefused` | Done | `internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` | Exact name |
+| `TestAdjRIBInStaleAndPrePolicyRPKIRefusal` | Done | `internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` | Exact name |
+| `TestQuerySelectedAnswersSelection` | Done | `internal/component/bgp/plugins/rib/show_rib_query_selected_test.go` | Exact name |
+| `TestASPathRegexpMatch` | Done | `internal/core/bgp/aspathmatch/aspathmatch_test.go` | Exact name |
+| `TestCommunityMembership` | Done | `internal/core/bgp/attrmatch/attrmatch_test.go` | Exact name |
+| `TestOriginMatch` | Done | `internal/core/bgp/attrmatch/attrmatch_test.go` | Exact name |
+| `TestInspectionListFilter` | Done | `internal/component/bgp/ribinspect/ribinspect_test.go` | Exact name |
+| `TestAdjRIBInReadsPolicyLists` | Done | `internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` | Exact name |
+| `show-rib-bgp-adj-rib-in-fixes` | Done | `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` | Functional wiring test |
+| `show-rib-bgp-adj-rib-in-fixes-forked` | Done | `test/plugin/show-rib-bgp-adj-rib-in-fixes-forked.ci` | Forked functional test |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/bgp/plugins/adj_rib_in/{query_filters.go,rib_commands.go,pre_policy_view.go,pre_policy_config.go,rib.go,register.go,register_doctor_codes.go,replay_failure_decls.go,show_rib_spec11_test.go,*_test.go}` | Done | Inside declared subsystem `internal/component/bgp/plugins/adj_rib_in` |
+| `internal/component/bgp/plugins/rib/{rib_query_selected.go,show_rib_query_selected_test.go,rib_pipeline.go,rib_pipeline_filters.go,rib_pipeline_policy.go,rib_pipeline_predicate.go,rib.go,rib_commands.go,register.go,README.md}` | Done | Inside declared subsystem `internal/component/bgp/plugins/rib` |
+| `internal/component/bgp/ribinspect/{list_filter.go,selection.go,ribinspect_test.go}` | Done | Inside declared subsystem `internal/component/bgp/ribinspect` |
+| `internal/core/bgp/aspathmatch/{aspathmatch.go,aspathmatch_test.go}` and `internal/core/bgp/attrmatch/{attrmatch.go,attrmatch_test.go}` | Done | Inside declared core leaf subsystems |
+| `internal/component/bgp/plugins/cmd/rib/{rib.go,yang/ze-rib-cmd.yang,positional_commands_test.go,rib_stage3_test.go,adj_rib_in_nodes_test.go}` | Done | Inside declared subsystem `internal/component/bgp/plugins/cmd/rib` |
+| `internal/component/bgp/reactor/{selected_origin.go,selected_origin_writer_test.go,import_observation.go,import_observation_test.go,llgr_*_test.go,reactor_readvertise_selected_test.go,bound_legacy_wire_test.go,relay_recovery_test.go,rfc7947_filtered_*_test.go}` | Done | Inside declared subsystem `internal/component/bgp/reactor` |
+| `internal/le/interoplab/bgp/{check_rfc7947_filtered.go,check_rpki_reload.go,helper.go}`, `internal/le/site/terminaldemo/{validate_rpki.go,validate_policy_evidence.go}`, and `demos/terminal/` | Done | Inside declared subsystems and AC-14 demo transcripts |
+| `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` and `test/plugin/show-rib-bgp-adj-rib-in-fixes-forked.ci` | Done | Planned functional and wiring tests |
+| `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/api/commands.md`, `docs/guide/plugins.md`, `internal/component/bgp/README.md`, `internal/core/bgp/README.md`, `docs/architecture/wire/README.md` | Done | Planned documentation updates (AC-11, checklist rows 4, 5, 12, 15, 17, departed pages) |
+
+### Audit Summary
+- **Total items:** 19 ACs, 18 TDD unit tests, 2 functional `.ci` tests, 6 assumptions, 6 doc surfaces
+- **Done:** 19 ACs, 18 unit tests, 2 `.ci` tests, 6 assumptions confirmed, 6 doc surfaces updated
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`selection-totals` keeps `prefix-count`/`path-count`, recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Every `bgp-adj-rib-in` refusal, doctor fix, replay fix, and reactor selected-origin fix names `ze show rib bgp ...` with `\| limit` before view and parses as written | Unit + functional `.ci` | `TestAdjRIBInFixesNameShowRib`, `TestAdjRIBInFixesParse` (`show_rib_spec11_test.go`), `TestSelectedOriginNativeMismatchFix` (`selected_origin_writer_test.go`), `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` |
+| Both `\| adj-rib-in` and `\| pre-policy` answer every shared `show rib` `\| limit` key (`table`, `longer`, `next-hop`, etc.) and supported BGP keys via shared predicates and live-reloaded `policy` lists, refusing `stale` and pre-policy `rpki` with `\| received` fix | Unit + functional `.ci` (internal and forked) | `TestAdjRIBInLimitTable`, `TestAdjRIBInSharedKeys`, `TestAdjRIBInBGPKeys`, `TestAdjRIBInStaleAndPrePolicyRPKIRefusal`, `TestAdjRIBInReadsPolicyLists`, `TestASPathRegexpMatch`, `TestCommunityMembership`, `TestOriginMatch`, `TestInspectionListFilter`, `show-rib-bgp-adj-rib-in-fixes.ci`, `show-rib-bgp-adj-rib-in-fixes-forked.ci` |
+| Both views emit the unified 14-key `show rib` row + E-5 envelope, with `selected` queried in batches from `bgp-rib` (`request bgp rib query-selected`, fail-closed) on `\| adj-rib-in` and JSON `null` on `\| pre-policy` | Unit + functional `.ci` (internal and forked) | `TestAdjRIBInRowsCarryCoreKeys`, `TestPrePolicyRowsCarryCoreKeys`, `TestAdjRIBInSelectedFromBGPRib`, `TestAdjRIBInSelectionUnavailableRefused`, `TestQuerySelectedAnswersSelection`, `show-rib-bgp-adj-rib-in-fixes.ci`, `show-rib-bgp-adj-rib-in-fixes-forked.ci` |
+| Former single-key filter recogniser deleted and zero `show bgp rib` / `\| sent` usages remain in `adj_rib_in` and `reactor`; all row readers and reactor tests converted | Unit + functional `.ci` + grep + Linux `.ci` | `TestAdjRIBInFormerFilterOperationRefused`, `show-rib-bgp-adj-rib-in-fixes.ci`, `git grep 'show bgp rib'` over `adj_rib_in` and `reactor` (0 hits), `reactor` unit suite, Linux `filter-wire-batch.ci` and `rpki-revalidate-selected-route.ci` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | All 19 ACs, 18 unit tests, 2 functional `.ci` tests, docs, and departed-page edits landed in `e78b5dc8b7` and `8ddfc7d5e3` | None |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-rib-11-bgp-received-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md` |
+| `./le spec review check` | clean |
+| Rounds | 2 (R1/R2 on `e78b5dc8b7` plus independent closure inline `/ze-review` + `/ze-review-spec` pass: 0 BLOCKER, 0 ISSUE, 0 NOTE) |
+| Reviewer lenses used | wiring + spec completeness (`/ze-review-spec`), logic + security + allocation + style pass + design-documents departure lens (`/ze-review`), test-weakening audit (`./bin/le-show-rib/le test weakened check base e78b5dc8b7~1` CLEAN over 311 test files) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-3 | ISSUE | Shared `show rib` views (`hidden`, `best`, `ecmp`, `totals`, `histogram`) on `\| adj-rib-in` / `\| pre-policy` fell through to `undeclaredShowRIBOperationRefusal` | `internal/component/bgp/plugins/adj_rib_in/{rib_commands.go,pre_policy_view.go,query_filters.go}` | Resolved in `e78b5dc8b7` (`unsupportedSharedViewRefusal` + `TestAdjRIBInSharedViewRefusal`); re-verified clean |
+| code-5 | ISSUE | Six pipe/filter edge cases (left-to-right post-ops, post-processed `selection-totals.prefix-count`, multi-word `\| match`, repeatable community/list limits, disabled-RPKI refusal, zero-count refusal and whitespace quoting) | `internal/component/bgp/plugins/adj_rib_in/{rib_commands.go,pre_policy_view.go,query_filters.go}` | Resolved in `e78b5dc8b7` (`rowPostOp`, `isRepeatableLimitKey`, `rpkiDisabledRefusal`, `parsePositiveCountArg`, `appendCLIValue` + `TestAdjRIBInPipePostProcessAndFilterEdgeCases`); re-verified clean |
+
+### Run 2+ (Closure inline `/ze-review` + `/ze-review-spec`)
+- **Automated pre-checks:** `./bin/le-show-rib/le repo check` (0 issues in Spec 11 files), `./bin/le-show-rib/le test weakened check base e78b5dc8b7~1` (CLEAN across 311 changed test files), `./bin/le-show-rib/le doc check all` (all in-repo checks pass).
+- **Prior findings:** `code-3` **resolved** (`query_filters.go` `unsupportedSharedViewRefusal`, `rib_commands.go` `parseAdjRIBInQueryPipes`, `pre_policy_view.go` `readPrePolicySelection`, `TestAdjRIBInSharedViewRefusal`); `code-5` **resolved** (`rib_commands.go` `rowPostOp`/`parsePositiveCountArg`/`applyRowPipePostProcess`, `query_filters.go` `isRepeatableLimitKey`/`rpkiDisabledRefusal`/`appendCLIValue`, `pre_policy_view.go` `prePolicyStore.show`, `TestAdjRIBInPipePostProcessAndFilterEdgeCases`).
+- **Design-documents lens:** Both `departs` rows corrected on `main` (`docs/architecture/plugin/rib-storage-design.md`, "Declared grammar of the RIB and Adj-RIB-In requests", in `e78b5dc8b7`; `docs/architecture/api/commands.md`, "Uniform route payload shape and pipe lookup", in `8ddfc7d5e3`). All `agrees` rows hold.
+- **Style pass (all 7 checks):** Ran over `query_filters.go`, `rib_commands.go`, `pre_policy_view.go`, `pre_policy_config.go`, `rib_query_selected.go`, `ribinspect/{list_filter.go,selection.go}`, `aspathmatch/aspathmatch.go`, and `attrmatch/attrmatch.go`. No peer-reachable `panic()` (all three panics are internal `BUG:` enum guards), all batches/regexps/lists bounded (`SelectionBatchMax = 1024`, `RegexpBytesMax = 512`, `ListNamesListedMax = 16`, `leaf query` 16 MiB), locks released before IPC (`queryRoutes` calls `r.mu.RUnlock()` before `QuerySelectedBatch`), fail-closed selection query (`querySelectedBatch`, `querySelectedChunk`).
+- **Security review:** `query-routes`, `query-pre-policy`, `query-status`, and `query-selected` registered via `command.RegisterInternalOnlyCommand`, hidden in YANG (`ze:hidden true`), write-authorized; `decodeSelectionRequest` bounds `len(req.Queries) <= SelectionBatchMax` before allocation; `appendCLIValue` quotes whitespace.
+- **Verdict:** CLEAN — 0 BLOCKER, 0 ISSUE, 0 NOTE.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bgp/plugins/adj_rib_in/query_filters.go` | Yes | `-rw-r--r--@ 1 thomas staff 20518 17 Dec 22:54 internal/component/bgp/plugins/adj_rib_in/query_filters.go` |
+| `internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 63755 17 Dec 22:11 internal/component/bgp/plugins/adj_rib_in/show_rib_spec11_test.go` |
+| `internal/component/bgp/plugins/rib/rib_query_selected.go` | Yes | `-rw-r--r--@ 1 thomas staff 4708 17 Dec 17:17 internal/component/bgp/plugins/rib/rib_query_selected.go` |
+| `internal/component/bgp/plugins/rib/show_rib_query_selected_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 9811 17 Dec 17:17 internal/component/bgp/plugins/rib/show_rib_query_selected_test.go` |
+| `internal/component/bgp/ribinspect/{list_filter.go,selection.go,ribinspect_test.go}` | Yes | `list_filter.go` (10241B), `selection.go` (10487B), `ribinspect_test.go` (14785B) |
+| `internal/core/bgp/aspathmatch/aspathmatch_test.go` and `internal/core/bgp/attrmatch/{attrmatch.go,attrmatch_test.go}` | Yes | `aspathmatch_test.go` (5833B), `attrmatch.go` (3561B), `attrmatch_test.go` (6523B) |
+| `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` and `test/plugin/show-rib-bgp-adj-rib-in-fixes-forked.ci` | Yes | `show-rib-bgp-adj-rib-in-fixes.ci` (13272B), `show-rib-bgp-adj-rib-in-fixes-forked.ci` (8908B) |
+| `website/changes/fragments/show-rib-11-bgp-received.md` | Yes | Created in closure working tree with valid front matter (`spec: show-rib-11-bgp-received`, `topic: BGP`, `feature: bgp-protocol`) and all 6 ordered headings |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1, AC-2, AC-3 | All refusals/doctor/replay fixes name `ze show rib bgp` (`\| limit` before view), have why+fix, and parse cleanly | `TestAdjRIBInFixesNameShowRib` and `TestAdjRIBInFixesParse` (`show_rib_spec11_test.go`), `fixShowAdjRIBIn` (`register_doctor_codes.go`), `fixShowAdjRIBInStatus` (`replay_failure_decls.go`); `adj_rib_in` unit suite green |
+| AC-4, AC-8, AC-9, AC-10 | `answerOf`, reactor refusal fix, and reactor tests use `show rib bgp`, `\| advertised`, and `request bgp rib query-routes`; zero `show bgp rib` remains | `answerOf` (`rib_shape_test.go`), `selectOrigin` (`selected_origin.go`), `TestSelectedOriginNativeMismatchFix`, `llgrWriterRoutes` (`llgr_lifecycle_writer_test.go`), `ribCount` (`bound_legacy_wire_test.go`), `relay_recovery_test.go`; `git grep -n 'show bgp rib' -- internal/component/bgp/plugins/adj_rib_in internal/component/bgp/reactor` returned 0 hits |
+| AC-5, AC-15, AC-16 | Shared `\| limit` keys and BGP keys answered on both views; `stale` and pre-policy `rpki` refused with `\| received` fix | `TestAdjRIBInLimitTable`, `TestAdjRIBInSharedKeys`, `TestAdjRIBInBGPKeys`, `TestAdjRIBInStaleAndPrePolicyRPKIRefusal`, `parseAttrLimit` and `missingFactLimitRefusal` (`query_filters.go`), `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` |
+| AC-6 | Former bare filter ops return generic `undeclaredShowRIBOperationRefusal` with no "moved" hint | `undeclaredShowRIBOperationRefusal` (`query_filters.go`), `TestAdjRIBInFormerFilterOperationRefused`, `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` |
+| AC-7, AC-17 | Forked `bgp-adj-rib-in` + `bgp-rib` parity; batch `request bgp rib query-selected` after unlock, fail closed | `QuerySelectedBatch` (`ribinspect/selection.go`), `querySelectedCommand` and `queryPathSelected` (`rib/rib_query_selected.go`), `queryRoutes` (`adj_rib_in/rib_commands.go`), `TestAdjRIBInSelectedFromBGPRib`, `TestAdjRIBInSelectionUnavailableRefused`, `TestQuerySelectedAnswersSelection`, `show-rib-bgp-adj-rib-in-fixes-forked.ci` (passed) |
+| AC-11 | Four sections of `docs/architecture/plugin/rib-storage-design.md` updated | Read verified: "Declared grammar of the RIB and Adj-RIB-In requests", "Opt-in original received routes", "Validation eligibility", and "The longest-match read" |
+| AC-12, AC-13, AC-14 | 14-key unified row + E-5 envelope on both views (`null` on pre-policy); all readers converted | `queryRoutes` (`rib_commands.go`), `prePolicyStore.show` and `prePolicyViewPath.row` (`pre_policy_view.go`), `TestAdjRIBInRowsCarryCoreKeys`, `TestPrePolicyRowsCarryCoreKeys`, `interoplab/bgp/{check_rfc7947_filtered,check_rpki_reload,helper}.go`, `terminaldemo/{validate_rpki,validate_policy_evidence}.go`, `demos/terminal/` |
+| AC-18, AC-19 | Shared predicates in `aspathmatch`/`attrmatch` (0 `internal/component` imports under `internal/core/bgp`), list filters in `ribinspect`, `ConfigReads` `policy` with live reload | `git grep` confirms `poolContainsCommunity`/`asPathRegexpMatch` deleted from `rib/`, 0 `internal/component` imports in `internal/core/bgp/`, `adj_rib_in/register.go` (`ConfigReads`), `TestAdjRIBInReadsPolicyLists`, and `ribinspect`/`aspathmatch`/`attrmatch`/`rib` unit suites green |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show rib bgp \| adj-rib-in \| first 0` -> refusal -> `show rib bgp \| adj-rib-in \| first 10` | `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` | Yes (read file; exercises real daemon, CLI pipe refusal, and living fix) |
+| `show rib bgp \| limit table default \| adj-rib-in`, `table blue`, and `table nosuch` | `test/plugin/show-rib-bgp-adj-rib-in-fixes.ci` | Yes (read file; exercises real daemon, `routing-table` value kind, `adj_rib_in` parser, and `query-selected`) |
+| Forked `bgp-adj-rib-in` + forked `bgp-rib` (`process separate`) | `test/plugin/show-rib-bgp-adj-rib-in-fixes-forked.ci` | Yes (read file; verifies `"process-mode":"external"`, `cli:request bgp rib query-selected`, `ConfigReads` `policy`, and forked refusals; passed on main thread) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Shared commit `e78b5dc8b7` landed children 4, 5, 6, 11, 12, 13, and 14 together (plus `8ddfc7d5e3` for `commands.md`) |
+| A-2 | confirmed | `reactor` unit tests (`fixture_operator_dispatch_test.go`, `llgr_lifecycle_writer_test.go`, `reactor_readvertise_selected_test.go`) dispatch `show rib bgp` and passed |
+| A-3 | confirmed | `parseAdjRIBInQueryPipes` and `readPrePolicySelection` handle `\| limit` before view; `TestAdjRIBInFixesParse` passed |
+| A-4 | confirmed | `request bgp rib provider-query` forwards all shared `\| limit` keys to `bgp-adj-rib-in`; verified by `TestAdjRIBInLimitTable`, `TestAdjRIBInSharedKeys`, and `show-rib-bgp-adj-rib-in-fixes.ci` |
+| A-5 | confirmed | `adjRIBInBusSends` grants `cli:request bgp rib query-selected` (`adj_rib_in/register.go`), `ze-rib-cmd.yang` declares `query-selected` `leaf query` (16 MiB), `cmd/rib/rib.go` (`positionalCommands`) serves it; `show-rib-bgp-adj-rib-in-fixes-forked.ci` passed |
+| A-6 | confirmed | `TestQuerySelectedAnswersSelection` (`rib/show_rib_query_selected_test.go`) proves matching for CIDR, multipath, ADD-PATH path-ids, relabeled VPN, and FlowSpec |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| API/RPC and Internal architecture (`docs/architecture/plugin/rib-storage-design.md`, rows 4, 12, 15, 17, departed page) | Read "Declared grammar of the RIB and Adj-RIB-In requests" (`query-selected`, 16 MiB `leaf query`, `positionalCommands`, `provider-query` forward), "Opt-in original received routes" (unified 14-key row, E-5 counters, shared+BGP keys, `ConfigReads`), "Validation eligibility", and "The longest-match read"; matches `rib_query_selected.go`, `query_filters.go`, `pre_policy_view.go`, `ze-rib-cmd.yang` | Yes |
+| Departed design decision (`docs/architecture/api/commands.md`, "Uniform route payload shape and pipe lookup") | Read `commands.md` (`8ddfc7d5e3`): amended 2026-12-17 for unified 14-key `show rib` row layout with BGP facts under `attributes` | Yes |
+| Plugin inventory and package READMEs (`docs/guide/plugins.md`, `internal/component/bgp/README.md`, `internal/core/bgp/README.md`, `docs/architecture/wire/README.md`, `internal/component/bgp/plugins/rib/README.md`, rows 5, 12, 15) | Verified in `git show e78b5dc8b7`: `bgp-adj-rib-in` row names `ConfigReads` `policy` and `cli:request bgp rib query-selected`; `ribinspect`, `attrmatch`, and `aspathmatch` listed accurately | Yes |
+| Source anchors and non-applicable categories (rows 1-3, 6-11, 13-14, 16) | `./bin/le-show-rib/le doc check all` validated all source anchors, 574 YANG/handler contracts, and 3189 digest anchors; `git grep 'show bgp rib'` returns 0 hits in `adj_rib_in`, `reactor`, and `rib-storage-design.md` | Yes |
