@@ -232,6 +232,87 @@ func TestRunnerNamesAStaleBuild(t *testing.T) {
 	})
 }
 
+// TestEditorRunNamesAStaleBuild asks whether an editor run says that its le was
+// built from a commit the working tree has left behind.
+//
+// VALIDATES: EditorStaleNotice names the commit, the product files that differ
+// and both commands that run the working tree's code, and answers nothing for a
+// --name build.
+// PREVENTS: a direct `le test editor` run that judges HEAD's validators, with
+// nothing said, so a commit the working tree refuses reads as an editor defect.
+// Method: editorStaleNotice over a fake source, and the product source over a
+// throwaway git repository.
+func TestEditorRunNamesAStaleBuild(t *testing.T) {
+	plain := NewColorsWithOverride(false)
+	invocation := []string{"test", "editor", "--pattern", "x"}
+	source := func() *fakeStaleSource {
+		return &fakeStaleSource{
+			changed: []string{"internal/component/config/infra/register.go", "internal/unlinked/x.go"},
+			linked:  map[string]bool{"internal/component/config/infra": true},
+		}
+	}
+
+	t.Run("launcher build with a linked product change", func(t *testing.T) {
+		notice := editorStaleNotice(t.Context(), staleLaunchBuild, "/repo", source(), plain, invocation)
+		for _, want := range []string{
+			"stale le: this le was built from commit abc1234, and 1 source file(s) it links differ in the working tree:\n",
+			"  internal/component/config/infra/register.go\n",
+			"The editor, the validators and the YANG schema this run executes are that commit's code",
+			"  ./le test functional editor\n",
+			"  ./le --name session test editor --pattern x",
+		} {
+			if !strings.Contains(notice, want) {
+				t.Errorf("notice lacks %q:\n%s", want, notice)
+			}
+		}
+		if strings.Contains(notice, "internal/unlinked/x.go") {
+			t.Errorf("notice names a file le does not link:\n%s", notice)
+		}
+	})
+
+	t.Run("a --name build has nothing to say", func(t *testing.T) {
+		if notice := editorStaleNotice(t.Context(), "/repo/bin/le-s-bfe0e27e/le", "/repo", source(), plain, invocation); notice != "" {
+			t.Fatalf("notice for an le built from the working tree:\n%s", notice)
+		}
+	})
+
+	t.Run("a check that cannot answer says so", func(t *testing.T) {
+		failing := &fakeStaleSource{changedErr: errors.New("bad revision")}
+		notice := editorStaleNotice(t.Context(), staleLaunchBuild, "/repo", failing, plain, invocation)
+		for _, want := range []string{"le may be stale:", "whether the source files it links differ in the working tree: bad revision"} {
+			if !strings.Contains(notice, want) {
+				t.Errorf("notice lacks %q:\n%s", want, notice)
+			}
+		}
+	})
+
+	t.Run("the product source lists Go files and YANG modules of every tree", func(t *testing.T) {
+		root := t.TempDir()
+		staleWrite(t, root, "docs/page.go", "package docs\n")
+		staleWrite(t, root, "internal/a/a.yang", "module a\n")
+		staleWrite(t, root, "internal/a/a_test.go", "package a\n")
+		staleWrite(t, root, "internal/a/README.md", "a\n")
+		staleGitRun(t, root, "init", "--quiet")
+		staleGitCommit(t, root, "base")
+		sha := strings.TrimSpace(staleGitRun(t, root, "rev-parse", "--short", "HEAD"))
+		staleWrite(t, root, "docs/page.go", "package docs\n\n// edit\n")
+		staleWrite(t, root, "internal/a/a.yang", "module a // edit\n")
+		staleWrite(t, root, "internal/a/a_test.go", "package a\n\n// edit\n")
+		staleWrite(t, root, "internal/a/README.md", "a, edited\n")
+		staleWrite(t, root, "cmd/ze/new.go", "package main\n")
+		staleWrite(t, root, "pkg/p/p.go", "package p\n")
+
+		files, err := checkoutStaleSource{product: true}.changedGoFiles(t.Context(), root, sha)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "cmd/ze/new.go|internal/a/a.yang|pkg/p/p.go"
+		if got := strings.Join(files, "|"); got != want {
+			t.Fatalf("changed product files = %q, want %q", got, want)
+		}
+	})
+}
+
 // staleWrite writes one file of a throwaway checkout.
 func staleWrite(t *testing.T, root, relative, content string) {
 	t.Helper()

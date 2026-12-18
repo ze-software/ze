@@ -1144,7 +1144,17 @@ and no exit code. A `--name` build (`bin/le-<name>/le`) and the isolated set of
 build names, so they print nothing. So does a launcher build when no linked
 file differs. A check that cannot answer (git or go failed) prints
 `le may be stale:` with the cause, never silence.
-<!-- source: internal/test/runner/stale.go -- findStaleBuild, staleNotice, checkoutStaleSource -->
+
+The editor suite builds no `ze`. The editor model, its validators and the YANG
+schema run inside `le`, in a child of the same executable, so `./le test editor`
+judges the product as it was at the commit of that `le`. A change to a validator
+that is not committed does not run there, and a commit it refuses succeeds. The
+suite prints the same notice, over every Go file and YANG module `le` links
+rather than `internal/test/` alone. Use one of its two commands for the working
+tree.
+<!-- source: internal/test/runner/stale.go -- findStaleBuild, staleNotice, checkoutStaleSource, EditorStaleNotice -->
+<!-- source: internal/test/cli/cmd_editor.go -- runEditorTests, printEditorStaleNotice -->
+<!-- test: test/runner/stale-runner-notice.ci -->
 <!-- source: internal/test/runner/runner.go -- Runner.Build, Runner.Run, printStaleNotice -->
 
 The parse steps resolve the same heads the same way (`resolveParseExec`).

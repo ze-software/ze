@@ -27,18 +27,55 @@ const (
 	staleProbeUnlinked = "internal/test/unlinked/unlinked.go"
 )
 
-// staleRunnerNotice runs the direct `le test runner -a` route three times in
-// a throwaway checkout whose one test fails, each with a copy of the native le
-// placed where the launcher or `--name` would put it:
+// staleProbeProduct and staleProbeYANG are the throwaway tree's product files:
+// cmd/ze links their package, and neither sits under internal/test/.
+const (
+	staleProbeProduct = "internal/product/product.go"
+	staleProbeYANG    = "internal/product/product.yang"
+)
+
+// staleSuite is one suite whose direct route, `le test <name> -a`, prints the
+// notice.
+type staleSuite struct {
+	name   string
+	count  string   // how the notice counts the changed files
+	named  []string // the changed files the notice names
+	absent []string // the changed files it does not name
+}
+
+// staleSuites are a suite that builds the ze it judges, whose notice reads the
+// harness's own tree, and the editor suite, which runs the product inside le
+// and so reads every tree le links.
+var staleSuites = []staleSuite{
+	{
+		name:   "runner",
+		count:  "1 Go file(s) it links from internal/test/ differ",
+		named:  []string{staleProbeLinked},
+		absent: []string{staleProbeUnlinked, staleProbeProduct, staleProbeYANG},
+	},
+	{
+		name:   "editor",
+		count:  "3 source file(s) it links differ",
+		named:  []string{staleProbeLinked, staleProbeProduct, staleProbeYANG},
+		absent: []string{staleProbeUnlinked},
+	},
+}
+
+// staleRunnerNotice runs the direct `le test <suite> -a` route of each of
+// staleSuites three times in a throwaway checkout whose one test of that suite
+// fails, each with a copy of the native le placed where the launcher or
+// `--name` would put it:
 //
 //   - a launcher build of HEAD, over a clean tree: no notice;
-//   - the same build after a linked and an unlinked fixture file changed: the
-//     notice before the first test and again after the failing summary, with
-//     the commit, the linked path alone, its count and both fixes;
+//   - the same build after a linked and an unlinked fixture file and two
+//     product files changed: the notice before the first test and again after
+//     the failing summary, with the commit, the paths the suite runs and no
+//     other, their count and both fixes;
 //   - a `--name` build over the same changed tree: no notice.
 //
 // The copy is the real le, so the path from the operator's words to the notice
-// is the one a stale run takes: Runner.Build, findStaleBuild, git and go list.
+// is the one a stale run takes: Runner.Build or runEditorTests, findStaleBuild,
+// git and go list.
 func staleRunnerNotice(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("runner/stale-runner-notice takes no arguments")
@@ -80,43 +117,47 @@ func staleRunnerNotice(ctx context.Context, args []string) error {
 		return err
 	}
 
-	current, err := staleRunnerRun(ctx, tree, treeEnv, launcherBuild)
-	if err != nil {
-		return err
-	}
-	if strings.Contains(current, staleNoticeMark) {
-		return fmt.Errorf("a launcher build of HEAD over a clean tree printed the notice:\n%s", current)
+	for _, suite := range staleSuites {
+		current, err := staleRunnerRun(ctx, tree, treeEnv, launcherBuild, suite.name)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(current, staleNoticeMark) {
+			return fmt.Errorf("a launcher build of HEAD over a clean tree printed the notice:\n%s", current)
+		}
 	}
 
-	for _, file := range []string{staleProbeLinked, staleProbeUnlinked} {
+	for _, file := range []string{staleProbeLinked, staleProbeUnlinked, staleProbeProduct, staleProbeYANG} {
 		if err := staleRunnerWrite(tree, file, staleRunnerPackage(file)+"\n// Changed after the build.\n"); err != nil {
 			return err
 		}
 	}
-	stale, err := staleRunnerRun(ctx, tree, treeEnv, launcherBuild)
-	if err != nil {
-		return err
-	}
-	if err := staleRunnerJudge(stale, sha); err != nil {
-		return err
-	}
+	for _, suite := range staleSuites {
+		stale, err := staleRunnerRun(ctx, tree, treeEnv, launcherBuild, suite.name)
+		if err != nil {
+			return err
+		}
+		if err := staleRunnerJudge(stale, sha, suite); err != nil {
+			return err
+		}
 
-	named, err := staleRunnerRun(ctx, tree, treeEnv, namedBuild)
-	if err != nil {
-		return err
-	}
-	if strings.Contains(named, staleNoticeMark) {
-		return fmt.Errorf("a --name build, which carries the working tree's code, printed the notice:\n%s", named)
+		named, err := staleRunnerRun(ctx, tree, treeEnv, namedBuild, suite.name)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(named, staleNoticeMark) {
+			return fmt.Errorf("a --name build, which carries the working tree's code, printed the notice:\n%s", named)
+		}
 	}
 
 	fmt.Println("stale-runner-notice: named before the test and after the failing summary; silent for a clean tree and a --name build")
 	return nil
 }
 
-// staleRunnerJudge checks the stale run's output: two notices around the
-// failing summary, the commit, the linked path and its count, both fixes, and
-// no unlinked path.
-func staleRunnerJudge(output, sha string) error {
+// staleRunnerJudge checks the output of suite's stale run: two notices around
+// the failing summary, the commit, the paths suite names and their count, both
+// fixes, and none of its absent paths.
+func staleRunnerJudge(output, sha string, suite staleSuite) error {
 	if got := strings.Count(output, staleNoticeMark); got != 2 {
 		return fmt.Errorf("the stale run printed the notice %d times, want 2 (before the test, after the failing summary):\n%s", got, output)
 	}
@@ -130,26 +171,31 @@ func staleRunnerJudge(output, sha string) error {
 	if strings.LastIndex(output, staleNoticeMark) < summary {
 		return fmt.Errorf("the failing summary was not followed by the notice:\n%s", output)
 	}
-	for _, want := range []string{
-		"built from commit " + sha + ", and 1 Go file(s) it links from internal/test/ differ",
-		"  " + staleProbeLinked + "\n",
-		"./le test functional runner",
-		"./le --name session test runner -a",
-	} {
+	wanted := []string{
+		"built from commit " + sha + ", and " + suite.count,
+		"./le test functional " + suite.name,
+		"./le --name session test " + suite.name + " -a",
+	}
+	for _, file := range suite.named {
+		wanted = append(wanted, "  "+file+"\n")
+	}
+	for _, want := range wanted {
 		if !strings.Contains(output, want) {
 			return fmt.Errorf("the stale run's notice lacks %q:\n%s", want, output)
 		}
 	}
-	if strings.Contains(output, staleProbeUnlinked) {
-		return fmt.Errorf("the notice names %s, which le does not link:\n%s", staleProbeUnlinked, output)
+	for _, file := range suite.absent {
+		if strings.Contains(output, file) {
+			return fmt.Errorf("the notice of the %s suite names %s, which is no code that suite runs inside le:\n%s", suite.name, file, output)
+		}
 	}
 	return nil
 }
 
 // staleRunnerTree writes and commits a checkout the runner accepts: a module
-// whose cmd/ze links one internal/test package, a feature manifest, the
-// fakefilter and container-probe mains Runner.Build compiles, and one runner
-// test that fails.
+// whose cmd/ze links one internal/test package and one product package, a
+// feature manifest, the fakefilter and container-probe mains Runner.Build
+// compiles, and one test of each of staleSuites, which fails.
 func staleRunnerTree(ctx context.Context, parent, checkout string) (string, []string, error) {
 	tree := filepath.Join(parent, "tree")
 	files := map[string]string{
@@ -157,13 +203,19 @@ func staleRunnerTree(ctx context.Context, parent, checkout string) (string, []st
 		fileFeatureGates:    "ze_probe\tinternal/p0\n",
 		".gitignore":        "/bin/\n/tmp/\n",
 		"internal/p0/p0.go": "package p0\n",
-		fileZeMain:          "package main\n\nimport _ \"fixture.invalid/stale/internal/test/linked\"\n\nfunc main() {}\n",
-		staleProbeLinked:    staleRunnerPackage(staleProbeLinked),
-		staleProbeUnlinked:  staleRunnerPackage(staleProbeUnlinked),
+		fileZeMain: "package main\n\nimport (\n\t_ \"fixture.invalid/stale/internal/product\"\n" +
+			"\t_ \"fixture.invalid/stale/internal/test/linked\"\n)\n\nfunc main() {}\n",
+		staleProbeLinked:   staleRunnerPackage(staleProbeLinked),
+		staleProbeUnlinked: staleRunnerPackage(staleProbeUnlinked),
+		staleProbeProduct:  staleRunnerPackage(staleProbeProduct),
+		staleProbeYANG:     "// A file of the product package.\n",
 		strings.TrimPrefix(runner.FakeFilterPackage, "./") + "/main.go":     contentEmptyMain,
 		strings.TrimPrefix(runner.ContainerProbePackage, "./") + "/main.go": contentEmptyMain,
 		"test/runner/stale-probe.ci": "# Fails on purpose, so the run ends in a failing summary.\n" +
 			"option=timeout:value=20s\n\ncmd=foreground:seq=1:exec=false\nexpect=exit:code=0\n",
+		"test/editor/stale-probe.et": "# Fails on purpose, so the run ends in a failing summary.\n" +
+			"tmpfs=probe.conf:terminator=EOF_CONF\nsystem { host probe; }\nEOF_CONF\n\n" +
+			"option=file:path=probe.conf\noption=timeout:value=20s\nexpect=status:contains=no status says this\n",
 	}
 	for relative, body := range files {
 		if err := staleRunnerWrite(tree, relative, body); err != nil {
@@ -204,16 +256,16 @@ func staleRunnerTree(ctx context.Context, parent, checkout string) (string, []st
 	return tree, treeEnv, nil
 }
 
-// staleRunnerRun runs `<le> test runner -a` in the tree and answers stdout
+// staleRunnerRun runs `<le> test <suite> -a` in the tree and answers stdout
 // and stderr together. The probe test fails, so a non-zero exit is expected;
 // the output says whether the run reached it.
-func staleRunnerRun(ctx context.Context, tree string, treeEnv []string, le string) (string, error) {
-	result, err := leChecksRunEnvironment(ctx, tree, treeEnv, le, "test", "runner", "-a")
+func staleRunnerRun(ctx context.Context, tree string, treeEnv []string, le, suite string) (string, error) {
+	result, err := leChecksRunEnvironment(ctx, tree, treeEnv, le, "test", suite, "-a")
 	if err != nil {
 		return "", err
 	}
 	if result.code == 0 {
-		return "", fmt.Errorf("%s test runner -a passed a test written to fail:\n%s%s", le, result.stdout, result.stderr)
+		return "", fmt.Errorf("%s test %s -a passed a test written to fail:\n%s%s", le, suite, result.stdout, result.stderr)
 	}
 	return result.stdout + result.stderr, nil
 }

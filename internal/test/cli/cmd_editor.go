@@ -211,6 +211,7 @@ func runEditorTests(tests *runner.EditorTests, baseDir string, verbose, quiet bo
 	}
 	scratch := sessionpath.EnsureScratchRoot(baseDir)
 	colors := runner.NewColors()
+	stale := runner.EditorStaleNotice(ctx, executable, baseDir, colors, os.Args[1:])
 
 	pr := runner.NewParallelRunner[*runner.EditorTest](colors)
 	pr.SetLabel("editor")
@@ -261,6 +262,7 @@ func runEditorTests(tests *runner.EditorTests, baseDir string, verbose, quiet bo
 		trace.PrintFailedSteps(os.Stdout, t.Name, t.Steps, colors.Enabled())
 	})
 
+	printEditorStaleNotice(stale)
 	success := pr.Run(ctx)
 
 	if verbose {
@@ -272,8 +274,19 @@ func runEditorTests(tests *runner.EditorTests, baseDir string, verbose, quiet bo
 	}
 
 	if !success {
+		printEditorStaleNotice(stale)
 		return ErrTestsFailed
 	}
 
 	return nil
+}
+
+// printEditorStaleNotice prints the notice EditorStaleNotice answered, in quiet
+// mode too: it says the run does not judge the working tree's editor. The empty
+// notice has nothing to say.
+func printEditorStaleNotice(notice string) {
+	if notice == "" {
+		return
+	}
+	fmt.Fprintln(os.Stdout, notice) //nolint:errcheck // terminal output
 }
