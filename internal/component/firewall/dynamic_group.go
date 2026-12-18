@@ -852,7 +852,7 @@ func validateAddToGroupAction(tbl *Table, ch *Chain, term *Term, a AddToGroup, s
 	var tb textbuf.Buffer
 	bareTable := StripZeTablePrefix(tbl.Name)
 	if a.Group == "" {
-		return fmt.Errorf("table %q chain %q term %q: add-to-group requires group name", tbl.Name, ch.Name, term.Name)
+		return fmt.Errorf("table %q chain %q term %q: add-to-group requires group name", bareTable, ch.Name, term.Name)
 	}
 	if a.Field != DynamicFieldSource && a.Field != DynamicFieldDestination {
 		return opererr.New(
@@ -864,7 +864,7 @@ func validateAddToGroupAction(tbl *Table, ch *Chain, term *Term, a AddToGroup, s
 	}
 	if a.Family != FamilyIP && a.Family != FamilyIP6 {
 		return fmt.Errorf("table %q chain %q term %q: add-to-group requires IPv4 or IPv6 family, got %s",
-			tbl.Name, ch.Name, term.Name, a.Family)
+			bareTable, ch.Name, term.Name, a.Family)
 	}
 	if a.Timeout < DynamicTimeoutMin {
 		return dynamicBoundsError(a.Group, "timeout", DynamicTimeoutMin, DynamicTimeoutMax, "60")
@@ -878,15 +878,15 @@ func validateAddToGroupAction(tbl *Table, ch *Chain, term *Term, a AddToGroup, s
 	set, exists := setDefs[a.SetName]
 	if !exists {
 		return fmt.Errorf("table %q chain %q term %q: add-to-group references unknown set %q",
-			tbl.Name, ch.Name, term.Name, a.SetName)
+			bareTable, ch.Name, term.Name, a.SetName)
 	}
 	if set.Flags&SetFlagDynamic == 0 {
 		return fmt.Errorf("table %q chain %q term %q: add-to-group target set %q must carry dynamic and timeout flags",
-			tbl.Name, ch.Name, term.Name, a.SetName)
+			bareTable, ch.Name, term.Name, a.SetName)
 	}
 	if set.Flags&SetFlagTimeout == 0 {
 		return fmt.Errorf("table %q chain %q term %q: add-to-group target set %q must carry dynamic and timeout flags",
-			tbl.Name, ch.Name, term.Name, a.SetName)
+			bareTable, ch.Name, term.Name, a.SetName)
 	}
 	wantSetType := SetTypeIPv4
 	if a.Family == FamilyIP6 {
@@ -894,7 +894,7 @@ func validateAddToGroupAction(tbl *Table, ch *Chain, term *Term, a AddToGroup, s
 	}
 	if set.Type != wantSetType {
 		return fmt.Errorf("table %q chain %q term %q: add-to-group set %q has type %s, want %s",
-			tbl.Name, ch.Name, term.Name, a.SetName, set.Type, wantSetType)
+			bareTable, ch.Name, term.Name, a.SetName, set.Type, wantSetType)
 	}
 	if err := validateAddToGroupCompanions(tbl.Name, ch.Name, term.Name, ch.IsBase, ch.Type, term.Actions); err != nil {
 		return err

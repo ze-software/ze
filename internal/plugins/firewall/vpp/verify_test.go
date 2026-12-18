@@ -23,6 +23,55 @@ func simpleTable(chains ...firewall.Chain) []firewall.Table {
 	return []firewall.Table{{Name: "wan", Family: firewall.FamilyInet, Chains: chains}}
 }
 
+// VALIDATES: a refusal of the VPP verifier names the table as the firewall
+// config writes it, for a table, a chain and a term alike. It names a table a
+// producer reserved by its kernel name, and says what decides that table's rules.
+// PREVENTS: a refusal naming `ze_edge`, a table the operator never wrote, and
+// one naming `ze_copp` alone, with no word of the configuration behind it.
+func TestVerifyRefusalNamesTheOperatorTable(t *testing.T) {
+	const reserved = "ze_test_vpp_reserved"
+	firewall.MustReserveTableNames("test-vpp-holder", firewall.TableControl{
+		Plugin: "test", Decides: "this test", Command: "show firewall ruleset",
+	}, reserved)
+
+	refused := func(name string) []firewall.Table {
+		return []firewall.Table{{
+			Name:   name,
+			Family: firewall.FamilyInet,
+			Sets:   []firewall.Set{{Name: "hosts", Type: firewall.SetTypeIPv4}},
+			Chains: []firewall.Chain{
+				{Name: "side"},
+				baseChain(firewall.Term{Name: "t", Actions: []firewall.Action{firewall.Reject{}}}),
+			},
+		}}
+	}
+	const reservedPrefix = `the rules of table "` + reserved + `" follow this test: `
+	tests := []struct{ kernelName, prefix, want string }{
+		{"ze_edge", "", `table "edge"`},
+		{reserved, reservedPrefix, `table "` + reserved + `"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.kernelName, func(t *testing.T) {
+			err := Verify(refused(tt.kernelName))
+			if err == nil {
+				t.Fatal("expected a refusal, got nil")
+			}
+			if first := tt.prefix + tt.want + ": named sets not supported"; !strings.HasPrefix(err.Error(), first) {
+				t.Errorf("error %q does not start with %q", err, first)
+			}
+			for _, want := range []string{
+				tt.want + ": named sets not supported",
+				tt.want + ` chain "side": non-base chains`,
+				tt.want + ` chain "input" term "t"`,
+			} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not contain %q", err, want)
+				}
+			}
+		})
+	}
+}
+
 func TestVerifyAcceptsBasicACLConfig(t *testing.T) {
 	tables := simpleTable(baseChain(firewall.Term{
 		Name:    "allow-ssh",

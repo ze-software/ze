@@ -106,6 +106,18 @@ func TableControlOf(name string) (TableControl, bool) {
 	return held.control, ok
 }
 
+// OperatorName answers the name a message an operator reads gives the table.
+// A table of the firewall config is named as the operator wrote it, without
+// the ze_ prefix the parser adds for the kernel. A table a producer reserved
+// keeps its kernel name: the operator configured no table of that name, and
+// `nft list tables` shows it under that one. Safe for concurrent use.
+func (t Table) OperatorName() string {
+	if _, reserved := tableReservedBy(t.Name); reserved {
+		return t.Name
+	}
+	return StripZeTablePrefix(t.Name)
+}
+
 // refuseForeignReservations returns an error for the first table in tables
 // whose name another owner reserved. RegisterTables calls it before it changes
 // the registry, so a refused registration leaves every owner's tables as they

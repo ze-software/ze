@@ -42,12 +42,12 @@ func validateTables(tables []Table, nftNATPlacement bool) error {
 
 		for j := range tbl.Sets {
 			if err := tbl.Sets[j].Validate(); err != nil {
-				return fmt.Errorf("table %q: %w", tbl.Name, err)
+				return fmt.Errorf("table %q: %w", tbl.OperatorName(), err)
 			}
 		}
 		for j := range tbl.Flowtables {
 			if err := tbl.Flowtables[j].Validate(); err != nil {
-				return fmt.Errorf("table %q: %w", tbl.Name, err)
+				return fmt.Errorf("table %q: %w", tbl.OperatorName(), err)
 			}
 		}
 		if err := validateCtHelpers(tbl); err != nil {
@@ -56,7 +56,7 @@ func validateTables(tables []Table, nftNATPlacement bool) error {
 		for j := range tbl.Chains {
 			ch := &tbl.Chains[j]
 			if err := ch.Validate(); err != nil {
-				return fmt.Errorf("table %q: %w", tbl.Name, err)
+				return fmt.Errorf("table %q: %w", tbl.OperatorName(), err)
 			}
 			if ch.IsBase && IsDynamicHelperChain(ch.Name) {
 				return refuseReservedDynamicChainPrefix(tbl.Name, ch.Name)
@@ -127,11 +127,11 @@ func collectFlowtableNames(t *Table) map[string]bool {
 
 func validateTerm(tbl *Table, ch *Chain, term *Term, chains map[string]bool, sets map[string]SetType, setDefs map[string]Set, flowtables map[string]bool, nftNATPlacement bool) error {
 	if err := ValidateName(term.Name); err != nil {
-		return fmt.Errorf("table %q chain %q: term: %w", tbl.Name, ch.Name, err)
+		return fmt.Errorf("table %q chain %q: term: %w", tbl.OperatorName(), ch.Name, err)
 	}
 	if len(term.Actions) == 0 {
 		return fmt.Errorf("table %q chain %q term %q: at least one action required",
-			tbl.Name, ch.Name, term.Name)
+			tbl.OperatorName(), ch.Name, term.Name)
 	}
 	for _, m := range term.Matches {
 		if err := validateMatch(tbl, ch, term, m, sets); err != nil {
@@ -155,7 +155,7 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 	if tbl.Family == FamilyARP {
 		if leaf, readsIP := ipHeaderMatchLeaf(m); readsIP {
 			return fmt.Errorf("table %q chain %q term %q: %s match reads the IP header, and family arp carries no IP header; move the term to a table of family ip, ip6 or inet",
-				tbl.Name, ch.Name, term.Name, leaf)
+				tbl.OperatorName(), ch.Name, term.Name, leaf)
 		}
 	}
 	switch v := m.(type) {
@@ -170,7 +170,7 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 			// name the operator typed is still refused here (model.go).
 			if v.ProvidedType == 0 {
 				return fmt.Errorf("table %q chain %q term %q: match references unknown set %q",
-					tbl.Name, ch.Name, term.Name, v.SetName)
+					tbl.OperatorName(), ch.Name, term.Name, v.SetName)
 			}
 			setType = v.ProvidedType
 		}
@@ -194,11 +194,11 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 		if tbl.Family == FamilyInet {
 			return fmt.Errorf("table %q chain %q term %q: destination-local is valid only in family ip or ip6, got inet; "+
 				"write the term in a table of family ip and, for IPv6, again in a table of family ip6",
-				tbl.Name, ch.Name, term.Name)
+				tbl.OperatorName(), ch.Name, term.Name)
 		}
 		if tbl.Family != FamilyIP && tbl.Family != FamilyIP6 {
 			return fmt.Errorf("table %q chain %q term %q: destination-local is valid only in family ip or ip6, got %s",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 	case MatchICMPType:
 		// ICMPv4 type numbers only apply to IPv4. An `inet` table is
@@ -209,12 +209,12 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 		// protocols. Any other family is a configuration error.
 		if tbl.Family != FamilyIP && tbl.Family != FamilyInet {
 			return fmt.Errorf("table %q chain %q term %q: icmp-type is valid only in family ip or inet, got %s",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 	case MatchICMPv6Type:
 		if tbl.Family != FamilyIP6 && tbl.Family != FamilyInet {
 			return fmt.Errorf("table %q chain %q term %q: icmpv6-type is valid only in family ip6 or inet, got %s",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 	case MatchHopLimit:
 		// The hop limit byte lives at IPv6 network-header offset 7 (RFC 8200
@@ -222,7 +222,7 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 		// prepends a `meta nfproto ipv6` guard ahead of the read.
 		if tbl.Family != FamilyIP6 && tbl.Family != FamilyInet {
 			return fmt.Errorf("table %q chain %q term %q: hop-limit is valid only in family ip6 or inet, got %s",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 	case MatchInputInterface:
 		if err := validateInterfaceName(tbl, ch, term, "input-interface", v.Name); err != nil {
@@ -243,7 +243,7 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 		// internal/plugins/firewall/nft/lower_linux.go).
 		if tbl.Family != FamilyIP && tbl.Family != FamilyInet {
 			return fmt.Errorf("table %q chain %q term %q: dscp match is IPv4-only; move to a table with family ip or inet (got %s)",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 	case MatchIPv4TTLBelow:
 		// The TTL byte is at IPv4 network-header offset 8, so the read is
@@ -253,11 +253,11 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 		// `meta nfproto ipv4` guard ahead of it.
 		if tbl.Family != FamilyIP && tbl.Family != FamilyInet {
 			return fmt.Errorf("table %q chain %q term %q: ttl-below match is IPv4-only; move to a table with family ip or inet (got %s)",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 		if v.Floor == 0 {
 			return fmt.Errorf("table %q chain %q term %q: ttl-below floor is 0, which no TTL can be below",
-				tbl.Name, ch.Name, term.Name)
+				tbl.OperatorName(), ch.Name, term.Name)
 		}
 	case MatchIPv6HopLimitBelow:
 		// The hop limit is at IPv6 network-header offset 7, so the read is
@@ -266,80 +266,80 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 		// `meta nfproto ipv6` guard ahead of it.
 		if tbl.Family != FamilyIP6 && tbl.Family != FamilyInet {
 			return fmt.Errorf("table %q chain %q term %q: hop-limit-below match is IPv6-only; move to a table with family ip6 or inet (got %s)",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 		if v.Floor == 0 {
 			return fmt.Errorf("table %q chain %q term %q: hop-limit-below floor is 0, which no hop limit can be below",
-				tbl.Name, ch.Name, term.Name)
+				tbl.OperatorName(), ch.Name, term.Name)
 		}
 	case MatchICMPErrorQuotedTCPPort:
 		if tbl.Family != FamilyIP && tbl.Family != FamilyInet {
 			return fmt.Errorf("table %q chain %q term %q: icmp-quoted-tcp-port match is IPv4-only; move to a table with family ip or inet (got %s)",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 		if v.Side != QuotedPortSource && v.Side != QuotedPortDestination {
 			return fmt.Errorf("table %q chain %q term %q: icmp-quoted-tcp-port names no side",
-				tbl.Name, ch.Name, term.Name)
+				tbl.OperatorName(), ch.Name, term.Name)
 		}
 		if v.Port == 0 {
 			return fmt.Errorf("table %q chain %q term %q: icmp-quoted-tcp-port is 0, which no TCP session carries",
-				tbl.Name, ch.Name, term.Name)
+				tbl.OperatorName(), ch.Name, term.Name)
 		}
 	case MatchICMPErrorQuotedDestination:
 		// The read is 4 octets at a fixed offset inside a quoted IPv4 header,
 		// so the family rule is the one MatchICMPErrorQuotedTCPPort follows.
 		if tbl.Family != FamilyIP && tbl.Family != FamilyInet {
 			return fmt.Errorf("table %q chain %q term %q: icmp-quoted-destination match is IPv4-only; move to a table with family ip or inet (got %s)",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 		// The unspecified address is no peer. An IPv6 or zero address has no
 		// 4-octet form. Each would be a compare against bytes that name nothing.
 		if !v.Addr.Is4() || v.Addr.IsUnspecified() {
 			return fmt.Errorf("table %q chain %q term %q: icmp-quoted-destination names no IPv4 address (got %v)",
-				tbl.Name, ch.Name, term.Name, v.Addr)
+				tbl.OperatorName(), ch.Name, term.Name, v.Addr)
 		}
 	case MatchARPOperation:
 		// Only an arp table hands a rule the ARP header as its network
 		// header; in any other family the opcode offset is an IP field.
 		if tbl.Family != FamilyARP {
 			return fmt.Errorf("table %q chain %q term %q: arp-operation match is valid only in family arp, got %s",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 		if v.Operation != ARPOperationRequest && v.Operation != ARPOperationReply {
 			return fmt.Errorf("table %q chain %q term %q: arp-operation names no opcode (got %d)",
-				tbl.Name, ch.Name, term.Name, v.Operation)
+				tbl.OperatorName(), ch.Name, term.Name, v.Operation)
 		}
 	case MatchARPSenderAddress:
 		if tbl.Family != FamilyARP {
 			return fmt.Errorf("table %q chain %q term %q: arp-sender-address match is valid only in family arp, got %s",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 		// The compare is 4 octets of an Ethernet/IPv4 ARP packet, so only a
 		// specified IPv4 address names a sender.
 		if !v.Addr.Is4() {
 			return fmt.Errorf("table %q chain %q term %q: arp-sender-address names no IPv4 address (got %v)",
-				tbl.Name, ch.Name, term.Name, v.Addr)
+				tbl.OperatorName(), ch.Name, term.Name, v.Addr)
 		}
 		if v.Addr.IsUnspecified() {
 			return fmt.Errorf("table %q chain %q term %q: arp-sender-address names no IPv4 address (got %v)",
-				tbl.Name, ch.Name, term.Name, v.Addr)
+				tbl.OperatorName(), ch.Name, term.Name, v.Addr)
 		}
 	case MatchNDTargetAddress:
 		if tbl.Family != FamilyIP6 && tbl.Family != FamilyInet {
 			return fmt.Errorf("table %q chain %q term %q: nd-target-address match is valid only in family ip6 or inet, got %s",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 		if !v.Addr.Is6() {
 			return fmt.Errorf("table %q chain %q term %q: nd-target-address names no IPv6 address (got %v)",
-				tbl.Name, ch.Name, term.Name, v.Addr)
+				tbl.OperatorName(), ch.Name, term.Name, v.Addr)
 		}
 		if v.Addr.Is4In6() {
 			return fmt.Errorf("table %q chain %q term %q: nd-target-address names no IPv6 address (got %v)",
-				tbl.Name, ch.Name, term.Name, v.Addr)
+				tbl.OperatorName(), ch.Name, term.Name, v.Addr)
 		}
 		if v.Addr.IsUnspecified() {
 			return fmt.Errorf("table %q chain %q term %q: nd-target-address names no IPv6 address (got %v)",
-				tbl.Name, ch.Name, term.Name, v.Addr)
+				tbl.OperatorName(), ch.Name, term.Name, v.Addr)
 		}
 	}
 	return nil
@@ -423,25 +423,25 @@ func validateSetFieldMatch(tbl *Table, ch *Chain, term *Term, m MatchInSet, setT
 	case SetFieldSourceAddr, SetFieldDestAddr:
 		if setType != SetTypeIPv4 && setType != SetTypeIPv6 {
 			return fmt.Errorf("table %q chain %q term %q: match against %q expects an ipv4/ipv6 set, set type is %s",
-				tbl.Name, ch.Name, term.Name, m.SetName, setType)
+				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
 		}
 		return validateSetFamilyCompat(tbl, ch, term, m, setType)
 	case SetFieldSourcePort, SetFieldDestPort:
 		if setType != SetTypeInetService {
 			return fmt.Errorf("table %q chain %q term %q: match against %q expects an inet-service set, set type is %s",
-				tbl.Name, ch.Name, term.Name, m.SetName, setType)
+				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
 		}
 		return nil
 	case SetFieldInputIface, SetFieldOutputIface:
 		if setType != SetTypeIfname {
 			return fmt.Errorf("table %q chain %q term %q: match against %q expects an ifname set, set type is %s",
-				tbl.Name, ch.Name, term.Name, m.SetName, setType)
+				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
 		}
 		return nil
 	default:
 		// Open SetFieldType enum; reject any unrecognized field explicitly.
 		return fmt.Errorf("table %q chain %q term %q: match against %q uses unknown set field %d",
-			tbl.Name, ch.Name, term.Name, m.SetName, m.MatchField)
+			tbl.OperatorName(), ch.Name, term.Name, m.SetName, m.MatchField)
 	}
 }
 
@@ -465,18 +465,18 @@ func validateSetFamilyCompat(tbl *Table, ch *Chain, term *Term, m MatchInSet, se
 	case FamilyIP:
 		if setType == SetTypeIPv6 {
 			return fmt.Errorf("table %q chain %q term %q: match against %q (ipv6_addr set) is invalid in family ip (use family ip6 or inet)",
-				tbl.Name, ch.Name, term.Name, m.SetName)
+				tbl.OperatorName(), ch.Name, term.Name, m.SetName)
 		}
 		return nil
 	case FamilyIP6:
 		if setType == SetTypeIPv4 {
 			return fmt.Errorf("table %q chain %q term %q: match against %q (ipv4_addr set) is invalid in family ip6 (use family ip or inet)",
-				tbl.Name, ch.Name, term.Name, m.SetName)
+				tbl.OperatorName(), ch.Name, term.Name, m.SetName)
 		}
 		return nil
 	case familyUnknown, FamilyARP, FamilyBridge, FamilyNetdev:
 		return fmt.Errorf("table %q chain %q term %q: address match against %q is invalid in family %s (use ip, ip6, or inet)",
-			tbl.Name, ch.Name, term.Name, m.SetName, tbl.Family)
+			tbl.OperatorName(), ch.Name, term.Name, m.SetName, tbl.Family)
 	default:
 		panic("BUG: unknown validated firewall table family")
 	}
@@ -492,15 +492,15 @@ func validateSetFamilyCompat(tbl *Table, ch *Chain, term *Term, m MatchInSet, se
 func validateAddressList(tbl *Table, ch *Chain, term *Term, leaf string, prefixes []netip.Prefix) error {
 	setType, err := PrefixListSetType(prefixes)
 	if err != nil {
-		return fmt.Errorf("table %q chain %q term %q: %s: %w", tbl.Name, ch.Name, term.Name, leaf, err)
+		return fmt.Errorf("table %q chain %q term %q: %s: %w", tbl.OperatorName(), ch.Name, term.Name, leaf, err)
 	}
 	if tbl.Family == FamilyIP && setType == SetTypeIPv6 {
 		return fmt.Errorf("table %q chain %q term %q: %s %s is IPv6, and family ip carries IPv4 packets only; move the term to a table of family ip6 or inet",
-			tbl.Name, ch.Name, term.Name, leaf, DisplayPrefixList(prefixes))
+			tbl.OperatorName(), ch.Name, term.Name, leaf, DisplayPrefixList(prefixes))
 	}
 	if tbl.Family == FamilyIP6 && setType == SetTypeIPv4 {
 		return fmt.Errorf("table %q chain %q term %q: %s %s is IPv4, and family ip6 carries IPv6 packets only; move the term to a table of family ip or inet",
-			tbl.Name, ch.Name, term.Name, leaf, DisplayPrefixList(prefixes))
+			tbl.OperatorName(), ch.Name, term.Name, leaf, DisplayPrefixList(prefixes))
 	}
 	return nil
 }
@@ -513,11 +513,11 @@ func validateAddressList(tbl *Table, ch *Chain, term *Term, leaf string, prefixe
 func validateInterfaceName(tbl *Table, ch *Chain, term *Term, leaf, name string) error {
 	if name == "" {
 		return fmt.Errorf("table %q chain %q term %q: %s name must not be empty",
-			tbl.Name, ch.Name, term.Name, leaf)
+			tbl.OperatorName(), ch.Name, term.Name, leaf)
 	}
 	if len(name) > ifaceNameMaxLen {
 		return fmt.Errorf("table %q chain %q term %q: %s name %q exceeds %d-byte kernel limit",
-			tbl.Name, ch.Name, term.Name, leaf, name, ifaceNameMaxLen)
+			tbl.OperatorName(), ch.Name, term.Name, leaf, name, ifaceNameMaxLen)
 	}
 	return nil
 }
@@ -531,27 +531,27 @@ func validateAction(tbl *Table, ch *Chain, term *Term, a Action, chains map[stri
 	case Jump:
 		if !chains[v.Target] {
 			return fmt.Errorf("table %q chain %q term %q: jump target chain %q not defined in table",
-				tbl.Name, ch.Name, term.Name, v.Target)
+				tbl.OperatorName(), ch.Name, term.Name, v.Target)
 		}
 	case Goto:
 		if !chains[v.Target] {
 			return fmt.Errorf("table %q chain %q term %q: goto target chain %q not defined in table",
-				tbl.Name, ch.Name, term.Name, v.Target)
+				tbl.OperatorName(), ch.Name, term.Name, v.Target)
 		}
 	case FlowOffload:
 		if !flowtables[v.FlowtableName] {
 			return fmt.Errorf("table %q chain %q term %q: flow-offload references unknown flowtable %q",
-				tbl.Name, ch.Name, term.Name, v.FlowtableName)
+				tbl.OperatorName(), ch.Name, term.Name, v.FlowtableName)
 		}
 	case SetCtHelper:
 		if !tableHasCtHelper(tbl, v.Name) {
 			return fmt.Errorf("table %q chain %q term %q: assigns unknown ct helper %q",
-				tbl.Name, ch.Name, term.Name, v.Name)
+				tbl.OperatorName(), ch.Name, term.Name, v.Name)
 		}
 	case Counter:
 		if v.Name != "" {
 			return fmt.Errorf("table %q chain %q term %q: named counter %q not yet supported; omit the name for an anonymous counter",
-				tbl.Name, ch.Name, term.Name, v.Name)
+				tbl.OperatorName(), ch.Name, term.Name, v.Name)
 		}
 	case SetDSCP:
 		// dscp-set rewrites the DSCP field, which sits in the IPv4 TOS
@@ -566,12 +566,12 @@ func validateAction(tbl *Table, ch *Chain, term *Term, a Action, chains map[stri
 		// its own functional test, not a gap in the lowering.
 		if tbl.Family != FamilyIP && tbl.Family != FamilyInet {
 			return fmt.Errorf("table %q chain %q term %q: dscp-set is IPv4-only; move to a table with family ip or inet (got %s)",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 	case SetTCPMSS:
 		if tbl.Family != FamilyIP && tbl.Family != FamilyIP6 && tbl.Family != FamilyInet {
 			return fmt.Errorf("table %q chain %q term %q: tcp-mss-set requires family ip, ip6, or inet (got %s)",
-				tbl.Name, ch.Name, term.Name, tbl.Family)
+				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 	case ClampTCPMSSToPMTU:
 		return validateClampTCPMSSToPMTU(tbl, ch, term)
@@ -590,25 +590,25 @@ func validateAction(tbl *Table, ch *Chain, term *Term, a Action, chains map[stri
 func validateClampTCPMSSToPMTU(tbl *Table, ch *Chain, term *Term) error {
 	if tbl.Family != FamilyIP && tbl.Family != FamilyIP6 && tbl.Family != FamilyInet {
 		return fmt.Errorf("table %q chain %q term %q: tcp-mss-clamp-to-pmtu requires family ip, ip6, or inet (got %s)",
-			tbl.Name, ch.Name, term.Name, tbl.Family)
+			tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 	}
 	for _, other := range term.Actions {
 		if _, ok := other.(SetTCPMSS); ok {
 			return fmt.Errorf("table %q chain %q term %q: tcp-mss-set and tcp-mss-clamp-to-pmtu cannot be combined in one term; keep one of them",
-				tbl.Name, ch.Name, term.Name)
+				tbl.OperatorName(), ch.Name, term.Name)
 		}
 	}
 	if ch.IsBase {
 		if !routeMSSHook(ch.Hook) {
 			return fmt.Errorf("table %q chain %q term %q: tcp-mss-clamp-to-pmtu is not available at hook %s, because the kernel computes the route MSS only at forward, output or postrouting; move the term to a chain with hook forward or postrouting",
-				tbl.Name, ch.Name, term.Name, ch.Hook)
+				tbl.OperatorName(), ch.Name, term.Name, ch.Hook)
 		}
 		return nil
 	}
 	base, hook, found := baseChainReaching(tbl, ch.Name)
 	if found {
 		return fmt.Errorf("table %q chain %q term %q: tcp-mss-clamp-to-pmtu is not available at hook %s, which reaches this chain from base chain %q through jump or goto, because the kernel computes the route MSS only at forward, output or postrouting; move the term to a chain reached only from hook forward or postrouting",
-			tbl.Name, ch.Name, term.Name, hook, base)
+			tbl.OperatorName(), ch.Name, term.Name, hook, base)
 	}
 	return nil
 }
@@ -706,16 +706,16 @@ func validateCtHelpers(tbl *Table) error {
 	}
 	if tbl.Family != FamilyIP && tbl.Family != FamilyIP6 && tbl.Family != FamilyInet {
 		return fmt.Errorf("table %q: ct helper objects require family ip, ip6, or inet (got %s)",
-			tbl.Name, tbl.Family)
+			tbl.OperatorName(), tbl.Family)
 	}
 	seen := make(map[string]bool, len(tbl.CtHelpers))
 	for i := range tbl.CtHelpers {
 		h := &tbl.CtHelpers[i]
 		if err := h.Validate(); err != nil {
-			return fmt.Errorf("table %q: %w", tbl.Name, err)
+			return fmt.Errorf("table %q: %w", tbl.OperatorName(), err)
 		}
 		if seen[h.Name] {
-			return fmt.Errorf("table %q: ct helper %q declared twice", tbl.Name, h.Name)
+			return fmt.Errorf("table %q: ct helper %q declared twice", tbl.OperatorName(), h.Name)
 		}
 		seen[h.Name] = true
 	}

@@ -860,7 +860,7 @@ expect=stdout:contains="65537" is outside the accepted range
 expect=stdout:contains=1..65536
 
 cmd=foreground:seq=25:exec=ze config validate -:stdin=vpp-dynamic:exit=1
-expect=stdout:contains=ze_wan
+expect=stdout:contains=table "wan"
 expect=stdout:contains=named sets not supported by backend vpp
 expect=stdout:contains=non-base chains (jump/goto targets) not supported by backend vpp
 

@@ -100,6 +100,53 @@ func TestOperatorTableRefusedOnAReservedName(t *testing.T) {
 	}
 }
 
+// VALIDATES: a verify refusal names an operator table as the firewall config
+// writes it, whichever check refuses, and names a table a producer reserved by
+// its kernel name.
+// PREVENTS: a refusal naming `ze_lan`, a table the operator never wrote, and
+// one naming `test_reserved`, which neither the config nor the kernel holds.
+func TestVerifyRefusalNamesTheOperatorTable(t *testing.T) {
+	reserveForTest(t, "ze_test_reserved")
+
+	chain := func(term Term) []Chain {
+		return []Chain{{Name: "input", IsBase: true, Type: ChainFilter, Hook: HookInput, Policy: PolicyAccept, Terms: []Term{term}}}
+	}
+	accept := []Action{Accept{}}
+	longName := strings.Repeat("a", 253)
+	tests := []struct {
+		name  string
+		table Table
+		want  string
+	}{
+		{"name too long with the ze_ prefix", Table{Name: "ze_" + longName, Family: FamilyInet},
+			`firewall table "` + longName + `" has a name of 253 characters, and Ze can use at most 252`},
+		{"family", Table{Name: "ze_lan", Family: TableFamily(99)}, `table "lan"`},
+		{"match", Table{Name: "ze_lan", Family: FamilyARP, Chains: chain(Term{Name: "t", Matches: []Match{MatchProtocol{Protocol: "tcp"}}, Actions: accept})},
+			`table "lan" chain "input" term "t": protocol match reads the IP header`},
+		{"term", Table{Name: "ze_lan", Family: FamilyInet, Chains: chain(Term{Name: "t"})},
+			`table "lan" chain "input" term "t": at least one action required`},
+		{"action", Table{Name: "ze_lan", Family: FamilyInet, Chains: chain(Term{Name: "t", Actions: []Action{Jump{Target: "gone"}}})},
+			`table "lan" chain "input" term "t": jump target chain "gone"`},
+		{"add-to-group", Table{Name: "ze_lan", Family: FamilyInet, Chains: chain(Term{Name: "t", Actions: []Action{AddToGroup{}}})},
+			`table "lan" chain "input" term "t": add-to-group requires group name`},
+		{"operator name that starts with ze_", Table{Name: "ze_ze_lan", Family: FamilyInet, Chains: chain(Term{Name: "t"})},
+			`table "ze_lan" chain "input"`},
+		{"reserved", Table{Name: "ze_test_reserved", Family: FamilyInet, Chains: chain(Term{Name: "t"})},
+			`table "ze_test_reserved" chain "input"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateTables([]Table{tt.table})
+			if err == nil {
+				t.Fatal("expected a refusal, got nil")
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error %q does not contain %q", err, tt.want)
+			}
+		})
+	}
+}
+
 // VALIDATES: AC-15 -- the conntrack-helper tables, which this package
 // registers itself, are reserved, so an operator table cannot take them.
 func TestConntrackHelperTablesAreReserved(t *testing.T) {

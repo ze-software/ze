@@ -956,13 +956,36 @@ type Table struct {
 
 // Validate checks that the table has a valid name and family.
 func (t Table) Validate() error {
+	if len(t.Name) > maxNameLen {
+		return refuseLongTableName(t)
+	}
+	// The config parser has judged the characters of a configured name, so only
+	// a table Ze built itself can be refused here, under its kernel name.
 	if err := ValidateName(t.Name); err != nil {
 		return fmt.Errorf("firewall: table: %w", err)
 	}
 	if !t.Family.Valid() {
-		return fmt.Errorf("firewall: table %q: invalid family %d", t.Name, t.Family)
+		return fmt.Errorf("firewall: table %q: invalid family %d", t.OperatorName(), t.Family)
 	}
 	return nil
+}
+
+// refuseLongTableName refuses a table whose kernel name is longer than the
+// kernel takes. The schema and the parser allow a configured name of maxNameLen
+// characters, and the ze_ prefix comes on top of it, so the message counts the
+// name as the operator wrote it. The caller MUST have found t.Name longer than
+// maxNameLen.
+func refuseLongTableName(t Table) error {
+	var tb textbuf.Buffer
+	name := t.OperatorName()
+	nameMax := maxNameLen - (len(t.Name) - len(name))
+	return opererr.New(
+		tb.Str("firewall table ").Quoted(name).Str(" has a name of ").Int(int64(len(name))).
+			Str(" characters, and Ze can use at most ").Int(int64(nameMax)).String(),
+		tb.Reset().Str("Ze adds ").Str(tableNamePrefix).Str(" in front of the name in the kernel, which takes at most ").
+			Int(maxNameLen).Str(" characters").String(),
+		tb.Reset().Str("rename firewall table ").Str(name).Str(" to ").Str(name[:nameMax]).String(),
+	)
 }
 
 // Chain represents an nftables chain within a table.

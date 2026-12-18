@@ -46,7 +46,7 @@ func isNftNATFamily(family TableFamily) bool {
 // Linux v7.3 registers type nat only for IPv4, IPv6 and inet at the four
 // NAT hooks. nft_chain_nat_validate refuses "hook->priority <= NF_IP_PRI_CONNTRACK".
 func validateNftNATBaseChain(tbl *Table, ch *Chain) error {
-	table := strings.TrimPrefix(tbl.Name, tableNamePrefix)
+	table := tbl.OperatorName()
 	location := fmt.Sprintf("Firewall table %q chain %q", table, ch.Name)
 	editChain := fmt.Sprintf("edit firewall table %s chain %s", table, ch.Name)
 	if !isNftNATFamily(tbl.Family) {
@@ -82,7 +82,7 @@ func validateNftNATAction(tbl *Table, ch *Chain, term *Term, action Action) erro
 }
 
 func validateNftNATPlacement(tbl *Table, ch *Chain, term *Term, action string, target netip.Addr, hooks nftNATHooks) error {
-	table := strings.TrimPrefix(tbl.Name, tableNamePrefix)
+	table := tbl.OperatorName()
 	problem := fmt.Sprintf("Firewall table %q chain %q term %q cannot use %s", table, ch.Name, term.Name, action)
 	editTerm := fmt.Sprintf("edit firewall table %s chain %s term %s", table, ch.Name, term.Name)
 	if !isNftNATFamily(tbl.Family) {

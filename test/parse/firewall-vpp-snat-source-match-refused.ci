@@ -120,12 +120,12 @@ EOF_KERN_OK
 
 cmd=foreground:seq=1:exec=ze config validate -:stdin=vpp-snat-src
 expect=exit:code=1
-expect=stdout:contains=table "ze_nat" chain "postrouting" term "lan-snat"
+expect=stdout:contains=table "nat" chain "postrouting" term "lan-snat"
 expect=stdout:contains=VPP NAT44 applies to the whole inside interface
 
 cmd=foreground:seq=2:exec=ze config validate -:stdin=vpp-masq-src
 expect=exit:code=1
-expect=stdout:contains=table "ze_nat" chain "postrouting" term "lan-masq"
+expect=stdout:contains=table "nat" chain "postrouting" term "lan-masq"
 expect=stdout:contains=VPP NAT44 applies to the whole inside interface
 
 cmd=foreground:seq=3:exec=ze config validate -:stdin=vpp-snat-ok

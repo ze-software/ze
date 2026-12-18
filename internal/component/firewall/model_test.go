@@ -315,6 +315,16 @@ func TestTableValidation(t *testing.T) {
 			Table{Name: "wan", Family: TableFamily(0)},
 			true,
 		},
+		{
+			"longest name with the ze_ prefix",
+			Table{Name: "ze_" + repeatByte('a', 252), Family: FamilyInet},
+			false,
+		},
+		{
+			"name one character too long with the ze_ prefix",
+			Table{Name: "ze_" + repeatByte('a', 253), Family: FamilyInet},
+			true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -784,7 +784,7 @@ func TestValidateClampToPMTUHook(t *testing.T) {
 		{"output accepts", FamilyIP, []Chain{base("out", HookOutput, clamp)}, nil},
 		{"postrouting accepts", FamilyIP6, []Chain{base("post", HookPostrouting, clamp)}, nil},
 		{"prerouting refuses", FamilyInet, []Chain{base("pre", HookPrerouting, clamp)},
-			[]string{`table "ze_wan"`, `chain "pre"`, `term "clamp"`, "hook prerouting", "move the term to a chain with hook forward or postrouting"}},
+			[]string{`table "wan"`, `chain "pre"`, `term "clamp"`, "hook prerouting", "move the term to a chain with hook forward or postrouting"}},
 		{"input refuses", FamilyInet, []Chain{base("in", HookInput, clamp)},
 			[]string{`chain "in"`, "hook input"}},
 		{"ingress refuses", FamilyInet, []Chain{base("ing", HookIngress, clamp)},

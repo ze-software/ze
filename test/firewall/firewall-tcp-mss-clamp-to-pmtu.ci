@@ -45,7 +45,7 @@ EOF_REFUSED
 
 cmd=foreground:seq=1:exec=ze config validate -:stdin=refused
 expect=exit:code=1
-expect=stdout:contains=table "ze_mss_pre" chain "mss" term "clamp": tcp-mss-clamp-to-pmtu is not available at hook prerouting
+expect=stdout:contains=table "mss_pre" chain "mss" term "clamp": tcp-mss-clamp-to-pmtu is not available at hook prerouting
 expect=stdout:contains=base chain "prerouting"
 expect=stdout:contains=move the term to a chain reached only from hook forward or postrouting
 

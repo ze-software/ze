@@ -43,6 +43,11 @@ func Verify(desired []firewall.Table) error {
 	var errs []error
 	for i := range desired {
 		if err := verifyTable(&desired[i]); err != nil {
+			// The operator configured no table of a reserved name, so the
+			// refusal also names the configuration the table comes from.
+			if control, reserved := firewall.TableControlOf(desired[i].Name); reserved {
+				err = fmt.Errorf("the rules of table %q follow %s: %w", desired[i].Name, control.Decides, err)
+			}
 			errs = append(errs, err)
 		}
 	}
@@ -52,13 +57,13 @@ func Verify(desired []firewall.Table) error {
 func verifyTable(tbl *firewall.Table) error {
 	var errs []error
 	if len(tbl.Sets) > 0 {
-		errs = append(errs, fmt.Errorf("table %q: named sets not supported by backend vpp (VPP ACL plugin has no set equivalent)", tbl.Name))
+		errs = append(errs, fmt.Errorf("table %q: named sets not supported by backend vpp (VPP ACL plugin has no set equivalent)", tbl.OperatorName()))
 	}
 	if len(tbl.Flowtables) > 0 {
-		errs = append(errs, fmt.Errorf("table %q: flowtables not supported by backend vpp", tbl.Name))
+		errs = append(errs, fmt.Errorf("table %q: flowtables not supported by backend vpp", tbl.OperatorName()))
 	}
 	if len(tbl.CtHelpers) > 0 {
-		errs = append(errs, fmt.Errorf("table %q: conntrack helpers (system conntrack module) not supported by backend vpp (VPP has no conntrack helper or ALG); remove system conntrack module, or use firewall backend kernel", tbl.Name))
+		errs = append(errs, fmt.Errorf("table %q: conntrack helpers (system conntrack module) not supported by backend vpp (VPP has no conntrack helper or ALG); remove system conntrack module, or use firewall backend kernel", tbl.OperatorName()))
 	}
 	for i := range tbl.Chains {
 		if err := verifyChain(tbl, &tbl.Chains[i]); err != nil {
@@ -72,11 +77,11 @@ func verifyChain(tbl *firewall.Table, ch *firewall.Chain) error {
 	tag := aclTag(tbl.Name, ch.Name)
 	if len(tag) > aclTagMaxLen {
 		return fmt.Errorf("table %q chain %q: ACL tag %q exceeds VPP's %d-byte limit; shorten table or chain name",
-			tbl.Name, ch.Name, tag, aclTagMaxLen)
+			tbl.OperatorName(), ch.Name, tag, aclTagMaxLen)
 	}
 	if !ch.IsBase {
 		return fmt.Errorf("table %q chain %q: non-base chains (jump/goto targets) not supported by backend vpp (VPP ACL is flat rules, no chain traversal)",
-			tbl.Name, ch.Name)
+			tbl.OperatorName(), ch.Name)
 	}
 	if ch.Type == firewall.ChainNAT {
 		return verifyNATChain(tbl, ch)
@@ -107,10 +112,10 @@ func verifyNATChain(tbl *firewall.Table, ch *firewall.Chain) error {
 		tag := natTag(tbl.Name, ch.Name, term.Name)
 		if len(tag) > aclTagMaxLen {
 			errs = append(errs, fmt.Errorf("table %q chain %q term %q: NAT tag %q exceeds VPP's %d-byte limit; shorten names",
-				tbl.Name, ch.Name, term.Name, tag, aclTagMaxLen))
+				tbl.OperatorName(), ch.Name, term.Name, tag, aclTagMaxLen))
 			continue
 		}
-		prefix := fmt.Sprintf("table %q chain %q term %q", tbl.Name, ch.Name, term.Name)
+		prefix := termLocation(tbl, ch, term)
 		if err := verifyNATTerm(prefix, term); err != nil {
 			errs = append(errs, err)
 		}
@@ -229,7 +234,7 @@ func verifyNATAddrFamily(prefix, action string, addrs ...netip.Addr) error {
 }
 
 func verifyTerm(tbl *firewall.Table, ch *firewall.Chain, term *firewall.Term) error {
-	prefix := fmt.Sprintf("table %q chain %q term %q", tbl.Name, ch.Name, term.Name)
+	prefix := termLocation(tbl, ch, term)
 	var errs []error
 	for _, m := range term.Matches {
 		if err := verifyMatch(prefix, m); err != nil {
@@ -432,6 +437,13 @@ func verifyConnState(prefix string, m firewall.MatchConnState) error {
 		return fmt.Errorf("%s: connection state match with empty state mask", prefix)
 	}
 	return nil
+}
+
+// termLocation names a term in a refusal an operator reads.
+func termLocation(tbl *firewall.Table, ch *firewall.Chain, term *firewall.Term) string {
+	var tb textbuf.Buffer
+	return tb.Str("table ").Quoted(tbl.OperatorName()).Str(" chain ").Quoted(ch.Name).
+		Str(" term ").Quoted(term.Name).String()
 }
 
 // aclTag builds the VPP ACL tag from table and chain names. VPP ACL

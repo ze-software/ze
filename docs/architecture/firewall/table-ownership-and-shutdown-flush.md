@@ -327,6 +327,24 @@ Two checks read the reservation:
 | Registry | `RegisterTables` | A table name another owner reserved, before the registry changes, naming both owners; the reserving owner keeps its tables |
 | Operator config | `refuseReservedTableNames`, from `parseAndVerifyFirewallSections` and the configure path | An operator table whose kernel name any owner reserved, in any family, whether or not that owner is active, naming the table, its kernel name and the owner |
 
+The reservation also decides the name a verify refusal prints
+(`Table.OperatorName`), in the shared checks and in the VPP verifier alike. A
+table of the firewall config is named as the operator wrote it (`lan-arp`,
+never `ze_lan-arp`). A reserved table keeps its kernel name (`ze_copp`),
+because the operator configured no table of that name. The VPP verifier puts
+what decides the table's rules in front of such a refusal, from the
+reservation's `Decides`: `the rules of table "ze_copp" follow the
+control-plane-protection section of the configuration: ...`. A failure the
+backend meets while it programs a table keeps the kernel name.
+
+A configured name has at most 252 characters, because the kernel takes 255 and
+`ze_` is added. The schema accepts up to 255, so verification refuses the rest,
+with the configured name, its length and a `rename` command.
+<!-- source: internal/component/firewall/reservation.go -- Table.OperatorName -->
+<!-- source: internal/component/firewall/model.go -- Table.Validate, refuseLongTableName -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, termLocation -->
+<!-- test: internal/component/firewall/reservation_test.go TestVerifyRefusalNamesTheOperatorTable -->
+
 A name nobody reserved stays shareable: `firewall-irr`
 registers sets into an operator table's name, and `ApplyAll` merges them as
 before. A second owner reserving a held name panics at init, because it is a
