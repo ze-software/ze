@@ -367,7 +367,7 @@ func TestPolicyFinalFlowSpecOnlyRestorationWithoutReceiveStore(t *testing.T) {
 		setting.ExportPolicy = mustPolicy(t, nil, routepolicy.FinalAccept)
 		for _, binding := range []struct{ name, receive string }{
 			{"bgp-rib", "update state refresh"},
-			{"bgp-rs", "update-received state open-received refresh"},
+			{"bgp-rs", "update-received state open-received"},
 		} {
 			addTestPeerBusGrant(setting, testPeerEndpointGrant{
 				Name:    binding.name,

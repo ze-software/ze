@@ -128,7 +128,7 @@ func flowForwardLiveRouter(t *testing.T, mode string) []*lowLivePeer {
 		}
 		for _, binding := range []struct{ name, receive string }{
 			{"bgp-rib", "update state refresh"},
-			{"bgp-rs", "update-received state open-received refresh"},
+			{"bgp-rs", "update-received state open-received"},
 			{"bgp-adj-rib-in", "update-received state"},
 		} {
 			// Source leases use the operator's explicit bus grant to this process.

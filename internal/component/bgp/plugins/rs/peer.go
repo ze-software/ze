@@ -85,7 +85,7 @@ type PeerState struct {
 	replayDone chan struct{}
 
 	ReplayGen    uint64                 // Incremented on each handleStateUp, guards stale goroutines
-	Capabilities map[string]bool        // Negotiated capabilities (e.g., "route-refresh": true)
+	Capabilities map[string]bool        // Capabilities of the peer's OPEN, by name (e.g., "multiprotocol": true)
 	Families     map[family.Family]bool // Supported AFI/SAFI
 
 	// ForwardFrom is the peer-up CUT: the newest reactor MessageID this plugin
@@ -143,14 +143,6 @@ func (p *PeerState) nonRSClient() bool {
 		return true
 	}
 	return p.Up
-}
-
-// hasCapability returns true if peer supports the given capability.
-func (p *PeerState) hasCapability(cap string) bool {
-	if p.Capabilities == nil {
-		return false
-	}
-	return p.Capabilities[cap]
 }
 
 // SupportsFamily returns true if peer supports the given AFI/SAFI.

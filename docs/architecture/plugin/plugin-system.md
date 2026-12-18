@@ -916,8 +916,8 @@ down.
 Peer dissemination has a separate configured-owner lookup. The RIB declares
 `bgp-selected-output` as an ordinary role. RS and RR declare and claim that
 same token. Each supplies the grant sets its own implementation needs: RIB
-needs destination state, received refresh and sent UPDATEs; RS needs state,
-received OPEN and received refresh; RR needs state and received OPEN. All three require update
+needs destination state, received refresh and sent UPDATEs; RS and RR need state
+and received OPEN. All three require update
 send permission and received UPDATEs plus state on a source of that same
 configured process. Destination OPEN is what RS/RR use to capture replay
 families. Config-verification and the final selected writer consume these

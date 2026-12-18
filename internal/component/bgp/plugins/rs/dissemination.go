@@ -1,5 +1,5 @@
 // Design: docs/architecture/rib-transition.md -- explicit role ownership.
-// Related: server.go -- subscriptions; server_handlers.go -- destination OPEN and refresh.
+// Related: server.go -- subscriptions; server_handlers.go -- destination OPEN.
 package rs
 
 import "github.com/ze-software/ze/pkg/plugin/rpc"
@@ -11,8 +11,8 @@ func disseminationDecls() []rpc.DisseminationDecl {
 		Namespace: "bgp", Role: disseminationRole,
 		SourceReceive: []string{"update-received", eventState},
 		// OPEN supplies the destination ASN and families used by replay and
-		// forwarding; refresh requests read that same authorized state.
-		DestinationReceive: []string{eventState, "open-received", "refresh-received"},
+		// forwarding.
+		DestinationReceive: []string{eventState, "open-received"},
 		DestinationSend:    []string{"update"},
 	}}
 }

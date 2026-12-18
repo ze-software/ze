@@ -1,0 +1,117 @@
+# QUESTION: When a route server client asks Ze for its routes, does Ze answer
+# from what it relayed to that client, and ask no other client for anything?
+# A unit test cannot decide it: bgp-rs relays the route, bgp-rib records what
+# was sent and answers the refresh, and which of them acts on the request
+# depends on the roles the plugin server resolves from the configuration.
+#
+# RFC 2918 Section 4: "Otherwise, the BGP speaker shall re-advertise to that
+# peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its
+# outbound route filtering policy."
+#
+# VALIDATES: client B announces 10.1.0.0/24 and Ze relays it to client A. A
+# sends a normal ROUTE-REFRESH. Ze sends A a BoRR, B's route again, and an EoRR.
+# It sends B no ROUTE-REFRESH, before or after the answer.
+# PREVENTS: a refresh answered by its two markers alone, which makes the client
+# purge every route it holds from Ze, and a refresh of one client turned into a
+# request to every other one.
+
+option=timeout:value=60s
+
+stdin=clienta:terminator=EOF_A
+option=tcp_connections:value=1
+option=timeout:value=50s
+option=linger:value=true
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+# B's route, relayed unchanged (RFC 7947 Section 2.2.2.1).
+expect=bgp:conn=1:seq=1:announced=180A0100
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=4:announced=180A0100
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+action=rewrite:conn=1:seq=5:source=marker.txt:dest=stage-answered
+EOF_A
+
+stdin=clientb:terminator=EOF_B
+option=tcp_connections:value=1
+option=timeout:value=50s
+option=linger:value=true
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.2
+# Behind a fence route, 10.1.0.0/24: AS_PATH [65002], NEXT_HOP 192.0.2.2.
+expect=bgp:conn=1:seq=1:contains=18C00002
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C0000202180A0100
+expect=bgp:conn=1:seq=3:contains=18C63364
+reject=bgp:conn=1:pattern=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+EOF_B
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+has show bgp peer 127.0.0.1 | json => "state":"established"
+has show bgp peer 127.0.0.2 | json => "state":"established"
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 192.0.2.0/24
+await-file stage-answered
+# A second fence to B closes the stretch in which B must be asked for nothing.
+route 127.0.0.2 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+has show bgp peer 127.0.0.2 | json => "updates-sent":3
+say RS-REFRESH: the relayed route was sent again
+EOF_SCRIPT
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rs {
+		internal bgp-rs;
+	}
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4
+	peer clienta {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			rs-client true;
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer clientb {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			rs-client true;
+			asn { local 65000; remote 65002; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=clienta
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=clientb
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=RS-REFRESH: the relayed route was sent again
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

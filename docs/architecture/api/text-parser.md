@@ -2,7 +2,7 @@
 
 The route-server text parser lives in `internal/component/bgp/plugins/rs/server_text.go`.
 It consumes text-format BGP events for route-server forwarding. Tokenization is shared through `internal/component/bgp/textparse`.
-<!-- source: internal/component/bgp/plugins/rs/server_text.go -- quickParseTextEvent, parseTextNLRIOps, parseTextOpen, parseTextState, parseTextRefresh -->
+<!-- source: internal/component/bgp/plugins/rs/server_text.go -- quickParseTextEvent, parseTextNLRIOps, parseTextOpen, parseTextState -->
 <!-- source: internal/component/bgp/textparse/scanner.go -- Scanner, NewScanner, Next, Peek, Done -->
 
 ## Current Parser
@@ -13,7 +13,7 @@ It consumes text-format BGP events for route-server forwarding. Tokenization is 
 <!-- source: internal/component/bgp/textparse/scanner.go -- Scanner, Next, Peek, Done -->
 
 The scanner does not build a token slice. Parser allocations now come from result data structures, such as UPDATE operation maps, NLRI token collection, normalized NLRI strings, OPEN capability slices, and the small `strings.SplitN` result used when decoding refresh families.
-<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextNLRIOps, buildNLRIEntries, parseTextOpen, parseTextRefresh -->
+<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextNLRIOps, buildNLRIEntries, parseTextOpen -->
 
 ### Two-Phase Parsing
 
@@ -23,8 +23,8 @@ The parser uses a two-phase design so UPDATE forwarding can route by peer and me
 |-------|----------|---------|------------------|
 | Quick parse | `quickParseTextEvent` | Extract event type, msgID, peer address, and raw payload | Scanner over the input; no token slice |
 | Family scan | `parseTextUpdateFamilies` | Discover registered UPDATE families when only family routing is needed | Result map only |
-| Full parse | `parseTextOpen`, `parseTextState`, `parseTextRefresh`, `parseTextNLRIOps` | Type-specific field extraction | Only the returned event, map, slices, or normalized strings |
-<!-- source: internal/component/bgp/plugins/rs/server_text.go -- quickParseTextEvent, parseTextUpdateFamilies, parseTextNLRIOps, parseTextOpen, parseTextState, parseTextRefresh -->
+| Full parse | `parseTextOpen`, `parseTextState`, `parseTextNLRIOps` | Type-specific field extraction | Only the returned event, map, slices, or normalized strings |
+<!-- source: internal/component/bgp/plugins/rs/server_text.go -- quickParseTextEvent, parseTextUpdateFamilies, parseTextNLRIOps, parseTextOpen, parseTextState -->
 
 UPDATE messages are the hot path. Quick parse extracts just enough to route the text to the per-peer worker. Full NLRI parsing is deferred to the worker goroutine.
 <!-- source: internal/component/bgp/plugins/rs/server.go -- dispatchText -->
@@ -38,7 +38,6 @@ UPDATE messages are the hot path. Quick parse extracts just enough to route the 
 2. Routes by event type:
    - `update`: stores raw text in forward context and dispatches to the per-peer worker.
    - `state`: full parse with `parseTextState()`, then inline handling.
-   - `refresh`, `borr`, `eorr`: full parse with `parseTextRefresh()`, then inline handling.
    - `open`: full parse with `parseTextOpen()`, then inline handling.
 
 UPDATE is the only type with deferred body parsing. The other parsed event types are infrequent and handled inline.
@@ -128,23 +127,13 @@ NLRI tokens are collected until `textparse.IsTopLevelKeyword` sees the next attr
 `parseTextState(text string) *Event` scans the uniform state line. `remote as <value>` sets `PeerASN`; `state <value>` sets the state string; `reason <value>` sets `Reason`, which names why a session went down, or is `attached` on an up a reload sent to a process it attached to a session already up; `initial-replay <receipt>` sets `InitialReplay`; `session-generation <n>` sets `SessionGeneration`, the original forward generation published by UP and named again by DOWN. It is independent of the immutable physical connection identifier.
 <!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextState -->
 
-### Refresh Parser: parseTextRefresh
-
-`parseTextRefresh(text string) *Event` reads the uniform message header, records the refresh subtype token (`refresh`, `borr`, or `eorr`), and scans for `family <afi>/<safi>`. The family string is split once on `/` and resolved through the family registry.
-<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextRefresh -->
-<!-- source: internal/core/family/family.go -- LookupAFI, LookupSAFI -->
-
-`borr` and `eorr` are parsed by the same function as `refresh`; route-server dispatch currently ignores refresh boundaries after parsing.
-<!-- source: internal/component/bgp/plugins/rs/server.go -- dispatchText -->
-<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextRefresh -->
-
 ### Error Handling
 
 Quick parse fails closed for malformed headers by returning specific errors for missing `peer`, address, `remote`, `as`, ASN value, dispatch token, or event type. A missing or non-numeric message ID returns event type, peer address, payload, and msgID 0 without treating the event as malformed.
 <!-- source: internal/component/bgp/plugins/rs/server_text.go -- errInvalidTextEventMissingPeerPrefix, errInvalidTextEventMissingEventType, quickParseTextEvent -->
 
 Full parsers are tolerant of partial bodies. Missing mandatory peer address returns nil. Missing optional values, unknown tokens, and unparsable numeric body fields are skipped, with one exception: a state line whose `initial-replay` or `session-generation` token has no value, or a value that is not a number, returns nil, because the receipt grants readiness and the generation bounds what a departure withdraws, and a wrong one must not be guessed.
-<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextOpen, parseTextState, parseTextRefresh, parseTextNLRIOps -->
+<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextOpen, parseTextState, parseTextNLRIOps -->
 
 ### String Operations Used
 
@@ -156,8 +145,7 @@ Full parsers are tolerant of partial bodies. Missing mandatory peer address retu
 | `buildNLRIEntries` | comma detection, `strings.SplitSeq`, `strings.TrimSpace`, `strings.Join` for normalized NLRI strings |
 | `parseTextOpen` | `strings.TrimRight`, `textparse.Scanner`, numeric parsing |
 | `parseTextState` | `strings.TrimRight`, `textparse.Scanner`, numeric parsing |
-| `parseTextRefresh` | `strings.TrimRight`, `textparse.Scanner`, `strings.SplitN` for family split |
-<!-- source: internal/component/bgp/plugins/rs/server_text.go -- quickParseTextEvent, parseTextUpdateFamilies, parseTextNLRIOps, buildNLRIEntries, parseTextOpen, parseTextState, parseTextRefresh -->
+<!-- source: internal/component/bgp/plugins/rs/server_text.go -- quickParseTextEvent, parseTextUpdateFamilies, parseTextNLRIOps, buildNLRIEntries, parseTextOpen, parseTextState -->
 <!-- source: internal/component/bgp/textparse/scanner.go -- Scanner -->
 
 
@@ -177,13 +165,13 @@ from the replay receipt.
 
 ### RS physical lifecycle fields
 
-RS state, OPEN and refresh readers preserve the original `peer-owner` and
+RS state and OPEN readers preserve the original `peer-owner` and
 `connection-id` independently of `destination-session` and `initial-replay`.
 Missing original identity refuses actor mutation. Peer removal with an owner
 and no physical connection is an owner-terminal event; a transport DOWN never
 uses that terminal path. UPDATE admission uses the complete reserved physical
 header parser and carries its owner and connection into the actual worker key.
-<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextState, parseTextOpen, parseTextRefresh -->
+<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextState, parseTextOpen -->
 
 
 ### RS current native route keys

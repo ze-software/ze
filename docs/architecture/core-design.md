@@ -4406,9 +4406,11 @@ first.
 
 A peer's compiled bus filter is swappable for one kind of change only: a
 RECEIVE-ONLY change that neither adds/removes a route-pushing send permission
-nor changes `bgp:open` delivery. The rule reads the compiled filter, never who
+nor adds `bgp:open` delivery. The rule reads the compiled filter, never who
 wrote it (whether on the peer's `bus` block or centrally in `bus { endpoint |
-participant }`). A change that alters route-pushing send permissions restarts,
+participant }`), with one exception: a peer's own `bus` block that takes
+`bgp:open` away restarts the session, where a central block that does the same
+swaps. A change that alters route-pushing send permissions restarts,
 because the endpoint can put routes into the session's initial routing update
 and `Peer.initialUpdateReporters` counts it (`MayPushRoutes`). A change that
 adds `bgp:open` delivery restarts, because only a new session produces an OPEN

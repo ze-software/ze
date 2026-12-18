@@ -1144,69 +1144,6 @@ func (rs *routeServer) handleOpen(event *Event) {
 	}
 }
 
-// handleRefresh processes route refresh requests.
-// Text format: "peer <addr> <dir> refresh <id> family <afi/safi>" parsed by parseTextRefresh.
-//
-// Collects eligible peers under the lock, then sends refresh commands after
-// releasing — updateRoute does an SDK RPC with a 10 s timeout, so holding
-// the lock during network I/O would block all state updates.
-func (rs *routeServer) handleRefresh(event *Event) {
-	original, err := newWorkerKey(event.PeerAddr, event.PeerOwner, event.ConnectionID)
-	if err != nil {
-		rs.warnLifecycle("refresh has no original physical actor", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "error", err)
-		return
-	}
-	fam := family.Family{AFI: event.AFI, SAFI: event.SAFI}
-	rs.mu.RLock()
-	if rs.peers[original].nonRSClient() {
-		rs.mu.RUnlock()
-		return
-	}
-	var targets []rpc.ForwardTarget
-	for key, peer := range rs.peers {
-		if key.owner == original.owner {
-			continue
-		}
-		if !peer.updateTarget() {
-			continue
-		}
-		if !peer.hasCapability("route-refresh") {
-			continue
-		}
-		if peer.Families != nil {
-			if !peer.SupportsFamily(fam) {
-				continue
-			}
-		}
-		target, targetErr := targetOf(key, peer)
-		if targetErr != nil {
-			rs.warnLifecycle("refresh target refused", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "error", targetErr)
-			continue
-		}
-		targets = append(targets, target)
-	}
-	rs.mu.RUnlock()
-	if len(targets) == 0 {
-		return
-	}
-	done := make(chan struct{})
-	ctx, admitted := rs.replays.begin(rs.downCtx, done)
-	if !admitted {
-		rs.replays.finish(done)
-		return
-	}
-	go rs.runCapturedRefresh(ctx, done, targets, fam)
-}
-
-func (rs *routeServer) runCapturedRefresh(ctx context.Context, done chan struct{}, targets []rpc.ForwardTarget, fam family.Family) {
-	defer rs.replays.finish(done)
-	for _, target := range targets {
-		if err := rs.peerDestinationAction(ctx, target, "refresh "+fam.String()); err != nil {
-			rs.logEngineCallFailure("captured refresh failed", err, "peer-owner", target.DestinationOwner)
-		}
-	}
-}
-
 // handleCommand processes command requests without declared pipe operations.
 func (rs *routeServer) handleCommand(command string) (string, any, error) {
 	return rs.handleCommandWithPipes(command, nil)

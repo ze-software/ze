@@ -157,8 +157,8 @@ func (rs *routeServer) settleRetainedEvents(ctx context.Context) (result error) 
 			}
 		}
 	}
-	// Every replay phase, superseded UP replay and refresh is admitted before
-	// launch. This join includes escaped store pages and their actual relays.
+	// Every replay phase and superseded UP replay is admitted before launch.
+	// This join includes escaped store pages and their actual relays.
 	if err := rs.settleReplays(ctx); err != nil {
 		return rs.settlementFailure(workerKey{}, err)
 	}

@@ -760,7 +760,7 @@ func lowLiveStart(t *testing.T, options lowLiveOptions, settings ...*PeerSetting
 	for _, s := range settings {
 		lowLiveAttachProcess(t, s, "bgp-rib", "update state refresh")
 		if !options.withoutRS {
-			lowLiveAttachProcess(t, s, "bgp-rs", "update-received state open-received refresh")
+			lowLiveAttachProcess(t, s, "bgp-rs", "update-received state open-received")
 		}
 		lowLiveAttachProcess(t, s, "bgp-adj-rib-in", "update-received state")
 		if err := r.AddPeer(s); err != nil {

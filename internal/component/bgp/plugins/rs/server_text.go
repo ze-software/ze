@@ -25,9 +25,9 @@ var (
 )
 
 // Event represents a parsed BGP event (from text format).
-// Fields are extracted by parseTextState, parseTextOpen, parseTextRefresh.
+// Fields are extracted by parseTextState and parseTextOpen.
 type Event struct {
-	Type             string // Event type: "update", "state", "open", "refresh"
+	Type             string // Event type: "update", "state", "open"
 	MsgID            uint64 // Message ID (for cache-forward)
 	PeerAddr         string // Peer address
 	PeerName         string // Configured peer name
@@ -43,9 +43,7 @@ type Event struct {
 	PeerOwner          uint64
 	ConnectionID       uint64
 	DestinationSession uint64
-	Open               *OpenInfo   // OPEN: decoded open data
-	AFI                family.AFI  // Refresh: AFI
-	SAFI               family.SAFI // Refresh: SAFI
+	Open               *OpenInfo // OPEN: decoded open data
 }
 
 // parseEventPhysicalFields validates all reserved lifecycle identity fields.
@@ -599,65 +597,6 @@ func parseTextState(text string) *Event {
 			} else {
 				event.SessionGeneration = generation
 			}
-		}
-	}
-
-	if !parseEventPhysicalFields(text, event) {
-		return nil
-	}
-	return event
-}
-
-// parseTextRefresh extracts refresh event data from text format.
-// Format: "peer <addr> remote as <n> <dir> refresh|borr|eorr <id> family <family>".
-func parseTextRefresh(text string) *Event {
-	s := textparse.NewScanner(strings.TrimRight(text, "\n"))
-
-	// peer <addr>
-	s.Next()
-	addr, ok := s.Next()
-	// refuse-by-default: guards routeServer.dispatchText -- nil refuses a truncated refresh event missing its peer address, so dispatchText never invokes handleRefresh
-	if !ok {
-		return nil
-	}
-
-	// remote as <n>
-	s.Next() // "remote"
-	s.Next() // "as"
-	s.Next() // ASN value
-
-	// <dir> <type> <id>
-	s.Next() // direction
-	refreshType, ok := s.Next()
-	// refuse-by-default: guards routeServer.dispatchText -- nil refuses a truncated refresh event missing its refresh type, so dispatchText never invokes handleRefresh
-	if !ok {
-		return nil
-	}
-	s.Next() // message ID
-
-	event := &Event{
-		Type:     refreshType,
-		PeerAddr: addr,
-	}
-
-	// Keyword loop for family
-	for !s.Done() {
-		tok, ok := s.Next()
-		if !ok {
-			break
-		}
-		if tok == tokenFamily {
-			if fam, ok := s.Next(); ok {
-				if parts := strings.SplitN(fam, "/", 2); len(parts) == 2 {
-					if afi, ok := family.LookupAFI(parts[0]); ok {
-						event.AFI = afi
-					}
-					if safi, ok := family.LookupSAFI(parts[1]); ok {
-						event.SAFI = safi
-					}
-				}
-			}
-			break
 		}
 	}
 

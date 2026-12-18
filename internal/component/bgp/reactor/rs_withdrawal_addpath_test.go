@@ -199,7 +199,7 @@ func addPathLiveRouter(t *testing.T, settings ...*PeerSettings) []*lowLivePeer {
 	for _, s := range settings {
 		for _, binding := range []struct{ name, receive string }{
 			{"bgp-rib", "update state refresh"},
-			{"bgp-rs", "update-received state open-received refresh"},
+			{"bgp-rs", "update-received state open-received"},
 			{"bgp-adj-rib-in", "update-received state"},
 		} {
 			lowLiveAttachProcess(t, s, binding.name, binding.receive)

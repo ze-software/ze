@@ -97,7 +97,7 @@ func lowLiveRouter(t *testing.T, settings ...*PeerSettings) []*lowLivePeer {
 		lowLiveAttachProcess(t, s, "bgp-rib", "update state refresh")
 		// This fixture runs the route server's forward and replay rails. Its
 		// complete explicit role takes precedence over ordinary RIB output.
-		lowLiveAttachProcess(t, s, "bgp-rs", "update-received state open-received refresh")
+		lowLiveAttachProcess(t, s, "bgp-rs", "update-received state open-received")
 		if needsRR {
 			lowLiveAttachProcess(t, s, "bgp-rr", "update-received state open-received")
 		}

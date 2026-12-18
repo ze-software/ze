@@ -3,9 +3,9 @@
 #       through bgp-rs as a down then an up, which a second peer sees on its
 #       wire.
 # Initial config: peer A (127.0.0.1, eBGP AS 65001, rs-client true, Route
-#                 Refresh negotiated) feeds bgp-rs `bgp:update` and `bgp:state`
-#                 (not `bgp:refresh`), and omits bgp-rs from `bus > receive >
-#                 from`: A is a route source for the route server and never a
+#                 Refresh negotiated) feeds bgp-rs `bgp:update`, `bgp:state` and
+#                 `bgp:open`, and omits bgp-rs from `bus > receive > from`: A
+#                 is a route source for the route server and never a
 #                 destination. bgp-rib and adj-rib-in hold `bus > receive >
 #                 from` on A so Route Refresh has an endpoint that may put
 #                 routes on the wire (validatePeerProcessCapsOnGraph), unchanged
@@ -13,9 +13,11 @@
 #                 uses the default compiled bus for bgp-rs, adj-rib-in and
 #                 bgp-rib. A announces 10.0.0.0/24, which bgp-rs forwards to B.
 # Live change:    A's peer rewrites the config and sends SIGHUP once Ze's
-#                 End-of-RIB arrived. The new config changes ONLY A's bgp-rs
-#                 feed, adding `/bus/endpoint/bgp-rs` to `bus > send > message
-#                 bgp:refresh > to`.
+#                 End-of-RIB arrived. The new config changes ONLY what bgp-rs
+#                 takes from A: its endpoint block admits `bgp:open` from B
+#                 alone, so bgp-rs stops receiving A's. Nothing else can change
+#                 here: bgp-rs cannot run without A's `bgp:update` and
+#                 `bgp:state`, and gaining `bgp:open` restarts the session.
 # Expected:       one TCP connection to A and one to B; Ze sends A one
 #                 ROUTE-REFRESH for ipv4/unicast and A re-sends; B's wire shows
 #                 10.0.0.0/24 announced, withdrawn (bgp-rs dropped A on the
@@ -28,8 +30,12 @@
 #            the downstream churn R-5 names.
 # PREVENTS: a bus feed change on a kept receive-only endpoint that resets A, one
 #           that swaps the feed without telling bgp-rs (B would see no withdraw
-#           and no re-announce), and an attached up that bgp-rs answers with a
-#           replay.
+#           and no re-announce), one that leaves bgp-rs without A's feed after
+#           the reload (B would see the withdraw and no re-announce), and an
+#           attached up that bgp-rs answers with a replay.
+#
+# The same change written in the peer's own bus block is the reactor unit test
+# TestChangedReceiveGrantIsDownThenUp.
 #
 # bgp-rib is not the forwarder: it forwards nothing from one peer to another
 # (its best changes go to the rib event bus, and its Adj-RIB-Out fills only from
@@ -134,13 +140,16 @@ bgp {
 				from [ /bus/endpoint/bgp-rib /bus/endpoint/adj-rib-in ];
 			}
 			send {
-				allow [ bgp:update bgp:state bgp:refresh ];
+				allow [ bgp:update bgp:state bgp:open bgp:refresh ];
 				to none;
 				message bgp:update {
 					to [ /bus/endpoint/bgp-rib /bus/endpoint/adj-rib-in /bus/endpoint/bgp-rs ];
 				}
 				message bgp:state {
 					to [ /bus/endpoint/bgp-rib /bus/endpoint/adj-rib-in /bus/endpoint/bgp-rs ];
+				}
+				message bgp:open {
+					to [ /bus/endpoint/bgp-rs ];
 				}
 				message bgp:refresh {
 					to [ /bus/endpoint/bgp-rib ];
@@ -179,11 +188,16 @@ bgp {
 }
 EOF_CONF
 
-# The second config: A's bgp-rs feed (adding bgp:refresh) is the ONLY difference.
+# The second config: the receive block of endpoint bgp-rs is the ONLY difference.
 tmpfs=config2.conf:terminator=EOF_CONF2
 bus {
 	endpoint bgp-rs {
 		internal bgp-rs;
+		receive {
+			message bgp:open {
+				from [ /bgp/peer/peerB ];
+			}
+		}
 	}
 	endpoint adj-rib-in {
 		internal bgp-adj-rib-in;
@@ -233,7 +247,7 @@ bgp {
 				from [ /bus/endpoint/bgp-rib /bus/endpoint/adj-rib-in ];
 			}
 			send {
-				allow [ bgp:update bgp:state bgp:refresh ];
+				allow [ bgp:update bgp:state bgp:open bgp:refresh ];
 				to none;
 				message bgp:update {
 					to [ /bus/endpoint/bgp-rib /bus/endpoint/adj-rib-in /bus/endpoint/bgp-rs ];
@@ -241,8 +255,11 @@ bgp {
 				message bgp:state {
 					to [ /bus/endpoint/bgp-rib /bus/endpoint/adj-rib-in /bus/endpoint/bgp-rs ];
 				}
+				message bgp:open {
+					to [ /bus/endpoint/bgp-rs ];
+				}
 				message bgp:refresh {
-					to [ /bus/endpoint/bgp-rib /bus/endpoint/bgp-rs ];
+					to [ /bus/endpoint/bgp-rib ];
 				}
 			}
 		}

@@ -517,7 +517,7 @@ func extendedRecoveryPeersWithGate(t *testing.T, alternate bool, handler func(fw
 		s.ExportPolicy = mustPolicy(t, nil, routepolicy.FinalAccept)
 		for _, binding := range []struct{ name, receive string }{
 			{"bgp-rib", "update state refresh"},
-			{"bgp-rs", "update state open-received refresh"},
+			{"bgp-rs", "update state open-received"},
 			{"bgp-adj-rib-in", "update-received state"},
 		} {
 			addTestPeerBusGrant(s, testPeerEndpointGrant{

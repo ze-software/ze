@@ -1,12 +1,11 @@
 // Design: docs/architecture/core-design.md — route server plugin
-// RFC: standards/rfc/short/rfc7313.md — BoRR/EoRR arrive on the "refresh" subscription as markers, not refresh requests
 // RFC: standards/rfc/short/rfc5492.md — capability advertisement in OPEN optional parameter type 2 (supersedes RFC 3392)
 // Detail: worker.go — per-source-peer worker pool with backpressure
 // Detail: peer.go — PeerState tracking (families, up/down)
 // Detail: server_text.go — text event parsing (Event, FamilyOperation, OpenInfo types)
 // Detail: server_withdrawal.go — withdrawal map management and NLRI walking
 // Detail: server_forward.go — forward target selection and batch accumulation
-// Detail: server_handlers.go — peer event handlers (state, open, refresh, command)
+// Detail: server_handlers.go — peer event handlers (state, open, command)
 
 package rs
 
@@ -101,15 +100,12 @@ const replayCatchUpBudget = 5 * time.Second
 
 // Event type constants matching ze-bgp message.type values.
 //
-// Note: The engine also sends "borr" (Beginning of Route Refresh, RFC 7313 subtype 1)
-// and "eorr" (End of Route Refresh, RFC 7313 subtype 2) as message.type values.
-// These are intentionally not handled — a forward-all route server does not need
-// to track refresh cycle boundaries. Only standard refresh is forwarded.
+// No ROUTE-REFRESH reaches this plugin (rsBusReceives). bgp-rib answers a
+// client's request from what Ze sent that client, so no other client is asked.
 const (
-	eventUpdate  = "update"
-	eventState   = "state"
-	eventOpen    = "open"
-	eventRefresh = "refresh"
+	eventUpdate = "update"
+	eventState  = "state"
+	eventOpen   = "open"
 
 	// Text format field tokens used in text event parsing.
 	tokenRemote  = "remote"
@@ -506,7 +502,7 @@ func RunRouteServer(conn net.Conn) int {
 	// Register structured event handler for DirectBridge delivery.
 	// UPDATE events carry RawMessage for zero-copy wire forwarding (hot path).
 	// State events use metadata fields (no text parsing).
-	// OPEN/refresh events continue via text OnEvent path (infrequent, complex decode).
+	// OPEN events are decoded from the same raw message (infrequent).
 	p.OnStructuredEvent(func(events []any) error {
 		for _, event := range events {
 			se, ok := event.(*rpc.StructuredEvent)
@@ -566,12 +562,6 @@ func RunRouteServer(conn net.Conn) int {
 	// UPDATEs to peers → onMessageSent fires → tries to deliver sent-event
 	// to RS via MuxConn → blocks on callMu → request handler blocks →
 	// forward worker blocks → workCh fills → OnEvent blocks → deadlock.
-	//
-	// The "refresh" subscription also delivers "borr" and "eorr" events (RFC 7313)
-	// because the engine maps all TypeROUTEREFRESH wire messages to the "refresh"
-	// subscription type. These subtypes are silently ignored by dispatchText().
-	// It is received-direction only: the requests Ze sends the other clients
-	// (runCapturedRefresh) must not come back as requests those clients made.
 	//
 	// OPEN subscription uses "direction received" to capture the remote peer's
 	// capabilities only. Without direction filtering, the engine also delivers
@@ -633,14 +623,8 @@ func (rs *routeServer) handleStructuredEvent(se *rpc.StructuredEvent) {
 				rs.handleOpen(ev)
 			}
 		}
-	case rpc.EventKindRefresh:
-		if msg, ok := se.RawMessage.(*bgptypes.RawMessage); ok {
-			if ev := parseStructuredRefresh(se, msg); ev != nil {
-				rs.handleRefresh(ev)
-			}
-		}
 	case rpc.EventKindUnspecified, rpc.EventKindNotification, rpc.EventKindKeepalive,
-		rpc.EventKindEOR, rpc.EventKindBoRR, rpc.EventKindEoRR,
+		rpc.EventKindRefresh, rpc.EventKindEOR, rpc.EventKindBoRR, rpc.EventKindEoRR,
 		rpc.EventKindSent, rpc.EventKindNegotiated, rpc.EventKindUpdateFiltered,
 		rpc.EventKindUpdatePrePolicyOut, rpc.EventKindCount:
 		// These events do not change route-server state.
@@ -840,12 +824,10 @@ func (rs *routeServer) resumeAllPaused() {
 // The full text is stored in forwardCtx for deferred family+NLRI parsing
 // by the worker goroutine, keeping OnEvent latency low.
 //
-// Non-UPDATE events (state, open, refresh) are handled inline since
+// Non-UPDATE events (state, open) are handled inline since
 // they are infrequent and need immediate state changes.
 //
-// Events with unrecognized types are silently ignored. This includes "borr" and "eorr"
-// (RFC 7313 enhanced route refresh markers) which the engine delivers under the "refresh"
-// subscription but encodes with distinct message.type values.
+// Events with unrecognized types are silently ignored.
 func (rs *routeServer) dispatchText(text string) {
 	// Guard against delivery after shutdown: the engine's deliveryLoop goroutine
 	// can call bridge callbacks concurrently with bgp-rs cleanup (workers.Stop()).
@@ -1004,10 +986,6 @@ func (rs *routeServer) dispatchText(text string) {
 		if event := parseTextState(payload); event != nil {
 			rs.handleState(event)
 		}
-	case eventRefresh:
-		if event := parseTextRefresh(payload); event != nil {
-			rs.handleRefresh(event)
-		}
 	case eventOpen:
 		if event := parseTextOpen(payload); event != nil {
 			rs.handleOpen(event)
@@ -1017,7 +995,7 @@ func (rs *routeServer) dispatchText(text string) {
 
 // dispatchStructured routes a structured UPDATE event from DirectBridge delivery.
 // Called from the OnStructuredEvent handler for UPDATE events only;
-// state, open, and refresh are handled inline in the handler's switch.
+// state and open are handled inline in the handler's switch.
 func (rs *routeServer) dispatchStructured(peerAddr string, msg *bgptypes.RawMessage) {
 	// Guard against delivery after shutdown: the engine's deliveryLoop goroutine
 	// can call bridge callbacks concurrently with bgp-rs cleanup (workers.Stop()).
@@ -1200,26 +1178,6 @@ func formatCapInfo(cap capability.Capability) []CapabilityInfo {
 		return []CapabilityInfo{{Code: code, Name: "graceful-restart"}}
 	}
 	return []CapabilityInfo{{Code: code, Name: textbuf.StrInt("unknown-", int64(code))}}
-}
-
-// parseStructuredRefresh converts a StructuredEvent ROUTEREFRESH to an rs Event.
-// Decodes raw ROUTEREFRESH wire bytes (4 bytes: AFI + subtype + SAFI).
-// RFC 7313: subtype 1 (BoRR) and 2 (EoRR) are markers, not refresh requests.
-func parseStructuredRefresh(se *rpc.StructuredEvent, msg *bgptypes.RawMessage) *Event {
-	if se.PeerAddress == "" || msg.RawBytes == nil || len(msg.RawBytes) < 4 {
-		return nil
-	}
-	subtype := msg.RawBytes[2]
-	if subtype != 0 {
-		return nil
-	}
-	return &Event{
-		Type:      eventRefresh,
-		PeerAddr:  se.PeerAddress,
-		PeerOwner: se.PeerOwner, ConnectionID: se.ConnectionID, DestinationSession: se.DestinationSession,
-		AFI:  family.AFI(uint16(msg.RawBytes[0])<<8 | uint16(msg.RawBytes[1])),
-		SAFI: family.SAFI(msg.RawBytes[3]),
-	}
 }
 
 // parseWorkerQueueSize extracts the worker-queue-size value from a BGP config JSON tree.

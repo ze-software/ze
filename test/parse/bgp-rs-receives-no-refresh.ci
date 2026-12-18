@@ -1,0 +1,71 @@
+# Test: the route server takes no ROUTE-REFRESH from the message bus.
+# QUESTION: does `ze config validate` (1) refuse a peer that sends bgp:refresh to
+# bgp-rs, and (2) accept a route server client that feeds bgp-rs everything it
+# needs and leaves bgp:refresh out? A unit test of the registration cannot decide
+# it: the answer comes from the compiled plugin's declaration, the bus validator
+# and the dissemination check together, on the config an operator writes.
+#
+# RFC 2918 Section 4: "Otherwise, the BGP speaker shall re-advertise to that peer
+# the Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its outbound
+# route filtering policy."
+# bgp-rib holds the Adj-RIB-Out and answers, so bgp-rs has no use for the message.
+#
+# VALIDATES: bgp-rs neither receives bgp:refresh nor needs it to serve a client.
+# PREVENTS: the request of one client reaching the route server, which would ask
+# every other client for its whole table; and a client refused for not feeding
+# bgp-rs a message that bgp-rs never reads.
+
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+# --- A peer that sends bgp:refresh to bgp-rs ---
+stdin=refresh-to-rs:terminator=EOF_REFUSED
+bus {
+	endpoint bgp-rs { internal bgp-rs; }
+	endpoint bgp-rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+}
+bgp {
+	router-id 192.0.2.254;
+	session { asn { local 65000; } }
+	peer edge1 {
+		connection { remote { ip 192.0.2.1; } local { ip auto; } }
+		session { asn { remote 65001; } rs-client true; }
+		bus {
+			send {
+				message bgp:refresh { to [ /bus/endpoint/bgp-rib /bus/endpoint/bgp-rs ]; }
+			}
+		}
+	}
+}
+EOF_REFUSED
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=refresh-to-rs
+expect=exit:code=1
+expect=stdout:contains=/bgp/peer/edge1 > bus > send > message bgp:refresh > to: no participant under "/bus/endpoint/bgp-rs" registered to receive "bgp:refresh"
+
+# --- The same client with bgp:refresh sent to bgp-rib alone ---
+stdin=refresh-to-rib:terminator=EOF_ACCEPTED
+bus {
+	endpoint bgp-rs { internal bgp-rs; }
+	endpoint bgp-rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+}
+bgp {
+	router-id 192.0.2.254;
+	session { asn { local 65000; } }
+	peer edge1 {
+		connection { remote { ip 192.0.2.1; } local { ip auto; } }
+		session { asn { remote 65001; } rs-client true; }
+		bus {
+			send {
+				message bgp:refresh { to [ /bus/endpoint/bgp-rib ]; }
+			}
+		}
+	}
+}
+EOF_ACCEPTED
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=refresh-to-rib
+expect=exit:code=0
+expect=stdout:contains=configuration valid

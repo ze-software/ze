@@ -125,7 +125,7 @@ func llgrDownLiveRouter(t *testing.T, restart uint16) ([]*lowLivePeer, *pluginse
 		for _, binding := range []struct{ name, receive string }{
 			{"bgp-gr", "open state eor"},
 			{"bgp-rib", "update state refresh"},
-			{"bgp-rs", "update-received state open-received refresh"},
+			{"bgp-rs", "update-received state open-received"},
 			{"bgp-adj-rib-in", "update-received state"},
 		} {
 			grant := testPeerEndpointGrant{

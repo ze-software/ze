@@ -362,7 +362,7 @@ func extendedRecoveryPeers(t *testing.T, extended, alternate bool, families ...c
 		s.ExportPolicy = mustPolicy(t, nil, routepolicy.FinalAccept)
 		for _, binding := range []struct{ name, receive string }{
 			{"bgp-rib", "update state refresh"},
-			{"bgp-rs", "update state open-received refresh"},
+			{"bgp-rs", "update state open-received"},
 			{"bgp-adj-rib-in", "update-received state"},
 		} {
 			// These are the fixture operator's actual explicit bus grants,

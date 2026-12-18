@@ -261,8 +261,12 @@ which ends the session.
 A receiver that names no direction receives both. A plugin that acts on a
 peer's request or on its markers declares `direction` `received`, because Ze's
 own messages would pass for the peer's: `bgp-rib` would purge the peer's routes
-on the EoRR Ze sent. `bgp-rib`, `bgp-rs` and `bgp-ls-export` declare it, and
-`bgp-bmp` declares both directions for Route Mirroring.
+on the EoRR Ze sent. `bgp-rib` and `bgp-ls-export` declare it, and `bgp-bmp`
+declares both directions for Route Mirroring. `bgp-rs` and `bgp-rr` receive no
+ROUTE-REFRESH: `bgp-rib` answers a client's request from what Ze sent that
+client, so Ze asks no other client for its routes.
+<!-- source: internal/component/bgp/plugins/rs/register.go -- rsBusReceives -->
+<!-- test: test/plugin/rs-refresh-resends-relayed-routes.ci -- client B is sent no ROUTE-REFRESH -->
 <!-- source: internal/component/bgp/reactor/session_write.go -- writeMessageHeld, rawControlWritten, publishControlSent -->
 <!-- source: internal/component/bgp/server/events.go -- onMessageSent -->
 <!-- test: internal/component/bgp/reactor/sent_refresh_event_test.go -- TestEveryRouteRefreshWrittenIsPublishedOnce, TestQueuedRefreshMarkersArePublishedWhenWritten -->

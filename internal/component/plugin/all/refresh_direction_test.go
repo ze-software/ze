@@ -35,14 +35,15 @@ func refreshDirections(reg *registry.Registration) ([]string, bool) {
 
 // VALIDATES: every compiled-in plugin that receives bgp:refresh names its
 // direction, and the plugins that act on a peer's request or markers (bgp-rib,
-// bgp-rs, bgp-ls-export) receive the peer's messages alone. BMP mirrors both.
+// bgp-ls-export) receive the peer's messages alone. BMP mirrors both. The route
+// server receives none: bgp-rib answers its clients (RFC 2918 Section 4).
 // PREVENTS: a plugin taking a ROUTE-REFRESH Ze sent for one the peer sent. The
-// RIB then purges the peer's routes on the EoRR of Ze's own answer.
+// RIB then purges the peer's routes on the EoRR of Ze's own answer. Also, a
+// route server that turns one client's request into a request to every other.
 func TestRefreshReceiversNameTheirDirection(t *testing.T) {
 	received := []string{events.DirectionReceived}
 	want := map[string][]string{
 		"bgp-rib":       received,
-		"bgp-rs":        received,
 		"bgp-ls-export": received,
 		"bgp-bmp":       {events.DirectionReceived, events.DirectionSent},
 	}
@@ -63,4 +64,6 @@ func TestRefreshReceiversNameTheirDirection(t *testing.T) {
 	for name, directions := range want {
 		require.Equal(t, directions, got[name], name)
 	}
+	require.NotNil(t, registry.Lookup("bgp-rs"), "bgp-rs is compiled in, so its absence below is a declaration")
+	require.NotContains(t, got, "bgp-rs", "the route server receives no bgp:refresh")
 }

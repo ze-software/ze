@@ -5,7 +5,7 @@ Current implementation coverage of the text format across message types, attribu
 Source of truth: text formatters in `internal/component/bgp/format/`, route-server parser functions in `internal/component/bgp/plugins/rs/server_text.go`, and text parser shared tokens in `internal/component/bgp/textparse/`.
 <!-- source: internal/component/bgp/format/text.go -- AppendOpen, AppendNotification, AppendKeepalive, AppendRouteRefresh -->
 <!-- source: internal/component/bgp/format/text_human.go -- appendStateChangeText, appendFilterResultText, appendAttributeText -->
-<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextNLRIOps, parseTextOpen, parseTextState, parseTextRefresh -->
+<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextNLRIOps, parseTextOpen, parseTextState -->
 <!-- source: internal/component/bgp/textparse/keywords.go -- keyword constants and aliases -->
 
 ## Message Type Coverage
@@ -21,13 +21,13 @@ Every formatter below writes the uniform header `peer <addr> remote as <asn>`. `
 | OPEN | `AppendOpen` | `parseTextOpen` | `TestFormatOpenWithDirection` |
 | NOTIFICATION | `AppendNotification` | not parsed by route server | `TestFormatNotificationWithDirection` |
 | KEEPALIVE | `AppendKeepalive` | not parsed by route server | `TestFormatKeepaliveWithDirection` |
-| REFRESH | `AppendRouteRefresh` | `parseTextRefresh` | not covered here |
-| BORR | `AppendRouteRefresh` | `parseTextRefresh` | not covered here |
-| EORR | `AppendRouteRefresh` | parsed, then ignored by route-server dispatch | not covered here |
+| REFRESH | `AppendRouteRefresh` | not parsed by route server | not covered here |
+| BORR | `AppendRouteRefresh` | not parsed by route server | not covered here |
+| EORR | `AppendRouteRefresh` | not parsed by route server | not covered here |
 | Negotiated | not formatted as parsed text | not parsed by route server | not covered here |
 <!-- source: internal/component/bgp/format/text.go -- AppendOpen, AppendNotification, AppendKeepalive, AppendRouteRefresh -->
 <!-- source: internal/component/bgp/format/text_human.go -- appendStateChangeText, appendFilterResultText -->
-<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextNLRIOps, parseTextOpen, parseTextState, parseTextRefresh -->
+<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextNLRIOps, parseTextOpen, parseTextState -->
 <!-- source: internal/component/bgp/format/text_test.go -- TestFormatStateChange, TestFormatMessageText, TestFormatOpenWithDirection, TestFormatKeepaliveWithDirection, TestFormatNotificationWithDirection -->
 <!-- source: internal/component/bgp/format/text_session_generation_test.go -- TestStateDownCarriesSessionGeneration -->
 <!-- source: internal/component/bgp/plugins/rs/server_text_session_generation_test.go -- TestParseTextStateSessionGeneration -->
@@ -99,4 +99,4 @@ The current bgp-rs text parser collects NLRI values as opaque strings for forwar
 | JSON raw | `appendRawFromResult` | not parsed by route server |
 | JSON full | `appendFullFromResult`, with a `route-meta` object: the ingress steps' decisions on a received event, the forward provenance on a sent one (`docs/architecture/meta/README.md`) | not parsed by route server |
 <!-- source: internal/component/bgp/format/text_update.go -- appendParsedFromResult, appendRawFromResult, appendFullFromResult -->
-<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextNLRIOps, parseTextOpen, parseTextState, parseTextRefresh -->
+<!-- source: internal/component/bgp/plugins/rs/server_text.go -- parseTextNLRIOps, parseTextOpen, parseTextState -->

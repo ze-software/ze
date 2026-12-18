@@ -197,7 +197,7 @@ func startProfileFlipLive(t *testing.T, opts profileFlipOpts) *profileFlipFixtur
 		r.SetListenerFactory(profileFlipListenerFactory{})
 		for _, s := range settings {
 			lowLiveAttachProcess(t, s, selectedFlipRIBProcess, selectedFlipRIBReceive)
-			lowLiveAttachProcess(t, s, "bgp-rs", "update-received state open-received refresh")
+			lowLiveAttachProcess(t, s, "bgp-rs", "update-received state open-received")
 			lowLiveAttachProcess(t, s, selectedFlipAdjRIBIn, selectedFlipAdjRIBReceive)
 			require.NoError(t, r.AddPeer(s))
 		}

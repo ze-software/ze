@@ -320,13 +320,13 @@ func TestHandleOpen_ZeBGPFormat(t *testing.T) {
 	if peer.ASN != 65001 {
 		t.Errorf("expected ASN 65001, got %d", peer.ASN)
 	}
-	if !peer.hasCapability("route-refresh") {
+	if !peer.Capabilities["route-refresh"] {
 		t.Error("missing route-refresh capability")
 	}
-	if !peer.hasCapability("multiprotocol") {
+	if !peer.Capabilities["multiprotocol"] {
 		t.Error("missing multiprotocol capability")
 	}
-	if !peer.hasCapability("asn4") {
+	if !peer.Capabilities["asn4"] {
 		t.Error("missing asn4 capability")
 	}
 	if !peer.SupportsFamily(family.IPv4Unicast) {
@@ -335,32 +335,6 @@ func TestHandleOpen_ZeBGPFormat(t *testing.T) {
 	if !peer.SupportsFamily(family.IPv6Unicast) {
 		t.Error("missing ipv6/unicast family")
 	}
-}
-
-// TestHandleRefresh_ZeBGPFormat verifies refresh processing from text event format.
-//
-// VALIDATES: Refresh event extracts family from text format, forwards to capable peers (AC-6).
-// PREVENTS: Missing family extraction from text refresh event.
-func TestHandleRefresh_ZeBGPFormat(t *testing.T) {
-	rs := newTestRouteServer(t)
-
-	rs.mu.Lock()
-	rs.peers[rsFixtureKey("10.0.0.1", 1, 101)] = &PeerState{
-		Address: "10.0.0.1", DestinationSession: 201, SessionGeneration: 3,
-		Up:           true,
-		RSClient:     true,
-		Capabilities: map[string]bool{"route-refresh": true},
-	}
-	rs.peers[rsFixtureKey("10.0.0.2", 2, 102)] = &PeerState{
-		Address: "10.0.0.2", DestinationSession: 202, SessionGeneration: 3,
-		Up:           true,
-		RSClient:     true,
-		Capabilities: map[string]bool{"route-refresh": true},
-	}
-	rs.mu.Unlock()
-
-	// handleRefresh calls updateRoute which sends via SDK RPC (fails silently on closed conn).
-	rs.dispatchText("peer 10.0.0.1 remote as 65001 received refresh 0 peer-owner 1 connection-id 101 family ipv4/unicast")
 }
 
 // --- Family/capability filtering tests ---
@@ -406,40 +380,6 @@ func TestFilterUpdateByFamily(t *testing.T) {
 	if _, ok := peerWd[wk6]; !ok {
 		t.Fatal("missing withdrawal entry for 2001:db8::/32")
 	}
-}
-
-// TestFilterRefreshByCapability verifies refresh only sent to capable peers.
-//
-// VALIDATES: Refresh only forwarded to peers with route-refresh capability (AC-6).
-// PREVENTS: Sending refresh to peers that don't support it.
-func TestFilterRefreshByCapability(t *testing.T) {
-	rs := newTestRouteServer(t)
-
-	rs.mu.Lock()
-	rs.peers[rsFixtureKey("10.0.0.1", 1, 101)] = &PeerState{
-		Address: "10.0.0.1", DestinationSession: 201, SessionGeneration: 3,
-		Up:           true,
-		RSClient:     true,
-		Capabilities: map[string]bool{"route-refresh": true},
-		Families:     map[family.Family]bool{family.IPv4Unicast: true},
-	}
-	rs.peers[rsFixtureKey("10.0.0.2", 2, 102)] = &PeerState{
-		Address: "10.0.0.2", DestinationSession: 202, SessionGeneration: 3,
-		Up:       true,
-		RSClient: true,
-		Families: map[family.Family]bool{family.IPv4Unicast: true},
-	}
-	rs.peers[rsFixtureKey("10.0.0.3", 3, 103)] = &PeerState{
-		Address: "10.0.0.3", DestinationSession: 203, SessionGeneration: 3,
-		Up:           true,
-		RSClient:     true,
-		Capabilities: map[string]bool{"route-refresh": true},
-		Families:     map[family.Family]bool{family.IPv4Unicast: true},
-	}
-	rs.mu.Unlock()
-
-	// handleRefresh forwards to peers via updateRoute (fails silently on closed conn).
-	rs.dispatchText("peer 10.0.0.1 remote as 65001 received refresh 0 peer-owner 1 connection-id 101 family ipv4/unicast")
 }
 
 // TestFilterReplayByFamily verifies replay only sends compatible routes.

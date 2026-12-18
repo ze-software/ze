@@ -399,7 +399,7 @@ func (rs *routeServer) clearOwnerDoctorState(owner uint64) {
 }
 
 // reportForwardRefused raises a transient error event when the BGP engine
-// refuses a forward, release-cached, refresh, or peer-read-control call (AC-19).
+// refuses a forward, release-cached, or peer-read-control call (AC-19).
 func (rs *routeServer) reportForwardRefused(failure string, err error) error {
 	var tb textbuf.Buffer
 	tb.Str("bgp-rs: ").Str(failure)

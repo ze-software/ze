@@ -46,7 +46,7 @@ func TestRSPhysicalActorsKeepSameAddressSiblingAndSuccessor(t *testing.T) {
 		if actor == nil || !actor.Up {
 			t.Fatalf("old DOWN closed useful actor %+v", key)
 		}
-		if !actor.hasCapability("route-refresh") {
+		if !actor.Capabilities["route-refresh"] {
 			t.Fatalf("OPEN capabilities crossed actors %+v", key)
 		}
 	}
@@ -55,7 +55,7 @@ func TestRSPhysicalActorsKeepSameAddressSiblingAndSuccessor(t *testing.T) {
 // Parsed lifecycle fields stay separate: physical identity is never borrowed
 // from a destination replay receipt, including a deliberately missing field.
 func TestRSTextPhysicalActorFieldsAreIndependent(t *testing.T) {
-	for _, kind := range []string{"state up", "received open 1", "received refresh 1 family ipv4/unicast"} {
+	for _, kind := range []string{"state up", "received open 1"} {
 		line := "peer 192.0.2.72 remote as 65001 " + kind + " peer-owner 7201 connection-id 7202 destination-session 7203"
 		var event *Event
 		switch kind {
@@ -63,8 +63,6 @@ func TestRSTextPhysicalActorFieldsAreIndependent(t *testing.T) {
 			event = parseTextState(line)
 		case "received open 1":
 			event = parseTextOpen(line)
-		default:
-			event = parseTextRefresh(line)
 		}
 		if event == nil {
 			t.Fatal("valid physical lifecycle was refused")
