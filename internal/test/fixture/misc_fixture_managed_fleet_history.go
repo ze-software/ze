@@ -189,7 +189,23 @@ func (s *fleetHoldScenario) queryHistoryLatest(ctx context.Context, pipes string
 	return rows, raw, nil
 }
 
-func (s *fleetHoldScenario) queryHistorySeries(ctx context.Context, from, until time.Time) ([]pluginserver.HistorySeriesRow, string, error) {
+// historyDeviceUnknown reports whether the hub refuses the device that command
+// names with `| limit device` as one it holds no declaration or record for, and
+// answers the text it read. path is the command before its first pipe. A
+// history query gives that refusal only when it found no row (unheldDeviceRefusal,
+// internal/component/managed), so it says both that the history is gone and that
+// the hub no longer knows the device. Rows, no rows and any other failure are
+// each a different answer, and none of them is unknown.
+func (s *fleetHoldScenario) historyDeviceUnknown(ctx context.Context, path, command string) (unknown bool, raw string) {
+	raw, err := storageLiveRequest(ctx, s.hubOperator, command)
+	if err == nil {
+		return false, raw
+	}
+	return strings.Contains(raw, path+" | limit device "+caTrustClientName+": unknown device\n"), raw
+}
+
+// historySeriesCommand is the series query of one device over [from, until).
+func historySeriesCommand(from, until time.Time) string {
 	var b textbuf.Buffer
 	b.Str(fleetHistorySeriesPrefix)
 	b.Str(" | limit device ").Str(caTrustClientName)
@@ -197,7 +213,11 @@ func (s *fleetHoldScenario) queryHistorySeries(ctx context.Context, from, until 
 	b.Str(" | limit from ").Str(from.UTC().Format(time.RFC3339))
 	b.Str(" | limit until ").Str(until.UTC().Format(time.RFC3339))
 	b.Str(fleetHistoryRawSuffix)
-	cmd := b.String()
+	return b.String()
+}
+
+func (s *fleetHoldScenario) queryHistorySeries(ctx context.Context, from, until time.Time) ([]pluginserver.HistorySeriesRow, string, error) {
+	cmd := historySeriesCommand(from, until)
 	raw, err := storageLiveRequest(ctx, s.hubOperator, cmd)
 	if err != nil {
 		return nil, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
@@ -821,14 +841,12 @@ func managedFleetHistoryCapDriver(ctx context.Context, args []string) error {
 				return fmt.Errorf("delete data key %s: %w: %s", recordKey, rmErr, out)
 			}
 
+			latestCommand := fleetHistoryLatestPrefix + " | limit device " + caTrustClientName + fleetHistoryRawSuffix
 			var erasedRaw string
 			erasedLive := Poll(ctx, fleetHoldDoctorAttempts, fleetStatusPollDelay, func() bool {
-				rows, raw, qErr := s.queryHistoryLatest(ctx, " | limit device "+caTrustClientName)
+				unknown, raw := s.historyDeviceUnknown(ctx, fleetHistoryLatestPrefix, latestCommand)
 				erasedRaw = raw
-				if qErr != nil {
-					return false
-				}
-				if len(rows) != 0 {
+				if !unknown {
 					return false
 				}
 				st, stRaw, stErr := s.queryHistoryStorage(ctx)
@@ -848,19 +866,12 @@ func managedFleetHistoryCapDriver(ctx context.Context, args []string) error {
 			if err := s.restartHub(ctx); err != nil {
 				return fmt.Errorf("restart hub after device record deletion: %w", err)
 			}
-			rowsAfterRestart, rawRowsRestart, err := s.queryHistoryLatest(ctx, " | limit device "+caTrustClientName)
-			if err != nil {
-				return err
+			if unknown, raw := s.historyDeviceUnknown(ctx, fleetHistoryLatestPrefix, latestCommand); !unknown {
+				return fmt.Errorf("latest does not refuse deleted device %s as unknown after hub restart: %s", caTrustClientName, raw)
 			}
-			if len(rowsAfterRestart) != 0 {
-				return fmt.Errorf("deleted device %s reappeared in latest after hub restart: %s", caTrustClientName, rawRowsRestart)
-			}
-			seriesAfterRestart, rawSeriesRestart, err := s.queryHistorySeries(ctx, liveMinuteStart, liveMinuteStart.Add(time.Minute))
-			if err != nil {
-				return err
-			}
-			if len(seriesAfterRestart) != 0 {
-				return fmt.Errorf("deleted device %s reappeared in series after hub restart: %s", caTrustClientName, rawSeriesRestart)
+			seriesCommand := historySeriesCommand(liveMinuteStart, liveMinuteStart.Add(time.Minute))
+			if unknown, raw := s.historyDeviceUnknown(ctx, fleetHistorySeriesPrefix, seriesCommand); !unknown {
+				return fmt.Errorf("series does not refuse deleted device %s as unknown after hub restart: %s", caTrustClientName, raw)
 			}
 			storageAfterRestart, rawStorageRestart, err := s.queryHistoryStorage(ctx)
 			if err != nil {

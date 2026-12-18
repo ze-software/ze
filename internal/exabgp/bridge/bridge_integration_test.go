@@ -51,7 +51,9 @@ func TestMain(m *testing.M) {
 func setupTestBinaries(t *testing.T) {
 	t.Helper()
 	testSetupOnce.Do(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		// The build links a whole ze, which took over 60 s on a cold cache in a
+		// 3-CPU guest. The bound only ends a hung build.
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
 
 		projectRoot, err := findProjectRoot()

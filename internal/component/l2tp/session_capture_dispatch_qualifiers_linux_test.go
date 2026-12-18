@@ -47,12 +47,22 @@ func TestCapturedSessionRegisteredCommandAcceptsOriginalEndpoint(t *testing.T) {
 // TestCapturedSessionRegisteredCommandRefusesInvalidDetailsBeforeMutation
 // exercises malformed audit/keyword inputs through the real dispatcher/actor.
 func TestCapturedSessionRegisteredCommandRefusesInvalidDetailsBeforeMutation(t *testing.T) {
-	for _, suffix := range []string{"cause invalid", "cause 4294967296", "cause", "reason", "actor", "unknown value", "actor alice actor bob"} {
-		t.Run(suffix, func(t *testing.T) {
+	for _, tc := range []struct{ suffix, refusal string }{
+		{"cause invalid", "cause: \"invalid\" is not an unsigned integer\n" +
+			"cause accepts a value in 0..4294967295\n" +
+			"fix: clear l2tp session id 7 cause <0..4294967295>"},
+		{"cause 4294967296", "cause: \"4294967296\" is outside the accepted range\n" +
+			"cause accepts a value in 0..4294967295\n" +
+			"fix: clear l2tp session id 7 cause <0..4294967295>"},
+		{"cause", "cause requires a value"},
+		{"reason", "reason requires a value"},
+		{"actor", "actor requires a value"},
+		{"unknown value", ""},
+		{"actor alice actor bob", ""},
+	} {
+		t.Run(tc.suffix, func(t *testing.T) {
 			subsystem, _, _, observe := l2tp.SessionCaptureDispatchFixtureForTest(t)
-			dispatch := captureActionDispatcher(t, subsystem)
-			answer := dispatch("clear l2tp session id 7 " + suffix)
-			require.Equal(t, plugin.StatusError, answer.Status)
+			requireCaptureRefusal(t, subsystem, "clear l2tp session id 7 "+tc.suffix, tc.refusal)
 			resources, deletes, closes := observe()
 			require.Equal(t, 1, resources)
 			require.Zero(t, deletes)

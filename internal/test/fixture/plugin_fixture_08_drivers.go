@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -83,7 +82,10 @@ func flowspecMetrics08(ctx context.Context, args []string) error {
 }
 
 func runCommand08(ctx context.Context, check bool, name string, args ...string) (string, string, error) {
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // the fixture chooses the program and its arguments
+	cmd, err := netfilterCommand(ctx, name, args...)
+	if err != nil {
+		return "", "", err
+	}
 	var stdout textbuf.Buffer
 	// stderr stays a strings.Builder: the error path reads it twice, once for the
 	// returned string and once inside the message, and textbuf.Buffer.String()
@@ -91,7 +93,7 @@ func runCommand08(ctx context.Context, check bool, name string, args ...string) 
 	var stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	if check && err != nil {
 		return stdout.String(), stderr.String(), fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}

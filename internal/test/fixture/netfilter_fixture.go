@@ -70,6 +70,7 @@ func init() {
 	Register("flow-export/sflow-export", sflowReceiver, StopsDaemon)
 
 	Register("policy/policy-boot-apply", policyRuleDump)
+	Register("policy/policy-flush-persist", policyKernelState)
 	Register("policy/policy-interface-list", policyRuleDump)
 	Register("policy/policy-next-hop", policyNextHop)
 	Register("policy/policy-reload", policyReload)
@@ -108,9 +109,12 @@ func init() {
 	Register("traffic/traffic-vpp-not-connected", sleepFixture(6*time.Second))
 }
 
-// The guest's file-capable le loses its ambient set on exec. Pass only
-// NET_ADMIN to the network tools it starts in a per-test namespace, as
-// importCommandRun does for its route updates.
+// netfilterCommand is how a fixture starts ip or the nft tool. The guest's file-capable
+// le loses its ambient set on exec, so a tool it starts holds no capability:
+// `ip link add`, `ip xfrm state` and `nft list ruleset` are then refused, and
+// in a per-test namespace the fixture stops before its first assertion. The
+// grant passes only NET_ADMIN, as importCommandRun does for its route updates.
+// Any other program starts with no grant.
 func netfilterCommand(ctx context.Context, name string, args ...string) (*exec.Cmd, error) {
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // the fixture chooses the program and its arguments
 	if (name == "nft" || name == "ip") && os.Getenv("ZE_TEST_NETNS") != "" {

@@ -63,7 +63,6 @@ func init() {
 	Register("plugin/med-not-propagated-across-as", rsObserver09("med-not-propagated-across-as", 3), StopsDaemon)
 	Register("plugin/med-removal-before-decision", medRemovalBeforeDecision09, StopsDaemon)
 	Register("plugin/med-removal-configured", rsObserver09("med-removal-configured", 2), StopsDaemon)
-	Register("plugin/med-removal-export-refused", rsObserver09("med-removal-export-refused", 2), StopsDaemon)
 	Register("plugin/metrics-flap-notification-duration", metricsFlap09, StopsDaemon)
 	Register("plugin/metrics-name-show", metricsNameShow09, StopsDaemon)
 	Register("plugin/metrics-session-lifecycle", metricsLifecycle09, StopsDaemon)

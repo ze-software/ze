@@ -8,6 +8,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/procfs"
 )
 
 const configuredQueryBudget = 20 * time.Second
@@ -40,6 +42,10 @@ type configuredQueryGroup struct {
 	pids  [2]int
 }
 
+// running reports whether either shell can still execute. Group membership
+// alone does not answer that: a killed process stays in its group as a zombie
+// until its parent reaps it, and the child's parent after the query shell's
+// death is the host's PID 1, whose reaping is not ze's to answer for.
 func (g *configuredQueryGroup) running() (bool, error) {
 	for _, pid := range g.pids {
 		group, err := syscall.Getpgid(pid)
@@ -49,11 +55,42 @@ func (g *configuredQueryGroup) running() (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if group == g.group {
+		if group != g.group {
+			continue
+		}
+		exited, err := configuredProcessExited(pid)
+		if err != nil {
+			return false, err
+		}
+		if !exited {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// configuredProcessExited reads the process state. A zombie ("Z") and a dead
+// task ("X") run no code again, and a process gone since the group read has
+// been reaped. A host with no procfs reads no state, so there the process
+// counts as running for as long as its group holds it.
+func configuredProcessExited(pid int) (bool, error) {
+	info, err := procfs.ReadProcessInspect(pid)
+	if errors.Is(err, procfs.ErrUnsupported) {
+		return false, nil
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if errors.Is(err, syscall.ESRCH) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if info.State == "" {
+		return false, fmt.Errorf("process %d has no state in its procfs status", pid)
+	}
+	return info.State[0] == 'Z' || info.State[0] == 'X', nil
 }
 
 // stop rechecks kernel group membership before cleanup signals the test-owned

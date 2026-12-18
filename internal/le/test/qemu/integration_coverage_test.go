@@ -47,24 +47,6 @@ func integrationTestPackages(t *testing.T, root string) []string {
 	return packages
 }
 
-// covered reports whether a package directory is reached by one of the go test
-// patterns the run passes, honoring the `/...` suffix.
-func covered(dir string, patterns []string) bool {
-	for _, pattern := range patterns {
-		p := strings.TrimPrefix(pattern, "./")
-		if prefix, ok := strings.CutSuffix(p, "/..."); ok {
-			if dir == prefix || strings.HasPrefix(dir, prefix+"/") {
-				return true
-			}
-			continue
-		}
-		if dir == p {
-			return true
-		}
-	}
-	return false
-}
-
 // VALIDATES: every package holding an integration-tagged test is either named
 // by the run or excluded with a written reason.
 // PREVENTS: an integration test that compiles and executes nowhere.
@@ -242,7 +224,7 @@ func TestEachIntegrationPackageRunsUnderItsOwnCap(t *testing.T) {
 		}
 	}
 	if len(runs) < 2 {
-		t.Errorf("the pass runs %d commands; the 600 s iface and gtsm caps and the %v default need at least 2",
+		t.Errorf("the pass runs %d commands; the iface and gtsm caps and the %v default need at least 2",
 			len(runs), integrationTimeoutDefault)
 	}
 }

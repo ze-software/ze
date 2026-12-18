@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/ze-software/ze/internal/le/derived"
 )
 
 func init() {
@@ -81,7 +84,12 @@ func leDiscoveryAnswers(ctx context.Context) error {
 			return uiLeDiscoveryAnswersFailf("creating %s: %v", treeName, err)
 		}
 
-		before, err := treeManifest(tree, tc.outputs...)
+		// Every writer of a derived artifact holds the checkout's lock file, and
+		// creates it in a tree that has none (derived.WithLock). The lock is the
+		// tool's own state under the ignored tmp/, so it and its directory are
+		// left out of the comparison with the outputs.
+		unjudged := append(slices.Clone(tc.outputs), derived.LockPath, path.Dir(derived.LockPath))
+		before, err := treeManifest(tree, unjudged...)
 		if err != nil {
 			return uiLeDiscoveryAnswersFailf("recording %s tree before generation: %v", tc.command, err)
 		}
@@ -111,12 +119,13 @@ func leDiscoveryAnswers(ctx context.Context) error {
 				}
 			}
 		}
-		after, err := treeManifest(tree, tc.outputs...)
+		after, err := treeManifest(tree, unjudged...)
 		if err != nil {
 			return uiLeDiscoveryAnswersFailf("recording %s tree after generation: %v", tc.command, err)
 		}
-		if before != after {
-			return uiLeDiscoveryAnswersFailf("le %s %s changed files other than %s", tc.command, tc.verb, strings.Join(tc.outputs, ", "))
+		if changed := manifestChanges(before, after); len(changed) != 0 {
+			return uiLeDiscoveryAnswersFailf("le %s %s changed files other than %s: %s", tc.command, tc.verb,
+				strings.Join(tc.outputs, ", "), strings.Join(changed, ", "))
 		}
 
 		// The package map has no `check` verb: it is derived and untracked, so
@@ -517,12 +526,15 @@ func containedPath(root, name string) (string, error) {
 	return full, nil
 }
 
-func treeManifest(root string, excluded ...string) ([32]byte, error) {
-	h := sha256.New()
+// treeManifest describes every entry under root by its path: the mode, and the
+// content digest or link target. An excluded name is left out alone: what a
+// directory of that name holds is still described.
+func treeManifest(root string, excluded ...string) (map[string]string, error) {
 	skipped := make(map[string]bool, len(excluded))
 	for _, name := range excluded {
 		skipped[filepath.ToSlash(filepath.Clean(filepath.FromSlash(name)))] = true
 	}
+	manifest := make(map[string]string)
 	err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -532,44 +544,63 @@ func treeManifest(root string, excluded ...string) ([32]byte, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if rel == "." || skipped[rel] {
+		if rel == "." {
+			return nil
+		}
+		if skipped[rel] {
 			return nil
 		}
 		info, err := entry.Info()
 		if err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(h, "%s\x00%s\x00%o\x00", rel, info.Mode().Type(), info.Mode().Perm()); err != nil {
-			return err
-		}
+		described := info.Mode().String()
 		if info.Mode()&fs.ModeSymlink != 0 {
 			target, err := os.Readlink(name)
 			if err != nil {
 				return err
 			}
-			_, err = io.WriteString(h, target)
-			return err
-		}
-		if !info.Mode().IsRegular() {
+			manifest[rel] = described + " " + target
 			return nil
 		}
-		f, err := os.Open(name) //nolint:gosec // the path is the fixture's own scratch file
-		if err != nil {
-			return err
+		if info.Mode().IsRegular() {
+			body, err := os.ReadFile(name) //nolint:gosec // the path is the fixture's own scratch file
+			if err != nil {
+				return err
+			}
+			digest := sha256.Sum256(body)
+			described += " " + hex.EncodeToString(digest[:])
 		}
-		_, copyErr := io.Copy(h, f)
-		closeErr := f.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		return closeErr
+		manifest[rel] = described
+		return nil
 	})
 	if err != nil {
-		return [32]byte{}, err
+		return nil, err
 	}
-	var sum [32]byte
-	copy(sum[:], h.Sum(nil))
-	return sum, nil
+	return manifest, nil
+}
+
+// manifestChanges answers each path before and after describe differently,
+// sorted, with what happened to it.
+func manifestChanges(before, after map[string]string) []string {
+	var changes []string
+	for name, described := range after {
+		was, existed := before[name]
+		if !existed {
+			changes = append(changes, name+" (added)")
+			continue
+		}
+		if was != described {
+			changes = append(changes, name+" (changed)")
+		}
+	}
+	for name := range before {
+		if _, kept := after[name]; !kept {
+			changes = append(changes, name+" (removed)")
+		}
+	}
+	slices.Sort(changes)
+	return changes
 }
 
 func leDiscoveryTree(root string) error {

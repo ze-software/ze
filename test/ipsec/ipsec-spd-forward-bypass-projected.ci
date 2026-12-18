@@ -58,10 +58,12 @@
 # keeps every other real-XFRM test's entries out of it while this one runs.
 #
 # WHY EACH NEEDLE BINDS ONE ROW. `has` re-encodes the answer as compact JSON, whose map
-# keys are sorted: action, direction, dst, dst-port, icmp-error-payload, ..., priority,
-# reqid, role, spd, src, src-port, tunnel-dst, tunnel-src, upper-proto. A needle is one
-# contiguous run of adjacent keys, so it cannot span two rows. action, direction, dst
-# and dst-port are adjacent, and so are priority, reqid, role, spd, src and src-port.
+# keys are sorted: action, direction, displaced-final-action, displaced-final-entry, dst,
+# dst-port, icmp-error-payload, ..., priority, reqid, role, spd, src, src-port,
+# tunnel-dst, tunnel-src, upper-proto. A needle is one contiguous run of adjacent keys,
+# so it cannot span two rows. action to dst-port are adjacent, and so are priority,
+# reqid, role, spd, src and src-port. The two displaced-final keys read none on every
+# row here, because no peer of this test negotiates a wildcard.
 # The in half (direction in) and the OUT gate (direction out) share the decision's
 # selectors and do not match its needle; the out half shares the FWD gate's source but
 # sits at the entry's order 1004, so it does not match the gate's priority needle.
@@ -155,18 +157,18 @@ EOF_CONFIG2
 # bound), so every step waits on kernel state, never on time.
 tmpfs=stages.script:terminator=EOF_SCRIPT
 # The start configuration's forward decisions.
-has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","dst":"198.18.253.0/24","dst-port":"any"
-has show vpn ipsec dataplane policy => "action":"discard","direction":"fwd","dst":"198.18.252.0/24","dst-port":"22"
-has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","dst":"127.0.0.1/32","dst-port":"22"
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","displaced-final-action":"none","displaced-final-entry":"none","dst":"198.18.253.0/24","dst-port":"any"
+has show vpn ipsec dataplane policy => "action":"discard","direction":"fwd","displaced-final-action":"none","displaced-final-entry":"none","dst":"198.18.252.0/24","dst-port":"22"
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","displaced-final-action":"none","displaced-final-entry":"none","dst":"127.0.0.1/32","dst-port":"22"
 reload config2.conf
 # transit-ssh's decision: the in half's selectors in FWD, with its port.
-has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","dst":"198.18.250.0/24","dst-port":"22"
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","displaced-final-action":"none","displaced-final-entry":"none","dst":"198.18.250.0/24","dst-port":"22"
 # transit-ssh's FWD gate: the out half's selectors in FWD.
-has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","dst":"198.18.251.0/24","dst-port":"any"
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","displaced-final-action":"none","displaced-final-entry":"none","dst":"198.18.251.0/24","dst-port":"any"
 # The same gate row: PriorityTransitGate, sourced from the bypass's port.
 has show vpn ipsec dataplane policy => "priority":4294967293,"reqid":0,"role":"operator","spd":"node","src":"198.18.250.0/24","src-port":"22"
 # mgmt-ze's forward decision survived the reload.
-has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","dst":"127.0.0.1/32","dst-port":"22"
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","displaced-final-action":"none","displaced-final-entry":"none","dst":"127.0.0.1/32","dst-port":"22"
 say FORWARD-BYPASS-PROJECTED
 EOF_SCRIPT
 

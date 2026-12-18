@@ -29,6 +29,7 @@ package kernelcap
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -247,12 +248,29 @@ func EnrolForTest(capability Capability) {
 	capabilities.entries = append(capabilities.entries, capability)
 }
 
-// ResetForTest empties the enrolment. Test use only.
+// ResetForTest empties the enrolment. Test use only. A test whose binary links
+// an owner that enrolls from init() MUST register SnapshotForTest's restore
+// first, or every later test of that binary reads an empty enrolment.
 func ResetForTest() {
 	capabilities.Lock()
 	defer capabilities.Unlock()
 	capabilities.entries = nil
 	capabilities.names = make(map[string]struct{})
+}
+
+// SnapshotForTest returns a function that puts the enrolment back to what it
+// holds now. The caller MUST register it with t.Cleanup. Test use only.
+func SnapshotForTest() (restore func()) {
+	capabilities.Lock()
+	defer capabilities.Unlock()
+	entries := slices.Clone(capabilities.entries)
+	names := maps.Clone(capabilities.names)
+	return func() {
+		capabilities.Lock()
+		defer capabilities.Unlock()
+		capabilities.entries = entries
+		capabilities.names = names
+	}
 }
 
 // Capabilities returns a sorted defensive copy of every enrolled capability,

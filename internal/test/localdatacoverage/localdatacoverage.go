@@ -187,25 +187,65 @@ func seedData(key, source string, args ...string) error {
 	return nil
 }
 
+// localAnswer is what one local command wrote through its pipe: the decoded
+// JSON, the process exit code, and the raw streams a failure reports.
+type localAnswer struct {
+	payload any
+	code    int
+	result  commandResult
+}
+
+// localJSON runs one local command through a real pipe and answers its decoded
+// JSON. An exit other than 0 is a failure.
 func localJSON(command, evidence string, output io.Writer) (any, error) {
+	answer, err := runLocalJSON(command, evidence)
+	if err != nil {
+		return nil, err
+	}
+	if answer.code != 0 {
+		return nil, fmt.Errorf("%s exited %d, want 0: %s%s", command, answer.code, answer.result.stdout, answer.result.stderr)
+	}
+	if err := writeEvidence(output, evidence); err != nil {
+		return nil, err
+	}
+	return answer.payload, nil
+}
+
+// runLocalJSON runs one local command through a real pipe and answers its JSON
+// with its exit code. The caller MUST judge the code, then call writeEvidence.
+// A command that never ran, was killed, or wrote no JSON is an error.
+func runLocalJSON(command, evidence string) (localAnswer, error) {
 	if evidence == "" || (command != evidence && !strings.HasPrefix(command, evidence+" ")) {
-		return nil, fmt.Errorf("invalid evidence %q for %q", evidence, command)
+		return localAnswer{}, fmt.Errorf("invalid evidence %q for %q", evidence, command)
 	}
 	if !strings.Contains(command, "| ") {
-		return nil, fmt.Errorf("local command has no real pipe: %s", command)
+		return localAnswer{}, fmt.Errorf("local command has no real pipe: %s", command)
 	}
 	result, err := run("ze", "cli", "-c", command)
+	answer := localAnswer{result: result}
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w: %s%s", command, err, result.stdout, result.stderr)
+		exit, exited := errors.AsType[*exec.ExitError](err)
+		if !exited {
+			return localAnswer{}, fmt.Errorf("%s: %w: %s%s", command, err, result.stdout, result.stderr)
+		}
+		answer.code = exit.ExitCode()
+		// A signal ended it, so it gave no verdict.
+		if answer.code < 0 {
+			return localAnswer{}, fmt.Errorf("%s: %w: %s%s", command, err, result.stdout, result.stderr)
+		}
 	}
-	var payload any
-	if err := json.Unmarshal(result.stdout, &payload); err != nil {
-		return nil, fmt.Errorf("%s did not answer JSON: %w: %s%s", command, err, result.stdout, result.stderr)
+	if err := json.Unmarshal(result.stdout, &answer.payload); err != nil {
+		return localAnswer{}, fmt.Errorf("%s exited %d and did not answer JSON: %w: %s%s", command, answer.code, err, result.stdout, result.stderr)
 	}
+	return answer, nil
+}
+
+// writeEvidence records that a local command ran and its answer was accepted.
+func writeEvidence(output io.Writer, evidence string) error {
 	if _, err := fmt.Fprintln(output, Marker(evidence)); err != nil {
-		return nil, fmt.Errorf("write coverage evidence: %w", err)
+		return fmt.Errorf("write coverage evidence: %w", err)
 	}
-	return payload, nil
+	return nil
 }
 
 func object(payload any) (map[string]any, bool) {

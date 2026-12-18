@@ -185,7 +185,11 @@ func sysribNonwinnerState(ctx context.Context, p *sdk.Plugin, capture *sysribFIB
 	if err := importCandidateState(ctx, p, sysribNonwinnerTarget, protocolOSPF, 20, nil, true, "", ""); err != nil {
 		return err
 	}
-	if err := importCandidateState(ctx, p, sysribNonwinnerTarget, protocolStatic, 20, nil, false, "", ""); err != nil {
+	// Static joins OSPF's forwarding group at the same distance and metric, and
+	// `show rib` marks every member of that group selected. fib-withhold never
+	// changes the RIB's group, so static stays selected while it is withheld.
+	// The capture below still proves that OSPF is the primary.
+	if err := importCandidateState(ctx, p, sysribNonwinnerTarget, protocolStatic, 20, nil, true, "", ""); err != nil {
 		return err
 	}
 	want := sysribNonwinnerWant(updated, !withheld)

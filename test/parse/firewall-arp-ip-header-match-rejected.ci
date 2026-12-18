@@ -1,9 +1,13 @@
 # Test: an IP-header match in a table of family arp is refused at verify,
 # naming the leaf and the reason.
-# VALIDATES: AC-12 of spec-firewall-existing-family-and-owner-correctness --
-#            validateMatch refuses source-address (and every other match
-#            whose lowering reads the IP header) when the table family is
-#            arp, through `ze config validate`.
+# VALIDATES: AC-12 of spec-firewall-existing-family-and-owner-correctness,
+#            through `ze config validate`. Two checks refuse such a match in a
+#            table of family arp. An address literal meets the term's family
+#            constraint first (TermFamilyConstraint, incompatibleLiteralError,
+#            internal/component/firewall/policy_group.go). A match that names
+#            no address, `protocol` here, reaches validateMatch
+#            (internal/component/firewall/validate.go), which refuses every
+#            match whose lowering reads the IP header.
 # PREVENTS: a literal source-address in an arp table lowered at IPv4
 #           offsets 12 and 16, which compares bytes of the ARP header and
 #           fires on packets the operator never named.
@@ -30,6 +34,35 @@ firewall {
 }
 EOF_CONF
 
+stdin=protocol:refused=config-plugin-verify:terminator=EOF_PROTOCOL
+firewall {
+	backend kernel;
+	table lan-arp {
+		family arp;
+		chain output {
+			type filter;
+			hook output;
+			priority 0;
+			policy accept;
+			term only-tcp {
+				when {
+					protocol tcp;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_PROTOCOL
+
 cmd=foreground:seq=1:exec=ze config validate -:stdin=config
 expect=exit:code=1
-expect=stdout:contains=source-address match reads the IP header, and family arp carries no IP header
+expect=stdout:contains=firewall table "lan-arp": chain "output": term "from-lan": when: source-address member "192.0.2.0/24" is IPv4, which conflicts with table lan-arp (family arp)
+expect=stdout:contains=table lan-arp (family arp) excludes IPv4 packets on this term.
+expect=stdout:contains=fix: move the term to a compatible table or term, or delete source-address 192.0.2.0/24
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=protocol
+expect=exit:code=1
+expect=stdout:contains=table "lan-arp" chain "output" term "only-tcp": protocol match reads the IP header, and family arp carries no IP header; move the term to a table of family ip, ip6 or inet

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,7 +30,10 @@ func init() {
 }
 
 func tunnelIPsecCommand(ctx context.Context, args ...string) (string, error) {
-	command := exec.CommandContext(ctx, args[0], args[1:]...) //nolint:gosec // the fixture chooses the program and its arguments
+	command, err := netfilterCommand(ctx, args[0], args[1:]...)
+	if err != nil {
+		return "", err
+	}
 	output, err := command.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%s failed: %s: %w", strings.Join(args, " "), strings.TrimSpace(string(output)), err)

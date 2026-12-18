@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -27,7 +26,10 @@ func init() {
 }
 
 func commandOutput(ctx context.Context, dir string, env []string, stdin, name string, args ...string) ([]byte, error) {
-	command := exec.CommandContext(ctx, name, args...) //nolint:gosec // the fixture chooses the program and its arguments
+	command, err := netfilterCommand(ctx, name, args...)
+	if err != nil {
+		return nil, err
+	}
 	command.Dir = dir
 	if env != nil {
 		command.Env = env

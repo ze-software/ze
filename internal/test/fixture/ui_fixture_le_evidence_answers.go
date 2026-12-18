@@ -370,8 +370,17 @@ func runLEEvidenceAnswers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(calls) != 6 {
-		return fmt.Errorf("the proof made %d docker calls, want 6:\n%s", len(calls), strings.Join(calls, "\n"))
+	// The container is created and then started, so its labels exist before it
+	// runs. The three execs install the peer, start the daemon and start the
+	// peer.
+	wantCalls := []string{"image inspect ", "create ", "start ", "exec ", "exec ", "exec ", "rm -f "}
+	if len(calls) != len(wantCalls) {
+		return fmt.Errorf("the proof made %d docker calls, want %d:\n%s", len(calls), len(wantCalls), strings.Join(calls, "\n"))
+	}
+	for i, want := range wantCalls {
+		if !strings.HasPrefix(calls[i], want) {
+			return fmt.Errorf("docker call %d is %q, want %q:\n%s", i+1, calls[i], want, strings.Join(calls, "\n"))
+		}
 	}
 	peerStarted := false
 	privileged := false

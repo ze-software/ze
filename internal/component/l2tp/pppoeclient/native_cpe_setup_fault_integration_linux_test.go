@@ -210,6 +210,7 @@ func newSetupFaultFixture(t *testing.T, restore bool) *setupFaultFixture {
 }
 func newSetupFaultFixtureWith(t *testing.T, restore, denyChannel bool) *setupFaultFixture {
 	t.Helper()
+	loadSourceInterfaceBackend(t)
 	raw, err := iface.OpenBackend("kernel")
 	if err != nil {
 		t.Fatal(err)

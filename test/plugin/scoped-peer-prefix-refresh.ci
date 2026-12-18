@@ -24,7 +24,9 @@
 # Phase 3 (present): source3 sends 5733 (fe80::9, AS 65006) + 5743 (global).
 # Fresh passive-listener sentinel logs occur after addressSync's scope refresh;
 # the receiver and all earlier sources linger until all wire/status fences pass.
-option=needs-linux:caps=net-admin
+# daemon=root: the fixture creates its named namespaces, which needs root with
+# CAP_SYS_ADMIN; a helper dropped to the test user holds neither.
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
 option=timeout:value=110s
 option=env:var=ze_test_bgp_port:value=$PORT
 option=env:var=ze.log.bgp.reactor:value=info

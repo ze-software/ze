@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -176,8 +175,7 @@ func p05WaitDaemonFiles(ctx context.Context) (int, error) {
 }
 
 func p05NFTRuleset(ctx context.Context) (string, error) {
-	output, err := exec.CommandContext(ctx, "nft", "list", "ruleset").Output()
-	return string(output), err
+	return netfilterCommandOutput(ctx, "nft", "list", "ruleset")
 }
 
 func p05DDoSDetectCharacterize(ctx context.Context, args []string) error {

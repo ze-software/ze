@@ -36,6 +36,41 @@ func TestDoctorKernelReportAcceptsPlatformContract(t *testing.T) {
 	}
 }
 
+// TestDoctorKernelExitAgreesWithTheReport checks the exit code against the
+// report's ready verdict, whatever the host's kernel holds.
+//
+// VALIDATES: exit 0 is accepted only with a ready report, exit 1 only with a
+// report that is not ready, and any other code with neither.
+// PREVENTS: the walk passing a doctor that fails for another reason, or one
+// that exits 0 on a kernel it reports as not ready.
+func TestDoctorKernelExitAgreesWithTheReport(t *testing.T) {
+	ready := doctorKernelReport(true, []any{doctorKernelRow("alpha", "CONFIG_ALPHA", "present")})
+	notReady := doctorKernelReport(false, []any{doctorKernelRow("alpha", "CONFIG_ALPHA", "unknown")})
+	for _, test := range []struct {
+		name    string
+		payload any
+		code    int
+		accept  bool
+	}{
+		{"ready exits 0", ready, 0, true},
+		{"not ready exits 1", notReady, 1, true},
+		{"empty enrollment exits 1", doctorKernelReport(false, []any{}), 1, true},
+		{"ready exits 1", ready, 1, false},
+		{"not ready exits 0", notReady, 0, false},
+		{"ready exits 2", ready, 2, false},
+		{"not ready exits 2", notReady, 2, false},
+		{"no verdict", doctorKernelReport(nil, []any{}), 1, false},
+		{"no document", "not a report", 1, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := validateDoctorKernelExit(test.payload, test.code)
+			if accepted := err == nil; accepted != test.accept {
+				t.Fatalf("exit %d accepted=%t, want %t: %v", test.code, accepted, test.accept, err)
+			}
+		})
+	}
+}
+
 // TestDoctorKernelReportRefusesInvalidReports prevents an empty Linux answer,
 // malformed row or contradictory ready verdict from clearing the binary walk.
 func TestDoctorKernelReportRefusesInvalidReports(t *testing.T) {

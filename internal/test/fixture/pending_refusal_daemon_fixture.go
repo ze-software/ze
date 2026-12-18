@@ -314,12 +314,15 @@ type pendingRefusalPeerDetail struct {
 }
 
 func pendingRefusalPeerRow(data []byte) (pendingRefusalPeerDetail, error) {
-	// `show bgp peer` answers the peer rows themselves, a list.
-	var rows []pendingRefusalPeerDetail
-	if err := json.Unmarshal(data, &rows); err != nil {
+	// `show bgp peer` answers the peer rows as a list, and `| limit peer` puts
+	// that list under `data` beside the operator it applied (`pipe`).
+	var answer struct {
+		Data []pendingRefusalPeerDetail `json:"data"`
+	}
+	if err := json.Unmarshal(data, &answer); err != nil {
 		return pendingRefusalPeerDetail{}, err
 	}
-	for _, row := range rows {
+	for _, row := range answer.Data {
 		if row.Address == pendingRefusalPeer {
 			return row, nil
 		}
@@ -449,7 +452,7 @@ type pendingRefusalReport struct {
 }
 
 func (row pendingRefusalReport) check(command, endpoint string) error {
-	if row.Fix != "ze show bgp" {
+	if row.Fix != "ze show bgp peer" {
 		return fmt.Errorf("%s refusal has wrong fix: %+v", command, row)
 	}
 	for _, text := range []string{"write NOTIFICATION", "input/output error"} {

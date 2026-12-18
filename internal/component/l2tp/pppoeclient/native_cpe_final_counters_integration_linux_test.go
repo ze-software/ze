@@ -68,6 +68,7 @@ func TestNativeCPEFinalCounterOutcomeUsesOriginal(t *testing.T) {
 	if !userns.Enter(t) {
 		return
 	}
+	loadSourceInterfaceBackend(t)
 	for _, closeOriginal := range []bool{false, true} {
 		name := "live original sampled"
 		if closeOriginal {

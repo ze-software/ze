@@ -20,6 +20,9 @@
 # test (on Ze's own system a disabled NTP client is doctor-clock-no-sync at
 # ERROR severity; an enabled client with no server reports nothing).
 option=needs-linux
+# The platform is pinned: on Ze's own system the test user cannot write /perm,
+# which doctor reports as an error there, and this test does not ask about it.
+option=env:var=ze.test.doctor.platform:value=plain-linux
 
 option=env:var=ze.test.kernelcap.force:value=srv6-forward-ttl=absent,srv6-forward-frag=absent,srv6-encap=unknown
 

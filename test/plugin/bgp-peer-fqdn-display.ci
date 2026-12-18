@@ -95,7 +95,9 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start fqdn.conf:name=daemon:ready=Ze running.
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer" established:timeout=40s:exit=0
+# The wait names the key and its value: the bare word also occurs in every row's
+# "connections-established" key, so it was met before the session came up.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer | json compact" '"state":"established"' '"eor-sent":1':timeout=40s:exit=0
 expect=stdout:contains=OK:
 
 # Bare `show bgp`: the whole BGP data, whose "peers" rows are the full peer rows

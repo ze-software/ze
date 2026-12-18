@@ -45,13 +45,36 @@ func bgpHealthShow03(ctx context.Context, p *sdk.Plugin) error {
 	if !ok {
 		return fmt.Errorf("bgp-health: expected object, got %T", value)
 	}
-	for _, key := range []string{fieldPeers, fieldCount, fieldPeersNotEstablished} {
-		if _, exists := data[key]; !exists {
-			return fmt.Errorf("bgp-health: missing key %q", key)
+	// The health view counts a failed peer (peers-down) apart from one an
+	// operator shut down (peers-admin-down). peers-not-established belongs to
+	// bare `show bgp`, which counts the two together
+	// (docs/guide/command-reference.md, buildBgpStatusResponse). The peer
+	// lingers, so its session is still up when this reads it.
+	for _, want := range []struct {
+		key   string
+		value any
+	}{
+		{fieldPeersConfigured, float64(1)},
+		{fieldPeersEstablished, float64(1)},
+		{"peers-down", float64(0)},
+		{aliasPeersFieldAdminDown, float64(0)},
+		{"healthy", true},
+		{fieldCount, float64(1)},
+	} {
+		got, exists := data[want.key]
+		if !exists {
+			return fmt.Errorf("bgp-health: missing key %q", want.key)
+		}
+		if got != want.value {
+			return fmt.Errorf("bgp-health: %s is %v, want %v", want.key, got, want.value)
 		}
 	}
-	if _, ok := data["peers"].([]any); !ok {
-		return fmt.Errorf("bgp-health: peers is not a list: %T", data["peers"])
+	rows, ok := data[fieldPeers].([]any)
+	if !ok {
+		return fmt.Errorf("bgp-health: peers is not a list: %T", data[fieldPeers])
+	}
+	if len(rows) != 1 {
+		return fmt.Errorf("bgp-health: %d peer rows, want 1", len(rows))
 	}
 	return nil
 }

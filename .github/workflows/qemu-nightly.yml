@@ -99,7 +99,7 @@ jobs:
       # Ze's image carries no Go, and the unit, installer and integration phases
       # of `test qemu all` compile in the guest. The patched tree's links name
       # this runner's GOROOT, outside every share, so the guest gets a copy that
-      # holds the files. The `_` keeps it out of the unit phase's `./...`.
+      # holds the files. The `_` keeps it out of every `./...` pattern.
       - name: Copy the patched Go tree into the checkout the guest mounts
         run: |
           mkdir -p tmp/qemu

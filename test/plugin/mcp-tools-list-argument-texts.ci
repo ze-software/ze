@@ -52,4 +52,4 @@ expect=exit:code=0
 expect=stdout:contains=probe status=200 code=ok
 expect=stdout:pattern="name":"ze_system_command"
 # One property, both texts, in the key order Go's JSON encoder writes them.
-expect=stdout:pattern="name":\{"description":"The full command name, as command list prints it: every word after help, or\\nafter the keyword name, joined by one space\. No word in it is read as a keyword\.\\nA name in neither registry fails with unknown command\.","title":"Command name","type":"string"\}
+expect=stdout:pattern="name":\{"description":"The full command name, as command list prints it: every word after help, or\\nafter the keyword name, joined by one space\. No word in it is read as a keyword\.\\nA name that is a strict prefix of visible commands answers every visible command\\nbelow it\. Any other name in neither registry fails with unknown command\.","title":"Command name","type":"string"\}

@@ -65,6 +65,9 @@ EOF_SOURCE
 stdin=dest:terminator=EOF_DEST
 option=tcp_connections:value=1
 option=timeout:value=20s
+# Hold the session after U6: a peer that closes on its last expectation ends
+# the export of the routes still to be judged, and their decision lines with it.
+option=linger:value=true
 # The relayed U6: AS_PATH [65000 65001] (40020A02020000FDE80000FDE9),
 # NEXT_HOP 127.0.0.12 (bgp-rib eBGP local address), COMMUNITY 65001:100 kept,
 # NLRI 180A0001 (10.0.1.0/24); attribute length 001F (31), message length 003A (58).

@@ -1,0 +1,139 @@
+// Design: docs/architecture/testing/qemu-integration.md -- what the guest's unit phase runs, and why only that
+// Overview: alltests.go -- the whole-suite run this phase is part of
+// Related: ../buildtag/buildtag.go -- the tree scan the population comes from
+
+package testqemu
+
+import (
+	"fmt"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/test/buildtag"
+)
+
+// unitTestTimeout bounds one package's test binary in the unit phase.
+const unitTestTimeout = 20 * time.Minute
+
+// linuxTag is the build constraint a Linux-only test file carries, by its name
+// or by its //go:build line.
+const linuxTag = "linux"
+
+// installerPattern is the tree installerPhase runs whole.
+const installerPattern = "./internal/install/..."
+
+// hostTestPackages names the packages whose tests drive a build host, against
+// what that host has that the guest does not. The guest never runs them.
+//
+// Every package of the tree, these included, runs in the verify workflow on
+// GitHub's Linux runner: its `./le verify deps unit-cached` stage tests ./...
+// (internal/le/verify/engine/stages.go). Leaving one out here therefore moves
+// no test out of CI.
+//
+// TestGuestUnitPackagesAreTheOnesTheGuestAddsTo refuses an entry that hides no
+// Linux-only test file, because such an entry excludes nothing.
+var hostTestPackages = map[string]string{
+	"./internal/le/...": "le is the development tooling that boots this guest: its tests start git, docker," +
+		" QEMU and the go command of the host",
+	"./cmd/ze": "its tests run the ./le launcher and link whole binaries, which needs git and a writable" +
+		" checkout; the tests of cmd/ze/hub are in the integration pass",
+	"./internal/appliance/...": "the appliance is built on a host: its tests run gok, docker and GNU tar and" +
+		" xz, where the guest has BusyBox",
+}
+
+// guestUnitPackages answers, as go test patterns in sorted order, every
+// package the unit phase runs.
+//
+// The rule is what the guest ADDS. Ze's own kernel and real root are what the
+// verify workflow's runner lacks, and only a test file that builds on Linux
+// alone can ask for either. So the phase runs a package that holds such a file,
+// unless another phase of this run already runs it, or unless it is a build
+// host's (hostTestPackages). Any other package would only repeat the verify
+// workflow: until 2026-12-18 the phase ran ./..., filled the guest's /tmp, and
+// reported about 800 packages as "build failed".
+//
+// tags are the build tags the phase compiles with. A file they do not select
+// adds nothing.
+func guestUnitPackages(root, tags string) ([]string, error) {
+	files, err := buildtag.TestFiles(root)
+	if err != nil {
+		return nil, fmt.Errorf("qemu: list the Linux-only unit tests: %w", err)
+	}
+	set := append(strings.Fields(tags), linuxTag, "unix", runtime.GOARCH)
+	selected := func(tag string) bool { return slices.Contains(set, tag) }
+	elsewhere := slices.Concat(integrationPackages, optionalPackages, []string{installerPattern}, hostPatterns())
+
+	var packages []string
+	for _, file := range files {
+		if !file.Needs(linuxTag) {
+			continue
+		}
+		if !file.Constraint.Eval(selected) {
+			continue
+		}
+		if covered(file.Dir, elsewhere) {
+			continue
+		}
+		var tb textbuf.Buffer
+		pattern := tb.Str("./").Str(file.Dir).String()
+		if !slices.Contains(packages, pattern) {
+			packages = append(packages, pattern)
+		}
+	}
+	slices.Sort(packages)
+	return packages, nil
+}
+
+// hostPatterns answers the go test patterns of hostTestPackages.
+func hostPatterns() []string {
+	patterns := make([]string, 0, len(hostTestPackages))
+	for pattern := range hostTestPackages {
+		patterns = append(patterns, pattern)
+	}
+	return patterns
+}
+
+// covered reports whether a package directory is reached by one of the go test
+// patterns the run passes, honoring the `/...` suffix.
+func covered(dir string, patterns []string) bool {
+	for _, pattern := range patterns {
+		p := strings.TrimPrefix(pattern, "./")
+		prefix, tree := strings.CutSuffix(p, "/...")
+		if dir == prefix {
+			return true
+		}
+		if tree && strings.HasPrefix(dir, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// unitPhase runs the unit tests of guestUnitPackages without -race. The guest
+// ships no C compiler, and the race detector needs CGO. Native host runs
+// provide race coverage.
+func (a *allTestsRun) unitPhase(environ []string) (PhaseResult, error) {
+	tags, err := a.integrationTags()
+	if err != nil {
+		return PhaseResult{}, err
+	}
+	tags = strings.Replace(tags, " "+IntegrationTag, "", 1)
+	packages, err := guestUnitPackages(a.Workspace, tags)
+	if err != nil {
+		return PhaseResult{}, err
+	}
+	if len(packages) == 0 {
+		return PhaseResult{Name: unitPhaseName, Skipped: true,
+			Reason: "every Linux-only unit test of the workspace runs in another phase"}, nil
+	}
+	argv := make([]string, 0, len(packages)+8)
+	argv = append(argv, "env", "CGO_ENABLED=0", "go", goTestVerb,
+		"-timeout", unitTestTimeout.String(),
+		tagsFlag, tags)
+	argv = append(argv, packages...)
+	a.note(banner(unitPhaseName))
+	return PhaseResult{Name: unitPhaseName, Command: argv, Code: a.child(argv, environ)}, nil
+}

@@ -73,6 +73,15 @@ interface-only route to leave by that device with no gateway. A reload that
 fails is undone by the journal `applyRouteSet` returns, which re-applies the
 previous set to the Loc-RIB (`TestStaticRollbackRestoresThePreviousPathSet`).
 
+`static-distance-beats-ebgp.ci` and `static-distance-loses-to-ebgp.ci` read the
+same arbitration from `show rib | best`. Both first create the link that
+resolves the BGP next hop: with that next hop unresolvable the BGP path is
+excluded from selection (RFC 4271 Section 9.1.2), and static would win at any
+distance.
+<!-- source: test/static/static-distance-beats-ebgp.ci -- static at distance 5 wins the contested prefix -->
+<!-- source: test/static/static-distance-loses-to-ebgp.ci -- static at distance 250 loses it to eBGP -->
+<!-- source: internal/test/fixture/static_distance_fixture.go -- staticDistanceWinner02 -->
+
 A NAMED table keeps the direct write. The Loc-RIB is keyed by (family, prefix)
 and carries no table, so a named-table route inserted there would collide with the
 main-table route for the same prefix. A named table also has exactly one writer by

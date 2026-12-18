@@ -7,16 +7,21 @@
 #                    message names the URL and the rule.
 #            AC-5 -- a source whose host is 127.0.0.1 over plain HTTP is
 #                    accepted, which is what an on-box mirror needs.
-# PREVENTS:  a `ze:validate` that never runs. The leaf's own
-#            `pattern "https?://.+"` accepts both URLs below, so only
-#            ValidateFetchURL separates them, and it runs only while `system`
-#            is one of the sections ValidateCustomSections walks. An annotation
-#            outside that list is spelled exactly like one inside it and
-#            refuses nothing, which is how the first config here loaded clean
-#            until 2026-09-03.
+# PREVENTS:  a delegation source read over plain HTTP from another host. The
+#            leaf's own `pattern "https?://.+"` accepts both URLs below, so only
+#            ValidateFetchURL separates them. Two checks call it. The
+#            address-group plugin's entry validator (address-group-rir-source,
+#            validateRIRDelegationSourceEntry) runs first, over the original
+#            tree, and its refusal is the one asserted here: the setting, the
+#            rule, the URL and the command that fixes it. The leaf's own
+#            `ze:validate "delegation-source-url"` runs after it, and
+#            TestLoadConfigRefusesADelegationSourceOffTheBox
+#            (internal/component/config/validate_sections_test.go) proves that
+#            one, in a build that does not link the plugin.
 #
-# DISCRIMINATOR: drop "system" from validatedSections
-# (internal/component/config/validate_sections.go) and step 1 exits 0.
+# DISCRIMINATOR: make parseOneRIRSourceEntry
+# (internal/plugins/addressgroup/config.go) skip ValidateFetchURL and step 1 loses
+# the setting, rule and fix lines asserted below.
 
 stdin=offbox:terminator=EOF_OFFBOX
 system {
@@ -40,8 +45,9 @@ EOF_ONBOX
 
 cmd=foreground:seq=1:exec=ze config validate -:stdin=offbox
 expect=exit:code=1
-expect=stdout:contains=delegation source
-expect=stdout:contains=mirror.example.com
+expect=stdout:contains=system rir delegation-source ripencc url is invalid
+expect=stdout:contains=Delegation source URLs require https:// (or http:// on loopback): "http://mirror.example.com/delegated-ripencc-extended-latest" reads mirror.example.com over plain http: use https, or read from 127.0.0.1, ::1, localhost
+expect=stdout:contains=fix: set system rir delegation-source ripencc url https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest
 
 cmd=foreground:seq=2:exec=ze config validate -:stdin=onbox
 expect=exit:code=0

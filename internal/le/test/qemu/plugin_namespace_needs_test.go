@@ -50,10 +50,17 @@ var pluginNamespaceNeeds = []struct {
 	{path: "test/plugin/show-mtu-oversized-tunnels.ci", rootDaemon: true, why: clampedPathNeedsRoot},
 	{path: "test/plugin/show-mtu-no-ipsec-component.ci", rootDaemon: true, why: clampedPathNeedsRoot},
 	{path: "test/plugin/show-mtu-non-ipsec-tunnels.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/rfc2545-condition-flip-readvertise.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/rfc2545-joint-subnet.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/rfc2545-third-party-linklocal.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/scoped-peer-prefix-refresh.ci", rootDaemon: true, why: clampedPathNeedsRoot},
 }
 
 // clampedPathNeedsRoot is why the tests of the plugin/clamped-path and
-// plugin/isolated-netns fixtures keep the runner's root: the fixture creates
+// plugin/isolated-netns fixtures, and those of the RFC 2545 next-hop and
+// scoped-peer fixtures, keep the runner's root: the fixture creates
 // named network namespaces (CAP_SYS_ADMIN and a bind mount under /var/run/netns)
 // and then starts ze in one of them, and a helper dropped to ZE_TEST_UID can do neither.
 const clampedPathNeedsRoot = "its fixture creates named network namespaces and starts ze in them, which needs root"

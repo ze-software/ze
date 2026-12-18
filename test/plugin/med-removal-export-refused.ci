@@ -1,35 +1,59 @@
-# med-removal-export-refused -- the same operator directive on an EXPORT chain does nothing to
-# the route, and says why.
+# med-removal-export-refused -- the same operator directive on an EXPORT chain is refused: the
+# peer whose chain holds it never runs, ze serves its other peer, and both reports say why.
 #
 # RFC requirement: RFC4271-5.1.4-2 negative -- "If a BGP speaker is configured to remove the
 # MULTI_EXIT_DISC attribute from a route, then this removal MUST be done prior to determining the
 # degree of preference of the route and prior to performing route selection (Decision Process
 # phases 1 and 2)" (Section 5.1.4). An export chain runs AFTER those phases, so a removal there
-# would be the ordering the MUST forbids. RFC 4271 Section 9.1.2.2 states what that ordering
-# causes: "Including the MULTI_EXIT_DISC of an EBGP-learned route in the comparison with an
-# IBGP-learned route, then removing the MULTI_EXIT_DISC attribute, and advertising the route has
-# been proven to cause route loops."
+# would be the ordering the MUST forbids: `ze config validate` refuses a peer whose export chain
+# configures one, naming the statement, the rule and the RFC sections, and a daemon started on
+# that configuration leaves that peer out, reports the same refusal and lists its other peer.
 #
-# TWO HALVES, AND EACH ONE ALONE PROVES NOTHING. The metric REACHES the peer, which is the
-# conformance outcome, and the daemon SAYS the directive was withheld, which is what stops a
-# configured removal from silently not happening. The wire half is enforced by the engine
-# (textDeltaToModOps skips the directive, and the export site never calls ExtractMEDRemoveOps);
-# the log half is bgp-filter-modify's own refusal (appendMEDRemove,
-# internal/component/bgp/plugins/filter_modify/filter_modify.go). Deleting the refusal turns
-# `delta=med-remove` back on in the internal log and the reject line below goes red, while the wire stays
-# where it is: that is the point, and it is why the log assertion is not decoration.
+# RFC 4271 Section 9.1.2.2 states what the forbidden ordering causes: "Including the
+# MULTI_EXIT_DISC of an EBGP-learned route in the comparison with an IBGP-learned route, then
+# removing the MULTI_EXIT_DISC attribute, and advertising the route has been proven to cause
+# route loops."
 #
-# THE RECEIVER IS A ROUTE SERVER CLIENT, so ze's automatic Section 5.1.4 strip does not fire for
-# it (RFC 7947 Section 2.2.3, medPropagationAllowedTo, internal/component/bgp/reactor/forward_med.go).
-# The metric arriving is therefore attributable to the export chain doing nothing, rather than to
-# an exemption that was going to keep it anyway. med-removal-configured.ci is the same topology
-# with the directive on the IMPORT chain, where the metric is gone.
+# The refusal is checkExportStatementMEDDelete (internal/component/bgp/config/statement_checks.go),
+# reached through the reference check of the peer's `filter export filters`. Ze always starts
+# (plan/records/ruling-ze-always-starts.md), so at start the refusal costs the peer that names
+# the statement and nothing else (docs/architecture/core-design.md, the decision of 2026-12-01 on
+# peer configuration failures). No route reaches that peer, with or without its metric: the peer
+# is not in `show bgp peer`.
+#
+# med-removal-configured.ci is the same statement on the IMPORT chain, where it is served and the
+# metric is gone.
 
-# Export `del { med; }` is refused at config validation / startup before any peer
-# session opens (RFC 4271 Section 5.1.4 and Section 9.1.2.2; policychain
-# parseStatementDelBlock / bgp/config compileLibraryChains).
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
 
-stdin=ze-bgp:terminator=EOF_CONF
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=med-export.conf:refused=config-yang-reference:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			# bcrypt cost-4 hash of "testpass".
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1
+			port $PORT2
+		}
+	}
+}
 bus {
 	endpoint rs {
 		internal bgp-rs;
@@ -103,7 +127,7 @@ bgp {
 			}
 			router-id 1.2.3.4
 			# RFC 7947 Section 2.2.3 exempts this peer from the automatic Section 5.1.4
-			# strip, so nothing but the export directive could take the metric off.
+			# strip, so the export directive is the only removal this peer asks for.
 			rs-client true
 			family {
 				ipv4/unicast { prefix { maximum 10000; } }
@@ -115,7 +139,7 @@ bgp {
 		behavior {
 			group-updates disable
 		}
-		# EXPORT, which is the direction the mechanism is not honored on.
+		# EXPORT, which is the direction the removal is refused on.
 		filter {
 			export { filters [ DROP-MED ]; final accept; }
 		}
@@ -123,11 +147,34 @@ bgp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=20s
-expect=exit:code=1
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+
+# The file is refused whole wherever the operator can still correct it.
+cmd=foreground:seq=2:exec=ze config validate med-export.conf:exit=1
+expect=stdout:contains=bgp peer rs-client-receiver filter export filters: statement "DROP-MED" rule "apply" configures del { med; } on an export chain
+expect=stdout:contains=RFC 4271 Section 5.1.4 and Section 9.1.2.2 require MULTI_EXIT_DISC deletion to run on import before route selection, never on export
+expect=stdout:contains=fix: delete policy statement DROP-MED rule apply del med
+
+cmd=background:seq=3:exec=ze start med-export.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=code=doctor-service-not-started
+expect=stderr:contains=error: the BGP peer rs-client-receiver is not started; ze and its other services keep running: bgp peer rs-client-receiver filter export filters: statement "DROP-MED" rule "apply" configures del { med; } on an export chain
 expect=stderr:pattern=configures del \{ med; \} on an export chain
 expect=stderr:pattern=RFC 4271 Section 5\.1\.4
 expect=stderr:pattern=fix: delete policy statement DROP-MED rule apply del med
+reject=stderr:contains=the BGP peer source-peer is not started
 reject=stderr:pattern=delta=med-remove
 reject=stderr:pattern=panic
 reject=stderr:pattern=fatal error
+
+# The barrier is the other peer in the answer; the next step then reads the
+# whole list once and finds no rs-client-receiver in it.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer | json compact" '"name":"source-peer"':exit=0
+cmd=foreground:seq=5:exec=ze cli -c "show bgp peer | json compact":exit=0
+expect=stdout:contains="name":"source-peer"
+reject=stdout:contains="name":"rs-client-receiver"
+
+cmd=foreground:seq=6:exec=ze doctor:exit=1
+expect=stdout:contains=[doctor-service-not-started] bgp peer rs-client-receiver filter export filters: statement "DROP-MED" rule "apply" configures del { med; } on an export chain
+expect=stdout:contains=fix: delete policy statement DROP-MED rule apply del med
+
+cmd=stop:seq=7:name=daemon:signal=term

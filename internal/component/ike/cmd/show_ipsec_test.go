@@ -219,10 +219,11 @@ func TestShowIPsecPeer_Found(t *testing.T) {
 }
 
 func TestShowIPsecPeer_MissingArg(t *testing.T) {
-	line, err := command.ReadDispatchLine("show vpn ipsec | limit peer")
-	require.NoError(t, err)
-	require.Error(t, line.ResidualRefusal())
-	assert.Contains(t, line.ResidualRefusal().Error(), "limit")
+	_, err := command.ReadDispatchLine("show vpn ipsec | limit peer")
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "refusal is not an operator error: %v", err)
+	assert.Equal(t, "missing name in | limit peer", refusal.Problem())
+	assert.Equal(t, "show vpn ipsec | limit peer name1", refusal.Fix())
 
 	// `show vpn ipsec peer <name>` is two words where the default selector
 	// takes one, so the dispatcher refuses them before the handler runs with
@@ -232,7 +233,7 @@ func TestShowIPsecPeer_MissingArg(t *testing.T) {
 	// the words as tokens.
 	_, err = command.CanonicalLine("show vpn ipsec peer mgmt-peer")
 	require.Error(t, err)
-	refusal, ok := errors.AsType[*opererr.Error](err)
+	refusal, ok = errors.AsType[*opererr.Error](err)
 	require.True(t, ok, "refusal is not an operator error: %v", err)
 	assert.Contains(t, refusal.Why(), "show vpn ipsec declares no argument or view that takes them")
 	assert.Equal(t, "show vpn ipsec | limit peer name1", refusal.Fix())

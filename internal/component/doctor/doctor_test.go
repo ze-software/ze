@@ -57,6 +57,16 @@ func captureStdout(t *testing.T, fn func()) string {
 const minimalConfig = `# empty config
 `
 
+// pinPlainLinux makes doctor judge a plain Linux host for the length of t. A
+// test of a config alone reads the host's platform otherwise, and Ze's own
+// system, where the QEMU guest runs these tests, is an appliance: with no NTP
+// configured it answers doctor-clock-no-sync as an error.
+func pinPlainLinux(t *testing.T) {
+	t.Helper()
+	require.NoError(t, env.Set(doctorPlatformEnv, "plain-linux"))
+	t.Cleanup(func() { _ = env.Set(doctorPlatformEnv, "") })
+}
+
 func writeTestConfig(t *testing.T, content string) string {
 	t.Helper()
 	f := filepath.Join(t.TempDir(), "ze.conf")
@@ -89,6 +99,7 @@ func TestDoctorMissingConfig(t *testing.T) {
 }
 
 func TestDoctorValidConfigJSON(t *testing.T) {
+	pinPlainLinux(t)
 	cfgPath := writeTestConfig(t, minimalConfig)
 	out, code := runDoctorJSON(t, "config", cfgPath)
 	assert.Equal(t, 0, code)
@@ -105,6 +116,7 @@ func TestDoctorValidConfigJSON(t *testing.T) {
 }
 
 func TestDoctorValidConfigText(t *testing.T) {
+	pinPlainLinux(t)
 	cfgPath := writeTestConfig(t, minimalConfig)
 	out := captureStdout(t, func() {
 		code := Run(commandtest.Args("config", cfgPath))

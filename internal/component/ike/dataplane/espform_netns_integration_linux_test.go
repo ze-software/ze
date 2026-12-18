@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/core/privilege"
+	"github.com/ze-software/ze/internal/test/testcond"
 )
 
 const (
@@ -108,7 +109,7 @@ func runESPFormNetNSHelper(t *testing.T, mode string) {
 	for _, capability := range capabilities {
 		ambient = append(ambient, uintptr(capability.Bit))
 	}
-	cmd := exec.CommandContext(t.Context(), os.Args[0],
+	cmd := exec.CommandContext(t.Context(), testcond.ExecutableForAnyUser(t),
 		"-test.run=^TestESPFormNetNSHelperProcess$", "-test.count=1", "-test.v")
 	cmd.Env = append(os.Environ(), espFormNetNSTestModeEnv+"="+mode)
 	cmd.ExtraFiles = []*os.File{origin}

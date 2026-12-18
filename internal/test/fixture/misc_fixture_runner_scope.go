@@ -148,16 +148,33 @@ func verifyScopeSelectorDriver(ctx context.Context, args []string) error {
 	// selector about this checkout, so ZE_REPO_ROOT keeps its value, and the
 	// other two inherited variables still have to go (inheritedDropped).
 	env := envRootedAt(root)
-	run := func(path, printing string) (string, string, int, error) {
+	run := func(path, printing string, options ...string) (string, string, int, error) {
 		input := filepath.Join(work, "scope.paths")
 		if err := os.WriteFile(input, []byte(path+"\n"), 0o600); err != nil {
 			return "", "", -1, err
 		}
-		return rawCommandStreams(ctx, root, env, le, "repo", "changed", "scope", "print", printing, "paths-from", input)
+		argv := append([]string{"repo", "changed", "scope", "print", printing, "paths-from", input}, options...)
+		return rawCommandStreams(ctx, root, env, le, argv...)
 	}
 	// Both streams: a refusal from le itself prints on stderr and leaves stdout
 	// empty, so reporting stdout alone answered "exit=2" with nothing after it.
-	out, diagnostics, code, err := run("internal/component/ssh/ssh.go", "both")
+	const sshSource = "internal/component/ssh/ssh.go"
+	direct, diagnostics, code, err := run(sshSource, "packages", "depth", "1")
+	if err != nil || code != 0 {
+		return fmt.Errorf("SSH selector at depth 1 exit=%d: %w\n%s%s", code, err, direct, diagnostics)
+	}
+	// Depth 1 is the package and its direct importers, so the set is exact and
+	// the same on every host. Two link ssh: ./cmd/ze/hub, and the composition
+	// root ./internal/component/plugin/all, which blank-imports it because ssh
+	// registers a login service (all_ze_ssh.go). Two import it from test files
+	// alone: ./internal/component/config/cli (validate_corpus_ssh_test.go) and
+	// ./internal/component/doctor (all_import_ze_ssh_test.go).
+	const wantDirect = "./cmd/ze/hub\n./internal/component/config/cli\n./internal/component/doctor\n" +
+		"./internal/component/plugin/all\n./internal/component/ssh"
+	if got := strings.TrimSpace(direct); got != wantDirect {
+		return fmt.Errorf("SSH direct importers changed: %s, want %s", got, wantDirect)
+	}
+	out, diagnostics, code, err := run(sshSource, "both")
 	if err != nil || code != 0 {
 		return fmt.Errorf("SSH selector exit=%d: %w\n%s%s", code, err, out, diagnostics)
 	}
@@ -165,20 +182,33 @@ func verifyScopeSelectorDriver(ctx context.Context, args []string) error {
 	if len(sections) != 2 {
 		return fmt.Errorf("bad selector output: %s", out)
 	}
-	packages := strings.TrimSpace(strings.TrimPrefix(sections[0], "# packages\n"))
-	// The graph is the host's: ./internal/appliance reaches ssh only through
-	// kernelreq_enrolled_linux_test.go, which blank-imports cmd/ze/hub, so a
-	// Darwin host neither builds that test nor selects the package.
-	// ./internal/component/config/cli (validate_corpus_ssh_test.go) and
-	// ./internal/component/doctor (all_import_ze_ssh_test.go) import ssh from
-	// test files alone: each is selected, and none of their importers is,
-	// because an importer links their compiled files and never their tests.
-	want := "./cmd/ze\n./cmd/ze/hub\n./internal/component/config/cli\n./internal/component/doctor\n./internal/component/ssh"
+	packages := strings.Split(strings.TrimSpace(strings.TrimPrefix(sections[0], "# packages\n")), "\n")
+	// The default depth is 2, so it holds every direct importer and each
+	// package that imports ./cmd/ze/hub or the composition root. Every test
+	// that links the whole product imports that root, so this set grows with
+	// the tree and is proven from both sides instead of listed. ./cmd/ze links
+	// the hub, and ./internal/appliance imports it from
+	// kernelreq_enrolled_linux_test.go, which a Darwin host does not build.
+	required := append(strings.Split(wantDirect, "\n"), "./cmd/ze")
 	if runtime.GOOS == "linux" {
-		want = "./cmd/ze\n./cmd/ze/hub\n./internal/appliance\n./internal/component/config/cli\n./internal/component/doctor\n./internal/component/ssh"
+		required = append(required, "./internal/appliance")
 	}
-	if packages != want {
-		return fmt.Errorf("SSH packages changed: %s, want %s", packages, want)
+	for _, name := range required {
+		if !slices.Contains(packages, name) {
+			return fmt.Errorf("SSH packages lost %s: %s", name, strings.Join(packages, " "))
+		}
+	}
+	// ssh imports the two core packages, and nothing that imports ssh is
+	// imported by them, so a walk that follows the import edge the wrong way
+	// selects them. ./internal/component/doctor/cmd links doctor's compiled
+	// files and not the test file that imports ssh, so a walk that goes past a
+	// test import selects it.
+	for _, name := range []string{
+		"./internal/core/sourceaccess", "./internal/core/textbuf", "./internal/component/doctor/cmd",
+	} {
+		if slices.Contains(packages, name) {
+			return fmt.Errorf("SSH packages gained %s, which the change does not reach: %s", name, strings.Join(packages, " "))
+		}
 	}
 	if strings.TrimSpace(sections[1]) != "ze_ssh" {
 		return fmt.Errorf("SSH tags changed: %s", sections[1])
@@ -454,8 +484,11 @@ func writeSuiteMapFixture(repo, head string, reached map[string][]string) error 
 // headOf answers the commit the scratch checkout sits on.
 func headOf(ctx context.Context, repo string) (string, error) {
 	out, code, err := rawCommand(ctx, repo, os.Environ(), "git", "rev-parse", "HEAD")
-	if err != nil || code != 0 {
-		return "", fmt.Errorf("git rev-parse exit=%d: %w %s", code, err, out)
+	if err != nil {
+		return "", fmt.Errorf("git rev-parse: %w %s", err, out)
+	}
+	if code != 0 {
+		return "", fmt.Errorf("git rev-parse exit=%d: %s", code, out)
 	}
 	return strings.TrimSpace(out), nil
 }

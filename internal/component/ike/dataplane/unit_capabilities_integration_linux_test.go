@@ -46,6 +46,7 @@ import (
 	"github.com/vishvananda/netlink"
 
 	"github.com/ze-software/ze/internal/core/privilege"
+	"github.com/ze-software/ze/internal/test/testcond"
 )
 
 // unitCapsModeEnv names the helper's mode, and marks the run as the helper's.
@@ -102,7 +103,7 @@ func runUnitCapsHelper(t *testing.T, mode string) {
 	for _, c := range capabilities {
 		ambient = append(ambient, uintptr(c.Bit))
 	}
-	cmd := exec.CommandContext(t.Context(), os.Args[0],
+	cmd := exec.CommandContext(t.Context(), testcond.ExecutableForAnyUser(t),
 		"-test.run=^TestDataplaneUnitCapabilitiesHelperProcess$", "-test.count=1", "-test.v")
 	cmd.Env = append(os.Environ(), unitCapsModeEnv+"="+mode)
 	cmd.SysProcAttr = &syscall.SysProcAttr{

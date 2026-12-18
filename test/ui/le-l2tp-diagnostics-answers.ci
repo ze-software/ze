@@ -13,7 +13,11 @@ option=timeout:value=300s
 # No caps= is declared: that seam replaces every syscall with an NDJSON record,
 # so the run creates no tunnel, opens no /dev/ppp and needs no privilege. What
 # it needs is the Linux build of the diagnostic.
-option=needs-linux
+#
+# daemon=root: the fixture compiles le in the checkout. The test user can enter
+# neither the Go tree under tmp/qemu nor the root-owned build cache, and a step
+# anchored in the checkout runs as the runner does.
+option=needs-linux:daemon=root
 
 cmd=foreground:seq=1:exec=le test fixture ui/le-l2tp-diagnostics-answers
 expect=exit:code=0

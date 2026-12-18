@@ -96,9 +96,11 @@ type pathsLimitPeerOutput struct {
 func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) error {
 	wantSend := map[string]uint16{familyIPv4Unicast: 1, familyIPv6Unicast: 2}
 	wantReceive := map[string]uint16{familyIPv4Unicast: 9, familyIPv6Unicast: 9}
-	// `show bgp peer` answers the peer rows as a list, and each row carries the
-	// negotiated capabilities, PATHS-LIMIT included. `| capabilities` is the
-	// short name of a `| select` over that row, so both surfaces decode alike.
+	// `show bgp peer` answers the peer rows as a list, and a pipe operator puts
+	// that list under `data` beside the operators it applied (`pipe`). Each row
+	// carries the negotiated capabilities, PATHS-LIMIT included. `| capabilities`
+	// is the short name of a `| select` over that row, so both surfaces decode
+	// alike.
 	peerArgs := []string{"show", namespaceBGP, fieldPeer, "|", pipeLimit, fieldPeer, addrLoopback}
 	surfaces := []struct {
 		name string
@@ -119,16 +121,19 @@ func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) err
 		if result.code != 0 {
 			return fmt.Errorf("peer %s JSON exit=%d: %s", surface.name, result.code, result.out)
 		}
-		var rows []struct {
-			Address      string `json:"address"`
-			Capabilities struct {
-				NegotiationComplete bool                  `json:"negotiation-complete"`
-				PathsLimit          *pathsLimitPeerOutput `json:"paths-limit"`
-			} `json:"capabilities"`
+		var answer struct {
+			Data []struct {
+				Address      string `json:"address"`
+				Capabilities struct {
+					NegotiationComplete bool                  `json:"negotiation-complete"`
+					PathsLimit          *pathsLimitPeerOutput `json:"paths-limit"`
+				} `json:"capabilities"`
+			} `json:"data"`
 		}
-		if err := json.Unmarshal([]byte(result.out), &rows); err != nil {
+		if err := json.Unmarshal([]byte(result.out), &answer); err != nil {
 			return fmt.Errorf("peer %s JSON: %w: %s", surface.name, err, result.out)
 		}
+		rows := answer.Data
 		if len(rows) != 1 {
 			return fmt.Errorf("peer %s lost established peer: %s", surface.name, result.out)
 		}

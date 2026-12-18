@@ -5,6 +5,9 @@
 package fixture
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -23,6 +26,30 @@ func TestImportCommandRetainsOnlyNetworkAdministration(t *testing.T) {
 	}
 	if attributes.Credential != nil {
 		t.Error("route-policy ip command changed the observer's identity")
+	}
+}
+
+// VALIDATES: no fixture starts ip or the nft tool past netfilterCommand, whose grant a
+// per-test namespace needs.
+// PREVENTS: a new helper that runs ip or the nft tool directly and fails only in
+// the guest, with "Operation not permitted" before its first assertion.
+func TestFixturesStartNetworkToolsThroughTheGrant(t *testing.T) {
+	direct := regexp.MustCompile(`exec\.Command(Context)?\((ctx, )?"(ip|nft)"`)
+	sources, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sources) == 0 {
+		t.Fatal("no fixture source found, so nothing was checked")
+	}
+	for _, source := range sources {
+		text, err := os.ReadFile(source) //nolint:gosec // the package's own sources
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found := direct.Find(text); found != nil {
+			t.Errorf("%s: %s starts a network tool without its grant; use netfilterCommand", source, found)
+		}
 	}
 }
 

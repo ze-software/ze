@@ -39,6 +39,7 @@ import (
 	"github.com/vishvananda/netlink"
 
 	"github.com/ze-software/ze/internal/core/privilege"
+	"github.com/ze-software/ze/internal/test/testcond"
 )
 
 // unitCapsIfindexEnv carries the dummy link's index to the helper, and marks the
@@ -87,7 +88,7 @@ func TestTrafficUsageLoadsUnderTheUnitCapabilities(t *testing.T) {
 	for _, c := range privilege.DaemonCapabilities() {
 		ambient = append(ambient, uintptr(c.Bit))
 	}
-	cmd := exec.CommandContext(t.Context(), os.Args[0],
+	cmd := exec.CommandContext(t.Context(), testcond.ExecutableForAnyUser(t),
 		"-test.run=^TestTrafficUsageUnitCapabilitiesHelperProcess$", "-test.count=1", "-test.v")
 	cmd.Env = append(os.Environ(), unitCapsIfindexEnv+"="+strconv.Itoa(dummy.Attrs().Index))
 	cmd.SysProcAttr = &syscall.SysProcAttr{

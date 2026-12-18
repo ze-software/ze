@@ -23,6 +23,9 @@
 # sets exit 1 for a reason this test does not ask about. An enabled client with
 # no server reports nothing.
 option=needs-linux
+# The platform is pinned: on Ze's own system the test user cannot write /perm,
+# which doctor reports as an error there, and this test does not ask about it.
+option=env:var=ze.test.doctor.platform:value=plain-linux
 
 option=env:var=ze.test.kernelcap.force:value=flowexport-conntrack=denied
 

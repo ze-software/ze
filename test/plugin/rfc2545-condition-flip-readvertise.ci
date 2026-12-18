@@ -19,7 +19,9 @@
 # Phase 3 (shared /64 restored via netlink): without source resending or TCP
 # dropping, receive gets the same route in place with 32-octet next hop
 # (2001:db8:5750::1 + fe80::1).
-option=needs-linux:caps=net-admin
+# daemon=root: the fixture creates its named namespaces, which needs root with
+# CAP_SYS_ADMIN; a helper dropped to the test user holds neither.
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
 option=timeout:value=110s
 option=env:var=ze_test_bgp_port:value=$PORT
 option=env:var=ze.log.bgp.reactor:value=info

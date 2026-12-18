@@ -17,6 +17,7 @@ import (
 	"github.com/vishvananda/netlink"
 
 	"github.com/ze-software/ze/internal/core/privilege"
+	"github.com/ze-software/ze/internal/test/testcond"
 )
 
 const (
@@ -45,7 +46,7 @@ func TestESPFormFastPathFollowsLinksUnderTheUnitCapabilities(t *testing.T) {
 	for _, capability := range capabilities {
 		ambient = append(ambient, uintptr(capability.Bit))
 	}
-	command := exec.CommandContext(t.Context(), os.Args[0],
+	command := exec.CommandContext(t.Context(), testcond.ExecutableForAnyUser(t),
 		"-test.run=^TestESPFormFastPathLinkFollowerUnitCapsHelper$", "-test.count=1", "-test.v")
 	command.Env = append(os.Environ(), fastPathUnitCapsEnv+"=1")
 	command.SysProcAttr = &syscall.SysProcAttr{

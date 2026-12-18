@@ -71,7 +71,10 @@ expect=stdout:pattern="code": ?"doctor-bgp-peers-not-started"
 expect=stdout:contains=Peers not started: 127.0.0.2.
 expect=stdout:contains=delete bgp peer edge session family ipv4/doctor-private
 cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT2 ze-bgp.conf correct.script:timeout=40s:exit=0
-cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp peer" edge established:timeout=40s:exit=0
+# The bare word also occurs in the key "connections-established" of every row,
+# so the wait names the state's key and value. The End-of-RIB count holds the
+# daemon up until the neighbour was sent the frame its block expects.
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge | json compact" '"state":"established"' '"eor-sent":1':timeout=40s:exit=0
 cmd=foreground:seq=8:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="diagnostics"
 reject=stdout:contains=doctor-bgp-peers-not-started

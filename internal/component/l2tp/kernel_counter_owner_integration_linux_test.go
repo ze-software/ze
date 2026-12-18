@@ -289,13 +289,25 @@ func kernelCounterOwner(t *testing.T) (ppp.SessionHandle, iface.Backend, netlink
 		if transferred {
 			return
 		}
-		if err := unit.Close(); err != nil {
+		if err := closeOriginalKernelNativeUnit(unit); err != nil {
 			t.Error(err)
 		}
 		if err := channel.Close(); err != nil {
 			t.Error(err)
 		}
 	})
+	// A session holds no mutation authority of its own: the caller binds the
+	// creating backend's writer to the unit before the transfer, as
+	// pppSetupWithNativeBackend does for a live session.
+	provider, ok := backend.(iface.NativePPPBackend)
+	if !ok {
+		t.Fatalf("real kernel backend %T offers no original-unit mutation binding", backend)
+	}
+	if _, err := unit.BindNativeOperations(t.Context(), backend, func(original *pppkernel.CreatedUnit, index int, number int32) (pppkernel.NativeUnitOperations, error) {
+		return provider.BindNativePPPUnit(original, index, number)
+	}); err != nil {
+		t.Fatalf("bind the original unit's native writer: %v", err)
+	}
 	config, err := unit.SessionConfig(channel)
 	if err != nil {
 		t.Fatalf("snapshot genuine original PPP pair: %v", err)

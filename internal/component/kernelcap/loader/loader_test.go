@@ -34,7 +34,11 @@ type loaderFixture struct {
 
 func newLoaderFixture(t *testing.T, release string) *loaderFixture {
 	t.Helper()
-	t.Cleanup(kernelcap.ResetForTest)
+	// What an owner's init() enrolled belongs to the binary, not to this
+	// fixture: the integration build links the traffic backend, and
+	// TestLoaderLoadsActPoliceOnVendorKernel reads what it enrolled.
+	t.Cleanup(kernelcap.SnapshotForTest())
+	kernelcap.ResetForTest()
 	t.Cleanup(kernelcap.ResetStartLoadRecordForTest)
 	t.Cleanup(env.ResetCache)
 
@@ -142,6 +146,29 @@ func enrolNonModuleCap(subsystem string, source kernelcap.ModuleSource) {
 		InUse:        func(*config.Tree) bool { return true },
 		Probe:        func() kernelcap.Result { return kernelcap.Result{State: kernelcap.StatePresent} },
 	})
+}
+
+// VALIDATES: a test that uses the loader fixture sees only what it enrolls
+// itself, and leaves the enrolment it found.
+// PREVENTS: the fixture's cleanup emptying the enrolment an owner's init()
+// filled, which left TestLoaderLoadsActPoliceOnVendorKernel, a later test of
+// the integration binary, with no act_police enrolment to load.
+func TestLoaderFixtureRestoresTheEnrolment(t *testing.T) {
+	t.Cleanup(kernelcap.SnapshotForTest())
+	enrolModuleCap("fixture-restore-owner", "fixture restore", true, "fixture_restore")
+	before := kernelcap.Enrolled()
+
+	t.Run("a test using the fixture", func(t *testing.T) {
+		newLoaderFixture(t, "6.12.48+deb13-amd64")
+		if got := kernelcap.Enrolled(); len(got) != 0 {
+			t.Errorf("the fixture starts with %v enrolled, want nothing", got)
+		}
+		enrolModuleCap("fixture-restore-own", "fixture own", true, "fixture_own")
+	})
+
+	if got := kernelcap.Enrolled(); !slices.Equal(got, before) {
+		t.Errorf("after the fixture's test the enrolment is %v, want %v as before it", got, before)
+	}
 }
 
 // VALIDATES: Phase 1 wiring of LoadForStart publishes its LoadRecord to

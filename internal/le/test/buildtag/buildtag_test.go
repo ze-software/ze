@@ -49,6 +49,35 @@ func TestPackagesSelectOnlyFilesThatNeedTheTag(t *testing.T) {
 	}
 }
 
+// VALIDATES: a _linux_test.go name states the linux constraint, alone and
+// beside a //go:build line, and a file with neither carries no constraint.
+// PREVENTS: a Linux-only test file with no //go:build line missing from every
+// population this scan answers.
+func TestALinuxFileNameNeedsLinux(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		constrained  bool
+		needs        []string
+	}{
+		{"a_linux_test.go", "package a\n", true, []string{"linux"}},
+		{"b_linux_test.go", "//go:build integration\n\npackage b\n", true, []string{"linux", "integration"}},
+		{"c_test.go", "package c\n", false, nil},
+	} {
+		expression, constrained, err := fileConstraint(tc.name, tc.source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if constrained != tc.constrained {
+			t.Errorf("%s: constrained = %v, want %v", tc.name, constrained, tc.constrained)
+		}
+		for _, tag := range tc.needs {
+			if !(TestFile{Constraint: expression}).Needs(tag) {
+				t.Errorf("%s does not need %s", tc.name, tag)
+			}
+		}
+	}
+}
+
 // VALIDATES: Names answers whether a constraint mentions a tag under any
 // operator, negation included, matching the whole word only.
 // METHOD: one parsed constraint per shape, asked for docker.

@@ -48,6 +48,7 @@ func TestNativeCPEConsumerKeepsOriginalAcrossNameReplacement(t *testing.T) {
 	if !userns.Enter(t) {
 		return
 	}
+	loadSourceInterfaceBackend(t)
 	peer := pppoeac.OpenVeth(t, "zec0", "zea0", 44)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -138,6 +139,24 @@ func TestNativeCPEConsumerKeepsOriginalAcrossNameReplacement(t *testing.T) {
 	if _, err := netlink.LinkByName("wan0"); err != nil {
 		t.Fatalf("original cleanup changed replacement: %v", err)
 	}
+}
+
+// loadSourceInterfaceBackend loads the process backend a dial resolves its
+// source interface through (pppoe.ResolveInterface), as the interface plugin
+// does from the configuration. Without it every dial is refused before
+// discovery and the client only redials. It is never the dial's own backend,
+// which prepareClientDial opens apart. Call it before the client starts, so it
+// closes after the client stops.
+func loadSourceInterfaceBackend(t *testing.T) {
+	t.Helper()
+	if err := iface.LoadBackend("kernel"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := iface.CloseBackend(); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 func waitNativeCPERoute(t *testing.T, ctx context.Context, original netlink.Link) {

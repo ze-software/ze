@@ -426,11 +426,13 @@ func Table() []Action {
 				" kernel can answer for, and the route metric and nftables filter of a" +
 				" GTSM peer's related ICMP messages, whose proofs need CAP_NET_ADMIN",
 		}, KernelSuite{
-			// The reactor package carries its whole unit suite beside the two
+			// The reactor package carries its whole unit suite beside its
 			// integration tests, and under -race on a GitHub runner that suite
-			// alone runs 240 to 265 s (evidence-nightly verify shards), so a
-			// 120 s bound killed the binary every night before it could report.
-			Timeout: 600 * time.Second,
+			// took 849 s in a passing verify shard of 18 December 2026. A
+			// 600 s bound killed it in four nightlies while its tests still
+			// progressed. The bound is there to end a hang, so it stands at
+			// about twice the measured time.
+			Timeout: 1800 * time.Second,
 			Packages: []string{"./internal/core/network/...", "./internal/component/bgp/reactor/...",
 				"./internal/component/gtsm/..."},
 		}),

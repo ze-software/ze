@@ -10,12 +10,14 @@
 #            holds, which SPD holds the entry (`spd`), the job Ze installed it for
 #            (`role`) and its interface index (`if-index`). Each SPD and each role this
 #            configuration makes is asserted on its own row:
-#              - node SPD (if_id 0): the `unmatched discard` catch-all (catch-all), the
-#                IKE control-plane bypass (ike-bypass), a `vpn ipsec policy` entry at its
-#                order (operator), and the if_id 0 BYPASS that hands traffic routed into
-#                the bound XFRM interface on to that interface's SPD
-#                (interface-exemption), whose selector names the interface's index, so
-#                its `if-index` is non-zero;
+#              - node SPD (if_id 0): the `unmatched discard` catch-all (catch-all), a
+#                `vpn ipsec policy` entry at its order (operator), and the if_id 0 BYPASS
+#                that hands traffic routed into the bound XFRM interface on to that
+#                interface's SPD (interface-exemption), whose selector names the
+#                interface's index, so its `if-index` is non-zero;
+#              - no SPD (`socket`): the IKE control-plane bypass (ike-bypass), which is
+#                each of Ze's IKE sockets' own policy and overrides every SPD for that
+#                socket;
 #              - the XFRM interface's SPD (if_id 4093): its own final DISCARD
 #                (interface-catch-all) named by the interface, and the negotiated Child
 #                SA's policies (child-sa), which carry no SPD name of their own and are
@@ -44,11 +46,12 @@
 # RFC 2544 benchmarking ranges (198.18.240.0/22) no other ipsec test installs.
 #
 # WHY EACH ASSERTION BINDS ITS KEYS ON ONE ROW. The JSON keys of a row are sorted
-# (action, direction, dst, dst-port, if-id, if-index, mode, owner, owner-known,
-# priority, reqid, role, spd, src, src-port, tunnel-dst, tunnel-src, upper-proto), and
-# no value of a row is an object, so `[^}]*` keeps one match inside one row: a role on
-# one row cannot pair with an SPD or an if-index on another. The ` ?` takes compact and
-# indented JSON alike.
+# (action, direction, displaced-final-action, displaced-final-entry, dst, dst-port,
+# icmp-error-payload, icmp-error-return, icmp-error-yield, if-id, if-index, mode, owner,
+# owner-known, priority, reqid, role, spd, src, src-port, tunnel-dst, tunnel-src,
+# upper-proto), and no value of a row is an object, so `[^}]*` keeps one match inside
+# one row: a role on one row cannot pair with an SPD or an if-index on another. The ` ?`
+# takes compact and indented JSON alike.
 #
 # Gated option=needs-linux:caps=net-admin,bpf: the responder programs real XFRM state
 # and creates an XFRM interface, so this SKIPs on a host without CAP_NET_ADMIN and runs
@@ -202,8 +205,9 @@ expect=output:contains=aes-cbc:timeout=60
 command=show vpn ipsec dataplane policy | json
 # Node SPD: the final entry `unmatched discard` asks for, if_id 0, no interface index.
 expect=output:matches="action": ?"discard"[^}]*"if-id": ?0,[^}]*"if-index": ?0,[^}]*"role": ?"catch-all"[^}]*"spd": ?"node":timeout=30
-# Node SPD: the IKE control-plane bypass.
-expect=output:matches="action": ?"bypass"[^}]*"role": ?"ike-bypass"[^}]*"spd": ?"node":timeout=10
+# Not an SPD entry: the bypass each of Ze's own IKE sockets carries, which overrides
+# every SPD for that one socket, so its row names the SPD `socket`.
+expect=output:matches="action": ?"bypass"[^}]*"role": ?"ike-bypass"[^}]*"spd": ?"socket":timeout=10
 # Node SPD: the operator entry, at the kernel priority its `order` wrote.
 expect=output:matches="priority": ?800,[^}]*"role": ?"operator"[^}]*"spd": ?"node":timeout=10
 # Node SPD: the SPD selection entry for the bound interface. Its selector names the

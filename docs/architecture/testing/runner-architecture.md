@@ -608,6 +608,7 @@ across release and reacquisition.
 Web tests live in `test/web/*.wb` and drive the HTMX web UI through a headless
 browser. A `.wb` file is a line-oriented sequence of directives; blank lines and
 `#` comments are ignored. Each directive is `directive=kind:key=value:key=value`.
+<!-- source: test/web -- browser .wb test suite -->
 <!-- source: internal/component/web/testing/parser.go -- ParseWBFile, parseWBKV, extractWBKind -->
 
 Actions and expectations are recorded in source order and executed

@@ -138,9 +138,9 @@ cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=45s
 
 # 1. Wait until both peers are established and bgp-rib has sent 10.10.0.0/24 (MED 111) to peerB.
 command=show bgp peer | limit peer peerA | json compact
-expect=output:matches=established:timeout=15
+expect=output:contains="state":"established":timeout=15
 command=show bgp peer | limit peer peerB | json compact
-expect=output:matches=established:timeout=15
+expect=output:contains="state":"established":timeout=15
 command=show rib bgp | best | json compact
 expect=output:contains="value":111:timeout=15
 command=show bgp peer | limit peer peerB | json compact

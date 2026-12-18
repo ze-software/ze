@@ -303,6 +303,7 @@ func TestCheckAS112GlobalOriginCoordination_RemoteASNBoundaries(t *testing.T) {
 // marker (AC-10) and sets asn.local 112 + replace-as against a public
 // remote ASN (AC-11) on the same peer, so both codes must appear together.
 func TestDoctorAS112CoordinationFunctional(t *testing.T) {
+	pinPlainLinux(t)
 	const cfg = `
 bgp {
 	router-id 10.0.0.1

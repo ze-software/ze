@@ -126,7 +126,7 @@ func ifaceAddressSwapDriver(ctx context.Context, args []string) error {
 		return errors.New("daemon readiness files missing")
 	}
 	addressPresent := func(want string) bool {
-		out, _ := exec.CommandContext(ctx, "ip", "-4", "addr", "show", "zswap0").CombinedOutput()
+		out, _ := commandOutput(ctx, "", nil, "", "ip", "-4", "addr", "show", "zswap0")
 		return strings.Contains(string(out), want)
 	}
 	if !Poll(ctx, 300, 100*time.Millisecond, func() bool { return addressPresent("10.77.0.1/24") }) {
@@ -147,7 +147,7 @@ func ifaceAddressSwapDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	Poll(ctx, 100, 100*time.Millisecond, func() bool { return addressPresent("10.77.0.2/24") })
-	out, _ := exec.CommandContext(ctx, "ip", "-4", "addr", "show", "zswap0").CombinedOutput()
+	out, _ := commandOutput(ctx, "", nil, "", "ip", "-4", "addr", "show", "zswap0")
 	if err := os.WriteFile("addr-after.txt", out, 0o600); err != nil {
 		return err
 	}

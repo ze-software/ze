@@ -282,6 +282,8 @@ from the priority Ze writes as a mark on its own ESP form socket policy
 <!-- source: internal/component/ike/dataplane/policy_role.go -- PolicyRole, policyRoleNames, SPDName, nameInterfaceSPDs -->
 <!-- source: internal/component/ike/dataplane/policy_owner.go -- label, annotate, deleteThenRelease -->
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- policyInfoToMap -->
+<!-- source: test/ipsec/dataplane-policy-spd-role.ci -- the SPD and role of each row of a real kernel dump, the IKE socket bypass included -->
+<!-- source: test/ipsec/ipsec-spd-forward-bypass-projected.ci -- the forward decision and gate of an operator bypass, read back row by row -->
 
 ## Trap: SPI zero is refused as a selector
 

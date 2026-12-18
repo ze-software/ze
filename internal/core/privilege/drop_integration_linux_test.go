@@ -44,6 +44,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
+	"github.com/ze-software/ze/internal/test/testcond"
 )
 
 // Helper subprocess dispatch environment keys and modes.
@@ -214,7 +215,9 @@ func requireGuestRootCaps(t *testing.T, needSetpcap bool) {
 // network namespace and requires exit 0 plus the completion marker.
 func runDropHelper(t *testing.T, mode string) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), os.Args[0],
+	// The helper drops its uid and then starts itself again, so it runs from a
+	// copy the uid it drops to can start.
+	cmd := exec.CommandContext(t.Context(), testcond.ExecutableForAnyUser(t),
 		"-test.run=^TestPrivilegeDropHelperProcess$", "-test.count=1", "-test.v")
 	cmd.Env = append(os.Environ(), dropModeEnv+"="+mode)
 	cmd.SysProcAttr = &syscall.SysProcAttr{

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"time"
 
 	"github.com/vishvananda/netlink"
@@ -25,11 +24,7 @@ const qdiscKindHTB = "htb"
 func storageTCRestart(ctx context.Context, dir string) error {
 	name := fmt.Sprintf("zs%x", os.Getpid())
 	run := func(program string, args ...string) ([]byte, error) {
-		out, err := exec.CommandContext(ctx, program, args...).CombinedOutput() //nolint:gosec // the fixture chooses the program and its arguments
-		if err != nil {
-			return out, fmt.Errorf("%s %v: %w: %s", program, args, err, out)
-		}
-		return out, nil
+		return commandOutput(ctx, "", nil, "", program, args...)
 	}
 	if _, err := run("ip", "link", "add", name, "type", "dummy"); err != nil {
 		return err

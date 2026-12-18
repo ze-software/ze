@@ -24,13 +24,17 @@ var scannedAreas = []string{"internal", "cmd"}
 // keeps one hand-written constraint under a few thousand.
 const identifiersMax = 12
 
-// TestFile is one _test.go file and its //go:build constraint.
+// linuxSuffix ends the name of a test file the go tool builds on Linux alone.
+const linuxSuffix = "_linux_test.go"
+
+// TestFile is one _test.go file and its build constraint.
 type TestFile struct {
 	// Path is the file, relative to the checkout and slash-separated.
 	Path string
 	// Dir is the file's package directory, in the same form.
 	Dir string
-	// Constraint is the file's parsed //go:build expression, never nil.
+	// Constraint is the file's parsed //go:build expression, never nil. A
+	// _linux_test.go name adds `linux` to it, as the go tool reads the name.
 	Constraint constraint.Expr
 }
 
@@ -63,10 +67,10 @@ func (f TestFile) Names(tag string) bool {
 }
 
 // TestFiles answers every _test.go file under internal/ and cmd/ that carries
-// a //go:build constraint, skipping testdata and node_modules. A constraint
-// that does not parse, or names more than identifiersMax tags, is an error
-// naming the file: the go tool refuses the first, and Needs cannot judge the
-// second within its bound.
+// a //go:build constraint or a _linux_test.go name, skipping testdata and
+// node_modules. A constraint that does not parse, or names more than
+// identifiersMax tags, is an error naming the file: the go tool refuses the
+// first, and Needs cannot judge the second within its bound.
 //
 // The constraint is read from the file's leading comment block: a //go:build
 // line must appear before the package clause, so a bounded read of the head is
@@ -103,11 +107,7 @@ func TestFiles(root string) ([]TestFile, error) {
 				return relErr
 			}
 			rel = filepath.ToSlash(rel)
-			line, found := buildLine(string(data))
-			if !found {
-				return nil
-			}
-			expression, parseErr := constraint.Parse(line)
+			expression, constrained, parseErr := fileConstraint(d.Name(), string(data))
 			if parseErr != nil {
 				return errors.New(rel + ": " + parseErr.Error() +
 					". Fix: correct the //go:build line, which the go tool refuses too")
@@ -116,7 +116,9 @@ func TestFiles(root string) ([]TestFile, error) {
 				return errors.New(rel + ": the //go:build line names more than 12 tags, which the" +
 					" build-tag scan cannot judge. Fix: split the constraint across files")
 			}
-			files = append(files, TestFile{Path: rel, Dir: filepath.ToSlash(filepath.Dir(rel)), Constraint: expression})
+			if constrained {
+				files = append(files, TestFile{Path: rel, Dir: filepath.ToSlash(filepath.Dir(rel)), Constraint: expression})
+			}
 			return nil
 		})
 		if err != nil {
@@ -142,6 +144,30 @@ func Packages(root, tag string) ([]string, error) {
 	slices.Sort(dirs)
 	return dirs, nil
 }
+
+// fileConstraint answers the constraint of the test file name holding source:
+// its //go:build line, and `linux` for a _linux_test.go name. constrained is
+// false for a file that carries neither, which every build selects.
+func fileConstraint(name, source string) (expression constraint.Expr, constrained bool, err error) {
+	linuxNamed := strings.HasSuffix(name, linuxSuffix)
+	if line, found := buildLine(source); found {
+		expression, err = constraint.Parse(line)
+		if err != nil {
+			return nil, false, err
+		}
+		if linuxNamed {
+			expression = &constraint.AndExpr{X: linuxExpression(), Y: expression}
+		}
+		return expression, true, nil
+	}
+	if linuxNamed {
+		return linuxExpression(), true, nil
+	}
+	return nil, false, nil
+}
+
+// linuxExpression answers the constraint a _linux_test.go name states.
+func linuxExpression() constraint.Expr { return &constraint.TagExpr{Tag: "linux"} }
 
 // buildLine answers the first //go:build line before the package clause, and
 // whether there is one. The go tool reads only the first.

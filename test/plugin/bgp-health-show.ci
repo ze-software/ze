@@ -1,11 +1,15 @@
-# Test: show bgp health returns the peer health overview
-# Exercises: dispatch-command -> ze-bgp:show-health -> handleShowBGPHealth
-# Verifies the R9 rename `show bgp health` (was `show bgp-health`) dispatches
-# and returns the overview JSON {peers, count, not-established}. Native (no
-# kernel feature); the configured peer1 supplies at least one row.
+# Test: show bgp | status returns the peer health check
+# Exercises: a plugin's command dispatch -> `show bgp | status` ->
+# buildBgpStatusResponse (internal/component/bgp/plugins/cmd/peer/health.go).
+# VALIDATES: with the one configured peer established, the answer counts it as
+# configured and established, counts none down or administratively down, says
+# healthy, and holds its one row.
+# The peer lingers: without it the peer closes the session after the marker,
+# and the count the fixture reads would depend on which came first.
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
+option=linger:value=true
 option=timeout:value=15s
 option=asn:value=65001
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000

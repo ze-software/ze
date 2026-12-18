@@ -2,13 +2,20 @@
 #
 # A developer edits `internal/component/ssh/ssh.go` and asks which packages must
 # be retested and which features the change can reach. The selector
-# (`internal/le/repo/changed/scope.go`) answers four packages on Linux, three
-# on Darwin (the graph is the host's, and `./internal/appliance` reaches ssh
-# only through a `_linux_test.go` file), and one feature. This test drives the native action for real and pins both answers
-# exactly, so it proves what the selector NAMES and also that it names nothing
-# more.
+# (`internal/le/repo/changed/selector.go`) answers a package set and one feature.
+# This test drives the native action for real and pins three things:
 #
-# `./cmd/ze/hub` is the load-bearing member of that set. The hub imports
+# - at `depth 1`, the exact set: ssh and its four direct importers. It proves
+#   what the selector NAMES and also that it names nothing more.
+# - at the default depth, both sides of the set. The list is not pinned there:
+#   the composition root `./internal/component/plugin/all` imports ssh, and
+#   every test that links the whole product imports that root, so the set grows
+#   with the tree. The fixture requires the direct importers, `./cmd/ze` and, on
+#   Linux, `./internal/appliance`, which reaches the hub through a
+#   `_linux_test.go` file. It refuses packages the change cannot reach.
+# - the feature answer, `ze_ssh` alone.
+#
+# `./cmd/ze/hub` is a load-bearing member of the set. The hub imports
 # `internal/component/ssh` only from files carrying `//go:build ze_ssh`, so the
 # untagged import graph that `internal/le/repo/changed/actions.go` used to build reported
 # the SSH package as having no importer at all. `loadPackageGraph` now runs one

@@ -121,7 +121,9 @@ reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error
 
 # Wait for peer establishment and all five accepted routes in the BGP RIB.
-cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show bgp" established:exit=0
+# The wait names the key and its value: the bare word also occurs in the keys
+# of every answer, so it was met before the session came up.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show bgp | json compact" '"state":"established"':exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bgp | received | json" 203.0.113.0/24 203.0.113.0/25 203.0.113.128/26 2001:d00::/24 2001:d80::/26:exit=0
 expect=stdout:contains=OK:

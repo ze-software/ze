@@ -4,6 +4,11 @@
 # A unit test cannot prove binary composition, process stdio delivery or the
 # ze cli -c entry point. The AST registry test separately proves population.
 #
+# `doctor kernel-capabilities` exits 1 on a kernel that lacks a feature Ze
+# enrolls, or that does not tell an unprivileged process whether it holds one.
+# The walk accepts either exit code, and requires it to agree with the `ready`
+# verdict and the rows of the report, so the host's kernel decides nothing here.
+#
 # VALIDATES: AC-10 and AC-45 S5 -- actual local entry-to-pipe semantics.
 # PREVENTS: a registered owner remaining unreachable, empty fabricated answers,
 # ignored caller bytes, and a new registration without executable evidence.

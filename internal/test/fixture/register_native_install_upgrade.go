@@ -204,17 +204,28 @@ func nativeInstalledIs(ctx context.Context, started time.Time, run nativeUpgrade
 	return nil
 }
 
-// nativeInstalledRelease answers what run's installed binary prints for
-// `show version`, which answers without a daemon.
+// nativeInstalledRelease answers the version text run's installed binary prints
+// for `show version`, "ze <release> (built <date>)" (version.Short), which
+// answers without a daemon. The command renders one field, `version`, and an
+// answer without that field is refused: read as a release, it would make "not
+// the upgrade yet" true of any text.
 func nativeInstalledRelease(ctx context.Context, started time.Time, run nativeUpgradeRun) (string, error) {
 	shown := nativeInstallCommand(ctx, started, map[string]string{envConfigDir: run.configDir}, "", run.binary, "show", "version")
 	if shown.code != 0 {
 		return "", fmt.Errorf("%s show version failed: %s%s", run.binary, shown.stdout, shown.stderr)
 	}
-	return strings.TrimSpace(shown.stdout), nil
+	field, release, _ := strings.Cut(strings.TrimSpace(shown.stdout), " ")
+	if field != fieldVersion {
+		return "", fmt.Errorf("%s show version answers no version field: %q", run.binary, shown.stdout)
+	}
+	release = strings.TrimSpace(release)
+	if !strings.HasPrefix(release, "ze ") {
+		return "", fmt.Errorf("%s show version names no ze release: %q", run.binary, shown.stdout)
+	}
+	return release, nil
 }
 
-// nativeReportsUpgrade reports whether a `show version` line names
+// nativeReportsUpgrade reports whether the version text of `show version` names
 // ze-upgrade's release ("ze <release> (built <date>)", version.Short).
 func nativeReportsUpgrade(line string) bool {
 	return strings.HasPrefix(line, "ze "+runner.UpgradeRelease+" ")

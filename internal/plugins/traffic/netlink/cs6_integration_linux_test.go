@@ -10,6 +10,7 @@ import (
 	"net"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/vishvananda/netlink"
 
@@ -19,6 +20,45 @@ import (
 
 func setTOS(fd uintptr, tos int) error {
 	return syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, syscall.IP_TOS, tos)
+}
+
+// controlClassWait bounds the wait for the control class to count. The kernel
+// runs a non-urgent link event at most one second after it is queued.
+const controlClassWait = 5 * time.Second
+
+// waitControlClassCounts calls send until the control class of link has
+// counted a packet or controlClassWait ends. It judges nothing: the caller
+// reads the classes afterwards and asserts on them.
+func waitControlClassCounts(t *testing.T, link netlink.Link, send func()) {
+	t.Helper()
+	deadline := time.NewTimer(controlClassWait)
+	defer deadline.Stop()
+	ticks := time.NewTicker(50 * time.Millisecond)
+	defer ticks.Stop()
+	for {
+		send()
+		classes, err := netlink.ClassList(link, netlink.MakeHandle(1, 0))
+		if err != nil {
+			t.Fatalf("ClassList while waiting for the control class: %v", err)
+		}
+		for _, class := range classes {
+			htb, ok := class.(*netlink.HtbClass)
+			if !ok {
+				continue
+			}
+			if htb.Handle != tcHandle(1) {
+				continue
+			}
+			if htb.Statistics != nil && htb.Statistics.Basic.Packets > 0 {
+				return
+			}
+		}
+		select {
+		case <-ticks.C:
+		case <-deadline.C:
+			return
+		}
+	}
 }
 
 // VALIDATES: spec-cp-survival-3 AC-2 -- CS6-marked packets hit the control
@@ -144,10 +184,17 @@ func TestCS6ClassifyNetns(t *testing.T) {
 			t.Fatalf("setsockopt IP_TOS: %v", setErr)
 		}
 
+		// The peer's move took ze_cs0's carrier down, and the kernel attaches the
+		// qdisc again only when its deferred link event runs after the peer is
+		// up. Until then every packet is dropped before HTB counts it, with no
+		// error to the sender, so the marked flow is sent until the control
+		// class counts it.
 		payload := []byte("cs6test")
-		for range 50 {
-			conn.Write(payload) //nolint:errcheck // best-effort: some may fail (no listener)
-		}
+		waitControlClassCounts(t, link, func() {
+			for range 50 {
+				conn.Write(payload) //nolint:errcheck // best-effort: some may fail (no listener)
+			}
+		})
 
 		// Same parent correction as the filter query above: applyInterface adds
 		// classes under the HTB root HANDLE (backend_linux.go:129 passes
@@ -179,9 +226,8 @@ func TestCS6ClassifyNetns(t *testing.T) {
 		if controlStats.Basic.Packets == 0 {
 			// Two very different causes produce a zero count, and the bare message
 			// cannot tell them apart:
-			//   (a) no traffic traversed the qdisc at all -- both veth ends live in
-			//       ONE namespace here, so 10.99.0.2 is a LOCAL address and Linux
-			//       routes 10.99.0.1 -> 10.99.0.2 over loopback, never egressing
+			//   (a) no traffic traversed the qdisc at all: ze_cs0 never got its
+			//       carrier and its qdisc back, or the route does not leave by
 			//       ze_cs0; or
 			//   (b) traffic did traverse it and the u32 filter failed to match, which
 			//       is the classification defect this test exists to catch.
@@ -208,7 +254,7 @@ func TestCS6ClassifyNetns(t *testing.T) {
 				}
 			}
 			t.Errorf("control class packet count = 0; CS6-marked packets were not classified (AC-2 fail)\n"+
-				"  root qdisc packets=%d (0 => no traffic reached the qdisc: both veth ends share this netns, so the destination is a LOCAL address and the flow goes over loopback)\n"+
+				"  root qdisc packets=%d (0 => no traffic reached the qdisc: check the carrier of ze_cs0 and the route to 10.99.0.2)\n"+
 				"  default class (1:2) packets=%d (non-zero with root non-zero => traffic arrived but the u32 DSCP filter did not match)",
 				rootPkts, defaultPkts)
 		}

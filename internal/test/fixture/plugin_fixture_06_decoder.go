@@ -457,10 +457,16 @@ func fixture06FrameCheck(_ context.Context, args []string) error {
 			return err
 		}
 		nay := lines[0]
-		if err := fail(nay.codeCount == 0 && nay.code == "" && nay.message == textUnknownCommand && nay.messageCount == uint64(len(nay.message)) && len(body) == 0, "invalid unknown frame: %+v body=%q", nay, body); err != nil {
+		// The line carries the whole operator error, as the failed command below
+		// does: what was typed, the word no command starts with, and the fix
+		// (unknownCommandRefusal, internal/component/plugin/server).
+		const unknownMessage = `unknown command "shwo bgp peers"` + "\n" +
+			`no registered command takes these words: no command starts with the word "shwo": ` + textUnknownCommand + "\n" +
+			"fix: show command catalog"
+		if err := fail(nay.codeCount == 0 && nay.code == "" && nay.message == unknownMessage && nay.messageCount == uint64(len(nay.message)) && len(body) == 0, "invalid unknown frame: %+v body=%q", nay, body); err != nil {
 			return err
 		}
-		said = "a command text naming no command is the whole answer: `nay 0: 15:unknown command`"
+		said = "a command text naming no command is the whole answer: one `nay 0:` line with the problem, the reason and the fix"
 	case outcomeFailed:
 		if err := fail(len(lines) == 2 && lines[0].kind == decoderKindTop && lines[1].kind == decoderKindEnd, "want top,end, got %v", lines); err != nil {
 			return err

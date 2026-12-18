@@ -6,9 +6,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -85,8 +87,39 @@ func readTrimmed08(path string) (string, bool) {
 	return strings.TrimSpace(string(data)), true
 }
 
-func flapCarrier08() (string, bool) {
-	return readTrimmed08("/sys/class/net/" + flapDevice08 + "/carrier")
+// flapCarrier08 reads the device's carrier in the observer's network
+// namespace. The inherited /sys mount shows the guest's original namespace,
+// where this device does not exist, so the answer comes from `ip`.
+func flapCarrier08(ctx context.Context) (string, bool) {
+	line, _, err := runCommand08(ctx, false, "ip", "-o", "link", "show", "dev", flapDevice08)
+	if err != nil {
+		return "", false
+	}
+	return flapCarrierOf08(line)
+}
+
+// flapCarrierOf08 answers the carrier in one `ip -o link show` line, as
+// /sys/class/net/<device>/carrier spells it: "1" or "0" for a device that is
+// up, and no answer for one that is down or a line with no flag list.
+// iproute2 prints the kernel's IFF_LOWER_UP, which is the carrier itself, as
+// LOWER_UP (ip/ipaddress.c, print_link_flags).
+func flapCarrierOf08(line string) (string, bool) {
+	_, rest, found := strings.Cut(line, "<")
+	if !found {
+		return "", false
+	}
+	list, _, found := strings.Cut(rest, ">")
+	if !found {
+		return "", false
+	}
+	flags := strings.Split(list, ",")
+	if !slices.Contains(flags, "UP") {
+		return "", false
+	}
+	if slices.Contains(flags, "LOWER_UP") {
+		return "1", true
+	}
+	return "0", true
 }
 
 var metricRE08 = regexp.MustCompile(`\bmetric (\d+)`)
@@ -275,8 +308,8 @@ func ifaceLinkFlap08(ctx context.Context, _ *sdk.Plugin, port string) error {
 	defer runCommand08(context.Background(), false, "ip", "-6", "neigh", "del", flapGateway08, "dev", flapDevice08) //nolint:errcheck // best-effort cleanup
 	defer runCommand08(context.Background(), false, "ip", "link", "set", flapPeer08, "up")                          //nolint:errcheck // best-effort cleanup
 	if !Poll(ctx, 1000, 20*time.Millisecond, func() bool {
-		_, a := os.Stat("/sys/class/net/" + flapDevice08)
-		_, b := os.Stat("/sys/class/net/" + flapPeer08)
+		_, a := net.InterfaceByName(flapDevice08)
+		_, b := net.InterfaceByName(flapPeer08)
 		return a == nil && b == nil
 	}) {
 		return fmt.Errorf("timed out waiting for %s and %s to exist", flapDevice08, flapPeer08)
@@ -286,7 +319,7 @@ func ifaceLinkFlap08(ctx context.Context, _ *sdk.Plugin, port string) error {
 			return err
 		}
 	}
-	if !Poll(ctx, 1000, 20*time.Millisecond, func() bool { carrier, ok := flapCarrier08(); return ok && carrier == "1" }) {
+	if !Poll(ctx, 1000, 20*time.Millisecond, func() bool { carrier, ok := flapCarrier08(ctx); return ok && carrier == "1" }) {
 		return fmt.Errorf("timed out waiting for %s carrier to come up", flapDevice08)
 	}
 	if _, _, err := runCommand08(ctx, true, "ip", "-6", "neigh", "replace", flapGateway08, "lladdr", "02:00:00:00:f1:a9", "dev", flapDevice08, "router", "nud", "permanent"); err != nil {
@@ -485,7 +518,7 @@ func ifaceLinkFlap08(ctx context.Context, _ *sdk.Plugin, port string) error {
 		if overlapped {
 			stalled++
 		}
-		carrier, _ := flapCarrier08()
+		carrier, _ := flapCarrier08(ctx)
 		metric, _ := flapDefaultMetric08(ctx)
 		if carrier != "0" || metric != flapDownMetric08 {
 			return fmt.Errorf("round %d: carrier=%q metric=%d, want carrier 0 metric %d", round, carrier, metric, flapDownMetric08)
@@ -493,7 +526,7 @@ func ifaceLinkFlap08(ctx context.Context, _ *sdk.Plugin, port string) error {
 		if _, _, err := runCommand08(ctx, true, "ip", "link", "set", flapPeer08, "up"); err != nil {
 			return err
 		}
-		if !Poll(ctx, 1000, 20*time.Millisecond, func() bool { value, ok := flapCarrier08(); return ok && value == "1" }) {
+		if !Poll(ctx, 1000, 20*time.Millisecond, func() bool { value, ok := flapCarrier08(ctx); return ok && value == "1" }) {
 			return fmt.Errorf("round %d: carrier did not return up", round)
 		}
 		if !Poll(ctx, 1000, 20*time.Millisecond, func() bool { value, ok := flapDefaultMetric08(ctx); return ok && value == flapBaseMetric08 }) {

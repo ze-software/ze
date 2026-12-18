@@ -1,6 +1,7 @@
 // Design: docs/architecture/testing/qemu-integration.md -- what the VM proves
 // Related: alltests_report.go -- what one whole run answers
 // Related: alltests_tally.go -- how many tests a suite actually executed
+// Related: alltests_unit.go -- which packages the unit phase runs
 // Related: netns.go -- which suites run outside the transport's namespace
 // Related: actions.go -- the verb that reaches this run
 //
@@ -14,8 +15,9 @@
 // reports which phases failed.
 //
 // Four phases run. The functional suites use concurrency that an 8-vCPU VM can
-// carry, rather than the concurrency that a build host can carry. The unit tests
-// include the //go:build linux files that never compile on a macOS dev box. The
+// carry, rather than the concurrency that a build host can carry. The unit phase
+// runs the packages this guest adds something to, which are those holding a
+// Linux-only test file (guestUnitPackages, alltests_unit.go). The
 // installer tests are behind ze_installer, a personality tag no other phase's
 // tag set names, so nothing else in the tree compiles them. The integration
 // tests are the VM's whole reason for existing. They exercise netlink sockets, nftables, fib
@@ -257,21 +259,26 @@ var vmSuites = []vmSuite{
 		Why: "three netns-link tests, skipped outside this mode for ospf's reason",
 	},
 	{
-		Name: "vrrp", Args: []string{"vrrp", allTests}, Concurrency: scaledConcurrency, Namespace: guestRoot,
+		Name: "vrrp", Args: []string{"vrrp", allTests}, Concurrency: scaledConcurrency, Namespace: perTest,
 		Why: "every VRRP test that boots a daemon can only run here: the iface plugin fails its" +
-			" Config stage on darwin, so no VRRP runtime surface exists on the dev machine",
+			" Config stage on darwin, so no VRRP runtime surface exists on the dev machine. Per" +
+			" test, because its fixtures leave zept0 with 192.0.2.251/24: in the guest root" +
+			" namespace the integration phase then read each 192.0.2.x BGP and BFD peer as" +
+			" directly connected (TestRFC5882AuthJoinDifferentAuthRefused, 2026-12-17)",
 	},
 	{
-		Name: "bfd", Args: []string{"bfd", allTests}, Concurrency: scaledConcurrency, Namespace: guestRoot,
+		Name: "bfd", Args: []string{"bfd", allTests}, Concurrency: scaledConcurrency, Namespace: perTest,
 		Why: "RFC 5881 and 5883 fix the BFD ports, so every daemon in this suite binds the same" +
-			" wildcard 3784/3785 tuple and the tests partition themselves with" +
-			" option=exclusive:group=bfd-ports rather than with addresses. The guest root" +
-			" namespace is where those ports are free",
+			" wildcard 3784/3785 tuple: a namespace of its own is where a test finds them free." +
+			" On a host with no such namespace the tests still partition themselves with" +
+			" option=exclusive:group=bfd-ports",
 	},
 	{
-		Name: "dhcp", Args: []string{"dhcp", allTests}, Concurrency: scaledConcurrency, Namespace: guestRoot,
-		Why: "its tests validate config through `ze config validate` and open no socket, so they" +
-			" need neither a namespace of their own nor the guest's privileges",
+		Name: "dhcp", Args: []string{"dhcp", allTests}, Concurrency: scaledConcurrency, Namespace: perTest,
+		Why: "its server tests address veths from one range, so in the guest root namespace the" +
+			" 10.99.0.1/24 dhcpserver-request-states leaves on zedhreq, and the 10.99.0.0/24 route the" +
+			" kernel adds with it, refused dhcpserver-relay-only-subnet its own route to 10.99.0.0/24" +
+			" through zedhrel with `file exists` (2026-12-17)",
 	},
 	{Name: "l2tp-wire", Args: []string{guestWire, guestL2TP, allTests}, Concurrency: scaledConcurrency, Namespace: guestRoot},
 	{Name: "isis-wire", Args: []string{guestWire, guestISIS, allTests}, Concurrency: scaledConcurrency, Namespace: guestRoot},
@@ -446,6 +453,13 @@ var integrationPackages = []string{
 	// a namespace of their own (internal/test/userns): what this guest gives.
 	"./internal/plugins/container/imagestore",
 	"./internal/plugins/cos",
+	// Added 2026-12-18 with kernel_integration_linux_test.go, which proves a
+	// WireGuard interface's allow-from and deny-from lists drop real handshakes
+	// and tunnel packets in the kernel. It needs network administration in a
+	// namespace of its own (internal/test/userns), nftables, and a kernel that
+	// holds wireguard, which it skips without: this guest's kernel has it built
+	// in (CONFIG_WIREGUARD=y, deploy/kernel/runtime/runtime.config).
+	"./internal/component/firewall/plugins/wireguard",
 }
 
 // excludedIntegrationPackages names a package that holds integration tests and
@@ -654,7 +668,7 @@ func (a *allTestsRun) look(name string) (string, error) {
 // phase whose planned name and reported name disagree would read as one that
 // never ran.
 const (
-	unitPhaseName      = "unit tests (no -race, cacheable)"
+	unitPhaseName      = "Linux-only unit tests (no -race, cacheable)"
 	installerPhaseName = "installer initrd tests (-tags ze_core ze_installer)"
 )
 
@@ -1157,32 +1171,12 @@ func (a *allTestsRun) suiteCommand(suite vmSuite) []string {
 	return argv
 }
 
-// unitPhase runs the complete Go package population without -race. The Alpine
-// guest ships no C compiler, and the race detector needs CGO. Native host runs
-// provide race coverage.
-func (a *allTestsRun) unitPhase(environ []string) (PhaseResult, error) {
-	tags, err := a.integrationTags()
-	if err != nil {
-		return PhaseResult{}, err
-	}
-	tags = strings.Replace(tags, " "+IntegrationTag, "", 1)
-	argv := []string{
-		"env", "CGO_ENABLED=0", "go", goTestVerb,
-		"-timeout", "20m",
-		tagsFlag, tags,
-		"./...",
-	}
-	a.note(banner(unitPhaseName))
-	return PhaseResult{Name: unitPhaseName, Command: argv, Code: a.child(argv, environ)}, nil
-}
-
 // installerPhase runs the installer initrd's own tests, which no other phase
 // compiles.
 //
 // The initrd is built with ze_installer, a personality tag rather than a
-// feature the manifest declares, so integrationTags never names it and
-// unitPhase's `go test ./...` excludes every file guarded by it without saying
-// so. Five test files sit behind that tag, the rescue console's fatal-branch
+// feature the manifest declares, so integrationTags never names it and the
+// unit phase's `go test` excludes every file guarded by it without saying so. Five test files sit behind that tag, the rescue console's fatal-branch
 // policy among them. Off Linux a host can only type-check them
 // (`le test unit installer`), so this VM is where they run.
 func (a *allTestsRun) installerPhase(environ []string) PhaseResult {
@@ -1191,7 +1185,7 @@ func (a *allTestsRun) installerPhase(environ []string) PhaseResult {
 		"-count=1",
 		"-timeout", "120s",
 		tagsFlag, "ze_core ze_installer",
-		"./internal/install/...",
+		installerPattern,
 	}
 	a.note(banner(installerPhaseName))
 	return PhaseResult{Name: installerPhaseName, Command: argv, Code: a.child(argv, environ)}
@@ -1231,8 +1225,11 @@ type integrationRun struct {
 }
 
 // integrationTimeoutDefault is the guest cap of an integration package that no
-// kernel suite of `./le test integration` shares a package with.
-const integrationTimeoutDefault = 120 * time.Second
+// kernel suite of `./le test integration` shares a package with. It is there to
+// end a hang, so it is the unit phase's cap: at 120 s it killed cmd/ze/hub,
+// ike/engine and l2tp/pppoeclient in a 3-CPU guest while their tests still
+// progressed. cmd/ze/hub alone takes about 11 minutes there.
+const integrationTimeoutDefault = unitTestTimeout
 
 // integrationTimeout answers the cap pkg's test binary runs under in the guest:
 // the cap its kernel suite declares for `./le test integration <suite>`

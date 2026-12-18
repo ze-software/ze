@@ -16,19 +16,45 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
-func captureActionDispatcher(t *testing.T, subsystem *l2tp.Subsystem) func(string) *plugin.Response {
+// captureLineDispatcher publishes subsystem and answers what the daemon's
+// dispatcher answers for a line: a response, or its own refusal of the line.
+func captureLineDispatcher(t *testing.T, subsystem *l2tp.Subsystem) func(string) (*plugin.Response, error) {
 	t.Helper()
 	l2tp.PublishService(subsystem)
 	t.Cleanup(func() { l2tp.PublishService(nil) })
 	server, err := pluginserver.NewServer(nil, nil)
 	require.NoError(t, err)
 	dispatcher := server.Dispatcher()
+	return func(line string) (*plugin.Response, error) {
+		return dispatcher.Dispatch(&pluginserver.CommandContext{RequestContext: t.Context(), Sender: plugin.OperatorSender()}, line)
+	}
+}
+
+// captureActionDispatcher is captureLineDispatcher for a line that reaches the
+// handler, which answers it.
+func captureActionDispatcher(t *testing.T, subsystem *l2tp.Subsystem) func(string) *plugin.Response {
+	t.Helper()
+	dispatch := captureLineDispatcher(t, subsystem)
 	return func(line string) *plugin.Response {
-		answer, err := dispatcher.Dispatch(&pluginserver.CommandContext{RequestContext: t.Context(), Sender: plugin.OperatorSender()}, line)
+		answer, err := dispatch(line)
 		require.NoError(t, err)
 		require.NotNil(t, answer)
 		return answer
 	}
+}
+
+// requireCaptureRefusal dispatches line and requires its refusal. refusal is
+// the text the dispatcher refuses a malformed value with before any handler
+// runs; empty means the line reaches the handler, which answers an error.
+func requireCaptureRefusal(t *testing.T, subsystem *l2tp.Subsystem, line, refusal string) {
+	t.Helper()
+	if refusal == "" {
+		answer := captureActionDispatcher(t, subsystem)(line)
+		require.Equal(t, plugin.StatusError, answer.Status)
+		return
+	}
+	_, err := captureLineDispatcher(t, subsystem)(line)
+	require.ErrorContains(t, err, refusal)
 }
 
 func TestCapturedSessionRegisteredCommandConfirmsCleanupAndRefusesOldBirth(t *testing.T) {
@@ -65,12 +91,15 @@ func TestCapturedSessionRegisteredCommandConfirmsCleanupAndRefusesOldBirth(t *te
 }
 
 func TestCapturedSessionRegisteredCommandRefusesMalformedBirthBeforeMutation(t *testing.T) {
-	for _, input := range []string{"invalid", "l2tp-00000000000000000000000000000000", "L2TP-00000000000000000000000000000001"} {
-		t.Run(input, func(t *testing.T) {
+	for _, tc := range []struct{ input, refusal string }{
+		{"invalid", `expected-id: "invalid" is outside the accepted length (7 characters)`},
+		// Well formed for the model, so the handler refuses the zero reference.
+		{"l2tp-00000000000000000000000000000000", ""},
+		{"L2TP-00000000000000000000000000000001", `expected-id: "L2TP-00000000000000000000000000000001" is not in the accepted format`},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
 			subsystem, _, _, observe := l2tp.SessionCaptureDispatchFixtureForTest(t)
-			dispatch := captureActionDispatcher(t, subsystem)
-			answer := dispatch("clear l2tp session id 7 expected-id " + input)
-			require.Equal(t, plugin.StatusError, answer.Status)
+			requireCaptureRefusal(t, subsystem, "clear l2tp session id 7 expected-id "+tc.input, tc.refusal)
 			resources, deletes, closes := observe()
 			require.Equal(t, 1, resources)
 			require.Zero(t, deletes)

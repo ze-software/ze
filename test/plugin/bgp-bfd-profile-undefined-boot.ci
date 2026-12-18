@@ -1,18 +1,52 @@
-# Test: a BGP peer naming an undefined bfd profile cannot boot
+# Test: a BGP peer naming an undefined bfd profile is left out, and ze serves the other peer
 #
-# VALIDATES: the daemon refuses a startup config whose peer names bfd profile missing, which the bfd section does not define: the profile leaf's ze:reference "bfd-profile" is checked when the config loads.
-# PREVENTS: the config booting, and every later commit that reaches bgp (a bfd-only edit included, bfd being a root bgp reads) then being refused for a profile the commit never touched.
+# QUESTION: given a startup config whose peer1 names bfd profile `missing`,
+# which the bfd section does not define, and whose peer2 names one it does, does
+# ze start, run peer2, leave peer1 out, and say why on the log and in
+# `ze doctor`, while `ze config validate` still refuses the file?
+# Why not a unit test: only the daemon shows the exclusion (RegisterServiceBlock
+# "bgp/peer[*]", excludeInvalidServiceBlocks) reaching the peers BGP runs and the
+# report the operator reads over SSH.
 #
-# Method: ze boots the config and the exit code and the refusal line are
-# asserted. The refusal names the leaf path, the value and the profiles that
-# exist, so it cannot be another check.
+# VALIDATES: the profile leaf's ze:reference "bfd-profile" is checked when the config loads, and the refusal costs the peer that names the profile and nothing else: ze always starts (plan/records/ruling-ze-always-starts.md; docs/architecture/core-design.md, the decision of 2026-12-01 on peer configuration failures).
+# PREVENTS: peer1 running without the BFD its configuration asks for, one undefined profile keeping ze or peer2 down, and peer1 left out with no report.
+#
+# The refusal names the leaf path, the value and the profiles that exist, so it
+# cannot be another check.
 
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.bfd.test-parallel:value=true
 # BFD binds the RFC 5881 fixed ports; see test/plugin/bgp-bfd-opt-in.ci.
 option=exclusive:group=bfd-ports
-option=env:var=ze.log.bgp.reactor:value=info
 
-stdin=ze-bgp:terminator=EOF_CONF
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=undefined-profile.conf:refused=config-yang-reference:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			# bcrypt cost-4 hash of "testpass".
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1
+			port $PORT2
+		}
+	}
+}
 bfd {
 	enabled true
 	profile fast {
@@ -21,6 +55,10 @@ bfd {
 }
 
 bgp {
+	filter {
+		import { final deny; }
+		export { final deny; }
+	}
 	peer peer1 {
 		connection {
 			local {
@@ -47,10 +85,58 @@ bgp {
 			}
 		}
 	}
+	peer peer2 {
+		connection {
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+			remote {
+				ip 127.0.0.253
+			}
+			bfd {
+				enabled true
+				mode single-hop
+				profile fast
+			}
+		}
+		session {
+			asn {
+				local 65001
+				remote 65003
+			}
+			router-id 10.0.0.1
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+	}
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=30s
-expect=exit:code=1
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+
+# The file is refused whole wherever the operator can still correct it.
+cmd=foreground:seq=2:exec=ze config validate undefined-profile.conf:exit=1
+expect=stdout:contains=bgp/peer[peer1]/connection/bfd/profile: no profile "missing" is configured: name one of "fast"
+reject=stdout:contains=bgp/peer[peer2]/connection/bfd/profile
+
+cmd=background:seq=3:exec=ze start undefined-profile.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=code=doctor-service-not-started
+expect=stderr:contains=error: the BGP peer peer1 is not started; ze and its other services keep running: The BGP peer peer1 cannot start: `bgp peer peer1` cannot be served as written.
 expect=stderr:contains=bgp/peer[peer1]/connection/bfd/profile: no profile "missing" is configured: name one of "fast"
-reject=stderr:contains=bgp peers started
+reject=stderr:contains=the BGP peer peer2 is not started
+
+# The barrier is the healthy peer in the answer; the next step then reads the
+# whole list once and finds no peer1 in it.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer | json compact" '"name":"peer2"':exit=0
+cmd=foreground:seq=5:exec=ze cli -c "show bgp peer | json compact":exit=0
+expect=stdout:contains="name":"peer2"
+reject=stdout:contains="name":"peer1"
+
+cmd=foreground:seq=6:exec=ze doctor:exit=1
+expect=stdout:contains=[doctor-service-not-started] The BGP peer peer1 cannot start: `bgp peer peer1` cannot be served as written.
+expect=stdout:contains=fix: Correct `bgp peer peer1` as `ze config validate
+reject=stdout:contains=The BGP peer peer2 cannot start
+
+cmd=stop:seq=7:name=daemon:signal=term

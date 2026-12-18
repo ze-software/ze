@@ -7,7 +7,9 @@
 # PREVENTS: restoring only the accepted config tree or export policy while the
 # IS-IS level/metric and OSPF cost/instance engines retain the candidate.
 #
-# The observer's zz- name sorts after the two protocol coarse participants.
+# The observer declares the routing distance key `ibgp` (200 by default), so it
+# applies after OSPF (110) and IS-IS (115): routing participants apply in
+# ascending rib/distance order.
 # Its failing apply first reads BOTH live candidate runtimes; the scenario then
 # waits for show system reload | status generation to advance with outcome failed before
 # reading the old runtime. This prevents a pass against a reload not yet started

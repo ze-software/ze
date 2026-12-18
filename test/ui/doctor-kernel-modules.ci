@@ -15,6 +15,9 @@
 #           vendor-module diagnostics on Ze's own -ze kernel.
 
 option=needs-linux
+# The platform is pinned: on Ze's own system the test user cannot write /perm,
+# which doctor reports as an error there, and this test does not ask about it.
+option=env:var=ze.test.doctor.platform:value=plain-linux
 option=env:var=ze.test.doctor.procfs-root:value=proc
 option=env:var=ze.test.kernelcap.os-release:value=os-release
 option=env:var=ze.test.kernelcap.modules-root:value=lib/modules

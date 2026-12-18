@@ -27,7 +27,9 @@
 #           assertion goes red.
 #
 # Requires Linux and CAP_NET_ADMIN to build the namespaces and seed the table.
-option=needs-linux:caps=net-admin
+# daemon=root: the fixture creates its named namespaces, which needs root with
+# CAP_SYS_ADMIN; a helper dropped to the test user holds neither.
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
 option=env:var=ze_test_bgp_port:value=$PORT
 option=timeout:value=90s
 

@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // These cover the `show interface` family, moved here with the handlers from
@@ -82,10 +83,11 @@ func TestHandleShowInterfaceBrief(t *testing.T) {
 // answering with the unfiltered list. A word typed after the command never
 // reaches the handler: the dispatcher judges it (tail_judgment_test.go).
 func TestHandleShowInterfaceTypeNeedsAType(t *testing.T) {
-	line, err := command.ReadDispatchLine("show interface | limit type")
-	require.NoError(t, err)
-	require.Error(t, line.ResidualRefusal())
-	assert.Contains(t, line.ResidualRefusal().Error(), "limit")
+	_, err := command.ReadDispatchLine("show interface | limit type")
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "refusal is not an operator error: %v", err)
+	assert.Equal(t, "missing interface type in | limit type", refusal.Problem())
+	assert.Contains(t, refusal.Fix(), "show interface | limit type ")
 }
 
 type classKStubBackend struct {

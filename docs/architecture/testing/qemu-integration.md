@@ -97,7 +97,7 @@ commands execute inside that guest; `test qemu all` runs as root.
 | Command | Population |
 |---------|------------|
 | `./le test qemu netns suites <comma-separated-suites>` | The explicit kernel-dependent subset for each selected suite. `plugin` includes the ASPA, RFC 2545 next-hop replay, static-into-OSPF redistribution, blind ddos-detect, FIB link-flap recovery, and route-policy and system-RIB placement cases |
-| `le test qemu all` | Every functional suite, the Linux unit pass, the installer phase, and every registered integration package. Ten suites run in a per-test network namespace, requiring full `ip`, `setcap` and `getcap` tools |
+| `le test qemu all` | Every functional suite, the Linux-only unit tests ([below](#the-unit-phase-runs-what-the-guest-adds)), the installer phase, and every registered integration package. Most kernel suites run in a per-test network namespace, requiring full `ip`, `setcap` and `getcap` tools |
 | `le test qemu all only needs-linux` | The same suites, each narrowed to the `.ci` tests marked `option=needs-linux`. The unit, installer and integration phases stay whole, and the report names the population it covered |
 | `le test qemu all test test/<dir>/<name>.ci` | That one `.ci`, run from inside the guest; the host command that boots a guest for it is `./le test qemu ci test test/<dir>/<name>.ci` ([below](#running-one-ci-test-in-a-ze-guest)). It runs through the suite that walks its directory (`vmSuiteFor`); a draft, `test/draft/<dir>/<name>.ci`, runs through the same suite with `--draft`. Either takes the same shim, environment and network-namespace preparation. No other suite or phase runs. `./le feature run` and `./le rfc record` reach a capability-gated test this way, through `testqemu.OneCICommand` under `docker-lab harness`; feature run spells it with `OneCICommandWith` over the guest le it built once, named to `docker-lab` as `guest-le` |
 
@@ -146,6 +146,29 @@ does not make its conntrack recent-flow ring live.
 <!-- source: internal/le/test/qemu/alltests.go -- allTestsRun.Execute, allTestsRun.executeOne -->
 <!-- test: internal/le/test/qemu/alltests_conntrack_test.go -- TestQEMUAllPreparesConntrackBeforeSuites, TestQEMUAllRefusesConntrackPreparationFailure -->
 
+#### The unit phase runs what the guest adds
+
+Every package of the tree runs in the verify workflow, on GitHub's Linux runner
+(the `./le verify deps unit-cached` stage, over `./...`). The guest adds two
+things that runner lacks: Ze's own kernel and real root. Only a test file that builds on
+Linux alone can ask for either, so the unit phase runs the packages that hold
+one, by its `//go:build` line or its `_linux_test.go` name, and that the
+phase's tags select. `guestUnitPackages` derives the list from the tree on each
+run, so a new package needs no edit.
+
+Two groups are left out. A package the integration or installer phase runs is
+not run twice: those phases compile its untagged tests too. A package of
+`hostTestPackages` (`internal/le`, `cmd/ze`, `internal/appliance`) tests a
+build host and needs git, docker, QEMU or GNU `tar`, which Ze's image does not
+carry. Each entry states its reason, and an entry that hides no Linux-only test
+is refused. Both groups keep their verify-workflow run.
+
+The phase compiled `./...` until 2026-12-18. That filled the guest's `/tmp`,
+and about 800 packages then reported `[build failed]`.
+<!-- source: internal/le/test/qemu/alltests_unit.go -- guestUnitPackages, hostTestPackages, allTestsRun.unitPhase -->
+<!-- source: internal/le/test/buildtag/buildtag.go -- TestFiles, fileConstraint -->
+<!-- test: internal/le/test/qemu/alltests_unit_test.go -- TestGuestUnitPackagesFollowTheRule, TestGuestUnitPackagesAreTheOnesTheGuestAddsTo -->
+
 #### The integration phase takes each package's own cap
 
 `go test -timeout` bounds each package's test binary, so one value for the whole
@@ -154,7 +177,10 @@ integration <suite>` also runs on a host declares its cap once, in that suite's
 row (`KernelSuite`, `internal/le/test/integration/gates.go`), and the guest takes
 the same cap for it: `integrationTimeout` asks `testintegration.IntegrationTimeout`,
 which answers the largest cap among the suites sharing a package with the
-pattern. Every other package takes `integrationTimeoutDefault`, 120 s.
+pattern. Every other package takes `integrationTimeoutDefault`, the unit
+phase's 20 minutes. The cap only ends a hang: at 120 s it killed `cmd/ze/hub`,
+`ike/engine` and `l2tp/pppoeclient` in a 3-CPU guest while their tests still
+progressed, and `cmd/ze/hub` alone takes about 11 minutes there.
 
 The suite and the guest share their build tags the same way:
 `integrationTags` asks `testintegration.IntegrationTags`, which answers
@@ -166,7 +192,8 @@ The pass therefore runs one `go test` per distinct cap, in ascending order, and
 reports each as its own phase, named with its cap (`integration tests (-tags
 integration, -timeout 600s)`). `plannedPhases` states them all from the
 declarations alone, before the first child. Today the 600 s phase holds the
-packages of the `iface` and `gtsm` rows: the iface package outran the old
+packages of the `iface` row and the 1800 s phase those of the `gtsm` row,
+whose reactor package brings its whole unit suite: the iface package outran the old
 single 120 s cap, which killed its binary with no verdict, and its PPPoE client
 end-to-end tests, which skip on a kernel without Ze's original-resource PPP
 support, reach their verdict only here. A cap whose every package is an absent
@@ -497,7 +524,11 @@ answered for later tests' routing reads (`static-kernel-weighted-multipath`,
 `fib-dummy-reload-add`, `init-start-cli-answers`). `plugin`, `reload`,
 `static`, `ui` and `managed` run per test for that reason: most of those
 devices came from the plugin suite's own tests, and the next plugin test met
-them as much as the next suite did.
+them as much as the next suite did. `vrrp`, `bfd` and `dhcp` joined them after
+the 2026-12-17 nightly. The `zept0` device of the vrrp fixtures stayed up with
+192.0.2.251/24, so the integration phase read each 192.0.2.x peer as directly
+connected: the reactor refused their routes as `semantically incorrect
+NEXT_HOP`, and two BFD sessions with different keys joined.
 <!-- source: internal/component/iface/owned_bridge_link.go -- deleteOwnedDevicesOnStop -->
 
 Every row of `vmSuites` therefore states its namespace, and a row that states
@@ -506,7 +537,7 @@ none is refused before the run starts.
 | Namespace | Suites | What the child gets |
 |-----------|--------|---------------------|
 | `guest-root` | every other suite | the guest's own namespace, and ze as root |
-| `per-test` | `plugin`, `reload`, `static`, `ui`, `managed`, `firewall`, `policy`, `ospf`, `ospfv3`, `pppoe`, `ipsec` | a fresh namespace for each test, entered by the `.ci` runner before it spawns anything, and every process of the test as uid 1000, unless the test declares `daemon=root`, which keeps them all root: ze holding its file capabilities, and every helper (scripts, interpreters, `le` fixtures, the peer) holding the `le` copy's grant as ambient capabilities. A `go test` over the module's packages runs in the checkout and keeps the runner's credential |
+| `per-test` | `plugin`, `reload`, `static`, `ui`, `managed`, `firewall`, `policy`, `ospf`, `ospfv3`, `pppoe`, `ipsec`, `vrrp`, `bfd`, `dhcp` | a fresh namespace for each test, entered by the `.ci` runner before it spawns anything, and every process of the test as uid 1000, unless the test declares `daemon=root`, which keeps them all root: ze holding its file capabilities, and every helper (scripts, interpreters, `le` fixtures, the peer) holding the `le` copy's grant as ambient capabilities. A `go test` over the module's packages runs in the checkout and keeps the runner's credential |
 
 The runner enters the namespace itself, once per test (`enterTestNetns`,
 `internal/test/runner/netns_linux.go`), and only when `ZE_TEST_NETNS` is set
@@ -630,7 +661,15 @@ it: each declares what its own namespace must give it.
   CAP_SYS_ADMIN): operation not permitted". Each declares
   `caps=...,sys-admin:daemon=root`, so the fixture and the `ze` it starts run
   as root, as they did before every child of a per-test namespace test was
-  dropped to the test user.
+  dropped to the test user. The four `rfc2545-*` tests,
+  `adj-rib-in-replay-rfc2545-next-hop` and `scoped-peer-prefix-refresh` build
+  their topology the same way and declare the same.
+- A fixture starts `ip` and the nft tool through `netfilterCommand`, which hands the
+  tool CAP_NET_ADMIN as an ambient capability. The guest `le` copy has file
+  capabilities, so its exec clears the ambient set the runner gave it, and a
+  tool started any other way answers `Operation not permitted`.
+<!-- source: internal/test/fixture/netfilter_fixture.go -- netfilterCommand -->
+<!-- test: internal/test/fixture/rib_import_command_linux_test.go -- TestNetfilterCommandAuthority, TestFixturesStartNetworkToolsThroughTheGrant -->
 <!-- source: internal/plugins/flowexport/conntrack_setup_appliance_linux.go -- ensureConntrackTracking -->
 <!-- source: internal/le/test/qemu/alltests_conntrack.go -- allTestsRun.prepareConntrack -->
 <!-- source: internal/le/test/qemu/alltests.go -- vmSuites -->
@@ -896,7 +935,7 @@ host                                      QEMU Alpine VM
        └─ SSH native guest command           → le test qemu all   (in the guest)
                                                 ├─ per-test namespace preparation
                                                 ├─ functional suites
-                                                ├─ Linux unit pass
+                                                ├─ Linux-only unit tests
                                                 ├─ installer initrd tests
                                                 └─ integration-tagged tests
 ```
@@ -1204,7 +1243,7 @@ root (`docs/contributing/rfc-conformance-gates.md`, the guest unit paragraph).
 Ze's image carries no Go and no git, and `go test` runs in three phases of a
 whole `test qemu all`. A whole run therefore names a Go tree the guest can read
 and a cache on the share. The nightly copies the patched tree with `cp -RL` into
-`tmp/qemu/_guest-go`, whose `_` keeps it out of the unit phase's `./...`, and
+`tmp/qemu/_guest-go`, whose `_` keeps it out of every `./...` pattern, and
 assigns `PATH` with that tree's `bin` first, `GOROOT`, `GOTOOLCHAIN=local`,
 `GOCACHE` and `GOMODCACHE` in its command. `PATH` is what makes it work: le and
 the phases find `go` through `exec.LookPath`, and `sudo` reset the variable, so the
@@ -2154,7 +2193,7 @@ on ARM Macs) is installed. On macOS: `brew install qemu`.
 suite also runs takes that suite's cap, declared in its row in
 `internal/le/test/integration/gates.go`; change it there, and the host and the
 guest both follow. Every other package takes `integrationTimeoutDefault`
-(120 s) in `internal/le/test/qemu/alltests.go`
+(20 minutes) in `internal/le/test/qemu/alltests.go`
 ([The integration phase takes each package's own cap](#the-integration-phase-takes-each-packages-own-cap)).
 
 **Package not found in Alpine:** Check the Alpine package name at

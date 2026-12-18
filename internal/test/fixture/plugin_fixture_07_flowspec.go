@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -93,15 +92,19 @@ func flowSpecLegacySeed07(ctx context.Context, _ []string) error {
 		{argAdd, nftRule, nftFamilyInet, nftTableFlowspec, nftChainFlowspecForward, "ip", nftMatchDestination, prefixTestNet2, nftVerdictDrop},
 	}
 	for _, args := range commands {
-		if output, err := exec.CommandContext(ctx, "nft", args...).CombinedOutput(); err != nil { //nolint:gosec // the fixture chooses the program and its arguments
+		command, err := netfilterCommand(ctx, "nft", args...)
+		if err != nil {
+			return err
+		}
+		if output, err := command.CombinedOutput(); err != nil {
 			return fmt.Errorf("nft command %s: %w: %s", strings.Join(args, " "), err, output)
 		}
 	}
-	output, err := exec.CommandContext(ctx, "nft", "list", "table", "inet", "flowspec").Output()
+	output, err := netfilterCommandOutput(ctx, "nft", "list", "table", "inet", "flowspec")
 	if err != nil {
 		return fmt.Errorf("list seeded FlowSpec table: %w", err)
 	}
-	_, err = os.Stdout.Write(output)
+	_, err = os.Stdout.WriteString(output)
 	return err
 }
 

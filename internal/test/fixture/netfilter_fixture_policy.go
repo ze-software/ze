@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 func policyRuleLines(dump string) []string {
@@ -217,6 +219,76 @@ func policyNextHop(ctx context.Context, _ []string) error {
 		return err
 	}
 	return signalProcess(pid, syscall.SIGTERM)
+}
+
+// policyKernelState waits until the kernel holds the policy routing state its
+// arguments name, then prints it: a label for the report, the next hop a marked
+// packet MUST take, and the number of ip rules carrying a policy mark.
+//
+// It reads the kernel and nothing of the daemon, so the same question can be
+// asked while ze runs, after it stopped, and after it started again. The count
+// is exact, so a rule an earlier run left beside the new ones fails it.
+func policyKernelState(ctx context.Context, args []string) error {
+	if len(args) != 3 {
+		return fmt.Errorf("policyKernelState takes a label, a next hop and a rule count, got %q", args)
+	}
+	label, nextHop := args[0], args[1]
+	wantRules, err := strconv.Atoi(args[2])
+	if err != nil {
+		return fmt.Errorf("rule count %q: %w", args[2], err)
+	}
+
+	var state string
+	if !Poll(ctx, 100, 50*time.Millisecond, func() bool {
+		state, err = readPolicyKernelState(ctx, nextHop, wantRules)
+		// refuse-by-default: guards Poll -- the last error is kept and returned when the attempts end
+		return err == nil
+	}) {
+		return fmt.Errorf("%s: %w; last read: %s", label, err, state)
+	}
+	fmt.Println(label + ": " + state)
+	return nil
+}
+
+// readPolicyKernelState answers the state it found, and an error naming the
+// first part that is not what policyKernelState waits for.
+func readPolicyKernelState(ctx context.Context, nextHop string, wantRules int) (string, error) {
+	if _, err := netfilterCommandOutput(ctx, "nft", "list", "table", "inet", "ze_pr"); err != nil {
+		return "", fmt.Errorf("the ze_pr table is not in the kernel: %w", err)
+	}
+	listing, err := netfilterCommandOutput(ctx, "ip", "rule", "show")
+	if err != nil {
+		return "", err
+	}
+	var marked int
+	var autoMark string
+	for line := range strings.SplitSeq(listing, "\n") {
+		mark := fwmarkOf(line)
+		if !strings.HasPrefix(mark, "0x5") {
+			continue
+		}
+		marked++
+		if autoTableRule(line) {
+			autoMark = mark
+		}
+	}
+	if marked != wantRules {
+		return listing, fmt.Errorf("the kernel holds %d policy ip rules, want %d", marked, wantRules)
+	}
+	if autoMark == "" {
+		return listing, fmt.Errorf("no ip rule leads to an auto table")
+	}
+	route, err := netfilterCommandOutput(ctx, "ip", "route", "get", "203.0.113.9", "mark", autoMark)
+	if err != nil {
+		return listing, fmt.Errorf("the marked lookup found no route: %w", err)
+	}
+	route = strings.TrimSpace(strings.SplitN(route, "\n", 2)[0])
+	if !strings.Contains(route, "via "+nextHop+" ") {
+		return route, fmt.Errorf("the marked lookup does not take next hop %s", nextHop)
+	}
+	var state textbuf.Buffer
+	state.Str("ze_pr present, policy ip rules ").Int(int64(marked)).Str(", marked packet goes ").Str(route)
+	return state.String(), nil
 }
 
 func policyReload(ctx context.Context, _ []string) error {

@@ -102,8 +102,11 @@ EOF_CONF
 option=env:var=ze.log.static:value=info
 option=env:var=ze.log.rib:value=info
 
-cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=20s
+# The link resolves the injected BGP next hop 198.51.100.1. Without it the BGP path
+# is excluded from selection, and static wins at any distance.
+cmd=foreground:seq=1:exec=le test fixture static/static-kernel-setup
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=20s
 expect=exit:code=0
 expect=stderr:contains=OK: 10.0.0.0/8 is won by bgp
 reject=stderr:pattern=panic

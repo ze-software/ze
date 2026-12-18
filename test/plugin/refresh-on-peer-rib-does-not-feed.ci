@@ -110,7 +110,7 @@ cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=35s
 
 # Wait for initial sync (static route + EOR -> updates-sent=2).
 command=show bgp peer | limit peer peer1 | json compact
-expect=output:matches=established:timeout=15
+expect=output:contains="state":"established":timeout=15
 command=show bgp peer | limit peer peer1 | json compact
 expect=output:contains="updates-sent":2:timeout=15
 

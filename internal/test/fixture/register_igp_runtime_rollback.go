@@ -103,6 +103,10 @@ func runIGPRuntimeRollback(ctx context.Context) error {
 	}
 	return observeConfigured(ctx, "zz-igp-runtime-rollback", &sdk.Registration{
 		WantsConfig: []string{"isis", "ospf"},
+		// Routing owners apply in ascending rib/distance order, after every
+		// other participant. The refusal MUST come last, so the observer takes
+		// the iBGP distance (200), behind OSPF (110) and IS-IS (115).
+		RoutingDistanceKey: "ibgp",
 	}, setup, scenario)
 }
 

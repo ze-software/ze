@@ -38,6 +38,10 @@ option=bind:value=0.0.0.0
 # Bind conn=N by remote IP rather than accept order: which client connects first is a race,
 # and the two receivers must be told apart by identity, not arrival (peer_connmap.go).
 option=conn_map:value=remote-ip
+# Hold the three sessions after the last expectation. The observer stops the daemon
+# once every peer was sent its End-of-RIB; a peer process that closes earlier takes
+# down the sessions that count is read from.
+option=linger:value=true
 
 # Source peer (conn=1, AS 65001): announce 10.0.0.0/24 carrying a metric.
 #   ORIGIN:    40010100            IGP

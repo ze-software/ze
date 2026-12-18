@@ -48,7 +48,16 @@ import (
 // own tests left most of those devices (zerd40, zerd41, zvmcap, zdd0); the
 // tests of it that needed the guest root namespace declare their needs instead
 // (TestThePluginTestsThatNeededTheGuestRootDeclareWhatTheirNamespaceNeeds).
-var perTestSuites = []string{"plugin", "reload", "static", "ui", "managed", "firewall", "policy", "ospf", "ospfv3", "pppoe", "ipsec"}
+//
+// vrrp, bfd and dhcp are in it because the 2026-12-17 nightly met what they
+// left: the vrrp fixtures' zept0 (192.0.2.251/24) made every 192.0.2.x peer of
+// the BGP reactor and BFD integration tests look directly connected, and the
+// 10.99.0.0/24 route that came with one dhcp test's 10.99.0.1/24 refused the
+// next test its own route to that prefix.
+var perTestSuites = []string{
+	"plugin", "reload", "static", "ui", "managed", "firewall", "policy", "ospf", "ospfv3", "pppoe", "ipsec",
+	"vrrp", "bfd", "dhcp",
+}
 
 // The mapping itself. An edit that moves a suite between namespaces has to
 // change this line, which is the point.

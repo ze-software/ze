@@ -111,10 +111,20 @@ cmd=foreground:seq=7:exec=ze cli -c "show acme-monitor status | text | count":ex
 expect=stdout:pattern="count":[0-9]+
 reject=stderr:contains=needs rows
 
-# A pipe no command declares is refused on both, naming the pipe.
+# A pipe no command declares is refused on both with the same three lines
+# (unknownOperatorError and undeclaredOperationRefusal,
+# internal/component/command/pipe_partition.go): the pipe as typed, why it is
+# refused, and the command whose help lists the pipes it takes. The why and the
+# fix name the command, so its name in the output is no sign of an answer.
 cmd=foreground:seq=8:exec=ze cli -c 'system command help name "show version" | bogus':exit=1
-expect=stderr:contains=bogus
+expect=stderr:contains=unknown pipe operator: bogus
+expect=stderr:contains=system command help declares no pipe operation named bogus, and no generic pipe operation has that name
+expect=stderr:contains=fix: show command help "system command help"
 
+# The plugin's answer is never rendered: no line starts with one of its two
+# fields, whatever the format quotes or draws in front of them.
 cmd=foreground:seq=9:exec=ze cli -c "show acme-monitor status | bogus":exit=1
-expect=stderr:contains=bogus
-reject=stdout:contains=show acme-monitor status
+expect=stderr:contains=unknown pipe operator: bogus
+expect=stderr:contains=show acme-monitor status declares no pipe operation named bogus, and no generic pipe operation has that name
+expect=stderr:contains=fix: show command help "show acme-monitor status"
+reject=stdout:pattern=(?m)^\W*(args|result)\b

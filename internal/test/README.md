@@ -45,7 +45,7 @@ No root Go package; all runner, mock, fixture, and test-plugin packages live in 
 - `fixturedecl` — Metadata declarations compiled fixtures expose to the runner.
 - `golden` — Compares captured HTTP/HTML/byte outputs against committed golden fixtures with volatile-span normalization.
 - `gptfixture` — Writes GPT disk images matching the gokrazy packer layout for installer tests.
-- `kernelfeature` — Reports missing Linux kernel options (`nft` flowtable, `tc` actions) in kernel-test failure messages.
+- `kernelfeature` — Reports missing Linux kernel options (nft flowtable, tc actions) in kernel-test failure messages.
 - `labconfig` — Placeholder grammar renderer and shared browser/auth fixtures for interop labs.
 - `labconfig/homecpe` — Renders the converted home-CPE lab topology for config validation and interop tests.
 - `localdatacoverage` — End-to-end entry-to-pipe coverage helpers for local-data and `doctor` CLI commands.
@@ -106,7 +106,7 @@ No root Go package; all runner, mock, fixture, and test-plugin packages live in 
 - `sim` — Fake clock and network interface implementations for deterministic simulation tests.
 - `syslog` — UDP syslog capture server (`package testsyslog`) for functional tests.
 - `templcheck` — Static verification of generated `.templ` component packages.
-- `testcond` — OS- and environment-conditional test-skipping helpers.
+- `testcond` — OS- and environment-conditional test-skipping helpers, and a copy of the test binary another uid can start.
 - `tlsprobe` — Hand-built TLS 1.2 ClientHello probe verifying BCP 195 cipher-suite policy.
 - `tmpfs` — Virtual filesystem unpacking embedded `.ci` test files into temporary directories.
 - `toolstub` — Recording test tool stub runtime and `go list std cmd` comparison helper.

@@ -30,6 +30,10 @@ func TestPPPoEConfigRenegotiatesKernelState(t *testing.T) {
 	if !userns.Enter(t) {
 		return
 	}
+	// The kernel is judged before the AC starts: startPPPoEConfig would skip
+	// with the AC still running, and the cleanup would then report the AC's
+	// own cancellation as a failure of a test that reached no verdict.
+	skipWithoutOriginalPPPSupport(t)
 	peer := pppoeac.OpenVeth(t, "zec0", "zea0", 44)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	restart := make(chan struct{})

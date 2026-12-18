@@ -50,7 +50,11 @@ func nativePPPRetirementOriginal(t *testing.T) (*netlinkBackend, *pppkernel.Crea
 		require.Equal(t, unit.UnitNumber(), number)
 		return nil
 	}))
-	bound, err := backend.BindNativePPPUnit(unit, int(identity.NativeIndex), int32(unit.UnitNumber()))
+	// Bound through the unit, as a live session is: a session built from this
+	// unit then mutates and settles through the writer the test holds.
+	bound, err := unit.BindNativeOperations(t.Context(), backend, func(original *pppkernel.CreatedUnit, index int, number int32) (pppkernel.NativeUnitOperations, error) {
+		return backend.BindNativePPPUnit(original, index, number)
+	})
 	require.NoError(t, err, "actual creator must pass the provider's own query51")
 	writer, ok := bound.(*nativePPPWriter)
 	require.True(t, ok)
@@ -279,7 +283,8 @@ func TestNativePPPProviderRetirementJoinsLibraryDuplicate(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, frames)
 	require.NotNil(t, session)
-	seal := &nativePPPRetirementSeal{cause: errors.New("task policy has pending native cleanup")}
+	policyCause := errors.New("task policy has pending native cleanup")
+	seal := &nativePPPRetirementSeal{cause: policyCause}
 	release, ok := session.(ppp.NativeReleaseHandle)
 	require.True(t, ok)
 	require.NoError(t, release.BindNativeReleaseSeal(seal))
@@ -299,7 +304,13 @@ func TestNativePPPProviderRetirementJoinsLibraryDuplicate(t *testing.T) {
 	require.True(t, writer.ClosePending())
 	require.False(t, backend.counters.closed)
 	seal.cause = nil
-	require.NoError(t, session.Close())
+	// The released duplicate lets this Close settle the bound writer too, and
+	// the writer's final Close keeps the canceled wait as history
+	// (CreatedUnit.CloseNativeOperations). Nothing is still pending.
+	err = session.Close()
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotErrorIs(t, err, policyCause)
+	require.NotErrorIs(t, err, iface.ErrNativePPPPending)
 	require.False(t, release.NativeReleasePending())
 	wait, stop := context.WithTimeout(t.Context(), 3*time.Second)
 	defer stop()

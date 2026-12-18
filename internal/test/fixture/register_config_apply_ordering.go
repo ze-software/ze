@@ -79,12 +79,13 @@ func configApplyOrderingSwapDriver(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	settled := func() bool {
-		return deviceHasAddress(ctx, swapDeviceLeft, swapAddressLeft) &&
-			deviceHasAddress(ctx, swapDeviceRight, swapAddressRight)
+	settled := func() (bool, error) {
+		return addressesMatch(ctx,
+			[]deviceAddress{{swapDeviceLeft, swapAddressLeft}, {swapDeviceRight, swapAddressRight}},
+			nil)
 	}
-	if !Poll(ctx, 300, 100*time.Millisecond, settled) {
-		return fmt.Errorf("the interfaces never carried their initial addresses %s and %s", swapAddressLeft, swapAddressRight)
+	if err := pollKernel(ctx, 300, 100*time.Millisecond, settled); err != nil {
+		return fmt.Errorf("the interfaces never carried their initial addresses %s and %s: %w", swapAddressLeft, swapAddressRight, err)
 	}
 
 	monitor, err := startNetlinkMonitor(ctx, "address")
@@ -100,14 +101,13 @@ func configApplyOrderingSwapDriver(ctx context.Context, args []string) error {
 		return err
 	}
 
-	swapped := func() bool {
-		return deviceHasAddress(ctx, swapDeviceLeft, swapAddressRight) &&
-			!deviceHasAddress(ctx, swapDeviceLeft, swapAddressLeft) &&
-			deviceHasAddress(ctx, swapDeviceRight, swapAddressLeft) &&
-			!deviceHasAddress(ctx, swapDeviceRight, swapAddressRight)
+	swapped := func() (bool, error) {
+		return addressesMatch(ctx,
+			[]deviceAddress{{swapDeviceLeft, swapAddressRight}, {swapDeviceRight, swapAddressLeft}},
+			[]deviceAddress{{swapDeviceLeft, swapAddressLeft}, {swapDeviceRight, swapAddressRight}})
 	}
-	if !Poll(ctx, 300, 100*time.Millisecond, swapped) {
-		return fmt.Errorf("the addresses never swapped\n%s", monitor.text())
+	if err := pollKernel(ctx, 300, 100*time.Millisecond, swapped); err != nil {
+		return fmt.Errorf("the addresses never swapped: %w\n%s", err, monitor.text())
 	}
 
 	events := parseKernelEvents(monitor.text())
@@ -225,8 +225,9 @@ func configApplyOrderingMixedRootDriver(ctx context.Context, args []string) erro
 	if err != nil {
 		return err
 	}
-	if !Poll(ctx, 300, 100*time.Millisecond, func() bool { return deviceHasAddress(ctx, mixedDevice, mixedAddressOld) }) {
-		return fmt.Errorf("interface %s never carried its initial address %s", mixedDevice, mixedAddressOld)
+	settled := func() (bool, error) { return deviceHasAddress(ctx, mixedDevice, mixedAddressOld) }
+	if err := pollKernel(ctx, 300, 100*time.Millisecond, settled); err != nil {
+		return fmt.Errorf("interface %s never carried its initial address %s: %w", mixedDevice, mixedAddressOld, err)
 	}
 
 	monitor, err := startNetlinkMonitor(ctx, "address", "route")
@@ -242,13 +243,20 @@ func configApplyOrderingMixedRootDriver(ctx context.Context, args []string) erro
 		return err
 	}
 
-	applied := func() bool {
-		return deviceHasAddress(ctx, mixedDevice, mixedAddressNew) &&
-			!deviceHasAddress(ctx, mixedDevice, mixedAddressOld) &&
-			routePresent(ctx, mixedRoute)
+	applied := func() (bool, error) {
+		renumbered, err := addressesMatch(ctx,
+			[]deviceAddress{{mixedDevice, mixedAddressNew}},
+			[]deviceAddress{{mixedDevice, mixedAddressOld}})
+		if err != nil {
+			return false, err
+		}
+		if !renumbered {
+			return false, nil
+		}
+		return routePresent(ctx, mixedRoute)
 	}
-	if !Poll(ctx, 300, 100*time.Millisecond, applied) {
-		return fmt.Errorf("the renumber and the static route did not both land\n%s", monitor.text())
+	if err := pollKernel(ctx, 300, 100*time.Millisecond, applied); err != nil {
+		return fmt.Errorf("the renumber and the static route did not both land: %w\n%s", err, monitor.text())
 	}
 
 	events := parseKernelEvents(monitor.text())
@@ -360,7 +368,10 @@ type netlinkMonitor struct {
 // option=needs-linux and the QEMU run installs iproute2.
 func startNetlinkMonitor(ctx context.Context, objects ...string) (*netlinkMonitor, error) {
 	arguments := append([]string{"-4", "monitor"}, objects...)
-	command := exec.CommandContext(ctx, "ip", arguments...) //nolint:gosec // the fixture chooses the program and every argument
+	command, err := netfilterCommand(ctx, "ip", arguments...)
+	if err != nil {
+		return nil, err
+	}
 	output := new(lockedBuffer)
 	command.Stdout = output
 	command.Stderr = output
@@ -401,9 +412,11 @@ func awaitMonitorListening(ctx context.Context, monitor *netlinkMonitor, device 
 	if out, err := runIP(ctx, "addr", argDel, monitorProbeAddress, "dev", device); err != nil {
 		return fmt.Errorf("remove monitor probe address: %w: %s", err, out)
 	}
-	gone := func() bool { return !deviceHasAddress(ctx, device, monitorProbeAddress) }
-	if !Poll(ctx, 200, 50*time.Millisecond, gone) {
-		return errors.New("the monitor probe address stayed on the device")
+	gone := func() (bool, error) {
+		return addressesMatch(ctx, nil, []deviceAddress{{device, monitorProbeAddress}})
+	}
+	if err := pollKernel(ctx, 200, 50*time.Millisecond, gone); err != nil {
+		return fmt.Errorf("the monitor probe address was not seen to leave the device: %w", err)
 	}
 	return nil
 }
@@ -474,7 +487,11 @@ func writeSwapFinalState(ctx context.Context, path string) error {
 	var tb textbuf.Buffer
 	for _, device := range []string{swapDeviceLeft, swapDeviceRight} {
 		for _, address := range []string{swapAddressLeft, swapAddressRight} {
-			if !deviceHasAddress(ctx, device, address) {
+			held, err := deviceHasAddress(ctx, device, address)
+			if err != nil {
+				return err
+			}
+			if !held {
 				continue
 			}
 			tb.Str(device).Byte('=').Str(address).Byte('\n')
@@ -483,27 +500,85 @@ func writeSwapFinalState(ctx context.Context, path string) error {
 	return os.WriteFile(path, []byte(tb.String()), 0o600)
 }
 
-// deviceHasAddress reports whether device carries cidr right now.
-func deviceHasAddress(ctx context.Context, device, cidr string) bool {
-	out, err := runIP(ctx, "-4", "addr", "show", device)
-	if err != nil {
-		return false
-	}
-	return strings.Contains(out, cidr)
+// deviceAddress is one address on one device.
+type deviceAddress struct {
+	device string
+	cidr   string
 }
 
-// routePresent reports whether prefix is in the main table right now.
-func routePresent(ctx context.Context, prefix string) bool {
+// addressesMatch reports whether the kernel holds every address in held and
+// none in gone. A read that failed is an error, so it never counts as an
+// address that left.
+func addressesMatch(ctx context.Context, held, gone []deviceAddress) (bool, error) {
+	for _, want := range held {
+		present, err := deviceHasAddress(ctx, want.device, want.cidr)
+		if err != nil {
+			return false, err
+		}
+		if !present {
+			return false, nil
+		}
+	}
+	for _, unwanted := range gone {
+		present, err := deviceHasAddress(ctx, unwanted.device, unwanted.cidr)
+		if err != nil {
+			return false, err
+		}
+		if present {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// pollKernel polls read until it answers true. When it never does, the error
+// says whether the last read of the kernel failed or the state was not reached.
+func pollKernel(ctx context.Context, attempts int, delay time.Duration, read func() (bool, error)) error {
+	var readErr error
+	reached := Poll(ctx, attempts, delay, func() bool {
+		ok, err := read()
+		readErr = err
+		return ok
+	})
+	if reached {
+		return nil
+	}
+	if readErr != nil {
+		return fmt.Errorf("the last read of the kernel failed: %w", readErr)
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("the wait ended before the kernel held that state: %w", err)
+	}
+	return errors.New("the kernel answered every read and never held that state")
+}
+
+// deviceHasAddress reports whether device carries cidr right now. A device it
+// could not read is an error carrying what `ip` printed, never an absence.
+func deviceHasAddress(ctx context.Context, device, cidr string) (bool, error) {
+	out, err := runIP(ctx, "-4", "addr", "show", device)
+	if err != nil {
+		return false, fmt.Errorf("ip -4 addr show %s: %w: %s", device, err, out)
+	}
+	return strings.Contains(out, cidr), nil
+}
+
+// routePresent reports whether prefix is in the main table right now. A table
+// it could not read is an error carrying what `ip` printed, never an absence.
+func routePresent(ctx context.Context, prefix string) (bool, error) {
 	out, err := runIP(ctx, "-4", "route", "show", prefix)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("ip -4 route show %s: %w: %s", prefix, err, out)
 	}
-	return strings.Contains(out, prefix)
+	return strings.Contains(out, prefix), nil
 }
 
 // runIP answers what `ip` printed, on both streams, so a failure carries the
 // kernel's own words.
 func runIP(ctx context.Context, arguments ...string) (string, error) {
-	out, err := exec.CommandContext(ctx, "ip", arguments...).CombinedOutput() //nolint:gosec // the fixture chooses the program and every argument
+	command, err := netfilterCommand(ctx, "ip", arguments...)
+	if err != nil {
+		return "", err
+	}
+	out, err := command.CombinedOutput()
 	return string(out), err
 }

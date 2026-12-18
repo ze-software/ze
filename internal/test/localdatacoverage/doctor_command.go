@@ -12,12 +12,44 @@ import (
 // runDoctorCommand covers the configuration-free kernel report through the
 // actual CLI pipe. Linux requires enrolled rows; an off-Linux build must
 // report an empty enrollment as not ready, never as a successful kernel probe.
+//
+// Which capabilities the host's kernel holds is the host's business, so this
+// walk asks for no particular verdict. It proves that the report crosses the
+// pipe whole and that the exit code agrees with it. The verdict over a forced
+// capability is test/ui/doctor-kernel-capabilities.ci.
 func runDoctorCommand(output io.Writer) error {
-	payload, err := localJSON("doctor kernel-capabilities | json compact", "doctor", output)
+	const evidence = "doctor"
+	answer, err := runLocalJSON("doctor kernel-capabilities | json compact", evidence)
 	if err != nil {
 		return err
 	}
-	return validateDoctorKernelReport(payload, runtime.GOOS == "linux")
+	if err := validateDoctorKernelReport(answer.payload, runtime.GOOS == "linux"); err != nil {
+		return err
+	}
+	if err := validateDoctorKernelExit(answer.payload, answer.code); err != nil {
+		return err
+	}
+	return writeEvidence(output, evidence)
+}
+
+// validateDoctorKernelExit checks the exit code against the report's own ready
+// verdict: 0 when it is ready and 1 when it is not, and no other code (exitNotReady,
+// internal/component/doctor/answer.go). payload MUST have passed
+// validateDoctorKernelReport.
+func validateDoctorKernelExit(payload any, code int) error {
+	document, isDocument := object(payload)
+	if !isDocument {
+		return fmt.Errorf("doctor kernel-capabilities answered %T, want an object", payload)
+	}
+	ready, isVerdict := document["ready"].(bool)
+	if !isVerdict {
+		return fmt.Errorf("doctor kernel-capabilities ready is %#v, want a boolean", document["ready"])
+	}
+	want := 1
+	if ready {
+		want = 0
+	}
+	return require(code == want, "doctor kernel-capabilities exited %d with ready=%t, want %d", code, ready, want)
 }
 
 // validateDoctorKernelReport checks delivered data independently of the report

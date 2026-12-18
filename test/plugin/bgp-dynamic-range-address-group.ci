@@ -151,7 +151,9 @@ reject=stderr:pattern=fatal error
 cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=peer-inside:name=peer1
 
 # Wait until the dynamic peer from 127.0.0.2 is established.
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp | json" 127.0.0.2 established:exit=0
+# The wait names the key and its value: the bare word also occurs in the keys
+# of every answer, so it was met before the session came up.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp | json compact" '"address":"127.0.0.2"' '"state":"established"':exit=0
 expect=stdout:contains=OK:
 
 # Probe from 127.0.0.4 (outside @branches) and verify it is refused and never added as a peer.
@@ -160,7 +162,7 @@ expect=stdout:contains=OK: outside peer 127.0.0.4 refused with zero bytes
 
 cmd=foreground:seq=6:exec=ze cli -c "show bgp | json":exit=0
 expect=stdout:contains=127.0.0.2
-expect=stdout:contains=established
+expect=stdout:pattern="state": ?"established"
 reject=stdout:contains=127.0.0.4
 
 cmd=stop:seq=7:name=daemon:signal=term

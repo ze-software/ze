@@ -15,6 +15,6 @@ expect=html:contains=>operational<
 action=fill:id=terminal-input:value=show bgp | json
 action=press:id=terminal-input:key=Enter
 expect=html:id=cli-output:contains="address": "127.0.0.2"
-expect=html:id=cli-output:contains="peer": "peer1"
+expect=html:id=cli-output:contains="name": "peer1"
 expect=html:id=cli-output:contains="remote-as": 65001
 expect=html:id=cli-output:not-contains=unknown command
