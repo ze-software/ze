@@ -39,7 +39,7 @@ This is child 11 of the `show-rib` spec set, whose umbrella is `plan/release/fea
   -> Constraint: `bgp-adj-rib-in` owns received storage, pre-policy storage and their views, never best-path selection; the reactor owns the FSM and the wire, never RIB state.
 - [ ] `docs/architecture/plugin/rib-storage-design.md` - "Opt-in original received routes", "Validation eligibility", "Declared grammar of the RIB and Adj-RIB-In requests", "The longest-match read".
   -> Constraint: the pre-policy view takes `| limit peer`, `asn`, `family`, `exact`, selects peers through `readPeerLimit`, and refuses a line whose filters admit no watched peer; the hidden query commands are reached only through the RIB command proxy, which hands them no word.
-- [ ] `plan/release/features/spec-show-rib-4-bgp-commands.md` D-1, D-3 and AC-3; `plan/release/features/spec-show-rib-5-bgp-rib.md` C-1, C-2, C-6 and AC-6.
+- [ ] `plan/release/features/spec-show-rib-4-bgp-commands.md` D-1, D-3 and AC-3; `spec-show-rib-5-bgp-rib` C-1, C-2, C-6 and AC-6.
   -> Constraint: `| adj-rib-in` and `| pre-policy` reach `bgp-adj-rib-in`'s hidden commands, whose names stay; operator texts show `show rib bgp ...` with every `| limit` before every view.
   -> Constraint: `bgp-rib`'s plugin command is `request bgp rib query-routes`; `peer`, `direction` and the stale marks of a BGP row sit under `attributes`; `| sent` is gone.
 

@@ -229,7 +229,8 @@ without requiring the winning peer to change.
 group's member count in `ecmp-paths`. Together the rows are the complete
 installed next-hop set.
 
-<!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- SelectMultipath, mirrorToLocRIB -->
+<!-- source: internal/component/bgp/plugins/rib/bestpath.go -- SelectMultipath -->
+<!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- mirrorToLocRIB -->
 <!-- source: internal/core/rib/locrib/candidate.go -- Path.ECMP -->
 <!-- source: internal/core/rib/locrib/manager.go -- siblingNextHops -->
 
