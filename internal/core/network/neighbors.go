@@ -174,11 +174,16 @@ func (o LinkLocalOutcome) String() string {
 // fe80::/10 entry on the same device with the same link-layer address is that
 // router's Link-Local.
 //
+// It also answers whether the table binds one Link-Local address on one device
+// (Binds), which no pairing with a global address is needed for.
+//
 // Immutable after NewNeighborLinkLocals, so safe for concurrent use. Its size is
 // bounded by the table it was built from, which the kernel bounds
 // (net.ipv6.neigh.default.gc_thresh3).
 type NeighborLinkLocals struct {
 	byGlobal map[netip.Addr]linkLocalAnswer
+	// bound holds the resolved Link-Local entries. Equal does not compare it.
+	bound map[LinkLocalGateway]struct{}
 }
 
 type linkLocalAnswer struct {
@@ -195,6 +200,7 @@ type neighborLink struct {
 // NewNeighborLinkLocals derives the global-to-Link-Local pairing from entries.
 func NewNeighborLinkLocals(entries []Neighbor) *NeighborLinkLocals {
 	candidates := make(map[neighborLink][]netip.Addr)
+	bound := make(map[LinkLocalGateway]struct{})
 	for i := range entries {
 		entry := &entries[i]
 		address := entry.Address.Unmap()
@@ -209,6 +215,7 @@ func NewNeighborLinkLocals(entries []Neighbor) *NeighborLinkLocals {
 		}
 		key := neighborLink{device: entry.Device, linkAddress: entry.LinkAddress}
 		candidates[key] = append(candidates[key], address.WithZone(""))
+		bound[LinkLocalGateway{Address: address.WithZone(""), Device: entry.Device}] = struct{}{}
 	}
 
 	byGlobal := make(map[netip.Addr]linkLocalAnswer)
@@ -226,7 +233,7 @@ func NewNeighborLinkLocals(entries []Neighbor) *NeighborLinkLocals {
 		}
 		byGlobal[address] = answer
 	}
-	return &NeighborLinkLocals{byGlobal: byGlobal}
+	return &NeighborLinkLocals{byGlobal: byGlobal, bound: bound}
 }
 
 // linkLocalAnswerFor pairs one global entry with the candidates on its link.
@@ -261,8 +268,20 @@ func (n *NeighborLinkLocals) LinkLocalOf(global netip.Addr) (netip.Addr, LinkLoc
 	return answer.linkLocal, answer.outcome
 }
 
+// Binds reports whether the table binds linkLocal to a working link-layer
+// address on device: the address names a neighbor of this host on that link. A
+// nil receiver has read no table and binds nothing.
+func (n *NeighborLinkLocals) Binds(linkLocal netip.Addr, device string) bool {
+	if n == nil {
+		return false
+	}
+	_, ok := n.bound[LinkLocalGateway{Address: linkLocal.WithZone(""), Device: device}]
+	return ok
+}
+
 // Equal reports whether two pairings answer every global the same way. Two nil
-// pairings are equal; a nil and a built one are not.
+// pairings are equal; a nil and a built one are not. It ignores Binds: a
+// Link-Local entry that pairs with no global moves no advertised next hop.
 func (n *NeighborLinkLocals) Equal(other *NeighborLinkLocals) bool {
 	if n == nil {
 		return other == nil

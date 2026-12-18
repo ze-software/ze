@@ -2205,7 +2205,9 @@ parsed tree, before `ReadConfig`, because the commit now refuses a name of the
 wrong form and the load would hide the block; a run that hands it no tree gets
 a row saying the names were not checked, never the empty answer. The
 in-process check reads `Registration.RunsInProcessOnly` of the registration
-each external block resolves to. The managed server publishes its record when
+each external block resolves to. A start of the same block ends in the daemon
+log: the plugin refuses to run as a process, and Ze relays the reason and the
+same fix (`docs/architecture/cli/plugin-modes.md`). The managed server publishes its record when
 `Start` applies its initial listeners (`ApplyManagedListeners`), and `Stop`
 withdraws it; all nine managed runtime checks read `ManagedRuntimeHealth`. With
 no managed server running, `checkManagedListenerUnbound` still reports any
@@ -2214,6 +2216,8 @@ managed checks stay silent because no listener was asked for and no client was
 served.
 <!-- source: internal/component/plugin/doctor/register_external.go -- init -->
 <!-- source: internal/component/plugin/doctor/check_external.go -- checkExternalPluginNames, checkExternalInProcess -->
+<!-- source: internal/component/plugin/cli/main.go -- Run, inProcessOnlyError -->
+<!-- test: test/plugin/doctor-plugin-external-unsupported.ci -- the doctor row, then the refusal in the daemon log -->
 <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedListenerUnbound, checkManagedClientRejected, checkManagedDeviceRecordUnwritable, checkManagedDeviceRecordUnreadable, checkManagedCertificateRefused, checkManagedHandshakeSaturated, checkManagedHistoryCheckpoint, checkManagedHistoryCapacity, checkManagedHistoryCorrupt -->
 <!-- source: internal/component/plugin/server/managed_doctor.go -- ManagedRuntimeHealth, managedDoctorState, authRefused -->
 
@@ -2513,6 +2517,7 @@ needs no reactor.
 | `doctor-bgp-route-not-sent`, `doctor-bgp-forward-suppressed`, `doctor-bgp-aspath-edit-skipped` | warning | The peer's refusal counts by cause, including its latest reason and time | Inspect the route, next hop or destination in the finding |
 | `doctor-bgp-peer-congested` | warning | The destination's forwarding worker could not keep up, a transport write failed, or congestion forced a teardown. The row includes the current overflow depth | Inspect the named peer |
 | `doctor-bgp-malformed-from-peer` | warning | Received messages counted by disposition. The first occurrence of each disposition on each connection also raises a recent event (bounded by a per-peer burst and refill budget) | Inspect the sending peer |
+| `doctor-bgp-received-route-refused` | warning | Well-formed routes the peer sent that Ze does not use, counted by cause, with the latest reason and time. The one cause today is a route whose only next hop is link-local and not found on a link Ze shares with the peer. Every such route is refused when the route to the peer goes through another router. When that route has a link-local gateway, Ze keeps a next hop that is that gateway or a resolved neighbor on its link | Make the peer send a global IPv6 next hop, set one in an import filter, or peer over the shared link. Inspect the peer with `ze show bgp peer \| limit peer <addr>` |
 | `doctor-bgp-as-set-withdrawn` | warning | The number of routes replaced by withdrawals because their paths contained AS_SET or AS_CONFED_SET (outbound RFC 9774 Section 3 guard) | Inspect the peer with `ze show bgp peer \| limit peer <addr>` and remove the set segment from the route's AS_PATH or AS4_PATH |
 | `doctor-bgp-config-not-in-effect` | error | A reload, rollback, peer filter rebuild or import-policy transaction failed. Each operation keeps its own outcome | Inspect `show config diff`, correct the affected configuration and commit |
 

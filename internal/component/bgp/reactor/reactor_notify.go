@@ -553,6 +553,22 @@ func enqueueExplicitWithdrawals(originalBody []byte, sourcePolicyEpoch uint64, f
 	}
 }
 
+// adoptIngressBody makes wu, the UPDATE an ingress step left of the received one,
+// the message msg describes. wu takes the identity of the original receipt.
+func adoptIngressBody(msg *bgptypes.RawMessage, wu *wireu.WireUpdate, peerAddr netip.Addr) {
+	wu.SetMessageID(msg.MessageID)
+	wu.SetSourceReceipt(msg.SourceReceipt)
+	wu.SetSourceOwner(msg.SourceOwner)
+	attrsWire, parseErr := wu.Attrs()
+	msg.RawBytes = wu.Payload()
+	msg.WireUpdate = wu
+	msg.AttrsWire = attrsWire
+	msg.ParseError = parseErr
+	if parseErr != nil {
+		sessionLogger().Debug("modified WireUpdate.Attrs error", "peer", peerAddr, "error", parseErr)
+	}
+}
+
 // notifyOneMessage is notifyMessageReceiver for one message. follow receives
 // owned source removals and the effective replacement, or the second family of
 // a whole-source withdrawal. The caller MUST pass
@@ -924,6 +940,11 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 	var partialDenied []partialDeniedIngress
 	var policyRemovals [][]byte
 	var extraAccepted [][]byte
+	// receivedBody is the UPDATE before any ingress step edited it.
+	var receivedBody []byte
+	if direction == rpc.DirectionReceived && wireUpdate != nil {
+		receivedBody = wireUpdate.Payload()
+	}
 	if policyDisposition != ingressPolicyAlreadyApplied && direction == rpc.DirectionReceived && wireUpdate != nil && !endOfRIB && len(r.orderedIngressSteps) > 0 {
 		src := filterapi.PeerFilterInfo{
 			Address:  peerAddr,
@@ -1039,20 +1060,8 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 				} else {
 					wireUpdate = wireu.NewWireUpdate(payload, sourceCtx)
 				}
-				wireUpdate.SetMessageID(messageID)
 				wireUpdate.SetSourceID(sourceID)
-				wireUpdate.SetSourceReceipt(msg.SourceReceipt)
-				wireUpdate.SetSourceOwner(msg.SourceOwner)
-				// Update RawMessage to use modified WireUpdate.
-				attrsWire, parseErr := wireUpdate.Attrs()
-				msg.RawBytes = payload
-				msg.WireUpdate = wireUpdate
-				msg.AttrsWire = attrsWire
-				msg.ParseError = nil
-				if parseErr != nil {
-					msg.ParseError = parseErr
-					sessionLogger().Debug("modified WireUpdate.Attrs error", "peer", peerAddr, "error", parseErr)
-				}
+				adoptIngressBody(&msg, wireUpdate, peerAddr)
 			}
 			if len(res.extraPayloads) > 0 {
 				extraAccepted = append(extraAccepted, res.extraPayloads...)
@@ -1085,6 +1094,46 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			msg.Meta = routeMeta
 		}
 	}
+	// nothingAccepted says the check below left no route in wireUpdate.
+	nothingAccepted := false
+	if policyDisposition != ingressPolicyAlreadyApplied && receivedBody != nil && captured != nil && captured.judgesLinkLocalNextHops() {
+		// RFC 4271 Section 9.1.2, draft-ietf-idr-linklocal-capability Section 4
+		// (offLinkLinkLocalNextHop). This runs on what the import policy
+		// accepted, because an import filter may set a next hop Ze resolves, and
+		// before anything caches or delivers it. Each accepted body passes here
+		// once: the main one, and the groups a policy split it into.
+		retain := hasPeer && peer.settings.RSClient
+		if keep, refused, found := captured.refuseOffLinkRoutes(receivedBody, wireUpdate); found {
+			partialDenied = append(partialDenied, partialDeniedIngress{body: refused, step: offLinkNextHopStep, retain: retain})
+			if hasPeer {
+				peer.recordOffLinkRefusal(refused, wireUpdate.SourceCtxID())
+			}
+			if keep == nil {
+				nothingAccepted = true
+			} else {
+				sourceID := wireUpdate.SourceID()
+				wireUpdate = wireu.NewOwnedWireUpdate(keep, wireUpdate.SourceCtxID())
+				wireUpdate.SetSourceID(sourceID)
+				adoptIngressBody(&msg, wireUpdate, peerAddr)
+			}
+		}
+		accepted := extraAccepted[:0]
+		for _, body := range extraAccepted {
+			keep, refused, found := captured.refuseOffLinkRoutes(receivedBody, wireu.NewWireUpdate(body, wireUpdate.SourceCtxID()))
+			if !found {
+				accepted = append(accepted, body)
+				continue
+			}
+			partialDenied = append(partialDenied, partialDeniedIngress{body: refused, step: offLinkNextHopStep, retain: retain})
+			if hasPeer {
+				peer.recordOffLinkRefusal(refused, wireUpdate.SourceCtxID())
+			}
+			if keep != nil {
+				accepted = append(accepted, keep)
+			}
+		}
+		extraAccepted = accepted
+	}
 	if len(policyRemovals) > 0 {
 		// RFC 4271 Section 9.1.3. Publish source removals before the useful
 		// replacement or EOR. Each receives a fresh monotonic message ID;
@@ -1093,10 +1142,12 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 		for _, body := range policyRemovals {
 			*follow = append(*follow, ingressPolicyContinuation{body: body, ownsBody: true, epoch: sourcePolicyEpoch, meta: routeMeta})
 		}
-		*follow = append(*follow, ingressPolicyContinuation{
-			body: wireUpdate.Payload(), ownsBody: wireUpdate.OwnsPayload(),
-			epoch: sourcePolicyEpoch, meta: routeMeta, buffer: buf,
-		})
+		if !nothingAccepted {
+			*follow = append(*follow, ingressPolicyContinuation{
+				body: wireUpdate.Payload(), ownsBody: wireUpdate.OwnsPayload(),
+				epoch: sourcePolicyEpoch, meta: routeMeta, buffer: buf,
+			})
+		}
 		for _, body := range extraAccepted {
 			*follow = append(*follow, ingressPolicyContinuation{body: body, ownsBody: true, epoch: sourcePolicyEpoch, meta: routeMeta})
 		}
@@ -1112,6 +1163,9 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 	for _, denied := range partialDenied {
 		// RFC 4271 Section 9 (enqueueFilteredIngress).
 		enqueueFilteredIngress(denied.body, bgpctx.Registry.Get(wireUpdate.SourceCtxID()), sourcePolicyEpoch, denied.step, denied.retain, peerAddr, follow)
+	}
+	if nothingAccepted {
+		return false
 	}
 	if !filtered && direction == rpc.DirectionReceived && wireUpdate != nil {
 		r.retainAIGPReceived(peerAddr, wireUpdate, routeMeta, sourcePolicyEpoch)

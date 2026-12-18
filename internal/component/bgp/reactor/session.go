@@ -333,6 +333,38 @@ type Session struct {
 	negotiationDone    sync.WaitGroup
 	// Updated at connection setup and interface address events; immutable on receive.
 	nextHopScope atomic.Pointer[receiveNextHopScope]
+	// nextHopScopeMu orders the publishers of nextHopScope, nextHopNeighbors and
+	// senderRoute. Only offLinkMu is taken inside it.
+	nextHopScopeMu sync.Mutex
+	// linkTableSeq numbers the table read nextHopScope and nextHopNeighbors come
+	// from (takeLinkTablesLocked). nextHopScopeMu guards it.
+	linkTableSeq uint64
+	// nextHopNeighbors is the last neighbor table read, nil before the first.
+	nextHopNeighbors atomic.Pointer[network.NeighborLinkLocals]
+	// senderRoute is the last answer about the route to the sender
+	// (readSenderDistance), immutable. Nil is the state before a first answer, and
+	// guards refuseOffLinkRoutes: an unknown distance refuses nothing. An
+	// unreadable table or route leaves the last answer in place.
+	senderRoute atomic.Pointer[network.RemoteRoute]
+	// routeLookupOwed says the last lookup of that route failed, so the peer's
+	// worker repeats it (recheckSender).
+	routeLookupOwed atomic.Bool
+	// nextHopLog bounds the records about next hops. It is the Peer's.
+	nextHopLog *nextHopLog
+	// readLinkTables reads the interface and neighbor tables, and wakeSenderRecheck
+	// asks for another route lookup. Both are the Peer's, immutable once TCP starts.
+	readLinkTables    func() linkTableRead
+	wakeSenderRecheck func()
+	// offLinkFamilies are the refused next hops of each family of which a route
+	// was refused as off-link (oweOffLinkRefresh). linkLocalKept are the families of
+	// which a route with a Link-Local next hop alone was judged and kept
+	// (keepLinkLocalRoute), and refreshOwed those of them a stricter route to the
+	// sender makes the peer send again (readSenderDistance). offLinkMu guards all
+	// three, and the negotiated families bound them.
+	offLinkMu       sync.Mutex
+	offLinkFamilies map[family.Family]map[netip.Addr]struct{}
+	linkLocalKept   map[family.Family]struct{}
+	refreshOwed     map[family.Family]struct{}
 	// One entry per family whose latest origination or renewal failed.
 	defaultOriginateMu       sync.Mutex
 	defaultOriginateRefusals map[string]ConfigFinding
@@ -1042,6 +1074,10 @@ func NewSession(settings *PeerSettings) *Session {
 		prefixCounts:     newPrefixCounts(settings),
 		coalesceEnabled:  coalesceEnabled(),
 		addrLabel:        settings.Address.String(),
+		nextHopLog:       new(nextHopLog),
+		readLinkTables:   readLinkTablesUnnumbered,
+		// A session with no Peer (tests) has no worker to wake.
+		wakeSenderRecheck: func() {},
 	}
 	s.connectionID = nextMsgID()
 	s.initialReplay.Store(s.connectionID)

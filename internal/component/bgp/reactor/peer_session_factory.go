@@ -64,6 +64,9 @@ func (p *Peer) newSessionWithEpoch(epoch negotiationEpoch) *Session {
 		}
 		return p.settings.ExportPolicy.CanAcceptExport(p.settings.IsEBGP(), kind)
 	}
+	session.nextHopLog = &p.nextHopLog
+	session.readLinkTables = p.readLinkTables
+	session.wakeSenderRecheck = p.wakeSenderRecheck
 	session.prefixMetricsRetired = &p.stopping
 	session.onPrefixMetricFamily = p.recordPrefixMetricFamily
 	if p.reactor != nil {

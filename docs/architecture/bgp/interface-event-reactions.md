@@ -215,6 +215,53 @@ addresses.
 <!-- source: internal/component/bgp/reactor/link_scope.go -- linkScope, storeLinkScopeLocked -->
 <!-- source: internal/component/bgp/reactor/session_next_hop.go -- receiveNextHopScope -->
 
+**A session also records whether its peer is behind a gateway.** A connected
+subnet that holds the peer shows it to be one hop away. For a peer in no subnet,
+the session asks the kernel for the route to it (`network.ReadAttachment`), which
+the kernel interface backend registers beside the address watcher and which needs
+no `interface` block. The peer of a point-to-point link with /32 addresses has a
+route with no gateway. A route through a Link-Local gateway is answered with that
+address and its device, because the gateway can be the peer itself. The session
+keeps the answer beside the neighbor table, and the two decide whether a route with
+a Link-Local next hop alone is usable (`docs/architecture/route-selection.md`,
+"Received Link-Local next hop"). A lookup that fails leaves the last answer in
+place, and so does an unreadable interface or neighbor table.
+
+The watch fan-out makes no route lookup, because it serves every peer under one
+mutex. It wakes the peer's readvertise worker in two cases: the address table
+changed and does not settle the distance, or routes of the peer are refused. The
+second case covers a neighbor event too. Each refusal also wakes the worker, and so
+does a failed lookup, the one a connecting session makes included. The worker looks
+the route up, then asks the peer with ROUTE-REFRESH for the families whose refused
+next hops are usable now. When the new route refuses more than the last one, it also
+asks for the families in which the session kept a route with a Link-Local next hop
+alone, or, when nothing judged the sender before, for every family that can carry an
+IPv6 next hop. It does this at most once per cooldown (1 s). That cooldown is
+separate from the one of the re-advertisement passes, so neither kind of work waits
+for the other's cooldown. One goroutine does both, so each waits for the other's
+run: a pass can take 30 s.
+
+A session reads the interface and neighbor tables once while it connects, after it
+published its connection. An address event before that finds no connection to
+refresh. The winner of a connection collision reads the tables once more when the
+peer adopts it, because until then address events refreshed the session it
+replaces. These reads carry the number `readLinkTables` gives each read, and the
+session keeps the view of the later one (`Session.takeLinkTablesLocked`), so a
+fan-out that read earlier cannot replace it. When the read of a connecting or
+adopted session fails, Ze closes the connection and the peer retries. The
+connecting session would have no view and would withdraw every IPv4 route, and the
+adopted one could keep a view of before an address change, in both cases until an
+address changes.
+
+<!-- source: internal/core/network/attachment.go -- ReadAttachment, RegisterAttachmentReader -->
+<!-- source: internal/plugins/iface/netlink/attachment_linux.go -- readKernelAttachment, routeAttachment -->
+<!-- source: internal/component/bgp/reactor/session_next_hop.go -- readSenderDistance, linkLocalUsable, takeLinkTablesLocked, refreshNextHopScope, rereadNextHopScope -->
+<!-- source: internal/core/network/neighbors.go -- NeighborLinkLocals.Binds -->
+<!-- source: internal/component/bgp/reactor/reactor_readvertise.go -- senderRecheck, recheckSender, sendOwedRouteRefresh -->
+<!-- source: internal/component/bgp/reactor/incoming_candidate.go -- adoptIncoming -->
+<!-- test: internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go TestRefusedOffLinkRoutesAreAskedForAgain, TestWatchEventsLookUpTheRouteOnlyWhenOwed, TestSessionRereadsTheInterfaceTableOnceConnected, TestUnreadableInterfaceTableEndsTheConnection, TestAdoptedCandidateRereadsTheInterfaceTable, TestOlderTableReadDoesNotReplaceANewerOne, TestFailedLookupIsRepeatedWithNoEvent, TestStricterRouteJudgesAcceptedRoutesAgain, TestChangedGatewayAsksForKeptLinkLocalRoutesAlone -->
+<!-- test: internal/plugins/iface/netlink/attachment_linux_test.go TestRouteAttachment, TestAttachmentOptions -->
+
 **The reactor watches the kernel neighbor table too, for the same reason and
 by the same route.** RFC 2545 Section 3 asks for the link-local address of the
 next hop after its global, and for a next hop that is another router on the

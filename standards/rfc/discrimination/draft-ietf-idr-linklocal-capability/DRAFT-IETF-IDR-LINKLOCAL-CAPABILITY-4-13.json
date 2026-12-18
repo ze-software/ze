@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-13",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go::TestLinkLocalOnlyNextHopFromMultihopPeerIsUnusable",
+    "unit-sha": "ef3da5035a88afa6",
+    "claim-sha": "50022e0df8ba2b6e",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/session_next_hop.go::offLinkLinkLocalNextHop",
+    "producer-sha": "9c04fa6976799438",
+    "break": "body of offLinkLinkLocalNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

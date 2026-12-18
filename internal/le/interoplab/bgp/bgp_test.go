@@ -544,6 +544,7 @@ func TestBespokeCheckerBranches(t *testing.T) {
 	t.Run(refreshRIBFromDisableScenario, refreshRIBFromDisableCheckerBranches)
 	t.Run(exportPolicyReloadScenario, exportPolicyReloadCheckerBranches)
 	t.Run(scenarioGRRetentionBIRD, grRetentionBIRDCheckerBranches)
+	t.Run(linkLocalMultihopReceiveScenario, linkLocalMultihopReceiveCheckerBranches)
 
 	t.Run("bfd-frr", func(t *testing.T) {
 		const established = "BGP state = Established, up for 00:00:05\n  Connections established 1; dropped 0\n"

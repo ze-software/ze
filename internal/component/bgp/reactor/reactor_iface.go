@@ -189,6 +189,12 @@ func (p *Peer) readLinkTables() linkTableRead {
 	if p.reactor != nil {
 		return p.reactor.readLinkTables()
 	}
+	return readLinkTablesUnnumbered()
+}
+
+// readLinkTablesUnnumbered reads both tables for a peer or a session that has no
+// reactor to number the read.
+func readLinkTablesUnnumbered() linkTableRead {
 	addresses, addrErr := readAddressTable()
 	neighbors := readNeighborView(neighborWatchState{})
 	return linkTableRead{
@@ -252,10 +258,11 @@ func (r *Reactor) refreshPeerLinkScopes() {
 			conn := session.conn
 			session.mu.RUnlock()
 			if conn != nil {
-				if tables.addrErr != nil {
-					session.nextHopScope.Store(nil)
-				} else {
-					session.nextHopScope.Store(newReceiveNextHopScope(tables.addresses, conn, session.settings))
+				if session.refreshNextHopScope(tables, conn) {
+					// The route lookup this asks for is a kernel call, and the
+					// ROUTE-REFRESH that can follow it is a socket write. Both run
+					// on the peer's worker, never here.
+					peer.wakeSenderRecheck()
 				}
 			}
 		}

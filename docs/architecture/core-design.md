@@ -1117,7 +1117,7 @@ withdraws the two plugin proposals of 2026-11-30. Keep the existing failure path
   A refused reload leaves the previous configuration in use. The
   [service ruling](../../plan/records/ruling-ze-always-starts.md) does not
   authorize pruning essential configuration to make a plugin start.
-- **Running plugin exits (C-3).** The [failure policy](api/process-protocol.md#5-stage-startup-protocol)
+- **Running plugin exits (C-3).** The [failure policy](./api/process-protocol.md#5-stage-startup-protocol)
   still decides whether to restart, ignore the exit or stop ze. A `fatal`
   exit stops ze. See [requirement 3](../../plan/records/ruling-optional-plugin-boot-failure.md).
 - **Rollback reports `broken` (C-10).** Keep the existing
@@ -1655,6 +1655,13 @@ code block), the cross-system order is inspectable and a future filter registere
 at any stage below 300 interleaves correctly. The observable order is
 `Protocol < Policy (in-process) < Annotation < per-peer filter list`, and the
 OTC procedures run at the head of that list.
+
+One check runs on what the pass accepted: a route whose only next hop is
+Link-Local and not found on a link Ze shares with the sender is refused as a partial
+accept refuses a route (`refuseOffLinkRoutes`; `docs/architecture/route-selection.md`,
+"Received Link-Local next hop"). It follows the pass because an import filter can
+set a next hop Ze resolves.
+<!-- source: internal/component/bgp/reactor/session_next_hop.go -- refuseOffLinkRoutes -->
 
 After the pass, the cached `WireUpdate` is the **canonical post-filter
 representation** that every downstream consumer sees: forwarders read it from

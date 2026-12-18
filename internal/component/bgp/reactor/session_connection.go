@@ -243,12 +243,6 @@ func (s *Session) connectionEstablished(conn net.Conn) error {
 		}
 	}
 
-	addresses, err := network.InterfacePrefixes()
-	if err != nil {
-		return fmt.Errorf("read local addresses for NEXT_HOP validation: %w", err)
-	}
-	s.nextHopScope.Store(newReceiveNextHopScope(addresses, conn, s.settings))
-
 	// INVARIANT: s.conn, s.bufReader and s.bufWriter are assigned in the same
 	// critical section so that readers capturing them under s.mu.RLock() (see
 	// Run loop in session.go and ReadAndProcess in session_read.go) always see
@@ -310,6 +304,12 @@ func (s *Session) connectionEstablished(conn net.Conn) error {
 	s.bufWriter = bufio.NewWriterSize(s.wireWriter, writeBufSize)
 	s.writeMu.Unlock()
 	s.mu.Unlock()
+	// The tables are read only now, once address events can reach the connection.
+	// openMu is held and no OPEN was exchanged, so no UPDATE is judged before.
+	if err := s.rereadNextHopScope(conn); err != nil {
+		s.closeConn()
+		return err
+	}
 
 	if s.onTCPConnected != nil {
 		s.onTCPConnected()

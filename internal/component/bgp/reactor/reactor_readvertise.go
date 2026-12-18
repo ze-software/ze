@@ -100,14 +100,27 @@ func (p *Peer) readvertiseStopping() bool {
 // When idle, the first effective wake runs immediately (0 ms settle delay).
 // After each pass completes, a per-peer cooldown timer collapses arbitrary
 // bursts of wakes into at most one trailing pass when the cooldown expires.
+//
+// The same goroutine repeats the lookup of the route to the peer (senderRecheck),
+// on a cooldown of its own, so neither kind of work waits for the other's cooldown.
+// Each does wait for the other's run: a pass takes at most readvertisePassTimeout,
+// and a recheck takes one route lookup and the ROUTE-REFRESH writes it owes.
 func (p *Peer) readvertiseWorker(ctx context.Context) {
 	defer p.wg.Done()
+	recheck := senderRecheck{peer: p, wake: p.refreshWake}
+	defer recheck.stop()
 
 	// Intentional infinite loop: exits when ctx is canceled or the peer stops.
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-recheck.wake:
+			recheck.run()
+			continue
+		case <-recheck.cooled():
+			recheck.rearm()
+			continue
 		case <-p.readvertiseWake:
 		}
 		if p.readvertiseStopping() {
@@ -119,7 +132,7 @@ func (p *Peer) readvertiseWorker(ctx context.Context) {
 		p.runReadvertisePass(ctx)
 
 		for {
-			trailing, alive := p.waitReadvertiseCooldown(ctx)
+			trailing, alive := p.waitReadvertiseCooldown(ctx, &recheck)
 			if !alive {
 				return
 			}
@@ -139,19 +152,19 @@ func (p *Peer) readvertiseWorker(ctx context.Context) {
 
 // waitReadvertiseCooldown waits out one cooldown interval while collapsing any
 // wakes arriving during the interval into trailing=true. Always stops its timer
-// on return.
-func (p *Peer) waitReadvertiseCooldown(ctx context.Context) (trailing, alive bool) {
-	clk := p.clock
-	if clk == nil {
-		clk = clock.RealClock{}
-	}
-	timer := clk.NewTimer(p.readvertiseCooldownDuration())
+// on return. The route recheck keeps running meanwhile.
+func (p *Peer) waitReadvertiseCooldown(ctx context.Context, recheck *senderRecheck) (trailing, alive bool) {
+	timer := p.newReadvertiseTimer()
 	defer timer.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return false, false
+		case <-recheck.wake:
+			recheck.run()
+		case <-recheck.cooled():
+			recheck.rearm()
 		case <-p.readvertiseWake:
 			trailing = true
 		case <-timer.C():
@@ -166,6 +179,138 @@ func (p *Peer) waitReadvertiseCooldown(ctx context.Context) (trailing, alive boo
 			return trailing, true
 		}
 	}
+}
+
+// newReadvertiseTimer arms one cooldown interval on the peer's clock. The caller
+// MUST stop it.
+func (p *Peer) newReadvertiseTimer() clock.Timer {
+	clk := p.clock
+	if clk == nil {
+		clk = clock.RealClock{}
+	}
+	return clk.NewTimer(p.readvertiseCooldownDuration())
+}
+
+// senderRecheck runs recheckSender on the readvertise worker, at most once per
+// cooldown: a peer that keeps sending routes Ze refuses wakes it for each UPDATE.
+// The first wake runs at once. One that arrives during the cooldown stays in the
+// channel, whose capacity is one, and runs when the cooldown ends. Only the
+// worker uses it.
+type senderRecheck struct {
+	peer *Peer
+	// wake is Peer.refreshWake, or nil while the cooldown runs. A nil channel
+	// never delivers, so the pending wake waits where it is.
+	wake <-chan struct{}
+	// timer is the running cooldown, nil when there is none.
+	timer clock.Timer
+}
+
+// cooled answers the channel that delivers when the cooldown ends. With no
+// cooldown running it is nil, which never delivers.
+func (c *senderRecheck) cooled() <-chan time.Time {
+	if c.timer == nil {
+		return nil
+	}
+	return c.timer.C()
+}
+
+// run rechecks the peer and starts the cooldown. A recheck that could not read the
+// route leaves a wake for the next one.
+func (c *senderRecheck) run() {
+	c.wake = nil
+	if again := c.peer.recheckSender(); again {
+		c.peer.wakeSenderRecheck()
+	}
+	c.timer = c.peer.newReadvertiseTimer()
+}
+
+// rearm takes wakes again. It MUST be called when cooled delivered.
+func (c *senderRecheck) rearm() {
+	c.timer = nil
+	c.wake = c.peer.refreshWake
+}
+
+func (c *senderRecheck) stop() {
+	if c.timer != nil {
+		c.timer.Stop()
+	}
+}
+
+// wakeSenderRecheck asks this peer's readvertise worker to look up the route to
+// the peer again and to send the ROUTE-REFRESH requests its session then owes. It
+// never blocks, so the address watch and the UPDATE path may call it. Safe for
+// concurrent use.
+func (p *Peer) wakeSenderRecheck() {
+	select {
+	case p.refreshWake <- struct{}{}:
+	default: // One wake is pending; it reads the session when it runs.
+	}
+}
+
+// recheckSender reads the route to the peer again, then asks the peer for the
+// routes whose judgement that can change. It answers true when the route could not
+// be read and the caller MUST run it again. It runs on the readvertise worker: the
+// lookup asks the kernel, and the write can block on the socket.
+func (p *Peer) recheckSender() (again bool) {
+	if p.readvertiseStopping() {
+		return false
+	}
+	session := p.currentSession()
+	if session == nil {
+		return false
+	}
+	unjudged := session.readSenderDistance()
+	p.sendOwedRouteRefresh(session, unjudged)
+	return session.routeLookupOwed.Load()
+}
+
+// sendOwedRouteRefresh asks the peer, on session, for two kinds of routes. Those
+// Ze refused and would keep now (refuseOffLinkRoutes): Ze holds no copy of a
+// refused route, so only the peer can supply it. And those Ze kept under a route to
+// the peer that refuses more now, to judge them as the peer sends them again: the
+// families in which Ze kept a route with a Link-Local next hop alone
+// (Session.keepLinkLocalRoute). A peer whose routes all have a Global is asked for
+// nothing. When unjudged is true Ze looked at no next hop before, so it asks for
+// every family that can carry an IPv6 next hop.
+//
+// RFC 4271 Section 9.1.2: "If the NEXT_HOP attribute of a BGP route depicts an
+// address that is not resolvable, or if it would become unresolvable if the route
+// was installed in the routing table, the BGP route MUST be excluded from the
+// Phase 2 decision function."
+func (p *Peer) sendOwedRouteRefresh(session *Session, unjudged bool) {
+	var rejudge []family.Family
+	// Before the session is Established it has accepted no route.
+	if unjudged && p.State() == PeerStateEstablished {
+		rejudge = p.candidateReadvertiseFamilies(session)
+	}
+	families := session.takeOffLinkRefresh(rejudge)
+	if len(families) == 0 {
+		return
+	}
+	neg, err := p.sessionNegotiated(session)
+	if err == nil {
+		err = p.requestRouteRefresh(session, neg, families)
+	}
+	if err == nil {
+		return
+	}
+	// The peer announces its whole table again on its next session, so a session
+	// that ended leaves nothing to ask for and nothing for the operator to do. A
+	// request that could not be written ended its session too: every failed write
+	// seals it and records the cause (Session.retireWrite).
+	if session.tearingDown.Load() {
+		return
+	}
+	if p.currentSession() != session {
+		return
+	}
+	if session.Conn() == nil {
+		return
+	}
+	reactorLogger().Warn("what Ze knows about the link to this peer changed, but Ze could not ask the peer to send its routes again",
+		"code", codeDoctorBGPReceivedRouteRefused, "peer", p.addrString, "families", families, "error", err,
+		"effect", "routes of these families whose only next hop is link-local stay accepted or refused as they were",
+		"fix", "ze request bgp peer "+p.addrString+" teardown 4")
 }
 
 // candidateReadvertiseFamilies returns the session's negotiated address

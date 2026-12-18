@@ -263,7 +263,9 @@ reader's cleanup can reclaim the same peer owner before containment returns.
 8. **Start delivery and install its down finalizer.** The delivery worker exists
    before a retained candidate can publish negotiation or Established.
 9. **Adopt a retained candidate.** `adoptIncoming` installs selected publication
-   under the Session OPEN lock. An unadvanced OPEN receipt then advances once.
+   under the Session OPEN lock. It first reads the interface table again, because
+   address events refreshed only the incumbent until now, and a failed read ends
+   the connection. An unadvanced OPEN receipt then advances once.
    Adoption preserves the original OPEN and KEEPALIVE writes.
 10. **Run and retire the Session.** `Session.Run` drives the selected connection.
     Exits after delivery starts drain it, announce down and join Session resources
@@ -717,8 +719,9 @@ Two race conditions need handling:
    connection to `session.Accept`.
 2. **Stale buffered connection.** If `Accept` fails (for example, the
    peer has already torn down the half-open connection while it sat in
-   the buffer), `runOnce` closes the stale connection quietly and
-   returns an error. The normal backoff path applies.
+   the buffer), `runOnce` reports the refusal (`reportInboundRefused`),
+   closes the stale connection and returns an error. The normal backoff
+   path applies.
 
 <!-- source: internal/component/bgp/reactor/peer_connection.go — setInboundConnection, takeInboundConnection -->
 <!-- source: internal/component/bgp/reactor/peer_run.go — runOnce takeInboundConnection path -->
@@ -762,12 +765,49 @@ ends:
 | The reactor stops, or its start is aborted | Closed with no NOTIFICATION (`Peer.Stop`, `abortStartup`). `StopForRestart` owes silence and shares that path, and no OPEN was exchanged, so the neighbor reads a failed TCP connection and retries |
 
 A peer that is stopping and has no run loop stores no later arrival:
-`setInboundConnection` closes it. That covers the accept that looked the peer
-up just before it was removed.
+`setInboundConnection` answers `inboundPeerLeft` and leaves the connection
+open. That covers the accept that looked the peer up just before it was
+removed, and `routeInbound` then looks the peer up again.
 
-One window stays: a connection that arrives after the reconcile removed the
-old peer and before it added the replacement finds no peer and is closed, as
-a connection for an unconfigured address is. The neighbor retries.
+### A connection that arrives while its peer is being replaced
+
+A reconcile removes every changed peer before it adds one, and each removal can
+wait on a Cease or on a plugin. The rebuild before `StartPeers` does this on an
+ordinary boot. A replaced peer is in no map for that time, although its neighbor
+is configured throughout. The reconcile and the modify-peer operation therefore
+mark the peer first (`beginPeerReplacement`) and end the mark once the new peer
+is added (`endPeerReplacement`). A connection from that neighbor's address waits
+for the end of the mark (`awaitPeerReplacement`) and is then attributed as if it
+had just arrived. It waits on the goroutine the listener gave it. At most
+`inboundWaitersMax` connections wait for one peer, and a stop of the reactor ends
+every wait. When the addition fails, the connection finds no peer and is closed.
+
+A peer whose run loop publishes a session while a connection is on its way to
+the inbound slot would leave that connection unread, because `runOnce` empties
+the slot only once. `reclaimInbound` takes it back, and `acceptOrReject` offers
+it to the new session.
+
+Two windows stay. A commit that stops a peer and starts it again through
+separate remove-peer and add-peer operations (a moved local address) marks
+nothing. A commit that closes the last listener of an address resets what the
+kernel had queued on it. In both cases the old session was already told with a
+Cease, and the neighbor retries.
+
+### What a refused connection tells the operator
+
+Every path that closes an inbound connection on purpose logs one warning under
+`doctor-bgp-inbound-refused`, with the remote address, the reason and the
+command to run next. A configured peer gets at most one line and one `show
+errors` event in each minute. A peer configured with `accept false` gets the line
+and no event. All addresses that no peer is configured for share one line in
+each minute and raise no event, so a scan of the BGP port cannot fill the log.
+Each line counts the refusals the window swallowed. A stopping reactor reports
+none of them.
+<!-- source: internal/component/bgp/reactor/peer_replacement.go — beginPeerReplacement, endPeerReplacement, awaitPeerReplacement, inboundWaitersMax -->
+<!-- source: internal/component/bgp/reactor/reactor_connection.go — routeInbound, acceptOrReject -->
+<!-- source: internal/component/bgp/reactor/peer_connection.go — setInboundConnection, reclaimInbound -->
+<!-- source: internal/component/bgp/reactor/inbound_refusal_diagnostic.go — reportInboundRefused, reportUnknownInbound, refuseInbound -->
+<!-- test: internal/component/bgp/reactor/peer_replacement_test.go TestInboundDuringPeerReplacementReachesTheNewPeer -->
 
 ### What a refused listener tells the operator
 

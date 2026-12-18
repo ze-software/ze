@@ -26,6 +26,8 @@ const (
 	refusedForward
 	refusedMessage
 	refusedASPath
+	// refusedReceived holds well-formed routes the peer sent that Ze does not use.
+	refusedReceived
 	refusalClassCount
 )
 
@@ -62,6 +64,7 @@ const (
 	malformedRefreshSubtype
 	prependSkipped
 	removePrivateSkipped
+	receivedLinkLocalOffLink
 	refusalReasonCount
 )
 
@@ -99,6 +102,7 @@ var refusalReasons = [refusalReasonCount]struct {
 	malformedRefreshSubtype:   {refusedMessage, "unknown ROUTE-REFRESH subtype ignored"},
 	prependSkipped:            {refusedASPath, "prepend"},
 	removePrivateSkipped:      {refusedASPath, "remove-private-as"},
+	receivedLinkLocalOffLink:  {refusedReceived, "link-local next hop alone, not found on a link Ze shares with the peer"},
 }
 
 const (
@@ -108,10 +112,15 @@ const (
 	codeDoctorBGPASSetWithdrawn    = "doctor-bgp-as-set-withdrawn" //nolint:gosec // G101 reads "BGPASSet" (BGP AS_SET) as "pass"; the value is a doctor code, not a credential.
 )
 
+// codeDoctorBGPReceivedRouteRefused names well-formed received routes that Ze does
+// not use. The malformed-from-peer code would misreport them.
+const codeDoctorBGPReceivedRouteRefused = "doctor-bgp-received-route-refused"
+
 var refusalCodes = [refusalClassCount]string{
 	refusedFilter: codeDoctorBGPFilterFailing, refusedBusSend: codeDoctorBGPSendRefused,
 	refusedOrigin: codeDoctorBGPRouteNotSent, refusedForward: codeDoctorBGPForwardSuppressed,
 	refusedMessage: codeDoctorBGPMalformedFromPeer, refusedASPath: codeDoctorBGPASPathEditSkipped,
+	refusedReceived: codeDoctorBGPReceivedRouteRefused,
 }
 
 // Only operator-configured identities and locally chosen outcomes or commands
@@ -289,6 +298,16 @@ func (p *Peer) recordForwardRefusal(reason refusalReason, update *wireu.WireUpda
 	if p != nil {
 		p.recordRefusal(reason, refusedWireUnits(update), refusalDetail{})
 	}
+}
+
+// recordOffLinkRefusal counts the routes of refused, an UPDATE body that holds
+// nothing but the routes Session.refuseOffLinkRoutes took out, and asks this
+// peer's worker to look up the route to the peer again: the refusal rests on the
+// last lookup, and a route that came back raises no address event. It never
+// blocks, so the UPDATE path may call it.
+func (p *Peer) recordOffLinkRefusal(refused []byte, contextID bgpctx.ContextID) {
+	p.recordRefusal(receivedLinkLocalOffLink, refusalUnits(refused, contextID), refusalDetail{})
+	p.wakeSenderRecheck()
 }
 
 // recordUndeliveredForward counts materialized routes while the item still

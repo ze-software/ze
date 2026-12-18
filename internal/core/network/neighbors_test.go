@@ -83,6 +83,39 @@ func TestNeighborLinkLocalsOneGlobalTwoRouters(t *testing.T) {
 	}
 }
 
+// TestNeighborLinkLocalsBinds asks for Link-Local entries that pair with no
+// global address.
+//
+// VALIDATES: a resolved Link-Local entry binds its address on its own device
+// alone, and a table nobody read binds nothing.
+// PREVENTS: an fe80:: address on another link, or an unresolved one, read as a
+// reachable next hop.
+func TestNeighborLinkLocalsBinds(t *testing.T) {
+	links := NewNeighborLinkLocals([]Neighbor{
+		{Address: netip.MustParseAddr("fe80::7"), LinkAddress: "02:00:00:00:00:07", Device: "eth0", Binding: NeighborBindingValid},
+		{Address: netip.MustParseAddr("fe80::8"), Device: "eth0", Binding: NeighborBindingInvalid},
+		{Address: netip.MustParseAddr("fe80::9"), Device: "eth0", Binding: NeighborBindingValid},
+	})
+	for _, tc := range []struct {
+		address, device string
+		want            bool
+	}{
+		{"fe80::7", "eth0", true},
+		{"fe80::7", "eth1", false},
+		{"fe80::8", "eth0", false},
+		{"fe80::9", "eth0", false},
+		{"fe80::6", "eth0", false},
+	} {
+		if got := links.Binds(netip.MustParseAddr(tc.address), tc.device); got != tc.want {
+			t.Errorf("%s on %s: bound %v, want %v", tc.address, tc.device, got, tc.want)
+		}
+	}
+	var unread *NeighborLinkLocals
+	if unread.Binds(netip.MustParseAddr("fe80::7"), "eth0") {
+		t.Error("a table nobody read binds an address")
+	}
+}
+
 // TestNeighborLinkLocalsEqual proves Equal compares answers, which is what the
 // reactor's refresh skip relies on.
 func TestNeighborLinkLocalsEqual(t *testing.T) {

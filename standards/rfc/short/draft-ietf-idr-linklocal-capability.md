@@ -95,8 +95,17 @@ A receiver distinguishes the two 16-octet forms by testing the address against
   shared segment, because the interface behind it is not in the table ze reads.
 - Next-hop receive: `parseNextHops` (`internal/core/bgp/attribute/mpnlri.go`)
   accepts lengths 16 and 32 for an IPv6 next hop and refuses every other length
-  with `ErrInvalidNextHopLen`. It performs no `fe80::/10` test, so a 16-octet
-  link-local-only Next Hop is read as a Global IPv6 next hop.
+  with `ErrInvalidNextHopLen`. It performs no `fe80::/10` test. The reactor does,
+  once the import policy accepted the UPDATE: `offLinkLinkLocalNextHop`
+  (`internal/component/bgp/reactor/session_next_hop.go`) finds a route whose only
+  next hop is Link-Local and names no host on a link to the sender, and
+  `refuseOffLinkRoutes` (same file) takes it out, so that it is delivered as a
+  withdrawal (Section 4, row 4-13). A sender behind another router is off-link.
+  When the route to the sender has a Link-Local gateway, which can be the sender
+  itself, `linkLocalUsable` keeps the address if it is that gateway or a resolved
+  neighbor on its device, and refuses it otherwise. The neighbor table is read for
+  such a sender alone, so row 6-3 stays open for an attached one. From any other
+  sender the address is kept as received, with no interface attached (row 1-2).
   `ValidNextHopLens` (same file) admits 32 octets for IPv4 unicast and
   multicast and 48 for VPN-IPv4, which is what RFC 8950 Section 3 defines for
   IPv4 NLRI behind an IPv6 next hop.
@@ -140,7 +149,9 @@ The Section 3 receive rule is stated in the indicative, not with an RFC 2119 key
 Hop is a Link-Local-only Next Hop as defined in this document." It is therefore
 carried by the Wire Format table above rather than by a checklist row, because a
 row would have to invent a level the document does not state. `parseNextHops`
-(`internal/core/bgp/attribute/mpnlri.go`) performs no such classification.
+(`internal/core/bgp/attribute/mpnlri.go`) performs no such classification;
+`offLinkLinkLocalNextHop` (`internal/component/bgp/reactor/session_next_hop.go`)
+does, after import policy, for a sender Ze reaches through a gateway.
 
 Sections 3 to 6 all sit under the Section 2 scope sentence: they bind a speaker
 that has negotiated capability 77. Ze advertises capability 77 when a peer's

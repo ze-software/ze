@@ -531,8 +531,16 @@ func (s *Session) adoptIncoming(publish func(fsm.State, fsm.State, fsm.Event), l
 	if state == fsm.StateIdle {
 		return ErrNotConnected
 	}
-	if s.Conn() == nil {
+	conn := s.Conn()
+	if conn == nil {
 		return ErrNotConnected
+	}
+	// An address event that ran while this connection was a private candidate
+	// refreshed the peer's incumbent session, not this one. Peer.runOnce has
+	// published it by now, so later events reach it.
+	if err := s.rereadNextHopScope(conn); err != nil {
+		s.closeConn()
+		return err
 	}
 	if err := s.selectNegotiationEpoch(); err != nil {
 		return err

@@ -743,6 +743,9 @@ type Peer struct {
 	// retains its already-read OPEN and original wire bytes with the socket.
 	inbound       inboundConnection
 	inboundNotify chan struct{}
+	// inboundRefusals bounds the lines about connections from this peer that
+	// Ze closed before a session took them (reportInboundRefused).
+	inboundRefusals logWindow
 	// Guarded by mu. The selected winner reserves the replacement session
 	// from selection through installation, including after the slot is taken.
 	collisionHandoff bool
@@ -824,6 +827,13 @@ type Peer struct {
 	// readvertiseWake carries one pending signal to this peer's coalescing
 	// readvertise worker. Capacity 1; senders never block.
 	readvertiseWake chan struct{}
+	// refreshWake asks the same worker to look up the route to this peer again and
+	// to send the ROUTE-REFRESH requests the session then owes (senderRecheck).
+	// Capacity 1; senders never block.
+	refreshWake chan struct{}
+	// nextHopLog bounds the records about the next hops this peer sends. It
+	// outlives the sessions.
+	nextHopLog nextHopLog
 	// readvertiseCooldown overrides defaultReadvertiseCooldown for this peer
 	// when positive (unit tests). Zero uses defaultReadvertiseCooldown.
 	readvertiseCooldown time.Duration
@@ -892,6 +902,7 @@ func NewPeer(settings *PeerSettings) *Peer {
 		inboundNotify:   make(chan struct{}, 1),
 		adminWake:       make(chan struct{}, 1),
 		readvertiseWake: make(chan struct{}, 1),
+		refreshWake:     make(chan struct{}, 1),
 		addrString:      addrStr,
 		localAddrString: settings.LocalAddress.String(),
 		history:         newFSMHistory(),
