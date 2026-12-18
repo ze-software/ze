@@ -19,8 +19,8 @@
 # /peer when redistributing these artifacts.
 FROM alpine:3.24.3 AS build
 ARG ZE_SOURCE_REPOSITORY=mc36/freeRtr
-ARG ZE_SOURCE_COMMIT=e7ba3343782412bfe2d315165d12114bbddebfde
-ARG ZE_SOURCE_DATE=2026-11-21T18:22:56Z
+ARG ZE_SOURCE_COMMIT=282dd278067f764c4a07a886affe8f6a23083e32
+ARG ZE_SOURCE_DATE=2026-12-18T16:28:15Z
 RUN apk add --no-cache ca-certificates curl openjdk21-jdk build-base linux-headers zip
 WORKDIR /src/freertr
 RUN curl --fail --location --output /tmp/source.tar.gz \
