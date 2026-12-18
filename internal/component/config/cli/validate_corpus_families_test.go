@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -18,9 +19,16 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// sweepFamilies keeps the families one config's fixtures declare away from every
+// other config validated at the same time. The declarations are the process's
+// own, so a config that sets them is validated alone, under the write lock, and
+// every other validation holds the read lock.
+var sweepFamilies sync.RWMutex
+
 // validateSweepCarrier models the declarations of the external fixtures in one
 // config. The sweep has already fixed the module set and runs no external
-// programs, so validation cannot query these declarations itself.
+// programs, so validation cannot query these declarations itself. Safe for
+// concurrent use once the module set is fixed.
 func validateSweepCarrier(body, source string) *validationResult {
 	if !yang.ModuleSetFixed() {
 		return runValidation(body, source)
@@ -38,8 +46,12 @@ func validateSweepCarrier(body, source string) *validationResult {
 		}
 	}
 	if len(families) == 0 {
+		sweepFamilies.RLock()
+		defer sweepFamilies.RUnlock()
 		return runValidation(body, source)
 	}
+	sweepFamilies.Lock()
+	defer sweepFamilies.Unlock()
 	restore := config.SetDeclaredFamiliesForTest(families)
 	defer restore()
 	return runValidation(body, source)

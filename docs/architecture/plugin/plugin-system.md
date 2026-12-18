@@ -75,6 +75,9 @@ The insertion path judge needs only the owning module's name, which
 `registry.OwnedYANGModule` answers in place. `registry.FullHandouts` counts
 the calls of `Lookup` and `All`, and a validation of a config with a BGP peer
 makes none (`TestValidationCopiesNoCompiledYANG`).
+A clone is a plain copy of the struct whose slices, maps and pointers are then
+replaced by copies. Which fields can hold one is derived from each struct type
+once and kept, so a clone does not visit the scalar fields one by one.
 
 A transport fixture uses `registry.WrapRunnerForTest` to wrap the connection
 passed to a real engine, for example to hide `DirectBridge` and exercise JSON
@@ -83,7 +86,7 @@ setup results or runtime seams. It must be installed before startup; its owner
 must stop and join the runner before restoring. Restoration is one-shot and
 refuses to overwrite a later declaration change. This helper is for tests only.
 <!-- source: internal/component/plugin/registry/seal.go -- Seal, refuseSealedLocked, panicIfSealedLocked, ErrRegistrySealed -->
-<!-- source: internal/component/plugin/registry/registration_clone.go -- cloneRegistration, cloneDoctorCheck -->
+<!-- source: internal/component/plugin/registry/registration_clone.go -- cloneRegistration, cloneDoctorCheck, detachReferences, referenceFields -->
 <!-- source: internal/component/plugin/registry/dataplane_decl.go -- RegisterDataPlaneFeature, StandaloneDataPlaneFeatures, DataPlaneSelector, DataPlaneFeature -->
 <!-- source: internal/component/plugin/registry/registry.go -- Lookup, All, ClaimsFor, ConfigRootsMap, StartOrderEdges, RegisteredSessionReady, Snapshot, Restore -->
 <!-- source: internal/component/plugin/registry/registry.go -- LookupWithoutYANG, AllWithoutYANG, FullHandouts -->

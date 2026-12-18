@@ -657,7 +657,9 @@ Unknown roles and duplicate identities refuse fixture setup. The zefs power
 administrator is a declared admin or a separate synthetic identity whose name
 does not collide with a reader; a reader is never seeded into the unconditional
 power-admin keys. Existing single-admin standalone login cases keep their tree
-store and web-only behavior.
+store and web-only behavior. The fixture hashes are made at bcrypt's lowest cost,
+because every replayed request checks one and a synthetic password needs no work
+factor.
 
 <!-- source: internal/test/labconfig/web_auth.go -- WebDaemonWithAuth, WebAuthNeedsDaemon -->
 <!-- source: internal/test/cli/cmd_web.go -- zeTestSeedWebUsers, zeTestPickAdmin -->
@@ -676,9 +678,22 @@ absent from the joined schema still refuses validation.
 The sweep supplies a fixture's shared Stage 1 family declarations only for a
 config whose first pass finds that fixture. The validator resolves those names
 through the offline family lookup. The next config starts with its own
-declarations.
+declarations, and a config that declares families is validated while no other
+is.
 <!-- source: internal/component/config/cli/validate_corpus_families_test.go -- validateSweepCarrier -->
 <!-- source: internal/component/config/declared_schemas.go -- LookupConfigFamily, SetDeclaredFamiliesForTest -->
+
+A sweep reads and judges its files on one worker per CPU, and merges what each
+file gave in file order, so its report does not depend on the workers. The test
+that turns each exclusion off sweeps the same files twice. A narrowed sweep
+therefore keeps the diagnostics of every body, under the schema's OS, the
+external modules and the registered plugins it was validated with, and a later
+narrowed sweep in the same environment judges those diagnostics with its own
+rules. A body the disabled rule changes is another body, and an environment it
+changes holds its own diagnostics, so both are validated again. The sweep of the
+whole repository takes no diagnostics from an earlier sweep.
+<!-- source: internal/component/config/cli/validate_corpus_judge_test.go -- sweepVerdicts, verdictsForSweep, sweepContext.judgeEach -->
+<!-- source: internal/component/config/cli/corpus_workers_test.go -- eachIndex -->
 
 The corpus links the SSH, REST, gRPC, MCP and looking-glass server packages
 under their daemon feature tags. Those packages register the login service

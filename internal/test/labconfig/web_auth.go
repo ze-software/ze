@@ -47,6 +47,11 @@ func WebAuthNeedsDaemon(users []webtesting.WBAuthUser) bool {
 // unchanged plugin/BGP baseline. The runtime runner and corpus MUST call this
 // producer whenever a daemon browser case declares authentication. Passwords
 // are synthetic fixture inputs; only their bcrypt hashes reach the config.
+//
+// The hashes are made at bcrypt.MinCost. The cost is a work factor against an
+// attacker who holds the hash, and a synthetic password has none. A login check
+// reads the cost from the hash, so a hash of the default cost makes every
+// request of every replayed page pay that work factor again.
 func WebDaemonWithAuth(ctx context.Context, plugins []string, users []webtesting.WBAuthUser) ([]byte, error) {
 	if err := context.Cause(ctx); err != nil {
 		return nil, err
@@ -76,7 +81,7 @@ func WebDaemonWithAuth(ctx context.Context, plugins []string, users []webtesting
 		default:
 			return nil, fmt.Errorf("browser auth user %q has unknown role %q; declare role=admin or role=read-only", user.Name, user.Role)
 		}
-		hash, err := bcrypt.GenerateFromPassword([]byte(user.Password), bcrypt.DefaultCost)
+		hash, err := bcrypt.GenerateFromPassword([]byte(user.Password), bcrypt.MinCost)
 		if err != nil {
 			return nil, fmt.Errorf("browser auth user %q: %w; use a fixture password of at most 72 bytes", user.Name, err)
 		}

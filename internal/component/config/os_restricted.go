@@ -72,6 +72,10 @@ func SetSchemaOSForTest(goos string) (restore func()) {
 	}
 }
 
+// SchemaOSForTest answers the GOOS the schema is built for now, so a test that
+// keeps a verdict for later knows which schema gave it. Only for use in tests.
+func SchemaOSForTest() string { return schemaOS }
+
 // otherOSNode is one node a schema build pruned for its ze:os.
 type otherOSNode struct {
 	path  string // the schema path of the pruned node, as yangToNode received it

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -38,29 +39,30 @@ func TestFormatCorpusRoundTrip(t *testing.T) {
 	}
 
 	carriers := collectCorpusCarriers(t, filepath.Join("..", "..", "..", "..", "test"))
-	var hierarchical, parsed, orderedLists, comments int
-	for _, c := range carriers {
+	var hierarchicalCount, parsedCount, orderedListCount, commentCount atomic.Int64
+	eachIndex(len(carriers), func(index int) {
+		c := &carriers[index]
 		if config.DetectFormat(c.body) != config.FormatHierarchical {
-			continue
+			return
 		}
-		hierarchical++
+		hierarchicalCount.Add(1)
 		source, err := config.NewParser(schema).Parse(c.body)
 		if err != nil {
-			continue // A body written to be refused, or one a test feeds another reader.
+			return // A body written to be refused, or one a test feeds another reader.
 		}
-		parsed++
+		parsedCount.Add(1)
 
 		// fmtTree is fmt's own path, hashing a plaintext password in source
 		// in place, so source then holds the meaning fmt wrote.
 		formatted, _, err := fmtTree(source, schema)
 		if err != nil {
 			t.Errorf("%s: fmt refuses a body that parses: %v", c.source, err)
-			continue
+			return
 		}
 		reparsed, err := config.NewParser(schema).Parse(formatted)
 		if err != nil {
 			t.Errorf("%s: formatted text does not parse: %v\n%s", c.source, err, formatted)
-			continue
+			return
 		}
 		if !reflect.DeepEqual(source.ToMap(), reparsed.ToMap()) {
 			t.Errorf("%s: formatted text lowers to another map\n%s", c.source, formatted)
@@ -77,19 +79,23 @@ func TestFormatCorpusRoundTrip(t *testing.T) {
 		}
 		// The set-line multiset above cannot see two entries of an
 		// `ordered-by user` list swapped, and their order is the value.
+		var orderedLists int
 		for _, diff := range userOrderedListDiffs(source, reparsed, schema, "", &orderedLists) {
 			t.Errorf("%s: %s\n%s", c.source, diff, formatted)
 		}
+		orderedListCount.Add(int64(orderedLists))
 		if again, _, err := fmtTree(reparsed, schema); err != nil || again != formatted {
 			t.Errorf("%s: second fmt changes the output:\n%s\nvs\n%s", c.source, formatted, again)
 		}
 		sourceComments := commentTextsOf(c.body)
-		comments += len(sourceComments)
+		commentCount.Add(int64(len(sourceComments)))
 		if formattedComments := commentTextsOf(formatted); !slices.Equal(sourceComments, formattedComments) {
 			t.Errorf("%s: formatted text carries other comments: source %q, formatted %q\n%s",
 				c.source, sourceComments, formattedComments, formatted)
 		}
-	}
+	})
+	hierarchical, parsed := hierarchicalCount.Load(), parsedCount.Load()
+	orderedLists, comments := orderedListCount.Load(), commentCount.Load()
 
 	t.Logf("carriers %d, hierarchical %d, parsed and checked %d, ordered-by user lists of two or more entries %d, comments %d",
 		len(carriers), hierarchical, parsed, orderedLists, comments)

@@ -234,6 +234,10 @@ type sweepContext struct {
 	schema *config.Schema
 	off    sweepRule
 	report *sweepReport
+	// verdicts holds the diagnostics of the bodies already validated in this
+	// sweep's environment. It is nil in a context no sweep made, which then
+	// validates each body it is asked about.
+	verdicts *sweepVerdicts
 }
 
 func (s *sweepContext) on(rule sweepRule) bool { return s.off != rule }
@@ -315,7 +319,10 @@ func publishSweepModules(t *testing.T, modules []configyang.ExternalModule) {
 }
 
 // runSweep walks the repository and validates every carrier of the files
-// keep keeps, with the rule off disabled (ruleNone disables none).
+// keep keeps, with the rule off disabled (ruleNone disables none). It reads and
+// judges the files on several workers (judgeEach), and a narrowed sweep takes
+// the diagnostics of a body an earlier sweep validated in the same environment
+// (sweepVerdicts). Sweeps MUST NOT run beside each other.
 func runSweep(t *testing.T, off sweepRule, keep sweepKeep) *sweepReport {
 	t.Helper()
 	diagnostic.ResetForTest()
@@ -334,7 +341,7 @@ func runSweep(t *testing.T, off sweepRule, keep sweepKeep) *sweepReport {
 	}
 	s := &sweepContext{
 		t: t, root: filepath.Join("..", "..", "..", ".."), schema: schema, off: off,
-		report: &sweepReport{hostVerdicts: map[string]int{}, kinds: map[string]int{}},
+		report: newSweepReport(), verdicts: verdictsForSweep(modules, keep),
 	}
 
 	var confs, cis, tapes, browsers []string
@@ -377,22 +384,23 @@ func runSweep(t *testing.T, off sweepRule, keep sweepKeep) *sweepReport {
 			carriers = append(carriers, c)
 		}
 	}
-	for _, path := range cis {
-		ciCarriers, ciSequences := s.ciCarriers(path)
-		s.report.kinds[".ci"] += len(ciCarriers) + len(ciSequences)
-		carriers = append(carriers, ciCarriers...)
-		sequences = append(sequences, ciSequences...)
+	reads := make([]ciRead, len(cis))
+	eachIndex(len(cis), func(i int) { reads[i] = s.readCI(cis[i]) })
+	for i := range reads {
+		read := &reads[i]
+		if read.err != nil {
+			t.Fatalf("read %s: %v", cis[i], read.err)
+		}
+		s.report.kinds[".ci"] += len(read.carriers) + len(read.sequences)
+		carriers = append(carriers, read.carriers...)
+		sequences = append(sequences, read.sequences...)
 	}
 	if !s.on(ruleLoadSequence) {
 		sequences = nil
 	}
 
-	for i := range carriers {
-		s.judgeCarrier(&carriers[i])
-	}
-	for i := range sequences {
-		s.judgeSequence(&sequences[i])
-	}
+	s.judgeEach(len(carriers), func(part *sweepContext, i int) { part.judgeCarrier(&carriers[i]) })
+	s.judgeEach(len(sequences), func(part *sweepContext, i int) { part.judgeSequence(&sequences[i]) })
 	return s.report
 }
 
@@ -446,17 +454,35 @@ func (s *sweepContext) renderScenario(path, body string) (string, error) {
 	return labconfig.RenderPKIPlaceholders(rendered, labconfig.FindPKIDir(s.root, filepath.Dir(path)))
 }
 
-// ciCarriers reads the configs one `.ci` carries, through the runner's own
-// parse, so a block is a config exactly when the runner hands it to ze as one.
+// ciRead is what readCI found in one `.ci`, or why the file could not be read.
+type ciRead struct {
+	carriers  []sweepCarrier
+	sequences []loadSequence
+	err       error
+}
+
+// ciCarriers is readCI for a test that reads one `.ci` on its own goroutine,
+// where a file that cannot be read ends the test.
 func (s *sweepContext) ciCarriers(path string) ([]sweepCarrier, []loadSequence) {
+	read := s.readCI(path)
+	if read.err != nil {
+		s.t.Fatalf("read %s: %v", path, read.err)
+	}
+	return read.carriers, read.sequences
+}
+
+// readCI reads the configs one `.ci` carries, through the runner's own parse,
+// so a block is a config exactly when the runner hands it to ze as one. Safe
+// for concurrent use: runSweep calls it from its workers.
+func (s *sweepContext) readCI(path string) ciRead {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		s.t.Fatalf("read %s: %v", path, err)
+		return ciRead{err: err}
 	}
 	text := string(data)
 	parsed, err := tmpfs.Parse(bytes.NewReader(data))
 	if err != nil {
-		return nil, nil //nolint:nilerr // A .ci the tmpfs reader refuses carries no body; its own suite fails it.
+		return ciRead{} // A .ci the tmpfs reader refuses carries no body; its own suite fails it.
 	}
 	expand := func(body string) string {
 		if s.on(rulePorts) {
@@ -508,7 +534,7 @@ func (s *sweepContext) ciCarriers(path string) ([]sweepCarrier, []loadSequence) 
 		}
 		carriers = append(carriers, c)
 	}
-	return carriers, sequences
+	return ciRead{carriers: carriers, sequences: sequences}
 }
 
 // ciUse is what a `.ci`'s commands do with its blocks and files.
@@ -824,9 +850,9 @@ func loadCorpusStep(editor *editorcli.Editor, step *loadStep) error {
 // checkBody validates one body and records each error and each RFC 8212
 // absence the carrying test is not about.
 func (s *sweepContext) checkBody(c sweepCarrier) {
-	result := validateSweepCarrier(c.body, c.source)
-	for i := range result.Diagnostics {
-		d := &result.Diagnostics[i]
+	diagnostics := s.validate(c.body, c.source)
+	for i := range diagnostics {
+		d := &diagnostics[i]
 		if s.on(ruleHostVerdict) && isHostVerdict(d.Code) {
 			s.report.hostVerdicts[d.Code]++
 			continue
@@ -843,12 +869,12 @@ func (s *sweepContext) checkBody(c sweepCarrier) {
 // checkRefused counts a declared refusal only when validation observes its
 // code. Host verdicts cannot prove that refusal, and cannot hide config errors.
 func (s *sweepContext) checkRefused(source, body, code string) {
-	result := validateSweepCarrier(body, source)
+	diagnostics := s.validate(body, source)
 	var codes []string
 	var hostErrors int
 	var matched bool
-	for i := range result.Diagnostics {
-		d := &result.Diagnostics[i]
+	for i := range diagnostics {
+		d := &diagnostics[i]
 		if d.Severity != diagnostic.SeverityError {
 			continue
 		}
@@ -995,6 +1021,9 @@ func directoryIsAboutRFC8212(path string) bool {
 // PREVENTS: a rule that turns nothing away, or findings that vanish for a
 // reason no rule states.
 func TestSweepDerivesEachExclusion(t *testing.T) {
+	// Published once here, so the sweeps below find the set they need already in
+	// place (publishSweepModules) instead of joining it again for each rule.
+	publishSweepModules(t, sweepExternalModules())
 	cases := []struct {
 		name   string
 		rule   sweepRule
