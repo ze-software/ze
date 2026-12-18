@@ -58,7 +58,9 @@
 # ddos-transit-forward-drop.ci holds the address 203.0.113.1/24, whose connected
 # route covers this destination. The /28 is longer, so the `ip route get` below
 # still resolves to the routes this test installed.
-option=needs-linux:caps=net-admin
+# daemon=root: the external fixture invokes `/sbin/ip link add` and `/sbin/ip route add`,
+# which lack file capabilities and need root inside the per-test network namespace.
+option=needs-linux:caps=net-admin:daemon=root
 
 
 stdin=ze-conf:terminator=EOF_CONF

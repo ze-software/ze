@@ -45,7 +45,9 @@
 # on -- that would take this test out of `./le test qemu all`
 # entirely. option=exclusive:group= is the other route, and it serializes; it is
 # for state that cannot be made unique, such as the cos tests' real eth0.
-option=needs-linux:caps=net-admin
+# daemon=root: the external fixture invokes `/sbin/ip link add` and `/sbin/ip route add`,
+# which lack file capabilities and need root inside the per-test network namespace.
+option=needs-linux:caps=net-admin:daemon=root
 
 
 stdin=ze-conf:terminator=EOF_CONF
