@@ -21,8 +21,8 @@ import (
 const spdInstallCheckName = "ipsec-spd-install"
 
 // spdInstallCheckDecl declares the check at the runtime phase, so show doctor asks the
-// engine's own process: the record of what the start installed lives only there,
-// internal and forked alike (ai/rules/plugins.md).
+// running engine: the record of what the start installed lives only in the daemon
+// (ai/rules/plugins.md).
 var spdInstallCheckDecl = rpc.DoctorCheckDecl{
 	Name:  spdInstallCheckName,
 	Phase: rpc.DoctorPhaseRuntime,

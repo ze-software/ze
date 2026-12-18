@@ -22,8 +22,8 @@ import (
 const childInstallCheckName = "ipsec-child-install"
 
 // childInstallCheckDecl declares the check at the runtime phase in the engine's Stage 1
-// registration, so show doctor asks the engine's own process: the peer sessions whose
-// refusals it reads live only there, internal and forked alike (ai/rules/plugins.md).
+// registration, so show doctor asks the running engine: the peer sessions whose refusals
+// it reads live only in the daemon (ai/rules/plugins.md).
 var childInstallCheckDecl = rpc.DoctorCheckDecl{
 	Name:  childInstallCheckName,
 	Phase: rpc.DoctorPhaseRuntime,

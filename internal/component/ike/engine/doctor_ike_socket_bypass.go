@@ -18,8 +18,8 @@ import (
 const ikeSocketBypassCheckName = "ipsec-ike-socket-bypass" //nolint:gosec // G101: a doctor check name, not a credential
 
 // ikeSocketBypassCheckDecl declares the check at the runtime phase, so show doctor asks
-// the engine's own process: the IKE sockets whose outcome it reads are opened and held
-// there, internal and forked alike (ai/rules/plugins.md).
+// the running engine: the IKE sockets whose outcome it reads are opened and held in the
+// daemon (ai/rules/plugins.md).
 var ikeSocketBypassCheckDecl = rpc.DoctorCheckDecl{
 	Name:  ikeSocketBypassCheckName,
 	Phase: rpc.DoctorPhaseRuntime,
