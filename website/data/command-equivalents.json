@@ -447,11 +447,11 @@
       "intent": "RPKI cache and validation session state",
       "ze": [
         "show bgp rpki",
-        "show bgp rpki status",
-        "show bgp rpki summary",
-        "show bgp rpki cache",
-        "show bgp rpki roa",
-        "show bgp rpki aspa"
+        "show bgp rpki | status",
+        "show bgp rpki | summary",
+        "show bgp rpki | cache",
+        "show bgp rpki | roas",
+        "show bgp rpki | aspas"
       ],
       "vendors": {
         "junos-mx": [

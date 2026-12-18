@@ -1687,6 +1687,14 @@ ownership remains in force.
 | `reference/command-equivalents/<slug>/` | `internal/le/site/equivalentdetail.go` -- `renderEquivalentDetail` | One detail page per mapped command |
 | `llms.txt` | `internal/le/site/derived.go` -- `renderLLMS` | One line per command, for a machine reader |
 
+A `ze` spelling in `website/data/command-equivalents.json` is a live command,
+optionally followed by pipe stages that select a view of it
+(`show bmp | sessions`). The build refuses a spelling whose command the live
+catalog lacks, or whose stage names an operation that command does not answer
+after a pipe, and joins the entry to the detail page of the command before the
+first pipe, since one page is published per live command.
+<!-- source: internal/le/site/equivalents.go -- equivalentCommandPath, equivalentMapping.validate, equivalentMapping.rows -->
+
 A command carries two help texts, and each surface reads the one it has room
 for. `short-help` is the one-line summary, and all four producers print it
 whole. `description` is the explanation, and only `renderEquivalentDetail` prints

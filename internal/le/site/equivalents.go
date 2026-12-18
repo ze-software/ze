@@ -210,6 +210,30 @@ func jsonFieldKeys(document []byte, field string) ([]string, error) {
 	return keys, nil
 }
 
+// equivalentCommandPath answers the live command a Ze spelling of the vendor
+// map runs, the words before its first pipe, and the pipe stages typed after
+// it. A spelling may select a view of a command (`show bmp | sessions`), and
+// the page that carries it is that command's, because one page is published
+// per live command.
+func equivalentCommandPath(spelling string) (string, []string) {
+	path, chain, piped := strings.Cut(spelling, " | ")
+	if !piped {
+		return path, nil
+	}
+	return path, strings.Split(chain, " | ")
+}
+
+// answersPipe reports whether the command answers the operation typed after a
+// pipe, from the one list of everything it answers there (PipeOperations).
+func (command *catalogCommand) answersPipe(operation string) bool {
+	for index := range command.PipeOperations {
+		if command.PipeOperations[index].Name == operation {
+			return true
+		}
+	}
+	return false
+}
+
 // validate refuses a mapping the pages cannot render honestly.
 //
 // The checks that matter are the ones a reader cannot make: a Ze path the
@@ -225,19 +249,28 @@ func (mapping *equivalentMapping) validate(commands []catalogCommand) error {
 	if len(mapping.Vendors) == 0 {
 		return fmt.Errorf("the vendor command map names no vendor")
 	}
-	live := make(map[string]bool, len(commands))
+	live := make(map[string]*catalogCommand, len(commands))
 	for index := range commands {
-		live[commands[index].Path] = true
+		live[commands[index].Path] = &commands[index]
 	}
 	for index := range mapping.Entries {
 		entry := &mapping.Entries[index]
 		if entry.ID == "" {
 			return fmt.Errorf("the vendor command map holds an entry with no id")
 		}
-		for _, path := range entry.Ze {
-			if !live[path] {
+		for _, spelling := range entry.Ze {
+			path, stages := equivalentCommandPath(spelling)
+			command := live[path]
+			if command == nil {
 				return fmt.Errorf("vendor map entry %s names %q, which the live command catalog does not have",
-					entry.ID, path)
+					entry.ID, spelling)
+			}
+			for _, stage := range stages {
+				operation, _, _ := strings.Cut(stage, " ")
+				if !command.answersPipe(operation) {
+					return fmt.Errorf("vendor map entry %s names %q, but the live command %s answers no | %s",
+						entry.ID, spelling, path, operation)
+				}
 			}
 		}
 		for vendor, rows := range entry.Vendors {
@@ -316,7 +349,12 @@ func (mapping *equivalentMapping) rows(commands []catalogCommand) ([]equivalentR
 			vendorOnly = append(vendorOnly, entry)
 			continue
 		}
-		for _, path := range entry.Ze {
+		for _, spelling := range entry.Ze {
+			path, _ := equivalentCommandPath(spelling)
+			if slices.Contains(byPath[path], entry) {
+				// Two views of one command name the same entry once.
+				continue
+			}
 			byPath[path] = append(byPath[path], entry)
 		}
 	}

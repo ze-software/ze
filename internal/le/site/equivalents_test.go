@@ -303,6 +303,51 @@ func TestAStaleCuratedCommandStopsTheBuild(t *testing.T) {
 	}
 }
 
+// VALIDATES: a curated spelling that selects a view of a live command
+// (`show bgp | summary`) is published on that command's detail page, and one
+// whose view the command does not answer stops the build.
+// PREVENTS: the build refusing every view spelling because the catalog lists
+// commands, not command-and-view lines, and a stage naming a view nobody can
+// type being published.
+func TestACuratedViewOfALiveCommandIsPublishedOnItsPage(t *testing.T) {
+	write := func(t *testing.T, paths Paths, spelling string) {
+		t.Helper()
+		path := filepath.Join(paths.Output, filepath.FromSlash(equivalentsFile))
+		mapping := `{"schema-version":1,
+			"vendors":{"vyos":{"label":"VyOS","short-label":"VyOS"}},
+			"entries":[{"id":"bgp-summary","category":"BGP","intent":"Summarize the BGP peers","ze":["` + spelling + `"],
+				"vendors":{"vyos":[{"command":"show ip bgp summary","mode":"operational","confidence":"unknown"}]}}]}`
+		if err := os.WriteFile(path, []byte(mapping), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	paths := commandSurfacePaths(t)
+	write(t, paths, "show bgp | summary")
+	if _, err := renderCommandEquivalents(paths); err != nil {
+		t.Fatalf("a view the live command answers was refused: %v", err)
+	}
+	page, err := os.ReadFile(filepath.Join(paths.Output, filepath.FromSlash(equivalentsDirectory), "show-bgp", pageIndexFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), "show ip bgp summary") {
+		t.Error("the show bgp page does not carry the vendor command of the view spelled after its pipe")
+	}
+
+	paths = commandSurfacePaths(t)
+	write(t, paths, "show bgp | nonesuch")
+	_, err = renderCommandEquivalents(paths)
+	if err == nil {
+		t.Fatal("a view the live command does not answer was published rather than refused")
+	}
+	for _, want := range []string{"bgp-summary", "show bgp | nonesuch", "nonesuch"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal omits %q: %v", want, err)
+		}
+	}
+}
+
 // VALIDATES: a vendor command citing a source its vendor's documentation list
 // does not define stops the build, and the refusal names the entry, the command
 // and the id.
