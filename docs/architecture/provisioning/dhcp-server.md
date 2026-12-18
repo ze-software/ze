@@ -345,6 +345,20 @@ reload the daemon applies on its own schedule.
 <!-- source: internal/test/fixture/dhcp_fixture_probe_linux.go -- dhcpLinkDriver, dhcpProbeDriver -->
 <!-- source: internal/test/fixture/dhcp_fixture_probe_learned_linux.go -- dhcpProbeLearnedDriver, learnedUntilReply -->
 
+`test/pppoe/dhcp-server-dns-replay-hold.ci` proves the replay hold above ("Option
+6 and the lease time"). Its fixture keeps the server's snapshot request
+unanswered for 500 ms after port 67 is bound, so the server meets requests with
+an empty record set on every run. The fixture receives the `system-dns` snapshot
+and snapshot-request, holds its event handler on one delivery and fills the
+engine's delivery queue for it, so the server's request blocks in its delivery
+to the fixture before the registry sees it. This works only while the fixture
+declares both messages at Stage 1: the engine hands an event one plugin emits
+only to the endpoints whose registration receives it, and `request subscribe`
+cannot widen that.
+<!-- source: internal/test/fixture/dhcp_server_dns_replay_hold_gate_linux.go -- replayHoldReceives, replayHoldGate.closeAfterLease, replayHoldGate.watch -->
+<!-- source: internal/component/plugin/server/bus_op_gate.go -- filterReceiversByCompiledSender -->
+<!-- test: test/pppoe/dhcp-server-dns-replay-hold.ci -->
+
 ## Related
 
 - `pxe-staging.md` for the two-stage PXE path this handler implements

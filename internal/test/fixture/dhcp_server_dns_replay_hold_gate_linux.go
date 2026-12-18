@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,7 +20,6 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/dnssource"
-	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -36,13 +36,21 @@ import (
 // until that queue drains. An emitted event reaches every subscribed plugin
 // process before the engine's own handlers run (Server.deliverEvent defers
 // dispatchEngineEvent), and the registry answers a snapshot-request from such
-// a handler (Resolvers.PublishOn). So the fixture subscribes to the snapshot
-// and to the snapshot-request, holds its event handler on the first delivery,
-// and emits snapshot-requests until its queue is full, because each answer is
-// a snapshot delivered to it. The DHCP server's own snapshot-request then
+// a handler (Resolvers.PublishOn). So the fixture receives the snapshot and
+// the snapshot-request, holds its event handler on one delivery, and emits
+// snapshot-requests until its queue is full, because each answer is a
+// snapshot delivered to it. The DHCP server's own snapshot-request then
 // blocks in its delivery to the fixture, before the registry sees it, and no
 // snapshot reaches the server until the gate opens while its listener
 // answers.
+//
+// The fixture MUST declare both messages at Stage 1 (replayHoldReceives). The
+// engine delivers an event one plugin emits only to the endpoints whose
+// registration receives it (filterReceiversByCompiledSender), and a
+// `request subscribe` cannot widen that. Without the declaration the server's
+// request passes the fixture by, the registry answers it, and the order of a
+// Go map (SubscriptionManager.getMatching) decides whether that answer reaches
+// the server first or blocks on the fixture first.
 //
 // A second fixture plugin that stalls its startup cannot do this. A reload
 // starts only the plugins a config root selects (selectAutoLoad), never a new
@@ -60,22 +68,23 @@ const (
 	// answer (process.defaultDeliveryTimeout) and then moves on to the queued
 	// ones, which would open the gate in silence, so the scenario fails first.
 	replayHoldGateBudget = 4 * time.Second
-	// replayHoldGateQueue is the engine's per-process delivery queue depth
-	// (configured via delivery-queue-max 64 on the fixture endpoint). The queue
-	// is full once more answers than that were delivered past the batch the
-	// handler holds.
+	// replayHoldGateQueue is the engine's delivery queue depth for the
+	// fixture: delivery-queue-max on its endpoint in
+	// test/pppoe/dhcp-server-dns-replay-hold.ci.
 	replayHoldGateQueue = 64
-	// replayHoldGateEmitsMax bounds the filler: an engine that answered this
-	// many snapshot-requests without blocking does not gate as described.
-	replayHoldGateEmitsMax = 4 * replayHoldGateQueue
-	// replayHoldGateQuiet is how long the filler's emit must stay unanswered,
-	// with more than the queue's depth answered, to read as blocked.
-	replayHoldGateQuiet = 100 * time.Millisecond
-	// replayHoldGatePoll is the cadence of the fullness and listener checks.
+	// replayHoldGatePoll is the cadence of the listener check.
 	replayHoldGatePoll = 2 * time.Millisecond
 	// replayHoldServerPort is the DHCP server's UDP port (RFC 2131 Section 4.1).
 	replayHoldServerPort = 67
 )
+
+// replayHoldReceives answers the Stage 1 declaration the gate works through.
+func replayHoldReceives() []sdk.MessageReceiveDecl {
+	return []sdk.MessageReceiveDecl{
+		{Message: dnssource.Namespace + ":" + dnssource.SnapshotEventType},
+		{Message: dnssource.Namespace + ":" + dnssource.SnapshotRequestEventType},
+	}
+}
 
 // replayHoldSpan is what the gate's watcher measured: when the server's
 // listener was first seen bound and when the gate opened.
@@ -85,69 +94,56 @@ type replayHoldSpan struct {
 	err      error
 }
 
-// replayHoldGate holds the DHCP server's snapshot-request unanswered. Close
-// it with closeReplayHoldGate before the reload, start its watcher with
-// watchListener once the reload is signaled, and call finish once, which
-// opens it and waits for both workers. open is safe for concurrent use and
-// idempotent; the other methods are for the scenario's goroutine.
+// replayHoldGate holds the DHCP server's snapshot-request unanswered. Create
+// it with newReplayHoldGate before the lease comes up, close it with
+// closeAfterLease before the reload, start its watcher with watchListener once
+// the reload is signaled, and call finish once, which opens it and waits for
+// the watcher. onEvent runs on the SDK's delivery goroutine, and open is safe
+// for concurrent use and idempotent; the other methods are for the scenario's
+// goroutine.
 type replayHoldGate struct {
-	opened   chan struct{}
-	openOnce sync.Once
-	openedAt time.Time // written inside openOnce, before opened closes
+	leased     chan struct{}
+	leasedOnce sync.Once
 
+	armed    atomic.Bool // set by closeAfterLease: the next delivery is held
 	held     chan struct{}
 	heldOnce sync.Once
 	heldAt   time.Time // written inside heldOnce, before held closes
 
-	answered   atomic.Int64
-	fillerDone chan struct{}
-	fillErr    error // written by fill before fillerDone closes
+	opened   chan struct{}
+	openOnce sync.Once
+	openedAt time.Time // written inside openOnce, before opened closes
 
 	watcherDone    chan struct{}
 	watcherStarted bool
 	span           replayHoldSpan // written by watch before watcherDone closes
 }
 
-// closeReplayHoldGate subscribes p to the system-dns snapshot and
-// snapshot-request, starts the filler and returns once the fixture's delivery
-// queue is full. No DHCP listener may be bound yet, or the window it measures
-// would not be the reload's.
-func closeReplayHoldGate(ctx context.Context, p *sdk.Plugin) (*replayHoldGate, error) {
-	bound, err := udp4PortBound(replayHoldServerPort)
-	if err != nil {
-		return nil, err
-	}
-	if bound {
-		return nil, errors.New("BUG: dhcp-server-dns-replay-hold: a UDP socket is bound to port 67 before the reload adds the DHCP server")
-	}
-
+// newReplayHoldGate answers an open gate that follows p's event deliveries. It
+// MUST be called before the lease comes up, or the snapshot closeAfterLease
+// waits for is missed.
+func newReplayHoldGate(p *sdk.Plugin) *replayHoldGate {
 	g := &replayHoldGate{
-		opened:      make(chan struct{}),
+		leased:      make(chan struct{}),
 		held:        make(chan struct{}),
-		fillerDone:  make(chan struct{}),
+		opened:      make(chan struct{}),
 		watcherDone: make(chan struct{}),
 	}
-	p.OnEvent(g.hold)
-	for _, event := range []string{dnssource.SnapshotEventType, dnssource.SnapshotRequestEventType} {
-		var raw json.RawMessage
-		if _, err := Dispatch(ctx, p, "request subscribe "+dnssource.Namespace+" event "+event, &raw); err != nil {
-			g.open()
-			return nil, fmt.Errorf("subscribe to %s %s: %w", dnssource.Namespace, event, err)
-		}
-	}
-
-	go g.fill(ctx, p)
-	if err := g.awaitFull(ctx); err != nil {
-		_, finishErr := g.finish()
-		return nil, errors.Join(err, finishErr)
-	}
-	return g, nil
+	p.OnEvent(g.onEvent)
+	return g
 }
 
-// hold is the fixture's event handler. The SDK answers a delivery batch only
-// once the handler returns, so holding the first delivery keeps every later
-// one in the engine's queue for this process.
-func (g *replayHoldGate) hold(string) error {
+// onEvent is the fixture's event handler. Until the gate is armed it only
+// watches for the lease's snapshot. The SDK answers a delivery batch only once
+// the handler returns, so holding the first delivery after that keeps every
+// later one in the engine's queue for this process.
+func (g *replayHoldGate) onEvent(event string) error {
+	if !g.armed.Load() {
+		if replayHoldNamesLease(event) {
+			g.leasedOnce.Do(func() { close(g.leased) })
+		}
+		return nil
+	}
 	g.heldOnce.Do(func() {
 		g.heldAt = time.Now()
 		close(g.held)
@@ -156,84 +152,75 @@ func (g *replayHoldGate) hold(string) error {
 	return nil
 }
 
-// fill is the gate's one filler worker. It emits snapshot-requests until the
-// gate opens or replayHoldGateEmitsMax were answered; once the fixture's
-// queue is full its emit blocks in the engine until the gate opens. It
-// records its result in fillErr and closes fillerDone.
-func (g *replayHoldGate) fill(ctx context.Context, p *sdk.Plugin) {
-	defer close(g.fillerDone)
-	for range replayHoldGateEmitsMax {
-		select {
-		case <-g.opened:
-			return
-		default:
-		}
-		if _, err := p.EmitEvent(ctx, dnssource.Namespace, dnssource.SnapshotRequestEventType, "", "", ""); err != nil {
-			g.fillErr = fmt.Errorf("emit %s %s: %w", dnssource.Namespace, dnssource.SnapshotRequestEventType, err)
-			return
-		}
-		g.answered.Add(1)
-	}
-	g.fillErr = errors.New("the engine answered " + strconv.Itoa(replayHoldGateEmitsMax) +
-		" snapshot-requests without blocking on the fixture's full delivery queue, so the gate cannot hold the DHCP server's request")
-}
-
-// awaitFull waits until the handler holds a delivery and the filler's emit
-// has stayed unanswered for replayHoldGateQuiet with more than
-// replayHoldGateQueue answered: the queue is then full.
-func (g *replayHoldGate) awaitFull(ctx context.Context) error {
-	start := time.Now()
-	ticker := time.NewTicker(replayHoldGatePoll)
-	defer ticker.Stop()
-
-	last, lastAt := int64(-1), start
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-g.fillerDone:
-			if g.fillErr != nil {
-				return g.fillErr
-			}
-			return errors.New("BUG: dhcp-server-dns-replay-hold: the gate's filler stopped while the gate was closed")
-		case now := <-ticker.C:
-			if now.Sub(start) > replayHoldGateBudget {
-				var tb textbuf.Buffer
-				tb.Str("the fixture's delivery queue never filled: ").Int(g.answered.Load()).
-					Str(" snapshot-requests answered in ").Str(replayHoldGateBudget.String()).
-					Str(", want more than ").Int(replayHoldGateQueue).Str(" and then one left unanswered")
-				return errors.New(tb.String())
-			}
-			answered := g.answered.Load()
-			if answered != last {
-				last, lastAt = answered, now
-				continue
-			}
-			if answered <= replayHoldGateQueue {
-				continue
-			}
-			if now.Sub(lastAt) < replayHoldGateQuiet {
-				continue
-			}
-			if g.isHeld() {
-				return nil
-			}
-		}
-	}
-}
-
-// isHeld reports whether the handler holds a delivery.
-func (g *replayHoldGate) isHeld() bool {
-	select {
-	case <-g.held:
-		return true
-	default:
+// replayHoldNamesLease reports whether event is a system-dns snapshot that
+// holds the lease's server. A snapshot-request carries no snapshot, so it
+// answers false.
+func replayHoldNamesLease(event string) bool {
+	var snapshot dnssource.Snapshot
+	if json.Unmarshal([]byte(event), &snapshot) != nil {
 		return false
 	}
+	for i := range snapshot.Records {
+		if slices.Contains(snapshot.Records[i].Addresses, leaseDNSServer) {
+			return true
+		}
+	}
+	return false
+}
+
+// closeAfterLease closes the gate and returns once the fixture's delivery
+// queue is full, which it knows by count. The registry publishes a snapshot
+// when the lease comes up and no other change follows it, so once that one
+// arrived every delivery to the fixture is the answer to a request of its own.
+// The engine answers an emit after it queued the events the emit led to: the
+// first request's snapshot is the one the handler holds, and each of the next
+// replayHoldGateQueue answers is one more in a queue nothing drains. No DHCP
+// listener may be bound yet, or the window the gate measures would not be the
+// reload's. After an error the caller MUST still call open.
+func (g *replayHoldGate) closeAfterLease(ctx context.Context, p *sdk.Plugin) error {
+	select {
+	case <-g.leased:
+	case <-ctx.Done():
+		return fmt.Errorf("no system-dns snapshot naming the lease's server %s reached the fixture: %w", leaseDNSServer, ctx.Err())
+	}
+	bound, err := udp4PortBound(replayHoldServerPort)
+	if err != nil {
+		return err
+	}
+	if bound {
+		return errors.New("BUG: dhcp-server-dns-replay-hold: a UDP socket is bound to port 67 before the reload adds the DHCP server")
+	}
+
+	fillCtx, cancel := context.WithTimeout(ctx, replayHoldGateBudget)
+	defer cancel()
+	g.armed.Store(true)
+	if err := replayHoldRequestSnapshot(fillCtx, p); err != nil {
+		return err
+	}
+	select {
+	case <-g.held:
+	case <-fillCtx.Done():
+		return fmt.Errorf("the snapshot the fixture requested never reached its event handler: %w", fillCtx.Err())
+	}
+	for queued := range replayHoldGateQueue {
+		if err := replayHoldRequestSnapshot(fillCtx, p); err != nil {
+			return fmt.Errorf("with %d of %d deliveries queued: %w", queued, replayHoldGateQueue, err)
+		}
+	}
+	return nil
+}
+
+// replayHoldRequestSnapshot emits one snapshot-request, whose answer the
+// registry queues for the fixture before the engine answers the emit.
+func replayHoldRequestSnapshot(ctx context.Context, p *sdk.Plugin) error {
+	if _, err := p.EmitEvent(ctx, dnssource.Namespace, dnssource.SnapshotRequestEventType, "", "", ""); err != nil {
+		return fmt.Errorf("emit %s %s: %w", dnssource.Namespace, dnssource.SnapshotRequestEventType, err)
+	}
+	return nil
 }
 
 // watchListener starts the gate's watcher. It MUST be called once, after
-// closeReplayHoldGate returned the gate and the reload is signaled.
+// closeAfterLease closed the gate and the reload is signaled.
 func (g *replayHoldGate) watchListener(ctx context.Context) {
 	g.watcherStarted = true
 	go g.watch(ctx)
@@ -297,18 +284,17 @@ func (g *replayHoldGate) open() {
 	})
 }
 
-// finish opens the gate and waits for its workers. It MUST be called once,
-// after closeReplayHoldGate returned the gate, and answers the watcher's span
-// with the first worker error.
+// finish opens the gate and waits for its watcher. It MUST be called once,
+// after closeAfterLease closed the gate, and answers the watcher's span with
+// its error. The span's openedAt is set whatever the error is.
 func (g *replayHoldGate) finish() (replayHoldSpan, error) {
 	g.open()
-	<-g.fillerDone
 	if g.watcherStarted {
 		<-g.watcherDone
 	}
 	span := g.span
 	span.openedAt = g.openedAt
-	return span, errors.Join(g.fillErr, span.err)
+	return span, span.err
 }
 
 // udp4PortBound reports whether an IPv4 UDP socket in this network namespace

@@ -77,6 +77,9 @@ func dhcpServerDNSReplayHold(ctx context.Context, p *sdk.Plugin, reloadSource st
 	}
 	defer unix.Close(fd) //nolint:errcheck // The scenario's last read is done; a close error changes no verdict.
 
+	gate := newReplayHoldGate(p)
+	defer gate.open() // an early return or a panic still releases the engine's queued deliveries
+
 	// RFC 2516 Section 5.
 	session, err := peer.Accept(runCtx)
 	if err != nil {
@@ -99,11 +102,9 @@ func dhcpServerDNSReplayHold(ctx context.Context, p *sdk.Plugin, reloadSource st
 	}
 	defer probe.Close() //nolint:errcheck // The verdict is already taken; a close error changes none.
 
-	gate, err := closeReplayHoldGate(runCtx, p)
-	if err != nil {
+	if err := gate.closeAfterLease(runCtx, p); err != nil {
 		return fmt.Errorf("replay gate: %w", err)
 	}
-	defer gate.open() // a panic below still releases the engine's queued deliveries
 
 	if err := replayHoldSignalReload(runCtx, reloadSource); err != nil {
 		_, gateErr := gate.finish()
@@ -120,19 +121,20 @@ func dhcpServerDNSReplayHold(ctx context.Context, p *sdk.Plugin, reloadSource st
 	if firstErr != nil {
 		return fmt.Errorf("the DHCP server started after the PPPoE lease, its first offer: %w", firstErr)
 	}
+	// Judged before gateErr: an offer inside the gate makes finish open it, and
+	// the watcher then reports only that it opened too soon.
+	if answeredAt.Before(span.openedAt) {
+		return errors.New("the DHCP server gave an offer that carries the lease's server " +
+			span.openedAt.Sub(answeredAt).String() + " before the gate opened, so a system-dns snapshot reached it past the gate")
+	}
 	if gateErr != nil {
 		return fmt.Errorf("replay gate: %w", gateErr)
 	}
-	return replayHoldJudgeSpan(span, answeredAt)
+	return replayHoldReport(span)
 }
 
-// replayHoldJudgeSpan refuses a first OFFER that came while the gate held the
-// server's snapshot-request, and reports the window the hold covered.
-func replayHoldJudgeSpan(span replayHoldSpan, answeredAt time.Time) error {
-	if answeredAt.Before(span.openedAt) {
-		return errors.New("the DHCP server answered while its snapshot-request was still unanswered, " +
-			span.openedAt.Sub(answeredAt).String() + " before the gate opened")
-	}
+// replayHoldReport reports the window the hold covered.
+func replayHoldReport(span replayHoldSpan) error {
 	var tb textbuf.Buffer
 	return tb.Str("OK: dhcp-server listener bound, no offer while its snapshot-request was held for ").
 		Str(span.openedAt.Sub(span.boundAt).Round(time.Millisecond).String()).Str("\n").

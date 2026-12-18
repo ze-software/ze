@@ -39,15 +39,17 @@ func init() {
 }
 
 // reloadingDriver builds the driver of a scenario that takes one argument,
-// the config file it reloads, and observes as the plugin named plugin.
+// the config file it reloads, and observes as the plugin named plugin, which
+// declares receives at Stage 1.
 func reloadingDriver(name, plugin string,
 	scenario func(context.Context, *sdk.Plugin, string) error,
+	receives ...sdk.MessageReceiveDecl,
 ) Driver {
 	return func(ctx context.Context, args []string) error {
 		if len(args) != 1 {
 			return errors.New(name + " takes one argument: the config file it reloads")
 		}
-		return Observe(ctx, plugin, &sdk.Registration{},
+		return Observe(ctx, plugin, &sdk.Registration{Receives: receives},
 			func(ctx context.Context, p *sdk.Plugin) error {
 				return scenario(ctx, p, args[0])
 			})

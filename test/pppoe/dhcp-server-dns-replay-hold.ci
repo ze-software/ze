@@ -14,10 +14,11 @@
 #            waits until the daemon's resolv.conf lists 192.0.2.53, so the
 #            ppp record exists. It then opens the DHCP probe on zedrhp and
 #            closes its gate (dhcp_server_dns_replay_hold_gate_linux.go): it
-#            subscribes to the system-dns snapshot and snapshot-request, holds
-#            its event handler on the first delivery, and emits
-#            snapshot-requests until the engine's delivery queue for it is
-#            full. It copies config2.conf over the config, sends SIGHUP
+#            declares the system-dns snapshot and snapshot-request at Stage
+#            1, waits for the snapshot of the lease, holds its event handler
+#            on the next delivery, and emits snapshot-requests until the
+#            engine's delivery queue for it is full. It copies config2.conf
+#            over the config, sends SIGHUP
 #            without waiting for the reload to finish, and from then sends a
 #            DHCPDISCOVER every 5 ms (dhcpprobe.Probe.First). config2.conf
 #            adds the DHCP server on zedrh. The server binds its listener when
