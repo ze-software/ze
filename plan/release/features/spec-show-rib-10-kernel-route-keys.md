@@ -14,7 +14,7 @@
 | Design tier | strongest tier |
 | Implementation tier | development tier |
 | Split from | `spec-show-rib-every-protocol` |
-| Updated | 2026-12-16 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -123,7 +123,7 @@ Widened during implementation (a small fix found in the work, `ai/rules/completi
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Human rendering (`\| text` and `\| table`) fits the terminal horizontally." | agrees | No rendering change |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Identity-keyed maps no longer exist in `show bgp*` or anywhere in Ze. Every" | agrees | `show route` answers a list of rows that carry their identity (`prefix`), unchanged in shape; its declared address fields are renamed with the keys (`prefix`, `next-hop`), so `\| resolve` and `\| origin` keep decorating the same two fields on the row array (AC-5) |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "`peer` vs `address` field names across all five `show bgp` peer-row commands:" | agrees | Three keys of the `show route` answer are renamed; no BGP peer row changes |
-| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Uniform route payload shape and pipe lookup: Nest `show bgp rib` path attributes" | agrees | Not a BGP route answer; `show route` takes the same core field names (`prefix`, `next-hop`, `interface`) and adds no nesting |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Uniform route payload shape and pipe lookup: every BGP route row," | agrees | Not a BGP route answer; `show route` takes the same core field names (`prefix`, `next-hop`, `interface`) and adds no nesting |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Every command that has `\| limit` keys declares one default selector: one" | agrees | `show route`'s `\| limit prefix` key and default selector are unchanged |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "When the one word typed after a command names a view that command registers" | agrees | No view or one-word spelling changes |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "A word left over after a command's declared grammar, and after the view-word" | agrees | No grammar or refusal changes |
@@ -139,6 +139,7 @@ Widened during implementation (a small fix found in the work, `ai/rules/completi
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "`show bgp \| summary` answers the BGP summary as the summary command of" | agrees | Three keys of the `show route` answer are renamed; nothing this row governs changes |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "In `\| text` and `\| table`, the state cell of each peer of `show bgp \| summary`" | agrees | Three keys of the `show route` answer are renamed; nothing this row governs changes |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "A transition row of `show bgp peer \| history` names the configured peer" | agrees | Three keys of the `show route` answer are renamed; nothing this row governs changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Every operational JSON key and every displayed CLI table heading is plain English, lowercase, hyphen-connected (`kebab-case`)" | agrees | `show route` keys are lowercase kebab-case (`prefix`, `next-hop`, `interface`); commit `644878dd6e` aligned `writeRouteTable` (`internal/component/iface/cli/routes.go`) to print lowercase `prefix next-hop interface protocol metric family` directly |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/iface` | "Every engine operation names the message it carries or `none` with a reason," | agrees | No engine operation changes; `show route` keeps its path and dispatch |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/iface` | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints" | agrees | No event delivery changes |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/iface` | "At boot, a plugin that only an optional dependency edge loads (one the" | agrees | No plugin boot handling changes |
@@ -274,12 +275,14 @@ Widened during implementation (a small fix found in the work, `ai/rules/completi
 | `docs/contributing/running-commands.md` | Design decisions | derived | "Every Go command le starts, a test run included, keeps its temp" | agrees | No tooling change |
 | `docs/contributing/running-commands.md` | Design decisions | derived | "The age floor below which the store trim and `./le scratch clean`" | agrees | No tooling change |
 | `docs/architecture/config/system-update.md` | Design decisions | derived | "A Ze release is named YY.WW.DR: the two-digit ISO 8601 week-numbering" | agrees | No release naming change |
+| `docs/architecture/config/system-update.md` | Design decisions | derived | "R in YY.WW.DR is the build's number within its UTC day," | agrees | No release naming change |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived | "D-1, a VPP API loss with the process alive, is resolved by the" | agrees | No PPPoE or VPP change |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived | "When Ze adopts the VPP, retained owners are read back by exact" | agrees | No PPPoE or VPP change |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived | "Adoption happens only inside the single VPP loss timer: a reconnect" | agrees | No PPPoE or VPP change |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived | "D-1 (a VPP API loss with the process alive) resolves on the VPP" | agrees | No PPPoE or VPP change |
 | `docs/architecture/appliance/self-update.md` | Design decisions | derived | "The automatic update is for Linux only. The appliance is immutable" | agrees | No update change |
 | `docs/architecture/cli/command-completion.md` | Design decisions | derived | "that declares a value check completes its value from that declaration" | agrees | No completion change; the renamed fields are answer keys, not `\| limit` keys |
+| `docs/architecture/rib/unified-locrib.md` | Design decisions | derived | "The RIB code the reactor code are based on the same commit compile" | agrees | No Loc-RIB or reactor family decoding change; only `show route` row keys and their readers change |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -295,7 +298,7 @@ Widened during implementation (a small fix found in the work, `ai/rules/completi
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Engine -> operator surface | The `show route` response JSON | No |
+| Engine -> operator surface | The `show route` response JSON | Yes |
 
 ### Changed-Wire Census
 
@@ -338,8 +341,8 @@ Widened during implementation (a small fix found in the work, `ai/rules/completi
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | A reader of the old keys is missed and reads nothing | A `.ci` or LG test red on a missing field | Every reader in the census is converted here; A-1's `git grep` at implementation. Evidence 2026-12-16: the iface fixture (`showRoutes08`, `ifaceLearnedRouteMetric08`, `ifaceRouteProtocol08`) now reads `prefix`, `next-hop`, `interface`; a second `git grep` over every tracked non-history file naming `show route` (Go, `.ci` bodies, fixtures, docs, website, demos) found no other reader of `destination`, `nexthop` or `device` on a `show route` row: the `dst`/`gateway` structs in `internal/le/interoplab/bgp/check_fib_depth.go` decode iproute2's `ip -j route`, and `internal/component/iface/cli/routes.go` and `internal/component/web/page_ip_routes.go` read the Go fields. Open until `iface-route-protocol-name` and `iface-learned-route-metric` run green |
-| R-2 | Changing the stub of an RFC-tagged LG test lowers what it proves | `./le rfc check` refuses a stale record | The new stub keys are the producers' keys, so the test proves more; the change goes to `ze-test-judge`, and the discrimination record is re-taken with `./le rfc record` by the main thread. Status 2026-12-16: `rfc8522MockDispatch` (`internal/component/lg/rfc8522_handler_test.go`) answers rows keyed `prefix`, `next-hop`, `interface`, as `iface.KernelRoute` and both backends' `RouteLookup` emit them; the judge verdict and the re-taken record are still owed (main thread) |
+| R-1 | A reader of the old keys is missed and reads nothing | A `.ci` or LG test red on a missing field | Every reader in the census is converted here; A-1's `git grep` at implementation. Evidence 2026-12-16: the iface fixture (`showRoutes08`, `ifaceLearnedRouteMetric08`, `ifaceRouteProtocol08`) now reads `prefix`, `next-hop`, `interface`; a second `git grep` over every tracked non-history file naming `show route` (Go, `.ci` bodies, fixtures, docs, website, demos) found no other reader of `destination`, `nexthop` or `device` on a `show route` row: the `dst`/`gateway` structs in `internal/le/interoplab/bgp/check_fib_depth.go` decode iproute2's `ip -j route`, and `internal/component/iface/cli/routes.go` and `internal/component/web/page_ip_routes.go` read the Go fields. Closed 2026-12-18: re-grepped at closure (`49e91a52bb`), zero remaining readers, and both `test/plugin/iface-route-protocol-name.ci` (5.2s) and `test/plugin/iface-learned-route-metric.ci` (4.9s) passed in QEMU on `claude` |
+| R-2 | Changing the stub of an RFC-tagged LG test lowers what it proves | `./le rfc check` refuses a stale record | The new stub keys are the producers' keys, so the test proves more; the change goes to `ze-test-judge`, and the discrimination record is re-taken with `./le rfc record` by the main thread. Closed 2026-12-16 (`9d0e80c1f6`): `rfc8522MockDispatch` (`internal/component/lg/rfc8522_handler_test.go`) answers producer keys `prefix`, `next-hop`, `interface`; `ze-test-judge` approved via `RFC-approved:` trailer in `9d0e80c1f6`; `standards/rfc/discrimination/rfc8522/RFC8522-3.2.1-1.json` re-taken for both polarities (`./le rfc check` owed to main thread before commit) |
 
 ## Blast Radius
 
@@ -380,11 +383,11 @@ Widened during implementation (a small fix found in the work, `ai/rules/completi
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestShowRouteKernelRouteKeys` | AC-1, AC-2: `show route` emits `prefix`, `next-hop`, `interface` and none of the old keys; pipes act on the new keys | |
-| `TestShowRouteDeclaredColumnsAndAddressFields` | AC-5: `show route \| resolve` and `\| origin` decorate `prefix` and `next-hop`; `\| table` orders `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family` | |
-| `TestRouteTableNamesTheShowRouteKeys` (in `internal/component/iface/cli`) | AC-6: the offline `ze interface routes` table heads its columns `PREFIX`, `NEXT-HOP`, `INTERFACE`, `PROTOCOL`, `METRIC`, `FAMILY` and fills them from the route; red against the old `DESTINATION NEXTHOP DEVICE` header | |
-| `TestRFC8522KernelRouteLinesReadProducerKeys` (in `internal/component/lg`) | AC-4: through the RFC 8522 handler, a `show route` row and a `show route lookup` answer keyed as the producers emit them render ` via <next-hop>` and ` dev <interface>`; red against the current reader | |
-| `TestRFC8522MandatoryCommands` (existing, RFC-tagged) | AC-4: its dispatcher stub answers with the producers' keys in place of `dst` and `gateway`; its assertions on the prefix and gateway stay (judged by `ze-test-judge`, record re-taken) | |
+| `TestShowRouteKernelRouteKeys` | AC-1, AC-2: `show route` emits `prefix`, `next-hop`, `interface` and none of the old keys; pipes act on the new keys | PASS (`49e91a52bb`, Linux `claude`) |
+| `TestShowRouteDeclaredColumnsAndAddressFields` | AC-5: `show route \| resolve` and `\| origin` decorate `prefix` and `next-hop`; `\| table` orders `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family` | PASS (`49e91a52bb`, Linux `claude`) |
+| `TestRouteTableNamesTheShowRouteKeys` (in `internal/component/iface/cli`) | AC-6: the offline `ze interface routes` table heads its columns `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family` (lowercased from `PREFIX`... by `644878dd6e` per 2026-12-17 decision) and fills them from the route | PASS (`49e91a52bb`, Linux `claude`) |
+| `TestRFC8522KernelRouteLinesReadProducerKeys` (in `internal/component/lg`) | AC-4: through the RFC 8522 handler, a `show route` row and a `show route lookup` answer keyed as the producers emit them render ` via <next-hop>` and ` dev <interface>`; red against the current reader | PASS (`49e91a52bb`, Linux `claude`) |
+| `TestRFC8522MandatoryCommands` (existing, RFC-tagged) | AC-4: its dispatcher stub answers with the producers' keys in place of `dst` and `gateway`; its assertions on the prefix and gateway stay (judged by `ze-test-judge`, record re-taken) | PASS (`49e91a52bb`, Linux `claude`) |
 
 ### Boundary Tests (numeric inputs)
 N-A: no numeric input is added or changed.
@@ -392,8 +395,8 @@ N-A: no numeric input is added or changed.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `iface-route-protocol-name` | `test/plugin/` | AC-1, AC-3, story 1: the daemon answers `show route \| limit prefix` over a real kernel route; its fixture reads `prefix`, `next-hop` and `interface` | |
-| `iface-learned-route-metric` | `test/plugin/` | AC-3: the same fixture file reads the static and learned routes by `prefix` and `next-hop` | |
+| `iface-route-protocol-name` | `test/plugin/` | AC-1, AC-3, story 1: the daemon answers `show route \| limit prefix` over a real kernel route; its fixture reads `prefix`, `next-hop` and `interface` | PASS (5.2s, QEMU on `claude` at `49e91a52bb`) |
+| `iface-learned-route-metric` | `test/plugin/` | AC-3: the same fixture file reads the static and learned routes by `prefix` and `next-hop` | PASS (4.9s, QEMU on `claude` at `49e91a52bb`) |
 
 ### Interop Tests (Scope: protocol)
 N-A: no wire-visible protocol behavior changes.
@@ -568,3 +571,181 @@ None open.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/features/spec-show-rib-10-kernel-route-keys.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Landed in commit `9d0e80c1f6` (`iface: show route answers prefix, next-hop and interface`) and follow-up test-harness commit `49e91a52bb` (`test/plugin: mark iface route fixtures daemon=root for per-test netns`), plus table-heading lowercase alignment in `644878dd6e` (`cli: render lowercase kebab-case keys directly as table headings`):
+- Renamed `iface.KernelRoute` (`internal/component/iface/iface.go`, `KernelRoute`) JSON tags from `destination`, `nexthop`, `device` to `prefix`, `next-hop,omitempty`, `interface,omitempty` (no legacy aliases).
+- Updated `show route` column order and address-field registrations in `internal/component/iface/cmd/show_route.go` (`fieldNextHop`, `init`) to `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family` and `prefix`, `next-hop`; shared `fieldNextHop` with `internal/component/iface/cmd/show_route_lookup.go` (`init`) while preserving `show route lookup`'s `destination` key.
+- Extracted `writeRouteTable` in `internal/component/iface/cli/routes.go` (`cmdRoutes`, `writeRouteTable`): `9d0e80c1f6` replaced `DESTINATION`/`NEXTHOP`/`DEVICE` with `PREFIX`/`NEXT-HOP`/`INTERFACE`; `644878dd6e` subsequently lowercased headings to `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family` per Thomas's 2026-12-17 decision in `docs/architecture/api/commands.md`.
+- Fixed `formatRFC8522KernelRouteLines` (`internal/component/lg/handler_rfc8522.go`, `formatRFC8522KernelRouteLines`) to read `prefix`, `next-hop`, `interface` directly and removed the dead `dst`, `destination`, `gateway` fallbacks.
+- Updated `rfc8522MockDispatch` (`internal/component/lg/rfc8522_handler_test.go`, `rfc8522MockDispatch`) to emit producer keys (`RFC-approved:` trailer recorded in `9d0e80c1f6`, discrimination record re-taken in `standards/rfc/discrimination/rfc8522/RFC8522-3.2.1-1.json`).
+- Converted `showRoutes08`, `ifaceLearnedRouteMetric08`, and `ifaceRouteProtocol08` (`internal/test/fixture/plugin_fixture_08_iface.go`) to read `prefix`, `next-hop`, `interface`.
+- Added `:daemon=root` to `test/plugin/iface-route-protocol-name.ci` and `test/plugin/iface-learned-route-metric.ci` (`49e91a52bb`) so `/sbin/ip link add` and `/sbin/ip route add` succeed under QEMU per-test netns mode.
+- Added unit tests `TestShowRouteKernelRouteKeys`, `TestShowRouteDeclaredColumnsAndAddressFields` (`internal/component/iface/cmd/show_route_test.go`), `TestRouteTableNamesTheShowRouteKeys` (`internal/component/iface/cli/routes_test.go`), and `TestRFC8522KernelRouteLinesReadProducerKeys` (`internal/component/lg/rfc8522_handler_test.go`).
+
+### Bugs Found/Fixed
+- Looking Glass RFC 8522 kernel-route text lines (`internal/component/lg/handler_rfc8522.go`, `formatRFC8522KernelRouteLines`) read `gateway` (which no producer emitted) and never printed ` via <next-hop>` for any kernel route or ` dev <interface>` for `show route` rows; fixed and covered by `TestRFC8522KernelRouteLinesReadProducerKeys` (`internal/component/lg/rfc8522_handler_test.go`).
+- Offline `ze interface routes` table (`internal/component/iface/cli/routes.go`, `writeRouteTable`) used legacy `DESTINATION`/`NEXTHOP`/`DEVICE` headings; fixed and covered by `TestRouteTableNamesTheShowRouteKeys` (`internal/component/iface/cli/routes_test.go`).
+- Under QEMU per-test netns mode, `test/plugin/iface-route-protocol-name.ci` and `test/plugin/iface-learned-route-metric.ci` failed at `ip link add ... type dummy: Operation not permitted` because `/sbin/ip` lacks file capabilities when the runner drops to `ZE_TEST_UID`; fixed by declaring `option=needs-linux:caps=net-admin:daemon=root` in commit `49e91a52bb` and verified green in QEMU on `claude` (5.2s and 4.9s).
+
+### Documentation Updates
+- `docs/guide/command-reference.md` ("show route / show neighbor", `9d0e80c1f6`): documented `show route` row keys `prefix`, `next-hop`, `interface`, connected-route omission of `next-hop`, and `show route lookup` contrast, with anchors `<!-- source: internal/component/iface/iface.go -- KernelRoute -->` and `<!-- source: internal/component/iface/cmd/show_route.go -- init, handleShowRoute -->`.
+- `docs/guide/command-catalogue.md` (`show route` entry, `9d0e80c1f6`): regenerated `show route` entry showing `Address fields: prefix, next-hop` and `Column orders: prefix, next-hop, interface, protocol, metric, family`.
+- `docs/architecture/diagnostics/active-probes.md` ("Route lookup", `9d0e80c1f6`): updated Route lookup section to `show route lookup <dest>` and `show route` with `destination`, `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `table`.
+- `docs/architecture/api/commands.md` (`| text` and `| table` section, `644878dd6e`): added source anchor `<!-- source: internal/component/iface/cli/routes.go -- writeRouteTable -->` matching the lowercase kebab-case offline table headings.
+- `./bin/le-show-rib/le doc check all` (2026-12-18): every in-repo check passed (YANG/handler contract, command usage/help shape, source anchors, rules render/round-trip/gate-map/format/digest, discovery indexes, doc hierarchy/coverage, 3189 digest anchors); the only 2 failures were sandbox `operation not permitted` reading sibling external checkouts `../wiki/command-catalog.md` and `../gh-pages/data/cli-commands.json`.
+
+### Deviations from Plan
+- Scope widened during implementation (`9d0e80c1f6`) to add AC-6 for the offline `ze interface routes` table (`internal/component/iface/cli/routes.go`, `writeRouteTable`, and `internal/component/iface/cli/routes_test.go`, `TestRouteTableNamesTheShowRouteKeys`).
+- After `9d0e80c1f6` landed uppercase `PREFIX NEXT-HOP INTERFACE PROTOCOL METRIC FAMILY` on 2026-12-16, Thomas's 2026-12-17 decision row in `docs/architecture/api/commands.md` standardized all CLI table headings on lowercase kebab-case, and commit `644878dd6e` updated `writeRouteTable` and `TestRouteTableNamesTheShowRouteKeys` to `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family`. AC-6's original uppercase spelling is superseded by that decision and satisfied in lowercase at HEAD.
+- Commit `9d0e80c1f6` was committed under `Spec-work: show-rib-2-plugin-declaration` and `49e91a52bb` under `Spec-work: show-rib-5-bgp-rib`, so closure Commit A carries the spec closure record and news fragment while `git show 9d0e80c1f6` and `git show 49e91a52bb` hold the already-landed code, tests, RFC discrimination record, and docs.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `9d0e80c1f6` landed before `iface-route-protocol-name.ci` and `iface-learned-route-metric.ci` could pass in QEMU per-test netns mode because `/sbin/ip` ran as dropped `ZE_TEST_UID` | `option=needs-linux:caps=net-admin:daemon=root` keeps root credentials inside the per-test netns for helpers like `/sbin/ip` (`docs/architecture/testing/ci-format.md`) | QEMU failure `ip link add ... type dummy: Operation not permitted` | Fixed in `49e91a52bb`; both `.ci` tests verified PASS on `claude` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| `show route` rows use `prefix`, `next-hop`, `interface` with no legacy aliases | Done | `internal/component/iface/iface.go`, `KernelRoute` | `omitempty` preserved on `next-hop`, `interface`, `source`; `protocol`, `metric`, `family` unchanged |
+| `show route` and `show route lookup` stay separate from `show rib` and `show fib *` | Done | `internal/component/iface/cmd/show_route.go` (`init`, `handleShowRoute`), `show_route_lookup.go` (`init`, `handleRouteLookup`) | `ze-iface:show-route` and `ze-iface:show-route-lookup` unchanged; lookup keeps `destination` |
+| `show route` column order and address fields updated | Done | `internal/component/iface/cmd/show_route.go`, `init` | `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family` and `prefix`, `next-hop` |
+| Every in-repo reader of `show route` row keys converted in same work | Done | `internal/test/fixture/plugin_fixture_08_iface.go` (`showRoutes08`, `ifaceLearnedRouteMetric08`, `ifaceRouteProtocol08`), `internal/component/lg/handler_rfc8522.go` (`formatRFC8522KernelRouteLines`) | Re-verified by `git grep` census at closure |
+| Looking Glass RFC 8522 kernel-route lines fixed to read producer keys only | Done | `internal/component/lg/handler_rfc8522.go`, `formatRFC8522KernelRouteLines` | Reads `prefix`, `next-hop`, `interface`; `dst`, `destination`, `gateway` removed |
+| Offline `ze interface routes` table uses `show route` row keys | Done | `internal/component/iface/cli/routes.go`, `writeRouteTable` | Lowercase kebab-case per 2026-12-17 decision (`644878dd6e`) |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/component/iface/cmd/show_route_test.go` (`TestShowRouteKernelRouteKeys`), `test/plugin/iface-route-protocol-name.ci` | Verifies `prefix`, `next-hop`, `interface`, connected omission of `next-hop`, and absence of `destination`/`nexthop`/`device` |
+| AC-2 | Done | `internal/component/iface/cmd/show_route_test.go` (`TestShowRouteKernelRouteKeys`, subtests `select` and `where`) | Exercises `\| select prefix next-hop interface` and `\| where interface == eth1` |
+| AC-3 | Done | `internal/test/fixture/plugin_fixture_08_iface.go` (`showRoutes08`, `ifaceLearnedRouteMetric08`, `ifaceRouteProtocol08`), `test/plugin/iface-route-protocol-name.ci`, `test/plugin/iface-learned-route-metric.ci` | Both `.ci` PASS in QEMU on `claude` at `49e91a52bb` (5.2s, 4.9s); zero remaining fixture readers of old keys |
+| AC-4 | Done | `internal/component/lg/rfc8522_handler_test.go` (`TestRFC8522KernelRouteLinesReadProducerKeys`, `TestRFC8522MandatoryCommands`) | Verifies ` via <next-hop>` and ` dev <interface>` on IPv4/IPv6 `show route` and `show route lookup`; `RFC8522-3.2.1-1.json` re-taken |
+| AC-5 | Done | `internal/component/iface/cmd/show_route_test.go` (`TestShowRouteDeclaredColumnsAndAddressFields`), `docs/guide/command-catalogue.md` (`show route`) | Verifies `ColumnsForCommand` and `AddressFieldsForCommand` for both `show route` and `show route lookup`, plus regenerated catalogue |
+| AC-6 | Changed | `internal/component/iface/cli/routes_test.go` (`TestRouteTableNamesTheShowRouteKeys`) | Implemented uppercase in `9d0e80c1f6`, then lowercased to `prefix next-hop interface protocol metric family` in `644878dd6e` per Thomas's 2026-12-17 decision (recorded in Deviations) |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestShowRouteKernelRouteKeys` | Done | `internal/component/iface/cmd/show_route_test.go`, `TestShowRouteKernelRouteKeys` | PASS (`49e91a52bb`, Linux `claude`) |
+| `TestShowRouteDeclaredColumnsAndAddressFields` | Done | `internal/component/iface/cmd/show_route_test.go`, `TestShowRouteDeclaredColumnsAndAddressFields` | PASS (`49e91a52bb`, Linux `claude`) |
+| `TestRouteTableNamesTheShowRouteKeys` | Done | `internal/component/iface/cli/routes_test.go`, `TestRouteTableNamesTheShowRouteKeys` | PASS (`49e91a52bb`, Linux `claude`) |
+| `TestRFC8522KernelRouteLinesReadProducerKeys` | Done | `internal/component/lg/rfc8522_handler_test.go`, `TestRFC8522KernelRouteLinesReadProducerKeys` | PASS (`49e91a52bb`, Linux `claude`) |
+| `TestRFC8522MandatoryCommands` | Done | `internal/component/lg/rfc8522_handler_test.go`, `TestRFC8522MandatoryCommands` | PASS (`49e91a52bb`, Linux `claude`); `RFC-approved:` in `9d0e80c1f6` |
+| `iface-route-protocol-name` | Done | `test/plugin/iface-route-protocol-name.ci` | PASS (5.2s, QEMU on `claude` at `49e91a52bb`) |
+| `iface-learned-route-metric` | Done | `test/plugin/iface-learned-route-metric.ci` | PASS (4.9s, QEMU on `claude` at `49e91a52bb`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/iface/iface.go` | Done | `KernelRoute` JSON tags (`9d0e80c1f6`) |
+| `internal/component/iface/cmd/show_route.go` | Done | `fieldNextHop`, columns, address fields (`9d0e80c1f6`) |
+| `internal/component/iface/cmd/show_route_lookup.go` | Done | Shares `fieldNextHop` constant (`9d0e80c1f6`) |
+| `internal/component/iface/cmd/show_route_test.go` | Done | AC-1, AC-2, AC-5 unit tests (`9d0e80c1f6`) |
+| `internal/component/iface/cli/routes.go` | Done | `writeRouteTable` (`9d0e80c1f6`, lowercased in `644878dd6e`) |
+| `internal/component/iface/cli/routes_test.go` | Done | AC-6 unit test (`9d0e80c1f6`, lowercased in `644878dd6e`) |
+| `internal/component/lg/handler_rfc8522.go` | Done | `formatRFC8522KernelRouteLines` (`9d0e80c1f6`) |
+| `internal/component/lg/rfc8522_handler_test.go` | Done | Stub + AC-4 unit test (`9d0e80c1f6`) |
+| `internal/test/fixture/plugin_fixture_08_iface.go` | Done | `showRoutes08`, `ifaceLearnedRouteMetric08`, `ifaceRouteProtocol08` (`9d0e80c1f6`) |
+| `test/plugin/iface-route-protocol-name.ci` | Done | `:daemon=root` for per-test netns (`49e91a52bb`) |
+| `test/plugin/iface-learned-route-metric.ci` | Done | `:daemon=root` for per-test netns (`49e91a52bb`) |
+| `standards/rfc/discrimination/rfc8522/RFC8522-3.2.1-1.json` | Done | Discrimination record re-taken for both polarities (`9d0e80c1f6`) |
+| `docs/guide/command-reference.md` | Done | Updated `show route` section + source anchors (`9d0e80c1f6`) |
+| `docs/guide/command-catalogue.md` | Done | Regenerated `show route` entry (`9d0e80c1f6`) |
+| `docs/architecture/diagnostics/active-probes.md` | Done | Updated Route lookup section (`9d0e80c1f6`) |
+| `website/changes/fragments/show-rib-10-kernel-route-keys.md` | Done | Operator news fragment (Commit A) |
+
+### Audit Summary
+- **Total items:** 29 (6 task requirements + 6 ACs + 7 tests + 10 core/doc deliverables)
+- **Done:** 28
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (AC-6 heading casing aligned to lowercase kebab-case by `644878dd6e` per Thomas's 2026-12-17 decision)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| `show route` rows name prefix, gateway, and egress interface `prefix`, `next-hop`, `interface` with no old keys and working pipes/decorations | unit + functional `.ci` | `TestShowRouteKernelRouteKeys` and `TestShowRouteDeclaredColumnsAndAddressFields` PASS (`internal/component/iface/cmd/show_route_test.go`, `49e91a52bb`); `test/plugin/iface-route-protocol-name.ci` PASS (5.2s, QEMU on `claude`) reading real kernel routes via `ze-iface:show-route` |
+| Every in-repo reader of `show route` row keys is converted in the same work | functional `.ci` + source census | `test/plugin/iface-route-protocol-name.ci` (5.2s) and `test/plugin/iface-learned-route-metric.ci` (4.9s) PASS in QEMU on `claude` at `49e91a52bb`; `git grep -l 'show route'` + `destination\|nexthop\|device` on 2026-12-18 returned zero remaining readers of old `show route` row keys |
+| Looking Glass RFC 8522 kernel-route text lines read producer keys only and print gateway and egress interface | unit + RFC discrimination | `TestRFC8522KernelRouteLinesReadProducerKeys` and `TestRFC8522MandatoryCommands` PASS (`internal/component/lg/rfc8522_handler_test.go`, `49e91a52bb`), asserting exact `bgp 192.0.2.0/24 via 198.51.100.1 dev eth0 metric 100` and IPv6/lookup outputs; `standards/rfc/discrimination/rfc8522/RFC8522-3.2.1-1.json` re-taken for both polarities |
+| Offline `ze interface routes` table uses the same `show route` field names | unit test | `TestRouteTableNamesTheShowRouteKeys` PASS (`internal/component/iface/cli/routes_test.go`, `49e91a52bb`), verifying `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family` headers, gatewayed values, connected `-`, and absence of `destination`/`nexthop`/`device` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope deliverables (AC-1 through AC-6), readers, docs, and tests are implemented and verified | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-rib-10-kernel-route-keys-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md` |
+| `./le spec review check` | clean (verified after final spec edit) |
+| Rounds | 1 |
+| Reviewer lenses used | code+wiring+style (`/ze-review`), security+edge-cases+RFC8522 (`/ze-review`), spec+design-documents+docs (`/ze-review-spec`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | NOTE | AC-6 prose in the spec quoted uppercase `PREFIX NEXT-HOP INTERFACE` from 2026-12-16, whereas `644878dd6e` aligned `writeRouteTable` (`internal/component/iface/cli/routes.go`) and `TestRouteTableNamesTheShowRouteKeys` (`internal/component/iface/cli/routes_test.go`) to lowercase kebab-case `prefix next-hop interface` under Thomas's 2026-12-17 decision in `docs/architecture/api/commands.md` | `plan/release/features/spec-show-rib-10-kernel-route-keys.md`, `internal/component/iface/cli/routes.go` (`writeRouteTable`) | Recorded in Deviations from Plan, Implementation Summary, and `## Design documents` (NOTE only; 0 BLOCKER, 0 ISSUE) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/iface/iface.go` | Yes | `ls -la`: `24947 17 Dec 11:13 internal/component/iface/iface.go` |
+| `internal/component/iface/cmd/show_route.go` | Yes | `ls -la`: `6195 17 Dec 11:13 internal/component/iface/cmd/show_route.go` |
+| `internal/component/iface/cmd/show_route_lookup.go` | Yes | `ls -la`: `1896 17 Dec 11:13 internal/component/iface/cmd/show_route_lookup.go` |
+| `internal/component/iface/cmd/show_route_test.go` | Yes | `ls -la`: `9151 17 Dec 11:13 internal/component/iface/cmd/show_route_test.go` |
+| `internal/component/iface/cli/routes.go` | Yes | `ls -la`: `4141 17 Dec 11:54 internal/component/iface/cli/routes.go` |
+| `internal/component/iface/cli/routes_test.go` | Yes | `ls -la`: `1916 17 Dec 11:54 internal/component/iface/cli/routes_test.go` |
+| `internal/component/lg/handler_rfc8522.go` | Yes | `ls -la`: `43563 17 Dec 11:54 internal/component/lg/handler_rfc8522.go` |
+| `internal/component/lg/rfc8522_handler_test.go` | Yes | `ls -la`: `61194 17 Dec 11:13 internal/component/lg/rfc8522_handler_test.go` |
+| `internal/test/fixture/plugin_fixture_08_iface.go` | Yes | `ls -la`: `25212 17 Dec 11:13 internal/test/fixture/plugin_fixture_08_iface.go` |
+| `test/plugin/iface-route-protocol-name.ci` | Yes | `ls -la`: `4511 18 Dec 01:11 test/plugin/iface-route-protocol-name.ci` |
+| `test/plugin/iface-learned-route-metric.ci` | Yes | `ls -la`: `5200 18 Dec 01:11 test/plugin/iface-learned-route-metric.ci` |
+| `standards/rfc/discrimination/rfc8522/RFC8522-3.2.1-1.json` | Yes | `ls -la`: `1059 17 Dec 11:13 standards/rfc/discrimination/rfc8522/RFC8522-3.2.1-1.json` |
+| `website/changes/fragments/show-rib-10-kernel-route-keys.md` | Yes | Created in closure Commit A (`spec: show-rib-10-kernel-route-keys`, `topic: CLI`) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `show route` emits `prefix`, `next-hop`, `interface`, omits `next-hop` on connected routes, emits no old keys | Read `internal/component/iface/iface.go` (`KernelRoute`: `json:"prefix"`, `json:"next-hop,omitempty"`, `json:"interface,omitempty"`); `TestShowRouteKernelRouteKeys` PASS on `claude` at `49e91a52bb` |
+| AC-2 | `\| select prefix next-hop interface` and `\| where interface == <dev>` work on `show route` rows | Read `internal/component/iface/cmd/show_route_test.go` (`TestShowRouteKernelRouteKeys` subtests `select` and `where`); PASS on `claude` at `49e91a52bb` |
+| AC-3 | `showRoutes08`, `ifaceLearnedRouteMetric08`, `ifaceRouteProtocol08` read `prefix`, `next-hop`, `interface`; `.ci` green; no old-key readers remain | Read `internal/test/fixture/plugin_fixture_08_iface.go` (`showRoutes08`, `ifaceLearnedRouteMetric08`, `ifaceRouteProtocol08`); QEMU `iface-route-protocol-name.ci` PASS (5.2s) and `iface-learned-route-metric.ci` PASS (4.9s) on `claude` at `49e91a52bb`; `git grep` census found 0 remaining readers |
+| AC-4 | RFC 8522 `show route` text lines read only `prefix`, `next-hop`, `interface` and print ` via` and ` dev` | Read `internal/component/lg/handler_rfc8522.go` (`formatRFC8522KernelRouteLines`); `TestRFC8522KernelRouteLinesReadProducerKeys` and `TestRFC8522MandatoryCommands` PASS on `claude` at `49e91a52bb` |
+| AC-5 | `\| resolve`, `\| origin` decorate `prefix`, `next-hop`; `\| table` orders `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family`; catalogue regenerated | Read `internal/component/iface/cmd/show_route.go` (`init`) and `docs/guide/command-catalogue.md` (`show route`); `TestShowRouteDeclaredColumnsAndAddressFields` PASS on `claude` at `49e91a52bb` |
+| AC-6 | `ze interface routes` offline table uses `show route` row keys and prints `-` for connected `next-hop` | Read `internal/component/iface/cli/routes.go` (`writeRouteTable`: lowercase `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family` per 2026-12-17 decision) and `routes_test.go` (`TestRouteTableNamesTheShowRouteKeys`); PASS on `claude` at `49e91a52bb` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show route` dispatched via `ze-iface:show-route` -> `handleShowRoute` -> `KernelRoute` JSON | Unit entry point `TestShowRouteKernelRouteKeys` (`internal/component/iface/cmd/show_route_test.go`) + `test/plugin/iface-route-protocol-name.ci` | Yes: read `show_route.go` (`init`, `handleShowRoute`) and `iface-route-protocol-name.ci`; exercises `ze -` daemon with `interface { backend kernel }` and external fixture calling `show route \| limit prefix` |
+| `show route \| limit prefix` from bus plugin against live daemon and real kernel routes | `test/plugin/iface-route-protocol-name.ci`, `test/plugin/iface-learned-route-metric.ci` | Yes: read both `.ci` files and `plugin_fixture_08_iface.go` (`showRoutes08`, `ifaceLearnedRouteMetric08`, `ifaceRouteProtocol08`); both PASS in QEMU on `claude` at `49e91a52bb` (5.2s, 4.9s) |
+| `GET /.well-known/looking-glass/v1/show/route/<cidr>` and `/<ip>` text format -> `handleRFC8522ShowRoute` -> `formatRFC8522KernelRouteLines` | Unit HTTP handler entry point `TestRFC8522KernelRouteLinesReadProducerKeys` (`internal/component/lg/rfc8522_handler_test.go`) | Yes: read `handler_rfc8522.go` (`handleRFC8522ShowRoute`, `formatRFC8522KernelRouteLines`); drives full `srv.server.Handler.ServeHTTP` chain for IPv4 CIDR, IPv6 CIDR, and IP lookup |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Re-ran `git grep -l 'show route' -- internal/ cmd/ test/ docs/ demos/ website/content/ \| xargs grep -n -E '"(destination\|nexthop\|device)"'` on 2026-12-18: only hits are `show route lookup` (`destination` asked address), `NeighborInfo.Device`/`RouteInfo.Destination`, `show fleet *` (`device` selector), GoBGP CLI flags, and the negative assertions in `show_route_test.go` (`TestShowRouteKernelRouteKeys`) and `routes_test.go` (`TestRouteTableNamesTheShowRouteKeys`). Zero remaining readers of old `show route` row keys |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| CLI command reference (`docs/guide/command-reference.md`, "show route / show neighbor") | Verified against `internal/component/iface/iface.go` (`KernelRoute`) and `internal/component/iface/cmd/show_route.go` (`init`, `handleShowRoute`); anchors resolve | Yes |
+| Generated command catalogue (`docs/guide/command-catalogue.md`, `show route`) | `grep` of `show route` entry shows `Address fields: prefix, next-hop` and `Column orders: prefix, next-hop, interface, protocol, metric, family` | Yes |
+| Route lookup architecture doc (`docs/architecture/diagnostics/active-probes.md`, "Route lookup") | Verified against `internal/component/iface/cmd/show_route_lookup.go` (`init`) and `show_route.go` (`init`) | Yes |
+| CLI table heading anchor (`docs/architecture/api/commands.md`) | `<!-- source: internal/component/iface/cli/routes.go -- writeRouteTable -->` verified against `routes.go` (`writeRouteTable`) | Yes |
+| Other doc source anchors (`docs/` grep for changed source files) | `git grep` over `docs/` for all 6 changed non-test source files returned 15 anchors; all other 10 anchors (`core-design.md`, `logical-name-resolution.md`, `management.md`, `vlan-qos-map.md`, `tls-listeners.md`, `interfaces.md`, `looking-glass.md`, `plugins.md`) cover unrelated symbols (`AddrInfo`, `InterfaceInfo`, `handleRFC8522` transport/rate-limit) and stay accurate | Yes |
+| Non-applicable categories (config syntax, wire format, plugin SDK, metrics, doctor checks, comparison table) | `git show --stat 9d0e80c1f6` and `git show 49e91a52bb` touch zero YANG files, zero `pkg/` files, zero metrics, zero runtime dependencies, zero feature declarations | Yes |
