@@ -116,6 +116,15 @@ When `regex` is `true`, the `match` string is a Go regular expression
 meaning it matches anywhere in the command unless you anchor it with `^`
 and `$`.
 
+A regular expression ignores case, as a prefix does, because the dispatcher
+runs a command typed in any case: `"^restart$"` matches `RESTART`. A leading
+`(?i)` is accepted and changes nothing. To compare one part with its letters as
+typed, such as a name that differs from another only by case, write that part as
+`(?-i:Edge-A)`. An allow entry on `Edge-A` without that group therefore also
+grants the command on `edge-a`. A character class ignores case too: `[A-Z]`
+matches a lower-case letter and `[^A-Z]` matches none.
+<!-- source: internal/component/authz/authz.go -- compileEntryRegexp -->
+
 Examples:
 
 | Pattern | Matches | Does not match |
@@ -125,8 +134,12 @@ Examples:
 | `"^restart$"` | `restart` | `restart now` |
 | `"^clear (bgp\|counters)"` | `clear bgp peer1`, `clear counters all` | `clear l2tp session` |
 
-Regex entries are compiled and validated at config load. An invalid
-regex causes a config validation error.
+An entry whose regular expression does not compile, or whose `match` is empty,
+cannot be compared with a command. A `deny` entry then denies every command that
+reaches it, and an `allow` entry grants nothing. The entries before it keep
+deciding. `ze config validate` refuses such an entry in a configuration that has
+a `bgp` block; a commit accepts it.
+<!-- source: internal/component/authz/authz.go -- Entry.matches -->
 
 **Use prefix matching when you can.** It is simpler, faster, and covers
 most real-world policies. Use regex only when you need to restrict which
@@ -165,14 +178,13 @@ peer prefix`. Write the selector's place into it:
 
 | Intended for | Entry that applies |
 |--------------|--------------------|
-| allow `request peer pause` on every peer | `regex true`, `match "(?i)^request peer [^ \"]+ pause( \|$)"` |
-| deny `request peer pause` on every peer | `regex true`, `match "(?i)^request peer .+ pause( \|$)"` |
+| allow `request peer pause` on every peer | `regex true`, `match "^request peer [^ \"]+ pause( \|$)"` |
+| deny `request peer pause` on every peer | `regex true`, `match "^request peer .+ pause( \|$)"` |
 | `request peer pause` with the selector 192.0.2.9 | `match "request peer 192.0.2.9 pause"` |
 | every `request peer` command with the selector 192.0.2.9 | `match "request peer 192.0.2.9"` |
 
 The dispatcher runs a command typed in any case, so a line can hold `REQUEST
-peer 192.0.2.9 PAUSE`. A regular expression that begins with `(?i)` matches it,
-as a prefix entry does.
+peer 192.0.2.9 PAUSE`. Both kinds of entry match it.
 
 The two regular expressions differ because a selector that holds a space is
 written in quotes in the line. The deny form covers such a selector. The allow
@@ -256,10 +268,14 @@ is judged as the command it runs, so `top set ...` needs `config set`.
 
 When the profiles load, Ze logs the warning `authz match entry does not match
 any known command` for each prefix entry that matches neither a command nor
-one of these permission strings, such as a misspelled `confg set`. An entry
-`config`, `config commit` or `config commit client-edge.conf` is known and
-logs nothing.
+one of these permission strings, such as a misspelled `confg set`. The check
+covers the words of the command and a selector between them, so `request peer
+192.0.2.9 pause` is known, and `request peer pause`, which leaves out the
+selector, is reported. It does not judge the words after the command, so an
+entry `show rib bgp` logs nothing although no line begins with it. An entry `config`, `config commit` or `config commit client-edge.conf`
+is known and logs nothing.
 <!-- source: internal/component/config/infra/authz.go -- unknownMatchEntries, matchesConfigPermission -->
+<!-- source: internal/component/config/infra/authz_match.go -- commandForms, entryReaches -->
 
 An SSH session that edits another stored configuration than the daemon's own,
 such as a hub editing a client's configuration with `ze config edit
@@ -737,8 +753,8 @@ only to local explicit-grant evaluation.
 `ze config validate` checks that:
 
 - Every profile has a non-empty name
-- Every entry has a non-empty `match` string
-- Regex entries compile without errors
+- Every entry has a non-empty `match` string and every regex entry compiles, when
+  the configuration has a `bgp` block
 - Every profile a user's `profile`, a `tacacs-profile`'s `profile` or the
   RADIUS `default-profile` names is defined under `system authorization` or
   built in (`admin`, `read-only`)

@@ -13,10 +13,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var errProfileNameCannotBeEmpty = errors.New("profile name cannot be empty")
@@ -52,18 +55,18 @@ type Entry struct {
 	Match  string // Command path prefix (or regex if Regex is true)
 	Regex  bool   // If true, Match is a regular expression
 
-	compiled *regexp.Regexp // cached compiled regex (set by Validate at config load)
+	compiled *regexp.Regexp // compiled regex (set by Validate or AddProfile)
 }
 
-// Validate checks that the entry is well-formed.
-// Must be called at config load time to eagerly compile regex entries.
-// After Validate(), entries are read-only and safe for concurrent use.
+// Validate checks that the entry is well-formed, and compiles a regex entry.
+// It writes the entry, so it MUST NOT run once a Store holds it: AddProfile
+// compiles the entries of a profile nobody validated.
 func (e *Entry) Validate() error {
 	if e.Match == "" {
 		return fmt.Errorf("entry %d: match string cannot be empty", e.Number)
 	}
 	if e.Regex {
-		r, err := regexp.Compile(e.Match)
+		r, err := compileEntryRegexp(e.Match)
 		if err != nil {
 			return fmt.Errorf("entry %d: invalid regex %q: %w", e.Number, e.Match, err)
 		}
@@ -72,25 +75,68 @@ func (e *Entry) Validate() error {
 	return nil
 }
 
-// matches checks if a command matches this entry.
+// compileEntryRegexp compiles the pattern of a regex entry, which ignores case
+// as a prefix entry does. The dispatcher runs `REQUEST peer edge1 PAUSE`, so a
+// deny entry compared with the letters as typed would not deny that line. A
+// pattern that needs one part compared exactly writes it `(?-i:Edge-A)`.
+//
+// It is the one place an entry's pattern is compiled, and the error names the
+// pattern as the operator wrote it.
+func compileEntryRegexp(match string) (*regexp.Regexp, error) {
+	if _, err := regexp.Compile(match); err != nil {
+		return nil, err
+	}
+	return regexp.Compile("(?i)" + match)
+}
+
+// asciiSpelling answers text with each letter outside ASCII that the dispatcher
+// reads as an ASCII letter written as that letter. Case folding makes U+017F
+// (long s) equal to s and U+212A (Kelvin sign) to k, where strings.EqualFold
+// matches a built-in command's words, and lower case turns U+0130 (capital I
+// with a dot) into i, where strings.ToLower matches a plugin's. A line that
+// writes `disable` with one of them runs the command, so an entry is compared
+// with the letter the dispatcher read.
+func asciiSpelling(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r < utf8.RuneSelf {
+			return r
+		}
+		if lower := unicode.ToLower(r); lower < utf8.RuneSelf {
+			return lower
+		}
+		// SimpleFold walks the few letters equal to r and comes back to it.
+		for folded := unicode.SimpleFold(r); folded != r; folded = unicode.SimpleFold(folded) {
+			if folded < utf8.RuneSelf {
+				return unicode.ToLower(folded)
+			}
+		}
+		return r
+	}, text)
+}
+
+// matches checks if a command matches this entry, whatever the case of either.
 // For prefix matching: the entry's match string must be a prefix of the command
 // at a word boundary (exact match or followed by a space).
-// For regex matching: uses the compiled regex (set by Validate).
+// For regex matching: the pattern must match somewhere in the command.
+//
+// An entry nothing can be compared with, because it has no match or its pattern
+// does not compile, refuses by its action: a deny entry matches every command
+// that reaches it, and an allow entry matches none. Its author meant to deny
+// something, and nobody can tell what.
 func (e *Entry) matches(command string) bool {
+	if e.Match == "" {
+		return e.Action == Deny
+	}
+	command = asciiSpelling(command)
 	if e.Regex {
-		if e.compiled == nil {
-			// Safety net for entries not validated (test code only).
-			// Production entries are always validated at config load.
-			r, err := regexp.Compile(e.Match)
-			if err != nil {
-				return false
-			}
-			e.compiled = r
+		r, ok := e.compiledRegexp()
+		if !ok {
+			return e.Action == Deny
 		}
-		return e.compiled.MatchString(command)
+		return r.MatchString(command)
 	}
 
-	lowerMatch := strings.ToLower(e.Match)
+	lowerMatch := strings.ToLower(asciiSpelling(e.Match))
 	lowerCmd := strings.ToLower(command)
 
 	if !strings.HasPrefix(lowerCmd, lowerMatch) {
@@ -261,11 +307,37 @@ func matchedCanonicalIndices(typedLower, canonicalTokens []string) ([]int, bool)
 	return nil, false
 }
 
+// spellCanonical answers typed with each word at indices written as the word of
+// canonical it matched, so an entry is asked about the command in its own
+// letters, whatever the operator typed. Every other byte of typed stays, the
+// letters of the values included. words MUST be strings.Fields(typed), and the
+// same words are rewritten in it.
+func spellCanonical(typed string, words, canonical []string, indices []int) string {
+	var tb textbuf.Buffer
+	rest, next := typed, 0
+	for i, word := range words {
+		at := strings.Index(rest, word)
+		tb.Str(rest[:at])
+		rest = rest[at+len(word):]
+		if next < len(indices) && indices[next] == i {
+			word = canonical[next]
+			words[i] = word
+			next++
+		}
+		tb.Str(word)
+	}
+	return tb.Str(rest).String()
+}
+
+// compiledRegexp answers the entry's compiled pattern, and false when it does
+// not compile. It never writes the entry: several sessions read one entry under
+// the store's read lock. An entry outside a Store that nobody validated is
+// compiled on each call.
 func (e *Entry) compiledRegexp() (*regexp.Regexp, bool) {
 	if e.compiled != nil {
 		return e.compiled, true
 	}
-	r, err := regexp.Compile(e.Match)
+	r, err := compileEntryRegexp(e.Match)
 	if err != nil {
 		return nil, false
 	}
@@ -483,8 +555,24 @@ func NewStore() *Store {
 	}
 }
 
-// AddProfile adds or replaces a profile in the store.
+// AddProfile adds or replaces a profile in the store. It compiles each regex
+// entry nobody validated before the store publishes the profile, so no reader
+// writes an entry. A profile that holds an entry nothing can be compared with is
+// stored all the same, because without it a second profile of the same user would
+// decide the commands this one denies. Entry.matches says what such an entry does.
 func (s *Store) AddProfile(p Profile) {
+	for _, section := range []*Section{&p.Run, &p.Edit} {
+		section.Entries = slices.Clone(section.Entries)
+		for i := range section.Entries {
+			entry := &section.Entries[i]
+			if !entry.Regex {
+				continue
+			}
+			if compiled, ok := entry.compiledRegexp(); ok {
+				entry.compiled = compiled
+			}
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.profiles[p.Name] = &p
@@ -637,6 +725,7 @@ func (s *Store) authorizeExplicit(
 	if !ok {
 		return Deny
 	}
+	typedCommand = spellCanonical(typedCommand, typedRawTokens, canonicalTokens, canonicalIndices)
 
 	if username == aaa.ReservedInternalRPCIdentity {
 		authzLogger.Info("denied explicit command: internal RPC identity",
@@ -918,6 +1007,7 @@ func authorizePluginIdentityExplicit(username, endpoint, canonicalPath, typedCom
 	if !ok {
 		return Deny
 	}
+	typedCommand = spellCanonical(typedCommand, typedRawTokens, canonicalTokens, canonicalIndices)
 
 	prof, ok := aaa.LookupPluginCommandProfile(endpoint)
 	if !ok {

@@ -824,7 +824,7 @@ func TestStoreConcurrentAuthorize(t *testing.T) {
 }
 
 func TestRegexInvalidPatternInMatches(t *testing.T) {
-	// VALIDATES: Invalid regex in matches() returns false (safety net).
+	// VALIDATES: an allow entry whose pattern does not compile matches nothing.
 	// PREVENTS: Panic on malformed regex when Validate() was not called.
 	e := Entry{Number: 10, Action: Allow, Match: "[invalid", Regex: true}
 	if e.matches("anything") {

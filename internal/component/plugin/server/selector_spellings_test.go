@@ -209,8 +209,8 @@ func TestProfileEntryComparesTheSelectorAsText(t *testing.T) {
 // The two regular expressions docs/guide/authorization.md gives for `request peer
 // pause` on every peer.
 const (
-	guideAllowPause = `(?i)^request peer [^ "]+ pause( |$)`
-	guideDenyPause  = `(?i)^request peer .+ pause( |$)`
+	guideAllowPause = `^request peer [^ "]+ pause( |$)`
+	guideDenyPause  = `^request peer .+ pause( |$)`
 )
 
 // dispatchGuideLine dispatches line as a user whose one profile holds edit,

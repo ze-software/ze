@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/syntax.md -- daemon-startup authorization extraction
 // Related: ssh.go -- SSH server config extraction from the same tree
+// Detail: authz_match.go -- the line each command is authorized as, and the entries that reach one
 
 package infra
 
@@ -295,7 +296,8 @@ func extractAuthzConfig(tree *config.Tree) (*authz.Store, error) {
 			p.Edit = extractAuthzSection(editContainer)
 		}
 
-		// ValidateAuthzConfig already rejected invalid profiles (regex, empty match).
+		// Nothing on the way here refuses an entry with no match or with a pattern
+		// that does not compile. The store keeps it, and it refuses by its action.
 		store.AddProfile(p)
 	}
 
@@ -335,7 +337,7 @@ func namedProfiles(tree *config.Tree) ([]string, error) {
 }
 
 // validateMatchEntries warns about profile match entries that match neither a
-// known builtin command prefix nor a config permission string. This is a
+// line of a known builtin command nor a config permission string. This is a
 // best-effort check because plugins register commands dynamically at runtime.
 // A YANG loader failure is returned, not treated as an empty command set: an
 // empty set would warn on every entry and hide the cause.
@@ -360,21 +362,17 @@ type unknownMatchEntry struct {
 }
 
 // unknownMatchEntries returns the prefix entries of the store that match
-// neither a builtin command nor a config permission string, in walk order.
+// neither a line of a builtin command nor a config permission string, in walk
+// order. An entry is compared with the line the dispatcher authorizes, a
+// mandatory selector in its place (commandForms), so `request peer 192.0.2.9
+// pause` is known and `request peer pause` is returned.
 // Regex entries are never returned: they cannot be prefix-checked.
 func unknownMatchEntries(store *authz.Store) ([]unknownMatchEntry, error) {
 	schema, err := yang.DefaultLoader()
 	if err != nil {
 		return nil, fmt.Errorf("authorization match entries: YANG schema: %w", err)
 	}
-	wireToPaths := yang.WireMethodToPaths(schema)
-
-	var cmds []string
-	for _, paths := range wireToPaths {
-		for _, path := range paths {
-			cmds = append(cmds, strings.ToLower(path))
-		}
-	}
+	forms := commandForms(yang.BuildCommandTree(schema))
 
 	var unknown []unknownMatchEntry
 	store.WalkEntries(func(profileName, section string, e authz.Entry) {
@@ -382,9 +380,10 @@ func unknownMatchEntries(store *authz.Store) ([]unknownMatchEntry, error) {
 			return // regex entries can't be prefix-checked
 		}
 		match := strings.ToLower(e.Match)
-		for _, cmd := range cmds {
-			if strings.HasPrefix(cmd, match) || strings.HasPrefix(match, cmd) {
-				return // match is a prefix of (or matches) a known command
+		words := entryWords(match)
+		for _, form := range forms {
+			if entryReaches(words, form) {
+				return
 			}
 		}
 		if matchesConfigPermission(match) {

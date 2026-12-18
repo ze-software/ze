@@ -216,6 +216,10 @@ an operator who types that hidden command is refused.
 <!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector -->
 <!-- source: internal/component/tacacs/authorizer.go -- AuthorizeCommandArgs, fallbackArgs -->
 
+The words arrive in the letters the operator typed. Ze runs `REQUEST peer
+192.0.2.9 PAUSE` as it runs the lower-case line, and a server rule that compares
+letters exactly sees two different commands. The local fallback ignores case.
+
 Command values use Go quoted-string escapes without surrounding quotes:
 `café` becomes `caf\u00e9`, and literal backslashes are doubled. Ordinary
 printable text without quotes or backslashes is unchanged. The encoding is
