@@ -12,6 +12,8 @@ Asked whether named lists live under `policy` as `address-group`, his words, as 
 
 The main session stated its reading back to him and he confirmed it: `policy { address-group <name> }` is Ze's single named address list, and every config place where an operator writes addresses or prefixes to match accepts `@name`, firewall terms included.
 
+*Amendment (2026-12-18, Choice C-1/C-2 of `spec-tproxy-intercept-3-composite-and-external-sets`):* `policy { address-pair-group <name> }` is added beside `address-group` for correlated `(source, destination)` address-prefix pairs (referenced via `when { source-destination-address @<name>; }` through `policy-address-pair-group` so unary `address-group` consumers never encounter 2-tuples), and firewall-augmented `external` is added as the 6th mutually exclusive source on `address-group` and `address-pair-group` under the same single-table scoping, `invert yes` refusal, and reload-preservation rules as `dynamic`.
+
 ## Second ruling, the same day: a BGP prefix-list entry may name a group
 
 Relayed by the main session as his ruling; no words of his were transcribed for it. A BGP prefix-list entry may name an address group (the main session's example was an entry naming `@customers` with `le 24`). Each prefix of the group becomes a route-matching entry that carries that entry's `ge` and `le` bounds. Prefix-lists stay the route-filter concept.
