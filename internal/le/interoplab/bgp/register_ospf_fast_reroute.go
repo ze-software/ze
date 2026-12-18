@@ -14,8 +14,9 @@ const (
 	ospfTILFAScenario = "ospf-ti-lfa-frr"
 
 	// The names of the two links between Ze and FRR. Declaration order makes
-	// the primary eth1 and the backup eth2 in both containers, the devices both
-	// scenarios' configs give OSPF cost 10 and 20.
+	// the primary eth1 and the backup eth2 in both containers, the devices Ze
+	// gives OSPF cost 10 and 20 in both scenarios. FRR's costs are its own:
+	// ospf-ti-lfa-frr's frr.conf says why it gives both links one cost.
 	ospfFastReroutePrimaryLink = "primary"
 	ospfFastRerouteBackupLink  = "backup"
 )

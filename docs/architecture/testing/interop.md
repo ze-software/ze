@@ -2397,8 +2397,8 @@ prefix in FRR's `show ipv6 route isis`.
 <!-- source: internal/le/interoplab/bgp/prepare_isis_dualstack.go -- prepareISISDualStackPeers, isisDualStackZePrefix -->
 
 `ospf-lfa-frr` and `ospf-ti-lfa-frr` declare two links between Ze and FRR: the
-primary on VLAN 111 (`10.111.0.0/24`, `eth1`, OSPF cost 10) and the backup on
-VLAN 112 (`10.112.0.0/24`, `eth2`, cost 20). OSPF does not run on `eth0`, the
+primary on VLAN 111 (`10.111.0.0/24`, `eth1`, OSPF cost 10 in Ze) and the backup on
+VLAN 112 (`10.112.0.0/24`, `eth2`, cost 20 in Ze). OSPF does not run on `eth0`, the
 parent of both. FRR's loopback holds `172.30.255.3/32`. The checker requires
 that prefix in Ze's `show rib ospf | fast-reroute` with FRR's address on the
 backup link as its backup, takes FRR's primary device down, and requires Ze to
@@ -2406,6 +2406,12 @@ ping the loopback again. A pass proves the computed backup and OSPF's
 reconvergence, and it proves no local repair: no FIB writer activates a backup yet.
 FRR 10.7.1's ospfd computes TI-LFA alone (`fast-reroute ti-lfa`), so
 `ospf-lfa-frr` proves Ze's computation and not an agreement between the two.
+FRR uses the same costs as Ze in `ospf-lfa-frr`, and cost 10 on both links in
+`ospf-ti-lfa-frr`. By its source, FRR 10.7.1's ospfd aborts when TI-LFA protects the
+cheaper of two parallel links to one neighbor: `get_reverse_distance` gives both the
+cost of the first, and `ospf_ti_lfa_find_q_node` then walks past the end of the
+post-convergence path. `TestTILFAScenarioCostsFRRLinksAlike` keeps the two FRR costs equal.
+<!-- source: internal/le/interoplab/bgp/register_ospf_fast_reroute_test.go -- TestTILFAScenarioCostsFRRLinksAlike -->
 <!-- source: internal/le/interoplab/bgp/register_ospf_fast_reroute.go -- the linkDeclarations entries -->
 <!-- source: internal/le/interoplab/bgp/check_special.go -- checkOSPFFastReroute, fastRerouteProtected -->
 
