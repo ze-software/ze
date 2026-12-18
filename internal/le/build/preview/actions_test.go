@@ -13,8 +13,15 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
+	leroot "github.com/ze-software/ze/internal/le/le/root"
 )
 
+// VALIDATES: the JSON answer of `le build preview run` and `check`, and its
+// table, keep the bundle's identity and stay bounded over 10000 inputs.
+// PREVENTS: either form expanding the source manifest.
+// Method: the line is read and rendered by the two calls leroot.Run makes,
+// command.ReadLocalLine and LocalLine.Render, after leroot.ActionsOf has
+// recorded the action verbs as command paths, as it has in every le process.
 func TestPreviewCommandAnswersSummarizeInsteadOfDumpingInputs(t *testing.T) {
 	root, deps := fixture(t)
 	initial, err := deps.source(t.Context(), root)
@@ -34,6 +41,9 @@ func TestPreviewCommandAnswersSummarizeInsteadOfDumpingInputs(t *testing.T) {
 	}{
 		{"run", func() (any, int) { return runPreview(t.Context(), root, output, false, 0, deps) }},
 		{"check", func() (any, int) { return checkPreview(output, deps.inspect) }},
+	}
+	if _, declared := leroot.ActionsOf(area); !declared {
+		t.Fatalf("le %s registers no action table", area)
 	}
 	var original []byte
 	for _, action := range answers {
@@ -67,11 +77,14 @@ func TestPreviewCommandAnswersSummarizeInsteadOfDumpingInputs(t *testing.T) {
 			if !ok || len(artifacts) != 4 {
 				t.Fatalf("command omitted artifact inventory: %s", body)
 			}
-			_, format, message := command.ProcessPipesDefaultFormatChecked("le build preview "+action.name, "table")
+			line, message := command.ReadLocalLine(leroot.CommandPath(area)+" "+action.name, "table")
 			if message != "" {
 				t.Fatal(message)
 			}
-			rendered := format(string(body))
+			rendered := line.Render(string(body))
+			if command.IsPipeError(rendered) {
+				t.Fatal(rendered)
+			}
 			for _, text := range []string{string(body), rendered} {
 				if len(text) > 32768 || strings.Count(text, "\n") > 120 || strings.Contains(text, "runtime-population/") {
 					t.Fatalf("command expanded source population: bytes=%d lines=%d", len(text), strings.Count(text, "\n"))
