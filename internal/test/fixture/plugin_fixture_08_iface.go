@@ -311,7 +311,7 @@ func ifaceLearnedRouteMetric08(ctx context.Context, p *sdk.Plugin) error {
 	if static["next-hop"] != "198.51.100.194" {
 		return fmt.Errorf("wrong static route next-hop: %v", static)
 	}
-	if static["protocol"] != "static" {
+	if static["protocol"] != protocolStatic {
 		return fmt.Errorf("wrong static route protocol: %v", static)
 	}
 	if learned == nil {

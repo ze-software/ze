@@ -57,7 +57,9 @@ func checkProcessPeer(input diagnostic.DoctorCheckContext) []diagnostic.Diagnost
 // The host probe creates only its own socketpair and pidfd, before VPP starts.
 func checkProcessPeerWithProbe(input diagnostic.DoctorCheckContext, probe func() error) []diagnostic.Diagnostic {
 	var findings []diagnostic.Diagnostic
-	for _, issue := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		issue := &warnings[i]
 		if issue.Source != processReportSource {
 			continue
 		}

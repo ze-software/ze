@@ -15,14 +15,15 @@ import (
 // profile code for profile.
 func unknownProfileEvents(profile string) []report.Issue {
 	var events []report.Issue
-	for _, issue := range report.Errors(0) {
-		if issue.Code != codeDoctorAuthzProfileUnknown {
+	retained := report.Errors(0)
+	for i := range retained {
+		if retained[i].Code != codeDoctorAuthzProfileUnknown {
 			continue
 		}
-		if issue.Subject != profile {
+		if retained[i].Subject != profile {
 			continue
 		}
-		events = append(events, issue)
+		events = append(events, retained[i])
 	}
 	return events
 }

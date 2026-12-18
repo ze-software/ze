@@ -38,7 +38,7 @@ func scopedPrefixStatusDriver(ctx context.Context, args []string) error {
 			if fileErr != nil {
 				return fileErr
 			}
-			_, peers, err := dispatchBGPPeerRows(ctx, plugin, "receive")
+			peers, err := dispatchBGPPeerRows(ctx, plugin, "receive")
 			if err != nil {
 				return fmt.Errorf("scoped-prefix peer detail: %w", err)
 			}

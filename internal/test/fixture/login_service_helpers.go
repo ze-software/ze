@@ -504,11 +504,11 @@ func (d *lsManagedDaemon) stop() {
 		_ = syscall.Kill(-d.cmd.Process.Pid, syscall.SIGTERM)
 		timer := time.NewTimer(5 * time.Second)
 		select {
-		case <-d.done:
+		case <-d.done: //nolint:errcheck // This stops the daemon; only its exit matters.
 			timer.Stop()
 		case <-timer.C:
 			_ = syscall.Kill(-d.cmd.Process.Pid, syscall.SIGKILL)
-			<-d.done
+			<-d.done //nolint:errcheck // This stops the daemon; only its exit matters.
 		}
 		d.cmd = nil
 	}

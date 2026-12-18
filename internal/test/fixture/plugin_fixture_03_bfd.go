@@ -415,10 +415,10 @@ func runZeUntilLogsRejecting03(ctx context.Context, config string, required, for
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- cmd.Wait() }()
 	select {
-	case <-waitDone:
+	case <-waitDone: //nolint:errcheck // This stops the daemon; only its exit matters.
 	case <-time.After(3 * time.Second):
 		_ = cmd.Process.Kill()
-		<-waitDone
+		<-waitDone //nolint:errcheck // This stops the daemon; only its exit matters.
 	}
 	if !scanned {
 		drain := time.NewTimer(3 * time.Second)
@@ -427,7 +427,7 @@ func runZeUntilLogsRejecting03(ctx context.Context, config string, required, for
 		case scanErr = <-scanDone:
 		case <-drain.C:
 			_ = stderr.Close()
-			<-scanDone
+			<-scanDone //nolint:errcheck // The missed drain is the error returned.
 			return errors.New("ze stderr did not drain after process exit")
 		}
 	}

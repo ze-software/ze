@@ -469,7 +469,7 @@ func plugin01APIPeerPauseResume(ctx context.Context, plugin *sdk.Plugin) error {
 	if _, err := plugin01RequireDone(ctx, plugin, "request peer peer1 pause"); err != nil {
 		return err
 	}
-	_, rows, err := dispatchBGPPeerRows(ctx, plugin, "peer1")
+	rows, err := dispatchBGPPeerRows(ctx, plugin, "peer1")
 	if err != nil {
 		return err
 	}
@@ -533,7 +533,7 @@ func plugin01APIPeerRemove(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func plugin01APIPeerShow(ctx context.Context, plugin *sdk.Plugin) error {
-	_, rows, err := dispatchBGPPeerRows(ctx, plugin, "peer1")
+	rows, err := dispatchBGPPeerRows(ctx, plugin, "peer1")
 	if err != nil {
 		return err
 	}
@@ -589,7 +589,7 @@ func plugin01APIRaw(ctx context.Context, plugin *sdk.Plugin) error {
 // asking, and the caller names the failure when the attempts run out.
 func plugin01WaitSessionDown(ctx context.Context, plugin *sdk.Plugin, peer string) bool {
 	return Poll(ctx, 40, plugin01PollDelay, func() bool {
-		_, rows, err := dispatchBGPPeerRows(ctx, plugin, peer)
+		rows, err := dispatchBGPPeerRows(ctx, plugin, peer)
 		if err != nil {
 			return false
 		}

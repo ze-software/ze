@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -70,7 +71,7 @@ func BuildLe(ctx context.Context, tree, binary string) error {
 // environ is the caller's build environment. The generator runs for the host,
 // so GOOS and GOARCH are appended to it whatever the caller's target is.
 func PrepareCompiledYANG(ctx context.Context, tree string, environ []string) error {
-	_, err := os.Stat(filepath.Join(tree, "internal/le/yang/glue/cache.go"))
+	_, err := os.Stat(filepath.Join(tree, "internal", "le", "yang", "glue", "cache.go"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -79,7 +80,7 @@ func PrepareCompiledYANG(ctx context.Context, tree string, environ []string) err
 	}
 	generate := exec.CommandContext(ctx, "go", "run", "./internal/le/yang/glue/gen", "ensure")
 	generate.Dir = tree
-	generate.Env = append(environ, "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+	generate.Env = slices.Concat(environ, []string{"GOOS=" + runtime.GOOS, "GOARCH=" + runtime.GOARCH})
 	out, err := generate.CombinedOutput()
 	if err != nil {
 		var tb textbuf.Buffer

@@ -86,14 +86,14 @@ func withRejection(records iter.Seq[rpc.Record]) iter.Seq[rpc.Record] {
 // renderedDocument is what the string path answers for the same rows: the
 // collapse the buffered surfaces read, put through the same chain. It is the
 // comparison every case below is judged against, built by a different route.
-func renderedDocument(t *testing.T, chain, key string, count int) string {
+func renderedDocument(t *testing.T, chain string, count int) string {
 	t.Helper()
-	return strings.TrimRight(renderedDocumentBytes(t, chain, key, count), "\n")
+	return strings.TrimRight(renderedDocumentBytes(t, chain, count), "\n")
 }
 
-func renderedDocumentBytes(t *testing.T, chain, key string, count int) string {
+func renderedDocumentBytes(t *testing.T, chain string, count int) string {
 	t.Helper()
-	document := collapseForTest(t, key, count)
+	document := collapseForTest(t, count)
 	_, format, errMsg := ProcessPipesDefaultFormatChecked(chain, "")
 	if errMsg != "" {
 		t.Fatalf("ProcessPipesDefaultFormatChecked(%q): %s", chain, errMsg)
@@ -103,19 +103,13 @@ func renderedDocumentBytes(t *testing.T, chain, key string, count int) string {
 
 // collapseForTest builds the one document the rows collapse to, by hand rather
 // than through the collapse under test, so the comparison is not a tautology.
-func collapseForTest(t *testing.T, key string, count int) string {
+func collapseForTest(t *testing.T, count int) string {
 	t.Helper()
 	items := make([]json.RawMessage, 0, count)
 	for record := range commandRecords(count, nil) {
 		items = append(items, record.Item)
 	}
-	var document []byte
-	var err error
-	if key == "" {
-		document, err = json.Marshal(items)
-	} else {
-		document, err = json.Marshal(map[string][]json.RawMessage{key: items})
-	}
+	document, err := json.Marshal(map[string][]json.RawMessage{recordEnvelope: items})
 	if err != nil {
 		t.Fatalf("build document: %v", err)
 	}
@@ -170,7 +164,7 @@ func TestTheRenderingIsTheSameOnBothSidesOfTheThreshold(t *testing.T) {
 		for _, count := range []int{rpc.AnswerBufferThreshold - 1, rpc.AnswerBufferThreshold, rpc.AnswerBufferThreshold + 1} {
 			t.Run(chain+", "+textbuf.StringInt(int64(count))+" rows", func(t *testing.T) {
 				got, answer, _ := renderRecordsForTest(t, chain, count)
-				if want := renderedDocument(t, chain, recordEnvelope, count); got != want {
+				if want := renderedDocument(t, chain, count); got != want {
 					t.Errorf("the rendering changed with the row count:\n got %.200q\nwant %.200q", got, want)
 				}
 				if answer.Count != uint64(count) {
@@ -314,7 +308,7 @@ func TestABoundedChainStopsTheWalkAndAnswersOneDocument(t *testing.T) {
 			if answer.Type != rpc.AnswerTypeDocument {
 				t.Errorf("the answer states type %q, want %q", answer.Type, rpc.AnswerTypeDocument)
 			}
-			if want := renderedDocument(t, tt.chain, recordEnvelope, tt.available); body != want {
+			if want := renderedDocument(t, tt.chain, tt.available); body != want {
 				t.Errorf("the operator saw %q, want the whole-payload chain's %q", body, want)
 			}
 		})
@@ -328,7 +322,7 @@ func TestCountThenNDJSONMatchesTheDocumentRunner(t *testing.T) {
 	const chain = "system command list | count | ndjson"
 	for _, count := range []int{0, 1, rpc.AnswerBufferThreshold, rpc.AnswerBufferThreshold + 1} {
 		t.Run(textbuf.StringInt(int64(count))+" rows", func(t *testing.T) {
-			want := renderedDocumentBytes(t, chain, recordEnvelope, count)
+			want := renderedDocumentBytes(t, chain, count)
 			var exact textbuf.Buffer
 			exact.Str(`{"count":`).Int(int64(count)).Str(`,"pipe":[{"op":"count"}]}`).Byte('\n')
 			// Read once: String empties the buffer, so a second read inside the
@@ -426,7 +420,7 @@ func TestFormattedCountDocumentEnablesLineFollowers(t *testing.T) {
 	for _, follower := range []string{"match count", "first 1", "last 1"} {
 		t.Run(follower, func(t *testing.T) {
 			chain := "system command list | count | ndjson | " + follower
-			want := renderedDocumentBytes(t, chain, recordEnvelope, 3)
+			want := renderedDocumentBytes(t, chain, 3)
 			var out bytes.Buffer
 			if _, err := RenderRecords(
 				&out,
@@ -456,7 +450,7 @@ func TestNDJSONLineTransformsMatchTheDocumentRunnerAtEveryCardinality(t *testing
 		t.Run(chain, func(t *testing.T) {
 			for _, count := range []int{0, 1, rpc.AnswerBufferThreshold, rpc.AnswerBufferThreshold + 1} {
 				t.Run(textbuf.StringInt(int64(count))+" rows", func(t *testing.T) {
-					want := renderedDocumentBytes(t, chain, recordEnvelope, count)
+					want := renderedDocumentBytes(t, chain, count)
 					var out bytes.Buffer
 					if _, err := RenderRecords(
 						&out,
@@ -975,7 +969,7 @@ func TestFormatBeforeRowTransformAlwaysUsesTheDocumentPath(t *testing.T) {
 	var bodies []string
 	for _, count := range []int{rpc.AnswerBufferThreshold, rpc.AnswerBufferThreshold + 1} {
 		body, answer, _ := renderRecordsForTest(t, chain, count)
-		if want := renderedDocument(t, chain, recordEnvelope, count); body != want {
+		if want := renderedDocument(t, chain, count); body != want {
 			t.Errorf("%d rows rendered %q, want document path %q", count, body, want)
 		}
 		if answer.Type != rpc.AnswerTypeDocument {

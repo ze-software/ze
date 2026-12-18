@@ -71,7 +71,9 @@ func TestRESTServer_SourceAccessEnforcedAndSwappedLive(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
-		<-errCh
+		if serveErr := <-errCh; serveErr != nil {
+			t.Errorf("REST server ended with an error: %v", serveErr)
+		}
 	})
 
 	addr := srv.Address()

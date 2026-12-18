@@ -77,7 +77,7 @@ func TestEditorDiagnosticBackpressure(t *testing.T) {
 		}
 	case <-limit.C:
 		child.force()
-		<-answer
+		<-answer //nolint:errcheck // Join before failing; the missed grace is the failure.
 		t.Fatal("diagnostic write extended the cooperative grace; watchdog had to kill child")
 	}
 	if time.Since(started) < cooperativeGrace {
@@ -159,7 +159,7 @@ func blockedDiagnosticFixture(req *request) int {
 			if _, err := diagnostic.Write(stacks.Bytes()); err != nil {
 				return 125
 			}
-			<-joined
+			<-joined //nolint:errcheck // The full pipe holds this helper here until its parent kills it.
 			runtime.KeepAlive(reader)
 			return 126 // The full pipe must not unblock before the parent's kill.
 		}

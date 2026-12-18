@@ -149,7 +149,7 @@ func plugin01PeerCounter(ctx context.Context, plugin *sdk.Plugin, peer, counter 
 	if peer != "*" {
 		selector = peer
 	}
-	_, rows, err := dispatchBGPPeerRows(ctx, plugin, selector)
+	rows, err := dispatchBGPPeerRows(ctx, plugin, selector)
 	if err != nil {
 		return -1
 	}

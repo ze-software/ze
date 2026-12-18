@@ -111,7 +111,7 @@ func TestSitePublicationSnapshotRejectsReplacedFIFO(t *testing.T) {
 		join := time.NewTimer(10 * time.Second)
 		defer join.Stop()
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck // Cleanup joins here after a failure; the assertion path reads the result.
 			joined = true
 		case <-join.C:
 			t.Error("owned snapshot reader did not finish after its FIFO writer closed")

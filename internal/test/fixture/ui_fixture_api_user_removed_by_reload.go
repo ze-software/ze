@@ -420,13 +420,13 @@ func (f *apiUserReloadFixture) stopDaemon() error {
 	_ = f.daemon.Process.Signal(syscall.SIGTERM)
 	timer := time.NewTimer(5 * time.Second)
 	select {
-	case <-f.daemonDone:
+	case <-f.daemonDone: //nolint:errcheck // This stops the daemon; only its exit matters.
 		timer.Stop()
 	case <-timer.C:
 		_ = f.daemon.Process.Kill()
 		killTimer := time.NewTimer(5 * time.Second)
 		select {
-		case <-f.daemonDone:
+		case <-f.daemonDone: //nolint:errcheck // This stops the daemon; only its exit matters.
 			killTimer.Stop()
 		case <-killTimer.C:
 			return errors.New("daemon did not exit after being killed")

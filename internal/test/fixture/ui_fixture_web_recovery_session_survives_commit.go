@@ -125,7 +125,7 @@ func runWebRecoverySessionSurvivesCommit(ctx context.Context) error {
 		if daemon.Process != nil {
 			_ = daemon.Process.Signal(syscall.SIGTERM)
 		}
-		<-daemonDone
+		<-daemonDone //nolint:errcheck // This stops the daemon; only its exit matters.
 	}()
 
 	ready := Poll(ctx, WaitAttempts(50, 100*time.Millisecond, 300), 100*time.Millisecond, func() bool {

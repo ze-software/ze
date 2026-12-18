@@ -376,7 +376,7 @@ func stopBGPColumnOrderDaemon(cmd *exec.Cmd, done <-chan error) error {
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // This stops the daemon; only its exit matters.
 		return nil
 	case <-timer.C:
 	}
@@ -386,7 +386,7 @@ func stopBGPColumnOrderDaemon(cmd *exec.Cmd, done <-chan error) error {
 	}
 	timer.Reset(5 * time.Second)
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // This stops the daemon; only its exit matters.
 		return nil
 	case <-timer.C:
 		return errors.New("daemon did not exit after being killed")

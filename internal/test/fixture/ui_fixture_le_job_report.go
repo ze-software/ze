@@ -131,7 +131,7 @@ func leJobReport(ctx context.Context) error {
 		_ = holder.Process.Kill()
 		<-holderDrained
 		if holderWaiting {
-			<-holderWait
+			<-holderWait //nolint:errcheck // The kill above ended it; only its exit matters.
 			return
 		}
 		_ = holder.Wait()
@@ -167,7 +167,7 @@ func leJobReport(ctx context.Context) error {
 			return
 		}
 		_ = waiter.Process.Kill()
-		<-waiterWait
+		<-waiterWait //nolint:errcheck // The kill above ended it; only its exit matters.
 	}()
 
 	// The barrier: the report lists the waiter. A waiting job polls the

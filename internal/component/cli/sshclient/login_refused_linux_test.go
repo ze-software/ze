@@ -44,7 +44,7 @@ func TestDialRefusedLoginIsLoginRefused(t *testing.T) {
 		go func() { done <- serveKnownHostCommand(listener, hostKeyTestSigner(t)) }()
 		t.Cleanup(func() {
 			_ = listener.Close()
-			_ = <-done // the server's own error is the refused login it was asked to make
+			<-done //nolint:errcheck // the server's own error is the refused login it was asked to make
 		})
 
 		_, err = ExecCommand(Credentials{Host: "127.0.0.1", Port: port, Username: "operator", Auth: "wrong"}, "show version")
@@ -109,7 +109,7 @@ func TestDialRefusedLoginIsLoginRefused(t *testing.T) {
 		go func() { done <- serveKnownHostCommand(listener, hostKeyTestSigner(t)) }()
 		t.Cleanup(func() {
 			_ = listener.Close()
-			<-done // the server's own error is the handshake the client refused
+			<-done //nolint:errcheck // the server's own error is the handshake the client refused
 		})
 
 		_, err = ExecCommand(Credentials{Host: "127.0.0.2", Port: port, Username: "operator", Auth: "host-key-proof"}, "show version")

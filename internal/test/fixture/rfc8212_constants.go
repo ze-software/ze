@@ -33,6 +33,9 @@ const (
 	rfc8212FaultFinalize    = "finalize"
 	rfc8212FaultOuter       = "outer"
 	rfc8212FaultUnsupported = "unsupported"
+	// rfc8212ModeIBGP is the driver mode that expects an iBGP session to need
+	// no policy.
+	rfc8212ModeIBGP = "ibgp"
 	// rfc8212PolicyAbsent is the final policy state that removes the filter
 	// container.
 	rfc8212PolicyAbsent = "absent"

@@ -81,7 +81,7 @@ func dispatchMap(ctx context.Context, plugin *sdk.Plugin, command string) (strin
 }
 
 func peerDetail(ctx context.Context, plugin *sdk.Plugin, selector string) (map[string]any, error) {
-	_, rows, err := dispatchBGPPeerRows(ctx, plugin, selector)
+	rows, err := dispatchBGPPeerRows(ctx, plugin, selector)
 	if err != nil {
 		return nil, err
 	}

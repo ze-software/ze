@@ -112,7 +112,7 @@ func TestGoVPPPinnedStatsBoundsDescriptorReceipt(t *testing.T) {
 		stop()
 		if !joined {
 			select {
-			case <-connected:
+			case <-connected: //nolint:errcheck // Cleanup joins here after a failure; the assertion path reads the Connect result.
 			case <-time.After(statsIdentityBound):
 				t.Error("statistics Connect worker did not join after peer closure")
 			}

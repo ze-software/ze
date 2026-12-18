@@ -159,16 +159,22 @@ func readsEngineAnswerDriver(ctx context.Context, _ []string) error {
 	driver.waitForCommand("show test engine answer")
 
 	code, commands, stderr, err := runCaptured(ctx, driver.cliEnv, "", "ze", "cli", "-c", "system command list | ndjson")
-	if err != nil || code != 0 {
-		return fmt.Errorf("system command list did not answer: %w %s%s", err, commands, stderr)
+	if err != nil {
+		return fmt.Errorf("ze cli for system command list did not run: %w\n%s%s", err, commands, stderr)
+	}
+	if code != 0 {
+		return fmt.Errorf("system command list exited %d, want 0\n%s%s", code, commands, stderr)
 	}
 	commandCount := strings.Count(commands, "\n")
 	if commandCount <= 256 {
 		return fmt.Errorf("fixture problem -- the daemon registers %d commands, inside the 256-record threshold", commandCount)
 	}
 	code, reading, stderr, err := runCaptured(ctx, driver.cliEnv, "", "ze", "cli", "-c", "show test engine answer | raw")
-	if err != nil || code != 0 {
-		return fmt.Errorf("the plugin could not report what it read: %w %s%s\n%s", err, reading, stderr, driver.log())
+	if err != nil {
+		return fmt.Errorf("ze cli for show test engine answer did not run: %w\n%s%s\n%s", err, reading, stderr, driver.log())
+	}
+	if code != 0 {
+		return fmt.Errorf("show test engine answer exited %d, so the plugin did not report what it read\n%s%s\n%s", code, reading, stderr, driver.log())
 	}
 	path := filepath.Join(driver.directory, "reading.json")
 	if err := os.WriteFile(path, []byte(reading), 0o600); err != nil {

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -147,10 +148,7 @@ func aoFindLogLine(logText string, needles ...string) (aoLogHit, bool) {
 
 func aoParseLogTimestamp(line string) (time.Time, bool) {
 	if _, rest, ok := strings.Cut(line, "time="); ok {
-		token := rest
-		if sp := strings.IndexByte(rest, ' '); sp >= 0 {
-			token = rest[:sp]
-		}
+		token, _, _ := strings.Cut(rest, " ")
 		if ts, err := time.Parse(time.RFC3339Nano, token); err == nil {
 			return ts, true
 		}
@@ -201,22 +199,22 @@ func aoSignalReload(daemon *lsManagedDaemon) error {
 	return nil
 }
 
-func aoWaitSSHCommand(ctx context.Context, sshPort, user, password, command string) (string, error) {
+// aoWaitSSHLogin waits until user logs in over SSH on sshPort with the fixture
+// password and runs `show version`.
+func aoWaitSSHLogin(ctx context.Context, sshPort, user string) error {
 	var out string
 	var lastErr error
 	if !Poll(ctx, WaitAttempts(45, lsPollDelay, 120), lsPollDelay, func() bool {
-		got, err := lsExecSSHPassword(sshPort, user, password, command)
+		got, err := lsExecSSHPassword(sshPort, user, lsTestPassword, lsCmdShowVersion)
 		if err != nil {
-			out = got
-			lastErr = err
+			out, lastErr = got, err
 			return false
 		}
-		out = got
 		return true
 	}) {
-		return "", fmt.Errorf("SSH %s as %s on port %s failed: %w (out=%q)", command, user, sshPort, lastErr, out)
+		return fmt.Errorf("SSH %s as %s on port %s failed: %w (out=%q)", lsCmdShowVersion, user, sshPort, lastErr, out)
 	}
-	return out, nil
+	return nil
 }
 
 func aoAssertSSHRejected(sshPort, user, password string) error {
@@ -484,7 +482,7 @@ func runBootManagementBeforeRouting(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := aoWaitSSHCommand(ctx, sshPort, aoUserAdmin, lsTestPassword, lsCmdShowVersion); err != nil {
+	if err := aoWaitSSHLogin(ctx, sshPort, aoUserAdmin); err != nil {
 		return err
 	}
 	staticHit, err := aoWaitLogContains(ctx, daemon, "static activation", aoLogStaticLoaded)
@@ -504,7 +502,8 @@ func runBootManagementBeforeRouting(ctx context.Context, args []string) error {
 		return err
 	}
 	hits := []aoLogHit{sshHit, staticHit, bgpHit, ospfHit, isisHit}
-	labels := []string{"ssh", "static", "bgp", "ospf", "isis"}
+	// A label for each log line above, in the order this scenario asserts. A failure prints it.
+	labels := []string{"ssh", protocolStatic, protocolBGP, protocolOSPF, protocolISIS}
 	if err := aoAssertOrderedStagger(hits, labels, 2); err != nil {
 		return fmt.Errorf("boot apply order failed: %w\n%s", err, daemon.logText())
 	}
@@ -555,7 +554,7 @@ func runBootBGPIBGPDistanceOrder(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := aoWaitSSHCommand(ctx, sshPort, aoUserAdmin, lsTestPassword, lsCmdShowVersion); err != nil {
+	if err := aoWaitSSHLogin(ctx, sshPort, aoUserAdmin); err != nil {
 		return err
 	}
 	ospfHit, err := aoWaitLogContains(ctx, daemon, "ospf activation", aoLogOSPFStarted)
@@ -571,7 +570,8 @@ func runBootBGPIBGPDistanceOrder(ctx context.Context, args []string) error {
 		return err
 	}
 	hits := []aoLogHit{sshHit, ospfHit, isisHit, bgpHit}
-	labels := []string{"ssh", "ospf", "isis", "ibgp"}
+	// A label for each log line above, in the order this scenario asserts. A failure prints it.
+	labels := []string{"ssh", protocolOSPF, protocolISIS, "ibgp"}
 	if err := aoAssertOrderedStagger(hits, labels, 2); err != nil {
 		return fmt.Errorf("iBGP boot distance order failed: %w\n%s", err, daemon.logText())
 	}
@@ -762,7 +762,7 @@ func runLiveCommitCustomDistanceOrder(ctx context.Context, args []string) error 
 	if _, err := aoWaitLogContains(ctx, daemon, "initial isis boot", aoLogISISStarted); err != nil {
 		return err
 	}
-	if _, err := aoWaitSSHCommand(ctx, sshPort, aoUserAdmin, lsTestPassword, lsCmdShowVersion); err != nil {
+	if err := aoWaitSSHLogin(ctx, sshPort, aoUserAdmin); err != nil {
 		return err
 	}
 
@@ -800,7 +800,7 @@ func runLiveCommitCustomDistanceOrder(ctx context.Context, args []string) error 
 		return fmt.Errorf("reload history empty after completed reload: %s", histRaw)
 	}
 	latest := hist.Entries[0]
-	if latest.Outcome != "applied" {
+	if latest.Outcome != reloadOutcomeApplied {
 		return fmt.Errorf("latest reload outcome = %q, want applied (%s)", latest.Outcome, histRaw)
 	}
 	if latest.DurationMS < aoMinTwoGapReloadMS {
@@ -819,8 +819,7 @@ func runLiveCommitCustomDistanceOrder(ctx context.Context, args []string) error 
 	// EventRing snapshot is newest-first; walk oldest-first for this reload op.
 	idxISIS, idxOSPF, idxBGP := -1, -1, -1
 	chronological := 0
-	for i := len(evEnv.Events) - 1; i >= 0; i-- {
-		ev := evEnv.Events[i]
+	for _, ev := range slices.Backward(evEnv.Events) {
 		if latest.OpID != "" && ev.OpID != "" && ev.OpID != latest.OpID {
 			continue
 		}
@@ -851,7 +850,8 @@ func runLiveCommitCustomDistanceOrder(ctx context.Context, args []string) error 
 	if idxBGP < 0 {
 		return fmt.Errorf("missing expected apply-bgp event (op=%s):\n%s", latest.OpID, evRaw)
 	}
-	if !(idxISIS < idxOSPF && idxOSPF < idxBGP) {
+	ordered := idxISIS < idxOSPF && idxOSPF < idxBGP
+	if !ordered {
 		return fmt.Errorf("live commit apply order wrong: want isis < ospf < bgp, got isis=%d ospf=%d bgp=%d:\n%s",
 			idxISIS, idxOSPF, idxBGP, evRaw)
 	}
@@ -942,12 +942,12 @@ func runLiveCommitManagementBeforeRouting(ctx context.Context, args []string) er
 	if _, err := aoWaitLogContains(ctx, daemon, "initial isis boot", aoLogISISStarted); err != nil {
 		return err
 	}
-	if _, err := aoWaitSSHCommand(ctx, sshPort1, aoUserAdmin, lsTestPassword, lsCmdShowVersion); err != nil {
+	if err := aoWaitSSHLogin(ctx, sshPort1, aoUserAdmin); err != nil {
 		return err
 	}
 
 	// Reload 1 (success): migrate SSH to sshPort2, add operator2, and update routing.
-	cfg1 := buildCfg(sshPort2, []string{aoUserAdmin, aoUserOper2}, []string{prefixTestNet2, "203.0.113.0/24"}, 20, 20)
+	cfg1 := buildCfg(sshPort2, []string{aoUserAdmin, aoUserOper2}, []string{prefixTestNet2, prefixTestNet3}, 20, 20)
 	if err := lsWriteFile(cfgPath, cfg1); err != nil {
 		return err
 	}
@@ -971,7 +971,7 @@ func runLiveCommitManagementBeforeRouting(ctx context.Context, args []string) er
 		return fmt.Errorf("management SSH reconfigure (line %d) did not precede static routing reload (line %d):\n%s",
 			reconfigHit.lineIdx, staticReloadHit.lineIdx, daemon.logText())
 	}
-	if _, err := aoWaitSSHCommand(ctx, sshPort2, aoUserOper2, lsTestPassword, lsCmdShowVersion); err != nil {
+	if err := aoWaitSSHLogin(ctx, sshPort2, aoUserOper2); err != nil {
 		return fmt.Errorf("new SSH credential %s failed after reload 1: %w", aoUserOper2, err)
 	}
 	ospf1, err := lsExecSSHPassword(sshPort2, aoUserOper2, lsTestPassword, aoCmdShowOSPFInterface)
@@ -996,7 +996,7 @@ func runLiveCommitManagementBeforeRouting(ctx context.Context, args []string) er
 	if err := lsWriteFile(triggerPath, "fail\n"); err != nil {
 		return err
 	}
-	cfg2 := buildCfg(sshPort1, []string{aoUserAdmin, aoUserOper2, aoUserOper3}, []string{prefixTestNet2, "203.0.113.0/24", "198.18.0.0/24"}, 30, 30)
+	cfg2 := buildCfg(sshPort1, []string{aoUserAdmin, aoUserOper2, aoUserOper3}, []string{prefixTestNet2, prefixTestNet3, "198.18.0.0/24"}, 30, 30)
 	if err := lsWriteFile(cfgPath, cfg2); err != nil {
 		return err
 	}
@@ -1071,7 +1071,7 @@ func runLiveCommitManagementBeforeRouting(ctx context.Context, args []string) er
 func runMgmtBeforeRoutingFailPlugin(ctx context.Context, args []string) error {
 	reg := &sdk.Registration{
 		WantsConfig:        []string{"static"},
-		RoutingDistanceKey: "ibgp",
+		RoutingDistanceKey: distanceKeyIBGP,
 	}
 	// Answer declaration queries before checking arguments or connecting.
 	if declared, err := answerQuery(reg); declared {

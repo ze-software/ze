@@ -140,7 +140,9 @@ func TestCreatedNativeCloseDoesNotKeepUnitMutexAcrossSettlement(t *testing.T) {
 		t.Error(err)
 	}
 	if !joined {
-		<-closed
+		if err := <-closed; err != nil {
+			t.Error(err)
+		}
 	}
 }
 

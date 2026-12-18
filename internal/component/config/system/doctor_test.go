@@ -79,10 +79,10 @@ func requireDiag(t *testing.T, diags []diagnostic.Diagnostic, code string, sever
 	require.Failf(t, "missing diagnostic", "expected %s in %+v", code, diags)
 }
 
-func assertNoDiagCode(t *testing.T, diags []diagnostic.Diagnostic, code string) {
+func assertNoPlatformMismatch(t *testing.T, diags []diagnostic.Diagnostic) {
 	t.Helper()
 	for i := range diags {
-		assert.NotEqual(t, code, diags[i].Code, "unexpected diagnostic: %+v", diags[i])
+		assert.NotEqual(t, codeConfigPlatformMismatch, diags[i].Code, "unexpected diagnostic: %+v", diags[i])
 	}
 }
 
@@ -293,8 +293,8 @@ func TestCheckResolvConfMatchGokrazy(t *testing.T) {
 	// resolv-conf-path on gokrazy emits no mismatch, while /tmp/resolv.conf emits
 	// doctor-config-platform-mismatch because the appliance operates without resolv.conf.
 	// PREVENTS: appliance defaults warning or non-empty resolv-conf-path going unreported on gokrazy.
-	assertNoDiagCode(t, checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: config.NewTree(), Platform: testPlatform(host.PlatformGokrazy)}), codeConfigPlatformMismatch)
-	assertNoDiagCode(t, checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: resolvConfTree(""), Platform: testPlatform(host.PlatformGokrazy)}), codeConfigPlatformMismatch)
+	assertNoPlatformMismatch(t, checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: config.NewTree(), Platform: testPlatform(host.PlatformGokrazy)}))
+	assertNoPlatformMismatch(t, checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: resolvConfTree(""), Platform: testPlatform(host.PlatformGokrazy)}))
 
 	diags := checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: resolvConfTree("/tmp/resolv.conf"), Platform: testPlatform(host.PlatformGokrazy)})
 	requireDiag(t, diags, codeConfigPlatformMismatch, diagnostic.SeverityWarning)
@@ -308,7 +308,7 @@ func TestCheckResolvConfNilPlatform(t *testing.T) {
 	// PREVENTS: platform detection failures from crashing or inventing platform-specific warnings.
 	diags := checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: resolvConfTree("/tmp/resolv.conf")})
 
-	assertNoDiagCode(t, diags, codeConfigPlatformMismatch)
+	assertNoPlatformMismatch(t, diags)
 	assert.Empty(t, checkResolvConfPath(diagnostic.DoctorCheckContext{Platform: testPlatform(host.PlatformSystemd)}), "nil tree")
 }
 
@@ -317,7 +317,7 @@ func TestCheckResolvConfNilPlatform(t *testing.T) {
 // disabled), so no platform mismatch is reported.
 func TestCheckResolvConfDefaultOnSystemd(t *testing.T) {
 	diags := checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: config.NewTree(), Platform: testPlatform(host.PlatformSystemd)})
-	assertNoDiagCode(t, diags, codeConfigPlatformMismatch)
+	assertNoPlatformMismatch(t, diags)
 }
 
 // VALIDATES: spec-release-build AC-24 -- ze doctor reports the install method

@@ -119,21 +119,22 @@ func bgpPeerRowsAnswer(raw []byte) ([]map[string]any, error) {
 }
 
 // dispatchBGPPeerRows sends `show bgp peer`, narrowed to selector when it is
-// not empty, and answers the command status and the rows.
-func dispatchBGPPeerRows(ctx context.Context, plugin *sdk.Plugin, selector string) (string, []map[string]any, error) {
+// not empty, and answers the rows. A status other than done is an error that
+// names it.
+func dispatchBGPPeerRows(ctx context.Context, plugin *sdk.Plugin, selector string) ([]map[string]any, error) {
 	command := bgpPeerRowsCommand(selector)
 	status, value, err := dispatchJSON(ctx, plugin, command)
 	if err != nil {
-		return status, nil, err
+		return nil, err
 	}
 	if status != statusDone {
-		return status, nil, fmt.Errorf("%s: status=%s", command, status)
+		return nil, fmt.Errorf("%s: status=%s", command, status)
 	}
 	rows, err := bgpPeerRowsOf(value)
 	if err != nil {
-		return status, nil, fmt.Errorf("%s: %w", command, err)
+		return nil, fmt.Errorf("%s: %w", command, err)
 	}
-	return status, rows, nil
+	return rows, nil
 }
 
 // bgpPeerRowFor finds the row whose "name" or "address" is key.

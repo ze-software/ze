@@ -106,7 +106,7 @@ func runIGPRuntimeRollback(ctx context.Context) error {
 		// Routing owners apply in ascending rib/distance order, after every
 		// other participant. The refusal MUST come last, so the observer takes
 		// the iBGP distance (200), behind OSPF (110) and IS-IS (115).
-		RoutingDistanceKey: "ibgp",
+		RoutingDistanceKey: distanceKeyIBGP,
 	}, setup, scenario)
 }
 

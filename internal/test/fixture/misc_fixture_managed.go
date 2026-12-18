@@ -376,9 +376,9 @@ func stopManagedProcess(command *exec.Cmd, done <-chan error) {
 	}
 	_ = syscall.Kill(-command.Process.Pid, syscall.SIGTERM)
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // This stops the process; only its exit matters.
 	case <-time.After(5 * time.Second):
 		_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-		<-done
+		<-done //nolint:errcheck // This stops the process; only its exit matters.
 	}
 }

@@ -26,7 +26,7 @@ func TestDriverStopSessionJoinsFullControlQueue(t *testing.T) {
 		// so a regression fails this test without stranding its helper.
 		driver.Stop()
 		if stopStarted {
-			<-stopDone
+			<-stopDone //nolint:errcheck // Cleanup joins here after a failure; the assertion path checks the StopSession result.
 		}
 	})
 	for range cap(driver.authEventsOut) {

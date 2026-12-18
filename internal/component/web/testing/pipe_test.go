@@ -100,7 +100,7 @@ func TestBrowserOutputBoundsInheritedPipe(t *testing.T) {
 		if err := pipe.Close(); err != nil {
 			t.Error(err)
 		}
-		<-result
+		<-result //nolint:errcheck // Join before failing; the missed cleanup bound is the failure.
 		t.Fatal("browser output waited for the retained pipe instead of a cleanup bound")
 	}
 }

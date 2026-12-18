@@ -124,7 +124,7 @@ func TestRenderObserverCancellationInterruptsRead(t *testing.T) {
 	defer func() {
 		if !joined {
 			cancel()
-			<-result
+			<-result //nolint:errcheck // Failure cleanup joins after cancellation; the assertion path checks the command result.
 		}
 	}()
 	connection, err := listener.Accept()
@@ -152,7 +152,7 @@ func TestRenderObserverCancellationInterruptsRead(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Error("native read ignored cancellation while peer withheld response")
-		<-result
+		<-result //nolint:errcheck // Join after the failure above, which is the ignored cancellation.
 		joined = true
 	}
 	var next [1]byte

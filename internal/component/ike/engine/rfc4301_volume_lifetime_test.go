@@ -792,7 +792,10 @@ func TestSampleChildVolumeUsesMaxDirection(t *testing.T) {
 		}
 		close(sess.stopCh)
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil {
+				t.Errorf("maintainSA returned %v after the stop, want nil", err)
+			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("maintainSA did not stop")
 		}

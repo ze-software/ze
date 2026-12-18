@@ -165,7 +165,7 @@ func (d *webReloadDaemon) stop() {
 		return
 	}
 	_ = d.cmd.Process.Signal(syscall.SIGTERM)
-	<-d.done
+	<-d.done //nolint:errcheck // This stops the daemon; only its exit matters.
 }
 
 func runWebUserRemovedByReload(ctx context.Context) error {

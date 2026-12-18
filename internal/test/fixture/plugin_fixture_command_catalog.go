@@ -438,8 +438,11 @@ func catalogCheckAgreement(fromDaemon, fromClient map[string]any) error {
 func catalogHelp(ctx context.Context, cliEnv []string, name string) (map[string]any, error) {
 	command := `show command help "` + name + `" | json`
 	code, stdout, stderr, err := cli11(ctx, cliEnv, command)
-	if err != nil || code != 0 {
-		return nil, fmt.Errorf("%s exit=%d: %w %s%s", command, code, err, stdout, stderr)
+	if err != nil {
+		return nil, fmt.Errorf("ze cli for %s did not run: %w\n%s%s", command, err, stdout, stderr)
+	}
+	if code != 0 {
+		return nil, fmt.Errorf("%s exited %d, want 0\n%s%s", command, code, stdout, stderr)
 	}
 	var doc map[string]any
 	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
@@ -454,8 +457,11 @@ func catalogHelp(ctx context.Context, cliEnv []string, name string) (map[string]
 // own process links.
 func catalogPublished(ctx context.Context, filter string) (map[string]map[string]any, error) {
 	code, stdout, stderr, err := runCaptured(ctx, os.Environ(), "", "ze", "help", argCommand, filter, "|", renderJSON)
-	if err != nil || code != 0 {
-		return nil, fmt.Errorf("ze help command %q '|' json exit=%d: %w %s%s", filter, code, err, stdout, stderr)
+	if err != nil {
+		return nil, fmt.Errorf("ze help command %q '|' json did not run: %w\n%s%s", filter, err, stdout, stderr)
+	}
+	if code != 0 {
+		return nil, fmt.Errorf("ze help command %q '|' json exited %d, want 0\n%s%s", filter, code, stdout, stderr)
 	}
 	var list []map[string]any
 	if err := json.Unmarshal([]byte(stdout), &list); err != nil {

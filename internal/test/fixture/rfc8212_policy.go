@@ -36,7 +36,7 @@ func rfc8212PolicyDriver(mode string) Driver {
 		if mode == rfc8212DirectionImport {
 			state.forbidden[addrLoopbackSecond] = map[string]bool{prefix82First: true, "10.82.4.0/24": true, "2001:db8:82::/48": true}
 		}
-		if mode == "ibgp" {
+		if mode == rfc8212ModeIBGP {
 			// RFC 4271 Section 9.2: "When a BGP speaker receives an UPDATE message from an internal peer, the receiving BGP speaker SHALL NOT re-distribute the routing information contained in that UPDATE message to other internal peers (unless the speaker acts as a BGP Route Reflector [RFC2796])."
 			state.forbidden[addrLoopbackSecond] = map[string]bool{prefix82First: true}
 		}
@@ -54,7 +54,7 @@ func rfc8212PolicyDriver(mode string) Driver {
 			if mode == directionExport {
 				return rfc8212PolicyExport(ctx, plugin, state)
 			}
-			return rfc8212PolicyImport(ctx, plugin, state, mode == "ibgp")
+			return rfc8212PolicyImport(ctx, plugin, state, mode == rfc8212ModeIBGP)
 		})
 	}
 }

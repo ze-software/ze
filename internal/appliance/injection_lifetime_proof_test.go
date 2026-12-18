@@ -117,7 +117,7 @@ func TestInjectionConsumerCancellationJoinsDescendants(t *testing.T) {
 		}
 		cancel()
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck // Cleanup joins here; the assertion path checks the injection result.
 		case <-time.After(5 * time.Second):
 			t.Error("injection did not join after releasing its fixture descendant")
 		}

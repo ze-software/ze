@@ -76,7 +76,7 @@ func TestVPPManagedBootstrapBlocksServiceReady(t *testing.T) {
 	t.Cleanup(func() {
 		cancel()
 		select {
-		case <-result:
+		case <-result: //nolint:errcheck // Cleanup joins here after cancellation, which ends the activation.
 		case <-time.After(2 * time.Second):
 			t.Error("bootstrap activation did not join")
 		}
@@ -95,7 +95,7 @@ func TestVPPManagedBootstrapBlocksServiceReady(t *testing.T) {
 		t.Fatal("service-ready overtook held native completion")
 	}
 	select {
-	case <-startup:
+	case <-startup: //nolint:errcheck // Any receipt here is the failure.
 		t.Fatal("startup receipt overtook held native completion")
 	default:
 	}

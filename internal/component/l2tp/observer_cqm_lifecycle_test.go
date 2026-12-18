@@ -169,7 +169,7 @@ func TestObserverCopiedEchoAfterStopCannotChangeHistoryOrQuality(t *testing.T) {
 	t.Cleanup(func() {
 		release()
 		select {
-		case <-delivered:
+		case <-delivered: //nolint:errcheck // Cleanup joins here; the assertion path checks the emit result.
 		case <-time.After(5 * time.Second):
 			t.Error("copied Echo delivery did not finish after its gate was released")
 		}

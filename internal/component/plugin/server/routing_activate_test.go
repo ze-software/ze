@@ -1090,7 +1090,7 @@ func TestExternalPluginRoutingDistanceActivation(t *testing.T) {
 	}()
 	t.Cleanup(func() {
 		_ = extPluginSide.Close()
-		<-extDone
+		<-extDone //nolint:errcheck // The closed connection ends Run; a failed startup failed the stage assertion below.
 	})
 
 	s.runUnbarrieredStartupHandshake(ctx, extProc)

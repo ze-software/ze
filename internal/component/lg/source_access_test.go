@@ -84,7 +84,9 @@ func TestLGServer_SourceAccessBeforeTLSAndLiveSwap(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
-		<-errCh
+		if serveErr := <-errCh; serveErr != nil {
+			t.Errorf("looking-glass server ended with an error: %v", serveErr)
+		}
 	})
 
 	addr := srv.Address()

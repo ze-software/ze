@@ -56,20 +56,32 @@ func verifyRedsInFlightDriver(ctx context.Context, args []string) error {
 	}
 
 	out, code, err := run(repo, "verify", "reds", "file", "internal/mine/a.go")
-	if err != nil || code == 0 {
-		return fmt.Errorf("untouched path exit=%d: %w %s", code, err, out)
+	if err != nil {
+		return fmt.Errorf("verify reds about the untouched path did not run: %w\n%s", err, out)
+	}
+	if code == 0 {
+		return fmt.Errorf("verify reds about the untouched path exited 0 before the run ended\n%s", out)
 	}
 	if !strings.Contains(out, "undetermined") {
 		return fmt.Errorf("untouched path verdict is not undetermined: %s", out)
 	}
-	if !strings.Contains(out, "not reported yet") || !strings.Contains(out, "3 of ") {
-		return fmt.Errorf("the answer does not state the unreported remainder: %s", out)
+	if !strings.Contains(out, "not reported yet") {
+		return fmt.Errorf("the answer does not say that stages are not reported yet: %s", out)
+	}
+	if !strings.Contains(out, "3 of ") {
+		return fmt.Errorf("the answer does not count the 3 reported stages: %s", out)
 	}
 	fmt.Fprintln(os.Stdout, "reds-answers-before-the-run-ends") //nolint:errcheck // progress output
 
 	out, code, err = run(repo, "verify", "reds", "file", "internal/theirs/b.go")
-	if err != nil || code == 0 || !strings.Contains(out, "verdict: named") {
-		return fmt.Errorf("reddened path exit=%d: %w %s", code, err, out)
+	if err != nil {
+		return fmt.Errorf("verify reds about the reddened path did not run: %w\n%s", err, out)
+	}
+	if code == 0 {
+		return fmt.Errorf("verify reds about the reddened path exited 0\n%s", out)
+	}
+	if !strings.Contains(out, "verdict: named") {
+		return fmt.Errorf("the verdict for the reddened path is not named: %s", out)
 	}
 	if !strings.Contains(out, "go lint/run") {
 		return fmt.Errorf("the answer does not name the stage that reddened the file: %s", out)
@@ -77,8 +89,11 @@ func verifyRedsInFlightDriver(ctx context.Context, args []string) error {
 	fmt.Fprintln(os.Stdout, "reds-names-the-reddened-file") //nolint:errcheck // progress output
 
 	out, code, err = run(repo, "verify", "reds", "file", "internal/mine/a.go", "|", renderJSON)
-	if err != nil || code == 0 {
-		return fmt.Errorf("json rendering exit=%d: %w %s", code, err, out)
+	if err != nil {
+		return fmt.Errorf("verify reds rendered as json did not run: %w\n%s", err, out)
+	}
+	if code == 0 {
+		return fmt.Errorf("verify reds rendered as json exited 0 before the run ended\n%s", out)
 	}
 	for _, key := range []string{`"verdict"`, `"pending"`, `"reported"`, `"stages"`} {
 		if !strings.Contains(out, key) {
@@ -88,11 +103,17 @@ func verifyRedsInFlightDriver(ctx context.Context, args []string) error {
 	fmt.Fprintln(os.Stdout, "reds-renders-as-json") //nolint:errcheck // progress output
 
 	out, code, err = run(empty, "verify", "reds", "file", "internal/mine/a.go")
-	if err != nil || code == 0 {
-		return fmt.Errorf("no-run exit=%d: %w %s", code, err, out)
+	if err != nil {
+		return fmt.Errorf("verify reds in a checkout with no run did not start: %w\n%s", err, out)
 	}
-	if !strings.Contains(out, "no-run") || strings.Contains(out, "not-named") {
+	if code == 0 {
+		return fmt.Errorf("verify reds in a checkout with no run exited 0\n%s", out)
+	}
+	if !strings.Contains(out, "no-run") {
 		return fmt.Errorf("a checkout with no run did not say so: %s", out)
+	}
+	if strings.Contains(out, "not-named") {
+		return fmt.Errorf("a checkout with no run answered not-named, as if a run had cleared the file: %s", out)
 	}
 	fmt.Fprintln(os.Stdout, "reds-refuses-to-answer-with-no-run") //nolint:errcheck // progress output
 

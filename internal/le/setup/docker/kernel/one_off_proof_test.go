@@ -63,7 +63,7 @@ func TestInstallSecondSignalEndsWaitingEntry(t *testing.T) {
 					t.Error(err)
 				}
 				if !reaped {
-					<-waited
+					<-waited //nolint:errcheck // Join after the kill above, whose signal is the exit status it reports.
 				}
 				if err := <-readDone; err != nil {
 					t.Error(err)
@@ -92,7 +92,7 @@ func TestInstallSecondSignalEndsWaitingEntry(t *testing.T) {
 				if err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL); err != nil {
 					t.Error(err)
 				}
-				<-waited
+				<-waited //nolint:errcheck // Join after the kill above, whose signal is the exit status it reports.
 				reaped = true
 				t.Error("second interrupt was suppressed while the owned step ignored TERM")
 			}

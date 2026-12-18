@@ -49,9 +49,10 @@ func (backend *failingDeleteBackend) delRoute(string) (bool, error) {
 
 func flushIssues() []report.Issue {
 	var issues []report.Issue
-	for _, issue := range report.Errors(0) {
-		if issue.Code == reportCodeFIBFlushIncomplete && issue.Subject == "flush" {
-			issues = append(issues, issue)
+	retained := report.Errors(0)
+	for i := range retained {
+		if retained[i].Code == reportCodeFIBFlushIncomplete && retained[i].Subject == "flush" {
+			issues = append(issues, retained[i])
 		}
 	}
 	return issues

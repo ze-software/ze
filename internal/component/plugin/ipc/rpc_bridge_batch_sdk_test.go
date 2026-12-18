@@ -77,7 +77,7 @@ func TestPluginConnBridgeBatchCutover(t *testing.T) {
 			t.Errorf("close engine: %v", err)
 		}
 		select {
-		case <-runDone:
+		case <-runDone: //nolint:errcheck // The closed connections end Run; a failed startup failed the handshake below.
 		case <-time.After(5 * time.Second):
 			t.Error("SDK lifecycle did not stop")
 		}

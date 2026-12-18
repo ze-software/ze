@@ -470,7 +470,7 @@ func TestDiagnosticsSurviveHeldTxLock(t *testing.T) {
 	t.Cleanup(func() {
 		close(reactor.release)
 		select {
-		case <-reloadDone:
+		case <-reloadDone: //nolint:errcheck // Cleanup joins here; the test judges the handlers while the reload is held.
 		case <-time.After(5 * time.Second):
 			t.Errorf("blocked ReloadConfig did not unwind on cleanup")
 		}

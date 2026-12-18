@@ -346,12 +346,12 @@ func (d *lgSimulatedDaemon) stop() {
 		fmt.Fprintf(os.Stderr, "simulated network: signal ze: %v\n", err)
 	}
 	select {
-	case <-d.exit:
+	case <-d.exit: //nolint:errcheck // This stops the daemon; only its exit matters.
 	case <-time.After(lgSimulatedStopWait):
 		if err := d.command.Process.Kill(); err != nil {
 			fmt.Fprintf(os.Stderr, "simulated network: kill ze: %v\n", err)
 		}
-		<-d.exit
+		<-d.exit //nolint:errcheck // This stops the daemon; only its exit matters.
 	}
 }
 

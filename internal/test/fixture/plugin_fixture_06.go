@@ -241,7 +241,7 @@ func fixture06WaitEOR(ctx context.Context, p *sdk.Plugin, minimum float64) error
 	var lastErr error
 	if !Poll(ctx, 60, fixture06PollDelay, func() bool {
 		var rows []map[string]any
-		_, rows, lastErr = dispatchBGPPeerRows(ctx, p, "peer1")
+		rows, lastErr = dispatchBGPPeerRows(ctx, p, "peer1")
 		if lastErr != nil {
 			return false
 		}

@@ -203,7 +203,7 @@ system {
 		timer := time.NewTimer(timeout)
 		defer timer.Stop()
 		select {
-		case <-daemonDone:
+		case <-daemonDone: //nolint:errcheck // This waits for the stop; only the exit matters.
 			daemonExited = true
 			return true
 		case <-timer.C:
@@ -238,7 +238,7 @@ system {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-daemonDone:
+			case <-daemonDone: //nolint:errcheck // markDaemonExited reports the exit with the daemon's output.
 				return markDaemonExited()
 			default:
 			}
@@ -253,7 +253,7 @@ system {
 			case <-ctx.Done():
 				timer.Stop()
 				return ctx.Err()
-			case <-daemonDone:
+			case <-daemonDone: //nolint:errcheck // markDaemonExited reports the exit with the daemon's output.
 				timer.Stop()
 				return markDaemonExited()
 			case <-timer.C:

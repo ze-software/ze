@@ -621,7 +621,7 @@ func TestCanceledOwnerCloseDoesNotAcquireEmittingWorkerMutex(t *testing.T) {
 		request.pending.mu.Unlock()
 		heldRequest = false
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck // Join before failing; the held mutex is the failure.
 		case <-time.After(time.Second):
 			t.Error("close failed to return after releasing fixture gates")
 		}

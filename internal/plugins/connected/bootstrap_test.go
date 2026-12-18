@@ -102,7 +102,8 @@ func (h *bootstrapHost) answer(method string, body json.RawMessage) (any, error)
 		if err := json.Unmarshal(body, &in); err != nil {
 			return nil, err
 		}
-		for _, route := range in.Routes {
+		for i := range in.Routes {
+			route := &in.Routes[i]
 			if route.Protocol != connectedevents.Namespace {
 				return nil, fmt.Errorf("unexpected protocol %q", route.Protocol)
 			}

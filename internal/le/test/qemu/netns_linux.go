@@ -308,11 +308,11 @@ func runNetnsSuite(ctx context.Context, binaries netnsBinaries, suiteName string
 	case <-deadline.Done():
 		_ = syscall.Kill(-command.Process.Pid, syscall.SIGTERM)
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck // The deadline stopped this command; 124 is the answer.
 		case <-time.After(processGrace):
 			_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
 			select {
-			case <-done:
+			case <-done: //nolint:errcheck // The deadline stopped this command; 124 is the answer.
 			case <-time.After(processKillWait):
 			}
 		}

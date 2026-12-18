@@ -173,7 +173,7 @@ func startWebAdmissionProcess(t *testing.T, control, id, body, mode string, name
 	t.Cleanup(func() {
 		cancel()
 		if !p.joined {
-			<-p.done
+			<-p.done //nolint:errcheck // Cleanup joins here after cancellation, which ends the process.
 		}
 		if err := log.Close(); err != nil {
 			t.Error(err)

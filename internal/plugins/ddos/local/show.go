@@ -14,10 +14,16 @@ import (
 
 const cmdShowDdosLocal = "show ddos local"
 
+// Keys of the answer of `show ddos local`.
+const (
+	fieldActive  = "active"
+	fieldEnabled = "enabled"
+)
+
 func init() {
 	command.RegisterShape([]string{cmdShowDdosLocal}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdShowDdosLocal}, command.ColumnOrder{
-		"enabled", "active",
+		fieldEnabled, fieldActive,
 	})
 	command.RegisterAddressFields([]string{cmdShowDdosLocal})
 
@@ -34,11 +40,11 @@ func handleShowDdosLocal(_ *pluginserver.CommandContext, _ command.ValidatedArgs
 	if r == nil {
 		return &plugin.Response{
 			Status: plugin.StatusDone,
-			Data:   plugin.Map{"enabled": false, "active": false},
+			Data:   plugin.Map{fieldEnabled: false, fieldActive: false},
 		}, nil
 	}
 	active, target := r.status()
-	data := plugin.Map{"enabled": true, "active": active}
+	data := plugin.Map{fieldEnabled: true, fieldActive: active}
 	if active {
 		data["target"] = target
 	}

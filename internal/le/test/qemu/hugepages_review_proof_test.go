@@ -103,7 +103,7 @@ func hugepagesReviewInvocation(t *testing.T, phase string) (string, hugepagesRev
 	defer func() {
 		cancel()
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck // Cleanup waits for the exit; it judges no status.
 		case <-time.After(10 * time.Second):
 			t.Error("review verb fixture could not be joined")
 		}

@@ -1457,7 +1457,10 @@ func TestPluginAuthorizeCommandArgsIgnoresSyntheticPeerPrefix(t *testing.T) {
 		t.Fatal("StoreAuthorizer.AuthorizeCommandArgs allowed undeclared plugin command")
 	}
 
-	bound := auth.BindProfiles(nil).(aaa.CommandArgsAuthorizer)
+	bound, ok := auth.BindProfiles(nil).(aaa.CommandArgsAuthorizer)
+	if !ok {
+		t.Fatal("StoreAuthorizer.BindProfiles answered an authorizer that judges no command arguments")
+	}
 	if !bound.AuthorizeCommandArgs(pluginUser, "", "show rib bgp", []string{"summary"}, "10.0.0.1", false) {
 		t.Fatal("boundStoreAuthorizer.AuthorizeCommandArgs denied peer-scoped plugin command that matches its bus profile")
 	}

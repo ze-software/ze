@@ -166,8 +166,11 @@ func leDerivedArtifactLifecycleDriver(ctx context.Context, args []string) error 
 	fmt.Fprintln(os.Stdout, "read-materialized-the-artifact") //nolint:errcheck // progress output
 
 	found, code, err := rawCommand(ctx, repo, os.Environ(), "grep", "-n", "internal/core/thing", derivedArtifactRel)
-	if err != nil || code != 0 {
-		return fmt.Errorf("the grep the hook prepared for exit=%d: %w\n%s", code, err, found)
+	if err != nil {
+		return fmt.Errorf("the grep the hook prepared for did not run: %w\n%s", err, found)
+	}
+	if code != 0 {
+		return fmt.Errorf("the grep the hook prepared for exited %d, want 0\n%s", code, found)
 	}
 	after, err := os.ReadFile(artifact) //nolint:gosec // the path is the fixture's own scratch file
 	if err != nil {

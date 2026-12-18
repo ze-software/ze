@@ -269,12 +269,12 @@ func leJobAdmits(ctx context.Context) error {
 		holderFinished = true
 	case <-timer.C:
 		_ = holder.Process.Kill()
-		<-holderWait
+		<-holderWait //nolint:errcheck // The kill above ended it; the timeout is the error returned.
 		holderFinished = true
 		return fmt.Errorf("the holder did not finish within 60s: %s", holderStderr.String())
 	case <-ctx.Done():
 		_ = holder.Process.Kill()
-		<-holderWait
+		<-holderWait //nolint:errcheck // The kill above ended it; the canceled context is the error returned.
 		holderFinished = true
 		return ctx.Err()
 	}

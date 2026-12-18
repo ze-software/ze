@@ -365,7 +365,7 @@ func firewallLegacySeed(ctx context.Context, _ []string) error {
 		{argAdd, nftRule, nftFamilyInet, nftTableFlowspec, nftChainFlowspecForward, "ip", nftMatchDestination, prefixTestNet2, nftVerdictDrop},
 		{argAdd, nftTable, "ip", nftTableAnomalyShape},
 		{argAdd, nftChain, "ip", nftTableAnomalyShape, nftChainForward, nftForwardHookSpec},
-		{argAdd, nftRule, "ip", nftTableAnomalyShape, nftChainForward, "ip", nftMatchDestination, "203.0.113.0/24", nftVerdictDrop},
+		{argAdd, nftRule, "ip", nftTableAnomalyShape, nftChainForward, "ip", nftMatchDestination, prefixTestNet3, nftVerdictDrop},
 	}
 	for _, args := range commands {
 		if _, err := netfilterCommandOutput(ctx, "nft", args...); err != nil {
@@ -400,7 +400,7 @@ func firewallLegacySweep(ctx context.Context, _ []string) error {
 	if !strings.Contains(final, "table ip anomaly-shape {") {
 		return fmt.Errorf("ze deleted a table another tool owns, matching on the name alone")
 	}
-	if !strings.Contains(final, "203.0.113.0/24") {
+	if !strings.Contains(final, prefixTestNet3) {
 		return fmt.Errorf("ze deleted another tool's rule")
 	}
 	return nil
@@ -626,6 +626,8 @@ func firewallSetElementTimeout(ctx context.Context, _ []string) error {
 // verifyFirewallSetModelFlagRefusals proves the preserved kernel firewall.Set
 // model still refuses mutually incompatible flags and unflagged element forms.
 func verifyFirewallSetModelFlagRefusals() error {
+	// refusalFixMarker opens the part of a refusal that names its fix.
+	const refusalFixMarker = "fix:"
 	cases := []struct {
 		label string
 		set   firewall.Set
@@ -638,7 +640,7 @@ func verifyFirewallSetModelFlagRefusals() error {
 				Type:  firewall.SetTypeIPv4,
 				Flags: firewall.SetFlagConstant | firewall.SetFlagDynamic,
 			},
-			wants: []string{"flags-constant", "flags-dynamic", "fix:"},
+			wants: []string{"flags-constant", "flags-dynamic", refusalFixMarker},
 		},
 		{
 			label: "constant+timeout",
@@ -647,7 +649,7 @@ func verifyFirewallSetModelFlagRefusals() error {
 				Type:  firewall.SetTypeIPv4,
 				Flags: firewall.SetFlagConstant | firewall.SetFlagTimeout,
 			},
-			wants: []string{"flags-constant", "flags-timeout", "fix:"},
+			wants: []string{"flags-constant", "flags-timeout", refusalFixMarker},
 		},
 		{
 			label: "element-timeout-without-flags-timeout",
@@ -656,7 +658,7 @@ func verifyFirewallSetModelFlagRefusals() error {
 				Type:     firewall.SetTypeIPv4,
 				Elements: []firewall.SetElement{{Value: addrPeerOne, Timeout: 3600}},
 			},
-			wants: []string{addrPeerOne, "sets timeout 3600s without flags-timeout", "fix:"},
+			wants: []string{addrPeerOne, "sets timeout 3600s without flags-timeout", refusalFixMarker},
 		},
 		{
 			label: "cidr-without-flags-interval",
@@ -665,7 +667,7 @@ func verifyFirewallSetModelFlagRefusals() error {
 				Type:     firewall.SetTypeIPv4,
 				Elements: []firewall.SetElement{{Value: "192.0.2.0/24"}},
 			},
-			wants: []string{"192.0.2.0/24", "flags-interval", "fix:"},
+			wants: []string{"192.0.2.0/24", "flags-interval", refusalFixMarker},
 		},
 	}
 	for _, tc := range cases {

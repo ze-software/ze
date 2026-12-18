@@ -117,9 +117,10 @@ func prefixRefusalLines(t *testing.T, logs *bytes.Buffer) []map[string]any {
 // prefix-delegation doctor code, newest first.
 func prefixRefusalEvents() []report.Issue {
 	var events []report.Issue
-	for _, event := range report.Errors(0) {
-		if event.Code == codeL2TPPrefixNotDelegated {
-			events = append(events, event)
+	retained := report.Errors(0)
+	for i := range retained {
+		if retained[i].Code == codeL2TPPrefixNotDelegated {
+			events = append(events, retained[i])
 		}
 	}
 	return events

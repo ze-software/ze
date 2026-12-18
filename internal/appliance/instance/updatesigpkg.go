@@ -48,10 +48,7 @@ func resolveUpdatesigSource(repoRoot, srcInstance string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(srcBuildDir)
 	if err == nil {
 		dir := filepath.Dir(resolved)
-		for {
-			if isUnderTmp(dir, resolved) {
-				break
-			}
+		for !isUnderTmp(dir, resolved) {
 			candidate := filepath.Join(dir, "pkg", "updatesig")
 			if info, statErr := os.Stat(candidate); statErr == nil {
 				if info.IsDir() {

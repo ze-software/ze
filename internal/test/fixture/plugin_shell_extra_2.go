@@ -110,17 +110,17 @@ func pluginShellExtra2StopDaemon(daemon *pluginShellExtra2Daemon) {
 		return
 	}
 	select {
-	case <-daemon.done:
+	case <-daemon.done: //nolint:errcheck // This stops the daemon; only its exit matters.
 		_ = daemon.log.Close()
 		return
 	default:
 	}
 	_ = syscall.Kill(-daemon.command.Process.Pid, syscall.SIGTERM)
 	select {
-	case <-daemon.done:
+	case <-daemon.done: //nolint:errcheck // This stops the daemon; only its exit matters.
 	case <-time.After(3 * time.Second):
 		_ = syscall.Kill(-daemon.command.Process.Pid, syscall.SIGKILL)
-		<-daemon.done
+		<-daemon.done //nolint:errcheck // This stops the daemon; only its exit matters.
 	}
 	_ = daemon.log.Close()
 }
@@ -522,7 +522,7 @@ func pluginShellExtra2BootConfig(ctx context.Context, configPath, logPath string
 			return true
 		}
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck // An exit here fails the boot, whatever its status.
 			finished = true
 			return true
 		default:
@@ -536,10 +536,10 @@ func pluginShellExtra2BootConfig(ctx context.Context, configPath, logPath string
 		booted = booted && (strings.Contains(log, logZeRunning) || strings.Contains(log, "hub: started"))
 		_ = syscall.Kill(-command.Process.Pid, syscall.SIGTERM)
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck // This stops the daemon; only its exit matters.
 		case <-time.After(3 * time.Second):
 			_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-			<-done
+			<-done //nolint:errcheck // This stops the daemon; only its exit matters.
 		}
 	}
 	if err := logFile.Close(); err != nil {

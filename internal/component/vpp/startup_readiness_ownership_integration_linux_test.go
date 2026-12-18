@@ -163,7 +163,7 @@ func TestVPPStartupReceiptAndReadinessLifetimes(t *testing.T) {
 		events = append(events, event)
 		if event == vppevents.EventConnected {
 			select {
-			case <-receipt:
+			case <-receipt: //nolint:errcheck // Any receipt here is the failure.
 				t.Error("startup receipt preceded the connected event")
 			default:
 			}
@@ -189,7 +189,7 @@ func TestVPPStartupReceiptAndReadinessLifetimes(t *testing.T) {
 	}
 	manager.notifyStartup(errors.New("later failure"))
 	select {
-	case <-receipt:
+	case <-receipt: //nolint:errcheck // Any receipt here is the failure.
 		t.Fatal("startup receipt was sent twice")
 	default:
 	}

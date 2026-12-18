@@ -338,7 +338,7 @@ func TestVPPManagedBootstrapRunOnceFailureWaitsBeforeRetirement(t *testing.T) {
 		custody.Unlock()
 		joined := false
 		select {
-		case <-result:
+		case <-result: //nolint:errcheck // Cleanup joins here after cancellation, which ends runOnce.
 			joined = true
 		case <-time.After(3 * time.Second):
 			t.Error("original runOnce worker did not join")

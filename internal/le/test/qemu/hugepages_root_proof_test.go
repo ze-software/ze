@@ -83,7 +83,7 @@ func TestHugepagesVerbRootReachesEveryOwnedPhase(t *testing.T) {
 				for {
 					if !joined {
 						select {
-						case <-done:
+						case <-done: //nolint:errcheck // Cleanup waits for the exit; it judges no status.
 							joined = true
 						default:
 						}

@@ -33,9 +33,10 @@ func HealthProbeDown(codes ...string) func() (health.Status, string) {
 // answers as it always did.
 func probe(severity health.Status, codes []string) func() (health.Status, string) {
 	return func() (health.Status, string) {
-		for _, w := range Warnings() {
-			if slices.Contains(codes, w.Code) {
-				return severity, w.Message
+		warnings := Warnings()
+		for i := range warnings {
+			if slices.Contains(codes, warnings[i].Code) {
+				return severity, warnings[i].Message
 			}
 		}
 		if doubt, reason := evictionDoubt(codes); doubt {

@@ -86,7 +86,7 @@ func TestQEMURunRootStopsTheActualBuild(t *testing.T) {
 			defer func() {
 				cancel()
 				select {
-				case <-done:
+				case <-done: //nolint:errcheck // Cleanup waits for the exit; it judges no status.
 				case <-time.After(10 * time.Second):
 					t.Error("proof process group could not be joined")
 				}

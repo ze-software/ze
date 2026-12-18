@@ -103,8 +103,9 @@ func TestGrowLivePartitionWhileMounted(t *testing.T) {
 	}
 
 	disk.Grow(t, liveGrownBytes)
-	diskBytes := ext4fixture.SysfsNumber(t, filepath.Join("/sys", "class", "block", disk.Name(), "size")) * SectorBytes
-	sectorBytes := ext4fixture.SysfsNumber(t, filepath.Join("/sys", "class", "block", disk.Name(), "queue", "logical_block_size"))
+	const sysfsBlock = "/sys/class/block"
+	diskBytes := ext4fixture.SysfsNumber(t, filepath.Join(sysfsBlock, disk.Name(), "size")) * SectorBytes
+	sectorBytes := ext4fixture.SysfsNumber(t, filepath.Join(sysfsBlock, disk.Name(), "queue", "logical_block_size"))
 	if diskBytes != liveGrownBytes || sectorBytes != SectorBytes {
 		t.Fatalf("the kernel reads the grown disk as %d bytes in %d-byte sectors, want %d in %d", diskBytes, sectorBytes, liveGrownBytes, SectorBytes)
 	}

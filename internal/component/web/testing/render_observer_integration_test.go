@@ -79,7 +79,7 @@ func TestBrowserNativeObserverPrecedesPageScript(t *testing.T) {
 			}
 			if !joined {
 				cancel()
-				<-opened
+				<-opened //nolint:errcheck // Failure cleanup joins after cancellation; the assertion path checks the open result.
 			}
 		}()
 		go func() { opened <- browser.Open("/" + phase) }()

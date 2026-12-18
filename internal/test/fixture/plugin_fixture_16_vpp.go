@@ -121,19 +121,19 @@ func plugin16StopProcess(cmd *exec.Cmd, done <-chan error) {
 		return
 	}
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // This stops the process; only its exit matters.
 		return
 	default:
 	}
 	_ = cmd.Process.Signal(syscall.SIGTERM)
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // This stops the process; only its exit matters.
 		return
 	case <-time.After(15 * time.Second):
 	}
 	_ = cmd.Process.Kill()
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // This stops the process; only its exit matters.
 	case <-time.After(15 * time.Second):
 		fmt.Fprintf(os.Stderr, "driver: pid %d outlived SIGKILL\n", cmd.Process.Pid)
 	}

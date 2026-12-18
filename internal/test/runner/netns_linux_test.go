@@ -6,6 +6,7 @@
 package runner
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"net/netip"
@@ -225,7 +226,9 @@ func TestNetnsDialContextReachesTheTestNamespace(t *testing.T) {
 	go func() { served <- server.Serve(listener) }() //nolint:gocritic // one server for the test's lifetime
 	t.Cleanup(func() {
 		_ = server.Close() //nolint:errcheck // test teardown
-		<-served
+		if serveErr := <-served; !errors.Is(serveErr, http.ErrServerClosed) {
+			t.Errorf("the server inside the namespace ended with %v, want %v", serveErr, http.ErrServerClosed)
+		}
 	})
 	url := "http://" + listener.Addr().String() + "/"
 

@@ -231,13 +231,13 @@ func uiUpdateDelayStop(daemon *exec.Cmd) error {
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // This stops the daemon; only its exit matters.
 		return nil
 	case <-timer.C:
 	}
 	if err := daemon.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return fmt.Errorf("kill daemon: %w", err)
 	}
-	<-done
+	<-done //nolint:errcheck // This stops the daemon; only its exit matters.
 	return nil
 }

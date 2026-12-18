@@ -84,7 +84,7 @@ func TestRenderedRecordsCarryEnvelopeScalars(t *testing.T) {
 	} {
 		for _, count := range []int{3, rpc.AnswerBufferThreshold + 44} {
 			t.Run(chain+", "+textbuf.StringInt(int64(count))+" rows", func(t *testing.T) {
-				document := strings.TrimSuffix(collapseForTest(t, recordEnvelope, count), "}") +
+				document := strings.TrimSuffix(collapseForTest(t, count), "}") +
 					`,"` + recordCounter + `":` + textbuf.StringInt(int64(count)) + `,"` + unknownCounter + `":null}`
 				_, format, problem := ProcessPipesDefaultFormatChecked(chain, "")
 				require.Empty(t, problem)
@@ -167,7 +167,7 @@ func TestRenderedRecordsRefuseAScalarUnderTheRowsKey(t *testing.T) {
 // envelope counters beside the rows.
 func countedDocument(t *testing.T, count int) string {
 	t.Helper()
-	return strings.TrimSuffix(collapseForTest(t, recordEnvelope, count), "}") +
+	return strings.TrimSuffix(collapseForTest(t, count), "}") +
 		`,"` + recordCounter + `":` + textbuf.StringInt(int64(count)) + `,"` + unknownCounter + `":null}`
 }
 
@@ -385,7 +385,7 @@ func TestNDJSONOneShapeAtEverySize(t *testing.T) {
 
 		t.Run("single-list envelope/"+label, func(t *testing.T) {
 			recBody, _, _ := renderRecordsForTest(t, ndjsonChain, count)
-			docBody := renderedDocument(t, ndjsonChain, recordEnvelope, count)
+			docBody := renderedDocument(t, ndjsonChain, count)
 
 			assert.Equal(t, docBody, recBody, "records and document paths must match")
 			assert.Len(t, splitNonEmptyLines(recBody), count, pathRecords)
@@ -601,7 +601,7 @@ func TestNDJSONOneShapeAtEverySize(t *testing.T) {
 			if count > rpc.AnswerBufferThreshold {
 				assert.Equal(t, rpc.AnswerTypeMap, answer.Type)
 			}
-			doc := strings.TrimSuffix(collapseForTest(t, recordEnvelope, count), "}") +
+			doc := strings.TrimSuffix(collapseForTest(t, count), "}") +
 				`,"z-count":` + textbuf.StringInt(int64(count)) + `,"a-note":"` + rawNote + `"}`
 			_, format, problem := ProcessPipesDefaultFormatChecked(ndjsonChain, "")
 			require.Empty(t, problem)

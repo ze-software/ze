@@ -622,8 +622,9 @@ func TestNetlinkIntegration_RemoveRichRouteWithMetric(t *testing.T) {
 // syncFailuresFor counts the fib-sync-failure errors raised for prefix.
 func syncFailuresFor(prefix string) int {
 	n := 0
-	for _, e := range report.Errors(0) {
-		if e.Code == reportCodeFIBSyncFailure && e.Subject == prefix {
+	retained := report.Errors(0)
+	for i := range retained {
+		if retained[i].Code == reportCodeFIBSyncFailure && retained[i].Subject == prefix {
 			n++
 		}
 	}

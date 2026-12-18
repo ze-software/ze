@@ -132,7 +132,7 @@ func TestKernelSessionRouteACKRetirementKeepsOriginalOwner(t *testing.T) {
 				release()
 				if !joined {
 					select {
-					case <-done:
+					case <-done: //nolint:errcheck // Cleanup joins here; the assertion path checks the route result.
 					case <-time.After(3 * time.Second):
 						t.Error("released route worker did not join")
 					}
@@ -140,7 +140,7 @@ func TestKernelSessionRouteACKRetirementKeepsOriginalOwner(t *testing.T) {
 				if closeStarted {
 					if !closeJoined {
 						select {
-						case <-closed:
+						case <-closed: //nolint:errcheck // Cleanup joins here; the assertion path checks the Close result.
 						case <-time.After(3 * time.Second):
 							t.Error("released Close worker did not join")
 						}

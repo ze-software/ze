@@ -78,8 +78,11 @@ func plugin15RPKIPipeSummary(ctx context.Context, _ []string) error {
 		return err
 	}
 	code, passwordHash, passwordErr, err := plugin15RunCommand(ctx, os.Environ(), "secret\n", "passwd")
-	if err != nil || code != 0 {
-		return fmt.Errorf("ze passwd: exit=%d error=%w stderr=%s", code, err, passwordErr)
+	if err != nil {
+		return fmt.Errorf("ze passwd did not run: %w\n%s", err, passwordErr)
+	}
+	if code != 0 {
+		return fmt.Errorf("ze passwd exited %d, want 0\n%s", code, passwordErr)
 	}
 	var configBuf textbuf.Buffer
 	configBuf.Str("bus {\n    endpoint rpki {\n        internal bgp-rpki\n    }\n    endpoint adj-rib-in {\n        internal bgp-adj-rib-in\n    }\n}\n\nbgp {\n    router-id 203.0.113.253;\n    session { asn { local 65000; } }\n    rpki {\n        cache-server 127.0.0.1 {\n            trusted-network true\n            port ").
@@ -118,10 +121,10 @@ func plugin15RPKIPipeSummary(ctx context.Context, _ []string) error {
 		}
 		_ = daemon.Process.Signal(syscall.SIGTERM)
 		select {
-		case <-waitCh:
+		case <-waitCh: //nolint:errcheck // This stops the daemon; only its exit matters.
 		case <-time.After(5 * time.Second):
 			_ = daemon.Process.Kill()
-			<-waitCh
+			<-waitCh //nolint:errcheck // This stops the daemon; only its exit matters.
 		}
 	}()
 
@@ -442,10 +445,10 @@ environment {
 		}
 		_ = daemon.Process.Signal(syscall.SIGTERM)
 		select {
-		case <-waitCh:
+		case <-waitCh: //nolint:errcheck // This stops the daemon; only its exit matters.
 		case <-time.After(5 * time.Second):
 			_ = daemon.Process.Kill()
-			<-waitCh
+			<-waitCh //nolint:errcheck // This stops the daemon; only its exit matters.
 		}
 	}()
 	readLog := func() string {

@@ -128,7 +128,7 @@ func addressGroupSourceCompletion(ctx context.Context, args []string) error {
 	}) {
 		return errors.New("SIGHUP reload for stage 2 completion never completed")
 	}
-	if outcome != "applied" {
+	if outcome != reloadOutcomeApplied {
 		return errors.New("stage 2 SIGHUP reload did not apply, outcome=" + outcome)
 	}
 

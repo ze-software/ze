@@ -142,7 +142,7 @@ func bootStrippedConfig(ctx context.Context, binary, path string) (strippedOptio
 
 	exited := Poll(ctx, strippedOptionalProviderBootPolls, strippedOptionalProviderPollDelay, func() bool {
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck // This polls for the exit; the caller judges the boot's output.
 			return true
 		default:
 			return false
@@ -179,10 +179,10 @@ func stopStrippedOptionalProviderBoot(command *exec.Cmd, done <-chan error) {
 		_ = command.Process.Kill() //nolint:errcheck // best effort after a failed SIGTERM; the wait below bounds it
 	}
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // This stops the daemon; only its exit matters.
 	case <-time.After(3 * time.Second):
 		_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL) //nolint:errcheck // the process may already be gone
-		<-done
+		<-done                                                  //nolint:errcheck // This stops the daemon; only its exit matters.
 	}
 }
 
@@ -438,7 +438,7 @@ func reloadStrippedFlowSpecEnforce(ctx context.Context) error {
 		return err
 	}
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // Any exit here is the failure.
 		return fmt.Errorf("%s exited after refusing the reload:\n%s", strippedFlowBinary, daemon.String())
 	default:
 	}

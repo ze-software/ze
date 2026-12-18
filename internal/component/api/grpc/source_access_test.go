@@ -63,7 +63,9 @@ func TestGRPCServer_SourceAccessEnforcedAndSwappedLive(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		srv.Stop()
-		<-errCh
+		if serveErr := <-errCh; serveErr != nil {
+			t.Errorf("gRPC server ended with an error: %v", serveErr)
+		}
 	})
 
 	addr := srv.Address()

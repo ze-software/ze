@@ -75,7 +75,7 @@ func TestNotificationFileStoreRejectsFIFOWithoutWaitingForWriter(t *testing.T) {
 			t.Errorf("could not release the owned FIFO reader during cleanup: %v", err)
 			return
 		}
-		<-done
+		<-done //nolint:errcheck // Failure cleanup joins after cancellation; the assertion path checks the delivery result.
 		if err := release.Close(); err != nil {
 			t.Error(err)
 		}

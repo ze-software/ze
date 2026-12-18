@@ -163,7 +163,7 @@ func (h *issuingHub) wroteToken(t *testing.T, timeout time.Duration) (string, bo
 	select {
 	case line := <-h.firstLine:
 		return line, true
-	case <-h.handshakeNG:
+	case <-h.handshakeNG: //nolint:errcheck // The refused handshake is the answer: the client sent no auth frame.
 		return "", false
 	case <-time.After(timeout):
 		return "", false

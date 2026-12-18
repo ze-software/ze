@@ -34,8 +34,11 @@ const (
 	cmdShowFastReroute = "show rsvp-te fast-reroute"
 
 	// Columns several of the tables commandDecls declares share.
-	fieldBandwidth = "bandwidth"
-	fieldLSPID     = "lsp-id"
+	fieldBandwidth      = "bandwidth"
+	fieldLSPID          = "lsp-id"
+	fieldState          = "state"
+	fieldTunnelEndpoint = "tunnel-endpoint"
+	fieldTunnelID       = "tunnel-id"
 )
 
 // The answer shape, column order and address fields of each command these

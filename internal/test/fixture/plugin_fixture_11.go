@@ -817,7 +817,7 @@ func eofNoSpin(ctx context.Context, _ []string) error {
 		return err
 	}
 	select {
-	case <-runResult:
+	case <-runResult: //nolint:errcheck // Run's return is the assertion; the closed transport is what ends it.
 		fmt.Fprintln(os.Stderr, "OK: read_line set _shutdown on EOF")
 		return nil
 	case <-time.After(time.Second):

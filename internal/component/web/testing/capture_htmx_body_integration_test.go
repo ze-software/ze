@@ -119,7 +119,7 @@ document.addEventListener('htmx:finally:request',function(event){
 		}
 		cancel()
 		if started && !joined {
-			<-result
+			<-result //nolint:errcheck // Failure cleanup joins after cancellation; the assertion path checks the capture result.
 		}
 		if err := browser.Close(); err != nil {
 			t.Errorf("close native HTMX capture browser: %v", err)

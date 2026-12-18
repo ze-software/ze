@@ -161,7 +161,7 @@ func TestLintRegisteredQueueStopsOnInterrupt(t *testing.T) {
 			if err := cmd.Process.Kill(); err != nil {
 				t.Logf("stop owned native lint helper: %v", err)
 			}
-			<-done
+			<-done //nolint:errcheck // Join after the kill above, whose signal is the exit status it reports.
 		}
 	})
 	select {

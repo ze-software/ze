@@ -158,7 +158,7 @@ func proveQEMUDescendant(t *testing.T) {
 		}
 		cancel()
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck // Cleanup waits for the exit; it judges no status.
 		case <-time.After(15 * time.Second):
 			t.Error("fixture verb could not be joined during cleanup")
 		}

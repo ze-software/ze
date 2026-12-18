@@ -215,8 +215,11 @@ func startFixtureDaemon(ctx context.Context, args []string, config string) (*fix
 		return nil, nil, err
 	}
 	code, hash, passwordErr, err := runCaptured(ctx, os.Environ(), "secret\n", "ze", "passwd")
-	if err != nil || code != 0 {
-		return nil, nil, fmt.Errorf("ze passwd exit=%d: %w %s", code, err, passwordErr)
+	if err != nil {
+		return nil, nil, fmt.Errorf("ze passwd did not run: %w\n%s", err, passwordErr)
+	}
+	if code != 0 {
+		return nil, nil, fmt.Errorf("ze passwd exited %d, want 0\n%s", code, passwordErr)
 	}
 	config = strings.ReplaceAll(config, "$PASSWORD_HASH", strings.TrimSpace(hash))
 	workdir, err := os.MkdirTemp("", "ze-plugin-alias-")
@@ -648,12 +651,21 @@ func runNamespacedAlias(ctx context.Context, cli func(string) (string, error), r
 		return errors.New("plugin parent command never answered")
 	}
 	leaf, err := cli("show nsalias counters rows | json")
-	if err != nil || !strings.Contains(leaf, "192.0.2.101") {
-		return fmt.Errorf("leaf command answers no rows: %q: %w", leaf, err)
+	if err != nil {
+		return fmt.Errorf("show nsalias counters rows did not answer: %q: %w", leaf, err)
+	}
+	if !strings.Contains(leaf, "192.0.2.101") {
+		return fmt.Errorf("leaf command answers no rows: %q", leaf)
 	}
 	only, err := cli("show nsalias counters | totals | json")
-	if err != nil || !strings.Contains(only, "vrp-count") || strings.Contains(only, "192.0.2.101") {
-		return fmt.Errorf("bad parent totals: %q: %w", only, err)
+	if err != nil {
+		return fmt.Errorf("show nsalias counters | totals did not answer: %q: %w", only, err)
+	}
+	if !strings.Contains(only, "vrp-count") {
+		return fmt.Errorf("the totals view answers no vrp-count: %q", only)
+	}
+	if strings.Contains(only, "192.0.2.101") {
+		return fmt.Errorf("the totals view answers the rows it replaces: %q", only)
 	}
 	for _, command := range []string{"show nsalias counters rows | totals | json", "system command list | totals | json"} {
 		_, out, stderr, _ := run(command)

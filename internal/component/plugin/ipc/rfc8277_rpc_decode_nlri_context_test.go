@@ -59,7 +59,7 @@ func TestRPCDecodeNLRIRealSDKConsumers(t *testing.T) {
 	t.Cleanup(func() {
 		cancel()
 		select {
-		case <-serveDone:
+		case <-serveDone: //nolint:errcheck // Cleanup joins here; a worker that ended earlier failed the decode it owed.
 		case <-time.After(5 * time.Second):
 			t.Error("decoder request worker did not stop")
 		}
@@ -164,7 +164,7 @@ func startDecodeNLRITransport(t *testing.T, ctx context.Context) (*ipc.PluginCon
 			t.Errorf("close engine: %v", err)
 		}
 		select {
-		case <-runDone:
+		case <-runDone: //nolint:errcheck // The closed connections end Run; a failed startup failed the handshake below.
 		case <-time.After(5 * time.Second):
 			t.Error("SDK lifecycle did not stop")
 		}

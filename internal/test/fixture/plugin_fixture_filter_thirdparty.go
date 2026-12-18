@@ -95,7 +95,7 @@ func ribReceivedText(ctx context.Context, p *sdk.Plugin) (string, error) {
 // everyPeerSentEndOfRIB answers whether want peers are listed and each has
 // received an End-of-RIB. A command that does not answer is not yet ready.
 func everyPeerSentEndOfRIB(ctx context.Context, p *sdk.Plugin, want int) bool {
-	_, rows, err := dispatchBGPPeerRows(ctx, p, "")
+	rows, err := dispatchBGPPeerRows(ctx, p, "")
 	// refuse-by-default: guards Poll -- every caller is a Poll predicate: an answer that cannot be read is not yet ready, and the caller's poll refuses when no attempt is
 	if err != nil {
 		return false

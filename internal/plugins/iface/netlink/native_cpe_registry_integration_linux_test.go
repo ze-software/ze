@@ -166,7 +166,7 @@ func TestNativeCPERegistryReadmitsOnlyAfterOriginalPhysicalCleanup(t *testing.T)
 		h.releaseCleanup()
 		if !joined {
 			select {
-			case <-reloadDone:
+			case <-reloadDone: //nolint:errcheck // Cleanup joins here after a failure; the assertion path reads the reload result.
 			case <-h.ctx.Done():
 				t.Error("native reload worker did not join")
 			}

@@ -155,7 +155,7 @@ func (d *bfdDaemon02) abandon02() error {
 		return err
 	}
 	select {
-	case <-d.done:
+	case <-d.done: //nolint:errcheck // This stops the daemon; only its exit matters.
 	case <-time.After(2 * time.Second):
 	}
 	return nil
@@ -307,7 +307,7 @@ bfd {
 	deadline := time.Now().Add(8 * time.Second)
 	for !strings.Contains(stderr.String(), bfdSimplePasswordTooLong02) && time.Now().Before(deadline) {
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck // The refusal on stderr is the verdict; only the exit matters here.
 			deadline = time.Now()
 		case <-ctx.Done():
 			_ = cmd.Process.Kill()
@@ -318,11 +318,11 @@ bfd {
 	if cmd.ProcessState == nil || !cmd.ProcessState.Exited() {
 		_ = cmd.Process.Signal(syscall.SIGTERM)
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck // The refusal on stderr is the verdict; only the exit matters here.
 		case <-time.After(3 * time.Second):
 			_ = cmd.Process.Kill()
 			select {
-			case <-done:
+			case <-done: //nolint:errcheck // The refusal on stderr is the verdict; only the exit matters here.
 			case <-time.After(2 * time.Second):
 			}
 		}

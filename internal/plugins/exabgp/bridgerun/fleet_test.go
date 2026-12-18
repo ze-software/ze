@@ -188,7 +188,7 @@ func TestFleetFansEventsToEveryScript(t *testing.T) {
 	if got != want {
 		t.Errorf("the two scripts received different events:\nfirst  = %q\nsecond = %q", got, want)
 	}
-	if len(got) == 0 {
+	if got == "" {
 		t.Errorf("no event reached either script")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
@@ -58,7 +59,6 @@ func prepareRestoreIRRInputs(read func(string) ([]byte, error), values []storage
 	if len(pointers) == 0 {
 		return nil, errors.New("restored IRR inputs have no active pointer")
 	}
-	result := append(datasets, storage.RestoreNativeValue{Key: key, Data: binary.BigEndian.AppendUint32(nil, generation)})
-	result = append(result, pointers...)
-	return append(result, bindings...), nil
+	counter := storage.RestoreNativeValue{Key: key, Data: binary.BigEndian.AppendUint32(nil, generation)}
+	return slices.Concat(datasets, []storage.RestoreNativeValue{counter}, pointers, bindings), nil
 }

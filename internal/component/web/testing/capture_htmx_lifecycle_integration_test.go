@@ -208,7 +208,7 @@ html,body{margin:0;width:100%;height:100%;background:red}
 		fixture.release()
 		cancel()
 		if fixture.result != nil && !fixture.joined {
-			<-fixture.result
+			<-fixture.result //nolint:errcheck // Failure cleanup joins after cancellation; the assertion path checks the capture result.
 		}
 		if err := fixture.browser.Close(); err != nil {
 			t.Errorf("close owned lifecycle browser: %v", err)

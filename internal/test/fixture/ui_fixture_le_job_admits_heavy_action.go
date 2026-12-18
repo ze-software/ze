@@ -579,7 +579,7 @@ func (l *leHeavyLine) stop() {
 		_ = reader.Close() //nolint:errcheck // fixture cleanup
 	}
 	_ = l.command.Process.Kill() //nolint:errcheck // fixture cleanup of a process that may already have ended
-	<-l.done
+	<-l.done                     //nolint:errcheck // The kill above ended it; only its exit matters.
 	l.reaped = true
 }
 

@@ -150,7 +150,10 @@ func TestVPPSessionCloseOwnsSocketAndTeardown(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {
-	case <-readDone:
+	case err := <-readDone:
+		if err == nil {
+			t.Fatal("a read on the closed control socket returned no error")
+		}
 	case <-time.After(time.Second):
 		t.Fatal("close did not wake reader")
 	}

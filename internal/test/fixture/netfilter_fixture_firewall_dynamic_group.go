@@ -434,8 +434,7 @@ func sendDynUDPProbe(ctx context.Context, listener net.PacketConn, srcIP, dstHos
 	if err == nil {
 		return true, nil
 	}
-	var netErr net.Error
-	if errors.As(err, &netErr) {
+	if netErr, ok := errors.AsType[net.Error](err); ok {
 		if netErr.Timeout() {
 			return false, nil
 		}

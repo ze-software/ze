@@ -192,7 +192,7 @@ func nativePartialTransactionTest(t *testing.T, cancelEarly bool) {
 			return
 		} // No worker was admitted before an earlier fixture failure.
 		select {
-		case <-answer:
+		case <-answer: //nolint:errcheck // Cleanup waits for the caller to return; it judges no result.
 		case <-time.After(nativeVLANTransactionTestGuard):
 			t.Error("original native caller did not join")
 			return
@@ -405,7 +405,7 @@ func TestNativeAccessLateCreateKeepsOriginalOutcomeAndForwardingSurvivor(t *test
 			resume()
 			if createAnswer != nil {
 				select {
-				case <-createAnswer:
+				case <-createAnswer: //nolint:errcheck // Cleanup waits for the caller to return; it judges no result.
 				case <-time.After(nativeVLANTransactionTestGuard):
 					t.Error("bounded original creator caller did not join")
 				}
@@ -643,7 +643,7 @@ func TestNativeAccessLateRollbackPreservesForeignChild(t *testing.T) {
 			resume()
 			if answer != nil {
 				select {
-				case <-answer:
+				case <-answer: //nolint:errcheck // Cleanup waits for the caller to return; it judges no result.
 				case <-time.After(nativeVLANTransactionTestGuard):
 					t.Error("original creator caller did not join")
 				}
@@ -768,7 +768,7 @@ func TestNativeAccessLateEchoAllowsOnlyOriginalAbsenceRetirement(t *testing.T) {
 			resume()
 			if answer != nil {
 				select {
-				case <-answer:
+				case <-answer: //nolint:errcheck // Cleanup waits for the caller to return; it judges no result.
 				case <-time.After(nativeVLANTransactionTestGuard):
 					t.Error("original caller did not join")
 				}

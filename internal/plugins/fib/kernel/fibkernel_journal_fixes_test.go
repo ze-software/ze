@@ -20,8 +20,9 @@ import (
 )
 
 func hasSyncFailureWarning(prefix string) bool {
-	for _, w := range report.Warnings() {
-		if w.Code == reportCodeFIBSyncFailure && w.Subject == prefix {
+	warnings := report.Warnings()
+	for i := range warnings {
+		if warnings[i].Code == reportCodeFIBSyncFailure && warnings[i].Subject == prefix {
 			return true
 		}
 	}
@@ -30,8 +31,9 @@ func hasSyncFailureWarning(prefix string) bool {
 
 func countSyncFailureErrors(prefix string) int {
 	n := 0
-	for _, e := range report.Errors(0) {
-		if e.Code == reportCodeFIBSyncFailure && e.Subject == prefix {
+	retained := report.Errors(0)
+	for i := range retained {
+		if retained[i].Code == reportCodeFIBSyncFailure && retained[i].Subject == prefix {
 			n++
 		}
 	}

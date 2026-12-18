@@ -14,7 +14,9 @@ import (
 )
 
 func pluginSystemProfileSummary(ctx context.Context, p *sdk.Plugin) error {
-	types := []string{"heap", "mutex", "block"}
+	// The profile types that answer a sampling rate.
+	const profileMutex, profileBlock = "mutex", "block"
+	types := []string{"heap", profileMutex, profileBlock}
 	var tb textbuf.Buffer
 	for _, profileType := range types {
 		cmd := tb.Reset().Str("show system profile type ").Str(profileType).Str(" | summary").String()
@@ -36,7 +38,7 @@ func pluginSystemProfileSummary(ctx context.Context, p *sdk.Plugin) error {
 		if _, ok := data["truncated"].(bool); !ok {
 			return fmt.Errorf("%s: truncated is %T, want bool", label, data["truncated"])
 		}
-		if profileType == "mutex" || profileType == "block" {
+		if profileType == profileMutex || profileType == profileBlock {
 			num, ok := data["sampling-rate"].(json.Number)
 			if !ok {
 				return fmt.Errorf("%s: sampling-rate is %T, want json.Number", label, data["sampling-rate"])

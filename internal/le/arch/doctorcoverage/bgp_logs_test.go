@@ -114,7 +114,7 @@ func checkBGPRequestedOutput(t *testing.T, root string) {
 		"status dump":             true,
 	}
 	for _, path := range []string{"filter_format.go", "reactor.go"} {
-		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(root, "internal/component/bgp/reactor", path), nil, parser.SkipObjectResolution)
+		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(root, "internal", "component", "bgp", "reactor", path), nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -70,7 +70,7 @@ func TestQEMURunRootCancelsActualAdmission(t *testing.T) {
 	defer func() {
 		cancel()
 		select {
-		case <-done:
+		case <-done: //nolint:errcheck // Cleanup waits for the exit; it judges no status.
 		case <-time.After(10 * time.Second):
 			t.Error("queued verb could not be joined")
 		}

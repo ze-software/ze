@@ -130,7 +130,7 @@ func clearOutSentScenarioOutcome(t *testing.T, mode string, held, cancelHeld boo
 		defer stop()
 		if completed != nil && !joined {
 			select {
-			case <-completed:
+			case <-completed: //nolint:errcheck // Failure cleanup joins after cancellation; the assertion path checks the command result.
 			case <-join.Done():
 				t.Error("clear-out command did not join")
 			}

@@ -506,7 +506,7 @@ func TestJointSubnetFRRCancellationDuringFlush(t *testing.T) {
 	defer func() {
 		if !joined {
 			release.Close() //nolint:errcheck // Unblock the child before joining a failed test's flush.
-			<-flushed
+			<-flushed       //nolint:errcheck // Failure cleanup joins here; the assertion path reads the flush result.
 		}
 	}()
 	if _, err := io.ReadFull(observe, acknowledgment[:]); err != nil {

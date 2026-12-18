@@ -181,7 +181,7 @@ func failurePolicyDisagreeDriver(ctx context.Context, args []string) error {
 		ReportFailure(readyErr)
 		time.Sleep(failurePolicyStopGrace)
 		return readyErr
-	case <-ended:
+	case <-ended: //nolint:errcheck // The refusal ends the transport, which is the pass; the daemon's stderr states it.
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()

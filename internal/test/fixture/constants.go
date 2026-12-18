@@ -119,6 +119,7 @@ const (
 	addrTestNet3Nine           = "203.0.113.9"
 	configPathRouterID         = "bgp.router-id"
 	deviceBestFixture          = "best-fixture0" // The interface the next-hop covers of the best-path scenarios name.
+	distanceKeyIBGP            = "ibgp"          // The rib distance a routing participant declares to apply at the iBGP distance.
 	hostnamePyPeer             = "py-peer"
 	metricPeerStateTransitions = "ze_peer_state_transitions_total"
 	metricPoolUsedRatio        = "ze_bgp_pool_used_ratio"
@@ -127,6 +128,7 @@ const (
 	portL2TP                   = "1701"
 	prefixTestNet1             = "192.0.2.0/24" // RFC 5737 TEST-NET-1.
 	prefixTestNet2             = "198.51.100.0/24"
+	prefixTestNet3             = "203.0.113.0/24" // RFC 5737 TEST-NET-3.
 	prefixTenNinetyNine        = "10.99.0.0/24"
 	prefixTenOne               = "10.1.0.0/24"
 	prefixTenTwenty            = "10.20.0.0/24"

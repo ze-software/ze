@@ -184,11 +184,11 @@ func runZePatterns07(ctx context.Context, config string, env, required []string)
 		select {
 		case <-ctx.Done():
 			_ = cmd.Process.Kill()
-			<-exited
+			<-exited //nolint:errcheck // The canceled context is the error returned.
 			return ctx.Err()
 		case <-deadline.C:
 			_ = cmd.Process.Signal(syscall.SIGTERM)
-			<-exited
+			<-exited //nolint:errcheck // The missing patterns are the error returned.
 			return fmt.Errorf("missing required lifecycle patterns: %v", missing07(required, seen))
 		case err := <-exited:
 			return fmt.Errorf("ze exited before required lifecycle patterns %v: %w", missing07(required, seen), err)
@@ -199,10 +199,10 @@ func runZePatterns07(ctx context.Context, config string, env, required []string)
 
 	_ = cmd.Process.Signal(syscall.SIGTERM)
 	select {
-	case <-exited:
+	case <-exited: //nolint:errcheck // This stops the daemon; only its exit matters.
 	case <-time.After(3 * time.Second):
 		_ = cmd.Process.Kill()
-		<-exited
+		<-exited //nolint:errcheck // This stops the daemon; only its exit matters.
 	}
 	return <-scanErr
 }

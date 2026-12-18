@@ -13,12 +13,18 @@ import (
 
 const cmdShowAnomalyShape = "show anomaly shape"
 
+// Keys of the answer of `show anomaly shape`.
+const (
+	fieldArmed   = "armed"
+	fieldEnabled = "enabled"
+)
+
 func init() {
 	command.RegisterShape([]string{cmdShowAnomalyShape}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdShowAnomalyShape}, command.ColumnOrder{
-		"enabled", "armed",
+		fieldEnabled, fieldArmed,
 	})
-	command.RegisterAddressFields([]string{cmdShowAnomalyShape}, "armed")
+	command.RegisterAddressFields([]string{cmdShowAnomalyShape}, fieldArmed)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -33,19 +39,19 @@ func handleShowAnomalyShape(_ *pluginserver.CommandContext, _ command.ValidatedA
 	if r == nil {
 		return &plugin.Response{
 			Status: plugin.StatusDone,
-			Data:   plugin.Map{"enabled": false, "armed": []string{}},
+			Data:   plugin.Map{fieldEnabled: false, fieldArmed: []string{}},
 		}, nil
 	}
 	st := r.statusSnapshot()
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			"enabled":     true,
+			fieldEnabled:  true,
 			"mode":        st.Mode,
 			"action":      st.Action,
 			"kill-switch": st.Killed,
 			"armed-count": len(st.ArmedList),
-			"armed":       st.ArmedList,
+			fieldArmed:    st.ArmedList,
 		},
 	}, nil
 }

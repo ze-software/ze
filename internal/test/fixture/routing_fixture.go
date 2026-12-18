@@ -154,7 +154,7 @@ func ospfRIBRows(ctx context.Context, plugin *sdk.Plugin, command string) ([]map
 		return nil, err
 	}
 	for _, row := range rows {
-		if routingString(row, "protocol") != "ospf" {
+		if routingString(row, "protocol") != protocolOSPF {
 			return nil, fmt.Errorf("%s: a row of protocol %#v, want ospf: %#v", command, row["protocol"], row)
 		}
 		attributes, ok := row["attributes"].(map[string]any)

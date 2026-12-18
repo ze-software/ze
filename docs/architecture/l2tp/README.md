@@ -3,6 +3,7 @@
 Parent: [Architecture Documentation](../README.md)
 
 Design notes for L2TPv2, PPPoE, RADIUS subscriber profiles, quality observation, and the unified subscriber session model.
+<!-- source: internal/component/l2tp/yang -- the L2TP configuration and API schema modules -->
 
 | Document | Summary |
 |----------|---------|

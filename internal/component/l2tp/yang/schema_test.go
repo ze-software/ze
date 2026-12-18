@@ -32,7 +32,7 @@ func TestSchema_ZeL2TPModule(t *testing.T) {
 //
 // VALIDATES: the API declaration matches the one RPC that lists bare and
 // narrows with an ID (handleTunnel, handleSession in l2tp/cmd).
-// PREVENTS: API help and catalogues marking the ID REQUIRED for a call that
+// PREVENTS: API help and catalogs marking the ID REQUIRED for a call that
 // answers without it.
 func TestSchema_ZeL2TPListingRPCsTakeOptionalID(t *testing.T) {
 	schema, err := yang.DefaultLoader()

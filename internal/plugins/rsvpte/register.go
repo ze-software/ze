@@ -1553,8 +1553,8 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:          cmdShowLSP,
 			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{"tunnel-endpoint", "tunnel-id", fieldLSPID, "sender-address", "state", "role", fieldBandwidth, "in-label", "out-label", "ero", "rro"},
-			AddressFields: []string{"tunnel-endpoint", "sender-address"},
+			Columns:       []string{fieldTunnelEndpoint, fieldTunnelID, fieldLSPID, "sender-address", fieldState, "role", fieldBandwidth, "in-label", "out-label", "ero", "rro"},
+			AddressFields: []string{fieldTunnelEndpoint, "sender-address"},
 		},
 		{
 			Name:    "show rsvp-te interface",
@@ -1564,14 +1564,14 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:          "show rsvp-te tunnel",
 			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{"tunnel-endpoint", "tunnel-id", "state", fieldBandwidth, "ero-hops"},
-			AddressFields: []string{"tunnel-endpoint"},
+			Columns:       []string{fieldTunnelEndpoint, fieldTunnelID, fieldState, fieldBandwidth, "ero-hops"},
+			AddressFields: []string{fieldTunnelEndpoint},
 		},
 		{
 			Name:          "show rsvp-te fast-reroute",
 			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{"tunnel-endpoint", "tunnel-id", fieldLSPID, "kind", "state", "mode", "node-protection", "protection-available", "protection-in-use", "bypass"},
-			AddressFields: []string{"tunnel-endpoint"},
+			Columns:       []string{fieldTunnelEndpoint, fieldTunnelID, fieldLSPID, "kind", fieldState, "mode", "node-protection", "protection-available", "protection-in-use", "bypass"},
+			AddressFields: []string{fieldTunnelEndpoint},
 		},
 	}
 }

@@ -46,7 +46,7 @@ func TestGoVPPSocketWriteDeadline(t *testing.T) {
 	t.Cleanup(func() {
 		closeSocketTransportPeer(t, peer)
 		select {
-		case <-result:
+		case <-result: //nolint:errcheck // Cleanup joins here after closing the peer, which ends the send.
 		case <-time.After(socketTransportBound):
 			t.Error("native sender did not join")
 		}
@@ -103,7 +103,7 @@ func TestGoVPPSocketDisconnectBoundsBlockedWriters(t *testing.T) {
 		closeSocketTransportPeer(t, peer)
 		for _, result := range []<-chan error{first, second, shutdown} {
 			select {
-			case <-result:
+			case <-result: //nolint:errcheck // Cleanup joins here after closing the peer, which ends the worker.
 			case <-time.After(socketTransportBound):
 				t.Error("native transport worker did not join")
 			}
