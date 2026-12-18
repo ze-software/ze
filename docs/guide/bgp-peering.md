@@ -222,8 +222,8 @@ A member is built from the group's own resolved settings, so it inherits every l
 
 A TCP-MD5 password (RFC 2385) on a dynamic group is not enforced yet. A member
 inherits the password, but Ze sets a listen socket's keys from the peers that
-exist, one address each, and a member exists only after its connection was
-accepted. So no listen socket holds the group's password for the group's
+exist, and from the configured ones a commit is replacing at that moment, one
+address each. A member exists only after its connection was accepted. So no listen socket holds the group's password for the group's
 range. A neighbor in the range that sends no password is accepted, and its
 session runs unauthenticated. A neighbor configured with the password cannot
 connect, because Linux drops a signed SYN from an address the listen socket
@@ -235,8 +235,8 @@ with its own address.
 <!-- source: internal/core/network/md5_linux.go -- setTCPMD5Sig -->
 
 A dynamic group's `ttl` (GTSM, RFC 5082) is not applied to the listen socket
-either. Ze takes a listen socket's TTL from the peers that exist, so the
-SYN-ACK that answers the first SYN of a group's neighbor leaves with the
+either. Ze takes a listen socket's TTL from the peers that exist, and from the
+ones a commit is replacing at that moment, so the SYN-ACK that answers the first SYN of a group's neighbor leaves with the
 default TTL, not 255. The same spec fixes it.
 <!-- source: internal/component/bgp/reactor/reactor.go -- listenTTLForListener -->
 

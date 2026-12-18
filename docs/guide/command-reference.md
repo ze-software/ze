@@ -4549,7 +4549,11 @@ Plugin management.
 ze plugin <name> [args]          # Run plugin CLI handler
 ze plugin test                   # Test plugin schema/config
 ```
-<!-- source: internal/component/plugin/cli/main.go -- Run -->
+
+A plugin that works only inside the daemon has no CLI handler. `ze plugin <name>`
+refuses it with exit code 1, says why, and prints the `bus` endpoint that runs
+it as an internal plugin.
+<!-- source: internal/component/plugin/cli/main.go -- Run, inProcessOnlyError -->
 
 ### ze completion
 
