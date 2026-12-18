@@ -110,6 +110,9 @@ func RunAt(ctx context.Context, root string, options Options) interoplab.SuiteRe
 	if err != nil {
 		return setupFailure(err)
 	}
+	if options.Scenario == "" {
+		sources = withoutAwaiting(sources, os.Stderr)
+	}
 	plans := make([]interoplab.ScenarioPlan, 0, len(sources))
 	for _, source := range sources {
 		plan, planErr := scenarioPlan(source, options.Suffix)
