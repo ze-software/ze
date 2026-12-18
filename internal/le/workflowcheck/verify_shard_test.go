@@ -364,19 +364,25 @@ func TestVerifyKeepsCachesOfTheShardsThatEarnThem(t *testing.T) {
 // that does not compress.
 // VALIDATES: the lint shard is judged on its lint cache alone and the build
 // shard on its build cache, each against the limit, and a shard that left
-// nothing saves nothing. PREVENTS: the Go cache of the lint shard, which is past
-// the limit, keeping its lint results from being saved (verify run 50361754971).
+// nothing, or directories with no entry in them, saves nothing. PREVENTS: the Go
+// cache of the lint shard, which is past the limit, keeping its lint results from
+// being saved (verify run 50361754971), and a lint stage that failed before its
+// first pass replacing the saved entry with an empty one.
 func TestVerifyMeasuresWhatTheShardSaves(t *testing.T) {
 	for _, test := range []struct {
 		name, build, lint, limit string
-		empty                    bool
-		want                     string
+		// empty leaves no cache directory; dropped leaves what the drop step
+		// leaves of one whose every entry is unused.
+		empty, dropped bool
+		want           string
 	}{
 		{name: "lint under a limit the Go cache passes", build: "no", lint: "yes", limit: "2", want: "lint-fits=yes"},
 		{name: "lint past the limit", build: "no", lint: "yes", limit: "0", want: "lint-fits=no"},
 		{name: "build under the limit", build: "yes", lint: "no", limit: "8", want: "fits=yes"},
 		{name: "build past the limit", build: "yes", lint: "no", limit: "2", want: "fits=no"},
 		{name: "nothing left to save", build: "no", lint: "yes", limit: "2", empty: true, want: "lint-fits=no"},
+		{name: "every lint entry dropped", build: "no", lint: "yes", limit: "2", dropped: true, want: "lint-fits=no"},
+		{name: "every build entry dropped", build: "yes", lint: "no", limit: "2", dropped: true, want: "fits=no"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			home, bin := t.TempDir(), t.TempDir()
@@ -386,6 +392,12 @@ func TestVerifyMeasuresWhatTheShardSaves(t *testing.T) {
 					entries := filepath.Join(home, ".cache", "ze", directory, "ab")
 					if err := os.MkdirAll(entries, 0o700); err != nil {
 						t.Fatal(err)
+					}
+					if test.dropped {
+						if err := os.WriteFile(filepath.Join(home, ".cache", "ze", directory, "trim.txt"), []byte("1\n"), 0o600); err != nil {
+							t.Fatal(err)
+						}
+						continue
 					}
 					if err := os.WriteFile(filepath.Join(entries, "entry"), make([]byte, mebibytes<<20), 0o600); err != nil {
 						t.Fatal(err)
@@ -402,6 +414,105 @@ func TestVerifyMeasuresWhatTheShardSaves(t *testing.T) {
 				t.Errorf("the step answered %q, want %q:\n%s", got, test.want, output)
 			}
 		})
+	}
+}
+
+// cacheStep is one step of verify.yml's verify job that restores or saves a
+// cache, with the inputs GitHub matches an entry by.
+type cacheStep struct {
+	ID   string `yaml:"id"`
+	Name string `yaml:"name"`
+	Uses string `yaml:"uses"`
+	With struct {
+		Path        string `yaml:"path"`
+		Key         string `yaml:"key"`
+		RestoreKeys string `yaml:"restore-keys"`
+	} `yaml:"with"`
+}
+
+// verifyCacheSteps answers the steps of verify.yml's verify job that restore a
+// cache, by step id, and the steps that save one, in order.
+func verifyCacheSteps(t *testing.T) (map[string]cacheStep, []cacheStep) {
+	t.Helper()
+	var document struct {
+		Jobs map[string]struct {
+			Steps []cacheStep `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(workflowSource(t, "verify.yml")), &document); err != nil {
+		t.Fatal(err)
+	}
+	restores := map[string]cacheStep{}
+	var saves []cacheStep
+	for _, step := range document.Jobs["verify"].Steps {
+		if strings.HasPrefix(step.Uses, "actions/cache/restore@") {
+			restores[step.ID] = step
+		}
+		if strings.HasPrefix(step.Uses, "actions/cache/save@") {
+			saves = append(saves, step)
+		}
+	}
+	return restores, saves
+}
+
+// TestVerifySavesEachCacheUnderThePathsItRestores compares each save step with
+// the restore step whose key it saves under.
+// VALIDATES: the two name the same path list, and every restored cache is saved
+// by one step. PREVENTS: a path list shortened on one side: GitHub matches an
+// entry by its path list as well as its key, so no shard would find the saved
+// entry and every one would start cold on every push, with nothing red.
+func TestVerifySavesEachCacheUnderThePathsItRestores(t *testing.T) {
+	restores, saves := verifyCacheSteps(t)
+	if len(restores) == 0 {
+		t.Fatal("verify.yml restores no cache")
+	}
+	primaryKey := regexp.MustCompile(`^\$\{\{ steps\.([a-z-]+)\.outputs\.cache-primary-key \}\}$`)
+	saved := map[string]int{}
+	for _, save := range saves {
+		match := primaryKey.FindStringSubmatch(save.With.Key)
+		if match == nil {
+			t.Errorf("step %q saves under %q, want the primary key of a restore step", save.Name, save.With.Key)
+			continue
+		}
+		id := match[1]
+		restore, found := restores[id]
+		if !found {
+			t.Errorf("step %q saves under the key of step %q, which restores no cache", save.Name, id)
+			continue
+		}
+		saved[id]++
+		if save.With.Path != restore.With.Path {
+			t.Errorf("step %q saves the paths %q and step %q restores %q; GitHub finds an entry only under the list it was saved with",
+				save.Name, save.With.Path, restore.Name, restore.With.Path)
+		}
+	}
+	for id, restore := range restores {
+		if saved[id] != 1 {
+			t.Errorf("%d steps save what step %q restores, want 1", saved[id], restore.Name)
+		}
+	}
+}
+
+// TestVerifyRestoresLintAndStaticcheckEntriesOfTheSameShardOnly reads the keys
+// the two caches of one shard are restored under.
+// VALIDATES: the key and every fallback name the shard. PREVENTS: a fallback that
+// matches another shard's entry, which makes every shard download gigabytes it
+// never reads.
+func TestVerifyRestoresLintAndStaticcheckEntriesOfTheSameShardOnly(t *testing.T) {
+	const shard = "-${{ runner.os }}-shard${{ matrix.shard }}of${{ strategy.job-total }}-"
+	restores, _ := verifyCacheSteps(t)
+	for id, kind := range map[string]string{"lint-cache": "ze-lint", "staticcheck-cache": "staticcheck-matrix"} {
+		restore, found := restores[id]
+		if !found {
+			t.Errorf("verify.yml has no step %q that restores a cache", id)
+			continue
+		}
+		fallbacks := strings.Split(strings.TrimSpace(restore.With.RestoreKeys), "\n")
+		for _, key := range append([]string{restore.With.Key}, fallbacks...) {
+			if !strings.HasPrefix(key, kind+shard) {
+				t.Errorf("step %q restores under %q, want a key that begins with %q", restore.Name, key, kind+shard)
+			}
+		}
 	}
 }
 

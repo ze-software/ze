@@ -143,8 +143,10 @@ func (s *Snapshot) walkRegistrations() (*registrations, error) {
 // applyConfigNeeds adds each provider a reached registry.AddConfigNeed names to
 // its owner's optional dependencies, once, as the registry does. It runs after
 // the whole walk, because the walk visits packages by directory and can reach a
-// need before the registration it is added to. An owner with no reached
-// registration is refused: the registry refuses that call at init.
+// need before the registration it is added to. Providers of several packages
+// keep the order of that walk, which is not always the order Go runs their
+// init. An owner with no reached registration is refused: the registry refuses
+// that call at init.
 func (r *registrations) applyConfigNeeds() error {
 	for _, need := range r.needs {
 		registration, registered := r.plugins[need.owner]
@@ -407,7 +409,10 @@ func (r *registrations) register(call *ast.CallExpr, function initializationScop
 }
 
 // configNeed reads the owner and the providers of a registry.AddConfigNeed call.
-// The path and the value of the need are not inventory, so they are not read.
+// It refuses the providers the registry refuses, an empty one and the owner
+// itself: the registry then adds nothing, so listing the others would publish
+// dependencies the built ze lacks. The path and the value of the need are not
+// inventory, so they are not read.
 func (r *registrations) configNeed(call *ast.CallExpr, function initializationScope) error {
 	source := sourceExpr{value: call, file: function.file, pkg: function.pkg}
 	if len(call.Args) != 2 {
@@ -445,6 +450,12 @@ func (r *registrations) configNeed(call *ast.CallExpr, function initializationSc
 	}
 	if len(providers) == 0 {
 		return r.eval.problem(need, "config need names no provider")
+	}
+	if slices.Contains(providers, "") {
+		return r.eval.problem(need, "config need names an empty provider, which registry.AddConfigNeed refuses")
+	}
+	if slices.Contains(providers, owner) {
+		return r.eval.problem(need, "config need of plugin "+owner+" names that plugin as its own provider, which registry.AddConfigNeed refuses")
 	}
 	r.needs = append(r.needs, declaredNeed{owner: owner, providers: providers, call: source})
 	return nil

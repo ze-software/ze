@@ -58,10 +58,10 @@ func init() {
 	}
 }
 
-// VALIDATES: a config need the walk cannot attribute or read is refused with
-// its reason and no plugin list.
-// PREVENTS: a need dropped in silence, which publishes a list the built ze
-// contradicts.
+// VALIDATES: a config need the walk cannot attribute or read, and one whose
+// providers the registry refuses, is refused with its reason and no plugin list.
+// PREVENTS: a need dropped in silence, or one the registry never added being
+// listed, which publishes a list the built ze contradicts.
 func TestAConfigNeedTheWalkCannotReadIsRefused(t *testing.T) {
 	for _, row := range []struct{ name, body, want string }{
 		{"an owner nothing registers", `func init() { _ = r.AddConfigNeed("absent", r.ConfigNeed{Providers: []string{"p"}}) }
@@ -77,6 +77,10 @@ func init() { if enabled { _ = r.AddConfigNeed("ordinary", r.ConfigNeed{Provider
 `, "mutated after declaration"},
 		{"a need with no provider", `func init() { _ = r.AddConfigNeed("ordinary", r.ConfigNeed{Path: []string{"fixture"}}) }
 `, "names no provider"},
+		{"an empty provider", `func init() { _ = r.AddConfigNeed("ordinary", r.ConfigNeed{Providers: []string{"p", ""}}) }
+`, "names an empty provider"},
+		{"the owner as its own provider", `func init() { _ = r.AddConfigNeed("ordinary", r.ConfigNeed{Providers: []string{"p", "ordinary"}}) }
+`, "names that plugin as its own provider"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			fixture := newConfigNeedFixture(t, row.body)

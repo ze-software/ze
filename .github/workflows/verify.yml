@@ -585,7 +585,11 @@ jobs:
       # actions/cache compresses with zstd; the same compression measured here
       # is what the entry will hold. Only what the shard is about to save is
       # measured: `fits` answers for the build cache, `lint-fits` for the lint
-      # cache.
+      # cache. A directory counts only when it holds an entry, which sits one
+      # level down (see the stamp step above). When `go lint run` fails before
+      # its first pass, the drop above deletes every restored entry and leaves
+      # README, trim.txt and empty directories; saving those would replace the
+      # earlier entry with an empty one, and the next run would lint from nothing.
       - name: Measure the build caches against the save limit
         id: go-cache-size
         if: ${{ !cancelled() && (steps.keeps.outputs.build == 'yes' || steps.keeps.outputs.lint == 'yes') }}
@@ -599,13 +603,17 @@ jobs:
             shift
             dirs=()
             for dir in "$@"; do
-              if [ -d "$HOME/.cache/ze/$dir" ]; then
+              if [ ! -d "$HOME/.cache/ze/$dir" ]; then
+                continue
+              fi
+              entry="$(find "$HOME/.cache/ze/$dir" -mindepth 2 -type f -print -quit)"
+              if [ -n "$entry" ]; then
                 dirs+=("$dir")
               fi
             done
             if [ "${#dirs[@]}" -eq 0 ]; then
               echo "$answer=no" >> "$GITHUB_OUTPUT"
-              echo "::warning::this shard left none of $* in ~/.cache/ze, so there is nothing of it to save."
+              echo "::warning::this shard left no entry in $* under ~/.cache/ze, so it saves nothing of it and the entry an earlier run saved stays."
               return 0
             fi
             bytes="$(tar -C "$HOME/.cache/ze" -cf - "${dirs[@]}" | zstd -T0 -q -c | wc -c)"

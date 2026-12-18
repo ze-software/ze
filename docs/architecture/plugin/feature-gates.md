@@ -99,8 +99,14 @@ host-dependent list. Source reads do not export or compile a checkout.
 An edge package may add a config need to a plugin another package registers
 (`registry.AddConfigNeed`, as `address-group` does to `policy`). The walk reads
 that call too: each provider it names becomes an optional dependency of the
-owner, once, after the whole walk, so the order of the packages does not matter.
-A need under a condition, with no readable provider, or for an owner that no
+owner, once. The needs are applied after the whole walk, so a need counts even
+when the walk reaches it before the registration of its owner. Providers that
+several packages add to one owner are listed in the directory order of the walk.
+The built `ze` lists them in the order Go runs the packages' `init`, which puts
+an imported package first, and `TestBuiltZeRegistersTheDeclaredPlugins` compares
+the two lists in order. One package adds needs today, so the two agree.
+A need under a condition, with no readable provider, with an empty provider or
+its own owner as provider (the registry refuses both), or for an owner that no
 reachable registration declares refuses the inventory.
 <!-- source: internal/le/repo/inventory/registrations.go -- registrations.configNeed, registrations.applyConfigNeeds -->
 

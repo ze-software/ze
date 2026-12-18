@@ -410,9 +410,10 @@ func init() {
 
 The owner package needs its `init()` linked into the binary. Run
 `./le plugin imports update`: it finds every package that calls a `command` or
-`command/registry` registrar and blank-imports it from the generated
-`internal/component/plugin/all/all.go`, and `./le plugin imports check` reports
-an owner nothing reaches (`docs/architecture/command-ownership.md`).
+`command/registry` registrar that `commandRegistrars` lists and blank-imports it
+from the generated `internal/component/plugin/all/all.go`, and
+`./le plugin imports check` reports an owner nothing reaches
+(`docs/architecture/command-ownership.md`).
 
 ### Commands with subcommands: `subdispatch.Dispatcher`
 

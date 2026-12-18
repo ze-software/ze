@@ -118,7 +118,7 @@ The codegen (`internal/le/plugin/imports.Write`) scans the directory tree for:
 
 - Packages containing `yang.RegisterCompiledModule` calls -> adds to `all.go` schema imports
 - Packages containing `pluginserver.RegisterRPCs` calls -> adds to `all.go` RPC imports
-- Packages calling a `command` or `command/registry` registrar, resolved through the file's imports -> adds to `all.go` CLI command imports
+- Packages calling a `command` or `command/registry` registrar that `commandRegistrars` lists, resolved through the file's imports -> adds to `all.go` CLI command imports
 - Packages under `internal/component/` calling `config.RegisterServiceBlock` or `config.RegisterServiceChildren`, resolved through the file's imports -> adds to `all.go` (or their feature-gate `all_<tag>.go`) service block imports
 - `yang/` directories containing `.yang` files -> generates `compiled.go` and `register.go`
 
@@ -140,13 +140,21 @@ error retains its cause in the diagnostic and returns a failing move result.
 ### The CLI command owner
 
 A package whose `init()` calls `registry.MustRegisterRootHandler`,
-`registry.RegisterRoot`, `command.MustRegisterLocal` or any other
-`command/registry` or `command` registrar owns a command, and nothing else in the product
-imports it. Without a blank import it compiles, links nowhere and registers
-nothing: `ze <command>` answers "unknown command" while the build, the lint and
-every gate stay green. `./le plugin imports check` reports such a package, and
-the walk is deliberately NOT scoped by the plugin search roots, because a
-command owner legitimately lives outside every one of them.
+`registry.RegisterRoot`, `command.MustRegisterLocal` or any other registrar that
+`commandRegistrars` (`internal/le/plugin/imports`) lists owns a command, and
+nothing else in the product imports it. Without a blank import it compiles,
+links nowhere and registers nothing: `ze <command>` answers "unknown command"
+while the build, the lint and every gate stay green. `./le plugin imports check`
+reports such a package, and the walk is deliberately NOT scoped by the plugin
+search roots, because a command owner legitimately lives outside every one of
+them.
+
+A registrar of the same two packages that declares no command, such as
+`command.RegisterValueKind`, is not on that list, so a package that calls nothing
+else is no owner and this rule does not link it. `TestEveryCommandRegistrarIsMatched`
+refuses a registrar that neither that list nor the test's own list of exceptions
+names.
+<!-- source: internal/le/plugin/imports/pluginimports.go -- commandRegistrars -->
 
 Three reasons stop the composition root from naming a command owner, and
 `cmd/ze/ze_core_dispatch.go` blank-imports those by hand with the reason beside
@@ -248,9 +256,9 @@ func init() {
 The package must be blank-imported (directly or transitively) from
 `internal/component/plugin/all/all.go`. The codegen scans for packages
 containing `pluginserver.RegisterRPCs` or `yang.RegisterCompiledModule` calls, a
-`command` or `command/registry` registrar call, or a `config.RegisterServiceBlock`
-/ `config.RegisterServiceChildren` call under `internal/component/`, and generates
-the import list.
+call to a `command` or `command/registry` registrar that `commandRegistrars`
+lists, or a `config.RegisterServiceBlock` / `config.RegisterServiceChildren` call
+under `internal/component/`, and generates the import list.
 A registrar call counts when its qualifier names an import of one of those two
 packages (under any alias, or unqualified through a dot import); the two
 declaring packages are never owners themselves.

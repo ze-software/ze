@@ -270,7 +270,7 @@ the shard ran, not from a list of shards.
 | Mark unused | Every restored entry is set two hours back, then a stamp is taken. Go and golangci-lint refresh an entry's mtime when they use one an hour old or more, so at the end an entry newer than the stamp is one the run wrote or used |
 | Decide | After the stage loop, a push to the default branch reads the list of stages the shard ran and answers which of the three kinds it keeps, as in the table above. An entry restored under this very commit (a rerun) is already this run's, so it is not saved again |
 | Drop unused | On a shard that keeps a build cache or a lint cache, every entry no newer than the stamp is deleted, so the entry saved holds what this shard's stages used and nothing older |
-| Measure | On the same shard, what it is about to save, and nothing else, is compressed with zstd, as the cache action does, and compared with `GO_CACHE_SAVE_LIMIT_MIB` (2048). A shard past it does not save that cache and says so. In run 50361754971 shard 2's build cache compressed to 1015 MiB, and shard 1's lint cache was 1.3 GiB before compression |
+| Measure | On the same shard, what it is about to save, and nothing else, is compressed with zstd, as the cache action does, and compared with `GO_CACHE_SAVE_LIMIT_MIB` (2048). A shard past it does not save that cache and says so. Nor does a shard whose directories hold no entry, as after a `go lint run` that failed before its first pass: every restored entry was then dropped as unused, so saving would replace the earlier entry with an empty one. In run 50361754971 shard 2's build cache compressed to 1015 MiB, and shard 1's lint cache was 1.3 GiB before compression |
 | Replace | For each kind it is about to save, the shard deletes every earlier entry it saved of that kind on this branch, whatever toolchain or `go.sum` it was saved under, then saves the new one. An entry the API answers 404 for is already gone, which is the end the delete exists to reach, so the save goes ahead; any other refusal fails the step and nothing is saved |
 
 Two runs of one shard overlap when pushes land close together. Both can list
@@ -294,6 +294,8 @@ native action but `verify list` (`TestVerifyWorkflowIsTheFastMergeGate`).
 <!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyKeepsCachesOfTheShardsThatEarnThem -->
 <!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyMeasuresWhatTheShardSaves -->
 <!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyReplacesTheShardsOwnCacheEntries -->
+<!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifySavesEachCacheUnderThePathsItRestores -->
+<!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyRestoresLintAndStaticcheckEntriesOfTheSameShardOnly -->
 
 ### The stage loop stops inside the job bound
 
@@ -487,7 +489,8 @@ reach their labs through `docker-lab` on the cached runtime kernel, that every `
 in the Go action tables, and that a capability-gated `.ci` test has a VM home.
 
 `verify_shard_test.go`, beside it, pins the shards: no shard runs two heavy
-stages, only the shards that earn a cache save one, and the stage loop, run as
+stages, only the shards that earn a cache save one, each cache is saved under the
+path list that restores it, and the stage loop, run as
 the shell the workflow holds, prints the report described above.
 `verify_kernel_modules_linux_test.go` compares the modules the shards load with
 every enrolled kernel module. It builds on Linux only, where the capabilities
