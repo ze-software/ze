@@ -10,7 +10,7 @@ commands. Keep the conditions and the `then` block intact. Ze rejects the old
 keyword. Removing the conditions would create a catch-all within the same scope.
 
 <!-- source: internal/component/firewall/model.go -- Match and Action type definitions -->
-<!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseThenBlock -->
+<!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseThenBlockForTable -->
 <!-- source: internal/component/firewall/engine.go -- runEngine, OnConfigure, OnConfigApply -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- nftables expression lowering -->
 
@@ -796,7 +796,7 @@ that has zero members in that family — even beside usable literals or another
 compatible group. Two address leaves whose surviving families do not intersect
 are refused naming both leaves.
 <!-- source: internal/component/firewall/policy_group.go -- GroupSetName, EmptyAddressSet, BuildAddressGroupSet, BuildPortGroupSet, BuildInterfaceGroupSet, ResolveTermAddressFamilies, LowerAddressLeafForFamily -->
-<!-- source: internal/component/firewall/config.go -- parseTermForTableWithDatasets, buildAddressTerm -->
+<!-- source: internal/component/firewall/config.go -- parseTermForTableWithDatasets -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet, lowerAddressIntervalElements, portRangeSetElements -->
 
 ### Empty placeholders, explicit `none`, and mixed lists

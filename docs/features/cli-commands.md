@@ -289,7 +289,7 @@ The daemon retains hook-built SSH through the plugin server's `OnStop` callbacks
 <!-- source: internal/component/ssh/ssh.go -- Stop, sessionCloseMiddleware -->
 <!-- source: internal/component/ssh/model_lifetime.go -- modelSessions, modelSession -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
-<!-- source: cmd/ze/hub/infra_setup.go -- setupInfraHook -->
+<!-- source: cmd/ze/hub/infra_setup.go -- setupHubManagement -->
 <!-- source: internal/component/cli/history.go -- History type -->
 
 History publication failures reach the model's close error. The latest completed

@@ -92,11 +92,15 @@ Server receives spawned processes from PluginManager and runs the handshake:
 - Starts async RPC handlers after all tiers
 - Signals reactor ready
 
-**`Coordinator.postStartup` single-closure constraint:** `Coordinator.OnPostStartup`
-(`internal/component/plugin/coordinator.go`) stores one `func() error` callback
-slot invoked by `SignalPluginStartupComplete`. Because the BGP plugin registers
-its deferred peer start in that slot, a second caller overwrites BGP's callback.
-<!-- source: internal/component/plugin/coordinator.go -- Coordinator.OnPostStartup, Coordinator.SignalPluginStartupComplete -->
+**Routing protocols start after the reactor signal.** `signalStartupComplete`
+signals the reactor through `Coordinator.SignalPluginStartupComplete`, then calls
+`activateBootRoutingPlugins`. Each routing plugin starts its sessions from its
+own `OnRoutingActivate` callback, so one protocol cannot replace the deferred
+start of another. [Plugin system](plugin/plugin-system.md), "Boot stage
+partitioning and routing activation", gives the order.
+<!-- source: internal/component/plugin/coordinator.go -- Coordinator.SignalPluginStartupComplete -->
+<!-- source: internal/component/plugin/server/startup.go -- signalStartupComplete -->
+<!-- source: internal/component/plugin/server/routing_activate.go -- activateBootRoutingPlugins -->
 
 For a plugin declaring started-handler, Stage 5 also joins the ordinary
 runtime-ready callback after ready is acknowledged. The callback cannot run

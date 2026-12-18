@@ -30,7 +30,7 @@ startup paths. Before reading its body, the receiver authorizes the connection's
 accepted identity for `plugin.ConfigAuthCommit` (`config commit`), with
 `readOnly=false`.
 <!-- source: internal/appliance/cmd_config_push.go -- sshExecReal, applianceHostKeyCallback -->
-<!-- source: cmd/ze/hub/service_ssh.go -- sshBuildImpl, sshBuildStandaloneImpl -->
+<!-- source: cmd/ze/hub/service_ssh.go -- sshBuildImpl -->
 <!-- source: cmd/ze/hub/config_upload_ssh.go -- registerSSHConfigUpload -->
 
 The request starts with a four-byte unsigned big-endian length N, followed by

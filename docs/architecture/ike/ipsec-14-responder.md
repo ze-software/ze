@@ -329,7 +329,7 @@ the childless response too.
 A Child SA request Ze itself sends on that IKE SA, a rekey or a new Child SA,
 proposes the peer's side as its lease host inside each configured remote prefix
 that contains it, or against Ze's wildcard when no selector is configured
-(`proposeLeasedChildTSPayloads`, called from `proposeChildTSPayloads`), and
+(`proposeLeasedChildTSPayloadsChecked`, called from `proposeChildTSPayloads`), and
 records that as the ceiling. `recordInitiatorSelectorsIn`, which reads the
 answer to every rekey and new Child SA request, then calls
 `answerNamesOnlyLeases`, which refuses an answer whose peer side is the pool
@@ -340,7 +340,7 @@ pool-bound peer that asks for transport mode is declined
 tunnel, and that returned mode is the gate of the narrowing, so no transport-mode
 substitution or single-address filter runs for the declined request.
 
-<!-- source: internal/component/ike/engine/cp.go -- proposeLeasedChildTSPayloads, answerNamesOnlyLeases -->
+<!-- source: internal/component/ike/engine/cp.go -- proposeLeasedChildTSPayloadsChecked, answerNamesOnlyLeases -->
 <!-- source: internal/component/ike/engine/transport_mode.go -- decideResponderTransportMode -->
 
 `substituteVirtualIP` narrows the peer's proposed inner selector to the lease

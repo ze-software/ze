@@ -1127,12 +1127,13 @@ waiting for all plugins inside reactor startup would wait for itself.
 
 The hub's coordinator drops reactor-directed startup signals before
 `AttachReactor` publishes the prepared reactor and forwards later signals.
-`DetachReactor` removes only the expected owner and clears its post-startup
-callback. Attachment order alone does not prove that the server signals
-completion during reactor startup. Borrow-mode peer start follows the
-coordinator's post-startup callback, registered by the BGP plugin after
-`StartWithContext` returns.
-<!-- source: internal/component/plugin/coordinator.go -- Coordinator.AttachReactor, Coordinator.DetachReactor, Coordinator.SignalPluginStartupComplete, Coordinator.OnPostStartup -->
+`DetachReactor` removes only the expected owner and keeps its latest running
+map. Attachment order alone does not prove that the server signals completion
+during reactor startup. In borrow mode that signal starts no peer. After it, the
+server activates the routing plugins, and the BGP plugin's `OnRoutingActivate`
+callback resolves the peers' filter insertions and then calls `StartPeers`.
+<!-- source: internal/component/plugin/coordinator.go -- Coordinator.AttachReactor, Coordinator.DetachReactor, Coordinator.SignalPluginStartupComplete -->
+<!-- source: internal/component/plugin/server/startup.go -- signalStartupComplete -->
 <!-- source: internal/component/bgp/plugin/register.go -- runBGPEngine -->
 
 Calling `SetAPIProcessCount` during borrow-mode startup would rewrite

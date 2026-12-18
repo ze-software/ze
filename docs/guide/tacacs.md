@@ -99,7 +99,7 @@ than sixteen characters; keys of thirty-two characters or longer are supported.
 
 <!-- source: internal/component/tacacs/register.go -- tacacsBackend.Build -->
 <!-- source: cmd/ze/hub/main_reload.go -- the reload refusal -->
-<!-- source: cmd/ze/hub/main.go -- the boot warning, noBGPAAAWiring -->
+<!-- source: cmd/ze/hub/infra_setup.go -- the boot error for a dropped backend, and ssh left down with no chain: startHubManagement -->
 <!-- source: internal/component/ssh/ssh.go -- the LocalAuthenticator fallback -->
 <!-- source: internal/component/tacacs/packet.go -- MarshalInto, ErrNoSharedSecret -->
 
