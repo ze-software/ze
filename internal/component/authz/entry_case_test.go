@@ -88,7 +88,8 @@ func TestDenyEntryCoversLettersReadAsASCII(t *testing.T) {
 		{"capital I with a dot", "request demo l\u0130st", "request demo list"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			runs := strings.EqualFold(test.typed, test.read) || strings.ToLower(test.typed) == test.read
+			lowered := strings.ToLower(test.typed) // EqualFold does not match the capital I with a dot.
+			runs := strings.EqualFold(test.typed, test.read) || lowered == test.read
 			require.True(t, runs, "the dispatcher must read the line as the command")
 
 			prefix := entryCaseStore(Entry{Number: 10, Action: Deny, Match: test.read}, Allow)

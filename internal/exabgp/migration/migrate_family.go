@@ -14,6 +14,11 @@ import (
 )
 
 const (
+	// ExaBGP names an announce block by its AFI, and Ze opens a family name
+	// with the same word.
+	afiIPv4 = "ipv4"
+	afiIPv6 = "ipv6"
+
 	safiNLRIMPLS = "nlri-mpls"
 	safiVPLS     = "vpls"
 	safiFlow     = "flow"

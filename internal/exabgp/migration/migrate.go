@@ -521,7 +521,7 @@ func countTemplateRoutes(templates map[string]*config.Tree) map[string]int {
 		}
 		if announce := tmpl.GetContainer("announce"); announce != nil {
 			n += len(announce.GetListOrdered("route"))
-			for _, afi := range []string{"ipv4", "ipv6", "l2vpn"} {
+			for _, afi := range []string{afiIPv4, afiIPv6, "l2vpn"} {
 				afiBlock := announce.GetContainer(afi)
 				if afiBlock == nil {
 					continue

@@ -56,9 +56,9 @@ func writeOutRouterIDNextHop(neighbor *config.Tree, addr string, peer *config.Tr
 // route of the address family of nextHop. A route of another family keeps the
 // word, because ExaBGP does not answer nextHop for it.
 func writeOutNextHopSelf(peer *config.Tree, nextHop netip.Addr) {
-	addressFamily := "ipv6"
+	addressFamily := afiIPv6
 	if nextHop.Is4() {
-		addressFamily = "ipv4"
+		addressFamily = afiIPv4
 	}
 	for _, update := range peer.GetListOrdered("update") {
 		attribute := update.Value.GetContainer("attribute")

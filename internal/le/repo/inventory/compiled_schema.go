@@ -147,7 +147,10 @@ func (e *expression) isCompiledType(source sourceExpr, typ ast.Expr, name string
 }
 
 func (e *expression) compiledSource(declaration sourceExpr) (string, string, error) {
-	module := declaration.value.(*ast.CompositeLit)
+	module, ok := declaration.value.(*ast.CompositeLit)
+	if !ok {
+		return "", "", e.problem(declaration, "compiled YANG module is not a literal")
+	}
 	name, err := e.compiledStringField(declaration, module, "Name")
 	if err != nil {
 		return "", "", err

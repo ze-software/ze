@@ -53,7 +53,7 @@ var flexAttrKeywords = map[string]bool{
 // It reports an attribute ExaBGP itself refuses (checkExtCommunityAttr).
 func convertAnnounceToUpdate(announce, dst *config.Tree, ledger *consumptionLedger) error {
 	// Process each AFI (ipv4, ipv6, l2vpn)
-	for _, afi := range []string{"ipv4", "ipv6", "l2vpn"} {
+	for _, afi := range []string{afiIPv4, afiIPv6, "l2vpn"} {
 		afiBlock := announce.GetContainer(afi)
 		if afiBlock == nil {
 			continue
