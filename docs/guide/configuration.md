@@ -2055,6 +2055,18 @@ form); writing `none` sends to nobody. `receive > from` defaults to everybody;
 writing `none` accepts from nobody. Per-message `message <name> { to|from ...;
 tag <t> [ ... ]; }` entries override the block-level list for that message.
 
+On a route-server client, a `send > to` list that names `bgp-rs` has to name
+`bgp-adj-rib-in` too, under the name its endpoint has in your config. The same
+holds for a list that names `bgp-rr` on any peer that feeds a route reflector,
+iBGP or eBGP. A new client is sent the routes `bgp-adj-rib-in` holds, so Ze
+refuses the commit when a peer's routes reach the route server or the reflector
+and not that store. The refusal prints the lines to enter, in order:
+
+```
+set bgp peer transit-a bus send to /bus/endpoint/bgp-adj-rib-in
+```
+<!-- source: internal/component/bgp/config/bus_requirement_replay.go -- checkReplayStoreRequirements -->
+
 Base BGP messages include `bgp:update` (`bgp:update-received`,
 `bgp:update-sent`), `bgp:update-filtered`, `bgp:open`, `bgp:notification`,
 `bgp:keepalive`, `bgp:refresh`, `bgp:state`, `bgp:negotiated`, `bgp:eor`,

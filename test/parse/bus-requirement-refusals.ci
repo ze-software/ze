@@ -426,3 +426,62 @@ expect=stdout:contains=OK: file col.started absent
 cmd=foreground:seq=14:exec=le test fixture plugin/bus-assert-implied file-not-contains acme.started run-loop-started
 expect=exit:code=0
 expect=stdout:contains=OK: file acme.started absent
+
+# --- Peer-up replay: a route-server client that feeds bgp-rs and not its store ---
+# QUESTION: does `ze config validate` refuse a peer whose `send > to` list names
+# bgp-rs and omits bgp-adj-rib-in, which no endpoint declares because bgp-rs loads
+# it as a dependency, and accept the same peer once the printed fix is applied?
+# VALIDATES: the peer-up replay store requirement through the real command.
+# PREVENTS: a config with which a new client is not sent the routes of that peer.
+stdin=replay-refused:terminator=EOF_REPLAY_REFUSED
+bus {
+	endpoint bgp-rs {
+		internal bgp-rs;
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	session { asn { local 65000; } }
+	peer edge1 {
+		connection { remote { ip 192.0.2.1; } local { ip auto; } }
+		session { asn { remote 65001; } rs-client true; }
+		bus {
+			send {
+				to [ /bus/endpoint/bgp-rs /bus/endpoint/bgp-rib ];
+			}
+		}
+	}
+}
+EOF_REPLAY_REFUSED
+
+cmd=foreground:seq=15:exec=ze config validate -:stdin=replay-refused
+expect=exit:code=1
+expect=stdout:contains=feature peer-up replay: peer "edge1" (/bgp/peer/edge1) delivers bgp:update to
+expect=stdout:contains=it comes up without them, or it waits two minutes and is sent no route at all
+expect=stdout:contains=fix: set bgp peer edge1 bus send to /bus/endpoint/bgp-adj-rib-in
+
+# Positive control: the printed fix applied.
+stdin=replay-fixed:terminator=EOF_REPLAY_FIXED
+bus {
+	endpoint bgp-rs {
+		internal bgp-rs;
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	session { asn { local 65000; } }
+	peer edge1 {
+		connection { remote { ip 192.0.2.1; } local { ip auto; } }
+		session { asn { remote 65001; } rs-client true; }
+		bus {
+			send {
+				to [ /bus/endpoint/bgp-rs /bus/endpoint/bgp-rib /bus/endpoint/bgp-adj-rib-in ];
+			}
+		}
+	}
+}
+EOF_REPLAY_FIXED
+
+cmd=foreground:seq=16:exec=ze config validate -:stdin=replay-fixed
+expect=exit:code=0
+expect=stdout:contains=configuration valid

@@ -124,6 +124,13 @@ type Registration struct {
 	// rs-client=true for bgp-rs, session-type=ibgp for bgp-rr). Empty means the
 	// claim applies to every session the compiled bus filter reaches (Q-5, Q-9).
 	ClaimSessionScope []rpc.FilterSessionFact
+	// ReplaySourceScope restricts which BGP sessions the owner of peer-up replay
+	// needs UPDATEs of, in the vocabulary of ClaimSessionScope. The claim scope
+	// says which clients the owner replays to. This one says whose received
+	// UPDATEs the store has to hold for that replay, so the two can differ: a
+	// route reflector replays to internal peers the routes of external ones too.
+	// Empty means every session that feeds the owner.
+	ReplaySourceScope []rpc.FilterSessionFact
 
 	// Dissemination declares the peer-output roles and grants this plugin
 	// needs. A declaration grants nothing; explicit Claims of a declared role

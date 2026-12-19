@@ -99,6 +99,13 @@ func (g *DeliveryGraph) ResolveDisseminationOwner(peer, role string, processes [
 	return g.disseminationWinner(peer, role, ordinary, false)
 }
 
+// PeerMatchesSessionScope reports whether the session of peer has every fact of
+// scope, a registered ClaimSessionScope or ReplaySourceScope. An empty scope
+// holds every session.
+func (g *DeliveryGraph) PeerMatchesSessionScope(peer string, scope []rpc.FilterSessionFact) bool {
+	return g.peerMatchesSessionFacts(peer, scope)
+}
+
 func (g *DeliveryGraph) peerMatchesSessionFacts(peer string, scope []rpc.FilterSessionFact) bool {
 	return g.peerMatchesSessionFactsPD(g.peers[peer], scope)
 }

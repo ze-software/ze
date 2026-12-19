@@ -89,6 +89,9 @@ func init() {
 		// start. See ClaimPeerUpReplay in server_handlers.go.
 		Claims:            []string{ClaimPeerUpReplay, disseminationRole},
 		ClaimSessionScope: []rpc.FilterSessionFact{{Fact: rsClientLeaf, Values: []string{"true"}}},
+		// A replay relays the routes of route-server clients alone
+		// (currentStoredRouteLocked).
+		ReplaySourceScope: []rpc.FilterSessionFact{{Fact: rsClientLeaf, Values: []string{"true"}}},
 		Dissemination:     disseminationDecls(),
 		// handleState makes a peer a live forward target (Up + ForwardFrom, one
 		// critical section, server_handlers.go). An UPDATE taken delivery of

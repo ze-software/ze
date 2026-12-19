@@ -46,6 +46,7 @@ CONFIG
 cmd=foreground:seq=1:exec=ze -:stdin=source-state-only:timeout=20s
 expect=exit:code=1
 expect=stderr:contains=participant "source" endpoint "ac25-table" has incomplete source grants for dissemination role "bgp-selected-output"
-expect=stderr:contains=bus { endpoint ac25-table { receive { allow [ bgp:update bgp:state ]; } } }
+expect=stderr:contains=fix: delete bgp peer source bus send message bgp:update to none
+expect=stderr:contains=set bgp peer source bus send message bgp:update to /bus/endpoint/ac25-table
 reject=stderr:contains=bgp peers started
 reject=stderr:contains=panic

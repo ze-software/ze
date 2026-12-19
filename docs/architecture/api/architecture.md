@@ -247,6 +247,23 @@ filters at validate, commit, reload, and start; an override that removes a
 required relationship (such as cutting `bgp-rib` from a peer when `redistribute`
 imports BGP, FlowSpec authorization, or explicit `aigp` requires it) is refused
 with the completing bus line.
+
+A peer that sends an endpoint some messages of its dissemination role and not
+all of them is refused too ("incomplete destination grants", "incomplete source
+grants"). A `send > to` list written for one message does that. With
+`message bgp:update { to [ /bus/endpoint/bgp-rs ]; }` a peer still sends
+`bgp:state` and `bgp:refresh` to `bgp-rib`. Such a list on a route-server client
+keeps the UPDATEs from `bgp-adj-rib-in` as well, so one commit prints two
+refusals, the other one for peer-up replay. The lines of both make the
+configuration load. Validation and commit find the `to`, `from` or `allow` list
+at fault, name the missing messages and the block that holds the list, and print
+the editor lines that mend it. When no such list is at fault
+(a tag filter, for example), or when a running endpoint declares its role at
+Stage 1, the fix names the endpoint's own allow lists. A `to` list for all
+messages that omits `bgp-rib` is not refused: that peer does not use the
+endpoint at all.
+<!-- source: internal/component/bgp/config/dissemination.go -- withListFixes -->
+<!-- source: internal/component/plugin/server/dissemination_validate.go -- DisseminationGrantError, peerOptedOutOfProcess -->
 <!-- source: internal/component/plugin/server/bus_filter_rib.go -- ordinarySourceOnlyDirections, isOrdinaryDisseminationHolder, resolveRIBFromLayers -->
 <!-- source: internal/component/plugin/server/dissemination_validate.go -- ValidateDisseminationBindings, validateDisseminationProcess -->
 <!-- source: internal/component/bgp/config/dissemination.go -- validateDisseminationOnGraph -->
@@ -447,7 +464,9 @@ the participant, and the completing bus line:
 | FlowSpec family | `bgp-rib` receives `bgp:update` and `bgp:state` from the peer, unless the peer opts out with `rib { to disable; }` | FlowSpec validation reads the Loc-RIB for peers that feed the RIB; peers with `rib { to disable; }` do not feed the RIB (so FlowSpec announcements from direct script endpoints remain allowed alongside them) |
 | Explicit `aigp` | `bgp-rib` receives `bgp:update` and `bgp:state` from the peer | explicit AIGP selection reads the Loc-RIB (default iBGP AIGP without explicit `aigp` activates no requirement; a peer with `rib { to disable; }` is refused, naming the `rib { to disable; }` line to remove) |
 | Peer import/export filter chain holding a plugin's filter member | that filter owner receives `bgp:state` from the peer | the plugin needs `bgp:state` (including `removed`) to free per-peer filter state; Ze never silently widens an operator's `bus` override to add it |
+| Peer-up replay (`bgp-rs` or `bgp-rr`, found by the `bgp-peer-up-replay` claim) | the store that replay reads (`bgp-adj-rib-in`, found by the command it serves) receives `bgp:update`, and `bgp:state` when the owner does, from each peer whose UPDATEs the replay needs (`Registration.ReplaySourceScope`) | a new client is sent the routes the store holds and no others, and the store drops a source's routes on its down event |
 
+<!-- source: internal/component/bgp/config/bus_requirement_replay.go -- checkReplayStoreRequirements -->
 <!-- source: internal/component/bgp/config/bus_requirements.go -- validateBGPBusRequirements -->
 <!-- source: internal/component/plugin/server/delivery_reconcile.go -- edgeDisagreements -->
 

@@ -36,6 +36,7 @@ CONFIG
 cmd=foreground:seq=1:exec=ze -:stdin=destination-send-only:timeout=20s
 expect=exit:code=1
 expect=stderr:contains=participant "destination" endpoint "ac25-table" has incomplete destination grants for dissemination role "bgp-selected-output"
-expect=stderr:contains=bus { endpoint ac25-table { receive { allow [ bgp:state bgp:refresh bgp:update ]; } send { allow [ bgp:update ]; } } }
+expect=stderr:contains=fix: set bus endpoint ac25-table receive from /bgp/peer/destination
+expect=stderr:contains=required by this dissemination role: [ bgp:state bgp:refresh bgp:update ] (narrowed by bus > endpoint ac25-table)
 reject=stderr:contains=bgp peers started
 reject=stderr:contains=panic

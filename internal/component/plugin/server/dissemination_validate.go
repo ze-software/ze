@@ -13,10 +13,47 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// DisseminationGrantError refuses a participant that does not send an endpoint
+// every message a dissemination role of that endpoint needs. It holds the facts
+// of the refusal, so a caller that has the configuration can name the list that
+// keeps the messages back. Refusal is the complete operator error. Its fix names
+// the endpoint's own allow lists, because the graph does not say which end holds
+// the narrower list. Immutable and safe for concurrent use.
+type DisseminationGrantError struct {
+	ParticipantPath string
+	Endpoint        string
+	Missing         []string // Such as "bgp:update". Empty when only a send permission is missing.
+	Refusal         *opererr.Error
+}
+
+// Error answers the text of the refusal.
+func (e *DisseminationGrantError) Error() string { return e.Refusal.Error() }
+
+// Unwrap answers the refusal, so errors.As reaches the operator error.
+func (e *DisseminationGrantError) Unwrap() error { return e.Refusal }
+
+// grantRefusal returns refusal with the messages of required that pd does not
+// send process.
+func (g *DeliveryGraph) grantRefusal(pd *peerDelivery, process string, required []string, refusal *opererr.Error) *DisseminationGrantError {
+	var missing []string
+	for i := range required {
+		if !g.disseminationReceivePD(pd, process, required[i:i+1]) {
+			missing = append(missing, required[i])
+		}
+	}
+	return &DisseminationGrantError{
+		ParticipantPath: pd.path,
+		Endpoint:        process,
+		Missing:         disseminationMessages(g.namespace, missing),
+		Refusal:         refusal,
+	}
+}
+
 // ValidateDisseminationBindings refuses partial transit configurations against
 // the compiled bus filters. Source and destination grants MUST belong to one
-// configured endpoint. The graph and declarations MUST remain immutable during
-// this call.
+// configured endpoint. A participant that does not send an endpoint all it needs
+// is refused with a *DisseminationGrantError. The graph and declarations MUST
+// remain immutable during this call.
 func (g *DeliveryGraph) ValidateDisseminationBindings(processes []DisseminationProcess) error {
 	for _, process := range processes {
 		if err := registry.CheckDisseminationDeclarations(process.Name, process.Declarations); err != nil {
@@ -71,10 +108,10 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bo
 				var problem textbuf.Buffer
 				problem.Str("participant ").Quoted(name).Str(" endpoint ").Quoted(process).
 					Str(" has incomplete destination grants for dissemination role ").Quoted(declaration.Role)
-				return opererr.New(
+				return g.grantRefusal(g.peers[peer], process, declaration.DestinationReceive, opererr.New(
 					problem.String(),
 					"the compiled bus filter narrows destination messages required by this dissemination role",
-					fix)
+					fix))
 			}
 			if !g.disseminationSource(process, declaration) {
 				if ordinary && g.PeerRIBToDisabledAddr(peer) {
@@ -102,10 +139,10 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bo
 			var problem textbuf.Buffer
 			problem.Str("participant ").Quoted(name).Str(" endpoint ").Quoted(process).
 				Str(" has incomplete source grants for dissemination role ").Quoted(declaration.Role)
-			return opererr.New(
+			return g.grantRefusal(g.peers[peer], process, declaration.SourceReceive, opererr.New(
 				problem.String(),
 				"the compiled bus filter narrows source messages required by this dissemination role",
-				fix)
+				fix))
 		}
 	}
 	for _, key := range g.sourceOnlyOrder {
@@ -134,10 +171,10 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bo
 			var problem textbuf.Buffer
 			problem.Str("participant ").Quoted(name).Str(" endpoint ").Quoted(process).
 				Str(" has incomplete source grants for dissemination role ").Quoted(declaration.Role)
-			return opererr.New(
+			return g.grantRefusal(pd, process, declaration.SourceReceive, opererr.New(
 				problem.String(),
 				"the compiled bus filter narrows source messages required by this dissemination role",
-				fix)
+				fix))
 		}
 	}
 	return nil
@@ -185,19 +222,26 @@ func (g *DeliveryGraph) peerOptedOutOfProcessPD(pd *peerDelivery, process string
 	return procFilter.ReceiveAllowAllDeclared && !procFilter.ReceiveFromNone && procFilter.ReceiveFromOrigin.Origin != BusOriginWritten
 }
 
-func disseminationBusFixLine(process, namespace string, receive, send []string) string {
-	var recvMsgs []string
-	for _, tok := range receive {
+// disseminationMessages returns the bus message each declared receive token of
+// namespace stands for, once each: update-sent is one direction of bgp:update.
+func disseminationMessages(namespace string, tokens []string) []string {
+	var messages []string
+	for _, tok := range tokens {
 		name, _, ok := events.SplitTypeToken(namespace, tok)
 		if !ok {
 			name = tok
 		}
 		var tb textbuf.Buffer
 		msg := tb.Str(namespace).Byte(':').Str(name).String()
-		if !slices.Contains(recvMsgs, msg) {
-			recvMsgs = append(recvMsgs, msg)
+		if !slices.Contains(messages, msg) {
+			messages = append(messages, msg)
 		}
 	}
+	return messages
+}
+
+func disseminationBusFixLine(process, namespace string, receive, send []string) string {
+	recvMsgs := disseminationMessages(namespace, receive)
 	var sendMsgs []string
 	for _, tok := range send {
 		var tb textbuf.Buffer

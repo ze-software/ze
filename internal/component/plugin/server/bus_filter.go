@@ -572,6 +572,24 @@ func (b *CompiledBus) Filter(participantPath string) *CompiledParticipantFilter 
 	return b.filters[idx]
 }
 
+// PathsCover reports whether one of paths, as a to or from list holds them,
+// names participantPath, a secondary path of it, or an ancestor. It answers for
+// that list alone: the other end's list can still refuse the pair. Safe for
+// concurrent use.
+func (b *CompiledBus) PathsCover(paths []string, participantPath string) bool {
+	if b == nil {
+		return false
+	}
+	idx, ok := b.pathToIdx[participantPath]
+	// refuse-by-default: guards CompiledBus -- no list names a participant the bus does not hold
+	if !ok {
+		return false
+	}
+	held := b.filters[idx]
+	target := BusParticipantInput{Path: held.Path, ParentPath: held.ParentPath, SecondaryPaths: held.SecondaryPaths}
+	return anyPathCoversParticipant(paths, &target, idx, b.pathToIdx)
+}
+
 // Edges returns the deduplicated, deterministically sorted list of compiled
 // delivery edges (including dormant receptions) for inspection surfaces.
 // The returned slice is read-only and must not be mutated.

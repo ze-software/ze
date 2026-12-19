@@ -68,12 +68,12 @@ bgp {
 		{
 			name: "source state only", sourceProcess: "ac25-table", sourceAllow: "bgp:state", destinationSend: destinationGrants,
 			refusal: `participant "source" endpoint "ac25-table" has incomplete source grants for dissemination role "bgp-selected-output"`,
-			fixLine: `bus { endpoint ac25-table { receive { allow [ bgp:update bgp:state ]; } } }`,
+			fixLine: "fix: set bgp peer source bus send allow bgp:update",
 		},
 		{
 			name: "destination send only", sourceProcess: "ac25-table", sourceAllow: sourceGrants, destinationSend: destinationPartial,
 			refusal: `participant "destination" endpoint "ac25-table" has incomplete destination grants for dissemination role "bgp-selected-output"`,
-			fixLine: `bus { endpoint ac25-table { receive { allow [ bgp:state bgp:refresh bgp:update ]; } send { allow [ bgp:update ]; } } }`,
+			fixLine: "fix: set bgp peer destination bus send allow bgp:refresh\n  set bgp peer destination bus send allow bgp:update",
 		},
 		{
 			name: "split instances", sourceProcess: "ac25-other", sourceAllow: sourceGrants, destinationSend: destinationGrants,

@@ -39,8 +39,9 @@
 #            capability and the egress transform are real.
 #   seq=2 -- the REPLAY, the subject. Nothing else can produce a second copy: no RIB
 #            plugin is loaded, so no destination has a local-table delivery path, and
-#            adj-rib-in receives `state` for the SOURCE peer only, so its own peer-up
-#            self-replay never fires for either destination. The observer's explicit
+#            bgp-rs owns peer-up replay for every rs-client session, so adj-rib-in's
+#            own self-replay never fires for either destination, and both come up
+#            before the source announces, so the bgp-rs replay is empty. The observer's explicit
 #            `request bgp adj-rib-in replay peer` is the sole producer.
 # Killing the relay reddens seq=2 at both destinations while seq=1 stays green.
 # After both original copies have been sent, the observer releases the fourth
@@ -169,8 +170,9 @@ EOF_SOURCE_COLLISION
 # ---------------------------------------------------------------------------
 # No RIB plugin is loaded on purpose: bgp-rib would give each destination a second
 # delivery path for the same prefix out of a local table, and seq=2 would stop naming
-# the relay. adj-rib-in is given `update-received state` on the SOURCE peer only, so
-# it stores that peer's routes and never sees a destination come up.
+# the relay. adj-rib-in is fed by all four peers, because bgp-rs is: bgp-rs reads
+# each client's peer-up replay from it, and a commit refuses a store that misses a
+# client the route server hears.
 stdin=ze-bgp:terminator=EOF_CONF
 bus {
 	endpoint rs {
@@ -187,14 +189,6 @@ bus {
 	}
 	endpoint adj-rib-in {
 		internal bgp-adj-rib-in;
-		receive {
-			message bgp:update {
-				from [ /bgp/peer/source-peer ];
-			}
-			message bgp:state {
-				from [ /bgp/peer/source-peer ];
-			}
-		}
 	}
 	endpoint replay-addpath {
 		external {
@@ -298,9 +292,9 @@ bgp {
 		}
 		# rs receives source D's route and participates in initial-sync EOR.
 		# Its send grant permits that EOR; export policy rejects returned routes.
-		# rs may ask adj-rib-in for peer-up replay to D. Grant send only, so
-		# that authorized replay meets D's rejecting export policy without
-		# adding D's announcements or state to the original receive store.
+		# rs may ask adj-rib-in for peer-up replay to D, and that replay meets
+		# D's rejecting export policy. The store takes D's route only after the
+		# observer's replay, which runs before D announces.
 	}
 
 	peer dest-addpath {
@@ -342,9 +336,9 @@ bgp {
 		}
 		# The replay puts an UPDATE on this peer's wire, so this peer must grant
 		# adj-rib-in the permission to originate one (maySend,
-		# internal/component/bgp/reactor/send_permission.go). Send only, and no
-		# receive list: the NON-VACUITY note rests on adj-rib-in never being fed
-		# `state` for a destination, so its own peer-up self-replay stays silent.
+		# internal/component/bgp/reactor/send_permission.go).
+		# adj-rib-in's own peer-up self-replay stays silent, because bgp-rs owns that
+		# replay (the NON-VACUITY note).
 	}
 
 	peer dest-plain {

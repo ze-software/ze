@@ -3,6 +3,7 @@
 // Related: peers.go -- peersAndDynamicGroups invokes the same compiled-bus checks
 // Related: flowspec_binding.go -- hasFlowSpecFamily
 // Related: filter_state_binding.go -- filterOwnerProcess
+// Related: bus_requirement_replay.go -- checkReplayStoreRequirements
 
 package bgpconfig
 
@@ -38,6 +39,7 @@ const (
 // bgpCompiledBusContext bundles the compiled DeliveryGraph, CompiledBus,
 // endpoints, and peer path mappings derived from one configuration tree.
 type bgpCompiledBusContext struct {
+	tree        *config.Tree // what the rest is compiled from, read only
 	graph       *pluginserver.DeliveryGraph
 	compiled    *pluginserver.CompiledBus
 	endpoints   []plugin.PluginConfig
@@ -49,8 +51,8 @@ type bgpCompiledBusContext struct {
 
 // validateBGPBusRequirements is the unified BusRequirementValidator registered
 // with config.RegisterBusRequirementValidator (commit refusal 7). It evaluates
-// all five BGP feature requirements (Redistribution, FlowSpec, Explicit AIGP,
-// Filter-owner bgp:state, and Dissemination roles) plus capability-send checks
+// all six BGP feature requirements (Redistribution, FlowSpec, Explicit AIGP,
+// Filter-owner bgp:state, Peer-up replay store, and Dissemination roles) plus capability-send checks
 // against one compiled bus snapshot without mutating tree.
 func validateBGPBusRequirements(tree *config.Tree, ctx *config.BusValidationContext) []error {
 	if tree == nil {
@@ -101,6 +103,9 @@ func validateBGPBusRequirementsForPopulations(
 		refusals = append(refusals, err)
 	}
 	if err := checkFilterOwnerStateRequirements(settings, busCtx); err != nil {
+		refusals = append(refusals, err)
+	}
+	if err := checkReplayStoreRequirements(settings, busCtx); err != nil {
 		refusals = append(refusals, err)
 	}
 	if err := validateDisseminationOnGraph(settings, busCtx); err != nil {
@@ -156,6 +161,7 @@ func compileBGPBusContext(
 	}
 
 	return &bgpCompiledBusContext{
+		tree:        tree,
 		graph:       graph,
 		compiled:    graph.Compiled(),
 		endpoints:   endpoints,
@@ -457,6 +463,13 @@ func buildBGPEndpointInputs(
 		}
 		reg := registry.LookupWithoutYANG(epName)
 		if err := addEndpoint(epName, reg, reg == nil); err != nil {
+			return nil, err
+		}
+	}
+
+	// 4. Replay owners and stores that only a dependency of the above loads.
+	for _, reg := range dependencyReplayParticipants(tree, slices.Sorted(maps.Keys(seenCompiled))) {
+		if err := addEndpoint(reg.Name, reg, false); err != nil {
 			return nil, err
 		}
 	}

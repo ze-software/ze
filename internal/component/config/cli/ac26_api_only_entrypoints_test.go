@@ -190,7 +190,7 @@ bgp {
 			" endpoint adj-rib-in { internal bgp-adj-rib-in; send { allow none; } }\n endpoint ac26-table { internal bgp-rib; receive { allow [ bgp:state ]; } send { allow none; } }", 1)
 		require.NotEqual(t, candidate, partial)
 		const refusal = `participant "source" endpoint "ac26-table" has incomplete source grants`
-		const fixLine = `bus { endpoint ac26-table { receive { allow [ bgp:update bgp:state ]; } } }`
+		const fixLine = "fix: set bus endpoint ac26-table receive allow bgp:update"
 		file := filepath.Join(t.TempDir(), "ac26-partial.conf")
 		require.NoError(t, os.WriteFile(file, []byte(partial), 0o600))
 		validateErr := ValidateContent(partial, file)

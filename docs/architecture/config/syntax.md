@@ -2056,9 +2056,33 @@ bus {
   deleted. With nothing written, `bgp-rib` and `redistribute-orchestrator` run
   by their registered defaults. If an operator's `bus` override removes a
   relationship required by a configured feature (`redistribute` importing BGP
-  or targeting `destination bgp`, FlowSpec family, explicit `aigp`, or a peer's
-  filter chain member requiring `bgp:state`), commit validation refuses it
-  naming the feature, the participant, and the completing bus line.
+  or targeting `destination bgp`, FlowSpec family, explicit `aigp`, a peer's
+  filter chain member requiring `bgp:state`, or peer-up replay), commit
+  validation refuses it naming the feature, the participant, and the completing
+  bus line.
+- **Peer-up replay needs its store.** A route server or a route reflector sends a
+  client that comes up the routes it reads from `bgp-adj-rib-in`. A filter that
+  feeds it a peer's `bgp:update` and keeps `bgp:update` or `bgp:state` of that
+  peer from the store is refused, on either side: the peer's `send`, or the
+  store's `receive`. With no `bgp:update` a new client is not sent the routes of
+  that peer. A route reflector holds a new client until the store has what each
+  source sent, so there the client waits two minutes and gets no route at all.
+  With no `bgp:state` the store keeps the routes of a session that ended. The fix
+  is the editor lines to enter in order, such as
+  `set bgp peer edge1 bus send to /bus/endpoint/bgp-adj-rib-in`. A list that
+  holds `none` gets a `delete` line first, because `set` adds a member and `none`
+  stands alone. A member that is in the list and deactivated gets an `activate`
+  line, because `set` leaves it deactivated. The editor takes each of those two
+  lines once, so when several peers are refused only the first refusal prints it. The check
+  finds the owner by its `bgp-peer-up-replay` claim and the store by the command
+  it serves. It covers a store that runs only as a dependency, with no endpoint
+  written. The owner declares whose UPDATEs its replay needs
+  (`Registration.ReplaySourceScope`): a route server needs those of its clients
+  alone, and a route reflector those of every peer that feeds it, external ones
+  included. A peer whose UPDATEs no replay needs is not checked.
+
+<!-- source: internal/component/bgp/config/bus_requirement_replay.go -- checkReplayStoreRequirements -->
+<!-- test: test/parse/bus-requirement-refusals.ci -->
 
 <!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph, PeerScopedProcs -->
 <!-- source: internal/component/bgp/config/bus_requirements.go -- validateBGPBusRequirements -->

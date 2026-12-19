@@ -202,7 +202,7 @@
     "rid": "RFC7911-2-2",
     "polarity": "positive",
     "unit": "test/plugin/adj-rib-in-replay-addpath-source.ci",
-    "unit-sha": "4213353cb30b60e4",
+    "unit-sha": "31a7347a0919fd55",
     "claim-sha": "05c04570c1c3d763",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/session_write.go::Session.writeUpdateBody",

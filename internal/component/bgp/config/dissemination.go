@@ -1,15 +1,19 @@
 // Design: docs/architecture/api/architecture.md -- declared dissemination ownership over compiled bus filters
 // Related: bus_requirements.go -- compiles the bus and runs all BGP feature requirements
+// Related: bus_requirement_replay.go -- feedFixes, the editor lines that mend a bus list
 // Related: peers.go -- the common validate, commit and startup peer walk
 package bgpconfig
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // validateDisseminationOnGraph resolves dissemination declarations across all
@@ -74,7 +78,7 @@ func validateDisseminationOnGraph(settings []*reactor.PeerSettings, busCtx *bgpC
 	}
 
 	if err := busCtx.graph.ValidateDisseminationBindings(processes); err != nil {
-		return err
+		return withListFixes(busCtx, err)
 	}
 	for _, peer := range settings {
 		addr := busCtx.peerToAddr[peer]
@@ -85,4 +89,25 @@ func validateDisseminationOnGraph(settings []*reactor.PeerSettings, busCtx *bgpC
 		peer.DisseminationOwner = owner
 	}
 	return nil
+}
+
+// withListFixes returns err with the editor lines that mend the lists at fault,
+// when err refuses a participant that keeps messages from an endpoint. The fix
+// the graph gives names the endpoint's own allow lists, which changes nothing
+// when the peer's list, or the endpoint's from list, keeps the messages back.
+// Every other refusal, and one that no to, from or allow list causes, is
+// returned as it is.
+func withListFixes(busCtx *bgpCompiledBusContext, err error) error {
+	refused, ok := errors.AsType[*pluginserver.DisseminationGrantError](err)
+	if !ok {
+		return err
+	}
+	endpointPath := endpointCanonicalPath(busCtx.compiled, refused.Endpoint)
+	narrowedBy, fixes := feedFixes(busCtx, refused.ParticipantPath, refused.Endpoint, endpointPath, refused.Missing, nil)
+	if len(fixes) == 0 {
+		return err
+	}
+	var why textbuf.Buffer
+	why.Str(refused.Refusal.Why()).Str(": [ ").Join(refused.Missing, " ").Str(" ] (narrowed by ").Join(narrowedBy, ", ").Byte(')')
+	return opererr.New(refused.Refusal.Problem(), why.String(), textbuf.Join(fixes, "\n"))
 }
