@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-07 |
+| Updated | 2026-12-19 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -30,13 +30,49 @@ Three coupled defects remain in `bgp-rs`'s peer-up replay on HEAD:
 | # | Defect | What the peer ends up with |
 |---|--------|----------------------------|
 | 1 | `replayForPeer` walks and relays `bgp-adj-rib-in` from index 0 *before* waiting for the store to catch up. A route announced and then withdrawn at or below the cut is relayed during that first walk when the store has ingested only the announcement. The store later ingests the withdrawal and drops the route, and a replay carries stored routes only, so nothing retracts what was sent | A stale route kept until the session ends (`test/plugin/rfc7606-relay-one-field.ci`, archived in `plan/known-failures/RESOLVED.md`) |
-| 2 | The catch-up predicate and cut both rely on a single global high-water mark (`IngestedMsgID` vs `PeerState.ForwardFrom`). Reactor `MessageID`s (`reactor.nextMsgID`) are allocated concurrently across all peers' read loops, so UPDATEs arrive out of numeric order across sources (assumption A-5 is broken). Source B's higher MessageID advances `IngestedMsgID` past the cut while Source A's earlier announcement or withdrawal is still queued in `bgp-adj-rib-in`; worse, when `bgp-adj-rib-in` runs forked (`ingestTracked == false`), `IngestedMsgID` is omitted and the wait is skipped completely. Likewise, a single global `ForwardFrom` suppresses a late-arriving lower-numbered UPDATE from Source A on the live rail even though `bgp-rs` had not yet seen it at peer-up | A stale route, a missing route, or a duplicate UPDATE across concurrent sources and on forked `bgp-adj-rib-in` |
+| 2 | The catch-up predicate and cut both rely on a single global high-water mark (`IngestedMsgID` vs `PeerState.ForwardFrom`). Reactor `MessageID`s (`reactor.nextMsgID`) are allocated concurrently across all peers' read loops, so UPDATEs arrive out of numeric order across sources (assumption A-5 is broken). Source B's higher MessageID advances `IngestedMsgID` past the cut while Source A's earlier announcement or withdrawal is still queued in `bgp-adj-rib-in`; worse, when `bgp-adj-rib-in` runs forked (`ingestTracked == false`), `IngestedMsgID` is omitted and the wait is skipped completely. Likewise, a single global `ForwardFrom` suppresses a late-arriving lower-numbered UPDATE from Source A on the live rail even though `bgp-rs` had not yet seen it at peer-up | A stale route, a missing route, or a duplicate UPDATE across concurrent sources and on forked `bgp-adj-rib-in`. Nothing reports the missing route: when an announcement has no live target, `replayCovers` (`rs/server_forward.go`) takes it as delivered by the replay if it is at or below the cut and `bgp-adj-rib-in` answers commands, so `doctor-bgp-rs-forward-discarded` does not fire for it. A late withdrawal is reported once the replay sent that client a route (`replayCarries`) |
 | 3 | Catch-up gives up after `replayCatchUpBudget` (5 s) without resetting the client session (leaving the peer's live-forward replay fence wedged), and an unrecoverable receive-store read failure from a loaded `bgp-adj-rib-in` calls `finishOptionalReplayRead`, which sends End-of-RIB and `signalSessionReady`, reporting the session complete with routes knowingly missing | A wedged live-forward fence after 5 s, or a peer reported complete with missing/stale routes |
 
 The goal, incorporating the 2026-11-24 owner decision:
 
 1. **Per-source causal cut and pre-walk catch-up (resolves Defects 1 and 2 / A-5):** Track each source actor's highest `MessageID` seen on `bgp-rs`'s event delivery loop (`PeerState.seenMsgID`). At `handleStateUp`, capture a per-source cut map (`PeerState.forwardFromBySource`) and the live source bounds (`PeerState.replaySources`) atomically under `rs.mu`. Before calling `ribevents.RelayReplay` (and before relaying any route), wait via the existing `ribevents.ReadReplaySourceProgress` projection (`request bgp adj-rib-in replay-routes <dest> 0 source-progress <json>`, already implemented in `adj_rib_in/replay_sources.go` on both internal and forked transports and already used by `bgp-rr`) until `bgp-adj-rib-in` has committed every captured live source's `MessageID`. Use the captured per-source cut on both the live rail (`selectForwardTargets`, `fastPathOwedTarget`) and the replay page / FlowSpec filter (`relayReplayRead`, `replayFlowSpecs`) so every UPDATE from every source is owned by exactly one rail.
 2. **2-minute timeout and session-bound Cease reset (resolves Defect 3 / Owner decision 2026-11-24):** Remove the 5-second `replayCatchUpBudget` early give-up and wait up to the 2-minute replay timeout (`peerReplayTimeout = 2 * time.Minute`). If `bgp-adj-rib-in` is absent (`ErrReplayStoreAbsent` / `unknown command`), preserve the optional-dependency fallback (FlowSpec replay + End-of-RIB + `signalSessionReady`). If `bgp-adj-rib-in` is loaded and either still has not covered the captured sources at the 2-minute timeout or fails a source-progress/replay read unrecoverably (and the peer's replay generation is still current and the plugin is not shutting down), do **not** send End-of-RIB or `signalSessionReady`; record the failure under `doctor-bgp-rs-lifecycle` (`failReplay` + `warnLifecycle`) and reset the client's captured BGP session with a Cease NOTIFICATION (`request peer <addr> teardown 4 bgp-rs replay catch-up failed`, bound to `(DestinationOwner, DestinationSession)` so a stale replay goroutine never tears down a reconnected successor session).
+
+### State of the code after the source wait (2026-12-19)
+
+This table replaces what the defect table above, Current Behavior and
+Disposition say about the same parts: they were read before the wait existed.
+
+| Part | State |
+|------|-------|
+| Defect 1 | Fixed. The wait is `ribevents.ReplaySourceWait`, one loop for `bgp-rs` and `bgp-rr`, and it runs before the first page. It asks again only about the sources still behind, and backs off to 500 ms |
+| The store's count | The store counts an UPDATE that reached it before the source's state-up event. A store that a reload attached, or that was restarted, counts from `attached-after` on the attached up |
+| Bus filters | A bus filter that feeds a source's UPDATEs to the replay owner and keeps them from the store is refused at commit (`checkReplayStoreRequirements`) |
+| Defect 2, the cut | Open. The live rail and the FlowSpec replay still compare with the one `ForwardFrom` (AC-2) |
+| Defect 2, the forked store | Closed for a live source. Open for a source that ended while a forked store was behind: the store keeps no progress for it and reports no position over the whole stream |
+| Defect 2, the report | An UPDATE at or below the cut that `bgp-rs` took after the client came up is no longer counted as delivered by the replay (`replayCarries`), so a lost announcement raises `doctor-bgp-rs-forward-discarded`. A withdrawal raises it too, unless receive validation is on and relays the removal |
+| Defect 3, the budget | Open. The 5 second `replayCatchUpBudget` still bounds the wait after the first page |
+| Defect 3, a failed read | Open. When a loaded store refuses the source question or a page, `finishOptionalReplayRead` still sends End-of-RIB and the session-ready report (AC-5) |
+| Owner decision of 2026-11-24 | Open. A client whose wait runs out is not reset with a Cease. It stays up, fenced, with no route and no End-of-RIB. The report names the sources still owed and the commands that reset the first of them and then the client |
+
+### Scope added on 2026-12-19
+
+Five more defects of the same replay were read in the code. None was run. The
+first two are the route server's. The other three are the engine's: it decides
+which process is told of a session and when a peer is asked for its routes, and
+a route server or a store that is not told cannot replay.
+
+| # | Defect | What the client ends up with |
+|---|--------|------------------------------|
+| 4 | A store that a reload attached or a restart replaced is empty, and answers "covered" up to `attached-after` before its sources answered the ROUTE-REFRESH | End-of-RIB before the routes. A client that retains stale routes drops them at the marker (RFC 4724 Section 4.2) |
+| 5 | A withdrawal that a source sends while no `bgp-rs` runs reaches no client, because a ROUTE-REFRESH brings back announcements alone. The engine's own fast path (`rs-fast-path`) forwards without the process, so it is not affected | A stale route until its next session |
+| 6 | A session whose own up is being delivered when a restarted process becomes ready is skipped. When that delivery chose its recipients before the process subscribed, the process never hears of the session | No route through that process |
+| 7 | A reload that starts a process beside running sessions tells it of one peer and asks that peer for its routes before it tells it of the next | The route of a source that answers at once is missing |
+| 8 | A restarted store can miss what a peer sent before, and nobody asks that peer again. The peer's write path stayed busy for the second a request waits, or `update-delay` still held back the peer's own up | The routes that peer sent before the restart are missing until its next session |
+
+Their fixes, the subsystems they change and the tests of AC-10 to AC-14 are
+still to be designed. The design, its judge and Thomas's approval cover them
+together with AC-1 to AC-9.
 
 ## Required Reading
 
@@ -375,6 +411,11 @@ No wire format, RPC message schema, JSON field, or BGP protocol encoding changes
 | AC-7 | `rfc7606-relay-one-field.ci`, `forward-overflow-two-tier.ci`, `llgr-readvertise-multipeer.ci`, and `bgp-best-route-rs-lifetime.ci` under `./le test stress-repro`, plus `bgp-route-server-replacement-frr` interop | Every stress iteration and the FRR interop scenario pass: each prefix's states arrive in their order (an announcement before its withdrawal, a route before its replacement), every expected prefix arrives, no UPDATE is duplicated, and real internal/forked RS lifecycles converge cleanly | Existing test assertions as written; they verify end-to-end route-server convergence without weakening. No order between UPDATEs for different prefixes is asserted, because the RIB owes none (`docs/architecture/plugin/rib-storage-design.md`, decision of 2026-12-04) |
 | AC-9 | The operator's bus configuration withholds the receive-gate command from `bgp-rs` (the `bus-plugin-own-section` shape), so `checkColdRoutes` finds no announced command, while `bgp-adj-rib-in` is loaded | `bgp-rs` completes the replay as today: authorized FlowSpecs, End-of-RIB and `signalSessionReady` are sent, the live-forward fence is lowered, `replayFailure` is recorded and reported under `doctor-bgp-rs-lifecycle`, and no Cease is sent. A failure of a gate that IS announced (dispatch error, expiry, malformed or non-done answer) takes the AC-5 outcome instead | The withheld-gate completion survives because the operator's bus filter is configuration a session reset cannot change; resetting would loop the client through reconnects for nothing |
 | AC-8 | Architecture docs `docs/architecture/plugin/plugin-system.md` ("Peer-up barrier"), `docs/architecture/plugin/rib-storage-design.md` ("Route-server optional replay read failure" and "Original source catch-up before cold membership"), and `docs/architecture/api/architecture.md` (owner-relayed peer-up replay) | Each page accurately states `bgp-rs`'s per-source cut, pre-walk `source-progress` wait (replacing "so its withdrawals never reach the peer"), and the 2-minute timeout / loaded-store failure Cease reset (preserving FlowSpec-only fallback only when `bgp-adj-rib-in` is absent), with valid source anchors passing `./le doc check all` | Surrounding sections on the peer-up barrier, session-ready reports (2026-09-18 ruling), and `bgp-rr` behavior remain unchanged |
+| AC-10 | A client comes up after a reload attached `bgp-adj-rib-in`, or a restart replaced it, and before the sources answered the ROUTE-REFRESH (`false-synchronization-claim`, 2026-12-18) | The client gets End-of-RIB only after the routes of every source that was asked, or after the bound the design sets for a source whose answer has no end marker | A source that negotiated Enhanced Route Refresh (RFC 7313) needs no bound, because its End-of-Route-Refresh marks the end |
+| AC-11 | A source withdraws a route while no `bgp-rs` runs, and `bgp-rs` starts again beside the running sessions (`announced-state-never-replayed`, 2026-12-18) | Every client that holds the route gets its withdrawal without a new session. A source without Route Refresh that announced a route in that time is named, with the command that brings the route back | A route another source still announces is replaced, not withdrawn |
+| AC-12 | A restarted process becomes ready while a session's own up is being delivered to recipients chosen before it subscribed (`session-up-before-its-subscriber`, 2026-12-18) | The process is told of that session exactly once | None: two ups for one session are as wrong as none |
+| AC-13 | A reload starts `bgp-rs` beside a running source and a running client, and the source answers its ROUTE-REFRESH before the client's up was delivered (`session-up-before-its-subscriber`, 2026-12-18) | The client gets the source's route. The same holds for a restart whose process declares other receives | None |
+| AC-14 | `bgp-adj-rib-in` is restarted while a source's write path stays busy for longer than the request waits, or while `update-delay` holds back the source's up (`announced-state-never-replayed`, 2026-12-18) | The source gets a ROUTE-REFRESH on the running session once its write path is free or its up was delivered. The store holds the source's routes after the answer, and a client that comes up then gets them | A source that stopped reading loses its session at the write deadline, and its next session brings the table |
 
 ## End-to-End User Stories
 
@@ -530,7 +571,7 @@ none
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-1..AC-8 has an implementation at file:line and a passing test |
+| Completeness | Every AC-1..AC-14 has an implementation at file:line and a passing test |
 | Feature completeness | Both user stories work end to end on both internal and forked transports |
 | Correctness | Zero routes are relayed before `ReadReplaySourceProgress` confirms every live captured source; per-source cut is enforced identically on live forwarding (`selectForwardTargets`, `fastPathOwedTarget`), replay pages, and `replayFlowSpecs`; departed sources are dropped from `pending` during wait; GR-retained and `msgID == 0` routes remain replayable |
 | Correctness | A loaded-store 2-minute timeout or unrecoverable read failure sends neither EOR nor `signalSessionReady`, resets only the captured `(DestinationOwner, DestinationSession)` via AutomaticStop Cease 6/4, and never resets a successor session or an unrelated peer; plugin shutdown sends no teardown |
@@ -579,6 +620,11 @@ none
 |------------|------|-----------------|
 | `suppression-decision-not-deterministic.md` | 2026-11-14 | bgp-rs `replayForPeer` walks the store before it covers the cut, so a withdrawn route is replayed |
 | `transient-failure-treated-as-fatal.md` | 2026-11-14 | bgp-rs `replayForPeer` gives up after `replayCatchUpBudget` and reports the peer complete |
+| `false-synchronization-claim.md` | 2026-12-18 | an attached or restarted `bgp-adj-rib-in` answers "covered" while it is empty |
+| `announced-state-never-replayed.md` | 2026-12-18 | a withdrawal sent while no `bgp-rs` runs reaches no client |
+| `announced-state-never-replayed.md` | 2026-12-18 | a restarted process lacks a busy peer's routes, or those sent under `update-delay` |
+| `session-up-before-its-subscriber.md` | 2026-12-18 | `Peer.attachReplacedProcess` skips a session whose up is being delivered |
+| `session-up-before-its-subscriber.md` | 2026-12-18 | a reload tells and asks peer by peer (`applyHotSwappableSettingsTracked`) |
 
 ## Key Design Decisions
 
@@ -621,7 +667,7 @@ Add `// RFC 4271 Section 9.2: "All newly installed routes and all newly unfeasib
 - [ ] Integration Checklist marks every row Yes / No / N-A with reasons
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-8 all demonstrated
+- [ ] AC-1..AC-14 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests, the component groups and functional suites `./le repo changed scope print both` reaches; GitHub CI verifies the pushed commit
