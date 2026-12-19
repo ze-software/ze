@@ -174,7 +174,7 @@ const homeTemplate = `        <div class="site-home">
                 </div>
                 <div class="opening-message">
                     <a class="anniversary-link" href="#one-year"><span aria-hidden="true">✦</span> Celebrating one year of Ze <span aria-hidden="true">↓</span></a>
-                    <h1 id="hero-title" class="hero-start-title">A network OS you can<br /> <em>program in any language.</em></h1>
+                    <h1 id="hero-title" class="hero-start-title">A single binary.<br /> Turn any Linux server<br /> <em>into a powerful router.</em></h1>
                     <p class="home-lead">Ze brings BGP, OSPF, IS-IS, firewalling and network services into one binary. Manage them all through the same configuration and CLI.</p>
                     <p class="hero-start-points" aria-label="Key capabilities">
                         <span>Self-contained</span>
@@ -187,7 +187,10 @@ const homeTemplate = `        <div class="site-home">
                         <span><a href="features/">And more <b aria-hidden="true">↗</b></a></span>
                     </p>
                 </div>
-                <a class="opening-explore" href="#browser-lab">Try Ze in your browser <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14m-6-6 6 6 6-6"/></svg></a>
+                <div class="opening-actions">
+                    <a class="opening-explore" href="#browser-lab">Try Ze in your browser <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14m-6-6 6 6 6-6"/></svg></a>
+                    <a class="opening-explore" href="#nightly">Get the nightly build <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v11m-4-4 4 4 4-4M3 14v3h14v-3"/></svg></a>
+                </div>
             </header>
 
             <section id="features-summary" class="home-section-panel-map protocol-box" aria-labelledby="core-title">
@@ -695,14 +698,16 @@ const homeTemplate = `        <div class="site-home">
                                 <div class="project-heading">
                                     <div>
                                         <h2 id="anniversary-title">One year in development.</h2>
-                                        <p>Ze began as a reimplementation of ExaBGP in Go and YANG. A year later, it’s a programmable network OS.</p>
+                                        <p>Ze began on 19 December 2025 as a reimplementation of ExaBGP in Go and YANG. A year later, it is a programmable network OS.</p>
+                                        <p>We previously listed Q4 2026, and then December, as our release target on this site. We are sorry for setting dates we could not keep. As we fix known bugs, code review keeps turning up more bugs that we want to fix and test before anyone runs Ze in production. Ze’s creator, Thomas Mangin, explains <a href="project/first-release/">why the first release is late</a>, and the <a href="#release-progress">countdown below</a> shows the remaining release tasks.</p>
                                         <div class="anniversary-links">
                                             <a href="project/activity/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M8 16v-4m5 4V5m5 11V9"/></svg>Explore the activity charts</a>
                                             <a href="https://github.com/ze-software/ze/commits/main/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5m10 0h5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0"/></svg>Commit history</a>
-                                            <a href="blog/a-year-of-building-ze-with-ai/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>How we built Ze with AI</a>
+                                            <a href="blog/a-year-of-building-ze-with-ai/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>A year of building Ze with AI</a>
                                         </div>
                                     </div>
-                                    <a class="anniversary-mascot" href="zeledon/" aria-label="Meet Zeledon, the Ze mascot">
+                                    <a class="anniversary-mascot" href="zeledon/" aria-label="Meet Zeledon, the Ze mascot, wearing a birthday hat">
+                                        <img class="hero-mascot" src="assets/zeledon.svg" alt="" width="400" height="358" />
                                         <svg viewBox="0 0 320 224" fill="none" aria-hidden="true">
                                             <g stroke="currentColor">
                                                 <circle cx="160" cy="112" r="104" opacity=".28" stroke-dasharray="2 7"/>
@@ -713,8 +718,13 @@ const homeTemplate = `        <div class="site-home">
                                                 <path d="M61 26q2 23 23 25-21 2-23 25-2-23-24-25 22-2 24-25M267 113q2 28 29 30-27 2-29 30-2-28-30-30 28-2 30-30M99 174q1 14 15 15-14 1-15 15-1-14-15-15 14-1 15-15"/>
                                                 <circle cx="274" cy="44" r="5"/><circle cx="41" cy="126" r="4"/><circle cx="195" cy="211" r="4"/>
                                             </g>
+                                            <!-- The album-birthday hat follows the bird's 48% width and rotation. -->
+                                            <g transform="rotate(-5 160 112) translate(160 112) scale(.384) translate(-268 -244)" stroke-linejoin="round" stroke="#12233a" stroke-width="6">
+                                                <path d="M246 151 237 18 347 88Q308 124 246 151Z" fill="#ffb342"/>
+                                                <path d="M243 64 274 45 292 56 245 85zm3 43 68-37 17 11-83 47z" fill="#008777" stroke="none"/>
+                                                <circle cx="237" cy="18" r="12" fill="#ff769c" stroke-width="4"/>
+                                            </g>
                                         </svg>
-                                        <img class="hero-mascot" src="assets/zeledon.svg" alt="" width="134" height="134" />
                                     </a>
                                 </div>
                                 <h3 id="figures-title">Ze by the numbers.</h3>
