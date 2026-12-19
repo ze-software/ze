@@ -17,7 +17,7 @@ Use IS-IS for IPv4 and IPv6, or try Ze’s experimental OSPFv2 for IPv4 and OSPF
 
 Send route updates and peer events to a BMP collector, or use Ze to collect them from other routers.
 
- [BGP peering](https://ze-software.net/guides/bgp-peering/)[BMP](https://ze-software.net/guides/bmp/)[OSPF](https://ze-software.net/guides/ospf/)[IS-IS](https://ze-software.net/guides/isis/) Session up Session down Ze sends a Peer Up message to the BMP collector.Ze sends a Peer Down message to the BMP collector. **Route policy**IRR · Custom filters
+ [BGP peering](https://ze-software.net/guides/bgp-peering/)[BMP](https://ze-software.net/guides/bmp/)[OSPF](https://ze-software.net/guides/ospf/)[IS-IS](https://ze-software.net/guides/isis/) **Route policy**IRR · Custom filters
 
 ## One IRR prefix list keeps eBGP and firewall filters in sync.
 
