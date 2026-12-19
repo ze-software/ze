@@ -4373,7 +4373,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show rib rpf` | read-only | Reverse-path forwarding lookup in the Loc-RIB. |
 | `show route` | read-only | Show the kernel routing table. |
 | `show route lookup` | read-only | Look up which route the kernel would use for a given IP. |
-| `show routing-rule` | read-only | Show active standalone fwmark routing rules. |
+| `show routing rule` | read-only | Show active standalone fwmark routing rules. |
 | `show rr` | read-only | Route reflector status and client peers. |
 | `show rr peers` | read-only | Show route reflector client peers. |
 | `show rsvp-te fast-reroute` | read-only | Show RSVP-TE Fast Reroute (RFC 4090) protection state. |
@@ -8407,17 +8407,17 @@ Column orders: `destination`, `prefix`, `next-hop`, `interface`, `protocol`, `me
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show routing-rule`
+### `show routing rule`
 
-Lists active standalone fwmark policy routing rules managed by Ze,
-sorted by address family, priority, and rule name. Each row shows
-the rule name, priority, family, hexadecimal mark and mark-mask,
-optional input-interface, target routing table name, and kernel
-table-id. Narrow results with '\| limit name \<name\>',
+Lists active standalone fwmark policy routing rules managed by Ze
+(show routing rule), sorted by address family, priority, and rule
+name. Each row shows the rule name, priority, family, hexadecimal
+mark and mark-mask, optional input-interface, target routing table
+name, and kernel table-id. Narrow results with '\| limit name \<name\>',
 '\| limit family \<ipv4\|ipv6\>', or '\| limit table \<table-name\>'.
 
 Mode: read-only | Wire: `ze-routingtable:show-routing-rule`
-Usage: `show routing-rule`
+Usage: `show routing rule`
 Answer shape: `tab`
 Column orders: `name`, `priority`, `family`, `mark`, `mark-mask`, `input-interface`, `table`, `table-id`
 
@@ -8427,10 +8427,10 @@ Command-specific:
 - `limit` `<name|family|table>` `<value>` -- Narrow routing rules by name, family, or target routing table
 
 **Examples:**
-- `show routing-rule` -- Show all active standalone routing rules
-- `show routing-rule | limit name tproxy-v4` -- Show a single routing rule by name
-- `show routing-rule | limit family ipv4` -- Show IPv4 routing rules only
-- `show routing-rule | limit table tproxy` -- Show routing rules targeting table tproxy
+- `show routing rule` -- Show all active standalone routing rules
+- `show routing rule | limit name tproxy-v4` -- Show a single routing rule by name
+- `show routing rule | limit family ipv4` -- Show IPv4 routing rules only
+- `show routing rule | limit table tproxy` -- Show routing rules targeting table tproxy
 
 ### `show rr`
 
