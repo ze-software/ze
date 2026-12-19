@@ -32,40 +32,15 @@ bus {
 }
 EOF_CONF
 
-tmpfs=probe.py:mode=755:terminator=EOF_PROBE
-#!/usr/bin/env python3
-import socket
-import ssl
-import sys
-
-port = int(sys.argv[1])
-ctx = ssl.create_default_context()
-ctx.check_hostname = False
-ctx.verify_mode = ssl.CERT_NONE
-
-# 127.0.0.2 is outside allow-from [ 192.0.2.0/24 ] and outside the forked-plugin
-# always-admitted set (127.0.0.1/32, ::1/128): must close before TLS ServerHello.
-raw = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-raw.settimeout(5.0)
-raw.bind(("127.0.0.2", 0))
-raw.connect(("127.0.0.1", port))
-try:
-    with ctx.wrap_socket(raw, server_hostname="127.0.0.1") as tls:
-        tls.recv(64)
-        raise SystemExit("expected TLS failure for refused source 127.0.0.2, but handshake succeeded")
-except (ssl.SSLError, ConnectionResetError, EOFError, BrokenPipeError, OSError):
-    pass
-finally:
-    raw.close()
-
-print("OK: plugin hub closed refused source 127.0.0.2 before TLS")
-EOF_PROBE
-
+# The plugin reaches stage running over the hub, which proves its source admitted.
 cmd=background:seq=1:name=daemon:exec=ze start hub.conf:ready=hub-external-plugin reached stage running
 expect=stderr:contains=hub-external-plugin reached stage running
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=2:exec=python3 probe.py $PORT:exit=0
-expect=stdout:contains=OK: plugin hub closed refused source 127.0.0.2 before TLS
+# 127.0.0.2 is outside allow-from [ 192.0.2.0/24 ] and outside the forked-plugin
+# always-admitted set (127.0.0.1/32, ::1/128): it sends a ClientHello, and the
+# daemon closes with zero octets.
+cmd=foreground:seq=2:exec=le test fixture client/source-refused tls 127.0.0.2 127.0.0.1:$PORT none:exit=0
+expect=stdout:contains=OK: 127.0.0.2 refused
 
 cmd=stop:seq=3:name=daemon:signal=term

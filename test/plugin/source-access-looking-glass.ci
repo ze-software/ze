@@ -23,50 +23,15 @@ environment {
 }
 EOF_CONF
 
-tmpfs=probe.py:mode=755:terminator=EOF_PROBE
-#!/usr/bin/env python3
-import socket
-import ssl
-import sys
-
-port = int(sys.argv[1])
-
-ctx = ssl.create_default_context()
-ctx.check_hostname = False
-ctx.verify_mode = ssl.CERT_NONE
-
-# Admitted source: TLS handshake succeeds and HTTP responds.
-raw1 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-raw1.settimeout(5.0)
-raw1.bind(("127.0.0.1", 0))
-raw1.connect(("127.0.0.1", port))
-with ctx.wrap_socket(raw1, server_hostname="127.0.0.1") as tls1:
-    tls1.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
-    resp = tls1.recv(256)
-if not resp.startswith(b"HTTP/1."):
-    raise SystemExit(f"expected HTTP response from 127.0.0.1, got {resp!r}")
-
-# Refused source: closed before TLS handshake.
-raw2 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-raw2.settimeout(5.0)
-raw2.bind(("127.0.0.2", 0))
-raw2.connect(("127.0.0.1", port))
-try:
-    with ctx.wrap_socket(raw2, server_hostname="127.0.0.1") as tls2:
-        tls2.recv(64)
-        raise SystemExit("expected TLS failure for refused source 127.0.0.2, but handshake succeeded")
-except (ssl.SSLError, ConnectionResetError, EOFError, BrokenPipeError, OSError):
-    pass
-finally:
-    raw2.close()
-
-print("OK: looking-glass admitted 127.0.0.1 over TLS and closed 127.0.0.2 before TLS")
-EOF_PROBE
-
 cmd=background:seq=1:name=daemon:exec=ze start lg.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=2:exec=python3 probe.py $PORT:exit=0
-expect=stdout:contains=OK: looking-glass admitted 127.0.0.1 over TLS and closed 127.0.0.2 before TLS
+# Admitted source: the TLS handshake completes and an HTTP response comes back.
+cmd=foreground:seq=2:exec=le test fixture client/source-admitted tls 127.0.0.1 127.0.0.1:$PORT http-get / HTTP/1.:exit=0
+expect=stdout:contains=OK: 127.0.0.1 admitted
 
-cmd=stop:seq=3:name=daemon:signal=term
+# Refused source: it sends a ClientHello, and the daemon closes with zero octets.
+cmd=foreground:seq=3:exec=le test fixture client/source-refused tls 127.0.0.2 127.0.0.1:$PORT none:exit=0
+expect=stdout:contains=OK: 127.0.0.2 refused
+
+cmd=stop:seq=4:name=daemon:signal=term

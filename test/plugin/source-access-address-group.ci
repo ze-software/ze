@@ -43,71 +43,26 @@ telemetry {
 }
 EOF_CONF
 
-tmpfs=probe.py:mode=755:terminator=EOF_PROBE
-#!/usr/bin/env python3
-import socket
-import sys
-
-ssh_port = int(sys.argv[1])
-prom_port = int(sys.argv[2])
-
-# SSH from 127.0.0.1: banner received.
-s1 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s1.settimeout(5.0)
-s1.bind(("127.0.0.1", 0))
-s1.connect(("127.0.0.1", ssh_port))
-banner = s1.recv(256)
-s1.close()
-if not banner.startswith(b"SSH-2.0-"):
-    raise SystemExit(f"expected SSH banner from 127.0.0.1, got {banner!r}")
-
-# SSH from 127.0.0.2: closed with zero bytes.
-s2 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s2.settimeout(5.0)
-s2.bind(("127.0.0.2", 0))
-s2.connect(("127.0.0.1", ssh_port))
-try:
-    d2 = s2.recv(256)
-except ConnectionResetError:
-    d2 = b""
-finally:
-    s2.close()
-if d2 != b"":
-    raise SystemExit(f"expected SSH close for 127.0.0.2, got {d2!r}")
-
-# Prometheus from 127.0.0.1: HTTP 200.
-p1 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-p1.settimeout(5.0)
-p1.bind(("127.0.0.1", 0))
-p1.connect(("127.0.0.1", prom_port))
-p1.sendall(b"GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
-resp1 = p1.recv(256)
-p1.close()
-if not resp1.startswith(b"HTTP/1.1 200"):
-    raise SystemExit(f"expected Prometheus HTTP 200 from 127.0.0.1, got {resp1!r}")
-
-# Prometheus from 127.0.0.2: closed with zero bytes.
-p2 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-p2.settimeout(5.0)
-p2.bind(("127.0.0.2", 0))
-p2.connect(("127.0.0.1", prom_port))
-try:
-    p2.sendall(b"GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
-    d4 = p2.recv(256)
-except (ConnectionResetError, BrokenPipeError):
-    d4 = b""
-finally:
-    p2.close()
-if d4 != b"":
-    raise SystemExit(f"expected Prometheus close for 127.0.0.2, got {d4!r}")
-
-print("OK: shared @noc group governed both SSH and Prometheus")
-EOF_PROBE
-
 cmd=background:seq=1:name=daemon:exec=ze start shared-group.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=2:exec=python3 probe.py $PORT $PORT2:exit=0
-expect=stdout:contains=OK: shared @noc group governed both SSH and Prometheus
+# SSH and Prometheus print the same OK lines, so each step's exit=0 is what
+# carries its verdict.
 
-cmd=stop:seq=3:name=daemon:signal=term
+# SSH from 127.0.0.1: banner received.
+cmd=foreground:seq=2:exec=le test fixture client/source-admitted tcp 127.0.0.1 127.0.0.1:$PORT none SSH-2.0-:exit=0
+expect=stdout:contains=OK: 127.0.0.1 admitted
+
+# SSH from 127.0.0.2: closed with zero octets.
+cmd=foreground:seq=3:exec=le test fixture client/source-refused tcp 127.0.0.2 127.0.0.1:$PORT none:exit=0
+expect=stdout:contains=OK: 127.0.0.2 refused
+
+# Prometheus from 127.0.0.1: HTTP 200.
+cmd=foreground:seq=4:exec=le test fixture client/source-admitted tcp 127.0.0.1 127.0.0.1:$PORT2 http-get /metrics "HTTP/1.1 200":exit=0
+expect=stdout:contains=OK: 127.0.0.1 admitted
+
+# Prometheus from 127.0.0.2: closed with zero octets.
+cmd=foreground:seq=5:exec=le test fixture client/source-refused tcp 127.0.0.2 127.0.0.1:$PORT2 http-get /metrics:exit=0
+expect=stdout:contains=OK: 127.0.0.2 refused
+
+cmd=stop:seq=6:name=daemon:signal=term

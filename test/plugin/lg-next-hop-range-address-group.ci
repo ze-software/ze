@@ -125,65 +125,6 @@ bgp {
 }
 EOF_CONF
 
-# Live HTTP verifier for both /lg/search rows and /lg/graph?mode=nexthop&format=text nodes.
-tmpfs=probe-lg.py:mode=755:terminator=EOF_PROBE
-#!/usr/bin/env python3
-import sys
-import urllib.parse
-import urllib.request
-
-base = f"http://127.0.0.1:{sys.argv[1]}"
-
-def post_search_row(prefix):
-    data = urllib.parse.urlencode({"prefix": prefix}).encode()
-    req = urllib.request.Request(f"{base}/lg/search", data=data, method="POST")
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        if resp.status != 200:
-            raise SystemExit(f"POST /lg/search {prefix} returned {resp.status}")
-        body = resp.read().decode("utf-8", errors="replace")
-    for row in body.split("<tr")[1:]:
-        if f"<td>{prefix}</td>" in row:
-            return row
-    raise SystemExit(f"POST /lg/search {prefix} returned no row: {body[:500]}")
-
-def get_graph_node(prefix, addr):
-    q = urllib.parse.urlencode({"prefix": prefix, "mode": "nexthop", "format": "text"})
-    with urllib.request.urlopen(f"{base}/lg/graph?{q}", timeout=10) as resp:
-        if resp.status != 200:
-            raise SystemExit(f"GET /lg/graph {prefix} returned {resp.status}")
-        body = resp.read().decode("utf-8", errors="replace")
-    for line in body.splitlines():
-        fields = line.split()
-        if len(fields) >= 2 and fields[0] == "node" and fields[1] == addr:
-            return fields
-    raise SystemExit(f"GET /lg/graph {prefix} missing node {addr}: {body[:500]}")
-
-# IPv4 next hop inside @ix -> labeled IX.
-row_v4 = post_search_row("10.60.1.0/24")
-if "192.0.2.7" not in row_v4 or "IX" not in row_v4:
-    raise SystemExit(f"expected 192.0.2.7 labeled IX in search row: {row_v4}")
-node_v4 = get_graph_node("10.60.1.0/24", "192.0.2.7")
-if "name=IX" not in node_v4:
-    raise SystemExit(f"expected name=IX on IPv4 graph node 192.0.2.7: {node_v4}")
-
-# IPv6 next hop inside @ix -> labeled IX.
-row_v6 = post_search_row("2001:db8:60::/48")
-if "2001:db8:ff::7" not in row_v6 or "IX" not in row_v6:
-    raise SystemExit(f"expected 2001:db8:ff::7 labeled IX in search row: {row_v6}")
-node_v6 = get_graph_node("2001:db8:60::/48", "2001:db8:ff::7")
-if "name=IX" not in node_v6:
-    raise SystemExit(f"expected name=IX on IPv6 graph node 2001:db8:ff::7: {node_v6}")
-
-# IPv4 next hop outside @ix -> unnamed.
-row_un = post_search_row("10.60.2.0/24")
-if "203.0.113.9" not in row_un or "IX" in row_un:
-    raise SystemExit(f"expected 203.0.113.9 unnamed in search row: {row_un}")
-node_un = get_graph_node("10.60.2.0/24", "203.0.113.9")
-if any(f.startswith("name=") for f in node_un):
-    raise SystemExit(f"expected unnamed graph node for 203.0.113.9: {node_un}")
-
-print("OK: looking glass labeled IPv4 and IPv6 @ix next hops as IX and kept outside next hop unnamed")
-EOF_PROBE
 
 # AC-11 negative: duplicate range overlapping @ix is refused naming both entries and shared range.
 cmd=foreground:seq=1:exec=ze config validate -:stdin=duplicate-range:exit=1
@@ -199,8 +140,17 @@ reject=stderr:pattern=fatal error
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bgp | received | json" 10.60.1.0/24 10.60.2.0/24 2001:db8:60::/48:exit=0
 expect=stdout:contains=OK:
 
-cmd=foreground:seq=5:exec=python3 probe-lg.py $PORT2:exit=0
-expect=stdout:contains=OK: looking glass labeled IPv4 and IPv6 @ix next hops as IX and kept outside next hop unnamed
+# The route table row and the next-hop graph node both name the next hop inside
+# @ix, for each address family.
+cmd=foreground:seq=5:exec=le test fixture client/lg-next-hop-name $PORT2 10.60.1.0/24 192.0.2.7 IX:exit=0
+expect=stdout:contains=OK: 10.60.1.0/24 shows next hop 192.0.2.7 named IX
+cmd=foreground:seq=6:exec=le test fixture client/lg-next-hop-name $PORT2 2001:db8:60::/48 2001:db8:ff::7 IX:exit=0
+expect=stdout:contains=OK: 2001:db8:60::/48 shows next hop 2001:db8:ff::7 named IX
 
-cmd=stop:seq=6:name=daemon:signal=term
-cmd=stop:seq=7:name=peer1:signal=term
+# Both pages show the next hop outside @ix with no name, and the text IX stands
+# nowhere in its row.
+cmd=foreground:seq=7:exec=le test fixture client/lg-next-hop-name $PORT2 10.60.2.0/24 203.0.113.9 none IX:exit=0
+expect=stdout:contains=OK: 10.60.2.0/24 shows next hop 203.0.113.9 with no name
+
+cmd=stop:seq=8:name=daemon:signal=term
+cmd=stop:seq=9:name=peer1:signal=term
