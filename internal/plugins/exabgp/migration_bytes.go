@@ -31,7 +31,8 @@ func printMigrationFile(path, source string, dryRun bool, produce migrationProdu
 }
 
 // migrationConfigBytes preserves the converter's warning, RIB and process
-// diagnostics on both routes. Dry-run deliberately answers no converted bytes.
+// diagnostics on both routes. Dry-run renders to catch formatting errors, then
+// deliberately answers no converted bytes.
 func migrationConfigBytes(data []byte, name string, dryRun, remote bool) command.LocalAnswer {
 	const path = "show exabgp migration config"
 	tree, err := migration.ParseExaBGPConfig(string(data))
@@ -43,6 +44,17 @@ func migrationConfigBytes(data []byte, name string, dryRun, remote bool) command
 	})
 	if err != nil {
 		return migrationRefusal(path, "The ExaBGP configuration could not be converted", err)
+	}
+	return formatMigrationConfig(result, name, dryRun)
+}
+
+// formatMigrationConfig renders the migrated tree before applying dry-run so
+// an unformattable route fails dry-run the same way it fails a full export.
+func formatMigrationConfig(result *migration.MigrateResult, name string, dryRun bool) command.LocalAnswer {
+	const path = "show exabgp migration config"
+	output, err := migration.Render(result.Tree)
+	if err != nil {
+		return migrationRefusal(path, "The migrated configuration could not be formatted", err)
 	}
 	var diagnostic textbuf.Buffer
 	for _, warning := range result.Warnings {
@@ -57,10 +69,6 @@ func migrationConfigBytes(data []byte, name string, dryRun, remote bool) command
 	if dryRun {
 		diagnostic.Str("dry-run: would migrate ").Str(name).Byte('\n')
 		return command.LocalAnswer{Payload: command.Blob{}, Diagnostic: diagnostic.String()}
-	}
-	output, err := migration.Render(result.Tree)
-	if err != nil {
-		return migrationRefusal(path, "The migrated configuration could not be formatted", err)
 	}
 	return command.LocalAnswer{
 		Payload: command.Blob(output), Diagnostic: diagnostic.String(),

@@ -172,7 +172,7 @@ in place of its `nlri` list (`docs/architecture/api/json-format.md`, "Operation
 Format"). Neither ExaBGP encoding has a member for that, so both encoders leave
 the operation out, and the bridge logs a warning on the `exabgp-bridge` logger
 naming the peer, the family, the action, the reason, what to check next
-(the family and ADD-PATH negotiation, through `show bgp peer | limit name <peer> |
+(the family and ADD-PATH negotiation, through `show bgp peer | limit ip <address> |
 capabilities`) and the field's bytes. The bytes stop at 256 hex characters,
 with `raw-octets` giving the whole length, because a peer can repeat the field
 in every UPDATE. The JSON encoder creates an `announce` family only with its
@@ -575,10 +575,10 @@ route-sending scope.
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, ShowNeighborCommand, ParseShowNeighborPeers, filterShowNeighborPeers -->
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor_render.go -- ShowNeighborReply, renderShowNeighborSummary, renderShowNeighborExtensive, renderShowNeighborConfiguration, renderShowNeighborJSON -->
 
-The bus endpoint wrapper queries `show bgp peer | limit name <sel> | session-facts`
-(narrowing `<sel>` only for a single exact IP; using `show bgp peer | session-facts` otherwise and
-evaluating API 6 single/bracket conjunction qualifiers and `family-allowed
-in-open` in the wrapper). An explicit API 6 narrowing selector with no
+For a single exact remote address, the bus endpoint wrapper queries
+`show bgp peer | limit ip <address> | session-facts`. Otherwise it queries
+`show bgp peer | session-facts`. The wrapper evaluates API 6 single and
+bracketed conjunction qualifiers and `family-allowed in-open` itself. An explicit API 6 narrowing selector with no
 permitted match returns `error`; an admitted legacy address query with no
 permitted match returns `[]`, the summary header alone, or empty text. The
 legacy address filter matches the remote address exactly in every view, never a
@@ -1411,11 +1411,15 @@ an event and an ack never interleave on a single line.
 ## Configured route fields
 
 `ze exabgp migrate` builds the same [NLRI rows](config/syntax.md#nlri-grammar)
-that Ze reads from a file. It translates VPLS `endpoint`, `base`, `offset` and
-`size` into `ve-id`, `label-base`, `ve-block-offset` and `ve-block-size`.
-An EVPN `mac-advertisement` becomes a `mac-ip` route. Each repeated block
-produces its own update. A route that cannot be rendered fails the command
-before it prints a partial configuration.
+that Ze reads from a file. It translates VPLS `endpoint`, `base`, `offset`,
+`size` and `route-distinguisher` into `ve-id`, `label-base`, `ve-block-offset`,
+`ve-block-size` and `rd`. EVPN `mac-advertisement` and `mac-ip-advertisement`
+become `mac-ip`, `ethernet-auto-discovery` becomes `ethernet-ad`, and
+`multicast-etag` becomes `multicast`. Flex `announce { ipv4|ipv6 { flow ... } }`
+routes split bracketed lists and qualify bare `source`/`destination` prefixes by
+family. Each repeated block produces its own update. A route that cannot be
+rendered fails the command (including `--dry-run`) before it prints a partial
+configuration.
 <!-- source: internal/exabgp/migration/migrate_routes.go -- addNLRI -->
 <!-- source: internal/exabgp/migration/migrate_serialize.go -- Render -->
 

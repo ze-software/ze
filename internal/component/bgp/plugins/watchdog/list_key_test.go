@@ -4,6 +4,7 @@
 package watchdog
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -207,4 +209,38 @@ func TestMalformedListKeyRecordIsRefused(t *testing.T) {
 	require.Len(t, findings, 1)
 	assert.Equal(t, codeDoctorBGPWatchdogRouteDropped, findings[0].Code)
 	assert.Contains(t, findings[0].Message, configvalue.ListKeyField)
+}
+
+// VALIDATES: Malformed NLRI list delivery (non-map value or missing order key
+// for multiple entries) returns an operator error carrying fixConfigValidate.
+// PREVENTS: Raw configorder.Entries errors reaching operators without a why
+// and fix line.
+func TestMalformedNLRIListReturnsOperatorError(t *testing.T) {
+	cases := map[string]string{
+		"non-map": `{"bgp":{"peer":{"peer1":{
+			"connection":{"remote":{"ip":"10.0.0.1"}},
+			"update":{"default":{
+				"attribute":{"origin":"igp","next-hop":"10.0.0.1"},
+				"nlri":"not-a-list",
+				"watchdog":{"name":"dns"}}}}}}}`,
+		"missing-order": `{"bgp":{"peer":{"peer1":{
+			"connection":{"remote":{"ip":"10.0.0.1"}},
+			"update":{"default":{
+				"attribute":{"origin":"igp","next-hop":"10.0.0.1"},
+				"nlri":{
+					"ipv4/unicast":{"operation":"add","ipv4-prefix":["10.0.0.0/24"]},
+					"ipv6/unicast":{"operation":"add","ipv6-prefix":["2001:db8::/32"]}
+				},
+				"watchdog":{"name":"dns"}}}}}}}`,
+	}
+	for name, jsonData := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := parseConfig(jsonData)
+			require.Error(t, err)
+			opErr, ok := errors.AsType[*opererr.Error](err)
+			require.True(t, ok, "expected *opererr.Error, got %T: %v", err, err)
+			assert.Contains(t, opErr.Problem(), "peer 10.0.0.1 watchdog dns")
+			assert.Equal(t, fixConfigValidate, opErr.Fix())
+		})
+	}
 }

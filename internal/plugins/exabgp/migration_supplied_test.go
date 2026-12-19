@@ -14,10 +14,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/exabgp/migration"
 )
 
 const suppliedMigrationConfig = `process announce {
@@ -279,4 +281,29 @@ func TestSuppliedExaBGPMigrationRemoteIgnoresDaemonEnv(t *testing.T) {
 	blob, ok := answer.Payload.(command.Blob)
 	require.True(t, ok)
 	require.NotContains(t, string(blob), "on-exit keep")
+}
+
+// VALIDATES: --dry-run runs migration.Render and returns a refusal when a
+// migrated tree contains an unformattable route, while still omitting the
+// rendered config body on a valid --dry-run.
+// PREVENTS: --dry-run reporting success for a configuration that fails to
+// format when run without --dry-run.
+func TestMigrationConfigDryRunRefusesRenderError(t *testing.T) {
+	brokenTree := config.NewTree()
+	update := config.NewTree()
+	update.AddListEntry("nlri", "ipv4/unicast", config.NewTree())
+	brokenTree.AddListEntry("update", "", update)
+
+	refusal := formatMigrationConfig(&migration.MigrateResult{Tree: brokenTree}, "broken.conf", true)
+	require.Equal(t, exitError, refusal.Code)
+	require.Nil(t, refusal.Payload)
+	require.Contains(t, refusal.Diagnostic, "The migrated configuration could not be formatted")
+	require.Contains(t, refusal.Diagnostic, "operation")
+
+	valid := migrationConfigBytes([]byte(suppliedMigrationConfig), "valid.conf", true, false)
+	require.Equal(t, exitOK, valid.Code, valid.Diagnostic)
+	blob, ok := valid.Payload.(command.Blob)
+	require.True(t, ok, "payload %T is not a blob", valid.Payload)
+	require.Empty(t, string(blob))
+	require.Contains(t, valid.Diagnostic, "dry-run: would migrate valid.conf\n")
 }

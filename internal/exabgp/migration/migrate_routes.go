@@ -8,6 +8,7 @@ package migration
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
@@ -570,15 +571,19 @@ func bracketMultiWord(v string) string {
 
 // addNLRI gives imported rows the same family fields and validation as native rows.
 func addNLRI(update *config.Tree, family string, words []string) error {
-	// Translate ExaBGP field names at the import boundary. Both inline
-	// VPLS announcements and named or anonymous blocks pass through here.
+	// Translate ExaBGP field names at the import boundary without mutating the
+	// caller's slice. Both inline VPLS announcements and named or anonymous
+	// blocks pass through here.
+	words = slices.Clone(words)
 	switch family {
 	case "l2vpn/vpls":
 		for i := 0; i < len(words); {
 			switch words[i] {
-			case "add":
+			case "add", "del", "eor":
 				i++
 				continue
+			case "route-distinguisher":
+				words[i] = "rd"
 			case "endpoint":
 				words[i] = "ve-id"
 			case "base":
@@ -588,11 +593,21 @@ func addNLRI(update *config.Tree, family string, words []string) error {
 			case "size":
 				words[i] = "ve-block-size"
 			}
+			if i+1 >= len(words) {
+				break
+			}
 			i += 2
 		}
 	case "l2vpn/evpn":
-		if len(words) > 1 && words[1] == "mac-advertisement" {
-			words[1] = "mac-ip"
+		if len(words) > 1 {
+			switch strings.ToLower(words[1]) {
+			case "ethernet-auto-discovery":
+				words[1] = "ethernet-ad"
+			case "mac-advertisement", "mac-ip-advertisement":
+				words[1] = "mac-ip"
+			case "multicast-etag":
+				words[1] = "multicast"
+			}
 		}
 	}
 	entry, err := nlriconfig.Parse(family, words)
@@ -806,13 +821,86 @@ func convertFlexToUpdate(afi, safi string, values []string, dst *config.Tree) er
 		update.SetContainer("attribute", attrBlock)
 
 		// Build nlri block with add operation keyword.
-		if err := addNLRI(update, fam, append([]string{"add"}, nlriParts...)); err != nil {
+		nlriWords := normalizeFlexNLRIParts(afi, safi, nlriParts)
+		if err := addNLRI(update, fam, append([]string{"add"}, nlriWords...)); err != nil {
 			return err
 		}
 
 		dst.AddListEntry("update", "", update)
 	}
 	return nil
+}
+
+// normalizeFlexNLRIParts splits bracketed value tokens such as "[=80 =443]"
+// (from parseFlexValue) into separate "[", elements, and "]" tokens for
+// nlriconfig.Parse, and qualifies bare FlowSpec source/destination keywords
+// with the route's AFI.
+func normalizeFlexNLRIParts(afi, safi string, nlriParts []string) []string {
+	isFlow := isFlowSAFI(safi)
+	words := make([]string, 0, len(nlriParts))
+	expectKey := true
+	inBrackets := false
+	for _, part := range nlriParts {
+		if isBracketedToken(part) {
+			words = append(words, "[")
+			words = append(words, strings.Fields(part[1:len(part)-1])...)
+			words = append(words, "]")
+			expectKey = true
+			inBrackets = false
+			continue
+		}
+		if inBrackets {
+			words = append(words, part)
+			if part == "]" {
+				inBrackets = false
+				expectKey = true
+			}
+			continue
+		}
+		if !expectKey && part == "[" {
+			words = append(words, part)
+			inBrackets = true
+			continue
+		}
+		if isFlow && expectKey {
+			part = qualifyFlowPrefixKeyword(afi, part)
+		}
+		words = append(words, part)
+		expectKey = !expectKey
+	}
+	return words
+}
+
+func isBracketedToken(token string) bool {
+	if len(token) < 2 {
+		return false
+	}
+	if !strings.HasPrefix(token, "[") {
+		return false
+	}
+	return strings.HasSuffix(token, "]")
+}
+
+func isFlowSAFI(safi string) bool {
+	switch canonicalSAFI(safi) {
+	case safiFlow, "flow-vpn":
+		return true
+	default:
+		return false
+	}
+}
+
+func qualifyFlowPrefixKeyword(afi, keyword string) string {
+	switch keyword {
+	case "source", "destination":
+		switch afi {
+		case afiIPv4:
+			return keyword + "-ipv4"
+		case afiIPv6:
+			return keyword + "-ipv6"
+		}
+	}
+	return keyword
 }
 
 // splitFlexAttrs separates a flex value string into path attributes and NLRI fields.

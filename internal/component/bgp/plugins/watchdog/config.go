@@ -283,7 +283,12 @@ func buildRouteFromAttrs(attrMap map[string]any) (bgp.Route, error) {
 func parseNLRIEntries(update map[string]any, base *bgp.Route, initiallyWithdrawn bool, peerAddr, wdName string) ([]*PoolEntry, error) {
 	rows, err := configorder.Entries(update, "nlri", "name")
 	if err != nil {
-		return nil, fmt.Errorf("peer %s watchdog %s: %w", peerAddr, wdName, err)
+		return nil, opererr.New(
+			textbuf.New().Str("peer ").Str(peerAddr).Str(" watchdog ").Str(wdName).
+				Str(" has an unreadable NLRI list: ").Err(err).String(),
+			"The configuration delivered to the plugin is malformed, so the watchdog routes cannot be read.",
+			fixConfigValidate,
+		)
 	}
 	var entries []*PoolEntry
 	for _, row := range rows {
@@ -328,7 +333,13 @@ func parseNLRIEntries(update map[string]any, base *bgp.Route, initiallyWithdrawn
 		if nlri.Label != "" {
 			label, err := strconv.ParseUint(nlri.Label, 10, 20)
 			if err != nil {
-				return nil, fmt.Errorf("peer %s watchdog %s label %q: %w", peerAddr, wdName, nlri.Label, err)
+				// Defensive: nlriconfig.Read already validates label as a 20-bit unsigned integer.
+				return nil, opererr.New(
+					textbuf.New().Str("peer ").Str(peerAddr).Str(" watchdog ").Str(wdName).
+						Str(" has invalid label ").Quoted(nlri.Label).Str(": ").Err(err).String(),
+					"The MPLS label must be an integer from 0 through 1048575 before the watchdog can announce the route.",
+					fixConfigValidate,
+				)
 			}
 			labels = []uint32{uint32(label)}
 		}
