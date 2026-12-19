@@ -234,7 +234,8 @@ jobs:
             nf_conntrack_irc nf_conntrack_netbios_ns nf_conntrack_netlink \
             nf_conntrack_pptp nf_conntrack_sane nf_conntrack_sip \
             nf_conntrack_snmp nf_conntrack_tftp \
-            nf_flow_table nf_flow_table_inet nf_tables nft_flow_offload \
+            nf_flow_table nf_flow_table_inet nf_socket_ipv4 nf_socket_ipv6 nf_tables \
+            nf_tproxy_ipv4 nf_tproxy_ipv6 nft_flow_offload nft_socket nft_tproxy \
             pppoe psample \
             sch_fq sch_fq_codel sch_hfsc sch_htb sch_ingress sch_netem sch_prio \
             sch_sfq sch_tbf \
