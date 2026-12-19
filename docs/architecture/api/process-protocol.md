@@ -367,19 +367,28 @@ Socket initialization may still call the engine while the receipt is pending:
 the startup reader serves those calls through the normal engine-operation
 registry. Internal initialization uses the same engine operations through its
 bridge. Neither route waits for the later runtime supervisor to begin reading.
-When a socket initializer leaves a state read or put running in the background,
-the engine accepts its `runtime-ready` receipt while storage is busy. A single
-worker serves those requests for the connection. Its outstanding reply keeps
-the request ID until sent. The first runtime read waits for that reply before
-admitting another request.
+When a socket initializer leaves any state operation (`state-get`, `state-put`,
+`state-list`, `state-remove`, `state-increment`) running in the background, the
+engine accepts its `runtime-ready` receipt while storage is busy without blocking
+other nested or runtime RPCs on that connection. A single connection-scoped
+worker serves offloaded startup state requests with bounded queueing, admitting
+state writes synchronously on the startup reader before enqueueing so
+`stateWrites.freeze` preserves receive order. Each offloaded request reserves
+its correlation ID on `PluginConn` until its reply finishes, so duplicate
+request IDs are still rejected as collisions during initialization and runtime.
+Replies use `replyContext()` and report delivery failures through
+`noteReplyDeliveryFailure`.
 
 `Server.Stop` cancels the server context without waiting for this worker.
-A subsequent `Server.Wait(ctx)` waits for the worker and other runtime
-handlers until they finish or the caller's context ends. A state read already
-inside `ReadKey` holds the store's read lock until it returns. That can delay
+Connection teardown in `serveRuntimeRequests` joins the worker alongside
+runtime handlers (and handshake failure joins it within the handshake context),
+so `Server.Wait(ctx)` drains managed plugins cleanly and unbarriered ad-hoc or
+restart handshakes never race `Server.wg`. A state read already inside
+`ReadKey` holds the store's read lock until it returns. That can delay
 `statestore.SetStore(nil)`, which the daemon calls before closing the store.
-<!-- source: internal/component/plugin/ipc/runtime_ready.go -- SendRuntimeReadyServing -->
-<!-- source: internal/component/plugin/server/startup_wire.go -- joinStartupInitialization, startStateWorker -->
+<!-- source: internal/component/plugin/ipc/runtime_ready.go -- SendRuntimeReadyServing, TrackStartupRequest, HasStartupRequest, StartStartupWorker, WaitStartupWorkers -->
+<!-- source: internal/component/plugin/server/startup_wire.go -- joinStartupInitialization, startStateWorker, serveStartupStateCall -->
+<!-- source: internal/component/plugin/server/request_runtime.go -- serveRuntimeRequests -->
 <!-- source: internal/component/plugin/server/server.go -- Stop, Wait -->
 <!-- source: internal/core/statestore/statestore.go -- Read, SetStore -->
 <!-- test: internal/component/plugin/server/startup_state_test.go TestStartupReceiptDuringStateRead -->

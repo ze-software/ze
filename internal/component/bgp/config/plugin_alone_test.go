@@ -368,9 +368,10 @@ func TestUndeclaredFilterRefusalOffersTheDirection(t *testing.T) {
 // reports the references nothing serves and no others.
 //
 // VALIDATES: AC-25 -- a reference a compiled-in plugin serves by exact name, by
-// pattern, through a variable or named alone is accepted, one to a plugin that
+// pattern or named alone is accepted on the bgp root, one to a plugin that
 // is not compiled in is left to that plugin's start, and an undefined name, a
-// name the plugin does not declare and a wrong direction are each reported.
+// name the plugin does not declare and a wrong direction are each reported
+// (dynamic-group variable resolution is validated in TestFilterReferenceDoctorExactFixesAndDynamicFlag).
 // PREVENTS: the doctor reporting every plugin filter as undefined, and the
 // doctor queuing a reference for the Stage 1 of a plugin whose config nobody
 // loaded.
@@ -390,13 +391,13 @@ func TestFilterReferenceDoctorAcceptsPluginFilters(t *testing.T) {
 	}
 
 	messages := check(directionImport, pluginAlone, pluginAlone+":default", pluginAlone+":SET-ONE",
-		pluginAlone+":SET-$remote_as", thirdParty+":check", "NOTHING")
+		thirdParty+":check", "NOTHING")
 	require.Len(t, messages, 1)
 	assert.Contains(t, messages[0], "bgp/filter/import/filters: references undefined filter 'NOTHING'")
 
 	for _, tc := range []struct{ direction, member, want string }{
 		{directionImport, pluginAlone + ":65001", "declares no filter of that name"},
-		{directionImport, pluginNoDefault, "undefined filter '" + pluginNoDefault + "'"},
+		{directionImport, pluginNoDefault, `no filter named "default"`},
 		{directionImport, "statement:NOTHING", "undefined filter 'statement:NOTHING'"},
 		{directionExport, pluginAlone, "runs on import only"},
 	} {
@@ -413,4 +414,82 @@ func TestFilterReferenceDoctorAcceptsPluginFilters(t *testing.T) {
 	for _, plugin := range []string{pluginAlone, thirdParty} {
 		assert.Empty(t, pendingExternal.refs[plugin], "the doctor queued a reference for the start of %s", plugin)
 	}
+}
+
+// VALIDATES: filter_reference_doctor passes dynamic=true only for dynamic
+// groups, preserves exact chain-scoped opererr fixes (set .../delete ...) without
+// appending undefined-filter text, and refuses compiled-in plugins without a
+// default filter via refusePluginAlone.
+// PREVENTS: doctor hardcoding dynamic=true on static peers/bgp root, overwriting
+// opererr fixes with `ze config edit <file>`, or reporting a no-default plugin
+// as a generic undefined filter.
+func TestFilterReferenceDoctorExactFixesAndDynamicFlag(t *testing.T) {
+	registerAlonePlugins(t)
+	const undefinedSuffix = "Correct the reference or define the intended filter in the policy configuration."
+
+	t.Run("export_refusal_preserves_delete_fix", func(t *testing.T) {
+		tree := aloneChains{exports: pluginAlone}.tree(t)
+		diags := filterReferenceDiags(tree)
+		require.Len(t, diags, 1)
+		assert.Equal(t, "delete bgp peer static1 filter export filters "+pluginAlone, diags[0].Fix)
+		assert.Contains(t, diags[0].Message, "runs on import only")
+		assert.NotContains(t, diags[0].Message, undefinedSuffix)
+	})
+
+	t.Run("dynamic_group_accepts_templated_member_while_static_and_root_refuse", func(t *testing.T) {
+		dynTree := aloneChains{group: pluginAlone + ":SET-$remote_as"}.tree(t)
+		assert.Empty(t, filterReferenceDiags(dynTree))
+
+		staticTree := aloneChains{imports: pluginAlone + ":SET-$remote_as"}.tree(t)
+		staticDiags := filterReferenceDiags(staticTree)
+		require.Len(t, staticDiags, 1)
+		assert.Contains(t, staticDiags[0].Message, "only a dynamic group resolves")
+
+		rootTree := config.NewTree()
+		rootTree.GetOrCreateContainer("bgp").GetOrCreateContainer("filter").GetOrCreateContainer(directionImport).
+			SetSlice("filters", []string{pluginAlone + ":SET-$remote_as"})
+		rootDiags := filterReferenceDiags(rootTree)
+		require.Len(t, rootDiags, 1)
+		assert.Contains(t, rootDiags[0].Message, "only a dynamic group resolves")
+	})
+
+	t.Run("no_variable_plugin_refusal_preserves_set_fix_on_dynamic_and_static", func(t *testing.T) {
+		dynTree := aloneChains{group: "bgp-filter-irr:$remote_as"}.tree(t)
+		dynDiags := filterReferenceDiags(dynTree)
+		require.Len(t, dynDiags, 1)
+		assert.Equal(t, "set bgp group ix filter import filters bgp-filter-irr", dynDiags[0].Fix)
+		assert.Contains(t, dynDiags[0].Message, "takes no configuration variable")
+		assert.NotContains(t, dynDiags[0].Message, undefinedSuffix)
+
+		staticTree := aloneChains{imports: "bgp-filter-irr:$remote_as"}.tree(t)
+		staticDiags := filterReferenceDiags(staticTree)
+		require.Len(t, staticDiags, 1)
+		assert.Equal(t, "set bgp peer static1 filter import filters bgp-filter-irr", staticDiags[0].Fix)
+		assert.Contains(t, staticDiags[0].Message, "takes no configuration variable")
+		assert.NotContains(t, staticDiags[0].Message, undefinedSuffix)
+	})
+
+	t.Run("grouped_peer_export_refusal_uses_group_peer_path", func(t *testing.T) {
+		tree := config.NewTree()
+		bgp := tree.GetOrCreateContainer("bgp")
+		groupTree := config.NewTree()
+		peerTree := config.NewTree()
+		peerTree.GetOrCreateContainer("filter").GetOrCreateContainer(directionExport).SetSlice("filters", []string{pluginAlone})
+		groupTree.AddListEntry("peer", "p1", peerTree)
+		bgp.AddListEntry("group", "edge", groupTree)
+
+		diags := filterReferenceDiags(tree)
+		require.Len(t, diags, 1)
+		assert.Equal(t, "delete bgp group edge peer p1 filter export filters "+pluginAlone, diags[0].Fix)
+		assert.NotContains(t, diags[0].Message, undefinedSuffix)
+	})
+
+	t.Run("compiled_in_plugin_without_default_uses_refusePluginAlone", func(t *testing.T) {
+		tree := aloneChains{imports: pluginNoDefault}.tree(t)
+		diags := filterReferenceDiags(tree)
+		require.Len(t, diags, 1)
+		assert.Contains(t, diags[0].Message, `no filter named "default"`)
+		assert.Equal(t, fixEditConfig, diags[0].Fix)
+		assert.NotContains(t, diags[0].Message, undefinedSuffix)
+	})
 }

@@ -217,7 +217,9 @@ When the check fails, the config is not applied:
   force.** Nothing of the new config is applied.
 
 For a plugin compiled into Ze, the message names the chain, the forms the plugin
-takes, and the commands that replace the entry:
+takes, and the commands that replace the entry. A running external plugin that
+declares `default` on import suggests `<plugin>:default` with the same `set` and
+`delete` commands, and `ze doctor` reports the same chain-scoped fixes:
 
 ```text
 bgp peer upstream filter import filters: chain names "bgp-filter-irr:65001", and plugin "bgp-filter-irr" declares no filter of that name

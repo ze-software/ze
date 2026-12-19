@@ -225,45 +225,118 @@ func (hs *hubStartupSink) serveInitializingRPC(ctx context.Context, connection *
 	return connection.SendError(ctx, request.ID, "method "+request.Method+" is unavailable from this subsystem host")
 }
 
-// A socket plugin can leave its store worker running after OnStarted returns.
-// The engine owns one worker for that connection's initialization. A state
-// reply can outlive the receipt, so it uses the server's lifetime. The startup
-// reader MUST close the queue on every exit and wait for each reply before
-// submitting another request. Stop cancels the server context. A subsequent
-// Wait(ctx) drains this worker with the server's other handlers unless ctx
-// expires first. A read already in storage can delay closing the store.
-type startupStateServer interface {
-	startStateWorker(*pluginipc.PluginConn, <-chan *rpc.Request, chan<- error)
+// startupStateQueueMax bounds queued Stage 5 state RPCs behind one in-flight
+// storage call so the startup reader never blocks waiting on storage.
+const startupStateQueueMax = 16
+
+type startupStateCall struct {
+	ctx         context.Context
+	request     *rpc.Request
+	finishWrite func()
+	releaseID   func()
 }
 
-func (e *engineStartupSink) startStateWorker(connection *pluginipc.PluginConn, calls <-chan *rpc.Request, replies chan<- error) {
-	e.s.wg.Go(func() {
-		for request := range calls {
-			replies <- e.serveInitializingRPC(e.s.Context(), connection, request)
+// A socket plugin can leave its store worker running after OnStarted returns.
+// The connection owns one worker for that connection's initialization, joined
+// on connection teardown (serveRuntimeRequests) or handshake failure cleanup
+// rather than Server.wg so unbarriered ad-hoc and restart handshakes never
+// race Server.Wait. State calls use the server's lifetime and replyContext(),
+// reporting delivery errors through noteReplyDeliveryFailure. State writes
+// are admitted synchronously on the startup reader before enqueueing so
+// stateWrites.freeze observes receive order.
+type startupStateServer interface {
+	admitStartupStateWrite(*pluginipc.PluginConn, string) (context.Context, func(), error)
+	startStateWorker(*pluginipc.PluginConn, <-chan startupStateCall)
+}
+
+func isStartupStateMethod(method string) bool {
+	switch method {
+	case rpc.MethodStateGet, rpc.MethodStatePut, rpc.MethodStateList, rpc.MethodStateRemove, rpc.MethodStateIncrement:
+		return true
+	}
+	return false
+}
+
+func (e *engineStartupSink) admitStartupStateWrite(connection *pluginipc.PluginConn, method string) (context.Context, func(), error) {
+	return e.s.admitStateWrite(e.s.Context(), e.proc, connection, method)
+}
+
+func (e *engineStartupSink) startStateWorker(connection *pluginipc.PluginConn, calls <-chan startupStateCall) {
+	connection.StartStartupWorker(func() {
+		for call := range calls {
+			e.serveStartupStateCall(connection, call)
 		}
 	})
 }
 
+func (e *engineStartupSink) serveStartupStateCall(connection *pluginipc.PluginConn, call startupStateCall) {
+	defer call.releaseID()
+	defer call.finishWrite()
+	replyCtx := e.s.replyContext()
+	defer engineOpPanics().request.Contain(
+		func() taskguard.Context {
+			return taskguard.Context{Unit: "initialization request from plugin " + e.proc.Name(), MessageType: call.request.Method}
+		},
+		func(failure *taskguard.Panic) {
+			if sendErr := connection.SendError(replyCtx, call.request.ID, engineOpPanicMessage(call.request.Method, failure)); sendErr != nil {
+				e.s.noteReplyDeliveryFailure(e.proc, call.request.Method, replyKindError, sendErr)
+			}
+		},
+	)
+	operation := lookupEngineOp(call.request.Method)
+	if operation == nil {
+		if sendErr := connection.SendError(replyCtx, call.request.ID, "unknown method: "+call.request.Method); sendErr != nil {
+			e.s.noteReplyDeliveryFailure(e.proc, call.request.Method, replyKindError, sendErr)
+		}
+		return
+	}
+	if sendErr := e.s.serveEngineOpJSONContext(call.ctx, replyCtx, e.proc, connection, call.request, operation); sendErr != nil {
+		e.s.noteReplyDeliveryFailure(e.proc, call.request.Method, replyKindResult, sendErr)
+	}
+}
+
 func joinStartupInitialization(ctx context.Context, sink startupSink, connection *pluginipc.PluginConn, allowance int) error {
-	return runStartupWire(ctx, sink, plugin.StageRunning, allowance, func(startup context.Context) error {
-		var calls chan *rpc.Request
-		var replies chan error
+	err := runStartupWire(ctx, sink, plugin.StageRunning, allowance, func(startup context.Context) error {
+		var calls chan startupStateCall
 		defer func() {
 			if calls != nil {
 				close(calls)
 			}
 		}()
 		return connection.SendRuntimeReadyServing(startup, func(request *rpc.Request) (<-chan error, error) {
-			if request.Method == rpc.MethodStateGet || request.Method == rpc.MethodStatePut {
+			if isStartupStateMethod(request.Method) {
 				if host, ok := sink.(startupStateServer); ok {
-					if calls == nil {
-						calls = make(chan *rpc.Request, 1)
-						replies = make(chan error, 1)
-						host.startStateWorker(connection, calls, replies)
+					releaseID, admitted := connection.TrackStartupRequest(request.ID)
+					if !admitted {
+						return nil, &rpc.RequestIDCollision{ID: request.ID}
 					}
-					calls <- request
-					return replies, nil
+					reqCtx, finishWrite, admitErr := host.admitStartupStateWrite(connection, request.Method)
+					if admitErr != nil {
+						releaseID()
+						return nil, connection.SendError(startup, request.ID, rpcErrMessage(admitErr))
+					}
+					if calls == nil {
+						calls = make(chan startupStateCall, startupStateQueueMax)
+						host.startStateWorker(connection, calls)
+					}
+					item := startupStateCall{
+						ctx:         reqCtx,
+						request:     request,
+						finishWrite: finishWrite,
+						releaseID:   releaseID,
+					}
+					select {
+					case calls <- item:
+						return nil, nil
+					default:
+						finishWrite()
+						releaseID()
+						return nil, connection.SendError(startup, request.ID, "startup state queue full")
+					}
 				}
+			}
+			if connection.HasStartupRequest(request.ID) {
+				return nil, &rpc.RequestIDCollision{ID: request.ID}
 			}
 			if owner, ok := sink.(startupWireOwner); ok {
 				return nil, owner.serveInitializingRPC(startup, connection, request)
@@ -271,4 +344,10 @@ func joinStartupInitialization(ctx context.Context, sink startupSink, connection
 			return nil, refuseStartupHostRPC(startup, connection, request)
 		})
 	})
+	if err != nil {
+		// Handshake failed before reaching serveRuntimeRequests: join any
+		// startup state worker while ctx remains live.
+		_ = connection.WaitStartupWorkersContext(ctx) //nolint:errcheck // returning the handshake error
+	}
+	return err
 }

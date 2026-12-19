@@ -35,9 +35,10 @@ type PluginConn struct {
 	// pendingStartup belongs to the sequential startup request reader. Configure
 	// can receive the next stage before its callback waiter has been scheduled.
 	pendingStartup *rpc.Request
-	// The same reader owns a state reply still in flight at runtime-ready.
-	// The first runtime read MUST join that reply before admitting another ID.
-	pendingReply <-chan error
+	// startupState tracks background state RPCs offloaded during Stage 5
+	// initialization (SendRuntimeReadyServing) that may still be running when
+	// runtime request serving starts.
+	startupState startupRequestTracker
 }
 
 // NewPluginConn creates a PluginConn that reads from readConn and writes to writeConn.
@@ -56,19 +57,6 @@ func NewMuxPluginConn(mux *rpc.MuxConn) *PluginConn {
 // ReadRequest reads the next plugin request. In muxed mode, reads from
 // MuxConn.Requests() channel. In direct mode, reads from the underlying connection.
 func (pc *PluginConn) ReadRequest(ctx context.Context) (*rpc.Request, error) {
-	if pc.pendingReply != nil {
-		select {
-		case err := <-pc.pendingReply:
-			pc.pendingReply = nil
-			if err != nil {
-				return nil, err
-			}
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-pc.mux.Done():
-			return nil, rpc.ErrMuxConnClosed
-		}
-	}
 	if pc.pendingStartup != nil {
 		request := pc.pendingStartup
 		pc.pendingStartup = nil

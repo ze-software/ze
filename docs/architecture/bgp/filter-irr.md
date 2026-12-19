@@ -264,10 +264,13 @@ never under `plug.mu`:
 1. `OnStarted` queues a full pass before the worker can take a notice. It waits
    for publication so the first UPDATE can use the stored lists. The wait ends
    after half of `ze.plugin.stage.timeout` (2.5 seconds by default or when
-   the engine deadline is disabled). If the read
-   takes longer, the filter logs `doctor-bgp-irr-list-missing` and startup
-   continues. The worker finishes the read in the background. A private restore
-   supplies its own lists and skips this wait.
+   the engine deadline is disabled), clamped between 1 ms and 30 seconds. If the read
+   takes longer, the filter logs `doctor-bgp-irr-list-missing`, raises it on the
+   report bus, and startup continues while `ze doctor` reports the missing lists
+   as overdue. The worker finishes the read in the background and clears the
+   startup timeout state and report-bus warning once it publishes (or when a
+   live restore takes ownership, which also unblocks the startup wait
+   immediately). A private restore supplies its own lists and skips this wait.
    The pass reads the generation counter
    (`meta/irr-generation`), then for each list the policies enforce
    (`datasetRef`: an AS-SET, or an AS number whose set PeeringDB chooses) the

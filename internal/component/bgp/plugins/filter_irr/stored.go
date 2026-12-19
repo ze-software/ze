@@ -17,9 +17,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // noticeGenerationsMax bounds the notice generations queued between two
@@ -29,6 +32,11 @@ const noticeGenerationsMax = 4096
 // interestRetryInterval is how long the reader waits before writing again an
 // interest key the store refused.
 const interestRetryInterval = time.Minute
+
+// startupListMissingSubject is the report-bus subject raised when the initial
+// startup store read exceeds its wait budget, and cleared once the first read
+// publishes or a live restore takes over.
+const startupListMissingSubject = "startup"
 
 // consumerState is what the reader needs of the SDK: reads of the irr
 // plugin's keys, and the write and notice of its own interest key.
@@ -65,9 +73,11 @@ type storeReader struct {
 	seen atomic.Uint32
 	// written is the interest value last stored; worker only.
 	written []byte
-	// firstRead is set before run starts. Only the worker closes and clears
-	// it, once it has published a full read.
-	firstRead chan struct{}
+	// firstRead, firstReadDone, and startupWarningRaised coordinate start()'s
+	// bounded wait with publication or live-restore takeover. Guarded by mu.
+	firstRead            chan struct{}
+	firstReadDone        bool
+	startupWarningRaised bool
 }
 
 func newStoreReader(plug *irrPlugin, state consumerState) *storeReader {
@@ -85,32 +95,101 @@ func (r *storeReader) start(ctx context.Context, workers *sync.WaitGroup) {
 	var published chan struct{}
 	if _, available := r.plug.restore.Generation(); available {
 		published = make(chan struct{})
+		r.mu.Lock()
 		r.firstRead = published
+		r.firstReadDone = false
+		r.mu.Unlock()
 		r.readAll()
 	}
 	workers.Go(func() { r.run(ctx) })
 	if published == nil {
 		return
 	}
+	if _, available := r.plug.restore.Generation(); !available {
+		r.closeFirstRead()
+		return
+	}
 
-	// Leave half the stage for the SDK to answer runtime-ready. The wait
-	// ends at publication, before the interest write. A slow read continues.
-	const defaultStage = 5 * time.Second
+	// Leave half the stage for the SDK to answer runtime-ready, clamped so
+	// extreme ze.plugin.stage.timeout settings neither truncate to zero nor
+	// stall BGP startup for minutes. The wait ends at publication, before the
+	// interest write. A slow read continues in the background.
+	const (
+		defaultStage   = 5 * time.Second
+		startupWaitMin = time.Millisecond
+		startupWaitMax = 30 * time.Second
+	)
 	stage := env.GetDuration("ze.plugin.stage.timeout", defaultStage)
 	if stage <= 0 {
 		// Disabling the engine deadline still leaves the reader a finite wait.
 		stage = defaultStage
 	}
-	wait := stage / 2
+	wait := min(max(stage/2, startupWaitMin), startupWaitMax)
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case <-published:
 	case <-ctx.Done():
 	case <-timer.C:
-		logger().Warn("irr: the first read of stored IRR lists is still running. Startup continues and announcements without a list are rejected until it arrives",
-			"wait", wait, "code", codeIRRListMissing, "fix", fixShowBGPIRR)
+		r.noteStartupTimeout(wait)
 	}
+}
+
+// closeFirstRead ends start()'s initial wait and clears any startup timeout
+// state or report-bus warning once the first full read publishes or a live
+// restore takes ownership. Safe for concurrent use; idempotent.
+func (r *storeReader) closeFirstRead() {
+	r.mu.Lock()
+	if r.firstReadDone {
+		r.mu.Unlock()
+		return
+	}
+	r.firstReadDone = true
+	if r.firstRead != nil {
+		close(r.firstRead)
+		r.firstRead = nil
+	}
+	clearWarning := r.startupWarningRaised
+	r.startupWarningRaised = false
+	r.plug.startupTimedOut.Store(false)
+	var clearErr error
+	if clearWarning {
+		clearErr = r.plug.issues.ClearWarning(codeIRRListMissing, startupListMissingSubject, func(cbErr error) {
+			logger().Warn("irr: failed to clear startup IRR list timeout warning on daemon",
+				"code", codeIRRListMissing, "fix", fixShowBGPIRR, "error", cbErr)
+		})
+	}
+	r.mu.Unlock()
+	if clearErr != nil && !errors.Is(clearErr, issuequeue.ErrNotStarted) {
+		logger().Warn("irr: could not enqueue clear of startup IRR list timeout warning",
+			"code", codeIRRListMissing, "fix", fixShowBGPIRR, "error", clearErr)
+	}
+}
+
+// noteStartupTimeout marks the initial read overdue, raises codeIRRListMissing
+// on the report bus while holding r.mu so any subsequent ClearWarning orders
+// after it in issuequeue, and logs the startup warning.
+func (r *storeReader) noteStartupTimeout(wait time.Duration) {
+	var msg textbuf.Buffer
+	msg.Str("irr: the first read of stored IRR lists is still running after ").Str(wait.String()).
+		Str("; startup continues and announcements without a list are rejected until it arrives")
+	message := fitReportText(msg.String(), rpc.ReportMessageMax)
+
+	r.mu.Lock()
+	if r.firstReadDone {
+		r.mu.Unlock()
+		return
+	}
+	r.startupWarningRaised = true
+	r.plug.startupTimedOut.Store(true)
+	reportErr := r.plug.issues.RaiseWarning(codeIRRListMissing, startupListMissingSubject, message, fixShowBGPIRR, func(cbErr error) {
+		logger().Warn("irr: failed to report startup IRR list timeout to daemon",
+			"code", codeIRRListMissing, "fix", fixShowBGPIRR, "error", cbErr)
+	})
+	r.mu.Unlock()
+
+	logger().Warn("irr: the first read of stored IRR lists is still running. Startup continues and announcements without a list are rejected until it arrives",
+		"wait", wait, "code", codeIRRListMissing, "fix", fixShowBGPIRR, issuequeue.Outcome(reportErr))
 }
 
 // readAll asks for every enforced list to be read again and the interest key to
@@ -198,6 +277,7 @@ func (r *storeReader) pass(ctx context.Context) bool {
 	epoch, available := r.plug.restore.Generation()
 	// refuse-by-default: guards run -- a held pass does no work and remains queued for outer completion
 	if !available {
+		r.closeFirstRead()
 		return true
 	}
 	request := r.take()
@@ -254,9 +334,8 @@ func (r *storeReader) readEvery(ctx context.Context) {
 		r.seen.Store(max(r.seen.Load(), generation))
 	}
 	published := r.read(ctx, func(datasetRef) bool { return true })
-	if published && r.firstRead != nil {
-		close(r.firstRead)
-		r.firstRead = nil
+	if published {
+		r.closeFirstRead()
 	}
 }
 
@@ -289,6 +368,7 @@ type readOutcome struct {
 func (r *storeReader) read(ctx context.Context, wanted func(datasetRef) bool) bool {
 	epoch, available := r.plug.restore.Generation()
 	if !available {
+		r.closeFirstRead()
 		return false
 	}
 	targets, copies := r.plug.readTargets(wanted)
@@ -312,11 +392,15 @@ func (r *storeReader) read(ctx context.Context, wanted func(datasetRef) bool) bo
 		outcome.unconfirmed = unconfirmed
 		outcomes[ref] = outcome
 	}
-	return r.plug.restore.Publish(epoch, func() {
+	published := r.plug.restore.Publish(epoch, func() {
 		if r.plug.apply(outcomes) {
 			r.plug.readmitAfterPublish()
 		}
 	})
+	if !published {
+		r.closeFirstRead()
+	}
+	return published
 }
 
 // answerOf maps "nothing stored" to no error, because it is an answer: the

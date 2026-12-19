@@ -77,27 +77,31 @@ func checkFilterReferences(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 
 	var diags []diagnostic.Diagnostic
 	if filter := bgpBlock.GetContainer("filter"); filter != nil {
-		diags = append(diags, undefinedFilterRefs(filter, defined, "bgp/filter")...)
+		diags = append(diags, undefinedFilterRefs(filter, defined, "bgp/filter", "bgp", false)...)
 	}
 
-	var tb textbuf.Buffer
+	var tb, cfgTB textbuf.Buffer
 	for _, group := range bgpBlock.GetListOrdered("group") {
 		groupPath := tb.Reset().Str("bgp/group/").Str(group.Key).Str("/filter").String()
+		groupCfgPath := cfgTB.Reset().Str("bgp group ").Str(group.Key).String()
+		dynamic := config.IsDynamicBGPGroup(group.Value.ToMap())
 		if filter := group.Value.GetContainer("filter"); filter != nil {
-			diags = append(diags, undefinedFilterRefs(filter, defined, groupPath)...)
+			diags = append(diags, undefinedFilterRefs(filter, defined, groupPath, groupCfgPath, dynamic)...)
 		}
 		for _, peer := range group.Value.GetListOrdered("peer") {
 			peerPath := tb.Reset().Str("bgp/group/").Str(group.Key).Str("/peer/").Str(peer.Key).Str("/filter").String()
+			peerCfgPath := cfgTB.Reset().Str("bgp group ").Str(group.Key).Str(" peer ").Str(peer.Key).String()
 			if filter := peer.Value.GetContainer("filter"); filter != nil {
-				diags = append(diags, undefinedFilterRefs(filter, defined, peerPath)...)
+				diags = append(diags, undefinedFilterRefs(filter, defined, peerPath, peerCfgPath, false)...)
 			}
 		}
 	}
 
 	for _, peer := range bgpBlock.GetListOrdered("peer") {
 		peerPath := tb.Reset().Str("bgp/peer/").Str(peer.Key).Str("/filter").String()
+		peerCfgPath := cfgTB.Reset().Str("bgp peer ").Str(peer.Key).String()
 		if filter := peer.Value.GetContainer("filter"); filter != nil {
-			diags = append(diags, undefinedFilterRefs(filter, defined, peerPath)...)
+			diags = append(diags, undefinedFilterRefs(filter, defined, peerPath, peerCfgPath, false)...)
 		}
 	}
 
@@ -124,14 +128,15 @@ func filterRegistryDiagnostic(err error) diagnostic.Diagnostic {
 // no plugin will ever declare it.
 //
 // A reference to a plugin that is not compiled in is left to that plugin's
-// start, as load leaves it. A member naming its filter through a variable is
-// judged as a dynamic group's: load refuses one on a static peer.
-func checkServedMember(defined *policy.Registry, ref policy.Ref, attachment, location string) error {
+// start, as load leaves it. dynamic is true only for dynamic groups so
+// templated variable references on bgp root and static peers are refused here
+// just as config load refuses them.
+func checkServedMember(defined *policy.Registry, ref policy.Ref, dynamic bool, attachment, location string) error {
 	if builtin, err := validateBuiltinNextHopRef(ref, attachment, location); builtin {
 		return err
 	}
 	if isTemplatedMember(ref.Name) {
-		pluginFilter, err := checkTemplatedMember(defined, ref.Name, true, location)
+		pluginFilter, err := checkTemplatedMember(defined, ref.Name, dynamic, location)
 		if err != nil {
 			return err
 		}
@@ -170,6 +175,9 @@ func checkServedMember(defined *policy.Registry, ref policy.Ref, attachment, loc
 		// words the load refusal uses.
 		return defined.ValidateName(name, location)
 	}
+	if refusal := refusePluginAlone(ref.Name, location); refusal != nil {
+		return refusal
+	}
 	return errors.New(location + ": references undefined filter '" + ref.Name + "'")
 }
 
@@ -179,9 +187,9 @@ func checkServedMember(defined *policy.Registry, ref policy.Ref, attachment, loc
 // It reads the structural member view, so a deactivated reference is judged
 // too: a deactivated entry pointing at a name nothing defines is still wrong,
 // and the operator meets it the moment they activate the line.
-func undefinedFilterRefs(filter *config.Tree, defined *policy.Registry, path string) []diagnostic.Diagnostic {
+func undefinedFilterRefs(filter *config.Tree, defined *policy.Registry, path, configPath string, dynamic bool) []diagnostic.Diagnostic {
 	var diags []diagnostic.Diagnostic
-	var tb textbuf.Buffer
+	var tb, chainTB textbuf.Buffer
 	for _, direction := range []string{directionImport, directionExport} {
 		chain := filter.GetContainer(direction)
 		if chain == nil {
@@ -192,20 +200,28 @@ func undefinedFilterRefs(filter *config.Tree, defined *policy.Registry, path str
 			attachment = attachmentExport
 		}
 		location := tb.Reset().Str(path).Byte('/').Str(direction).Str("/filters").String()
+		chainPath := chainTB.Reset().Str(configPath).Str(" filter ").Str(direction).Str(" filters").String()
 		for _, ref := range policy.RefsFromMembers(chain.GetMultiValuesState("filters")) {
-			err := checkServedMember(defined, ref, attachment, location)
+			err := checkServedMember(defined, ref, dynamic, attachment, location)
 			if err == nil {
 				continue
 			}
-			message := err.Error()
-			// The report has a line of its own for the fix.
+			err = nameChainPath(err, chainPath)
+			// Preserve exact operator-error wording and chain-scoped fix
+			// (set .../delete ...) without appending generic undefined-filter text.
 			if worded, ok := errors.AsType[*opererr.Error](err); ok {
-				message = worded.Problem() + "; " + worded.Why()
+				diags = append(diags, diagnostic.Diagnostic{
+					Code:     codeFilterReferenceUndefined,
+					Severity: diagnostic.SeverityError,
+					Message:  worded.Problem() + "; " + worded.Why(),
+					Fix:      worded.Fix(),
+				})
+				continue
 			}
 			diags = append(diags, diagnostic.Diagnostic{
 				Code:     codeFilterReferenceUndefined,
 				Severity: diagnostic.SeverityError,
-				Message:  message + ". Correct the reference or define the intended filter in the policy configuration.",
+				Message:  err.Error() + ". Correct the reference or define the intended filter in the policy configuration.",
 				Fix:      "ze config edit <file>",
 			})
 		}

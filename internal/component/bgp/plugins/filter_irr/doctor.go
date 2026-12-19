@@ -139,7 +139,7 @@ var irrDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "bgp-filter-irr could not confirm a peer session after re-admission refresh",
 		Description: "bgp-filter-irr asked a peer for a ROUTE-REFRESH after an IRR prefix list authorized previously held prefixes, " +
 			"but querying the peer's session state afterward failed. Any prefix still rejected when the peer re-announces will be " +
-			"held again automatically. Remedy: inspect the peer session with `ze show bgp peer | limit peer <peer>`.",
+			"held again automatically. Remedy: inspect the peer session with `ze show bgp peer | limit name <peer>`.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowDiagPref + codeIRRReadmitConfirmFailed},
 	},
 	{
@@ -421,10 +421,12 @@ func (plug *irrPlugin) unreadableFindings() []sdk.DoctorCheckDiagnostic {
 }
 
 // listMissingFindings is one finding per list that holds no usable IRR prefix
-// after its first lookup attempt (AC-42). One still within its first attempt is
-// not reported.
+// after its first lookup attempt (AC-42), or while the initial startup read is
+// overdue past its startup wait budget. One still within its first attempt
+// before that wait expires is not reported.
 func (plug *irrPlugin) listMissingFindings() []sdk.DoctorCheckDiagnostic {
 	interestFailed := plug.interestErr.Load() != nil
+	startupTimedOut := plug.startupTimedOut.Load()
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
 	var out []sdk.DoctorCheckDiagnostic
@@ -436,7 +438,7 @@ func (plug *irrPlugin) listMissingFindings() []sdk.DoctorCheckDiagnostic {
 			continue
 		}
 		if st.readErr == "" {
-			if st.attempts == 0 {
+			if st.attempts == 0 && !startupTimedOut {
 				continue
 			}
 			if interestFailed {
@@ -445,7 +447,11 @@ func (plug *irrPlugin) listMissingFindings() []sdk.DoctorCheckDiagnostic {
 		}
 		lastErr := st.readErr
 		if lastErr == "" {
-			lastErr = "no stored IRR prefix list"
+			if st.attempts == 0 && startupTimedOut {
+				lastErr = "initial read of stored IRR prefix list timed out"
+			} else {
+				lastErr = "no stored IRR prefix list"
+			}
 		}
 		lastOK := "never"
 		if !st.lastOK.IsZero() {

@@ -65,7 +65,20 @@ func PeersFromConfigTree(tree *config.Tree) ([]*reactor.PeerSettings, error) {
 // fail both. Each refusal names its own completing line, and both are
 // reported, so the operator fixes every refusal in one edit.
 func peersAndDynamicGroups(tree *config.Tree) ([]*reactor.PeerSettings, []*reactor.DynamicGroupConfig, error) {
-	peers, groups, resolvedBGPTree, err := buildPeerPopulationsWithResolved(tree)
+	var pending pendingExternalCollector
+	peers, groups, err := peersAndDynamicGroupsCollected(tree, &pending)
+	if err != nil {
+		return nil, nil, err
+	}
+	pending.commit()
+	return peers, groups, nil
+}
+
+// peersAndDynamicGroupsCollected runs the shared full peer walk, staging
+// unresolved external filter references in collector (nil for read-only
+// candidate or doctor checks) without mutating global pendingExternal.
+func peersAndDynamicGroupsCollected(tree *config.Tree, collector *pendingExternalCollector) ([]*reactor.PeerSettings, []*reactor.DynamicGroupConfig, error) {
+	peers, groups, resolvedBGPTree, err := buildPeerPopulationsCollected(tree, collector)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -100,13 +113,25 @@ func populationSettings(peers []*reactor.PeerSettings, groups []*reactor.Dynamic
 // buildPeerPopulations builds peer and dynamic-group populations without
 // running bus requirement checks.
 func buildPeerPopulations(tree *config.Tree) ([]*reactor.PeerSettings, []*reactor.DynamicGroupConfig, error) {
-	peers, groups, _, err := buildPeerPopulationsWithResolved(tree)
-	return peers, groups, err
+	var pending pendingExternalCollector
+	peers, groups, _, err := buildPeerPopulationsCollected(tree, &pending)
+	if err != nil {
+		return nil, nil, err
+	}
+	pending.commit()
+	return peers, groups, nil
 }
 
-// buildPeerPopulationsWithResolved is the shared peer walk returning peers,
-// dynamic groups, and the resolved BGP map (used to check explicit AIGP blocks).
+// buildPeerPopulationsWithResolved is the shared read-only peer walk returning
+// peers, dynamic groups, and the resolved BGP map (used to check explicit AIGP
+// blocks). It does not mutate global pendingExternal.
 func buildPeerPopulationsWithResolved(tree *config.Tree) ([]*reactor.PeerSettings, []*reactor.DynamicGroupConfig, map[string]any, error) {
+	return buildPeerPopulationsCollected(tree, nil)
+}
+
+// buildPeerPopulationsCollected builds peers, dynamic groups, and the resolved
+// BGP map, staging pending external references into collector when non-nil.
+func buildPeerPopulationsCollected(tree *config.Tree, collector *pendingExternalCollector) ([]*reactor.PeerSettings, []*reactor.DynamicGroupConfig, map[string]any, error) {
 	// A daemon may configure another subsystem alone. Absence is an empty BGP
 	// population, not permission to invent a bgp block in its running tree.
 	if tree.GetContainer("bgp") == nil {
@@ -321,10 +346,10 @@ func buildPeerPopulationsWithResolved(tree *config.Tree) ([]*reactor.PeerSetting
 	// peer resolves it (checkTemplatedMember, templatedChain).
 	for _, ps := range settings {
 		target := peerOrGroupLabel(ps)
-		if err := validateChainNames(filterReg, ps.ImportPolicy.Filters(), ps.IsDynamic, attachmentImportBGP, target+" import filters"); err != nil {
+		if err := validateChainNamesCollected(filterReg, ps.ImportPolicy.Filters(), ps.IsDynamic, attachmentImportBGP, target+" import filters", collector); err != nil {
 			return nil, nil, nil, err
 		}
-		if err := validateChainNames(filterReg, ps.ExportPolicy.Filters(), ps.IsDynamic, attachmentExport, target+" export filters"); err != nil {
+		if err := validateChainNamesCollected(filterReg, ps.ExportPolicy.Filters(), ps.IsDynamic, attachmentExport, target+" export filters", collector); err != nil {
 			return nil, nil, nil, err
 		}
 	}
@@ -350,7 +375,7 @@ func buildPeerPopulationsWithResolved(tree *config.Tree) ([]*reactor.PeerSetting
 	// stays at the head of every import chain, and append the RFC 4271 default
 	// next-hop:auto step to the tail of every export chain unless an explicit
 	// built-in next-hop:* step is already present.
-	conditional, err := insertDeclaredFilters(bgpTree, peers, groups, filterReg)
+	conditional, err := insertDeclaredFilters(bgpTree, peers, groups, filterReg, collector)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -441,6 +466,15 @@ func policyRegistryOf(tree *config.Tree, schema *config.Schema) (*policy.Registr
 // filter through a config variable is judged by checkTemplatedMember, which
 // refuses it unless dynamic (the chain is a dynamic group's template).
 func validateChainNames(reg *policy.Registry, refs []policy.Ref, dynamic bool, attachment, context string) error {
+	var pending pendingExternalCollector
+	if err := validateChainNamesCollected(reg, refs, dynamic, attachment, context, &pending); err != nil {
+		return err
+	}
+	pending.commit()
+	return nil
+}
+
+func validateChainNamesCollected(reg *policy.Registry, refs []policy.Ref, dynamic bool, attachment, context string, collector *pendingExternalCollector) error {
 	typesMap := registry.FilterTypesMap()
 	names := make([]string, 0, len(refs))
 	for _, ref := range refs {
@@ -458,13 +492,13 @@ func validateChainNames(reg *policy.Registry, refs []policy.Ref, dynamic bool, a
 			if !pluginFilter {
 				continue
 			}
-			if err := checkExternalChainRef(reg, ref.Name, ref.Name, attachment, context); err != nil {
+			if err := checkExternalChainRefWith(reg, ref.Name, ref.Name, attachment, context, collector); err != nil {
 				return err
 			}
 			continue
 		}
 		if alone, ok := defaultFilterRef(reg, ref.Name); ok {
-			if err := checkExternalChainRef(reg, alone, ref.Name, attachment, context); err != nil {
+			if err := checkExternalChainRefWith(reg, alone, ref.Name, attachment, context, collector); err != nil {
 				return err
 			}
 			continue
@@ -479,7 +513,7 @@ func validateChainNames(reg *policy.Registry, refs []policy.Ref, dynamic bool, a
 		if !ok {
 			// A plugin's filter: judged against what the plugin declares, now
 			// and, when its process has not declared yet, at its Stage 1 (D-10).
-			if err := checkExternalChainRef(reg, ref.Name, ref.Name, attachment, context); err != nil {
+			if err := checkExternalChainRefWith(reg, ref.Name, ref.Name, attachment, context, collector); err != nil {
 				return err
 			}
 			continue

@@ -197,7 +197,7 @@ func (c *templatedChain) compile(resolved filterapi.Policy, peer filterapi.PeerF
 		return resolved, err
 	}
 	for _, i := range members {
-		if err := validateChainNames(c.reg, refs[i:i+1], false, c.attachment, c.context); err != nil {
+		if err := validateChainNamesCollected(c.reg, refs[i:i+1], false, c.attachment, c.context, nil); err != nil {
 			return resolved.WithFailedMember(refs[i].Name), err
 		}
 		canonical, binding := canonicalizeFilterRefs(refs[i:i+1], c.reg)

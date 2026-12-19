@@ -109,11 +109,23 @@ func (plug *irrPlugin) prepareRestore(ctx context.Context, id string, cfg *irrCo
 }
 
 func (plug *irrPlugin) applyRestore(ctx context.Context, id string) error {
-	return plug.restore.Apply(ctx, id)
+	if err := plug.restore.Apply(ctx, id); err != nil {
+		return err
+	}
+	if plug.reader != nil {
+		plug.reader.closeFirstRead()
+	}
+	return nil
 }
 
 func (plug *irrPlugin) commitRestore(ctx context.Context, id string) error {
-	return plug.restore.Commit(ctx, id, plug.enterRestore(id))
+	if err := plug.restore.Commit(ctx, id, plug.enterRestore(id)); err != nil {
+		return err
+	}
+	if plug.reader != nil {
+		plug.reader.closeFirstRead()
+	}
+	return nil
 }
 
 func (plug *irrPlugin) completeRestore(ctx context.Context, id string, accepted bool) error {

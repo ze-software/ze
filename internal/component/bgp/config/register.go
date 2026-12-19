@@ -98,7 +98,9 @@ func init() {
 		policy.MustRegisterChainLeaf(attachmentOwnerBGP, direction, attachment, func(reg *policy.Registry, member, context string) error {
 			// The editor cannot tell a dynamic group's chain from a peer's
 			// here; the load judges a templated member against its owner.
-			return nameChainPath(validateChainNames(reg, []policy.Ref{{Name: member}}, true, attachment, context), context)
+			// Read-only: editor completion and candidate checks must never leak
+			// pending references into daemon startup Stage 1 state.
+			return nameChainPath(validateChainNamesCollected(reg, []policy.Ref{{Name: member}}, true, attachment, context, nil), context)
 		})
 		policy.MustRegisterChainNames(attachmentOwnerBGP, direction, defaultFilterPlugins)
 	}
@@ -217,7 +219,7 @@ func validatePeersFromTree(tree *zeconfig.Tree) error {
 	if err := refusePeerGroupNameCollisionsInTree(tree); err != nil {
 		return err
 	}
-	_, err := PeersFromConfigTree(tree)
+	_, _, err := peersAndDynamicGroupsCollected(tree, nil)
 	return err
 }
 
@@ -235,7 +237,7 @@ func policyAbsencesFromTree(tree *zeconfig.Tree) ([]infra.BGPPolicyAbsence, erro
 	if err := refusePeerGroupNameCollisionsInTree(tree); err != nil {
 		return nil, err
 	}
-	peers, groups, err := peersAndDynamicGroups(tree)
+	peers, groups, err := peersAndDynamicGroupsCollected(tree, nil)
 	if err != nil {
 		return nil, err
 	}

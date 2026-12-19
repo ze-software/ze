@@ -4,6 +4,7 @@
 package bgpconfig
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -122,12 +123,54 @@ func refusePluginAlone(name, context string) error {
 	return opererr.New(problem.String(), why.String(), fixEditConfig)
 }
 
-// checkExternalChainRef judges a chain member that names a plugin's filter by
-// the declarations Ze holds now (judgeKnownChainRef). A plugin whose process
-// has not declared yet is judged again at its Stage 1, the only judgment a
-// plugin that is not compiled in gets. reference is the dispatch form, and
-// written the member as the config spells it, which a refusal names.
-func checkExternalChainRef(reg *policy.Registry, reference, written, attachment, context string) error {
+// pendingExternalCollector stages pending external references for a single
+// config load walk and publishes them to pendingExternal.refs only when the
+// entire walk succeeds, so rejected candidates never leak stale entries.
+type pendingExternalCollector struct {
+	refs map[string]map[externalChainRef]struct{}
+}
+
+func (c *pendingExternalCollector) add(pluginName string, ref externalChainRef) {
+	if c == nil {
+		return
+	}
+	if c.refs == nil {
+		c.refs = make(map[string]map[externalChainRef]struct{})
+	}
+	if c.refs[pluginName] == nil {
+		c.refs[pluginName] = make(map[externalChainRef]struct{})
+	}
+	c.refs[pluginName][ref] = struct{}{}
+}
+
+func (c *pendingExternalCollector) commit() {
+	if c == nil {
+		return
+	}
+	if len(c.refs) == 0 {
+		return
+	}
+	pendingExternal.mu.Lock()
+	defer pendingExternal.mu.Unlock()
+	if pendingExternal.refs == nil {
+		pendingExternal.refs = make(map[string]map[externalChainRef]struct{})
+	}
+	for pluginName, refs := range c.refs {
+		if pendingExternal.refs[pluginName] == nil {
+			pendingExternal.refs[pluginName] = make(map[externalChainRef]struct{}, len(refs))
+		}
+		for ref := range refs {
+			pendingExternal.refs[pluginName][ref] = struct{}{}
+		}
+	}
+}
+
+// checkExternalChainRefWith judges a chain member that names a plugin's filter
+// by the declarations Ze holds now (judgeKnownChainRef). When the plugin has
+// not declared yet and collector is non-nil, the reference is staged in
+// collector so the caller commits it to pendingExternal only if the whole
+// configuration load succeeds. A nil collector performs read-only validation.
+func checkExternalChainRefWith(reg *policy.Registry, reference, written, attachment, context string, collector *pendingExternalCollector) error {
 	pluginName, filter, qualified := strings.Cut(reference, ":")
 	if !qualified {
 		// refuse-by-default: guards validateChainNames -- Registry.ValidateName refused an unqualified unknown name
@@ -140,15 +183,7 @@ func checkExternalChainRef(reg *policy.Registry, reference, written, attachment,
 	if _, running := registry.RuntimeFilterDeclarations(pluginName); running {
 		return nil
 	}
-	pendingExternal.mu.Lock()
-	defer pendingExternal.mu.Unlock()
-	if pendingExternal.refs == nil {
-		pendingExternal.refs = make(map[string]map[externalChainRef]struct{})
-	}
-	if pendingExternal.refs[pluginName] == nil {
-		pendingExternal.refs[pluginName] = make(map[externalChainRef]struct{})
-	}
-	pendingExternal.refs[pluginName][ref] = struct{}{}
+	collector.add(pluginName, ref)
 	return nil
 }
 
@@ -170,13 +205,26 @@ func judgeKnownChainRef(reg *policy.Registry, pluginName string, ref externalCha
 			// only the qualified spelling runs the filter we are offering.
 			if _, alone := defaultFilterRef(reg, pluginName); alone {
 				name.defaultEntry = pluginName
-			} else {
-				name.defaultEntry, _ = defaultFilterRef(nil, pluginName)
+			} else if qualified, hasDefault := defaultFilterRef(nil, pluginName); hasDefault {
+				name.defaultEntry = qualified
+			} else if declared, running := registry.RuntimeFilterDeclarations(pluginName); running && declaresRuntimeDefaultOnImport(declared) {
+				name.defaultEntry = pluginName + ":" + defaultFilterName
 			}
 		}
 		return known, wordRefusal(refused, "")
 	}
 	return known, err
+}
+
+// declaresRuntimeDefaultOnImport reports whether a running external plugin
+// declares a filter named "default" that runs on import.
+func declaresRuntimeDefaultOnImport(declared []registry.DeclaredFilter) bool {
+	for i := range declared {
+		if declared[i].Name == defaultFilterName && declared[i].AllowsDirection(rpc.FilterImport) {
+			return true
+		}
+	}
+	return false
 }
 
 func judgeKnownDeclarations(pluginName string, ref externalChainRef) (known bool, err error) {
@@ -540,15 +588,33 @@ func checkFilterDeclarations(pluginName string, declared []registry.DeclaredFilt
 	refs := pendingExternal.refs[pluginName]
 	delete(pendingExternal.refs, pluginName)
 	pendingExternal.mu.Unlock()
+	ordered := make([]externalChainRef, 0, len(refs))
+	for ref := range refs {
+		ordered = append(ordered, ref)
+	}
+	slices.SortFunc(ordered, compareExternalChainRef)
 	// A refused reference is the loaded config's defect, not the plugin's:
 	// marked so, it fails daemon startup the way a reload refuses it at load
 	// (registry.ErrLoadedChainRefused).
-	for ref := range refs {
+	for _, ref := range ordered {
 		if err := judgeExternalChainRef(pluginName, declared, ref); err != nil {
 			return registry.RefuseLoadedChain(err)
 		}
 	}
 	return nil
+}
+
+func compareExternalChainRef(a, b externalChainRef) int {
+	if c := cmp.Compare(a.context, b.context); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.attachment, b.attachment); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.reference, b.reference); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.filter, b.filter)
 }
 
 // fieldReads answers the declared reads that are route fields: every read

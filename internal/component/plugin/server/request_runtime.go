@@ -21,13 +21,21 @@ func (s *Server) serveRuntimeRequests(proc *process.Process, conn *plugipc.Plugi
 		return operation.cancellationScope(s, proc, params)
 	})
 	var workers sync.WaitGroup
-	defer func() { requests.stop(); workers.Wait(); requests.cancelAll() }()
+	defer func() { requests.stop(); workers.Wait(); conn.WaitStartupWorkers(); requests.cancelAll() }()
 	// This is the connection's long-lived reader, ending on EOF or server stop.
 	for {
 		request, err := conn.ReadRequest(s.Context())
 		if err != nil {
 			if s.Context().Err() == nil {
 				logger().Debug("rpc runtime: read failed", "plugin", proc.Name(), "error", err)
+			}
+			return
+		}
+		if conn.HasStartupRequest(request.ID) {
+			// Never answer under an ID a startup state worker still owns: that
+			// would release its caller before the original writer joins.
+			if closeErr := conn.AbortRuntime(requests.cancelAll); closeErr != nil {
+				noteCollisionAbortFailure(proc, closeErr)
 			}
 			return
 		}

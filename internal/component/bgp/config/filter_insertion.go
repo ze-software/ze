@@ -29,7 +29,7 @@ import (
 // answers, per dynamic group template, the members it inserted under a
 // session condition, for compileLibraryChains to judge per member peer.
 func insertDeclaredFilters(bgpTree map[string]any, peers []*reactor.PeerSettings,
-	groups []*reactor.DynamicGroupConfig, reg *policy.Registry,
+	groups []*reactor.DynamicGroupConfig, reg *policy.Registry, collector *pendingExternalCollector,
 ) (map[*reactor.PeerSettings]sessionMembers, error) {
 	insertions, err := declaredInsertions()
 	if err != nil {
@@ -45,7 +45,7 @@ func insertDeclaredFilters(bgpTree map[string]any, peers []*reactor.PeerSettings
 	anyPeer := anyPeerHolds(insertions, peers, peerMap, groups)
 	for _, ps := range peers {
 		resolved, _ := peerMap[ps.Name].(map[string]any)
-		if _, err := insertForPeer(ps, resolved, insertions, anyPeer, reg); err != nil {
+		if _, err := insertForPeer(ps, resolved, insertions, anyPeer, reg, collector); err != nil {
 			return nil, err
 		}
 	}
@@ -53,7 +53,7 @@ func insertDeclaredFilters(bgpTree map[string]any, peers []*reactor.PeerSettings
 	// is the resolved config its condition is judged against.
 	conditional := make(map[*reactor.PeerSettings]sessionMembers, len(groups))
 	for _, dg := range groups {
-		members, err := insertForPeer(dg.Settings, dg.Template, insertions, anyPeer, reg)
+		members, err := insertForPeer(dg.Settings, dg.Template, insertions, anyPeer, reg, collector)
 		if err != nil {
 			return nil, err
 		}
@@ -171,7 +171,7 @@ func declaredInsertions() ([]rpc.FilterInsertion, error) {
 // the group to keep or drop once its OPEN gives its AS
 // (templatedChain.CompileResolved).
 func insertForPeer(ps *reactor.PeerSettings, resolved map[string]any,
-	insertions []rpc.FilterInsertion, anyPeer []string, reg *policy.Registry,
+	insertions []rpc.FilterInsertion, anyPeer []string, reg *policy.Registry, collector *pendingExternalCollector,
 ) (sessionMembers, error) {
 	var members sessionMembers
 	for i := len(insertions) - 1; i >= 0; i-- {
@@ -194,7 +194,7 @@ func insertForPeer(ps *reactor.PeerSettings, resolved map[string]any,
 				}
 				continue
 			}
-			if err := validateChainNames(reg, refs, ps.IsDynamic, attachmentImportBGP, peerOrGroupLabel(ps)+" import filters"); err != nil {
+			if err := validateChainNamesCollected(reg, refs, ps.IsDynamic, attachmentImportBGP, peerOrGroupLabel(ps)+" import filters", collector); err != nil {
 				return members, err
 			}
 			ps.ImportPolicy = ps.ImportPolicy.Prepend(ref, inProcess).PrependImplied(filterapi.ImpliedFilter{
@@ -216,7 +216,7 @@ func insertForPeer(ps *reactor.PeerSettings, resolved map[string]any,
 			}
 			continue
 		}
-		if err := validateChainNames(reg, refs, ps.IsDynamic, attachmentExport, peerOrGroupLabel(ps)+" export filters"); err != nil {
+		if err := validateChainNamesCollected(reg, refs, ps.IsDynamic, attachmentExport, peerOrGroupLabel(ps)+" export filters", collector); err != nil {
 			return members, err
 		}
 		ps.ExportPolicy = ps.ExportPolicy.Prepend(ref, inProcess).PrependImplied(filterapi.ImpliedFilter{

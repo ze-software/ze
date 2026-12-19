@@ -83,7 +83,8 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 	// validation errors still fail. ONE walk answers both: a dynamic group's
 	// template is a peer settings like any other and takes every layer the
 	// statically configured peers take.
-	peers, dynGroups, err := buildPeerPopulations(tree)
+	var pending pendingExternalCollector
+	peers, dynGroups, _, err := buildPeerPopulationsCollected(tree, &pending)
 	if err != nil {
 		return nil, fmt.Errorf("build peers: %w", err)
 	}
@@ -98,6 +99,7 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 	if err := config.ValidateListenerConflicts(listeners); err != nil {
 		return nil, fmt.Errorf("config validation: %w", err)
 	}
+	pending.commit()
 
 	// Derive ConfiguredFamilies from both static peer capabilities and dynamic
 	// group templates (AC-36, S22) so families configured only on a dynamic

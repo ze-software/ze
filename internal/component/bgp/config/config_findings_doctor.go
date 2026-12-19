@@ -49,7 +49,7 @@ func doctorPopulations(ctx diagnostic.DoctorCheckContext) (peers []*reactor.Peer
 	if tree.GetContainer("bgp") == nil {
 		return nil, nil, false
 	}
-	peers, groups, err := buildPeerPopulations(tree.Clone())
+	peers, groups, _, err := buildPeerPopulationsWithResolved(tree.Clone())
 	// refuse-by-default: guards doctorCheckBGPPeerConfig -- a tree the engine refuses is that check's finding, not one of these.
 	if err != nil {
 		return nil, nil, false

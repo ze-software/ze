@@ -84,6 +84,9 @@ type irrPlugin struct {
 	reader *storeReader
 	// interestErr is the last refused interest write, nil once one succeeds.
 	interestErr atomic.Pointer[interestFailure]
+	// startupTimedOut is true from when the initial startup store read exceeds
+	// its wait budget until the first read publishes or a live restore takes over.
+	startupTimedOut atomic.Bool
 
 	// readmit holds the prefixes the filter rejected because the list did not
 	// authorize them yet (readmit.go). Nil in tests that build the plugin as a
