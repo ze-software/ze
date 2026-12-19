@@ -14,8 +14,6 @@ package filter_irr
 import (
 	"context"
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
@@ -54,12 +52,16 @@ const (
 	// codeIRRNoRefresh fires when an IRR-enrolled peer lacks either the
 	// bgp:refresh bus grant or the Route Refresh capability.
 	codeIRRNoRefresh = "doctor-bgp-irr-no-refresh"
-	// codeIRRListMissing fires when an enrolled ASN has no loaded IRR prefix
-	// list or its last lookup failed, causing fail-closed rejection.
+	// codeIRRListMissing fires when the AS-SET a session or a listen range
+	// enforces has no loaded IRR prefix list, or its last lookup failed, causing
+	// fail-closed rejection.
 	codeIRRListMissing = "doctor-bgp-irr-list-missing"
 	// codeIRRReadmitFull fires when the IRR re-admission tracker reaches its
 	// held-prefix cap and cannot track additional rejected prefixes.
 	codeIRRReadmitFull = "doctor-bgp-irr-readmit-full"
+	// codeIRRMembersFull fires when the filter follows memberMax members of
+	// listen ranges and refuses the next one, whose routes are all rejected.
+	codeIRRMembersFull = "doctor-bgp-irr-members-full"
 
 	fixShowBGPPeerList  = "ze show bgp peer"
 	fixShowBGPIRR       = "ze show bgp irr"
@@ -88,6 +90,7 @@ var storedCopyCheckDecl = sdk.DoctorCheckDecl{
 		codeIRRInterestUnsaved,
 		codeIRRListMissing,
 		codeIRRReadmitFull,
+		codeIRRMembersFull,
 	},
 }
 
@@ -158,10 +161,11 @@ var irrDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:  codeIRRListMissing,
-		Title: "Enrolled ASN has no usable IRR prefix list",
-		Description: "An ASN enforced by `bgp-filter-irr` has no loaded IRR prefix list or its last lookup failed, so all " +
-			"prefixes from that ASN are rejected fail-closed until a list is loaded. Remedy: inspect IRR state with " +
-			"`ze show bgp irr` and refresh the set with `update irr as-set <name>`.",
+		Title: "A BGP session has no usable IRR prefix list",
+		Description: "The AS-SET `bgp-filter-irr` enforces on a session, or on the members of a listen range, has no loaded " +
+			"prefix list or its last lookup failed. Every prefix those peers announce is rejected until a list is loaded. " +
+			"Sessions on other AS-SETs are not affected. Remedy: inspect IRR state with `ze show bgp irr` and refresh the " +
+			"set with `update irr as-set <name>`.",
 		Examples: []string{exampleShowDoctor, cmdShowIRR, exampleShowDiagPref + codeIRRListMissing},
 	},
 	{
@@ -171,6 +175,17 @@ var irrDiagnosticCodes = []diagnostic.CodeMeta{
 			"rejected prefixes for automatic ROUTE-REFRESH re-admission. Remedy: inspect IRR lists and peer announcements with " +
 			"`ze show bgp irr` and refresh any missing AS-SETs.",
 		Examples: []string{exampleShowDoctor, cmdShowIRR, exampleShowDiagPref + codeIRRReadmitFull},
+	},
+	{
+		Code:  codeIRRMembersFull,
+		Title: "bgp-filter-irr follows as many listen-range members as it can",
+		Description: "`bgp-filter-irr` follows at most 4096 members of listen ranges, because a remote peer chooses its own AS " +
+			"number and each one can cost a PeeringDB question and an IRR fetch. Past that number every route of a new member " +
+			"is rejected and not kept for another evaluation, so the member has to send it again once there is room. A place " +
+			"is free again about two minutes after a member's session ends. Remedy: find the members you do not expect with " +
+			"`ze show bgp irr` and narrow the listen range that admits them, or configure a peer you do expect by its " +
+			"address: a configured peer takes no place.",
+		Examples: []string{exampleShowDoctor, cmdShowIRR, exampleShowDiagPref + codeIRRMembersFull},
 	},
 }
 
@@ -278,40 +293,12 @@ func irrConfigFindings(bgpSubtree map[string]any) []rpc.DoctorCheckDiagnostic {
 		})
 	}
 
-	enrolled := make([]peerIRRConfig, 0, len(cfg.Peers))
+	// parseIRRConfig sorts both lists by name.
 	for i := range cfg.Peers {
-		if cfg.Peers[i].enrolled() {
-			enrolled = append(enrolled, cfg.Peers[i])
-		}
+		findings = append(findings, cfg.Peers[i].readmission().findings()...)
 	}
-	slices.SortFunc(enrolled, func(a, b peerIRRConfig) int {
-		return strings.Compare(a.PeerAddr, b.PeerAddr)
-	})
-	for i := range enrolled {
-		peer := &enrolled[i]
-		if !peer.RefreshGrant {
-			var tb textbuf.Buffer
-			tb.Str("bgp-filter-irr: IRR-enrolled peer ").Str(peer.PeerAddr).
-				Str(" does not permit ").Str(busRefreshMessage).Str(" from ").Str(busFilterIRREndpoint).
-				Str(" in its bus receive block, so prefixes rejected before its IRR list loads stay rejected until the peer re-announces them.")
-			findings = append(findings, rpc.DoctorCheckDiagnostic{
-				Code:     codeIRRNoRefresh,
-				Severity: string(diagnostic.SeverityWarning),
-				Message:  tb.String(),
-				Fix:      peer.RefreshFix,
-			})
-		}
-		if !peer.RouteRefresh {
-			var tb textbuf.Buffer
-			tb.Str("bgp-filter-irr: IRR-enrolled peer ").Str(peer.PeerAddr).
-				Str(" does not advertise the Route Refresh capability, so prefixes rejected before its IRR list loads cannot be re-admitted automatically.")
-			findings = append(findings, rpc.DoctorCheckDiagnostic{
-				Code:     codeIRRNoRefresh,
-				Severity: string(diagnostic.SeverityWarning),
-				Message:  tb.String(),
-				Fix:      routeRefreshFix(peer.PeerAddr, peer.GroupName),
-			})
-		}
+	for i := range cfg.Groups {
+		findings = append(findings, cfg.Groups[i].readmission().findings()...)
 	}
 	return findings
 }
@@ -339,47 +326,112 @@ func (plug *irrPlugin) answerDoctorCheck(name string) ([]sdk.DoctorCheckDiagnost
 	if full, ok := plug.readmitFullFinding(); ok {
 		findings = append(findings, full)
 	}
+	if full, ok := plug.membersFullFinding(); ok {
+		findings = append(findings, full)
+	}
 	return findings, nil
 }
 
-// unreadableFindings is one finding per policy whose stored value the reader
-// could not use, in the order of `show bgp irr`.
+// judgedList is one list the filter judges routes by, and who enforces it.
+type judgedList struct {
+	policy irrPolicy
+	state  *datasetState // never nil: an opted-out policy has no list
+	asn    uint32        // zero for a listen range, whose members each have their own
+	peers  []string      // the sessions by name, empty for a listen range
+	// listenRange names the group whose list this is while the filter follows no
+	// member of it, and is empty for the list of a row of `show bgp irr`.
+	listenRange string
+}
+
+// judgedListsLocked answers the list behind each row of `show bgp irr`, in its
+// order, then each AS-SET a listen range names while the filter follows no member
+// of it. A row is about sessions, so such a list has none, and doctor is where an
+// operator sees that it is missing or cannot be read before a member connects.
+// The caller MUST hold plug.mu, and MUST NOT use an answer after releasing it.
+func (plug *irrPlugin) judgedListsLocked() []judgedList {
+	var lists []judgedList
+	rows := plug.policyRowsLocked()
+	for i := range rows {
+		row := &rows[i]
+		if row.state != nil {
+			lists = append(lists, judgedList{policy: row.policy, state: row.state, asn: row.asn, peers: row.peers})
+		}
+	}
+	if plug.config == nil {
+		return lists
+	}
+	followed := make(map[string]struct{}, len(plug.config.Groups))
+	for member := range plug.members {
+		followed[member.group] = struct{}{}
+	}
+	for i := range plug.config.Groups {
+		group := &plug.config.Groups[i]
+		if _, hasRow := followed[group.Name]; hasRow {
+			continue
+		}
+		for _, policy := range group.Policies {
+			if policy.asSet == "" {
+				continue // a member's AS number chooses the set, or the range opted out
+			}
+			lists = append(lists, judgedList{policy: policy, state: plug.stateOfLocked(policy, 0), listenRange: group.Name})
+		}
+	}
+	return lists
+}
+
+// describe starts a finding with the AS number, the set and the sessions, or with
+// the set and the listen range.
+func (l *judgedList) describe(b *textbuf.Buffer) {
+	b.Str("bgp-filter-irr: ")
+	if l.listenRange != "" {
+		b.Str(l.state.asSet).Str(" (every member of listen range ").Str(l.listenRange).Byte(')')
+		return
+	}
+	b.Str("AS").Uint32(l.asn)
+	if l.state.asSet != "" {
+		b.Byte(' ').Str(l.state.asSet)
+	}
+	b.Str(" (")
+	writePeerNames(b, l.peers)
+	b.Byte(')')
+}
+
+// unreadableFindings is one finding per list whose stored value the reader could
+// not use.
 func (plug *irrPlugin) unreadableFindings() []sdk.DoctorCheckDiagnostic {
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
 	var out []sdk.DoctorCheckDiagnostic
-	for _, row := range plug.policyRowsLocked() {
-		if row.state == nil {
-			continue
-		}
-		reason := row.state.problem()
+	lists := plug.judgedListsLocked()
+	for i := range lists {
+		list := &lists[i]
+		reason := list.state.problem()
 		if reason == "" {
 			continue
 		}
 		var tb textbuf.Buffer
-		row.describe(&tb)
+		list.describe(&tb)
 		tb.Str(" stored list cannot be used (").Str(reason).Str(")")
 		out = append(out, sdk.DoctorCheckDiagnostic{
 			Code: codeIRRStoredCopyUnreadable, Severity: string(diagnostic.SeverityWarning),
-			Message: tb.String(), Fix: fixFetchAgain(row.state.asSet),
+			Message: tb.String(), Fix: fixFetchAgain(list.state.asSet),
 		})
 	}
 	return out
 }
 
-// listMissingFindings is one finding per policy that has no usable IRR prefix
-// list after its first lookup attempt (AC-42). One still within its first
-// attempt is not reported.
+// listMissingFindings is one finding per list that holds no usable IRR prefix
+// after its first lookup attempt (AC-42). One still within its first attempt is
+// not reported.
 func (plug *irrPlugin) listMissingFindings() []sdk.DoctorCheckDiagnostic {
 	interestFailed := plug.interestErr.Load() != nil
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
 	var out []sdk.DoctorCheckDiagnostic
-	for _, row := range plug.policyRowsLocked() {
-		st := row.state
-		if st == nil {
-			continue
-		}
+	lists := plug.judgedListsLocked()
+	for i := range lists {
+		list := &lists[i]
+		st := list.state
 		if st.hasPrefixes() {
 			continue
 		}
@@ -400,10 +452,10 @@ func (plug *irrPlugin) listMissingFindings() []sdk.DoctorCheckDiagnostic {
 			lastOK = st.lastOK.UTC().Format(time.RFC3339)
 		}
 		var tb textbuf.Buffer
-		row.describe(&tb)
+		list.describe(&tb)
 		tb.Str(" has no usable IRR prefix list (last error: ").Str(lastErr).Str("; last success: ").Str(lastOK).Str("); ")
 		severity := diagnostic.SeverityError
-		if row.policy.enforced() {
+		if list.policy.enforced() {
 			tb.Str("every prefix these peers announce is rejected.")
 		} else {
 			// The peer names no IRR filter, so a missing list rejects nothing.
@@ -434,6 +486,27 @@ func (plug *irrPlugin) readmitFullFinding() (sdk.DoctorCheckDiagnostic, bool) {
 	return sdk.DoctorCheckDiagnostic{
 		Code:     codeIRRReadmitFull,
 		Severity: string(diagnostic.SeverityWarning),
+		Message:  tb.String(),
+		Fix:      fixShowBGPIRR,
+	}, true
+}
+
+// membersFullFinding reports that the filter follows memberMax members of listen
+// ranges and refused others. It is an error, as a missing list is: every route of
+// a refused member is rejected, and nothing of it is held.
+func (plug *irrPlugin) membersFullFinding() (sdk.DoctorCheckDiagnostic, bool) {
+	refused := plug.memberRefused.Load()
+	if refused == 0 {
+		return sdk.DoctorCheckDiagnostic{}, false
+	}
+	var tb textbuf.Buffer
+	tb.Str("bgp-filter-irr: it follows ").Int(memberMax).
+		Str(" members of listen ranges, the most it can, and refused ").Uint(refused).
+		Str(" since it last had room. Every route of a refused member is rejected and not kept for another evaluation. ").
+		Str("A place is free again about two minutes after a member's session ends.")
+	return sdk.DoctorCheckDiagnostic{
+		Code:     codeIRRMembersFull,
+		Severity: string(diagnostic.SeverityError),
 		Message:  tb.String(),
 		Fix:      fixShowBGPIRR,
 	}, true

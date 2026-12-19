@@ -6,6 +6,7 @@ package filter_irr
 import (
 	"encoding/json"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,8 +85,12 @@ func registerIRRPipesForTest(t *testing.T) {
 	})
 }
 
+// newStage3IRRPlugin enforces a list, one whose stored copy cannot be read, and
+// has a peer no chain filters, so the three rows of `show bgp irr` hold between
+// them every declared column: "reason" is written for the third alone.
 func newStage3IRRPlugin() *irrPlugin {
 	return enforcing(map[uint32]enrolledASN{
+		65001: {asSet: "AS-DRY", unfiltered: true, peerAddrs: []string{"192.0.2.3"}},
 		1: {
 			asSet:       "AS-ONE",
 			pointer:     store.Pointer{Server: "whois.example.net", Generation: 2},
@@ -187,16 +192,33 @@ func TestShowBGPIRRStructuredWiring(t *testing.T) {
 		t.Errorf("bare show bgp irr leaked full prefixes array on entry[0]")
 	}
 
-	// 5. `show bgp irr check` satisfies payload contract.
-	st, checkData, err := plug.handleCommandWithPipes(cmdShowIRRCheck, []string{"192.0.2.1", "198.51.100.0/24"}, nil)
-	if err != nil || st != statusDone {
-		t.Fatalf("show bgp irr check failed: (%q, %v)", st, err)
+	// 5. `show bgp irr check` satisfies payload contract. An accepted prefix has no
+	// "reason" and a refused one has no "matched-entry", so each real answer is
+	// judged on its own bytes and may miss that one declared column alone.
+	for _, check := range []struct {
+		prefix   string
+		accepted bool
+		absent   string
+	}{
+		{prefix: "198.51.100.0/24", accepted: true, absent: "reason"},
+		{prefix: "203.0.113.0/24", accepted: false, absent: "matched-entry"},
+	} {
+		st, checkData, err := plug.handleCommandWithPipes(cmdShowIRRCheck, []string{"192.0.2.1", check.prefix}, nil)
+		if err != nil || st != statusDone {
+			t.Fatalf("show bgp irr check %s failed: (%q, %v)", check.prefix, st, err)
+		}
+		checkRawMsg, ok := checkData.(json.RawMessage)
+		if !ok {
+			t.Fatalf("show bgp irr check %s returned %T, want json.RawMessage", check.prefix, checkData)
+		}
+		if got := decodeIRR(t, string(checkRawMsg))["accepted"]; got != check.accepted {
+			t.Fatalf("show bgp irr check %s accepted = %v, want %v", check.prefix, got, check.accepted)
+		}
+		want := []string{`declared column-orders key "` + check.absent + `" is not emitted in payload`}
+		if got := commandtest.CheckCommandPayloadContract(cmdShowIRRCheck, []byte(checkRawMsg)); !slices.Equal(got, want) {
+			t.Errorf("show bgp irr check %s payload contract findings = %q, want %q", check.prefix, got, want)
+		}
 	}
-	checkRawMsg, ok := checkData.(json.RawMessage)
-	if !ok {
-		t.Fatalf("show bgp irr check returned %T, want json.RawMessage", checkData)
-	}
-	commandtest.AssertCommandPayloadContract(t, cmdShowIRRCheck, []byte(checkRawMsg))
 
 	// 6. Pipe partitioner accepts `| get prefixes | limit peer` and `| prefixes | limit asn`.
 	for _, line := range []string{

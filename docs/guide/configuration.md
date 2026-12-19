@@ -2453,27 +2453,30 @@ bgp {
             }
         }
         filter {
-            import { filters [ bgp-filter-irr:65001 ]; final accept; }
+            import { filters [ bgp-filter-irr ]; final accept; }
         }
     }
 }
 ```
 
-The suffix in `bgp-filter-irr:65001` is the peer's remote ASN. Use the
-corresponding ASN in each peer's filter reference. The filter builds a
-prefix-list keyed by ASN from the AS-SET the `irr` plugin stored. Routes with
-prefixes in the list are accepted; all others are rejected (implicit deny).
+Write `bgp-filter-irr` once, in a peer, a group or the `bgp` block. Each session
+then accepts the prefixes of its own AS-SET and rejects all others. Ze takes the
+first of these that exists:
 
-When `irr { as-set }` is omitted, the `irr` plugin auto-discovers the AS-SET
-from PeeringDB using the peer's remote ASN. If PeeringDB has no AS-SET
-registered for the ASN, it falls back to querying IRR directly using
-`AS<number>` (e.g. `AS65001`). If the IRR query also fails, the stored
-prefix-list is preserved and `show irr` reports the set as `failing`; with
-nothing stored yet, `show bgp irr` reports the ASN `pending` and its
-announcements are rejected.
-Set `irr { enable disable; }` to opt a peer out of IRR filtering entirely.
-Static peers inherit their group's remote ASN and IRR settings for leaves
-they omit.
+1. the `as-set` of the peer's `session irr`
+2. the `as-set` of its group's `session irr`
+3. the AS-SET PeeringDB registers for the remote ASN
+4. the prefixes registered to the AS itself (`AS65001`)
+
+To name the AS-SET in the filter instead, write `bgp-filter-irr:AS-CUSTOMER`. It
+wins over the four choices above. Two sessions of one AS can use two AS-SETs, and
+the members of a dynamic group are filtered too.
+
+If the IRR server does not answer, the stored prefix-list stays in force and
+`show irr` reports the set as `failing`. With nothing stored yet, `show bgp irr`
+reports `pending` and the session's announcements are rejected.
+With `session { irr { enable disable; } }`, `bgp-filter-irr` passes all routes of
+that peer to the rest of the chain.
 
 For a complete configuration, verification workflow, troubleshooting table,
 and local recording, see [Filter BGP Imports with IRR](irr-filtering.md).
@@ -2485,9 +2488,9 @@ survive restarts and the filter enforces the stored lists with no query at start
 
 | Command | Purpose |
 |---------|---------|
-| `show bgp irr` | Per-ASN status: AS-SET, prefix count, the stored copy enforced (server, generation, checked-at, refreshed-at) |
+| `show bgp irr` | The AS-SET each session enforces, how it was chosen, its status, prefix counts and stored copy |
 | `show bgp irr \| prefixes \| limit peer <peer>` | List all prefixes for a peer |
-| `show bgp irr check <peer> <prefix>` | Test if a prefix would be accepted |
+| `show bgp irr check <peer> <prefix>` | Test if a prefix would be accepted, and why not |
 | `update irr all` | Fetch and store every AS-SET a consumer names, now |
 | `update irr asn <asn>` | Fetch and store the AS-SET of one AS number |
 | `update irr as-set <as-set>` | Fetch and store one AS-SET |

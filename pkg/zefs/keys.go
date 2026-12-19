@@ -103,8 +103,8 @@ const IRRDatasetValueMax = DatasetValueMax
 var (
 	KeyIRRDataset    = MustRegister(KeyEntry{Pattern: "meta/irr-data/{server}/{as-set}/{digest}", Description: "IRR prefix dataset of one AS-SET from one server, keyed by its own SHA-256 (binary, digest-checked)", ValueMax: IRRDatasetValueMax})
 	KeyIRRSet        = MustRegister(KeyEntry{Pattern: "meta/irr-set/{as-set}", Description: "The IRR dataset currently enforced for one AS-SET (JSON pointer)"})
-	KeyIRRASN        = MustRegister(KeyEntry{Pattern: "meta/irr-asn/{asn}", Description: "The AS-SET PeeringDB named for a bare ASN (JSON)"})
-	KeyIRRGeneration = MustRegister(KeyEntry{Pattern: "meta/irr-generation", Description: "IRR dataset generation, raised on every pointer write or removal (4-byte counter)"})
+	KeyIRRASN        = MustRegister(KeyEntry{Pattern: "meta/irr-asn/{asn}", Description: "The AS-SET used for one AS number, and whether PeeringDB answered: the one it registers, or the AS number's own registration when it registers none or did not answer (JSON)"})
+	KeyIRRGeneration = MustRegister(KeyEntry{Pattern: "meta/irr-generation", Description: "IRR dataset generation, raised on every pointer write or removal, and when an AS number's AS-SET is announced (4-byte counter)"})
 	KeyIRRInterest   = MustRegister(KeyEntry{Pattern: "meta/irr-interest/{consumer}", Description: "The AS-SETs and ASNs one IRR consumer enforces (JSON)"})
 )
 

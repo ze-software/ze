@@ -28,6 +28,8 @@ type enrolledASN struct {
 	v6Count     int
 	readErr     string
 	peerAddrs   []string
+	// unfiltered: the peers state asSet and no chain of theirs names the filter.
+	unfiltered bool
 }
 
 // enforcing builds a plugin whose config and lists are the ones given, and
@@ -40,6 +42,9 @@ func enforcing(byASN map[uint32]enrolledASN) *irrPlugin {
 		policy := irrPolicy{reference: filterDefault, selected: selectionDiscovered}
 		if enrolled.asSet != "" {
 			policy = irrPolicy{reference: filterDefault, selected: selectionPeer, asSet: setRef(enrolled.asSet).asSet}
+		}
+		if enrolled.unfiltered {
+			policy.reference = ""
 		}
 		names := enrolled.peerAddrs
 		if len(names) == 0 {

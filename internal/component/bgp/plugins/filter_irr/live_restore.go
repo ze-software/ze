@@ -1,11 +1,14 @@
-// Design: docs/architecture/bgp/filter-irr.md -- the retained evaluator snapshot for configuration restore.
+// Design: docs/architecture/bgp/filter-irr.md -- the retained lists and members for configuration restore.
 // Related: stored.go -- an earlier native read cannot publish against the new generation.
+// Related: window.go -- the restored configuration judges alone from its commit on.
 
 package filter_irr
 
 import (
 	"context"
 	"fmt"
+	"maps"
+	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
@@ -13,12 +16,13 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// irrRestoreState is everything a restore swaps: the policies of every session,
-// the lists they enforce, and the snapshot built from both.
+// irrRestoreState is what a restore swaps. Prepared, it is the restored config and
+// its lists. Retained for a rollback, it is the lists and the members replaced: the
+// window still holds the configurations under the restored one.
 type irrRestoreState struct {
 	config   *irrConfig
 	datasets map[datasetRef]*datasetState
-	snapshot *irrSnapshot
+	members  map[session]netip.Addr
 }
 
 func (plug *irrPlugin) registerRestore(p *sdk.Plugin, cfgTx *sdk.ConfigTx[irrDelivery]) {
@@ -42,7 +46,7 @@ func (plug *irrPlugin) registerRestore(p *sdk.Plugin, cfgTx *sdk.ConfigTx[irrDel
 		Apply:  plug.applyRestore,
 		Commit: plug.commitRestore,
 		Rollback: func(ctx context.Context, id string) error {
-			return plug.restore.Rollback(ctx, id, plug.swapRestoreState)
+			return plug.restore.Rollback(ctx, id, plug.leaveRestore(id))
 		},
 		Complete: func(ctx context.Context, input rpc.ConfigCompleteInput) error {
 			if input.Accepted && preparedID == input.TransactionID {
@@ -58,6 +62,9 @@ func (plug *irrPlugin) registerRestore(p *sdk.Plugin, cfgTx *sdk.ConfigTx[irrDel
 			if preparedID == input.TransactionID {
 				preparedID, preparedSections = "", nil
 			}
+			// An ordinary commit completes here. The restore's own id is decided by
+			// now, so it changes nothing.
+			plug.completeTransaction(input.TransactionID, input.Accepted)
 			return nil
 		},
 	})
@@ -98,7 +105,7 @@ func (plug *irrPlugin) prepareRestore(ctx context.Context, id string, cfg *irrCo
 		}
 		state.enforce(set, unconfirmed, outcome.stored)
 	}
-	return plug.restore.Prepare(ctx, id, irrRestoreState{config: cfg, datasets: states, snapshot: snapshotOf(cfg, states)})
+	return plug.restore.Prepare(ctx, id, irrRestoreState{config: cfg, datasets: states})
 }
 
 func (plug *irrPlugin) applyRestore(ctx context.Context, id string) error {
@@ -106,29 +113,49 @@ func (plug *irrPlugin) applyRestore(ctx context.Context, id string) error {
 }
 
 func (plug *irrPlugin) commitRestore(ctx context.Context, id string) error {
-	return plug.restore.Commit(ctx, id, plug.swapRestoreState)
+	return plug.restore.Commit(ctx, id, plug.enterRestore(id))
 }
 
 func (plug *irrPlugin) completeRestore(ctx context.Context, id string, accepted bool) error {
-	settled, err := plug.restore.Complete(ctx, id, accepted, plug.swapRestoreState, nil)
+	settled, err := plug.restore.Complete(ctx, id, accepted, plug.leaveRestore(id), nil)
 	if settled {
-		if accepted {
-			plug.mu.RLock()
-			cfg := plug.config
-			plug.mu.RUnlock()
-			plug.retainHeld(cfg)
-			plug.readmitAfterPublish()
-		}
+		// Accepted, this drops the configurations the restore replaced. Refused,
+		// leaveRestore dropped the restored one already.
+		plug.completeTransaction(id, accepted)
+		plug.mu.RLock()
+		judging := plug.judgingLocked()
+		plug.mu.RUnlock()
+		plug.retainHeld(judging)
+		plug.readmitAfterCommit()
 		plug.reader.readAll()
 	}
 	return err
 }
 
-func (plug *irrPlugin) swapRestoreState(next irrRestoreState) irrRestoreState {
-	plug.mu.Lock()
-	defer plug.mu.Unlock()
-	prior := irrRestoreState{config: plug.config, datasets: plug.datasets, snapshot: plug.snapshot.Load()}
-	plug.config, plug.datasets = next.config, next.datasets
-	plug.snapshot.Store(next.snapshot)
-	return prior
+// enterRestore answers the swap that puts the prepared config and lists in force,
+// alone, and retains what they replace. The configurations under it stay in the
+// window, so another transaction can still complete. A member's list is not in the
+// backup: the member waits for the reader, which the completion wakes.
+func (plug *irrPlugin) enterRestore(id string) func(irrRestoreState) irrRestoreState {
+	return func(next irrRestoreState) irrRestoreState {
+		plug.mu.Lock()
+		defer plug.mu.Unlock()
+		prior := irrRestoreState{datasets: plug.datasets, members: maps.Clone(plug.members)}
+		plug.window.enter(id, next.config, plug.config)
+		plug.config, plug.datasets = plug.window.running(), next.datasets
+		plug.followLocked()
+		return prior
+	}
+}
+
+// leaveRestore answers the swap that undoes enterRestore.
+func (plug *irrPlugin) leaveRestore(id string) func(irrRestoreState) irrRestoreState {
+	return func(prior irrRestoreState) irrRestoreState {
+		plug.mu.Lock()
+		defer plug.mu.Unlock()
+		plug.window.complete(id, false)
+		plug.config, plug.datasets, plug.members = plug.window.running(), prior.datasets, prior.members
+		plug.followLocked()
+		return irrRestoreState{}
+	}
 }

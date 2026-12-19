@@ -273,7 +273,7 @@ plugin's process:
 | `bgp-bmp-runtime` | `bgp-bmp` | receiver bind or accept failures, active sessions refused at `max-sessions`, down collectors past their initial connect attempt, aborted initial Adj-RIB snapshots, inert Loc-RIB monitoring, and established peers not reported to collectors | `doctor-bmp-receiver-not-listening`, `doctor-bmp-receiver-full`, `doctor-bmp-collector-down`, `doctor-bmp-snapshot-aborted`, `doctor-bmp-loc-rib-inert`, `doctor-bmp-peer-not-reported` |
 | `bgp-ls-export-state` | `bgp-ls-export` | refused or failed BGP-LS topology snapshots and failed advertisements to BGP-LS peers | `doctor-bgp-ls-export-stale` |
 | `bgp-filter-family-instances` | `bgp-filter-family` | peer chains referencing a family filter with no live instance | `doctor-bgp-filter-family-no-instance` |
-| `bgp-filter-irr-stored-copies` | `bgp-filter-irr` | unreadable or behind IRR stored copies, unsaved interest keys, missing IRR lists after first lookup, and full re-admission trackers | `doctor-bgp-irr-stored-copy-unreadable`, `doctor-bgp-irr-stored-copy-behind`, `doctor-bgp-irr-interest-unsaved`, `doctor-bgp-irr-list-missing`, `doctor-bgp-irr-readmit-full` |
+| `bgp-filter-irr-stored-copies` | `bgp-filter-irr` | unreadable or behind IRR stored copies, unsaved interest keys, missing IRR lists after first lookup (the list of a listen range with no member yet included), full re-admission trackers, and listen-range members refused because the filter follows its limit of 4096 | `doctor-bgp-irr-stored-copy-unreadable`, `doctor-bgp-irr-stored-copy-behind`, `doctor-bgp-irr-interest-unsaved`, `doctor-bgp-irr-list-missing`, `doctor-bgp-irr-readmit-full`, `doctor-bgp-irr-members-full` |
 | `bgp-gr-runtime` | `bgp-gr` | runtime-omitted GR capability families, unloaded LLGR egress state, and undecodable peer capability 64 or 71 | `doctor-bgp-gr-capability`, `doctor-bgp-llgr-egress-unloaded`, `doctor-bgp-gr-capability-decode` |
 | `bgp-healthcheck-runtime` | `bgp-healthcheck` | DOWN or timed-out healthcheck probes and unapplied or unremoved service IPs | `doctor-bgp-healthcheck-down`, `doctor-bgp-healthcheck-ip-unapplied` |
 | `bgp-watchdog-runtime` | `bgp-watchdog` | owed session-ready reports from the watchdog plugin | `doctor-bgp-session-ready-failed` |
@@ -1808,7 +1808,10 @@ state the session waits in), `doctor-bgp-session-flap`, `doctor-bgp-eor-timeout`
 `ze show bgp peer | limit peer <address>`. The other fixes are the `set` of the peer's
 `prefix maximum` for a threshold or a hold, `update bgp peer <address> prefix` for stale limit data,
 and a numeric `set` of `behavior op-queue-size` for a full queue. At the hard
-limit, reduce the operation rate and retry after the backlog drains. The reactor also
+limit, reduce the operation rate and retry after the backlog drains. The event
+`doctor-bgp-departed-paths-kept` names a session Ze closed because a peer of
+another AS connected from a dynamic member's address and the purge of the previous
+peer's retained paths failed; it carries the fix of that failure. The reactor also
 registers the `bgp` health row over its own constants of the stuck, flap and
 EOR codes, so the row and the raises share one spelling. The reactor's
 `bgp-runtime` check registers at the `runtime` phase beside

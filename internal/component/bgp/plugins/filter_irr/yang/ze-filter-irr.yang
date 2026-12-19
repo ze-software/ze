@@ -19,16 +19,19 @@ module ze-filter-irr {
 
     grouping irr-peer-config {
         container irr {
-            description "Ze resolves the prefixes of a peer only when the peer asked for it. A filter chain that names
-                bgp-filter-irr asks for it, and so does an as-set written here. A peer that states no remote ASN is
-                never resolved.";
+            description "Which AS-SET filters the sessions below this point. Ze fetches a prefix list for a session only
+                when its import filters name bgp-filter-irr, or when an as-set is written here. A value on a peer wins
+                over the value on its group. A configured peer that states no remote ASN has no list.";
             ze:help "Per-peer IRR filter settings.";
 
             leaf as-set {
                 type string;
-                description "The AS-SET whose prefixes the IRR filter enforces for this peer. The irr plugin
-fetches and stores that AS-SET's prefix list, and the filter reads the stored copy. If this leaf
-is empty, the irr plugin asks PeeringDB which AS-SET the peer's remote ASN names.";
+                description "The AS-SET whose prefixes the filter bgp-filter-irr accepts on the session. On a
+group it applies to each peer and listen-range member that states none of its own. The irr plugin
+fetches and stores the prefix list, and the filter reads the stored copy. With no as-set, the irr
+plugin asks PeeringDB which AS-SET the remote ASN registers, and uses the prefixes registered to the
+ASN itself when there is none. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, does
+not read this leaf.";
                 ze:help "Explicit AS-SET name for the IRR prefix lookup.";
                 // A completion, never a rule: the irr owner offers the AS-SET
                 // names the store holds (internal/plugins/irr/register_completion.go).

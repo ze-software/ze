@@ -13,14 +13,19 @@ const (
 	cmdShowIRR      = "show bgp irr"
 	cmdShowIRRCheck = "show bgp irr check"
 	columnASN       = "asn"
+	columnFilter    = "filter"
 )
 
+// The column orders are the ones the producers write (appendIRREntries,
+// showIRRCheck): which policy it is, then what it answers, then the detail.
 var (
 	irrEntryColumns = []string{
-		columnASN, "as-set", "status", "error",
+		columnASN, columnFilter, "as-set", "selected-by", "status", "reason", "error",
 		"ipv4-count", "ipv6-count", "server", "generation", "checked-at", "refreshed-at", "peers",
 	}
-	irrCheckColumns = []string{"prefix", columnASN, "accepted", "matched-entry"}
+	irrCheckColumns = []string{
+		"prefix", columnASN, columnFilter, "as-set", "selected-by", "accepted", "reason", "matched-entry",
+	}
 )
 
 func init() {

@@ -298,7 +298,7 @@ func TestUnmatchedSessionRejects(t *testing.T) {
 func TestAsSetAloneKeepsTheDryRun(t *testing.T) {
 	plug := configured(twoSets(t), map[string]any{"peer": map[string]any{"one": testPeer(addressOne, "65001", "AS-ONE")}})
 	assert.Equal(t, store.Interest{ASSets: []string{"AS-ONE"}, ASNs: []uint32{}}, plug.interest())
-	assert.Empty(t, plug.snapshot.Load().sessions)
+	assert.Empty(t, plug.snapshot.Load().configs[0].sessions)
 
 	_, answer, err := plug.showIRRCheck([]string{"one", prefixOne})
 	require.NoError(t, err)

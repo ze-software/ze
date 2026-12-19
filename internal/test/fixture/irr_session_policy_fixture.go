@@ -168,6 +168,11 @@ func irrNamedSet(ctx context.Context, p *sdk.Plugin) error {
 	if err := irrReleaseOnPolicies(ctx, p, policies(irrPolicyOK)); err != nil {
 		return err
 	}
+	// Each scripted peer expects a ROUTE-REFRESH, so each session has to be up
+	// before the observer may end.
+	if err := waitPeersEOR08(ctx, p, addrLoopback, addrLoopbackSecond, addrLoopbackThird); err != nil {
+		return err
+	}
 	if err := irrAwaitStoredRoutes(ctx, p, listed); err != nil {
 		return err
 	}

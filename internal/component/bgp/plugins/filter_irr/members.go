@@ -1,0 +1,411 @@
+// Design: docs/architecture/bgp/filter-irr.md -- the members of listen ranges the filter follows
+// Related: snapshot.go -- memberOf, what the snapshot knows of a member
+// Related: state.go -- followLocked, which gives each member's AS number its list
+// Related: readmit.go -- the worker that promotes a recorded member and drops an ended one
+// Related: readmit_engine.go -- the peer rows the sweep reads
+// Related: rows.go -- the rows `show bgp irr` gives the members
+
+package filter_irr
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"net/netip"
+	"sync/atomic"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+// memberMax bounds the members of listen ranges the filter follows. A remote peer
+// picks its own AS number, and each new one costs a PeeringDB question and a
+// fetch, so this bounds what a listen range can make ze ask for. Past it a member
+// whose AS number has no list has every route rejected, and none held.
+const memberMax = 4096
+
+// recordedMember is a member a verdict met, until the worker promotes it.
+type recordedMember struct {
+	session session
+	address netip.Addr
+	// naming: the member's own AS number names one of its lists.
+	naming bool
+}
+
+// memberQueue is what the verdict path writes about members. readmitter.mu, which
+// already guards the held prefixes, guards every field but crowded. Its zero value
+// is ready to use.
+type memberQueue struct {
+	// recorded holds the members to promote by name. A name is the member's address,
+	// so it has one session at a time, and the last one met is the live one.
+	recorded map[string]recordedMember
+	// awaiting counts the recorded members with naming set.
+	awaiting int
+	// followed counts irrPlugin.members, and following those of them whose AS number
+	// names a list.
+	followed  int
+	following int
+	// refused holds the members the cap refused since there was last room, at most
+	// memberMax of them, so irrPlugin.memberRefused counts members, not UPDATEs.
+	refused map[session]struct{}
+	// crowded is true while memberMax members are followed or recorded. A verdict on
+	// a member whose list is known reads it, and takes no lock to be refused a record.
+	crowded atomic.Bool
+}
+
+// room reports whether a member can be recorded. One that waits for a list
+// competes only with the members whose AS number names a list: the others are
+// followed to be shown, and make room for it (keepMembersLocked).
+func (q *memberQueue) room(waits bool) bool {
+	if waits {
+		return q.following+q.awaiting < memberMax
+	}
+	return q.followed+len(q.recorded) < memberMax
+}
+
+// memberStanding is what meeting a member says about holding its rejected prefixes.
+type memberStanding uint8
+
+const (
+	memberStandingUnspecified memberStanding = iota
+	// memberKnown: the snapshot says whether a list may admit them (mayAdmit).
+	memberKnown
+	// memberAwaited: the member was recorded just now, and its list will come.
+	memberAwaited
+	// memberRefused: no list will come, because the cap refused the member.
+	memberRefused
+)
+
+// mayHold reports whether a list may still admit what from was refused, so that
+// the readmitter holds it. A member the cap refused holds nothing, whatever other
+// reference its group has: the reference without a list would never release it.
+func (snap *irrSnapshot) mayHold(from session, asn uint32, standing memberStanding) bool {
+	switch standing {
+	case memberAwaited:
+		return true
+	case memberRefused:
+		return false
+	case memberKnown:
+		return snap.mayAdmit(from, asn)
+	case memberStandingUnspecified:
+	}
+	panic("BUG: filter_irr: a verdict met a session and gave it no standing")
+}
+
+// meetSession records the session of an UPDATE when it is a listen-range member
+// the snapshot does not hold, so that the filter follows the set of its AS number
+// and `show bgp irr` shows it. It takes no lock for a configured session, for a
+// member the snapshot holds, or for one whose list is known while the filter
+// follows all it can.
+func (plug *irrPlugin) meetSession(snap *irrSnapshot, from session, peer string) memberStanding {
+	if !from.dynamic() {
+		return memberKnown
+	}
+	r := plug.readmit
+	if r == nil {
+		return memberKnown
+	}
+	known := snap.memberOf(from)
+	if !known.ranged {
+		return memberKnown
+	}
+	if known.held {
+		return memberKnown
+	}
+	if !known.waits && r.members.crowded.Load() {
+		return memberKnown
+	}
+	address, err := netip.ParseAddr(peer)
+	if err != nil {
+		return memberKnown // trackVerdict parses the same text and reports it
+	}
+	if r.queueMember(recordedMember{session: from, address: address, naming: known.naming}, known.waits) {
+		r.notify()
+		if known.waits {
+			return memberAwaited
+		}
+		return memberKnown
+	}
+	if !known.waits {
+		return memberKnown
+	}
+	// The worker may have promoted this member since the verdict read its snapshot.
+	if !plug.snapshot.Load().memberOf(from).waits {
+		return memberAwaited
+	}
+	plug.refuseMember(from, address)
+	return memberRefused
+}
+
+// queueMember records a member, and reports false when there is no room for it.
+func (r *readmitter) queueMember(met recordedMember, waits bool) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	q := &r.members
+	before, again := q.recorded[met.session.name]
+	if again && before == met {
+		return true
+	}
+	if !again && !q.room(waits) {
+		return false
+	}
+	if q.recorded == nil {
+		q.recorded = make(map[string]recordedMember)
+	}
+	q.recorded[met.session.name] = met
+	if before.naming {
+		q.awaiting--
+	}
+	if met.naming {
+		q.awaiting++
+	}
+	q.crowded.Store(!q.room(false))
+	return true
+}
+
+// refuseMember counts a member the cap refused, and warns for the first since
+// there was last room.
+func (plug *irrPlugin) refuseMember(from session, address netip.Addr) {
+	r := plug.readmit
+	r.mu.Lock()
+	first := len(r.members.refused) == 0
+	if first {
+		r.members.refused = make(map[session]struct{})
+	}
+	if len(r.members.refused) < memberMax {
+		r.members.refused[from] = struct{}{}
+	}
+	plug.memberRefused.Store(uint64(len(r.members.refused)))
+	r.mu.Unlock()
+	if !first {
+		return
+	}
+	var fix textbuf.Buffer
+	logger().Warn("irr: too many members of listen ranges to filter each by the AS-SET of its own AS number, so a new member has every route rejected",
+		"code", codeIRRMembersFull,
+		"limit", memberMax, "peer", address, "group", from.group, "as", from.asn,
+		"effect", "the member is judged again when it sends a route after another member has left",
+		"fix", fix.Str("set bgp group ").Str(from.group).Str(" session irr as-set <as-set>").String())
+}
+
+// rangesOf names the listen ranges of configs, and says for each whether a
+// member's own AS number names one of its lists.
+func rangesOf(configs []*irrConfig) map[string]bool {
+	ranges := make(map[string]bool)
+	for _, cfg := range configs {
+		for i := range cfg.Groups {
+			group := &cfg.Groups[i]
+			naming := ranges[group.Name]
+			for _, policy := range group.Policies {
+				naming = naming || policy.selected == selectionDiscovered
+			}
+			ranges[group.Name] = naming
+		}
+	}
+	return ranges
+}
+
+// keepMembersLocked drops the members of a listen range no judging configuration
+// has, or whose chains name the filter no more, and answers those whose AS number
+// names a list. Past memberMax the others go: no list depends on their record.
+// The caller MUST hold plug.mu for writing.
+func (plug *irrPlugin) keepMembersLocked(judging []*irrConfig) []session {
+	if len(plug.members) == 0 {
+		return nil
+	}
+	ranges := rangesOf(judging)
+	var following []session
+	for member := range plug.members {
+		naming, ranged := ranges[member.group]
+		if !ranged {
+			delete(plug.members, member)
+			continue
+		}
+		if naming {
+			following = append(following, member)
+		}
+	}
+	for member := range plug.members {
+		if len(plug.members) <= memberMax {
+			break
+		}
+		if !ranges[member.group] {
+			delete(plug.members, member)
+		}
+	}
+	return following
+}
+
+// countMembersLocked tells the verdict path how many members the filter follows,
+// and forgets the refused ones once there is room. The caller MUST hold plug.mu:
+// the order is plug.mu, then the readmitter's mu, and no path takes them the other
+// way round.
+func (plug *irrPlugin) countMembersLocked(following int) {
+	if plug.readmit == nil {
+		return
+	}
+	r := plug.readmit
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	q := &r.members
+	q.followed, q.following = len(plug.members), following
+	q.crowded.Store(!q.room(false))
+	if q.room(true) {
+		q.refused = nil
+		plug.memberRefused.Store(0)
+	}
+}
+
+// memberEngine is the part of the engine the sweep reaches. The production
+// implementation is dispatchEngine (readmit_engine.go).
+type memberEngine interface {
+	// members answers the established members of listen ranges, with their address,
+	// from one read of the peer rows.
+	members(ctx context.Context) (map[session]netip.Addr, error)
+}
+
+// memberWatch is the re-admission worker's side of the members. NOT safe for
+// concurrent use: only the worker calls it.
+type memberWatch struct {
+	plug   *irrPlugin
+	engine memberEngine
+	// unread is true since a read of the peer rows failed, so one outage logs once.
+	unread bool
+}
+
+// promote makes the filter follow the members recorded since the last call: the AS
+// numbers that name a list enter the lists and the interest key. A member replaces
+// the one of its name, whose session ended before this one could send a route, so
+// plug.members never holds two sessions of one address.
+func (w *memberWatch) promote() {
+	plug, r := w.plug, w.plug.readmit
+	r.mu.Lock()
+	q := &r.members
+	recorded := q.recorded
+	// Counted as followed until followLocked counts them, so no verdict finds room
+	// that is not there.
+	q.followed += len(recorded)
+	q.following += q.awaiting
+	q.recorded, q.awaiting = nil, 0
+	r.mu.Unlock()
+	if len(recorded) == 0 {
+		return
+	}
+	plug.mu.Lock()
+	maps.DeleteFunc(plug.members, func(member session, _ netip.Addr) bool {
+		_, met := recorded[member.name]
+		return met
+	})
+	if plug.members == nil {
+		plug.members = make(map[session]netip.Addr, len(recorded))
+	}
+	for _, met := range recorded {
+		plug.members[met.session] = met.address
+	}
+	plug.followLocked()
+	plug.mu.Unlock()
+	plug.readAgain()
+}
+
+// sweep reads the peer rows once and drops each member whose session is gone or
+// has another AS number. A read that fails drops nothing.
+func (w *memberWatch) sweep() {
+	plug := w.plug
+	// Read before the rows: a prefix held after them can be from a newer session.
+	holding := plug.readmit.memberHolders()
+	plug.mu.RLock()
+	followed := len(plug.members)
+	plug.mu.RUnlock()
+	if followed+len(holding) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), readmitCommandTimeout)
+	defer cancel()
+	live, err := w.engine.members(ctx)
+	if errors.Is(err, errReadmitUnsettled) {
+		return // a commit is applying, and the next sweep reads the rows
+	}
+	if err != nil {
+		if !w.unread {
+			logger().Warn("irr: ze cannot read the BGP sessions, so the AS-SETs of members that left a listen range stay followed for now",
+				"code", codeIRRReadmitConfirmFailed, "error", err,
+				"effect", "the filter tries again every minute", "fix", fixShowBGPPeerList)
+		}
+		w.unread = true
+		return
+	}
+	w.unread = false
+	plug.readmit.dropReplaced(holding, live)
+	if plug.dropEnded(live) {
+		plug.readAgain()
+	}
+}
+
+// dropEnded drops the members live does not name, and reports whether there was
+// one. The record of a member that still holds prefixes stays: the worker drops
+// what an ended session holds on its own reading of that session.
+func (plug *irrPlugin) dropEnded(live map[session]netip.Addr) bool {
+	holding := plug.readmit.memberHolders()
+	plug.mu.Lock()
+	defer plug.mu.Unlock()
+	before := len(plug.members)
+	maps.DeleteFunc(plug.members, func(member session, _ netip.Addr) bool {
+		if _, up := live[member]; up {
+			return false
+		}
+		_, holds := holding[member]
+		return !holds
+	})
+	if len(plug.members) == before {
+		return false
+	}
+	plug.followLocked()
+	return true
+}
+
+// memberHolders answers each member of a listen range that holds a prefix, or has
+// one asked for again, with its address.
+func (r *readmitter) memberHolders() map[session]netip.Addr {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	holders := make(map[session]netip.Addr)
+	for _, keys := range []map[heldKey]session{r.held, r.taking} {
+		for key, from := range keys {
+			if from.dynamic() {
+				holders[from] = key.peer
+			}
+		}
+	}
+	return holders
+}
+
+// dropReplaced drops what a member in holding holds when live names another
+// session at its address. The peer there now sends its own routes, judged by the
+// set of its own AS number, so nobody can be asked for the first one's.
+func (r *readmitter) dropReplaced(holding, live map[session]netip.Addr) {
+	at := make(map[netip.Addr]session, len(live))
+	for member, address := range live {
+		at[address] = member
+	}
+	replaced := make(map[session]struct{})
+	for member, address := range holding {
+		now, up := at[address]
+		if !up {
+			continue
+		}
+		if now != member {
+			replaced[member] = struct{}{}
+		}
+	}
+	if len(replaced) == 0 {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, keys := range []map[heldKey]session{r.held, r.taking} {
+		maps.DeleteFunc(keys, func(_ heldKey, from session) bool {
+			_, gone := replaced[from]
+			return gone
+		})
+	}
+	r.changed()
+}

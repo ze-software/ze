@@ -2,6 +2,9 @@
 // Overview: filter_irr.go -- irrPlugin, whose mu guards what this file writes
 // Related: stored.go -- the reader that calls readTargets and apply
 // Related: snapshot.go -- what publishLocked builds
+// Related: window.go -- the configurations that judge a route while a commit applies
+// Related: members.go -- the members of listen ranges, whose AS numbers followLocked follows
+// Related: readmission.go -- what handleConfigure warns about
 
 package filter_irr
 
@@ -13,39 +16,34 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// handleConfigure makes cfg the filter's config, at boot and on every
-// applied or rolled-back reload. The new policies and lists are published under
-// plug.mu in one swap, so a concurrent filter UPDATE reads the old state or
-// the new one, never a mix. It reads and writes no store: the reader does,
-// on its own worker, once the plugin has started.
+// handleConfigure installs a configuration, at boot and on every applied or
+// rolled-back reload. The new policies and lists are published under plug.mu in
+// one swap, so a concurrent filter UPDATE reads the old state or the new one,
+// never a mix. Inside a transaction the configuration it replaces keeps judging
+// too, until the transaction completes (window.go). It reads and writes no store:
+// the reader does, on its own worker, once the plugin has started.
 func (plug *irrPlugin) handleConfigure(delivery irrDelivery) {
 	cfg := parseIRRConfig(delivery.bgp)
-	datasets := newDatasets(cfg)
 
 	// All mutable plugin fields are published under plug.mu so a concurrent
 	// `show bgp irr` or reader pass never reads a half-updated configure.
 	plug.mu.Lock()
-	for ref, running := range plug.datasets {
-		// A list is carried over by what it is the list of, never by the session
-		// that enforces it: a session moved to another set starts from that set's
-		// list, or from none, and every other session keeps its own. A list no
-		// policy names any more is dropped with its state.
-		if _, named := datasets[ref]; named {
-			kept := *running
-			datasets[ref] = &kept
-		}
-	}
-	plug.config, plug.datasets = cfg, datasets
-	plug.publishLocked()
-	started := plug.started
+	alone := plug.window.step == windowIdle
+	cfg = plug.window.install(cfg)
+	plug.config = cfg
+	plug.followLocked()
+	judging, lists := plug.judgingLocked(), len(plug.datasets)
 	plug.mu.Unlock()
 
 	// A session keeps what it holds while it has an IRR reference, whichever
 	// reference that is now. One that has none left, or a peer the config
 	// dropped, has no list to be judged against again.
-	plug.retainHeld(cfg)
+	plug.retainHeld(judging)
 	for i := range cfg.Peers {
-		warnNoReadmission(&cfg.Peers[i])
+		cfg.Peers[i].readmission().warn()
+	}
+	for i := range cfg.Groups {
+		cfg.Groups[i].readmission().warn()
 	}
 
 	// A reload reads the stored copies of the sets it newly names and tells
@@ -54,12 +52,13 @@ func (plug *irrPlugin) handleConfigure(delivery irrDelivery) {
 	// list: its announced prefixes take the filter's on-error reject, are
 	// held, and the readmitter asks the peer for them again once the list is
 	// published (AC-5, AC-32). The first configure leaves this to OnStarted.
-	if started && plug.reader != nil {
-		plug.reader.readAll()
-	}
+	plug.readAgain()
 	// A session moved to a reference whose list is already here has prefixes to
-	// ask for again, and no list will arrive to say so.
-	plug.readmitAfterPublish()
+	// ask for again, and no list will arrive to say so. Inside a transaction the
+	// completion wakes the worker: the engine refuses it the peer rows before.
+	if alone {
+		plug.readmitAfterPublish()
+	}
 
 	// "peers" counts the peers ENROLLED for IRR filtering, not every BGP peer:
 	// an operator reading this line is asking how much IRR work was set up.
@@ -69,35 +68,50 @@ func (plug *irrPlugin) handleConfigure(delivery irrDelivery) {
 			enrolledPeers++
 		}
 	}
-	logger().Debug("configured", "peers", enrolledPeers, "listen-ranges", len(cfg.Groups), "lists", len(datasets))
+	logger().Debug("configured", "peers", enrolledPeers, "listen-ranges", len(cfg.Groups), "lists", lists)
 }
 
-// warnNoReadmission says, once per configure, why a prefix rejected before its
-// list admits it stays rejected until peer sends it again.
-func warnNoReadmission(peer *peerIRRConfig) {
-	if !peer.enrolled() {
-		return
+// followLocked makes the members, the lists and the snapshot those of the
+// configurations that judge a route now. A list is carried over by what it is the
+// list of, never by the session that enforces it: a session moved to another set
+// starts from that set's list, or from none, and every other session keeps its
+// own. A list no judging configuration and no member names any more is dropped
+// with its state. The caller MUST hold plug.mu for writing.
+func (plug *irrPlugin) followLocked() {
+	judging := plug.judgingLocked()
+	following := plug.keepMembersLocked(judging)
+	datasets := newDatasets(judging...)
+	for _, member := range following {
+		enroll(datasets, datasetRef{asn: member.asn})
 	}
-	if !peer.RefreshGrant {
-		logger().Warn("irr: a route this peer sends before its IRR list authorizes it stays rejected until the peer sends it again: the peer does not let bgp-filter-irr ask it for its routes",
-			"code", codeIRRNoRefresh,
-			"peer", peer.PeerAddr,
-			"fix", peer.RefreshFix)
+	for ref, running := range plug.datasets {
+		if _, named := datasets[ref]; named {
+			kept := *running
+			datasets[ref] = &kept
+		}
 	}
-	if !peer.RouteRefresh {
-		logger().Warn("irr: a route this peer sends before its IRR list authorizes it stays rejected until the peer sends it again: ze does not advertise Route Refresh to this peer, so the capability is never negotiated and bgp-filter-irr cannot ask the peer for its routes",
-			"code", codeIRRNoRefresh,
-			"peer", peer.PeerAddr,
-			"fix", routeRefreshFix(peer.PeerAddr, peer.GroupName))
+	plug.datasets = datasets
+	plug.countMembersLocked(len(following))
+	plug.publishLocked()
+}
+
+// readAgain asks the reader for every list and for the interest key, once the
+// plugin has started: before that no state RPC is served, and OnStarted asks.
+func (plug *irrPlugin) readAgain() {
+	plug.mu.RLock()
+	started := plug.started
+	plug.mu.RUnlock()
+	if started && plug.reader != nil {
+		plug.reader.readAll()
 	}
 }
 
-// publishLocked publishes the config and the lists as the snapshot the
-// evaluator reads. Every writer of either calls it before releasing mu, so the
-// snapshot never lags the state show bgp irr reports.
+// publishLocked publishes the judging configurations, the lists and the members as
+// the snapshot the evaluator reads. Every writer of one of them calls it before
+// releasing mu, so the snapshot never lags the state show bgp irr reports.
 // The caller MUST hold plug.mu for writing.
 func (plug *irrPlugin) publishLocked() {
-	plug.snapshot.Store(snapshotOf(plug.config, plug.datasets))
+	plug.snapshot.Store(snapshotOf(plug.judgingLocked(), plug.datasets, plug.members))
 }
 
 // copyKey names one stored copy: an AS-SET, and the server and digest its
@@ -244,9 +258,9 @@ func (plug *irrPlugin) heldLists(s session) (lists []*irrPrefixList, ready bool)
 	return lists, ready
 }
 
-// retainHeld drops what a session cfg no longer filters holds.
-func (plug *irrPlugin) retainHeld(cfg *irrConfig) {
+// retainHeld drops what a session none of the judging configurations filters holds.
+func (plug *irrPlugin) retainHeld(judging []*irrConfig) {
 	if plug.readmit != nil {
-		plug.readmit.retain(heldRetentionOf(cfg))
+		plug.readmit.retain(heldRetentionOf(judging))
 	}
 }

@@ -82,6 +82,7 @@ func TestBGPPluginCodesRegistered(t *testing.T) {
 		"doctor-bgp-filter-family-no-instance",
 		"doctor-bgp-irr-list-missing",
 		"doctor-bgp-irr-readmit-full",
+		"doctor-bgp-irr-members-full",
 		"doctor-bgp-irr-stored-copy-unreadable",
 		"doctor-bgp-irr-stored-copy-behind",
 		"doctor-bgp-irr-interest-unsaved",

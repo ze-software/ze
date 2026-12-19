@@ -40,6 +40,12 @@ type irrConfig struct {
 type groupIRRConfig struct {
 	Name     string
 	Policies []irrPolicy
+
+	// RefreshGrant, RefreshFix and RouteRefresh are those of peerIRRConfig, as the
+	// group states them for every member.
+	RefreshGrant bool
+	RefreshFix   string
+	RouteRefresh bool
 }
 
 type peerIRRConfig struct {
@@ -96,9 +102,15 @@ func parseIRRConfig(bgpCfg map[string]any) *irrConfig {
 				return
 			}
 			template := parsePeerIRR(origin.Group, [2]map[string]any{nil, groupMap})
-			cfg.Groups = append(cfg.Groups, groupIRRConfig{
+			group := groupIRRConfig{
 				Name: origin.Group, Policies: template.settings().policies(references),
-			})
+				RefreshGrant: grantsRefresh(nil, groupMap),
+				RouteRefresh: advertisesRouteRefresh(nil, groupMap),
+			}
+			if !group.RefreshGrant {
+				group.RefreshFix = refreshGrantFix("", origin.Group, nil, groupMap)
+			}
+			cfg.Groups = append(cfg.Groups, group)
 			return
 		}
 		p := parsePeerIRR(peerAddr, [2]map[string]any{peerMap, groupMap})

@@ -1288,7 +1288,7 @@ func TestShowBgpCarriesTheSummaryOrder(t *testing.T) {
 // of these paths unless a registered ancestor of it declares emptiness.
 func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 	irrEntries := command.ColumnOrder{
-		"asn", "as-set", "status", "error",
+		"asn", "filter", "as-set", "selected-by", "status", "reason", "error",
 		"ipv4-count", "ipv6-count", "server", "generation", "checked-at", "refreshed-at", "peers",
 	}
 	// The orders the route server, RPKI and healthcheck plugins declare in-core
@@ -1331,7 +1331,9 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 	}
 	// Commands BENEATH those branches, as an operator types them.
 	commands := []commandOrder{
-		{command: "show bgp irr check", orders: []command.ColumnOrder{{"prefix", "asn", "accepted", "matched-entry"}}},
+		{command: "show bgp irr check", orders: []command.ColumnOrder{{
+			"prefix", "asn", "filter", "as-set", "selected-by", "accepted", "reason", "matched-entry",
+		}}},
 		{command: "show bgp peer history"},
 		{command: "show bgp peer rib"},
 		{command: "show bgp rib best"},

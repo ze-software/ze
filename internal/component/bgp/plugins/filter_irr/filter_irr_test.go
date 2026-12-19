@@ -697,9 +697,11 @@ func TestFilterIRRInvalidPeerAndReadmitConfirmRaiseDoctorCodes(t *testing.T) {
 		prefixes: []netip.Prefix{pfx},
 		admitted: []bool{false},
 	})
-	plug.readmit.readmit(peerFamily{peer: peerAddr, family: "ipv4/unicast"}, []heldKey{{
+	if err := plug.readmit.readmit(peerFamily{peer: peerAddr, family: "ipv4/unicast"}, []heldKey{{
 		peer: peerAddr, family: "ipv4/unicast", prefix: pfx,
-	}})
+	}}); err != nil {
+		t.Fatalf("readmit = %v, want nil: it reports a failed confirmation itself", err)
+	}
 
 	q.Flush()
 

@@ -1,0 +1,126 @@
+# Test: no route outside both configurations is accepted while a commit swaps an IRR policy for a stricter chain
+# QUESTION: one commit sets `session irr enable disable` and adds the filter
+#   STRICT to the same chain, and a second commit undoes both, while the peer
+#   never stops sending. Does a route that neither configuration accepts ever
+#   reach the Adj-RIB-In? A unit test cannot decide it: the leak is between two
+#   applies the engine orders, the filter's and BGP's.
+# VALIDATES: spec-irr-policy-per-session AC-36
+# PREVENTS: a commit that opens the import policy for as long as it applies
+#
+# THE TWO CONFIGURATIONS. The old one enforces AS-TEST (`le mock irr`:
+# 10.0.0.0/24). The new one passes every route through the IRR filter and lets
+# STRICT accept 192.0.2.0/24 alone. Neither accepts a prefix of 100.64.0.0/10.
+#
+# WHAT MAKES THE STREAM CROSS THE WINDOW. reload/irr-update-stream sends three
+# UPDATEs every 10 ms, from before the first commit to the end of the test: a
+# prefix of 100.64.0.0/10 it never sends again, 10.0.0.0/24 and 192.0.2.0/24.
+# The commit is held open under it, not timed against it. Endpoint
+# irr-commit-gate is a participant with two operations in each commit, one after
+# the IRR filter applied and before BGP does, one after BGP applied and before
+# the commit completes. Each returns only once the engine's counters show 20 more
+# routes handed to the IRR filter since it began. It checks that the import chain
+# changed between the two, so a commit applied in another order fails the test.
+# Both programs are internal/test/fixture/irr_commit_gate_fixture.go.
+#
+# HOW IT GOES RED:
+#   - a filter that changes policy at apply is opted out while BGP still runs the
+#     old chain, which has no STRICT: the first commit, at the gate's first
+#     operation, lets prefixes of 100.64.0.0/10 in;
+#   - a filter that keeps the old policy until the commit completes is still
+#     opted out when BGP runs the chain without STRICT: the second commit, at the
+#     gate's second operation, lets them in.
+# A leaked prefix is never sent again and never withdrawn, so it is still in the
+# Adj-RIB-In when the observer requires exactly 192.0.2.0/24 there after the
+# first commit, and exactly 10.0.0.0/24 after the second. Those two also prove
+# that each configuration was really in force.
+
+option=timeout:value=60s
+
+stdin=ze-bgp:terminator=EOF_CONF
+environment { cli { format { default yaml; } } }
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr { internal bgp-filter-irr; }
+	endpoint irr-commit-gate {
+		external { run "le test fixture reload/irr-commit-gate hold member"; }
+		encoding json;
+	}
+	endpoint observer {
+		external { run "le test fixture reload/irr-opt-out-commit-window"; }
+		encoding json;
+	}
+}
+telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port $PORT3; } } }
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+policy {
+	prefix-list DOCUMENTATION { entry e1 { prefix 192.0.2.0/24; ge 24; le 24; } }
+	statement STRICT {
+		rule match { when { prefix-list DOCUMENTATION; } action continue; }
+		default deny;
+	}
+}
+bgp {
+	peer member {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+			irr { as-set AS-TEST; }
+		}
+		filter { import { filters [ bgp-filter-irr ]; final accept; } export { final deny; } }
+	}
+}
+EOF_CONF
+
+# The first commit: the opt-out, STRICT in the chain, and the cli format that
+# brings the gate into the transaction. The second commit is the configuration
+# above again, which the observer read before the first.
+tmpfs=config2.conf:terminator=EOF_CONF2
+environment { cli { format { default json; } } }
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr { internal bgp-filter-irr; }
+	endpoint irr-commit-gate {
+		external { run "le test fixture reload/irr-commit-gate hold member"; }
+		encoding json;
+	}
+	endpoint observer {
+		external { run "le test fixture reload/irr-opt-out-commit-window"; }
+		encoding json;
+	}
+}
+telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port $PORT3; } } }
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+policy {
+	prefix-list DOCUMENTATION { entry e1 { prefix 192.0.2.0/24; ge 24; le 24; } }
+	statement STRICT {
+		rule match { when { prefix-list DOCUMENTATION; } action continue; }
+		default deny;
+	}
+}
+bgp {
+	peer member {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+			irr { as-set AS-TEST; enable disable; }
+		}
+		filter { import { filters [ bgp-filter-irr STRICT ]; final accept; } export { final deny; } }
+	}
+}
+EOF_CONF2
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le test fixture reload/irr-update-stream $PORT:ready=irr-update-stream: listening on
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: two commits crossed the UPDATE stream and no route outside both configurations was accepted
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=peer restart required

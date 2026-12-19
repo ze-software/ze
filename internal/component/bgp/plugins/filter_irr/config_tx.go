@@ -1,5 +1,6 @@
 // Design: docs/architecture/bgp/filter-irr.md -- IRR filter config at boot and on reload
-// Related: filter_irr.go -- handleConfigure, the one place a config becomes the filter's state
+// Related: state.go -- handleConfigure, the one place a config becomes the filter's state
+// Related: window.go -- the configurations kept until the engine completes a transaction
 
 package filter_irr
 
@@ -27,6 +28,68 @@ func newIRRConfigTx(plug *irrPlugin) *sdk.ConfigTx[irrDelivery] {
 		}
 		return nil
 	})
+}
+
+// irrTransaction drives the SDK's transaction and the window of kept
+// configurations together, because config-apply carries no transaction id: an
+// apply opens an entry, config-committed or config-rollback names it, and
+// config-complete decides it (completeTransaction). The SDK runs its methods one
+// at a time, in the order the engine sends the callbacks.
+type irrTransaction struct {
+	plug   *irrPlugin
+	config *sdk.ConfigTx[irrDelivery]
+}
+
+// register binds the reload callbacks. config-complete is the restore owner's
+// callback too, so registerRestore binds it. It MUST be called before Run.
+func (tx irrTransaction) register(p *sdk.Plugin) {
+	p.OnConfigVerify(tx.verify)
+	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error { return tx.apply() })
+	p.OnConfigCommitted(func(id string) error {
+		tx.committed(id)
+		return nil
+	})
+	p.OnConfigRollback(tx.rollback)
+}
+
+func (tx irrTransaction) verify(sections []sdk.ConfigSection) error {
+	if err := tx.plug.refuseFullWindow(); err != nil {
+		return err
+	}
+	return tx.config.Verify(sections)
+}
+
+func (tx irrTransaction) apply() error {
+	plug := tx.plug
+	plug.mu.Lock()
+	plug.window.begin(plug.config)
+	plug.mu.Unlock()
+	err := tx.config.Apply()
+	if err == nil {
+		return nil
+	}
+	plug.mu.Lock()
+	plug.window.abandon()
+	plug.mu.Unlock()
+	return err
+}
+
+func (tx irrTransaction) committed(id string) {
+	tx.plug.mu.Lock()
+	defer tx.plug.mu.Unlock()
+	tx.plug.window.name(id)
+}
+
+func (tx irrTransaction) rollback(id string) error {
+	plug := tx.plug
+	plug.mu.Lock()
+	plug.window.undo(id)
+	plug.mu.Unlock()
+	err := tx.config.Rollback()
+	plug.mu.Lock()
+	plug.window.undid()
+	plug.mu.Unlock()
+	return err
 }
 
 func parseIRRSections(sections []sdk.ConfigSection) (irrDelivery, bool, error) {

@@ -55,6 +55,10 @@ Known AS-SETs:
             -> members: AS65001
                ipv4: 198.51.100.0/24
                ipv6: none
+  AS65004, the prefixes registered to one AS number, for an AS that registers
+  no AS-SET
+               ipv4: 203.0.113.0/24
+               ipv6: none
 
 An AS-SET announcing one family is ordinary, and it is the case a fixture
 answering both families cannot reach. The IPv6 query returns not-found rather
@@ -185,6 +189,10 @@ var irrResponses = map[string]string{
 	// other case answers "D" like the name of a set nobody registered.
 	"!iAS64500:AS-CUSTOMERS":  "A1\nAS65001\nC\n",
 	"!a4AS64500:AS-CUSTOMERS": "A1\n198.51.100.0/24\nC\n",
+
+	// The prefixes registered to an AS number itself, which Ze enforces for an
+	// AS that registers no AS-SET.
+	"!a4AS65004": "A1\n203.0.113.0/24\nC\n",
 }
 
 // servedQueries records which queries have already been answered with data, so

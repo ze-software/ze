@@ -61,10 +61,22 @@ type irrPlugin struct {
 	// the first configure, and datasets the one state of each list they enforce.
 	config   *irrConfig
 	datasets map[datasetRef]*datasetState
-	// snapshot is config and datasets as the evaluator reads them, republished
-	// by every writer of either (publishLocked).
+	// window holds every configuration that may still be running somewhere. config
+	// is the newest one applied; while a commit applies, the older ones judge too
+	// (window.go).
+	window commitWindow
+	// members holds the listen ranges' members the filter follows, by session with
+	// their address, at most one for a name. The re-admission worker promotes them
+	// here once a verdict met them (members.go).
+	members map[session]netip.Addr
+	// snapshot is the judging configurations, the lists and the members as the
+	// evaluator reads them, republished by every writer of one (publishLocked).
 	snapshot atomic.Pointer[irrSnapshot]
 	restore  transaction.FilterRestoreSnapshot[irrRestoreState]
+
+	// memberRefused counts the members memberMax refused since there was last room
+	// for one, at most memberMax of them, and is zero while there is room.
+	memberRefused atomic.Uint64
 
 	// reader reads the irr plugin's stored lists and writes the filter's
 	// interest key (stored.go). Nil in tests that build the plugin as a
@@ -101,13 +113,15 @@ func runFilterIRR(conn net.Conn) int {
 
 	plug := &irrPlugin{plugin: p}
 	plug.reader = newStoreReader(plug, p)
-	plug.readmit = newReadmitter(dispatchEngine{plugin: p}, plug, readmitInterval)
+	engine := dispatchEngine{plugin: p}
+	plug.readmit = newReadmitter(engine, plug, readmitInterval)
+	plug.readmit.watch = &memberWatch{plug: plug, engine: engine}
 
 	// A plugin holding OnConfigure alone answers every config-apply OK and
 	// changes nothing, so a live IRR edit was accepted and ignored. The reload
-	// pair is what makes a commit reach the filter (config_tx.go).
+	// callbacks are what makes a commit reach the filter (config_tx.go).
 	configTx := newIRRConfigTx(plug)
-	configTx.Register(p)
+	irrTransaction{plug: plug, config: configTx}.register(p)
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		issuesOnce.Do(func() {
 			issues = issuequeue.Start(p)
@@ -189,6 +203,14 @@ func (plug *irrPlugin) readmitAfterPublish() {
 	}
 }
 
+// readmitAfterCommit wakes the readmitter for a transaction that completed, after
+// the delay the engine needs to end it (readmitRetryMin).
+func (plug *irrPlugin) readmitAfterCommit() {
+	if plug.readmit != nil {
+		plug.readmit.notifyCompleted()
+	}
+}
+
 // evaluate is the plugin's filter evaluator, on both transports (OnFilter).
 // It honors the fast-path contract: it reads only the published snapshot,
 // never waits, and keeps nothing of route past its return.
@@ -217,42 +239,44 @@ func (plug *irrPlugin) handleFilterUpdate(in *sdk.FilterUpdateInput) *sdk.Filter
 	}
 	snap := plug.snapshot.Load()
 	from := newSession(fields.PeerName, fields.PeerGroup, in.PeerAS)
-	policies := snap.policies(from, in.PeerAS)
-	policy, found := policyNamed(policies, in.Filter)
+	// While a commit applies, every configuration in play that has the reference
+	// must accept (rulingOf). With none under way there is one.
+	ruled := snap.rulingOf(from, in.PeerAS, in.Filter)
+	standing := plug.meetSession(snap, from, in.Peer)
 
-	var stored snapshotList
 	reason := rejectNoList
 	switch {
-	case !found:
+	case !ruled.known:
 		if err := declaredName(in.Filter); err != nil {
 			return plug.refuseName(in)
 		}
-		// No policy: the config does not know this session, or not under this
+		// No policy: no config in play knows this session, or not under this
 		// reference, or not with this AS number. Nothing admits its routes.
 		reason = rejectNoPolicy
-	case policy.optedOut:
+	case !ruled.judged:
 		// The operator took this session out of IRR filtering: the rest of the
 		// chain decides, and nothing is judged or held.
 		logger().Info("irr filter accept", "filter", in.Filter, "peer", in.Peer, "reason", "opted-out")
 		return &sdk.FilterUpdateOutput{Action: sdk.FilterAccept}
-	default:
-		stored, _ = snap.listOf(policy, from)
 	}
 
-	judged, err := fields.judge(stored.list)
+	judged, err := fields.judge(ruled.stored.list)
 	if err != nil {
 		return plug.refuseFields(in, err)
 	}
+	for _, list := range ruled.also {
+		judged.narrow(list)
+	}
 	var out *sdk.FilterUpdateOutput
-	if stored.list == nil {
-		out = judgeUnlisted(in, &judged, reason, stored.failed)
+	if ruled.stored.list == nil {
+		out = judgeUnlisted(in, &judged, reason, ruled.stored.failed)
 	} else {
 		out = judgeListed(in, &judged)
 	}
 	// A whole reject admits no announced prefix (judgeUnlisted admits none,
 	// judgeListed rejects whole only when none is in list), so the per-prefix
 	// verdicts are the whole account of what the update held.
-	holds := judged.rejected > 0 && snap.mayAdmit(policies, from)
+	holds := judged.rejected > 0 && snap.mayHold(from, in.PeerAS, standing)
 	plug.trackVerdict(in, from, holds, &judged)
 	return out
 }
@@ -647,7 +671,7 @@ func commandDecls() []sdk.CommandDecl {
 			// answers as `show bgp irr | limit peer 192.0.2.1`.
 			DefaultSelector: limitKeyPeer,
 			Examples: []sdk.CommandExampleDecl{
-				{Command: cmdShowIRR, Summary: "Show IRR filter enforcement status for all enrolled ASNs"},
+				{Command: cmdShowIRR, Summary: "Show which AS-SET filters each BGP session"},
 				{Command: cmdShowIRR + " | status", Summary: "Show IRR filter health rollups and entries"},
 				{Command: cmdShowIRR + " | summary", Summary: "Show concise IRR filter counts"},
 				{Command: cmdShowIRR + " | prefixes | limit peer 192.0.2.1", Summary: "Show resolved IRR prefixes for one peer"},
@@ -659,7 +683,7 @@ func commandDecls() []sdk.CommandDecl {
 			Shape:   "doc",
 			Columns: irrCheckColumns,
 			Examples: []sdk.CommandExampleDecl{
-				{Command: cmdShowIRRCheck + " peer 192.0.2.1 prefix 198.51.100.0/24", Summary: "Check whether a peer's IRR filter accepts a prefix"},
+				{Command: cmdShowIRRCheck + " 192.0.2.1 198.51.100.0/24", Summary: "Check whether a peer's IRR filter accepts a prefix"},
 			},
 		},
 	}

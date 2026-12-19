@@ -1,5 +1,6 @@
 // Design: docs/architecture/bgp/filter-irr.md -- re-admitting a route the list did not yet authorize
 // Overview: readmit.go -- the worker these commands serve
+// Related: members.go -- the sweep reads the members of listen ranges from the peer rows
 // RFC: standards/rfc/short/rfc2918.md -- ROUTE-REFRESH sent to the peer
 
 package filter_irr
@@ -11,7 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 
+	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -23,6 +26,12 @@ var (
 	errReadmitRowNoAddress = errors.New("a show bgp peer row has no address")
 	errReadmitRowNoState   = errors.New("the show bgp peer row of the peer has no state")
 	errReadmitRowNoRefresh = errors.New("the show bgp peer row of an established peer has no capabilities > route-refresh")
+	errReadmitRowNoMember  = errors.New("the show bgp peer row of an established listen-range member has no group or no remote-as")
+
+	// errReadmitUnsettled marks a read the engine refuses while a config transaction
+	// or other work can still change which peers this plugin may see. The same read
+	// succeeds once that work ends.
+	errReadmitUnsettled = errors.New("ze does not show its peers while a configuration change is in progress")
 )
 
 const (
@@ -30,6 +39,12 @@ const (
 	// (reactor/send_permission.go). An engine refusal reaches a plugin as an
 	// RPC error string, so the worker recognizes it by this text.
 	sendNotPermittedText = "send refused: no peer this selector names attaches this process"
+
+	// peersUnsettledText opens every refusal errReadmitUnsettled marks. It is
+	// peerInspectionUnsettledProblem of bgp/plugins/cmd/peer/session_facts.go,
+	// recognized by its text for the same reason.
+	// TestUnsettledTextIsTheEnginesOwn compares the two.
+	peersUnsettledText = "peer inspection refused for now: "
 
 	dispatchStatusDone = "done"
 	peerStateUp        = "established"
@@ -52,10 +67,14 @@ type dispatchEngine struct {
 // field is a pointer so that a row missing one is refused, never read as a
 // peer that is down or that lacks Route Refresh. A configured peer with no
 // live session answers a row with no capabilities branch, so capabilities is
-// required only of an established peer.
+// required only of an established peer, and the name, group and AS number only
+// of an established member of a listen range.
 type peerDetailRow struct {
-	Address      *string `json:"address"`
-	State        *string `json:"state"`
+	Address      *string     `json:"address"`
+	Name         *string     `json:"name"`
+	Group        *string     `json:"group"`
+	RemoteAS     *asn.Number `json:"remote-as"`
+	State        *string     `json:"state"`
 	Capabilities *struct {
 		RouteRefresh *bool `json:"route-refresh"`
 	} `json:"capabilities"`
@@ -64,14 +83,82 @@ type peerDetailRow struct {
 func (e dispatchEngine) session(ctx context.Context, peer netip.Addr) (peerSession, error) {
 	var tb textbuf.Buffer
 	command := tb.Str("show bgp peer | limit peer ").Str(peer.String()).Str(" | recursive").String()
-	status, data, err := e.plugin.DispatchCommand(ctx, command)
+	data, err := e.show(ctx, command)
 	if err != nil {
 		return peerSession{}, err
 	}
-	if status != dispatchStatusDone {
-		return peerSession{}, errReadmitNotDone
-	}
 	return sessionFromPeerAnswer(data, peer)
+}
+
+// members reads the rows of every peer once, and answers the established members
+// of listen ranges (memberEngine).
+func (e dispatchEngine) members(ctx context.Context) (map[session]netip.Addr, error) {
+	data, err := e.show(ctx, "show bgp peer")
+	if err != nil {
+		return nil, err
+	}
+	return membersFromPeerAnswer(data)
+}
+
+func (e dispatchEngine) show(ctx context.Context, command string) (json.RawMessage, error) {
+	status, data, err := e.plugin.DispatchCommand(ctx, command)
+	if err != nil {
+		return nil, unsettledOr(err)
+	}
+	if status != dispatchStatusDone {
+		return nil, errReadmitNotDone
+	}
+	return data, nil
+}
+
+// unsettledOr marks the engine's refusal that ends by itself, and answers any
+// other error as it is.
+func unsettledOr(err error) error {
+	if strings.Contains(err.Error(), peersUnsettledText) {
+		return fmt.Errorf("%w: %w", errReadmitUnsettled, err)
+	}
+	return err
+}
+
+// membersFromPeerAnswer reads the established members of listen ranges from the
+// answer of `show bgp peer`. A row it cannot read is an error, so the sweep never
+// drops a member on an answer that does not say its session ended.
+func membersFromPeerAnswer(data json.RawMessage) (map[session]netip.Addr, error) {
+	rows, err := peerRowsOf(data)
+	if err != nil {
+		return nil, err
+	}
+	live := make(map[session]netip.Addr)
+	for i := range rows {
+		row := &rows[i]
+		if row.State == nil {
+			return nil, errReadmitRowNoState
+		}
+		if *row.State != peerStateUp {
+			continue
+		}
+		if row.Name == nil {
+			continue // a member always has a name, so this is a configured peer
+		}
+		if !strings.HasPrefix(*row.Name, dynamicNamePrefix) {
+			continue
+		}
+		if row.Address == nil {
+			return nil, errReadmitRowNoAddress
+		}
+		address, err := netip.ParseAddr(*row.Address)
+		if err != nil {
+			return nil, fmt.Errorf("show bgp peer row address: %w", err)
+		}
+		if row.Group == nil {
+			return nil, errReadmitRowNoMember
+		}
+		if row.RemoteAS == nil {
+			return nil, errReadmitRowNoMember
+		}
+		live[newSession(*row.Name, *row.Group, row.RemoteAS.Value())] = address
+	}
+	return live, nil
 }
 
 // sessionFromPeerAnswer reads peer's session from the answer of `show bgp

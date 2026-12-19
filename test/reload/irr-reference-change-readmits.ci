@@ -1,0 +1,113 @@
+# Test: a commit that changes a session's IRR reference brings in what the old one refused and the new one admits
+# QUESTION: an established session holds a refused prefix when a commit moves it
+#   from bgp-filter-irr to bgp-filter-irr:AS-TEST, or back. Does the prefix the
+#   new reference admits arrive with no session reset? A unit test cannot decide
+#   it: the refused route is held by nobody but the peer, so the answer needs the
+#   commit, the new list, the ROUTE-REFRESH and the peer's answer.
+# VALIDATES: spec-irr-policy-per-session AC-38
+# PREVENTS: a held prefix lost with the reference that refused it, so a valid
+#   route stays out until the peer happens to send it again
+#
+# The session states AS-V4ONLY (`le mock irr`: 192.0.2.0/24), which the bare
+# reference enforces. AS-TEST lists 10.0.0.0/24 and not 192.0.2.0/24, so each
+# commit turns the verdict of both prefixes round.
+#
+# ORDERING: the peer holds its UPDATEs until the list is enforced (irr-listed).
+# It sends the refused prefix before the accepted one each time, so the accepted
+# one in the Adj-RIB-In proves the other was judged and is held, and the observer
+# (internal/test/fixture/irr_live_policy_fixture.go) commits only then.
+#
+# HOW IT GOES RED: the peer sends its routes again only in answer to a
+# ROUTE-REFRESH, and ze asks only for a prefix it still holds. A commit that
+# drops what the session held leaves the peer waiting for a ROUTE-REFRESH, and
+# the Adj-RIB-In without the prefix. One TCP connection is offered, so a reset
+# cannot bring the routes in instead.
+
+option=timeout:value=50s
+
+stdin=moves:terminator=EOF_MOVES
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed:timeout=40s
+# 10.0.0.0/24, refused by AS-V4ONLY
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# 192.0.2.0/24, accepted
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010218C00002
+# The commit to bgp-filter-irr:AS-TEST
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+# 192.0.2.0/24, now refused
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010218C00002
+# 10.0.0.0/24, now accepted
+action=send:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# The commit back to bgp-filter-irr
+expect=bgp:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+# 10.0.0.0/24, refused again
+action=send:conn=1:seq=7:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# 192.0.2.0/24, accepted again
+action=send:conn=1:seq=8:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010218C00002
+EOF_MOVES
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr { internal bgp-filter-irr; }
+	endpoint observer {
+		external { run "le test fixture reload/irr-reference-change-readmits"; }
+		encoding json;
+	}
+}
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+bgp {
+	peer moves {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+			irr { as-set AS-V4ONLY; }
+		}
+		filter { import { filters [ bgp-filter-irr ]; final accept; } export { final deny; } }
+	}
+}
+EOF_CONF
+
+# The committed configuration: the reference is the only difference. The second
+# commit is the configuration above again, which the observer read before the
+# first.
+tmpfs=config2.conf:terminator=EOF_CONF2
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr { internal bgp-filter-irr; }
+	endpoint observer {
+		external { run "le test fixture reload/irr-reference-change-readmits"; }
+		encoding json;
+	}
+}
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+bgp {
+	peer moves {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+			irr { as-set AS-V4ONLY; }
+		}
+		filter { import { filters [ bgp-filter-irr:AS-TEST ]; final accept; } export { final deny; } }
+	}
+}
+EOF_CONF2
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=moves
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=50s
+expect=exit:code=0
+expect=stderr:contains=OK: each reference change brought in the prefix the one before it refused
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=peer restart required

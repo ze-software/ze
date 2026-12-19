@@ -1727,11 +1727,14 @@ selects from the registry and refuses one that depends on `bgp`.
 fetches, schedules and stores the IRR prefix lists it enforces, so a config
 using the filter starts `irr` before it; the filter fetches nothing itself and
 reads the stored lists
-(see [IRR filtering](irr-filtering.md), "After a restart").
+(see [IRR filtering](irr-filtering.md), "After a restart"). A chain names it
+alone, `bgp-filter-irr`, for each session's own AS-SET, or with one,
+`bgp-filter-irr:AS-CUSTOMER`.
 <!-- source: internal/component/bgp/plugins/filter_family/register.go -- ConfigRoots, ConfigReads -->
 <!-- source: internal/component/plugin/all/policy_dependency_test.go -- TestPolicyOnlyConfigLoadsNoBGP -->
 <!-- source: internal/component/policy/rib_compile.go -- compileRIBEvaluator -->
 <!-- source: internal/component/bgp/plugins/filter_irr/register.go -- ConfigRoots, Dependencies -->
+<!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- filterDecls -->
 <!-- source: internal/component/policy/section.go -- SectionsParser -->
 
 `StartAfter` is separate from either kind of dependency. It orders two plugins

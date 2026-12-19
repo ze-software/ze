@@ -209,6 +209,7 @@ func TestBGPPluginRuntimeChecksAnswerBothTransports(t *testing.T) {
 					"doctor-bgp-irr-interest-unsaved",
 					"doctor-bgp-irr-list-missing",
 					"doctor-bgp-irr-readmit-full",
+					"doctor-bgp-irr-members-full",
 				},
 			}},
 		},

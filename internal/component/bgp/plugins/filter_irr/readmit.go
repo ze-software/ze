@@ -10,6 +10,7 @@ import (
 	"errors"
 	"maps"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,6 +42,17 @@ const (
 
 	// readmitCommandTimeout bounds each engine command the worker sends.
 	readmitCommandTimeout = 10 * time.Second
+
+	// The engine refuses the peer rows while a config transaction is in flight, and
+	// config-complete is part of it: the refusal ends only once every participant
+	// answered its completion. So the worker serves a completed transaction
+	// readmitRetryMin later, and tries a pass the engine refused again after that
+	// wait, doubled up to readmitRetryMax, readmitRetries times: about 25 seconds.
+	// A transaction still in flight then is left to its completion, or to the
+	// worker's timer when this plugin takes no part in it.
+	readmitRetryMin = 250 * time.Millisecond
+	readmitRetryMax = 2 * time.Second
+	readmitRetries  = 15
 )
 
 // heldKey names one prefix a peer announced and the IRR filter rejected.
@@ -80,28 +92,31 @@ type readmitSource interface {
 	heldLists(s session) (lists []*irrPrefixList, ready bool)
 }
 
-// heldRetention is what one config lets stay held: the sessions that still have
-// an IRR reference.
+// heldRetention is what the judging configurations let stay held: the sessions
+// that have an IRR reference in one of them.
 type heldRetention struct {
-	// peers holds each configured session by the address it connects from.
-	peers map[netip.Addr]string
+	// peers holds the configured sessions by the address they connect from. Two
+	// configurations can name one address differently.
+	peers map[netip.Addr][]string
 	// groups holds the listen ranges, whose members the config does not name.
 	groups map[string]struct{}
 }
 
-func heldRetentionOf(cfg *irrConfig) heldRetention {
+func heldRetentionOf(judging []*irrConfig) heldRetention {
 	kept := heldRetention{
-		peers:  make(map[netip.Addr]string, len(cfg.Peers)),
-		groups: make(map[string]struct{}, len(cfg.Groups)),
+		peers:  make(map[netip.Addr][]string),
+		groups: make(map[string]struct{}),
 	}
-	for i := range cfg.Peers {
-		peer := &cfg.Peers[i]
-		if peer.filtered() && peer.RemoteIP.IsValid() {
-			kept.peers[peer.RemoteIP] = peer.PeerAddr
+	for _, cfg := range judging {
+		for i := range cfg.Peers {
+			peer := &cfg.Peers[i]
+			if peer.filtered() && peer.RemoteIP.IsValid() {
+				kept.peers[peer.RemoteIP] = append(kept.peers[peer.RemoteIP], peer.PeerAddr)
+			}
 		}
-	}
-	for i := range cfg.Groups {
-		kept.groups[cfg.Groups[i].Name] = struct{}{}
+		for i := range cfg.Groups {
+			kept.groups[cfg.Groups[i].Name] = struct{}{}
+		}
 	}
 	return kept
 }
@@ -111,8 +126,7 @@ func (k heldRetention) keeps(peer netip.Addr, from session) bool {
 		_, kept := k.groups[from.group]
 		return kept
 	}
-	name, kept := k.peers[peer]
-	return kept && name == from.name
+	return slices.Contains(k.peers[peer], from.name)
 }
 
 // readmitter holds the prefixes the IRR filter rejected because the list did
@@ -126,8 +140,8 @@ func (k heldRetention) keeps(peer netip.Addr, from session) bool {
 // route is made available again by asking the peer for it.
 //
 // Lifecycle: newReadmitter builds it, run is its one long-lived worker and
-// returns when stop closes. track, forget, retain and notify are safe for
-// concurrent use with each other and with run.
+// returns when stop closes. track, forget, retain, notify and notifyCompleted are
+// safe for concurrent use with each other and with run.
 type readmitter struct {
 	engine   readmitEngine
 	source   readmitSource
@@ -137,6 +151,11 @@ type readmitter struct {
 	// wake has depth 1: a burst of list changes collapses into one pass, and a
 	// change that arrives during a pass leaves the next one queued.
 	wake chan struct{}
+	// completed has depth 1 too: a config transaction completed.
+	completed chan struct{}
+	// watch is the worker's side of the members of listen ranges. Nil in tests that
+	// have none, where a recorded member is never promoted.
+	watch *memberWatch
 
 	mu     sync.Mutex
 	held   map[heldKey]session // value: the session the prefix came from
@@ -149,6 +168,10 @@ type readmitter struct {
 	// meanwhile. The value is the session, as in held.
 	taking map[heldKey]session
 
+	// members is what the verdict path records of the members of listen ranges
+	// (members.go).
+	members memberQueue
+
 	// count is len(held), written under mu after every change, so the filter's
 	// per-UPDATE check that nothing is held takes no lock.
 	count atomic.Int64
@@ -156,13 +179,23 @@ type readmitter struct {
 
 func newReadmitter(engine readmitEngine, source readmitSource, interval time.Duration) *readmitter {
 	return &readmitter{
-		engine:   engine,
-		source:   source,
-		interval: interval,
-		wake:     make(chan struct{}, 1),
-		held:     make(map[heldKey]session),
-		warned:   make(map[netip.Addr]string),
-		taking:   make(map[heldKey]session),
+		engine:    engine,
+		source:    source,
+		interval:  interval,
+		wake:      make(chan struct{}, 1),
+		completed: make(chan struct{}, 1),
+		held:      make(map[heldKey]session),
+		warned:    make(map[netip.Addr]string),
+		taking:    make(map[heldKey]session),
+	}
+}
+
+// notifyCompleted asks the worker for a pass once the engine has ended the
+// transaction that completed. It never blocks.
+func (r *readmitter) notifyCompleted() {
+	select {
+	case r.completed <- struct{}{}:
+	default:
 	}
 }
 
@@ -286,29 +319,103 @@ func (r *readmitter) fullState() (bool, int) {
 func (r *readmitter) run(stop <-chan struct{}) {
 	ticker := time.NewTicker(r.interval)
 	defer ticker.Stop()
+	retry := newReadmitRetry()
+	defer retry.timer.Stop()
 	for {
 		select {
 		case <-stop:
 			return
 		case <-r.wake:
-			r.pass(stop)
+			r.promoteMembers()
+			if retry.waiting {
+				continue // the engine refuses its peer rows now: the retry serves this too
+			}
+		case <-r.completed:
+			retry.end()
+			retry.again()
+			continue
+		case <-retry.timer.C:
+			retry.waiting = false
 		case <-ticker.C:
 			r.dropIdlePeers(stop)
-			r.pass(stop)
+			if r.watch != nil {
+				r.watch.sweep()
+			}
+			r.promoteMembers()
+		}
+		refused := r.pass(stop)
+		if refused == nil {
+			retry.end()
+			continue
+		}
+		if !retry.again() {
+			r.warnUnreadSession(refused.pf, refused.err)
 		}
 	}
 }
 
+func (r *readmitter) promoteMembers() {
+	if r.watch != nil {
+		r.watch.promote()
+	}
+}
+
+// readmitRetry is when the worker tries again a pass the engine refused. NOT safe
+// for concurrent use: only the worker uses it.
+type readmitRetry struct {
+	timer   *time.Timer
+	waiting bool // the timer is armed
+	wait    time.Duration
+	left    int
+}
+
+func newReadmitRetry() *readmitRetry {
+	retry := &readmitRetry{timer: time.NewTimer(readmitRetryMin)}
+	retry.end()
+	return retry
+}
+
+// end stops the timer, and gives the next refusal every try.
+func (t *readmitRetry) end() {
+	t.timer.Stop()
+	t.waiting, t.wait, t.left = false, readmitRetryMin, readmitRetries
+}
+
+// again arms the timer for the next try. With none left it reports false, and
+// gives the next refusal every try.
+func (t *readmitRetry) again() bool {
+	if t.left == 0 {
+		t.end()
+		return false
+	}
+	t.left--
+	t.waiting = true
+	t.timer.Reset(t.wait)
+	t.wait = min(2*t.wait, readmitRetryMax)
+	return true
+}
+
+// refusedRead is a session the engine does not show for now.
+type refusedRead struct {
+	pf  peerFamily
+	err error
+}
+
 // pass asks every peer holding a prefix its session's lists now authorize to send
 // that family again. The held prefixes of a refreshed family are dropped: the
-// peer sends them again, and the filter holds again any it still rejects.
-func (r *readmitter) pass(stop <-chan struct{}) {
+// peer sends them again, and the filter holds again any it still rejects. It stops
+// at a read the engine refuses for now and answers it, nil when there was none: the
+// engine refuses every other peer for the same reason, and what is held stays.
+func (r *readmitter) pass(stop <-chan struct{}) *refusedRead {
 	for pf, keys := range r.due() {
 		if isStopped(stop) {
-			return
+			return nil
 		}
-		r.readmit(pf, keys)
+		if err := r.readmit(pf, keys); err != nil {
+			return &refusedRead{pf: pf, err: err}
+		}
 	}
+	return nil
 }
 
 // due groups by peer and family the held prefixes their session's lists now
@@ -352,8 +459,21 @@ func admittedByEvery(lists []*irrPrefixList, prefix netip.Prefix) bool {
 	return true
 }
 
-// readmit asks one peer to send one family again, for the keys now admitted.
-func (r *readmitter) readmit(pf peerFamily, keys []heldKey) {
+// warnUnreadSession says that a peer's held prefixes wait for a session ze cannot
+// read.
+func (r *readmitter) warnUnreadSession(pf peerFamily, err error) {
+	r.warnOnce(pf.peer, "session", "irr: a route the IRR list now authorizes stays rejected for now: ze cannot read the peer's session",
+		"code", codeIRRReadmitConfirmFailed,
+		"peer", pf.peer, "family", pf.family, "error", err,
+		"effect", "the filter tries again every minute",
+		"fix", fixShowBGPPeerDetail(pf.peer.String()))
+}
+
+// readmit asks one peer to send one family again, for the keys now admitted. It
+// answers an error only when the engine does not show the peer for now
+// (errReadmitUnsettled), and then nothing changed. It handles and reports every
+// other outcome itself.
+func (r *readmitter) readmit(pf peerFamily, keys []heldKey) error {
 	ctx, cancel := context.WithTimeout(context.Background(), readmitCommandTimeout)
 	defer cancel()
 
@@ -361,22 +481,29 @@ func (r *readmitter) readmit(pf peerFamily, keys []heldKey) {
 	if errors.Is(err, errReadmitPeerAbsent) {
 		// The engine no longer has the peer, so nobody can ask it for anything.
 		r.dropPeer(pf.peer)
-		return
+		return nil
 	}
+	if errors.Is(err, errReadmitUnsettled) {
+		return err
+	}
+	// refuse-by-default: guards pass -- any other failed read is this peer's own: it is warned about here, its prefixes stay held, and the pass goes on to the next peer
 	if err != nil {
-		r.warnOnce(pf.peer, "session", "irr: a route the IRR list now authorizes stays rejected for now: ze cannot read the peer's session",
-			"code", codeIRRReadmitConfirmFailed,
-			"peer", pf.peer, "family", pf.family, "error", err,
-			"effect", "the filter tries again every minute",
-			"fix", fixShowBGPPeerDetail(pf.peer.String()))
-		return
+		r.warnUnreadSession(pf, err)
+		return nil
 	}
 	if !sess.established {
 		// A peer that comes back up sends every route again, through the import
 		// chain, so nothing it held needs asking for.
 		r.dropPeer(pf.peer)
-		return
+		return nil
 	}
+	r.ask(ctx, pf, keys, sess)
+	return nil
+}
+
+// ask sends the ROUTE-REFRESH of readmit to an established peer, and confirms that
+// the session it went to is still up.
+func (r *readmitter) ask(ctx context.Context, pf peerFamily, keys []heldKey, sess peerSession) {
 	if !sess.routeRefresh {
 		// RFC 2918 Section 4: "A BGP speaker may send a ROUTE-REFRESH message to
 		// its peer only if it has received the Route Refresh Capability from its
@@ -417,9 +544,17 @@ func (r *readmitter) readmit(pf peerFamily, keys []heldKey) {
 	}
 	// The engine answers success for a peer it skipped because the session went
 	// down meanwhile, so the request is reported only once the session reads up.
-	sess, err = r.engine.session(ctx, pf.peer)
+	sess, err := r.engine.session(ctx, pf.peer)
 	if errors.Is(err, errReadmitPeerAbsent) {
 		r.dropPeer(pf.peer)
+		return
+	}
+	if errors.Is(err, errReadmitUnsettled) {
+		// A commit began after the request went out, so whether the session is up
+		// waits for the next tick (dropIdlePeers). Nothing is lost either way: a
+		// session that ended sends every route again when it comes back.
+		logger().Info("irr: asked the peer to send again routes the IRR list now authorizes, as a commit began",
+			"peer", pf.peer, "family", pf.family, "prefixes", len(keys))
 		return
 	}
 	if err != nil {

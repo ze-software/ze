@@ -443,7 +443,7 @@ func TestFilterDefinitionEventRegistration(t *testing.T) {
 			t.Helper()
 			data := `{"bgp":{"peer":{"10.0.0.1":{` +
 				`"session":{"asn":{"remote":"65001"},"irr":{"as-set":"` + asSet + `"}},` +
-				`"filter":{"import":{"filters":["bgp-filter-irr:65001"],"final":"accept"}}}}}}`
+				`"filter":{"import":{"filters":["bgp-filter-irr"],"final":"accept"}}}}}}`
 			verifyOut, verifyErr := irrProc.Conn().SendConfigVerify(ctx, []rpc.ConfigSection{{Root: configRootBGP, Data: data}})
 			require.NoError(t, verifyErr)
 			require.Equal(t, rpc.StatusOK, verifyOut.Status, "IRR verify refused: %s", verifyOut.Error)

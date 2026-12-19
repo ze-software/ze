@@ -528,7 +528,9 @@ func TestReadmitRestoreSkipsAcceptedDuringRefresh(t *testing.T) {
 		plug.readmit.track(peer, session{name: testPeerName}, true, &accepted)
 	}
 	key := heldKey{peer: peer, family: "ipv4/unicast", prefix: prefix}
-	plug.readmit.readmit(peerFamily{peer: peer, family: "ipv4/unicast"}, []heldKey{key})
+	if err := plug.readmit.readmit(peerFamily{peer: peer, family: "ipv4/unicast"}, []heldKey{key}); err != nil {
+		t.Fatalf("readmit = %v, want nil: it handles a failed refresh itself", err)
+	}
 	if got := plug.readmit.heldCount(); got != 0 {
 		t.Fatalf("held after a failed refresh of a prefix accepted meanwhile = %d, want 0", got)
 	}
@@ -558,7 +560,9 @@ func TestReadmitConfirmReadFailureKeepsHeld(t *testing.T) {
 			prefix := netip.MustParsePrefix("10.0.0.0/24")
 			holdPrefixes(plug.readmit, peer, "ipv4/unicast", []netip.Prefix{prefix})
 			key := heldKey{peer: peer, family: "ipv4/unicast", prefix: prefix}
-			plug.readmit.readmit(peerFamily{peer: peer, family: "ipv4/unicast"}, []heldKey{key})
+			if err := plug.readmit.readmit(peerFamily{peer: peer, family: "ipv4/unicast"}, []heldKey{key}); err != nil {
+				t.Fatalf("readmit = %v, want nil: it handles both confirming reads itself", err)
+			}
 			waitRefresh(t, engine)
 			if got := plug.readmit.heldCount(); got != tc.want {
 				t.Fatalf("held after the confirming read = %d, want %d", got, tc.want)

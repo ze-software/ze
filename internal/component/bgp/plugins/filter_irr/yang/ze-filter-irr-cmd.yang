@@ -16,27 +16,32 @@ module ze-filter-irr-cmd {
             container irr {
                 config false;
                 ze:command "ze-bgp:show-irr-status";
-                description "Lists each enrolled ASN with the AS-SET it is filtered by, the prefix
-counts of the stored copy the filter enforces, which copy that is (server,
-generation, checked-at, refreshed-at), and whether it could be read. Use
-| prefixes or | get prefixes with | limit peer or | limit asn to materialize
-resolved prefix lists. The irr plugin fetches and stores the copies; show irr
-answers when each is due.";
+                description "Shows which AS-SET filters each BGP session. Sessions with the same AS
+number, filter, AS-SET and way of choosing it share one row, which names them
+under peers. A member of a listen range is listed once the filter follows it. Each
+row says how the AS-SET was chosen (selected-by), whether its prefix list is
+loaded, how many prefixes it holds, and which stored copy it is (server,
+generation, checked-at, refreshed-at). Use | prefixes or | get prefixes with
+| limit peer or | limit asn to show the prefixes. The irr plugin fetches and
+stores the lists; show irr answers when each is due.";
                 ze:help "Show IRR filter status and prefix lists.";
 
                 container check {
                     config false;
                     ze:command "ze-bgp:show-irr-check";
-                    description "Reports whether the
-prefix would be accepted or rejected, and which entry matches.";
+                    description "Answers whether the IRR filters of one peer accept
+a prefix, with the filter and AS-SET that decided, the entry that matches, and
+the reason for a refusal. When several IRR filters apply to the peer, all of them
+must accept the prefix. Type the peer, then the prefix.";
                     ze:help "Check if a prefix is accepted by the IRR filter.";
                     leaf peer {
                         type string;
                         mandatory true;
-                        description "The address of an IRR-filtered peer, spelled as the configuration
-spells it. The prefix is evaluated against the list of the ASN that peer is enrolled
-under. An address no enrolled ASN carries is refused.";
-                        ze:help "Peer address.";
+                        description "The name or address of one peer: a configured peer, or a member of
+a listen range the filter follows. The prefix is judged by that session's own IRR
+filters, never by those of another session with the same AS number. A peer with no
+IRR filter and no AS-SET is refused.";
+                        ze:help "Peer name or address.";
                     }
                     leaf prefix {
                         type string;

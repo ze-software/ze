@@ -5227,8 +5227,9 @@ Usage: `le mock rpki --port 3323 [--valid-asn 65001] [--invalid-asn 65099]`
 
 Deterministic IRR whois server for firewall and BGP IRR functional tests. It
 answers RPSL `!i` (AS-SET expansion) and `!a4`/`!a6` (prefix lookup) queries for
-three known AS-SETs, and answers `D` (key not found) for everything else. No
-prefix is in two of them, so a route says which set judged it. The names are
+three known AS-SETs and one AS number, and answers `D` (key not found) for
+everything else. No prefix is in two of them, so a route says which one judged
+it. The names are
 matched in upper case.
 
 | Query | Reply |
@@ -5240,6 +5241,7 @@ matched in upper case.
 | `!a4AS-V4ONLY` | 192.0.2.0/24 |
 | `!iAS64500:AS-CUSTOMERS` | member AS65001 |
 | `!a4AS64500:AS-CUSTOMERS` | 198.51.100.0/24 |
+| `!a4AS65004` | 203.0.113.0/24, the prefixes registered to an AS that has no AS-SET |
 | anything else | `D` |
 
 `--empty-after-first` answers each query once with its data and then with `D`

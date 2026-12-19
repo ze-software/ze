@@ -105,16 +105,18 @@ func TestIRRStatusDisplaysDeclaredFields(t *testing.T) {
 // one of them. A declaration names the union of the branches: "error" is
 // written only for an unreadable copy and "server", "generation",
 // "checked-at" and "refreshed-at" only for an enforced one, and an order never
-// hides or invents a key, so naming both is correct for both branches.
+// hides or invents a key, so naming both is correct for both branches. "reason"
+// is written only for a row that filters no route and for a refused check.
 func TestDeclaredColumnsExistInPayload(t *testing.T) {
 	cases := []struct {
 		path    string
 		records []map[string]any
 	}{
-		{cmdShowIRR, append(irrEntryRows(t), decodeIRR(t, irrStatusAnswer(t)))},
-		{cmdShowIRRCheck, []map[string]any{decodeIRR(t, irrAnswer(t, func(plug *irrPlugin) (string, any, error) {
-			return plug.showIRRCheck([]string{"192.0.2.1", "198.51.100.0/24"})
-		}))}},
+		{cmdShowIRR, append(irrEntryRows(t), decodeIRR(t, irrStatusAnswer(t)), unfilteredRow(t))},
+		{cmdShowIRRCheck, []map[string]any{
+			checkRecord(t, "198.51.100.0/24"),
+			checkRecord(t, "203.0.113.0/24"), // not in the list, so it carries "reason"
+		}},
 	}
 
 	for _, tc := range cases {
@@ -140,6 +142,36 @@ func TestDeclaredColumnsExistInPayload(t *testing.T) {
 			}
 		})
 	}
+}
+
+// checkRecord is what `show bgp irr check` writes for prefix on the peer
+// resolvedIRRPlugin holds a list for.
+func checkRecord(t *testing.T, prefix string) map[string]any {
+	t.Helper()
+	return decodeIRR(t, irrAnswer(t, func(plug *irrPlugin) (string, any, error) {
+		return plug.showIRRCheck([]string{"192.0.2.1", prefix})
+	}))
+}
+
+// unfilteredRow is the `show bgp irr` row of a peer whose chain does not name
+// the filter, which says why in "reason".
+func unfilteredRow(t *testing.T) map[string]any {
+	t.Helper()
+	plug := &irrPlugin{}
+	plug.configureOf(map[string]any{"peer": map[string]any{"one": testPeer(addressOne, "65001", "AS-ONE")}})
+	_, data, err := plug.showIRR()
+	if err != nil {
+		t.Fatalf("showIRR: %v", err)
+	}
+	rows, isRows := decodeIRR(t, string(rawAnswer(t, data)))["entries"].([]any)
+	if !isRows || len(rows) != 1 {
+		t.Fatalf("show bgp irr answers %v, want one row", data)
+	}
+	row, isRecord := rows[0].(map[string]any)
+	if !isRecord {
+		t.Fatalf("an entry is %T, want a record", rows[0])
+	}
+	return row
 }
 
 // TestIRRDeclaresNoAddressField holds the irr branch to declaring no address

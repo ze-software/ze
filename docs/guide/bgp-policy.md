@@ -1110,7 +1110,7 @@ Use the same route at each boundary:
 ```console
 ze cli -c "show rib bgp | limit peer transit-a"
 ze cli -c "show rib bgp | best"
-ze cli -c "show bgp irr check peer transit-a prefix 192.0.2.0/24"
+ze cli -c "show bgp irr check transit-a 192.0.2.0/24"
 ze cli -c "show rib bgp | limit peer transit-b"
 ```
 

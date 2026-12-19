@@ -60,34 +60,39 @@ func newDatasetState(ref datasetRef) *datasetState {
 	return st
 }
 
-// newDatasets builds the state, with no list yet, of every list cfg can name
-// before a listen range has a member: each configured session's, and each set a
-// listen range's chain or group names. Configure and restore share it.
-func newDatasets(cfg *irrConfig) map[datasetRef]*datasetState {
+// newDatasets builds the state, with no list yet, of every list the configs can
+// name before a listen range has a member: each configured session's, and each set
+// a listen range's chain or group names. followLocked adds the lists of members.
+// Configure, completion and restore share it.
+func newDatasets(configs ...*irrConfig) map[datasetRef]*datasetState {
 	states := make(map[datasetRef]*datasetState)
-	enroll := func(ref datasetRef) {
-		if _, enrolled := states[ref]; !enrolled {
-			states[ref] = newDatasetState(ref)
-		}
-	}
-	for i := range cfg.Peers {
-		peer := &cfg.Peers[i]
-		for _, policy := range peer.Policies {
-			if !policy.optedOut() {
-				enroll(policy.dataset(peer.RemoteASN))
+	for _, cfg := range configs {
+		for i := range cfg.Peers {
+			peer := &cfg.Peers[i]
+			for _, policy := range peer.Policies {
+				if !policy.optedOut() {
+					enroll(states, policy.dataset(peer.RemoteASN))
+				}
 			}
 		}
-	}
-	for i := range cfg.Groups {
-		for _, policy := range cfg.Groups[i].Policies {
-			// A set PeeringDB chooses for a member is known only from the AS number
-			// in that member's OPEN.
-			if policy.asSet != "" {
-				enroll(datasetRef{asSet: policy.asSet})
+		for i := range cfg.Groups {
+			for _, policy := range cfg.Groups[i].Policies {
+				// A set PeeringDB chooses for a member is known only from the AS
+				// number in that member's OPEN.
+				if policy.asSet != "" {
+					enroll(states, datasetRef{asSet: policy.asSet})
+				}
 			}
 		}
 	}
 	return states
+}
+
+// enroll gives ref a state, with no list yet, unless it has one.
+func enroll(states map[datasetRef]*datasetState, ref datasetRef) {
+	if _, enrolled := states[ref]; !enrolled {
+		states[ref] = newDatasetState(ref)
+	}
 }
 
 // hasPrefixes reports whether a list with at least one prefix is enforced. An

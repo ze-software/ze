@@ -110,9 +110,41 @@ enforced nowhere, so `show bgp irr check` is a dry run.
 
 A listen range has policies and no peer. The set its group states, or its chain
 names, is fetched at configure. With neither, a member's set follows the AS
-number in its OPEN, which configuration cannot name: its routes are judged when
-the filter already follows the list of that AS, and rejected otherwise.
+number in its OPEN, which configuration cannot name.
 <!-- source: internal/component/bgp/plugins/filter_irr/config.go -- parseIRRConfig, parsePeerIRR -->
+
+**The filter follows the members of a listen range.** The group and the AS number
+of each UPDATE select its list, so a member needs no state to be judged. The
+filter records it for two other reasons: its AS number must reach the interest
+key so that its list is fetched, and `show bgp irr` and the check must know it.
+
+1. The first UPDATE of a member the snapshot does not hold records it, under the
+   lock that guards the held prefixes. If no list of its AS number is followed,
+   its prefixes are rejected and held. If one is, that list judges the UPDATE.
+2. The re-admission worker promotes it into `irrPlugin.members` and publishes. The
+   AS number enters the interest key, and later UPDATEs of the member take no
+   lock to be recorded.
+3. A member replaces the one that had its address, whose session ended first. An
+   address therefore never has two members, and the first AS number leaves the
+   interest key at once.
+4. Once a minute the worker reads `show bgp peer` once. It drops each member whose
+   session is gone or has another AS number, with what a replaced one held. A
+   failed read drops nothing, and a member that still holds a prefix stays.
+
+Every member that a policy filters is recorded: one whose group states the set,
+one whose AS number has a list already, and one whose group is opted out, shown as
+such. The second member of an AS keeps the list when the first one leaves.
+
+A remote peer picks its own AS number, and each new one costs a PeeringDB question
+and a fetch, so the filter follows at most `memberMax` members (4096). Past that, a
+member with no list behind it has every route rejected and none held. The first one
+logs a WARN, and `memberRefused` counts them until there is room. A member whose
+list is known is still judged by it: it is only missing from the rows, and it makes
+room for one that waits for a list.
+
+A commit that keeps the listen range keeps its members. One that removes the range,
+or its IRR reference, drops them when it completes.
+<!-- source: internal/component/bgp/plugins/filter_irr/members.go -- meetSession, queueMember, memberWatch.promote, memberWatch.sweep, keepMembersLocked -->
 
 **A commit reaches the filter through the reload pair, not through
 `OnConfigure`.** `OnConfigure` fires once, at boot. A live commit is delivered
@@ -126,8 +158,45 @@ transaction is the SDK's `ConfigTx`, which keeps the verified candidate and
 the replaced configuration. Stage 1 `WantsConfig` requests the `bgp` root, so
 the same settings reach the internal and forked evaluator.
 <!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- runFilterIRR -->
-<!-- source: internal/component/bgp/plugins/filter_irr/config_tx.go -- newIRRConfigTx -->
+<!-- source: internal/component/bgp/plugins/filter_irr/config_tx.go -- newIRRConfigTx, irrTransaction -->
 <!-- source: pkg/plugin/sdk/config_tx.go -- ConfigTx -->
+
+**While a commit applies, every configuration in play must accept a route.** The
+filter applies a commit before BGP does, and a rollback undoes BGP first. With one
+configuration at a time, a commit that opts a peer out and adds a stricter filter
+to its chain would let every route in between the two applies.
+
+1. The filter keeps the last accepted configuration, and each one applied since
+   whose transaction is undecided (`commitWindow`). With no commit under way that
+   is one.
+2. A reference is judged by each kept configuration in which that session, with
+   that AS number, has it. Each of them must accept. An opt-out accepts everything,
+   one with no list accepts nothing, and a reference none has rejects.
+3. `config-apply` carries no transaction id. The apply opens an entry,
+   `config-committed` or `config-rollback` names it, and `config-complete` decides
+   it. Accepted drops the older configurations, refused drops that one. Two
+   transactions can overlap, so a completion touches nothing of another one, and an
+   id the window does not hold changes nothing.
+4. The lists, the interest key and the members are those of every kept
+   configuration. When a completion drops one, the filter writes its interest again
+   and wakes the re-admission worker. `show bgp irr`, the check and doctor read the
+   newest configuration applied.
+
+A completion that never arrives leaves the stricter rule in force until a later
+transaction is accepted. After `keptConfigMax` (16) commits with no completion, the
+filter refuses the next one at verify and names the plugin restart that ends it. It
+drops no configuration to make room: a route that one refuses could then pass.
+
+There is one limit. BGP copies a session's import chain before it runs it, and
+nothing waits for a running one. An UPDATE that waits on a separate-process filter
+of the old chain while the whole commit completes is then judged by the new IRR
+configuration alone. It can pass although neither configuration accepts it. That is
+at most one UPDATE for each session, and only for a commit that loosens the IRR
+policy and tightens the chain together. Every filter that a plugin judges from its
+own configuration has this limit.
+<!-- source: internal/component/bgp/plugins/filter_irr/window.go -- commitWindow, completeTransaction -->
+<!-- source: internal/component/bgp/plugins/filter_irr/snapshot.go -- rulingOf -->
+<!-- test: internal/component/bgp/plugins/filter_irr/window_test.go TestCommitWindowAcceptsNeitherHalf -->
 
 **A changed as-set starts from no list.** The filter keeps one state for each
 distinct list its policies enforce, under the reference that names it: an
@@ -143,13 +212,17 @@ Keying the state by remote AS, as the filter did until 2026-12-19, made two
 sessions of one AS that name different sets enforce whichever was met first.
 <!-- source: internal/component/bgp/plugins/filter_irr/dataset.go -- datasetState, newDatasets -->
 <!-- source: internal/component/bgp/plugins/filter_irr/state.go -- handleConfigure -->
-**A live restore prepares a complete evaluator snapshot.** The filter reads
-the saved bindings, pointers and datasets through its transaction's read view.
-After affected BGP evaluations drain, it swaps the prepared snapshot whole and
-retains the previous snapshot for compensation. An earlier native read for the
-same ASN and AS-SET loses publication when the restore advances the generation.
-The reader resumes from the accepted native store after completion.
-<!-- source: internal/component/bgp/plugins/filter_irr/live_restore.go -- prepareRestore, swapRestoreState, completeRestore -->
+**A live restore prepares its configuration and every list it enforces.** The filter
+reads the saved bindings, pointers and datasets through its transaction's read view.
+After affected BGP evaluations drain, it publishes them in one snapshot and
+retains the previous lists and members for compensation. BGP holds its imports over
+the cutover, so the restored configuration judges alone from its commit: the ones
+under it stay in the window and judge again only if the restore is refused. An
+earlier native read for the same ASN and AS-SET loses publication when the restore
+advances the generation. The reader resumes from the accepted native store after
+completion, and reads there the list of each member's AS number, which no backup
+holds.
+<!-- source: internal/component/bgp/plugins/filter_irr/live_restore.go -- prepareRestore, enterRestore, leaveRestore, completeRestore -->
 <!-- source: internal/component/bgp/plugins/filter_irr/stored.go -- read -->
 
 **The prefix-lists survive a restart.** This reverses the owner decision of
@@ -179,9 +252,10 @@ never under `plug.mu`:
    What it found is installed and published in one swap under
    `plug.mu` (`apply`, then `publishLocked`), and the readmitter is woken.
 2. The pass then writes the interest key `meta/irr-interest/bgp-filter-irr`
-   (every set a policy names, and the AS numbers whose set PeeringDB chooses) and
+   (every set a policy names, and the AS numbers whose set PeeringDB chooses,
+   those of listen-range members included) and
    emits `irr/interest-changed`, when the interest changed. A set leaves it only
-   when no policy names it any more. A refused write is
+   when no kept configuration and no member names it any more. A refused write is
    retried every minute and reported (`doctor-bgp-irr-interest-unsaved`). The
    write comes after the publish, so a slow store never delays a list.
 3. Each `irr/dataset-stored` notice, subscribed at stage 5 so none is lost
@@ -214,7 +288,11 @@ answered by `answerDoctorCheck` in the filter's own process, reports
 used, naming the AS number, the set and the peers (`policyRowsLocked`, the rows
 of `show bgp irr`), `doctor-bgp-irr-interest-unsaved` while the interest key is unsaved, and
 `doctor-bgp-irr-stored-copy-behind` when the generation the `irr` plugin last
-raised is above the one the reader applied. The refresh metrics
+raised is above the one the reader applied. `show bgp irr` has rows for the
+configured peers and for the listen-range members the filter follows. A listen range
+with no followed member has no row, so the doctor check reports the list of each
+AS-SET its group or chain names. It reports `doctor-bgp-irr-members-full` while the
+filter follows its limit of 4096 members and refuses others. The refresh metrics
 (`ze_irr_refresh_outcomes_total`, `ze_irr_data_age_seconds`) are the `irr`
 plugin's; the filter registers none.
 <!-- source: internal/component/bgp/plugins/filter_irr/doctor.go -- storedCopyCheckDecl, answerDoctorCheck -->
@@ -224,11 +302,14 @@ plugin's; the filter registers none.
 plugin runs internal and once per route of a `filter-update` batch when it
 runs forked, concurrently on the engine's goroutines. It takes no lock and
 never waits: it reads `irrSnapshot`, one immutable value holding the policies of
-every session and listen range and the list behind each (nil while nothing is
-stored), swapped whole through an atomic pointer. `publishLocked` builds it
-under `plug.mu` wherever the config or a list changes: `handleConfigure` and the
-reader's `apply`. A route is therefore judged wholly by one config and one set
-of lists, and `show bgp irr` reads the config and lists behind it under the lock.
+every session and listen range, the list behind each (nil while nothing is
+stored) and the members the filter follows, swapped whole through an atomic
+pointer. `publishLocked` builds it under `plug.mu` wherever a configuration, a list
+or a member changes. A route is therefore judged by one set of lists and, with no
+commit under way, wholly by one configuration. While one applies, the snapshot holds
+every configuration in play. The one lock an accepted UPDATE can take is the
+readmitter's, when its session holds a prefix or is a member not yet followed.
+`show bgp irr` reads the newest configuration and the lists under `plug.mu`.
 
 The evaluator finds the policy from the filter name, the `peer-name` and
 `peer-group` fields, and the AS number of the UPDATE. It declares those two
@@ -282,8 +363,10 @@ or the list did not hold it, is held under (peer, family, prefix); an accepted o
 withdrawn one is dropped. An UPDATE rejected whole holds every prefix it
 announced, the ones the list admits too, because the engine dropped them all.
 A session holds only when a list the filter follows stands behind one of its
-references: any other hold would never be released, and would fill the shared
-limit. The held count is an atomic beside the map, so an UPDATE with
+references, in any configuration in play, or when it is a listen-range member just
+recorded, whose list will come. Any other hold would never be released, and would
+fill the shared limit: a session no configuration knows holds nothing, nor does a
+member past the cap, whatever other reference its group has. The held count is an atomic beside the map, so an UPDATE with
 nothing to hold and nothing held takes no lock. The reader's `apply` wakes the
 worker whenever it publishes a changed list, and the worker sends `request peer <peer>
 refresh <family>` for each peer and family with a held prefix that every
@@ -328,8 +411,24 @@ that fails drops nothing. The admitted prefixes are dropped before the request
 rather than after, so a prefix the peer's reply is rejected for again stays
 held.
 
-Configure warns once for each enrolled peer whose binding lacks the grant, and
-once for each enrolled peer to which ze does not advertise Route Refresh. The
+**The worker waits out a config transaction.** The engine refuses a plugin the peer
+rows while a transaction is in flight ("peer inspection refused for now"), and
+`config-complete` is part of the transaction: the refusal ends after the last
+participant answered it. So an apply does not wake the worker. The completion does,
+and the worker starts its pass 250 ms later. A list can also arrive during a
+transaction, one this plugin takes no part in included. A pass the engine refuses
+for that reason stops at once, keeps everything held, and is tried again after
+250 ms, then after twice that, up to every 2 seconds, 15 times. After that the
+worker warns and leaves it to its timer. No other failed read is tried again before
+the timer.
+<!-- source: internal/component/bgp/plugins/filter_irr/readmit.go -- readmitRetry, notifyCompleted, pass -->
+<!-- source: internal/component/plugin/server/read_preview.go -- ConfigUnsettled -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- finishWithLock -->
+
+Configure warns once for each enrolled peer, and each listen range, whose binding
+lacks the grant, and once for each to which ze does not advertise Route Refresh.
+`ze doctor` reports the same (`readmission`). A listen range states both in its
+group. The
 peer's binding decides the grant when it states a `send` list, and its group's
 otherwise, because `send` is not cumulative across levels
 (`bgp/config/resolve.go`); the peer's `session > capability > route-refresh`
@@ -346,8 +445,8 @@ only when its peer sends it again. A held prefix records its session, by the
 peer's address and name, never the reference or the AS number that rejected it.
 A commit that moves a session to another reference or another set therefore
 keeps what it held, and wakes the worker, because the new list may be here
-already. A reconfigure drops what a session holds once no import chain of it
-names the filter, or once its peer is gone from the configuration.
+already. What a session holds is dropped once no configuration in play has an import
+chain of it that names the filter, or has its peer: when the commit completes.
 `test/plugin/filter-irr-readmit.ci` proves the path end to end.
 <!-- source: internal/component/bgp/plugins/filter_irr/config.go -- grantsRefresh, advertisesRouteRefresh -->
 <!-- source: internal/component/bgp/plugins/filter_irr/readmit.go -- readmitter, run, pass, readmit -->
@@ -367,9 +466,11 @@ plugin self-containment test proves it.
 **The per-peer `irr { as-set }` YANG augment must cover three paths**: a
 standalone peer, a grouped peer, and the group-level session.
 
-**`handleConfigure` and `apply` write every mutable plugin field under
-`plug.mu`**: `config`, `datasets` and each state in it, and `started` is read and
-written under the same lock. The reader captures under a read lock which lists
+**Every writer of a mutable plugin field holds `plug.mu`**: `config`, `window`,
+`members`, `datasets` and each state in it, and `started` is read and
+written under the same lock. A writer of the first three calls `followLocked`, which
+rebuilds the lists and publishes. The readmitter's lock is taken inside `plug.mu`,
+never the other way round. The reader captures under a read lock which lists
 to read and the copies held now (`readTargets`), reads with no lock held, and
 `apply` looks each list up again under the write lock: one a reload stopped
 naming is left out. An outcome is complete by itself, the compiled list
