@@ -47,7 +47,7 @@ Enter
 Wait+Screen /merged from \S*3-import\.conf/
 Type "show | compare"
 Enter
-Compact Wait+Screen /AS-TEST/
+Compact Wait+Screen /bgp-filter-irr/
 Compact Sleep 1500ms
 Chaptered Wait+Screen /bgp-filter-irr/
 Chaptered Sleep 6s

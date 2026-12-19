@@ -35,10 +35,12 @@ for (const { id, kind } of manifest.demos) {
             assert.ok(slide.time < slide.end && slide.end <= (slides[i + 1]?.time ?? end), slide.title);
         }
         if (id === "irr-filter") {
-            assert.equal(slides.length, 10);
+            assert.equal(slides.length, 11);
             assert.equal(slides[0].title, "The network topology");
+            assert.equal(slides[9].title, "Name an AS-SET in the filter");
+            assert.equal(slides[10].review, true);
             assert.ok(start > 0, "skip the recorded contents hold");
-            assert.equal(new Set(cues.map(c => c.message)).size, 20);
+            assert.equal(new Set(cues.map(c => c.message)).size, 24);
         }
         const events = text => text.trimEnd().split("\n").slice(1).map(row => JSON.parse(row));
         const original = events(cast);

@@ -244,7 +244,10 @@ func checkTopicIRR() error {
 	if err := awaitTopicIRR(stageHealthy); err != nil {
 		return err
 	}
-	// The standalone recording ends on a filter that names its own set.
+	// Chapter 10 of the standalone recording attaches a named-set filter to
+	// transit. validateShowcase also runs checkTopicIRR, after checkTopicRPKI
+	// has finished validating transit and before chapters (bfd, ospf, ipsec,
+	// vrrp, traffic, commit-confirmed) that never read transit or BGP filters.
 	if err := loadShowcaseSections("topics/irr/5-named-set.conf"); err != nil {
 		return err
 	}

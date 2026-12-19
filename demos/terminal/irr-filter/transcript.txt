@@ -81,10 +81,10 @@ $ ze-demo run showcase-lab control customer reannounce
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
 $ ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'
 
-Review
-The customer route is back. Last, the filter itself names a set. The transit
-peer, also in AS 65001, states no AS-SET: bgp-filter-irr:AS-TEST names one in
-its import filters. The customer's own filter does not change.
+10  Name an AS-SET in the filter
+The transit peer, also in AS 65001, sets no session AS-SET. Attach
+bgp-filter-irr:AS-TEST directly to its import filters, compare and commit,
+then confirm selected-by: filter on transit while the customer stays untouched.
 
 $ sshpass -e ssh ze-demo
 ze> configure
@@ -94,3 +94,8 @@ ze# commit now
 ze# exit
 ze> exit
 $ ze cli -c 'show bgp irr | limit peer transit | yaml | no-more'
+
+Review
+Ze accepted 10.0.0.0/24 and kept 192.168.0.0/24 out after repairing the
+customer's session AS-SET without restarting Ze, and transit enforced
+bgp-filter-irr:AS-TEST directly from its import filter.

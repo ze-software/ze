@@ -248,6 +248,13 @@ func TestTopicOverviewCardNamesEverySection(t *testing.T) {
 
 // TestIRRWalkthrough checks the standalone lab's reading order and that
 // every merge is reviewed before the next edit or commit.
+//
+// VALIDATES: the chaptered IRR lab presents Contents, ten ordered chapters
+// (including the named-set walkthrough before the final Review card), no
+// visible commands after the Review card, and show | compare immediately
+// after every merge.
+// PREVENTS: placing visible commands after the permanent Review overlay or
+// skipping show | compare after a section merge.
 func TestIRRWalkthrough(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "demos", "terminal")
 	tape, err := parseTape(filepath.Join(root, "irr-filter", "demo.tape"), root)
@@ -258,11 +265,16 @@ func TestIRRWalkthrough(t *testing.T) {
 	if err != nil || columns > 100 {
 		t.Fatalf("IRR lab needs a readable terminal, got %d columns (%v)", columns, err)
 	}
-	phases := []string{"contents", "network", "base", "server", "set", "filter", "verify", "wrong", "diagnose", "repair", "result"}
+	phases := []string{"contents", "network", "base", "server", "set", "filter", "verify", "wrong", "diagnose", "repair", "named", "result"}
 	phase, loads := 0, 0
 	pending := false
+	hidden := false
 	for _, action := range tape.actions {
 		switch action.name {
+		case tapeHideCommand:
+			hidden = true
+		case tapeShowCommand:
+			hidden = false
 		case tapeCardCommand:
 			if phase >= len(phases) || action.text != cards["irr-filter:"+phases[phase]] {
 				t.Fatalf("unexpected IRR chapter at %s", action.where)
@@ -272,6 +284,11 @@ func TestIRRWalkthrough(t *testing.T) {
 			}
 			phase++
 		case tapeTypeCommand:
+			if !hidden {
+				if phase == len(phases) {
+					t.Fatalf("%s: visible command %q after final review card", action.where, action.text)
+				}
+			}
 			if pending && action.text != "show | compare" {
 				t.Fatalf("%s: want show | compare after merge, got %q", action.where, action.text)
 			}

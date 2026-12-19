@@ -26,6 +26,10 @@ const irrCues = [
     [9, "Session committed", "The repair is live. Refresh the registry data and announce the routes again."],
     [9, "accepted: true", "The filter would allow it. Check Adj-RIB-In, the list of routes received from the peer."],
     [9, "prefixes-total   2", "Both 10.0 routes are back. The filter still rejects 192.168.0.0/24."],
+    [10, "merged from", "5-named-set.conf loaded into the draft. Compare before committing."],
+    [10, "+ bgp peer transit filter", "The transit filter names bgp-filter-irr:AS-TEST directly, with no session AS-SET."],
+    [10, "Session committed", "The named filter is live on transit. Check how Ze selected its AS-SET."],
+    [10, "selected-by: filter", "selected-by: filter confirms transit uses the set named in its filter."],
 ];
 
 function irrTimeline(events) {
@@ -50,10 +54,10 @@ function irrTimeline(events) {
             }
         }
     });
-    if (slides.length !== 11) throw new Error("Incomplete IRR walkthrough");
+    if (slides.length !== 12) throw new Error("Incomplete IRR walkthrough");
     slides.shift(); // Contents is the paused poster, never a timed chapter.
     slides[0].end = slides[1].time;
-    slides[9].review = true;
+    slides[10].review = true;
     return { slides, cues };
 }
 
