@@ -39,6 +39,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -214,6 +215,9 @@ LAB_TOOLCHAIN = (
 CARRY_CHECKSUMS_BYTES_MAX = 1024 * 1024
 CARRY_FILE_BYTES_MAX = 1024 * 1024 * 1024
 CARRY_TIMEOUT_SECONDS = 60
+# Match the Pages probes in internal/le/site/publication_deployment.go.
+CARRY_RETRY_STATUS = (429, 502, 503, 504)
+CARRY_RETRY_SECONDS = (1, 2, 4)
 PROJECT_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 CHECKSUM_LINE = re.compile(r"^([0-9a-f]{64})  ([A-Za-z0-9._/-]+)$")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
@@ -1286,21 +1290,26 @@ def publish_router_lab(build, site):
 
 def fetch(url):
     request = urllib.request.Request(url, headers={"User-Agent": "ze-nightly-carry-forward"})
-    try:
-        return urllib.request.urlopen(request, timeout=CARRY_TIMEOUT_SECONDS)
-    except urllib.error.HTTPError as error:
-        refuse(
-            f"{url} answered HTTP {error.code}.",
-            "The carry-forward copies a project the live nightly site already serves.",
-            f"Open {url} in a browser to check the live site, then run the carry-forward again.",
-        )
-    except (urllib.error.URLError, OSError) as error:
-        reason = getattr(error, "reason", error)
-        refuse(
-            f"Could not read {url}: {reason}.",
-            "The carry-forward copies a project the live nightly site already serves.",
-            f"Check the network and the address, then run the carry-forward again: curl -fsSI {url}",
-        )
+    for attempt in range(len(CARRY_RETRY_SECONDS) + 1):
+        try:
+            return urllib.request.urlopen(request, timeout=CARRY_TIMEOUT_SECONDS)
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code in CARRY_RETRY_STATUS and attempt < len(CARRY_RETRY_SECONDS):
+                time.sleep(CARRY_RETRY_SECONDS[attempt])
+                continue
+            refuse(
+                f"{url} answered HTTP {error.code}.",
+                "The carry-forward copies a project the live nightly site already serves.",
+                f"Open {url} in a browser to check the live site, then run the carry-forward again.",
+            )
+        except (urllib.error.URLError, OSError) as error:
+            reason = getattr(error, "reason", error)
+            refuse(
+                f"Could not read {url}: {reason}.",
+                "The carry-forward copies a project the live nightly site already serves.",
+                f"Check the network and the address, then run the carry-forward again: curl -fsSI {url}",
+            )
 
 
 def carry_forward(project, site, base=DEFAULT_BASE_URL):

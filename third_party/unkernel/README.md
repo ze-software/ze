@@ -452,8 +452,14 @@ built.
 
 `carry-forward` copies a project of the live site unchanged into a new site
 directory. It reads the project's `SHA256SUMS`, downloads every file it
-lists and the list itself, and refuses any file whose SHA-256 differs. The
-nightly workflow runs it for each project it does not rebuild, because a
+lists and the list itself, and refuses any file whose SHA-256 differs.
+If the server answers HTTP 429, 502, 503 or 504 for the list or a file,
+the command retries that request up to three times, waiting 1, 2 and 4
+seconds. Other HTTP errors and checksum mismatches stop the copy immediately.
+<!-- source: third_party/unkernel/nightly.py -- fetch, carry_forward, CARRY_RETRY_STATUS, CARRY_RETRY_SECONDS -->
+<!-- source: internal/le/site/nightly_carry_test.go -- TestNightlyCarryForwardHTTPRetries, TestNightlyCarryForwardRefusesADigestMismatch -->
+
+The nightly workflow runs it for each project it does not rebuild, because a
 Pages deployment replaces the whole site. A review of a lab change that
 leaves Ze as it is runs it in place of `publish-ze`, to fill
 `../gh-pages/tmp/nightly/ze/` with the live Ze. The base address defaults

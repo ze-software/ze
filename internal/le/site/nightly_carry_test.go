@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -105,6 +106,70 @@ func TestNightlyCarryForwardCopiesTheLiveProject(t *testing.T) {
 	}
 	if got := nightlyFiles(t, site); len(got) != len(want) {
 		t.Errorf("the site holds %v, want only router-lab/", got)
+	}
+}
+
+// VALIDATES: carry-forward retries a temporary HTTP failure on the checksum
+// list or a listed file, and leaves no partial project if the request fails.
+// PREVENTS: one HTTP 503 on web.mjs blocking publication of a new Ze build.
+func TestNightlyCarryForwardHTTPRetries(t *testing.T) {
+	const module = nightlyBuildDir + "/web.mjs"
+	for _, test := range []struct {
+		name     string
+		file     string
+		status   int
+		failures int32
+		wantGets int32
+		refusal  string
+	}{
+		{"checksum list recovers", nightlyChecksums, http.StatusBadGateway, 1, 2, ""},
+		{"module recovers", module, http.StatusServiceUnavailable, 1, 2, ""},
+		{"still unavailable", module, http.StatusServiceUnavailable, 4, 4, "HTTP 503"},
+		{"missing module", module, http.StatusNotFound, 1, 1, "HTTP 404"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			live := t.TempDir()
+			files := writeNightlyLiveProject(t, live, "")
+			healthy := http.FileServer(http.Dir(live))
+			var gets atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/router-lab/"+test.file {
+					if gets.Add(1) <= test.failures {
+						w.WriteHeader(test.status)
+						return
+					}
+				}
+				healthy.ServeHTTP(w, r)
+			}))
+			t.Cleanup(server.Close)
+			site := t.TempDir()
+			output, err := nightlyRun(t, nil, "carry-forward", "router-lab", site, server.URL)
+			if got := gets.Load(); got != test.wantGets {
+				t.Errorf("%s requested %d times, want %d", test.file, got, test.wantGets)
+			}
+			if test.refusal != "" {
+				if err == nil {
+					t.Fatal("carry-forward accepted the failed download")
+				}
+				if !strings.Contains(output, test.refusal) {
+					t.Errorf("expected %q in refusal, got %s", test.refusal, output)
+				}
+				if got := nightlySiteEntries(t, site); len(got) > 1 {
+					t.Errorf("carry-forward left a partial project: %v", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("carry-forward: %v\n%s", err, output)
+			}
+			copied, err := os.ReadFile(filepath.Join(site, "router-lab", test.file)) //nolint:gosec // test output
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(copied, files[test.file]) {
+				t.Errorf("the carried %s differs from the live file", test.file)
+			}
+		})
 	}
 }
 
