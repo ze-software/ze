@@ -282,7 +282,7 @@ func TestHomepageProtocolCoverage(t *testing.T) {
 		id    string
 		terms []string
 	}{
-		{"routing", []string{"eBGP", "iBGP", "BMP", "OSPFv2", "OSPFv3", "IS-IS", "Peer Up", "Peer Down"}},
+		{"routing", []string{"eBGP", "iBGP", "BMP", "OSPFv2", "OSPFv3", "IS-IS", "BMP collector", "peer events"}},
 		{"policy", []string{"PeeringDB", "IRR", "firewall", "any language", "Accepted", "Rejected", "Dropped"}},
 		{"interfaces", []string{"Linux", "VLAN", "forwarding table", "firewall"}},
 		{"failover", []string{"BFD", "VRRP"}},
@@ -306,6 +306,21 @@ func TestHomepageProtocolCoverage(t *testing.T) {
 				t.Errorf("homepage %s card omits %q", card.id, term)
 			}
 		}
+	}
+}
+
+// The routing map must explain the edge and the core without a session toggle.
+// Check the visible SVG labels separately from the article and image description.
+func TestHomepageRoutingMap(t *testing.T) {
+	card := sliceBetween(t, homeTemplate, `id="protocol-routing"`, "</article>")
+	diagram := sliceBetween(t, card, `class="protocol-art routing-map"`, "</svg>")
+	for _, label := range []string{"eBGP", "iBGP", "OSPF or IS-IS", "BMP", "Collector"} {
+		if !strings.Contains(diagram, ">"+label+"</text>") {
+			t.Errorf("routing diagram lacks the visible label %q", label)
+		}
+	}
+	if strings.Contains(card, "<input") || strings.Contains(card, "Session up") || strings.Contains(card, "Session down") {
+		t.Error("the routing card still has a session control")
 	}
 }
 

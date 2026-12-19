@@ -208,27 +208,34 @@ const homeTemplate = `        <div class="site-home">
                                 </div>
                                 <div class="protocol-links"><a href="guides/bgp-peering/">BGP peering <span aria-hidden="true">↗</span></a><a href="guides/bmp/">BMP <span aria-hidden="true">↗</span></a><a href="guides/ospf/">OSPF <span aria-hidden="true">↗</span></a><a href="guides/isis/">IS-IS <span aria-hidden="true">↗</span></a></div>
                             </div>
-                            <div class="bmp-example" role="group" aria-label="Example of BMP notifications when an eBGP session changes">
-                                <input type="radio" id="bmp-up" name="bmp-example" checked /><label for="bmp-up">Session up</label>
-                                <input type="radio" id="bmp-down" name="bmp-example" /><label for="bmp-down">Session down</label>
-                                <svg class="protocol-art" viewBox="0 0 420 242" aria-hidden="true">
-                                    <path class="signal session-up" d="M102 58H318m-15-8 10 8-10 8m-186-16-10 8 10 8"/>
-                                    <path class="session-down" d="M102 58H186M234 58H318" stroke-dasharray="5 7"/>
-                                    <path class="down session-down" d="M200 48l20 20m0-20-20 20"/>
-                                    <text x="210" y="32">eBGP</text>
-                                    <path class="feed" d="M355 133v41q0 17-17 17h-36m10-8-10 8 10 8"/>
-                                    <text x="387" y="150">BMP</text>
-                                    <circle cx="65" cy="58" r="37"/><circle cx="355" cy="58" r="37"/>
-                                    <path class="router-arrows" d="M43 58h44M65 36v44M43 58l7-7m-7 7 7 7m37-7-7-7m7 7-7 7M65 36l-7 7m7-7 7 7m-7 37-7-7m7 7 7-7"/>
-                                    <text class="ze-node" x="355" y="67">Ze</text>
-                                    <text class="asn" x="65" y="121">AS 64501</text><text class="asn" x="355" y="121">AS 64500</text>
-                                    <rect x="120" y="151" width="180" height="80" rx="14"/>
-                                    <text x="210" y="181">BMP collector</text>
-                                    <text class="session-up" x="210" y="212">Peer Up</text>
-                                    <text class="session-down" x="210" y="212">Peer Down</text>
-                                </svg>
-                                <span class="sr-only" aria-live="polite"><span class="session-up">Ze sends a Peer Up message to the BMP collector.</span><span class="session-down">Ze sends a Peer Down message to the BMP collector.</span></span>
-                            </div>
+                            <svg class="protocol-art routing-map" viewBox="0 0 456 324" role="img" aria-label="A peer in AS 64501 exchanges routes with Ze over eBGP. Inside AS 64500, two Ze routers share routes over iBGP and reach each other through an OSPF or IS-IS core. Ze sends BGP updates and peer events to a BMP collector.">
+                                <rect class="zone" x="166" y="5" width="285" height="313" rx="25"/>
+                                <text class="asn" x="55" y="38">AS 64501</text>
+                                <text class="asn" x="303" y="38">AS 64500</text>
+
+                                <path class="feed" d="M86 100H184m-89-7-7 7 7 7m80-14 7 7-7 7"/>
+                                <text x="135" y="82">eBGP</text>
+                                <path class="feed" stroke-dasharray="6 7" d="M246 100H360"/>
+                                <text x="303" y="82">iBGP</text>
+                                <circle cx="55" cy="100" r="31"/>
+                                <path class="router-arrows" d="M36 100h38M55 81v38M42 94l-6 6 6 6m26-12 6 6-6 6M49 87l6-6 6 6m-12 26 6 6 6-6"/>
+
+                                <path class="signal" d="M215 131V261H391V131"/>
+                                <circle class="end" cx="215" cy="261" r="24"/>
+                                <circle class="end" cx="391" cy="261" r="24"/>
+                                <path class="core-router" d="M202 261h26m-13-13v26m-9-17-4 4 4 4m18-8 4 4-4 4m-13-13 4-4 4 4m-8 18 4 4 4-4"/>
+                                <path class="core-router" d="M378 261h26m-13-13v26m-9-17-4 4 4 4m18-8 4 4-4 4m-13-13 4-4 4 4m-8 18 4 4 4-4"/>
+                                <text class="core-label" x="303" y="181">Core</text>
+                                <text class="core-protocols" x="303" y="210">OSPF or IS-IS</text>
+
+                                <path class="feed" d="M191 120l-27 27q-8 8-20 8H72q-17 0-17 17v57m-7-8 7 8 7-8"/>
+                                <text x="94" y="199">BMP</text>
+                                <rect x="23" y="236" width="64" height="45" rx="9"/>
+                                <path class="feed" d="M23 258h64m-52-11h1m7 0h1m-9 22h1m7 0h1m16-22h14m-14 22h14"/>
+                                <text x="55" y="308">Collector</text>
+                                <circle cx="215" cy="100" r="31"/><circle cx="391" cy="100" r="31"/>
+                                <text class="ze-node" x="215" y="109">Ze</text><text class="ze-node" x="391" y="109">Ze</text>
+                            </svg>
                         </article>
                         <article class="protocol-slide" id="protocol-policy">
                             <div class="protocol-copy">

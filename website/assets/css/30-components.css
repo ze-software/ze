@@ -1418,7 +1418,7 @@ body:has(.home-opening) { isolation: isolate; }
     text-align: center;
     font-family: system-ui, sans-serif;
 }
-.irr-example::before, .bmp-example::before {
+.irr-example::before {
     content: ""; position: absolute; z-index: -1; inset: -0.85rem 0;
     background: radial-gradient(circle, var(--line-strong) 1px, transparent 1.2px) center / 17px 17px;
     mask-image: radial-gradient(ellipse, black 5%, transparent 75%);
@@ -1436,16 +1436,16 @@ body:has(.home-opening) { isolation: isolate; }
 .irr-example code { display: block; background: none; padding: 0; font: 600 clamp(0.9rem, 1.35vw, 1.25rem)/1.45 ui-monospace, monospace; letter-spacing: -0.035em; color: var(--text); }
 .irr-branches { display: block; width: 100%; height: 3rem; stroke: var(--blue); fill: none; stroke-width: 2; }
 .irr-sample { display: grid; position: relative; width: 100%; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1.4rem 0.7rem; }
-:is(.irr-sample, .bmp-example) input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-:is(.irr-sample, .bmp-example) label {
+.irr-sample input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.irr-sample label {
     grid-row: 2; justify-self: end; cursor: pointer;
     font: 550 0.9rem/1.4 system-ui, sans-serif;
     padding: 0.65rem 1rem; color: var(--muted);
     border: 1px solid var(--line-strong); border-radius: 2rem; background: var(--panel);
 }
-:is(.irr-sample, .bmp-example) label:last-of-type { justify-self: start; }
-:is(.irr-sample, .bmp-example) label:hover, :is(.irr-sample, .bmp-example) input:checked + label { color: var(--blue); border-color: var(--blue); background: var(--brand-surface); }
-:is(.irr-sample, .bmp-example) input:focus-visible + label { outline: 2px solid var(--blue); outline-offset: 3px; }
+.irr-sample label:last-of-type { justify-self: start; }
+.irr-sample label:hover, .irr-sample input:checked + label { color: var(--blue); border-color: var(--blue); background: var(--brand-surface); }
+.irr-sample input:focus-visible + label { outline: 2px solid var(--blue); outline-offset: 3px; }
 .irr-results { grid-row: 1; grid-column: 1/-1; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0.7rem; }
 .irr-results > div { padding: clamp(0.9rem, 1.7vw, 1.4rem) 0.35rem; }
 .irr-results code { margin: 0.4rem 0 0.8rem; }
@@ -1461,22 +1461,9 @@ body:has(.home-opening) { isolation: isolate; }
 .protocol-art .feed, .protocol-art .router-arrows { stroke: var(--blue); }
 .protocol-art .asn { fill: var(--muted); font: 550 17px ui-monospace, monospace; }
 .protocol-art .ze-node { fill: var(--blue); font: 700 27px system-ui, sans-serif; }
-.bmp-example {
-    display: grid;
-    position: relative;
-    isolation: isolate;
-    width: 100%;
-    max-width: 32rem;
-    justify-self: center;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem 0.7rem;
-    font-family: system-ui, sans-serif;
-}
-.bmp-example .protocol-art { grid-row: 1; grid-column: 1 / -1; }
-.bmp-example text.session-up { fill: var(--mint); }
-.bmp-example text.session-down { fill: var(--danger-deep); }
-#bmp-up:checked ~ :is(svg, span) .session-down,
-#bmp-down:checked ~ :is(svg, span) .session-up { display: none; }
+.routing-map .core-router { stroke: var(--green); }
+.routing-map .core-label { fill: var(--muted); }
+.routing-map .core-protocols { fill: var(--green); font-weight: 700; font-size: 21px; }
 .protocol-art .down { stroke: var(--danger-deep); stroke-width: 4; }
 @media (prefers-reduced-motion: no-preference) {
     .protocol-slide[aria-hidden="false"] { animation: protocol-enter 320ms ease-out; }
@@ -1547,14 +1534,14 @@ body:has(.home-opening) { isolation: isolate; }
     .protocol-picker [aria-pressed="false"] .protocol-name strong { clip-path: inset(50%); }
 }
 @media (max-width: 1320px) {
-    :is(.irr-sample, .bmp-example) label { padding-inline: 0.7rem; font-size: 0.82rem; }
+    .irr-sample label { padding-inline: 0.7rem; font-size: 0.82rem; }
 }
 @media (max-width: 760px) {
     .protocol-slide { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; padding-block: 1.65rem; align-content: start; }
     /* Autoplay reserves the full height. Once paused, let the chosen
        example set it so shorter phone panels leave no empty space. */
     .protocol-slides[aria-live="polite"] .protocol-slide[aria-hidden="true"] { display: none; }
-    .protocol-art, .bmp-example { max-width: 22rem; }
+    .protocol-art { max-width: 22rem; }
     .protocol-foot { justify-content: center; text-align: center; }
     .protocol-foot p { text-wrap: balance; }
 }
@@ -1562,7 +1549,7 @@ body:has(.home-opening) { isolation: isolate; }
     .protocol-slide h2 { font-size: clamp(1.6rem, 7.1vw, 1.9rem); }
     .protocol-answer { gap: 0.75rem; margin-top: 1.15rem; }
     .protocol-answer p { padding-left: 1.55rem; line-height: 1.48; }
-    :is(.irr-sample, .bmp-example) label { font-size: 0.8rem; padding-inline: 0.55rem; }
+    .irr-sample label { font-size: 0.8rem; padding-inline: 0.55rem; }
     .irr-results code { font-size: clamp(0.68rem, 3.2vw, 0.93rem); }
     .irr-results strong, .irr-results b { font-size: 0.8rem; }
     .protocol-copy .protocol-links { gap: 0.65rem; }
