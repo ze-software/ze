@@ -761,3 +761,9 @@ authentication also uses. Every consumer of such a seam already handles the
 absent case, so verify each call site before choosing this shape, and make the
 absent-build `nm` needles name the gated sub-packages instead of using the
 subtree prefix.
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| `ze_exabgp` is a dependent gate of `ze_bgp`: the ExaBGP plugin and its `ze exabgp` dispatch root are linked only when both tags are set, the dependency is declared once in the gate manifest, and every BGP package ExaBGP imports is listed under `ze_bgp`. Thomas (typed): "ze_exabgp has no choice but to depend on ze_bgp" | A build linking ExaBGP code without `ze_bgp`; keeping a BGP package ExaBGP needs off the manifest so an ungated ExaBGP import passes; a second hand-written list of the dependency beside the manifest | plan/records/ruling-exabgp-gate-depends-on-bgp.md | 2026-12-19 |
