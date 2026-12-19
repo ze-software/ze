@@ -314,24 +314,24 @@
     "rid": "RFC2545-3-3",
     "polarity": "positive",
     "unit": "test/plugin/rfc2545-joint-subnet.ci",
-    "unit-sha": "c69db45d3029a162",
+    "unit-sha": "b6e92f25385a35f6",
     "claim-sha": "5cf50664f91e88ef",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
     "producer-sha": "ba97f961c58ff969",
-    "break": "body of sharesNextHopSubnet replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")",
+    "break": "body of sharesNextHopSubnet replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
     "citation": "expect=bgp:conn=1:seq=1:contains=800E2C0002012020010DB8000A00000000000000000009FE800000000000000000000000000009003020010DB85701"
   },
   {
     "rid": "RFC2545-3-3",
     "polarity": "negative",
     "unit": "test/plugin/rfc2545-joint-subnet.ci",
-    "unit-sha": "c69db45d3029a162",
+    "unit-sha": "b6e92f25385a35f6",
     "claim-sha": "066997cfb825e531",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
     "producer-sha": "ba97f961c58ff969",
-    "break": "body of sharesNextHopSubnet replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")",
+    "break": "body of sharesNextHopSubnet replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
     "citation": "expect=bgp:conn=1:seq=1:contains=800E1C0002011020010DB8000B00000000000000000009003020010DB85701"
   }
 ]
