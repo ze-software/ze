@@ -111,6 +111,9 @@ func (receipt UpdateReceipt) Validate(peer string, peerOwner, messageID, sourceP
 // Validate after parsing the ordinary text header. Bare text and other
 // namespaces are returned unchanged with presence false: those are distinct
 // subscription forms, not compatibility versions.
+// A refused receipt returns its error with the payload and presence true. The
+// caller MUST NOT apply that payload. It reads the message ID from the header,
+// to release the UPDATE the engine keeps cached for it.
 func UnwrapUpdateText(text string) (string, UpdateReceipt, bool, error) {
 	if text == "" {
 		return text, UpdateReceipt{}, false, nil
@@ -134,7 +137,7 @@ func UnwrapUpdateText(text string) (string, UpdateReceipt, bool, error) {
 	}
 	receipt, err := ParseUpdateReceipt(envelope.Metadata)
 	if err != nil {
-		return "", UpdateReceipt{}, false, err
+		return payload, UpdateReceipt{}, true, err
 	}
 	return payload, receipt, true, nil
 }

@@ -420,13 +420,23 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 	var bySection []*Peer
 	for _, peer := range matchingPeers {
 		session := peer.currentSession()
-		if result.failed(session) {
-			continue
-		}
 		nextHopWithheld := false
 		scopeGen := peer.scopeGeneration.Load()
 		facts := peer.forwardFacts()
 		if facts == nil {
+			continue
+		}
+		// A client that reconnects here had no connection at the first read and
+		// has facts at the second. The item then takes the connection its facts
+		// were built for. Without one, a handback below would name session 0,
+		// and a forked route server refuses the whole receipt for one such
+		// target (types.ParseUpdateReceipt).
+		if session == nil {
+			if snapshot := facts.dissemination; snapshot != nil {
+				session = snapshot.session
+			}
+		}
+		if result.failed(session) {
 			continue
 		}
 
