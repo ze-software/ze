@@ -79,8 +79,10 @@ var irrDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeIRRRefreshOverdue,
 		Title: "An IRR refresh is overdue",
 		Description: "The IRR server, or PeeringDB, did not answer when an AS-SET was due. Ze keeps enforcing the stored list " +
-			"and asks again every minute until it answers. Check that the box reaches system irr server on TCP port 43, then " +
-			"run 'update irr as-set <name>'.",
+			"and asks the IRR server again every minute until it answers. An AS number PeeringDB never answered for is filtered by " +
+			"the prefixes registered to the AS number itself, and PeeringDB is asked again every minute; one it did answer for is " +
+			"asked again when its AS-SET is next due. Check that the box reaches system irr server on TCP port 43 and system " +
+			"peeringdb url, then run 'update irr as-set <name>' or 'update irr asn <number>', as the finding says.",
 		Examples: []string{exampleDoctor, cmdShowIRR, "ze show diagnostic " + codeIRRRefreshOverdue},
 	},
 	{

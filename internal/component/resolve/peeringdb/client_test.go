@@ -2,6 +2,7 @@ package peeringdb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -410,6 +411,48 @@ func TestLookupASSetNotFound(t *testing.T) {
 	_, err := c.LookupASSet(context.Background(), 0)
 	if err == nil {
 		t.Fatal("expected error for unknown ASN, got nil")
+	}
+}
+
+// VALIDATES: PeeringDB's own answer that it holds no network, an empty data
+// list with status 404 (what www.peeringdb.com sends) or 200, is
+// ErrASNNotRegistered; every other answer without a record is an error that is
+// not.
+// PREVENTS: an unregistered AS number read as an outage, and a wrong URL, a
+// proxy page or an overloaded server read as "PeeringDB holds no network".
+// METHOD: one httptest answer per row, read through LookupASSet.
+func TestLookupASSetTellsUnregisteredFromFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		status       int
+		body         string
+		unregistered bool
+	}{
+		{"404 with an empty list", http.StatusNotFound, `{"data": [], "meta": {"error": "Entity not found"}}`, true},
+		{"200 with an empty list", http.StatusOK, `{"data": []}`, true},
+		{"404 page", http.StatusNotFound, `<html>not found</html>`, false},
+		{"404 without a list", http.StatusNotFound, `{"error": "no such route"}`, false},
+		{"404 with a record", http.StatusNotFound, `{"data": [{"irr_as_set": "AS-X"}]}`, false},
+		{"200 without a list", http.StatusOK, `{}`, false},
+		{"throttled", http.StatusTooManyRequests, `{"data": []}`, false},
+		{"unavailable", http.StatusServiceUnavailable, `{"data": []}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				if _, err := io.WriteString(w, tc.body); err != nil {
+					return
+				}
+			}))
+			defer srv.Close()
+			sets, err := NewPeeringDB(srv.URL).LookupASSet(context.Background(), 64496)
+			if err == nil {
+				t.Fatalf("LookupASSet = %v with no error", sets)
+			}
+			if got := errors.Is(err, ErrASNNotRegistered); got != tc.unregistered {
+				t.Errorf("error %v says unregistered %v, want %v", err, got, tc.unregistered)
+			}
+		})
 	}
 }
 

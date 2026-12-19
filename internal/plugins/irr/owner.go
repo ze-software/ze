@@ -128,7 +128,7 @@ type owner struct {
 	movingTo map[uint32]string
 	schedule schedule
 	// discoverDue arms the PeeringDB question of a referenced AS number with no
-	// valid binding.
+	// valid binding, or with one PeeringDB never answered for.
 	discoverDue map[uint32]time.Time
 	// answeredAt and retryAt feed setState; see there.
 	answeredAt map[string]time.Time
@@ -427,7 +427,7 @@ func (o *owner) plan() {
 		if _, held := o.heldASNs[asn]; held {
 			continue
 		}
-		if _, ok := o.validBinding(asn); ok {
+		if binding, ok := o.validBinding(asn); ok && !binding.Unconfirmed {
 			continue
 		}
 		if _, moving := o.movingTo[asn]; moving {
@@ -520,9 +520,9 @@ func (o *owner) wantedASNs() map[uint32]struct{} {
 	return wanted
 }
 
-// validBinding returns the binding of asn when it was learned from the
-// configured PeeringDB URL. A binding from another URL reads as absent, so a
-// changed endpoint is asked again.
+// validBinding returns the binding of asn when the configured PeeringDB URL was
+// asked for it. A binding from another URL is asked again (plan), and stays
+// enforced until that URL answers (enforcedBinding).
 func (o *owner) validBinding(asn uint32) (store.Binding, bool) {
 	binding, ok := o.bindings[asn]
 	if !ok || binding.PeeringDBURL != o.cfg.peeringDBURL {
@@ -531,20 +531,13 @@ func (o *owner) validBinding(asn uint32) (store.Binding, bool) {
 	return binding, true
 }
 
-// enforcedBinding returns the binding the consumers enforce for asn: the valid
-// binding, or, while asn moves (movingTo), the stored one, whatever PeeringDB
-// URL it was learned from. store.ReadBinding does not judge the URL, and a
-// move writes the new binding only once its set is stored, so after a changed
-// `system peeringdb url` the old binding is what the consumers read until
-// then: its set stays wanted and fetched when due, and its due time asks
-// PeeringDB again (rediscoverBoundTo).
+// enforcedBinding returns the binding the consumers enforce for asn: the stored
+// one, whatever PeeringDB URL it was learned from. store.ReadBinding does not
+// judge the URL, so after a changed `system peeringdb url` the old binding is
+// what the consumers read until the new URL answers and, for a move, until the
+// new set is stored: its set stays wanted and fetched when due, and its due
+// time asks PeeringDB again (rediscoverBoundTo).
 func (o *owner) enforcedBinding(asn uint32) (store.Binding, bool) {
-	if binding, ok := o.validBinding(asn); ok {
-		return binding, true
-	}
-	if _, moving := o.movingTo[asn]; !moving {
-		return store.Binding{}, false
-	}
 	binding, ok := o.bindings[asn]
 	return binding, ok
 }
@@ -587,6 +580,10 @@ func (o *owner) bindsTo(asns []uint32, asSet string) bool {
 // every set due by now, one at a time.
 func (o *owner) fetchDue(ctx context.Context) {
 	now := o.clock()
+	// silent is true once PeeringDB left a question of this pass unanswered. An
+	// AS number that is bound already then waits another minute: asking for each
+	// one would hold the worker for one timeout per AS number, every minute.
+	silent := false
 	for asn, at := range o.discoverDue {
 		if ctx.Err() != nil {
 			return
@@ -597,7 +594,13 @@ func (o *owner) fetchDue(ctx context.Context) {
 		if at.After(now) {
 			continue
 		}
-		o.discoverASN(ctx, asn)
+		if _, bound := o.bindings[asn]; bound && silent {
+			o.discoverDue[asn] = now.Add(retryInterval)
+			continue
+		}
+		if !o.discoverASN(ctx, asn) {
+			silent = true
+		}
 	}
 	o.plan()
 	now = o.clock()
@@ -630,7 +633,13 @@ func (o *owner) fetchDue(ctx context.Context) {
 			continue
 		}
 		fetched[asSet] = struct{}{}
+		moving := len(o.movingTo)
 		_ = o.refreshSet(ctx, asSet) //nolint:errcheck // refreshSet logs, raises and re-arms every failure
+		if len(o.movingTo) != moving {
+			// The stored copy wrote a binding that waited for it, so the set that
+			// binding left may be wanted no more.
+			wanted = o.wantedSets()
+		}
 	}
 	o.plan()
 }
@@ -653,7 +662,8 @@ func (o *owner) movesOff(asSet string) []string {
 // data is, never at start. A binding learned at or after dueAt is not asked
 // again: it is the answer that made a cold set due. A binding still moving
 // counts as bound to the set the consumers enforce (enforcedBinding), so a
-// move that cannot complete is asked again at each due time. It reports
+// move that cannot complete is asked again at each due time. An AS number whose
+// question is armed in discoverDue is asked from there and not here. It reports
 // whether a binding moved, or is moving, to another set.
 func (o *owner) rediscoverBoundTo(ctx context.Context, asSet string, dueAt time.Time) bool {
 	moved := false
@@ -665,8 +675,10 @@ func (o *owner) rediscoverBoundTo(ctx context.Context, asSet string, dueAt time.
 		if !binding.DiscoveredAt.Before(dueAt.Truncate(time.Second)) {
 			continue
 		}
-		o.discoverASN(ctx, asn)
-		if now, ok := o.validBinding(asn); ok && now.ASSet != asSet {
+		if _, armed := o.discoverDue[asn]; !armed {
+			o.discoverASN(ctx, asn)
+		}
+		if now, ok := o.enforcedBinding(asn); ok && now.ASSet != asSet {
 			moved = true
 		}
 		if _, moving := o.movingTo[asn]; moving {
@@ -677,62 +689,68 @@ func (o *owner) rediscoverBoundTo(ctx context.Context, asSet string, dueAt time.
 }
 
 // discoverASN asks PeeringDB for the set of asn and binds it (bindTo). It is
-// the one AS-SET discovery Ze runs for a bare AS number. A PeeringDB failure
-// keeps a valid binding; with none, the literal AS<asn> is bound, so the set
-// is fixed until the next due time rather than flipping per outage. A failure
-// is a doctor finding under the binding's key until PeeringDB answers.
-func (o *owner) discoverASN(ctx context.Context, asn uint32) {
+// the one AS-SET discovery Ze runs for a bare AS number, and it reports whether
+// PeeringDB answered. A PeeringDB failure keeps the stored binding; with none,
+// the literal AS<asn> is bound and marked unconfirmed. Until the configured
+// PeeringDB has answered for the AS number, the question is asked again every
+// minute, whatever the refresh interval, as a fetch nobody answered is. A
+// failure is a doctor finding under the binding's key until PeeringDB answers.
+func (o *owner) discoverASN(ctx context.Context, asn uint32) (answered bool) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			o.discoverPanicked(asn, recovered)
+			answered = false
 		}
 	}()
 	lookup, done := o.sourceContext(ctx)
 	defer done()
 	if lookup.Err() != nil {
-		return
+		return false
 	}
 	asSet, err := o.res.discover(lookup, asn)
 	if lookup.Err() != nil {
-		return
+		return false
 	}
 	delete(o.discoverDue, asn)
-	if err != nil {
-		o.raise(store.BindingKey(asn), codeIRRRefreshOverdue, err)
-		if _, ok := o.validBinding(asn); ok {
-			logger().Warn("irr: PeeringDB did not answer, keeping the stored AS-SET",
-				"asn", asn, "error", err, "code", codeIRRRefreshOverdue, "fix", "update irr asn "+asnText(asn))
-			return
-		}
+	if err == nil {
+		o.resolve(store.BindingKey(asn), codeIRRRefreshOverdue)
+		o.bindTo(ctx, asn, asSet)
+		return true
+	}
+	o.raise(store.BindingKey(asn), codeIRRRefreshOverdue, err)
+	if _, bound := o.bindings[asn]; bound {
+		logger().Warn("irr: PeeringDB did not answer, keeping the stored AS-SET",
+			"asn", asn, "error", err, "code", codeIRRRefreshOverdue, "fix", "update irr asn "+asnText(asn))
+	} else {
 		logger().Warn("irr: PeeringDB did not answer and nothing is bound, querying the AS number itself",
 			"asn", asn, "error", err, "code", codeIRRRefreshOverdue, "fix", "update irr asn "+asnText(asn))
-		asSet = literalASSet(asn)
-	} else {
-		o.resolve(store.BindingKey(asn), codeIRRRefreshOverdue)
+		o.publishBinding(ctx, asn, literalASSet(asn), true)
 	}
-	o.bindTo(ctx, asn, asSet)
+	if binding, ok := o.validBinding(asn); !ok || binding.Unconfirmed {
+		o.discoverDue[asn] = o.clock().Add(retryInterval)
+	}
+	return false
 }
 
-// bindTo binds asn to asSet. The consumers read the stored binding, and one
-// naming a set nothing stored yet reads as no list (store.ErrNotStored), so a
-// binding that moves from a stored binding to a set with no pointer is not
-// written: it waits in movingTo, the set is fetched, and writeDataset writes
-// it once that set's pointer is stored. Until then the stored binding still
-// names the set the consumers enforce. A first binding has no list to keep and
-// is written at once. A move PeeringDB takes back, naming the stored set
-// again, writes that binding again: the write clears the finding of the move
-// that could not complete (reportStuckMoves).
+// bindTo binds asn to asSet, the set PeeringDB answered. The consumers read
+// the stored binding, and one naming a set nothing stored yet reads as no list
+// (store.ErrNotStored), so a binding that moves from a stored binding to a set
+// with no pointer is not written: it waits in movingTo, the set is fetched, and
+// writeDataset writes it once that set's pointer is stored. Until then the
+// stored binding still names the set the consumers enforce. A first binding has
+// no list to keep and is written at once. An answer that names the stored set
+// writes the binding again when PeeringDB had never answered for it, when
+// another URL gave it, and when PeeringDB takes a move back: that write clears
+// the finding of the move that could not complete (reportStuckMoves). Every
+// binding written here is announced, because no dataset write need follow: the
+// set may be stored already and not due.
 func (o *owner) bindTo(ctx context.Context, asn uint32, asSet string) {
 	_, wasMoving := o.movingTo[asn]
 	delete(o.movingTo, asn)
 	stored, bound := o.bindings[asn]
 	if bound && stored.ASSet == asSet {
-		if stored.PeeringDBURL != o.cfg.peeringDBURL {
-			o.writeBinding(ctx, asn, asSet)
-			return
-		}
-		if wasMoving {
-			o.writeBinding(ctx, asn, asSet)
+		if stored.Unconfirmed || stored.PeeringDBURL != o.cfg.peeringDBURL || wasMoving {
+			o.publishBinding(ctx, asn, asSet, false)
 		}
 		return
 	}
@@ -740,7 +758,7 @@ func (o *owner) bindTo(ctx context.Context, asn uint32, asSet string) {
 		o.movingTo[asn] = asSet
 		return
 	}
-	o.writeBinding(ctx, asn, asSet)
+	o.publishBinding(ctx, asn, asSet, false)
 }
 
 // discoverPanicked records a PeeringDB question about asn that panicked: a

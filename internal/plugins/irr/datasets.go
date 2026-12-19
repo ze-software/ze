@@ -213,8 +213,17 @@ func (o *owner) readBindings(ctx context.Context) {
 			continue
 		}
 		o.bindings[asn] = binding
+		if binding.Unconfirmed {
+			// The process that asked took its finding with it. The stored binding
+			// still says the question was never answered.
+			o.problems[key] = problem{code: codeIRRRefreshOverdue, since: binding.DiscoveredAt, err: errUnconfirmed}
+		}
 	}
 }
+
+// errUnconfirmed is the finding of a stored binding PeeringDB never answered
+// for.
+var errUnconfirmed = errors.New("PeeringDB has not answered for this AS number, so the prefixes registered to the AS number itself are used")
 
 // unreadable records and logs a stored value the owner could not use.
 func (o *owner) unreadable(key string, err error) {
@@ -380,17 +389,22 @@ func (o *owner) moveBindingsTo(ctx context.Context, asSet string) {
 			continue
 		}
 		delete(o.movingTo, asn)
-		o.writeBinding(ctx, asn, asSet)
+		_ = o.writeBinding(ctx, asn, asSet, false) //nolint:errcheck // writeBinding logs and raises every failure
 	}
 }
 
-// writeBinding stores the set asn is queried under. A refused write keeps
-// the binding in memory, so this run is consistent; a restart asks again. A
-// stored binding replaces whatever was under its key, so it clears that key's
-// findings: a refused write, a move that could not complete, and a damaged
-// value readBindings could not decode.
-func (o *owner) writeBinding(ctx context.Context, asn uint32, asSet string) {
-	binding := store.Binding{ASSet: asSet, PeeringDBURL: o.cfg.peeringDBURL, DiscoveredAt: o.clock()}
+// writeBinding stores the set asn is queried under, unconfirmed when PeeringDB
+// did not answer. It returns the store's error, already logged and raised. A
+// refused write keeps the binding in memory, so this run is consistent; a
+// restart asks again. A stored binding replaces whatever was under its key, so
+// it clears that key's findings: a refused write, a move that could not
+// complete, and a damaged value readBindings could not decode. It tells no
+// consumer: publishBinding does, and writeDataset sends its notice after the
+// bindings it moves.
+func (o *owner) writeBinding(ctx context.Context, asn uint32, asSet string, unconfirmed bool) error {
+	binding := store.Binding{
+		ASSet: asSet, PeeringDBURL: o.cfg.peeringDBURL, DiscoveredAt: o.clock(), Unconfirmed: unconfirmed,
+	}
 	o.bindings[asn] = binding
 	encoded, err := store.EncodeBinding(binding)
 	if err == nil {
@@ -401,10 +415,39 @@ func (o *owner) writeBinding(ctx context.Context, asn uint32, asSet string) {
 		o.raise(key, codeIRRDatasetUnpublished, err)
 		logger().Warn("irr: the AS-SET of an AS number was not stored, a restart asks PeeringDB again",
 			"asn", asn, "as-set", asSet, "error", err, "code", codeIRRDatasetUnpublished, "fix", "update irr asn "+asnText(asn))
-		return
+		return err
 	}
 	o.resolve(store.BindingKey(asn), codeIRRDatasetUnpublished)
 	o.resolve(store.BindingKey(asn), codeIRRDatasetUnreadable)
+	return nil
+}
+
+// publishBinding writes the binding of asn to asSet and tells the consumers.
+// It serves a binding no dataset write announces (bindTo, discoverASN).
+func (o *owner) publishBinding(ctx context.Context, asn uint32, asSet string, unconfirmed bool) {
+	if err := o.writeBinding(ctx, asn, asSet, unconfirmed); err != nil {
+		return // writeBinding logged and raised it, and there is nothing new to read.
+	}
+	o.announceBinding(ctx, asSet)
+}
+
+// announceBinding tells the consumers an AS number was bound to asSet, with the
+// notice of that set: a consumer reads every binding again on any dataset
+// notice. The generation is raised as it is for a pointer, so a notice that is
+// lost shows as a gap at the next one.
+func (o *owner) announceBinding(ctx context.Context, asSet string) {
+	generation, err := o.state.StateIncrement(ctx, store.GenerationKey())
+	if err != nil {
+		o.raise(asSet, codeIRRDatasetUnpublished, err)
+		logger().Warn("irr: the consumers were not told of the AS-SET of an AS number, they catch up at the next notice",
+			"as-set", asSet, "error", err, "code", codeIRRDatasetUnpublished, "fix", "update irr as-set "+asSet)
+		return
+	}
+	notice := store.DatasetNotice{ASSet: asSet, Server: o.serverKey, Generation: generation, Removed: true}
+	if pointer, pointed := o.pointers[asSet]; pointed {
+		notice.Server, notice.Digest, notice.Removed = pointer.Server, pointer.Digest, false
+	}
+	o.emitNotice(ctx, notice)
 }
 
 // errRemovalUnannounced marks a removal the store made and the consumers were

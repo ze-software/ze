@@ -10,6 +10,7 @@ package irr
 
 import (
 	"context"
+	"errors"
 
 	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
@@ -31,8 +32,8 @@ type resolver interface {
 	// forget drops the copy of asSet, after `clear irr` removed it.
 	forget(asSet string)
 	// discover answers the AS-SET PeeringDB names for asn: its first set, or
-	// the literal AS<asn> when PeeringDB holds none. An error means PeeringDB
-	// did not answer, which decides nothing.
+	// the literal AS<asn> when PeeringDB names none or holds no network of that
+	// number. An error means PeeringDB did not answer, which decides nothing.
 	discover(ctx context.Context, asn uint32) (string, error)
 	// useClients points the resolver at cfg's source address and PeeringDB
 	// URL, keeping its copies: the server is unchanged.
@@ -78,6 +79,9 @@ func (r *storeResolver) forget(asSet string) {
 
 func (r *storeResolver) discover(ctx context.Context, asn uint32) (string, error) {
 	sets, err := r.pdb.LookupASSet(ctx, asn)
+	if errors.Is(err, peeringdb.ErrASNNotRegistered) {
+		return literalASSet(asn), nil
+	}
 	if err != nil {
 		return "", err
 	}

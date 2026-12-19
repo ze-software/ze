@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -33,6 +34,14 @@ var (
 	ErrInterestTooLarge  = errors.New("irr/store: stored interest names too many sets")
 )
 
+// The refusals of ReferenceASSet. Each text states the form wanted, for the
+// message the operator reads.
+var (
+	ErrReferenceForm = errors.New("not an AS-SET name: write parts joined by single colons, each an AS number " +
+		"such as AS64500 or a name starting with AS-, and at least one name starting with AS-")
+	ErrReferenceTooLong = errors.New("the AS-SET name is too long: at most 255 characters")
+)
+
 // ASSetName returns the one spelling of an AS-SET name every key uses: upper
 // case, so a consumer that configured "AS-Foo" and an operator who typed
 // "AS-FOO" name one dataset and one pointer rather than two copies fetched on
@@ -44,6 +53,67 @@ func ASSetName(name string) (string, error) {
 		return "", err
 	}
 	return upper, nil
+}
+
+// The parts of ReferenceASSetPattern. Case is spelled out rather than folded
+// with (?i): folding also admits U+017F, which is an s to RE2 and to
+// strings.ToUpper, and is no character of an AS-SET name.
+const (
+	// asNumberPattern is AS1 to AS4294967295 with no leading zero. The ten-digit
+	// alternatives bound the value to 32 bits, which a digit count cannot.
+	asNumberPattern = `[Aa][Ss](?:[1-9][0-9]{0,8}` +
+		`|[1-3][0-9]{9}` +
+		`|4[01][0-9]{8}` +
+		`|42[0-8][0-9]{7}` +
+		`|429[0-3][0-9]{6}` +
+		`|4294[0-8][0-9]{5}` +
+		`|42949[0-5][0-9]{4}` +
+		`|429496[0-6][0-9]{3}` +
+		`|4294967[01][0-9]{2}` +
+		`|42949672[0-8][0-9]` +
+		`|429496729[0-5])`
+	// setNamePattern is a name starting with AS-, in the characters
+	// irr.ValidateASSetName takes, with no "..", which no key can hold.
+	setNamePattern = `[Aa][Ss]-(?:\.?[0-9A-Za-z_-])+\.?`
+	// sourcePattern is one registry source and its double colon (RIPE::). A
+	// source never starts with AS, so AS64500::AS-X, a colon typed twice, is
+	// not read as one.
+	sourcePattern = `(?:[B-Zb-z][0-9A-Za-z_-]*|[Aa](?:[0-9A-RT-Za-rt-z_-][0-9A-Za-z_-]*)?)::`
+)
+
+// ReferenceASSetPattern is the form of an AS-SET named in a filter reference,
+// as a filter declaration's NamePattern: RE2, anchored by whoever compiles it.
+// RFC 2622 Section 5: "A hierarchical set name is a sequence of set names and
+// AS numbers separated by colons ":"." and "At least one component of such a
+// name must be an actual set name (i.e. start with one of the prefixes above)."
+// Ze adds two forms: an AS number alone, the name it stores for an AS with no
+// registered set, and one registry source in front.
+//
+// The pattern does not bound the length. ReferenceASSet does, so a name over
+// 255 characters matches here and is refused there.
+const ReferenceASSetPattern = asNumberPattern +
+	`|(?:` + sourcePattern + `)?(?:` + asNumberPattern + `:)*` + setNamePattern +
+	`(?::(?:` + asNumberPattern + `|` + setNamePattern + `))*`
+
+var referenceASSet = regexp.MustCompile(`^(?:` + ReferenceASSetPattern + `)$`)
+
+// referenceASSetMax bounds a referenced name in bytes. The name is one segment
+// of the keys the owner writes, and the daemon's store keeps a segment as one
+// file or directory name, which holds 255 bytes: a longer one is never stored.
+const referenceASSetMax = 255
+
+// ReferenceASSet returns the ASSetName spelling of an AS-SET an operator names
+// in a filter reference, or refuses a name without the form
+// ReferenceASSetPattern states. It is stricter than ASSetName, which also takes
+// a bare number and a name that does not start with AS-.
+func ReferenceASSet(name string) (string, error) {
+	if len(name) > referenceASSetMax {
+		return "", fmt.Errorf("%w, and this one has %d", ErrReferenceTooLong, len(name))
+	}
+	if !referenceASSet.MatchString(name) {
+		return "", fmt.Errorf("%q is %w", name, ErrReferenceForm)
+	}
+	return ASSetName(name)
 }
 
 // Pointer is the value of meta/irr-set/{as-set}: which dataset is enforced for
@@ -125,14 +195,18 @@ func isHexDigest(digest string) bool {
 }
 
 // Binding is the value of meta/irr-asn/{asn}: the AS-SET the owner queries for
-// a bare AS number. PeeringDB named it, or PeeringDB held none, had no client,
-// or failed with nothing bound, and the set is the literal AS<asn>.
-// PeeringDBURL is the endpoint that answered; a binding whose URL is not
-// system peeringdb url reads as absent, so a changed endpoint is asked again.
+// a bare AS number. PeeringDB named it, or PeeringDB held none or did not
+// answer with nothing bound, and the set is the literal AS<asn>.
+// PeeringDBURL is the endpoint that was asked; the owner asks again when it is
+// not system peeringdb url.
 type Binding struct {
 	ASSet        string    `json:"as-set"`
 	PeeringDBURL string    `json:"peeringdb-url"`
 	DiscoveredAt time.Time `json:"discovered-at"`
+	// Unconfirmed is true when PeeringDB did not answer, so nobody knows
+	// whether it names a set for the AS number. A stored value omits it when
+	// false: a binding without the member was answered.
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
 }
 
 // BindingKey returns the state key of the binding of asn.

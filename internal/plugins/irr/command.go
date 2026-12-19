@@ -101,9 +101,9 @@ func (o *owner) updateASN(ctx context.Context, number uint32) commandAnswer {
 	// binds once it is stored; else the one it names.
 	target, moving := o.movingTo[number]
 	if !moving {
-		binding, ok := o.validBinding(number)
+		binding, ok := o.enforcedBinding(number)
 		if !ok {
-			// discoverASN binds the AS number on every path but a panic,
+			// discoverASN leaves the AS number bound on every path but a panic,
 			// which discoverPanicked logged and raised.
 			return commandAnswer{err: opererr.New("update irr asn "+asnText(number)+": the PeeringDB question about the AS number failed",
 				"A defect in the irr plugin stopped the question, so no AS-SET is bound and nothing was fetched; the log holds the panic.",

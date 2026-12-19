@@ -52,3 +52,25 @@ func TestStoreResolverDiscover(t *testing.T) {
 		t.Errorf("discover(64999) = %q with no error, want PeeringDB's failure reported, never a guessed set", got)
 	}
 }
+
+// VALIDATES: AC-7, an AS number PeeringDB holds no network for is an answer:
+// discover gives the literal AS<asn> and no error, as for a network that names
+// no set.
+// PREVENTS: an unregistered AS number reported as a PeeringDB outage, with an
+// unconfirmed binding and a doctor finding nothing ever clears.
+// METHOD: an httptest PeeringDB answering as www.peeringdb.com does for an
+// unknown AS number: status 404 and an empty data list.
+func TestStoreResolverDiscoverUnregistered(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		if _, err := fmt.Fprint(w, `{"data": [], "meta": {}}`); err != nil {
+			return
+		}
+	}))
+	t.Cleanup(srv.Close)
+	cfg := defaultOwnerConfig()
+	cfg.peeringDBURL = srv.URL
+	if got, err := newStoreResolver(cfg).discover(context.Background(), 64496); err != nil || got != "AS64496" {
+		t.Errorf("discover(64496) = %q, %v, want the literal AS64496 and no error", got, err)
+	}
+}

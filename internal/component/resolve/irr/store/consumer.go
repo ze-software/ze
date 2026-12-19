@@ -76,7 +76,7 @@ func ReadGeneration(ctx context.Context, r StateReader) (uint32, error) {
 // ReadBinding answers the AS-SET the owner queries for the bare AS number asn.
 // No binding answers ErrNotStored: the owner has not asked PeeringDB yet. A
 // consumer re-reads the binding on every dataset notice, because a binding
-// that moved is announced only by the notice of the new set.
+// that was written is announced only by the notice of the set it names.
 func ReadBinding(ctx context.Context, r StateReader, asn uint32) (Binding, error) {
 	value, found, err := r.StateGet(ctx, BindingKey(asn))
 	if err != nil {

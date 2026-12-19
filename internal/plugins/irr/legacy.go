@@ -60,7 +60,7 @@ func (o *owner) convertLegacyKey(ctx context.Context, key string) error {
 		return err
 	}
 	if asn, ok := parseLegacyASN(name); ok {
-		o.writeBinding(ctx, asn, asSet)
+		_ = o.writeBinding(ctx, asn, asSet, false) //nolint:errcheck // writeBinding logs and raises every failure
 	}
 	return o.state.StateRemove(ctx, key)
 }

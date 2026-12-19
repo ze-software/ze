@@ -68,8 +68,8 @@ commit that leaves the owner's config unchanged installs nothing, so no
 schedule moves (AC-4). Verify refuses a server no dataset key can name and an
 interval outside `0 | 60..86400`. A new server is asked for every referenced
 set at once; a new source address or PeeringDB URL keeps every stored copy,
-and a binding learned from another URL reads as absent, so its AS number is
-asked again.
+and the AS number of a binding learned from another URL is asked again. That
+binding stays enforced until the new URL answers.
 
 <!-- source: internal/plugins/irr/config.go -- parseOwnerConfig, applyIRRBlock, readSeconds -->
 
@@ -122,13 +122,48 @@ due time and `show irr` reports `manual`.
 | The list is over 500,000 prefixes in a family | kept, the answer refused whole | unchanged | a full interval |
 | The store refused a write | kept | unchanged | one minute |
 
-A bare AS number with no binding is asked of PeeringDB at once. Its answer,
-the literal `AS<asn>` when PeeringDB holds no set, is stored as the binding;
-with PeeringDB unreachable and nothing bound the literal is bound too, so the
-queried set does not flip with each outage. A bound AS number is asked again
-only when its set is due, and a PeeringDB failure then keeps the stored set.
+A bare AS number with no binding is asked of PeeringDB at once, and what came
+back decides the binding:
+
+| PeeringDB | Nothing bound yet | A set is bound |
+|-----------|-------------------|----------------|
+| names a set | that set | that set, once its list is stored (below) |
+| names no set, or holds no network of that number | the literal `AS<asn>` | the literal `AS<asn>`, once its list is stored |
+| does not answer | the literal `AS<asn>`, marked unconfirmed | the bound set stays, confirmed or not, whatever URL gave it |
+
+PeeringDB answers an unknown AS number with status 404 and an empty `data`
+list. The client reads that as an answer (`ErrASNNotRegistered`), and any other
+404, a throttled request or a timeout as no answer.
+
+**The unconfirmed mark.** The stored binding carries `"unconfirmed": true` when
+PeeringDB never answered, so a consumer can tell "registers no set" from
+"nobody knows". The member is absent otherwise, and a binding without it was
+answered, so every binding stored before the member existed stays valid.
+Until PeeringDB answers, the question is asked again every minute, with
+`refresh-interval 0` too, as a fetch the IRR server did not answer is. An owner
+that starts on an unconfirmed binding asks at once. While PeeringDB is silent,
+one unanswered question ends the retries of that minute, so many unconfirmed AS
+numbers do not hold the worker for one timeout each. The answer rewrites the
+binding without the mark, even when it names the same literal set.
+
+An AS number PeeringDB has answered for is asked again only when its set is due.
+With `refresh-interval 0` that is at `update irr asn` only.
+
 A PeeringDB failure, or a question that panicked, is a doctor finding under the
-binding's key until PeeringDB answers.
+binding's key until PeeringDB answers. An owner that starts raises it again for
+every unconfirmed binding it reads.
+
+**How a consumer learns of a binding.** A binding that moves with a dataset
+write is told by that write's notice. Every other binding the owner writes (a
+first one, a confirmation that changes no set, one to a set already stored and
+not due) raises the generation and sends the same `irr/dataset-stored` notice
+for the set it names, with `removed` true while that set has no dataset. The
+consumers read every binding again on any dataset notice, so they need nothing
+more.
+
+<!-- source: internal/plugins/irr/datasets.go -- publishBinding, announceBinding, readBindings, errUnconfirmed -->
+<!-- source: internal/component/resolve/irr/store/pointer.go -- Binding -->
+<!-- source: internal/component/resolve/peeringdb/client.go -- ErrASNNotRegistered, fetchNetFields -->
 
 A binding PeeringDB moves to a set with no pointer is not written yet: the
 consumers read the stored binding, and one naming a set nothing stored reads as
@@ -173,6 +208,16 @@ generation.
 
 AS-SET names are keyed in upper case (`store.ASSetName`), so a consumer that
 wrote `AS-Foo` and an operator who typed `AS-FOO` name one dataset.
+
+A set named in a filter reference takes a stricter form,
+`store.ReferenceASSetPattern`, which a plugin gives as the `name-pattern` of its
+filter declaration: AS numbers and `AS-` names joined by single colons, with at
+least one `AS-` name (RFC 2622 Section 5), or an AS number alone, with one
+registry source allowed in front of a set (`RIPE::AS-TEST`).
+`store.ReferenceASSet` judges a name by that same pattern and answers its key
+spelling. It also refuses a name over 255 bytes, which the pattern does not
+bound: a name is one file name in the daemon's store.
+<!-- source: internal/component/resolve/irr/store/pointer.go -- ReferenceASSet, ReferenceASSetPattern -->
 
 <!-- source: internal/plugins/irr/datasets.go -- writeDataset, removeTorn, removeUnpointed, removeSet, announceRemoval, moveBindingsTo, seedStored, emitNotice -->
 <!-- source: internal/component/resolve/irr/store/pointer.go -- ASSetName, Pointer, Binding, Interest -->
@@ -297,8 +342,8 @@ state.
 |--------------|--------|--------|-------|
 | `meta/irr-data/{server}/{as-set}/{digest}` | owner | consumers, owner, doctor | One AS-SET's prefixes from one server, compact binary ending in a SHA-256 digest; `{digest}` is that digest in lower-case hex, the one the pointer carries |
 | `meta/irr-set/{as-set}` | owner | consumers, owner, doctor | Which dataset is enforced now; written only after that dataset |
-| `meta/irr-asn/{asn}` | owner | consumers, owner, doctor | The AS-SET PeeringDB named for a bare ASN |
-| `meta/irr-generation` | owner (`StateIncrement`) | consumers | Raised once per pointer write or removal |
+| `meta/irr-asn/{asn}` | owner | consumers, owner, doctor | The AS-SET bound to a bare ASN, the PeeringDB URL asked and when, and `unconfirmed` when PeeringDB did not answer |
+| `meta/irr-generation` | owner (`StateIncrement`) | consumers | Raised once per pointer write or removal, and per binding written outside one |
 | `meta/irr-interest/{consumer}` | that consumer | owner | The AS-SETs and ASNs the consumer enforces |
 | event `irr/dataset-stored` | owner | consumers | AS-SET, server, generation, digest, removed |
 | event `irr/interest-changed` | consumers | owner | The consumer that rewrote its interest |
@@ -374,7 +419,7 @@ allows:
 | Function | Reads | Answers |
 |----------|-------|---------|
 | `ReadGeneration` | `meta/irr-generation` | The last generation raised, 0 when none was; a value that is not 4 bytes is `ErrGenerationMalformed` |
-| `ReadBinding` | `meta/irr-asn/{asn}` | The set PeeringDB named for a bare AS number, or `ErrNotStored` |
+| `ReadBinding` | `meta/irr-asn/{asn}` | The set bound to a bare AS number, `Unconfirmed` when PeeringDB did not answer, or `ErrNotStored` |
 | `ReadPointer` | `meta/irr-set/{as-set}` | The pointer, or `ErrNotStored` |
 | `ReadDataset` | the dataset a pointer names | A `StoredSet` (pointer and decoded `Dataset`), refused when the dataset fails its own digest or decode, or is not the one the pointer names (`ErrDatasetNotPointed`). A missing dataset reads the pointer once more: the owner removes the replaced dataset right after a flip, so a pointer that moved is followed and its dataset answered with it; one that did not move is refused (`ErrDatasetNotPointed`), and one `clear irr` removed answers `ErrNotStored` <!-- source: internal/component/resolve/irr/store/consumer.go -- ReadDataset --> |
 | `ReadSet` | pointer, then dataset | `ReadPointer` then `ReadDataset` |
@@ -393,7 +438,7 @@ The contract a consumer keeps:
   generation skips one the consumer has not applied means a notice was lost:
   read every pointer again.
 - On every notice, read the binding of every bare AS number again: a binding
-  that moved is announced only by the notice of the set it moved to.
+  that was written is announced only by the notice of the set it names.
 - A pointer equal to the one the enforced copy was read under needs no
   dataset read.
 - Never read or write under a lock the filter evaluator or a publish takes:
@@ -437,7 +482,9 @@ written only after its new set's pointer, a move that cannot complete after a
 PeeringDB URL change keeps the enforced set refreshed and is a finding, and a
 `clear irr asn` whose set removal is refused keeps the binding. `discovery_test.go` follows PeeringDB across due times, never
 falls back to a set a consumer dropped, and keeps the stored copy when an
-`update irr` fails. `command_asn_test.go` runs `update irr asn` and `clear irr
+`update irr` fails. `unconfirmed_test.go` proves the mark, its finding across a
+restart, the answer that replaces both, an outage that keeps a bound set, and
+the notice of a binding to a set already stored. `command_asn_test.go` runs `update irr asn` and `clear irr
 asn` on a running worker: a value outside the AS number range is refused
 before any question is asked, and the forwarders recover the value the
 dispatcher bound. `schedule_test.go` proves the due times.

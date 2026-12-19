@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -27,6 +28,11 @@ const (
 	defaultTimeout = 10 * time.Second
 	cacheTTL       = time.Hour
 )
+
+// ErrASNNotRegistered means PeeringDB answered and holds no network for the AS
+// number. Every other lookup error means PeeringDB gave no usable answer, so a
+// caller that acts on an absent registration MUST test for this one.
+var ErrASNNotRegistered = errors.New("not found in PeeringDB")
 
 // PrefixCounts holds per-family prefix counts returned by PeeringDB.
 type PrefixCounts struct {
@@ -145,7 +151,7 @@ func (c *PeeringDB) LookupASN(ctx context.Context, asn uint32) (PrefixCounts, er
 // Returns a slice of AS-SET names (e.g., ["AS-EXAMPLE", "RIPE::AS-EXAMPLE"]).
 // Results are cached for 1h keyed by ASN.
 // Returns an empty slice (not error) if the ASN exists but has no AS-SET registered.
-// Returns an error if the ASN is not found in PeeringDB.
+// Returns ErrASNNotRegistered if PeeringDB holds no network for the ASN.
 func (c *PeeringDB) LookupASSet(ctx context.Context, asn uint32) ([]string, error) {
 	key := asSetCacheKey(asn)
 	if cached, ok := c.asSetCache.Get(key); ok {
@@ -194,6 +200,11 @@ func parseASSetField(raw string) []string {
 
 // fetchNetFields queries the PeeringDB net endpoint for the given ASN
 // and returns the first record's fields as a generic map.
+//
+// PeeringDB answers an ASN it does not hold with status 404 and an empty data
+// list, and a compatible server may answer 200 with the same list: both are
+// ErrASNNotRegistered. A 404 without that list is a wrong URL or a proxy, and
+// says nothing about the ASN.
 func (c *PeeringDB) fetchNetFields(ctx context.Context, asn uint32) (map[string]any, error) {
 	reqURL := c.baseURL + "/api/net?asn=" + textbuf.StringUint32(asn)
 
@@ -208,7 +219,8 @@ func (c *PeeringDB) fetchNetFields(ctx context.Context, asn uint32) (map[string]
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode != http.StatusOK {
+	notFound := resp.StatusCode == http.StatusNotFound
+	if resp.StatusCode != http.StatusOK && !notFound {
 		return nil, fmt.Errorf("peeringdb: ASN %d: HTTP %d", asn, resp.StatusCode)
 	}
 
@@ -217,11 +229,17 @@ func (c *PeeringDB) fetchNetFields(ctx context.Context, asn uint32) (map[string]
 	}
 	limited := io.LimitReader(resp.Body, maxResponseSize)
 	if err := json.NewDecoder(limited).Decode(&raw); err != nil {
-		return nil, fmt.Errorf("peeringdb: ASN %d: decode: %w", asn, err)
+		return nil, fmt.Errorf("peeringdb: ASN %d: HTTP %d: decode: %w", asn, resp.StatusCode, err)
 	}
 
+	if raw.Data == nil {
+		return nil, fmt.Errorf("peeringdb: ASN %d: HTTP %d: the answer holds no data list", asn, resp.StatusCode)
+	}
 	if len(raw.Data) == 0 {
-		return nil, fmt.Errorf("peeringdb: ASN %d: not found", asn)
+		return nil, fmt.Errorf("peeringdb: ASN %d: %w", asn, ErrASNNotRegistered)
+	}
+	if notFound {
+		return nil, fmt.Errorf("peeringdb: ASN %d: HTTP %d with a record", asn, resp.StatusCode)
 	}
 
 	var fields map[string]any

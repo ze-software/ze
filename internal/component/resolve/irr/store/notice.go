@@ -17,7 +17,8 @@ import "github.com/ze-software/ze/internal/core/events"
 const OwnerPlugin = "irr"
 
 // NoticeNamespace and the two event types name the notices of the IRR owner.
-// The owner emits EventDatasetStored after each pointer write or removal; a
+// The owner emits EventDatasetStored after each pointer write or removal, and
+// after it binds an AS number outside such a write (announceBinding); a
 // consumer emits EventInterestChanged after it rewrites its interest key. Each
 // side subscribes at startup stage 5, before its first read, so a notice sent
 // between the subscription and the read is not lost.
@@ -28,10 +29,11 @@ const (
 )
 
 // DatasetNotice is the payload of irr/dataset-stored: the AS-SET whose pointer
-// changed, the server and digest of the dataset it now names, and the
-// generation the owner raised for the change. Removed is true after
-// `clear irr`, when the pointer and dataset are gone. Generation is never zero:
-// StateIncrement answers 1 for its first increment.
+// changed, or that an AS number was bound to, the server and digest of the
+// dataset the pointer names, and the generation the owner raised for the
+// change. Removed is true when no dataset is stored for the set: after
+// `clear irr`, or when an AS number is bound to a set not fetched yet.
+// Generation is never zero: StateIncrement answers 1 for its first increment.
 type DatasetNotice struct {
 	ASSet      string `json:"as-set"`
 	Server     string `json:"server"`

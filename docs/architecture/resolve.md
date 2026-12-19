@@ -115,11 +115,13 @@ each was queried for (`Refresh(ctx, asSet)`): the IRR prefix lookup and the
 in-memory copy of the answers. It writes nothing durable, and it discovers no
 AS-SET. The `irr` plugin asks PeeringDB for the set of a bare AS number itself
 and stores the answer as a binding (`docs/architecture/irr-owner.md`): the
-first AS-SET PeeringDB names, the literal `AS<asn>` when it names none, and on
-a PeeringDB failure the set already bound, or the literal when nothing is
-bound, so an outage never changes the queried set. The store holds a PeeringDB
+first AS-SET PeeringDB names, the literal `AS<asn>` when it names none or holds
+no network of that number (`peeringdb.ErrASNNotRegistered`), and on
+a PeeringDB failure the set already bound, or the literal, marked unconfirmed,
+when nothing is bound, so an outage never changes the queried set. The store holds a PeeringDB
 client only for `clear peeringdb cache`. The PeeringDB client caches each
-answer for an hour, and the `irr` plugin asks only when a set is due, so an
+answer for an hour, and once PeeringDB has answered for an AS number the `irr`
+plugin asks again only when its set is due, so an
 upstream AS-SET change is followed at the first refresh after the cached
 answer expires: up to about two hours at the `irr`
 plugin's default `system irr refresh-interval` of 3600 seconds, and up to a day
