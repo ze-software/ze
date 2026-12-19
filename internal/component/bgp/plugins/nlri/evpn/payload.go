@@ -7,13 +7,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/evpn/yang"
-	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/internal/row"
 	"github.com/ze-software/ze/internal/component/config"
 )
 
-var routeFields = row.Fields{
-	Node:    row.Payload(yang.ZeEvpnConf),
+var routeFields = nlriconfig.Fields{
+	Node:    nlriconfig.Payload(yang.ZeEvpnConf),
 	Leading: "route-type",
 	Aliases: map[string]string{"etag": fieldEthernetTag, "gw": fieldGateway, "label1": fieldLabel},
 }

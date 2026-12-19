@@ -31,19 +31,24 @@ choice at each scope in `ze-bgp-conf.yang`. Its `register.go` calls
 `nlriconfig.Register` for the same families as its route encoder. For example,
 the FlowSpec plugin stores `port [ 80 443 ]` as two members of the `port`
 leaf-list. The encoder receives the compact arguments when Ze builds a route.
-See `internal/row/fields.go` for named fields and `srpolicy/payload.go` for
+See `../../nlriconfig/fields.go` for named fields and `srpolicy/payload.go` for
 ordered lists of paths and segments.
 
 ## Packages here
 
 - `evpn` — `bgp-nlri-evpn` plugin (`l2vpn/evpn`, RFC 7432, RFC 9136), EVPN route types 1-5, overlay index, and RFC 7606 recognition.
+- `evpn/yang` — Embedded compiled YANG schema for EVPN configuration syntax.
 - `flowspec` — `bgp-nlri-flowspec` plugin (`ipv4/flow`, `ipv6/flow`, `ipv4/flow-vpn`, `ipv6/flow-vpn`, RFC 8955, RFC 8956), FlowSpec wire/text codecs and config route builder.
 - `flowspec/yang` — Embedded compiled YANG schema for FlowSpec configuration syntax.
 - `labeled` — `bgp-nlri-labeled` plugin (`ipv4/mpls-label`, `ipv6/mpls-label`, RFC 8277) labeled-unicast NLRI codec and Compatibility withdrawal handling.
 - `ls` — `bgp-nlri-ls` plugin (`bgp-ls/bgp-ls`, `bgp-ls/bgp-ls-vpn`, RFC 7752/9552, RFC 9085, RFC 9514) and BGP-LS attribute code 29 JSON decoders.
 - `mup` — `bgp-nlri-mup` plugin (`ipv4/mup`, `ipv6/mup`, `draft-ietf-bess-mup-safi`), MUP route codecs, SRv6 locator checks, and RFC 7606 recognition.
+- `mup/yang` — Embedded compiled YANG schema for MUP configuration syntax.
 - `mvpn` — `bgp-nlri-mvpn` plugin (`ipv4/mvpn`, `ipv6/mvpn`, RFC 6514) multicast VPN NLRI codec and RFC 7606 recognition.
+- `mvpn/yang` — Embedded compiled YANG schema for MVPN configuration syntax.
 - `rtc` — `bgp-nlri-rtc` plugin (`ipv4/rtc`, RFC 4684) Route Target Constraint NLRI codec.
 - `srpolicy` — `bgp-nlri-srpolicy` plugin (`ipv4/sr-policy`, `ipv6/sr-policy`, RFC 9830) SR-Policy NLRI codec, splitter, and Tunnel Encapsulation (code 23) JSON decoder.
+- `srpolicy/yang` — Embedded compiled YANG schema for SR-Policy configuration syntax.
 - `vpls` — `bgp-nlri-vpls` plugin (`l2vpn/vpls`, RFC 4761, RFC 4762) VPLS NLRI codec.
+- `vpls/yang` — Embedded compiled YANG schema for VPLS configuration syntax.
 - `vpn` — `bgp-nlri-vpn` plugin (`ipv4/mpls-vpn`, `ipv6/mpls-vpn`, RFC 4364, RFC 4659) IPVPN NLRI codec.

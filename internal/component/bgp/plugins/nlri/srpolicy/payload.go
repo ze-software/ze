@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/internal/row"
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/srpolicy/yang"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-var routeSchema = row.Payload(yang.ZeSrPolicyConf)
+var routeSchema = nlriconfig.Payload(yang.ZeSrPolicyConf)
 
 const (
 	bindingSID       = "binding-sid"
@@ -82,7 +82,7 @@ func parsePayload(words []string) (*config.Tree, error) {
 				return nil, fmt.Errorf("unknown binding-sid %q, use mpls, srv6 or null", value)
 			}
 		}
-		if err := row.Set(tree, routeSchema, key, value); err != nil {
+		if err := nlriconfig.Set(tree, routeSchema, key, value); err != nil {
 			return nil, err
 		}
 	}

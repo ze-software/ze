@@ -47,6 +47,7 @@ The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE 
 - `grmarker` — Translates locally authorized RFC 4724 restart windows into OPEN capabilities.
 - `importobserve` — Opt-in pre-import route observation hooks.
 - `message` — BGP message parsing and buffer-first building for OPEN, UPDATE, KEEPALIVE, NOTIFICATION, and ROUTE-REFRESH.
+- `nlriconfig` — Configured BGP NLRI row codec (`bgp-nlri`), shared named-field YANG payload helpers (`Fields`, `Payload`, `Set`), and route row reader/formatter.
 - `plugin` — BGP subsystem registration (`register.go`), drain lifecycle, and coordinator attachment.
 - `policychain` — In-process BGP policy filter chain compiler, evaluator, and external `filter-update` bridge.
 - `policyview` — Lazy read-after-set route view over `WireUpdate` with atomic tentative overlay journal.

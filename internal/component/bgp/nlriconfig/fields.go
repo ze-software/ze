@@ -1,10 +1,7 @@
 // Design: docs/architecture/config/syntax.md -- named fields in compact NLRI rows.
-// Related: ../../flowspec/yang/ze-flowspec-conf.yang -- bracketed match terms.
+// Related: row.go -- compact BGP update row codec.
 
-// Package row reads the named fields shared by compact BGP family grammars.
-// Each plugin supplies its compiled grouping, so new leaves and restrictions
-// reach both directions without a separate list of accepted names.
-package row
+package nlriconfig
 
 import (
 	"fmt"

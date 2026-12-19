@@ -8,7 +8,6 @@ import (
 	"io"
 
 	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
-	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/internal/row"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/vpls/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -35,7 +34,7 @@ func init() {
 			SetLogger(slogutil.Logger(loggerName))
 		},
 	}
-	fields := row.Fields{Node: row.Payload(yang.ZeVplsConf)}
+	fields := nlriconfig.Fields{Node: nlriconfig.Payload(yang.ZeVplsConf)}
 	nlriconfig.Register(reg.Families, fields.Node.Name, fields.Parse, fields.Format)
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)

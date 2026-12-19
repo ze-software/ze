@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/internal/row"
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/mup/yang"
 	"github.com/ze-software/ze/internal/component/config"
 )
 
-var routeSchema = row.Payload(yang.ZeMupConf)
+var routeSchema = nlriconfig.Payload(yang.ZeMupConf)
 
 const (
 	tunnelID    = "teid"
@@ -44,10 +44,10 @@ func parsePayload(words []string) (*config.Tree, error) {
 		return nil, err
 	}
 	tree := config.NewTree()
-	if err := row.Set(tree, routeSchema, kwRouteType, words[0]); err != nil {
+	if err := nlriconfig.Set(tree, routeSchema, kwRouteType, words[0]); err != nil {
 		return nil, err
 	}
-	if err := row.Set(tree, routeSchema, destination, words[1]); err != nil {
+	if err := nlriconfig.Set(tree, routeSchema, destination, words[1]); err != nil {
 		return nil, err
 	}
 	for i := 2; i < len(words); i += 2 {
@@ -59,13 +59,13 @@ func parsePayload(words []string) (*config.Tree, error) {
 		if key == tunnelID {
 			id, bits, hasBits := strings.Cut(value, "/")
 			if hasBits {
-				if err := row.Set(tree, routeSchema, tunnelWidth, bits); err != nil {
+				if err := nlriconfig.Set(tree, routeSchema, tunnelWidth, bits); err != nil {
 					return nil, err
 				}
 			}
 			value = id
 		}
-		if err := row.Set(tree, routeSchema, key, value); err != nil {
+		if err := nlriconfig.Set(tree, routeSchema, key, value); err != nil {
 			return nil, err
 		}
 	}

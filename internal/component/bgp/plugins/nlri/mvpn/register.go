@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
-	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/internal/row"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/mvpn/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -60,7 +59,7 @@ func init() {
 			SetLogger(slogutil.Logger(loggerName))
 		},
 	}
-	fields := row.Fields{Node: row.Payload(yang.ZeMvpnConf), Leading: "route-type"}
+	fields := nlriconfig.Fields{Node: nlriconfig.Payload(yang.ZeMvpnConf), Leading: "route-type"}
 	nlriconfig.Register(reg.Families, fields.Node.Name, fields.Parse, fields.Format)
 	reg.CLIHandler = func(args []string) int {
 		var family *string
