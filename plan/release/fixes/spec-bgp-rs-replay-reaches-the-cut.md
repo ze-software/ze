@@ -70,7 +70,15 @@ a route server or a store that is not told cannot replay.
 | 7 | A reload that starts a process beside running sessions tells it of one peer and asks that peer for its routes before it tells it of the next | The route of a source that answers at once is missing |
 | 8 | A restarted store can miss what a peer sent before, and nobody asks that peer again. The peer's write path stayed busy for the second a request waits, or `update-delay` still held back the peer's own up | The routes that peer sent before the restart are missing until its next session |
 
-Their fixes, the subsystems they change and the tests of AC-10 to AC-14 are
+Two more defects, in which a process gets the UPDATEs of a session without its
+up, were found by `irr-policy-per-session` and read in the code. Neither was run.
+
+| # | Defect | What is left wrong |
+|---|--------|--------------------|
+| 9 | While `update-delay` holds back a session's up (`Peer.startEstablishedSession`), the session's UPDATEs already reach `bgp-rib`, which stores them (`RIBManager.admitReceivedPeer`). A session that drops before the hold releases leaves the hold (`updateDelayHold.peerDown`) and is announced down all the same (`Peer.sessionDown`). `bgp-rib` records a session at its up alone, so it ignores that down (`sourceSessionCurrentLocked`) | Without `bgp-gr`, the routes of a peer that is gone stay in the RIB. `bgp-rib` also keeps the ended connection as the current one, so it refuses the UPDATEs of the peer's next session until that session's up |
+| 10 | Under BFD strict mode the arm that establishes a session can run off the read goroutine (`releaseBFDHoldDown` to `handleKeepalive`, or `handleBFDEvent`). `FSM.change` publishes Established before that arm ends, and `Session.beginFrameAdmission` does not wait for it | An UPDATE read meanwhile is admitted before the session's source receipt, its up, or a refusal by `dropDepartedAS`, which can take 60 seconds. `bgp-rib` refuses an UPDATE with no receipt, so its routes are missing until the peer sends them again. After the receipt, a process gets routes of a session it was not told of |
+
+Their fixes, the subsystems they change and the tests of AC-10 to AC-16 are
 still to be designed. The design, its judge and Thomas's approval cover them
 together with AC-1 to AC-9.
 
@@ -416,6 +424,8 @@ No wire format, RPC message schema, JSON field, or BGP protocol encoding changes
 | AC-12 | A restarted process becomes ready while a session's own up is being delivered to recipients chosen before it subscribed (`session-up-before-its-subscriber`, 2026-12-18) | The process is told of that session exactly once | None: two ups for one session are as wrong as none |
 | AC-13 | A reload starts `bgp-rs` beside a running source and a running client, and the source answers its ROUTE-REFRESH before the client's up was delivered (`session-up-before-its-subscriber`, 2026-12-18) | The client gets the source's route. The same holds for a restart whose process declares other receives | None |
 | AC-14 | `bgp-adj-rib-in` is restarted while a source's write path stays busy for longer than the request waits, or while `update-delay` holds back the source's up (`announced-state-never-replayed`, 2026-12-18) | The source gets a ROUTE-REFRESH on the running session once its write path is free or its up was delivered. The store holds the source's routes after the answer, and a client that comes up then gets them | A source that stopped reading loses its session at the write deadline, and its next session brings the table |
+| AC-15 | A peer without Graceful Restart sends routes while `update-delay` holds back its up, and its session drops before the hold releases (`message-for-a-peer-never-announced`, 2026-12-19) | `bgp-rib` removes the peer's routes at that down, with and without `bgp-gr`, and stores the routes of the peer's next session from its first UPDATE | None: the peer is gone |
+| AC-16 | Under BFD strict mode a session is established off the read goroutine, and an UPDATE arrives before that is complete (`message-for-a-peer-never-announced`, 2026-12-19) | Each process gets the session's up first and the UPDATE after it, and `bgp-rib` holds the UPDATE's routes. When the session is refused, the UPDATE is dropped with it | The UPDATEs of a session whose up `update-delay` holds back: their End-of-RIB settles the hold |
 
 ## End-to-End User Stories
 
@@ -571,7 +581,7 @@ none
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-1..AC-14 has an implementation at file:line and a passing test |
+| Completeness | Every AC-1..AC-16 has an implementation at file:line and a passing test |
 | Feature completeness | Both user stories work end to end on both internal and forked transports |
 | Correctness | Zero routes are relayed before `ReadReplaySourceProgress` confirms every live captured source; per-source cut is enforced identically on live forwarding (`selectForwardTargets`, `fastPathOwedTarget`), replay pages, and `replayFlowSpecs`; departed sources are dropped from `pending` during wait; GR-retained and `msgID == 0` routes remain replayable |
 | Correctness | A loaded-store 2-minute timeout or unrecoverable read failure sends neither EOR nor `signalSessionReady`, resets only the captured `(DestinationOwner, DestinationSession)` via AutomaticStop Cease 6/4, and never resets a successor session or an unrelated peer; plugin shutdown sends no teardown |
@@ -625,6 +635,8 @@ none
 | `announced-state-never-replayed.md` | 2026-12-18 | a restarted process lacks a busy peer's routes, or those sent under `update-delay` |
 | `session-up-before-its-subscriber.md` | 2026-12-18 | `Peer.attachReplacedProcess` skips a session whose up is being delivered |
 | `session-up-before-its-subscriber.md` | 2026-12-18 | a reload tells and asks peer by peer (`applyHotSwappableSettingsTracked`) |
+| `message-for-a-peer-never-announced.md` | 2026-12-19 | `update-delay`: `bgp-rib` ignores the down of a session whose up was held back |
+| `message-for-a-peer-never-announced.md` | 2026-12-19 | BFD strict mode: an UPDATE is admitted before the session's up |
 
 ## Key Design Decisions
 
@@ -667,7 +679,7 @@ Add `// RFC 4271 Section 9.2: "All newly installed routes and all newly unfeasib
 - [ ] Integration Checklist marks every row Yes / No / N-A with reasons
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-14 all demonstrated
+- [ ] AC-1..AC-16 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests, the component groups and functional suites `./le repo changed scope print both` reaches; GitHub CI verifies the pushed commit

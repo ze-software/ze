@@ -42,7 +42,9 @@ container filter {
 ```
 
 That chain accepts ANY registered filter in either direction. So
-`export [ bgp-filter-irr:65001 ]` parses today. The work is entirely in the plugin.
+`export { filters [ bgp-filter-irr ]; final accept; }` parses today, and Ze refuses
+it because the filter declares import alone
+(`test/parse/filter-irr-export-refused.ci`). The work is entirely in the plugin.
 
 **Establish first what Ze does with that configuration NOW.** A chain entry the plugin
 ignores is worse than one it refuses: the operator reads a filter in their configuration
