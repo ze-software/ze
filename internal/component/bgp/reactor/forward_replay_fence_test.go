@@ -732,3 +732,44 @@ func TestRSFastPathHandsBackADestinationNotYetEstablished(t *testing.T) {
 	require.Equal(t, 1, dispatched, "an Established destination takes an UPDATE newer than its receipt from the fast path")
 	require.Empty(t, skipped, "nothing is handed back to the route server once the session is Established")
 }
+
+// TestHoldThatEndsDuringTheScanKeepsTheOrder raises and lowers a destination's
+// policy replay hold while the worker takes items out of its overflow.
+//
+// VALIDATES: takeOverflowReleased never releases a live item while it keeps an
+// earlier live one.
+// PREVENTS: a withdraw and the announce after it leaving in reverse order, so that
+// the peer loses the route.
+func TestHoldThatEndsDuringTheScanKeepsTheOrder(t *testing.T) {
+	_, _, dst, _, _ := newSyncOrderRail(t)
+	dst.testInitialSync().sendingInitialRoutes.Store(0)
+	require.False(t, dst.forwardOrderHold(false), "nothing but this test's hold may cover the items")
+	const items, scans = 64, 20000
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default: // keep changing the hold until the scans are done
+				dst.policyReplayHolds.Add(1)
+				dst.policyReplayHolds.Add(-1)
+			}
+		}
+	}()
+	defer func() { close(stop); <-stopped }()
+	split := 0
+	for range scans {
+		worker := &fwdWorker{}
+		for id := range uint64(items) {
+			worker.overflow = append(worker.overflow, fwdItem{peer: dst, sourceMessageID: id})
+		}
+		released := takeOverflowReleased(worker)
+		if len(released) > 0 && len(worker.overflow) > 0 {
+			split++
+			require.Less(t, released[len(released)-1].sourceMessageID, worker.overflow[0].sourceMessageID)
+		}
+	}
+	require.NotZero(t, split, "no scan met the end of a hold, so the order was never at risk")
+}

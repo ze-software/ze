@@ -161,7 +161,9 @@ The hold is therefore per item, not per queue. `takeOverflowReleased` takes the
 items the hold does not cover out of the worker's overflow and leaves the held
 ones in their order. A released item overtakes a held one on purpose: the
 initial update goes out first, and the live changes follow in the order they
-arrived. A sentinel queued behind a held item stays behind it, so `request peer
+arrived. The hold can end while the worker is taking items out. An item that can
+wait then still stays behind a held one that must be written before it, and the wake
+that follows the end of the hold releases both in order. A sentinel queued behind a held item stays behind it, so `request peer
 <sel> flush` still answers only once everything before it is written.
 
 A withdrawal on the announce rail joins the same queue. A route server's

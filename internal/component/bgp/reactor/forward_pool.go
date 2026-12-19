@@ -2090,7 +2090,9 @@ func (fp *fwdPool) drainOverflow(key fwdKey, w *fwdWorker) {
 // The hold is per item because the replay fence holds live changes and passes
 // the initial update. A released item overtakes a held one, and that is the
 // point: the initial update goes out first, and the live changes follow it in
-// the order they arrived. Within one kind, order is kept.
+// the order they arrived. Within one kind, order is kept, also when the hold ends
+// during the scan: every item that can wait stays behind a held one that MUST be
+// written before it. The wake that follows the end of the hold releases both.
 //
 // A sentinel (barrier done-callback, wake-up) carries a nil peer. Once an item
 // is held, every later sentinel is held too, so a flush barrier still answers
@@ -2114,8 +2116,14 @@ func takeOverflowReleased(w *fwdWorker) []fwdItem {
 	released = append(released, items[:first]...)
 	kept := items[:0]
 	keptParked := 0
+	keptInitial := false
 	for i := first; i < len(items); i++ {
-		if len(kept) > 0 && items[i].peer == nil || overflowItemHeld(&items[i]) {
+		keep := overflowItemHeld(&items[i])
+		if !keep && len(kept) > 0 {
+			keep = overflowItemFollows(&items[i], keptInitial)
+		}
+		if keep {
+			keptInitial = keptInitial || items[i].peer != nil && items[i].initialUpdate
 			if i < parkedEnd && (items[i].peer == nil || !items[i].initialUpdate) {
 				keptParked++
 			}
@@ -2141,9 +2149,30 @@ func firstOverflowHeld(items []fwdItem) int {
 	return -1
 }
 
-// overflowItemHeld reports whether the ordering hold covers one parked item. A
-// sentinel names no peer, so no hold covers it on its own account.
+// overflowItemFollows reports whether item MUST stay behind an earlier one that the
+// scan kept, whatever the hold reads now. The initial update passes live changes;
+// nothing passes a kept item of the initial update, and a sentinel passes nothing.
+func overflowItemFollows(item *fwdItem, keptInitial bool) bool {
+	if item.peer == nil {
+		return true
+	}
+	if !overflowItemCanWait(item) {
+		return false
+	}
+	return keptInitial || !item.initialUpdate
+}
+
+// overflowItemHeld reports whether the ordering hold covers one parked item now.
 func overflowItemHeld(item *fwdItem) bool {
+	if !overflowItemCanWait(item) {
+		return false
+	}
+	return item.peer.forwardOrderHold(item.initialUpdate)
+}
+
+// overflowItemCanWait reports whether a raised ordering hold covers one parked
+// item. A sentinel names no peer, so no hold covers it on its own account.
+func overflowItemCanWait(item *fwdItem) bool {
 	if item.peer == nil {
 		return false
 	}
@@ -2161,7 +2190,7 @@ func overflowItemHeld(item *fwdItem) bool {
 			return false
 		}
 	}
-	return item.peer.forwardOrderHold(item.initialUpdate)
+	return true
 }
 
 // wakeOverflow nudges the worker for key so it re-evaluates the ordering hold in
