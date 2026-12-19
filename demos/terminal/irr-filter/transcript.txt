@@ -18,10 +18,13 @@ ze# load file absolute merge topics/irr/1-server.conf
 ze# show | compare
 
 04  Choose the customer’s AS-SET
+This session names AS-TEST. Without a name, Ze takes the AS-SET of the peer's
+group, else the one PeeringDB registers for the customer's AS number.
 ze# load file absolute merge topics/irr/2-as-set.conf
 ze# show | compare
 
 05  Apply the import filter
+bgp-filter-irr gives each session the prefix list of its own AS-SET.
 ze# load file absolute merge topics/irr/3-import.conf
 ze# show | compare
 ze# commit now
@@ -77,3 +80,17 @@ $ ze cli -c 'update irr as-set AS-TEST | yaml | no-more'
 $ ze-demo run showcase-lab control customer reannounce
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
 $ ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'
+
+Review
+The customer route is back. Last, the filter itself names a set. The transit
+peer, also in AS 65001, states no AS-SET: bgp-filter-irr:AS-TEST names one in
+its import filters. The customer's own filter does not change.
+
+$ sshpass -e ssh ze-demo
+ze> configure
+ze# load file absolute merge topics/irr/5-named-set.conf
+ze# show | compare
+ze# commit now
+ze# exit
+ze> exit
+$ ze cli -c 'show bgp irr | limit peer transit | yaml | no-more'

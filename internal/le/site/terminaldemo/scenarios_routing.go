@@ -241,7 +241,35 @@ func checkTopicIRR() error {
 	if err := runShowcaseLab("control", []string{showcaseCustomerPeer, controlReannounce}, io.Discard); err != nil {
 		return err
 	}
-	return awaitTopicIRR(stageHealthy)
+	if err := awaitTopicIRR(stageHealthy); err != nil {
+		return err
+	}
+	// The standalone recording ends on a filter that names its own set.
+	if err := loadShowcaseSections("topics/irr/5-named-set.conf"); err != nil {
+		return err
+	}
+	return awaitPolicyTopic(requireIRRNamedSet)
+}
+
+// requireIRRNamedSet proves that transit, in the customer's AS and with no
+// as-set of its own, enforces the set its filter names, and that the customer
+// still enforces the set its session names.
+func requireIRRNamedSet() error {
+	named, err := showcaseCLI("show bgp irr | limit peer transit | yaml | no-more")
+	if err != nil {
+		return err
+	}
+	if err := requireAll(named, "bgp-filter-irr:AS-TEST", "selected-by: filter", "status: ok"); err != nil {
+		return err
+	}
+	customer, err := showcaseCLI("show bgp irr | limit peer customer | yaml | no-more")
+	if err != nil {
+		return err
+	}
+	if err := requireAll(customer, "AS-TEST", "selected-by: peer", "status: ok"); err != nil {
+		return err
+	}
+	return notContains(customer, "bgp-filter-irr:AS-TEST")
 }
 
 func awaitTopicIRR(stage string) error {
@@ -273,7 +301,7 @@ func requireIRRState(asSet string, accepted bool) error {
 	if err != nil {
 		return err
 	}
-	if err := requireAll(status, "127.0.0.1:4343", asSet, "status: ok"); err != nil {
+	if err := requireAll(status, "127.0.0.1:4343", asSet, "selected-by: peer", "status: ok"); err != nil {
 		return err
 	}
 	prefixes, err := showcaseCLI("show bgp irr | prefixes | limit peer customer | yaml | no-more")

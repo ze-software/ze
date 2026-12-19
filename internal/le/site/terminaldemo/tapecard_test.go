@@ -281,7 +281,8 @@ func TestIRRWalkthrough(t *testing.T) {
 			}
 		}
 	}
-	if phase != len(phases) || loads != 5 || pending {
+	// Five loads tell the story, and a sixth names a set in the filter itself.
+	if phase != len(phases) || loads != 6 || pending {
 		t.Fatalf("incomplete IRR lab: %d cards, %d loads, comparison pending %t", phase, loads, pending)
 	}
 }

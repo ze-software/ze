@@ -130,3 +130,29 @@ Wait+Screen /10\.0\.1\.0\/24/
 Compact Sleep 2500ms
 Chaptered Sleep 6s
 Chaptered Card irr-filter result
+Chaptered Type "sshpass -e ssh ze-demo"
+Chaptered Enter
+Chaptered Wait+Screen /ze> /
+Chaptered Type "configure"
+Chaptered Enter
+Chaptered Wait+Screen /ze#/
+Chaptered Type "load file absolute merge topics/irr/5-named-set.conf"
+Chaptered Enter
+Chaptered Wait+Screen /merged from \S*5-named-set\.conf/
+Chaptered Type "show | compare"
+Chaptered Enter
+Chaptered Wait+Screen /bgp-filter-irr:AS-TEST/
+Chaptered Sleep 5s
+Chaptered Type "commit now"
+Chaptered Enter
+Chaptered Wait+Screen /Session committed/
+Chaptered Type "exit"
+Chaptered Enter
+Chaptered Wait+Screen /operational\]/
+Chaptered Type "exit"
+Chaptered Enter
+Chaptered Wait+Screen /\$ /
+Chaptered Type "ze cli -c 'show bgp irr | limit peer transit | yaml | no-more'"
+Chaptered Enter
+Chaptered Wait+Screen /selected-by: filter/
+Chaptered Sleep 5s
