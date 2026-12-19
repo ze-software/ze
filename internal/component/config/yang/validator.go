@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/config/yang/model"
-
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -750,12 +750,16 @@ func (v *Validator) walkList(path string, list Cursor, entries map[string]any, e
 		if !entryOK {
 			continue
 		}
-		entryPath := tb.Reset().Str(path).Byte('[').Str(listKey).Byte(']').String()
+		writtenKey := listKey
+		if recorded, ok := configvalue.ListKeyRecord(entryMap[configvalue.ListKeyField]); ok {
+			writtenKey = recorded
+		}
+		entryPath := tb.Reset().Str(path).Byte('[').Str(writtenKey).Byte(']').String()
 		// Validate the list key value itself. walkTree recurses into the
 		// entry's children, but the key is only the map key, not a child, so
 		// without this a ze:validate on a list key leaf (e.g. redistribute
 		// `import` source) never runs.
-		v.validateListKey(entryPath, list, listKey, entryMap, errs)
+		v.validateListKey(entryPath, list, writtenKey, entryMap, errs)
 		v.walkTree(entryPath, list, entryMap, errs)
 	}
 	// Check list cardinality against YANG max-elements.

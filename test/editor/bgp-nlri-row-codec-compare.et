@@ -1,0 +1,69 @@
+# QUESTION: In the interactive config editor, does setting a partial named `nlri` row keep named-block form until its prefix is added, fold cleanly once complete, and keep repeated `ipv4/unicast` rows in compact grouped form under `show | compare`? A unit test cannot decide this because it drives interactive editor keystrokes, candidate rendering, and live diff view together.
+# Test: interactive editor displays partial named NLRI rows as blocks and keeps repeated families compact in show | compare
+# VALIDATES: cfg-1 (repeated row-codec keys stay compact in show | compare) and partial-edit named-block preservation in the config editor
+# PREVENTS: `show | compare` flipping repeated `ipv4/unicast` rows out of compact form when an update is edited, or dropping a partial named `nlri` edit
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn { local 65000; }
+	}
+	peer r2 {
+		connection {
+			local { ip 192.0.2.1; }
+			remote { ip 192.0.2.2; }
+		}
+		session {
+			asn { remote 65001; }
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+		update {
+			attribute {
+				origin igp;
+				next-hop 192.0.2.1;
+			}
+			nlri {
+				ipv4/unicast add 198.51.100.0/24;
+				ipv4/unicast add 203.0.113.0/24;
+			}
+		}
+	}
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=20s
+
+expect=errors:count=0
+expect=dirty:false
+
+# 1. Add a partial ipv6/unicast row (operation only): stays in named-block form.
+input=type:text=set bgp peer r2 update default nlri ipv6/unicast operation add
+input=enter
+expect=error:none
+expect=dirty:true
+
+input=type:text=show
+input=enter
+expect=viewport:contains=operation add
+
+# 2. Complete the ipv6/unicast row with its prefix: all rows fold cleanly, and show | compare keeps repeated ipv4/unicast rows compact.
+input=type:text=set bgp peer r2 update default nlri ipv6/unicast ipv6-prefix 2001:db8::/32
+input=enter
+expect=error:none
+
+input=type:text=show
+input=enter
+expect=viewport:contains=ipv4/unicast add 198.51.100.0/24
+expect=viewport:contains=ipv4/unicast add 203.0.113.0/24
+expect=viewport:contains=ipv6/unicast add 2001:db8::/32
+expect=viewport:not-contains=operation add
+
+input=type:text=show | compare
+input=enter
+expect=viewport:contains=ipv6/unicast add 2001:db8::/32
+expect=viewport:not-contains=operation add

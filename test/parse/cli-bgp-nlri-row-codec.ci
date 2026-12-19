@@ -1,0 +1,97 @@
+# QUESTION: Does the shipped `ze` CLI validate, show (unquoted and screen-folded), and format (block-form) structured BGP NLRI rows across compact and named-field input, while refusing invalid `eor` payloads and the removed `content` leaf? A unit test cannot decide this because it exercises the shipped `ze` binary's full compiled YANG schema, plugin row-codec registration, and CLI subcommand dispatch end-to-end.
+# Test: ze config validate/show/fmt handle structured BGP NLRI row-codec syntax and reject invalid rows
+# VALIDATES: commit 34a0d0d3b2 and follow-up review fixes (unquoted compact NLRI display, screen vs file folding, repeated-family rows, and payload-by-operation validation)
+# PREVENTS: shipped CLI quoting NLRI announcements, collapsing file-form `nlri` blocks on `fmt`, accepting `eor` with prefixes, or accepting the removed `content` leaf
+
+tmpfs=valid.conf:terminator=EOF_VALID
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn { local 65000; }
+	}
+	peer r2 {
+		connection {
+			local { ip 192.0.2.1; }
+			remote { ip 192.0.2.2; }
+		}
+		session {
+			asn { remote 65001; }
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+		update {
+			attribute {
+				origin igp;
+				next-hop 192.0.2.1;
+			}
+			nlri ipv4/unicast add 198.51.100.0/24;
+		}
+		update {
+			attribute {
+				origin igp;
+				next-hop 192.0.2.1;
+			}
+			nlri {
+				ipv4/unicast add 203.0.113.0/24;
+				ipv4/unicast del 203.0.113.128/25;
+				ipv4/unicast eor;
+			}
+		}
+	}
+}
+EOF_VALID
+
+tmpfs=bad-eor.conf:terminator=EOF_BAD_EOR
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn { local 65000; }
+	}
+	update {
+		nlri ipv4/unicast {
+			operation eor;
+			ipv4-prefix [ 198.51.100.0/24 ];
+		}
+	}
+}
+EOF_BAD_EOR
+
+tmpfs=bad-content.conf:terminator=EOF_BAD_CONTENT
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn { local 65000; }
+	}
+	update {
+		nlri ipv4/unicast {
+			content "add 198.51.100.0/24";
+		}
+	}
+}
+EOF_BAD_CONTENT
+
+cmd=foreground:seq=1:exec=ze config validate valid.conf
+expect=exit:code=0
+
+cmd=foreground:seq=2:exec=ze config show valid.conf
+expect=exit:code=0
+expect=stdout:contains=nlri ipv4/unicast add 198.51.100.0/24
+expect=stdout:contains=ipv4/unicast add 203.0.113.0/24
+expect=stdout:contains=ipv4/unicast del 203.0.113.128/25
+expect=stdout:contains=ipv4/unicast eor
+reject=stdout:contains="add 198.51.100.0/24"
+
+cmd=foreground:seq=3:exec=ze config fmt valid.conf
+expect=exit:code=0
+expect=stdout:pattern=(?s)nlri \{\n\t+ipv4/unicast add 198\.51\.100\.0/24\n\t+\}
+reject=stdout:contains=nlri ipv4/unicast add 198.51.100.0/24
+
+cmd=foreground:seq=4:exec=ze config validate bad-eor.conf
+expect=exit:code=1
+expect=stdout:contains=eor takes no payload
+
+cmd=foreground:seq=5:exec=ze config validate bad-content.conf
+expect=exit:code=1
+expect=stdout:contains=content

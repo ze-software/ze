@@ -651,7 +651,8 @@ func (v *ConfigValidator) validateWithYANG(active activeConfig, content string) 
 		v.checkDuplicateRemoteIPs(bgp, active.keys, lines, &errs)
 
 		// Validate BGP-level fields — YANG schema defines which are mandatory.
-		bgpMap := bgp.ToMap()
+		// ToPluginMap carries !list-key written keys for repeated ze:ordered entries.
+		bgpMap := bgp.ToPluginMap()
 		// Remove peer and group sub-maps to avoid re-validating (already done above).
 		delete(bgpMap, keyPeer)
 		delete(bgpMap, keyGroup)
@@ -726,9 +727,10 @@ func (v *ConfigValidator) validatePeer(peer peerRef, groupTree, bgpTree *config.
 	}
 
 	// Validate resolved peer data using recursive YANG tree walk.
-	// ToMap() produces string leaf values; ValidateTree converts them via YANG types.
+	// ToPluginMap() preserves string leaf values and !list-key written keys for
+	// repeated ze:ordered entries (such as multiple ipv4/unicast NLRI rows).
 	// Mandatory-missing -> warning (don't block editing). Value errors -> error.
-	peerMap := resolved.ToMap()
+	peerMap := resolved.ToPluginMap()
 	yangErrs := v.yangValidator.ValidateTree(peerYANGPath, peerMap)
 	for i := range yangErrs {
 		severity := severityError
