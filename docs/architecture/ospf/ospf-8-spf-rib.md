@@ -113,6 +113,19 @@
   immutable across later runs and configuration changes.
   <!-- source: internal/plugins/ospf/spf/computer.go -- Run, SetRoot, SetAreas, SetAreaConfigs -->
   <!-- source: internal/plugins/ospf/spf/transitarea.go -- SetVirtualLinks -->
+- **SPF does not run on an engine that is configured and not started.** A run applies
+  label entries at once, and an OSPFv3 engine has the pops of its own Prefix-SIDs to
+  apply even with an empty LSDB. At `OnConfigure` the plugin that writes them can still
+  be starting, so an entry applied then is logged as refused. `Computer.Hold` therefore
+  makes every trigger wait, whether it comes from the configuration or from an LSDB
+  change such as a redistributed route. `Release` arms one run for all of them, after
+  `spf-delay-ms`. The two engine sets hold SPF until they start. `openInterfaces` and
+  `reconcile` release it: a plugin that started without OSPF configuration goes live
+  through a reload. `reconcile` sets the new configuration first, so the run waits the
+  delay of that configuration. An engine that such a reload creates is never held.
+  <!-- source: internal/plugins/ospf/spf/computer.go -- Hold, Release, TriggerArea -->
+  <!-- source: internal/plugins/ospf/spf_wiring.go -- holdSPF, releaseSPF -->
+  <!-- test: internal/plugins/ospf/spf_hold_test.go TestOSPFv3ProgramsNoLabelBeforeStart, TestOSPFv2RunsSPFOnlyOnceStarted -->
 - **BGP-LS is notified after every published SPF result.** The post-run hook
   retains Segment Routing installation first, then queues native BGP-LS
   publication. Reachability changes therefore propagate even when the IP

@@ -204,9 +204,13 @@ func (m *instanceManager) ensureSet(ids []uint8) (created []uint8, started bool)
 }
 
 // setConfig reconciles the engine set to cfg and pushes each engine its per-instance view.
+// Before start it also holds SPF, which start or reconcile releases (holdSPF).
 func (m *instanceManager) setConfig(cfg ospfConfig) {
-	m.ensureSet(cfg.instanceIDSet())
+	_, started := m.ensureSet(cfg.instanceIDSet())
 	for id, eng := range m.snapshot() {
+		if !started {
+			eng.holdSPF()
+		}
 		eng.setConfig(cfg.forInstance(id))
 	}
 }

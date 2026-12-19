@@ -715,6 +715,7 @@ func (e *engine) openInterfaces() error {
 	if err := e.initializeState(); err != nil {
 		return err
 	}
+	e.releaseSPF()
 	e.mu.Lock()
 	enrolled := e.cfg.enrolledInterfaces()
 	activeCount := len(e.cfg.activeInterfaces())
@@ -899,6 +900,10 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 	maps.Copy(current, e.running)
 	e.mu.Unlock()
 	e.setConfig(newCfg)
+	// The base engine of a plugin that started without OSPF configuration opens its
+	// interfaces here, not in openInterfaces. The release comes after setConfig, because the
+	// run it arms takes the SPF delay that is set at that moment.
+	e.releaseSPF()
 
 	desired := make(map[string]interfaceConfig, len(desiredList))
 	for _, ic := range desiredList {

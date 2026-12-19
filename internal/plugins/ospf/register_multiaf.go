@@ -100,11 +100,15 @@ func (m *v6EngineSet) getOrCreateLocked(af addressFamily) *engine {
 
 // configure stages each configured AF's config into its engine (plugin OnConfigure). It
 // creates engines as needed and records multi-AF awareness, but opens no interfaces.
+// Before start it also holds SPF, which start or apply releases (holdSPF).
 func (m *v6EngineSet) configure(families []v6AFConfig, multiAF bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range families {
 		e := m.getOrCreateLocked(families[i].af)
+		if !m.started {
+			e.holdSPF()
+		}
 		e.setMultiAF(multiAF)
 		e.setConfig(families[i].cfg)
 	}

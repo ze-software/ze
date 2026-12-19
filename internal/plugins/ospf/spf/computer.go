@@ -74,6 +74,7 @@ type Computer struct {
 	timer            timerHandle
 	pending          bool
 	dirty            map[types.AreaID]struct{}
+	held             bool // from Hold to Release, a trigger marks its area and arms nothing
 	stopped          bool
 	runWG            sync.WaitGroup
 	afterFunc        func(time.Duration, func()) timerHandle
@@ -395,7 +396,8 @@ func (c *Computer) SetTimers(delay, hold, maxHold time.Duration) {
 func (c *Computer) Trigger() { c.TriggerArea(types.BackboneArea) }
 
 // TriggerArea marks an area dirty and arms the exponential back-off timer. A
-// burst of LSDB changes coalesces into one Run.
+// burst of LSDB changes coalesces into one Run. Between Hold and Release it only
+// marks the area.
 func (c *Computer) TriggerArea(area types.AreaID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -403,6 +405,43 @@ func (c *Computer) TriggerArea(area types.AreaID) {
 		return
 	}
 	c.dirty[area] = struct{}{}
+	if c.held {
+		return
+	}
+	c.armLocked()
+}
+
+// Hold makes every later trigger wait for Release. The caller MUST call Release
+// once what a run programs can be applied. A run that is already armed, and a
+// direct call of Run, are not held. Safe for concurrent use, and to repeat.
+func (c *Computer) Hold() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.held = true
+}
+
+// Release ends Hold and arms one run for all the triggers that waited, after the
+// initial delay. It does nothing on a Computer that is not held. Safe for
+// concurrent use.
+func (c *Computer) Release() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.held {
+		return
+	}
+	c.held = false
+	if c.stopped {
+		return
+	}
+	if len(c.dirty) == 0 {
+		return
+	}
+	c.armLocked()
+}
+
+// armLocked moves the back-off on and arms the timer, unless a run is armed
+// already. The caller holds c.mu and has checked that c is not stopped.
+func (c *Computer) armLocked() {
 	now := c.now()
 	c.bumpDelayLocked(now)
 	if c.pending {

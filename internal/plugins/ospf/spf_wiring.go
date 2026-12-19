@@ -144,6 +144,27 @@ func (e *engine) configureSPF(cfg ospfConfig) {
 	e.spf.Trigger()
 }
 
+// holdSPF keeps SPF from running on an engine that is configured and not started.
+// Every run programs forwarding entries, and the plugin that writes them can still
+// be starting then. instanceManager.setConfig and v6EngineSet.configure call it, and
+// releaseSPF ends it. Safe to repeat.
+func (e *engine) holdSPF() {
+	if e.spf == nil {
+		return
+	}
+	e.spf.Hold()
+}
+
+// releaseSPF lets SPF run, and arms the run that the configuration and the LSDB
+// asked for while it was held. openInterfaces and reconcile MUST call it, because
+// each can be the step that starts an engine. It does nothing when SPF is not held.
+func (e *engine) releaseSPF() {
+	if e.spf == nil {
+		return
+	}
+	e.spf.Release()
+}
+
 func (e *engine) triggerSPF(area types.AreaID) {
 	if e.spf == nil {
 		return
