@@ -371,7 +371,7 @@ func serializeContainerInline(b *textbuf.Buffer, child *Tree, name string, node 
 		b.Str("inactive: ")
 	}
 	b.Str(name)
-	writeInlineContainerChild(b, child, node)
+	writeInlineContainerChild(b, child, node, prefix)
 	writeCommentAfter(b, comments.Trailing)
 	b.Str("\n")
 }
@@ -381,7 +381,7 @@ func serializeContainerInline(b *textbuf.Buffer, child *Tree, name string, node 
 // list entry, " name key value" for the one row of a grouped list. Caller
 // holds child.mu.RLock. The child is always one the schema declares:
 // Form.canInlineContainer refuses a container whose one statement is not.
-func writeInlineContainerChild(b *textbuf.Buffer, child *Tree, node *ContainerNode) {
+func writeInlineContainerChild(b *textbuf.Buffer, child *Tree, node *ContainerNode, prefix string) {
 	// Find the single printed child in schema order and write it inline. A
 	// ze:ephemeral child may hold data beside it, and it is never written: it
 	// is not the statement canInlineContainer counted (printedChildrenLocked).
@@ -391,7 +391,7 @@ func writeInlineContainerChild(b *textbuf.Buffer, child *Tree, node *ContainerNo
 			continue
 		}
 		if list, ok := childNode.(*ListNode); ok {
-			if writeInlineListEntryKey(b, child, childName, list) {
+			if writeInlineListEntryKey(b, child, childName, list, prefix) {
 				return
 			}
 			continue
@@ -406,7 +406,7 @@ func writeInlineContainerChild(b *textbuf.Buffer, child *Tree, node *ContainerNo
 // in tree, followed by its values when the list prints that entry as a
 // positional row (ListPrintsOneRow), and reports whether it held one. Caller
 // holds tree.mu.RLock and selected the form with FormScreen.canInlineContainer.
-func writeInlineListEntryKey(b *textbuf.Buffer, tree *Tree, name string, node *ListNode) bool {
+func writeInlineListEntryKey(b *textbuf.Buffer, tree *Tree, name string, node *ListNode, prefix string) bool {
 	entries := tree.lists[name]
 	for key, entry := range entries {
 		if entry == nil {
@@ -415,10 +415,13 @@ func writeInlineListEntryKey(b *textbuf.Buffer, tree *Tree, name string, node *L
 		written := tree.listEntryKeyLocked(name, key)
 		b.Str(" ")
 		b.Str(name)
-		if listPrintsOneRowForTree(tree, name, entries, node) {
-			b.Str(" ")
-			writePositionalRow(b, entry, written, node)
-			return true
+		if len(entries) == 1 && !node.HasMultiLeafKey() {
+			if rows, ok := listCompactRowsForTree(tree, name, entries, node); ok {
+				words, precomputed := rows[key]
+				b.Str(" ")
+				writePositionalRow(b, entry, written, node, prefix, words, precomputed)
+				return true
+			}
 		}
 		writeListKey(b, node, written)
 		return true
@@ -753,13 +756,14 @@ func (f Form) serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Nod
 			break
 		}
 		if entries := tree.lists[name]; entries != nil {
+			rows, multi := listCompactRowsForTree(tree, name, entries, n)
 			switch {
-			case f.folds() && listPrintsOneRowForTree(tree, name, entries, n):
+			case f.folds() && multi && len(entries) == 1 && !n.HasMultiLeafKey():
 				// On a screen, the one row on the list's own line: name key val1 val2
-				serializeListOneRow(b, tree, name, n, prefix)
-			case listUsesMultiBlockForTree(tree, name, entries, n):
+				serializeListOneRow(b, tree, name, n, prefix, rows)
+			case multi:
 				// Multi-entry block: name { key1 val1; key2; ... }
-				serializeListMultiBlock(b, tree, name, n, indent)
+				serializeListMultiBlock(b, tree, name, n, indent, rows)
 			default:
 				// Individual blocks: name key { ... }
 				f.serializeListBlocks(b, tree, name, n, indent, "")
@@ -887,11 +891,37 @@ func ListPrintsOneRow(entries map[string]*Tree, node *ListNode) bool {
 	return ListUsesMultiBlock(entries, node)
 }
 
+// ListUsesMultiBlockForTree reports whether list name in tree prints in
+// positional form (ListUsesMultiBlock), resolving generated storage keys of
+// repeated entries to their written keys (Tree.ListEntryKey). Callers MUST
+// use this instead of ListUsesMultiBlock when entries may hold repeated keys.
+func ListUsesMultiBlockForTree(tree *Tree, name string, node *ListNode) bool {
+	if tree == nil {
+		return ListUsesMultiBlock(nil, node)
+	}
+	tree.mu.RLock()
+	defer tree.mu.RUnlock()
+	return listUsesMultiBlockForTree(tree, name, tree.lists[name], node)
+}
+
 // listUsesMultiBlockForTree is ListUsesMultiBlock when the caller holds tree's
 // read lock and can check written keys recorded in tree.listWritten as well as
 // storage keys.
 func listUsesMultiBlockForTree(tree *Tree, name string, entries map[string]*Tree, node *ListNode) bool {
 	return usesMultiBlockForm(node) && entriesArePositionalForTree(tree, name, entries, node)
+}
+
+// listCompactRowsForTree checks listUsesMultiBlockForTree and, for a list with
+// a row codec, captures each entry's verified compact words keyed by storage
+// key so printing does not run compactRow a second time. Caller holds
+// tree.mu.RLock.
+func listCompactRowsForTree(tree *Tree, name string, entries map[string]*Tree, node *ListNode) (map[string][]string, bool) {
+	if !usesMultiBlockForm(node) {
+		return nil, false
+	}
+	return collectPositionalRows(entries, node, func(key string) string {
+		return tree.listEntryKeyLocked(name, key)
+	}, true)
 }
 
 // listPrintsOneRowForTree is ListPrintsOneRow when the caller holds tree's read
@@ -933,34 +963,47 @@ func entriesArePositionalForTree(tree *Tree, name string, entries map[string]*Tr
 }
 
 func entriesArePositionalWithKeys(entries map[string]*Tree, n *ListNode, writtenKey func(string) string) bool {
+	_, ok := collectPositionalRows(entries, n, writtenKey, false)
+	return ok
+}
+
+func collectPositionalRows(entries map[string]*Tree, n *ListNode, writtenKey func(string) string, capture bool) (map[string][]string, bool) {
+	var rows map[string][]string
+	if capture && n.RowCodec != "" {
+		rows = make(map[string][]string, len(entries))
+	}
 	for key, entry := range entries {
 		if listKeyImplicit(n, key) {
-			return false
+			return nil, false
 		}
 		if n.Get(key) != nil {
-			return false
+			return nil, false
 		}
 		written := key
 		if writtenKey != nil {
 			written = writtenKey(key)
 			if listKeyImplicit(n, written) {
-				return false
+				return nil, false
 			}
 			if n.Get(written) != nil {
-				return false
+				return nil, false
 			}
 		}
 		if n.RowCodec != "" {
-			if _, ok := n.compactRow(written, entry); !ok {
-				return false
+			words, ok := n.compactRow(written, entry)
+			if !ok {
+				return nil, false
+			}
+			if rows != nil {
+				rows[key] = words
 			}
 			continue
 		}
 		if !entryIsPositional(entry, n) {
-			return false
+			return nil, false
 		}
 	}
-	return true
+	return rows, true
 }
 
 // entryIsPositional reports whether one entry can be serialized as a positional
@@ -1024,7 +1067,7 @@ func entryIsPositional(entry *Tree, n *ListNode) bool {
 // The parser gives every comment of this statement to its last entry
 // (parseListInlineBlock), so the printer writes the comments of all entries
 // around the whole statement: above `name {` and after its `}`.
-func serializeListMultiBlock(b *textbuf.Buffer, tree *Tree, name string, node *ListNode, indent int) {
+func serializeListMultiBlock(b *textbuf.Buffer, tree *Tree, name string, node *ListNode, indent int, rows map[string][]string) {
 	entries := tree.lists[name]
 	prefix := strings.Repeat("\t", indent)
 	innerPrefix := strings.Repeat("\t", indent+1)
@@ -1049,7 +1092,8 @@ func serializeListMultiBlock(b *textbuf.Buffer, tree *Tree, name string, node *L
 		if entry == nil {
 			continue
 		}
-		WritePositionalListEntry(b, entry, tree.listEntryKeyLocked(name, key), node, innerPrefix)
+		words, precomputed := rows[key]
+		writePositionalListEntry(b, entry, tree.listEntryKeyLocked(name, key), node, innerPrefix, words, precomputed)
 	}
 
 	b.Str(prefix)
@@ -1061,12 +1105,13 @@ func serializeListMultiBlock(b *textbuf.Buffer, tree *Tree, name string, node *L
 // serializeListOneRow writes the one entry of a list ListPrintsOneRow accepted
 // as its row on the list's own line (WriteOneRowListEntry). Caller holds
 // tree.mu.RLock.
-func serializeListOneRow(b *textbuf.Buffer, tree *Tree, name string, node *ListNode, prefix string) {
+func serializeListOneRow(b *textbuf.Buffer, tree *Tree, name string, node *ListNode, prefix string, rows map[string][]string) {
 	for key, entry := range tree.lists[name] {
 		if entry == nil {
 			continue
 		}
-		WriteOneRowListEntry(b, entry, name, tree.listEntryKeyLocked(name, key), node, prefix)
+		words, precomputed := rows[key]
+		writeOneRowListEntry(b, entry, name, tree.listEntryKeyLocked(name, key), node, prefix, words, precomputed)
 	}
 }
 
@@ -1144,12 +1189,16 @@ func (f Form) writeListEntry(b *textbuf.Buffer, entry *Tree, name, key string, n
 }
 
 // WritePositionalListEntry writes one row inside a multi-entry list block.
-// The caller MUST select the form with ListUsesMultiBlock over the whole list
-// and pass the key as written (Tree.ListEntryKey) and a prefix consisting only
-// of indentation tabs.
+// The caller MUST select the form with ListUsesMultiBlock or
+// ListUsesMultiBlockForTree over the whole list and pass the key as written
+// (Tree.ListEntryKey) and a prefix consisting only of indentation tabs.
 func WritePositionalListEntry(b *textbuf.Buffer, entry *Tree, key string, node *ListNode, prefix string) {
+	writePositionalListEntry(b, entry, key, node, prefix, nil, false)
+}
+
+func writePositionalListEntry(b *textbuf.Buffer, entry *Tree, key string, node *ListNode, prefix string, words []string, precomputed bool) {
 	b.Str(prefix)
-	writePositionalRow(b, entry, key, node)
+	writePositionalRow(b, entry, key, node, prefix, words, precomputed)
 	b.Str("\n")
 }
 
@@ -1161,12 +1210,16 @@ func WritePositionalListEntry(b *textbuf.Buffer, entry *Tree, key string, node *
 // written (Tree.ListEntryKey) and a prefix consisting only of indentation
 // tabs.
 func WriteOneRowListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *ListNode, prefix string) {
+	writeOneRowListEntry(b, entry, name, key, node, prefix, nil, false)
+}
+
+func writeOneRowListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *ListNode, prefix string, words []string, precomputed bool) {
 	comments := entry.commentsOfBlock().Statement
 	writeCommentsAbove(b, prefix, comments)
 	b.Str(prefix)
 	b.Str(name)
 	b.Str(" ")
-	writePositionalRow(b, entry, key, node)
+	writePositionalRow(b, entry, key, node, prefix, words, precomputed)
 	writeCommentAfter(b, comments.Trailing)
 	b.Str("\n")
 }
@@ -1175,11 +1228,12 @@ func WriteOneRowListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node
 // end: the key as written, then each value in the list's child order, each
 // quoted where the tokenizer would split it. Write-only ze:ephemeral leaves
 // are skipped, and boolean leaves use normalizeBool matching serializeNode.
+// prefix carries the current line's tab indentation for a codec fallback block.
 // The caller MUST NOT hold entry.mu: Get takes it.
-func writePositionalRow(b *textbuf.Buffer, entry *Tree, key string, node *ListNode) {
+func writePositionalRow(b *textbuf.Buffer, entry *Tree, key string, node *ListNode, prefix string, words []string, precomputed bool) {
 	b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, key)))
 	if node.RowCodec != "" {
-		writeCodecRow(b, entry, key, node)
+		writeCodecRow(b, entry, key, node, prefix, words, precomputed)
 		return
 	}
 	for _, childName := range node.Children() {

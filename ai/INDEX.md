@@ -771,6 +771,7 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | test health, testing dashboard, proof density, assert-nothing, tests that cannot fail, tag-orphan, test KPI, is our testing correct | `docs/features/test-health.md`, `docs/architecture/testing/test-health.md` (architecture), `test/health/README.md`, `internal/le/test/health.Answer`, `internal/le/test/sensitivity.Answer`, `ai/rules/testing.md` (Test Sensitivity Ratchets) |
 | find bugs, hunt bugs, bug classes, latent bugs, recurring traps, taxonomy sweep, silent fall-through, unwired feature | `ai/skills/ze-hunt.md`, `plan/learned/RECURRING-PATTERNS.md` |
 | routing-table, routing-rule, show routing-rule, standalone fwmark ip rule, named-table static local route, RTN_LOCAL, doctor-routing-rule-delete-failed | `docs/architecture/static-routes.md`, `docs/architecture/policyroute/policy-routing.md`, `docs/guide/policy-routing.md`, `internal/plugins/routingtable/`, `internal/plugins/static/`, `test/static/routing-table-local-and-rule.ci` |
+| ze:row-codec, nlriconfig, compact NLRI row, BGP update nlri YANG payload, family payload augment | `docs/architecture/config/syntax.md` ("NLRI Grammar", "Payload dispatch"), `docs/architecture/config/yang-config-design.md`, `internal/component/config/row_codec.go`, `internal/component/bgp/nlriconfig/`, `internal/component/bgp/plugins/nlri/README.md` |
 
 All document paths above are repository-relative.
 

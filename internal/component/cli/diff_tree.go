@@ -607,12 +607,12 @@ func diffListEntries(lines *[]diffLine, orig, mod *config.Tree, name string, nod
 	// at the outer indent outside the grouped block rather than nested inside it.
 	grouped, removedGrouped := false, false
 	if list, ok := node.(*config.ListNode); ok {
-		entries := modEntries
-		if len(entries) == 0 {
-			entries = origEntries
+		groupedTree := mod
+		if len(modEntries) == 0 {
+			groupedTree = orig
 		}
-		grouped = config.ListUsesMultiBlock(entries, list)
-		removedGrouped = grouped && config.ListUsesMultiBlock(origEntries, list)
+		grouped = config.ListUsesMultiBlockForTree(groupedTree, name, list)
+		removedGrouped = grouped && config.ListUsesMultiBlockForTree(orig, name, list)
 	}
 	baseIndent := indent
 	prefix := strings.Repeat("\t", indent)

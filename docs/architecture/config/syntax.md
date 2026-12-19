@@ -430,7 +430,8 @@ same lines. The blame view writes every container as a block, so it prints
 `interface ppp0 2` inside `next`'s block. With `show` columns on, or in
 `show | blame`, a group of two or more entries still prints one statement per
 entry (`name key {` with its block, or the key line alone), as it did before
-this rule. A
+this rule, except a list with `ze:row-codec` whose entries fold into a grouped
+block of compact rows in both views. A
 comment read inside the group's braces belongs to the entry, so the line
 prints it above. In the change view, the group keeps its full block: deleting
 the second of two interfaces shows the removed `eth0 3` row inside the
@@ -670,12 +671,13 @@ keeps both, as the parser does in one block. A flex container
 Its named blocks (`vpls site5 { }`) are always entries. A nameless block
 (`vpls { }`) merges into one container, the later statement winning, unless
 the container is a sequence: then each nameless block is an entry of its own,
-stored under the anonymous key `default`. Only the ExaBGP migration schema
-declares a list or a flex container a sequence today.
+stored under the anonymous key `default`. Both `list nlri` in `ze-bgp-conf.yang`
+and the ExaBGP migration schema declare sequence lists with `ze:ordered`.
 <!-- source: internal/component/config/parser_list.go -- allowsDuplicateParsedListEntries -->
 <!-- source: internal/component/config/parser_freeform.go -- (*Parser).parseFlex -->
 <!-- source: internal/component/config/tree.go -- keepsRepeatedEntries, (*Tree).mergeFrom -->
 <!-- source: internal/component/config/yang_schema.go -- getOrderedExtension -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- list nlri -->
 <!-- source: internal/exabgp/migration/yang/exabgp.yang -- flow route, l2vpn vpls -->
 
 Every printer of the hierarchical form writes the key as written: the file
@@ -2377,7 +2379,7 @@ Each qualifier can occur once. Repeating the family creates a separate row.
 
 | Family Category | Bracket List? | Example |
 |----------------|---------------|---------|
-| Prefix (unicast, multicast, mpls, mpls-vpn) | Yes | `ipv4/unicast add [ 10.0.0.0/24 10.0.1.0/24 ];` |
+| Prefix (unicast, multicast, mpls-label, mpls-vpn) | Yes | `ipv4/unicast add [ 10.0.0.0/24 10.0.1.0/24 ];` |
 | FlowSpec (flow, flow-vpn) | No -- one per line | `ipv4/flow add source-ipv4 10.0.0.2/32;` |
 | VPLS | No -- one per line | `l2vpn/vpls rd X add ve-id 5 ve-block-offset 1 ...;` |
 | EVPN | No -- one per line | `l2vpn/evpn add <route-type-specific>;` |
@@ -2386,6 +2388,13 @@ FlowSpec, VPLS, EVPN, MVPN, MUP and SR Policy plugins each augment the
 `payload` choice with their own container at global, group and peer scopes.
 The plugin registers how to read and print those fields. The route loader
 supplies the encoder with the arguments built from that container.
+<!-- source: internal/component/bgp/nlriconfig/fields.go -- Fields, Payload, Set -->
+<!-- source: internal/component/bgp/plugins/nlri/evpn/yang/ze-evpn-conf.yang -- grouping route -->
+<!-- source: internal/component/bgp/plugins/nlri/flowspec/yang/ze-flowspec-conf.yang -- grouping route -->
+<!-- source: internal/component/bgp/plugins/nlri/mup/yang/ze-mup-conf.yang -- grouping route -->
+<!-- source: internal/component/bgp/plugins/nlri/mvpn/yang/ze-mvpn-conf.yang -- grouping route -->
+<!-- source: internal/component/bgp/plugins/nlri/srpolicy/yang/ze-sr-policy-conf.yang -- grouping route -->
+<!-- source: internal/component/bgp/plugins/nlri/vpls/yang/ze-vpls-conf.yang -- grouping route -->
 
 ### NLRI Examples
 
@@ -2814,6 +2823,8 @@ Ze defines custom extensions in `ze-extensions.yang` that control config parsing
 | `ze:display-key` | -- | leaf | Display label for keyless list entries in web UI |
 | `ze:hidden` | value | leaf | Hidden from config display and web editor |
 | `ze:allow-unknown-fields` | -- | container | Container accepts arbitrary key-value pairs |
+| `ze:ordered` | -- | list, flex container | Sequence list or flex container that preserves duplicate keys in operator-written order |
+| `ze:row-codec` | codec | list | Registered compact-row parser and formatter mapping words after the list key to named YANG children (for example `bgp-nlri`) |
 | `ze:route-attributes` | -- | inline-list | Node accepts standard BGP route attributes |
 | `ze:os` | goos | any node | Restricts node to a specific OS (any GOOS value); excluded from schema on other platforms, where the parser refuses its name as a node of that OS, not as an unknown field |
 

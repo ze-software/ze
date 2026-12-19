@@ -1142,7 +1142,7 @@ func (b *schemaBuilder) yangToList(cursor yang.Cursor, path string) *ListNode {
 	// Registration is checked when an operator supplies an inline row.
 	for _, ext := range entry.Extensions {
 		if ext.Name == (model.QualifiedName{Module: "ze-extensions", Local: "row-codec"}) {
-			if ext.Argument == "" {
+			if strings.TrimSpace(ext.Argument) == "" {
 				b.recordSchemaBuildError(entry, fmt.Errorf("at %s: ze:row-codec requires a codec name", path))
 			}
 			if len(strings.Fields(key)) != 1 {
@@ -1151,7 +1151,9 @@ func (b *schemaBuilder) yangToList(cursor yang.Cursor, path string) *ListNode {
 			if l.RowCodec != "" {
 				b.recordSchemaBuildError(entry, fmt.Errorf("at %s: multiple ze:row-codec declarations", path))
 			}
-			l.RowCodec = ext.Argument
+			if strings.TrimSpace(ext.Argument) != "" {
+				l.RowCodec = ext.Argument
+			}
 		}
 		if ext.Name.Local == "required" {
 			if ext.Argument == "" {

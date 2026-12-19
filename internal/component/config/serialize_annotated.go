@@ -423,8 +423,14 @@ func (f Form) serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 	// (`name {\n\tkey val\n}`) matching FormFile.Serialize. FormScreen keeps
 	// its one-row shortcut for a single entry. Multiple codec rows keep the
 	// group so every entry can use the same compact syntax as the plain view.
-	group := !f.folds() || (node.RowCodec != "" && len(entries) > 1)
-	if group && keyword == "" && listUsesMultiBlockForTree(tree, name, entries, node) {
+	canGroup := (!f.folds() || (node.RowCodec != "" && len(entries) > 1)) && keyword == ""
+	canOneRow := f.folds() && len(entries) == 1 && !node.HasMultiLeafKey()
+	var rows map[string][]string
+	multi := false
+	if canGroup || canOneRow {
+		rows, multi = listCompactRowsForTree(tree, name, entries, node)
+	}
+	if canGroup && multi {
 		listMeta := metaContainerChild(meta, name)
 		innerPrefix := strings.Repeat("\t", indent+1)
 		writeAnnotatedOpenBraceGutter(b, listMeta, columns)
@@ -436,9 +442,10 @@ func (f Form) serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 			}
 			displayKey := tree.listEntryKeyLocked(name, key)
 			entryMeta := metaListEntry(meta, name, key)
+			words, precomputed := rows[key]
 			writeAnnotatedOpenBraceGutter(b, entryMeta, columns)
 			b.Str(innerPrefix)
-			writePositionalRow(b, entry, displayKey, node)
+			writePositionalRow(b, entry, displayKey, node, innerPrefix, words, precomputed)
 			b.Str("\n")
 		}
 		writeAnnotatedCloseBraceGutter(b, listMeta, columns)
@@ -447,7 +454,7 @@ func (f Form) serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 	}
 	// The one row of a grouped list is one line on a screen (FormScreen), so it is one
 	// line here too, under its entry's gutter (WriteOneRowListEntry).
-	oneRow := f.folds() && listPrintsOneRowForTree(tree, name, entries, node)
+	oneRow := canOneRow && multi
 
 	for _, key := range keys {
 		entry := entries[key]
@@ -458,10 +465,11 @@ func (f Form) serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 		entryMeta := metaListEntry(meta, name, key)
 		writeAnnotatedOpenBraceGutter(b, entryMeta, columns)
 		if oneRow {
+			words, precomputed := rows[key]
 			b.Str(prefix)
 			b.Str(name)
 			b.Str(" ")
-			writePositionalRow(b, entry, displayKey, node)
+			writePositionalRow(b, entry, displayKey, node, prefix, words, precomputed)
 			b.Str("\n")
 			continue
 		}
