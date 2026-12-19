@@ -138,7 +138,7 @@ func (m *v6EngineSet) apply(families []v6AFConfig, multiAF bool) error {
 		existing, ok := m.engines[af]
 		if ok {
 			if m.started {
-				if err := existing.initializeState(); err != nil {
+				if err := existing.initializeState(fam.cfg); err != nil {
 					return err
 				}
 			}
@@ -150,7 +150,7 @@ func (m *v6EngineSet) apply(families []v6AFConfig, multiAF bool) error {
 		e.setMultiAF(multiAF)
 		e.setConfig(fam.cfg)
 		if m.started {
-			if err := m.bringUpLocked(e); err != nil {
+			if err := m.bringUpLocked(e, fam.cfg); err != nil {
 				return err
 			}
 		}
@@ -170,16 +170,17 @@ func (m *v6EngineSet) start(families []v6AFConfig, multiAF bool) error {
 		e := m.getOrCreateLocked(families[i].af)
 		e.setMultiAF(multiAF)
 		e.setConfig(families[i].cfg)
-		if err := m.bringUpLocked(e); err != nil {
+		if err := m.bringUpLocked(e, families[i].cfg); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// bringUpLocked subscribes an engine to interface events and opens its interfaces.
-func (m *v6EngineSet) bringUpLocked(e *engine) error {
-	if err := e.initializeState(); err != nil {
+// bringUpLocked subscribes an engine configured with cfg to interface events and opens
+// its interfaces.
+func (m *v6EngineSet) bringUpLocked(e *engine, cfg ospfConfig) error {
+	if err := e.initializeState(cfg); err != nil {
 		return err
 	}
 	e.subscribeIfaceEvents(getEventBus())

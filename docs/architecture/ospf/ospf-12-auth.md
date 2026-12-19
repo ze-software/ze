@@ -97,22 +97,64 @@ extended 64-bit cryptographic sequence).
   RFC scopes it by key ID. Exercise an equal sequence AND a second packet type on
   both AuTypes.
   <!-- source: internal/plugins/ospf/auth_keystore.go -- replaySlotFor -->
-- **The boot-count high word comes from the daemon's persistent store.** After
-  its handshake, each runtime engine requests an atomic `state-increment` before
-  interface subscriptions or packet processing. The daemon holds its write guard
-  until the increment is durable. Reload-created engines follow the same path;
-  they do no state I/O during construction or configure. Unavailable storage,
-  corrupt counters and uint32 exhaustion refuse startup, since a clock-derived
-  value cannot guarantee the order RFC 7474 Section 2 requires.
+- **The boot-count high word comes from the daemon's persistent store, and no
+  start waits for it.** The daemon saves the count with several disk syncs
+  (`state-increment`), and a slow disk can take longer than the five seconds a
+  plugin start may take. A start that waited for it failed, and ze stopped. So
+  the write runs on one worker per engine (`bootCounter`), outside the plugin
+  start, the routing activation and the config apply, and it has no deadline.
+  Only an OSPFv2 engine with an interface that sends packets and signs them with a
+  cryptographic key chain asks for a count. OSPFv3, an engine with no key chain,
+  one with a simple password, and one whose keyed interfaces are all passive,
+  loopback or disabled never do.
+  <!-- source: internal/plugins/ospf/boot_count.go -- bootCounter -->
   <!-- source: internal/plugins/ospf/state.go -- engine.initializeState -->
   <!-- source: internal/core/statestore/statestore.go -- Increment -->
-  Low-word wrap requests another durable increment through the same runtime
-  client. Neither counter advances in memory until that reservation succeeds;
-  unavailable storage, exhausted counters and non-increasing returned values
-  refuse signing. The transport drops the refused packet, including routed
-  virtual-link sends, rather than sending the original unauthenticated payload.
+  <!-- test: internal/plugins/ospf/boot_count_test.go TestPluginStartsAndReloadsWhileNoBootCountIsSaved -->
+- **"No count yet" is a state, never the count zero.** The key store signs
+  nothing cryptographic until it holds a saved count (`bootCountState`), since a
+  clock-derived or a zero value cannot guarantee the order RFC 7474 Section 2
+  requires. An interface that cannot sign yet does not start: a silent interface
+  would still run its Wait Timer and elect a Designated Router. It starts when the
+  count arrives, or when a reload takes its key chain away. Until then it is in
+  state Down, so it receives nothing either (RFC 2328 Section 9.1): a neighbor that
+  still lists this router would otherwise start a database exchange on it.
+  Interfaces that sign nothing start at once, unless an unplanned graceful restart
+  has Grace-LSAs to send first (`ospf-ext-9-graceful-restart.md`). A passive or
+  loopback interface signs nothing, whatever its key chain.
+  <!-- source: internal/plugins/ospf/auth_keystore.go -- bootCountState, awaitsBootCount, authStore.signKey -->
+  <!-- source: internal/plugins/ospf/instance.go -- startInterfaceLocked, startHeldInterfaces -->
+  <!-- source: internal/plugins/ospf/virtual_link.go -- receiveTargetLocked -->
+  <!-- test: internal/plugins/ospf/boot_count_test.go TestSlowBootCountDoesNotDelayTheStart -->
+  <!-- test: internal/plugins/ospf/boot_count_hold_test.go TestWaitingSignedInterfaceReceivesNothing -->
+- **A start or a reload is refused for what a read can show.** `bootCounter.start`
+  reads the saved count first, and a read waits for no writer. Storage that is
+  unavailable or unreadable, a corrupt count and a used-up count (uint32) refuse
+  the start or the reload. A save that fails shows only in the write (a full disk,
+  for example). It cannot refuse a start that does not wait for the write, and the
+  wait is what the worker removes. OSPF then holds the packets back, raises
+  `doctor-ospf-boot-count-pending`, and tries again after 1 second, doubling to 1
+  minute. The same warning comes up when one save takes more than 5 seconds, and
+  when the read takes more than 1 second, which refuses nothing. It is cleared when
+  the count is saved, and when a reload leaves no interface that waits for it. A
+  reload that makes one wait while the count is late raises it again. A try whose
+  answer was lost can have saved a count, so the next one skips a number, which keeps
+  the order.
+  <!-- source: internal/plugins/ospf/boot_count.go -- bootCounter.start, checkSavedBootCount, save, report, reconfigured -->
+  <!-- test: internal/plugins/ospf/boot_count_test.go TestReloadSettlesThePendingBootCountWarning -->
+  <!-- test: internal/plugins/ospf/rfc7474_state_store_gate_test.go TestOSPFStateFailureRefusesStartupAndPrepare -->
+  <!-- test: internal/plugins/ospf/boot_count_test.go TestFailedBootCountIsReportedAndTriedAgain -->
+- **A low-word wrap asks the same worker for another count.** The signer refuses
+  the wrapped interface's packets until that count is saved, and it never waits
+  for the disk, because it holds the key store's lock, which receive verification
+  takes too. Neither counter advances in memory until the count is there; a
+  non-increasing value refuses signing. The transport drops the refused packet,
+  including routed virtual-link sends, rather than sending the original
+  unauthenticated payload.
+  <!-- source: internal/plugins/ospf/boot_count.go -- bootCounter.next -->
   <!-- source: internal/plugins/ospf/auth_keystore.go -- authStore.signKey -->
   <!-- source: internal/plugins/ospf/transport/transport.go -- SendPacket, SendPacketRouted -->
+  <!-- test: internal/plugins/ospf/boot_count_test.go TestWrapDoesNotHoldTheKeyStore -->
 - **Storage loss and router replacement require new authentication keys.** RFC
   7474 Section 8 requires the shared authentication keys to change if repair or
   upgrade loses the non-volatile contents, or if the OSPFv2 router is replaced.

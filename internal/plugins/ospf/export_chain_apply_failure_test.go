@@ -18,12 +18,28 @@ import (
 	ospfredistribute "github.com/ze-software/ze/internal/plugins/ospf/redistribute"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
+	"github.com/ze-software/ze/pkg/zefs"
 )
 
-// serveFailingIncrements answers each plugin request like serve, except that a
-// boot-count increment answers persist-failed once failIncrements is set, so
-// an engine created after that point cannot initialize its durable state.
-func (e *ospfRollbackEngine) serveFailingIncrements(ctx context.Context, failIncrements *atomic.Bool) {
+// signedAreas is a backbone whose interfaces sign with a cryptographic key chain, which
+// is what makes an engine need a boot count.
+const signedAreas = `"areas":{"area":{"0":{"area-id":"0","authentication":{"key-chain":"kc1"}}}},` +
+	`"key-chains":{"kc1":{"name":"kc1","key":{"1":{"key-id":"1","algorithm":"hmac-sha-256","secret":"key"}}}},`
+
+// bootCountKeyRequest reports whether a state request names the OSPF boot count.
+func bootCountKeyRequest(params json.RawMessage) bool {
+	var in rpc.StateInput
+	if err := json.Unmarshal(params, &in); err != nil {
+		return false
+	}
+	return in.Key == zefs.KeyOSPFAuthBootCount.Key()
+}
+
+// serveFailingBootCount answers each plugin request like serve, except that a
+// read of the saved boot count answers corrupt once failBootCount is set, so an
+// engine created after that point whose interfaces sign with a cryptographic key
+// chain cannot initialize its durable state.
+func (e *ospfRollbackEngine) serveFailingBootCount(ctx context.Context, failBootCount *atomic.Bool) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -34,13 +50,13 @@ func (e *ospfRollbackEngine) serveFailingIncrements(ctx context.Context, failInc
 			}
 			switch req.Method {
 			case rpc.MethodStateIncrement:
-				if failIncrements.Load() {
-					_ = e.mux.SendResult(ctx, req.ID, rpc.StateOutput{Status: rpc.StatePersistFailed})
-					break
-				}
 				_ = e.mux.SendResult(ctx, req.ID, rpc.StateOutput{Status: rpc.StateOK, Value: 1})
 			case rpc.MethodStateGet:
-				_ = e.mux.SendResult(ctx, req.ID, rpc.StateOutput{Status: rpc.StateAbsent})
+				status := rpc.StateAbsent
+				if failBootCount.Load() && bootCountKeyRequest(req.Params) {
+					status = rpc.StateCorrupt
+				}
+				_ = e.mux.SendResult(ctx, req.ID, rpc.StateOutput{Status: status})
 			case rpc.MethodDeclareRegistration:
 				_ = e.mux.SendResult(ctx, req.ID, &rpc.DeclareRegistrationOutput{ProtocolVersion: rpc.ProtocolVersion})
 			default:
@@ -59,8 +75,8 @@ func (e *ospfRollbackEngine) serveFailingIncrements(ctx context.Context, failInc
 // back before it answers.
 // Method: run the real OSPF plugin over a pipe, start it with config A
 // (export final accept), offer a redistributed route, then verify and apply
-// config B (export final deny plus a new OSPFv2 instance 5) while the
-// engine refuses every boot-count increment, so instance 5 cannot initialize
+// config B (export final deny plus a new OSPFv2 instance 5 that signs its packets)
+// while the saved boot count reads corrupt, so instance 5 cannot initialize
 // its durable state and the apply fails after it adopted B's chain. The SDK
 // does not send the rollback to a plugin whose own apply failed
 // (pkg/plugin/sdk/config_tx_gate.go), so no config-rollback is sent: the apply
@@ -73,7 +89,7 @@ func TestOSPFFailedApplyRestoresExportChain(t *testing.T) {
 			`"filter":{"export":{"final":"accept"}}}}`
 		cfgB = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},` +
 			`"segment-routing":{"enable":true,"srgb":{"lower-bound":20000,"upper-bound":20999}},` +
-			`"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"eth0":{"area":"0","instance-id":"5"}}},` +
+			signedAreas + `"interfaces":{"interface":{"eth0":{"area":"0","instance-id":"5"}}},` +
 			`"filter":{"export":{"final":"deny"}}}}`
 	)
 	// srWire is process-wide and outlives the plugin, which is stopped before this cleanup.
@@ -89,10 +105,10 @@ func TestOSPFFailedApplyRestoresExportChain(t *testing.T) {
 		}
 	})
 
-	var failIncrements atomic.Bool
+	var failBootCount atomic.Bool
 	pluginEnd, engineEnd := net.Pipe()
 	eng := &ospfRollbackEngine{mux: rpc.NewMuxConn(rpc.NewConn(engineEnd, engineEnd)), seen: make(chan string, 64)}
-	go eng.serveFailingIncrements(ctx, &failIncrements)
+	go eng.serveFailingBootCount(ctx, &failBootCount)
 	done := make(chan struct{})
 	go func() {
 		runOSPFEngine(pluginEnd)
@@ -140,7 +156,7 @@ func TestOSPFFailedApplyRestoresExportChain(t *testing.T) {
 
 	eng.callback(t, ctx, "ze-plugin-callback:config-verify",
 		rpc.ConfigVerifyInput{Sections: []rpc.ConfigSection{{Root: Namespace, Data: cfgB}}})
-	failIncrements.Store(true)
+	failBootCount.Store(true)
 	raw, err := eng.mux.CallRPC(ctx, "ze-plugin-callback:config-apply",
 		rpc.ConfigApplyInput{Sections: []rpc.ConfigDiffSection{{Root: Namespace, Changed: cfgB}}})
 	if err != nil {
@@ -173,14 +189,14 @@ func TestOSPFFailedApplyRestoresExportChain(t *testing.T) {
 // causes, the state-store first step and the daemon restart), and that the
 // rollback tries the repair again and answers an error when it fails too,
 // which is what restarts the plugin. Method: config A runs instance 5;
-// config B replaces it with instance 6 while the engine refuses every
-// boot-count increment, so instance 6 cannot initialize and the undo cannot
-// recreate instance 5 either. The increments stay refused for the rollback.
+// config B replaces it with instance 6 while the saved boot count reads
+// corrupt, so instance 6 cannot initialize and the undo cannot recreate
+// instance 5 either. The count stays corrupt for the rollback.
 func TestOSPFFailedApplyThatCannotUndoHandsTheRepairToRollback(t *testing.T) {
 	const (
-		cfgA = `{"ospf":{"router-id":"10.0.0.1","areas":{"area":{"0":{"area-id":"0"}}},` +
+		cfgA = `{"ospf":{"router-id":"10.0.0.1",` + signedAreas +
 			`"interfaces":{"interface":{"ze-test-absent0":{"area":"0","instance-id":"5"}}}}}`
-		cfgB = `{"ospf":{"router-id":"10.0.0.1","areas":{"area":{"0":{"area-id":"0"}}},` +
+		cfgB = `{"ospf":{"router-id":"10.0.0.1",` + signedAreas +
 			`"interfaces":{"interface":{"ze-test-absent0":{"area":"0","instance-id":"6"}}}}}`
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -193,10 +209,10 @@ func TestOSPFFailedApplyThatCannotUndoHandsTheRepairToRollback(t *testing.T) {
 		}
 	})
 
-	var failIncrements atomic.Bool
+	var failBootCount atomic.Bool
 	pluginEnd, engineEnd := net.Pipe()
 	eng := &ospfRollbackEngine{mux: rpc.NewMuxConn(rpc.NewConn(engineEnd, engineEnd)), seen: make(chan string, 64)}
-	go eng.serveFailingIncrements(ctx, &failIncrements)
+	go eng.serveFailingBootCount(ctx, &failBootCount)
 	done := make(chan struct{})
 	go func() {
 		runOSPFEngine(pluginEnd)
@@ -223,7 +239,7 @@ func TestOSPFFailedApplyThatCannotUndoHandsTheRepairToRollback(t *testing.T) {
 
 	eng.callback(t, ctx, "ze-plugin-callback:config-verify",
 		rpc.ConfigVerifyInput{Sections: []rpc.ConfigSection{{Root: Namespace, Data: cfgB}}})
-	failIncrements.Store(true)
+	failBootCount.Store(true)
 	apply := callStatus(t, ctx, eng, "ze-plugin-callback:config-apply",
 		rpc.ConfigApplyInput{Sections: []rpc.ConfigDiffSection{{Root: Namespace, Changed: cfgB}}})
 	if apply.Status != rpc.StatusError {
@@ -233,8 +249,8 @@ func TestOSPFFailedApplyThatCannotUndoHandsTheRepairToRollback(t *testing.T) {
 		t.Fatalf("config-apply error %q does not say the running config is lost", apply.Error)
 	}
 	// Both the failed apply (instance 6) and the failed undo (instance 5)
-	// stop at the refused boot-count increment.
-	stateErr := "ospf: initialize durable boot count: " + (&rpc.StateError{Status: rpc.StatePersistFailed}).Error()
+	// stop at the corrupt boot count.
+	stateErr := "ospf: initialize durable boot count: " + (&rpc.StateError{Status: rpc.StateCorrupt}).Error()
 	want := "OSPF could not apply the new config, and could not put its engines back to the running config either\n" +
 		sdk.RunningConfigLostWhy + ": " + stateErr + "; putting the running config back: " + stateErr +
 		" (" + sdk.ErrRunningConfigLost.Error() + ")\n" +

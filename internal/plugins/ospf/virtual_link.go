@@ -16,6 +16,7 @@ package ospf
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -84,6 +85,14 @@ func (e *engine) receiveTargetLocked(ifindex int, h Header) (string, *ospfiface.
 	if !ok {
 		return "", nil, false
 	}
+	// A held interface has not started, so it is in state Down (startInterfaceLocked). A
+	// neighbor that still lists this router would otherwise start a database exchange on it
+	// before the Grace-LSA that keeps the old adjacency.
+	//
+	// RFC 2328 Section 9.1: "No protocol traffic at all will be sent or received on such a interface."
+	if slices.Contains(e.helloHeld, ic.Name) {
+		return "", nil, false
+	}
 	return ic.Name, e.interfaces[ic.Name], true
 }
 
@@ -100,6 +109,11 @@ func (e *engine) virtualLinkTargetLocked(ifindex int, h Header) *virtualLinkRunt
 	}
 	ic, running := e.runningByIfIndexLocked(ifindex)
 	if !running {
+		return nil
+	}
+	// The link can be up over another interface while this one still waits to start
+	// (receiveTargetLocked), and a packet is not received on it for the link either.
+	if slices.Contains(e.helloHeld, ic.Name) {
 		return nil
 	}
 	// NOTE (#4): the demux keys on the neighbor Router ID plus the arrival interface's

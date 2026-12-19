@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | verify |
-| Updated | 2026-12-18 |
+| Updated | 2026-12-19 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -46,7 +46,7 @@ Spot-checked on 2026-10-23: `internal/plugins/vrrp/groups.go` still sets
 - [ ] `internal/plugins/ospf/default.go` - `applyDefaultInformation`
 - [ ] `internal/plugins/ospf/sr_install.go` - `srAttachedAdvertisers`
 - [ ] `internal/plugins/ospf/bgpls_export.go` - `bgplsArea.extendedV3`
-- [ ] `internal/plugins/ospf/state.go` - `incrementBootCount`
+- [ ] `internal/plugins/ospf/state.go` - `initializeState`, and `internal/plugins/ospf/boot_count.go` - `bootCounter` (read 2026-12-19, AC-10)
 - [ ] `internal/plugins/ospf/` - `v6PrefixSIDsFromTLV`, `engine.v6ReceivedPrefixSIDs`
 - [ ] `internal/plugins/isis/circuit/ish.go` - `receiveISH`
 - [ ] `internal/component/bfd/api/events.go` - `StateChange.State`
@@ -67,7 +67,7 @@ routing-protocols and system-plugins doors (`ai/doors/routing-protocols.md`,
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | BFD client service | `internal/component/bfd/api/service.go` `Service` (`EnsureSession`, `ReleaseSession`), `docs/architecture/bfd.md` | The one in-process service BGP, OSPF and static routes subscribe to; `api.GetService` answers nil in a forked plugin | Extends: AC-1, AC-2 and AC-9 change what the service reports and refuses, never add a second client path |
 | OSPFv3 extended-LSA readers | `internal/plugins/ospf/bgpls_export.go` `bgplsArea.extendedV3`, `internal/plugins/ospf/sr_reception_v6.go` `v6PrefixSIDsFromTLV` | Walk RFC 8362 TLVs for BGP-LS export and SR reception | Extends: AC-7 and AC-8 make the existing walkers honour first-instance and LS-type applicability |
-| Durable boot count | `internal/plugins/ospf/state.go` `incrementBootCount` over the SDK state RPCs | Increments the persisted count under a 5 s deadline at startup and sequence wrap | Extends: AC-10 retries a held store lock instead of failing the engine |
+| Durable boot count | `internal/plugins/ospf/boot_count.go` `bootCounter`, `internal/plugins/ospf/state.go` `initializeState`, `docs/architecture/ospf/ospf-12-auth.md` | One worker per engine saves the count through the SDK state RPCs, at startup and at a sequence wrap. No start, reload or signer waits for the disk | Extends: AC-10. The save moved out of the start gates, because the plugin start has a 5 s limit of its own that a retry inside it cannot outlast. The proof through the daemon is owed |
 | IS-IS ISH handling | `internal/plugins/isis/circuit/ish.go` `receiveISH` | Records the ISH on a P2P circuit; the IIH waits for the next hello tick | Extends: AC-6 sends the IIH from the same handler |
 | VRRP group spec build | `internal/plugins/vrrp/groups.go` (`spec.IsOwner = ownsAny(...)`) | Decides owner status once for the whole group | Extends: AC-3 decides it per VIP in the same builder |
 | Rows already owned elsewhere | `plan/post-release/features/spec-vrrp-owner-arp-rfc-defects.md` | Owns the `ownerfilter.go` and vpp `verifyMatch` rows | Does not apply: those rows stay with that spec (Task) |
@@ -123,7 +123,7 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 | AC-7 | `extendedV3` repeated TLVs | RFC 8362 Section 4.2: "Instances of the Attached-Router TLV subsequent to the first MUST be ignored." Sections 4.3 and 4.5 likewise for their TLVs |
 | AC-8 | `v6PrefixSIDsFromTLV` | RFC 8362 Sections 3.4, 3.6, 3.7: "Inclusion in other Extended LSAs MUST be ignored." A Prefix-SID in a TLV carried by the wrong LS type is ignored |
 | AC-9 | BFD IPv6 without `bind-v6` | `EnsureSession` refuses an IPv6 peer when no IPv6 socket is bound, with a message naming `bfd { bind-v6 }`; `ospfv3-bfd-frr` sees the refusal or a working session |
-| AC-10 | `incrementBootCount` | A store lock held past the deadline is retried, not fatal to the engine; a unit holds the lock across the first deadline |
+| AC-10 | OSPF boot count, `bootCounter` | A disk that takes longer than any start or reload window to save the boot count fails neither. Only an OSPFv2 engine with an interface that sends packets signed with a cryptographic key chain asks for the count. One worker per engine saves it, with no deadline, and no start, activation, reload or signer waits for it. Nothing is signed with a count that is not saved. `doctor-ospf-boot-count-pending` is raised when the read of the saved count takes more than 1 s, when one save takes more than 5 s, and when a save fails. It is cleared when the count is saved, and when a reload leaves no interface that waits for it. A read that shows an unavailable or unreadable store, or a corrupt or used-up count, still refuses the start and the reload. Unit: `TestPluginStartsAndReloadsWhileNoBootCountIsSaved`. Still owed: a `.ci` that starts the daemon while a test-build hold keeps the runtime-state lock for longer than the stage window |
 | AC-11 | VRRP x4 (owner ARP filter requests, shared-sysctl restore retry, unbound selector in `ze doctor`, negative tags on `TestDataplaneRestoreOnLastGroup`) | The owner's parent sends no ARP request with the owned address as sender; a failed restore keeps the original values; a group whose selector names no device shows as not running in `ze doctor` and metrics; the six negative tags are withdrawn or backed |
 | AC-12 | OSPF x2 (NSSA translator set, OSPFv3 AH kernel) | The RFC 3101 Section 3.2 translator set is read from translator-equivalent LSAs; the runtime kernel carries the AH transform and an OSPFv3 AH adjacency forms on it |
 | AC-13 | RSVP-TE state lifetime | RFC 2205 Section 3.7: the PSB/RSB lifetime is at least (K + 0.5)*1.5*R; a test refreshing at 1.5R keeps the state |
@@ -192,7 +192,6 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 | `repeated-instance-read-past-the-first` | 2026-10-20 | `bgplsArea.extendedV3` |
 | `requirement-applied-outside-the-case-it-names` | 2026-10-20 | `v6PrefixSIDsFromTLV` |
 | `silent-fall-through` | 2026-09-30 | BFD `EnsureSession` IPv6 |
-| `transient-failure-treated-as-fatal` | 2026-09-30 | `engine.incrementBootCount` |
 | `guard-added-to-one-half-of-a-pair` | 2026-09-27 | vrrp `ownerfilter.go` ARP request |
 | `rollback-forgets-partial-apply` | 2026-09-23 | vrrp shared-sysctl restore |
 | `unwired-feature` | 2026-08-23 | vrrp unbound selector, `ze doctor`, metrics |

@@ -309,21 +309,68 @@ func grUnplannedReason() uint8 { return grReasonRedundantCP }
 // opted into planned-and-unplanned support and the engine came up WITHOUT a planned restart
 // fact, it enters in-restart mode and originates Grace-LSAs (before any Hello) so neighbors
 // keep advertising this router across the unexpected restart. Disabled by default (AC-22): a
-// crashed router cannot guarantee FIB sanity, so unplanned support is opt-in only.
-func (m *grManager) maybeUnplannedRestart() {
+// crashed router cannot guarantee FIB sanity, so unplanned support is opt-in only. It
+// reports whether the caller MUST now release the Hellos (originateUnplannedGraceLSAs).
+func (m *grManager) maybeUnplannedRestart() bool {
 	m.mu.Lock()
 	cfg := m.cfg
 	already := m.restarting
 	m.mu.Unlock()
 	if already || !cfg.unplannedEnabled() {
-		return
+		return true
 	}
-	reason := grUnplannedReason()
 	graceEnd := m.now().Add(time.Duration(cfg.RestartInterval) * time.Second)
 	// Enter in-restart FIRST so origination is suppressed, then flood the Grace-LSAs before
 	// interfaces start emitting Hellos (RFC 3623 sec 5).
-	m.enterRestart(graceEnd, reason, m.e.currentFullNeighbors())
-	m.recordGraceLSAs(m.e.grOriginateGraceLSAs(cfg.RestartInterval, reason, false))
+	m.enterRestart(graceEnd, grUnplannedReason(), m.e.currentFullNeighbors())
+	return m.originateUnplannedGraceLSAs()
+}
+
+// originateUnplannedGraceLSAs floods the Grace-LSAs of the unplanned restart that
+// maybeUnplannedRestart entered, and reports whether the caller MUST now release the
+// Hellos. While an interface cannot sign the Grace-LSAs it sends nothing, answers false and
+// keeps every Hello held (graceLSAsMustWait), and startHeldInterfaces calls it again. A
+// restart that ended during that wait leaves nothing to announce, so it answers true.
+//
+// RFC 3623 Section 5: "The grace-LSAs must be originated and be sent *before* the
+// restarted router sends any OSPF Hello Packets."
+func (m *grManager) originateUnplannedGraceLSAs() bool {
+	// The hold is set before the restart is looked at. endRestart clears the restart first and
+	// looks for the hold after it, so one of the two always releases the Hellos.
+	wait := m.e.graceLSAsMustWait()
+	m.mu.Lock()
+	restarting := m.restarting
+	left := graceSecondsLeft(m.graceEnd.Sub(m.now()))
+	reason := m.reason
+	m.mu.Unlock()
+	if !restarting {
+		return true
+	}
+	if wait {
+		return false
+	}
+	results := m.e.grOriginateGraceLSAs(left, reason, false)
+	m.recordGraceLSAs(results)
+	if !m.suppressInstall() {
+		// The restart ended during the send, so endRestart can have flushed before the last
+		// Grace-LSA was installed. It clears the restart before it flushes, and this side
+		// installs before it looks, so one of the two flushes comes last.
+		//
+		// RFC 3623 Section 2.3: "Any grace-LSAs that the router originated should be flushed."
+		m.e.grOriginateGraceLSAs(left, reason, true)
+		m.recordGraceLSAs(nil)
+	}
+	return true
+}
+
+// graceSecondsLeft answers the grace period to announce when left remains of it. A Grace-LSA
+// that waited for the boot count announces what is left, so the helpers stop when this router
+// leaves its restart. A part of a second counts as a whole one, and the answer is at least 1.
+//
+// RFC 3623 Appendix A: "The number of seconds that the router's neighbors should continue to
+// advertise the router as fully adjacent"
+func graceSecondsLeft(left time.Duration) uint16 {
+	return uint16(max((left+time.Second-1)/time.Second, 1))
 }
 
 // resumeFromNVS reads the restart fact on engine start; if it represents an in-flight restart
@@ -512,6 +559,10 @@ func (m *grManager) endRestart(reason string, armed uint64) {
 	// Resume route install: recompute SPF for every area so Apply (no longer suppressed)
 	// re-programs the FIB and the fib-kernel sweep refreshes the retained routes.
 	m.e.triggerAllSPF()
+	// The Hellos of an unplanned restart that could not be announced wait no longer. RFC 3623
+	// Section 5 orders the Grace-LSAs before them, and an ended restart sends none. They do not
+	// wait for the write below, which can wait for the same disk as the boot count.
+	m.e.startHeldInterfaces()
 	// Clear the NVS fact so a later unrelated restart does not re-enter in-restart (R-10).
 	m.clearFact()
 }

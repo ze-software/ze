@@ -172,10 +172,11 @@ with no IPv4 address at all opens no OSPF interface.
 
 The cost an interface advertises in its Router-LSA link is the `cost` leaf when the interface sets one. An interface that sets none is priced by the auto-cost convention: `reference-bandwidth` divided by the speed of the link, both in Mbit/s. Under the default reference bandwidth of 100000 a 10 Gbit/s link costs 10, a 1 Gbit/s link costs 100 and a 100 Mbit/s link costs 1000, so a faster path wins with no per-interface configuration. Raise `reference-bandwidth` to spread the costs of a fast network further apart; lower it to compress them.
 
-```
+```ze
 ospf {
     router-id 10.0.0.1
     reference-bandwidth 400000
+    areas { area 0.0.0.0 { area-type normal; } }
     interfaces {
         interface eth0 {
             area 0.0.0.0
@@ -400,10 +401,15 @@ settings do not compare VPN domains or generate VPN-IPv4 metadata.
 
 A virtual link (RFC 2328 §15 for IPv4, RFC 5340 §4.2 for IPv6) is a logical unnumbered point-to-point link that belongs to the backbone but runs *through* a non-backbone, non-stub (for IPv6 also non-NSSA) transit area between two area-border routers. It repairs a partitioned backbone or attaches a remote area to Area 0 when a router has no physical backbone interface. Configure it under the transit area on both endpoints, keyed by the far endpoint's Router ID:
 
-```
+```ze
 ospf {
     router-id 10.0.0.1
+    interfaces {
+        interface eth0 { area 0.0.0.0; }
+        interface eth1 { area 0.0.0.1; }
+    }
     areas {
+        area 0.0.0.0 { area-type normal; }
         area 0.0.0.1 {
             virtual-link 10.0.0.2 {
                 hello-interval 10
@@ -460,11 +466,12 @@ Ze implements the OSPFv2 Traffic Engineering LSA as a consumer of the opaque car
 
 Enable TE per interface with a `traffic-engineering` block plus a stable TE `router-address`:
 
-```
+```ze
 ospf {
     router-id 10.0.0.1
     opaque true
     router-address 10.0.0.1
+    areas { area 0.0.0.0 { area-type normal; } }
     interfaces {
         interface eth0 {
             area 0.0.0.0
@@ -514,8 +521,9 @@ The two address families carry the RI LSA differently but share one body. For OS
 
 Enable it with a `router-information` container. It applies to both address families (a top-level container drives the OSPFv3 family unless that family sets its own):
 
-```
+```ze
 ospf {
+    router-id 10.0.0.1;
     opaque true
     router-information {
         enabled true
@@ -595,7 +603,7 @@ Ze implements OSPF Segment Routing over the MPLS data plane as one feature spann
 
 SR is off by default. Enable it per address family:
 
-```
+```ze
 ospf {
     router-id 10.0.0.1;
     opaque true;
@@ -638,8 +646,11 @@ Fast reroute pre-computes, alongside each primary next-hop, a loop-free backup n
 
 Two tiers run. Base **LFA** (RFC 5286) runs one extra shortest-path tree rooted at each directly-connected neighbour to get `D_opt(N,*)`, then selects, per primary next-hop, the neighbour that best satisfies the loop-free inequality `D_opt(N,D) < D_opt(N,S) + D_opt(S,D)` (strict), preferring node-protecting over link-protecting alternates (§3.6), honouring the §3.5 cost/reverse-cost gate and the §3.3 broadcast pseudo-node rule, and classifying downstream alternates against `D_opt(S,D)` (Errata 2323). **TI-LFA** (`mode ti-lfa`) adds a fallback where no directly-connected LFA exists: it computes the post-convergence SPF (the protected resource removed from a graph clone), derives the P-space/Q-space, and builds a Segment Routing repair label stack (a P-node Prefix-SID resolved through the P-node's SRGB, plus an Adj-SID across the protected resource where needed), giving 100% single-failure coverage on the post-convergence path. TI-LFA repair labels require Segment Routing (RFC 8665) and are IPv4-only; OSPFv3 gets base-LFA next-hop selection through the same address-family seam. In OSPF multi-area topologies where the local-area SPF cannot see the real path (an inter-area prefix reachable via more than one ABR, an external prefix via more than one ASBR, or the backbone with virtual links), the LFA is suppressed (the prefix is left unprotected) rather than installed wrong (RFC 5286 §6.3).
 
-```
+```ze
 ospf {
+    router-id 10.0.0.1;
+    opaque true;
+    segment-routing { enable true; }
     fast-reroute {
         enable true
         mode ti-lfa          # lfa (default) or ti-lfa
@@ -676,9 +687,10 @@ As a helper (RFC 3623 §3), on receiving a Grace-LSA that passes every §3.1 che
 <!-- source: internal/plugins/ospf/gr_restarter.go -- prepareRestart, enterRestart, exitRestart, resumeFromNVS -->
 <!-- source: internal/plugins/ospf/gr_helper.go -- onGraceReceived, helperEntryAllowed, helperExit, helperShouldExitOnChange, graceRestarterV4 -->
 **OSPF uses the daemon-owned store through state RPCs.** It does not open a
-second store or require a separate `ze.config.dir` setting. Runtime initialization
-durably increments the boot count and reads restart state before packet processing.
-A failed state request stops initialization; there is no clock-derived fallback.
+second store or require a separate `ze.config.dir` setting. OSPF reads its restart
+state before it processes packets, and with cryptographic authentication its saved
+boot count too. State that is unavailable, unreadable or corrupt, or a used-up boot
+count, refuses the start; there is no clock-derived fallback.
 A reload whose new engines cannot read that state, and whose engines of the
 running config cannot read it again either, says so: the error tells you to run
 `ze doctor` and fix the store problem it reports, or `ze init` when ze has no
@@ -701,8 +713,10 @@ Several independent OSPFv2 instances can coexist on one physical interface / sub
 
 An interface joins one or more instances with the per-interface `instance-id` leaf-list; absent, it belongs to the base instance 0, which is bit-for-bit identical to base OSPFv2 (a Ze router with no multi-instance config interoperates unchanged with a legacy peer such as FRR). A non-zero Instance ID is transmitted in every packet's header and, on a legacy peer, is read as a mismatched 16-bit AuType and dropped at authentication -- the intended isolation. Listing two Instance IDs on one interface enrols it in two coexisting instances.
 
-```text
+```ze
 ospf {
+	router-id 10.0.0.1
+	areas { area 0.0.0.0 { area-type normal; } }
 	interfaces {
 		interface eth0 {
 			area 0.0.0.0
@@ -723,8 +737,11 @@ OSPFv2 packets can be authenticated per interface with a key chain (RFC 2328 App
 <!-- source: internal/plugins/ospf/packet/auth_verify.go -- Sign, Verify -->
 <!-- source: internal/plugins/ospf/auth_wiring.go -- signPacket (TX), verifyPacket (RX) -->
 
-For cryptographic auth the OSPF common-header Checksum is zero, and the OSPF Packet Length covers only the header and body. The digest, preceded by a 64-bit sequence number for AuType 3, follows the body and counts only in the IP length. Digest and password comparisons are constant-time. Receive sequence checks are per neighbour for AuType 2 (RFC 2328 Appendix D keeps one sequence number for each neighbour, whatever the packet type or key), and per neighbour and packet type for AuType 3 (RFC 7474 §2). AuType 3 binds the IP source address into Apad (RFC 7474 §5) and uses a boot-count high word durably reserved in the daemon-owned state store before packet processing. Low-word wrap reserves another durable boot count before transmitting the wrapped sequence. If that reservation fails or cannot advance, packets are suppressed until it succeeds; no clock-derived or memory-only fallback is used.
+For cryptographic auth the OSPF common-header Checksum is zero, and the OSPF Packet Length covers only the header and body. The digest, preceded by a 64-bit sequence number for AuType 3, follows the body and counts only in the IP length. Digest and password comparisons are constant-time. Receive sequence checks are per neighbour for AuType 2 (RFC 2328 Appendix D keeps one sequence number for each neighbour, whatever the packet type or key), and per neighbour and packet type for AuType 3 (RFC 7474 §2). AuType 3 binds the IP source address into Apad (RFC 7474 §5) and uses a boot-count high word durably reserved in the daemon-owned state store before any packet is signed. Low-word wrap reserves another durable boot count before transmitting the wrapped sequence. If that reservation fails or cannot advance, packets are suppressed until it succeeds; no clock-derived or memory-only fallback is used.
 <!-- source: internal/plugins/ospf/state.go -- initializeState, incrementBootCount -->
+
+Saving the boot count is a disk write, and Ze does not wait for it to start. Until it is saved, an interface with a cryptographic key chain (AuType 2 or 3) sends nothing, so no adjacency comes up there; with `support planned-and-unplanned` graceful restart, the other interfaces of that instance wait too, until the count is saved or the grace period ends. All other interfaces and protocols run. On a healthy disk this takes milliseconds. When the disk needs more than 5 seconds, or the save fails, `ze doctor` and the log report `doctor-ospf-boot-count-pending` with the interfaces and the cause. OSPF tries again by itself, at most one minute apart, and the interfaces start once the count is saved. The report goes away then, or when a reload leaves no interface that waits for the count.
+<!-- source: internal/plugins/ospf/boot_count.go -- bootCounter, report, reconfigured -->
 
 After replacing the router or losing the non-volatile boot-count state, replace the OSPF authentication keys before resuming adjacencies (RFC 7474 §8). Stop affected OSPF instances, provision new shared secrets on this router and its peers, and retire the old keys from their accept windows before resuming. Restarting with an empty store cannot distinguish a new installation from lost state and does not make an old key safe to reuse.
 <!-- source: internal/plugins/ospf/auth_keystore.go -- verify replay check, replaySlotFor, signKey sequence -->
@@ -743,8 +760,10 @@ mutually exclusive with a RFC 7166 authentication key chain on the same interfac
 
 ```
 ospf {
+    router-id 10.0.0.1
     address-family {
         ipv6 {
+            areas { area 0.0.0.0 { area-type normal; } }
             interfaces {
                 interface eth1 {
                     area 0.0.0.0
@@ -752,7 +771,7 @@ ospf {
                         protocol ah
                         spi 256
                         algorithm sha256
-                        key <64 hex characters>
+                        key <64-hex-characters>
                         replay-window 64
                     }
                 }

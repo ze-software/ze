@@ -37,8 +37,11 @@ they are unicast with a TTL or hop limit above 1.
   backbone area and arrival on a REAL enrolled transit interface whose area is
   the virtual link's transit area. It is NOT demultiplexed by ifindex**, because
   it arrives on the physical transit interface. This is a fallback inside the
-  area acceptance check.
+  area acceptance check. A transit interface that waits to start, for its boot count
+  ([ospf-12-auth.md](ospf-12-auth.md)), takes no such packet, although the link can be
+  up over another one.
   <!-- source: internal/plugins/ospf/virtual_link.go -- receiveTargetLocked, virtualLinkTargetLocked -->
+  <!-- test: internal/plugins/ospf/boot_count_hold_test.go TestWaitingInterfaceReceivesNoVirtualLinkPacket -->
 - **A transit cost or next-hop change re-originates the backbone Router-LSA.**
   The existing adjacency stays up, and its interface reports the new cost.
   A path costing more than 65535 takes the virtual link down.

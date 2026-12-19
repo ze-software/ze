@@ -21,18 +21,23 @@ import (
 // would go out with a zero IPv6 upper-layer checksum. OSPFv3 authentication is IPsec
 // (RFC 4552), installed separately by installIPsecHooks.
 func (e *engine) installAuthHooks() {
-	if e.dispatch == nil {
-		return
-	}
-	if _, isV2 := e.dispatch.codec.(v4Codec); !isV2 {
+	if !e.signsPackets() {
 		return
 	}
 	if e.transport != nil {
 		e.transport.SetSigner(e.signPacket)
 	}
-	if e.dispatch != nil {
-		e.dispatch.authOK = e.verifyPacket
+	e.dispatch.authOK = e.verifyPacket
+}
+
+// signsPackets reports whether this engine puts OSPF authentication on its packets,
+// which only OSPFv2 has (installAuthHooks).
+func (e *engine) signsPackets() bool {
+	if e.dispatch == nil {
+		return false
 	}
+	_, isV2 := e.dispatch.codec.(v4Codec)
+	return isV2
 }
 
 // signPacket authenticates an outgoing OSPF packet for name (transport signer hook).

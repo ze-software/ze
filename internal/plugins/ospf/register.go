@@ -335,6 +335,20 @@ var ospfDiagnosticCodes = []diagnostic.CodeMeta{
 			"the restart.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ospf-graceful-restart-lapsed"},
 	},
+	{
+		Code:  codeOSPFBootCountPending,
+		Title: "OSPF waits for its boot count before it sends authenticated packets",
+		Description: "An OSPFv2 interface with a cryptographic key chain signs every packet, and the number a " +
+			"packet carries must stay above every number this router used before its last restart (RFC 7474 " +
+			"Section 2). OSPF therefore saves a new boot count in ze's runtime state before it signs. The disk " +
+			"is slow to save it, or ze could not save it, so OSPF sends nothing on the interfaces the warning " +
+			"names and no adjacency comes up there. The other interfaces and every other protocol run, with one " +
+			"exception: with support for unplanned graceful restarts, the other interfaces of that OSPF instance " +
+			"wait too, until the count is saved or the grace period ends. OSPF tries again by itself, and the " +
+			"warning goes away when the count is saved, or when a reload leaves no interface that waits for it. " +
+			"Run `ze doctor` to find the store or disk problem.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ospf-boot-count-pending"},
+	},
 }
 
 func registerOSPFDiagnosticCodes() {
@@ -352,6 +366,9 @@ func registerOSPFDiagnosticCodes() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeOSPFGracefulRestartLapsed}); err != nil {
 		panic("BUG: register OSPF lapsed graceful restart event: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeOSPFBootCountPending}); err != nil {
+		panic("BUG: register OSPF pending boot count event: " + err.Error())
 	}
 }
 
@@ -782,7 +799,8 @@ func runOSPFEngine(conn net.Conn) int {
 		cfg := active.cfg
 		cfgMu.Unlock()
 		if cfg.Present() {
-			if err := e.initializeState(); err != nil {
+			// The base engine runs Instance 0 only, so it asks for what those interfaces need.
+			if err := e.initializeState(cfg.forInstance(0)); err != nil {
 				return err
 			}
 		}

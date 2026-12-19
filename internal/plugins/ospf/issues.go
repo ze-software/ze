@@ -5,6 +5,7 @@
 // Related: ipsec_install.go -- warnRemoval raises through issueQueue
 // Related: drain.go -- raiseDrainGraceIncomplete raises through issueQueue
 // Related: gr_restarter.go -- warnPreparedRestartLapsed raises through issueQueue
+// Related: boot_count.go -- report and clearReport raise and clear through issueQueue
 //
 // OSPF raises a transient problem on the daemon's report bus through the SDK
 // (report-issue), so the raise reaches the daemon whether OSPF runs in it or
@@ -57,6 +58,17 @@ func drainGraceIncompleteRaiseFailed(log *slog.Logger, subject, fix string) func
 	return func(err error) {
 		log.Warn("ospf could not raise a graceful restart drain issue on the daemon's report bus, so ze doctor does not list it",
 			"code", codeOSPFDrainGraceIncomplete, "subject", subject, "error", err, "fix", fix)
+	}
+}
+
+// bootCountReportFailed is the failed callback of a codeOSPFBootCountPending raise or
+// clear: the daemon did not take it, so ze doctor can be wrong about whether OSPF still
+// waits for its boot count, and only the log lines hold it.
+func bootCountReportFailed(log *slog.Logger, subject string) func(error) {
+	return func(err error) {
+		log.Warn("ospf could not tell the daemon whether it still waits for its boot count, so ze doctor can be wrong about it",
+			"code", codeOSPFBootCountPending, "subject", subject, "error", err,
+			"fix", "ze show log recent | limit component ospf")
 	}
 }
 

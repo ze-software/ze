@@ -161,7 +161,7 @@ func newStage4TestEngines(t *testing.T) (*engine, *instanceManager, *v6EngineSet
 		}},
 	}
 	v4.setConfig(cfg)
-	if err := v4.initializeState(); err != nil {
+	if err := v4.initializeState(cfg); err != nil {
 		t.Fatalf("v4 initializeState: %v", err)
 	}
 	v4.mu.Lock()

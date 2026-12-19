@@ -9,5 +9,27 @@
     "producer": "internal/plugins/ospf/auth_keystore.go::loadOSPFBootCount",
     "producer-sha": "3ce27a5cbbd1fcdf",
     "break": "line 162: \"return client.StateIncrement(ctx, zefs.KeyOSPFAuthBootCount.Key())\" -\u003e \"_ = installDaemonState; v, err := client.StateIncrement(ctx, zefs.KeyOSPFAuthBootCount.Key()); if err == nil \u0026\u0026 v == 2 { return 1, nil }; return v, err\""
+  },
+  {
+    "rid": "RFC7474-2-4",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc7474_state_store_gate_test.go::TestOSPFESNWrapFailureRefusesPackets",
+    "unit-sha": "520cf285a9b8ffe2",
+    "claim-sha": "c44a0e79d177910b",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/auth_keystore.go::signKey",
+    "producer-sha": "a78b2d10b49b7d2e",
+    "break": "line 528: \"if s.nextBootCount == nil {\" -\u003e \"if s.sendSeq[iface] = c; s.nextBootCount == nil {\""
+  },
+  {
+    "rid": "RFC7474-2-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc7474_state_store_gate_test.go::TestOSPFESNWrapPersistsBeforeRestart",
+    "unit-sha": "48c03522ec21b1be",
+    "claim-sha": "0ea338d4d88954e3",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/auth_keystore.go::signKey",
+    "producer-sha": "a78b2d10b49b7d2e",
+    "break": "line 531: \"s.nextBootCount()\" -\u003e \"s.bootCount+1, error(nil)\""
   }
 ]

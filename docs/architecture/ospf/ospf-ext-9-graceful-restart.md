@@ -81,7 +81,8 @@ the adjacency at Full for the grace period.
   grace end and its fact. A daemon restart at that moment resumes from that fact,
   and its drain reports the refusal. An unplanned restart saves no fact, so the
   next start enters a new unplanned one. It sends the Grace-LSA the neighbors
-  already hold, so they keep their first grace end.
+  already hold, so they keep their first grace end. The two differ only when one of
+  them waited for the boot count and announces a shorter period (below).
   <!-- test: internal/plugins/ospf/gr_prepared_again_test.go TestPreparationRefusedDuringARestart -->
 - **A preparation, the end of one and the engine stop exclude each other.** Each
   holds `transition` from its first look at the graceful state to its last
@@ -90,7 +91,9 @@ the adjacency at Full for the grace period.
   shutdown stops the graceful-restart manager first, before it takes down a
   virtual link, so no neighbor is lost while a preparation has the suppression
   lifted. A stopped engine refuses a preparation before it touches the restart
-  fact, so the fact of an earlier one stays for the next start.
+  fact, so the fact of an earlier one stays for the next start. The end of a restart
+  holds `transition` over the disk write that clears the restart fact too. An engine
+  stop, and a reload that removes the engine, therefore wait for that write.
   <!-- source: internal/plugins/ospf/gr.go -- grManager, stop -->
   <!-- source: internal/plugins/ospf/instance.go -- shutdown -->
   <!-- test: internal/plugins/ospf/gr_prepared_limits_test.go TestShutdownStopsPreparationsBeforeItTakesALinkDown -->
@@ -192,9 +195,37 @@ the adjacency at Full for the grace period.
   interface, in a Link State Update to AllSPFRouters, although no adjacency
   exists yet. Only then do the interfaces start and send Hellos. The Grace-LSA
   pass walks the running interfaces, so it cannot run before they open.
-  <!-- source: internal/plugins/ospf/instance.go -- openInterfaces, releaseHelloHold -->
-  <!-- source: internal/plugins/ospf/gr_restarter.go -- maybeUnplannedRestart -->
+  When an interface signs with a cryptographic key chain and its boot count is
+  not saved yet (`ospf-12-auth.md`), the Grace-LSA cannot leave on it. The
+  Grace-LSAs and every Hello of that instance then wait, on all its interfaces,
+  because RFC 3623 Section 5 puts the Grace-LSAs before any Hello. The router is in
+  its restart meanwhile, so it originates and withdraws nothing. The wait ends when
+  the count is saved, and the Grace-LSAs leave first, or when the grace period ends.
+  A restart that is over has nothing to announce, so no Grace-LSA leaves then: the
+  interfaces that need no count start, and the signed ones go on waiting for it.
+  They start before the restart fact is cleared, because that write can wait for the
+  same disk as the boot count.
+  A waiting interface receives nothing, so no database exchange starts before the
+  Grace-LSA.
+  A Grace-LSA that waited announces the seconds that are left of the restart and not
+  the whole interval, so the help ends with the restart.
+  <!-- source: internal/plugins/ospf/instance.go -- openInterfaces, releaseHelloHold, graceLSAsMustWait, startHeldInterfaces -->
+  <!-- source: internal/plugins/ospf/gr_restarter.go -- maybeUnplannedRestart, originateUnplannedGraceLSAs, graceSecondsLeft, endRestart -->
+  <!-- test: internal/plugins/ospf/boot_count_test.go TestUnplannedGraceLSAsWaitForTheBootCount -->
+  <!-- test: internal/plugins/ospf/boot_count_hold_test.go TestGraceEndStartsTheInterfacesThatSignNothing -->
+  <!-- test: internal/plugins/ospf/boot_count_hold_test.go TestHelloDuringTheGraceHoldStartsNoExchange -->
   <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- floodLink -->
+- **A Grace-LSA sent while the restart ends is flushed too.** The grace timer can
+  fire while the worker that got the boot count sends the Grace-LSAs, so the flush
+  of the exit can run before the last one is in the database. That one would stay
+  there as the router's own, and the refresh would send it again every 30 minutes.
+  The sender therefore looks at the restart again after it sent, and flushes when the
+  restart is over. The exit clears the restart before it flushes, so one of the two
+  flushes always comes last. The sender does not hold `transition`: the exit calls
+  the same function with it held.
+  <!-- source: internal/plugins/ospf/gr_restarter.go -- originateUnplannedGraceLSAs, endRestart -->
+  <!-- source: internal/plugins/ospf/lsdb/aging.go -- RefreshSelf -->
+  <!-- test: internal/plugins/ospf/boot_count_hold_test.go TestGraceLSASentAsTheRestartEndsIsFlushed -->
 - **A restored OSPFv3 Interface ID remains the protocol identity after restart.**
   Runtime Hellos, the neighbor table and native LSAs use the same ID even when the
   live kernel ifindex differs. Ending suppression does not renumber an adjacency;

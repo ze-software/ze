@@ -60,8 +60,14 @@ type engine struct {
 	// startInterfaceLocked then builds each runtime but records its name in helloHeld
 	// instead of starting it, so no Hello leaves before the unplanned-restart Grace-LSAs
 	// (RFC 3623 Section 5). releaseHelloHold starts the held runtimes. Guarded by mu.
+	// helloHeld also names, at any time, an interface that cannot sign its packets yet
+	// (authStore.awaitsBootCount); startHeldInterfaces starts that one.
 	helloHold bool
 	helloHeld []string
+	// graceHold keeps helloHold set after openInterfaces returned, because an interface
+	// cannot sign the unplanned-restart Grace-LSAs yet. The boot count or the end of the
+	// grace period ends it (startHeldInterfaces). Guarded by mu.
+	graceHold bool
 	neighbors *ospfneighbor.Table
 	lsdb      *ospflsdb.LSDB
 	spf       *ospfspf.Computer
@@ -141,9 +147,9 @@ type engine struct {
 	auth               *authStore
 	// state is attached before configuration; I/O starts only when interfaces
 	// start after the SDK handshake. Detached engines have no persistent state.
-	state     stateClient
-	stateOnce sync.Once
-	stateErr  error
+	state stateClient
+	// bootCounter gets the durable boot counts that cryptographic signing needs.
+	bootCounter *bootCounter
 	// addressIssues coalesces warning transitions. Removed interfaces retain
 	// only a pending clear; no address inventory or LSA snapshot is cached.
 	addressIssueMu sync.Mutex
@@ -283,6 +289,7 @@ func newEngineWithCodecAF(t Transport, codec Codec, af addressFamily) *engine {
 	// RFC 3623 / RFC 5187 Graceful Restart control plane (spec-ospf-ext-9), shared by both
 	// address families. Inert until the operator enables graceful-restart.
 	e.gr = newGRManager(e)
+	e.bootCounter = newBootCounter(e)
 	db.SetTopology(e.lsdbTopology)
 	e.addressIssueOwner = e
 	// Graceful Restart LSDB seams (spec-ospf-ext-9): suppress the fight-back flush of the
@@ -712,7 +719,10 @@ func (e *engine) setEventSink(s *eventSink) {
 }
 
 func (e *engine) openInterfaces() error {
-	if err := e.initializeState(); err != nil {
+	e.mu.Lock()
+	cfg := e.cfg
+	e.mu.Unlock()
+	if err := e.initializeState(cfg); err != nil {
 		return err
 	}
 	e.releaseSPF()
@@ -750,9 +760,11 @@ func (e *engine) openInterfaces() error {
 	// RFC 3623 Section 5: "The grace-LSAs must be originated and be sent *before* the
 	// restarted router sends any OSPF Hello Packets." With unplanned-outage support
 	// enabled (opt-in) and no planned fact, the Grace-LSAs flood here, while every
-	// interface is open and its Hellos are still held. No-op by default.
-	e.gr.maybeUnplannedRestart()
-	e.releaseHelloHold()
+	// interface is open and its Hellos are still held. An interface that cannot sign yet
+	// keeps both back until startHeldInterfaces. No-op by default.
+	if e.gr.maybeUnplannedRestart() {
+		e.releaseHelloHold()
+	}
 	// Create the LDP-sync machines for any enabled ldp-sync interface now open, so a
 	// link that comes up before LDP originates at LSInfinity (RFC 5443 §2, AC-1).
 	e.updateLDPSyncMachines()
@@ -959,6 +971,10 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 	e.reconcileExternalImports()
 	// Re-run translator election + Type 7 -> Type 5 translation (role/attachment change).
 	e.translateNSSA(time.Now())
+	// An interface that waited for the boot count starts now when the new config does not
+	// sign its packets any more.
+	e.startHeldInterfaces()
+	e.bootCounter.reconfigured()
 	// RFC 4552 AC-11: reconcile kernel IPsec against the new config (a changed SPI/key/
 	// algorithm removes the old SA/policy and installs the new; a removed block clears it).
 	if e.ipsec != nil {
@@ -1000,7 +1016,15 @@ func (e *engine) closeInterface(name string) {
 	e.bfdReleaseInterface(name)
 }
 
+// forgetHeldLocked drops name from helloHeld. A runtime that stops or is replaced MUST
+// leave the list: what started it later would start a stopped runtime, or start a running
+// one a second time. Callers MUST hold e.mu.
+func (e *engine) forgetHeldLocked(name string) {
+	e.helloHeld = slices.DeleteFunc(e.helloHeld, func(held string) bool { return held == name })
+}
+
 func (e *engine) startInterfaceLocked(ic interfaceConfig) {
+	e.forgetHeldLocked(ic.Name)
 	if old := e.interfaces[ic.Name]; old != nil {
 		old.Stop()
 	}
@@ -1025,30 +1049,100 @@ func (e *engine) startInterfaceLocked(ic interfaceConfig) {
 	}
 	e.interfaces[ic.Name] = rt
 	if ic.Passive || ic.NetworkType == types.NetworkLoopback || e.transport == nil || e.transport.InterfaceOpen(ic.Name) {
-		if e.helloHold {
-			if !slices.Contains(e.helloHeld, ic.Name) {
-				e.helloHeld = append(e.helloHeld, ic.Name)
-			}
+		// An interface that cannot sign yet would be silent and still run its Wait Timer,
+		// and then elect a Designated Router among neighbors that never heard it. So it
+		// starts when it can send.
+		hold := e.helloHold || e.auth.awaitsBootCount(ic.Name)
+		if hold {
+			e.helloHeld = append(e.helloHeld, ic.Name)
 			return
 		}
 		rt.Start()
 	}
 }
 
-// releaseHelloHold ends the openInterfaces hold and starts every runtime it deferred.
-// The name is looked up again because a link event may have replaced the runtime
-// while the hold was on. Callers MUST NOT hold e.mu.
+// releaseHelloHold ends the openInterfaces hold and starts the runtimes it deferred.
+// Callers MUST call it only once no unplanned-restart Grace-LSA has to leave before the
+// Hellos (originateUnplannedGraceLSAs answered true), and MUST NOT hold e.mu.
 func (e *engine) releaseHelloHold() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	held := e.helloHeld
 	e.helloHold = false
+	e.graceHold = false
+	e.startHeldLocked()
+}
+
+// graceLSAsMustWait reports whether the unplanned-restart Grace-LSAs must wait, because an
+// opened interface cannot sign them yet. It then keeps the hold on every Hello until
+// startHeldInterfaces sends them or the grace period ends. Callers MUST NOT hold e.mu.
+func (e *engine) graceLSAsMustWait() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.helloHold {
+		return false
+	}
+	e.graceHold = slices.ContainsFunc(e.helloHeld, e.auth.awaitsBootCount)
+	return e.graceHold
+}
+
+// startHeldInterfaces starts the interfaces that waited for the boot count and can send
+// now, after the Grace-LSAs when those waited too. bootCounter calls it when the count
+// arrives, reconcile after a config change, and endRestart when the grace period is over:
+// the interfaces that need no count then stop waiting for the ones that do. It does
+// nothing while openInterfaces runs, because openInterfaces ends the hold itself and
+// looks at the count then. Callers MUST NOT hold e.mu.
+func (e *engine) startHeldInterfaces() {
+	e.mu.Lock()
+	if !e.helloHold {
+		e.startHeldLocked()
+		e.mu.Unlock()
+		return
+	}
+	graceDue := e.graceHold
+	e.graceHold = false
+	e.mu.Unlock()
+	if !graceDue {
+		return
+	}
+	// RFC 3623 Section 5
+	if e.gr.originateUnplannedGraceLSAs() {
+		e.releaseHelloHold()
+	}
+}
+
+// startHeldLocked starts every held runtime that can sign its packets and keeps the
+// others. Callers MUST hold e.mu.
+func (e *engine) startHeldLocked() {
+	held := e.helloHeld
 	e.helloHeld = nil
 	for _, name := range held {
+		if e.auth.awaitsBootCount(name) {
+			e.helloHeld = append(e.helloHeld, name)
+			continue
+		}
 		if rt := e.interfaces[name]; rt != nil {
 			rt.Start()
 		}
 	}
+}
+
+// silentInterfaces names, in order, the interfaces that send nothing until the next boot
+// count arrives. graceHold is true when the Grace-LSAs wait for it, which silences the
+// interfaces that sign nothing too. A held interface that never sends (passive or
+// loopback) is not named. Callers MUST NOT hold e.mu.
+func (e *engine) silentInterfaces() (names []string, graceHold bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.graceHold {
+		return e.auth.heldBackInterfaces(), false
+	}
+	for _, ic := range e.cfg.activeInterfaces() {
+		if slices.Contains(e.helloHeld, ic.Name) {
+			names = append(names, ic.Name)
+		}
+	}
+	slices.Sort(names)
+	return names, true
 }
 
 // repriceInterfaceLocked updates the enrolled config that lsdbTopology reads and
@@ -1064,6 +1158,7 @@ func (e *engine) repriceInterfaceLocked(ic interfaceConfig) {
 }
 
 func (e *engine) stopInterfaceLocked(name string) {
+	e.forgetHeldLocked(name)
 	if rt := e.interfaces[name]; rt != nil {
 		rt.Stop()
 		delete(e.interfaces, name)
@@ -1299,6 +1394,7 @@ func (a nsmAdapter) InterfaceDown(interfaceName string) {
 }
 
 func (e *engine) markInterfaceDownLocked(name string) {
+	e.forgetHeldLocked(name)
 	if rt := e.interfaces[name]; rt != nil {
 		rt.Stop()
 	}
@@ -1425,6 +1521,8 @@ func (e *engine) shutdown() {
 	// acts. A graceful-restart stop retains the FIB (suppressInstall); a normal shutdown lets
 	// the SPF Computer.Stop run RemoveAll.
 	e.gr.stop()
+	// A boot count that arrives from here on starts no interface.
+	e.bootCounter.stop()
 	e.stopBGPLS()
 	// RFC 5443 R-7: drop the LDP event subscription and stop every per-interface timer
 	// so no stale handler reads freed engine state during teardown.

@@ -1,43 +1,50 @@
 // Design: docs/architecture/ospf/ospf-12-auth.md -- durable runtime initialization.
 // Related: gr_nvs.go -- restart facts use the same daemon state client.
+// Related: boot_count.go -- the worker that gets the durable boot count.
 package ospf
 
 import (
-	"context"
 	"fmt"
-	"time"
 
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// initializeState MUST complete before subscribing to interface events or opening
-// packet transports. Constructors and configure callbacks MUST only attach the
-// client; the initial call belongs to OnStarted, and reload calls it for each new
-// engine. sync.Once retains a failure so a later call cannot bypass the gate.
-func (e *engine) initializeState() error {
+// initializeState reads the saved state an engine needs before it runs cfg, and asks
+// for a boot count when an interface that sends packets signs them with a cryptographic
+// key chain. The caller MUST call it before it subscribes to interface events, opens
+// packet transports or reconciles to cfg, and MUST NOT go on after an error. Constructors
+// and configure callbacks MUST only attach the client: the first call belongs to
+// OnStarted. The restart state is read once, and a later call answers the same error, so a
+// retry cannot bypass it.
+//
+// It waits for reads only. The boot count is a disk write, which bootCounter makes on
+// its own worker, and no packet that needs the count is signed until it arrives.
+func (e *engine) initializeState(cfg ospfConfig) error {
 	if e.state == nil {
 		return nil
 	}
-	e.stateOnce.Do(func() {
-		boot, err := e.incrementBootCount()
-		if err != nil {
-			e.stateErr = fmt.Errorf("ospf: initialize durable boot count: %w", err)
-			return
+	if err := e.gr.resumeFromNVS(); err != nil {
+		return fmt.Errorf("ospf: read graceful restart state: %w", err)
+	}
+	if !e.signsPackets() {
+		return nil
+	}
+	e.auth.awaitBootCount()
+	chains := interfaceChains(cfg)
+	for _, ic := range cfg.activeInterfaces() {
+		if signsCryptographically(chains[ic.Name]) {
+			return e.bootCounter.start()
 		}
-		e.auth.setBootCount(boot, e.incrementBootCount)
-		if err := e.gr.resumeFromNVS(); err != nil {
-			e.stateErr = fmt.Errorf("ospf: read graceful restart state: %w", err)
-		}
-	})
-	return e.stateErr
+	}
+	return nil
 }
 
-// incrementBootCount is used at startup and at sequence wrap. The caller MUST
-// withhold packets until this durable increment succeeds.
+// incrementBootCount saves a new boot count and answers it. It waits for as long as the
+// disk write takes, so only bootCounter's worker calls it while OSPF runs. It sets no
+// deadline: the daemon finishes the write anyway, and an answer dropped for coming late
+// would only be asked for again.
 func (e *engine) incrementBootCount() (uint32, error) {
-	ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
-	defer cancel()
-	return loadOSPFBootCount(ctx, e.state)
+	return loadOSPFBootCount(e.ctx, e.state)
 }
 
 // runningStateFix is the operator's first step when an apply could not put

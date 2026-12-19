@@ -7,6 +7,8 @@ package ospf
 import (
 	"context"
 	"errors"
+	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -94,13 +96,17 @@ type authStore struct {
 	mu         sync.Mutex
 	chains     map[string][]resolvedKey // interface -> keys (sign with the active one, accept any in its window)
 	srcByIface map[string][4]byte       // interface -> IPv4 source address (RFC 7474 Apad bind)
+	senders    map[string]bool          // the interfaces that send packets (ospfConfig.activeInterfaces)
 	sendSeq    map[string]uint32        // interface -> per-packet send counter (low-order word)
 	recvSeq    map[replayKey]uint64     // last accepted sequence
-	// bootCount is the durable RFC 7474 high-order word. Runtime engines MUST
-	// initialize it through the daemon before any packet is sent.
+	// bootState says whether bootCount may be used. No cryptographic packet is
+	// signed unless it allows that (bootCountState.maySequence).
+	bootState bootCountState
+	// bootCount is the durable RFC 7474 high-order word. It is a count only when
+	// bootState is bootCountHeld or bootCountDetached.
 	bootCount uint32
-	// nextBootCount advances the durable high word on low-word wrap. Runtime
-	// initialization MUST install it together with bootCount.
+	// nextBootCount advances the durable high word on low-word wrap, and refuses
+	// until the daemon has saved one. setBootCount installs it with bootCount.
 	nextBootCount func() (uint32, error)
 	// now is the wall clock used for send-key selection and for the receive-side
 	// accept-lifetime gate. It defaults to time.Now and is overridden in tests for
@@ -115,13 +121,46 @@ type authStore struct {
 	sink *eventSink
 }
 
+// bootCountState says what authStore.bootCount holds, so that a count that has not
+// arrived never reads as the count zero.
+type bootCountState uint8
+
+const (
+	// bootCountUnspecified is a store newAuthStore did not build: it signs nothing
+	// cryptographic.
+	bootCountUnspecified bootCountState = iota
+	// bootCountDetached is the store of an engine with no daemon state client, which
+	// only a test builds. It counts from zero and keeps nothing across a restart.
+	bootCountDetached
+	// bootCountAwaited is the store of an engine whose daemon has not given it a count
+	// yet.
+	bootCountAwaited
+	// bootCountHeld means bootCount is a count the daemon saved for this engine.
+	bootCountHeld
+)
+
+// maySequence reports whether a cryptographic sequence number may be built from the
+// boot count.
+//
+// RFC 7474 Section 2: "OSPF routers implementing this specification MUST use available mechanisms to preserve the sequence number's strictly increasing property for the deployed life of the OSPFv2 router (including cold restarts)."
+func (b bootCountState) maySequence() bool {
+	switch b {
+	case bootCountDetached, bootCountHeld:
+		return true
+	case bootCountUnspecified, bootCountAwaited:
+		return false
+	}
+	panic("BUG: ospf: unknown boot count state")
+}
+
 func newAuthStore() *authStore {
 	return &authStore{
 		chains:         map[string][]resolvedKey{},
 		srcByIface:     map[string][4]byte{},
+		senders:        map[string]bool{},
 		sendSeq:        map[string]uint32{},
 		recvSeq:        map[replayKey]uint64{},
-		bootCount:      0,
+		bootState:      bootCountDetached,
 		now:            time.Now,
 		lastKeyNoticed: map[string]bool{},
 	}
@@ -136,13 +175,67 @@ func (s *authStore) setSink(sink *eventSink) {
 }
 
 // setBootCount installs the durably incremented high word and the callback used
-// to advance it on wrap. Runtime callers MUST finish this before enabling packet
-// processing, and the callback MUST return only after the new value is durable.
+// to advance it on wrap, which lets the store sign cryptographic packets. The
+// callback MUST answer a count only after the daemon saved it, and MUST NOT call
+// the store, which holds its lock meanwhile. Safe for concurrent use.
 func (s *authStore) setBootCount(bc uint32, increment func() (uint32, error)) {
 	s.mu.Lock()
 	s.bootCount = bc
+	s.bootState = bootCountHeld
 	s.nextBootCount = increment
 	s.mu.Unlock()
+}
+
+// awaitBootCount makes the store refuse every cryptographic packet until
+// setBootCount. A store that holds a count keeps it. Safe for concurrent use.
+func (s *authStore) awaitBootCount() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.bootState != bootCountHeld {
+		s.bootState = bootCountAwaited
+	}
+}
+
+// awaitsBootCount reports whether iface sends packets signed with a cryptographic key
+// chain and the store has no boot count to sign with yet. An interface that never sends
+// (passive, loopback, disabled or in no area) awaits nothing. Safe for concurrent use.
+func (s *authStore) awaitsBootCount(iface string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.awaitsBootCountLocked(iface)
+}
+
+// awaitsBootCountLocked is awaitsBootCount for a caller that holds s.mu.
+func (s *authStore) awaitsBootCountLocked(iface string) bool {
+	if s.bootState.maySequence() {
+		return false
+	}
+	if !s.senders[iface] {
+		return false
+	}
+	return signsCryptographically(s.chains[iface])
+}
+
+// heldBackInterfaces names, in order, the interfaces that send nothing until the next
+// boot count arrives: before the first count each sender with a cryptographic key chain,
+// and after it each one whose extended sequence used up its low word. Safe for
+// concurrent use.
+func (s *authStore) heldBackInterfaces() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var names []string
+	for name := range s.senders {
+		if s.awaitsBootCountLocked(name) {
+			names = append(names, name)
+			continue
+		}
+		// Only the extended sequence asks for another count at its wrap (signKey).
+		if s.sendSeq[name] == math.MaxUint32 && usesExtendedSequence(s.chains[name]) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // stateClient is the daemon RPC surface needed by OSPF. Both internal and external
@@ -153,8 +246,8 @@ type stateClient interface {
 	StateIncrement(context.Context, string) (uint32, error)
 }
 
-// loadOSPFBootCount requests one atomic durable increment. A failed request
-// MUST stop runtime initialization; a clock-derived value cannot preserve order.
+// loadOSPFBootCount requests one atomic durable increment. The caller MUST sign
+// nothing after a failed request; a clock-derived value cannot preserve order.
 func loadOSPFBootCount(ctx context.Context, client stateClient) (uint32, error) {
 	if client == nil {
 		return 0, errors.New("ospf: persistent state client is unavailable")
@@ -185,6 +278,37 @@ func decodeSecret(s string) []byte {
 // configure rebuilds the resolved chains from cfg. Per-neighbor replay state and the
 // send counters are preserved across a reconfigure (a key rotation must not reset them).
 func (s *authStore) configure(cfg ospfConfig) {
+	chains := interfaceChains(cfg)
+	srcByIface := make(map[string][4]byte, len(chains))
+	for name := range chains {
+		// RFC 7474 §5: AuType 3 binds the interface's IPv4 source address into the
+		// digest. Capture it here on the config-apply (cold) path so the TX signer
+		// hook never makes a per-packet address lookup syscall.
+		srcByIface[name] = interfaceIPv4Address(name)
+	}
+	// spec-ospf-ext-7 AC-18: a virtual link inherits its TRANSIT area's authentication with
+	// NO synthetic-interface key registration. Its routed sends go out the transit egress
+	// interface (signed against that interface's chain, which is the transit area's) and its
+	// receives arrive on the transit ifindex (verified against the same interface). The
+	// synthetic virtual interface has no OS ifindex, so a name-keyed entry for it would be
+	// dead: both signing and verification key on the real transit interface.
+	senders := make(map[string]bool, len(cfg.Interfaces))
+	for _, ic := range cfg.activeInterfaces() {
+		senders[ic.Name] = true
+	}
+	s.mu.Lock()
+	s.chains = chains
+	s.srcByIface = srcByIface
+	s.senders = senders
+	// A new chain is a new key configured: RFC 5709 Section 3.2's infinite lifetime ends
+	// with it, and a later expiry of the new chain is notified afresh.
+	s.lastKeyNoticed = map[string]bool{}
+	s.mu.Unlock()
+}
+
+// interfaceChains resolves the key chain each interface of cfg signs with: its own, or
+// its area's when it inherits. An interface with no usable key is absent.
+func interfaceChains(cfg ospfConfig) map[string][]resolvedKey {
 	byName := make(map[string]keyChainConfig, len(cfg.KeyChains))
 	for _, kc := range cfg.KeyChains {
 		byName[kc.Name] = kc
@@ -194,7 +318,6 @@ func (s *authStore) configure(cfg ospfConfig) {
 		areaChain[a.AreaID] = a.AuthKeyChain
 	}
 	chains := make(map[string][]resolvedKey, len(cfg.Interfaces))
-	srcByIface := make(map[string][4]byte, len(cfg.Interfaces))
 	for _, ic := range cfg.Interfaces {
 		name := ic.Authentication.KeyChain
 		if ic.Authentication.Mode == authModeInherit || name == "" {
@@ -207,25 +330,31 @@ func (s *authStore) configure(cfg ospfConfig) {
 		keys := resolveChainKeys(kc)
 		if len(keys) > 0 {
 			chains[ic.Name] = keys
-			// RFC 7474 §5: AuType 3 binds the interface's IPv4 source address into the
-			// digest. Capture it here on the config-apply (cold) path so the TX signer
-			// hook never makes a per-packet address lookup syscall.
-			srcByIface[ic.Name] = interfaceIPv4Address(ic.Name)
 		}
 	}
-	// spec-ospf-ext-7 AC-18: a virtual link inherits its TRANSIT area's authentication with
-	// NO synthetic-interface key registration. Its routed sends go out the transit egress
-	// interface (signed against that interface's chain, which is the transit area's) and its
-	// receives arrive on the transit ifindex (verified against the same interface). The
-	// synthetic virtual interface has no OS ifindex, so a name-keyed entry for it would be
-	// dead: both signing and verification key on the real transit interface.
-	s.mu.Lock()
-	s.chains = chains
-	s.srcByIface = srcByIface
-	// A new chain is a new key configured: RFC 5709 Section 3.2's infinite lifetime ends
-	// with it, and a later expiry of the new chain is notified afresh.
-	s.lastKeyNoticed = map[string]bool{}
-	s.mu.Unlock()
+	return chains
+}
+
+// signsCryptographically reports whether a chain holds a key whose packets carry a
+// sequence number, which is every algorithm except the simple password.
+func signsCryptographically(keys []resolvedKey) bool {
+	for i := range keys {
+		if keys[i].auType != packet.AuTypeSimple {
+			return true
+		}
+	}
+	return false
+}
+
+// usesExtendedSequence reports whether a chain holds a key that signs with the 64-bit
+// extended sequence number (AuType 3).
+func usesExtendedSequence(keys []resolvedKey) bool {
+	for i := range keys {
+		if keys[i].auType == packet.AuTypeCryptographicESN {
+			return true
+		}
+	}
+	return false
 }
 
 // resolveChainKeys resolves a key chain's keys into the runtime form the store holds,
@@ -385,11 +514,16 @@ func (s *authStore) signKey(iface string) (packet.AuthKey, packet.AuType, uint64
 	}
 	var seq uint64
 	if k.auType != packet.AuTypeSimple {
+		// RFC 7474 Section 2
+		if !s.bootState.maySequence() {
+			return packet.AuthKey{}, k.auType, 0, [4]byte{}, false
+		}
 		c := s.sendSeq[iface] + 1
 		if k.auType == packet.AuTypeCryptographicESN {
 			// RFC 7474 §2: reserve the new high word durably BEFORE emitting the
-			// wrapped low word. Commit neither counter after a failed reservation,
-			// so a later packet cannot bypass this gate with a nonzero low word.
+			// wrapped low word. nextBootCount refuses until the daemon saved one.
+			// Commit neither counter after a refusal, so a later packet cannot
+			// bypass this gate with a nonzero low word.
 			if c == 0 {
 				if s.nextBootCount == nil {
 					return packet.AuthKey{}, k.auType, 0, [4]byte{}, false

@@ -11,10 +11,13 @@ lifecycle callbacks, transport enrollment and config validation.
   <!-- source: internal/plugins/ospf/register.go -- runOSPFEngine -->
 - **Initial engine activation waits for `OnRoutingActivate`.** OSPF registers
   `RoutingDistance: {Key: "ospf"}` (default `rib distance ospf` 110).
-  `OnConfigure` stages the initial configuration. `OnStarted` wires durable
-  state, redistribution, and the default-route watcher, and leaves raw sockets
-  closed. `OnRoutingActivate` then calls `inst.start` for OSPFv2 and `v6.start`
-  for OSPFv3 when the plugin server reaches OSPF's distance-ordered boot slot.
+  `OnConfigure` stages the initial configuration. `OnStarted` reads the saved
+  state, wires redistribution and the default-route watcher, and leaves raw
+  sockets closed. `OnRoutingActivate` then calls `inst.start` for OSPFv2 and
+  `v6.start` for OSPFv3 when the plugin server reaches OSPF's distance-ordered
+  boot slot. Neither waits for a disk write: the boot count that cryptographic
+  authentication needs is saved by a worker
+  ([ospf-12-auth.md](ospf-12-auth.md)).
   <!-- source: internal/plugins/ospf/register.go -- registerOSPF, runOSPFEngine -->
 - **The plugin, the OSPFv2 transport and the OSPFv3 transport log through one
   logger.** The registration's logger hook (`ConfigureEngineLogger` in process,
@@ -191,7 +194,11 @@ lifecycle callbacks, transport enrollment and config validation.
   graceful restart (`ospf-ext-9-graceful-restart.md`), an incomplete restart
   drain, under `doctor-ospf-drain-grace-incomplete`, and a prepared restart that
   did not take place, under `doctor-ospf-graceful-restart-lapsed`.
-  <!-- source: internal/plugins/ospf/issues.go -- issueQueue, internalDefectRaiseFailed, ipsecEntryLeftRaiseFailed, drainGraceIncompleteRaiseFailed, preparedRestartLapsedRaiseFailed -->
+  One site raises a warning, which it clears when the condition ends: interfaces
+  that send nothing because their boot count is not saved yet, under
+  `doctor-ospf-boot-count-pending` (`ospf-12-auth.md`).
+  <!-- source: internal/plugins/ospf/boot_count.go -- bootCounter.report, clearReport -->
+  <!-- source: internal/plugins/ospf/issues.go -- issueQueue, internalDefectRaiseFailed, ipsecEntryLeftRaiseFailed, drainGraceIncompleteRaiseFailed, preparedRestartLapsedRaiseFailed, bootCountReportFailed -->
   <!-- source: internal/plugins/ospf/events.go -- warnEmitRefused -->
   <!-- source: internal/plugins/ospf/bfd_client.go -- warnBFDReleaseRefused -->
 - **Stop drain is configured by `ospf drain-on-shutdown` and steers both transit

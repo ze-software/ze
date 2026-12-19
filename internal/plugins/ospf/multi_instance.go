@@ -230,7 +230,7 @@ func (m *instanceManager) reconcile(cfg ospfConfig) error {
 			eng.setConfig(sub)
 		}
 		if started {
-			if err := eng.initializeState(); err != nil {
+			if err := eng.initializeState(sub); err != nil {
 				return err
 			}
 		}
@@ -264,8 +264,9 @@ func (m *instanceManager) start(cfg ospfConfig) error {
 		if !ok {
 			continue
 		}
-		eng.setConfig(cfg.forInstance(id))
-		if err := eng.initializeState(); err != nil {
+		sub := cfg.forInstance(id)
+		eng.setConfig(sub)
+		if err := eng.initializeState(sub); err != nil {
 			return err
 		}
 		eng.subscribeIfaceEvents(eb)
