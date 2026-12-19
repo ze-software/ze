@@ -113,30 +113,6 @@ bgp {
 }
 EOF_CONF
 
-# Probe dialing from 127.0.0.4 (outside 127.0.0.2/31): Ze must close the socket
-# immediately with zero BGP bytes sent back.
-tmpfs=probe-outside.py:mode=755:terminator=EOF_PROBE
-#!/usr/bin/env python3
-import socket
-import sys
-
-port = int(sys.argv[1])
-s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s.settimeout(5.0)
-s.bind(("127.0.0.4", 0))
-s.connect(("127.0.0.1", port))
-try:
-    data = s.recv(256)
-except ConnectionResetError:
-    data = b""
-finally:
-    s.close()
-
-if data != b"":
-    raise SystemExit(f"expected immediate close for outside peer 127.0.0.4, got {data!r}")
-print("OK: outside peer 127.0.0.4 refused with zero bytes")
-EOF_PROBE
-
 # AC-7: empty-only range group is refused at validation.
 cmd=foreground:seq=1:exec=ze config validate -:stdin=empty-range:exit=1
 expect=stdout:contains=@empty
@@ -156,9 +132,10 @@ cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:s
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp | json compact" '"address":"127.0.0.2"' '"state":"established"':exit=0
 expect=stdout:contains=OK:
 
-# Probe from 127.0.0.4 (outside @branches) and verify it is refused and never added as a peer.
-cmd=foreground:seq=5:exec=python3 probe-outside.py $PORT:exit=0
-expect=stdout:contains=OK: outside peer 127.0.0.4 refused with zero bytes
+# A connection from 127.0.0.4 (outside @branches) is closed with zero octets sent, and
+# the next step shows that it is never added as a peer.
+cmd=foreground:seq=5:exec=le test fixture client/source-refused tcp 127.0.0.4 127.0.0.1:$PORT none:exit=0
+expect=stdout:contains=OK: 127.0.0.4 refused
 
 cmd=foreground:seq=6:exec=ze cli -c "show bgp | json":exit=0
 expect=stdout:contains=127.0.0.2

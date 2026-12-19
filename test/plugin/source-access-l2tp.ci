@@ -32,82 +32,21 @@ telemetry {
 }
 EOF_CONF
 
-tmpfs=probe.py:mode=755:terminator=EOF_PROBE
-#!/usr/bin/env python3
-import socket
-import struct
-import sys
-
-l2tp_port = int(sys.argv[1])
-prom_port = int(sys.argv[2])
-
-def build_sccrq():
-    def avp(attr_type, val):
-        length = 6 + len(val)
-        return struct.pack("!HHH", 0x8000 | length, 0, attr_type) + val
-    avps = b"".join([
-        avp(0, struct.pack("!H", 1)),       # Message Type = SCCRQ (1)
-        avp(2, struct.pack("!H", 0x0100)),  # Protocol Version 1.0
-        avp(3, struct.pack("!I", 3)),       # Framing Capabilities
-        avp(7, b"lac-probe"),               # Host Name
-        avp(9, struct.pack("!H", 100)),     # Assigned Tunnel ID
-    ])
-    total = 12 + len(avps)
-    return struct.pack("!HHHHHH", 0xC802, total, 0, 0, 0, 0) + avps
-
-def scrape_metrics():
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.settimeout(5.0)
-    s.connect(("127.0.0.1", prom_port))
-    s.sendall(b"GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
-    chunks = []
-    while True:
-        chunk = s.recv(4096)
-        if not chunk:
-            break
-        chunks.append(chunk)
-    s.close()
-    return b"".join(chunks).decode("utf-8", errors="replace")
-
-pkt = build_sccrq()
-
-# Refused source: must receive no reply, and refusal counter must increment.
-u2 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-u2.settimeout(1.0)
-u2.bind(("127.0.0.2", 0))
-u2.sendto(pkt, ("127.0.0.1", l2tp_port))
-try:
-    reply2, _ = u2.recvfrom(2048)
-    raise SystemExit(f"expected silent drop for 127.0.0.2, got {reply2!r}")
-except socket.timeout:
-    pass
-finally:
-    u2.close()
-
-# Admitted source: must receive SCCRP (first AVP message type = 2).
-u1 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-u1.settimeout(5.0)
-u1.bind(("127.0.0.1", 0))
-u1.sendto(pkt, ("127.0.0.1", l2tp_port))
-reply1, _ = u1.recvfrom(2048)
-u1.close()
-if len(reply1) < 20:
-    raise SystemExit(f"short L2TP reply from 127.0.0.1: {reply1!r}")
-msg_type = struct.unpack("!H", reply1[18:20])[0]
-if msg_type != 2:
-    raise SystemExit(f"expected SCCRP (message type 2) from 127.0.0.1, got {msg_type}")
-
-metrics = scrape_metrics()
-if 'ze_l2tp_source_refused_total{reason="not-allowed"} 1' not in metrics:
-    raise SystemExit("expected ze_l2tp_source_refused_total{reason=\"not-allowed\"} 1 in /metrics")
-
-print("OK: L2TP answered SCCRP to 127.0.0.1 and silently dropped 127.0.0.2")
-EOF_PROBE
-
 cmd=background:seq=1:name=daemon:exec=ze start l2tp.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=2:exec=python3 probe.py $PORT $PORT2:exit=0
-expect=stdout:contains=OK: L2TP answered SCCRP to 127.0.0.1 and silently dropped 127.0.0.2
+# Admitted source first: one SCCRQ, and an SCCRP comes back within 5 seconds. The
+# answer also proves that the UDP listener serves. The refused source expects
+# silence, which a listener that answers nobody would give too.
+cmd=foreground:seq=2:exec=le test fixture client/source-l2tp admitted 127.0.0.1 127.0.0.1:$PORT:exit=0
+expect=stdout:contains=OK: 127.0.0.1 got an SCCRP
 
-cmd=stop:seq=3:name=daemon:signal=term
+# Refused source: one SCCRQ, and no answer within one second.
+cmd=foreground:seq=3:exec=le test fixture client/source-l2tp silent 127.0.0.2 127.0.0.1:$PORT:exit=0
+expect=stdout:contains=OK: 127.0.0.2 got no answer
+
+# The one refused SCCRQ is counted.
+cmd=foreground:seq=4:exec=le test fixture client/http-get http://127.0.0.1:$PORT2/metrics 'ze_l2tp_source_refused_total{reason="not-allowed"} 1':exit=0
+expect=stderr:contains=OK: http GET served ze_l2tp_source_refused_total
+
+cmd=stop:seq=5:name=daemon:signal=term

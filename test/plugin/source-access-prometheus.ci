@@ -23,54 +23,19 @@ telemetry {
 }
 EOF_CONF
 
-tmpfs=probe.py:mode=755:terminator=EOF_PROBE
-#!/usr/bin/env python3
-import socket
-import sys
-
-port = int(sys.argv[1])
-
-def scrape(bind_ip):
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.settimeout(5.0)
-    s.bind((bind_ip, 0))
-    s.connect(("127.0.0.1", port))
-    chunks = []
-    try:
-        s.sendall(b"GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
-        while True:
-            chunk = s.recv(4096)
-            if not chunk:
-                break
-            chunks.append(chunk)
-    except (ConnectionResetError, BrokenPipeError):
-        pass
-    finally:
-        s.close()
-    return b"".join(chunks)
-
-# First: admitted source scrapes /metrics cleanly.
-resp1 = scrape("127.0.0.1")
-if b"HTTP/1.1 200" not in resp1:
-    raise SystemExit(f"expected HTTP/1.1 200 from 127.0.0.1, got {resp1[:200]!r}")
-
-# Second: refused source is closed with zero bytes.
-resp2 = scrape("127.0.0.2")
-if resp2 != b"":
-    raise SystemExit(f"expected 0 bytes for refused source 127.0.0.2, got {resp2[:200]!r}")
-
-# Third: admitted source observes the refusal counter incremented.
-resp3 = scrape("127.0.0.1").decode("utf-8", errors="replace")
-if 'ze_prometheus_source_refused_total{reason="not-allowed"} 1' not in resp3:
-    raise SystemExit("expected ze_prometheus_source_refused_total{reason=\"not-allowed\"} 1 in /metrics")
-
-print("OK: Prometheus admitted 127.0.0.1, closed 127.0.0.2, and counted the refusal")
-EOF_PROBE
-
 cmd=background:seq=1:name=daemon:exec=ze start prom.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=2:exec=python3 probe.py $PORT:exit=0
-expect=stdout:contains=OK: Prometheus admitted 127.0.0.1, closed 127.0.0.2, and counted the refusal
+# Admitted source: HTTP 200 comes back.
+cmd=foreground:seq=2:exec=le test fixture client/source-admitted tcp 127.0.0.1 127.0.0.1:$PORT http-get /metrics "HTTP/1.1 200":exit=0
+expect=stdout:contains=OK: 127.0.0.1 admitted
 
-cmd=stop:seq=3:name=daemon:signal=term
+# Refused source: the connect succeeds, then the daemon closes with zero octets.
+cmd=foreground:seq=3:exec=le test fixture client/source-refused tcp 127.0.0.2 127.0.0.1:$PORT http-get /metrics:exit=0
+expect=stdout:contains=OK: 127.0.0.2 refused
+
+# The admitted source reads the one refusal in the counter.
+cmd=foreground:seq=4:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_prometheus_source_refused_total{reason="not-allowed"} 1':exit=0
+expect=stderr:contains=OK: http GET served ze_prometheus_source_refused_total
+
+cmd=stop:seq=5:name=daemon:signal=term

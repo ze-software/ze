@@ -62,107 +62,28 @@ wait Session committed:
 kill
 EOF_SCRIPT
 
-tmpfs=holder.py:mode=755:terminator=EOF_HOLDER
-#!/usr/bin/env python3
-import http.client
-import os
-import sys
-
-prom_port = int(sys.argv[1])
-
-class BoundHTTPConnection(http.client.HTTPConnection):
-    def __init__(self, host, port, source_ip):
-        super().__init__(host, port, timeout=10.0, source_address=(source_ip, 0))
-
-os.mkfifo("trigger.fifo")
-os.mkfifo("result.fifo")
-
-# 1. Open persistent HTTP/1.1 keep-alive connection from 127.0.0.2 BEFORE reload.
-keep = BoundHTTPConnection("127.0.0.1", prom_port, "127.0.0.2")
-keep.request("GET", "/metrics", headers={"Connection": "keep-alive"})
-r1 = keep.getresponse()
-body1 = r1.read()
-if r1.status != 200 or not body1:
-    raise SystemExit(f"expected initial HTTP 200 from 127.0.0.2, got {r1.status}")
-
-# Signal runner that the keep-alive connection is established.
-print("HOLDING_CONN", flush=True)
-
-# Block until verify.py signals that the group edit has committed.
-with open("trigger.fifo", "r", encoding="utf-8") as trig:
-    trig.read()
-
-# 2. Send a second HTTP request over the SAME already-established TCP socket.
-try:
-    keep.request("GET", "/metrics", headers={"Connection": "close"})
-    r2 = keep.getresponse()
-    body2 = r2.read()
-    keep.close()
-    verdict = "OK" if (r2.status == 200 and body2) else f"FAIL: status={r2.status}"
-except Exception as exc:
-    verdict = f"FAIL: {exc}"
-
-with open("result.fifo", "w", encoding="utf-8") as out:
-    out.write(verdict)
-EOF_HOLDER
-
-tmpfs=verify.py:mode=755:terminator=EOF_VERIFY
-#!/usr/bin/env python3
-import http.client
-import socket
-import sys
-
-prom_port = int(sys.argv[1])
-
-class BoundHTTPConnection(http.client.HTTPConnection):
-    def __init__(self, host, port, source_ip):
-        super().__init__(host, port, timeout=5.0, source_address=(source_ip, 0))
-
-# 1. A NEW TCP connection from 127.0.0.2 must now be closed at Accept with 0 bytes.
-s_new = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s_new.settimeout(5.0)
-s_new.bind(("127.0.0.2", 0))
-s_new.connect(("127.0.0.1", prom_port))
-try:
-    s_new.sendall(b"GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
-    got_new = s_new.recv(256)
-except (ConnectionResetError, BrokenPipeError):
-    got_new = b""
-finally:
-    s_new.close()
-if got_new != b"":
-    raise SystemExit(f"expected new connection from 127.0.0.2 to close with 0 bytes, got {got_new!r}")
-
-# 2. Wake holder.py and assert the established connection from 127.0.0.2 survived.
-with open("trigger.fifo", "w", encoding="utf-8") as trig:
-    trig.write("go\n")
-with open("result.fifo", "r", encoding="utf-8") as res:
-    verdict = res.read().strip()
-if verdict != "OK":
-    raise SystemExit(f"established connection from 127.0.0.2 failed after reload: {verdict}")
-
-# 3. A new connection from 127.0.0.1 must still succeed.
-ok_conn = BoundHTTPConnection("127.0.0.1", prom_port, "127.0.0.1")
-ok_conn.request("GET", "/metrics", headers={"Connection": "close"})
-r3 = ok_conn.getresponse()
-r3.read()
-ok_conn.close()
-if r3.status != 200:
-    raise SystemExit(f"expected 127.0.0.1 to stay admitted after reload, got {r3.status}")
-
-print("OK: group edit updated running listener without rebind and kept established connection up")
-EOF_VERIFY
-
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:name=daemon:exec=ze start reload.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=background:seq=3:name=holder:exec=python3 holder.py $PORT2:ready=HOLDING_CONN
+# 127.0.0.2 gets /metrics on a connection that it keeps open across the edit.
+cmd=background:seq=3:name=holder:exec=le test fixture client/source-keepalive 127.0.0.2 127.0.0.1:$PORT2 group-edited holder.result:ready=HOLDING_CONN
 
 cmd=foreground:seq=4:exec=le test fixture plugin/session-editor $PORT reload.conf edit.script:exit=0
 expect=stderr:contains=OK: session editor script completed
 
-cmd=foreground:seq=5:exec=python3 verify.py $PORT2:exit=0
-expect=stdout:contains=OK: group edit updated running listener without rebind and kept established connection up
+# 1. A new connection from 127.0.0.2 is closed with zero octets.
+cmd=foreground:seq=5:exec=le test fixture client/source-refused tcp 127.0.0.2 127.0.0.1:$PORT2 http-get /metrics:exit=0
+expect=stdout:contains=OK: 127.0.0.2 refused
 
-cmd=stop:seq=6:name=daemon:signal=term
+# 2. The connection that 127.0.0.2 opened before the edit serves a second request.
+# The holder never connects again, so the answer proves that the connection lived.
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-touch-file group-edited:exit=0
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file holder.result:exit=0
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-assert-implied file-contains holder.result "OK: 127.0.0.2 kept its connection":exit=0
+
+# 3. A new connection from 127.0.0.1 still gets HTTP 200.
+cmd=foreground:seq=9:exec=le test fixture client/source-admitted tcp 127.0.0.1 127.0.0.1:$PORT2 http-get /metrics "HTTP/1.1 200":exit=0
+expect=stdout:contains=OK: 127.0.0.1 admitted
+
+cmd=stop:seq=10:name=daemon:signal=term

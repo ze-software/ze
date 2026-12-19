@@ -61,46 +61,6 @@ bus {
 }
 EOF_CONF
 
-tmpfs=probe.py:mode=755:terminator=EOF_PROBE
-#!/usr/bin/env python3
-import json
-import socket
-import subprocess
-import sys
-
-hub_port = int(sys.argv[1])
-
-# 1. Running config JSON must preserve `bus.hub.client.test-remote` while
-#    dropping `bus.hub.server` and `bus.hub.allow-from`.
-raw = subprocess.check_output(
-    ["ze", "cli", "-c", "show config running | json"],
-    text=True,
-)
-doc = json.loads(raw)
-hub = doc.get("bus", {}).get("hub", {})
-clients = hub.get("client", {})
-if "test-remote" not in clients:
-    raise SystemExit(f"expected bus.hub.client.test-remote preserved in running config, got bus.hub={hub!r}")
-if "server" in hub:
-    raise SystemExit(f"expected bus.hub.server dropped by children block, got bus.hub={hub!r}")
-if "allow-from" in hub:
-    raise SystemExit(f"expected bus.hub.allow-from dropped by children block, got bus.hub={hub!r}")
-
-# 2. Configured hub server port must not be bound.
-s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s.settimeout(2.0)
-try:
-    s.connect(("127.0.0.1", hub_port))
-    s.close()
-    raise SystemExit(f"expected configured hub port {hub_port} to be unbound, but connect succeeded")
-except ConnectionRefusedError:
-    pass
-finally:
-    s.close()
-
-print("OK: configured hub server stayed down, bus.hub.client.test-remote survived, and forked plugin ran")
-EOF_PROBE
-
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:name=daemon:exec=ze start hub-dropped.conf:ready=hub-external-plugin reached stage running
 expect=stderr:contains=code=doctor-service-not-started
@@ -113,7 +73,12 @@ expect=stdout:contains=[doctor-service-not-started]
 expect=stdout:contains=bus hub allow-from names @missing
 reject=stdout:contains=doctor-runtime-not-checked
 
-cmd=foreground:seq=4:exec=python3 probe.py $PORT:exit=0
-expect=stdout:contains=OK: configured hub server stayed down, bus.hub.client.test-remote survived, and forked plugin ran
+# The running config keeps bus.hub.client.test-remote, and holds no bus.hub.server
+# and no bus.hub.allow-from.
+cmd=foreground:seq=4:exec=le test fixture plugin/source-access-hub-dropped:exit=0
+expect=stdout:contains=OK: bus hub holds client test-remote, no server and no allow-from
 
-cmd=stop:seq=5:name=daemon:signal=term
+# The port of the configured hub server refuses a connection.
+cmd=foreground:seq=5:exec=le test fixture client/port-closed tcp $PORT:exit=0
+
+cmd=stop:seq=6:name=daemon:signal=term

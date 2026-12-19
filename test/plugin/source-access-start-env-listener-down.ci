@@ -57,40 +57,6 @@ environment {
 }
 EOF_CONF
 
-tmpfs=probe.py:mode=755:terminator=EOF_PROBE
-#!/usr/bin/env python3
-import socket
-import sys
-
-web_port = int(sys.argv[1])
-rest_port = int(sys.argv[2])
-ssh_port = int(sys.argv[3])
-
-# SSH must still serve its banner.
-s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s.settimeout(5.0)
-s.connect(("127.0.0.1", ssh_port))
-banner = s.recv(256)
-s.close()
-if not banner.startswith(b"SSH-2.0-"):
-    raise SystemExit(f"expected SSH banner on {ssh_port}, got {banner!r}")
-
-# Both web and REST ports must refuse connections despite env vars.
-for name, port in (("web", web_port), ("REST", rest_port)):
-    w = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    w.settimeout(2.0)
-    try:
-        w.connect(("127.0.0.1", port))
-        w.close()
-        raise SystemExit(f"expected nothing listening on dropped {name} port {port}, but connect succeeded")
-    except ConnectionRefusedError:
-        pass
-    finally:
-        w.close()
-
-print("OK: dropped web and REST blocks stayed down despite env vars while SSH answered")
-EOF_PROBE
-
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:name=daemon:exec=ze start env-dropped.conf:ready=Ze running.
 expect=stderr:contains=code=doctor-service-not-started
@@ -110,7 +76,12 @@ expect=stdout:contains=environment api-server rest
 expect=stdout:contains=environment api-server rest allow-from names @missing
 reject=stdout:contains=doctor-runtime-not-checked
 
-cmd=foreground:seq=4:exec=python3 probe.py $PORT $PORT2 $PORT3:exit=0
-expect=stdout:contains=OK: dropped web and REST blocks stayed down despite env vars while SSH answered
+# SSH still serves its banner.
+cmd=foreground:seq=4:exec=le test fixture client/source-admitted tcp 127.0.0.1 127.0.0.1:$PORT3 none SSH-2.0-:exit=0
+expect=stdout:contains=OK: 127.0.0.1 admitted
 
-cmd=stop:seq=5:name=daemon:signal=term
+# The web port and the REST port refuse a connection, whatever the environment says.
+cmd=foreground:seq=5:exec=le test fixture client/port-closed tcp $PORT:exit=0
+cmd=foreground:seq=6:exec=le test fixture client/port-closed tcp $PORT2:exit=0
+
+cmd=stop:seq=7:name=daemon:signal=term
