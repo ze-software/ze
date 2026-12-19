@@ -359,7 +359,7 @@ func addVethToPeer(t *testing.T, routerDev, peerDev string, peerNS netns.NsHandl
 	t.Helper()
 
 	veth := &netlink.Veth{
-		LinkAttrs:     {Name: routerDev},
+		Name:          routerDev,
 		PeerName:      peerDev,
 		PeerNamespace: netlink.NsFd(int(peerNS)),
 	}
