@@ -870,14 +870,15 @@ Once Stage 3 handshakes complete, `activateBootRoutingPlugins` resolves each
 routing plugin's `rib distance` and invokes `SendRoutingActivate`
 (`OnRoutingActivate`) in ascending `(distance, name)` order with a one-second
 start-to-start stagger. Reload-added routing plugins use `activateRoutingNames`
-with the same stagger. A restarted plugin (`restartHandshake`) receives
-`SendRoutingActivate` immediately with zero stagger once boot routing
-activation has started. This callback replaces the retired single-slot
+with the same stagger. A restarted plugin receives `SendRoutingActivate` with
+zero stagger once boot routing activation has started, after its peer
+declarations are admitted (`activateReplacementRouting`), because its output
+calls are refused before that. This callback replaces the retired single-slot
 `Coordinator.OnPostStartup` hook.
 
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- OnAllPluginsReady dispatch -->
 <!-- source: internal/component/plugin/server/routing_activate.go -- partitionBootStages, activateBootRoutingPlugins, activateRoutingNames, activateRoutingProcesses -->
-<!-- source: internal/component/plugin/server/restart.go -- restartHandshake -->
+<!-- source: internal/component/plugin/server/restart.go -- admitPeerDeclarationReplacement, activateReplacementRouting -->
 <!-- source: internal/component/plugin/ipc/rpc.go -- PluginConn.SendRoutingActivate -->
 
 ## Exclusive role claims
