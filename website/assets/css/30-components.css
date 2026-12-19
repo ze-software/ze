@@ -1860,6 +1860,9 @@ body:has(.home-opening) { isolation: isolate; }
 #router-lab-stop:not(.can-restart) .restart-icon, #router-lab-stop.can-restart .stop-icon { display: none; }
 .router-lab-statusbar { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.45rem 0.7rem; border-top: 1px solid var(--line-strong); background: var(--panel); color: var(--text); font-size: 0.8rem; line-height: 1.4; }
 .router-lab-statusbar strong { flex: none; }
+.router-lab-status-content { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.75rem; }
+#router-lab-transfer:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 0.15rem 0.6rem; font-variant-numeric: tabular-nums; }
+#router-lab-transfer progress { width: 12rem; max-width: 100%; accent-color: var(--blue); }
 .site-home #router-lab-status { margin: 0; min-width: 0; color: var(--muted); font: inherit; overflow-wrap: anywhere; }
 #router-lab-terminal { min-width: 0; min-height: 0; overflow: hidden; margin: 0 0.45rem 0.45rem; }
 #router-lab-terminal .xterm, .router-lab-pane { height: 100%; }

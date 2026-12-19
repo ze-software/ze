@@ -11,6 +11,9 @@ const heroGrid = panel.closest(".hero-grid");
 const stop = panel.querySelector("#router-lab-stop");
 const views = new Map(Array.from(panel.querySelectorAll("[data-console]"), button => [button.dataset.console, button]));
 const status = panel.querySelector("#router-lab-status");
+const transfer = panel.querySelector("#router-lab-transfer");
+const progress = transfer.querySelector("progress");
+const amount = transfer.querySelector("span");
 const screen = panel.querySelector("#router-lab-terminal");
 const ports = document.querySelector("#router-lab-ports");
 const elapsed = panel.querySelector("#router-lab-elapsed");
@@ -75,10 +78,10 @@ function zeBuildProblem(ze) {
 }
 
 // Read a descriptor of the nightly site afresh, or say which address failed.
-async function readDescriptor(url, problemOf) {
+async function readDescriptor(url, problemOf, signal) {
     let response;
     try {
-        response = await fetch(url, {cache: "no-cache"});
+        response = await fetch(url, {cache: "no-cache", signal});
     } catch (error) {
         throw new Error(url + " did not answer (" + error.message + ").");
     }
@@ -258,6 +261,7 @@ function loadTerminalStyles() {
 
 function stopClock(current) {
     clearInterval(current.clock);
+    stopTransfer(current);
     elapsed.hidden = true;
 }
 
@@ -318,6 +322,66 @@ function appendStartupLine(log, line, receivedAt) {
     appendStartupResult(log, line, receivedAt, !routerReady.test(line) && !startupNotice.test(line));
 }
 
+function startupActivity(current) {
+    current.lastOutput = performance.now();
+    if (current.quiet) {
+        current.quiet = false;
+        showRouterStatus(current);
+    }
+}
+
+// The network bridge omits Content-Length. Measure the file wget is writing
+// in Linux, so even a cached response only advances as the guest receives it.
+function startTransfer(current, path) {
+    current.routerStatus = "Downloading Ze";
+    showRouterStatus(current);
+    transfer.hidden = false;
+    progress.removeAttribute("value");
+    amount.textContent = "";
+    current.transfer = new AbortController();
+    const {signal} = current.transfer;
+    // A new nightly may have replaced the one on the start card.
+    let total, lastBytes = 0;
+    readDescriptor(zeDescriptorURL, zeBuildProblem, signal).then(ze => {
+        total = zeFile(ze, zeArchive).bytes;
+    }).catch(() => {
+        // The byte count alone still works without a total.
+        total = undefined;
+    });
+
+    async function sample() {
+        let result;
+        try {
+            result = await current.vm.exec("stat", ["-c", "%s", path], {signal, timeout: 3000});
+        } catch {
+            // The guest can stop or be busy. Only the launcher decides if wget failed.
+        }
+        if (signal.aborted) return;
+        const bytes = result?.exitCode === 0 ? Number(result.stdout) : undefined;
+        if (positiveBytes(bytes)) {
+            if (bytes > lastBytes) startupActivity(current);
+            lastBytes = bytes;
+            const received = formatMB(hundredthsMB(bytes));
+            if (total && bytes <= total) {
+                progress.max = total;
+                progress.value = bytes;
+                amount.textContent = Math.floor(bytes * 100 / total) + "% · " + received + " of " + formatMB(hundredthsMB(total));
+            } else {
+                progress.removeAttribute("value");
+                amount.textContent = received;
+            }
+        }
+        current.sampleTimer = setTimeout(sample, 400);
+    }
+    void sample();
+}
+
+function stopTransfer(current) {
+    current.transfer?.abort();
+    clearTimeout(current.sampleTimer);
+    transfer.hidden = true;
+}
+
 async function startRouters(current, signal) {
     current.routerStatus = "Downloading Ze from the nightly site…";
     current.lastOutput = performance.now();
@@ -350,9 +414,20 @@ async function startRouters(current, signal) {
         current.log.append(output);
         current.log.scrollTop = current.log.scrollHeight;
         for (const line of lines) {
-            // The launcher reports Ze's version once Ze is downloaded or found
-            // already downloaded, and starts Ze1 next.
-            if (zeInstalled.test(line) && current.routerStatus === "Downloading Ze from the nightly site…") {
+            if (startupTrace.test(line) && line.includes(" + wget ")) {
+                const path = / -O (\S+) /.exec(line)?.[1];
+                if (path?.endsWith("/" + zeArchive)) startTransfer(current, path);
+            }
+            if (line.startsWith("Downloaded " + zeArchive + " ")) {
+                stopTransfer(current);
+                current.routerStatus = "Downloading router configurations…";
+                showRouterStatus(current);
+            }
+            if (line.startsWith("Downloaded " + labConfigsArchive + " ")) {
+                current.routerStatus = "Checking and unpacking Ze…";
+                showRouterStatus(current);
+            }
+            if (zeInstalled.test(line)) {
                 current.routerStatus = "Starting Ze1…";
                 showRouterStatus(current);
                 continue;
@@ -387,11 +462,7 @@ async function startRouters(current, signal) {
         return stream.pipeThrough(new TextDecoderStream()).pipeTo(new WritableStream({
             write(text) {
                 if (session !== current) return;
-                current.lastOutput = performance.now();
-                if (current.quiet) {
-                    current.quiet = false;
-                    showRouterStatus(current);
-                }
+                startupActivity(current);
                 const lines = (pending + text).split("\n");
                 pending = lines.pop();
                 appendLines(lines);

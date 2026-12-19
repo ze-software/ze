@@ -583,10 +583,16 @@ const homeTemplate = `        <div class="site-home">
                                     <div id="router-lab-terminal"></div>
                                     <div class="router-lab-statusbar">
                                         <strong>Lab status</strong>
-                                        <p id="router-lab-status" role="status"></p>
+                                        <div class="router-lab-status-content">
+                                            <p id="router-lab-status" role="status"></p>
+                                            <span id="router-lab-transfer" hidden>
+                                                <progress aria-label="Ze archive download"></progress>
+                                                <span></span>
+                                            </span>
+                                        </div>
                                     </div>
                                 </div>
-                                <script type="module" src="assets/router-lab.js?v=22"></script>
+                                <script type="module" src="assets/router-lab.js?v=23"></script>
                             </div>
                             <div class="hero-lab-explanation">
                                 <div id="hero-lab-explanation">

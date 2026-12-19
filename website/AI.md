@@ -816,6 +816,7 @@ website edit.
 
 | Ruling | Scope | Rule that applies it | Test that pins it |
 |--------|-------|----------------------|-------------------|
+| Show a progress bar while wget downloads the Ze binary in the browser's Linux guest. | Homepage router lab status bar | `homeTemplate` in `internal/le/site/homebody.go` and `startTransfer` in `website/assets/js/router-lab.js` | Live download remains untested |
 | Deny commands by default in the RBAC example. Show Ze refusing configure before it displays any settings. Flag recordings from before the entry check. | RBAC lab and operator access guide | `demos/terminal/rbac`, `lab-lessons.js` and `docs/guide/operator-access-rbac.md` | `website/tools/lab-player.test.mjs` |
 | Show readable contents before playback. Start the first chapter immediately on Play and introduce each action before showing it. Leave time to read command output before the next card covers it. Compare each configuration merge before the next change. | Full demonstrations in the gallery and feature guides | `lab-player.js`, `lab-lessons.js`, `32-lab-player.css` and shared topic tapes | `website/tools/lab-player.test.mjs`, `TestEveryLabComparesEachMerge` |
 | Before a visitor chooses Start lab, show the estimated total download for the first launch. Show the download components in a horizontal stacked bar with a legend below. Group the kernel and compressed filesystem under the VM image subtotal. Show download sizes to two decimal places in MB and add the displayed amounts to calculate the subtotal and total. Center the start controls and resource information vertically within the hero frame. Opening the breakdown keeps the Start lab button and resource labels in place. Use a faint capture of the Ze CLI dashboard behind the start controls. Fit the full capture inside the frame with space on all four sides. Include the published browser SDK and terminal assets in the estimate. Start lab starts Ze1 and Ze2 in one Linux VM and opens Ze1’s interactive CLI. Expand across the full card as soon as the lab starts or resumes. The toolbar uses a red cross for Stop lab. Inward corners restore the compact 16:10 view and outward corners expand the same session again. Page instructions and startup status belong in a labeled status bar below the guest terminal, separated by a border and the toolbar background. Introduce the live demo above its frame. Below it, explain how to inspect the peer and received route and reach the Linux shell. Each recording also keeps its preface above the player and its explanation underneath. | Homepage hero and management recordings | Homepage producer, `homeTemplate`, `website/assets/js/router-lab.js` and homepage showcase styles | `TestHomeRouterLabDownloadSize`, `TestRouterLabDownloadSizeFromNightly`, `TestHomepageRouterLabStartsOnClick`, `TestHomeHeroDerivesFromTheManifest`, `TestHomeManagementWalkthrough` |
@@ -1024,6 +1025,10 @@ Start lab loads the browser SDK and the image of the lab build the nightly
 site names and boots Linux in a worker; the guest downloads Ze from the
 nightly site, starts the two Ze processes and opens Ze1’s CLI when Ze1 is
 ready.
+While wget downloads the Ze archive, Lab status shows the bytes written in
+Linux against the archive size in the nightly descriptor. If the size is
+unavailable or the file grows past it, show the received amount alone.
+<!-- source: website/assets/js/router-lab.js -- startTransfer, stopTransfer, startRouters -->
 The console selector keeps the startup log available throughout the session.
 Linux shell becomes available when Linux boots. Each router’s CLI becomes
 available when its daemon reports ready. Choosing any view keeps it selected
