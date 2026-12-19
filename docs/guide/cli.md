@@ -11,7 +11,8 @@ Ze provides an interactive CLI and single-command execution for runtime queries 
 ```bash
 ze cli                                                          # Interactive CLI with tab completion
 ze cli -c "show bgp peer"                                       # Execute single command and exit
-ze cli -c "show bgp peer | limit name upstream1"    # Read-only query (safe for scripts)
+ze cli -c "show bgp peer | limit name Ze2"                     # Select the configured name
+ze cli -c "show bgp peer Ze2"                                  # Shortcut for the same peer
 ze cli -c "request peer upstream1 teardown 2"                   # One-shot command (full access)
 ze start --cli                                                  # Start the daemon and attach a console
 ```
@@ -395,17 +396,23 @@ most N rows), so a script reads the same shape either way.
 | `show bgp peer \| limit name <name> \| history` | Show FSM state transitions of the selected peers |
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
-Use `show bgp peer | limit name edge1` or its shorthand `show bgp peer edge1`
-to see the peer named `edge1`.
+Use `show bgp peer | limit name Ze2` or its shorthand `show bgp peer Ze2`
+to see the peer named `Ze2`.
 Use `show bgp peer | limit name as65001` for the peer named `as65001`.
 Use `show bgp peer | limit asn 65001` for all peers in remote AS 65001.
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectSessionFactPeers, peerMatchesSelector, appliedPeerMatchesSelector -->
 
-Use `show bgp peer | limit ip 127.0.0.2` to select peers by their remote
-address. The `ip` key takes one IPv4 or IPv6 address. Combine limits to
-require both conditions. For example, `show bgp peer | limit ip 127.0.0.2 | limit family ipv4/unicast`
+Use `show bgp peer | limit ip 127.0.0.2` or its shorthand `show bgp peer 127.0.0.2`
+to select peers by remote address. The `ip` key also takes a comma-separated
+list of addresses, an IPv4 pattern such as `192.0.2.*` or `*` for all peers.
+Prefix a name, address or pattern with `!` to exclude it.
+<!-- source: internal/core/selector/selector.go -- ParsePeerName, ParsePeerIP -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
+
+Each peer must match every limit. For example,
+`show bgp peer | limit ip 127.0.0.2 | limit family ipv4/unicast`
 shows peers at that address configured for IPv4 unicast.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries -->

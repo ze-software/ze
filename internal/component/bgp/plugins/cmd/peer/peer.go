@@ -61,14 +61,15 @@ const (
 )
 
 // The value kinds of the `| limit` keys of `show bgp peer`, by the names their
-// registrants register them under: peer-name-or-address and as-number by
+// registrants register them under: peer-name, peer-ip and as-number by
 // internal/component/bgp/plugin, address-family by the system RIB
 // (internal/component/sysrib). A kind is named, never imported: the dispatcher
 // resolves the name when it judges a value.
 const (
-	valueKindPeerNameOrAddress = "peer-name-or-address"
-	valueKindASNumber          = "as-number"
-	valueKindAddressFamily     = "address-family"
+	valueKindPeerName      = "peer-name"
+	valueKindPeerIP        = "peer-ip"
+	valueKindASNumber      = "as-number"
+	valueKindAddressFamily = "address-family"
 )
 
 // Additional JSON payload keys written by the `show bgp` and `show bgp peer`
@@ -260,7 +261,10 @@ func registerBgpPipes() {
 // `| status` or `| extensive` of BGP's own: the catalog's generic `| summary`
 // and `| status` still answer over the rows, as over any command's rows.
 func registerBgpPeerPipes() {
-	command.RegisterDefaultSelector([]string{cmdBgpPeer}, command.SelectByKey(limitKeyName))
+	command.RegisterDefaultSelector([]string{cmdBgpPeer}, command.SelectByFirstAccepting(
+		command.SelectorChoice{Key: limitKeyName},
+		command.SelectorChoice{Key: limitKeyIP},
+	))
 	command.RegisterPipeFilters([]string{cmdBgpPeer},
 		command.PipeFilter{
 			Name:        pipeOpLimit,
@@ -268,9 +272,9 @@ func registerBgpPeerPipes() {
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyName, limitKeyIP, limitKeyASN, limitKeyFamily},
 			KeyKinds: map[string]string{
-				limitKeyName:   valueKindPeerNameOrAddress,
+				limitKeyName:   valueKindPeerName,
 				limitKeyASN:    valueKindASNumber,
-				limitKeyIP:     command.ValueKindIPAddress,
+				limitKeyIP:     valueKindPeerIP,
 				limitKeyFamily: valueKindAddressFamily,
 			},
 		},
@@ -426,11 +430,9 @@ func peerLimitSelectors(ops []command.PipeOperation) ([]peerLimit, *opererr.Erro
 		var err error
 		switch strings.ToLower(op.Args[0]) {
 		case limitKeyName:
-			match, err = peersel.ParseNameOrAddress(value)
+			match, err = peersel.ParsePeerName(value)
 		case limitKeyIP:
-			var addr netip.Addr
-			addr, err = netip.ParseAddr(value)
-			match = peersel.Addr(addr)
+			match, err = peersel.ParsePeerIP(value)
 		case limitKeyASN:
 			var number uint32
 			number, err = asn.Parse(value)

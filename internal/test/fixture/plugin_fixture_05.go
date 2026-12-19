@@ -222,7 +222,7 @@ func p05PeerRow(value any, peer string) map[string]any {
 }
 
 func p05PeerCounter(ctx context.Context, plugin *sdk.Plugin, peer, counter string) float64 {
-	status, value, _, err := p05Dispatch(ctx, plugin, "show bgp peer | limit name "+peer)
+	status, value, _, err := p05Dispatch(ctx, plugin, bgpPeerRowsCommand(peer))
 	if err != nil || status != statusDone {
 		return 0
 	}

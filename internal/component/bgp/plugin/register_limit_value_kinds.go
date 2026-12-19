@@ -38,8 +38,10 @@ const (
 	ValueKindPeerSelector = "peer-selector"
 	// ValueKindPeerSelection is any peer selector selector.Parse accepts.
 	ValueKindPeerSelection = "peer-selection"
-	// ValueKindPeerNameOrAddress leaves AS number selection to the asn key.
-	ValueKindPeerNameOrAddress = "peer-name-or-address"
+	// ValueKindPeerName selects configured names, including names like as65001.
+	ValueKindPeerName = "peer-name"
+	// ValueKindPeerIP selects remote addresses, address lists and IPv4 patterns.
+	ValueKindPeerIP = "peer-ip"
 )
 
 func init() {
@@ -72,11 +74,17 @@ func init() {
 			peerNameForm,
 	})
 	command.RegisterValueKind(command.ValueKind{
-		Name: ValueKindPeerNameOrAddress, Check: checkPeerNameOrAddress,
-		Noun: "peer name or address", Plural: "peer names or addresses", Example: "edge1",
-		Form: "Use a configured name, an IP address, a comma-separated list of addresses, " +
-			"an address pattern such as 192.0.2.*, or * for every peer. Use ! to exclude one name or address. " +
-			"Use | limit asn 65001 for the remote AS. For this key, " + peerNameForm,
+		Name: ValueKindPeerName, Check: checkPeerName, Belongs: addressTypedAsName,
+		Noun: "peer name", Plural: "peer names", Example: "edge1",
+		Form: "Use a configured name such as edge1 or !edge1 to exclude it. " +
+			"Use | limit asn 65001 for the remote AS. A name must fit the configured limit of " +
+			strconv.Itoa(selector.PeerNameLenMax) + " bytes",
+	})
+	command.RegisterValueKind(command.ValueKind{
+		Name: ValueKindPeerIP, Check: checkPeerIP,
+		Noun: "IP address", Plural: "IP addresses", Example: "192.0.2.1",
+		Form: "Use a remote IP address, a comma-separated list of addresses, an IPv4 pattern " +
+			"such as 192.0.2.*, or * for every peer. Use ! to exclude an address or pattern",
 	})
 	command.RegisterValueKind(command.ValueKind{
 		Name: ValueKindPeerSelection, Check: checkPeerSelection,
@@ -172,15 +180,6 @@ func checkPeerSelector(value string) (string, command.ValueVerdict, string) {
 // handler that reads it parses it again into the peers it selects.
 func checkPeerSelection(value string) (string, command.ValueVerdict, string) {
 	parsed, err := selector.Parse(value)
-	return checkParsedPeer(value, parsed, err)
-}
-
-func checkPeerNameOrAddress(value string) (string, command.ValueVerdict, string) {
-	parsed, err := selector.ParseNameOrAddress(value)
-	return checkParsedPeer(value, parsed, err)
-}
-
-func checkParsedPeer(value string, parsed *selector.Selector, err error) (string, command.ValueVerdict, string) {
 	if err != nil {
 		return "", command.ValueMalformed, ""
 	}
@@ -188,6 +187,29 @@ func checkParsedPeer(value string, parsed *selector.Selector, err error) (string
 		return "", command.ValueMalformed, ""
 	}
 	return value, command.ValueAccepted, ""
+}
+
+func checkPeerName(value string) (string, command.ValueVerdict, string) {
+	sel, err := selector.ParsePeerName(value)
+	if err != nil {
+		return "", command.ValueMalformed, ""
+	}
+	return sel.String(), command.ValueAccepted, ""
+}
+
+func addressTypedAsName(value string) (key, why string) {
+	if _, err := selector.ParsePeerIP(value); err != nil {
+		return "", ""
+	}
+	return "ip", "The name key selects a configured peer name. Use the ip key for remote addresses"
+}
+
+func checkPeerIP(value string) (string, command.ValueVerdict, string) {
+	sel, err := selector.ParsePeerIP(value)
+	if err != nil {
+		return "", command.ValueMalformed, ""
+	}
+	return sel.String(), command.ValueAccepted, ""
 }
 
 // peerNameTooLong reports whether parsed names a peer, excluded or not, by a

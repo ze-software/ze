@@ -3729,7 +3729,7 @@ scope counts the received and the advertised routes, whether the figures come
 from the table sizes or, on a line narrowed by more than the family, from a
 walk. The `received` default of the row and `| count` reads does not apply to
 them: it would write `routes-out` as 0 for routes that were sent. The figures
-`show bgp peer | limit name <selector>` shows come from such a line. A scope
+`show bgp peer | limit name <name>` shows come from such a line. A scope
 the line names is kept, and so is the received walk of `| limit exact`,
 `covering` and `longest-match`, which reads no advertised route.
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_status.go -- countSelectedRoutes, statusScope -->
@@ -4866,11 +4866,11 @@ destinations on the problem line, listing one why line per failed destination
 naming its peer, family, and cause, and selecting one fix command by strict
 precedence (plugin restart on fatal `selectedDispatch`, `ze clear bgp rib out
 <peer> family <afi/safi>` for one live failure, the command as typed for two or more
-live failures, or `ze show bgp peer | limit name <peer> | recursive` when every failed session
+live failures, or `ze show bgp peer | limit ip <address>` when every failed session
 ended); another destination's success does not clear it. A destination whose
 replay settles an engine refusal with `failure-cause` 1 counts as refused at
 once, never as refreshed.
-<!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, capture, selected, resend, resendExcludedSent -->
+<!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, capture, selected, resend, resendExcludedSent, buildFailureError -->
 
 ## Design decisions
 

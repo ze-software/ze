@@ -20,9 +20,10 @@ Commands sent through `ze cli`, `ze cli -c`, `ze show`, or process stdin.
 | `show bgp \| summary` | Compact BGP summary table with statistics |
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
-On `show bgp peer`, the default key is `name`. For example, `| limit name as65001`
-selects the peer named `as65001`. Use `| limit asn 65001` for all peers in
-remote AS 65001. The `ip` key takes one remote IPv4 or IPv6 address.
+On `show bgp peer`, `name` matches only a configured peer name.
+For example, `| limit name as65001` selects the peer named `as65001`.
+Use `| limit asn 65001` for all peers in remote AS 65001.
+Use `ip` for a remote IPv4 or IPv6 address, an address list or an IPv4 pattern.
 Each row must match every limit. Omit all limits to see every peer.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, filterSessionFactPeers -->

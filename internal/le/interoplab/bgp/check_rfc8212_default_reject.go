@@ -64,7 +64,7 @@ func checkRFC8212DefaultRejectFRR(ctx context.Context, check *interoplab.CheckCo
 		// End-of-RIB, so an absence below is Ze's verdict, not a route never sent.
 		operation{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", rfc8212FRRAdvertised},
 			contains: []string{rfc8212FRRPrefix}, timeout: 60 * time.Second},
-		operation{kind: opWaitJSONFields, peer: "ze", command: zeCommand("show bgp peer | limit name " + rfc8212FRRAddress),
+		operation{kind: opWaitJSONFields, peer: "ze", command: zeCommand("show bgp peer | limit ip " + rfc8212FRRAddress),
 			minimum: map[string]int{"updates-received": 2}, timeout: 60 * time.Second},
 	); err != nil {
 		return err

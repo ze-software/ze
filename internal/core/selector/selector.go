@@ -63,6 +63,8 @@ func (k Kind) String() string {
 }
 
 var (
+	errExpectedPeerName                     = errors.New("expected a peer name")
+	errExpectedPeerIP                       = errors.New("expected a remote IP address or address pattern")
 	errEmptySelector                        = errors.New("empty selector")
 	errInvalidSelectorCannotExcludeAllPeers = errors.New("invalid selector: cannot exclude all peers")
 	errInvalidSelectorNegationWithMultiIp   = errors.New("invalid selector: negation with multi-IP not supported")
@@ -188,10 +190,61 @@ func Parse(s string) (*Selector, error) {
 	return parse(s, true)
 }
 
-// ParseNameOrAddress keeps as65001 and !as65001 literal when a command
-// has its own AS number key. Address patterns and exclusions still work.
-func ParseNameOrAddress(s string) (*Selector, error) {
-	return parse(s, false)
+// ParsePeerName accepts a configured name or its exclusion. A name such
+// as as65001 is literal even when there is a session in that AS.
+func ParsePeerName(s string) (*Selector, error) {
+	sel, err := parse(s, false)
+	if err != nil {
+		return nil, err
+	}
+	if sel.kind != KindName {
+		return nil, errExpectedPeerName
+	}
+	if len(sel.name) > PeerNameLenMax {
+		return nil, errExpectedPeerName
+	}
+	return sel, nil
+}
+
+// ParsePeerIP selects remote addresses. A port must never silently broaden
+// the selection to every session on the same address.
+func ParsePeerIP(s string) (*Selector, error) {
+	sel, err := parse(s, false)
+	if err != nil {
+		return nil, err
+	}
+	switch sel.kind {
+	case KindAddr:
+		if _, err := netip.ParseAddr(strings.TrimPrefix(s, "!")); err != nil {
+			return nil, errExpectedPeerIP
+		}
+	case KindAll, KindAddrs:
+	case KindGlob:
+		if !validIPv4Glob(sel.name) {
+			return nil, errExpectedPeerIP
+		}
+	default:
+		return nil, errExpectedPeerIP
+	}
+	return sel, nil
+}
+
+// validIPv4Glob accepts four IPv4 octets with whole octets replaced by *.
+func validIPv4Glob(pattern string) bool {
+	if len(pattern) > len("255.255.255.255") {
+		return false
+	}
+	parts := strings.Split(pattern, ".")
+	if len(parts) != 4 {
+		return false
+	}
+	for i, part := range parts {
+		if part == "*" {
+			parts[i] = "0"
+		}
+	}
+	addr, err := netip.ParseAddr(strings.Join(parts, "."))
+	return err == nil && addr.Is4()
 }
 
 func parse(s string, allowASN bool) (*Selector, error) {

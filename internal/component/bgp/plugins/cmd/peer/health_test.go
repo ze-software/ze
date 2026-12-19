@@ -47,7 +47,7 @@ func TestBgpHealthRowNamesKnownASOnly(t *testing.T) {
 	ctx := newDispatchContext(reactor)
 	formerResp, formerErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer health")
 	require.Error(t, formerErr)
-	assertUnmatchedPeer(t, formerErr, "health", "show bgp peer | limit name 192.0.2.1")
+	assertUnmatchedPeer(t, formerErr, "health", "show bgp peer | limit ip 192.0.2.1")
 	require.NotNil(t, formerResp)
-	assert.Contains(t, formerResp.Error, "fix: show bgp peer | limit name 192.0.2.1")
+	assert.Contains(t, formerResp.Error, "fix: show bgp peer | limit ip 192.0.2.1")
 }

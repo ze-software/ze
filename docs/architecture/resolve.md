@@ -97,9 +97,11 @@ in `internal/component/bgp/plugins/cmd/peer/prefix_update.go`).
 - **Staleness is fixed at 180 days.** Six months is a defensible interval for
   every operator, and a configurable threshold is one more knob to explain.
 
-`show bgp peer | limit name <selector>` reports `prefix-updated` and
-`prefix-stale`, the `ze_bgp_prefix_ratio` and `ze_bgp_prefix_stale` gauges
-follow the same data, and startup logs a warning per peer with stale data.
+`show bgp peer | limit name <name>` reports `prefix-updated` when the peer
+has a refresh date. If that date is more than 180 days old, the row also
+shows `prefix-stale`. The `ze_bgp_prefix_ratio` and `ze_bgp_prefix_stale`
+gauges use the same data. Startup logs a warning per peer with stale data.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields, registerBgpPeerPipes -->
 
 `PeerInfo.PrefixUpdated` is populated from `Peer.oldestPrefixUpdated()` (reading
 `PeerSettings.PrefixUpdated`) in `internal/component/bgp/reactor/reactor_api.go`.

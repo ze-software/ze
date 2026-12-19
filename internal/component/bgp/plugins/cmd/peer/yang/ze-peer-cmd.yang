@@ -9,7 +9,7 @@ module ze-peer-cmd {
     // and request peer command surface. Its subtrees container-merge onto the
     // show, create, delete, update, clear, and request verb roots.
     description "BGP peer operations: create, show, delete, and control peer sessions.";
-    revision 2026-12-19 { description "Use name as the default key of show bgp peer. Names such as as65001 are literal. The ip key selects a remote address and asn selects the remote AS."; }
+    revision 2026-12-19 { description "Use name as the default key of show bgp peer. The name key selects configured names only. The ip key selects remote addresses, lists and patterns. The asn key selects the remote AS."; }
     revision 2026-12-14 { description "The BGP peers are their own subject, show bgp peer (ze-bgp:peers), answering the peer rows as a list with the configured name under name: one word after it selects peers, | limit peer and | limit family narrow, | history and | session-facts are its views, and | capabilities and | statistics are short names for a | select. show bgp (ze-bgp:overview) answers the whole BGP data, with | summary and | status as its views. | peers and | extensive go."; }
     revision 2026-12-11 { description "The Shutdown Communication of request peer teardown is the message leaf, and the message of request peer disable carries ze:rest-of-line. Both take every word after their grammar, so the dispatcher's refusal of a word left over after a command's declared grammar never refuses a word of the text."; }
     revision 2026-12-08 {description "Unify speaker overview, peer detail, peer history, family scoping, and speaker health onto show bgp via declared pipes (| limit peer, | limit family, | status, | summary, | capabilities, | statistics, | history, | session-facts, | extensive, | get, | depth, | recursive); retire show bgp family, show bgp peer, show bgp peer history, show bgp peer rib, and show bgp health."; }
@@ -90,8 +90,11 @@ running session shows idle and the reason.
 'show bgp peer edge1' runs as 'show bgp peer | limit name edge1'.
 Use '| limit name as65001' for a peer named as65001 and '| limit asn 65001'
 for peers whose remote AS is 65001. The asn key accepts decimal and asdot.
-Use '| limit ip 127.0.0.2' for a remote IPv4 or IPv6 address and
-'| limit family <afi/safi>' for an address family. Each row must match every limit.
+Use '| limit ip 127.0.0.2' for a remote IPv4 or IPv6 address. The short form
+'show bgp peer 127.0.0.2' selects the same address. The ip key also accepts
+comma-separated addresses, IPv4 patterns such as 192.0.2.* and * for all peers.
+Prefix a name, address or pattern with ! to exclude it.
+Use '| limit family <afi/safi>' for an address family. Each row must match every limit.
 The server selects the rows before '| select' or '| where'.
 '| capabilities' is short for '| select name address state capabilities' and
 '| statistics' for '| select name address remote-as state up-down statistics'.

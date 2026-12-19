@@ -37,7 +37,7 @@ func grRetentionBIRDCheckerBranches(t *testing.T) {
 }
 
 func grRetentionPeerDetailBranches(t *testing.T) {
-	const valid = `{"data":[{"address":"172.30.0.4","state":"established","peer-state":"established","connections-established":1,"connections-dropped":0,"eor-received":1,"messages":{"received":{"notifications":0},"sent":{"notifications":0}},"capabilities":{"graceful-restart":{"restart-time":120}}}],"pipe":[{"op":"limit","arg":"name 172.30.0.4"}]}`
+	const valid = `{"data":[{"address":"172.30.0.4","state":"established","peer-state":"established","connections-established":1,"connections-dropped":0,"eor-received":1,"messages":{"received":{"notifications":0},"sent":{"notifications":0}},"capabilities":{"graceful-restart":{"restart-time":120}}}],"pipe":[{"op":"limit","arg":"ip 172.30.0.4"}]}`
 	detail, err := decodeGRRetentionPeerDetail(valid, grRetentionTestBIRDAddr)
 	if err != nil {
 		t.Fatalf("valid peer detail refused: %v", err)
@@ -307,7 +307,7 @@ func TestGRRetentionBIRDReplaysTheLabRecording(t *testing.T) {
 
 // projectGRRetentionPeerDetail maps the pre-migration `show bgp peer <bird> detail`
 // and `show bgp rib status` argvs and map-shaped envelopes recorded in the
-// committed BIRD lab capture onto the converted `show bgp peer | limit name <bird>`
+// committed BIRD lab capture onto the converted `show bgp peer | limit ip <bird>`
 // and `show rib bgp | status` argvs and row-array envelopes, and the recorded
 // `show bgp rib | received` argv and rows onto `show rib bgp | received` and the
 // row bgp-rib writes now (prepending `limit protocol bgp` ahead of the recorded
@@ -320,7 +320,7 @@ func projectGRRetentionPeerDetail(t *testing.T, recording string) string {
 		t.Fatal(err)
 	}
 	oldPeerArgv := zeCommand("show bgp peer " + grRetentionTestBIRDAddr + " detail")
-	newPeerArgv, err := json.Marshal(zeCommand("show bgp peer | limit name " + grRetentionTestBIRDAddr))
+	newPeerArgv, err := json.Marshal(zeCommand("show bgp peer | limit ip " + grRetentionTestBIRDAddr))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +412,7 @@ func projectGRRetentionPeerDetailLine(t *testing.T, line []byte, newArgv json.Ra
 	// `show bgp peer` answers the rows as a list, and the `| limit` the check
 	// types makes the pipe layer wrap it with the chain it ran
 	// (command.injectPipeMeta).
-	limit := []map[string]string{{"op": "limit", "arg": "name " + grRetentionTestBIRDAddr}}
+	limit := []map[string]string{{"op": "limit", "arg": "ip " + grRetentionTestBIRDAddr}}
 	encodedStdout, err := json.Marshal(map[string]any{"data": rows, "pipe": limit})
 	if err != nil {
 		t.Fatal(err)

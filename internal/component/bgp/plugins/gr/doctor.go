@@ -73,7 +73,7 @@ var grDoctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"Restart (code 71) capability payload, or its OPEN optional parameters could not be unpacked. bgp-gr ignored the " +
 			"undecodable capability, so GR or LLGR route retention may not activate for that peer. Warnings are rate-limited per " +
 			"peer and capability kind. Remedy: inspect the peer session and negotiated capabilities with " +
-			"`ze show bgp peer | limit name <peer>`.",
+			"`ze show bgp peer | limit ip <address>`.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPGRCapabilityDecode},
 	},
 	{

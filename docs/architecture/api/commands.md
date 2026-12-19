@@ -41,6 +41,7 @@
 | On `show bgp peer`, the default key is `name`. `show bgp peer Check` means `show bgp peer \| limit name Check`. The key still accepts peer selectors, including addresses such as `127.0.0.2`. This supersedes the key spelling in the two 2026-12-14 decisions about peer rows. Thomas said (voice-transcribed) “When you have a list of peers you index them by peer name not peer peer the word peer is not a key it's a type” | Calling the key `peer` on the peer list, including in completion, help and suggested commands | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-19 |
 | Thomas said (voice-transcribed) “we also want to be able to filter per the destination ip (ip)”. The main session reads this as `show bgp peer \| limit ip 127.0.0.2`, matching one remote IPv4 or IPv6 address. A peer must match every limit on the line. The default key stays `name`. | Matching the local address, accepting a name or prefix under `ip`, or dropping a preceding limit | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-19 |
 | On `show bgp peer`, `\| limit asn 65001` selects peers in remote AS 65001. `\| limit name as65001` and `show bgp peer as65001` select the peer named `as65001`. This clarifies the first decision of this date. Thomas said (voice-transcribed) “yes you can add limit asn” | Reading a configured peer name as an AS number or comparing the local AS | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-19 |
+| On `show bgp peer`, `name` selects a configured name only. A remote address, list or address pattern belongs to `ip`. The shorthand `show bgp peer Ze2` means `show bgp peer \| limit name Ze2`, while `show bgp peer 127.0.0.2` means `show bgp peer \| limit ip 127.0.0.2`. This supersedes the address handling in the first two decisions of this date. | Matching an address under `name` or resolving a named configuration row by its address | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-19 |
 
 <!-- source: internal/component/sysrib/show_rib_pipes.go -- showRIBSelectorChoices, showRIBPipeDecls -->
 <!-- source: internal/component/sysrib/register.go -- commandDecls -->
@@ -2265,15 +2266,15 @@ show bgp                                                      # The whole BGP da
 show bgp | summary                                            # Speaker header above a compact table of every configured peer
 show bgp | status                                             # Health check over every configured peer
 show bgp peer                                                 # The peer rows with full detail, a list (also | recursive)
-show bgp peer | limit name <sel>                              # Same as show bgp peer <sel>
+show bgp peer | limit name Ze2                                # Same as show bgp peer Ze2
 show bgp peer | limit asn 65001                               # All peers in remote AS 65001
 show bgp peer | limit ip 127.0.0.2                            # Peers with this remote IPv4 address
 show bgp peer | limit ip 2001:db8::2 | session-facts          # Session facts for this remote IPv6 address
 show bgp peer | limit family <afi/safi>                       # Narrow peers to one address family
-show bgp peer | limit name <sel> | session-facts              # Structured ordered per-session facts (live + configured-only)
-show bgp peer | limit name <sel> | capabilities               # Short for | select name address state capabilities
-show bgp peer | limit name <sel> | statistics                 # Short for | select name address remote-as state up-down statistics
-show bgp peer | limit name <sel> | history                    # Show FSM transition history (omit | limit name for all peers)
+show bgp peer | limit name <name> | session-facts              # Structured ordered per-session facts (live + configured-only)
+show bgp peer | limit name <name> | capabilities               # Short for | select name address state capabilities
+show bgp peer | limit name <name> | statistics                 # Short for | select name address remote-as state up-down statistics
+show bgp peer | limit name <name> | history                    # Show FSM transition history (omit | limit name for all peers)
 show rib bgp | limit peer <sel>                               # Show peer Adj-RIB routes
 request peer <selector> teardown <cease-subcode> [<message>]  # Disconnect peer with a Cease
 request peer <selector> disable [<message>]                   # Hold the peer administratively down
@@ -2288,37 +2289,45 @@ request peer <sel> flush                                      # Wait for forward
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- show bgp peer -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
-On `show bgp peer`, the default key `name` uses `peer-name-or-address`.
-A configured name such as `as65001` stays literal, including in `!as65001`.
-The key also accepts addresses, address lists and patterns. The `asn` key
+On `show bgp peer`, `name` matches the configured peer name exactly.
+`show bgp peer Ze2` is short for `show bgp peer | limit name Ze2`.
+A name such as `as65001` stays literal, including in `!as65001`.
+A remote address under `name` gets a correction using `ip`. The `asn` key
 uses `as-number` and compares the remote AS on live and configured peers.
 The dispatcher converts dotted numbers to decimal, so `1.10` and `65546`
 select the same peers. A peer with an unknown remote AS matches neither.
-<!-- source: internal/core/selector/selector.go -- ParseNameOrAddress -->
-<!-- source: internal/component/bgp/plugin/register_limit_value_kinds.go -- checkPeerNameOrAddress, checkASNumber -->
+<!-- source: internal/core/selector/selector.go -- ParsePeerName, ParsePeerIP -->
+<!-- source: internal/component/bgp/plugin/register_limit_value_kinds.go -- checkPeerName, checkPeerIP, addressTypedAsName, checkASNumber -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- peerMatchesSelector, appliedPeerMatchesSelector -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/selector_refusal.go -- unmatchedSessionFactSelector -->
 
-The `ip` key accepts one remote address (`ip-address`, `command.ValueKindIPAddress`).
+The `ip` key takes a remote address, a comma-separated list of addresses,
+an IPv4 pattern such as `192.0.2.*`, or `*`. A leading `!` excludes a single
+address or pattern. `show bgp peer 127.0.0.2` selects the same peers as
+`show bgp peer | limit ip 127.0.0.2`.
 The address is the peer row's `address` field. If several sessions use that
 address on different ports, each matches. Limits intersect. For example,
 `show bgp peer | limit name edge1 | limit ip 192.0.2.1 | limit family ipv4/unicast`
 selects only rows that match all three conditions.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
-<!-- source: internal/component/command/value_kind_generic.go -- ValueKindIPAddress, checkIPAddress -->
+<!-- source: internal/component/command/command_scope.go -- SelectByFirstAccepting -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, filterSessionFactPeers, filterAppliedStaticPeers -->
 
 The configuration links for peer details, capabilities and statistics
-supply the remote address when available and fall back to the configured
-name. They use `| limit name` because it accepts either value. The selected
-rows carry the same session counters as the full list.
+pass the selected row's key to `| limit name`. This identifies the peer
+even when another session shares its remote address.
 <!-- source: internal/component/bgp/config/resolve.go -- reservedPeerNames, validatePeerName -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- peer-detail, peer-capabilities, peer-statistics -->
 <!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- extension related -->
 <!-- source: internal/component/bgp/reactor/peer_stats.go -- incrEORSent -->
 
-Doctor suggestions and the IRR filter also use `| limit name`. The IRR
-filter checks the session before asking the peer to send routes again.
+Doctor suggestions and the IRR filter use `| limit ip` when they hold a
+remote address. The ExaBGP bridge uses the same key to inspect a neighbor.
+<!-- source: internal/exabgp/bridge/bridge_event.go -- unsplitOperation, undecodedNLRI -->
+<!-- source: internal/exabgp/bridge/bridge_declarations.go -- declaredCommandPrefixes -->
+<!-- source: internal/component/bgp/plugins/filter_irr/doctor.go -- irrDiagnosticCodes -->
+
+The IRR filter checks the session before asking the peer to send routes again.
 It handles an absent peer separately from a failed query.
 <!-- source: internal/component/bgp/plugins/filter_irr/readmit.go -- fixShowBGPPeerDetail -->
 <!-- source: internal/component/bgp/plugins/filter_irr/readmit_engine.go -- sessionFromPeerAnswer -->
@@ -3000,8 +3009,8 @@ show adj-rib out [<afi> <safi>]
 The `show neighbor` and `peer show` forms above are ExaBGP process-API commands
 answered by the `ze exabgp plugin` bus endpoint wrapper in ExaBGP's 5.0.15 or
 6.0 format (`docs/architecture/exabgp-bridge.md`), backed by Ze's native
-`show bgp peer | limit name <selector> | session-facts` (or `show bgp peer | session-facts`
-for all peers). On Ze's own CLI, `show neighbor` displays the host kernel
+`show bgp peer | limit ip <address> | session-facts` for a single exact remote
+address and `show bgp peer | session-facts` otherwise. On Ze's own CLI, `show neighbor` displays the host kernel
 neighbor (ARP/ND) table, while native BGP peer inspection uses
 `show bgp peer <selector>` (and `| session-facts`).
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, ShowNeighborCommand -->
@@ -3422,7 +3431,7 @@ retry after a refused TCP connection.
 
 > **Note:** This tree shows the **internal noun-first dispatch structure**, not
 > the user-facing grammar. User-facing commands are verb-first
-> (`show`/`request`/`clear`/`update`/`monitor` roots, such as `show bgp peer | limit name <sel>`,
+> (`show`/`request`/`clear`/`update`/`monitor` roots, such as `show bgp peer | limit name <name>`,
 > `send bgp <sel> cached <id>`, `clear bgp rib in`); the noun-first RPCs below remain
 > only for internal dispatch. Nodes such as `peer/<selector>/announce` and
 > `peer/<selector>/withdraw` reflect removed verbs (see "Removed Commands").
@@ -5969,7 +5978,7 @@ method `ze-bgp:peers`) answers the peer rows themselves, a JSON array, each
 naming the configured peer under `name` beside its `address`; a configured
 static peer with no live session is a row in state `idle` whose
 `reason-detail` says no session runs for it. It declares keyed `limit`
-(`name`, `ip`, `asn`, `family`, default selector `name`), `history`, `session-facts`, `get`,
+(`name`, `ip`, `asn`, `family`, shorthand by `name` or `ip`), `history`, `session-facts`, `get`,
 `depth` and `recursive`, and two aliases.
 
 | Command | Pipe | Kind | Fields returned |

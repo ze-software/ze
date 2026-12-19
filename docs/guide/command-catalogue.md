@@ -217,8 +217,8 @@ Answer shape: `map`
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): selected refresh marker writer is unavailable | The deciding dispatcher has no marker writer bound, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): selected refresh owner differs from the captured Session | An active or queued refresh on the destination carries a different owner, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): ordinary destination did not queue or settle before the deadline | The command deadline expired before every ordinary destination family was queued and settled, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
-| The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): captured ordinary destination session ended | The captured session ended, and the new session's initial advertisement sends this family again. | `ze show bgp peer \| limit name <peer>` |
-| The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): captured auxiliary destination session ended | The captured session ended, and the new session's initial advertisement sends this family again. | `ze show bgp peer \| limit name <peer>` |
+| The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): captured ordinary destination session ended | The captured session ended, and the new session's initial advertisement sends this family again. | `ze show bgp peer \| limit ip <peer>` |
+| The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): captured auxiliary destination session ended | The captured session ended, and the new session's initial advertisement sends this family again. | `ze show bgp peer \| limit ip <peer>` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): auxiliary BoRR, bound replay, or EoRR request failed | A BoRR, bound replay, or EoRR request failed or expired, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): overtaken row did not settle before the command deadline | A captured sent row stayed overtaken when the 30 s budget ended, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
 | The owner-excluded route replay failed for \<count\> destinations (\<family\>) | Two or more live destinations failed with brackets left open without EoRR; repeat the owner-excluded replay as typed. | `ze clear bgp rib out-excluding-owner owner <owner> [family <afi/safi>]` |
@@ -4806,8 +4806,11 @@ running session shows idle and the reason.
 'show bgp peer edge1' runs as 'show bgp peer \| limit name edge1'.
 Use '\| limit name as65001' for a peer named as65001 and '\| limit asn 65001'
 for peers whose remote AS is 65001. The asn key accepts decimal and asdot.
-Use '\| limit ip 127.0.0.2' for a remote IPv4 or IPv6 address and
-'\| limit family \<afi/safi\>' for an address family. Each row must match every limit.
+Use '\| limit ip 127.0.0.2' for a remote IPv4 or IPv6 address. The short form
+'show bgp peer 127.0.0.2' selects the same address. The ip key also accepts
+comma-separated addresses, IPv4 patterns such as 192.0.2.\* and \* for all peers.
+Prefix a name, address or pattern with ! to exclude it.
+Use '\| limit family \<afi/safi\>' for an address family. Each row must match every limit.
 The server selects the rows before '\| select' or '\| where'.
 '\| capabilities' is short for '\| select name address state capabilities' and
 '\| statistics' for '\| select name address remote-as state up-down statistics'.
@@ -10057,9 +10060,9 @@ Owner: `bgp-rib`
 | the captured destination session is no longer current | Direct-row refeed must preserve the destination's live captured owner and session. | `ze show rib bgp \| status` |
 | direct-row refeed has no bound update-route sender | The RIB process cannot issue bound rebuild requests without an engine RPC sender. | `ze request plugin restart <configured-name>` |
 | direct-row refeed did not complete before the deadline: \<cause\> | The command deadline expired before every direct row was rebuilt. | `ze show rib bgp \| status` |
-| the captured destination session has ended | The destination session ended before direct-row refeed completed; its replacement session advertises current routes from scratch. | `ze show bgp peer \| limit name <peer>` |
+| the captured destination session has ended | The destination session ended before direct-row refeed completed; its replacement session advertises current routes from scratch. | `ze show bgp peer \| limit ip <peer>` |
 | direct row \<prefix\> has no stored sent receipt | A bound Expected rebuild requires the row's stored sent message receipt. | `ze show rib bgp \| status` |
-| the captured destination session has ended: \<cause\> | The destination session retired before direct-row refeed completed; its replacement session advertises current routes from scratch. | `ze show bgp peer \| limit name <peer>` |
+| the captured destination session has ended: \<cause\> | The destination session retired before direct-row refeed completed; its replacement session advertises current routes from scratch. | `ze show bgp peer \| limit ip <peer>` |
 | direct-row refeed request failed: \<cause\> | The bound rebuild request for \<prefix\> failed on the engine or transport. | `ze show rib bgp \| status` |
 | direct-row refeed received no bound update-route output | The bound rebuild for \<prefix\> returned no writer output. | `ze show rib bgp \| status` |
 | direct-row refeed failed for \<prefix\>: \<failure\> | The engine refused the bound rebuild for this direct row. | `ze show rib bgp \| status` |

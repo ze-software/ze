@@ -603,7 +603,7 @@ func TestBgpPeerCapabilitiesNotFound(t *testing.T) {
 	assert.Nil(t, resp.Data, "a refused selector answers no data, so no other peer's capabilities")
 	assert.Equal(t, `no BGP peer matches "192.0.2.99"`, refusal.Problem())
 	assert.Equal(t, "no configured BGP peer that you may see matches it, so the answer would hold no rows. The peers you may see are 192.0.2.1", refusal.Why())
-	assert.Equal(t, "show bgp peer | limit name 192.0.2.1", refusal.Fix())
+	assert.Equal(t, "show bgp peer | limit ip 192.0.2.1", refusal.Fix())
 }
 
 // TestHandlerTeardownByName verifies teardown resolves peer by name.

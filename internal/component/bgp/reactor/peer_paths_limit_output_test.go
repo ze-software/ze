@@ -59,7 +59,7 @@ func TestPeerPathsLimitOutputAbsence(t *testing.T) {
 			}
 			require.NotNil(t, handler)
 			args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-				{Name: "limit", Args: []string{"peer", p.Settings().Address.String()}},
+				{Name: "limit", Args: []string{"ip", p.Settings().Address.String()}},
 			})
 			response, err := handler(ctx, args)
 			require.NoError(t, err)
@@ -77,7 +77,7 @@ func TestPeerPathsLimitOutputAbsence(t *testing.T) {
 				t.Run(surface.name, func(t *testing.T) {
 					for _, format := range []string{"json", "text"} {
 						_, render, refusal := command.ProcessPipesDefaultFormatChecked(
-							"show bgp peer | limit name "+p.Settings().Address.String()+surface.pipes+" | "+format,
+							"show bgp peer | limit ip "+p.Settings().Address.String()+surface.pipes+" | "+format,
 							"",
 						)
 						require.Empty(t, refusal)

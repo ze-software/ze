@@ -1,7 +1,7 @@
 # Test: `show bgp peer | limit <key> <value> | raw` narrows server-side to one peer.
 #
 # The daemon must send only the selected peer over SSH, whether the operator
-# supplies a name, address or remote AS. Shorthand uses name. The old key
+# supplies a name, address or remote AS. Shorthand selects a name or IP. The old key
 # must fail before dispatch.
 #
 # Design: docs/architecture/api/commands.md
@@ -94,8 +94,8 @@ reject=stdout:contains=edge1
 reject=stdout:contains=192.0.2.3
 reject=stdout:contains=transit3
 
-# An address selects the same row by either spelling.
-cmd=foreground:seq=5:exec=ze cli -c "show bgp peer | limit name 192.0.2.3 | raw":exit=0
+# The short name and the short IP address select the same session.
+cmd=foreground:seq=5:exec=ze cli -c "show bgp peer transit3 | raw":exit=0
 expect=stdout:contains=192.0.2.3
 expect=stdout:contains=transit3
 reject=stdout:contains=192.0.2.1
@@ -142,4 +142,10 @@ expect=stderr:contains=error: invalid AS number in | limit asn
 expect=stderr:contains=fix: show bgp peer | limit asn 64500
 reject=stdout:contains="address":
 
-cmd=stop:seq=12:name=daemon:signal=term
+cmd=foreground:seq=12:exec=ze cli -c "show bgp peer | limit name 192.0.2.3 | raw":exit=1
+expect=stderr:contains=error: invalid peer name in | limit name
+expect=stderr:contains=fix: show bgp peer | limit ip 192.0.2.3
+reject=stdout:contains="address":
+reject=stdout:contains="name":
+
+cmd=stop:seq=13:name=daemon:signal=term

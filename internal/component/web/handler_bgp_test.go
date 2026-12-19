@@ -596,7 +596,7 @@ func TestWorkbench_BGPPeerDetailButtonRunsPeerDetail(t *testing.T) {
 	run.ServeHTTP(answer, toolsRequest(t, "/tools/related/run", form, "alice"))
 
 	require.Equal(t, http.StatusOK, answer.Code, answer.Body.String())
-	assert.Equal(t, "show bgp peer | limit name 10.0.0.1", disp.command)
+	assert.Equal(t, "show bgp peer | limit name transit-peer", disp.command)
 	assert.Contains(t, answer.Body.String(), "Peer Detail", "the overlay is titled with the tool's label")
 }
 

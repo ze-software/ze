@@ -357,14 +357,14 @@ system {
 		selectedKeys    []string
 	}{
 		{
-			commandTemplate: "show bgp peer | limit name %s | statistics",
+			commandTemplate: "show bgp peer | limit ip %s | statistics",
 			overviewCommand: "show bgp peer | statistics",
 			addressKey:      fieldAddress,
 			viewKey:         columnStatistics,
 			selectedKeys:    []string{fieldName, fieldAddress, columnRemoteAS, columnState, "up-down", columnStatistics},
 		},
 		{
-			commandTemplate: "show bgp peer | limit name %s | capabilities",
+			commandTemplate: "show bgp peer | limit ip %s | capabilities",
 			overviewCommand: "show bgp peer | capabilities",
 			addressKey:      fieldAddress,
 			viewKey:         columnCapabilities,

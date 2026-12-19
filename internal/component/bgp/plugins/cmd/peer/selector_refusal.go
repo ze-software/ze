@@ -125,7 +125,12 @@ func unmatchedSelectorResponse(selector string, known []knownPeer) (*plugin.Resp
 	}
 
 	var fix textbuf.Buffer
-	fix.Str(cmdBgpPeer).Str(" | limit ").Str(limitKeyName).Byte(' ').Str(knownPeerSelector(known[0]))
+	fix.Str(cmdBgpPeer).Str(" | limit ")
+	if known[0].name == "" {
+		fix.Str(limitKeyIP).Byte(' ').Addr(known[0].address)
+	} else {
+		fix.Str(limitKeyName).Byte(' ').Str(known[0].name)
+	}
 
 	fault := opererr.New(problem.String(), why.String(), fix.String())
 	return plugin.OperatorErrorResponse(fault), fault
@@ -157,13 +162,4 @@ func writeKnownPeer(tb *textbuf.Buffer, p knownPeer) {
 		return
 	}
 	tb.Str(p.name).Str(" (").Str(p.address.String()).Str(")")
-}
-
-// knownPeerSelector answers the selector that selects p: its name, or its
-// address when it has none.
-func knownPeerSelector(p knownPeer) string {
-	if p.name == "" {
-		return p.address.String()
-	}
-	return p.name
 }

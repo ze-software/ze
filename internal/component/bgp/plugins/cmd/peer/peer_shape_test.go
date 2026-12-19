@@ -510,12 +510,12 @@ func TestPeerCapabilitiesAndStatisticsSupportResolve(t *testing.T) {
 			wantField: `"address-name"`,
 		},
 		{
-			command:   "show bgp peer | limit name 192.0.2.1 | capabilities | resolve | json compact",
+			command:   "show bgp peer | limit ip 192.0.2.1 | capabilities | resolve | json compact",
 			payload:   `{"peers":[{"address":"192.0.2.1","state":"Established"}]}`,
 			wantField: `"address-name"`,
 		},
 		{
-			command:   "show bgp peer | limit name 192.0.2.1 | statistics | resolve | json compact",
+			command:   "show bgp peer | limit ip 192.0.2.1 | statistics | resolve | json compact",
 			payload:   `{"peers":[{"address":"192.0.2.1","state":"Established"}]}`,
 			wantField: `"address-name"`,
 		},

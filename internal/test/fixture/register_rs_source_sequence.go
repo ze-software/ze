@@ -235,7 +235,7 @@ func rsSourceSequencePeerUp(ctx context.Context, plugin *sdk.Plugin, address str
 // UPDATEs other than End-of-RIB.
 func rsSourceSequenceWaitSent(ctx context.Context, plugin *sdk.Plugin, client string, count int) bool {
 	return Poll(ctx, 100, 250*time.Millisecond, func() bool {
-		result := command13(ctx, plugin, "show bgp peer | limit name "+client)
+		result := command13(ctx, plugin, "show bgp peer | limit ip "+client)
 		return peerCounter13(result, "updates-sent")-peerCounter13(result, "eor-sent") >= count
 	})
 }

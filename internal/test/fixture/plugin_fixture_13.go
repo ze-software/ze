@@ -167,7 +167,7 @@ func peerCounter13(result commandResult13, field string) int {
 const eorSentExpected13 = 1
 
 func waitEORSent13(ctx context.Context, plugin *sdk.Plugin, selector string) error {
-	result := pollCommand13(ctx, plugin, "show bgp peer | limit name "+selector, 40, 250*time.Millisecond, func(result commandResult13) bool {
+	result := pollCommand13(ctx, plugin, bgpPeerRowsCommand(selector), 40, 250*time.Millisecond, func(result commandResult13) bool {
 		count := 0
 		for _, value := range peerRows13(result) {
 			if row, ok := value.(map[string]any); ok && number13(row["eor-sent"]) >= 1 {
@@ -575,7 +575,7 @@ func opaqueWithdraw13(ctx context.Context, args []string) error {
 			return up
 		}
 		receiverUpdates := func() int {
-			result := command13(ctx, plugin, "show bgp peer | limit name "+receiver)
+			result := command13(ctx, plugin, "show bgp peer | limit ip "+receiver)
 			return peerCounter13(result, "updates-sent") - peerCounter13(result, "eor-sent")
 		}
 		both := false

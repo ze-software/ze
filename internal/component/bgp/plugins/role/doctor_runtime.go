@@ -25,7 +25,7 @@ const (
 	fixShowDoctor        = "ze show doctor"
 	fixShowErrors        = "ze show errors"
 	fixConfigValidate    = "ze config validate"
-	fixShowBGPPeerPrefix = "ze show bgp peer | limit name "
+	fixShowBGPPeerPrefix = "ze show bgp peer | limit ip "
 )
 
 // roleIssues holds the active plugin report queue started by RunRolePlugin.

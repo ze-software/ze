@@ -3,7 +3,7 @@
     "rid": "DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/cmd/peer/draft_walton_bgp_hostname_capability_fqdn_test.go::TestPeerShowCommandsDisplayFQDN",
-    "unit-sha": "b4b188924d146234",
+    "unit-sha": "03c086a95b827d5a",
     "claim-sha": "ba5f76abcf9951cb",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/cmd/peer/fields.go::addPeerFQDNRowFields",

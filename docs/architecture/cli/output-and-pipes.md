@@ -337,19 +337,23 @@ fields and nested lists.
 ### One word after a command: the default selector
 
 The pipe form is the canonical spelling, and one word after a command is a
-shorthand for it. A command may declare one default selector, either a
-default `| limit` key or a default `| first` count, never both. The plugin
-declares it where it registers the command's pipe filters. The dispatcher
-rewrites the word into the pipe form in one place, so handlers read only pipes
-and both spellings give the same answer:
+shorthand for it. A command can declare one default selector with its pipe
+filters. It selects a `| limit` key or a `| first` count. When the selector
+lists several keys, the dispatcher uses the first key that accepts the word.
+The dispatcher rewrites the word into the pipe form before the handler runs.
+<!-- source: internal/component/command/command_scope.go -- SelectByKey, SelectByFirstAccepting, SelectFirst -->
 
 | Typed | Runs as |
 |-------|---------|
+| `show bgp peer Ze2` | `show bgp peer \| limit name Ze2` |
+| `show bgp peer 127.0.0.2` | `show bgp peer \| limit ip 127.0.0.2` |
 | `show interface eth0` | `show interface \| limit name eth0` |
 | `show firewall group web-servers` | `show firewall group \| limit name web-servers` |
 | `show l2tp session 7` | `show l2tp session \| limit id 7` |
 | `show traffic control eth0` | `show traffic control \| limit name eth0` |
 | `show log recent 50` | `show log recent \| first 50` |
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
+<!-- source: internal/component/command/tail_judgment.go -- CanonicalLine -->
 
 A word that names a view the command registers, one of its pipe operations
 or pipe aliases, runs that view, by the same rewrite into the pipe form:

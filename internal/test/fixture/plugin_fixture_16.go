@@ -686,7 +686,7 @@ func plugin16PipeFirstLast(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func plugin16PeerRealUpdates(ctx context.Context, p *sdk.Plugin, peer string) (int64, bool) {
-	r := plugin16Dispatch(ctx, p, "show bgp peer | limit name "+peer)
+	r := plugin16Dispatch(ctx, p, "show bgp peer | limit ip "+peer)
 	if r.status != statusDone {
 		return 0, false
 	}

@@ -16,7 +16,7 @@ const zePeerRowsKey = "data"
 // into rows of T.
 //
 // The command answers the rows themselves, a JSON list (handleBgpPeers), and
-// that is what bare `show bgp peer` prints. A `| limit name <address>` makes
+// that is what bare `show bgp peer` prints. A `| limit ip <address>` makes
 // the pipe layer record the chain beside the list, which has no place for the
 // key, so the answer becomes {"data":[...],"pipe":[{"op":"limit",...}]}; that
 // form is read by decodeZePipedRows, which refuses it unless `| limit` is in

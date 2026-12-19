@@ -63,7 +63,7 @@ func TestBrowserViewDashboard(t *testing.T) {
 	actions <- BrowserViewAction{ID: "detail"}
 	select {
 	case line := <-details:
-		if line != "show bgp peer | limit name 10.0.0.10" {
+		if line != "show bgp peer | limit ip 10.0.0.10" {
 			t.Fatalf("detail target %q", line)
 		}
 	case <-ctx.Done():
@@ -385,7 +385,7 @@ func TestBrowserViewDetailFailureIsVisible(t *testing.T) {
 	model.width, model.height = 120, 40
 	model.activeView = &dashboardView{st: &dashboardState{snapshot: &dashboardSnapshot{Peers: []dashboardPeer{{Address: "192.0.2.9"}}}, selectedAddr: "192.0.2.9"}}
 	model.SetCommandExecutor(func(line string) (CommandOutput, error) {
-		if line != "show bgp peer | limit name 192.0.2.9" {
+		if line != "show bgp peer | limit ip 192.0.2.9" {
 			t.Errorf("detail target %q", line)
 		}
 		return CommandOutput{}, errors.New("detail authorization refused")

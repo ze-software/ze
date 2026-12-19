@@ -114,7 +114,7 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze start ze-bgp.conf:timeout=30s
 expect=exit:code=0
 expect=stderr:contains=OK: show errors names the peer, the refused connection, the reason and the next command
-expect=stderr:pattern=level=WARN msg="a connection from a configured BGP peer was closed before its session started".*peer=127\.0\.0\.1 remote=127\.0\.0\.1:[0-9]+ reason="the connection arrived on another local address or port than the one configured for this peer".*code=doctor-bgp-inbound-refused fix="ze show bgp peer \| limit name 127\.0\.0\.1"
+expect=stderr:pattern=level=WARN msg="a connection from a configured BGP peer was closed before its session started".*peer=127\.0\.0\.1 remote=127\.0\.0\.1:[0-9]+ reason="the connection arrived on another local address or port than the one configured for this peer".*code=doctor-bgp-inbound-refused fix="ze show bgp peer \| limit ip 127\.0\.0\.1"
 reject=stderr:contains=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error

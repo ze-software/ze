@@ -68,7 +68,7 @@ func pendingRefusalRun(ctx context.Context, address string, filtered bool) (resu
 			result = errors.Join(result, fmt.Errorf("owned daemon exit: %w", err))
 		}
 	}()
-	if err := pendingRefusalPoll(ctx, "show bgp peer | limit name "+pendingRefusalPeer, func(data []byte) bool {
+	if err := pendingRefusalPoll(ctx, "show bgp peer | limit ip "+pendingRefusalPeer, func(data []byte) bool {
 		_, err := pendingRefusalPeerRow(data)
 		// refuse-by-default: guards pendingRefusalPoll -- an unreadable peer row cannot satisfy the positive readiness barrier; timeout retains the last answer
 		return err == nil
@@ -314,7 +314,7 @@ type pendingRefusalPeerDetail struct {
 }
 
 func pendingRefusalPeerRow(data []byte) (pendingRefusalPeerDetail, error) {
-	// `show bgp peer` answers the peer rows as a list, and `| limit name` puts
+	// `show bgp peer` answers the peer rows as a list, and `| limit ip` puts
 	// that list under `data` beside the operator it applied (`pipe`).
 	var answer struct {
 		Data []pendingRefusalPeerDetail `json:"data"`
@@ -331,7 +331,7 @@ func pendingRefusalPeerRow(data []byte) (pendingRefusalPeerDetail, error) {
 }
 
 func pendingRefusalEstablished(ctx context.Context, updates uint64) error {
-	return pendingRefusalPoll(ctx, "show bgp peer | limit name "+pendingRefusalPeer, func(data []byte) bool {
+	return pendingRefusalPoll(ctx, "show bgp peer | limit ip "+pendingRefusalPeer, func(data []byte) bool {
 		row, err := pendingRefusalPeerRow(data)
 		if err != nil {
 			return false

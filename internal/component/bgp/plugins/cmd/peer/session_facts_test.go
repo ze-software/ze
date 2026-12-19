@@ -1,4 +1,4 @@
-// VALIDATES: `show bgp peer [| limit name <sel>] | session-facts` dispatches through the
+// VALIDATES: `show bgp peer [| limit ip <address>] | session-facts` dispatches through the
 // registered pipe filter, orders rows by numeric address/port/canonical path,
 // preserves multiple peers sharing an IP on different ports, and refuses a
 // selector that matches no visible peer.
@@ -85,7 +85,7 @@ func TestSessionFactsPipeDispatchesOrderedAndPreservesSameIPPeers(t *testing.T) 
 	assert.Equal(t, "operator-shutdown", all.Peers[2]["state-reason"])
 
 	// Exact IP preserves BOTH same-IP peers on different ports.
-	resp, err = ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit name 192.0.2.2 | session-facts")
+	resp, err = ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer 192.0.2.2 | session-facts")
 	require.NoError(t, err)
 	raw, err = json.Marshal(resp.Data)
 	require.NoError(t, err)
@@ -100,16 +100,15 @@ func TestSessionFactsPipeDispatchesOrderedAndPreservesSameIPPeers(t *testing.T) 
 	byIP, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit ip 192.0.2.2 | session-facts")
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, byIP.Status)
-	// Both queries must preserve the rows and echo the key the caller typed.
-	const nameArg = `"arg":"name 192.0.2.2"`
-	require.Contains(t, string(raw), nameArg)
-	want := strings.Replace(string(raw), nameArg, `"arg":"ip 192.0.2.2"`, 1)
+	// Shorthand and the explicit ip key carry identical pipe metadata.
+	require.Contains(t, string(raw), `"arg":"ip 192.0.2.2"`)
+	want := string(raw)
 	got, err := json.Marshal(byIP.Data)
 	require.NoError(t, err)
 	assert.JSONEq(t, want, string(got))
 
 	// A selector that selects no visible peer is refused, never answered with no rows.
-	refusal := dispatchRefused(t, ctx.Server.Dispatcher(), ctx, "show bgp peer | limit name 198.51.100.1 | session-facts")
+	refusal := dispatchRefused(t, ctx.Server.Dispatcher(), ctx, "show bgp peer | limit ip 198.51.100.1 | session-facts")
 	assert.Equal(t, `no BGP peer matches "198.51.100.1"`, refusal.Problem())
 	assert.Equal(t, "no configured BGP peer that you may see matches it, so the answer would hold no rows. The peers you may see are edge-a (192.0.2.2), edge-b (192.0.2.2), ten (192.0.2.10)", refusal.Why())
 	assert.Equal(t, "show bgp peer | limit name edge-a", refusal.Fix())

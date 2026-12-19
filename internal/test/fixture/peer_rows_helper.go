@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -20,18 +21,24 @@ import (
 // needed to read a counter. A step that needs the speaker figures (router-id,
 // peers-configured) sends bare `show bgp` and reads its "peers" key instead.
 
-// bgpPeerRowsCommand is `show bgp peer`, narrowed to one peer by
-// `| limit name <selector>` when selector is not empty.
+// bgpPeerRowsCommand limits peer rows by configured name or by destination
+// address. The wildcard covers every address, including peers with no name.
 func bgpPeerRowsCommand(selector string) string {
 	if selector == "" {
 		return cmdShowBGP
 	}
-	return cmdShowBGP + " | limit name " + selector
+	key := "name"
+	if selector == "*" {
+		key = "ip"
+	} else if _, err := netip.ParseAddr(selector); err == nil {
+		key = "ip"
+	}
+	return cmdShowBGP + " | limit " + key + " " + selector
 }
 
 // bgpPeerRowsOf reads a decoded `show bgp peer` answer as its rows. A bare
 // `show bgp peer` answers a JSON list of peer row objects. A piped form that
-// records pipe metadata (`| limit name <selector>`) wraps that list as
+// records pipe metadata (`| limit name` or `| limit ip`) wraps that list as
 // `{"data": [...], "pipe": [{"op": ...}]}` because a JSON array has no member
 // to carry the pipe metadata (command.injectPipeMeta). Any other shape, or a
 // wrapper whose pipe metadata is empty or malformed, is refused, never read as

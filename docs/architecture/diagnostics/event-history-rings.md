@@ -6,7 +6,7 @@ no debug logging and no external tooling. Three rings supply it.
 | Ring | Records | Command |
 |------|---------|---------|
 | global event ring | every event that reaches `deliverEvent()` | `show event recent [\| limit namespace <name>] [\| limit operation <id>] [\| first <N>]`, `show event namespaces` |
-| per-peer BGP FSM | session FSM transitions | `show bgp peer \| history` (narrow with `\| limit name <sel>`) |
+| per-peer BGP FSM | session FSM transitions | `show bgp peer \| history` for all peers or `show bgp peer \| limit name Ze2 \| history` for Ze2 |
 | per-tunnel and per-session L2TP FSM | tunnel and session state transitions | `show l2tp tunnel history \| limit id <tid>`, `show l2tp session history \| limit id <sid>` |
 
 <!-- source: internal/component/plugin/server/event_ring.go -- EventRing, Append, EventRecord, AppendWithMeta, appendWithOp, SnapshotWithOp -->
@@ -14,6 +14,7 @@ no debug logging and no external tooling. Three rings supply it.
 <!-- source: internal/component/plugin/server/engine_event.go -- EmitEngineEventContext -->
 <!-- source: internal/component/plugin/server/engine_event_gateway.go -- newConfigEventGatewayWithContext, ConfigEventGateway.EmitConfigEvent -->
 <!-- source: internal/component/bgp/reactor/peer_history.go -- fsmHistory, FSMTransition -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 <!-- source: internal/component/l2tp/fsm_history.go -- L2TP tunnel and session history -->
 
 ## The decisions

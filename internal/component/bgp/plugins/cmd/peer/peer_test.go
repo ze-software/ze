@@ -65,7 +65,7 @@ func TestPeerAnswersCarryStateKeys(t *testing.T) {
 	// `| statistics` aliases select named columns, not the state keys.
 	for _, path := range []string{
 		"show bgp peer",
-		"show bgp peer | limit name " + address,
+		"show bgp peer | limit ip " + address,
 		"show bgp peer | limit family ipv4/unicast",
 	} {
 		t.Run(path, func(t *testing.T) {
@@ -144,11 +144,11 @@ func TestHandlerPeerListNilReactor(t *testing.T) {
 	require.Error(t, err)
 }
 
-// peerLimitArgs returns ValidatedArgs carrying one `| limit name <selector>` pipe operation.
+// peerLimitArgs returns ValidatedArgs carrying one `| limit ip <address>` pipe operation.
 func peerLimitArgs(selector string) command.ValidatedArgs {
 	return commandtest.Args().WithPipeOperations([]command.PipeOperation{{
 		Name: pipeOpLimit,
-		Args: []string{limitKeyName, selector},
+		Args: []string{limitKeyIP, selector},
 	}})
 }
 
@@ -280,7 +280,7 @@ func TestPeerExtensiveReturnsDetailFields(t *testing.T) {
 	barePeers := dispatchedPeerRows(t, bareResp)
 	require.Len(t, barePeers, 2)
 
-	narrowResp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit name 192.0.2.1")
+	narrowResp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit ip 192.0.2.1")
 	require.NoError(t, err)
 	narrowPeers := dispatchedPeerRows(t, narrowResp)
 	require.Len(t, narrowPeers, 1)
@@ -351,13 +351,13 @@ func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
 		cmd       string
 		wantAddrs []string
 	}{
-		{"ip", "show bgp peer | limit name 192.0.2.1", []string{"192.0.2.1"}},
+		{"ip", "show bgp peer | limit ip 192.0.2.1", []string{"192.0.2.1"}},
 		{"name", "show bgp peer | limit name core-3", []string{"198.51.100.3"}},
 		{"asn", "show bgp peer | limit asn 65001", []string{"192.0.2.1", "192.0.2.2"}},
-		{"glob", "show bgp peer | limit name 192.0.2.*", []string{"192.0.2.1", "192.0.2.2"}},
-		{"comma", "show bgp peer | limit name 192.0.2.1,198.51.100.3", []string{"192.0.2.1", "198.51.100.3"}},
+		{"glob", "show bgp peer | limit ip 192.0.2.*", []string{"192.0.2.1", "192.0.2.2"}},
+		{"comma", "show bgp peer | limit ip 192.0.2.1,198.51.100.3", []string{"192.0.2.1", "198.51.100.3"}},
 		{"exclusion", "show bgp peer | limit name !edge-1", []string{"192.0.2.2", "198.51.100.3"}},
-		{"wildcard", "show bgp peer | limit name *", []string{"192.0.2.1", "192.0.2.2", "198.51.100.3"}},
+		{"wildcard", "show bgp peer | limit ip *", []string{"192.0.2.1", "192.0.2.2", "198.51.100.3"}},
 		{"chained_intersection", "show bgp peer | limit asn 65001 | limit name !edge-1", []string{"192.0.2.2"}},
 	}
 

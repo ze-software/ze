@@ -161,17 +161,17 @@ func censusTable() []censusRow {
 		},
 		{
 			// A name such as as65001 remains literal, including in an exclusion.
-			command: "show bgp peer", key: "name", kind: "peer-name-or-address",
-			handler:    "bgp/plugins/cmd/peer peer.go peerLimitSelectors (selector.ParseNameOrAddress)",
-			accepts:    []string{"*", "192.0.2.1", "edge1", "!192.0.2.1", "as65001", "192.0.2.*", "192.0.2.1,192.0.2.2"},
-			nowRefused: []string{"!*", "!", "192.0.2.1,,192.0.2.2", "192.0.2.1,edge1", "!192.0.2.1,192.0.2.2"},
+			command: "show bgp peer", key: "name", kind: "peer-name",
+			handler: "bgp/plugins/cmd/peer peer.go peerLimitSelectors (selector.ParsePeerName)",
+			accepts: []string{"edge1", "!edge1", "as65001", "!as65001"},
+			refuses: []string{"*", "192.0.2.1", "!192.0.2.1", "192.0.2.*", "192.0.2.1,192.0.2.2", "!*", "!", "192.0.2.1,,192.0.2.2", "192.0.2.1,edge1", "!192.0.2.1,192.0.2.2"},
 		},
 		{
-			command: "show bgp peer", key: "ip", kind: command.ValueKindIPAddress,
-			handler:   "bgp/plugins/cmd/peer session_facts.go selectSessionFactPeers + selectAppliedStaticPeers",
-			accepts:   []string{"192.0.2.1", "2001:DB8::1", "fe80::1%eth0"},
+			command: "show bgp peer", key: "ip", kind: "peer-ip",
+			handler:   "bgp/plugins/cmd/peer peer.go peerLimitSelectors (selector.ParsePeerIP)",
+			accepts:   []string{"192.0.2.1", "2001:DB8::1", "fe80::1%eth0", "*", "!192.0.2.1", "192.0.2.*", "192.0.2.1,192.0.2.2"},
 			canonical: map[string]string{"2001:DB8::1": "2001:db8::1"},
-			refuses:   []string{"edge1", "*", "192.0.2.1:179", "as65001", "192.0.2.0/24"},
+			refuses:   []string{"edge1", "192.0.2.1:179", "as65001", "192.0.2.0/24", "!*", "!", "192.0.2.1,,192.0.2.2", "192.0.2.1,edge1", "!192.0.2.1,192.0.2.2"},
 		},
 		{
 			command: "show bgp peer", key: "asn", kind: "as-number",

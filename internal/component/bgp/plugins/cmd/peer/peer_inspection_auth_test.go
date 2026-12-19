@@ -196,7 +196,7 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 	assert.Equal(t, "/bgp/peer/edge-a", rows[0]["canonical-path"])
 
 	// Exact shared-IP query returns ONLY authorized edge-a, excluding edge-b.
-	rows, _, err = dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | limit name 192.0.2.1 | session-facts")
+	rows, _, err = dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | limit ip 192.0.2.1 | session-facts")
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "/bgp/peer/edge-a", rows[0]["canonical-path"])
@@ -386,7 +386,7 @@ func TestPeerInspectionPreservesConfiguredOnlyRows(t *testing.T) {
 	}
 
 	// Ordinary live-only query (matching only p1) MUST NOT compile a preview graph (R-7).
-	liveRows, liveRaw, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | limit name 192.0.2.1 | session-facts")
+	liveRows, liveRaw, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | limit ip 192.0.2.1 | session-facts")
 	require.NoError(t, err)
 	require.Len(t, liveRows, 1)
 	assert.Equal(t, true, liveRows[0]["live"])

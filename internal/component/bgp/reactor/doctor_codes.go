@@ -87,7 +87,7 @@ const (
 	exampleShowBGPPeerList = "ze show bgp peer"
 	exampleShowWarnings    = "ze show warnings"
 	// exampleShowBGPPeer is the command that shows one peer, its state and its
-	// counters; peerShowFix narrows it to one peer with `| limit name <address>`.
+	// counters; peerShowFix narrows it to one peer with `| limit ip <address>`.
 	exampleShowBGPPeer         = "ze show bgp peer"
 	fixBFDUnavailable          = "ze show bfd"
 	fixDefaultOriginateNotSent = exampleShowBGPPeerList
@@ -240,7 +240,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "A configured BGP peer stayed outside Established for five minutes: ze keeps trying, and the peer either does not answer or refuses the session. " +
 			"No route is exchanged with it until it establishes. A peer held down after a prefix limit, or stopped by an operator, is not reported. " +
 			"The warning clears when the peer reaches Established, stops or is held down. " +
-			"Remedy: read the peer's state and last error with ze show bgp peer | limit name <address>, then check reachability, the AS numbers and the peer's own configuration.",
+			"Remedy: read the peer's state and last error with ze show bgp peer | limit ip <address>, then check reachability, the AS numbers and the peer's own configuration.",
 		Examples: []string{exampleShowDoctor, exampleShowWarnings, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPSessionStuck},
 	},
 	{
@@ -249,7 +249,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The BGP session with a peer left Established three times within five minutes. " +
 			"Each drop withdraws the peer's routes and sends them again, so the routes it carries are unstable. " +
 			"The warning clears once the last three drops are older than five minutes, or when the peer stops. " +
-			"Remedy: read the peer's drops and NOTIFICATIONs with ze show bgp peer | limit name <address> and ze show errors, then fix the link, the hold time or the peer.",
+			"Remedy: read the peer's drops and NOTIFICATIONs with ze show bgp peer | limit ip <address> and ze show errors, then fix the link, the hold time or the peer.",
 		Examples: []string{exampleShowDoctor, exampleShowWarnings, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPSessionFlap},
 	},
 	{
@@ -258,7 +258,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "After a session with Graceful Restart reached Established, the peer did not send End-of-RIB for every negotiated family within the restart time. " +
 			"Ze cannot tell when the peer finished sending its routes for those families, so their stale routes are kept longer than they should be. " +
 			"The warning clears when the last End-of-RIB arrives or the session ends. " +
-			"Remedy: read the pending families with ze show bgp peer | limit name <address>, and check the peer's Graceful Restart configuration.",
+			"Remedy: read the pending families with ze show bgp peer | limit ip <address>, and check the peer's Graceful Restart configuration.",
 		Examples: []string{exampleShowDoctor, exampleShowWarnings, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPEORTimeout},
 	},
 	{
@@ -266,7 +266,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BGP peer operation queue is full",
 		Description: "A peer's queue of operations waiting for its session reached its cap, so Ze dropped the named announcement, withdrawal, teardown or route-refresh marker. " +
 			"A dropped withdrawal leaves the peer forwarding to a prefix this router took back. " +
-			"Remedy: inspect the peer with ze show bgp peer | limit name <address> and retry the operation after the queue drains.",
+			"Remedy: inspect the peer with ze show bgp peer | limit ip <address> and retry the operation after the queue drains.",
 		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + codeDoctorBGPOpQueueFull},
 	},
 	{
@@ -306,14 +306,14 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorBGPNotificationSent,
 		Title: "BGP NOTIFICATION sent to a peer",
 		Description: "Ze sent a BGP NOTIFICATION to a peer, which ends the session. The event carries the error code and subcode, which say why: an operator teardown, a hold timer expiry, a prefix limit or a protocol error. " +
-			"Remedy: read the peer's state with ze show bgp peer | limit name <address> and the code and subcode with ze show errors.",
+			"Remedy: read the peer's state with ze show bgp peer | limit ip <address> and the code and subcode with ze show errors.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPNotificationSent},
 	},
 	{
 		Code:  codeDoctorBGPNotificationReceived,
 		Title: "BGP NOTIFICATION received from a peer",
 		Description: "A peer sent ze a BGP NOTIFICATION, which ends the session. The event carries the error code and subcode the peer gave. " +
-			"Remedy: read the peer's state with ze show bgp peer | limit name <address>, and look for the cause in the peer's own log.",
+			"Remedy: read the peer's state with ze show bgp peer | limit ip <address>, and look for the cause in the peer's own log.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPNotificationReceived},
 	},
 	{
@@ -321,7 +321,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BGP session ended without a NOTIFICATION",
 		Description: "An Established BGP session ended with no NOTIFICATION exchanged: the TCP connection was lost, the peer closed it, or ze closed it and no NOTIFICATION reached the peer. " +
 			"The event carries the reason. " +
-			"Remedy: read the peer's state with ze show bgp peer | limit name <address>, then check the link and the peer.",
+			"Remedy: read the peer's state with ze show bgp peer | limit ip <address>, then check the link and the peer.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPSessionDropped},
 	},
 	{
@@ -329,7 +329,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BGP peer withdrew more than half its prefixes in one UPDATE",
 		Description: "The number of prefixes a peer holds fell by more than half in a single UPDATE. Tables under 100 prefixes are not judged. " +
 			"The drop already happened even when the count recovers, so it is an event. " +
-			"Remedy: read the peer with ze show bgp peer | limit name <address>, and check the peer and its upstreams for a lost route source.",
+			"Remedy: read the peer with ze show bgp peer | limit ip <address>, and check the peer and its upstreams for a lost route source.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPRouteCountAnomaly},
 	},
 	{
@@ -337,7 +337,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BGP Send Hold Timer expired: ze could not send to the peer",
 		Description: "Ze could not send any data to a peer for the whole Send Hold Time (RFC 9687): the peer's TCP receive window stayed shut. " +
 			"Ze ended the session and connects again by itself. " +
-			"Remedy: read the peer with ze show bgp peer | limit name <address>, and find why its BGP process stopped reading (CPU load, a stalled process).",
+			"Remedy: read the peer with ze show bgp peer | limit ip <address>, and find why its BGP process stopped reading (CPU load, a stalled process).",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPSendHoldExpired},
 	},
 	{

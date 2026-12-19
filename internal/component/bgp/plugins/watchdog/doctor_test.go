@@ -199,7 +199,7 @@ func TestDoctorWatchdogRefused(t *testing.T) {
 	assert.Contains(t, issues[1].Message, testWatchdogPool)
 	assert.Contains(t, issues[1].Message, "withdraw")
 	assert.Contains(t, issues[1].Message, "not established")
-	assert.Equal(t, "ze show bgp peer | limit name "+testWatchdogPeer, issues[1].Fix)
+	assert.Equal(t, "ze show bgp peer | limit ip "+testWatchdogPeer, issues[1].Fix)
 
 	assert.Contains(t, logs.String(), testCodeAttrPrefix+codeDoctorBGPWatchdogRefused)
 }

@@ -191,7 +191,7 @@ func checkPathsLimitFRR(ctx context.Context, check *interoplab.CheckContext) err
 	if err := requireFRRPathsLimit(neighbor, zeAddress); err != nil {
 		return err
 	}
-	command := zeCommand("show bgp peer | limit name " + frrAddress + " | capabilities")
+	command := zeCommand("show bgp peer | limit ip " + frrAddress + " | capabilities")
 	negotiated, err := check.Lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return err

@@ -228,7 +228,7 @@ func fixture10PeerRows(ctx context.Context, plugin *sdk.Plugin, selector string)
 	// `show bgp peer` answers the peer rows themselves, a list, which the
 	// piped form carries in its data/pipe envelope, and every row carries the
 	// detail fields.
-	reply := fixture10Call(ctx, plugin, "show bgp peer | limit name "+selector)
+	reply := fixture10Call(ctx, plugin, bgpPeerRowsCommand(selector))
 	if err := reply.requireDone("peer detail"); err != nil {
 		return nil, false
 	}

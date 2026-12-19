@@ -1,6 +1,6 @@
 # Test: `show bgp peer | statistics`, `show bgp peer | capabilities`,
-# `show bgp peer | limit name <selector> | statistics`, and
-# `show bgp peer | limit name <selector> | capabilities` answer ONE
+# `show bgp peer | limit ip <address> | statistics`, and
+# `show bgp peer | limit ip <address> | capabilities` answer ONE
 # shape whatever the number of peers the selector matched.
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #
@@ -9,7 +9,7 @@
 #   answers 1 over that answer.
 # PREVENTS: an answer whose shape follows its input. Both views used to answer a
 #   flat object for one matched peer and an array for several, so
-#   `show bgp peer | limit name * | statistics | count` answered on a router with
+#   `show bgp peer | limit ip * | statistics | count` answered on a router with
 #   several peers and was refused on a router with one.
 #
 # The daemon runs with an ephemeral SSH listener; ZE_SSH_* carry the credentials

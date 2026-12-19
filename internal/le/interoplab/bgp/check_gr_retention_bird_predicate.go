@@ -37,7 +37,7 @@ var (
 )
 
 // zeGRRetentionPeerDetail is the subset of one row of Ze's `show bgp peer | limit
-// peer <address>` JSON answer produced by handleBgpPeers (cmd/peer/summary.go).
+// ip <address>` JSON answer produced by handleBgpPeers (cmd/peer/summary.go).
 // Every row carries its messages and capabilities branches by default. Pointer
 // fields ensure missing counters fail closed instead of defaulting to zero.
 type zeGRRetentionPeerDetail struct {
@@ -83,7 +83,7 @@ type grRetentionPeerDetail struct {
 	grRestartTime         uint16
 }
 
-// decodeGRRetentionPeerDetail decodes Ze's `show bgp peer | limit name <address>`
+// decodeGRRetentionPeerDetail decodes Ze's `show bgp peer | limit ip <address>`
 // JSON answer and refuses any missing peer entry or omitted counter.
 func decodeGRRetentionPeerDetail(output, address string) (grRetentionPeerDetail, error) {
 	rows, err := decodeZePeerRows[zeGRRetentionPeerDetail](output)

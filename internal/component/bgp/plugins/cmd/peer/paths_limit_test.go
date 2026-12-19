@@ -110,7 +110,7 @@ func TestPeerCapabilitiesShowsBothPathsLimitDirections(t *testing.T) {
 }
 
 // capabilitiesAliasBranch answers the capabilities branch of the one row
-// `show bgp peer | limit name 192.0.2.1 | capabilities` answers: the handler
+// `show bgp peer | limit ip 192.0.2.1 | capabilities` answers: the handler
 // answers the selected peer's row, and the registered `| capabilities` alias,
 // a `| select name address state capabilities` over that row, shapes it. The
 // branch is read from the JSON the alias produced, so a key the select drops

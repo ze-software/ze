@@ -217,7 +217,7 @@ func plugin14ASPAStateObserver(name, want string) Driver {
 			if want == "valid" {
 				diagnosticCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 				defer cancel()
-				for _, command := range []string{cmdShowBGPRPKIStatus, plugin14AdjRIBInCommand, "show bgp peer | limit name 127.0.0.1 | statistics", "show bgp peer | limit name 127.0.0.1"} {
+				for _, command := range []string{cmdShowBGPRPKIStatus, plugin14AdjRIBInCommand, "show bgp peer | limit ip 127.0.0.1 | statistics", "show bgp peer | limit ip 127.0.0.1"} {
 					status, value, err := plugin14Dispatch(diagnosticCtx, plugin, command)
 					fmt.Fprintf(os.Stderr, "ASPA failure diagnostic: command=%q status=%q error=%v data=%s\n", command, status, err, plugin14Text(value))
 				}

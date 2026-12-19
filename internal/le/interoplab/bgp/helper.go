@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"slices"
 	"strconv"
@@ -308,7 +309,11 @@ func runWireEditAnnouncements(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func peerDetail(ctx context.Context, plugin *sdk.Plugin, selector string) (map[string]any, error) {
-	status, data, err := plugin.DispatchCommand(ctx, "show bgp peer | limit name "+selector)
+	command := "show bgp peer | limit name " + selector
+	if _, err := netip.ParseAddr(selector); err == nil {
+		command = "show bgp peer | limit ip " + selector
+	}
+	status, data, err := plugin.DispatchCommand(ctx, command)
 	if err != nil {
 		return nil, err
 	}

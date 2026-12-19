@@ -3282,9 +3282,21 @@ as unknown. It takes no `| limit` key: narrow the peers with `show bgp peer`.
 
 ### show bgp peer
 
+`name` matches the configured peer name exactly, including case.
+These two commands select the same peer in the homepage lab.
+
+```
+ze cli -c "show bgp peer | limit name Ze2"
+ze cli -c "show bgp peer Ze2"
+```
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- peerMatchesSelector, appliedPeerMatchesSelector -->
+
+A name such as `as65001` is literal. Use `asn` for the remote AS and
+`ip` for the remote address. Omit the filter to list all peers.
+
 ```
 ze show bgp peer
-ze cli -c "show bgp peer edge1"
 ze cli -c "show bgp peer | limit name as65001"
 ze cli -c "show bgp peer | limit asn 65001"
 ze cli -c "show bgp peer | limit ip 127.0.0.2"
@@ -3341,8 +3353,6 @@ routes (Graceful Restart), which count only in `routes-accepted`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- addSessionRoutesReceived, mergeRibRouteCounts -->
 
-`| limit name as65001` selects a peer whose configured name is exactly
-`as65001`. To select all peers in remote AS 65001, use `| limit asn 65001`.
 The `asn` key accepts decimal and dotted AS numbers. For example,
 `65546` and `1.10` select the same peers. A peer whose remote AS is
 unknown matches no AS number.
@@ -3350,17 +3360,17 @@ unknown matches no AS number.
 <!-- source: internal/core/bgp/asn/asn.go -- Parse -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- peerMatchesSelector, appliedPeerMatchesSelector -->
 
-`| limit ip <address>` takes one remote IPv4 or IPv6 address. It matches the
-`address` field, so sessions on different ports at the same address all match.
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
-<!-- source: internal/component/command/value_kind_generic.go -- checkIPAddress -->
+`| limit ip` matches the remote `address` field. Sessions on different
+ports at the same address all match. Use an IPv4 or IPv6 address, a
+comma-separated list of addresses, an IPv4 pattern such as `192.0.2.*`
+or `*` for all peers. In an IPv4 pattern, each `*` replaces a whole octet.
+<!-- source: internal/core/selector/selector.go -- ParsePeerIP, validIPv4Glob -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectSessionFactPeers, selectAppliedStaticPeers -->
 
-The default `name` key also accepts an address, a comma-separated list
-of addresses, a pattern such as `192.0.2.*` or `*` for all peers.
-Prefix a name or address with `!` to exclude it. For example,
-`| limit name !as65001` excludes the peer named `as65001`.
-<!-- source: internal/core/selector/selector.go -- ParseNameOrAddress, parse, parsePositive -->
+Prefix a name, address or IPv4 pattern with `!` to exclude it.
+For example, `| limit name !as65001` excludes the peer named `as65001`.
+Use `| limit ip !192.0.2.*` to exclude all peers at those addresses.
+<!-- source: internal/core/selector/selector.go -- ParsePeerName, ParsePeerIP, parse -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- peerLimitSelectors -->
 
 A row must match every limit. For example,
@@ -3391,7 +3401,8 @@ rows, with no speaker header: the BGP summary and health check are
 `show bgp | summary` and `show bgp | status`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
-`show bgp peer edge1` is short for `show bgp peer | limit name edge1`.
+An address selects the `ip` key, so `show bgp peer 127.0.0.2` runs as
+`show bgp peer | limit ip 127.0.0.2`.
 A view takes precedence over a peer of the same name. For example,
 `show bgp peer history` shows the transition history.
 To see the peer named `history`, use
@@ -3402,14 +3413,15 @@ To see the peer named `history`, use
 A peer selector that selects no peer you may see is refused on every view,
 never answered with no rows: `show bgp peer ghost` reports `no BGP peer matches
 "ghost"`, lists the peers you may see (at most 16, then how many more), and
-its fix selects the first of them (`show bgp peer | limit name edge1`). `*`, an
-exclusion such as `!edge1`, two selectors that each select a peer but none in
+its fix selects the first of them by name or, for an unnamed peer, by IP.
+`| limit ip *`, an exclusion such as `| limit name !edge1`,
+two selectors that each select a peer but none in
 common, and a known peer narrowed by a family it lacks still answer, with no
 rows when nothing is left.
 <!-- source: internal/component/bgp/plugins/cmd/peer/selector_refusal.go -- unmatchedPeerSelector, unmatchedSelectorResponse -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init -->
 <!-- source: internal/component/sysrib/register_route_value_kinds.go -- checkAddressFamily, nearestAddressFamily -->
-<!-- source: internal/component/bgp/plugin/register_limit_value_kinds.go -- checkPeerNameOrAddress, checkASNumber -->
+<!-- source: internal/component/bgp/plugin/register_limit_value_kinds.go -- checkPeerName, checkPeerIP, checkASNumber -->
 
 `show bgp` and `show bgp peer` declare their columns and pipes, and the other `show bgp`
 subjects (`show rib bgp`, `show bgp rpki` and the rest) declare their own
@@ -4908,7 +4920,7 @@ For filters on the peer list, see [show bgp peer](#show-bgp-peer).
 | `show bgp \| status` | read-only | The health check over every configured peer: `peers-configured`, `peers-established`, `peers-down`, `peers-admin-down`, `healthy`, and one row per peer with `up-down` <!-- source: internal/component/bgp/plugins/cmd/peer/health.go -- buildBgpStatusResponse --> |
 | `show bgp peer` | read-only | The peer rows as a list, each with `name` and `address` and every detail field (configuration, state, counters, `routes-received`, `routes-accepted`, `routes-sent`, `prefix-updated` date, `doctor-bgp-prefix-stale` warning). Narrow with `\| limit name <name>`, `\| limit ip <address>`, `\| limit asn <number>` or `\| limit family <afi/safi>`. A dynamic peer whose OPEN has not arrived has no AS yet, so its row omits `remote-as` rather than showing AS 0. Plugins see only the peers their `cli:show bgp peer` bus grant admits. Operators see all matching peers. <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, setRemoteAS, addPeerDetailFields; internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries --> |
 | `show bgp peer \| limit asn <number>` | read-only | Select all peers in the specified remote AS. <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors --> |
-| `show bgp peer \| limit ip <address>` | read-only | Select all peers with the specified remote IPv4 or IPv6 address. <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors --> |
+| `show bgp peer \| limit ip <address>` | read-only | Select peers by remote address, address list or IPv4 pattern. <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors --> |
 | `show bgp peer \| limit name <name> \| session-facts` | read-only | Deterministically ordered (`address`, `configured-port`, `canonical-path`) neutral per-session peer projection joining live peers with authorized configured-only static peers, carrying configured/remote OPEN facts, directional ADD-PATH, selected-session message counts, and validated receive-boundary prefix counts while omitting authentication secrets <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, buildSessionFactsResponse --> |
 | `show bgp peer \| limit name <name> \| capabilities` | read-only | Short for `\| select name address state capabilities`: the `capabilities` branch of each matched peer's row (omit `\| limit name` for all peers) <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes --> |
 | `show bgp peer \| limit name <name> \| statistics` | read-only | Short for `\| select name address remote-as state up-down statistics`: each matched peer's update statistics with rates (omit `\| limit name` for all peers) |

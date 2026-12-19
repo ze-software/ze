@@ -392,3 +392,10 @@ The main session reads this as matching a remote AS only under `asn`.
 In particular, `show bgp peer | limit name as65001` selects a peer named
 `as65001`. The decisions for this date in `docs/architecture/api/commands.md`
 describe the keys and how they combine.
+
+After the main session proposed restricting `name` to peer names and moving
+address selection to `ip`, Thomas said (voice-transcribed) “when you go to
+the docs. start by the name semantics”. The main session reads this as
+keeping the two keys distinct and preserving the shorthand for each.
+The homepage lab shows both `show bgp peer | limit name Ze2` and
+`show bgp peer Ze2`.

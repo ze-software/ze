@@ -34,7 +34,7 @@ func plugin15EORSent(r plugin15Result) bool {
 }
 
 func plugin15WaitEOR(ctx context.Context, p *sdk.Plugin, selector string) error {
-	r := plugin15PollCommand(ctx, p, "show bgp peer | limit name "+selector, 40, 250*time.Millisecond, plugin15EORSent)
+	r := plugin15PollCommand(ctx, p, bgpPeerRowsCommand(selector), 40, 250*time.Millisecond, plugin15EORSent)
 	if !plugin15EORSent(r) {
 		return fmt.Errorf("ze never sent its End-of-RIB to %s", selector)
 	}
@@ -274,7 +274,7 @@ func plugin15ShowBGPBare(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("show bgp must carry the row of its one configured peer under %s: %v", fieldPeers, data[fieldPeers])
 	}
 	// One word after `show bgp peer` that names no view is the value of its
-	// default key, `peer`: the line runs as `show bgp peer | limit name
+	// default key, `name`: the line runs as `show bgp peer | limit name
 	// nonsense`, which no configured peer matches, so it is refused naming the
 	// peers there are, and it answers what the pipe form answers. It is never
 	// the summary and never a family typo.
@@ -408,7 +408,7 @@ func plugin15ShowBGPFamily(ctx context.Context, p *sdk.Plugin) error {
 	}
 	// A family typed as the one word after `show bgp peer` gets no special
 	// case (docs/architecture/api/commands.md, the 2026-12-13 row): it is the
-	// value of the default key, `peer`, so the line runs as
+	// value of the default key, `name`, so the line runs as
 	// `show bgp peer | limit name <word>`, which no configured peer matches. It is
 	// refused naming the configured peer, never read as a family.
 	for _, check := range []struct{ command, word string }{

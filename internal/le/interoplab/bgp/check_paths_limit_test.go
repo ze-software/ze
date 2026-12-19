@@ -85,11 +85,11 @@ func pathsLimitBranchReplacementWithdrawalRetry(t *testing.T) {
 }
 
 func pathsLimitBranchReceivedRemoteLimit(t *testing.T) {
-	const correct = `{"data":[{"name":"frr","address":"172.30.0.3","state":"established","capabilities":{"paths-limit":{"send":{"ipv4/unicast":2},"receive":{"ipv4/unicast":10}}}}],"pipe":[{"op":"limit","arg":"name 172.30.0.3"}]}`
+	const correct = `{"data":[{"name":"frr","address":"172.30.0.3","state":"established","capabilities":{"paths-limit":{"send":{"ipv4/unicast":2},"receive":{"ipv4/unicast":10}}}}],"pipe":[{"op":"limit","arg":"ip 172.30.0.3"}]}`
 	if err := requireZePathsLimit(correct, "172.30.0.3"); err != nil {
 		t.Fatal(err)
 	}
-	const localOnly = `{"data":[{"name":"frr","address":"172.30.0.3","state":"established","capabilities":{"paths-limit":{"receive":{"ipv4/unicast":10}}}}],"pipe":[{"op":"limit","arg":"name 172.30.0.3"}]}`
+	const localOnly = `{"data":[{"name":"frr","address":"172.30.0.3","state":"established","capabilities":{"paths-limit":{"receive":{"ipv4/unicast":10}}}}],"pipe":[{"op":"limit","arg":"ip 172.30.0.3"}]}`
 	if err := requireZePathsLimit(localOnly, "172.30.0.3"); err == nil {
 		t.Fatal("local receive request passed as received remote limit")
 	}

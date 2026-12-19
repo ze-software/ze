@@ -41,12 +41,17 @@ func TestYANGSchemaRelatedTools_BGPPeer(t *testing.T) {
 		assert.Contains(t, rowIDs, want, "bgp/peer missing row tool %q", want)
 	}
 
-	// Spot-check command template carries the expected placeholder so the
-	// resolver later (Phase 3) can substitute the peer's remote IP.
+	// Inspection uses the peer's configured name on both lists.
+	inspectCommands := map[string]string{
+		"peer-detail":       "show bgp peer | limit name ${key}",
+		"peer-capabilities": "show bgp peer | limit name ${key} | capabilities",
+		"peer-statistics":   "show bgp peer | limit name ${key} | statistics",
+	}
 	for _, tool := range peerList.Related {
+		if want, ok := inspectCommands[tool.ID]; ok {
+			assert.Equal(t, want, tool.Command, "bgp/peer %s", tool.ID)
+		}
 		if tool.ID == "peer-detail" {
-			assert.Contains(t, tool.Command, "${path:connection/remote/ip|key}",
-				"peer-detail must use the connection/remote/ip|key placeholder")
 			assert.Equal(t, RelatedPlacementRow, tool.Placement)
 			assert.Equal(t, RelatedPresentationDrawer, tool.Presentation)
 			assert.Equal(t, RelatedClassInspect, tool.Class)
@@ -57,8 +62,7 @@ func TestYANGSchemaRelatedTools_BGPPeer(t *testing.T) {
 		}
 	}
 
-	// The bgp/group/peer list mirrors the same tool ids but with the
-	// path-inherit placeholder so the group's remote IP serves as fallback.
+	// An inherited remote IP must not replace the grouped peer's name.
 	groupsNode := bgp.Get("group")
 	require.NotNil(t, groupsNode, "bgp must have a group list")
 	groupList, ok := groupsNode.(*ListNode)
@@ -73,9 +77,8 @@ func TestYANGSchemaRelatedTools_BGPPeer(t *testing.T) {
 		assert.Contains(t, groupRowIDs, want, "bgp/group/peer missing row tool %q", want)
 	}
 	for _, tool := range groupPeer.Related {
-		if tool.ID == "peer-detail" {
-			assert.Contains(t, tool.Command, "${path-inherit:connection/remote/ip|key}",
-				"bgp/group/peer peer-detail must use path-inherit (D7)")
+		if want, ok := inspectCommands[tool.ID]; ok {
+			assert.Equal(t, want, tool.Command, "bgp/group/peer %s", tool.ID)
 		}
 	}
 }

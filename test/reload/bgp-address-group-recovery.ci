@@ -215,11 +215,11 @@ cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp | js
 expect=stdout:contains=OK:
 
 # Unrelated healthy peer stayed continuously established with zero drops.
-cmd=foreground:seq=9:exec=ze cli -c "show bgp peer | limit name 127.0.0.1 | json":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show bgp peer | limit ip 127.0.0.1 | json":exit=0
 expect=stdout:pattern="connections-established":\s*1\b
 expect=stdout:pattern="connections-dropped":\s*0\b
 
-cmd=foreground:seq=10:exec=ze cli -c "show bgp peer | limit name 127.0.0.2 | json":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show bgp peer | limit ip 127.0.0.2 | json":exit=0
 expect=stdout:pattern="state":\s*"established"
 expect=stdout:pattern="connections-established":\s*1\b
 

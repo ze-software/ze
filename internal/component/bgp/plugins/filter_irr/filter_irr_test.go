@@ -711,7 +711,7 @@ func TestFilterIRRInvalidPeerAndReadmitConfirmRaiseDoctorCodes(t *testing.T) {
 		"code=" + codeIRRInvalidPeer,
 		"code=" + codeIRRReadmitConfirmFailed,
 		fixShowBGPPeerList,
-		"ze show bgp peer | limit name 192.0.2.50",
+		"ze show bgp peer | limit ip 192.0.2.50",
 		"report=queued",
 	} {
 		if !strings.Contains(out, want) {
@@ -738,8 +738,8 @@ func TestFilterIRRInvalidPeerAndReadmitConfirmRaiseDoctorCodes(t *testing.T) {
 			}
 		case codeIRRReadmitConfirmFailed:
 			sawReadmitConfirm = true
-			if issue.Fix != "ze show bgp peer | limit name 192.0.2.50" {
-				t.Errorf("readmit-confirm fix = %q, want %q", issue.Fix, "ze show bgp peer | limit name 192.0.2.50")
+			if issue.Fix != "ze show bgp peer | limit ip 192.0.2.50" {
+				t.Errorf("readmit-confirm fix = %q, want %q", issue.Fix, "ze show bgp peer | limit ip 192.0.2.50")
 			}
 		}
 	}

@@ -105,11 +105,11 @@ func TestShowBgpRefusesAnAddressNoPeerHolds(t *testing.T) {
 	d, ctx := selectorRefusalDispatcher(t, selectorRefusalPeers())
 
 	for _, tc := range []struct{ key, value string }{
-		{"name", "192.0.2.99"},
+		{"ip", "192.0.2.99"},
 		{"name", "as65099"},
 		{"asn", "65099"},
-		{"name", "203.0.113.*"},
-		{"name", "192.0.2.98,192.0.2.99"},
+		{"ip", "203.0.113.*"},
+		{"ip", "192.0.2.98,192.0.2.99"},
 	} {
 		for _, view := range selectorRefusalViews {
 			line := withView("show bgp peer | limit "+tc.key+" "+tc.value, view)
@@ -138,8 +138,8 @@ func TestShowBgpKnownPeerSelectorsStillAnswer(t *testing.T) {
 	d, ctx := selectorRefusalDispatcher(t, selectorRefusalPeers())
 
 	for _, view := range selectorRefusalViews {
-		for _, selector := range []string{"edge-2", "192.0.2.2", "198.51.100.3"} {
-			line := withView("show bgp peer | limit name "+selector, view)
+		for _, limit := range []string{"name edge-2", "ip 192.0.2.2", "ip 198.51.100.3"} {
+			line := withView("show bgp peer | limit "+limit, view)
 			t.Run(line, func(t *testing.T) {
 				resp, err := d.Dispatch(ctx, line)
 				require.NoError(t, err)
@@ -161,7 +161,7 @@ func TestShowBgpKnownPeerSelectorsStillAnswer(t *testing.T) {
 		"an exclusion of the only peer answers no rows")
 
 	none, noneCtx := selectorRefusalDispatcher(t, nil)
-	assert.Equal(t, 0, overviewPeerCount(t, none, noneCtx, "show bgp peer | limit name *"),
+	assert.Equal(t, 0, overviewPeerCount(t, none, noneCtx, "show bgp peer | limit ip *"),
 		"`*` over no peer answers no rows")
 }
 

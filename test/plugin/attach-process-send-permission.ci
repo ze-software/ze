@@ -16,7 +16,7 @@
 #
 # How "peer 127.0.0.2 received nothing" is proven, since the peer harness has no
 # absence-on-wire primitive: by ze's OWN per-peer record, `updates-sent` from
-# `show bgp peer | limit name <addr>`, read by a separate observer
+# `show bgp peer | limit ip <addr>`, read by a separate observer
 # without update permission. The injector may see only its permitted peer.
 # Both counters are baselined AFTER the two End-of-RIB markers are on
 # the wire and re-read after the announce has quiesced. It is the counter

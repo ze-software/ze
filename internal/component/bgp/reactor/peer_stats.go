@@ -393,7 +393,7 @@ func (p *Peer) incrEORReceived() {
 // CONTRACT: call this ONLY after the EOR send returned nil. eorSent counts
 // End-of-RIB markers that reached the socket, never sends that were attempted:
 // operators read it as "the peer has been told the initial RIB is complete" via
-// `show bgp peer | limit name <sel>`, `show bgp`, and the CLI dashboard. Compiled
+// `show bgp peer | limit name <name>`, `show bgp`, and the CLI dashboard. Compiled
 // functional observers use it as an "end-of-RIB is on the wire" barrier before
 // asserting the frame. Incrementing on a discarded error makes that claim false
 // while looking healthy.

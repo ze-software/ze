@@ -36,9 +36,9 @@ import (
 // used. A function named but not called (`_ = waitPeerEOR08`), and a table no
 // registration ranges over, wait for nothing. A helper names its peer by a
 // string argument (a literal, a package constant or a bound parameter), by a
-// fixed name or address, by a `show bgp peer | limit name <selector>` command, or by a
+// fixed name or address, by a peer command limited by name or IP, or by a
 // count of distinct peers. A poll counts as a wait on the peer its predicate
-// reads: the `show bgp peer | limit name <selector>` command a call in the predicate sends,
+// reads: the filtered `show bgp peer` command a call in the predicate sends,
 // or the selector a poll-read helper is given. The "*" selector names a peer
 // only when the .ci scripts one, because a sum over several peers can reach
 // its minimum from one of them.
@@ -67,6 +67,17 @@ func TestPluginObserversWaitForTheScriptedPeer(t *testing.T) {
 	}
 	for _, entry := range findings {
 		t.Errorf("%s: its .ci peer expects ze's wire output, so the scenario must wait for that peer (a wait helper in observerWaitFamilies)", entry)
+	}
+}
+
+// VALIDATES: the wait guard recognizes the specific peer selected by IP.
+// PREVENTS: a wait on the wrong address counting as a wait on all peers.
+// METHOD: read the selector from a statistics query with an IP limit.
+func TestShowPeerSelectorKeys(t *testing.T) {
+	command := "show bgp peer | limit ip " + addrLoopbackSecond + " | statistics"
+	got, ok := showPeerSelector(command)
+	if !ok || got != addrLoopbackSecond {
+		t.Errorf("showPeerSelector(%q) = %q, %t, want %q, true", command, got, ok, addrLoopbackSecond)
 	}
 }
 
@@ -1467,11 +1478,11 @@ func (walk *observerWalk) body(body *ast.BlockStmt, bound map[string]string) {
 	})
 }
 
-// showPeerLimitCommand reads the selector of `show bgp peer | ... | limit name <selector>`.
+// showPeerLimitCommand reads a name or IP selector from `show bgp peer`.
 // Anchoring immediately after `show bgp peer` with `\s*\|` ensures sibling child
 // subjects (`show bgp rpki`, `show bgp rs`, `show bgp irr`,
 // `show bgp healthcheck`, `show bgp update-delay`) never match.
-var showPeerLimitCommand = regexp.MustCompile(`^show bgp peer\s*\|(?:[^|]*\|)*\s*limit\s+name\s+(\S+)`)
+var showPeerLimitCommand = regexp.MustCompile(`^show bgp peer\s*\|(?:[^|]*\|)*\s*limit\s+(?:name|ip)\s+(\S+)`)
 
 // showPeerAllCommand matches an unfiltered `show bgp peer` query targeting every peer.
 // Anchoring to end-of-string or a pipe boundary ensures sibling child subjects
@@ -1480,7 +1491,7 @@ var showPeerLimitCommand = regexp.MustCompile(`^show bgp peer\s*\|(?:[^|]*\|)*\s
 var showPeerAllCommand = regexp.MustCompile(`^show bgp peer(?:\s*\|.*)?$`)
 
 // showPeerSelector reads the selector targeted by a bare `show bgp peer` command:
-// the named selector after `| limit name`, or anyPeer ("*") when unfiltered.
+// the name or IP after `| limit`, or anyPeer ("*") when unfiltered.
 func showPeerSelector(command string) (string, bool) {
 	if match := showPeerLimitCommand.FindStringSubmatch(command); match != nil {
 		return match[1], true
