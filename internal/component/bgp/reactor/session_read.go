@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/source"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -470,16 +471,7 @@ func (s *Session) processValidatedMessage(hdr *message.Header, body []byte, buf 
 			// eviction frees no pool slot. Its withdrawals reach the receive ceiling
 			// and the prefix accounting before it is delivered, final whatever
 			// happens to the primary body.
-			if len(s.pathsLimitRecv) != 0 {
-				s.receiveCeilingWithdrawals(extra)
-			}
-			extraWU := wireu.NewWireUpdate(extra, typedWithdrawCtxID)
-			extraWU.SetSourceID(wireUpdate.SourceID())
-			// RFC 7606 Section 2
-			s.settleWithdrawOnlyBody(extraWU)
-			if s.onMessageReceived != nil {
-				s.onMessageReceived(s, s.settings.Address, msgtype.TypeUPDATE, extra, extraWU, ctxID, rpc.DirectionReceived, BufHandle{ID: noPoolBufID, Buf: extra}, nil, "", 0)
-			}
+			s.deliverWithdrawOnlyBody(extra, typedWithdrawCtxID, wireUpdate.SourceID(), ctxID)
 		}
 
 		observedAction := action
@@ -494,7 +486,6 @@ func (s *Session) processValidatedMessage(hdr *message.Header, body []byte, buf 
 			s.rfc7606Diagnostics("invalid-next-hop", receivedUpdate,
 				uint8(attribute.AttrNextHop), "NEXT_HOP is local or outside the directly connected subnets")
 		}
-
 		var lateAttributeError string
 		if action < message.RFC7606ActionTreatAsWithdraw {
 			// Draft ASPA verification -28 Section 5 requires the reconstructed
@@ -579,16 +570,7 @@ func (s *Session) processValidatedMessage(hdr *message.Header, body []byte, buf 
 			// delivered, as they reach the receive ceiling: its routes leave the
 			// family's received route set, final whatever happens to the primary body.
 			for _, extra := range bodies[1:] {
-				if len(s.pathsLimitRecv) != 0 {
-					s.receiveCeilingWithdrawals(extra)
-				}
-				extraWU := wireu.NewWireUpdate(extra, withdrawCtxID)
-				extraWU.SetSourceID(wireUpdate.SourceID())
-				// RFC 7606 Section 2
-				s.settleWithdrawOnlyBody(extraWU)
-				if s.onMessageReceived != nil {
-					s.onMessageReceived(s, s.settings.Address, msgtype.TypeUPDATE, extra, extraWU, ctxID, rpc.DirectionReceived, BufHandle{ID: noPoolBufID, Buf: extra}, nil, "", 0)
-				}
+				s.deliverWithdrawOnlyBody(extra, withdrawCtxID, wireUpdate.SourceID(), ctxID)
 			}
 			wireUpdate = primary
 		} else {
@@ -743,6 +725,26 @@ func (s *Session) processValidatedMessage(hdr *message.Header, body []byte, buf 
 		err = s.handleUnknownType(hdr.Type)
 	}
 	return err, kept
+}
+
+// deliverWithdrawOnlyBody delivers a withdraw-only UPDATE body Ze built beside
+// the primary body of one received UPDATE. Its withdrawals reach the receive
+// ceiling and the prefix accounting first, and are final whatever happens to the
+// primary body. body is a fresh heap allocation under the noPoolBufID sentinel,
+// so the forward cache finds it and eviction frees no pool slot. withdrawCtxID is
+// the four-octet context of a body that holds no AS number; ctxID is the
+// session's receive context.
+func (s *Session) deliverWithdrawOnlyBody(body []byte, withdrawCtxID bgpctx.ContextID, sourceID source.SourceID, ctxID bgpctx.ContextID) {
+	if len(s.pathsLimitRecv) != 0 {
+		s.receiveCeilingWithdrawals(body)
+	}
+	wu := wireu.NewWireUpdate(body, withdrawCtxID)
+	wu.SetSourceID(sourceID)
+	// RFC 7606 Section 2
+	s.settleWithdrawOnlyBody(wu)
+	if s.onMessageReceived != nil {
+		s.onMessageReceived(s, s.settings.Address, msgtype.TypeUPDATE, body, wu, ctxID, rpc.DirectionReceived, BufHandle{ID: noPoolBufID, Buf: body}, nil, "", 0)
+	}
 }
 
 // deliverReceivedMessage is shared by ordinary dispatch and a first OPEN
