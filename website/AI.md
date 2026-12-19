@@ -776,8 +776,11 @@ That section is the canonical record of the owner's approved website design
 rules. Apply it to proposals and implementation.
 
 Read the [icon language](style-guide/index.html#sg-icon-language),
+[diagram guidance](style-guide/index.html#sg-diagrams),
 [homepage review](style-guide/index.html#sg-homepage-review) and
 [site review](style-guide/index.html#sg-page-review) with the page.
+Before any work on a diagram, follow the individual approval rule in
+[Website design](../ai/META-DECISIONS-SITUATIONAL.md#website-design).
 Shared colors and surfaces live in `website/assets/css/00-tokens.css`.
 Use `40-pages.css` for the interior page layout and compact title treatment.
 Keep the full-height opening on the homepage. Review the public page types

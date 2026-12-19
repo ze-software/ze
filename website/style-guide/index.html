@@ -45,9 +45,9 @@
                     <span class="journey-eyebrow">Design system</span>
                     <h1 id="sg-title">Style guide.</h1>
                     <p>
-                        The palette, components, and content rules this site
-                        follows -- so new pages stay consistent without
-                        re-deriving them from scratch.
+                        Use the site's palette, components and content rules
+                        to keep new pages consistent. For illustrations,
+                        start with <a href="#sg-diagrams">when to use a diagram</a>.
                     </p>
                 </div>
             </section>
@@ -332,6 +332,35 @@ But: Decision</p>
                         <li><strong>Contrast and space.</strong> Carry the sky behind neutral translucent sections. Use solid headings, blue emphasis and green accents. Alternate short explanations with a diagram, a working example or evidence. Check light and dark cards over the brightest sky. In reduced transparency mode, check the solid surfaces.</li>
                         <li><strong>Interaction.</strong> Check a wide desktop, a short laptop and a narrow phone. Test 200% zoom, keyboard focus, touch, reduced motion and the page without scripts. Step through the protocol panels, lab tabs and release cells. Verify the lab fits and the fixed explanation area returns to its default without moving the cards.</li>
                     </ol>
+                </div>
+            </section>
+
+            <section id="sg-diagrams" aria-labelledby="sg-diagrams-title">
+                <div class="section-head">
+                    <h2 id="sg-diagrams-title">When to use a diagram</h2>
+                    <p>What does a picture explain about Ze that words alone leave unclear?</p>
+                </div>
+                <div class="md-content">
+                    <p>A familiar networking concept rarely needs an illustration of its own. If the reader needs to know what to type, show the configuration. If they need to compare settings, use a table.</p>
+                    <p>Ask Thomas for approval before starting work on each diagram. Name the page, the question it answers and why a picture would help. Wait for his answer before making even a rough sketch.</p>
+
+                    <h3>Show what the operator can do with Ze</h3>
+                    <p>On the <a href="../#features-summary">homepage</a>, select <strong>Route policy</strong> and switch from <strong>Listed prefix</strong> to <strong>Unlisted prefix</strong>. The customer’s prefix list stays in place while two results change. Ze rejects the route and drops the packet. Seeing both results together explains why an operator might use the same list for <a href="../guides/irr-filtering/">BGP imports</a> and <a href="../guides/firewall/#per-interface-source-validation">source validation</a>.</p>
+
+                    <h3>Choose the form that answers the question</h3>
+                    <ul>
+                        <li>Use a map to show what connects to what. Label each link so readers can distinguish a routing session from a monitoring feed.</li>
+                        <li>Use a sequence to show who sends each message. Use a timeline when the delay between events matters.</li>
+                        <li>To explain why two outcomes differ, line up the same steps and mark the first decision that differs. Show where processing stops.</li>
+                    </ul>
+
+                    <h3>Make the important relationship easy to follow</h3>
+                    <p>Give one or two elements the strongest emphasis. Reuse the site's <a href="#sg-icon-language">icons</a> and <a href="#sg-palette">color roles</a>. Label outcomes in words so the meaning survives without color. Use arrows for direction and keep labels clear of lines.</p>
+                    <p>If the reader has to trace several crossing lines or zoom in to read labels, separate the overview from the detail. Keep the full reference available, as the <a href="../architecture/#component-map">component map</a> does.</p>
+
+                    <h3>Review the figure in context</h3>
+                    <p>Check every connection and outcome against its <a href="#sg-source-rules">source</a>. Write a caption that answers the opening question. Follow the <a href="#sg-doc-diagram">documentation figure pattern</a> and check that the text alone gives the same answer.</p>
+                    <p>Inspect both themes on a phone and a desktop at normal size and 200% zoom. Look for clipped labels, overlaps and arrows that end at the wrong item. For interactive examples, check keyboard focus and make sure the explanation still works without motion or scripts.</p>
                 </div>
             </section>
 
@@ -767,7 +796,7 @@ But: Decision</p>
                         <h3>Maturity tiers on cards</h3>
                         <p>Shipped cards have a solid border. .card.experimental adds a dashed border and an "Experimental" status chip. Remaining release work items are listed on the <a href="../project/roadmap/">generated roadmap</a>, an inventory preview pending owner classification.</p>
                     </article>
-                    <article class="card">
+                    <article class="card" id="sg-doc-diagram">
                         <h3>.doc-diagram</h3>
                         <p>Full-width documentation figure with a shared surface and border, caption, and horizontal overflow that keeps detailed diagrams readable on narrow screens. Link the image to its standalone asset and keep a text equivalent below it.</p>
                     </article>
