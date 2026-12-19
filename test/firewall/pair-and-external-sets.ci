@@ -38,7 +38,7 @@ option=env:var=XDG_DATA_HOME:value=.
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.log.firewall:value=info
 
-stdin=ext-addr-invert:refused=config-plugin-verify:terminator=EOF_EXT_ADDR_INV
+stdin=ext-addr-invert:refused=config-validator-unavailable:terminator=EOF_EXT_ADDR_INV
 policy {
 	address-group bad-ext-inv {
 		invert yes;
@@ -51,7 +51,7 @@ policy {
 }
 EOF_EXT_ADDR_INV
 
-stdin=ext-pair-invert:refused=config-plugin-verify:terminator=EOF_EXT_PAIR_INV
+stdin=ext-pair-invert:refused=config-validator-unavailable:terminator=EOF_EXT_PAIR_INV
 policy {
 	address-pair-group bad-ext-pair-inv {
 		invert yes;
@@ -64,7 +64,7 @@ policy {
 }
 EOF_EXT_PAIR_INV
 
-stdin=empty-pair-invert:refused=config-plugin-verify:terminator=EOF_EMPTY_PAIR_INV
+stdin=empty-pair-invert:refused=config-validator-unavailable:terminator=EOF_EMPTY_PAIR_INV
 policy {
 	address-pair-group empty-inv {
 		invert yes;
@@ -113,7 +113,7 @@ firewall {
 }
 EOF_EXT_TWO_TABLES
 
-stdin=mixed-pair:refused=config-plugin-verify:terminator=EOF_MIXED_PAIR
+stdin=mixed-pair:refused=config-validator-unavailable:terminator=EOF_MIXED_PAIR
 policy {
 	address-pair-group bad-mix {
 		pair p1 {
@@ -124,7 +124,7 @@ policy {
 }
 EOF_MIXED_PAIR
 
-stdin=nested-pair:refused=config-plugin-verify:terminator=EOF_NESTED
+stdin=nested-pair:refused=config-validator-unavailable:terminator=EOF_NESTED
 policy {
 	address-pair-group bad-nested {
 		pair p-wide {
