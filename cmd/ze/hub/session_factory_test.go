@@ -190,7 +190,7 @@ func TestSessionFactoryLoginMode(t *testing.T) {
 				RunningConfig: func() map[string]any { return running },
 			}, nil, nil)
 
-			created, err := factory(t.Context(), "operator", "192.0.2.10:2222", nil, zessh.SessionRequest{Mode: tt.mode})
+			created, err := factory(t.Context(), "operator", "192.0.2.10:2222", &infraBootAuthorizer{allow: true}, zessh.SessionRequest{Mode: tt.mode})
 			require.NoError(t, err)
 			model, ok := created.(cli.Model)
 			require.True(t, ok, "session model type = %T, want cli.Model", created)
@@ -249,7 +249,7 @@ func TestSessionFactoryOperationalLoginCarriesWelcome(t *testing.T) {
 				RunningConfig: func() map[string]any { return map[string]any{} },
 			}, nil, nil)
 
-			created, err := factory(t.Context(), "operator", "192.0.2.10:2222", nil, zessh.SessionRequest{Mode: tt.mode})
+			created, err := factory(t.Context(), "operator", "192.0.2.10:2222", &infraBootAuthorizer{allow: true}, zessh.SessionRequest{Mode: tt.mode})
 			require.NoError(t, err)
 			model, ok := created.(cli.Model)
 			require.True(t, ok, "session model type = %T, want cli.Model", created)
@@ -293,7 +293,7 @@ func TestSessionFactoryEditorModelRefusesSaveBeforeDispatch(t *testing.T) {
 		ConfigPath: configPath,
 		Store:      store,
 	}, nil, nil)
-	created, createErr := factory(t.Context(), "operator", "192.0.2.10:2222", nil, zessh.SessionRequest{Mode: sshclient.CLIModeEdit})
+	created, createErr := factory(t.Context(), "operator", "192.0.2.10:2222", &infraBootAuthorizer{allow: true}, zessh.SessionRequest{Mode: sshclient.CLIModeEdit})
 	require.NoError(t, createErr)
 	model, ok := created.(cli.Model)
 	require.True(t, ok, "session model type = %T, want cli.Model", created)
@@ -426,7 +426,7 @@ func TestSessionEditorOpensDeclaredClient(t *testing.T) {
 	t.Cleanup(func() { storagecli.InstallDataRPC(nil) })
 	factory := clientSessionFactory(t, "client-edge.conf")
 
-	created, err := factory(t.Context(), "operator", "192.0.2.10:2222", nil,
+	created, err := factory(t.Context(), "operator", "192.0.2.10:2222", &infraBootAuthorizer{allow: true},
 		zessh.SessionRequest{ConfigName: "client-edge.conf", Mode: "edit"})
 
 	require.NoError(t, err)
@@ -452,11 +452,45 @@ func typeSessionLine(t *testing.T, model *cli.Model, line string) cli.Model {
 	return next
 }
 
+type entryOnlyPolicy struct{ allowed string }
+
+func (p entryOnlyPolicy) Authorize(_, _, command string, readOnly bool) bool {
+	return !readOnly && command == p.allowed
+}
+
+// An explicit edit request must have the entry grant for the selected
+// configuration. A default login may still run operational commands.
+func TestSessionFactoryConfigEntry(t *testing.T) {
+	factory := clientSessionFactory(t, "branch.conf")
+	policy := entryOnlyPolicy{allowed: "config enter branch.conf"}
+	for _, name := range []string{"", "router.conf"} {
+		m, err := factory(t.Context(), "observer", "192.0.2.1:22", policy, zessh.SessionRequest{Mode: sshclient.CLIModeEdit, ConfigName: name})
+		require.ErrorContains(t, err, "restricted by access control: config enter")
+		require.Nil(t, m)
+	}
+	m, err := factory(t.Context(), "observer", "192.0.2.1:22", policy, zessh.SessionRequest{Mode: sshclient.CLIModeEdit, ConfigName: "branch.conf"})
+	require.NoError(t, err)
+	model := m.(cli.Model)
+	t.Cleanup(func() { _ = model.Close() })
+	require.Equal(t, cli.ModeConfig, model.Mode())
+	model = typeSessionLine(t, &model, "set system host denied-host")
+	require.Contains(t, model.View().Content, "restricted by access control: config set branch.conf")
+
+	t.Setenv(zessh.LoginModeEnvKey, "configuration")
+	env.ResetCache()
+	t.Cleanup(env.ResetCache)
+	m, err = factory(t.Context(), "observer", "192.0.2.1:22", policy, zessh.SessionRequest{})
+	require.NoError(t, err)
+	plain := m.(cli.Model)
+	t.Cleanup(func() { _ = plain.Close() })
+	require.Equal(t, cli.ModeOperational, plain.Mode())
+}
+
 // TestSessionFactoryFailsClosedWithoutAuthorizer builds an editor session
 // whose connection carries no authorizer, which only an SSH server built
 // without one produces. The factory MUST install a gate that denies every
-// config-mode mutation, as the SSH executor and the SSH upload do, while
-// display keeps answering. Method: the factory's real model over a real
+// editor entry, as the SSH executor and the SSH upload deny commands
+// without an authorizer. Method: the factory's real model over a real
 // store; the refusal is read from the view, the candidate from the session's
 // change file and the shared draft.
 //
@@ -475,8 +509,12 @@ func TestSessionFactoryFailsClosedWithoutAuthorizer(t *testing.T) {
 	require.True(t, ok, "session model type = %T, want cli.Model", created)
 	t.Cleanup(func() { _ = model.Close() })
 
-	model = typeSessionLine(t, &model, "set system host denied-host")
-	assert.Contains(t, model.View().Content, plugin.UnauthorizedMessage+": "+plugin.ConfigAuthSet)
+	for _, line := range []string{"configure", "set system host denied-host"} {
+		model = typeSessionLine(t, &model, line)
+		assert.Contains(t, model.View().Content, plugin.UnauthorizedMessage+": "+plugin.ConfigAuthEnter)
+		assert.Equal(t, cli.ModeOperational, model.Mode())
+		assert.NotContains(t, model.View().Content, authzSeedHost)
+	}
 	for _, key := range []string{cli.ChangePath("router.conf", "operator"), cli.DraftPath("router.conf")} {
 		if !store.Exists(key) {
 			continue
@@ -487,7 +525,7 @@ func TestSessionFactoryFailsClosedWithoutAuthorizer(t *testing.T) {
 	}
 
 	model = typeSessionLine(t, &model, "show system")
-	assert.Contains(t, model.View().Content, authzSeedHost, "display must keep answering without an authorizer")
+	assert.NotContains(t, model.View().Content, authzSeedHost, "a missing authorizer must not expose the editor")
 }
 
 // TestSessionFactoryRecordsTranscript drives AC-15 and review finding I5: the
@@ -571,8 +609,12 @@ func TestSessionEditorScopesRunningPasswordSource(t *testing.T) {
 					return nil
 				},
 			}, nil, nil)
+			var policy plugin.Authorizer = entryOnlyPolicy{allowed: "config enter"}
+			if tc.edit {
+				policy = &infraBootAuthorizer{allow: true}
+			}
 			created, err := factory(t.Context(), "operator", "192.0.2.10:2222",
-				&infraBootAuthorizer{allow: tc.edit}, zessh.SessionRequest{ConfigName: tc.config, Mode: "edit"})
+				policy, zessh.SessionRequest{ConfigName: tc.config, Mode: "edit"})
 			require.NoError(t, err)
 			model, ok := created.(cli.Model)
 			require.True(t, ok)

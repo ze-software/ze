@@ -678,32 +678,32 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 		m.statusMessage = "usage: run <command>"
 		return m, nil
 	}
-	if m.mode == ModeOperational && IsConfigureCommand(input) {
-		if !m.hasEditor() {
-			m.textInput.SetValue("")
-			m.statusMessage = "config mode not available (no config file loaded)"
+	if m.mode == ModeOperational {
+		if handleSetCLIFormat(input, &m) {
+			m.recordHistory(input)
 			return m, nil
 		}
-		m.textInput.SetValue("")
-		m.SetMode(ModeConfig)
-		m.updateCompletions()
-		return m, nil
-	}
-	if m.mode == ModeOperational && handleSetCLIFormat(input, &m) {
-		m.recordHistory(input)
-		return m, nil
-	}
-	if m.mode == ModeOperational && ShouldEnterConfigMode(input, m.registeredOperational) {
-		if !m.hasEditor() {
-			m.textInput.SetValue("")
-			m.statusMessage = "config mode not available (no config file loaded)"
-			return m, nil
+		configure := IsConfigureCommand(input)
+		if configure || ShouldEnterConfigMode(input, m.registeredOperational) {
+			if err := m.configAuthorizer.AuthorizeEntry(m.configName); err != nil {
+				m.textInput.SetValue("")
+				m.updateCompletions()
+				return m, func() tea.Msg { return commandResultMsg{err: err} }
+			}
+			if !m.hasEditor() {
+				m.textInput.SetValue("")
+				m.statusMessage = "config mode not available (no config file loaded)"
+				return m, nil
+			}
+			m.SetMode(ModeConfig)
+			if configure {
+				m.textInput.SetValue("")
+				m.updateCompletions()
+				return m, nil
+			}
+			// Entry grants no mutation. Dispatch still checks the command.
+			line, _ = LineBehindTop(input)
 		}
-
-		m.SetMode(ModeConfig)
-		// Fall through to normal dispatch -- history/clear happens below,
-		// executeCommand runs with the switched mode.
-		line, _ = LineBehindTop(input)
 	}
 
 	// Handle exit/quit here, not through dispatchCommand. While commands are

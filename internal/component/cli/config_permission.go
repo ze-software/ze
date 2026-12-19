@@ -12,7 +12,7 @@ import (
 )
 
 // ConfigAuthorizer answers whether the session's user may perform a
-// configuration change, asked with a config permission string
+// configuration operation, asked with a config permission string
 // (plugin.ConfigAuth*, with the configuration name appended for a session on
 // a named stored configuration). The caller binds the user, the remote address
 // and the profile; the editor holds no authorization type of its own.
@@ -58,18 +58,28 @@ func ConfigPermission(verb string) (permission string, gated bool) {
 // edit` opens an SSH session); the SSH session factory always installs one, failing
 // closed when the connection carries no authorizer.
 func (m *Model) authorizeConfigVerb(verb string) error {
-	if m.configAuthorizer == nil {
-		return nil
-	}
 	permission, gated := ConfigPermission(verb)
 	if !gated {
 		return nil
 	}
-	if m.configName != "" {
-		var tb textbuf.Buffer
-		permission = tb.Str(permission).Byte(' ').Str(m.configName).String()
+	return m.configAuthorizer.check(permission, m.configName)
+}
+
+// AuthorizeEntry guards both a session that starts in the editor and a later
+// mode switch. A named target uses the same scope as its edit commands.
+func (authorize ConfigAuthorizer) AuthorizeEntry(name string) error {
+	return authorize.check(plugin.ConfigAuthEnter, name)
+}
+
+func (authorize ConfigAuthorizer) check(permission, name string) error {
+	if authorize == nil {
+		return nil
 	}
-	if m.configAuthorizer(permission) {
+	if name != "" {
+		var tb textbuf.Buffer
+		permission = tb.Str(permission).Byte(' ').Str(name).String()
+	}
+	if authorize(permission) {
 		return nil
 	}
 	return configRefusal(permission)
@@ -86,6 +96,6 @@ func configRefusal(permission string) error {
 		Str(permission).Str("`")
 	return opererr.Wrap(pluginserver.ErrUnauthorized,
 		problem.String(),
-		"your authorization profile does not allow this configuration change",
+		"your authorization profile does not allow this configuration operation",
 		fix.String())
 }

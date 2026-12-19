@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/cli"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -119,6 +120,10 @@ func writeCLIHistory(w http.ResponseWriter, r *http.Request, mgr *EditorManager)
 	var mode cli.EditorMode
 	switch r.URL.Query().Get("mode") {
 	case terminalModeConfig:
+		if !authorizeRequest(r, nil, plugin.ConfigAuthEnter, false) {
+			refuseEditorEntry(w)
+			return
+		}
 		mode = cli.ModeConfig
 	case terminalModeOperational:
 		mode = cli.ModeOperational

@@ -605,6 +605,74 @@ func TestTerminalModeRBACDeny(t *testing.T) {
 	assert.Equal(t, 0, mgr.ChangeCount("testuser"))
 }
 
+// Check both ways to enter the terminal and a client claiming it already did.
+func TestWebConfigEntryDenied(t *testing.T) {
+	mgr, schema, tree, _ := setupCLITerminalYANGTest(t)
+	store := authz.NewStore()
+	store.AddProfile(testReadOnlyProfile())
+	store.AssignProfiles("testuser", []string{"read-only"})
+	handler := HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr, schema, tree, nil, authz.StoreAuthorizer{Store: store}, nil)
+	for _, form := range []url.Values{
+		{"mode": {"operational"}, "command": {"configure"}},
+		{"mode": {"operational"}, "command": {"edit bgp"}},
+		{"mode": {"config"}, "command": {"show"}},
+	} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, authedRequest(t, http.MethodPost, "/cli/terminal", form))
+		assert.Equal(t, http.StatusForbidden, w.Code, form)
+		assert.NotContains(t, w.Body.String(), "ze#")
+	}
+
+	// A denied editor doesn't end the user's operational session.
+	dispatch := func(_ context.Context, caller plugin.CallerIdentity, command string) (*plugin.Response, error) {
+		assert.Equal(t, "testuser", caller.Username)
+		assert.Equal(t, "show version", command)
+		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"version":"allowed"}`)), nil
+	}
+	ops := HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr, schema, tree, dispatch, authz.StoreAuthorizer{Store: store}, nil)
+	resp := runTerminalCommandForm(t, ops, url.Values{"mode": {"operational"}, "command": {"show version"}})
+	assert.Equal(t, "ze> ", resp.Prompt)
+	assert.Contains(t, resp.Output, "allowed")
+}
+
+func TestWebConfigEntrySessionPolicy(t *testing.T) {
+	mgr, schema, _, renderer := setupCLITest(t)
+	store := authz.NewStore()
+	store.AddProfile(testReadOnlyProfile())
+	store.AssignProfiles("testuser", []string{"read-only"})
+	policy := authz.StoreAuthorizer{Store: store}
+	page := HandleCLIPageHTTP(renderer, false, mgr)
+	complete := HandleCLICompleteWithCommandCompleter(newCompleter(t), &fakeCommandCompleter{}, mgr, schema)
+	stream := HandleCLITerminalStream(mgr, http.NotFoundHandler(), nil)
+	for _, tc := range []struct {
+		handler http.Handler
+		url     string
+		body    url.Values
+	}{
+		{page, "/cli?history=1&mode=config", nil},
+		{page, "/cli?command=load", nil},
+		{complete, "/cli/complete?mode=config&input=show", nil},
+		{complete, "/cli/complete?mode=operational&input=edit+bgp", nil},
+		{HandleCLIModeToggle(mgr, schema, renderer), "/cli/mode", url.Values{"mode": {"terminal"}}},
+		{HandleCLICommand(mgr, schema, renderer), "/cli", url.Values{"command": {"show"}}},
+		{stream, "/cli/stream", url.Values{"mode": {"config"}, "command": {"run show version"}}},
+	} {
+		method := http.MethodGet
+		if tc.body != nil {
+			method = http.MethodPost
+		}
+		r := authedRequest(t, method, tc.url, tc.body)
+		w := httptest.NewRecorder()
+		tc.handler.ServeHTTP(w, r.WithContext(plugin.WithCallerAuthorizer(r.Context(), policy)))
+		assert.Equal(t, http.StatusForbidden, w.Code, tc.url)
+	}
+	r := authedRequest(t, http.MethodGet, "/cli", nil)
+	w := httptest.NewRecorder()
+	page.ServeHTTP(w, r.WithContext(plugin.WithCallerAuthorizer(r.Context(), policy)))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `id="cli-mode" class="is-hidden">operational<`)
+}
+
 // PREVENTS: terminal-mode web commits bypassing the unified audit trail.
 func TestTerminalModeCommitAuditRecord(t *testing.T) {
 	mgr, schema, tree, _ := setupCLITerminalYANGTest(t)

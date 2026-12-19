@@ -54,7 +54,8 @@ const (
 const authzPolicyTemplate = `system {
 	authentication {
 		user admin { password "@HASH@"; profile admin; }
-		user viewer { password "@HASH@"; profile read-only; }
+		user observer { password "@HASH@"; profile observer; }
+		user viewer { password "@HASH@"; profile browse; }
 		user setter { password "@HASH@"; profile set-commit; }
 		user operator { password "@HASH@"; profile operator; }
 		user fleet { password "@HASH@"; profile fleet; }
@@ -65,18 +66,29 @@ const authzPolicyTemplate = `system {
 			run { default-action allow; }
 			edit { default-action allow; }
 		}
-		profile read-only {
+		profile observer {
+			run {
+				default-action deny
+				entry 10 { action allow; match "^show version$"; regex true; }
+			}
+			edit { default-action deny; }
+		}
+		profile browse {
 			run {
 				default-action allow
 				entry 10 { action deny; match debug; }
 				entry 20 { action deny; match clear; }
 			}
-			edit { default-action deny; }
+			edit {
+				default-action deny
+				entry 5 { action allow; match "config enter"; }
+			}
 		}
 		profile set-commit {
 			run { default-action allow; }
 			edit {
 				default-action deny
+				entry 5 { action allow; match "config enter"; }
 				entry 10 { action allow; match "config set"; }
 				entry 20 { action allow; match "config commit"; }
 			}
@@ -105,7 +117,8 @@ const authzPolicyTemplate = `system {
 
 // authzUsers are the login accounts, each with the profile the policy assigns.
 var authzUsers = map[string]string{
-	"admin": "admin", "viewer": "read-only", "setter": "set-commit",
+	"observer": "observer",
+	"admin":    "admin", "viewer": "browse", "setter": "set-commit",
 	"operator": "operator", "fleet": "fleet", "editor": "editor",
 }
 
@@ -168,10 +181,13 @@ func newAuthzDaemon(t *testing.T, authorization bool) *authzDaemon {
 				Authorizer:     sshSessionPolicy(authorizer),
 				Sender:         plugin.OperatorSender(),
 			}, input)
-			if resp == nil {
-				return &plugin.RenderedResponse{}, dispatchErr
+			if dispatchErr != nil || resp == nil {
+				return &plugin.RenderedResponse{Response: resp}, dispatchErr
 			}
-			return &plugin.RenderedResponse{Response: resp}, dispatchErr
+			// Deliver the real command output to the terminal as well as its
+			// completion, so a permitted command can be verified on screen.
+			output, err := plugin.ResponseJSON(resp, nil)
+			return &plugin.RenderedResponse{Response: resp, Output: output}, err
 		}
 	})
 	require.NoError(t, d.server.Start(t.Context(), nil, nil))
@@ -283,6 +299,23 @@ type authzTerminal struct {
 	stdin  io.Writer
 	screen *authzScreen
 	mark   int
+}
+
+// A user who can run operational commands but has no editor grant must
+// never see a configuration prompt or the running hostname.
+func TestSSHConfigEntryDeniedOverPTY(t *testing.T) {
+	d := newAuthzDaemon(t, true)
+	for _, line := range []string{"configure", "set system host denied-host"} {
+		term := d.open("observer", [2]string{sshclient.EnvCLIMode, sshclient.CLIModeCommand})
+		term.run(line, refusal("config enter"))
+		version, _ := pluginserver.GetVersion()
+		term.run("show version", "ze "+version)
+		output, _ := term.screen.since(0)
+		require.Contains(t, output, "ze>")
+		require.NotContains(t, output, "ze#")
+		require.NotContains(t, output, authzSeedHost)
+	}
+	require.False(t, d.edited(authzConfigPath, "observer", "denied-host"))
 }
 
 // open logs user in over SSH and starts an interactive session. env carries

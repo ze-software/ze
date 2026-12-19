@@ -35,10 +35,14 @@ type completionPolicy struct {
 	denyAll bool
 }
 
-func (p *completionPolicy) Authorize(username, remote, input string, _ bool) bool {
+func (p *completionPolicy) Authorize(username, remote, input string, readOnly bool) bool {
 	assert.Equal(p.t, "203.0.113.9:4567", remote)
 	if p.denyAll {
 		return false
+	}
+	if input == plugin.ConfigAuthEnter {
+		assert.False(p.t, readOnly, "editor entry belongs to the edit section")
+		return true // reach the separate target and argument RPC checks below
 	}
 	if strings.HasPrefix(input, "system command complete") {
 		return username != "rpc-denied"

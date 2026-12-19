@@ -794,6 +794,10 @@ enters config mode. In config mode, `delete` remains an editor operation and
 same decision for mutation authorization and stream routing; daemon dispatch
 still applies the authenticated caller's policy.
 
+The web terminal checks `config enter` before switching to the editor or
+accepting a request that claims configuration mode. The same permission
+covers implicit entry, configuration history and configuration completion.
+
 The terminal authorizes a config-mode line with the permission string the
 editor's own verb table gives its verb (`cli.ConfigPermission`), with `top
 <command>` judged as its command. The SSH session editor gates its dispatch

@@ -325,8 +325,8 @@ func (r Records) MarshalJSON() ([]byte, error) {
 const UnauthorizedMessage = "command restricted by access control"
 
 // Config permission strings: the commands an authorizer is asked about before
-// a configuration change. They are declared once here because every surface
-// that changes configuration asks with them: the SSH session editor (through
+// editor entry or a configuration change. They are shared by the surfaces
+// that handle configuration: the SSH session editor (through
 // the verb table in internal/component/cli), the web editor and web terminal,
 // the REST and gRPC config sessions and the SSH config upload. Operators'
 // profile entries and a TACACS+ server's command authorization match these
@@ -335,6 +335,7 @@ const UnauthorizedMessage = "command restricted by access control"
 // Every one is judged against the edit section of a profile: none starts with
 // a read verb.
 const (
+	ConfigAuthEnter    = "config enter"
 	ConfigAuthEdit     = "config edit"
 	ConfigAuthSet      = "config set"
 	ConfigAuthAdd      = "config add"
@@ -353,6 +354,7 @@ const (
 // change what another one sees.
 func ConfigAuthStrings() []string {
 	return []string{
+		ConfigAuthEnter,
 		ConfigAuthEdit,
 		ConfigAuthSet,
 		ConfigAuthAdd,

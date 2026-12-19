@@ -79,6 +79,11 @@ func handleCLITerminalStream(mgr *EditorManager, terminal http.Handler, dispatch
 		if !validMode {
 			return
 		}
+		// A streamed run from the editor need not reach the finite handler.
+		if requiresConfigEntry(mode, line, registeredInput) && !authorizeRequest(r, nil, plugin.ConfigAuthEnter, false) {
+			refuseEditorEntry(w)
+			return
+		}
 		r = recordCLIHistory(w, r, mgr, mode, path, line, registeredInput)
 		input, operational := cliStreamInput(mode, parseCLICommand(line), registeredInput)
 		if !operational {

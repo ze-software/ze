@@ -79,11 +79,6 @@ func HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr *EditorManager, schema 
 			return
 		}
 
-		if _, err := mgr.GetOrCreate(username); err != nil {
-			http.Error(w, fmt.Sprintf("session: %v", err), http.StatusInternalServerError)
-			return
-		}
-
 		r.Body = http.MaxBytesReader(w, r.Body, editorRequestMax)
 
 		if err := r.ParseForm(); err != nil {
@@ -110,6 +105,17 @@ func HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr *EditorManager, schema 
 
 		mode, validMode := submittedCLIMode(w, r)
 		if !validMode {
+			return
+		}
+		// The browser supplies its mode on every request. Never take a
+		// submitted config mode as evidence that entry was authorized.
+		if requiresConfigEntry(mode, commandText, registeredInput) {
+			if !authorizeWebConfigMutation(w, r, authorizer, username, plugin.ConfigAuthEnter) {
+				return
+			}
+		}
+		if _, err := mgr.GetOrCreate(username); err != nil {
+			http.Error(w, fmt.Sprintf("session: %v", err), http.StatusInternalServerError)
 			return
 		}
 		cmd := parseCLICommand(commandText)
@@ -214,6 +220,18 @@ func HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr *EditorManager, schema 
 			http.Error(w, fmt.Sprintf("json encode: %v", err), http.StatusInternalServerError)
 		}
 	}
+}
+
+// The session's format preference is local, even though it begins with set.
+func requiresConfigEntry(mode, line string, registered func(string) bool) bool {
+	if mode == terminalModeConfig {
+		return true
+	}
+	line = strings.TrimSpace(line)
+	if cli.IsSessionFormatCommand(line) {
+		return false
+	}
+	return cli.IsConfigureCommand(line) || cli.ShouldEnterConfigMode(line, registered)
 }
 
 // terminalAuthCommand answers the permission string a terminal line is
@@ -882,6 +900,10 @@ func HandleCLIModeToggle(mgr *EditorManager, schema *config.Schema, renderer *Re
 			return
 		}
 
+		if !authorizeRequest(r, nil, plugin.ConfigAuthEnter, false) {
+			refuseEditorEntry(w)
+			return
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, 65536)
 
 		if err := r.ParseForm(); err != nil {

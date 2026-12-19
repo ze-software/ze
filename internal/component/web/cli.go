@@ -202,6 +202,12 @@ func HandleCLIPage(renderer *Renderer) template.HTML {
 	}))
 }
 
+func refuseEditorEntry(w http.ResponseWriter) {
+	http.Error(w, opererr.New(plugin.UnauthorizedMessage+": "+plugin.ConfigAuthEnter,
+		"Your profile does not allow access to the configuration editor.",
+		"Ask an administrator for a profile whose edit section allows `config enter`").Error(), http.StatusForbidden)
+}
+
 // HandleCLIPageHTTP returns an HTTP handler for /cli/ that renders the CLI
 // terminal in the Finder layout (topbar + full-page terminal, no sidebar).
 // Both the Finder and Workbench link to this same page.
@@ -213,6 +219,9 @@ func HandleCLIPageHTTP(renderer *Renderer, insecure bool, mgr *EditorManager) ht
 		}
 		username := GetUsernameFromRequest(r)
 		data := cliPageData{Mode: terminalModeConfig, LocalControls: cliLocalOutputControls()}
+		if !authorizeRequest(r, nil, plugin.ConfigAuthEnter, false) {
+			data.Mode = terminalModeOperational
+		}
 		data.InitialCommand = r.URL.Query().Get(webCommandField)
 		data.ContextPath = r.URL.Query().Get(webPathField)
 		path, pathErr := decodeConfigPath(data.ContextPath)
@@ -229,6 +238,10 @@ func HandleCLIPageHTTP(renderer *Renderer, insecure bool, mgr *EditorManager) ht
 			return
 		}
 		if data.InitialCommand != "" {
+			if data.Mode != terminalModeConfig {
+				refuseEditorEntry(w)
+				return
+			}
 			cmd := parseCLICommand(data.InitialCommand)
 			for {
 				inner, ok := commandBehindTop(cmd)
@@ -319,6 +332,9 @@ func HandleCLICommandWithAuthorizerAndAudit(mgr *EditorManager, schema *config.S
 			return
 		}
 
+		if !authorizeWebConfigMutation(w, r, authorizer, username, plugin.ConfigAuthEnter) {
+			return
+		}
 		cmd := parseCLICommand(command)
 		historyPath := contextPath
 		if cmd.Verb != verbUp {
@@ -551,6 +567,11 @@ func HandleCLICompleteWithSource(completer *cli.Completer, source CommandComplet
 			if cli.ShouldEnterConfigMode(input, registered) {
 				mode = terminalModeConfig
 			}
+		}
+
+		if mode == terminalModeConfig && !authorizeRequest(r, nil, plugin.ConfigAuthEnter, false) {
+			refuseEditorEntry(w)
+			return
 		}
 
 		if r.URL.Query().Get("explain") == boolTrue {

@@ -34,6 +34,7 @@ func storeWithEditMatches(t *testing.T, matches ...string) *authz.Store {
 // command, and none may be reported.
 func TestUnknownMatchEntriesKnowsConfigPermissions(t *testing.T) {
 	store := storeWithEditMatches(t,
+		"config enter", "config enter client-edge.conf",
 		"config", "config set", "config commit", "config commit client-edge.conf")
 
 	unknown, err := unknownMatchEntries(store)

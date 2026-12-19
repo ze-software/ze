@@ -266,7 +266,7 @@ type Model struct {
 	commandCompleter      CommandModeCompleter     // Completer for command mode (nil if no daemon)
 	registeredOperational func(string) bool        // Live dispatch recognition, before config-mode convenience.
 	commandExecutor       CommandExecutor          // Executes operational commands via RPC (nil if no daemon)
-	configAuthorizer      ConfigAuthorizer         // Judges each config-mode mutation (nil: no check, see SetConfigAuthorizer)
+	configAuthorizer      ConfigAuthorizer         // Judges editor entry and each mutation (nil: no check, see SetConfigAuthorizer)
 	configName            string                   // Named stored configuration the session edits, appended to each permission ("" for the daemon's own)
 	transcript            *TranscriptWriter        // Session transcript the executor records into; nil when disabled
 	filesystemAuthority   FilesystemAuthority      // Whose OS identity would perform filesystem effects.
@@ -1317,7 +1317,7 @@ func (m *Model) SetCommandExecutor(fn CommandExecutor) {
 	m.commandExecutor = fn
 }
 
-// SetConfigAuthorizer installs the check every config-mode mutation passes
+// SetConfigAuthorizer installs the check editor entry and each mutation pass
 // before its handler runs (authorizeConfigVerb, ConfigPermission). A nil
 // authorize means no check: only a surface that authenticates nobody (the
 // attached console, and `ze config edit` in its file mode `-f` and backup mode

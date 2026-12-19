@@ -133,8 +133,22 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 			cmdCompleter = newPluginAwareCommandCompleter(cmdTree, arguments, command.SurfaceSSH)
 		}
 
-		// Try to create editor-capable model.
-		if configPath != "" && configPath != "-" && params.Store != nil {
+		// Never attach an editor to a denied session. Even a redraw or a
+		// completion could otherwise expose the configuration at ze>.
+		authorize := sessionConfigAuthorizer(username, remoteAddr, authorizer)
+		withEditor := configPath != "" && configPath != "-" && params.Store != nil
+		if withEditor {
+			if err := authorize.AuthorizeEntry(namedConfig); err != nil {
+				if request.Mode == sshclient.CLIModeEdit {
+					return nil, err
+				}
+				if request.ConfigName != "" {
+					return nil, err
+				}
+				withEditor = false
+			}
+		}
+		if withEditor {
 			ed, err := newSessionEditor(params.Store, configPath, username, sessionOriginSSH, commitReload)
 			if err != nil {
 				if request.Mode == sshclient.CLIModeEdit {
@@ -156,7 +170,7 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 					} else {
 						m.SetCommitOrigin(sourceaccess.LocalCommitOrigin())
 					}
-					m.SetConfigAuthorizer(sessionConfigAuthorizer(username, remoteAddr, authorizer), namedConfig)
+					m.SetConfigAuthorizer(authorize, namedConfig)
 					m.SetCommandCompleter(cmdCompleter)
 					m.SetLineResolver(srv.LineResolver())
 					m.SetRegisteredOperational(registered)
@@ -198,11 +212,10 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 			return nil, fmt.Errorf("configuration editing unavailable: no persistent configuration source")
 		}
 
-		// Fallback: command-only model. It holds no editor, so it installs no
-		// config authorizer: every config-mode verb is refused before any
-		// handler with "requires config mode" (dispatchCommandWords), and
-		// operational commands are authorized by the executor.
+		// Keep the policy on the operational model so attempted mode
+		// switches report the permission the user needs.
 		m := cli.NewCommandModel(cli.FilesystemAuthorityDaemon)
+		m.SetConfigAuthorizer(authorize, namedConfig)
 		m.SetCommandCompleter(cmdCompleter)
 		m.SetLineResolver(srv.LineResolver())
 		m.SetRegisteredOperational(registered)
@@ -225,7 +238,7 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 
 // sessionConfigAuthorizer binds the editor's config-mode gate to the policy
 // authentication bound to this connection, never to the daemon's live
-// fallback. Every config permission string is a change, so it is judged in
+// fallback. Entry and changes are both judged in
 // the edit section (isReadOnly false). sshSessionPolicy turns a connection
 // that carries no authorizer into one that denies everything: the SSH editor
 // fails closed exactly as the SSH operational executor and the SSH config

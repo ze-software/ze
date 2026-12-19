@@ -91,8 +91,29 @@ func TestEveryMutatingEditorVerbHasAPermission(t *testing.T) {
 	}
 }
 
+// A denied entry must stay operational, including the automatic mode switch.
+func TestConfigEntryDeniedBeforeModeChange(t *testing.T) {
+	for _, line := range []string{"configure", "set system host denied", "top show system"} {
+		t.Run(line, func(t *testing.T) {
+			model, _, _ := newCommitGrammarModel(t, "")
+			model.SetMode(ModeOperational)
+			var asked []string
+			model.SetConfigAuthorizer(func(p string) bool {
+				asked = append(asked, p)
+				return false
+			}, "branch.conf")
+			model.SetInput(line)
+			next, execute := model.handleEnter()
+			require.Equal(t, ModeOperational, next.(Model).Mode())
+			require.Equal(t, []string{"config enter branch.conf"}, asked)
+			require.NotNil(t, execute)
+			requireConfigRefusal(t, execute().(commandResultMsg).err, "config enter branch.conf")
+		})
+	}
+}
+
 // TestEditorGateRefusesBeforeHandler proves AC-1, AC-2, AC-3 and AC-4 at the
-// model: with an authorizer that denies everything, `set`, `top set`,
+// model: with an authorizer that denies every change, `set`, `top set`,
 // `commit now` and the operational-mode `set` shortcut are refused, the
 // candidate and the store keep their bytes, and the refusal reads as the
 // dispatcher's access-control refusal, names the permission, ends with a fix
@@ -139,7 +160,7 @@ func TestEditorGateRefusesBeforeHandler(t *testing.T) {
 		var asked []string
 		model.SetConfigAuthorizer(func(permission string) bool {
 			asked = append(asked, permission)
-			return false
+			return permission == "config enter"
 		}, "")
 		working := model.editor.WorkingContent()
 		model.SetMode(ModeOperational)
@@ -152,7 +173,7 @@ func TestEditorGateRefusesBeforeHandler(t *testing.T) {
 		answer, ok := execute().(commandResultMsg)
 		require.True(t, ok)
 		requireConfigRefusal(t, answer.err, "config set")
-		assert.Equal(t, []string{"config set"}, asked)
+		assert.Equal(t, []string{"config enter", "config set"}, asked)
 		assert.Equal(t, working, updated.editor.WorkingContent(), "a refused shortcut changed the candidate")
 	})
 }

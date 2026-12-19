@@ -105,15 +105,14 @@ configured entry count, and deduplicate consecutive displayed commands.
 
 ### Who may change the configuration
 
-On a daemon with `system.authorization` configured, an SSH session, and
-`ze config edit` in session mode, checks every change against the user's
-profile before it runs. Each verb that changes the candidate, the store or the
-running configuration (`set`, `delete`, `commit`, `rollback`, `load` and the
-others) is judged in the profile's `edit` section by its permission string,
-such as `config set` or `config commit`. Browsing is never checked: `edit`,
-`up`, `top`, `show` (`show sessions` included), `option` and `help` work for
-every user. A refused
-line changes nothing and answers:
+When `system.authorization` is configured, the SSH and web terminals check
+`config enter` in the profile’s `edit` section before opening the editor.
+This includes `ze config edit` in session mode. Once inside, you can browse
+with `edit`, `up`, `top` and `show`.
+
+Each change needs its own permission. For example, `set` needs `config set`
+and `commit` needs `config commit`. If Ze refuses a commit, the candidate
+stays as it was and you see this message.
 
 ```
 command restricted by access control: config commit

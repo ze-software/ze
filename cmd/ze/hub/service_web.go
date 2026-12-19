@@ -679,13 +679,23 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		}
 		adminViewHandler(w, r)
 	})))
-	srv.Handle("GET /cli", authWrap(zeweb.HandleCLIPageHTTP(renderer, insecureWeb, editorMgr)))
+	// Page mode, history and completion need the same identity as command
+	// submission. Preserve a session-bound policy over the live fallback.
+	cliPolicy := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if authorizer != nil && plugin.CallerAuthorizer(r.Context()) == nil {
+				r = r.WithContext(plugin.WithCallerAuthorizer(r.Context(), authorizer))
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+	srv.Handle("GET /cli", authWrap(cliPolicy(zeweb.HandleCLIPageHTTP(renderer, insecureWeb, editorMgr))))
 	srv.Handle("POST /cli", mutationWrap(cliHandler))
-	srv.Handle("/cli/complete", authWrap(completeHandler))
+	srv.Handle("/cli/complete", authWrap(cliPolicy(completeHandler)))
 	srv.Handle("POST /cli/terminal", mutationWrap(terminalHandler))
-	srv.Handle("POST /cli/stream", mutationWrap(streamHandler))
+	srv.Handle("POST /cli/stream", mutationWrap(cliPolicy(streamHandler)))
 	srv.Handle("POST /cli/view/action", mutationWrap(http.HandlerFunc(views.Action)))
-	srv.Handle("POST /cli/mode", mutationWrap(modeHandler))
+	srv.Handle("POST /cli/mode", mutationWrap(cliPolicy(modeHandler)))
 	srv.Handle("/fragment/detail", authWrap(fragmentHandler))
 	srv.Handle("POST /config/set/", mutationWrap(setHandler))
 	srv.Handle("POST /config/action", mutationWrap(actionHandler))

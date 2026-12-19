@@ -17,6 +17,13 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 )
 
+// Permit browsing without granting any configuration changes.
+type formatViewer struct{}
+
+func (formatViewer) Authorize(user, _ string, permission string, readOnly bool) bool {
+	return readOnly || (user == "alice" && permission == plugin.ConfigAuthEnter)
+}
+
 // VALIDATES: AC-33 -- the browser uses the SSH session format command and
 // carries its choice across requests and mode switches, independently per user.
 // PREVENTS: routing operational `set cli format` into configuration mutations,
@@ -60,6 +67,9 @@ func TestTerminalSessionFormat(t *testing.T) {
 	assert.Contains(t, invalid.Output, `cli format: "bogus" is not an accepted value`)
 	assert.Contains(t, invalid.Output, "fix: set cli format <text|table|json|yaml|ndjson>")
 	assert.Equal(t, "cli format: json", run("alice", "operational", "set cli format").Output)
+	// Only now give Alice permission to switch modes. The local format
+	// operations above must work even with all editor permissions denied.
+	handler = HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr, schema, tree, dispatch, formatViewer{}, nil)
 	assert.Equal(t, terminalModeConfig, run("alice", "operational", "configure").Mode)
 	assert.JSONEq(t, `{"answer":"kept"}`, run("alice", "config", "run show format probe").Output)
 	assert.Equal(t, terminalModeOperational, run("alice", "config", "exit").Mode)

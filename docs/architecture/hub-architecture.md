@@ -553,7 +553,11 @@ Unreadable persistent state never selects this mode.
 `buildSessionModelFactory` builds the model of each interactive SSH session.
 Authentication binds one authorizer to the connection, the profile policy of
 the accepted generation, and the factory hands it to two places: the
-operational command executor, and the editor's config-mode gate. Every
+operational command executor, and the editor's config-mode gate. The factory
+checks `config enter` before attaching an editor. A denied login gets only
+the operational model unless the client explicitly requested the editor or
+a named configuration, in which case the request fails. Both `configure`
+and implicit entry check the permission before switching modes. Every
 config-mode mutation (`set`, `delete`, `commit`, `rollback`, ...) is
 authorized against the user's profile, in the edit section, with the same
 permission strings the web editor, the web terminal and the API use
@@ -563,8 +567,8 @@ configuration asks for the same string followed by the configuration's name
 entry naming the file restricts that file alone. The daemon's own configuration
 asks for the bare strings. A refused line answers
 `command restricted by access control: <permission>` and leaves the candidate,
-the store and the running configuration untouched. Navigation and display stay
-ungated.
+the store and the running configuration untouched. Once inside the editor, navigation and
+display need no further grant.
 
 The gate fails closed. A connection that carries no authorizer gets
 `sshSessionPolicy`'s deny-all, the same rule the SSH executor and the SSH config
