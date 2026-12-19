@@ -81,6 +81,21 @@ a plugin stops taking them. The design decides where bgp-rib answers its read
 commands. It can be a worker of the plugin, which changes nothing in
 `pkg/plugin/rpc`.
 
+Fourth item, the same shape in a failed start (added 2026-12-18, read, not run).
+`Reactor.abortStartup` (`internal/component/bgp/reactor/reactor.go`) holds `r.mu`
+while it stops the plugin server the reactor owns: it calls `Server.Stop`, which
+waits for the plugins by itself (`pluginStopGrace`, three seconds), then waits up
+to two seconds more, then up to two for the signal handler. A plugin or a signal
+handler that calls the reactor meanwhile takes `r.mu`, so it ends only after the
+wait gave up. Only a standalone reactor (`le chaos run`, tests) owns either.
+`Reactor.cleanup` waits with the lock free. The same change in `abortStartup`
+also has to refuse a second `StartWithContext`. `r.running` is false during the
+whole standalone start, not only during an abort: the start lets go of `r.mu`
+for its plugin waits and checks nothing else, so a second start can enter there
+today. The design needs one "starting" state that covers the start and its
+abort. It reaches no shipped path, so it does not hold the release: if it is all
+that is left, it moves to a post-release spec.
+
 Constraints already known:
 
 - The delivery seam itself, `Process.Deliver` and its 64-slot event queue, is
@@ -158,6 +173,7 @@ To be written at design.
 - AC-1: with a plugin that takes no events and a peer whose session ends, the peer reconnects within a stated bound, without the plugin draining or stopping.
 - AC-2: a held-path report on one connection of a Session does not silence the missed-NOTIFICATION line or the `session-dropped` event of a later connection of that Session.
 - AC-3: while a bgp-rib source command waits, `show bgp peer` and a bgp-rib read command answer within a stated bound. A read that follows an event still sees what that event changed.
+- AC-4: a start that fails ends while a plugin it waits for calls the reactor, without running out its two-second wait, and a second start during a start or its abort is refused.
 
 ## Risks & Assumptions
 
@@ -184,6 +200,7 @@ To be decided at design.
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `lock-held-across-a-join.md` | 2026-11-14 | sent-event delivery to plugins under `writeMu` and the adj-RIB-Out mutex |
+| `lock-held-across-a-join.md` | 2026-12-18 | AC-4: `Reactor.abortStartup` waits for the owned plugin server and the signal handler under `r.mu` |
 | `per-request-state-on-a-shared-object.md` | 2026-11-14 | `Session.writePathHeldReported` kept per Session, never cleared |
 | `slow-reader-stalls-a-shared-goroutine.md` | 2026-12-18 | AC-3: a bgp-rib read command waits behind a long one on the plugin's callback loop |
 
