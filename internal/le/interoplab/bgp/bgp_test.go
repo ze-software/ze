@@ -544,6 +544,7 @@ func TestBespokeCheckerBranches(t *testing.T) {
 	t.Run(refreshRIBFromDisableScenario, refreshRIBFromDisableCheckerBranches)
 	t.Run(exportPolicyReloadScenario, exportPolicyReloadCheckerBranches)
 	t.Run(scenarioGRRetentionBIRD, grRetentionBIRDCheckerBranches)
+	t.Run(scenarioGRMemberASChangeFRR, grMemberASChangeFRRCheckerBranches)
 	t.Run(linkLocalMultihopReceiveScenario, linkLocalMultihopReceiveCheckerBranches)
 
 	t.Run("bfd-frr", func(t *testing.T) {

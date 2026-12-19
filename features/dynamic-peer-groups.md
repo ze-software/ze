@@ -11,7 +11,7 @@
 | Level | experimental |
 | Components | internal/component/bgp/yang, internal/component/bgp/reactor |
 | Real-path tests | test/parse/bgp-dynamic-peer-group.ci, test/parse/bgp-dynamic-peer-reject-at-peer.ci, test/plugin/dynamic-peer-applies-group-filters.ci, test/plugin/dynamic-peer-gets-group-role-capability.ci, test/plugin/dynamic-peer-negotiates-configured-families.ci, test/reload/reload-dynamic-peer-survives.ci |
-| Interop | bgp/bgp-redist-late-join-dynamic-frr |
+| Interop | bgp/bgp-redist-late-join-dynamic-frr, bgp/bgp-gr-dynamic-member-as-change-frr |
 | Docs | docs/guide/configuration.md |
 | Doc review | 2026-11-28: Compared resolveDynamicGroup and findDynamicGroupEligible with the guide's dynamic template. The reactor prefers the longest matching prefix. The group max-peers leaf defaults to 1000 and accepts 1 through 100000. |
 | Defect review | 2026-10-07: journal gate-excludes-part-of-its-population rows 2026-08-12 (listener) and 2026-08-13 (name collision) taken as open |

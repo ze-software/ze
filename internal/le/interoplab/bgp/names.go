@@ -664,6 +664,7 @@ const (
 	scenarioFlowspecGoBGP                    = "bgp-flowspec-gobgp"
 	scenarioGracefulRestartFRR               = "bgp-graceful-restart-frr"
 	scenarioGRRetentionBIRD                  = "bgp-gr-retention-bird"
+	scenarioGRMemberASChangeFRR              = "bgp-gr-dynamic-member-as-change-frr"
 	scenarioMEDIBGPPostSelectionRemovalGoBGP = "bgp-med-ibgp-post-selection-removal-gobgp"
 	scenarioPathASNLeakFRR                   = "bgp-path-asn-leak-frr"
 	scenarioRPKIFRR                          = "rpki-frr"
