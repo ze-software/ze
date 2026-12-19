@@ -449,6 +449,15 @@ func censusTable() []censusRow {
 			accepts: []string{"ipv4", "ipv6", "any", "all"},
 			refuses: []string{"IPV4", "ipv5", "inet"},
 		},
+		nameRow("show routing-rule", "name", "plugins/routingtable cmd_show.go parseRoutingRuleShowPipe", "tproxy-v4"),
+		{
+			command: "show routing-rule", key: "family", kind: "routing-rule-family",
+			handler:   "plugins/routingtable cmd_show.go parseRoutingRuleShowPipe (parseRuleFamily, lowered)",
+			accepts:   []string{"ipv4", "ipv6", "IPV6"},
+			canonical: map[string]string{"IPV6": "ipv6"},
+			refuses:   []string{"", "any", "inet", "unspecified", "ipv4/unicast"},
+		},
+		nameRow("show routing-rule", "table", "plugins/routingtable cmd_show.go parseRoutingRuleShowPipe", "tproxy"),
 		{
 			// New on show rib (spec-show-rib-3-sysrib): its shared keys, each
 			// with the kind the system RIB declares, the parser's contract
