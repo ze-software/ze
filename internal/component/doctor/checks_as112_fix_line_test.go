@@ -21,7 +21,7 @@ func TestCheckAS112WatchdogWithdraw_FixIsASetLine(t *testing.T) {
 	tree := config.NewTree()
 	bgp := tree.GetOrCreateContainer("bgp")
 	peer := config.NewTree()
-	peer.AddListEntry("update", "u1", newAS112UpdateTree("add 2001:4:112::/48", ""))
+	peer.AddListEntry("update", "u1", newAS112UpdateTree("add", "2001:4:112::/48", ""))
 	bgp.AddListEntry("peer", "peer1", peer)
 
 	diags := checkAS112WatchdogWithdraw(tree)
@@ -42,8 +42,8 @@ func TestCheckAS112WatchdogWithdraw_RepeatedUpdateBlock(t *testing.T) {
 	tree := config.NewTree()
 	bgp := tree.GetOrCreateContainer("bgp")
 	peer := config.NewTree()
-	peer.AddListEntry("update", config.KeyDefault, newAS112UpdateTree("add 192.175.48.0/24", ""))
-	peer.AddListEntry("update", config.KeyDefault, newAS112UpdateTree("add 192.31.196.0/24", ""))
+	peer.AddListEntry("update", config.KeyDefault, newAS112UpdateTree("add", "192.175.48.0/24", ""))
+	peer.AddListEntry("update", config.KeyDefault, newAS112UpdateTree("add", "192.31.196.0/24", ""))
 	require.Equal(t, config.KeyDefault, peer.ListEntryKey("update", "default#1"), "the second block is stored under a generated key")
 	bgp.AddListEntry("peer", "peer1", peer)
 

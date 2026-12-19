@@ -215,6 +215,10 @@ func canInlineListEntry(tree *Tree, name string, list *ListNode) bool {
 // `user alice` after one reparse, so the editor's validated text and its
 // reparse would disagree in line count.
 func keyOnlyListEntry(entry *Tree, key string, node *ListNode) bool {
+	// An incomplete row must keep its braces. A bare key goes to the codec.
+	if node.RowCodec != "" {
+		return false
+	}
 	if listKeyImplicit(node, key) {
 		return false
 	}
@@ -929,15 +933,16 @@ func entriesArePositionalForTree(tree *Tree, name string, entries map[string]*Tr
 }
 
 func entriesArePositionalWithKeys(entries map[string]*Tree, n *ListNode, writtenKey func(string) string) bool {
-	for key := range entries {
+	for key, entry := range entries {
 		if listKeyImplicit(n, key) {
 			return false
 		}
 		if n.Get(key) != nil {
 			return false
 		}
+		written := key
 		if writtenKey != nil {
-			written := writtenKey(key)
+			written = writtenKey(key)
 			if listKeyImplicit(n, written) {
 				return false
 			}
@@ -945,8 +950,12 @@ func entriesArePositionalWithKeys(entries map[string]*Tree, n *ListNode, written
 				return false
 			}
 		}
-	}
-	for _, entry := range entries {
+		if n.RowCodec != "" {
+			if _, ok := n.compactRow(written, entry); !ok {
+				return false
+			}
+			continue
+		}
 		if !entryIsPositional(entry, n) {
 			return false
 		}
@@ -1169,6 +1178,10 @@ func WriteOneRowListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node
 // The caller MUST NOT hold entry.mu: Get takes it.
 func writePositionalRow(b *textbuf.Buffer, entry *Tree, key string, node *ListNode) {
 	b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, key)))
+	if node.RowCodec != "" {
+		writeCodecRow(b, entry, key, node)
+		return
+	}
 	for _, childName := range node.Children() {
 		leaf, isLeaf := node.Get(childName).(*LeafNode)
 		if isLeaf && leaf.Ephemeral {
@@ -1386,6 +1399,9 @@ func (t *Tree) ListKeysAsPrinted(name string) []string {
 // outside the schema, a deactivated leaf and a deactivated member each own a
 // line of their own.
 func inlineLeafListEntry(entry *Tree, node *ListNode, key string) ([]string, bool) {
+	if node.RowCodec != "" {
+		return nil, false
+	}
 	if listKeyImplicit(node, key) {
 		return nil, false
 	}

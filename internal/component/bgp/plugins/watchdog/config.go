@@ -9,14 +9,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	routepkg "github.com/ze-software/ze/internal/component/bgp/route"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -186,13 +188,7 @@ func collectWatchdogRoutes(updateMap map[string]any, peerAddr string, pools *poo
 			return nil, fmt.Errorf("peer %s watchdog %s: %w; correct the attribute in that update block", peerAddr, wdName, err)
 		}
 
-		// Parse NLRI entries.
-		nlriMap, ok := getMap(updateTree, "nlri")
-		if !ok {
-			continue
-		}
-
-		entries, err := parseNLRIEntries(nlriMap, &base, wdWithdraw, peerAddr, wdName)
+		entries, err := parseNLRIEntries(updateTree, &base, wdWithdraw, peerAddr, wdName)
 		if err != nil {
 			return nil, err
 		}
@@ -282,16 +278,16 @@ func buildRouteFromAttrs(attrMap map[string]any) (bgp.Route, error) {
 }
 
 // parseNLRIEntries parses NLRI map entries into PoolEntry objects.
-// Each NLRI entry is a map with a "content" field, delivered under the family
-// it was written under or, for a second line of one family, under a generated
-// key with that family in its record (nlriFamilyName).
-// Refuses any address family the family index does not know (AC-57).
-func parseNLRIEntries(nlriMap map[string]any, base *bgp.Route, initiallyWithdrawn bool, peerAddr, wdName string) ([]*PoolEntry, error) {
+// The delivered order and the written family are separate from the storage
+// keys. A repeated family has its own entry under a generated key.
+func parseNLRIEntries(update map[string]any, base *bgp.Route, initiallyWithdrawn bool, peerAddr, wdName string) ([]*PoolEntry, error) {
+	rows, err := configorder.Entries(update, "nlri", "name")
+	if err != nil {
+		return nil, fmt.Errorf("peer %s watchdog %s: %w", peerAddr, wdName, err)
+	}
 	var entries []*PoolEntry
-
-	for _, storageKey := range slices.Sorted(maps.Keys(nlriMap)) {
-		nlriData := nlriMap[storageKey]
-		famStr, err := nlriFamilyName(storageKey, nlriData)
+	for _, row := range rows {
+		famStr, err := nlriFamilyName(row)
 		if err != nil {
 			return nil, opererr.New(
 				textbuf.New().Str("peer ").Str(peerAddr).Str(" watchdog ").Str(wdName).
@@ -302,7 +298,7 @@ func parseNLRIEntries(nlriMap map[string]any, base *bgp.Route, initiallyWithdraw
 		}
 		fam, ok := family.LookupFamily(famStr)
 		if !ok {
-			routeDesc := formatUnknownFamilyRouteDesc(famStr, nlriData)
+			routeDesc := formatUnknownFamilyRouteDesc(famStr, row.Map)
 			logger().Warn("unknown family in watchdog NLRI entry",
 				"code", codeDoctorBGPWatchdogRouteDropped,
 				"peer", peerAddr,
@@ -316,17 +312,31 @@ func parseNLRIEntries(nlriMap map[string]any, base *bgp.Route, initiallyWithdraw
 			)
 		}
 
-		prefixes, rd, labels, ok := extractNLRIAddPrefixes(nlriData)
-		if !ok {
+		nlri, err := readWatchdogNLRI(famStr, row.Map)
+		if err != nil {
+			return nil, opererr.New(
+				textbuf.New().Str("peer ").Str(peerAddr).Str(" watchdog ").Str(wdName).
+					Str(" has an invalid ").Str(famStr).Str(" route: ").Err(err).String(),
+				"The watchdog needs a valid prefix route to announce or withdraw.",
+				fixConfigValidate,
+			)
+		}
+		if nlri.Operation != "add" {
 			continue
 		}
-
-		// Remaining items are prefixes
-		for _, prefix := range prefixes {
-			route := *base // Copy struct, don't alias pointer.
+		var labels []uint32
+		if nlri.Label != "" {
+			label, err := strconv.ParseUint(nlri.Label, 10, 20)
+			if err != nil {
+				return nil, fmt.Errorf("peer %s watchdog %s label %q: %w", peerAddr, wdName, nlri.Label, err)
+			}
+			labels = []uint32{uint32(label)}
+		}
+		for _, prefix := range nlri.Prefixes {
+			route := *base
 			route.Family = fam
-			route.Prefix = normalizePrefix(prefix)
-			route.RD = rd
+			route.Prefix = prefix.String()
+			route.RD = nlri.RD
 			route.Labels = labels
 
 			entry := newPoolEntry(
@@ -344,60 +354,36 @@ func parseNLRIEntries(nlriMap map[string]any, base *bgp.Route, initiallyWithdraw
 	return entries, nil
 }
 
-// formatUnknownFamilyRouteDesc describes a watchdog NLRI entry whose family is
-// unknown, including its configured content when present.
-func formatUnknownFamilyRouteDesc(famStr string, nlriData any) string {
-	nlriTree, ok := nlriData.(map[string]any)
-	if !ok {
-		return famStr
+// readWatchdogNLRI uses the same typed route as the peer loader. A watchdog
+// builds a command for each prefix and cannot replay a non-prefix payload.
+func readWatchdogNLRI(name string, fields map[string]any) (nlriconfig.Route, error) {
+	tree, err := config.TreeFromPluginMap(fields)
+	if err != nil {
+		return nlriconfig.Route{}, err
 	}
-	content := getStringAny(nlriTree, "content")
-	if content == "" {
-		return famStr
+	nlri, err := nlriconfig.Read(name, tree)
+	if err != nil {
+		return nlriconfig.Route{}, err
 	}
-	var tb textbuf.Buffer
-	return tb.Str(famStr).Str(" (").Str(content).Byte(')').String()
+	if nlri.Operation == "add" {
+		if len(nlri.Prefixes) == 0 {
+			return nlriconfig.Route{}, fmt.Errorf("family %s does not carry prefix routes", name)
+		}
+	}
+	return nlri, nil
 }
 
-// extractNLRIAddPrefixes parses an NLRI entry's "content" field for announce
-// ("add ...") routes, returning the prefix tokens plus any inline rd and labels.
-func extractNLRIAddPrefixes(nlriData any) (prefixes []string, rd string, labels []uint32, ok bool) {
-	nlriTree, isMap := nlriData.(map[string]any)
-	if !isMap {
-		return nil, "", nil, false
-	}
-	content := getStringAny(nlriTree, "content")
-	if content == "" {
-		return nil, "", nil, false
-	}
-	parts := strings.Fields(content)
-	if len(parts) < 2 {
-		return nil, "", nil, false
-	}
-	if parts[0] != "add" {
-		return nil, "", nil, false
-	}
-
-	remaining := parts[1:]
-	for len(remaining) >= 2 {
-		switch remaining[0] {
-		case "rd":
-			rd = remaining[1]
-			remaining = remaining[2:]
-			continue
-		case "label":
-			if n, err := strconv.ParseUint(remaining[1], 10, 32); err == nil {
-				labels = append(labels, uint32(n))
-			}
-			remaining = remaining[2:]
-			continue
+// formatUnknownFamilyRouteDesc retains the configured prefixes in a refusal
+// even when the family cannot select a route parser.
+func formatUnknownFamilyRouteDesc(name string, fields map[string]any) string {
+	var tb textbuf.Buffer
+	tb.Str(name)
+	for _, leaf := range []string{"ipv4-prefix", "ipv6-prefix"} {
+		for _, prefix := range configvalue.LeafList(fields[leaf]) {
+			tb.Byte(' ').Str(prefix)
 		}
-		break
 	}
-	if len(remaining) == 0 {
-		return nil, "", nil, false
-	}
-	return remaining, rd, labels, true
+	return tb.String()
 }
 
 // watchdogRouteKey returns a unique key for a watchdog route.
@@ -436,31 +422,8 @@ func splitCommaOrSpace(s string) []string {
 // in one `nlri` block is delivered under a generated key with the family it
 // was written under in its record (configvalue.EntryKey), and a key the
 // operator wrote is the family as written, whatever it ends with.
-func nlriFamilyName(storageKey string, nlriData any) (string, error) {
-	entry, isMap := nlriData.(map[string]any)
-	// refuse-by-default: guards parseNLRIEntries -- an entry that is not an object holds no record, so it is delivered under the key it was written under; extractNLRIAddPrefixes then skips it as it always did
-	if !isMap {
-		return storageKey, nil
-	}
-	return configvalue.EntryKey(storageKey, entry)
-}
-
-// normalizePrefix ensures a prefix has CIDR notation.
-// Bare IPs like "77.77.77.77" become "77.77.77.77/32" (IPv4) or "/128" (IPv6).
-// Already-valid prefixes pass through unchanged.
-func normalizePrefix(s string) string {
-	if strings.Contains(s, "/") {
-		return s
-	}
-	ip, err := netip.ParseAddr(s)
-	if err != nil {
-		return s // Let downstream parser report the error
-	}
-	bits := 32
-	if ip.Is6() {
-		bits = 128
-	}
-	return netip.PrefixFrom(ip, bits).String()
+func nlriFamilyName(row configorder.Entry) (string, error) {
+	return configvalue.EntryKey(row.Key, row.Map)
 }
 
 // getMap extracts a map[string]any from a parent map by key.

@@ -6,22 +6,26 @@
 package migration
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// SerializeTree serializes a config tree to ZeBGP config format.
-func SerializeTree(tree *config.Tree) string {
+// Render serializes a migrated tree. An invalid route fails the whole export.
+func Render(tree *config.Tree) (string, error) {
 	if tree == nil {
-		return ""
+		return "", nil
 	}
 
 	var buf textbuf.Buffer
-	serializeTreeIndent(tree, &buf, "", true)
-	return buf.String()
+	if err := serializeTreeIndent(tree, &buf, "", true); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
 }
 
 // needsQuotedValue reports whether v must be written as a quoted string for
@@ -46,7 +50,7 @@ func writeQuotedValue(buf *textbuf.Buffer, v string) {
 	buf.Str(config.QuoteIfNeeded(v))
 }
 
-func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, isRoot bool) {
+func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, isRoot bool) error {
 	// Write simple values (sorted for deterministic output).
 	keys := tree.Values()
 	slices.Sort(keys)
@@ -81,7 +85,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if envTree := tree.GetContainer("environment"); envTree != nil && isRoot {
 		buf.WriteString(indent)
 		buf.WriteString("environment {\n")
-		serializeTreeIndent(envTree, buf, indent+"\t", false)
+		if err := serializeTreeIndent(envTree, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -90,7 +96,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if reactorTree := tree.GetContainer("reactor"); reactorTree != nil {
 		buf.WriteString(indent)
 		buf.WriteString("reactor {\n")
-		serializeTreeIndent(reactorTree, buf, indent+"\t", false)
+		if err := serializeTreeIndent(reactorTree, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -125,7 +133,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 				buf.WriteString("peer ")
 				buf.WriteString(peerEntry.Key)
 				buf.WriteString(" {\n")
-				serializeTreeIndent(peerEntry.Value, buf, groupIndent+"\t", false)
+				if err := serializeTreeIndent(peerEntry.Value, buf, groupIndent+"\t", false); err != nil {
+					return err
+				}
 				buf.WriteString(groupIndent)
 				buf.WriteString("}\n")
 			}
@@ -168,7 +178,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 			buf.WriteString("peer ")
 			buf.WriteString(entry.Key)
 			buf.WriteString(" {\n")
-			serializeTreeIndent(entry.Value, buf, indent+"\t", false)
+			if err := serializeTreeIndent(entry.Value, buf, indent+"\t", false); err != nil {
+				return err
+			}
 			buf.WriteString(indent)
 			buf.WriteString("}\n")
 		}
@@ -183,7 +195,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if conn := tree.GetContainer("connection"); conn != nil {
 		buf.WriteString(indent)
 		buf.WriteString("connection {\n")
-		serializeTreeIndent(conn, buf, indent+"\t", false)
+		if err := serializeTreeIndent(conn, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -192,7 +206,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if session := tree.GetContainer("session"); session != nil {
 		buf.WriteString(indent)
 		buf.WriteString("session {\n")
-		serializeTreeIndent(session, buf, indent+"\t", false)
+		if err := serializeTreeIndent(session, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -210,7 +226,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 			buf.WriteString("\t")
 			buf.WriteString(direction)
 			buf.WriteString(" {\n")
-			serializeTreeIndent(policy, buf, indent+"\t\t", false)
+			if err := serializeTreeIndent(policy, buf, indent+"\t\t", false); err != nil {
+				return err
+			}
 			buf.WriteString(indent)
 			buf.WriteString("\t}\n")
 		}
@@ -222,7 +240,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if behavior := tree.GetContainer("behavior"); behavior != nil {
 		buf.WriteString(indent)
 		buf.WriteString("behavior {\n")
-		serializeTreeIndent(behavior, buf, indent+"\t", false)
+		if err := serializeTreeIndent(behavior, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -239,7 +259,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if local := tree.GetContainer("local"); local != nil {
 		buf.WriteString(indent)
 		buf.WriteString("local {\n")
-		serializeTreeIndent(local, buf, indent+"\t", false)
+		if err := serializeTreeIndent(local, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -248,7 +270,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if remote := tree.GetContainer("remote"); remote != nil {
 		buf.WriteString(indent)
 		buf.WriteString("remote {\n")
-		serializeTreeIndent(remote, buf, indent+"\t", false)
+		if err := serializeTreeIndent(remote, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -257,7 +281,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if asn := tree.GetContainer("asn"); asn != nil {
 		buf.WriteString(indent)
 		buf.WriteString("asn {\n")
-		serializeTreeIndent(asn, buf, indent+"\t", false)
+		if err := serializeTreeIndent(asn, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -266,7 +292,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if md5 := tree.GetContainer("md5"); md5 != nil {
 		buf.WriteString(indent)
 		buf.WriteString("md5 {\n")
-		serializeTreeIndent(md5, buf, indent+"\t", false)
+		if err := serializeTreeIndent(md5, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -275,7 +303,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if ttl := tree.GetContainer("ttl"); ttl != nil {
 		buf.WriteString(indent)
 		buf.WriteString("ttl {\n")
-		serializeTreeIndent(ttl, buf, indent+"\t", false)
+		if err := serializeTreeIndent(ttl, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -284,7 +314,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if timer := tree.GetContainer("timer"); timer != nil {
 		buf.WriteString(indent)
 		buf.WriteString("timer {\n")
-		serializeTreeIndent(timer, buf, indent+"\t", false)
+		if err := serializeTreeIndent(timer, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -293,7 +325,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if cap := tree.GetContainer("capability"); cap != nil {
 		buf.WriteString(indent)
 		buf.WriteString("capability {\n")
-		serializeTreeIndent(cap, buf, indent+"\t", false)
+		if err := serializeTreeIndent(cap, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -342,7 +376,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if hostname := tree.GetContainer("hostname"); hostname != nil {
 		buf.WriteString(indent)
 		buf.WriteString("hostname {\n")
-		serializeTreeIndent(hostname, buf, indent+"\t", false)
+		if err := serializeTreeIndent(hostname, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -352,21 +388,27 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if gr := tree.GetContainer(capabilityGracefulRestart); gr != nil {
 		buf.WriteString(indent)
 		buf.WriteString("graceful-restart {\n")
-		serializeTreeIndent(gr, buf, indent+"\t", false)
+		if err := serializeTreeIndent(gr, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
 	if shortLived := tree.GetContainer("short-lived"); shortLived != nil {
 		buf.WriteString(indent)
 		buf.WriteString("short-lived {\n")
-		serializeTreeIndent(shortLived, buf, indent+"\t", false)
+		if err := serializeTreeIndent(shortLived, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
 	if longLived := tree.GetContainer("long-lived"); longLived != nil {
 		buf.WriteString(indent)
 		buf.WriteString("long-lived {\n")
-		serializeTreeIndent(longLived, buf, indent+"\t", false)
+		if err := serializeTreeIndent(longLived, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -377,7 +419,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if softwareVersion := tree.GetContainer("software-version"); softwareVersion != nil {
 		buf.WriteString(indent)
 		buf.WriteString("software-version {\n")
-		serializeTreeIndent(softwareVersion, buf, indent+"\t", false)
+		if err := serializeTreeIndent(softwareVersion, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -386,7 +430,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if nexthop := tree.GetContainer("nexthop"); nexthop != nil {
 		buf.WriteString(indent)
 		buf.WriteString("nexthop {\n")
-		serializeTreeIndent(nexthop, buf, indent+"\t", false)
+		if err := serializeTreeIndent(nexthop, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -395,7 +441,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if rib := tree.GetContainer("rib"); rib != nil {
 		buf.WriteString(indent)
 		buf.WriteString("rib {\n")
-		serializeTreeIndent(rib, buf, indent+"\t", false)
+		if err := serializeTreeIndent(rib, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -404,7 +452,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if adj := tree.GetContainer("adj"); adj != nil {
 		buf.WriteString(indent)
 		buf.WriteString("adj {\n")
-		serializeTreeIndent(adj, buf, indent+"\t", false)
+		if err := serializeTreeIndent(adj, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -413,7 +463,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if attr := tree.GetContainer("attribute"); attr != nil {
 		buf.WriteString(indent)
 		buf.WriteString("attribute {\n")
-		serializeTreeIndent(attr, buf, indent+"\t", false)
+		if err := serializeTreeIndent(attr, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -425,13 +477,16 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 		buf.WriteString("nlri {\n")
 		for _, entry := range nlriEntries {
 			fam := tree.ListEntryKey("nlri", entry.Key)
-			content, _ := entry.Value.Get("content")
-			buf.WriteString(indent)
-			buf.WriteString("\t")
-			buf.WriteString(fam)
-			if content != "" {
-				buf.WriteString(" ")
-				buf.WriteString(content)
+			words, err := nlriconfig.Format(fam, entry.Value)
+			if err != nil {
+				return fmt.Errorf("formatting migrated %s route: %w", fam, err)
+			}
+			buf.Str(indent).Byte('\t').Str(fam)
+			for _, word := range words {
+				if word != "[" && word != "]" {
+					word = config.QuoteIfNeeded(word)
+				}
+				buf.Byte(' ').Str(word)
 			}
 			buf.WriteString("\n")
 		}
@@ -443,7 +498,9 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	if wdog := tree.GetContainer("watchdog"); wdog != nil {
 		buf.WriteString(indent)
 		buf.WriteString("watchdog {\n")
-		serializeTreeIndent(wdog, buf, indent+"\t", false)
+		if err := serializeTreeIndent(wdog, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
@@ -452,12 +509,15 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 	for _, entry := range tree.GetListOrdered("update") {
 		buf.WriteString(indent)
 		buf.WriteString("update {\n")
-		serializeTreeIndent(entry.Value, buf, indent+"\t", false)
+		if err := serializeTreeIndent(entry.Value, buf, indent+"\t", false); err != nil {
+			return err
+		}
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}
 
 	// Templates are expanded via inherit, not serialized.
+	return nil
 }
 
 // serializeGroupValues writes the group-level fields (everything except nested peer list).

@@ -1,3 +1,5 @@
+// Design: docs/architecture/plugin/plugin-system.md -- VPLS family registration.
+
 package vpls
 
 import (
@@ -5,6 +7,9 @@ import (
 	"flag"
 	"io"
 
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/internal/row"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/vpls/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -30,6 +35,8 @@ func init() {
 			SetLogger(slogutil.Logger(loggerName))
 		},
 	}
+	fields := row.Fields{Node: row.Payload(yang.ZeVplsConf)}
+	nlriconfig.Register(reg.Families, fields.Node.Name, fields.Parse, fields.Format)
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
 		cfg.ConfigLogger = func(level string) {

@@ -111,6 +111,9 @@ func canFlattenContainer(tree *Tree, node *ContainerNode) bool {
 // between those forms (ListUsesMultiBlock). Keep it in step with the ListNode
 // branch of serializeNode.
 func usesMultiBlockForm(node *ListNode) bool {
+	if node.RowCodec != "" {
+		return true
+	}
 	return node.KeyName != "" && len(node.Children()) <= 2 && allChildrenAreLeaves(node)
 }
 

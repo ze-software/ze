@@ -89,7 +89,7 @@ neighbor 10.0.0.1 {
 	assert.Contains(t, output, "ipv4/mpls-label add label 100 10.10.0.0/24")
 	assert.NotContains(t, output, "ipv4/nlri-mpls")
 	assert.Contains(t, output, "ipv4/mpls-vpn add rd 65000:1 label 200 10.20.0.0/24")
-	assert.Contains(t, output, "l2vpn/evpn add mac-advertisement")
+	assert.Contains(t, output, "l2vpn/evpn add mac-ip rd 65000:1 mac 00:11:22:33:44:55")
 	assert.Contains(t, output, "cluster-list [1.1.1.1 2.2.2.2]")
 	assert.Contains(t, output, "labels [300 400]")
 	assert.NotContains(t, output, `cluster-list "1.1.1.1 2.2.2.2"`)

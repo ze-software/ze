@@ -741,7 +741,9 @@ func (s *sweepContext) judgeCarrier(c *sweepCarrier) {
 			s.report.absentRoots = append(s.report.absentRoots, c.source+" (root "+root+" needs "+joinRequirements(requirements)+")")
 			return
 		}
-		if body, ok := migrateExaBGP(c.body); ok {
+		if body, ok, err := migrateExaBGP(c.body); err != nil {
+			s.report.find("migrate " + c.source + ": " + err.Error())
+		} else if ok {
 			s.report.migrated++
 			s.checkBody(sweepCarrier{source: "migrate " + c.source, body: body, rfc8212: c.rfc8212})
 		}
@@ -984,16 +986,17 @@ func lineMessage(d *diagnostic.Diagnostic) string {
 
 // migrateExaBGP answers `ze exabgp migrate`'s output for an ExaBGP config, by
 // the three calls the command makes, and false for text that is not one.
-func migrateExaBGP(body string) (string, bool) {
+func migrateExaBGP(body string) (string, bool, error) {
 	tree, err := migration.ParseExaBGPConfig(body)
 	if err != nil {
-		return "", false
+		return "", false, nil
 	}
 	result, err := migration.MigrateFromExaBGP(tree)
 	if err != nil {
-		return "", false
+		return "", false, nil
 	}
-	return migration.SerializeTree(result.Tree), true
+	text, err := migration.Render(result.Tree)
+	return text, true, err
 }
 
 // joinRequirements renders gated root requirements as "ze_a+ze_b or ze_c".

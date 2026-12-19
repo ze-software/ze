@@ -1408,6 +1408,17 @@ an event and an ack never interleave on a single line.
 
 <!-- source: internal/plugins/exabgp/bridgerun/script.go -- queueDepth, script.send, script.sendControl -->
 
+## Configured route fields
+
+`ze exabgp migrate` builds the same [NLRI rows](config/syntax.md#nlri-grammar)
+that Ze reads from a file. It translates VPLS `endpoint`, `base`, `offset` and
+`size` into `ve-id`, `label-base`, `ve-block-offset` and `ve-block-size`.
+An EVPN `mac-advertisement` becomes a `mac-ip` route. Each repeated block
+produces its own update. A route that cannot be rendered fails the command
+before it prints a partial configuration.
+<!-- source: internal/exabgp/migration/migrate_routes.go -- addNLRI -->
+<!-- source: internal/exabgp/migration/migrate_serialize.go -- Render -->
+
 ## Virtual session capabilities and migration output
 
 A script's virtual session capabilities are declared in the plugin protocol

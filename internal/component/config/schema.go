@@ -252,6 +252,7 @@ type ListNode struct {
 	KeyName      string         // YANG key name (empty = keyless list like update)
 	KeyLeaf      *LeafNode      // Full YANG restrictions for the key leaf, when present
 	DisplayKey   string         // ze:display-key leaf name for UI label (keyless lists)
+	RowCodec     string         // ze:row-codec for compact entries, empty for ordinary positional fields
 	Unique       [][]string     // YANG unique constraints: each sub-slice is leaf paths for one constraint
 	Required     [][]string     // ze:required fields: must have value after config inheritance resolution
 	Suggest      [][]string     // ze:suggest fields: shown in creation dialog but not mandatory

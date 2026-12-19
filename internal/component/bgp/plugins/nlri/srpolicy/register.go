@@ -13,6 +13,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
@@ -69,6 +70,7 @@ func init() {
 			SetLogger(slogutil.Logger(loggerName))
 		},
 	}
+	nlriconfig.Register(reg.Families, routeSchema.Name, parsePayload, formatPayload)
 	reg.CLIHandler = func(args []string) int {
 		var familyName *string
 		cfg := cli.BaseConfig(&reg)

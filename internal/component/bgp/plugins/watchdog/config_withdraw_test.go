@@ -263,7 +263,7 @@ func TestReloadWithdrawValueRetainsRuntimeState(t *testing.T) {
 func withdrawValueUpdate(prefix string, watchdog map[string]any) map[string]any {
 	return map[string]any{
 		"attribute": map[string]any{"origin": "igp", "next-hop": "1.2.3.4"},
-		"nlri":      map[string]any{"ipv4/unicast": map[string]any{"content": "add " + prefix}},
+		"nlri":      map[string]any{"ipv4/unicast": map[string]any{"operation": "add", "ipv4-prefix": []string{prefix}}},
 		"watchdog":  watchdog,
 	}
 }

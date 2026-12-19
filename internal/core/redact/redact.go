@@ -81,8 +81,7 @@ func isSecretConfigKey(name string) bool {
 // "content" stays out of isSecretConfigKey on purpose: JSON reads that
 // predicate, and a captured payload keyed "content" holds no caller bytes. On a
 // command line the name is judged alone, never by schema, so the token after a
-// config path element named "content" (the BGP update nlri leaf, the process
-// container) is redacted too.
+// config path element named "content" (the process container) is redacted too.
 func isCredentialKey(token string) bool {
 	if isSecretConfigKey(token) {
 		return true

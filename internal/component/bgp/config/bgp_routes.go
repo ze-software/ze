@@ -10,21 +10,15 @@ import (
 	"fmt"
 	"net/netip"
 	"strconv"
-	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var errMissingNlriBlockInUpdate = errors.New("missing nlri block in update")
-
-// NLRI operation keywords.
-const (
-	opAdd = "add"
-	opDel = "del"
-	opEor = "eor"
-)
 
 // parseAnnounceAFIRoutes parses routes from an AFI container (ipv4 or ipv6).
 // Handles unicast, multicast, nlri-mpls, and mpls-vpn SAFIs.
@@ -122,7 +116,6 @@ func extractRoutesFromUpdateBlock(update *config.Tree) (*UpdateBlockRoutes, erro
 		attr = config.NewTree() // Empty attributes if not specified
 	}
 
-	// Parse nlri list entries - each has key=family and content=operation+payload
 	nlriEntries := update.GetListOrdered("nlri")
 	if len(nlriEntries) == 0 {
 		return nil, errMissingNlriBlockInUpdate
@@ -130,35 +123,21 @@ func extractRoutesFromUpdateBlock(update *config.Tree) (*UpdateBlockRoutes, erro
 
 	for _, nlriEntry := range nlriEntries {
 		famName := update.ListEntryKey("nlri", nlriEntry.Key)
-		content, _ := nlriEntry.Value.Get("content")
-		line := famName
-		if content != "" {
-			var tb textbuf.Buffer
-			line = tb.Str(famName).Byte(' ').Str(content).String()
+		nlri, err := nlriconfig.Read(famName, nlriEntry.Value)
+		if err != nil {
+			return nil, fmt.Errorf("%s nlri: %w", famName, err)
 		}
-		parts := strings.Fields(line)
-		if len(parts) == 0 {
+		// Withdrawals and end-of-RIB markers never originate a route.
+		if nlri.Operation != "add" {
 			continue
 		}
 
-		// Plugin-registered families: delegate to the plugin's config route parser.
+		fam, known := config.LookupConfigFamily(famName)
+		if !known {
+			return nil, fmt.Errorf("invalid family: %s", famName)
+		}
 		if parser := registry.ConfigRouteParserByFamily(famName); parser != nil {
-			// An operation keyword (add/del/eor) is mandatory. It may appear after
-			// an inline RD (l2vpn/vpls, ipv4/flow-vpn), so extractOp scans all tokens.
-			op := extractOp(parts)
-			if op == "" {
-				return nil, fmt.Errorf("missing operation keyword (add/del/eor) for family %s", famName)
-			}
-			if op == opEor || op == opDel {
-				continue
-			}
-			contentTokens := extractContentTokens(parts)
-			isIPv6 := strings.HasPrefix(famName, "ipv6/")
-			fam, known := config.LookupConfigFamily(famName)
-			if !known {
-				return nil, fmt.Errorf("family %s has a config route parser but no registered family, so its routes cannot be checked; this is a ze defect, report it", famName)
-			}
-			req, generic, err := buildConfigRouteRequest(attr, contentTokens, isIPv6, fam)
+			req, generic, err := buildConfigRouteRequest(attr, nlri.Payload, fam.AFI == family.AFIIPv6, fam)
 			if err != nil {
 				return nil, fmt.Errorf("%s attributes: %w", famName, err)
 			}
@@ -174,77 +153,11 @@ func extractRoutesFromUpdateBlock(update *config.Tree) (*UpdateBlockRoutes, erro
 			continue
 		}
 
-		// Standard families with simple prefixes
-		// Format: family [add|del|eor] [rd VALUE] [label VALUE] PREFIX...
-		//   ipv4/unicast add 10.0.0.0/24;
-		//   ipv4/mpls-vpn add rd 65000:100 label 100 10.0.0.0/24;
-		remaining := parts[1:]
-
-		// Validate family is registered
-		if _, ok := config.LookupConfigFamily(famName); !ok {
-			return nil, fmt.Errorf("invalid family: %s", famName)
+		if len(nlri.Prefixes) == 0 {
+			return nil, fmt.Errorf("no config route parser for family %s", famName)
 		}
-
-		if len(remaining) == 0 {
-			continue // Bare family declaration with no prefixes
-		}
-
-		// Operation keyword (add/del/eor) is mandatory
-		op := remaining[0]
-		if op != opAdd && op != opDel && op != opEor {
-			return nil, fmt.Errorf("missing operation keyword (add/del/eor) for family %s, got %q", famName, op)
-		}
-		remaining = remaining[1:]
-
-		if op == opEor || len(remaining) == 0 {
-			continue // EOR or no prefixes after operation keyword
-		}
-
-		// Parse inline rd/label for VPN/labeled families (order doesn't matter)
-		var inlineRD, inlineLabel string
-		for len(remaining) >= 2 {
-			switch remaining[0] {
-			case "rd":
-				inlineRD = remaining[1]
-				remaining = remaining[2:]
-				continue
-			case "label":
-				inlineLabel = remaining[1]
-				remaining = remaining[2:]
-				continue
-			}
-			break
-		}
-
-		prefixes := remaining
-		for _, prefix := range prefixes {
-			sr := StaticRouteConfig{}
-
-			// Parse prefix
-			p, err := netip.ParsePrefix(prefix)
-			if err != nil {
-				// Try as bare IP, convert to /32 or /128
-				ip, err2 := netip.ParseAddr(prefix)
-				if err2 != nil {
-					return nil, fmt.Errorf("invalid prefix %s: %w", prefix, err)
-				}
-				bits := 32
-				if ip.Is6() {
-					bits = 128
-				}
-				p = netip.PrefixFrom(ip, bits)
-			}
-			sr.Prefix = p
-
-			// Apply inline rd/label (parsed from NLRI line)
-			if inlineRD != "" {
-				sr.RD = inlineRD
-			}
-			if inlineLabel != "" {
-				sr.Label = inlineLabel
-			}
-
-			// Apply attributes using shared helper
+		for _, prefix := range nlri.Prefixes {
+			sr := StaticRouteConfig{Prefix: prefix, RD: nlri.RD, Label: nlri.Label}
 			if err := applyAttributesFromTree(attr, &sr); err != nil {
 				return nil, err
 			}
@@ -369,32 +282,4 @@ func parseRouteConfig(prefix string, route *config.Tree) (StaticRouteConfig, err
 	}
 
 	return sr, nil
-}
-
-// extractOp returns the operation keyword (add/del/eor) from the NLRI parts, or
-// empty string if none is present. Some families (l2vpn/vpls, ipv4/flow-vpn)
-// carry an inline RD before the operation, so the keyword is not always at
-// parts[1] -- scan all tokens (RD/criteria values are never bare add/del/eor).
-func extractOp(parts []string) string {
-	for _, p := range parts[1:] {
-		switch p {
-		case opAdd, opDel, opEor:
-			return p
-		}
-	}
-	return ""
-}
-
-// extractContentTokens returns the NLRI content tokens after the operation keyword.
-// Input: ["ipv4/sr-policy", "add", "distinguisher", "0", ...].
-// Output: ["distinguisher", "0", ...] (skipping family and operation).
-func extractContentTokens(parts []string) []string {
-	if len(parts) < 2 {
-		return nil
-	}
-	remaining := parts[1:]
-	if len(remaining) > 0 && (remaining[0] == opAdd || remaining[0] == opDel || remaining[0] == opEor) {
-		remaining = remaining[1:]
-	}
-	return remaining
 }

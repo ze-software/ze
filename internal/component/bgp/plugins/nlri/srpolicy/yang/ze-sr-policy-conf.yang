@@ -1,0 +1,188 @@
+module ze-sr-policy-conf {
+    namespace "urn:ze:sr-policy:conf";
+    prefix srpolicyconf;
+
+    import ze-bgp-conf { prefix bgp; }
+    import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
+
+    description "SR Policy route fields for configured BGP updates.";
+
+    revision 2026-12-19 {
+        description "Store each SR Policy field separately and preserve compact route input.";
+    }
+
+    grouping route {
+        container sr-policy {
+            presence "Include this SR Policy route.";
+            description "Advertise a segment routing policy for a destination and color, with its candidate path and ordered segment lists.";
+            ze:help "SR Policy route fields";
+
+            leaf distinguisher {
+                type uint32;
+                mandatory true;
+                description "Separate advertisements sharing the same color and endpoint.";
+                ze:help "Policy distinguisher";
+            }
+            leaf color {
+                type uint32;
+                mandatory true;
+                description "Select the steering color of traffic that uses this policy.";
+                ze:help "Policy color";
+            }
+            leaf endpoint {
+                type zt:ip-address;
+                mandatory true;
+                description "Name the destination of the segment routing policy.";
+                ze:help "Policy endpoint";
+            }
+            leaf preference {
+                type uint32;
+                description "Set the preference used to select between candidate paths.";
+                ze:help "Candidate path preference";
+            }
+            leaf priority {
+                type uint8;
+                description "Set the priority carried in the candidate path attributes.";
+                ze:help "Policy priority";
+            }
+            leaf binding-label {
+                type uint32 {
+                    range "16..1048575";
+                }
+                description "Bind this policy to the specified nonreserved MPLS label.";
+                ze:help "MPLS binding label";
+            }
+            leaf binding-address {
+                type zt:ipv6-address;
+                description "Carry this IPv6 segment identifier using the binding-sid srv6 form.";
+                ze:help "SRv6 binding SID in the binding SID attribute";
+            }
+            leaf binding-null {
+                type empty;
+                description "Mark this policy as carrying an explicit null binding SID.";
+                ze:help "Null binding SID";
+            }
+            leaf srv6-binding-sid {
+                type zt:ipv6-address;
+                description "Bind this policy to an IPv6 SID in the SRv6 binding attribute.";
+                ze:help "SRv6 binding segment identifier";
+            }
+            leaf policy-name {
+                type string {
+                    pattern '\S+';
+                }
+                description "Give the policy a name for displaying it on the headend.";
+                ze:help "Policy name";
+            }
+            leaf candidate-path-name {
+                type string {
+                    pattern '\S+';
+                }
+                description "Identify this candidate path by a name on the headend.";
+                ze:help "Candidate path name";
+            }
+            list segment-list {
+                key "index";
+                ordered-by user;
+                description "Each list describes one path. The weight controls how traffic is divided among paths.";
+                ze:help "Ordered segment lists";
+                leaf index {
+                    type uint32;
+                    description "Identify a path by its position in the policy.";
+                    ze:help "Path position";
+                }
+                leaf weight {
+                    type uint32;
+                    description "Set the share of traffic that follows this path.";
+                    ze:help "Relative path weight";
+                }
+                list segment {
+                    key "index";
+                    ordered-by user;
+                    description "Forward traffic through the segments in the order written.";
+                    ze:help "Ordered segments";
+                    leaf index {
+                        type uint32;
+                        description "Identify a segment by its position in this path.";
+                        ze:help "Segment position";
+                    }
+                    choice destination {
+                        mandatory true;
+                        description "Each hop uses an MPLS label or an IPv6 segment identifier.";
+                        ze:help "Forwarding identifier for this hop";
+                        leaf mpls {
+                            type uint32 {
+                                range "0..1048575";
+                            }
+                            description "Forward using the MPLS label of this segment.";
+                            ze:help "Type A segment label";
+                        }
+                        leaf srv6 {
+                            type zt:ipv6-address;
+                            description "Forward using the IPv6 segment identifier.";
+                            ze:help "Type B segment address";
+                        }
+                    }
+                    leaf endpoint-behavior {
+                        type uint16;
+                        description "Specify the behavior of an SRv6 endpoint and supply the lengths of the four SID fields.";
+                        ze:help "Endpoint behavior code";
+                    }
+                    leaf block-length {
+                        type uint8;
+                        description "Give the number of bits in the common prefix of the locator.";
+                        ze:help "Locator block length in bits";
+                    }
+                    leaf node-length {
+                        type uint8;
+                        description "Give the number of bits identifying the node within its locator block.";
+                        ze:help "Locator node length in bits";
+                    }
+                    leaf function-length {
+                        type uint8;
+                        description "Give the width of the function field of the SID.";
+                        ze:help "Function length in bits";
+                    }
+                    leaf argument-length {
+                        type uint8;
+                        description "Give the width of the argument field of the SID.";
+                        ze:help "Argument length in bits";
+                    }
+                }
+            }
+        }
+    }
+
+    augment "/bgp:bgp/bgp:update/bgp:nlri/bgp:payload" {
+        case sr-policy {
+            description "The SR Policy family defines the fields of this update.";
+            ze:help "SR Policy route";
+            uses route;
+        }
+    }
+
+    augment "/bgp:bgp/bgp:peer/bgp:update/bgp:nlri/bgp:payload" {
+        case sr-policy {
+            description "The SR Policy family defines the fields of this update.";
+            ze:help "SR Policy route";
+            uses route;
+        }
+    }
+
+    augment "/bgp:bgp/bgp:group/bgp:update/bgp:nlri/bgp:payload" {
+        case sr-policy {
+            description "The SR Policy family defines the fields of this update.";
+            ze:help "SR Policy route";
+            uses route;
+        }
+    }
+
+    augment "/bgp:bgp/bgp:group/bgp:peer/bgp:update/bgp:nlri/bgp:payload" {
+        case sr-policy {
+            description "The SR Policy family defines the fields of this update.";
+            ze:help "SR Policy route";
+            uses route;
+        }
+    }
+}

@@ -48,9 +48,9 @@ func TestInlineListEntryStoresALeafListAsMembers(t *testing.T) {
 // TestInlineListEntryJoinsANonLeafListChild proves the change above is gated on
 // the child's node KIND and reaches nothing else.
 //
-// The NLRI entry `ipv4/unicast add 10.0.0.0/24` is the shape that depends on the
-// joined form: its last child is a plain leaf that absorbs every remaining token
-// as one string. Nothing about it may change.
+// This synthetic schema gives its list a plain leaf and no row codec.
+// Even with the same names as a registered list, the declaration alone
+// decides how its fields are read.
 //
 // VALIDATES: a last child that is not a leaf-list still takes the space-joined
 // text, brackets included.
@@ -77,7 +77,7 @@ func TestInlineListEntryJoinsANonLeafListChild(t *testing.T) {
 	content, ok := entry.Get("content")
 	require.True(t, ok, "the last child must hold the remaining tokens")
 	assert.Equal(t, "add 10.0.0.0/24", content,
-		"a plain leaf keeps the space-joined form the NLRI entry depends on")
+		"a plain leaf keeps the space-joined form")
 }
 
 // TestInlineListEntryRoundTripsThroughTheSerializer proves what an operator

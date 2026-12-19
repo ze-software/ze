@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/flowspec"
@@ -48,7 +49,7 @@ var flexAttrKeywords = map[string]bool{
 
 // convertAnnounceToUpdate converts ExaBGP announce blocks to Ze update blocks.
 // ExaBGP: announce { ipv4 { unicast PREFIX next-hop NH; } }.
-// Ze: update { attribute { next-hop NH; } nlri { ipv4/unicast PREFIX; } }.
+// Ze: update { attribute { next-hop NH; } nlri { ipv4/unicast add PREFIX; } }.
 //
 // It reports an attribute ExaBGP itself refuses (checkExtCommunityAttr).
 func convertAnnounceToUpdate(announce, dst *config.Tree, ledger *consumptionLedger) error {
@@ -91,9 +92,9 @@ func convertAnnounceToUpdate(announce, dst *config.Tree, ledger *consumptionLedg
 				update := config.NewTree()
 				update.SetContainer("attribute", attrBlock)
 
-				nlriEntry := config.NewTree()
-				nlriEntry.Set("content", buildInlineNLRI(prefix, attrTree, ledger))
-				update.AddListEntry("nlri", fam, nlriEntry)
+				if err := addNLRI(update, fam, prefixWords(prefix, attrTree, ledger)); err != nil {
+					return err
+				}
 
 				copyRouteWatchdog(attrTree, update, ledger)
 
@@ -131,7 +132,7 @@ func convertAnnounceToUpdate(announce, dst *config.Tree, ledger *consumptionLedg
 
 // convertStaticToUpdate converts ExaBGP static blocks to Ze update blocks.
 // ExaBGP: static { route PREFIX next-hop NH; }.
-// Ze: update { attribute { next-hop NH; } nlri { ipv4/unicast PREFIX; } }.
+// Ze: update { attribute { next-hop NH; } nlri { ipv4/unicast add PREFIX; } }.
 func convertStaticToUpdate(static, dst *config.Tree, ledger *consumptionLedger) error {
 	// With ze:syntax "inline-list", routes are stored as list entries.
 	routeList := static.GetListOrdered("route")
@@ -198,7 +199,7 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult, ledger *
 					isIPv6 = true
 				}
 				// Add AFI suffix to source/destination.
-				nlriCriteria = append(nlriCriteria, flowCriterionWithValues(criterion, value, isIPv6))
+				nlriCriteria = append(nlriCriteria, flowCriterionWithValues(criterion, value, isIPv6)...)
 			}
 		}
 
@@ -311,14 +312,12 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult, ledger *
 
 		// Build NLRI content: [rd <rd>] add <criteria...>
 		// FlowSpec-VPN parser expects rd before operation keyword.
-		var nlriContent textbuf.Buffer
+		var words []string
 		if rd != "" {
-			nlriContent.Str("rd ").Str(rd).Byte(' ')
+			words = append(words, "rd", rd)
 		}
-		nlriContent.Str("add")
-		for _, c := range nlriCriteria {
-			nlriContent.Byte(' ').Str(c)
-		}
+		words = append(words, "add")
+		words = append(words, nlriCriteria...)
 
 		// Build update block.
 		update := config.NewTree()
@@ -344,9 +343,9 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult, ledger *
 		}
 		update.SetContainer("attribute", attrBlock)
 
-		nlriEntry := config.NewTree()
-		nlriEntry.Set("content", nlriContent.String())
-		update.AddListEntry("nlri", fam, nlriEntry)
+		if err := addNLRI(update, fam, words); err != nil {
+			return err
+		}
 
 		dst.AddListEntry("update", "", update)
 	}
@@ -434,9 +433,9 @@ func convertNamedVPLSToUpdate(vpls, dst *config.Tree, ledger *consumptionLedger)
 		}
 	}
 
-	nlriEntry := config.NewTree()
-	nlriEntry.Set("content", textbuf.Join(nlriParts, " "))
-	update.AddListEntry("nlri", "l2vpn/vpls", nlriEntry)
+	if err := addNLRI(update, "l2vpn/vpls", nlriParts); err != nil {
+		return err
+	}
 
 	dst.AddListEntry("update", "", update)
 	return nil
@@ -467,9 +466,9 @@ func convertRouteToUpdate(prefix string, attrTree, dst *config.Tree, ledger *con
 	_, hasLabel := attrTree.Get("label")
 	fam := detectRouteFamily(isIPv6, hasRD, hasLabel)
 
-	nlriEntry := config.NewTree()
-	nlriEntry.Set("content", buildInlineNLRI(prefix, attrTree, ledger))
-	update.AddListEntry("nlri", fam, nlriEntry)
+	if err := addNLRI(update, fam, prefixWords(prefix, attrTree, ledger)); err != nil {
+		return err
+	}
 
 	copyRouteWatchdog(attrTree, update, ledger)
 
@@ -569,21 +568,50 @@ func bracketMultiWord(v string) string {
 	return tb.Byte('[').Str(v).Byte(']').String()
 }
 
-// buildInlineNLRI builds `add [rd <rd>] [label <label>] <prefix>` for Ze's
-// update > nlri list entry.
-func buildInlineNLRI(prefix string, attrTree *config.Tree, ledger *consumptionLedger) string {
-	var tb textbuf.Buffer
-	tb.Str("add ")
-	if rdVal, hasRD := attrTree.Get("rd"); hasRD {
-		ledger.markValue(attrTree, "rd")
-		tb.Str("rd ").Str(rdVal).Byte(' ')
+// addNLRI gives imported rows the same family fields and validation as native rows.
+func addNLRI(update *config.Tree, family string, words []string) error {
+	// Translate ExaBGP field names at the import boundary. Both inline
+	// VPLS announcements and named or anonymous blocks pass through here.
+	switch family {
+	case "l2vpn/vpls":
+		for i := 0; i < len(words); {
+			switch words[i] {
+			case "add":
+				i++
+				continue
+			case "endpoint":
+				words[i] = "ve-id"
+			case "base":
+				words[i] = "label-base"
+			case "offset":
+				words[i] = "ve-block-offset"
+			case "size":
+				words[i] = "ve-block-size"
+			}
+			i += 2
+		}
+	case "l2vpn/evpn":
+		if len(words) > 1 && words[1] == "mac-advertisement" {
+			words[1] = "mac-ip"
+		}
 	}
-	if labelVal, hasLabel := attrTree.Get("label"); hasLabel {
-		ledger.markValue(attrTree, "label")
-		tb.Str("label ").Str(labelVal).Byte(' ')
+	entry, err := nlriconfig.Parse(family, words)
+	if err != nil {
+		return fmt.Errorf("migrating %s route: %w", family, err)
 	}
-	tb.Str(prefix)
-	return tb.String()
+	update.AddListEntry("nlri", family, entry)
+	return nil
+}
+
+func prefixWords(prefix string, attrTree *config.Tree, ledger *consumptionLedger) []string {
+	words := []string{"add"}
+	for _, qualifier := range []string{"rd", "label"} {
+		if value, ok := attrTree.Get(qualifier); ok {
+			ledger.markValue(attrTree, qualifier)
+			words = append(words, qualifier, value)
+		}
+	}
+	return append(words, prefix)
 }
 
 const routeAttributeWithdraw = "withdraw"
@@ -736,34 +764,17 @@ func parseFlowMatchEntry(key, val string) (string, string) {
 	return key, val
 }
 
-// flowCriterionWithValues formats a FlowSpec criterion for the NLRI line.
-// Adds -ipv4/-ipv6 suffix to source/destination, normalizes operators.
-func flowCriterionWithValues(criterion, value string, isIPv6 bool) string {
-	var tb textbuf.Buffer
-	switch criterion {
-	case "source":
+// flowCriterionWithValues splits the ExaBGP freeform match at its source.
+// Leave each term separate, including the brackets of a multi-term match.
+func flowCriterionWithValues(criterion, value string, isIPv6 bool) []string {
+	if criterion == "source" || criterion == "destination" {
 		if isIPv6 {
-			return tb.Str("source-ipv6 ").Str(value).String()
+			criterion += "-ipv6"
+		} else {
+			criterion += "-ipv4"
 		}
-		return tb.Str("source-ipv4 ").Str(value).String()
-	case "destination":
-		if isIPv6 {
-			return tb.Str("destination-ipv6 ").Str(value).String()
-		}
-		return tb.Str("destination-ipv4 ").Str(value).String()
-	default: // pass through other criteria unchanged
-		if value == "" {
-			return criterion
-		}
-		// Unwrap single-element bracket lists: "[ !=0 ]" → "!=0"
-		if strings.HasPrefix(value, "[ ") && strings.HasSuffix(value, " ]") {
-			inner := strings.Fields(value[2 : len(value)-2])
-			if len(inner) == 1 {
-				return tb.Str(criterion).Byte(' ').Str(inner[0]).String()
-			}
-		}
-		return tb.Reset().Str(criterion).Byte(' ').Str(value).String()
 	}
+	return append([]string{criterion}, strings.Fields(value)...)
 }
 
 // convertFlexToUpdate converts flex container entries to update blocks.
@@ -772,8 +783,7 @@ func flowCriterionWithValues(criterion, value string, isIPv6 bool) string {
 // This function separates them into attribute { } and nlri { } blocks.
 func convertFlexToUpdate(afi, safi string, values []string, dst *config.Tree) error {
 	// Translate ExaBGP SAFI to Ze canonical SAFI for the family name in the
-	// emitted nlri block. The flex value tokens themselves stay as-is; only
-	// the family key needs to match what Ze's family registry registered.
+	// emitted nlri block. The family selects the schema used by addNLRI.
 	var tb textbuf.Buffer
 	fam := tb.Str(afi).Byte('/').Str(canonicalSAFI(safi)).String()
 
@@ -796,36 +806,13 @@ func convertFlexToUpdate(afi, safi string, values []string, dst *config.Tree) er
 		update.SetContainer("attribute", attrBlock)
 
 		// Build nlri block with add operation keyword.
-		// VPLS parser expects rd before operation keyword; others expect add first.
-		nlriEntry := config.NewTree()
-		nlriEntry.Set("content", flexNLRIContent(safi, nlriParts))
-		update.AddListEntry("nlri", fam, nlriEntry)
+		if err := addNLRI(update, fam, append([]string{"add"}, nlriParts...)); err != nil {
+			return err
+		}
 
 		dst.AddListEntry("update", "", update)
 	}
 	return nil
-}
-
-// flexNLRIContent builds NLRI content with the add operation keyword.
-// VPLS parser expects rd before the operation keyword; MVPN/MUP expect add first.
-func flexNLRIContent(safi string, nlriParts []string) string {
-	if safi == safiVPLS {
-		// Extract rd (if present) and place before add.
-		var parts, rest []string
-		for i := 0; i < len(nlriParts); i++ {
-			if nlriParts[i] == "rd" && i+1 < len(nlriParts) {
-				parts = append(parts, "rd", nlriParts[i+1])
-				i++
-			} else {
-				rest = append(rest, nlriParts[i])
-			}
-		}
-		parts = append(parts, "add")
-		parts = append(parts, rest...)
-		return textbuf.Join(parts, " ")
-	}
-	var tb textbuf.Buffer
-	return tb.Str("add ").Join(nlriParts, " ").String()
 }
 
 // splitFlexAttrs separates a flex value string into path attributes and NLRI fields.

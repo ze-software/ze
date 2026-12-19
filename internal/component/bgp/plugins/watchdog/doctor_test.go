@@ -222,12 +222,12 @@ func TestWatchdogRouteRefusedAtVerify(t *testing.T) {
 					"update": {
 						"u1": {
 							"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
-							"nlri": {"ipv4/unicast": {"content": "add 10.0.0.0/24"}},
+							"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}},
 							"watchdog": {"name": "dns"}
 						},
 						"u2": {
 							"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
-							"nlri": {"ipv4/unicast": {"content": "add 10.0.0.0/24"}},
+							"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}},
 							"watchdog": {"name": "dns"}
 						}
 					}
@@ -243,7 +243,7 @@ func TestWatchdogRouteRefusedAtVerify(t *testing.T) {
 					"update": {
 						"u1": {
 							"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
-							"nlri": {"bogus/unicast": {"content": "add 10.0.0.0/24"}},
+							"nlri": {"bogus/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}},
 							"watchdog": {"name": "dns"}
 						}
 					}
@@ -290,15 +290,15 @@ func TestWatchdogRouteRefusedAtVerify(t *testing.T) {
 				"connection": map[string]any{"remote": map[string]any{"ip": testWatchdogPeer}},
 				"update": map[string]any{
 					"u1": map[string]any{
-						"nlri":     map[string]any{"ipv4/unicast": map[string]any{"content": "add 10.0.0.0/24"}},
+						"nlri":     map[string]any{"ipv4/unicast": map[string]any{"operation": "add", "ipv4-prefix": []string{"10.0.0.0/24"}}},
 						"watchdog": map[string]any{"name": testWatchdogPool},
 					},
 					"u2": map[string]any{
-						"nlri":     map[string]any{"ipv4/unicast": map[string]any{"content": "add 10.0.0.0/24"}},
+						"nlri":     map[string]any{"ipv4/unicast": map[string]any{"operation": "add", "ipv4-prefix": []string{"10.0.0.0/24"}}},
 						"watchdog": map[string]any{"name": testWatchdogPool},
 					},
 					"u3": map[string]any{
-						"nlri":     map[string]any{"bogus/unicast": map[string]any{"content": "add 10.0.2.0/24"}},
+						"nlri":     map[string]any{"bogus/unicast": map[string]any{"operation": "add", "ipv4-prefix": []string{"10.0.2.0/24"}}},
 						"watchdog": map[string]any{"name": testWatchdogPool},
 					},
 				},

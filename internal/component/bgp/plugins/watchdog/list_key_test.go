@@ -99,6 +99,43 @@ func TestRepeatedFamilyReachesWatchdogUnderWrittenKey(t *testing.T) {
 	assert.Empty(t, checkWatchdogRoutesConfig(registry.DoctorCheckContext{Tree: tree}))
 }
 
+// VALIDATES: Only add supplies pool entries, even when a withdrawal names
+// the same prefix as another row. The doctor check sees the same routes.
+// PREVENTS: A withdrawal reporting a duplicate or becoming an announcement.
+func TestWatchdogNLRIOperations(t *testing.T) {
+	tree, err := config.ParseTreeWithYANG(repeatedFamilyConf, nil)
+	require.NoError(t, err)
+	update := tree.GetContainer("bgp").GetList("peer")["peer1"].GetListOrdered("update")[0].Value
+	rows := update.GetListOrdered("nlri")
+	require.Len(t, rows, 2)
+	rows[0].Value.SetLeafListMembers("ipv4-prefix", []string{"10.0.0.0/24", "10.0.1.0/24"})
+	rows[1].Value.Set("operation", "del")
+	marker := config.NewTree()
+	marker.Set("operation", "eor")
+	update.AddListEntry("nlri", "ipv4/unicast", marker)
+
+	for name, sections := range watchdogSectionsOf(t, tree) {
+		pools, present, err := parseWatchdogSections(sections)
+		require.NoError(t, err, name)
+		require.True(t, present, name)
+		require.NotNil(t, pools["10.0.0.1"], name)
+		pool := pools["10.0.0.1"].getPool("dns")
+		require.NotNil(t, pool, name)
+		require.Len(t, pool.Routes(), 2, name)
+	}
+	assert.Empty(t, checkWatchdogRoutesConfig(registry.DoctorCheckContext{Tree: tree}))
+
+	// Invalid withdrawals must be checked before the pool skips them.
+	rows[1].Value.SetLeafListMembers("ipv4-prefix", []string{"2001:db8::/32"})
+	for name, sections := range watchdogSectionsOf(t, tree) {
+		_, _, err := parseWatchdogSections(sections)
+		require.ErrorContains(t, err, "ipv4/unicast", name)
+	}
+	findings := checkWatchdogRoutesConfig(registry.DoctorCheckContext{Tree: tree})
+	require.Len(t, findings, 1)
+	assert.Equal(t, codeDoctorBGPWatchdogRouteDropped, findings[0].Code)
+}
+
 // TestLiteralHashKeyIsTheFamilyAsWritten delivers an nlri entry whose key the
 // tree holds as written, `ipv4/unicast#1`, with no record beside it.
 //
@@ -117,7 +154,8 @@ func TestLiteralHashKeyIsTheFamilyAsWritten(t *testing.T) {
 	update := updates[0].Value
 	update.RemoveList("nlri")
 	entry := config.NewTree()
-	entry.Set("content", "add 10.0.2.0/24")
+	entry.Set("operation", "add")
+	entry.SetLeafListMembers("ipv4-prefix", []string{"10.0.2.0/24"})
 	update.AddListEntry("nlri", "ipv4/unicast#1", entry)
 	require.Equal(t, "ipv4/unicast#1", update.ListEntryKey("nlri", "ipv4/unicast#1"))
 
@@ -146,7 +184,7 @@ func TestMalformedListKeyRecordIsRefused(t *testing.T) {
 		"connection":{"remote":{"ip":"10.0.0.1"}},
 		"update":{"default":{
 			"attribute":{"origin":"igp","next-hop":"10.0.0.1"},
-			"nlri":{"ipv4/unicast#1":{"!list-key":"ipv4/unicast","content":"add 10.0.0.0/24"}},
+			"nlri":{"ipv4/unicast#1":{"!list-key":"ipv4/unicast","operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}},
 			"watchdog":{"name":"dns"}}}}}}}`
 
 	_, err := parseConfig(jsonData)
@@ -159,7 +197,8 @@ func TestMalformedListKeyRecordIsRefused(t *testing.T) {
 		"update": map[string]any{"default": map[string]any{
 			"nlri": map[string]any{"ipv4/unicast#1": map[string]any{
 				configvalue.ListKeyField: "ipv4/unicast",
-				"content":                "add 10.0.0.0/24",
+				"operation":              "add",
+				"ipv4-prefix":            []string{"10.0.0.0/24"},
 			}},
 			"watchdog": map[string]any{"name": "dns"},
 		}},

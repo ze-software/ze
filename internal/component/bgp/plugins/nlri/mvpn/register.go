@@ -1,3 +1,5 @@
+// Design: docs/architecture/plugin/plugin-system.md -- MVPN family registration.
+
 package mvpn
 
 import (
@@ -6,6 +8,9 @@ import (
 	"io"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/internal/row"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/mvpn/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -55,6 +60,8 @@ func init() {
 			SetLogger(slogutil.Logger(loggerName))
 		},
 	}
+	fields := row.Fields{Node: row.Payload(yang.ZeMvpnConf), Leading: "route-type"}
+	nlriconfig.Register(reg.Families, fields.Node.Name, fields.Parse, fields.Format)
 	reg.CLIHandler = func(args []string) int {
 		var family *string
 		cfg := cli.BaseConfig(&reg)

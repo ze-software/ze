@@ -24,6 +24,16 @@ Owns the removable BGP multiprotocol NLRI address-family codec plugins (`evpn`, 
 | `standards/rfc/short/rfc7606.md` | Revised Error Handling for BGP UPDATE Messages (Section 5.4 typed NLRI discard) |
 | `standards/rfc/short/rfc7911.md` | ADD-PATH four-octet Path Identifier framing requirements |
 
+## Configured routes
+
+A family with its own update grammar adds a case to the `nlri` payload
+choice at each scope in `ze-bgp-conf.yang`. Its `register.go` calls
+`nlriconfig.Register` for the same families as its route encoder. For example,
+the FlowSpec plugin stores `port [ 80 443 ]` as two members of the `port`
+leaf-list. The encoder receives the compact arguments when Ze builds a route.
+See `internal/row/fields.go` for named fields and `srpolicy/payload.go` for
+ordered lists of paths and segments.
+
 ## Packages here
 
 - `evpn` — `bgp-nlri-evpn` plugin (`l2vpn/evpn`, RFC 7432, RFC 9136), EVPN route types 1-5, overlay index, and RFC 7606 recognition.

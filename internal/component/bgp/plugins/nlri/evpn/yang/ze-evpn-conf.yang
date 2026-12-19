@@ -1,0 +1,147 @@
+module ze-evpn-conf {
+    namespace "urn:ze:evpn:conf";
+    prefix evpnconf;
+
+    import ze-bgp-conf { prefix bgp; }
+    import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
+
+    description "EVPN route fields for configured BGP updates.";
+
+    revision 2026-12-19 {
+        description "Store each EVPN field separately and preserve compact route input.";
+    }
+
+    grouping route {
+        container evpn {
+            presence "Include this EVPN route.";
+            description "Advertise an Ethernet VPN route. Its route type determines which addressing and forwarding fields apply.";
+            ze:help "EVPN route fields";
+
+            leaf route-type {
+                type enumeration {
+                    enum ethernet-ad { ze:help "Advertise Ethernet auto-discovery"; }
+                    enum mac-ip { ze:help "Advertise a MAC address and optional IP address"; }
+                    enum multicast { ze:help "Advertise inclusive multicast membership"; }
+                    enum ethernet-segment { ze:help "Advertise an Ethernet segment"; }
+                    enum ip-prefix { ze:help "Advertise an IP prefix"; }
+                }
+                mandatory true;
+                description "Select the advertisement carried by this route. The route type comes before the named fields.";
+                ze:help "EVPN route type";
+            }
+            leaf rd {
+                type zt:route-distinguisher;
+                description "Distinguish routes with otherwise identical addresses in different Ethernet VPNs.";
+                ze:help "Route distinguisher";
+            }
+            leaf esi {
+                type string {
+                    pattern '\S+';
+                }
+                description "Identify the attachment shared by provider edges for a multihomed site.";
+                ze:help "Ethernet segment identifier";
+            }
+            leaf ethernet-tag {
+                type uint32;
+                description "Select the broadcast domain within the Ethernet VPN.";
+                ze:help "Ethernet tag identifier";
+            }
+            leaf mac {
+                type string {
+                    pattern '\S+';
+                }
+                description "Name the host address for a MAC/IP advertisement, for example 02:00:00:00:00:01.";
+                ze:help "Advertised MAC address";
+            }
+            leaf ip {
+                type zt:ip-address;
+                description "Supply the IP address associated with the host, or the originating router address for a multicast route.";
+                ze:help "Advertised IP address";
+            }
+            leaf prefix {
+                type zt:ip-prefix;
+                description "Give the network in CIDR notation for an IP prefix route.";
+                ze:help "Advertised IP prefix";
+            }
+            leaf gateway {
+                type zt:ip-address;
+                description "Supply the gateway address for a prefix route resolved through a gateway.";
+                ze:help "Gateway address";
+            }
+            leaf label {
+                type uint32;
+                description "Specify the label or virtual network identifier for this advertisement.";
+                ze:help "First forwarding label";
+            }
+            leaf label2 {
+                type uint32;
+                description "Supply the second label when a MAC/IP advertisement carries one.";
+                ze:help "Second forwarding label";
+            }
+            leaf-list extended-community {
+                type string {
+                    pattern '\S+';
+                }
+                ordered-by user;
+                ze:ordered;
+                description "Attach a route-specific extended community. Repeat the field for additional communities.";
+                ze:help "Extended community";
+            }
+            leaf redundancy-mode {
+                type enumeration {
+                    enum single-active { ze:help "One provider edge forwards traffic"; }
+                    enum all-active { ze:help "All provider edges may forward traffic"; }
+                }
+                description "Select the forwarding mode used on this Ethernet segment.";
+                ze:help "Multihoming mode";
+            }
+            leaf overlay-index {
+                type enumeration {
+                    enum none { ze:help "Use the BGP next hop"; }
+                    enum esi { ze:help "Resolve the Ethernet segment identifier"; }
+                    enum gateway-ip { ze:help "Resolve the gateway address"; }
+                }
+                description "Select how a receiving edge resolves the IP prefix route.";
+                ze:help "Prefix route overlay index";
+            }
+            leaf next-hop {
+                type zt:ip-address;
+                description "Supply a next hop for this route when the update has none.";
+                ze:help "Route next hop";
+            }
+        }
+    }
+
+    augment "/bgp:bgp/bgp:update/bgp:nlri/bgp:payload" {
+        case evpn {
+            description "The EVPN family defines the fields of this update.";
+            ze:help "EVPN route";
+            uses route;
+        }
+    }
+
+    augment "/bgp:bgp/bgp:peer/bgp:update/bgp:nlri/bgp:payload" {
+        case evpn {
+            description "The EVPN family defines the fields of this update.";
+            ze:help "EVPN route";
+            uses route;
+        }
+    }
+
+    augment "/bgp:bgp/bgp:group/bgp:update/bgp:nlri/bgp:payload" {
+        case evpn {
+            description "The EVPN family defines the fields of this update.";
+            ze:help "EVPN route";
+            uses route;
+        }
+    }
+
+    augment "/bgp:bgp/bgp:group/bgp:peer/bgp:update/bgp:nlri/bgp:payload" {
+        case evpn {
+            description "The EVPN family defines the fields of this update.";
+            ze:help "EVPN route";
+            uses route;
+        }
+    }
+}

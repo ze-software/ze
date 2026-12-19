@@ -25,9 +25,13 @@ func poolSection(med string, prefixes ...string) []sdk.ConfigSection {
 		if i == 0 && med != "" {
 			attrs += `,"med":"` + med + `"`
 		}
-		b.WriteString(`"u` + prefix + `":{"attribute":{` + attrs + `},` +
-			`"nlri":{"ipv4/unicast":{"content":"add ` + prefix + `"}},` +
-			`"watchdog":{"name":"dnsr","withdraw":"true"}}`)
+		b.WriteString(`"u`)
+		b.WriteString(prefix)
+		b.WriteString(`":{"attribute":{`)
+		b.WriteString(attrs)
+		b.WriteString(`},"nlri":{"ipv4/unicast":{"operation":"add","ipv4-prefix":["`)
+		b.WriteString(prefix)
+		b.WriteString(`"]}},"watchdog":{"name":"dnsr","withdraw":"true"}}`)
 	}
 	b.WriteString(`}}}}}`)
 	return []sdk.ConfigSection{{Root: configRootBGP, Data: b.String()}}

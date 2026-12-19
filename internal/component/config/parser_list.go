@@ -184,16 +184,18 @@ func (p *Parser) parseListInlineBlock(tree *Tree, name string, node *ListNode) e
 // parseListInlineEntry parses a single inline list entry after the key is consumed.
 // Assigns values positionally to children in YANG definition order until ;.
 // The last child absorbs all remaining tokens, supporting variable-length content
-// like NLRI entries: "ipv4/unicast add 10.0.0.0/24;" → content="add 10.0.0.0/24".
+// like a description. A registered row codec owns the entire tail instead.
 //
 // How those tokens are STORED depends on the KIND of the last child, and the two
 // cases are decided by the schema rather than by whether brackets were written:
 //   - A leaf-list (BracketLeafListNode, ValueOrArrayNode) takes them as MEMBERS,
 //     through the same store the block form uses, so `nth 2 [ 3491 ];` and
 //     `nth 2 { asn [ 3491 ]; }` produce one tree.
-//   - Every other kind takes the space-joined text, brackets included, which is
-//     the NLRI form above.
+//   - Every other kind takes the space-joined text, brackets included.
 func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, key string, keyLine int) error {
+	if node.RowCodec != "" {
+		return p.parseCodecRow(tree, name, node, key, keyLine)
+	}
 	entry := NewTree()
 	children := node.Children()
 
@@ -407,9 +409,8 @@ func (p *Parser) addParsedListEntry(tree *Tree, name string, node *ListNode, key
 
 // allowsDuplicateParsedListEntries reports whether list node keeps a second
 // active entry written under key: a list the schema declares a sequence
-// (ze:ordered), the anonymous entries of a keyless list with a display key,
-// and a list whose only child is its content leaf. The set parser asks the
-// same question of a repeat its text declares (list_repeat.go).
+// (ze:ordered) or the anonymous entries of a keyless list with a display key.
+// The set parser asks the same question of a repeat it reads (list_repeat.go).
 func allowsDuplicateParsedListEntries(node *ListNode, key string) bool {
 	if node == nil {
 		return false
@@ -417,15 +418,7 @@ func allowsDuplicateParsedListEntries(node *ListNode, key string) bool {
 	if node.Ordered {
 		return true
 	}
-	if key == KeyDefault && node.KeyName == "" && node.DisplayKey != "" {
-		return true
-	}
-	children := node.Children()
-	if node.KeyName == "" || len(children) != 1 || children[0] != "content" {
-		return false
-	}
-	_, ok := node.Get("content").(*LeafNode)
-	return ok
+	return key == KeyDefault && node.KeyName == "" && node.DisplayKey != ""
 }
 
 // listKeyRefusal answers the refusal of key, the entry key of list name read

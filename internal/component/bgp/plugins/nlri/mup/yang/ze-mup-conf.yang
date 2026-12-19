@@ -1,0 +1,113 @@
+module ze-mup-conf {
+    namespace "urn:ze:mup:conf";
+    prefix mupconf;
+
+    import ze-bgp-conf { prefix bgp; }
+    import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
+
+    description "MUP route fields for configured BGP updates.";
+
+    revision 2026-12-19 {
+        description "Store each MUP field separately and preserve compact route input.";
+    }
+
+    grouping route {
+        container mup {
+            presence "Include this MUP route.";
+            description "Advertise a mobile user plane discovery or session route. The type selects a prefix or a host address.";
+            ze:help "MUP route fields";
+
+            leaf route-type {
+                type enumeration {
+                    enum mup-isd { ze:help "Interwork segment discovery"; }
+                    enum mup-dsd { ze:help "Direct segment discovery"; }
+                    enum mup-t1st { ze:help "Type 1 session transformed route"; }
+                    enum mup-t2st { ze:help "Type 2 session transformed route"; }
+                }
+                mandatory true;
+                description "Select the discovery or session format of this advertisement.";
+                ze:help "Mobile user plane route type";
+            }
+            choice destination {
+                mandatory true;
+                description "Interwork and type 1 routes identify a prefix. Direct and type 2 routes identify an address.";
+                ze:help "Destination for this route";
+                leaf prefix {
+                    type zt:ip-prefix;
+                    description "Give the network immediately after mup-isd or mup-t1st.";
+                    ze:help "Interwork or type 1 prefix";
+                }
+                leaf address {
+                    type zt:ip-address;
+                    description "Give the host address immediately after mup-dsd or mup-t2st.";
+                    ze:help "Direct or type 2 address";
+                }
+            }
+            leaf rd {
+                type zt:route-distinguisher;
+                description "Distinguish routes carrying the same address in different mobile networks.";
+                ze:help "Route distinguisher";
+            }
+            leaf teid {
+                type uint32;
+                description "Supply the tunnel identifier. A type 1 session requires a nonzero value.";
+                ze:help "Tunnel endpoint identifier";
+            }
+            leaf teid-length {
+                type uint8 {
+                    range "0..32";
+                }
+                description "Set the optional bit length written after the slash of the tunnel identifier.";
+                ze:help "Tunnel identifier length in bits";
+            }
+            leaf qfi {
+                type uint8;
+                description "Identify the quality of service flow for this session.";
+                ze:help "QoS flow identifier";
+            }
+            leaf endpoint {
+                type zt:ip-address;
+                description "Set the destination address of the user plane tunnel.";
+                ze:help "Tunnel endpoint address";
+            }
+            leaf source {
+                type zt:ip-address;
+                description "Set the optional source address of the user plane tunnel.";
+                ze:help "Source address";
+            }
+        }
+    }
+
+    augment "/bgp:bgp/bgp:update/bgp:nlri/bgp:payload" {
+        case mup {
+            description "The MUP family defines the fields of this update.";
+            ze:help "MUP route";
+            uses route;
+        }
+    }
+
+    augment "/bgp:bgp/bgp:peer/bgp:update/bgp:nlri/bgp:payload" {
+        case mup {
+            description "The MUP family defines the fields of this update.";
+            ze:help "MUP route";
+            uses route;
+        }
+    }
+
+    augment "/bgp:bgp/bgp:group/bgp:update/bgp:nlri/bgp:payload" {
+        case mup {
+            description "The MUP family defines the fields of this update.";
+            ze:help "MUP route";
+            uses route;
+        }
+    }
+
+    augment "/bgp:bgp/bgp:group/bgp:peer/bgp:update/bgp:nlri/bgp:payload" {
+        case mup {
+            description "The MUP family defines the fields of this update.";
+            ze:help "MUP route";
+            uses route;
+        }
+    }
+}

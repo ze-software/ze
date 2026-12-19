@@ -23,7 +23,6 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -42,10 +41,7 @@ const bgpSection = "bgp"
 // as112CoveringPrefixes are the four fixed AS112 covering prefixes (RFC 7534
 // Section 3.4 Direct Delegation, RFC 7535 Section 3.1 DNAME Redirection) --
 // not operator-configurable. Parsed once into netip.Prefix so a non-canonical
-// but equivalent nlri token (leading zeros, uppercase hex, expanded IPv6)
-// still compares equal instead of missing an exact-literal-string match --
-// the production watchdog pool builder normalizes each token the same way
-// (internal/component/bgp/plugins/watchdog/config.go's normalizePrefix).
+// but equivalent IPv6 prefix (uppercase or expanded) still compares equal.
 //
 // This list MUST mirror as112events.CoveringPrefixesV4/V6 (the producer's and
 // fakeas112's shared source). It is deliberately NOT imported from there: this
@@ -159,31 +155,23 @@ func (p configPlace) command(verb string, rest ...string) string {
 	return tb.String()
 }
 
-// updateCarriesAS112CoveringPrefix mirrors the production watchdog pool
-// builder's own content grammar (internal/component/bgp/plugins/watchdog/config.go):
-// "content" is "<op> <prefix> [<prefix> ...]" (plus optional inline rd/label
-// modifier pairs, which simply fail netip.ParsePrefix and are skipped here).
-// Only "add" entries are ever announced -- "del"/other ops never reach the
-// wire, so a covering prefix appearing only in a non-"add" entry must not be
-// treated as announced (that previously caused a false-positive missing-withdraw
-// warning on a block that only ever withdraws the prefix).
+// updateCarriesAS112CoveringPrefix considers only announced prefixes.
+// A withdrawal or end-of-RIB marker never puts a route in a watchdog pool.
 func updateCarriesAS112CoveringPrefix(update *config.Tree) bool {
 	for _, n := range update.GetListOrdered("nlri") {
-		content, ok := n.Value.Get("content")
-		if !ok || content == "" {
+		if operation, _ := n.Value.Get("operation"); operation != "add" {
 			continue
 		}
-		fields := strings.Fields(content)
-		if len(fields) < 2 || fields[0] != "add" {
-			continue
-		}
-		for _, tok := range fields[1:] {
-			p, err := netip.ParsePrefix(tok)
-			if err != nil {
-				continue
-			}
-			if slices.Contains(as112CoveringPrefixes, normalizeIPv4In6(p)) {
-				return true
+		for _, leaf := range []string{"ipv4-prefix", "ipv6-prefix"} {
+			for _, member := range n.Value.GetMultiValues(leaf) {
+				p, err := netip.ParsePrefix(member)
+				if err != nil {
+					// A bare host cannot cover an AS112 service prefix.
+					continue
+				}
+				if slices.Contains(as112CoveringPrefixes, normalizeIPv4In6(p)) {
+					return true
+				}
 			}
 		}
 	}

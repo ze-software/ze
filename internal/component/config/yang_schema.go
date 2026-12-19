@@ -468,6 +468,15 @@ func (b *schemaBuilder) yangToNodeOfAnyOS(cursor yang.Cursor, path string) Node 
 	entry := cursor.Node()
 	// Check for ze:syntax extension in YANG entry
 	syntax := getSyntaxExtension(entry)
+	// A syntax override bypasses yangToList, so it cannot carry a row codec.
+	if entry.HasExtension(model.QualifiedName{Module: "ze-extensions", Local: "row-codec"}) {
+		if entry.Kind != model.NodeList {
+			b.recordSchemaBuildError(entry, fmt.Errorf("at %s: ze:row-codec requires a list", path))
+		}
+		if syntax != "" {
+			b.recordSchemaBuildError(entry, fmt.Errorf("at %s: ze:row-codec cannot be combined with ze:syntax", path))
+		}
+	}
 
 	// ze:decorate names a display-time decorator, and Decorate is a field on
 	// LeafNode ALONE. Every leaf-list syntax below builds MultiLeafNode,
@@ -1129,8 +1138,21 @@ func (b *schemaBuilder) yangToList(cursor yang.Cursor, path string) *ListNode {
 		}
 	}
 
-	// Extract ze:required and ze:suggest extensions from Entry.Exts.
+	// The schema can be inspected without linking the compact row parser.
+	// Registration is checked when an operator supplies an inline row.
 	for _, ext := range entry.Extensions {
+		if ext.Name == (model.QualifiedName{Module: "ze-extensions", Local: "row-codec"}) {
+			if ext.Argument == "" {
+				b.recordSchemaBuildError(entry, fmt.Errorf("at %s: ze:row-codec requires a codec name", path))
+			}
+			if len(strings.Fields(key)) != 1 {
+				b.recordSchemaBuildError(entry, fmt.Errorf("at %s: ze:row-codec requires a single key leaf", path))
+			}
+			if l.RowCodec != "" {
+				b.recordSchemaBuildError(entry, fmt.Errorf("at %s: multiple ze:row-codec declarations", path))
+			}
+			l.RowCodec = ext.Argument
+		}
 		if ext.Name.Local == "required" {
 			if ext.Argument == "" {
 				b.recordSchemaBuildError(entry, fmt.Errorf("at %s: bare ze:required; is invalid (use mandatory true for leaf-level required, or ze:required \"path\" for list-level)", path))

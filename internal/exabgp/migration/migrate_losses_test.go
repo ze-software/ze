@@ -28,7 +28,7 @@ func migratedRoutes(t *testing.T, result *MigrateResult, addr string) []string {
 	var routes []string
 	for _, update := range peer.GetListOrdered("update") {
 		for _, nlri := range update.Value.GetListOrdered("nlri") {
-			content, _ := nlri.Value.Get("content")
+			content := migratedRow(t, update.Value.ListEntryKey("nlri", nlri.Key), nlri.Value)
 			routes = append(routes, update.Value.ListEntryKey("nlri", nlri.Key)+" "+content)
 		}
 	}
@@ -76,7 +76,7 @@ func TestMigrateNamelessVPLSBlocks(t *testing.T) {
 		named := migrateResult(t, vplsNeighbor(vplsBlock("site5 ", "5")))
 
 		requireRoutesContain(t, migratedRoutes(t, nameless, "10.0.0.1"),
-			[]string{"l2vpn/vpls add endpoint 5 base 10702 offset 1 size 8"})
+			[]string{"l2vpn/vpls add ve-id 5 label-base 10702 ve-block-offset 1 ve-block-size 8"})
 		assert.Equal(t, SerializeTree(named.Tree), SerializeTree(nameless.Tree),
 			"a nameless block migrates as the named block with the same body")
 	})
@@ -85,7 +85,7 @@ func TestMigrateNamelessVPLSBlocks(t *testing.T) {
 		result := migrateResult(t, vplsNeighbor(vplsBlock("", "5")+vplsBlock("", "6")))
 
 		requireRoutesContain(t, migratedRoutes(t, result, "10.0.0.1"),
-			[]string{"add endpoint 5 base", "add endpoint 6 base"})
+			[]string{"add ve-id 5 label-base", "add ve-id 6 label-base"})
 	})
 
 	t.Run("two l2vpn blocks are two routes", func(t *testing.T) {
@@ -95,7 +95,7 @@ func TestMigrateNamelessVPLSBlocks(t *testing.T) {
 		result := migrateResult(t, input)
 
 		requireRoutesContain(t, migratedRoutes(t, result, "10.0.0.1"),
-			[]string{"add endpoint 5 base", "add endpoint 6 base"})
+			[]string{"add ve-id 5 label-base", "add ve-id 6 label-base"})
 	})
 }
 
@@ -280,7 +280,7 @@ func TestMigrateInheritKeepsNeighborL2VPNAndFlow(t *testing.T) {
 	result := migrateResult(t, inheritingConfig(template, neighbor))
 
 	routes := strings.Join(migratedRoutes(t, result, "10.0.0.1"), "\n")
-	for _, want := range []string{"198.51.100.1/32", "198.51.100.2/32", "add endpoint 1 base", "add endpoint 2 base"} {
+	for _, want := range []string{"198.51.100.1/32", "198.51.100.2/32", "add ve-id 1 label-base", "add ve-id 2 label-base"} {
 		assert.Contains(t, routes, want, "the migrated peer lacks a route")
 	}
 	assert.Len(t, migratedRoutes(t, result, "10.0.0.1"), 4, "routes:\n%s", routes)

@@ -858,9 +858,9 @@ never collide with a field the entry holds.
 
 ```json
 {"@nlri":["ipv4/unicast","ipv4/unicast#1"],
- "nlri":{"ipv4/unicast":{"content":"add 10.0.0.0/24"},
+ "nlri":{"ipv4/unicast":{"operation":"add","ipv4-prefix":"10.0.0.0/24"},
          "ipv4/unicast#1":{"!list-key":["ipv4/unicast"],
-                           "content":"add 10.0.1.0/24"}}}
+                           "operation":"add","ipv4-prefix":"10.0.1.0/24"}}}
 ```
 
 The object keys, and the names an `@<list>` order holds, are storage keys:

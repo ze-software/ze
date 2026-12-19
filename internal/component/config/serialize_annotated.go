@@ -421,8 +421,10 @@ func (f Form) serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 	keys := ListEntryKeys(entries, tree.listOrder[name])
 	// In FormFile, a grouped positional list prints its multi-entry block
 	// (`name {\n\tkey val\n}`) matching FormFile.Serialize. FormScreen keeps
-	// its one-row shortcut for a single entry and per-entry statements for 2+.
-	if !f.folds() && keyword == "" && listUsesMultiBlockForTree(tree, name, entries, node) {
+	// its one-row shortcut for a single entry. Multiple codec rows keep the
+	// group so every entry can use the same compact syntax as the plain view.
+	group := !f.folds() || (node.RowCodec != "" && len(entries) > 1)
+	if group && keyword == "" && listUsesMultiBlockForTree(tree, name, entries, node) {
 		listMeta := metaContainerChild(meta, name)
 		innerPrefix := strings.Repeat("\t", indent+1)
 		writeAnnotatedOpenBraceGutter(b, listMeta, columns)

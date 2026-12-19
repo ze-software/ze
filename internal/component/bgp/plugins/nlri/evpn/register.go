@@ -1,3 +1,5 @@
+// Design: docs/architecture/plugin/plugin-system.md -- EVPN family registration.
+
 package evpn
 
 import (
@@ -5,6 +7,7 @@ import (
 	"flag"
 	"io"
 
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlritype"
@@ -39,6 +42,7 @@ func init() {
 		InProcessRouteEncoder:      EncodeRoute,
 		InProcessConfigRouteParser: parseConfigRoute,
 	}
+	nlriconfig.Register(reg.Families, routeFields.Node.Name, parsePayload, routeFields.Format)
 	reg.CLIHandler = func(args []string) int {
 		var family *string
 		cfg := cli.BaseConfig(&reg)

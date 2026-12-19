@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/doctorcode"
+	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -388,8 +389,9 @@ func watchdogUpdateMapRouteFindings(updateMap map[string]any, peerAddr string, s
 		if wdName == "" {
 			continue
 		}
-		nlriMap, ok := getMap(updateTree, "nlri")
-		if !ok {
+		rows, err := configorder.Entries(updateTree, "nlri", "name")
+		if err != nil {
+			findings = append(findings, watchdogNLRIRefusal(peerAddr, wdName, err))
 			continue
 		}
 		seen := seenByPool[wdName]
@@ -397,25 +399,14 @@ func watchdogUpdateMapRouteFindings(updateMap map[string]any, peerAddr string, s
 			seen = make(map[string]struct{})
 			seenByPool[wdName] = seen
 		}
-		for _, storageKey := range slices.Sorted(maps.Keys(nlriMap)) {
-			nlriData := nlriMap[storageKey]
-			famStr, err := nlriFamilyName(storageKey, nlriData)
+		for _, row := range rows {
+			famStr, err := nlriFamilyName(row)
 			if err != nil {
-				var tb textbuf.Buffer
-				tb.Str("bgp-watchdog: peer ").Str(peerAddr).
-					Str(" watchdog ").Str(wdName).
-					Str(" has an NLRI entry whose family could not be read (").Err(err).
-					Str("), so the route cannot be tracked or advertised.")
-				findings = append(findings, rpc.DoctorCheckDiagnostic{
-					Code:     codeDoctorBGPWatchdogRouteDropped,
-					Severity: string(diagnostic.SeverityError),
-					Message:  tb.String(),
-					Fix:      fixConfigValidate,
-				})
+				findings = append(findings, watchdogNLRIRefusal(peerAddr, wdName, err))
 				continue
 			}
 			if _, ok := family.LookupFamily(famStr); !ok {
-				routeDesc := formatUnknownFamilyRouteDesc(famStr, nlriData)
+				routeDesc := formatUnknownFamilyRouteDesc(famStr, row.Map)
 				var tb textbuf.Buffer
 				tb.Str("bgp-watchdog: peer ").Str(peerAddr).
 					Str(" watchdog ").Str(wdName).
@@ -430,13 +421,17 @@ func watchdogUpdateMapRouteFindings(updateMap map[string]any, peerAddr string, s
 				})
 				continue
 			}
-			prefixes, rd, _, ok := extractNLRIAddPrefixes(nlriData)
-			if !ok {
+			nlri, err := readWatchdogNLRI(famStr, row.Map)
+			if err != nil {
+				findings = append(findings, watchdogNLRIRefusal(peerAddr, wdName, err))
 				continue
 			}
-			for _, prefix := range prefixes {
-				normPrefix := normalizePrefix(prefix)
-				key := watchdogRouteKey(normPrefix, rd, 0)
+			if nlri.Operation != "add" {
+				continue
+			}
+			for _, prefix := range nlri.Prefixes {
+				normPrefix := prefix.String()
+				key := watchdogRouteKey(normPrefix, nlri.RD, 0)
 				if _, dup := seen[key]; dup {
 					var tb textbuf.Buffer
 					tb.Str("bgp-watchdog: peer ").Str(peerAddr).
@@ -457,6 +452,19 @@ func watchdogUpdateMapRouteFindings(updateMap map[string]any, peerAddr string, s
 		}
 	}
 	return findings
+}
+
+func watchdogNLRIRefusal(peer, pool string, err error) rpc.DoctorCheckDiagnostic {
+	var tb textbuf.Buffer
+	tb.Str("bgp-watchdog: peer ").Str(peer).Str(" watchdog ").Str(pool).
+		Str(" has invalid NLRI (").Err(err).
+		Str("), so the route cannot be tracked or advertised.")
+	return rpc.DoctorCheckDiagnostic{
+		Code:     codeDoctorBGPWatchdogRouteDropped,
+		Severity: string(diagnostic.SeverityError),
+		Message:  tb.String(),
+		Fix:      fixConfigValidate,
+	}
 }
 
 func fitReportText(s string, maxBytes int) string {

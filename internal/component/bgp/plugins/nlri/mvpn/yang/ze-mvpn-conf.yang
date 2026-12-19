@@ -1,0 +1,90 @@
+module ze-mvpn-conf {
+    namespace "urn:ze:mvpn:conf";
+    prefix mvpnconf;
+
+    import ze-bgp-conf { prefix bgp; }
+    import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
+
+    description "MVPN route fields for configured BGP updates.";
+
+    revision 2026-12-19 {
+        description "Store each MVPN field separately and preserve compact route input.";
+    }
+
+    grouping route {
+        container mvpn {
+            presence "Include this MVPN route.";
+            description "Advertise a multicast VPN source or join, identifying the multicast group and the VPN that carries it.";
+            ze:help "MVPN route fields";
+
+            leaf route-type {
+                type enumeration {
+                    enum source-ad { ze:help "Advertise an active source"; }
+                    enum shared-join { ze:help "Join a shared tree"; }
+                    enum source-join { ze:help "Join a source tree"; }
+                }
+                mandatory true;
+                description "Select an active source advertisement or a join for the shared or source tree.";
+                ze:help "Multicast VPN route type";
+            }
+            leaf source {
+                type zt:ip-address;
+                description "Identify the sender of packets addressed to the multicast group.";
+                ze:help "Multicast source";
+            }
+            leaf rp {
+                type zt:ip-address;
+                description "Name the root of the shared multicast tree.";
+                ze:help "Rendezvous point";
+            }
+            leaf group {
+                type zt:ip-address;
+                description "Select the group address for the multicast VPN route.";
+                ze:help "Multicast group";
+            }
+            leaf rd {
+                type zt:route-distinguisher;
+                description "Identify the multicast VPN carrying this source or join.";
+                ze:help "Route distinguisher";
+            }
+            leaf source-as {
+                type zt:asn-notated;
+                description "Identify the autonomous system containing the upstream multicast hop.";
+                ze:help "Source autonomous system";
+            }
+        }
+    }
+
+    augment "/bgp:bgp/bgp:update/bgp:nlri/bgp:payload" {
+        case mvpn {
+            description "The MVPN family defines the fields of this update.";
+            ze:help "MVPN route";
+            uses route;
+        }
+    }
+
+    augment "/bgp:bgp/bgp:peer/bgp:update/bgp:nlri/bgp:payload" {
+        case mvpn {
+            description "The MVPN family defines the fields of this update.";
+            ze:help "MVPN route";
+            uses route;
+        }
+    }
+
+    augment "/bgp:bgp/bgp:group/bgp:update/bgp:nlri/bgp:payload" {
+        case mvpn {
+            description "The MVPN family defines the fields of this update.";
+            ze:help "MVPN route";
+            uses route;
+        }
+    }
+
+    augment "/bgp:bgp/bgp:group/bgp:peer/bgp:update/bgp:nlri/bgp:payload" {
+        case mvpn {
+            description "The MVPN family defines the fields of this update.";
+            ze:help "MVPN route";
+            uses route;
+        }
+    }
+}

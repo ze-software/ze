@@ -1406,12 +1406,12 @@ func TestConvertFlexToUpdate(t *testing.T) {
 			require.True(t, ok, "missing origin")
 			assert.Equal(t, "igp", origin, "origin")
 
-			// Check nlri list entries — key=family, content=nlri-parts
+			// Check nlri list entries — the key and the structured row
 			nlriEntries := update.GetListOrdered("nlri")
 			require.NotEmpty(t, nlriEntries, "missing nlri block")
 			entry := nlriEntries[0]
 			assert.Equal(t, tt.wantFamily, entry.Key, "nlri family")
-			content, _ := entry.Value.Get("content")
+			content := migratedRow(t, entry.Key, entry.Value)
 			assert.Equal(t, tt.wantNLRI, content, "nlri content")
 		})
 	}

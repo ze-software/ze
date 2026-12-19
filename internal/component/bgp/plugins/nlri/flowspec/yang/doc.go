@@ -1,3 +1,4 @@
-// Package yang embeds and registers the FlowSpec match components that augment
-// the announce command tree.
+// Design: docs/architecture/config/syntax.md -- FlowSpec route fields.
+
+// Package yang registers the FlowSpec configuration and command schemas.
 package yang

@@ -369,6 +369,11 @@ func serializeBlameList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 	// The one row of a grouped list is one line on a screen (FormScreen), so it is one
 	// line here too, under its entry's gutter (WriteOneRowListEntry).
 	oneRow := listPrintsOneRowForTree(tree, name, entries, node)
+	group := node.RowCodec != "" && len(entries) > 1 && listUsesMultiBlockForTree(tree, name, entries, node)
+	if group {
+		writeOpenBraceGutter(b, metaContainerChild(meta, name))
+		b.Str(prefix).Str(name).Str(" {\n")
+	}
 
 	for _, key := range keys {
 		entry := entries[key]
@@ -378,6 +383,12 @@ func serializeBlameList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 		displayKey := tree.listEntryKeyLocked(name, key)
 		entryMeta := metaListEntry(meta, name, key)
 		writeOpenBraceGutter(b, entryMeta)
+		if group {
+			b.Str(prefix).Byte('\t')
+			writePositionalRow(b, entry, displayKey, node)
+			b.Byte('\n')
+			continue
+		}
 		if oneRow {
 			b.Str(prefix)
 			b.Str(name)
@@ -406,6 +417,10 @@ func serializeBlameList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 		writeCloseBraceGutter(b, entryMeta)
 		b.Str(prefix)
 		b.Str("}\n")
+	}
+	if group {
+		writeCloseBraceGutter(b, metaContainerChild(meta, name))
+		b.Str(prefix).Str("}\n")
 	}
 }
 

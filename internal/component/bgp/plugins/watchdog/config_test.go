@@ -27,7 +27,7 @@ func TestParseConfigBasic(t *testing.T) {
 						},
 						"nlri": {
 							"ipv4/unicast": {
-								"content": "add 77.77.77.77/32"
+								"operation": "add", "ipv4-prefix": ["77.77.77.77/32"]
 							}
 						},
 						"watchdog": {
@@ -92,7 +92,7 @@ func TestParseConfigWithdrawFlag(t *testing.T) {
 				"update": {
 					"default": {
 						"attribute": {"origin": "igp", "next-hop": "10.0.0.1"},
-						"nlri": {"ipv4/unicast": {"content": "add 10.0.0.0/24"}},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}},
 						"watchdog": {"name": "dns", "withdraw": "true"}
 					}
 				}
@@ -128,7 +128,7 @@ func TestParseConfigMultiplePeers(t *testing.T) {
 				"update": {
 					"default": {
 						"attribute": {"origin": "igp", "next-hop": "10.0.0.1"},
-						"nlri": {"ipv4/unicast": {"content": "add 10.0.0.0/24"}},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}},
 						"watchdog": {"name": "dns"}
 					}
 				}
@@ -138,7 +138,7 @@ func TestParseConfigMultiplePeers(t *testing.T) {
 				"update": {
 					"default": {
 						"attribute": {"origin": "igp", "next-hop": "10.0.0.2"},
-						"nlri": {"ipv4/unicast": {"content": "add 10.0.1.0/24"}},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.1.0/24"]}},
 						"watchdog": {"name": "web"}
 					}
 				}
@@ -181,11 +181,11 @@ func TestParseConfigSkipsNonWatchdog(t *testing.T) {
 				"update": {
 					"default": {
 						"attribute": {"origin": "igp", "next-hop": "10.0.0.1"},
-						"nlri": {"ipv4/unicast": {"content": "add 10.0.0.0/24"}}
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}}
 					},
 					"default#1": {
 						"attribute": {"origin": "igp", "next-hop": "10.0.0.1"},
-						"nlri": {"ipv4/unicast": {"content": "add 10.0.1.0/24"}},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.1.0/24"]}},
 						"watchdog": {"name": "dns"}
 					}
 				}
@@ -230,7 +230,7 @@ func TestParseConfigMultiplePrefixes(t *testing.T) {
 					"default": {
 						"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
 						"nlri": {
-							"ipv4/unicast": {"content": "add 10.0.0.0/24 10.0.1.0/24"}
+							"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24", "10.0.1.0/24"]}
 						},
 						"watchdog": {"name": "dns"}
 					}
@@ -264,7 +264,7 @@ func TestParseConfigNhopSelf(t *testing.T) {
 				"update": {
 					"default": {
 						"attribute": {"origin": "igp", "next-hop": "self"},
-						"nlri": {"ipv4/unicast": {"content": "add 10.0.0.0/24"}},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}},
 						"watchdog": {"name": "dns"}
 					}
 				}
@@ -298,7 +298,7 @@ func TestParseConfigBareIPNormalized(t *testing.T) {
 				"update": {
 					"default": {
 						"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
-						"nlri": {"ipv4/unicast": {"content": "add 77.77.77.77"}},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["77.77.77.77"]}},
 						"watchdog": {"name": "dnsr", "withdraw": "true"}
 					}
 				}
@@ -343,7 +343,7 @@ func TestParseConfigBareIPv6Normalized(t *testing.T) {
 				"update": {
 					"default": {
 						"attribute": {"origin": "igp", "next-hop": "::1"},
-						"nlri": {"ipv6/unicast": {"content": "add 2001:db8::1"}},
+						"nlri": {"ipv6/unicast": {"operation": "add", "ipv6-prefix": ["2001:db8::1"]}},
 						"watchdog": {"name": "dns"}
 					}
 				}
@@ -386,7 +386,7 @@ func TestParseConfigAllAttributes(t *testing.T) {
 							"large-community": "65000:1:2",
 							"extended-community": "target:65000:100"
 						},
-						"nlri": {"ipv4/unicast": {"content": "add 10.0.0.0/24"}},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}},
 						"watchdog": {"name": "dns"}
 					}
 				}
@@ -428,7 +428,7 @@ func TestParseConfigRefusesAnAttributeThatDoesNotParse(t *testing.T) {
 				"connection": {"remote": {"ip": "10.0.0.1"}},
 				"update": {"default": {
 					"attribute": {` + attr + `},
-					"nlri": {"ipv4/unicast": {"content": "add 10.0.0.0/24"}},
+					"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}},
 					"watchdog": {"name": "dns"}
 				}}
 			}}}}`
@@ -461,7 +461,7 @@ func TestParseConfigGroupAndPeerBothHaveWatchdog(t *testing.T) {
 					"update": {
 						"default": {
 							"attribute": {"origin": "igp", "next-hop": "1.1.1.1"},
-							"nlri": {"ipv4/unicast": {"content": "add 10.0.0.0/24"}},
+							"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}},
 							"watchdog": {"name": "health"}
 						}
 					},
@@ -471,7 +471,7 @@ func TestParseConfigGroupAndPeerBothHaveWatchdog(t *testing.T) {
 							"update": {
 								"default": {
 									"attribute": {"origin": "igp", "next-hop": "2.2.2.2"},
-									"nlri": {"ipv4/unicast": {"content": "add 20.0.0.0/24"}},
+									"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["20.0.0.0/24"]}},
 									"watchdog": {"name": "dns"}
 								}
 							}
@@ -529,7 +529,7 @@ func TestPoolEntryStoresRoute(t *testing.T) {
 							"next-hop": "1.2.3.4",
 							"med": "100"
 						},
-						"nlri": {"ipv4/unicast": {"content": "add 10.0.0.0/24"}},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}},
 						"watchdog": {"name": "dns"}
 					}
 				}
@@ -573,7 +573,7 @@ func TestPoolEntryStoresRouteNoMED(t *testing.T) {
 				"update": {
 					"default": {
 						"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
-						"nlri": {"ipv4/unicast": {"content": "add 10.0.0.0/24"}},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}},
 						"watchdog": {"name": "dns"}
 					}
 				}
@@ -611,7 +611,7 @@ func TestParseConfigGroupWatchdogPeerNoUpdate(t *testing.T) {
 					"update": {
 						"default": {
 							"attribute": {"origin": "igp", "next-hop": "1.1.1.1"},
-							"nlri": {"ipv4/unicast": {"content": "add 10.0.0.0/24"}},
+							"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.0.0/24"]}},
 							"watchdog": {"name": "health"}
 						}
 					},

@@ -354,8 +354,8 @@ func TestExportPolicyReloadScenarioConfig(t *testing.T) {
 			if len(updates) != 2 {
 				t.Fatalf("%s peer frr has %d update blocks, want 2 (both static routes kept across reload)", tc.file, len(updates))
 			}
-			wantContents := []string{"add " + exportPolicyReloadKeepPrefix, "add " + exportPolicyReloadWithdrawPrefix}
-			for i, wantContent := range wantContents {
+			wantPrefixes := []string{exportPolicyReloadKeepPrefix, exportPolicyReloadWithdrawPrefix}
+			for i, wantPrefix := range wantPrefixes {
 				nlris := updates[i].Value.GetListOrdered("nlri")
 				if len(nlris) != 1 {
 					t.Fatalf("%s update[%d] has %d nlri entries, want 1", tc.file, i, len(nlris))
@@ -363,8 +363,10 @@ func TestExportPolicyReloadScenarioConfig(t *testing.T) {
 				if fam := updates[i].Value.ListEntryKey("nlri", nlris[0].Key); fam != zeIPv4Unicast {
 					t.Fatalf("%s update[%d] family = %q, want %s", tc.file, i, fam, zeIPv4Unicast)
 				}
-				if content, _ := nlris[0].Value.Get("content"); content != wantContent {
-					t.Fatalf("%s update[%d] content = %q, want %q", tc.file, i, content, wantContent)
+				op, _ := nlris[0].Value.Get("operation")
+				prefixes := nlris[0].Value.GetSlice("ipv4-prefix")
+				if op != "add" || len(prefixes) != 1 || prefixes[0] != wantPrefix {
+					t.Fatalf("update has %q %v, want add %s", op, prefixes, wantPrefix)
 				}
 			}
 		})

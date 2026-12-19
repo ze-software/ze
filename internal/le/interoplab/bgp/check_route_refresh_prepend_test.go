@@ -204,9 +204,10 @@ func TestRouteRefreshPrependScenarioConfig(t *testing.T) {
 	if fam := updates[0].Value.ListEntryKey("nlri", nlris[0].Key); fam != "ipv4/unicast" {
 		t.Fatalf("peer1 update nlri family = %q, want %q", fam, "ipv4/unicast")
 	}
-	wantContent := "add " + refreshPrependPrefix
-	if content, _ := nlris[0].Value.Get("content"); content != wantContent {
-		t.Fatalf("peer1 update nlri content = %q, want %q", content, wantContent)
+	op, _ := nlris[0].Value.Get("operation")
+	prefixes := nlris[0].Value.GetSlice("ipv4-prefix")
+	if op != "add" || len(prefixes) != 1 || prefixes[0] != refreshPrependPrefix {
+		t.Fatalf("update has %q %v, want add %s", op, prefixes, refreshPrependPrefix)
 	}
 	if _, err := announcementPlan(routeRefreshPrependScenario); err == nil {
 		t.Fatal("announcementPlan still registers a process helper for routeRefreshPrependScenario")

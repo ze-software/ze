@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/netip"
 
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -95,9 +96,12 @@ func requireExtendedNextHop(src, peer *config.Tree, family, exabgpFamily string,
 	}
 	nexthops.Set(entry, "")
 
-	route, _ := nlri.Get("content")
+	words, err := nlriconfig.Format(family, nlri)
+	if err != nil {
+		return fmt.Errorf("formatting %s route: %w", family, err)
+	}
 	var tb textbuf.Buffer
-	tb.Str("neighbor ").Str(peerName).Str(": route ").Str(route).Str(" has next-hop ").Str(nextHop.String()).
+	tb.Str("neighbor ").Str(peerName).Str(": route ").Join(words, " ").Str(" has next-hop ").Str(nextHop.String()).
 		Str(", which is IPv6, so \"nexthop { ").Str(entry).Str("; }\" is added to session capability (RFC 8950 Extended Next Hop Encoding); the ").
 		Str(family).Str(" routes with an IPv6 next-hop are only sent if the peer agrees")
 	result.Warnings = append(result.Warnings, tb.String())

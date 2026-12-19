@@ -1,3 +1,5 @@
+// Design: docs/architecture/plugin/plugin-system.md -- MUP family registration.
+
 package mup
 
 import (
@@ -6,6 +8,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlritype"
@@ -52,6 +55,7 @@ func init() {
 			SetLogger(slogutil.Logger(loggerName))
 		},
 	}
+	nlriconfig.Register(reg.Families, routeSchema.Name, parsePayload, formatPayload)
 	reg.CLIHandler = func(args []string) int {
 		var family *string
 		cfg := cli.BaseConfig(&reg)

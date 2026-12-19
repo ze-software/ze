@@ -36,6 +36,14 @@ module ze-extensions {
         description "Specifies the parsing syntax mode for this node.";
     }
 
+    extension row-codec {
+        argument name;
+        description "Names the registered parser and printer for the words
+                     after a list entry's key. The compact form represents
+                     the same children as a block with named fields. A list
+                     using this extension has one key leaf.";
+    }
+
     // Extension: flatten
     // Writes a container's children with the container name as a leading
     // keyword, so `bind { target foo { ... } }` is written and printed as

@@ -153,7 +153,7 @@ func nextHopsByRoute(t *testing.T, result *MigrateResult, addr string) map[strin
 		require.NotNil(t, attribute)
 		nextHop, _ := attribute.Get(routeAttributeNextHop)
 		for _, nlri := range update.Value.GetListOrdered("nlri") {
-			content, _ := nlri.Value.Get("content")
+			content := migratedRow(t, update.Value.ListEntryKey("nlri", nlri.Key), nlri.Value)
 			nextHops[content] = nextHop
 		}
 	}

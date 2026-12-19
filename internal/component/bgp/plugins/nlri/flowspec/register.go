@@ -1,3 +1,5 @@
+// Design: docs/architecture/plugin/plugin-system.md -- FlowSpec family registration.
+
 package flowspec
 
 import (
@@ -6,6 +8,9 @@ import (
 	"io"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/flowspec/yang"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/internal/row"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/flowspec"
@@ -53,6 +58,8 @@ func init() {
 		InProcessRouteEncoder:      EncodeRoute,
 		InProcessConfigRouteParser: parseConfigRoute,
 	}
+	fields := row.Fields{Node: row.Payload(yang.ZeFlowspecConf), Brackets: true}
+	nlriconfig.Register(reg.Families, fields.Node.Name, fields.Parse, fields.Format)
 	reg.CLIHandler = func(args []string) int {
 		var family *string
 		cfg := cli.BaseConfig(&reg)

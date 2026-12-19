@@ -12,6 +12,7 @@ package doctor
 
 import (
 	"encoding/json"
+	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,11 +22,17 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
-func newAS112UpdateTree(nlriContent, watchdogWithdraw string) *config.Tree {
+func newAS112UpdateTree(operation, prefix, watchdogWithdraw string) *config.Tree {
 	update := config.NewTree()
 	nlri := config.NewTree()
-	nlri.Set("content", nlriContent)
-	update.AddListEntry("nlri", "ipv4/unicast", nlri)
+	nlri.Set("operation", operation)
+	if netip.MustParsePrefix(prefix).Addr().Is6() {
+		nlri.SetLeafListMembers("ipv6-prefix", []string{prefix})
+		update.AddListEntry("nlri", "ipv6/unicast", nlri)
+	} else {
+		nlri.SetLeafListMembers("ipv4-prefix", []string{prefix})
+		update.AddListEntry("nlri", "ipv4/unicast", nlri)
+	}
 	if watchdogWithdraw != "" {
 		wd := update.GetOrCreateContainer("watchdog")
 		wd.Set("name", "as112")
@@ -42,14 +49,14 @@ func TestCheckAS112WatchdogWithdraw_NoBGP(t *testing.T) {
 func TestCheckAS112WatchdogWithdraw_NonAS112PrefixNoWithdraw_NoDiagnostic(t *testing.T) {
 	tree := config.NewTree()
 	bgp := tree.GetOrCreateContainer("bgp")
-	bgp.AddListEntry("update", "u1", newAS112UpdateTree("add 10.0.0.0/24", ""))
+	bgp.AddListEntry("update", "u1", newAS112UpdateTree("add", "10.0.0.0/24", ""))
 	assert.Empty(t, checkAS112WatchdogWithdraw(tree))
 }
 
 func TestCheckAS112WatchdogWithdraw_AS112PrefixMissingWithdraw_Flagged(t *testing.T) {
 	tree := config.NewTree()
 	bgp := tree.GetOrCreateContainer("bgp")
-	bgp.AddListEntry("update", "u1", newAS112UpdateTree("add 192.175.48.0/24", ""))
+	bgp.AddListEntry("update", "u1", newAS112UpdateTree("add", "192.175.48.0/24", ""))
 
 	diags := checkAS112WatchdogWithdraw(tree)
 	require.Len(t, diags, 1)
@@ -60,7 +67,7 @@ func TestCheckAS112WatchdogWithdraw_AS112PrefixMissingWithdraw_Flagged(t *testin
 func TestCheckAS112WatchdogWithdraw_AS112PrefixWithdrawFalse_Flagged(t *testing.T) {
 	tree := config.NewTree()
 	bgp := tree.GetOrCreateContainer("bgp")
-	bgp.AddListEntry("update", "u1", newAS112UpdateTree("add 192.31.196.0/24", "false"))
+	bgp.AddListEntry("update", "u1", newAS112UpdateTree("add", "192.31.196.0/24", "false"))
 
 	diags := checkAS112WatchdogWithdraw(tree)
 	require.Len(t, diags, 1)
@@ -70,7 +77,7 @@ func TestCheckAS112WatchdogWithdraw_AS112PrefixWithdrawFalse_Flagged(t *testing.
 func TestCheckAS112WatchdogWithdraw_AS112PrefixWithWithdraw_NoDiagnostic(t *testing.T) {
 	tree := config.NewTree()
 	bgp := tree.GetOrCreateContainer("bgp")
-	bgp.AddListEntry("update", "u1", newAS112UpdateTree("add 2620:4f:8000::/48", "true"))
+	bgp.AddListEntry("update", "u1", newAS112UpdateTree("add", "2620:4f:8000::/48", "true"))
 	assert.Empty(t, checkAS112WatchdogWithdraw(tree))
 }
 
@@ -78,7 +85,7 @@ func TestCheckAS112WatchdogWithdraw_PeerLevelUpdate_Flagged(t *testing.T) {
 	tree := config.NewTree()
 	bgp := tree.GetOrCreateContainer("bgp")
 	peer := config.NewTree()
-	peer.AddListEntry("update", "u1", newAS112UpdateTree("add 2001:4:112::/48", ""))
+	peer.AddListEntry("update", "u1", newAS112UpdateTree("add", "2001:4:112::/48", ""))
 	bgp.AddListEntry("peer", "peer1", peer)
 
 	diags := checkAS112WatchdogWithdraw(tree)
@@ -92,7 +99,7 @@ func TestCheckAS112WatchdogWithdraw_DelOperation_NoDiagnostic(t *testing.T) {
 	// it must not be treated as an unwithdrawn announcement.
 	tree := config.NewTree()
 	bgp := tree.GetOrCreateContainer("bgp")
-	bgp.AddListEntry("update", "u1", newAS112UpdateTree("del 192.175.48.0/24", ""))
+	bgp.AddListEntry("update", "u1", newAS112UpdateTree("del", "192.175.48.0/24", ""))
 	assert.Empty(t, checkAS112WatchdogWithdraw(tree))
 }
 
@@ -102,7 +109,7 @@ func TestCheckAS112WatchdogWithdraw_NonCanonicalPrefixForm_Flagged(t *testing.T)
 	// not missed by exact-literal-string matching.
 	tree := config.NewTree()
 	bgp := tree.GetOrCreateContainer("bgp")
-	bgp.AddListEntry("update", "u1", newAS112UpdateTree("add 2620:004F:8000:0000:0000:0000:0000:0000/48", ""))
+	bgp.AddListEntry("update", "u1", newAS112UpdateTree("add", "2620:004F:8000:0000:0000:0000:0000:0000/48", ""))
 
 	diags := checkAS112WatchdogWithdraw(tree)
 	require.Len(t, diags, 1)
@@ -116,7 +123,7 @@ func TestCheckAS112WatchdogWithdraw_IPv4In6EmbeddedForm_Flagged(t *testing.T) {
 	// bits=120 = 96 (embedding prefix) + 24 (the covering prefix's own length).
 	tree := config.NewTree()
 	bgp := tree.GetOrCreateContainer("bgp")
-	bgp.AddListEntry("update", "u1", newAS112UpdateTree("add ::ffff:192.175.48.0/120", ""))
+	bgp.AddListEntry("update", "u1", newAS112UpdateTree("add", "::ffff:192.175.48.0/120", ""))
 
 	diags := checkAS112WatchdogWithdraw(tree)
 	require.Len(t, diags, 1)
@@ -128,7 +135,7 @@ func TestCheckAS112WatchdogWithdraw_GroupPeerLevelUpdate_Flagged(t *testing.T) {
 	bgp := tree.GetOrCreateContainer("bgp")
 	group := config.NewTree()
 	peer := config.NewTree()
-	peer.AddListEntry("update", "u1", newAS112UpdateTree("add 192.175.48.0/24", ""))
+	peer.AddListEntry("update", "u1", newAS112UpdateTree("add", "192.175.48.0/24", ""))
 	group.AddListEntry("peer", "peer1", peer)
 	bgp.AddListEntry("group", "g1", group)
 

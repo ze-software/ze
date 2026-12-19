@@ -468,8 +468,7 @@ module ze-bgp-conf {
 
     // Update block grouping - reused at bgp, group, and peer levels.
     grouping update-block {
-        // Native update syntax - Ze-native route announcements
-        // update { attribute { origin igp; next-hop 10.0.0.1; } nlri { ipv4/unicast 1.0.0.0/24; } }
+        // update { attribute { origin igp; next-hop 10.0.0.1; } nlri { ipv4/unicast add 1.0.0.0/24; } }
         list update {
             description "Ze announces every route of the block to the peers the block applies to. The block is written
                 at the global level, the group level, and the peer level, and the three accumulate.";
@@ -561,16 +560,75 @@ module ze-bgp-conf {
 
             list nlri {
                 key "name";
-                description "Every entry takes the attribute block of the update block. The key is the family name, and
-                    content carries the operation keyword and the prefixes. An update block that declares no nlri
-                    entry is refused at config load.";
-                ze:help "Routes this update block announces, one entry for each address family.";
-                leaf name { type zt:address-family; description "The name is a registered address family. Ze refuses an unregistered name at config load.";
- ze:help "Address family (e.g., ipv4/unicast)"; }
-                leaf content { type string; description "The form is an operation keyword, then an optional rd and label, then one or more prefixes. add, del and
-     eor are the operation keywords, and one of them is required. A block that carries del or eor announces nothing
-     at config load.";
- ze:help "Operation, qualifiers, and payload"; }
+                ordered-by user;
+                ze:ordered;
+                ze:row-codec "bgp-nlri";
+                description "Each row takes the attributes of this update. Several rows can name the same family.
+                    Write the family, the operation and the fields that describe its routes.";
+                ze:help "Routes and end-of-rib markers in this update";
+                leaf name {
+                    type zt:address-family;
+                    description "The family selects which route fields the row can carry.";
+                    ze:help "Registered address family, for example ipv4/unicast";
+                }
+                leaf operation {
+                    type enumeration {
+                        enum add { ze:help "Announce these routes"; }
+                        enum del { ze:help "Identify routes to withdraw"; }
+                        enum eor { ze:help "Mark the end of the routing information for this family"; }
+                    }
+                    mandatory true;
+                    description "Only add installs static announcements at load. A withdrawal names its routes.
+                        An end-of-rib marker carries no route.";
+                    ze:help "Operation for this row";
+                }
+                leaf rd {
+                    type zt:route-distinguisher;
+                    description "The distinguisher separates overlapping VPN prefixes.";
+                    ze:help "Route distinguisher for a VPN prefix";
+                }
+                leaf label {
+                    type uint32 { range "0..1048575"; }
+                    description "This MPLS label applies to every prefix on the row.";
+                    ze:help "MPLS label for these prefixes";
+                }
+                // The mandatory walker checks an unconditional choice. Read
+                // requires a payload for add and del and forbids it for eor.
+                choice payload {
+                    when "operation != 'eor'";
+                    description "The address family selects one route shape. Family plugins add their own cases.";
+                    ze:help "Fields that describe the routes";
+                    case ipv4 {
+                        when "starts-with(name, 'ipv4/')";
+                        description "IPv4 routes with a common set of attributes.";
+                        ze:help "IPv4 routes";
+                        leaf-list ipv4-prefix {
+                            type union {
+                                type zt:prefix-ipv4;
+                                type zt:ipv4-address;
+                            }
+                            ordered-by user;
+                            ze:ordered;
+                            description "Each member is an IPv4 prefix. A host address without a length means /32.";
+                            ze:help "IPv4 prefixes or host addresses";
+                        }
+                    }
+                    case ipv6 {
+                        when "starts-with(name, 'ipv6/')";
+                        description "IPv6 routes with a common set of attributes.";
+                        ze:help "IPv6 routes";
+                        leaf-list ipv6-prefix {
+                            type union {
+                                type zt:prefix-ipv6;
+                                type zt:ipv6-address;
+                            }
+                            ordered-by user;
+                            ze:ordered;
+                            description "Each member is an IPv6 prefix. A host address without a length means /128.";
+                            ze:help "IPv6 prefixes or host addresses";
+                        }
+                    }
+                }
             }
 
             container watchdog {

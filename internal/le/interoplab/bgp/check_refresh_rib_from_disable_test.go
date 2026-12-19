@@ -217,7 +217,9 @@ func TestRefreshRIBFromDisableScenarioConfig(t *testing.T) {
 	if len(nlris) != 1 {
 		t.Fatalf("peer1 update has %d nlri entries, want 1", len(nlris))
 	}
-	if content, _ := nlris[0].Value.Get("content"); content != "add "+refreshRIBFromDisableStaticPrefix {
-		t.Fatalf("peer1 update nlri content = %q, want %q", content, "add "+refreshRIBFromDisableStaticPrefix)
+	op, _ := nlris[0].Value.Get("operation")
+	prefixes := nlris[0].Value.GetSlice("ipv4-prefix")
+	if op != "add" || len(prefixes) != 1 || prefixes[0] != refreshRIBFromDisableStaticPrefix {
+		t.Fatalf("update has %q %v, want add %s", op, prefixes, refreshRIBFromDisableStaticPrefix)
 	}
 }

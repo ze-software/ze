@@ -210,6 +210,25 @@ func parseMAC(s string) ([6]byte, error) {
 	return mac, nil
 }
 
+// routeTypeName maps compact config and encoder spellings to the same EVPN type.
+func routeTypeName(word string) (string, error) {
+	routeType := strings.ToLower(word)
+	switch routeType {
+	case "mac-ip", "macip", routeTypeToken2:
+		return "mac-ip", nil
+	case RouteNameIPPrefix, "ipprefix", routeTypeToken5:
+		return RouteNameIPPrefix, nil
+	case "multicast", RouteNameInclusiveMulticast, routeTypeToken3:
+		return "multicast", nil
+	case RouteNameEthernetSegment, "es", routeTypeToken4:
+		return RouteNameEthernetSegment, nil
+	case "ethernet-ad", "ead", routeTypeToken1:
+		return "ethernet-ad", nil
+	default:
+		return "", fmt.Errorf("invalid route type: %s", routeType)
+	}
+}
+
 // parseL2VPNArgs parses L2VPN/EVPN command arguments for encode command.
 //
 //nolint:goconst // String literals are clearer for route type parsing
@@ -224,22 +243,11 @@ func parseL2VPNArgs(args []string) (bgptypes.L2VPNRoute, routeIntent, error) {
 		return route, intent, fmt.Errorf("missing value for %s", args[len(args)-1])
 	}
 
-	// First argument is route type
-	routeType := strings.ToLower(args[0])
-	switch routeType {
-	case "mac-ip", "macip", routeTypeToken2:
-		route.RouteType = "mac-ip"
-	case RouteNameIPPrefix, "ipprefix", routeTypeToken5:
-		route.RouteType = RouteNameIPPrefix
-	case "multicast", RouteNameInclusiveMulticast, routeTypeToken3:
-		route.RouteType = "multicast"
-	case RouteNameEthernetSegment, "es", routeTypeToken4:
-		route.RouteType = RouteNameEthernetSegment
-	case "ethernet-ad", "ead", routeTypeToken1:
-		route.RouteType = "ethernet-ad"
-	default:
-		return route, intent, fmt.Errorf("invalid route type: %s", routeType)
+	routeType, typeErr := routeTypeName(args[0])
+	if typeErr != nil {
+		return route, intent, typeErr
 	}
+	route.RouteType = routeType
 
 	// Parse remaining key-value pairs
 	for i := 1; i < len(args)-1; i += 2 {

@@ -2234,9 +2234,9 @@ contract.
 
 ```json
 {"@nlri":["ipv4/unicast","ipv4/unicast#1"],
- "nlri":{"ipv4/unicast":{"content":"add 10.0.0.0/24"},
+ "nlri":{"ipv4/unicast":{"operation":"add","ipv4-prefix":"10.0.0.0/24"},
          "ipv4/unicast#1":{"!list-key":["ipv4/unicast"],
-                           "content":"add 10.0.1.0/24"}}}
+                           "operation":"add","ipv4-prefix":"10.0.1.0/24"}}}
 ```
 
 <!-- source: internal/component/config/tree.go -- Tree.ToRunningMap, Tree.toMap, the order key and the ListKeyField record -->

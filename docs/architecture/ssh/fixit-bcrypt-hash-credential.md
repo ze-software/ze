@@ -233,13 +233,10 @@ tests instead.
   deliberately absent, because it names a key-chain entry id and a YANG list key
   far more often than it names a secret, and every real secret leaf spells the
   suffix.
-- `content` is judged by its name alone, so it also matches two config path
-  elements that hold no secret: the BGP update `nlri` entry's `content` leaf and
-  a process binding's `content` container. In the record of a line that names
-  either and reaches `redact.Command` (`... nlri <family> content <value>`,
-  `... process <name> content <leaf> <value>`), the one token after `content`
-  reads as the placeholder: the first word of the nlri value, or the name of the
-  child leaf. Execution keeps the whole line; only the record loses that token.
+- `content` is judged by its name alone, so it also matches a process
+  binding's `content` container. In the record of a line that reaches
+  `redact.Command` (`... process <name> content <leaf> <value>`), the
+  placeholder replaces the child leaf name. Execution keeps the whole line.
 - A store key named like a credential keyword (`meta/ssh/host-key` ends in
   `-key`) is itself a keyword, so in the record of `update data key
   meta/ssh/host-key content <base64>` the word `content` reads as the

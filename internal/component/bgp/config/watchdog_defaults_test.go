@@ -64,7 +64,8 @@ func watchdogDefaultUpdate(prefix string) *config.Tree {
 	attrs.Set("next-hop", "1.2.3.4")
 	update.SetContainer("attribute", attrs)
 	nlri := config.NewTree()
-	nlri.Set("content", "add "+prefix)
+	nlri.Set("operation", "add")
+	nlri.SetLeafListMembers("ipv4-prefix", []string{prefix})
 	update.AddListEntry("nlri", "ipv4/unicast", nlri)
 	return update
 }

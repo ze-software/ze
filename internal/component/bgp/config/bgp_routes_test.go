@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	_ "github.com/ze-software/ze/internal/component/bgp/plugins/nlri/flowspec"
+	_ "github.com/ze-software/ze/internal/component/bgp/plugins/nlri/vpls"
 	"github.com/ze-software/ze/internal/component/config"
 )
 
@@ -54,7 +56,7 @@ bgp {
 // TestNLRIListStorage verifies NLRI is stored as list entries keyed by family,
 // not as freeform container values.
 //
-// VALIDATES: Phase 10 -- NLRI uses standard list with key="name", child "content".
+// VALIDATES: Each family entry holds an operation and its own typed prefix list.
 // PREVENTS: Regression to freeform storage.
 func TestNLRIListStorage(t *testing.T) {
 	input := `
@@ -112,27 +114,28 @@ bgp {
 	nlriEntries := update.GetListOrdered("nlri")
 	require.Len(t, nlriEntries, 3, "expected 3 NLRI list entries")
 
-	// First entry: ipv4/unicast
-	require.Equal(t, "ipv4/unicast", update.ListEntryKey("nlri", nlriEntries[0].Key))
-	content0, ok := nlriEntries[0].Value.Get("content")
-	require.True(t, ok)
-	require.Equal(t, "add 10.0.0.0/24", content0)
-
-	// Second entry: ipv4/unicast again, stored under a generated key
-	require.Equal(t, "ipv4/unicast", update.ListEntryKey("nlri", nlriEntries[1].Key))
-	content1, ok := nlriEntries[1].Value.Get("content")
-	require.True(t, ok)
-	require.Equal(t, "add 10.0.1.0/24", content1)
-
-	// Third entry: ipv6/unicast
-	require.Equal(t, "ipv6/unicast", update.ListEntryKey("nlri", nlriEntries[2].Key))
-	content2, ok := nlriEntries[2].Value.Get("content")
-	require.True(t, ok)
-	require.Equal(t, "add 2001:db8::/32", content2)
+	for i, want := range []struct {
+		family string
+		leaf   string
+		prefix string
+	}{
+		{"ipv4/unicast", "ipv4-prefix", "10.0.0.0/24"},
+		{"ipv4/unicast", "ipv4-prefix", "10.0.1.0/24"},
+		{"ipv6/unicast", "ipv6-prefix", "2001:db8::/32"},
+	} {
+		row := nlriEntries[i]
+		require.Equal(t, want.family, update.ListEntryKey("nlri", row.Key))
+		op, present := row.Value.Get("operation")
+		require.True(t, present)
+		require.Equal(t, "add", op)
+		require.Equal(t, []string{want.prefix}, row.Value.GetMultiValues(want.leaf))
+		_, opaque := row.Value.Get("content")
+		require.False(t, opaque)
+	}
 }
 
 // TestNLRIMandatoryOperation verifies that NLRI lines without an operation keyword are rejected.
-// Validation happens in extractRoutesFromUpdateBlock, not during Parse().
+// Reject the line while reading the configuration, before the peer is built.
 //
 // VALIDATES: AC-15: missing add/del/eor rejected for all families.
 // PREVENTS: Routes without operation keyword being silently accepted.
@@ -185,17 +188,7 @@ bgp {
 				t.Fatal(err)
 			}
 			p := config.NewParser(schema)
-			tree, err := p.Parse(input)
-			require.NoError(t, err, "parse should succeed (freeform NLRI)")
-
-			// Route extraction validates operation keywords
-			bgp := tree.GetContainer("bgp")
-			require.NotNil(t, bgp)
-			peers := bgp.GetList("peer")
-			peer := peers["mypeer"]
-			require.NotNil(t, peer)
-
-			_, err = extractRoutesFromTree(peer)
+			_, err = p.Parse(input)
 			require.Error(t, err, "expected error for %s", tt.name)
 			require.Contains(t, err.Error(), "operation", "error should mention operation keyword for %s", tt.name)
 		})
@@ -206,10 +199,9 @@ bgp {
 // (l2vpn/vpls, ipv4/flow-vpn) honor del/eor placed AFTER the inline RD: the
 // route must be skipped, not announced as if it were 'add'.
 //
-// VALIDATES: extractOp scans all tokens for the operation keyword.
+// VALIDATES: The operation after an RD controls route extraction.
 // PREVENTS: a `... rd X del ...` route being announced and a `... rd X eor`
-// erroring the whole config load (regression found in /ze-review: extractOp
-// only inspected parts[1], which is "rd" for these families).
+// preventing the configuration from loading.
 func TestPluginRouteRDFirstOperation(t *testing.T) {
 	const vplsAdd = "l2vpn/vpls rd 192.168.201.1:123 add ve-id 5 ve-block-offset 1 ve-block-size 8 label-base 10702"
 	cases := []struct {
@@ -325,9 +317,9 @@ bgp {
 	}
 }
 
-// TestNLRIBracketList verifies that multiple prefixes on one line work in freeform NLRI.
+// TestNLRIBracketList verifies that multiple prefixes on one line work without brackets.
 //
-// VALIDATES: AC-16: add [ prefix1 prefix2 ] not supported in nlri freeform.
+// VALIDATES: The prefix list accepts a sequence of bare prefixes.
 // PREVENTS: Confusion about bracket syntax in NLRI blocks.
 func TestNLRIBracketList(t *testing.T) {
 	input := `

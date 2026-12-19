@@ -408,7 +408,8 @@ The rule holds for every grouped list (an `nlri` with one family line, an
 OSPF `redistribute` with one source), not only for static routes. The parser
 reads the line with the reader it calls for each row of the group
 (`parseListInlineEntry`), so the line and the group read back to the same
-tree: the values land in the list's child order, and a key or value holding
+tree. A row codec assigns named fields where the list declares one. Other
+lists use child order. A key or value holding
 a space or a character the tokenizer splits on is quoted on the line as it
 is in the group. The entry's comments above the line and after it are the
 ones the group carried, and the parser gives them back to the entry. Where
@@ -539,14 +540,20 @@ keyword key2 {
 ```
 
 A list entry can also be written on one line, with the key first and the child
-values after it. The values are assigned positionally in the list's child order
+values after it. A list with `ze:row-codec` uses its registered grammar to read
+those words into named YANG children. For example, in `nlri ipv4/unicast add
+192.0.2.0/24`, the family is the key, `add` sets `operation` and the prefix
+is one member of `ipv4-prefix`. The printer uses the compact row only when
+parsing it reproduces the tree. A partial edit, an inner comment or an
+inactive child keeps the block with named fields.
+<!-- source: internal/component/config/row_codec.go -- RegisterRowCodec, parseCodecRow, compactRow -->
+
+Other lists assign the values positionally in the list's child order
 ("Child order" above), so a child a `uses` or an `augment` brings takes the
 value at its position there, and the LAST child absorbs every remaining token:
 
 ```
-nlri {
-    ipv4/unicast add 10.0.0.0/24
-}
+nth 2 [ 3491 ]
 ```
 
 What the last child RECEIVES depends on its node kind, and the schema decides it
@@ -558,8 +565,7 @@ rather than the brackets an author happened to write.
 | Any other leaf (a leaf, a multi-word leaf, a flex value, a presence container's value) | the single string `"[ a b ]"`, joined with any other tokens on the line |
 | A container, a list, an inline list or a freeform block | nothing: the line is refused, naming the child and the block form to write instead |
 
-So `nth 2 [ 3491 ]` and `nth 2 { asn [ 3491 ]; }` produce one tree, and the NLRI
-entry above is untouched, because its last child is a plain leaf. A leaf-list
+So `nth 2 [ 3491 ]` and `nth 2 { asn [ 3491 ]; }` produce one tree. A leaf-list
 before the last child takes its one value as a member the same way, and a
 value that falls on a container or a list (`peer A "x"` gives `x` to the
 peer's first child, the `connection` container) is refused, because no printer
@@ -632,14 +638,13 @@ reads back as an anonymous entry setting that child (`entriesArePositional`).
 
 A list holds one entry per key, and a second entry under a key the list
 already holds is refused as a duplicate list key. The parser admits a second
-entry in five cases:
+entry in four cases:
 
 | Case | Example |
 |------|---------|
 | Either entry is deactivated, in any list, in either order | `inactive: hop 192.0.2.1 { }` then `hop 192.0.2.1 { }`, or the reverse |
-| A list its schema declares a sequence with `ze:ordered` | two `route r1 { }` blocks in the `flow` block of an ExaBGP config, which ExaBGP reads as two routes |
+| A list its schema declares a sequence with `ze:ordered` | two `ipv4/unicast add ...` lines in one `nlri` block or two `route r1 { }` blocks in the `flow` block of an ExaBGP config, which ExaBGP reads as two routes |
 | A keyless list with a display key | two `update { }` blocks under one peer |
-| A list whose only child is its `content` leaf | two `ipv4/unicast add ...` lines in one `nlri` block |
 | An inline list, when the two entries both carry `path-information` and differ in it, or both carry a route distinguisher (`rd`, `route-distinguisher`) and differ in it | two ADD-PATH routes under one prefix, or two VPN routes under one prefix with `rd 65001:1` and `rd 65001:2` |
 
 The tree keeps both entries, in the order written, and keeps two facts about
@@ -2351,17 +2356,22 @@ update {
 ### NLRI Grammar
 
 ```
-<nlri-line> := <family> [rd <rd>] [label <label>] <op> <payload> ;
-<op>        := add | del | eor
-<payload>   := <bracket-list> | <structured-payload>
+<nlri-line> := <family> [<qualifiers>] (add | del) [<qualifiers>] <payload> ;
+             | <family> [rd <rd>] eor ;
+<qualifiers> := rd <rd> | label <label> | rd <rd> label <label>
+<payload>    := <prefix> ... | [ <prefix> ... ] | <family-fields>
 ```
 
-- `<family>` -- address family, e.g. `ipv4/unicast`, `ipv4/mpls-vpn`, `ipv4/flow`
-- `rd` / `label` -- optional VPN qualifiers, placed before the operation keyword
-- `<op>` -- **mandatory** operation: `add` (announce), `del` (withdraw), `eor` (end-of-rib, no payload)
-- `<bracket-list>` -- `[ prefix1 prefix2 ... ]` -- for prefix-based families, one route per entry
-- `<structured-payload>` -- for complex families (FlowSpec, VPLS, EVPN), one route per line
-<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- list nlri, leaf content -->
+Each row has a family key and a mandatory `operation`. Only `add` originates
+static routes. A `del` row must identify the routes being withdrawn. An
+`eor` marker carries no routes. A VPN marker can name its RD before `eor`.
+
+A prefix row stores an ordered `ipv4-prefix` or `ipv6-prefix` leaf-list matching
+the family. A bare host means /32 or /128. An MPLS VPN prefix can carry an
+`rd`, and both MPLS VPN and labeled unicast prefixes can carry a `label`.
+Each qualifier can occur once. Repeating the family creates a separate row.
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- list nlri, leaf operation, choice payload -->
+<!-- source: internal/component/bgp/nlriconfig/row.go -- Parse, Read, Format -->
 
 ### Payload dispatch
 
@@ -2372,7 +2382,10 @@ update {
 | VPLS | No -- one per line | `l2vpn/vpls rd X add ve-id 5 ve-block-offset 1 ...;` |
 | EVPN | No -- one per line | `l2vpn/evpn add <route-type-specific>;` |
 
-After `add`, if the next token is `[` the parser reads a bracket list of single-token entries (one route per token). Otherwise it reads one structured NLRI until `;`.
+FlowSpec, VPLS, EVPN, MVPN, MUP and SR Policy plugins each augment the
+`payload` choice with their own container at global, group and peer scopes.
+The plugin registers how to read and print those fields. The route loader
+supplies the encoder with the arguments built from that container.
 
 ### NLRI Examples
 

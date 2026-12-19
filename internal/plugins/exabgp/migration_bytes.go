@@ -58,8 +58,12 @@ func migrationConfigBytes(data []byte, name string, dryRun, remote bool) command
 		diagnostic.Str("dry-run: would migrate ").Str(name).Byte('\n')
 		return command.LocalAnswer{Payload: command.Blob{}, Diagnostic: diagnostic.String()}
 	}
+	output, err := migration.Render(result.Tree)
+	if err != nil {
+		return migrationRefusal(path, "The migrated configuration could not be formatted", err)
+	}
 	return command.LocalAnswer{
-		Payload: command.Blob(migration.SerializeTree(result.Tree)), Diagnostic: diagnostic.String(),
+		Payload: command.Blob(output), Diagnostic: diagnostic.String(),
 	}
 }
 
