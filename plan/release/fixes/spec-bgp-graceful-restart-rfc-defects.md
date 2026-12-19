@@ -706,6 +706,7 @@ none
 | `test-against-broken-path` | 2026-10-23 | `TestLateReflectorClaimsExistingReplayOwner` (`adj_rib_in/rib_validation_config_test.go`) -- fixed in HEAD (`NewBridgedConn`), close row in Commit A |
 | `false-synchronization-claim` | 2026-10-31 | `retainRoutes` (`rib/rib_commands.go`) -- `gr.go` now uses `source retain-routes` (`peerMeta` + `dispatchSourceAnswer`); verify and close row in Commit A |
 | `value-computed-once-never-refreshed` | 2026-12-04 | pending-desired rows (`rib/rib_replay_pending.go`) restored during LLGR without LLGR_STALE, RFC 9494 Section 4.3 -- open, fixed by D9 / AC-9 |
+| `normal-state-logged-at-error.md` | 2026-12-19 | A manual `request bgp rib purge-stale` can leave `bgp-gr` reporting `doctor-bgp-gr-rib-command-failed` when it later releases the same connection |
 
 ## Work Not Done
 
