@@ -60,6 +60,10 @@ option=bind:value=0.0.0.0
 # first is a race, and the receivers must be told apart by identity
 # (peer_connmap.go).
 option=conn_map:value=remote-ip
+# Hold every session after the last expectation: the observer stops the daemon, and a
+# peer that closed first would take down the sessions the observer still reads
+# (docs/architecture/testing/ci-format.md, "Observer completion barriers").
+option=linger:value=true
 
 # Source peer (conn=1, AS 65001, reached over a session that answers to the
 # legacy AS 65010 and carries no-prepend): announce 10.0.0.0/24.

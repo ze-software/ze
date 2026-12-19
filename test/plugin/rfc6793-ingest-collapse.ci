@@ -43,6 +43,10 @@ option=bind:value=0.0.0.0
 # sessions before either script runs, so the receiver is established when the
 # source announces (bgp-rs-fastpath-ebgp-shared.ci records the race this closes).
 option=conn_map:value=remote-ip
+# Hold every session after the last expectation: the observer stops the daemon, and a
+# peer that closed first would take down the sessions the observer still reads
+# (docs/architecture/testing/ci-format.md, "Observer completion barriers").
+option=linger:value=true
 
 # Source peer (conn=1), the OLD speaker. The UPDATE, field by field:
 #   40 01 01 00                  ORIGIN igp

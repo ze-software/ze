@@ -36,6 +36,10 @@ option=bind:value=0.0.0.0
 # closes conn=1 before conn=2 is accepted, which tears the source session down and
 # makes ze withdraw the route instead of forwarding it.
 option=conn_map:value=remote-ip
+# Hold every session after the last expectation: the observer stops the daemon, and a
+# peer that closed first would take down the sessions the observer still reads
+# (docs/architecture/testing/ci-format.md, "Observer completion barriers").
+option=linger:value=true
 
 # RFC 4271 Section 6.3 lets ze check that the leftmost AS of an eBGP UPDATE is
 # the neighbor's own AS, and ze does (firstASMismatch, reactor/session_validation.go).

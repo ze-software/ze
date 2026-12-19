@@ -17,6 +17,9 @@
 // The contract this enforces is docs/architecture/testing/ci-format.md, the
 // peer-block table naming which line each parser reads. Root-caused as D1/D2 in
 // spec-fixit-redistribute-establishment-stall.
+//
+// A fourth, validateMappedPeerLingers, refuses the peer that may close its
+// sessions under the fixture that ends the test.
 
 package runner
 
@@ -242,6 +245,46 @@ func validatePeerBlocks(r *Record) error {
 			"is consumed by the test runner, NOT by ze-peer, so it does not make the peer "+
 			"listen. See docs/architecture/testing/ci-format.md",
 			cmd.Stdin, cmd.Seq, peerNoTestDataMessage)
+	}
+	return nil
+}
+
+// validateMappedPeerLingers refuses a conn_map check peer that may end its
+// sessions while a fixture of the same test still reads them.
+//
+// Such a peer closes every connection of its batch the moment its last
+// expectation is met. A fixture that stops the daemon itself ends the test, so
+// it can still be reading those sessions, most often the End-of-RIB ze counts as
+// sent to each peer. A route forwarded from another peer may reach a receiver
+// ahead of that receiver's marker (docs/architecture/behavior/peer-lifecycle.md,
+// "What the End-of-RIB marker orders, and what it does not"). When the route is
+// the last expectation, the peer closes, ze has no session left to write the
+// marker on, and the fixture waits for it until its budget ends. Only the load of
+// the machine decides which of the two comes first, so the file is refused where
+// it is written.
+func validateMappedPeerLingers(r *Record) error {
+	if !recordStartsSelfStoppingFixture(r) {
+		return nil
+	}
+	for i := range r.RunCommands {
+		cmd := &r.RunCommands[i]
+		if !isCheckPeerExec(cmd.Exec) {
+			continue
+		}
+		_, config, err := peer.ParseExpect(bytes.NewReader(r.StdinBlocks[cmd.Stdin]))
+		if err != nil {
+			return fmt.Errorf("stdin=%s block: %w", cmd.Stdin, err)
+		}
+		if config.ConnMap == "" {
+			continue
+		}
+		if config.Linger {
+			continue
+		}
+		return fmt.Errorf("stdin=%s block: the peer maps its connections (option=conn_map) and closes all "+
+			"of them once its last expectation is met, while the fixture that stops this test's daemon may "+
+			"still read those sessions. Add option=linger:value=true to the block. See "+
+			"docs/architecture/testing/ci-format.md, \"Observer completion barriers\"", cmd.Stdin)
 	}
 	return nil
 }

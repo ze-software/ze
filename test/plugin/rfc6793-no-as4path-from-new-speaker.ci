@@ -50,6 +50,10 @@ option=tcp_connections:value=2
 option=timeout:value=45s
 option=bind:value=0.0.0.0
 option=conn_map:value=remote-ip
+# Hold every session after the last expectation: the observer stops the daemon, and a
+# peer that closed first would take down the sessions the observer still reads
+# (docs/architecture/testing/ci-format.md, "Observer completion barriers").
+option=linger:value=true
 
 # Source peer (conn=1), a NEW speaker sending what Section 4.1 forbids:
 #   40 01 01 00                        ORIGIN igp

@@ -49,6 +49,10 @@ option=bind:value=0.0.0.0
 # handshakes the whole batch before running any conn's script, so both peers are
 # established before the announce below.
 option=conn_map:value=remote-ip
+# Hold every session after the last expectation: the observer stops the daemon, and a
+# peer that closed first would take down the sessions the observer still reads
+# (docs/architecture/testing/ci-format.md, "Observer completion barriers").
+option=linger:value=true
 
 # Source peer (conn=1, EBGP AS 65001, ASN4 negotiated): one UPDATE carrying a
 # Prefix-SID the local config never opted into.

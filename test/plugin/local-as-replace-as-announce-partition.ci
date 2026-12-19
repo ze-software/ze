@@ -29,6 +29,10 @@ option=tcp_connections:value=2
 option=timeout:value=30s
 option=bind:value=0.0.0.0
 option=conn_map:value=remote-ip
+# Hold every session after the last expectation: the observer stops the daemon, and a
+# peer that closed first would take down the sessions the observer still reads
+# (docs/architecture/testing/ci-format.md, "Observer completion barriers").
+option=linger:value=true
 
 # conn=1, no option: AS_PATH 40020A 0202 0000FDF2 0000FDE8 (65010, 65000).
 # attr len = 4+13+7 = 24 = 0x18; total = 19+2+2+24+4 = 51 = 0x33.

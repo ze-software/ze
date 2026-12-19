@@ -25,7 +25,7 @@
     "rid": "RFC8669-6-3",
     "polarity": "positive",
     "unit": "test/plugin/prefixsid-duplicate-tlv-relay.ci",
-    "unit-sha": "114d42044ebf3764",
+    "unit-sha": "f78ef6776a3acd88",
     "claim-sha": "21ad04e2d2da16c0",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/rfc8669_duplicate_tlv.go::discardRepeatedPrefixSIDTLVs",

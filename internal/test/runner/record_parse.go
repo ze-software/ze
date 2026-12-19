@@ -204,6 +204,13 @@ func (et *EncodingTests) parseAndAdd(ciFile string) (*Record, error) {
 		return r, err
 	}
 
+	// Reject a conn_map peer that may close its sessions under the fixture that
+	// stops the daemon. Runs last because it reads the peer blocks the guards
+	// above accepted. See peer_contract.go.
+	if err := validateMappedPeerLingers(r); err != nil {
+		return r, err
+	}
+
 	// Verify config exists (for non-Tmpfs configs)
 	if configPath, ok := r.Conf["config"].(string); ok {
 		// Check if it's a Tmpfs file first

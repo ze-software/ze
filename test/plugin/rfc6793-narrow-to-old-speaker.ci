@@ -46,6 +46,10 @@ option=tcp_connections:value=2
 option=timeout:value=45s
 option=bind:value=0.0.0.0
 option=conn_map:value=remote-ip
+# Hold every session after the last expectation: the observer stops the daemon, and a
+# peer that closed first would take down the sessions the observer still reads
+# (docs/architecture/testing/ci-format.md, "Observer completion barriers").
+option=linger:value=true
 
 # Source peer (conn=1), the OLD speaker the route is learned from. Identical to
 # the frame rfc6793-ingest-collapse.ci sends, so the two files differ only in

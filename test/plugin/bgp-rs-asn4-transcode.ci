@@ -42,6 +42,10 @@ option=bind:value=0.0.0.0
 # 127.0.0.2 -> conn=2 receiver), so the RS has both clients established
 # before the source's UPDATE is sent.
 option=conn_map:value=remote-ip
+# Hold every session after the last expectation: the observer stops the daemon, and a
+# peer that closed first would take down the sessions the observer still reads
+# (docs/architecture/testing/ci-format.md, "Observer completion barriers").
+option=linger:value=true
 
 # Source peer (conn=1): send UPDATE with non-mappable ASN 4200000000 (0xFA56EA00).
 # RFC 4271 Section 6.3 lets ze check that the leftmost AS of an eBGP UPDATE is

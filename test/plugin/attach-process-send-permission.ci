@@ -38,6 +38,10 @@ option=bind:value=0.0.0.0
 # are handshaked concurrently (127.0.0.1 -> conn=1 permitted, 127.0.0.2 -> conn=2
 # unattached).
 option=conn_map:value=remote-ip
+# Hold every session after the last expectation: the observer stops the daemon, and a
+# peer that closed first would take down the sessions the observer still reads
+# (docs/architecture/testing/ci-format.md, "Observer completion barriers").
+option=linger:value=true
 
 # conn=1 is the peer that attaches the injector with send [ update ]. Its
 # End-of-RIB comes first (the script holds that barrier before announcing), then

@@ -80,7 +80,7 @@
     "rid": "RFC4271-5-3",
     "polarity": "positive",
     "unit": "test/plugin/rfc4271-partial-unknown-transitive.ci",
-    "unit-sha": "0f9e4e7e0e6225bb",
+    "unit-sha": "b7ceb2b566fb9f95",
     "claim-sha": "99ba6264bbd2846f",
     "route": "revert",
     "producer": "internal/core/bgp/attribute/partial.go::SetPartialOnUnrecognizedTransitive",

@@ -34,6 +34,10 @@ option=bind:value=0.0.0.0
 # before running any conn script -- see bgp-rs-reactor-fastpath.ci for why the
 # accept-order default makes this shape flaky (peer_connmap.go).
 option=conn_map:value=remote-ip
+# Hold every session after the last expectation: the observer stops the daemon, and a
+# peer that closed first would take down the sessions the observer still reads
+# (docs/architecture/testing/ci-format.md, "Observer completion barriers").
+option=linger:value=true
 
 # Source peer (conn=1, AS 65001) announces 10.0.0.0/24 tagged with FIVE
 # communities, control and ordinary INTERLEAVED so the test also proves the

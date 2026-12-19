@@ -33,6 +33,10 @@ option=bind:value=0.0.0.0
 # Bind conn=N by remote IP rather than accept order: which client connects first is a race
 # (peer_connmap.go).
 option=conn_map:value=remote-ip
+# Hold every session after the last expectation: the observer stops the daemon, and a
+# peer that closed first would take down the sessions the observer still reads
+# (docs/architecture/testing/ci-format.md, "Observer completion barriers").
+option=linger:value=true
 
 # Source peer (conn=1, AS 65001): announce 10.0.0.0/24 with no LOCAL_PREF.
 #   ORIGIN:    40010100            IGP

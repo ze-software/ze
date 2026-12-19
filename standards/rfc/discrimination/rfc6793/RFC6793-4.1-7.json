@@ -25,7 +25,7 @@
     "rid": "RFC6793-4.1-7",
     "polarity": "positive",
     "unit": "test/plugin/rfc6793-no-as4path-from-new-speaker.ci",
-    "unit-sha": "ca1961b6e4fa7c25",
+    "unit-sha": "26123e388221ea06",
     "claim-sha": "3051dd17aec1e3a3",
     "route": "revert",
     "producer": "internal/component/bgp/wireu/aspath_collapse.go::WriteTo",

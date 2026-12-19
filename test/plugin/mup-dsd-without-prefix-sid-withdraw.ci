@@ -19,6 +19,11 @@ option=bind:value=0.0.0.0
 option=linger:value=true
 # Bind conn=N by remote IP: which client connects first is a race (peer_connmap.go).
 option=conn_map:value=remote-ip
+# Send nothing before ze's End-of-RIB arrived on both connections, the first frame that
+# proves the route server holds the receiver as a live target. A route sent earlier
+# reaches the receiver by the peer-up replay, which carries only what is still announced,
+# so the announcement this test expects ahead of the withdrawal would never be sent.
+option=await_eor:value=true
 
 # Source peer (conn=1, AS 65001). Every UPDATE carries ORIGIN IGP, AS_PATH [65001]
 # (4-byte ASNs) and an MP_REACH_NLRI for AFI 1 / SAFI 85 with next hop 1.1.1.1.

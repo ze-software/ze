@@ -39,6 +39,10 @@ option=tcp_connections:value=2
 option=timeout:value=20s
 option=bind:value=0.0.0.0
 option=conn_map:value=remote-ip
+# Hold every session after the last expectation: the observer stops the daemon, and a
+# peer that closed first would take down the sessions the observer still reads
+# (docs/architecture/testing/ci-format.md, "Observer completion barriers").
+option=linger:value=true
 # Send only after ze has sent its EOR, so the receiver is up and each UPDATE is relayed live,
 # in the order the source sent it.
 option=await_eor:value=true
