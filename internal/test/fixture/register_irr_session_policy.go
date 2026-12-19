@@ -19,6 +19,7 @@ func init() {
 		"plugin/filter-irr-group-policy":           irrGroupPolicy,
 		"plugin/filter-irr-shared-set-commands":    irrSharedSetCommands,
 		"plugin/irr-restart-two-sets-one-as":       irrRestartTwoSetsOneAS,
+		"plugin/filter-irr-peer-case":              irrPeerCase,
 	}
 	for name, scenario := range observers {
 		n, s := name, scenario

@@ -321,6 +321,11 @@ $ ze cli -c 'show bgp irr | prefixes | limit peer customer-a | no-more'
 
 The output is in the CLI's default `text` format. Select another one with `| yaml`, `| json` or `| table`.
 
+Use the peer's exact name or address with `| limit peer` and `show bgp irr check`.
+If two peers are named `edge` and `EDGE`, each spelling selects its own peer.
+Ze refuses `Edge` because it could mean either one. When only one name matches,
+Ze accepts a change of case.
+
 `show bgp irr` has one row for each AS number, filter, AS-SET and way that set was chosen. Peers that share all four share a row. For the `london` and `paris` peers above it has two rows:
 
 | `peers` | `filter` | `as-set` | `selected-by` | `status` |

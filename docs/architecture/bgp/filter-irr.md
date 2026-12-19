@@ -341,6 +341,14 @@ commit under way, wholly by one configuration. While one applies, the snapshot h
 every configuration in play. The one lock an accepted UPDATE can take is the
 readmitter's, when its session holds a prefix or is a member not yet followed.
 `show bgp irr` reads the newest configuration and the lists under `plug.mu`.
+`| limit peer` and `show bgp irr check` select an exact enrolled name first, then
+an exact configured peer name (including a peer with no IRR policy or no remote
+AS, which is refused as not enrolled rather than ambiguous), then an address.
+They ignore case only when the name identifies one peer across all enrolled
+sessions and configured peer names. The pipe keeps the exact names it resolved
+when it selects the rows to show.
+<!-- source: internal/component/bgp/plugins/filter_irr/config.go -- parseIRRConfig -->
+<!-- source: internal/component/bgp/plugins/filter_irr/rows.go -- sessionSelected, matchedRowsLocked, showIRRCheck -->
 
 The evaluator finds the policy from the filter name, the `peer-name` and
 `peer-group` fields, and the AS number of the UPDATE. It declares those two

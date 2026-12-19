@@ -1,0 +1,62 @@
+# Test: IRR peer selectors resolve exact names differing only by case through the daemon
+# QUESTION: when a running daemon has configured peers EDGE, edge, unenrolled
+#   Edge, and unique West, do `show bgp irr check`, `show bgp irr | limit peer`,
+#   and `show bgp irr | status` pick each exact session, refuse exact unenrolled
+#   Edge as not enrolled rather than ambiguous, refuse folded eDgE as ambiguous,
+#   and fold unique west to West? A unit test cannot decide it: the full path
+#   spans YANG config loading, OnConfigure JSON delivery to bgp-filter-irr,
+#   command dispatch, and pipe limit rewriting in the running daemon.
+# VALIDATES: spec-irr-policy-per-session AC-23 and AC-24
+# PREVENTS: `show bgp irr check`, `| limit peer`, and `| status` picking the
+#   first case-insensitive peer or reporting false ambiguity for exact unenrolled
+#   spellings
+
+option=timeout:value=30s
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint bgp-filter-irr {
+		internal bgp-filter-irr;
+	}
+	endpoint observer {
+		external { run "le test fixture plugin/filter-irr-peer-case"; }
+		encoding json;
+	}
+}
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+bgp {
+	group customers {
+		session {
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final deny; }
+		}
+		peer EDGE {
+			connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+			session { asn { local 65000; remote 65001; } router-id 1.2.3.4; irr { as-set AS-TEST; } }
+		}
+		peer edge {
+			connection { remote { ip 127.0.0.2; } local { ip 127.0.0.2; accept false; } }
+			session { asn { local 65000; remote 65001; } router-id 1.2.3.4; irr { as-set AS-V4ONLY; } }
+		}
+		peer West {
+			connection { remote { ip 127.0.0.4; } local { ip 127.0.0.4; accept false; } }
+			session { asn { local 65000; remote 65002; } router-id 1.2.3.4; irr { as-set AS-V4ONLY; } }
+		}
+	}
+	peer Edge {
+		connection { remote { ip 127.0.0.3; } local { ip 127.0.0.3; accept false; } }
+		session { asn { local 65000; remote 65001; } router-id 1.2.3.4; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=25s
+expect=exit:code=0
+expect=stderr:contains=OK: case-sensitive IRR peer selectors answered check, limit peer and status for EDGE, edge, Edge and West
+reject=stderr:contains=ZE-OBSERVER-FAIL

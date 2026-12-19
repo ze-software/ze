@@ -41,6 +41,11 @@ type shownCheck struct {
 	MatchedEntry string `json:"matched-entry"`
 }
 
+type shownStatus struct {
+	TotalPolicies int        `json:"total-policies"`
+	Entries       []shownRow `json:"entries"`
+}
+
 // limitTo is the `| limit <key> <value>` operation the dispatcher hands over.
 func limitTo(key, value string) sdk.PipeOperation {
 	return sdk.PipeOperation{Name: pipeOpLimit, Args: []string{key, value}}
@@ -56,6 +61,19 @@ func shownRows(t *testing.T, plug *irrPlugin, pipes ...sdk.PipeOperation) []show
 	}
 	require.NoError(t, json.Unmarshal(rawAnswer(t, answer), &decoded))
 	return decoded.Entries
+}
+
+// statusOf is the answer of `show bgp irr ... | status` after pipes.
+func statusOf(t *testing.T, plug *irrPlugin, pipes ...sdk.PipeOperation) shownStatus {
+	t.Helper()
+	allPipes := make([]sdk.PipeOperation, 0, len(pipes)+1)
+	allPipes = append(allPipes, pipes...)
+	allPipes = append(allPipes, sdk.PipeOperation{Name: pipeOpStatus})
+	_, answer, err := plug.handleCommandWithPipes(cmdShowIRR, nil, allPipes)
+	require.NoError(t, err)
+	var decoded shownStatus
+	require.NoError(t, json.Unmarshal(rawAnswer(t, answer), &decoded))
+	return decoded
 }
 
 // checked is the answer of `show bgp irr check <peer> <prefix>`.
@@ -330,6 +348,84 @@ func refusalOf(t *testing.T, err error) *opererr.Error {
 	refusal, ok := errors.AsType[*opererr.Error](err)
 	require.True(t, ok, "%v is no operator error", err)
 	return refusal
+}
+
+// VALIDATES: AC-23, AC-24. One AS has two sessions whose names differ only
+// in case, beside exact unenrolled peers (both with and without a remote AS).
+// A unique name still accepts another case.
+// PREVENTS: exact unenrolled names reporting false ambiguity or borrowing an
+// enrolled peer's policy, and case-folded lookups silently picking one of two
+// colliding peer spellings.
+// MUTATION: use strings.EqualFold in the exact comparison in sessionSelected,
+// or omit PeerNames from parseIRRConfig.
+func TestIRRPeerSelectorUsesTheExactSession(t *testing.T) {
+	incompletePeer := map[string]any{
+		"connection": map[string]any{"remote": map[string]any{"ip": "192.0.2.7"}},
+	}
+	plug := configured(twoSets(t), map[string]any{"peer": map[string]any{
+		"EDGE":  testPeer(addressOne, "65001", "AS-ONE", pluginName),
+		"edge":  testPeer(addressTwo, "65001", "AS-TWO", pluginName),
+		"Edge":  testPeer("192.0.2.6", "65001", ""),
+		"West":  testPeer("2001:db8::3", "65002", "AS-TWO", pluginName),
+		"NORTH": testPeer("192.0.2.4", "65003", "AS-ONE", pluginName),
+		"north": testPeer("192.0.2.5", "65003", ""),
+		"SOUTH": testPeer("192.0.2.8", "65004", "AS-ONE", pluginName),
+		"south": incompletePeer,
+	}})
+	for _, tc := range []struct{ selector, peer, set, own, other string }{
+		{"edge", "edge", "AS-TWO", prefixTwo, prefixOne},
+		{"EDGE", "EDGE", "AS-ONE", prefixOne, prefixTwo},
+		{addressTwo, "edge", "AS-TWO", prefixTwo, prefixOne},
+		{"west", "West", "AS-TWO", prefixTwo, prefixOne},
+		{"2001:0DB8:0:0::3", "West", "AS-TWO", prefixTwo, prefixOne},
+	} {
+		rows := shownRows(t, plug, limitTo(limitKeyPeer, tc.selector))
+		require.Len(t, rows, 1, tc.selector)
+		assert.Equal(t, []string{tc.peer}, rows[0].Peers, tc.selector)
+		assert.Equal(t, tc.set, rows[0].ASSet, tc.selector)
+		statusData := statusOf(t, plug, limitTo(limitKeyPeer, tc.selector))
+		assert.Equal(t, 1, statusData.TotalPolicies, tc.selector)
+		require.Len(t, statusData.Entries, 1, tc.selector)
+		assert.Equal(t, []string{tc.peer}, statusData.Entries[0].Peers, tc.selector)
+		answer := checked(t, plug, tc.selector, tc.own)
+		assert.Equal(t, tc.set, answer.ASSet, tc.selector)
+		assert.True(t, answer.Accepted, tc.selector)
+		assert.Equal(t, checkNotInList, checked(t, plug, tc.selector, tc.other).Reason, tc.selector)
+	}
+	// Exact configured names with no IRR policy (including Edge alongside EDGE
+	// and edge, and south with no remote-as) must be refused as not found, never
+	// as ambiguous and never borrowing another peer's list.
+	for _, selector := range []string{"Edge", "north", "south"} {
+		_, _, checkErr := plug.handleCommand(cmdShowIRRCheck, []string{selector, prefixOne})
+		_, _, limitErr := plug.handleCommandWithPipes(cmdShowIRR, nil, []sdk.PipeOperation{
+			limitTo(limitKeyPeer, "West"), limitTo(limitKeyPeer, selector),
+		})
+		for _, err := range []error{checkErr, limitErr} {
+			refusal := refusalOf(t, err)
+			assert.Contains(t, refusal.Problem(), selector)
+			assert.NotContains(t, refusal.Problem(), "ambiguous")
+		}
+	}
+	// Case-folded spellings that match two configured names (two enrolled, or one
+	// enrolled and one unenrolled / incomplete) must be refused as ambiguous.
+	for _, tc := range []struct{ selector, first, second string }{
+		{"eDgE", "EDGE", "edge"},
+		{"North", "NORTH", "north"},
+		{"South", "SOUTH", "south"},
+	} {
+		_, _, checkErr := plug.handleCommand(cmdShowIRRCheck, []string{tc.selector, prefixOne})
+		_, _, limitErr := plug.handleCommandWithPipes(cmdShowIRR, nil, []sdk.PipeOperation{
+			limitTo(limitKeyPeer, "West"), limitTo(limitKeyPeer, tc.selector),
+		})
+		for _, err := range []error{checkErr, limitErr} {
+			refusal := refusalOf(t, err)
+			assert.Contains(t, refusal.Problem(), tc.selector)
+			assert.Contains(t, refusal.Problem(), "ambiguous")
+			assert.Contains(t, err.Error(), tc.first)
+			assert.Contains(t, err.Error(), tc.second)
+			assert.Equal(t, cmdShowIRR, refusal.Fix())
+		}
+	}
 }
 
 // VALIDATES: AC-24 -- each refusal of `show bgp irr check` ends with a command

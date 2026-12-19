@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -65,9 +66,17 @@ const (
 	irrReasonNotInList = "not-in-list"
 	irrReasonNoList    = "no-list-yet"
 
-	// Two peer names of the .ci configurations that other fixtures spell too.
-	irrPeerSecond   = "second"
-	irrPeerInherits = "inherits"
+	// Peer names shared by the .ci configurations.
+	irrPeerASTest    = "as-test"
+	irrPeerASV4Only  = "as-v4only"
+	irrPeerSecond    = "second"
+	irrPeerInherits  = "inherits"
+	irrPeerEdgeUpper = "EDGE"
+	irrPeerEdgeLower = "edge"
+	irrPeerEdgeMixed = "Edge"
+	irrPeerEdgeFold  = "eDgE"
+	irrPeerWest      = "West"
+	irrWordAmbiguous = "ambiguous"
 
 	irrTransportInternal = "internal"
 	irrTransportForked   = "forked"
@@ -110,8 +119,8 @@ type irrCheck struct {
 // forked test cannot pass over a filter that ran inside the daemon.
 func irrTwoSetsOneAS(transport string) ObserverScenario {
 	return func(ctx context.Context, p *sdk.Plugin) error {
-		first := irrPolicy{peers: []string{"as-test"}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK}
-		second := irrPolicy{peers: []string{"as-v4only"}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK}
+		first := irrPolicy{peers: []string{irrPeerASTest}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK}
+		second := irrPolicy{peers: []string{irrPeerASV4Only}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK}
 		if err := irrReleaseOnPolicies(ctx, p, []irrPolicy{first, second}); err != nil {
 			return err
 		}
@@ -273,6 +282,98 @@ func irrGroupPolicy(ctx context.Context, p *sdk.Plugin) error {
 	}
 	_ = textbuf.New().Str("OK: one group chain enforced the group's set, a member's own set and an opt-out\n").StdErr()
 	return nil
+}
+
+// irrPeerCase observes test/plugin/filter-irr-peer-case.ci. Its goal is to
+// prove through the running daemon that `show bgp irr check`,
+// `show bgp irr | limit peer`, and `show bgp irr | status` respect peer names
+// that differ only in case, keep exact unenrolled spellings distinct from
+// ambiguity, and still accept a case-folded spelling when only one peer matches.
+func irrPeerCase(ctx context.Context, p *sdk.Plugin) error {
+	upper := irrPolicy{peers: []string{irrPeerEdgeUpper}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK}
+	lower := irrPolicy{peers: []string{irrPeerEdgeLower}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK}
+	unique := irrPolicy{peers: []string{irrPeerWest}, asn: irrPolicyASN + 1, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK}
+	if err := irrAwaitPolicies(ctx, p, []irrPolicy{upper, lower, unique}); err != nil {
+		return err
+	}
+	for _, tc := range []struct {
+		selector string
+		want     irrPolicy
+	}{
+		{irrPeerEdgeUpper, upper},
+		{irrPeerEdgeLower, lower},
+		{"west", unique},
+	} {
+		limitCmd := cmdShowBGPIRR + " | limit peer " + tc.selector
+		if err := irrMatchPolicies(command07(ctx, p, limitCmd), []irrPolicy{tc.want}); err != nil {
+			return fmt.Errorf("%s: %w", limitCmd, err)
+		}
+		statusCmd := cmdShowBGPIRR + " | limit peer " + tc.selector + " | status"
+		statusRes := command07(ctx, p, statusCmd)
+		if err := irrMatchPolicies(statusRes, []irrPolicy{tc.want}); err != nil {
+			return fmt.Errorf("%s: %w", statusCmd, err)
+		}
+		if got := number07(object07(statusRes.data)["total-policies"]); got != 1 {
+			return fmt.Errorf("%s: total-policies %d, want 1: %s", statusCmd, got, text07(statusRes.data))
+		}
+	}
+	if err := irrRequireChecks(ctx, p, []irrCheck{
+		{peer: irrPeerEdgeUpper, prefix: irrListedPrefix, accepted: true, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeer},
+		{peer: irrPeerEdgeUpper, prefix: irrV4OnlyPrefix, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeer, reason: irrReasonNotInList},
+		{peer: irrPeerEdgeLower, prefix: irrV4OnlyPrefix, accepted: true, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer},
+		{peer: irrPeerEdgeLower, prefix: irrListedPrefix, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer, reason: irrReasonNotInList},
+		{peer: "west", prefix: irrV4OnlyPrefix, accepted: true, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer},
+	}); err != nil {
+		return err
+	}
+	// Exact unenrolled spelling Edge must be refused as not found, never ambiguous.
+	for _, cmd := range []string{
+		cmdShowBGPIRR + " check " + irrPeerEdgeMixed + " " + irrListedPrefix,
+		cmdShowBGPIRR + " | limit peer " + irrPeerEdgeMixed,
+		cmdShowBGPIRR + " | limit peer " + irrPeerEdgeMixed + " | status",
+	} {
+		res := command07(ctx, p, cmd)
+		if res.status == statusDone {
+			return fmt.Errorf("%s: succeeded unexpectedly: %s", cmd, text07(res.data))
+		}
+		msg := irrFailureText(res)
+		if !strings.Contains(msg, irrPeerEdgeMixed) {
+			return fmt.Errorf("%s: refusal %q does not name %s", cmd, msg, irrPeerEdgeMixed)
+		}
+		if strings.Contains(msg, irrWordAmbiguous) {
+			return fmt.Errorf("%s: exact unenrolled peer %s reported as ambiguous: %q", cmd, irrPeerEdgeMixed, msg)
+		}
+	}
+	// Case-folded spelling eDgE matches both EDGE and edge and must be refused as ambiguous.
+	for _, cmd := range []string{
+		cmdShowBGPIRR + " check " + irrPeerEdgeFold + " " + irrListedPrefix,
+		cmdShowBGPIRR + " | limit peer " + irrPeerEdgeFold,
+		cmdShowBGPIRR + " | limit peer " + irrPeerEdgeFold + " | status",
+	} {
+		res := command07(ctx, p, cmd)
+		if res.status == statusDone {
+			return fmt.Errorf("%s: succeeded unexpectedly: %s", cmd, text07(res.data))
+		}
+		msg := irrFailureText(res)
+		if !strings.Contains(msg, irrWordAmbiguous) {
+			return fmt.Errorf("%s: refusal %q does not report ambiguity", cmd, msg)
+		}
+		if !strings.Contains(msg, irrPeerEdgeUpper) {
+			return fmt.Errorf("%s: refusal %q does not name %s", cmd, msg, irrPeerEdgeUpper)
+		}
+		if !strings.Contains(msg, irrPeerEdgeLower) {
+			return fmt.Errorf("%s: refusal %q does not name %s", cmd, msg, irrPeerEdgeLower)
+		}
+	}
+	_ = textbuf.New().Str("OK: case-sensitive IRR peer selectors answered check, limit peer and status for EDGE, edge, Edge and West\n").StdErr()
+	return nil
+}
+
+func irrFailureText(res commandResult07) string {
+	if res.err != nil {
+		return res.err.Error()
+	}
+	return text07(res.data)
 }
 
 // irrReleaseOnPolicies waits for `show bgp irr` to hold exactly the wanted

@@ -30,8 +30,9 @@ const pluginName = "bgp-filter-irr"
 // irr plugin's config (system irr, system peeringdb), not the filter's. It is
 // never written after parseIRRConfig built it.
 type irrConfig struct {
-	Peers  []peerIRRConfig  // by name: every peer that states a remote AS number
-	Groups []groupIRRConfig // by name: every listen range whose chains name the filter
+	Peers     []peerIRRConfig  // by name: every peer that states a remote AS number
+	PeerNames []string         // sorted: every configured peer name, including peers without a remote AS
+	Groups    []groupIRRConfig // by name: every listen range whose chains name the filter
 }
 
 // groupIRRConfig is a listen range (a group whose remote ip is `dynamic`), whose
@@ -113,6 +114,7 @@ func parseIRRConfig(bgpCfg map[string]any) *irrConfig {
 			cfg.Groups = append(cfg.Groups, group)
 			return
 		}
+		cfg.PeerNames = append(cfg.PeerNames, peerAddr)
 		p := parsePeerIRR(peerAddr, [2]map[string]any{peerMap, groupMap})
 		if p.RemoteASN == 0 {
 			return
@@ -131,6 +133,7 @@ func parseIRRConfig(bgpCfg map[string]any) *irrConfig {
 	})
 
 	slices.SortFunc(cfg.Peers, func(a, b peerIRRConfig) int { return strings.Compare(a.PeerAddr, b.PeerAddr) })
+	slices.Sort(cfg.PeerNames)
 	slices.SortFunc(cfg.Groups, func(a, b groupIRRConfig) int { return strings.Compare(a.Name, b.Name) })
 	return cfg
 }

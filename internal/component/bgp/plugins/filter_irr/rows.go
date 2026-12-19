@@ -7,6 +7,7 @@ package filter_irr
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"slices"
 	"strings"
@@ -73,22 +74,67 @@ func (plug *irrPlugin) sessionsLocked() []enforcingSession {
 	return sessions
 }
 
-// sessionSelected answers the session a selector names, by its name, else by its
-// address, and whether there is one.
-func sessionSelected(sessions []enforcingSession, selector string) (enforcingSession, bool) {
+// errIRRPeerNotFound reports that a selector did not match any enrolled IRR peer.
+var errIRRPeerNotFound = errors.New("peer not found in IRR state")
+
+// sessionSelected looks up an exact enrolled name, then an exact configured
+// peer name (returning errIRRPeerNotFound so an unenrolled or incomplete peer
+// never borrows another peer's list or triggers a false ambiguity error), then
+// an enrolled peer's address. A different case is accepted only when it
+// identifies one peer across all enrolled sessions and configured peer names.
+// The caller MUST hold plug.mu for reading.
+func (plug *irrPlugin) sessionSelected(sessions []enforcingSession, selector string) (*enforcingSession, error) {
 	for i := range sessions {
-		if strings.EqualFold(sessions[i].name, selector) {
-			return sessions[i], true
+		if sessions[i].name == selector {
+			return &sessions[i], nil
+		}
+	}
+	if plug.config != nil {
+		if _, exists := slices.BinarySearch(plug.config.PeerNames, selector); exists {
+			return nil, errIRRPeerNotFound
 		}
 	}
 	if address, err := netip.ParseAddr(selector); err == nil {
 		for i := range sessions {
 			if sessions[i].address == address {
-				return sessions[i], true
+				return &sessions[i], nil
 			}
 		}
 	}
-	return enforcingSession{}, false
+	var match *enforcingSession
+	for i := range sessions {
+		if !strings.EqualFold(sessions[i].name, selector) {
+			continue
+		}
+		if match != nil {
+			return nil, ambiguousPeerError(selector, match.name, sessions[i].name)
+		}
+		match = &sessions[i]
+	}
+	if match == nil {
+		return nil, errIRRPeerNotFound
+	}
+	// A configured peer with no IRR policy or no remote AS still owns its name.
+	// A case-folded selector must never silently pick another peer's list.
+	if plug.config != nil {
+		for _, name := range plug.config.PeerNames {
+			if name == match.name {
+				continue
+			}
+			if strings.EqualFold(name, selector) {
+				return nil, ambiguousPeerError(selector, match.name, name)
+			}
+		}
+	}
+	return match, nil
+}
+
+func ambiguousPeerError(selector, first, second string) error {
+	var problem, why textbuf.Buffer
+	problem.Str("ambiguous IRR peer ").Quoted(selector[:min(len(selector), irrEchoMax)])
+	why.Str("both ").Quoted(first).Str(" and ").Quoted(second).
+		Str(" match when case is ignored. Type the exact peer name or its address")
+	return opererr.New(problem.String(), why.String(), cmdShowIRR)
 }
 
 // sessionNames names the sessions, in their order.
@@ -246,23 +292,16 @@ func (row *policyRow) reason() string {
 }
 
 // matchedRowsLocked answers the rows filter selects. The caller MUST hold
-// plug.mu.
+// plug.mu and pass the exact names resolved by unenrolledPeerRefusal.
 func (plug *irrPlugin) matchedRowsLocked(filter irrLimitFilter) []policyRow {
-	sessions := plug.sessionsLocked()
-	names := make([]string, 0, len(filter.peers))
-	for _, selector := range filter.peers {
-		if from, found := sessionSelected(sessions, selector); found {
-			names = append(names, from.name)
-		}
-	}
-	return slices.DeleteFunc(plug.rowsOfLocked(sessions), func(row policyRow) bool {
+	return slices.DeleteFunc(plug.policyRowsLocked(), func(row policyRow) bool {
 		if len(filter.asns) > 0 && !slices.Contains(filter.asns, row.asn) {
 			return true
 		}
 		if len(filter.peers) == 0 {
 			return false
 		}
-		return !slices.ContainsFunc(names, func(name string) bool { return slices.Contains(row.peers, name) })
+		return !slices.ContainsFunc(filter.peers, func(name string) bool { return slices.Contains(row.peers, name) })
 	})
 }
 
@@ -417,13 +456,18 @@ const (
 const checkPrefixExample = "198.51.100.0/24"
 
 // checkExample is a `show bgp irr check` line that runs: for the session typed
-// when it has an IRR policy, else for the first that has one. With none there is
-// nothing to check, and `show bgp irr` shows that.
-func checkExample(sessions []enforcingSession, typed string) string {
+// when it has an IRR policy, else for the first that has one. An ambiguous
+// name or an empty enrollment sends the operator to the list of peers.
+// The caller MUST hold plug.mu for reading.
+func (plug *irrPlugin) checkExample(sessions []enforcingSession, typed string) string {
 	if len(sessions) == 0 {
 		return cmdShowIRR
 	}
-	if _, found := sessionSelected(sessions, typed); !found {
+	_, err := plug.sessionSelected(sessions, typed)
+	if err != nil {
+		if !errors.Is(err, errIRRPeerNotFound) {
+			return cmdShowIRR
+		}
 		typed = sessions[0].name
 	}
 	var line textbuf.Buffer
@@ -461,7 +505,7 @@ func (plug *irrPlugin) showIRRCheck(args []string) (string, any, error) {
 		return statusError, nil, opererr.New(
 			"show bgp irr check takes a peer and a prefix",
 			"type the name or address of one peer, then one prefix in CIDR form, and no other word",
-			checkExample(sessions, typed),
+			plug.checkExample(sessions, typed),
 		)
 	}
 	selector := args[0]
@@ -470,17 +514,20 @@ func (plug *irrPlugin) showIRRCheck(args []string) (string, any, error) {
 		return statusError, nil, opererr.New(
 			"invalid prefix: "+args[1],
 			"prefix must be a valid IPv4 or IPv6 CIDR such as "+checkPrefixExample,
-			checkExample(sessions, selector),
+			plug.checkExample(sessions, selector),
 		)
 	}
-	from, found := sessionSelected(sessions, selector)
-	if !found {
-		return statusError, nil, opererr.New(
-			"peer not found in IRR state: "+selector,
-			"no peer of that name or address names an IRR filter or states an IRR AS-SET, "+
-				"and the filter follows no listen-range member of that name or address",
-			cmdShowIRR,
-		)
+	from, err := plug.sessionSelected(sessions, selector)
+	if err != nil {
+		if errors.Is(err, errIRRPeerNotFound) {
+			return statusError, nil, opererr.New(
+				"peer not found in IRR state: "+selector,
+				"no peer of that name or address names an IRR filter or states an IRR AS-SET, "+
+					"and the filter follows no listen-range member of that name or address",
+				cmdShowIRR,
+			)
+		}
+		return statusError, nil, err
 	}
 	decisive := from.policies[0]
 	state := plug.stateOfLocked(decisive, from.asn)
@@ -517,8 +564,9 @@ func (plug *irrPlugin) showIRRCheck(args []string) (string, any, error) {
 	return statusDone, json.RawMessage(b.String()), nil
 }
 
-// unenrolledPeerRefusal answers the refusal of the first `| limit peer` value
-// no session with an IRR policy matches, or nil when every value names one. The
+// unenrolledPeerRefusal resolves each `| limit peer` value to an exact name
+// in place, refusing the first missing or ambiguous peer. The caller MUST
+// pass its own slice so rendering keeps the same names across a commit. The
 // dispatcher's peer-selector kind judges the value's form; only this plugin
 // holds the sessions that have a policy, so only it can tell a peer it covers
 // from one it does not, and an unknown peer is refused here rather than answered
@@ -532,10 +580,15 @@ func (plug *irrPlugin) unenrolledPeerRefusal(selectors []string) error {
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
 	sessions := plug.sessionsLocked()
-	for _, selector := range selectors {
-		if _, found := sessionSelected(sessions, selector); !found {
-			return unenrolledPeerError(selector, sessionNames(sessions))
+	for i, selector := range selectors {
+		from, err := plug.sessionSelected(sessions, selector)
+		if err != nil {
+			if errors.Is(err, errIRRPeerNotFound) {
+				return unenrolledPeerError(selector, sessionNames(sessions))
+			}
+			return err
 		}
+		selectors[i] = from.name
 	}
 	return nil
 }
