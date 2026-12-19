@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
@@ -210,7 +211,7 @@ func (gp *grPlugin) restalePreservedLLGR(source grSource, families []family.Fami
 	restaled := make([]family.Family, 0, len(families))
 	for _, fam := range families {
 		famStr := fam.String()
-		gp.markLLGRStale(source, famStr)
+		gp.markLLGRStale(source, fam)
 		// The two community commands also reach the earlier connections. Their
 		// stale routes normally carry the marks already, and the commands then
 		// change nothing; but this DOWN makes source the cycle's connection,
@@ -249,10 +250,19 @@ func (gp *grPlugin) attachLLGRStale(source grSource, famStr string) {
 }
 
 // markLLGRStale raises one family's routes to stale level 2, the depreference
-// threshold. The restart time is zero: the family's LLST timer bounds the
-// retention, so the RIB arms no safety timer of its own.
-func (gp *grPlugin) markLLGRStale(source grSource, famStr string) {
-	gp.dispatchSource(source, "request bgp rib source mark-stale", "restart-time", "0", "stale-level", "2", "family", famStr)
+// threshold. RFC 9494 Section 4.2: "If a Long-Lived Stale Time timer is running
+// for routes with a given AFI/SAFI received from a peer, it MUST NOT be updated
+// (other than by manual operator intervention) until the peer has established
+// and synchronized a new session." The original expiry bounds retention,
+// including the time spent dispatching the mark to the RIB. If expiry raced
+// the DOWN, mark the just-retained routes so the following purge reaches them.
+func (gp *grPlugin) markLLGRStale(source grSource, fam family.Family) {
+	deadline, active := gp.state.llgrDeadline(source, fam)
+	if !active {
+		deadline = time.Now()
+	}
+	gp.dispatchSource(source, "request bgp rib source mark-stale", "restart-time", "0", "stale-level", "2",
+		"long-lived-deadline", textbuf.StringInt(deadline.UnixNano()), "family", fam.String())
 }
 
 // readvertiseLLGR resends, to every other peer, the routes of the families

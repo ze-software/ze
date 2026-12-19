@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
@@ -217,7 +218,7 @@ func positionalCommands() []positionalCommand {
 			leaves: slices.Concat(physicalSource, []positionalLeaf{flag(leafOnDown), restKeyword("families")})},
 		{wireMethod: "ze-bgp:rib-source-release-routes", path: "request bgp rib source release-routes", leaves: physicalSource},
 		{wireMethod: "ze-bgp:rib-source-mark-stale", path: "request bgp rib source mark-stale",
-			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword("restart-time"), keyword("stale-level"), keyword(leafFamily)})},
+			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword("restart-time"), keyword("stale-level"), keyword("long-lived-deadline"), keyword(leafFamily)})},
 		{wireMethod: "ze-bgp:rib-source-purge-stale", path: "request bgp rib source purge-stale",
 			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword(leafFamily)})},
 		{wireMethod: "ze-bgp:rib-source-attach-community", path: "request bgp rib source attach-community",
@@ -237,6 +238,7 @@ func positionalCommands() []positionalCommand {
 			leaves: slices.Concat(boundSession, []positionalLeaf{restKeyword(leafPrefix)})},
 		{wireMethod: "ze-bgp:rib-flowspec-gate", path: "request bgp rib flowspec-gate", leaves: []positionalLeaf{value("query")}},
 		{wireMethod: "ze-bgp:rib-query-selected", path: ribinspect.CommandQuerySelected, leaves: []positionalLeaf{value("query")}},
+		{wireMethod: "ze-bgp:rib-query-retained", path: ribevents.QueryRetainedCommand, leaves: []positionalLeaf{value(leafPeer)}},
 		{wireMethod: "ze-bgp:adj-rib-in-replay-routes", path: "request bgp adj-rib-in replay routes",
 			adjRIBIn: true, leaves: []positionalLeaf{
 				value(leafDestination), value("cursor"), value("max-msg-id"), keyword("source-progress"), keyword(leafFamily),

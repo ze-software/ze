@@ -246,20 +246,41 @@ rather than leaving an observable GR retention window.
 ### Fail-Safe
 
 For a nonzero Restart Time, the RIB also starts a safety timer at
-`restart-time + 5s`. This margin belongs to the safety timer, not the GR
-plugin's restart deadline. A zero Restart Time arms no RIB safety timer:
-the GR plugin releases routes immediately or enters the negotiated LLGR period.
+`restart-time + 5s`. This margin leaves the GR plugin time to finish its work.
+With a zero Restart Time the GR plugin releases routes immediately or enters
+the negotiated LLGR period. If it stops partway through, the RIB drops any
+routes the plugin left fresh on the lost connection as it processes DOWN.
+Routes marked stale with zero Restart Time and still awaiting an LLGR
+deadline expire five seconds after that mark.
+
+When a family enters its LLGR period, the GR plugin gives the RIB the original
+expiry time for that family. If the plugin stops, the RIB still removes the
+family's stale routes at that time, including those of earlier connections.
+A second restart leaves this deadline unchanged, even if the plugin stops
+between retaining the new connection and marking its routes. A blocked
+withdrawal cannot extend another family's deadline. Other families still in
+conventional Graceful Restart keep their own safety timers. The five seconds
+after the last deadline allow the plugin to finish releasing the cycle.
+<!-- source: internal/component/bgp/plugins/gr/gr_consecutive.go -- markLLGRStale -->
+<!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- markPhysicalSourceCommand -->
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- markStaleCommand, grTimerMargin -->
 <!-- source: internal/component/bgp/plugins/gr/gr_state.go -- onSessionDownDeferred, startRestartTimer -->
 
 ## Plugin Bindings
 
-The GR plugin requires:
-- `receive [ open state eor ]` and the engine's `bgp-gr:retention-ended` -- needs both received and sent OPENs, up/down events, End-of-RIB markers, and the end of a retention. LLGR compares the peer's declaration with the families in Ze's own sent OPEN; receiving only `open-received` cannot establish that both speakers enabled the procedure.
-- The RIB plugin must also be loaded with `receive [ update state refresh ]` and `send [ update ]`
+Keep the registered bus defaults for `bgp-gr` and its dependency `bgp-rib`.
+LLGR compares the families in the OPEN Ze sent with those in the OPEN it received.
+A filter that passes only received OPENs prevents that comparison.
+GR also uses peer state changes, End-of-RIB markers and `bgp-gr:retention-ended`.
+<!-- source: internal/component/bgp/plugins/gr/register.go -- grBusReceives, grDependencies -->
+<!-- source: internal/component/bgp/plugins/gr/gr_llgr_exchange.go -- handleSentOpenEvent, addSentLLGRFamilies -->
 
-The GR plugin depends on `bgp-rib` (declared in its registration). The engine ensures bgp-rib starts first.
-<!-- source: internal/component/bgp/plugins/gr/register.go -- Dependencies: bgp-rib -->
+The RIB starts before GR. It tracks sent and received UPDATEs, peer state,
+negotiated capabilities and End-of-RIB markers. It also receives ROUTE-REFRESH
+messages from peers and can send UPDATEs and ROUTE-REFRESH messages.
+An explicit `allow` list can block other messages, including requests to replay routes.
+<!-- source: internal/component/bgp/plugins/rib/register.go -- ribBusReceives, ribBusSends -->
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- participant-bus -->
 
 GR and LLGR capability values in normalized JSON OPEN events contain only the
 payload bytes, encoded as lowercase hex. The capability code and length are
@@ -389,6 +410,18 @@ apply an earlier event, the refusal names `ze request plugin restart` with its
 endpoint name, because only a restart clears that failure. A `bus` filter that
 stops the `bgp-gr` endpoint from receiving this event leaves the copies of those
 other plugins in place until End-of-RIB or the restart timer.
+
+The idle time of a dynamic group member, its group's `connect-retry`, does not end a
+retention. Ze removes a member whose neighbor does not come back, and the removal
+drops its paths, so Ze asks `bgp-rib` first. A member whose paths are still retained
+stays, and Ze asks again after the next idle time. It is removed at the first one
+that ends after the Restart Time, and the Long-Lived Stale Time when the neighbor
+negotiated one, are over. Until then the member keeps its place under `max-peers`:
+leave room for neighbors that restart. When `bgp-rib` does not answer, the member
+stays too, and `show errors` has `doctor-bgp-retention-unanswered` with the command to
+run.
+<!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- removeIdleDynamicPeer -->
+<!-- source: internal/component/bgp/reactor/dynamic_peer_retained.go -- retainsPaths -->
 <!-- source: internal/component/bgp/retention/ended.go -- EndedEventType, EncodeEnded, DecodeEnded -->
 <!-- source: internal/component/bgp/plugins/gr/retention_ended.go -- onRetentionEnded, settleRetentionEnded -->
 <!-- source: internal/component/bgp/plugins/gr/gr_state.go -- endCycle, expiryRunning, awaitExpiry -->
@@ -879,7 +912,8 @@ Automatic GR requests use `request bgp rib source <operation> owner <id>
 connection <id>`. The connection remains the original physical source even
 after reconnect. Retention appends `on-down families <afi/safi> ...`; the
 family list comes last. Stale marking appends `restart-time <seconds>` and,
-for LLGR, `stale-level 2 family <afi/safi>`. Family purges append
+for LLGR, `stale-level 2 long-lived-deadline <Unix nanoseconds> family <afi/safi>`.
+Family purges append
 `family <afi/safi>`, and community operations append `family <afi/safi>
 community <eight hex digits>`. Release has no operation arguments.
 

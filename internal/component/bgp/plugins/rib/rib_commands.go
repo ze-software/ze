@@ -241,6 +241,7 @@ func doRegisterBuiltinCommands() {
 		{[]string{ribevents.RefreshSelectedCommand}, (*RIBManager).refreshSelectedCommand},
 		{[]string{flowSpecGateCommand}, (*RIBManager).flowSpecGateAnswerCommand},
 		{[]string{ribinspect.CommandQuerySelected}, (*RIBManager).querySelectedCommand},
+		{[]string{ribevents.QueryRetainedCommand}, (*RIBManager).queryRetainedCommand},
 		{[]string{cmdFleetSourceBGPRIB}, (*RIBManager).fleetSourceCommand},
 		{[]string{"clear bgp rib in"},
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
@@ -1397,8 +1398,8 @@ func (r *RIBManager) markStaleCommand(args []string) (string, any, error) {
 		r.stopGRExpiryLocked(r.grState[owner])
 
 		// Store GR state for status display and conditionally start expiry timer.
-		// When restart-time is 0 (used by LLGR to raise stale level without a new
-		// safety timer), skip the timer -- the LLST per-family timer handles expiry.
+		// An operator mark with zero Restart Time arms no timer. The GR plugin
+		// uses the source command, which carries each LLGR family's deadline.
 		now := time.Now()
 		restartTime := uint16(restartSec)
 		state := &peerGRState{
@@ -1490,7 +1491,7 @@ func (r *RIBManager) purgeStaleCommand(args []string) (string, any, error) {
 				})
 			}
 		}
-		if peerRIB != nil && peerRIB.StaleCount() == 0 {
+		if peerRIB == nil || peerRIB.StaleCount() == 0 {
 			r.stopGRExpiryLocked(r.grState[owner])
 			delete(r.grState, owner)
 		}

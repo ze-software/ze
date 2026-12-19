@@ -58,11 +58,11 @@
     "rid": "RFC9494-4.2-2",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyWithoutLLSTIsRemoved",
-    "unit-sha": "80a4b29bf5fd3cfa",
+    "unit-sha": "f1aa080810d07552",
     "claim-sha": "d8f9928a91bffea3",
     "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred",
-    "producer-sha": "66354c4e54e26d40",
-    "break": "body of onSessionDownDeferred replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
+    "producer-sha": "e8155f48061da650",
+    "break": "body of onSessionDownPlan replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

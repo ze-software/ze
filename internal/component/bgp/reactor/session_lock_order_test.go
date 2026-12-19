@@ -98,6 +98,42 @@ func TestWaitForTheWritePathHoldsNoSessionLock(t *testing.T) {
 	}
 }
 
+// TestTeardownWaitsForTheWriterWithNoSessionLock tears a connected session down
+// while another goroutine writes to it.
+//
+// VALIDATES: spec-irr-policy-per-session AC-51: the teardown waits for the writer,
+// s.mu is free meanwhile, so a holder of r.mu that asks about the session gets its
+// answer, and the teardown then sends its Cease and leaves both locks free.
+// PREVENTS: a reactor lock held for as long as a peer that takes no data keeps its
+// writer busy.
+// MUTATION: teardownSession sends the NOTIFICATION with s.mu held.
+func TestTeardownWaitsForTheWriterWithNoSessionLock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		session := lockOrderSession(t)
+		conn := &recordingConn{}
+		require.NoError(t, session.connectionEstablished(conn))
+		conn.reset()
+		session.writeMu.Lock()
+		ended := make(chan error, 1)
+		go func() { ended <- session.Teardown(message.NotifyCeaseAdminShutdown, "") }()
+		synctest.Wait()
+		waits := len(ended) == 0
+		free := session.mu.TryLock()
+		if free {
+			session.mu.Unlock()
+		}
+		session.writeMu.Unlock()
+		require.NoError(t, <-ended)
+		require.True(t, waits, "the teardown did not wait for the writer")
+		require.True(t, free, "the teardown holds s.mu while it waits for the write path")
+		requireSessionLocksFree(t, session)
+		frames := closeFrames(t, conn.written())
+		require.Len(t, frames, 1)
+		require.Equal(t, msgtype.TypeNOTIFICATION, msgtype.MessageType(frames[0][18]))
+		session.stopSessionTimers()
+	})
+}
+
 // TestSealedSessionRefusesAConnectionThatWaited seals a session while a
 // connection waits for the write path to be installed.
 //

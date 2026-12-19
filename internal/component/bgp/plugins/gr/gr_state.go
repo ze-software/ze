@@ -33,6 +33,13 @@ type grCapFamily struct {
 	ForwardState bool          // F-bit: peer preserved forwarding state
 }
 
+// llgrTimer keeps the absolute expiry with the running timer. A later DOWN
+// must tell the RIB the original deadline, even if the new OPEN changed LLST.
+type llgrTimer struct {
+	*time.Timer
+	deadline time.Time
+}
+
 // grPeerState holds the Graceful Restart state for a single peer during restart.
 // Created when a GR-capable peer's session drops (TCP failure, not NOTIFICATION).
 // Removed when GR/LLGR completes (all EORs received) or all timers expire.
@@ -61,7 +68,7 @@ type grPeerState struct {
 	// llgrFamilies tracks families currently in LLGR period with active LLST timers.
 	// Populated while at least one family has a running LLST timer, including
 	// across session re-establishment until that family's EOR arrives (RFC 9494 §4.2).
-	llgrFamilies map[family.Family]*time.Timer
+	llgrFamilies map[family.Family]*llgrTimer
 
 	// llstExpiredDuringSync tracks families whose LLST timer expired after
 	// session re-establishment while still awaiting EOR. If the session resets
@@ -238,17 +245,26 @@ func (m *grStateManager) retainedFamilies(source grSource) []family.Family {
 // a purge on reconnect) and when a later DOWN makes another connection the
 // cycle's source; that DOWN completes the marks (restalePreservedLLGR).
 func (m *grStateManager) llgrFamilyActive(source grSource, fam family.Family) bool {
+	_, active := m.llgrDeadline(source, fam)
+	return active
+}
+
+// llgrDeadline reads the running timer of this connection's cycle, if any.
+func (m *grStateManager) llgrDeadline(source grSource, fam family.Family) (time.Time, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	state := m.peers[source.owner]
 	if state == nil {
-		return false
+		return time.Time{}, false
 	}
 	if state.source.connectionID != source.connectionID {
-		return false
+		return time.Time{}, false
 	}
-	_, active := state.llgrFamilies[fam]
-	return active
+	timer := state.llgrFamilies[fam]
+	if timer == nil {
+		return time.Time{}, false
+	}
+	return timer.deadline, true
 }
 
 // peerActive returns true if the peer is in GR or LLGR.
@@ -346,7 +362,7 @@ func (m *grStateManager) onSessionDownPlan(source grSource, cap *grPeerCap, llgr
 	// consecutive restart untouched (RFC 9494 §4.2), expired-during-sync
 	// families must be purged immediately and excluded from new retention,
 	// and conventional GR families are purged per RFC 4724 §4.2.
-	var preservedLLGR map[family.Family]*time.Timer
+	var preservedLLGR map[family.Family]*llgrTimer
 	var expiredDuringSync map[family.Family]bool
 	if prev != nil {
 		if prev.restartTimer != nil {
@@ -836,7 +852,7 @@ func (m *grStateManager) handleTimerExpired(source grSource, owner *grPeerState)
 // Each timer uses that family's original deadline.
 func (m *grStateManager) enterLLGRLocked(source grSource, state *grPeerState, families []family.Family, deadline time.Time) *llgrPendingActions {
 	if state.llgrFamilies == nil {
-		state.llgrFamilies = make(map[family.Family]*time.Timer)
+		state.llgrFamilies = make(map[family.Family]*llgrTimer)
 	}
 
 	pending := &llgrPendingActions{source: source, state: state, mgr: m}
@@ -868,7 +884,8 @@ func (m *grStateManager) enterLLGRLocked(source grSource, state *grPeerState, fa
 		// by the sum of the Restart Time in the received Graceful Restart Capability
 		// and the Long-Lived Stale Time in the received Long-Lived Graceful Restart
 		// Capability." Dispatch delay consumes this budget instead of extending it.
-		remaining := time.Until(deadline.Add(time.Duration(llst) * time.Second))
+		expires := deadline.Add(time.Duration(llst) * time.Second)
+		remaining := time.Until(expires)
 		if remaining <= 0 {
 			pending.purged = append(pending.purged, fam)
 			continue
@@ -882,7 +899,7 @@ func (m *grStateManager) enterLLGRLocked(source grSource, state *grPeerState, fa
 		timer := time.AfterFunc(remaining, func() {
 			m.handleLLSTExpired(source, famCapture, owner)
 		})
-		state.llgrFamilies[fam] = timer
+		state.llgrFamilies[fam] = &llgrTimer{Timer: timer, deadline: expires}
 
 		// Collect callback action (fired after unlock)
 		pending.entries = append(pending.entries, llgrEntryAction{family: fam, llst: llst})

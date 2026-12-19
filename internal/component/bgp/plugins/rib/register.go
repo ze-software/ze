@@ -99,9 +99,11 @@ func init() {
 	command.MustRegisterTextRenderer(graphAnswerKey, renderGraphText)
 
 	// Hidden internal plumbing commands are reached only through provider
-	// forwarding or authorized plugin dispatch, never typed by an operator.
+	// forwarding, the reactor or authorized plugin dispatch, never typed by an
+	// operator.
 	command.RegisterInternalOnlyCommand(cmdShowRIB, operatorShowRIB)
 	command.RegisterInternalOnlyCommand(ribinspect.CommandQuerySelected, "show rib bgp | adj-rib-in")
+	command.RegisterInternalOnlyCommand(ribevents.QueryRetainedCommand, operatorShowRetained)
 	command.RegisterInternalOnlyCommand(cmdInjectWireRoute, "show rib bmp")
 
 	_ = events.RegisterNamespace(ribevents.Namespace,

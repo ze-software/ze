@@ -1329,7 +1329,8 @@ Every `request bgp rib` and `request bgp adj-rib-in` command whose handler
 reads words (`inject`, `withdraw`, `mark-stale`, `purge-stale`, `retain-routes`,
 `release-routes`, `attach-community`, `delete-with-community`, the six
 `source` commands, `recovery`, `drain-replay`, `reconcile-export-local`,
-`refeed-local`, `refresh-selected`, `flowspec-gate`, `query-selected`; `replay`, `accept-routes`,
+`refeed-local`, `refresh-selected`, `flowspec-gate`, `query-selected`,
+`query-retained`; `replay`, `accept-routes`,
 `reject-routes`, `revalidate`, `enable-validation`, `eligibility`,
 `batch-validate`) declares those words as leaves of its node in
 `ze-rib-cmd.yang`, in the order the handler reads them. A value the handler
@@ -3355,13 +3356,39 @@ copy is still current.
 
 **RIB commands:** `request bgp rib mark-stale <peer> <restart-time> [<level> [<family>]]` and
 `request bgp rib purge-stale <peer> [<family>]`.
-Called by bgp-gr plugin via `DispatchCommand`. The optional level parameter defaults to 1
-(GR-stale); level 2 triggers best-path depreference (LLGR-stale). Generic composable commands
-`rib attach-community` and `rib delete-with-community` allow plugins to manipulate route
-communities without RIB code changes. The RIB stores per-peer GR state
-(`StaleAt`, `RestartTime`, `ExpiresAt`) and starts a safety-net expiry timer
-(restart-time + 5s margin) that auto-purges stale routes if bgp-gr never sends
-`purge-stale` or `release-routes`.
+The operator commands above address every owner at the address. The GR plugin
+uses `request bgp rib source mark-stale` to name one connection. Level 1 marks a
+route stale. Level 2 lowers its preference during Long-Lived Graceful Restart.
+At level 2 the plugin supplies the family and its `long-lived-deadline` in Unix
+nanoseconds. The RIB expires each family at that instant, across every retained
+connection, even if the GR plugin has stopped. It never purges a fresh replacement.
+On a consecutive restart the RIB transfers surviving families' deadlines
+when it accepts the retention, before the new connection's marks. At each
+deadline it removes the expired input of every retained connection and
+arms the next timer before waiting for withdrawals to complete. A family
+still in conventional GR keeps its own Restart Time plus five seconds.
+
+When the GR plugin stops during the handoff, DOWN removes fresh routes of
+the lost connection that the plugin never marked. A level 1 mark with zero
+Restart Time has a five-second safety margin if its LLGR mark never arrives.
+The safety timer also clears the cycle five seconds after its last deadline if
+no release arrived. The RIB discards the cycle when the peer goes down without
+retention or an operator purges the last stale path, even with no Adj-RIB-In.
+
+The hidden command `request bgp rib query-retained <peer>`
+(`ribevents.QueryRetainedCommand`) reads that state and changes nothing. The reactor
+sends it before it removes an idle dynamic member
+(`docs/architecture/behavior/peer-lifecycle.md`, "How long an idle dynamic member
+stays"). It answers `{"stale-routes": N}` over every owner at the address,
+the sum of their `PeerRIB.StaleCount`. The count is present even for an
+unknown address (zero). A RIB that is stopping refuses the question.
+`StaleCount` visits each route of those owners under `peerMu`, held for reading, and
+builds no row. An operator who types the command is refused, with `show rib bgp |
+received | status` as the fix.
+<!-- source: internal/core/bgp/ribevents/replay.go -- QueryRetainedCommand, RetainedAnswer -->
+<!-- source: internal/component/bgp/plugins/rib/rib_query_retained.go -- queryRetainedCommand, retainedAtAddress -->
+<!-- source: internal/component/bgp/plugins/rib/register.go -- init (RegisterInternalOnlyCommand) -->
+<!-- test: internal/component/bgp/plugins/rib/rib_query_retained_test.go TestQueryRetainedAnswersWhatAnAddressRetains, TestQueryRetainedRefusesWhatItCannotAnswer, TestQueryRetainedIsInternal -->
 
 The words these handlers read by position are declared as the leaves of each
 command's node in `ze-rib-cmd.yang`, in the order the handler reads them:

@@ -269,10 +269,13 @@ When a static peer and a dynamic group share one socket, Ze attributes each conn
 
 A per-peer plugin config that a group states reaches its members. RFC 9234 role checks, the RPKI action, the blackhole block, and the community policy all resolve through the group when the member has no entry of its own. See the [BGP Role guide](bgp-role.md).
 
-A configuration reload keeps a member's session up when its settings did not change. Ze removes a member in three cases only: its group is gone, its address left every range, or the group template would now build different settings for that address. A wider range or a raised `max-peers` changes no member and bounces no session.
+A configuration reload keeps a member's session up when its settings did not change. On a reload, Ze removes a member in three cases only: its group is gone, its address left every range, or the group template would now build different settings for that address. A wider range or a raised `max-peers` changes no member and bounces no session.
 
 When a member's session has ended and its address connects again with another AS, Ze accepts it as it accepted the first one: the same member, `dyn-<address>`, then shows the new remote AS in `show bgp peer`, its filters are resolved for that AS, and any route Graceful Restart still kept from the previous AS is withdrawn before the new session starts. While the first session is up, a second connection from the address with another AS is refused with Bad Peer AS. Between the two sessions `show bgp peer` keeps the AS of the one that ended.
 <!-- source: internal/component/bgp/reactor/dynamic_peer_as.go -- openingSettings, dropDepartedAS -->
+
+A member with no session is removed one `connect-retry` of its group (120 seconds by default) after its last session ended, and its place under `max-peers` is free again. While Graceful Restart still retains its routes it stays, and keeps that place, until the retention is over. See [graceful-restart.md](graceful-restart.md), "When the engine ends a retention".
+<!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- removeIdleDynamicPeer -->
 
 ## Address families
 

@@ -28,7 +28,7 @@ Owns the `bgp-rib` plugin: per-peer Adj-RIB-In and Adj-RIB-Out storage, BGP best
 
 ## Packages here
 
-- `.` — `bgp-rib` plugin runtime, Adj-RIB-In/Adj-RIB-Out management, best-path selection, selected output dispatch, replay, source-policy ownership, Loc-RIB mirroring, and hidden inspection commands (`request bgp rib query-routes` emitting unified `ribrows`-shaped rows with `origin`/`rpki`/`stale` filters for `show rib bgp` and `show rib bmp`, and `request bgp rib query-selected` answering batch selection queries for `bgp-adj-rib-in`).
+- `.` — `bgp-rib` plugin runtime, Adj-RIB-In/Adj-RIB-Out management, best-path selection, selected output dispatch, replay, source-policy ownership, Loc-RIB mirroring, and hidden inspection commands (`request bgp rib query-routes` emitting unified `ribrows`-shaped rows with `origin`/`rpki`/`stale` filters for `show rib bgp` and `show rib bmp`, and `request bgp rib query-selected` answering batch selection queries for `bgp-adj-rib-in`, and `request bgp rib query-retained` counting what Graceful Restart retains of one address for the reactor).
 - `pool` — Per-attribute-type BGP path-attribute pools (`Origin`, `ASPath`, `LocalPref`, `MED`, `NextHop`, communities, labels, SRv6 SID, Adj-RIB-Out) for fine-grained deduplication.
 - `poolcmd` — `pool-stats` (`ze-bgp:pool-stats`) operator command reporting per-attribute-pool occupancy and deduplication rates.
 - `poolcmd/yang` — Embedded compiled YANG schema for the `pool-stats` command.

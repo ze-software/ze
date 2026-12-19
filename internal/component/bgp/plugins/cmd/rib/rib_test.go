@@ -67,6 +67,7 @@ func TestRibProxyRPCRegistration(t *testing.T) {
 		"ze-bgp:rib-refresh-selected",
 		"ze-bgp:rib-flowspec-gate",
 		"ze-bgp:rib-query-selected",
+		"ze-bgp:rib-query-retained",
 	}, found, "RIB proxy RPCs")
 }
 

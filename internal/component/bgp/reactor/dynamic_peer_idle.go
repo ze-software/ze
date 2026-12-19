@@ -2,6 +2,8 @@
 // Related: reactor_dynamic.go -- createDynamicPeer, removeDynamicPeer
 // Related: peer_run.go -- runOnce, which stops the idle time at Established and starts it when the session ended
 // Related: peer_removal.go -- removalLocked, which ends the timer of a removed member
+// Related: dynamic_peer_retained.go -- retainsPaths, what bgp-rib says of the member's paths
+// RFC: standards/rfc/short/rfc9494.md -- Section 4.2, how long a stale route is retained
 
 package reactor
 
@@ -19,7 +21,8 @@ type dynamicIdleTimer struct {
 
 // scheduleDynamicPeerCleanup starts the idle time of a dynamic member whose
 // session ended. The member is removed after the group's connect-retry timeout
-// if no connection arrives. The time counts from the end of the last session:
+// if no connection arrives and none of its paths is retained
+// (removeIdleDynamicPeer). The time counts from the end of the last session:
 // a timer an earlier session left is stopped. restartIdleTime calls it.
 // Safe for concurrent use. The caller MUST NOT hold r.mu.
 func (r *Reactor) scheduleDynamicPeerCleanup(peer *Peer) {
@@ -94,29 +97,74 @@ func (p *Peer) stopIdleTimerLocked() {
 }
 
 // removeIdleDynamicPeer is the end of the idle time fired started. It removes
-// the member unless fired no longer runs, or the member holds a connection. An
-// Established session stopped fired (stopIdleTime).
+// the member unless fired no longer runs, the member holds a connection, or
+// bgp-rib still retains its paths.
 //
-// A member with a connection is in its OPEN exchange, or about to be, and its
-// idle time starts again: an exchange that fails starts none (restartIdleTime),
-// so without this start it would leave the member for good.
+// The removal drops the retained paths, so a member that has some stays, and so
+// does one bgp-rib gave no usable answer about. Its idle time starts again, and
+// the member goes at the first one that ends after its retention did. Until then
+// it keeps its place under max-peers.
+//
+// It waits for bgp-rib on the timer's goroutine, so the caller MUST hold neither
+// r.mu nor p.mu. fired stays the member's timer meanwhile: what happened to the
+// member during the wait shows as another timer, or as none.
 func (r *Reactor) removeIdleDynamicPeer(peer *Peer, fired *dynamicIdleTimer) {
 	r.mu.Lock()
-	if peer.idleTimer != fired {
+	idle := r.idleTimeEndedLocked(peer, fired)
+	r.mu.Unlock()
+	if !idle {
+		return
+	}
+
+	// RFC 9494 Section 4.2: "After the session goes down, and before the session is
+	// re-established, the stale routes for an AFI/SAFI MUST be retained."
+	retained, unanswered := r.retainsPaths(peer)
+
+	r.mu.Lock()
+	if !r.idleTimeEndedLocked(peer, fired) {
 		r.mu.Unlock()
 		return
 	}
-	peer.idleTimer = nil
-	if peer.holdsConnection() {
+	if unanswered != nil {
+		r.startIdleTimerLocked(peer)
+		r.mu.Unlock()
+		reportRetentionUnanswered(peer, unanswered)
+		return
+	}
+	if retained {
 		r.startIdleTimerLocked(peer)
 		r.mu.Unlock()
 		return
 	}
+	peer.idleTimer = nil
 	removal := r.removeDynamicPeer(peer, message.NotifyCeasePeerDeconfigured)
 	r.mu.Unlock()
 	r.completeRemovals(removal)
 	settings := peer.Settings()
 	reactorLogger().Info("dynamic peer removed after idle timeout", "addr", settings.Address, "group", settings.GroupName)
+}
+
+// idleTimeEndedLocked reports whether the idle time fired started is over and
+// still the member's. It is not the member's when another start, an Established
+// session (stopIdleTime) or a removal took its place. A stopping reactor removes
+// no member, and asks no plugin.
+//
+// A member with a connection is in its OPEN exchange, or about to be, and its
+// idle time starts again here: an exchange that fails starts none
+// (restartIdleTime), so without this start it would leave the member for good.
+// The caller MUST hold r.mu for writing.
+func (r *Reactor) idleTimeEndedLocked(peer *Peer, fired *dynamicIdleTimer) bool {
+	if r.stopping {
+		return false
+	}
+	if peer.idleTimer != fired {
+		return false
+	}
+	if peer.holdsConnection() {
+		r.startIdleTimerLocked(peer)
+		return false
+	}
+	return true
 }
 
 // holdsConnection reports whether the neighbor has a connection to p: the one

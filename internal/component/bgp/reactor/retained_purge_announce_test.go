@@ -14,12 +14,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -150,6 +153,41 @@ func TestRetainedPurgeAnnouncesTheEndFirst(t *testing.T) {
 	require.Equal(t, []string{"announced", "settled", "purged"}, steps.steps())
 	require.Equal(t, peer.sourceOwner, steps.ended.Owner())
 	require.Equal(t, "192.0.2.1", steps.ended.Address().String())
+}
+
+// TestImportRemovalAnnouncesTheEndBeforeThePurge commits the removal of the last
+// import policy that accepts the routes of a peer with no session.
+//
+// VALIDATES: spec-irr-policy-per-session AC-57, its second trigger: the plugins
+// that retain the peer's paths applied the end before bgp-rib purged, and the
+// published policy rejects the peer's routes.
+// PREVENTS: a commit that purges bgp-rib alone and leaves the cycle and the copies
+// of the other plugins.
+// MUTATION: swapImportFalling calls purgeStalePaths in place of purgeRetained.
+func TestImportRemovalAnnouncesTheEndBeforeThePurge(t *testing.T) {
+	steps := &retentionSteps{}
+	r, peer := announceLab(t, steps)
+	accept, err := filterapi.NewPolicy(nil, routepolicy.FinalAccept)
+	require.NoError(t, err)
+	peer.settings.ImportPolicy = accept
+	peer.reactor = r
+	key := peer.settings.PeerKey()
+	r.mu.Lock()
+	r.peers[key] = peer
+	r.mu.Unlock()
+	require.NotEqual(t, PeerStateEstablished, peer.State())
+
+	next := peer.settingsSnapshot()
+	next.ImportPolicy = filterapi.Policy{}
+	copyImport := func(dst, src *PeerSettings) { dst.ImportPolicy = src.ImportPolicy }
+	journal := &rfc8212TxJournal{Journal: sdk.NewJournal(), txID: "tx-import-removed", deadline: time.Now().Add(30 * time.Second)}
+	require.NoError(t, (&reactorAPIAdapter{r: r}).swapPeerSettingsJournaled([]peerSettingsSwap{{
+		key: key, next: next, apply: copyImport}}, journal))
+	journal.Discard()
+
+	require.Equal(t, []string{"announced", "settled", "purged"}, steps.steps())
+	require.Equal(t, peer.sourceOwner, steps.ended.Owner())
+	require.False(t, peer.ImportPolicy().CanAccept(true), "the commit left an accepting import policy")
 }
 
 // TestRetainedPurgeRunsAfterARefusedEnd has the retaining plugin refuse.

@@ -5,6 +5,7 @@
 // Related: ../../../component/bgp/plugins/adj_rib_in/rib_replay_path.go -- replayPathCommand, the store that answers one path
 // Related: ../../../component/bgp/plugins/rib/rib_reconcile_local.go -- reconcileExportLocalCommand, local Adj-RIB-Out export reconciliation
 // Related: ../../../component/bgp/plugins/rib/rib_commands.go -- refeedLocalCommand and refreshSelectedCommand, condition-flip local rebuild and selected refresh
+// Related: ../../../component/bgp/plugins/rib/rib_query_retained.go -- queryRetainedCommand, what Graceful Restart retains of one address
 
 package ribevents
 
@@ -115,6 +116,21 @@ const RefreshSelectedCommand = "request bgp rib refresh-selected"
 // RefreshSelectedPrefixArgument introduces the optional trailing prefix key
 // list on RefreshSelectedCommand for direct-withdrawal hand-back.
 const RefreshSelectedPrefixArgument = "prefix"
+
+// QueryRetainedCommand asks bgp-rib what Graceful Restart retains of the paths
+// received from one peer address. It changes nothing, and its answer,
+// RetainedAnswer, holds a count and no route.
+//
+// Argument: "<peer>", a valid IP address, with its zone when it is link-local.
+const QueryRetainedCommand = "request bgp rib query-retained"
+
+// RetainedAnswer is the answer to QueryRetainedCommand, over every peer owner at
+// the address. An unknown address answers zero. A missing count means the
+// answer is unusable, so the reader must keep the member.
+type RetainedAnswer struct {
+	// StaleRoutes counts the received routes that are marked stale.
+	StaleRoutes *uint64 `json:"stale-routes"`
+}
 
 // ReplayPage is one answer to ReplayRoutesCommand or ReplayPathCommand.
 //

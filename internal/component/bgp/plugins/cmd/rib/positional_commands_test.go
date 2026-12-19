@@ -40,6 +40,7 @@ const (
 	pathRefreshSelected       = "request bgp rib refresh-selected"
 	pathFlowSpecGate          = "request bgp rib flowspec-gate"
 	pathQuerySelected         = "request bgp rib query-selected"
+	pathQueryRetained         = "request bgp rib query-retained"
 	pathAdjReplay             = "request bgp adj-rib-in replay peer"
 	pathAdjReplayRoutes       = "request bgp adj-rib-in replay routes"
 	pathAdjReplayPath         = "request bgp adj-rib-in replay path"
@@ -136,6 +137,7 @@ func TestPositionalCommandsKeepTheirLines(t *testing.T) {
 		{path: pathSourceRelease, tokens: []string{"owner", "5", "connection", "9"}},
 		{path: pathSourceMarkStale, tokens: []string{"owner", "5", "connection", "9", "restart-time", "120"}},
 		{path: pathSourceMarkStale, tokens: []string{"owner", "5", "connection", "9", "restart-time", "0", "stale-level", "2", "family", "ipv4/unicast"}},
+		{path: pathSourceMarkStale, tokens: []string{"owner", "5", "connection", "9", "restart-time", "0", "stale-level", "2", "long-lived-deadline", "1797702000123456789", "family", "ipv4/unicast"}},
 		{path: pathSourcePurgeStale, tokens: []string{"owner", "5", "connection", "9"}},
 		{path: pathSourcePurgeStale, tokens: []string{"owner", "5", "connection", "9", "family", "ipv4/unicast"}},
 		{path: pathSourceAttachCommunity, tokens: []string{"owner", "5", "connection", "9", "family", "ipv4/unicast", "community", "ffff0006"}},
@@ -150,6 +152,7 @@ func TestPositionalCommandsKeepTheirLines(t *testing.T) {
 		{path: pathRefreshSelected, tokens: []string{"192.0.2.1", "owner", "1", "session", "2", "family", "ipv4/unicast", "prefix", "10.0.0.0/24", "18c0a8"}},
 		{path: pathFlowSpecGate, tokens: []string{flowJSON}},
 		{path: pathQuerySelected, tokens: []string{`{"queries":[]}`}},
+		{path: pathQueryRetained, tokens: []string{"192.0.2.1"}},
 		{path: pathAdjReplay, tokens: []string{"127.0.0.2", "0"}},
 		{path: pathAdjReplay, tokens: []string{"127.0.0.2"}},
 		{path: pathAdjReplay, tokens: []string{"127.0.0.2", "0", "42"}},
@@ -183,6 +186,25 @@ func TestPositionalCommandsKeepTheirLines(t *testing.T) {
 	args, err := judgePositional(t, pathEnableValidation, nil)
 	require.NoError(t, err, "enable-validation takes no word")
 	assert.Empty(t, args)
+}
+
+// VALIDATES: AC-66. The model accepts exactly the positive Unix nanoseconds
+// that the RIB can read as a signed 64-bit deadline.
+// PREVENTS: losing the deadline keyword or forwarding an overflowing value.
+func TestPositionalLongLivedDeadlineBounds(t *testing.T) {
+	for _, deadline := range []string{"1", "9223372036854775807", "0", "-1", "9223372036854775808"} {
+		tokens := []string{"owner", "5", "connection", "9", "restart-time", "0", "stale-level", "2",
+			"long-lived-deadline", deadline, "family", "ipv4/unicast"}
+		args, err := judgePositional(t, pathSourceMarkStale, tokens)
+		switch deadline {
+		case "1", "9223372036854775807":
+			require.NoError(t, err, deadline)
+			assert.Equal(t, tokens, args)
+		default:
+			require.Error(t, err, deadline)
+			assert.Contains(t, err.Error(), "long-lived-deadline")
+		}
+	}
 }
 
 // TestPositionalProxyStatesAHeadBoundValueOnce proves that a value the
@@ -257,6 +279,7 @@ func TestPositionalCommandsRefuseAStrayWord(t *testing.T) {
 		{pathRefeedLocal, []string{"192.0.2.1", "owner", "1", "session", "2", "family", "ipv4/unicast", stray}},
 		{pathFlowSpecGate, []string{"{}", stray}},
 		{pathQuerySelected, []string{"{}", stray}},
+		{pathQueryRetained, []string{"192.0.2.1", stray}},
 		{pathAdjReplay, []string{"127.0.0.2", "0", "42", stray}},
 		{pathAdjReplayRoutes, []string{"127.0.0.2", "0", "42", "family", "ipv4/unicast", stray}},
 		{pathAdjReplayPath, []string{"127.0.0.2", "10.0.0.1", "ipv4/unicast", "10.0.0.0/24", "0", "4", "9", stray}},

@@ -140,7 +140,7 @@ func (r *RIBManager) earlierRetainedLocked(previous *peerGRState) []uint64 {
 // before the timer for the Long-Lived Stale Time expires."
 // Refusing this retention would leave the peer unretained at its DOWN, which
 // releases every route it owns, the earlier connection's stale ones included.
-func (r *RIBManager) retainPhysicalStateLocked(source ribPhysicalSource) (*peerGRState, error) {
+func (r *RIBManager) retainPhysicalStateLocked(source ribPhysicalSource, families []family.Family) (*peerGRState, error) {
 	if r.stopping {
 		return nil, sourceCommandRefused("The RIB is stopping")
 	}
@@ -159,6 +159,38 @@ func (r *RIBManager) retainPhysicalStateLocked(source ribPhysicalSource) (*peerG
 	r.stopGRExpiryLocked(previous)
 	current := &peerGRState{source: &source, earlier: earlier}
 	r.grState[source.owner] = current
+	// RFC 9494 Section 4.2. The helper can stop between retain-routes and
+	// mark-stale. Restore the timer here, while peerMu still guards the
+	// change of ownership. A family already purged or refreshed in full
+	// has no earlier stale route and carries no deadline into a new cycle.
+	if len(earlier) > 0 {
+		routes := r.bgpPeers[source.owner]
+		for _, fam := range families {
+			deadline, armed := previous.familyExpiry[fam]
+			if !armed {
+				continue
+			}
+			held := false
+			routes.IterateFamily(fam, func(_ []byte, entry storage.RouteEntry) bool {
+				held = entry.StaleLevel >= storage.DepreferenceThreshold && slices.Contains(earlier, entry.SourceConnectionID())
+				return !held
+			})
+			if !held {
+				continue
+			}
+			if current.familyExpiry == nil {
+				current.familyExpiry = make(map[family.Family]time.Time)
+				current.StaleAt = previous.StaleAt
+			}
+			current.familyExpiry[fam] = deadline
+			if deadline.After(current.ExpiresAt) {
+				current.ExpiresAt = deadline
+			}
+		}
+		if len(current.familyExpiry) > 0 {
+			r.armPhysicalExpiryLocked(current)
+		}
+	}
 	return current, nil
 }
 
@@ -210,43 +242,57 @@ func (r *RIBManager) removePhysicalEntriesLocked(source ribPhysicalSource, inclu
 // RFC 4724 Section 4.2: "If the session does not get re-established within the
 // "Restart Time" that the peer advertised previously, the Receiving Speaker MUST
 // delete all the stale routes from the peer that it is retaining."
-func (r *RIBManager) removePhysicalSource(source ribPhysicalSource, selected *family.Family, includeEntry func(*storage.RouteEntry) bool, timer *peerGRState, complete bool) (int, error) {
+func (r *RIBManager) removePhysicalSource(source ribPhysicalSource, selected *family.Family, includeEntry func(*storage.RouteEntry) bool, complete bool) (int, error) {
+	count, join, err := r.beginPhysicalRemoval(source, selected, includeEntry, nil, complete)
+	if err != nil {
+		return 0, err
+	}
+	return count, join()
+}
+
+// beginPhysicalRemoval drops the matching input and holds the original leases
+// until the caller joins the resulting output. A superseded timer returns no
+// work. The caller MUST call each returned join exactly once, outside peerMu.
+func (r *RIBManager) beginPhysicalRemoval(source ribPhysicalSource, selected *family.Family, includeEntry func(*storage.RouteEntry) bool, timer *peerGRState, complete bool) (int, func() error, error) {
 	if timer != nil {
 		r.peerMu.RLock()
 		current := r.grState[source.owner] == timer
 		r.peerMu.RUnlock()
 		if !current {
-			return 0, nil
+			return 0, nil, nil
 		}
 	}
 	receipts := r.sourceLeases.receiptsForPhysical(source)
 	active, err := r.selectedDispatch.sourceDestinations(receipts)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	release := r.sourceLeases.holdSourceOutput(receipts, active)
-	defer release()
 	r.peerMu.Lock()
 	if timer != nil {
 		if r.grState[source.owner] != timer {
 			r.peerMu.Unlock()
-			return 0, nil
+			release()
+			return 0, nil, nil
 		}
 	}
 	if r.stopping {
 		r.peerMu.Unlock()
-		return 0, sourceCommandRefused("The RIB is stopping")
+		release()
+		return 0, nil, sourceCommandRefused("The RIB is stopping")
 	}
 	known := r.physicalSourceKnownLocked(source)
 	if !known {
 		if len(receipts) == 0 {
 			r.peerMu.Unlock()
-			return 0, sourceCommandRefused("The original received connection has no current or pending lifetime")
+			release()
+			return 0, nil, sourceCommandRefused("The original received connection has no current or pending lifetime")
 		}
 	}
 	if err := r.physicalSentOutputReadyLocked(source, receipts); err != nil {
 		r.peerMu.Unlock()
-		return 0, err
+		release()
+		return 0, nil, err
 	}
 	result := r.removePhysicalEntriesLocked(source, func(fam family.Family) bool {
 		if selected == nil {
@@ -277,21 +323,24 @@ func (r *RIBManager) removePhysicalSource(source ribPhysicalSource, selected *fa
 		}
 	}
 	r.peerMu.Unlock()
-	if len(retiredStages) > 0 {
-		cancelCtx, cancelDone := context.WithTimeout(context.Background(), 10*time.Second)
-		r.cancelAndJoinRetiredStages(cancelCtx, retiredStages, nil)
-		cancelDone()
-	}
-	output := r.sourceLeases.holdPhysicalSentOutput(source, receipts, writes)
-	refused := r.joinPhysicalSourceOutput(output)
-	// Election/publication happens while original output holds still exist.
-	r.reconcileSourceKeys(result.keys)
-	receipts = append(receipts, r.sourceLeases.receiptsForPhysical(source)...)
-	refused = errors.Join(refused, r.settlePurgedSource(active, receipts, release))
-	if refused != nil {
-		return result.count, opererr.Wrap(refused, "Original received cleanup has unfinished output", "The routes were removed but their captured output or source lease has not joined", "ze request reload")
-	}
-	return result.count, nil
+	return result.count, func() error {
+		defer release()
+		if len(retiredStages) > 0 {
+			cancelCtx, cancelDone := context.WithTimeout(context.Background(), 10*time.Second)
+			r.cancelAndJoinRetiredStages(cancelCtx, retiredStages, nil)
+			cancelDone()
+		}
+		output := r.sourceLeases.holdPhysicalSentOutput(source, receipts, writes)
+		refused := r.joinPhysicalSourceOutput(output)
+		// Election/publication happens while original output holds still exist.
+		r.reconcileSourceKeys(result.keys)
+		receipts = append(receipts, r.sourceLeases.receiptsForPhysical(source)...)
+		refused = errors.Join(refused, r.settlePurgedSource(active, receipts, release))
+		if refused != nil {
+			return opererr.Wrap(refused, "Original received cleanup has unfinished output", "The routes were removed but their captured output or source lease has not joined", "ze request reload")
+		}
+		return nil
+	}, nil
 }
 
 // withdrawPhysicalRemovedSentLocked retains the original destination receipt
@@ -324,17 +373,84 @@ func (r *RIBManager) withdrawPhysicalRemovedSentLocked(source ribPhysicalSource,
 	return writes
 }
 
-// expirePhysicalSource is the existing safety timer's original source branch.
-// It MUST use the captured state's scope, not current peer metadata. The caller
-// MUST pass that same state for the pointer fence against a later GR cycle.
-func (r *RIBManager) expirePhysicalSource(state *peerGRState) {
-	_, err := r.removePhysicalSource(*state.source, nil, func(entry *storage.RouteEntry) bool {
-		return entry.StaleLevel > storage.StaleLevelFresh
-	}, state, true)
-	if err != nil {
-		logger().Warn("original physical GR safety expiry was not completed", "error", err,
-			"code", diagnostic.CodeDoctorRecentEvents, "fix", "ze request reload")
+// armPhysicalExpiryLocked runs one timer per peer. The next family expires at
+// its own deadline. Only the final sweep waits for the GR plugin to finish
+// releasing the cycle. Caller holds peerMu and has stopped the previous timer.
+// RFC 9494 Section 4.2: "For each AFI/SAFI for which it has received a nonzero
+// Long-Lived Stale Time, the helper router MUST start a timer for that Long-
+// Lived Stale Time."
+func (r *RIBManager) armPhysicalExpiryLocked(state *peerGRState) {
+	var next family.Family
+	cleanup := state.ExpiresAt.Add(grTimerMargin)
+	earliest := cleanup
+	for fam, deadline := range state.familyExpiry {
+		if deadline.Before(earliest) {
+			next, earliest = fam, deadline
+		}
 	}
+	if earliest.Equal(cleanup) {
+		r.startGRExpiryLocked(state, time.Until(cleanup), func() {
+			r.autoExpireStale(state.source.owner, state)
+		})
+		return
+	}
+	r.startGRExpiryLocked(state, time.Until(earliest), func() {
+		// RFC 9494 Section 4.2.
+		r.expirePhysicalFamily(state, &next)
+	})
+}
+
+// expirePhysicalSource sweeps the retained connections when the plugin never
+// released the cycle.
+func (r *RIBManager) expirePhysicalSource(state *peerGRState) {
+	r.expirePhysicalFamily(state, nil)
+}
+
+// expirePhysicalFamily removes the retained routes of the selected family.
+// RFC 9494 Section 4.2: "If the timer for the Long-Lived Stale Time for a given
+// AFI/SAFI expires before the session is re-established, the helper MUST delete
+// all stale routes of that AFI/SAFI from the neighbor that it is retaining."
+// A consecutive restart leaves stale routes on more than one connection.
+// Keep the cycle open for the plugin's own purge and release. Only the final
+// sweep (nil family) closes it, after the earlier connections are clear.
+func (r *RIBManager) expirePhysicalFamily(state *peerGRState, selected *family.Family) {
+	r.peerMu.RLock()
+	connections := slices.Clone(state.earlier)
+	r.peerMu.RUnlock()
+	var joins []func() error
+	for _, connection := range append(connections, state.source.connection) {
+		source := ribPhysicalSource{owner: state.source.owner, connection: connection}
+		_, join, err := r.beginPhysicalRemoval(source, selected, func(entry *storage.RouteEntry) bool {
+			return entry.StaleLevel > storage.StaleLevelFresh
+		}, state, selected == nil)
+		if err != nil {
+			reportExpiryFailure(err)
+		}
+		if join != nil {
+			joins = append(joins, join)
+		}
+	}
+	// No blocked writer can extend another connection's retention or delay
+	// the next family timer. A concurrent mark has already rearmed any
+	// deadline that was still pending when it replaced this state.
+	if selected != nil {
+		r.peerMu.Lock()
+		if !r.stopping && r.grState[state.source.owner] == state {
+			delete(state.familyExpiry, *selected)
+			r.armPhysicalExpiryLocked(state)
+		}
+		r.peerMu.Unlock()
+	}
+	for _, join := range joins {
+		if err := join(); err != nil {
+			reportExpiryFailure(err)
+		}
+	}
+}
+
+func reportExpiryFailure(err error) {
+	logger().Warn("original physical GR safety expiry was not completed", "error", err,
+		"code", diagnostic.CodeDoctorRecentEvents, "fix", "ze request reload")
 }
 
 // receiptsForPhysical snapshots current/pending rights for one exact original

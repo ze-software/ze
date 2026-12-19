@@ -189,7 +189,7 @@ func TestLLGROmittedGRFamilyWithoutLLSTIsRemoved(t *testing.T) {
 				require.Empty(t, rib.routes("198.51.100.0/24"))
 				require.False(t, gp.state.familyRetained(grFixtureSource(t, testPeer, 701, 41), family.IPv4Unicast))
 				gp.state.mu.Lock()
-				var timer *time.Timer
+				var timer *llgrTimer
 				if state := gp.state.peers[rib.source.owner]; state != nil {
 					timer = state.llgrFamilies[family.IPv4Unicast]
 				}

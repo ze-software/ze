@@ -1453,8 +1453,9 @@ module ze-bgp-conf {
             leaf connect-retry {
                 type uint16;
                 default 120;
-                description "Ze removes a disconnected dynamic peer after this delay when no connection comes back. A
-                    static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf
+                description "Ze removes a disconnected dynamic peer after this delay when no connection comes back and
+                    Graceful Restart retains none of its routes. While it retains some, Ze waits for this delay
+                    again. A static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf
                     does not change that backoff.";
                 ze:help "Connect retry interval in seconds. Ze reads it for a dynamic peer alone.";
             }

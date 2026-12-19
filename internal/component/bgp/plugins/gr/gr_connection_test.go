@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -210,6 +211,7 @@ func TestGRReconnectRevokesHeldLLGREntryTail(t *testing.T) {
 	// Stop the long real timer before driving its exact captured callback, so
 	// this deterministic test does not retain an unjoined timer after return.
 	require.NotNil(t, captured.restartTimer)
+	deadline := captured.restartDeadline.Add(3600 * time.Second)
 	captured.restartTimer.Stop()
 	// One captured timer lifecycle; cleanup always releases and joins it.
 	go func() { defer close(joined); gp.state.handleTimerExpired(old, captured) }()
@@ -234,7 +236,7 @@ func TestGRReconnectRevokesHeldLLGREntryTail(t *testing.T) {
 	mu.Lock()
 	require.Equal(t, [][]string{
 		{"request bgp rib source attach-community", "owner", "1346", "connection", "2346", "family", "ipv4/unicast", "community", "ffff0006"},
-		{"request bgp rib source mark-stale", "owner", "1346", "connection", "2346", "restart-time", "0", "stale-level", "2", "family", "ipv4/unicast"},
+		{"request bgp rib source mark-stale", "owner", "1346", "connection", "2346", "restart-time", "0", "stale-level", "2", "long-lived-deadline", strconv.FormatInt(deadline.UnixNano(), 10), "family", "ipv4/unicast"},
 		{"clear bgp rib out-excluding-owner", "owner", "1346", "family", "ipv4/unicast"},
 	}, commands[before:], "a reconnect does not stop an LLGR entry whose period has begun")
 	mu.Unlock()

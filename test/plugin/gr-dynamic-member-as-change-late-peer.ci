@@ -4,7 +4,7 @@
 #   End-of-RIB. A third peer then comes up. Is it replayed the prefix of AS 65003? A
 #   unit test cannot decide it: the prefix lives in bgp-adj-rib-in and bgp-rs, bgp-gr
 #   alone tells them to drop it, and the replay runs through all three and the reactor.
-# VALIDATES: spec-irr-policy-per-session AC-32, the BGP half, under RFC 4724
+# VALIDATES: spec-irr-policy-per-session AC-41 and AC-57, under RFC 4724
 #   Section 4.2: the third peer receives the prefix of AS 65004 and never that of
 #   AS 65003.
 # PREVENTS: the routes of a departed AS replayed to every later peer as routes of the

@@ -144,7 +144,7 @@ func (r *RIBManager) retainPhysicalSourceCommand(_ string, args []string) (strin
 		return statusError, nil, err
 	}
 	r.peerMu.Lock()
-	state, err := r.retainPhysicalStateLocked(source)
+	state, err := r.retainPhysicalStateLocked(source, families)
 	if err != nil {
 		r.peerMu.Unlock()
 		return statusError, nil, err
@@ -191,15 +191,15 @@ func (r *RIBManager) releasePhysicalSourceCommand(_ string, args []string) (stri
 	if len(rest) != 0 {
 		return statusError, nil, sourceCommandRefused("Source release has an unbound argument")
 	}
-	count, err := r.removePhysicalSource(source, nil, func(*storage.RouteEntry) bool { return true }, nil, true)
+	count, err := r.removePhysicalSource(source, nil, func(*storage.RouteEntry) bool { return true }, true)
 	if err != nil {
 		return statusError, nil, err
 	}
 	return physicalSourceAnswer(source, "released-routes", count)
 }
 
-// markPhysicalSourceCommand keeps the existing active GR state as the timer's
-// identity; a reconnect never changes the original scope on that state.
+// markPhysicalSourceCommand replaces the timer's identity without changing
+// the connections it covers or restarting another family's timer.
 // RFC 4724 Section 4.2: "When the Receiving Speaker detects termination of the
 // TCP session for a BGP session with a peer that has advertised the Graceful
 // Restart Capability, it MUST retain the routes received from the peer for all
@@ -238,9 +238,33 @@ func (r *RIBManager) markPhysicalSourceCommand(_ string, args []string) (string,
 			rest = rest[2:]
 		}
 	}
+	var deadline time.Time
+	if len(rest) > 0 && rest[0] == "long-lived-deadline" {
+		if len(rest) < 2 {
+			return statusError, nil, sourceCommandRefused("The long-lived deadline has no value")
+		}
+		ns, parseErr := strconv.ParseInt(rest[1], 10, 64)
+		if parseErr != nil {
+			return statusError, nil, sourceCommandRefused("The long-lived deadline must be an integer in Unix nanoseconds")
+		}
+		if ns <= 0 {
+			return statusError, nil, sourceCommandRefused("The long-lived deadline must be a positive number of Unix nanoseconds")
+		}
+		if level != 2 {
+			return statusError, nil, sourceCommandRefused("A long-lived deadline requires stale level 2")
+		}
+		if restart != 0 {
+			return statusError, nil, sourceCommandRefused("A long-lived deadline requires stale level 2 and zero Restart Time")
+		}
+		deadline = time.Unix(0, ns)
+		rest = rest[2:]
+	}
 	selected, err := parsePhysicalSourceFamily(rest)
 	if err != nil {
 		return statusError, nil, err
+	}
+	if !deadline.IsZero() && selected == nil {
+		return statusError, nil, sourceCommandRefused("A long-lived deadline requires an address family")
 	}
 	r.peerMu.Lock()
 	state := r.grState[source.owner]
@@ -253,8 +277,10 @@ func (r *RIBManager) markPhysicalSourceCommand(_ string, args []string) (string,
 		return statusError, nil, sourceCommandRefused("The RIB is stopping")
 	}
 	marked := 0
+	var families []family.Family
 	if routes := r.bgpPeers[source.owner]; routes != nil {
-		for _, fam := range physicalSourceFamilies(routes, selected) {
+		families = physicalSourceFamilies(routes, selected)
+		for _, fam := range families {
 			routes.ModifyFamilyAll(fam, func(entry *storage.RouteEntry) {
 				if !source.matchesReceived(entry) {
 					return
@@ -277,11 +303,33 @@ func (r *RIBManager) markPhysicalSourceCommand(_ string, args []string) (string,
 	})
 	r.stopGRExpiryLocked(state)
 	now := time.Now()
-	// Marking replaces the timer's identity, never the cycle's membership.
-	replacement := &peerGRState{source: &source, earlier: state.earlier, StaleAt: now, RestartTime: uint16(restart), ExpiresAt: now.Add(time.Duration(restart) * time.Second)}
+	replacement := &peerGRState{
+		source: &source, earlier: state.earlier, familyExpiry: state.familyExpiry,
+		StaleAt: now, RestartTime: uint16(restart), ExpiresAt: state.ExpiresAt,
+	}
+	if replacement.familyExpiry == nil {
+		replacement.familyExpiry = make(map[family.Family]time.Time)
+	}
+	hasLLGRDeadline := !deadline.IsZero()
+	if !hasLLGRDeadline {
+		deadline = now.Add(time.Duration(restart) * time.Second)
+		for _, fam := range families {
+			// An interrupted transition with zero Restart Time must still
+			// expire. The LLGR mark replaces only its own family's deadline.
+			replacement.familyExpiry[fam] = deadline.Add(grTimerMargin)
+		}
+	} else {
+		// RFC 9494 Section 4.2. This family alone has entered LLGR.
+		replacement.familyExpiry[*selected] = deadline
+	}
+	if deadline.After(replacement.ExpiresAt) {
+		replacement.ExpiresAt = deadline
+	}
 	r.grState[source.owner] = replacement
-	if restart > 0 {
-		r.startGRExpiryLocked(replacement, time.Duration(restart)*time.Second+grTimerMargin, func() { r.autoExpireStale(source.owner, replacement) })
+	// For a first mark with zero Restart Time the DOWN arms any deadline
+	// left over once the GR plugin has finished the immediate LLGR marks.
+	if restart > 0 || state.expiryTimer != nil || hasLLGRDeadline {
+		r.armPhysicalExpiryLocked(replacement)
 	}
 	r.peerMu.Unlock()
 	// RFC 9494 Section 4.3: selection reads the newly marked retained entries.
@@ -304,7 +352,7 @@ func (r *RIBManager) purgePhysicalSourceCommand(_ string, args []string) (string
 		return statusError, nil, err
 	}
 	// RFC 4724 Section 4.2: purge only stale original received routes.
-	count, err := r.removePhysicalSource(source, selected, func(entry *storage.RouteEntry) bool { return entry.StaleLevel > storage.StaleLevelFresh }, nil, false)
+	count, err := r.removePhysicalSource(source, selected, func(entry *storage.RouteEntry) bool { return entry.StaleLevel > storage.StaleLevelFresh }, false)
 	if err != nil {
 		return statusError, nil, err
 	}
@@ -420,7 +468,7 @@ func (r *RIBManager) deletePhysicalSourceCommunityCommand(_ string, args []strin
 			return false
 		}
 		return containsCommunity(data, community[:])
-	}, nil, false)
+	}, false)
 	if refused := errors.Join(err, unavailable); refused != nil {
 		return statusError, nil, refused
 	}

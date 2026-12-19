@@ -348,7 +348,7 @@ its incumbent before a later reload closes that now-stale selected offer.
 
 No configuration states the AS of a dynamic member. It comes from the OPEN of one
 session, and `Peer.peerASConnection` records which. The member object outlives
-that session, until `scheduleDynamicPeerCleanup` removes it or its address
+that session, until `removeIdleDynamicPeer` removes it or its address
 connects again. The AS then has two readers with different questions:
 
 | Who asks | Answer |
@@ -380,10 +380,15 @@ before the encoding contexts, the forwarding facts or the state are published:
    routing updates replace the stale paths.
 2. It puts the member back in the state `createDynamicPeer` leaves: no AS, the
    group's unresolved chains, and a raised export watermark, so a route sent to
-   the departed AS is judged again before it is replayed.
+   the departed AS is judged again before it is replayed. It publishes the delivery
+   graph again only when the member's published node holds facts of the departed AS
+   (`republishDepartedNode`). That needs another publication while that session was
+   up, because learning an AS publishes none. The graph is not compiled again for
+   an unchanged node set (`docs/architecture/api/architecture.md`, "Design
+   decisions").
 
 A refusal of either part closes the new session and raises
-`doctor-bgp-departed-paths-kept` with the fix, because the paths of one AS, or the
+`doctor-bgp-departed-paths-kept` with the cause and fix, because the paths of one AS, or the
 copies another plugin holds, would otherwise be read as routes of the other. No
 lifecycle observer heard that session up, so none hears it down. The state
 subscribers heard its negotiated event, so they do hear a down: the session ends as
@@ -397,10 +402,10 @@ One window stays. A connection accepted while the old session is Established
 captures the old AS. When that session then ends before the connection's OPEN
 arrives, an OPEN of another AS is refused with Bad Peer AS, and the neighbor's
 next connection is accepted.
-<!-- source: internal/component/bgp/reactor/dynamic_peer_as.go -- openingSettings, peerASOn, dropDepartedAS, reportDepartedPathsKept -->
+<!-- source: internal/component/bgp/reactor/dynamic_peer_as.go -- openingSettings, peerASOn, dropDepartedAS, republishDepartedNode, reportDepartedPathsKept -->
 <!-- source: internal/component/bgp/reactor/source_policy_reload.go -- runRetainedPurge, announceRetentionEnded -->
 <!-- test: internal/component/bgp/reactor/retained_purge_announce_test.go TestRetainedPurgeAnnouncesTheEndFirst, TestRetainedPurgeRunsAfterARefusedEnd, TestRetainedPurgeNeedsAnAnnouncement, TestRetainedPurgeAfterARefusedEndLeavesNoLLGRPath -->
-<!-- test: internal/component/bgp/reactor/dynamic_peer_as_test.go TestDynamicMemberReturnsWithAnotherAS, TestSecondASRefusedWhileFirstSessionIsUp, TestReloadBetweenTwoASesOfAMember, TestDepartedPathsPurgedBeforeAnotherASEstablishes, TestRefusedPurgeClosesTheSessionOfAnotherAS -->
+<!-- test: internal/component/bgp/reactor/dynamic_peer_as_test.go TestDynamicMemberReturnsWithAnotherAS, TestSecondASRefusedWhileFirstSessionIsUp, TestReloadBetweenTwoASesOfAMember, TestDepartedPathsPurgedBeforeAnotherASEstablishes, TestRefusedPurgeClosesTheSessionOfAnotherAS, TestRefusedPurgeRaisesOneEvent, TestDepartedASPublishesTheGraphOnlyWhenItHeldIt -->
 
 ### How long an idle dynamic member stays
 
@@ -417,7 +422,27 @@ the last session. When it ends, `removeIdleDynamicPeer` looks at the member:
 | The member | What happens |
 |------------|--------------|
 | Has a connection: in its OPEN exchange, waiting for the next session, undecided in a collision, or on its way into a session (`Peer.inboundAccepts`) | It stays, and the idle time starts again, because an exchange that fails starts none |
-| Has no connection | It is removed, with the paths Graceful Restart retained for it |
+| Has no connection, and `bgp-rib` still retains paths for its address | It stays, and the idle time starts again |
+| Has no connection, and `bgp-rib` gives no usable answer | It stays, and the idle time starts again. Ze logs a warning and raises `doctor-bgp-retention-unanswered` with the fix, at most once in ten minutes for one member |
+| Has no connection, and `bgp-rib` retains nothing or is not loaded | It is removed |
+
+A removal drops the paths Graceful Restart and LLGR retain for the member. RFC 9494
+Section 4.2 says that the stale routes MUST be retained until the session is
+re-established or their timers end them, so no idle time ends a retention. The
+member goes at the first idle time that ends after its retention did. A retained
+member keeps its place under `max-peers` until then, which can be the Restart Time
+plus the Long-Lived Stale Time of its neighbor.
+
+`bgp-rib` alone knows what is retained, so `retainsPaths` asks it at the end of each
+idle time, with the hidden command `request bgp rib query-retained <peer>`. The answer
+holds `stale-routes`, the number of stale routes at that address. A stale path
+keeps the member. A restart cycle with no stale path does not. An answer that
+lacks the count is unusable. `bgp-rib` counts the routes and builds no row, because the question comes
+back after each idle time for as long as an LLGR period lasts. The reactor has no copy,
+no second timer and no limit of its own. The question goes out on the timer's goroutine, with
+neither `r.mu` nor `p.mu` held, and waits no longer than the timeout of that
+command. `removeIdleDynamicPeer` then looks at the member again: a session that came
+up meanwhile stopped the idle time, so the member stays with it.
 
 The check runs under the reactor lock and takes no session lock: it reads the
 session's `transport`, which is stored and cleared with its connection.
@@ -425,15 +450,18 @@ session's `transport`, which is stored and cleared with its connection.
 The timer is guarded by the reactor lock. A callback that fired just before it was
 stopped or replaced finds another timer on the member, or none, and does nothing.
 Every removal stops the timer (`removalLocked`), and the end of a removed member's
-session starts none.
+session starts none. A stopping reactor asks nothing and removes no idle member.
 
 One window stays. A connection the listener accepted and the reactor has yet to
 hand to the member (`acceptOrReject`) is not the member's. An idle time that ends
-there removes the member with its retained paths. The member refuses the
+there removes a member with no retained path. The member refuses the
 connection as a peer that left, and `routeInbound` gives it to a new member of the
 group. A connection the member's session took in that instant ends with Cease,
 Peer De-configured, and the neighbor has to connect again.
-<!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- scheduleDynamicPeerCleanup, restartIdleTime, stopIdleTime, startIdleTimerLocked, removeIdleDynamicPeer, holdsConnection -->
+<!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- scheduleDynamicPeerCleanup, restartIdleTime, stopIdleTime, startIdleTimerLocked, removeIdleDynamicPeer, idleTimeEndedLocked, holdsConnection -->
+<!-- source: internal/component/bgp/reactor/dynamic_peer_retained.go -- retainsPaths, reportRetentionUnanswered -->
+<!-- source: internal/core/bgp/ribevents/replay.go -- QueryRetainedCommand, RetainedAnswer -->
+<!-- test: internal/component/bgp/reactor/dynamic_peer_retained_test.go TestRetainedMemberOutlivesItsIdleTime, TestRetentionThatRanOutLetsTheMemberGo, TestIdleTimeAsksTheRIBAboutTheMember, TestUnansweredRetentionKeepsTheMember, TestSessionDuringTheRetentionQuestionKeepsTheMember, TestIdleMemberLeavesWithNoRIB, TestStoppingReactorRemovesNoIdleMember -->
 <!-- source: internal/component/bgp/reactor/peer_connection.go -- acceptConnection, consumeInbound -->
 <!-- source: internal/component/bgp/reactor/peer_removal.go -- removalLocked -->
 <!-- test: internal/component/bgp/reactor/peer_removal_test.go TestDynamicIdleTimeCountsFromTheLastSession, TestDynamicIdleTimerThatLostTheRaceRemovesNothing, TestDynamicIdleTimeoutSparesAConnection, TestMemberThatNeverEstablishedIsRemoved -->

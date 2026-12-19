@@ -2855,6 +2855,20 @@ request bgp rib attach-community <peer> <family> <hex>  # Attach community to st
 request bgp rib delete-with-community <peer> <family> <hex>  # Delete routes carrying community in family
 ```
 
+To mark one connection for Long-Lived Graceful Restart, `bgp-gr` sends
+`request bgp rib source mark-stale owner <owner> connection <connection> restart-time 0 stale-level 2 long-lived-deadline <expiry> family <family>`.
+The expiry is the original deadline of that family in Unix nanoseconds. The
+command accepts 1 through 9223372036854775807, the positive values that fit
+the RIB's signed 64-bit timestamp.
+<!-- source: internal/component/bgp/plugins/gr/gr_consecutive.go -- markLLGRStale -->
+<!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- markPhysicalSourceCommand -->
+
+The engine asks `bgp-rib` what these commands left with the hidden
+`request bgp rib query-retained <peer>`. It changes nothing and answers
+`{"stale-routes": N}`, the number of stale routes at that address. An empty
+restart cycle retains no route and does not keep a dynamic member.
+<!-- source: internal/core/bgp/ribevents/replay.go -- QueryRetainedCommand, RetainedAnswer -->
+
 `retain-routes` without `on-down` withdraws advertisements for families removed
 by an explicit family list, even while the source remains established. GR uses
 `on-down` during its actual session-DOWN transaction: RIB silently prunes the
@@ -6346,12 +6360,15 @@ Two rules govern what such an entry carries.
   validating `<afi/safi>` through `family.LookupFamily` and returning
   `(MsgID, store sequence)`-ordered pages with an echoed `family` and separate
   `last-cursor` tuple. The hidden RIB commands `recovery`, `reconcile-export-local`,
-  `refeed-local` and `refresh-selected` and the hidden Adj-RIB-In commands
+  `refeed-local`, `refresh-selected` and `query-retained`, the RIB commands `inject`,
+  `withdraw peer`, `mark-stale`, `purge-stale`, `attach-community` and
+  `delete-with-community`, and the hidden Adj-RIB-In commands
   `replay routes` and `replay path` retain the interface zone of a link-local
   IPv6 peer, such as `fe80::2%sp`. This also applies to the source peer in
   `replay path`. The zone distinguishes peers with the same address on different links.
-  <!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- replay-peer-address -->
-  <!-- test: internal/component/bgp/plugins/cmd/rib/scoped_replay_test.go TestReplayPreservesScopedPeers, TestReplayPeerAddressForms, TestReplayRejectsInvalidScopedPeers -->
+  <!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- scoped-peer-address -->
+  <!-- test: internal/component/bgp/plugins/cmd/rib/scoped_replay_test.go TestReplayPreservesScopedPeers, TestRIBCommandsTakeAScopedPeer, TestReplayPeerAddressForms, TestReplayRejectsInvalidScopedPeers -->
+  <!-- test: internal/component/bgp/plugins/rib/rib_scoped_peer_test.go TestStaleCommandsActOnOneZone, TestInjectedRouteIsFiledUnderItsZone -->
   `request bgp rib refeed-local` and
   `request bgp rib refresh-selected` are each hidden by `ze:hidden` on their
   nodes in the `bgp-rib` command module, and each declare `Shape: shapeMap`

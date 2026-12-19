@@ -318,9 +318,12 @@ type peerGRState struct {
 	earlier     []uint64
 	StaleAt     time.Time   // when routes were marked stale (disconnect time)
 	RestartTime uint16      // peer's negotiated restart time in seconds
-	ExpiresAt   time.Time   // StaleAt + RestartTime
+	ExpiresAt   time.Time   // last deadline of this cycle
 	expiryTimer *time.Timer // safety-net timer — auto-purges stale if no command arrives
 	expiryOwned bool        // a scheduled callback owns one manager timer count
+	// familyExpiry holds each LLGR deadline and the safety expiry of any
+	// family still in conventional GR. The earliest one runs first.
+	familyExpiry map[family.Family]time.Time
 }
 
 type peerReplayHandle struct {
@@ -1986,6 +1989,8 @@ type peerTransitionEffects struct {
 	purgePeer     bool
 	sourceKeys    []affectedPrefix
 	retiredStages []retiredStageHandle
+	unmarked      []sentLifecycleWrite
+	source        ribPhysicalSource
 }
 
 // applyPeerTransitionLocked applies a peer's session change to the RIB state
@@ -2026,10 +2031,21 @@ func (r *RIBManager) applyPeerTransitionLocked(t peerTransition) peerTransitionE
 		r.retireReplaySessionLocked(t.owner, t.destinationSession)
 		delete(r.borrActive, t.owner)
 		r.dropSourcePolicyLocked(t.owner)
+		// A first retain-routes without a single mark or inherited timer
+		// is an interrupted handoff. Ordinary DOWN clears the empty cycle
+		// and every unmarked route, including routes awaiting a refresh.
+		if state := r.grState[t.owner]; state != nil && state.source != nil && state.StaleAt.IsZero() {
+			delete(r.retainedPeers, t.owner)
+		}
 		// The peer went down: clear its Adj-RIB-In unless retained for GR.
 		if r.retainedPeers[t.owner] {
+			if state := r.grState[t.owner]; state != nil && state.source != nil {
+				r.finishRetentionOnDownLocked(state, &effects)
+			}
 			logger().Debug("retaining Adj-RIB-In for GR", "peer", t.addr)
 		} else {
+			r.stopGRExpiryLocked(r.grState[t.owner])
+			delete(r.grState, t.owner)
 			r.retirePendingSourceLocked(t.owner)
 			effects.retiredStages = r.markRetiredStagesForSourceLocked(t.owner)
 			if peerRIB := r.bgpPeers[t.owner]; peerRIB != nil {
@@ -2048,6 +2064,31 @@ func (r *RIBManager) applyPeerTransitionLocked(t peerTransition) peerTransitionE
 	return effects
 }
 
+// finishRetentionOnDownLocked runs after the GR plugin has had its turn.
+// RFC 4724 Section 4.2: "When the Receiving Speaker detects termination of the
+// TCP session for a BGP session with a peer that has advertised the Graceful
+// Restart Capability, it MUST retain the routes received from the peer for all
+// the address families that were previously received in the Graceful Restart
+// Capability and MUST mark them as stale routing information."
+// An interrupted handoff has no authority to keep a route fresh after DOWN.
+// The caller holds peerMu and a DOWN output hold for this source.
+func (r *RIBManager) finishRetentionOnDownLocked(state *peerGRState, effects *peerTransitionEffects) {
+	if state.expiryTimer == nil && !r.stopping && len(state.familyExpiry) > 0 {
+		r.armPhysicalExpiryLocked(state)
+	}
+	source := *state.source
+	removed := r.removePhysicalEntriesLocked(source, func(family.Family) bool { return true }, func(entry *storage.RouteEntry) bool {
+		return entry.StaleLevel == storage.StaleLevelFresh
+	})
+	if removed.count == 0 {
+		return
+	}
+	effects.source = source
+	effects.sourceKeys = removed.keys
+	effects.unmarked = r.withdrawPhysicalRemovedSentLocked(source, removed.removed)
+	effects.retiredStages = r.markRetiredStagesForPhysicalRemovedLocked(source, removed.removed)
+}
+
 // settlePeerTransition does the work applyPeerTransitionLocked left for after
 // peerMu is released: it joins the retired replay stages, clears the per-peer
 // failure records of a peer that is not up, and purges a departed peer.
@@ -2064,13 +2105,21 @@ func (r *RIBManager) settlePeerTransition(t peerTransition, effects peerTransiti
 		r.nlriSplitFailures.clearPeer(peerStr)
 		r.clearSessionReadyFailure(peerStr)
 	}
+	if len(effects.unmarked) > 0 {
+		receipts := r.sourceLeases.receiptsForPhysical(effects.source)
+		output := r.sourceLeases.holdPhysicalSentOutput(effects.source, receipts, effects.unmarked)
+		if err := r.joinPhysicalSourceOutput(output); err != nil {
+			logger().Warn("withdrawal of unmarked routes at peer DOWN failed", "error", err,
+				"code", diagnostic.CodeDoctorRecentEvents, "fix", "ze request reload")
+		}
+	}
 	if effects.purgePeer {
 		if t.reason == rpc.ReasonPeerRemoved {
 			r.sourceLeases.forgetAdmission(t.owner)
 		}
 		r.emitPurgedWithdraws(r.purgeBestPrevForOwner(bestPeer{owner: t.owner, address: t.addr.String()}))
-		r.reconcileSourceKeys(effects.sourceKeys)
 	}
+	r.reconcileSourceKeys(effects.sourceKeys)
 }
 
 // handleState processes peer state changes.
@@ -2291,6 +2340,9 @@ func commandDecls() []sdk.CommandDecl {
 		// Plugin-to-plugin plumbing: bgp-adj-rib-in queries BGP's recorded
 		// selection (winner and multipath siblings) for its rows in batches.
 		{Name: ribinspect.CommandQuerySelected, Shape: shapeMap},
+		// Engine plumbing: the reactor asks what Graceful Restart retains of an
+		// idle dynamic member before it removes the member.
+		{Name: ribevents.QueryRetainedCommand, Shape: shapeMap},
 		// Device-local read-only source for managed fleet metric sampling.
 		{Name: cmdFleetSourceBGPRIB, Shape: shapeDoc},
 		// LLGR uses these through the engine dispatcher, not private handlers.

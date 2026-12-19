@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// VALIDATES: Each hidden replay command passes the peer and its exact zone to the plugin.
+// VALIDATES: Each hidden replay command, and query-retained, passes the peer and its exact zone to the plugin.
 // PREVENTS: A prefix change failing to refresh a link-local peer or reaching another link.
 func TestReplayPreservesScopedPeers(t *testing.T) {
 	const peer = "fe80::2%sp"
@@ -22,8 +22,38 @@ func TestReplayPreservesScopedPeers(t *testing.T) {
 		{pathRefreshSelected, []string{peer, "owner", "1", "session", "2", "family", "ipv6/unicast", "prefix", "2001:db8:5741::/48"}},
 		{pathRecovery, []string{peer, "3", "ipv6/unicast", "true", "false", "0a0000=1,2"}},
 		{pathReconcileExportLocal, []string{peer, "1", "1"}},
+		{pathQueryRetained, []string{peer}},
 		{pathAdjReplayRoutes, []string{peer, "0", "family", "ipv6/unicast"}},
 		{pathAdjReplayPath, []string{peer, "fe80::2%03", "ipv6/unicast", "2001:db8::/32", "0", "4", "9"}},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			args, err := judgePositional(t, tc.path, tc.tokens)
+			require.NoError(t, err)
+			assert.Equal(t, tc.tokens, args)
+		})
+	}
+}
+
+// VALIDATES: Each RIB command that acts on one peer address takes an IPv6
+// link-local address with its zone, and passes both to the plugin.
+// PREVENTS: The purge the reactor sends for a link-local member refused by the
+// grammar, so its neighbor's next AS is never accepted (AC-41 of
+// spec-irr-policy-per-session).
+// MUTATION: The peer leaf of one of them has the type zt:ip-address.
+func TestRIBCommandsTakeAScopedPeer(t *testing.T) {
+	const peer = "fe80::2%sp"
+	for _, tc := range []struct {
+		path   string
+		tokens []string
+	}{
+		{cmdRibInject, []string{peer, "ipv6/unicast", "2001:db8::/32", "origin", "igp"}},
+		{cmdRibWithdraw, []string{peer, "ipv6/unicast", "2001:db8::/32"}},
+		{pathMarkStale, []string{peer, "120"}},
+		{pathPurgeStale, []string{peer, "ipv6/unicast"}},
+		{pathAttachCommunity, []string{peer, "ipv6/unicast", "ffff0006"}},
+		{pathDeleteWithCommunity, []string{peer, "ipv6/unicast", "ffff0007"}},
+		{pathReleaseRoutes, []string{peer}},
+		{pathRetainRoutes, []string{peer, "on-down", "ipv6/unicast"}},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			args, err := judgePositional(t, tc.path, tc.tokens)

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -22,8 +23,10 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -131,7 +134,7 @@ func importRefs(peer *Peer) []string {
 // TestDynamicMemberReturnsWithAnotherAS ends the session of a listen-range
 // member and connects from the same address with an OPEN of another AS.
 //
-// VALIDATES: spec-irr-policy-per-session AC-32, the BGP half: the second
+// VALIDATES: spec-irr-policy-per-session AC-41: the second
 // session establishes, and the member's AS, iBGP or eBGP verdict, forward facts
 // and resolved import chain are those of the second AS. The export watermark
 // rises, so a route sent to the first AS is judged again before it is replayed.
@@ -401,6 +404,83 @@ func TestRefusedPurgeClosesTheSessionOfAnotherAS(t *testing.T) {
 	lab.establish(t, arrivingAS)
 	assert.Len(t, rib.seen(), 2)
 	assert.Equal(t, uint32(arrivingAS), peer.PeerAS())
+}
+
+// TestRefusedPurgeRaisesOneEvent has bgp-rib refuse the purge when another AS
+// connects.
+//
+// VALIDATES: AC-41: one doctor-bgp-departed-paths-kept event names the peer's
+// address and the fix of that refusal.
+// PREVENTS: a session Ze closes by itself with nothing that tells the operator why.
+// MUTATION: reportDepartedPathsKept raises no event.
+func TestRefusedPurgeRaisesOneEvent(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	lab, peer := departedRIBLab(t, "departed-rib-reporting", &departedRIB{refusals: 1})
+
+	conn := lab.open(t, arrivingAS)
+	require.Equal(t, msgtype.TypeKEEPALIVE, readBGPFrame(t, conn))
+	refused := peer.currentSession()
+	require.NotNil(t, refused)
+	delayOpenWrite(t, conn, &message.Keepalive{})
+	lowEventually(t, func() bool { return peer.currentSession() != refused }, "end of the refused session")
+
+	events := slices.DeleteFunc(report.Errors(0), func(issue report.Issue) bool {
+		return issue.Code != codeDoctorBGPDepartedPathsKept
+	})
+	require.Len(t, events, 1)
+	assert.Equal(t, asChangeAddr.String(), events[0].Subject)
+	assert.Equal(t, exampleShowErrors, events[0].Fix)
+	assert.Contains(t, events[0].Message, "a destination refused the withdrawal")
+}
+
+// TestDepartedASPublishesTheGraphOnlyWhenItHeldIt returns to a member with another
+// AS, when the published delivery graph never held the first one, and when it did.
+//
+// VALIDATES: docs/architecture/api/architecture.md, Design decisions: the role
+// graph is compiled once for one node set. The graph stays the same one while the
+// node of the member is the same, and another one, without the departed AS, is
+// published when its node held the facts of that AS.
+// PREVENTS: one compile of the whole graph for each AS change on an exchange, and
+// a member of one AS whose node says iBGP because of the AS before it.
+// MUTATION: republishDepartedNode publishes always, or never.
+func TestDepartedASPublishesTheGraphOnlyWhenItHeldIt(t *testing.T) {
+	nodeOf := func(r *Reactor, peer *Peer) pluginserver.DeliveryPeer {
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+		return r.publishedDeliveryPeerLocked(peer)
+	}
+	t.Run("never held", func(t *testing.T) {
+		lab := dynamicASChangeLab(t)
+		conn, peer, session := lab.establish(t, departingAS)
+		lab.end(t, conn, peer, session)
+		published := lab.r.api.DeliveryGraph()
+		node := nodeOf(lab.r, peer)
+		require.True(t, published.HoldsNode(&node), "precondition: the graph holds the member")
+
+		lab.establish(t, arrivingAS)
+		assert.Same(t, published, lab.r.api.DeliveryGraph(), "the graph was compiled again for the same nodes")
+	})
+	t.Run("held", func(t *testing.T) {
+		lab := dynamicASChangeLab(t)
+		conn, peer, session := lab.establish(t, asChangeLocal)
+		// Any peer change publishes the whole graph, this session's facts included.
+		lab.r.mu.Lock()
+		lab.r.publishDeliveryGraphLocked()
+		lab.r.mu.Unlock()
+		published := lab.r.api.DeliveryGraph()
+		node := nodeOf(lab.r, peer)
+		require.Equal(t, sessionTypeIBGP, node.SessionFacts["session-type"])
+		require.True(t, published.HoldsNode(&node), "precondition: the graph holds the facts of the first AS")
+		lab.end(t, conn, peer, session)
+
+		lab.establish(t, arrivingAS)
+		current := lab.r.api.DeliveryGraph()
+		assert.NotSame(t, published, current)
+		node = nodeOf(lab.r, peer)
+		assert.Equal(t, "ebgp", node.SessionFacts["session-type"])
+		assert.True(t, current.HoldsNode(&node), "the graph still holds the departed AS")
+	})
 }
 
 // TestLearnedASBelongsToItsSession reads the settings an OPEN is judged by, and

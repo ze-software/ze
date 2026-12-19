@@ -364,8 +364,8 @@ func (gp *grPlugin) wireStateCallbacks() {
 			return
 		}
 		// 3. Raise stale level to 2 (depreference threshold) via mark-stale
-		// with restart-time=0 (no new timer needed, LLST timer handles expiry).
-		gp.markLLGRStale(source, famStr)
+		// with this family's original expiry, so the RIB can enforce it too.
+		gp.markLLGRStale(source, fam)
 	}
 	gp.state.onLLGREntryDone = func(source grSource, families []family.Family) {
 		gp.readvertiseLLGR(source, families)
@@ -662,9 +662,8 @@ func (gp *grPlugin) handleStructuredState(source grSource, state rpc.SessionStat
 			if plan.preservedLLGRActive {
 				// The stale routes of the earlier connections keep their
 				// stale-level 2 and LLGR_STALE community. Families that start a
-				// period at this DOWN get the level-1 GR marking first, because
-				// each mark replaces the RIB's safety timer and the LLGR marking
-				// below must be the one that leaves none armed.
+				// period at this DOWN get the level-1 GR marking first. The
+				// preserved families keep their original LLST deadlines.
 				for _, fam := range plan.markStaleFams {
 					gp.dispatchSource(source, "request bgp rib source mark-stale", "restart-time", textbuf.StringUint16(cap.RestartTime), "family", fam.String())
 				}

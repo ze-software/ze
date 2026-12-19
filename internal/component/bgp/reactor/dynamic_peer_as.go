@@ -125,22 +125,37 @@ func (p *Peer) dropDepartedAS(session *Session) *opererr.Error {
 	p.mu.Unlock()
 
 	if r != nil {
-		// The graph can hold the session facts of the departed AS.
-		r.mu.Lock()
-		if r.deliveryPublished {
-			r.publishDeliveryGraphLocked()
-		}
-		r.mu.Unlock()
+		r.republishDepartedNode(p)
 	}
 	peerLogger().Info("dynamic peer address now has a peer of another AS",
 		"peer", p.addrString, "previousAS", departed, "peerAS", arrived)
 	return nil
 }
 
+// republishDepartedNode publishes the delivery graph again when the node it holds
+// for p is not the one p's settings give now, with the departed AS gone. The node
+// holds the session facts of that AS only when something published the graph while
+// its session was up: a member that learns its AS publishes nothing
+// (publishDynamicResolution). An unchanged node set is never compiled again for a
+// session (docs/architecture/api/architecture.md, Design decisions).
+// The caller MUST NOT hold r.mu.
+func (r *Reactor) republishDepartedNode(p *Peer) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.deliveryPublished {
+		return
+	}
+	node := r.publishedDeliveryPeerLocked(p)
+	if r.DeliveryGraph().HoldsNode(&node) {
+		return
+	}
+	r.publishDeliveryGraphLocked()
+}
+
 // reportDepartedPathsKept records that Ze closes a session because
 // dropDepartedAS refused. The caller MUST still close it.
 func reportDepartedPathsKept(p *Peer, refusal *opererr.Error) {
-	message := report.FitMessage("BGP session closed: " + refusal.Problem() + "; " + refusal.Why())
+	message := report.FitMessage("BGP session closed: " + refusalText(refusal))
 	report.RaiseErrorFix(reportSourceBGP, codeDoctorBGPDepartedPathsKept, p.peerAddrLabel(), message, refusal.Fix())
 	peerLogger().Error(message, "peer", p.peerAddrLabel(),
 		"code", codeDoctorBGPDepartedPathsKept, "fix", refusal.Fix(), "error", refusal.Unwrap())

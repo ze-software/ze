@@ -229,6 +229,7 @@ func TestRFC9494ReconnectDuringLLGREntrySendsTheRestToTheOriginalConnection(t *t
 	// Stop the long real timer before driving its exact captured callback, so
 	// this deterministic test does not retain an unjoined timer after return.
 	require.NotNil(t, captured.restartTimer)
+	deadline := captured.restartDeadline.Add(3600 * time.Second)
 	captured.restartTimer.Stop()
 	// One captured timer lifecycle; cleanup always releases and joins it.
 	go func() { defer close(joined); gp.state.handleTimerExpired(old, captured) }()
@@ -263,7 +264,7 @@ func TestRFC9494ReconnectDuringLLGREntrySendsTheRestToTheOriginalConnection(t *t
 	mu.Unlock()
 	require.Equal(t, [][]string{
 		{"request bgp rib source attach-community", "owner", owner, "connection", original, "family", "ipv4/unicast", "community", "ffff0006"},
-		{"request bgp rib source mark-stale", "owner", owner, "connection", original, "restart-time", "0", "stale-level", "2", "family", "ipv4/unicast"},
+		{"request bgp rib source mark-stale", "owner", owner, "connection", original, "restart-time", "0", "stale-level", "2", "long-lived-deadline", strconv.FormatInt(deadline.UnixNano(), 10), "family", "ipv4/unicast"},
 		{"clear bgp rib out-excluding-owner", "owner", owner, "family", "ipv4/unicast"},
 	}, rest, "the entry sends its remaining commands, in order, to the original connection")
 

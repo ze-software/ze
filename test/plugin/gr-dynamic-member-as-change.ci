@@ -7,7 +7,7 @@
 #   establishes the session, so the answer needs the real bgp-rib, its withdrawal
 #   to a third peer through the reactor, and the real bgp-gr beside them. The
 #   reactor's unit tests answer the purge from a fixture.
-# VALIDATES: spec-irr-policy-per-session AC-32, the BGP half, under RFC 4724
+# VALIDATES: spec-irr-policy-per-session AC-41 and AC-57, under RFC 4724
 #   Section 4.2: the second session establishes, the first AS's prefix is in
 #   neither bgp-rib nor the watcher then, and the second AS's own prefix is in both.
 #   bgp-gr dropped the cycle of the first AS too: the End-of-RIB of the second one

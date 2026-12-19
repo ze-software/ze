@@ -61,6 +61,9 @@ func init() {
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorBGPDepartedPathsKept}); err != nil {
 		panic("BUG: bgp reactor: departed paths event code registration failed: " + err.Error())
 	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorBGPRetentionUnanswered}); err != nil {
+		panic("BUG: bgp reactor: unanswered retention event code registration failed: " + err.Error())
+	}
 	for _, event := range sessionEventCodes {
 		if err := diagnostic.RegisterEventCode(event); err != nil {
 			panic("BUG: bgp reactor: session event code registration failed: " + err.Error())

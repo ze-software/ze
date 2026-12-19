@@ -1870,7 +1870,10 @@ and a numeric `set` of `behavior op-queue-size` for a full queue. At the hard
 limit, reduce the operation rate and retry after the backlog drains. The event
 `doctor-bgp-departed-paths-kept` names a session Ze closed because a peer of
 another AS connected from a dynamic member's address and the purge of the previous
-peer's retained paths failed; it carries the fix of that failure. The reactor also
+peer's retained paths failed. It gives the cause and the fix. The event
+`doctor-bgp-retention-unanswered` names an idle dynamic member that stays because
+`bgp-rib` did not say whether it still retains its paths, at most once in ten
+minutes for one member. The reactor also
 registers the `bgp` health row over its own constants of the stuck, flap and
 EOR codes, so the row and the raises share one spelling. The reactor's
 `bgp-runtime` check registers at the `runtime` phase beside
