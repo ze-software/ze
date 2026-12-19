@@ -29,6 +29,7 @@ import datetime
 import gzip
 import hashlib
 import html
+import http.client
 import io
 import json
 import os
@@ -1288,11 +1289,38 @@ def publish_router_lab(build, site):
 # carry-forward
 
 
-def fetch(url):
+def fetch(url, stream, limit):
+    """Copy a whole response, restarting both the output and hash on retry."""
     request = urllib.request.Request(url, headers={"User-Agent": "ze-nightly-carry-forward"})
     for attempt in range(len(CARRY_RETRY_SECONDS) + 1):
+        stream.seek(0)
+        stream.truncate()
+        digest = hashlib.sha256()
         try:
-            return urllib.request.urlopen(request, timeout=CARRY_TIMEOUT_SECONDS)
+            with urllib.request.urlopen(request, timeout=CARRY_TIMEOUT_SECONDS) as answer:
+                if answer.status != 200:
+                    refuse(
+                        f"{url} answered HTTP {answer.status}.",
+                        "The carry-forward needs the entire file in one response.",
+                        f"Check the address: curl -fsSI {url}",
+                    )
+                # A bounded read can return EOF before Content-Length, even
+                # between two complete lines of the checksum list.
+                expected = answer.length
+                received = 0
+                for chunk in iter(lambda: answer.read(1024 * 1024), b""):
+                    received += len(chunk)
+                    if received > limit:
+                        refuse(
+                            f"{url} is larger than {limit} bytes.",
+                            "The response exceeds the nightly site's download limit.",
+                            f"Check the address: curl -fsSI {url}",
+                        )
+                    stream.write(chunk)
+                    digest.update(chunk)
+                if expected is not None and received != expected:
+                    raise ConnectionError(f"incomplete response ({received} of {expected} bytes)")
+                return digest.hexdigest()
         except urllib.error.HTTPError as error:
             error.close()
             if error.code in CARRY_RETRY_STATUS and attempt < len(CARRY_RETRY_SECONDS):
@@ -1303,8 +1331,11 @@ def fetch(url):
                 "The carry-forward copies a project the live nightly site already serves.",
                 f"Open {url} in a browser to check the live site, then run the carry-forward again.",
             )
-        except (urllib.error.URLError, OSError) as error:
+        except (OSError, http.client.IncompleteRead) as error:
             reason = getattr(error, "reason", error)
+            if isinstance(reason, (ConnectionError, TimeoutError, http.client.IncompleteRead)) and attempt < len(CARRY_RETRY_SECONDS):
+                time.sleep(CARRY_RETRY_SECONDS[attempt])
+                continue
             refuse(
                 f"Could not read {url}: {reason}.",
                 "The carry-forward copies a project the live nightly site already serves.",
@@ -1329,14 +1360,9 @@ def carry_forward(project, site, base=DEFAULT_BASE_URL):
     if not base.endswith("/"):
         base += "/"
     origin = f"{base}{project}/"
-    with fetch(origin + CHECKSUMS) as answer:
-        listing = answer.read(CARRY_CHECKSUMS_BYTES_MAX + 1)
-    if len(listing) > CARRY_CHECKSUMS_BYTES_MAX:
-        refuse(
-            f"{origin}{CHECKSUMS} is larger than {CARRY_CHECKSUMS_BYTES_MAX} bytes.",
-            "A project's checksum list is a few lines; a larger answer is not the nightly site's.",
-            f"Check the address: curl -fsS {origin}{CHECKSUMS}",
-        )
+    with io.BytesIO() as stream:
+        fetch(origin + CHECKSUMS, stream, CARRY_CHECKSUMS_BYTES_MAX)
+        listing = stream.getvalue()
     expected = {}
     for line in listing.decode("utf-8", errors="replace").splitlines():
         matched = CHECKSUM_LINE.match(line)
@@ -1364,24 +1390,13 @@ def carry_forward(project, site, base=DEFAULT_BASE_URL):
         for name, want in expected.items():
             target = os.path.join(stage, *name.split("/"))
             make_directory(os.path.dirname(target))
-            digest = hashlib.sha256()
-            received = 0
             url = origin + urllib.parse.quote(name)
-            with fetch(url) as answer, open(target, "wb") as stream:
-                for chunk in iter(lambda: answer.read(1024 * 1024), b""):
-                    received += len(chunk)
-                    if received > CARRY_FILE_BYTES_MAX:
-                        refuse(
-                            f"{url} is larger than {CARRY_FILE_BYTES_MAX} bytes.",
-                            "No file of a nightly project is that large; the answer is not the published file.",
-                            f"Check the address: curl -fsSI {url}",
-                        )
-                    digest.update(chunk)
-                    stream.write(chunk)
+            with open(target, "wb") as stream:
+                digest = fetch(url, stream, CARRY_FILE_BYTES_MAX)
             os.chmod(target, 0o644)
-            if digest.hexdigest() != want:
+            if digest != want:
                 refuse(
-                    f"{url} has SHA-256 {digest.hexdigest()}, and {origin}{CHECKSUMS} lists {want}.",
+                    f"{url} has SHA-256 {digest}, and {origin}{CHECKSUMS} lists {want}.",
                     "The carry-forward copies the live files unchanged, so every file must match the live checksums.",
                     "Run the carry-forward again once the live site's deployment has finished.",
                 )

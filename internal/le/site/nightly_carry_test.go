@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -168,6 +169,68 @@ func TestNightlyCarryForwardHTTPRetries(t *testing.T) {
 			}
 			if !bytes.Equal(copied, files[test.file]) {
 				t.Errorf("the carried %s differs from the live file", test.file)
+			}
+		})
+	}
+}
+
+// VALIDATES: an interrupted HTTP 200 restarts the download, including the
+// checksum list when the response ends exactly after a complete line.
+// PREVENTS: publishing a subset of the live lab or hashing a partial file.
+func TestNightlyCarryForwardInterruptedResponse(t *testing.T) {
+	const module = nightlyBuildDir + "/web.mjs"
+	for _, test := range []struct {
+		name     string
+		file     string
+		failures int32
+	}{
+		{"short list", nightlyChecksums, 1},
+		{"short file", module, 1},
+		{"persistent short list", nightlyChecksums, 4},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			live := t.TempDir()
+			files := writeNightlyLiveProject(t, live, "")
+			healthy := http.FileServer(http.Dir(live))
+			var gets atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/router-lab/"+test.file && gets.Add(1) <= test.failures {
+					data := files[test.file]
+					end := len(data) / 2
+					if test.file == nightlyChecksums {
+						end = bytes.IndexByte(data, '\n') + 1
+					}
+					w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+					if _, err := w.Write(data[:end]); err != nil {
+						t.Errorf("serve partial response: %v", err)
+					}
+					return
+				}
+				healthy.ServeHTTP(w, r)
+			}))
+			t.Cleanup(server.Close)
+			site := t.TempDir()
+			output, err := nightlyRun(t, nil, "carry-forward", "router-lab", site, server.URL)
+			if got := gets.Load(); got != min(test.failures+1, 4) {
+				t.Errorf("requested %s %d times, expected retries after interruption", test.file, got)
+			}
+			if test.failures == 4 {
+				if err == nil || !strings.Contains(output, "SHA256SUMS") || !strings.Contains(output, "incomplete") {
+					t.Errorf("want an incomplete checksum list refusal, got %v: %s", err, output)
+				}
+				if entries, readErr := os.ReadDir(site); readErr != nil || len(entries) != 0 {
+					t.Errorf("expected an empty site after refusal, got %v, %v", entries, readErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("carry-forward: %v\n%s", err, output)
+			}
+			for name, want := range files {
+				data, err := os.ReadFile(filepath.Join(site, "router-lab", name)) //nolint:gosec // test output
+				if err != nil || !bytes.Equal(data, want) {
+					t.Errorf("%s missing or changed after retry: %v", name, err)
+				}
 			}
 		})
 	}
