@@ -135,3 +135,65 @@ func TestConfiguredInterfaceKindsAreTheSchemaLists(t *testing.T) {
 		t.Errorf("schema lists under %s = %v, configuredInterfaceKinds = %v", configRootInterface, lists, kinds)
 	}
 }
+
+// TestSupportedTypesAreTheSchemaKinds compares SupportedTypes, a list written
+// by hand, with the interface kinds of the configuration schema. Method: build
+// the schema as Linux does, where every kind exists, so the answer is the same
+// on each host; take its lists and the loopback container, leave out the one
+// kind named below, and require the same set.
+//
+// VALIDATES: SupportedTypes holds every kind the configuration names, and no
+// other word.
+// PREVENTS: a kind added to the schema that `show interface | limit type`
+// refuses as unknown and the web interface pages do not offer.
+func TestSupportedTypesAreTheSchemaKinds(t *testing.T) {
+	t.Cleanup(config.SetSchemaOSForTest("linux"))
+	schema, err := config.YANGSchema()
+	if err != nil {
+		t.Fatalf("load schema: %v", err)
+	}
+	loopback, err := schema.Lookup(configRootInterface + "/" + zeTypeLoopback)
+	if err != nil {
+		t.Fatalf("lookup the loopback of %s: %v", configRootInterface, err)
+	}
+	if loopback.Kind() != config.NodeContainer {
+		t.Fatalf("loopback is %T, want a container beside the lists", loopback)
+	}
+	kinds, err := configuredInterfaceKinds()
+	if err != nil {
+		t.Fatalf("read configured interface kinds: %v", err)
+	}
+
+	// A PPPoE client has its own command, `show interface pppoe-client`, and
+	// its interface has the link type "ppp".
+	const ownCommand = "pppoe-client"
+	if !slices.Contains(kinds, ownCommand) {
+		t.Errorf("the schema has no %s list, so the exception for it is stale: %v", ownCommand, kinds)
+	}
+	want := []string{zeTypeLoopback}
+	for _, kind := range kinds {
+		if kind != ownCommand {
+			want = append(want, kind)
+		}
+	}
+	slices.Sort(want)
+	got := SupportedTypes()
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("SupportedTypes() = %v, the schema names %v", got, want)
+	}
+}
+
+// TestHasInterfaceTypeTellsAVLANByItsID asks which words find a VLAN whose backend
+// reports another link type, as VPP does for its subinterface.
+//
+// VALIDATES: `vlan` and the link type reported both find it, and `ethernet` does not.
+// PREVENTS: a VLAN with its parent's MAC listed as a physical port, or missed by `vlan`.
+func TestHasInterfaceTypeTellsAVLANByItsID(t *testing.T) {
+	info := &InterfaceInfo{Name: "port0.200", Type: "IF_API_TYPE_SUB", VlanID: 200, MAC: "02:00:00:00:00:01"}
+	for wanted, want := range map[string]bool{"vlan": true, "VLAN": true, "IF_API_TYPE_SUB": true, "ethernet": false} {
+		if got := HasInterfaceType(info, wanted); got != want {
+			t.Errorf("HasInterfaceType(%q) = %v, want %v", wanted, got, want)
+		}
+	}
+}

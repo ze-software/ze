@@ -58,8 +58,8 @@ func TestShowInterfaceReadsTheHostWithoutAnInterfaceSection(t *testing.T) {
 // accepts the type unjudged and the query refuses it; the second time the
 // first run's backend is loaded and the dispatcher refuses it itself.
 //
-// VALIDATES: the line gets one refusal, naming the types the host has, whoever
-// judges it.
+// VALIDATES: the line gets one refusal, listing the types Ze knows and the link
+// types the host has, whoever judges it.
 // PREVENTS: the first line typed on such a daemon answering an empty list for
 // a mistyped type.
 func TestShowInterfaceUnknownTypeRefusedBeforeAndAfterTheBackendLoads(t *testing.T) {

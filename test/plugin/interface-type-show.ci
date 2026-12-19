@@ -1,9 +1,10 @@
 # Test: `show interface | limit type <t>` filters, and rejects an unknown type
 # Exercises: dispatch-command -> ze-iface:show-interface -> handleShowInterface
-#            -> filterInterfacesByType (internal/component/iface/cmd/show_interface.go)
-# VALIDATES: the filtered set equals the interfaces of that type in the full list,
-#            and an unknown type is REJECTED with the valid types derived from the
-#            running set rather than answered with everything.
+#            -> filterInterfacesByType (internal/component/iface/show_interface.go)
+# VALIDATES: the filtered set equals the interfaces of that link type in the full
+#            list, and a word that names no type is REJECTED, listing the types Ze
+#            knows and the link types the host has, rather than answered with
+#            everything.
 # PREVENTS:  a filter that stops filtering. The negative case is what catches it on
 #            a host that happens to have only one interface type (the positive
 #            set-equality alone would still pass there).

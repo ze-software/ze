@@ -69,8 +69,8 @@ func TestShowInterfaceLocalBriefIsAnInterfaceName(t *testing.T) {
 // limit type nosuchtype` answers when the process has no backend loaded as the
 // line is judged, which is so in every process that runs that command.
 //
-// VALIDATES: the local route refuses a type no interface has, naming the types
-// the host has, as the daemon does.
+// VALIDATES: the local route refuses a word that names no type, listing the
+// types Ze knows and the link types the host has, as the daemon does.
 // PREVENTS: exit 0 and an empty list for a mistyped type.
 func TestShowInterfaceLocalUnknownTypeRefused(t *testing.T) {
 	noArgDefs(t)

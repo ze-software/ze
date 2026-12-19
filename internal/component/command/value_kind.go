@@ -79,9 +79,10 @@ type ValueKind struct {
 	Form string
 	// Enumerate answers every value the kind accepts, read from the registry
 	// or the run-time state its check reads, for a kind whose values are a
-	// finite set one of them holds (registered address families, the types of
-	// the interfaces present). Nil for a kind judged by form. It MUST be safe
-	// for concurrent use.
+	// finite set one of them holds, or both together (registered address
+	// families; the interface types Ze knows and the link types of the
+	// interfaces present). Nil for a kind judged by form. It MUST be safe for
+	// concurrent use.
 	Enumerate func() []string
 	// Belongs answers, for a value Check refused, the other key of the same
 	// operation the value is a value of, and the sentence the refusal's why
@@ -461,7 +462,7 @@ func kindRefusalWhy(kind ValueKind, verdict ValueVerdict, reason string) string 
 // fix for a key typed with no value, a leftover word's usage line, and the fix
 // for a refused value the kind's Nearest maps to nothing. It is the kind's
 // declared Example while its check accepts it; else, for a kind whose values
-// are state its check reads at run time (the interface types of the
+// are in part state its check reads at run time (the link types of the
 // interfaces present), the first value its enumeration answers, sorted; else
 // the declared Example, the one value left to show the form. The declared
 // Example wins whenever it is accepted, so a kind's fix stays the value its
@@ -489,9 +490,10 @@ func KindExample(kind ValueKind) string {
 // refusal reads it too, to say what a type expected.
 //
 // An enumeration that answers no value says only that none is present now: an
-// enumeration reads either a registry init() filled or state the host holds
-// at run time (the interface types of the interfaces present), and the
-// sentence is true of both, so no kind has to declare which it reads.
+// enumeration reads a registry init() filled, state the host holds at run
+// time, or both, and the sentence is true of each, so no kind has to declare
+// which it reads. The interface types are never empty: Ze knows some on a host
+// with no interface.
 func KindWhy(kind ValueKind) string {
 	if kind.Enumerate == nil {
 		return kind.Form

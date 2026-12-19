@@ -105,10 +105,10 @@ func TestJudgeKeyValueRefusesUnknown(t *testing.T) {
 
 // VALIDATES: an enumerated kind whose enumeration answers no value says only
 // that none is present now, a sentence true of a registry init() filled and of
-// state the host holds at run time alike (the interface types of the
-// interfaces present); a kind judged by form gives its form sentence.
+// state the host holds at run time alike; a kind judged by form gives its form
+// sentence.
 // PREVENTS: a why claiming a build registered nothing when the values are run
-// time state, such as an interface type on a host with no interface yet.
+// time state the host does not hold yet.
 func TestKindWhyEmptyEnumeration(t *testing.T) {
 	empty := testColorKind()
 	empty.Enumerate = func() []string { return nil }

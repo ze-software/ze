@@ -5,7 +5,9 @@
 package iface
 
 import (
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -33,11 +35,22 @@ const (
 	// (device_owner.go), created/deleted via the owned-device registry and
 	// guarded by the "ze:owned:" alias marker, never by the Phase 4 prune.
 	zeTypeMacvlan = "macvlan"
+	// linkTypeVLAN is the link type of the subinterface a VLAN unit creates.
+	// The configuration has no list of that name: a VLAN is a unit of its
+	// parent.
+	linkTypeVLAN = "vlan"
+	// linkTypePPP is the link type of a PPP session device, the interface of a
+	// `pppoe-client` entry included: Ze creates it with the rtnetlink kind
+	// "ppp" (originalPPPUnitRequest, l2tp/ppp/kernel/created_unit_linux.go).
+	linkTypePPP = "ppp"
 )
 
-// SupportedTypes returns the canonical list of Ze interface type names
-// matching the YANG schema list/container names. Used by UI components
-// that need to enumerate interface types without hardcoding the list.
+// SupportedTypes returns the canonical list of Ze interface type names: the
+// lists of the interface section of the YANG schema and its loopback container,
+// except `pppoe-client`, which has a command of its own (`show interface
+// pppoe-client`). Used by UI components that need to enumerate interface types
+// without hardcoding the list. TestSupportedTypesAreTheSchemaKinds compares it
+// with the schema.
 func SupportedTypes() []string {
 	return []string{
 		zeTypeEthernet,
@@ -71,6 +84,50 @@ var kernelTunnelKinds = map[string]bool{
 	kernelLinkSIT:       true,
 	kernelLinkIP6Tnl:    true,
 	kernelLinkVxlan:     true,
+}
+
+// KnownInterfaceTypes answers every interface type word Ze knows whatever the
+// host holds, sorted, once each: the types its configuration names
+// (SupportedTypes), and the link types of what it creates under another name:
+// each tunnel encapsulation, a VLAN unit, a PPP session, and the macvlan of a
+// plugin. A word of this list names a type on a host with no interface of it
+// too.
+func KnownInterfaceTypes() []string {
+	types := append(SupportedTypes(), zeTypeMacvlan, linkTypeVLAN, linkTypePPP)
+	for kind := range kernelTunnelKinds {
+		types = append(types, kind)
+	}
+	slices.Sort(types)
+	return slices.Compact(types)
+}
+
+// HasInterfaceType reports whether info is an interface of the type wanted,
+// without regard to case. An interface has two type words: the link type its
+// backend reports, which on Linux is the rtnetlink kind ("device" for a
+// physical port, which has no kind), and the type Ze's configuration gives that
+// link ("ethernet" for the same port). An operator types either.
+//
+// A VLAN and a macvlan have no second word. CanonicalInterfaceType answers
+// "ethernet" for any link it does not know that has a MAC, and both carry one,
+// so they are answered before it is asked. A VLAN is told by its id too,
+// because the VPP backend gives its subinterface another link type.
+func HasInterfaceType(info *InterfaceInfo, wanted string) bool {
+	if wanted == "" {
+		return false
+	}
+	if strings.EqualFold(info.Type, wanted) {
+		return true
+	}
+	if info.VlanID > 0 {
+		return strings.EqualFold(linkTypeVLAN, wanted)
+	}
+	if info.Type == linkTypeVLAN {
+		return false
+	}
+	if info.Type == zeTypeMacvlan {
+		return false
+	}
+	return strings.EqualFold(CanonicalInterfaceType(info), wanted)
 }
 
 // DiscoverInterfaces enumerates OS network interfaces and classifies them

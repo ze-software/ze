@@ -3,10 +3,11 @@
 // Related: show_neighbor.go -- `show neighbor | limit family`, typed neighbor-family
 // Related: show_interface.go -- `show interface | limit type`, typed interface-type
 //
-// The value kinds the interface component owns: each accepts exactly the
-// values its `| limit` key's handler accepted before the dispatcher judged
-// them (AC-13 of spec-cli-command-rationalization-families), so moving the
-// judgment out of the handler widens and narrows nothing.
+// The value kinds the interface component owns. route-prefix and
+// neighbor-family accept exactly the values their `| limit` key's handler
+// accepted before the dispatcher judged them (AC-13 of
+// spec-cli-command-rationalization-families). interface-type accepts every type
+// word Ze knows and every link type the host has now.
 
 package cmd
 
@@ -26,8 +27,9 @@ const (
 	// valueKindNeighborFamily is one of the words iface.ParseNeighborFamily
 	// accepts, the values `show neighbor | limit family` takes.
 	valueKindNeighborFamily = "neighbor-family"
-	// valueKindInterfaceType is the link type of an interface present now,
-	// the values `show interface | limit type` filters by.
+	// valueKindInterfaceType is a type Ze knows, or the link type of an
+	// interface present now: the values `show interface | limit type`
+	// filters by.
 	valueKindInterfaceType = "interface-type"
 
 	// routePrefixDefault is the word `show route | limit prefix` takes for
@@ -49,7 +51,7 @@ func init() {
 	command.RegisterValueKind(command.ValueKind{
 		Name: valueKindInterfaceType, Check: checkInterfaceType,
 		Noun: "interface type", Plural: "interface types", Example: "device",
-		Enumerate: presentInterfaceTypes,
+		Enumerate: interfaceTypes,
 	})
 }
 
@@ -77,20 +79,25 @@ func checkNeighborFamily(value string) (string, command.ValueVerdict, string) {
 	return value, command.ValueAccepted, ""
 }
 
-// checkInterfaceType accepts, without regard to case, the link type of an
-// interface the backend lists now, answered lowercased, the comparison the
-// handler filters with. The accepted set is live state, so the check reads it
-// where it runs.
+// checkInterfaceType accepts, without regard to case and answered lowercased, a
+// type Ze knows (iface.KnownInterfaceTypes) and the link type of an interface
+// the backend lists now. The first needs no interface of that type: `ethernet`
+// on a host with no Ethernet port is a question with an empty answer, not an
+// unknown word. The second is live state, so the check reads it where it runs.
 //
 // When the list cannot be read (no backend in this process, as in a CLI client
 // that judges the line before sending it, or a backend fault), the check
 // cannot answer and the value goes on as typed. The query reads the list after
 // its route loaded a backend (iface.ShowInterfaceQuery). It asks this kind
-// again when no listed interface has the type, and reports a backend fault by
-// name, so an unreadable list is never answered as an unknown type.
+// again when no listed interface has the type and Ze does not know it, and
+// reports a backend fault by name, so an unreadable list is never answered as
+// an unknown type.
 func checkInterfaceType(value string) (string, command.ValueVerdict, string) {
 	if value == "" {
 		return "", command.ValueMalformed, ""
+	}
+	if word := strings.ToLower(value); slices.Contains(iface.KnownInterfaceTypes(), word) {
+		return word, command.ValueAccepted, ""
 	}
 	ifaces, err := iface.ListInterfaces()
 	if err != nil {
@@ -107,15 +114,17 @@ func checkInterfaceType(value string) (string, command.ValueVerdict, string) {
 	return "", command.ValueUnknown, ""
 }
 
-// presentInterfaceTypes answers the link type of every interface the backend
-// lists now, lowercased, once each, sorted; nil when the list cannot be read.
-func presentInterfaceTypes() []string {
+// interfaceTypes answers the types checkInterfaceType accepts, lowercased, once
+// each, sorted: the ones Ze knows, and the link type of every interface the
+// backend lists now. While the list cannot be read it answers the known ones
+// alone, for completion to offer: no refusal quotes that shorter list, because
+// checkInterfaceType refuses nothing then.
+func interfaceTypes() []string {
+	types := iface.KnownInterfaceTypes()
 	ifaces, err := iface.ListInterfaces()
-	// refuse-by-default: guards checkInterfaceType -- the enumeration is read only after checkInterfaceType refused a value, which it never does when the list cannot be read, so an unreadable list offers no completion and words no refusal.
 	if err != nil {
-		return nil
+		return types
 	}
-	types := make([]string, 0, len(ifaces))
 	for i := range ifaces {
 		if ifaces[i].Type == "" {
 			continue

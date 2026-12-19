@@ -1851,9 +1851,20 @@ with the pipe operation to type.
 <!-- source: internal/component/command/tail_judgment.go -- judgeTailWords, isViewOf, operationWordRefusal -->
 <!-- source: internal/component/iface/cli/show_interface_local.go -- showInterfaceLocal, refuseShowInterfaceTokens -->
 
-**`show interface | limit type <type>`** is case-insensitive; unknown types reject
-with the sorted list of types actually present on the system. Empty-Type
-interfaces are hidden from both the response and the valid-types list.
+**`show interface | limit type <type>`** is case-insensitive and takes two kinds
+of word: a type Ze knows (`ethernet`, `loopback`, `tunnel` and the other types
+the configuration names, each tunnel encapsulation such as `gre` or `vxlan`,
+`vlan` for a VLAN unit, `ppp` for a PPP session such as a PPPoE client's, and
+`macvlan`), and the link type an interface of the host has now, which is what the
+`type` field shows. On Linux a physical port and `lo` both have the link type
+`device`: `| limit type loopback` lists `lo`, and `| limit type device` lists
+both. `| limit type ethernet` lists the physical ports, and any other link that
+has a MAC address and a link type Ze does not know, such as a bond. It lists no
+VLAN and no macvlan. A known type the host has no interface of answers an empty
+list; any other word is refused with the sorted list of accepted types. An
+interface with no type is never matched by a link type.
+<!-- source: internal/component/iface/discover.go -- KnownInterfaceTypes, HasInterfaceType -->
+<!-- source: internal/component/iface/cmd/register_value_kinds.go -- checkInterfaceType, interfaceTypes -->
 
 **`show interface | errors`** skips interfaces without stats and interfaces
 whose `RxErrors`, `RxDropped`, `TxErrors`, `TxDropped` counters are all

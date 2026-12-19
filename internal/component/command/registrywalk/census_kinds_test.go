@@ -66,8 +66,8 @@ type censusRow struct {
 	// the row's comment gives the reason.
 	widened []string
 	// enumerated, when set, replaces literal accepted values by the values the
-	// kind's own enumeration answers, for a kind whose values are run-time
-	// state of the host (the interface types present).
+	// kind's own enumeration answers, for a kind whose values include run-time
+	// state of the host (the link types of the interfaces present).
 	enumerated bool
 }
 
@@ -427,9 +427,10 @@ func censusTable() []censusRow {
 		// Forwarding: interfaces, routes, kernel tables.
 		nameRow("show interface", "name", "iface/cmd show_interface.go iface.GetInterface", "eth0", "lo"),
 		{
-			// interface-type is judged against the link types present now,
-			// and accepts any word when the list cannot be read, so its
-			// accepted values are the host's: the kind's own enumeration.
+			// interface-type is judged against the types Ze knows and the
+			// link types present now, and accepts any word when the list
+			// cannot be read, so its accepted values depend on the host:
+			// the kind's own enumeration.
 			command: "show interface", key: "type", kind: "interface-type",
 			handler:    "iface/cmd show_interface.go filterInterfacesByType",
 			enumerated: true,

@@ -244,27 +244,86 @@ func TestIfaceLimitValuesJudgedByKind(t *testing.T) {
 	assert.Equal(t, "show interface | limit type bridge", canonicalLine(t, "show interface | limit type BRIDGE"))
 	refusal = refusedLine(t, "show interface | limit type zz-not-an-interface-type")
 	assert.Contains(t, refusal, "unknown interface type zz-not-an-interface-type")
-	assert.Contains(t, refusal, "Registered interface types are bridge, ethernet")
+	assert.Contains(t, refusal, "Registered interface types are "+knownInterfaceTypesListed+"\n")
 }
 
-// TestIfaceInterfaceTypeRefusedWithNoInterfacePresent asks whether `| limit
-// type` on a host whose backend lists no interface is refused with a why that
-// says no interface type is present now. The interface-type kind enumerates
-// the types of the interfaces present at run time, so a build registers none
-// of them, and a why naming the build would be false.
+// knownInterfaceTypesListed is how a refusal lists the types Ze knows on a host
+// that adds none of its own. It is written out, not derived, so a type that
+// leaves the list is seen here.
+const knownInterfaceTypesListed = "bridge, dummy, ethernet, gre, gretap, ip6gre, ip6gretap, ip6tnl, " +
+	"ipip, loopback, macvlan, ppp, sit, tunnel, veth, vlan, vxlan, wireguard, xfrm"
+
+// TestIfaceInterfaceTypeJudgedWithNoInterfacePresent asks how `| limit type` is
+// judged on a host whose backend lists no interface: a type Ze knows is
+// accepted, and a word that names no type is refused listing the known ones.
 //
 // VALIDATES: AC-10 and AC-13 (the why says what the type expected, truthfully
-// for a kind read from run-time state).
-// PREVENTS: "No interface types are registered in this build" on a host that
-// simply has no interface yet.
-func TestIfaceInterfaceTypeRefusedWithNoInterfacePresent(t *testing.T) {
+// for a kind read in part from run-time state).
+// PREVENTS: "unknown interface type bridge" from a Ze that configures bridges,
+// and a mistyped type accepted because the host is empty.
+func TestIfaceInterfaceTypeJudgedWithNoInterfacePresent(t *testing.T) {
 	recordIfacePaths(t)
 	installClassKStubBackend(t, []iface.InterfaceInfo{})
-	_, err := command.CanonicalLine("show interface | limit type bridge")
+	for word := range strings.SplitSeq(knownInterfaceTypesListed, ", ") {
+		line := "show interface | limit type " + word
+		assert.Equal(t, line, canonicalLine(t, line))
+	}
+	_, err := command.CanonicalLine("show interface | limit type nosuchtype")
 	refusal, operatorError := errors.AsType[*opererr.Error](err)
 	require.True(t, operatorError, "CanonicalLine answered %v, not an operator error", err)
-	assert.Equal(t, "unknown interface type bridge", refusal.Problem())
-	assert.Equal(t, "No interface types are present now", refusal.Why())
+	assert.Equal(t, "unknown interface type nosuchtype", refusal.Problem())
+	assert.Equal(t, "Registered interface types are "+knownInterfaceTypesListed, refusal.Why())
+}
+
+// interfaceNamesOfType answers the names `show interface | limit type <wanted>`
+// lists from the installed backend, and requires an answer, not a refusal.
+func interfaceNamesOfType(t *testing.T, wanted string) []string {
+	t.Helper()
+	resp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyType, wanted}},
+	}))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, resp.Status, "%s refused: %s", wanted, resp.Error)
+	data, isMap := resp.Data.(plugin.Map)
+	require.True(t, isMap, "answer is %T", resp.Data)
+	rows, isList := data[fieldInterfaces].([]iface.InterfaceInfo)
+	require.True(t, isList, "interfaces is %T", data[fieldInterfaces])
+	names := make([]string, 0, len(rows))
+	for i := range rows {
+		names = append(names, rows[i].Name)
+	}
+	return names
+}
+
+// TestIfaceTypeTakesTheConfiguredWordAndTheLinkType lists, by each word an
+// operator can type, the interfaces of a Linux host: a physical port and the
+// loopback both have the link type "device".
+//
+// VALIDATES: the configuration's word finds what the kernel names otherwise
+// (`ethernet` the port, `loopback` lo, `tunnel` a GRE), the link type still
+// finds every link of it, and a known type the host lacks answers no rows. A
+// VLAN and a macvlan, which carry a MAC as a port does, answer their own word
+// and not `ethernet`.
+// PREVENTS: `show interface | limit type ethernet` refused as an unknown type
+// on a host whose Ethernet ports are up, or listing their VLANs and macvlans.
+func TestIfaceTypeTakesTheConfiguredWordAndTheLinkType(t *testing.T) {
+	recordIfacePaths(t)
+	installClassKStubBackend(t, []iface.InterfaceInfo{
+		{Name: "lo", Index: 1, Type: "device", State: "up", MTU: 65536},
+		{Name: "enp1s0", Index: 2, Type: "device", MAC: "02:00:00:00:00:01", State: "up", MTU: 1500},
+		{Name: "gre1", Index: 3, Type: "gre", State: "up", MTU: 1476},
+		{Name: "enp1s0.100", Index: 4, Type: "vlan", VlanID: 100, MAC: "02:00:00:00:00:01", State: "up", MTU: 1500},
+		{Name: "zv4-2-10", Index: 5, Type: "macvlan", MAC: "00:00:5e:00:01:0a", State: "up", MTU: 1500},
+	})
+	assert.Equal(t, []string{"enp1s0"}, interfaceNamesOfType(t, "ethernet"))
+	assert.Equal(t, []string{"enp1s0"}, interfaceNamesOfType(t, "Ethernet"))
+	assert.Equal(t, []string{"lo"}, interfaceNamesOfType(t, "loopback"))
+	assert.Equal(t, []string{"lo", "enp1s0"}, interfaceNamesOfType(t, "device"))
+	assert.Equal(t, []string{"gre1"}, interfaceNamesOfType(t, "tunnel"))
+	assert.Equal(t, []string{"gre1"}, interfaceNamesOfType(t, "gre"))
+	assert.Equal(t, []string{"enp1s0.100"}, interfaceNamesOfType(t, "vlan"))
+	assert.Equal(t, []string{"zv4-2-10"}, interfaceNamesOfType(t, "macvlan"))
+	assert.Empty(t, interfaceNamesOfType(t, "wireguard"))
 }
 
 // TestIfaceUnknownInterfaceNameRefused asks whether `| limit name` naming an
@@ -295,9 +354,8 @@ func TestIfaceUnknownInterfaceNameRefused(t *testing.T) {
 // as typed and compare its refusal, whole, with the one the dispatcher gives
 // the same line when it can read the list.
 //
-// VALIDATES: a type no listed interface has is refused naming the types
-// present, a type Ze knows but this host has none of included, in the same
-// words whoever judges it.
+// VALIDATES: a word that names no type Ze knows and no link type the host has
+// is refused naming both sets, in the same words whoever judges it.
 // PREVENTS: an empty list for a mistyped type, and one line refused or
 // answered according to what loaded a backend before it.
 func TestIfaceTypeNoInterfaceHasIsRefused(t *testing.T) {
@@ -307,14 +365,15 @@ func TestIfaceTypeNoInterfaceHasIsRefused(t *testing.T) {
 		{Name: "br0", Index: 2, Type: "Bridge", State: "up", MTU: 1500},
 		{Name: "untyped0", Index: 3, State: "up", MTU: 1500},
 	})
-	for _, wanted := range []string{"nosuchtype", "wireguard"} {
+	// "ethernets" is one letter from a known type, and "untyped0" is a name.
+	for _, wanted := range []string{"nosuchtype", "ethernets", "untyped0"} {
 		resp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
 			{Name: pipeOpLimit, Args: []string{limitKeyType, wanted}},
 		}))
 		require.NoError(t, err)
 		require.Equal(t, plugin.StatusError, resp.Status, "%s answered %v", wanted, resp.Data)
 		assert.Equal(t, "unknown interface type "+wanted+
-			"\nRegistered interface types are bridge, device"+
+			"\nRegistered interface types are "+strings.Replace(knownInterfaceTypesListed, "bridge, ", "bridge, device, ", 1)+
 			"\nfix: show interface | limit type device", resp.Error)
 		assert.Equal(t, refusedLine(t, "show interface | limit type "+wanted), resp.Error)
 	}
@@ -342,21 +401,24 @@ func TestIfaceTypeWithNothingInItsViewIsAnswered(t *testing.T) {
 	assert.Equal(t, []map[string]any{}, data[fieldInterfaces])
 }
 
-// TestIfaceTypeOnAHostWithNoInterfaceIsRefused asks what the handler answers
-// for `| limit type` when the backend lists no interface at all.
+// TestIfaceTypeOnAHostWithNoInterface asks what the handler answers for
+// `| limit type` when the backend lists no interface at all.
 //
-// VALIDATES: the refusal says no type is present, as the dispatcher's does.
-// PREVENTS: an empty list for a type nothing on the host has.
-func TestIfaceTypeOnAHostWithNoInterfaceIsRefused(t *testing.T) {
+// VALIDATES: a type Ze knows answers no rows, and a word that names no type is
+// refused in the dispatcher's words.
+// PREVENTS: an empty list for a mistyped type, and a known type called unknown.
+func TestIfaceTypeOnAHostWithNoInterface(t *testing.T) {
 	recordIfacePaths(t)
 	installClassKStubBackend(t, []iface.InterfaceInfo{})
+	assert.Empty(t, interfaceNamesOfType(t, "bridge"))
+
 	resp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{limitKeyType, "bridge"}},
+		{Name: pipeOpLimit, Args: []string{limitKeyType, "nosuchtype"}},
 	}))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "unknown interface type bridge\nNo interface types are present now\nfix: ")
-	assert.Equal(t, refusedLine(t, "show interface | limit type bridge"), resp.Error)
+	assert.Contains(t, resp.Error, "unknown interface type nosuchtype\nRegistered interface types are "+knownInterfaceTypesListed+"\nfix: ")
+	assert.Equal(t, refusedLine(t, "show interface | limit type nosuchtype"), resp.Error)
 }
 
 // TestIfaceValueKindsAcceptWhatTheHandlersAccepted pins each kind this package
