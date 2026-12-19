@@ -1270,8 +1270,7 @@ func peerOwnsPrefixMetricMode(peer *Peer, fam string, mode PrefixCountMode) bool
 //
 // Only runs for peers marked prefixMetricsRemoved in Reactor.removalLocked
 // (already deleted from r.peers). Peers stopped directly by Reactor.cleanup
-// while r.mu.Lock() is held leave prefixMetricsRemoved false so cleanup()
-// never acquires r.mu.RLock() and cannot deadlock reactor shutdown.
+// leave prefixMetricsRemoved false.
 //
 // Lock ordering: p.mu (released) -> p.prefixMetricsMu (released) -> r.mu.RLock
 // -> other.mu / other.prefixMetricsMu (released) -> Prometheus vector Delete (leaf).

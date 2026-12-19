@@ -6,8 +6,11 @@ package reactor
 
 import (
 	"context"
+	"log/slog"
 	"net"
 	"net/netip"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -219,6 +222,142 @@ func TestReactorCleanupStopsTheServerItOwns(t *testing.T) {
 
 	assert.False(t, owned.Running(),
 		"the reactor left its OWN plugin server running, so a standalone consumer has no stop for it")
+}
+
+// TestReactorCleanupWaitsForPeersWithoutItsLock proves that a peer whose end
+// reads the reactor can end while the reactor's cleanup waits for it. The peer is
+// never started, so the test is the only owner of its cancel and of its wait
+// group. One goroutine joins that group, waits until cleanup cancels the peer,
+// and then reads the reactor under r.mu, as a session's delivery worker does on
+// its way out (runOnce reads messageReceiver under it).
+//
+// The goroutine reads r.running, which cleanup clears as its last step: true
+// means that it got the lock while cleanup waited, false that cleanup gave up on
+// the peer first.
+//
+// VALIDATES: cleanup waits for the peers without holding r.mu.
+// PREVENTS: a stop that holds r.mu while it waits for a peer that needs r.mu to
+// end: it runs out its two-second deadline and reports the reactor stopped with
+// the peer still running.
+func TestReactorCleanupWaitsForPeersWithoutItsLock(t *testing.T) {
+	r := New(&Config{ListenAddr: "127.0.0.1:0"})
+	srv := newBorrowedPluginServer(t, r)
+	r.SetPluginServer(srv)
+	settings := NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, 65002, 0x01020301)
+	settings.Connection = ConnectionPassive
+	require.NoError(t, r.AddPeer(settings))
+	require.NoError(t, r.StartWithContext(context.Background()))
+
+	r.mu.RLock()
+	peer := r.peers[settings.PeerKey()]
+	r.mu.RUnlock()
+	require.NotNil(t, peer)
+
+	canceled := make(chan struct{})
+	var cancelOnce sync.Once
+	peer.mu.Lock()
+	require.Nil(t, peer.cancel, "precondition: the peer was started, so its run loop owns the cancel")
+	peer.cancel = func() { cancelOnce.Do(func() { close(canceled) }) }
+	peer.mu.Unlock()
+
+	var endedDuringCleanup atomic.Bool
+	peer.wg.Go(func() {
+		<-canceled
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+		endedDuringCleanup.Store(r.running)
+	})
+
+	stopAndWait(t, r)
+
+	waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, peer.Wait(waitCtx), "the peer did not end after the reactor's cleanup")
+	assert.True(t, endedDuringCleanup.Load(),
+		"the reactor finished its cleanup with the peer still running: it held r.mu while it waited for the peer")
+}
+
+// TestReactorCleanupNamesThePeerItGaveUpOn proves that a stop which ends with a
+// peer still running says so. A goroutine in one peer's wait group stands in for
+// a session behind a held write path. A second peer ends at once. The test takes
+// the two seconds that cleanup waits.
+//
+// VALIDATES: cleanup logs one warning for each peer that outlived its wait, with
+// the peer, a doctor code and the command that explains it.
+// PREVENTS: a stop that reports the reactor stopped, and leaves a peer running
+// with no line to say so.
+func TestReactorCleanupNamesThePeerItGaveUpOn(t *testing.T) {
+	sink := &syncBuffer{}
+	lg := slog.New(slog.NewJSONHandler(sink, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	previous := reactorLogger
+	reactorLogger = func() *slog.Logger { return lg }
+	t.Cleanup(func() { reactorLogger = previous })
+
+	r := New(&Config{ListenAddr: "127.0.0.1:0"})
+	srv := newBorrowedPluginServer(t, r)
+	r.SetPluginServer(srv)
+	stuck := NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, 65002, 0x01020301)
+	stuck.Connection = ConnectionPassive
+	ended := NewPeerSettings(netip.MustParseAddr("192.0.2.3"), 65001, 65003, 0x01020301)
+	ended.Connection = ConnectionPassive
+	require.NoError(t, r.AddPeer(stuck))
+	require.NoError(t, r.AddPeer(ended))
+	require.NoError(t, r.StartWithContext(context.Background()))
+
+	r.mu.RLock()
+	peer := r.peers[stuck.PeerKey()]
+	r.mu.RUnlock()
+	require.NotNil(t, peer)
+	held := make(chan struct{})
+	t.Cleanup(func() { close(held) })
+	peer.wg.Go(func() { <-held })
+
+	stopAndWait(t, r)
+
+	records := closeLogRecords(t, sink)
+	named := closeRecordsWith(records, "peer", "192.0.2.1")
+	require.Len(t, named, 1, "the stop left a peer running and did not name it once")
+	assert.Equal(t, codeDoctorBGPSessionDropped, named[0]["code"])
+	assert.Equal(t, "ze show diagnostic doctor-bgp-session-dropped", named[0]["fix"])
+	assert.Empty(t, closeRecordsWith(records, "peer", "192.0.2.3"), "the stop named a peer that had ended")
+}
+
+// TestReactorCleanupSealsThePeersOfACanceledRun proves that a run which its
+// caller's canceled context ended, with no Reactor.Stop, seals its peers as a
+// stop does. `le chaos run` ends its simulation that way
+// (internal/chaos/inprocess/runner.go).
+//
+// VALIDATES: after such a run, a peer stores no accepted connection.
+// PREVENTS: a connection accepted just before the cancel stored in the slot of a
+// peer that has already cleaned up, where nothing closes it.
+func TestReactorCleanupSealsThePeersOfACanceledRun(t *testing.T) {
+	r := New(&Config{ListenAddr: "127.0.0.1:0"})
+	srv := newBorrowedPluginServer(t, r)
+	r.SetPluginServer(srv)
+	settings := NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, 65002, 0x01020301)
+	settings.Connection = ConnectionPassive
+	require.NoError(t, r.AddPeer(settings))
+	runCtx, endRun := context.WithCancel(context.Background())
+	defer endRun()
+	require.NoError(t, r.StartWithContext(runCtx))
+
+	r.mu.RLock()
+	peer := r.peers[settings.PeerKey()]
+	r.mu.RUnlock()
+	require.NotNil(t, peer)
+
+	endRun()
+	waitCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	require.NoError(t, r.Wait(waitCtx), "the reactor did not finish its cleanup")
+
+	accepted, neighbor := net.Pipe()
+	t.Cleanup(func() {
+		_ = accepted.Close()
+		_ = neighbor.Close()
+	})
+	assert.Equal(t, inboundPeerLeft, peer.setInboundConnection(accepted),
+		"a peer of a run that ended kept a connection that nothing will close")
 }
 
 // TestReactorStopsWithACongestedForwardWorker proves that a reactor whose

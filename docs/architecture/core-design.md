@@ -2288,6 +2288,28 @@ check in `sendUpdateCounted`, and a bound BoRR or EoRR makes it in
 `sendBoundMarker`. `Session.SendRawMessage` makes none, because the raw
 diagnostic command writes in any state.
 
+**The reactor's stop releases the reactor lock before it waits.**
+`Reactor.cleanup` stops the forward pool, then the plugin server when the
+reactor owns it, with `r.mu` free. `signalStop` takes the lock to stop the
+listeners, the signal handler and every peer, and copies what there is to wait
+for. The wait itself, two seconds for everything together, holds no lock, and
+`finishStop` takes it again for what is left. A session that ends reads the
+reactor under `r.mu` (its delivery worker reads `messageReceiver`), so a stop
+that waited under the lock kept that peer running until the two seconds were
+spent, and reported the reactor stopped with the peer still there. The reactor
+is sealed (`Reactor.stopping`) through the whole stop, so no listener opens and
+no added peer starts while the lock is free. Its peers are sealed too
+(`Peer.stopping`), also when the caller's canceled context ended the run and no
+stop came first, so no peer keeps a connection accepted just before. A stop
+that meets a stop under way notifies nobody: the first one decided whether the
+peers get a Cease. A peer can still outlive the two seconds, because a session
+behind a held write path waits its control budget, ten seconds at least. The
+stop then logs one warning that names the peer, under
+`doctor-bgp-session-dropped`.
+<!-- source: internal/component/bgp/reactor/reactor.go -- Reactor.stop, Reactor.cleanup, signalStop, finishStop -->
+<!-- test: internal/component/bgp/reactor/reactor_shutdown_ownership_test.go TestReactorCleanupWaitsForPeersWithoutItsLock, TestReactorCleanupNamesThePeerItGaveUpOn, TestReactorCleanupSealsThePeersOfACanceledRun -->
+<!-- test: internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go TestReactorSecondStopDuringCleanupTellsNoPeer -->
+
 **The state of a peer is written for the session it speaks of.** A teardown
 closes its session's connection, so the peer can reach its next session before
 the teardown returns. `teardownOf` and `teardownPeerAfterForwardPanic` therefore

@@ -455,8 +455,9 @@ type Peer struct {
 	cycleReachedEstablished atomic.Bool
 
 	// stopping is set by Reactor.stop (reactor.go) on every peer BEFORE it
-	// notifies them, and by stopWithCease on one removed peer before its Cease
-	// (the same window, for one peer). It closes the only window in which p.ctx says "keep
+	// notifies them, by stopWithCease on one removed peer before its Cease (the
+	// same window, for one peer), and by Reactor.cleanup for a run that its
+	// caller's context ended, which had no stop. It closes the only window in which p.ctx says "keep
 	// going" while the engine is already leaving. Stop has to notify first --
 	// the cancel closes the sockets the NOTIFICATION needs -- so for the whole
 	// shutdown budget every peer context is still live, and a session torn down
@@ -473,7 +474,7 @@ type Peer struct {
 	// handshake.
 	//
 	// Cleared only by Reactor.StartWithContext, for every peer under the r.mu
-	// that stop() sets it under. Peer.StartWithContext holds no such lock, so it
+	// that stop() and cleanup() set it under. Peer.StartWithContext holds no such lock, so it
 	// must not clear it: Reactor.StartPeers reaches that method with r.mu
 	// released, and a SIGTERM during plugin startup used to re-open the outbound
 	// rail on a peer the stop had already marked and notified.
@@ -872,9 +873,8 @@ type Peer struct {
 	// cleanup paths. Never held across I/O or any other lock.
 	//
 	// prefixMetricsRemoved is set true in Reactor.removalLocked once this Peer
-	// has been deleted from r.peers, so Peer.cleanupPrefixMetrics only acquires
-	// r.mu.RLock for removed peers and never deadlocks against Reactor.cleanup
-	// (which waits for remaining r.peers entries while holding r.mu.Lock).
+	// has been deleted from r.peers, so Peer.cleanupPrefixMetrics deletes the
+	// series of a removed peer only.
 	prefixMetricsMu      sync.Mutex
 	prefixMetricEmitted  map[prefixMetricKey]struct{}
 	prefixMetricsRemoved atomic.Bool

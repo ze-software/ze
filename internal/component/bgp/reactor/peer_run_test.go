@@ -719,7 +719,7 @@ func sessionDownBFDSubscriber(t *testing.T) {
 }
 
 // sessionDownReactorStop is case (7): StopForRestart while the session waits
-// at its pause gate. Reactor.Wait returns within cleanup's whole r.mu hold,
+// at its pause gate. Reactor.Wait returns within cleanup's two-second wait,
 // then the peer's own Wait returns, and exactly one down arrived for the
 // session.
 func sessionDownReactorStop(t *testing.T) {

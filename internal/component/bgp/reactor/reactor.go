@@ -567,8 +567,10 @@ type Reactor struct {
 	// when publishDeliveryGraphLocked compiles a standalone graph without r.api.
 	busConfig        plugin.BusConfig
 	testBusEndpoints []pluginserver.BusParticipantInput
-	// stopping is set by stop() and cleared by Reactor.StartWithContext, both
-	// under r.mu, which is also the one place Peer.stopping is cleared. It is
+	// stopping is set by stop() and by cleanup() (for a run its caller's context
+	// ended) and cleared by Reactor.StartWithContext, each under r.mu. Each of
+	// the three writes Peer.stopping of every peer under the same hold, and
+	// StartWithContext is the one place Peer.stopping is cleared. It is
 	// the reactor-tier twin of Peer.stopping (peer.go): between the
 	// two, no peer either dials or is BORN once a stop has begun. running
 	// cannot carry this -- StartWithContext refuses a second run on it, so
@@ -2094,7 +2096,8 @@ const shutdownNotifyBudget = time.Second
 // the time a peer reaches Peer.cleanup, runOnce's own defer has nil'd
 // p.session. Both guards downstream are false by construction, not by race.
 //
-// A stop this speaker means to come back from takes StopForRestart instead.
+// A stop this speaker means to come back from takes StopForRestart instead. A
+// stop that meets another one under way, of either kind, notifies nobody.
 func (r *Reactor) Stop() {
 	r.stop(true)
 }
@@ -2208,6 +2211,15 @@ func (r *Reactor) stop(notify bool) {
 	// A reactor that is not running has no session to say goodbye on.
 	cancel := r.cancel
 	if cancel == nil {
+		r.mu.Unlock()
+		r.completeOriginClose()
+		return
+	}
+	// One that is already stopping has had its goodbye decided. cleanup waits
+	// with r.mu free, so a second stop can arrive while sessions still close, and
+	// telling them now would send the Cease that StopForRestart withheld. The
+	// first stop cancels, and Wait still waits for its cleanup.
+	if r.stopping {
 		r.mu.Unlock()
 		r.completeOriginClose()
 		return
@@ -2619,10 +2631,19 @@ func (r *Reactor) cleanup() {
 		r.fwdPool.Stop()
 	}
 
+	// A run ended by the caller's canceled context had no stop() to seal it, and
+	// cleanup lets go of r.mu below while r.running is still true: sealed, the
+	// reactor opens no listener and starts no added peer meanwhile, and no peer
+	// keeps a connection its listener accepted just before (setInboundConnection
+	// reads Peer.stopping alone).
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.stopping = true
+	for _, peer := range r.peers {
+		peer.stopping.Store(true)
+	}
+	api := r.api
+	r.mu.Unlock()
 
-	// Phase 1: Signal everything to stop (non-blocking).
 	// The plugin server is stopped only when this reactor OWNS it, which is the
 	// guard abortStartup already applies. In borrow mode (production) the hub
 	// constructs the server, hosts this reactor's own bgp engine inside it, and
@@ -2641,9 +2662,82 @@ func (r *Reactor) cleanup() {
 	//     the daemon keeps running.
 	// A standalone reactor builds its own server (startAPIServer) and this cleanup
 	// is its only stop, so the guard is on ownership, never on the call site.
-	if r.api != nil && !r.externalServer {
-		r.api.Stop()
+	//
+	// Stop waits for the plugins, and a plugin that calls the reactor on its way
+	// out takes r.mu, so it runs with the lock free.
+	ownsServer := api != nil && !r.externalServer
+	if ownsServer {
+		api.Stop()
 	}
+
+	// Phase 1: Signal everything else to stop.
+	waits := r.signalStop()
+
+	// Phase 2: Wait for everything concurrently under a single deadline.
+	// Components should exit quickly since their contexts are already canceled.
+	//
+	// r.mu MUST be free here: what ends below takes it. A session's delivery
+	// worker reads messageReceiver under it, and a lifecycle callback or a
+	// signal handler may read the peer table. Held, the lock would keep the
+	// peer running until the deadline gave up on it.
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	var wg sync.WaitGroup
+
+	// Same ownership guard as the stop above: a borrowed server was never
+	// signaled, so waiting for it here would only spend the whole 2s deadline on
+	// a server the hub is still running.
+	if ownsServer {
+		wg.Go(func() {
+			_ = api.Wait(waitCtx)
+		})
+	}
+	if waits.listener != nil {
+		wg.Go(func() {
+			_ = waits.listener.Wait(waitCtx)
+		})
+	}
+	if waits.signals != nil {
+		wg.Go(func() {
+			_ = waits.signals.Wait(waitCtx)
+		})
+	}
+	for _, peer := range waits.peers {
+		wg.Go(func() {
+			err := peer.Wait(waitCtx)
+			if err == nil {
+				return
+			}
+			// A session behind a held write path waits the control budget, ten
+			// seconds at least (Session.closeWait), so it can outlive this wait.
+			addr := peer.peerAddrLabel()
+			reactorLogger().Warn("BGP stopped while the session of a peer was still ending; that peer can keep the routes it has from this router until the connection closes",
+				"code", codeDoctorBGPSessionDropped, "peer", addr,
+				"fix", "ze show diagnostic "+codeDoctorBGPSessionDropped, "error", err)
+		})
+	}
+
+	wg.Wait()
+	waitCancel()
+
+	r.finishStop()
+}
+
+// stopWaits is what cleanup waits for once signalStop told it to stop. It is a
+// copy, so the wait reads nothing that r.mu guards.
+type stopWaits struct {
+	listener *Listener      // nil without a ListenAddr listener.
+	signals  *SignalHandler // nil in borrow mode: the hub handles the signals.
+	peers    []*Peer
+}
+
+// signalStop is cleanup's first phase: it tells the listeners, the signal
+// handler and every peer to stop, and answers what cleanup MUST wait for. The
+// per-address listeners are waited for here, under the lock: their accept loop
+// never takes it (Listener.SetHandlerSource). The caller MUST NOT hold r.mu.
+func (r *Reactor) signalStop() stopWaits {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	if r.listener != nil {
 		r.listener.Stop()
 	}
@@ -2651,7 +2745,9 @@ func (r *Reactor) cleanup() {
 	if r.signals != nil {
 		r.signals.Stop()
 	}
+	waits := stopWaits{listener: r.listener, signals: r.signals, peers: make([]*Peer, 0, len(r.peers))}
 	for _, peer := range r.peers {
+		waits.peers = append(waits.peers, peer)
 		peer.Stop()
 		peer.clearReadvertiseWarning()
 		// The capture is terminated HERE and not left to the peer goroutine's
@@ -2673,40 +2769,17 @@ func (r *Reactor) cleanup() {
 		// that was never written.
 		r.closeCapturesForPeer(peer.settings.Address)
 	}
+	return waits
+}
 
-	// Phase 2: Wait for everything concurrently under a single deadline.
-	// Components should exit quickly since their contexts are already canceled.
-	waitCtx, waitCancel := context.WithTimeout(context.Background(), 2*time.Second)
-	var wg sync.WaitGroup
+// finishStop is cleanup's last phase: it releases the remaining resources and
+// marks the reactor as no longer running. It reads r.peers again, since a peer
+// can leave or be added while cleanup waits with r.mu free. The caller MUST NOT
+// hold r.mu.
+func (r *Reactor) finishStop() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 
-	// Same ownership guard as Phase 1: a borrowed server was never signaled, so
-	// waiting for it here would only spend the whole 2s deadline on a server the
-	// hub is still running.
-	if r.api != nil && !r.externalServer {
-		wg.Go(func() {
-			_ = r.api.Wait(waitCtx)
-		})
-	}
-	if r.listener != nil {
-		wg.Go(func() {
-			_ = r.listener.Wait(waitCtx)
-		})
-	}
-	if r.signals != nil {
-		wg.Go(func() {
-			_ = r.signals.Wait(waitCtx)
-		})
-	}
-	for _, peer := range r.peers {
-		wg.Go(func() {
-			_ = peer.Wait(waitCtx)
-		})
-	}
-
-	wg.Wait()
-	waitCancel()
-
-	// Phase 3: Cleanup remaining resources.
 	if r.rmetrics != nil {
 		for key, peer := range r.peers {
 			r.rmetrics.deletePeerFSMStateGauge(key, peer)

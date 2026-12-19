@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -682,6 +683,62 @@ func TestReactorStopForRestartSendsNoNotification(t *testing.T) {
 			_ = r.Wait(waitCtx)
 		})
 	}
+}
+
+// TestReactorSecondStopDuringCleanupTellsNoPeer proves that a stop which meets a
+// restart stop under way writes nothing to a peer. The hub produces that pair:
+// StopForRestart on the restart command, then the Stop at the end of
+// runBGPEngine when the hub stops its plugins. No session.Run serves the
+// session, so nothing but the second stop can write to it or close it, and a
+// goroutine in the peer's wait group keeps cleanup in its wait meanwhile.
+//
+// VALIDATES: the second stop returns without a Cease on a session that has not
+// closed yet.
+// PREVENTS: a restart whose silence the next stop breaks, after which the peer
+// deletes the routes the graceful-restart marker asks it to keep.
+func TestReactorSecondStopDuringCleanupTellsNoPeer(t *testing.T) {
+	r := New(&Config{ListenAddr: "127.0.0.1:0", Standalone: true})
+	require.NoError(t, r.Start())
+
+	session, client := shutdownTestSession(t, fsm.StateEstablished)
+	attachPeer(t, r, session)
+
+	r.mu.RLock()
+	peer := r.peers[peerKeyFromAddrPort(session.settings.Address, session.settings.Port)]
+	listening := r.listenersStarted
+	r.mu.RUnlock()
+	require.NotNil(t, peer)
+	require.True(t, listening, "precondition: cleanup shows that it began by clearing listenersStarted")
+
+	held := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(held) }) }
+	t.Cleanup(release)
+	peer.wg.Go(func() { <-held })
+
+	got := readOne(client)
+	r.StopForRestart()
+	require.Eventually(t, func() bool {
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+		return !r.listenersStarted && r.running
+	}, 5*time.Second, time.Millisecond, "precondition: cleanup never reached its wait for the peer")
+
+	r.Stop()
+	session.closeConn()
+
+	select {
+	case msg, ok := <-got:
+		require.False(t, ok,
+			"the second stop wrote %d octets to a peer the restart stop had left in silence", len(msg))
+	case <-time.After(5 * time.Second):
+		t.Fatal("the session's socket neither carried a message nor closed")
+	}
+
+	release()
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer waitCancel()
+	require.NoError(t, r.Wait(waitCtx), "the reactor did not finish the first stop")
 }
 
 // TestReactorStopStartsNoListenerForAnAddressAddedWhileItNotifies is the third
