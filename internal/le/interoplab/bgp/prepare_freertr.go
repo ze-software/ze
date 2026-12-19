@@ -42,14 +42,32 @@ const (
 // Descriptor 5 is the script's own stdout, because nc takes 3 for the
 // connection and names 4 for its -o log.
 //
+// A `show` leaves the waiting `exit` in freeRouter's input, so its session ends
+// at once. A `ping` does not: userExec.doPing calls need2stop before each echo,
+// which reads all the input that waits and drops what is not a stop key. The
+// background subshell therefore sends `exit` again each second, 14 times at
+// most, inside the 15 s of `timeout`. It stops once $$ is gone, the shell that
+// became cat. It holds neither stderr nor descriptor 5, so the caller never
+// waits for it.
+//
 // Each step execs the next, so `timeout` ends cat itself, which writes nothing
 // to stderr: a session that never closes exits 143 and commandError prints the
 // part of the session that did arrive.
 const freeRtrShowScript = `set -eu
 exec 5>&1
-exec timeout 15 nc 127.0.0.1 2323 -e sh -c 'printf "%s\nexit\n" "$1"; exec cat >&5' sh "$1"`
+exec timeout 15 nc 127.0.0.1 2323 -e sh -c '
+printf "%s\nexit\n" "$1"
+(
+	for repeat in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
+		sleep 1
+		kill -0 $$ || exit 0
+		echo exit
+	done
+) 2>/dev/null 5>&- &
+exec cat >&5' sh "$1"`
 
-// freeRtrShow is the container command that answers one freeRouter `show`.
+// freeRtrShow is the container command that runs one freeRouter command, a
+// `show` or a `ping`, and prints its session.
 func freeRtrShow(command string) []string {
 	return []string{"sh", "-c", freeRtrShowScript, "sh", command}
 }

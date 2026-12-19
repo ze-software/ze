@@ -122,30 +122,11 @@ func TestFreeRtrFullWith(t *testing.T) {
 // only `-e`, gives the program the connection as descriptors 0 and 1, and closes
 // 3, as nc_bloaty.c doexec does. The end of the answer file is the close.
 func TestFreeRtrShowReadsTheSessionToItsClose(t *testing.T) {
-	const ncScript = `#!/bin/sh
-if [ "$1 $2 $3" != "127.0.0.1 2323 -e" ]; then exit 64; fi
-shift 3
-exec <"$CONSOLE_ANSWER" >"$CONSOLE_SENT" 3>&-
-exec "$@"
-`
-	const timeoutScript = `#!/bin/sh
-shift
-exec "$@"
-`
 	const answer = "freertr#show ipv6 ospf 1 neighbor\r\nethernet1  0  fe80::2  192.0.2.2  full  00:00:09\r\nfreertr#exit\r\n"
-	directory := t.TempDir()
+	directory := freeRtrConsoleStandIn(t)
 	answerPath, sentPath := filepath.Join(directory, "answer"), filepath.Join(directory, "sent")
-	for _, file := range []struct {
-		path, text string
-		mode       os.FileMode
-	}{
-		{filepath.Join(directory, "nc"), ncScript, 0o700},
-		{filepath.Join(directory, "timeout"), timeoutScript, 0o700},
-		{answerPath, answer, 0o600},
-	} {
-		if err := os.WriteFile(file.path, []byte(file.text), file.mode); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(answerPath, []byte(answer), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	argv := freeRtrShow("show ipv6 ospf 1 neighbor")
 	query := exec.CommandContext(t.Context(), argv[0], argv[1:]...) //nolint:gosec // the argv is freeRtrShow's own
