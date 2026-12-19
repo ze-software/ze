@@ -21,13 +21,13 @@ Hide
 Type "clear"
 Enter
 Show
-Type "ze config show rbac.conf system authorization profile read-only"
+Type "ze config show rbac.conf system authorization profile version-check"
 Enter
-Wait+Screen /match clear/
+Wait+Screen /edit default-action deny/
 Sleep 3s
-Type "ze config show rbac.conf system authentication user noc profile"
+Type "ze config show rbac.conf system authentication user noc | grep '^profile '"
 Enter
-Wait+Screen /profile read-only/
+Wait+Screen /(?m)^profile version-check *$/
 Sleep 2s
 
 Hide
@@ -38,7 +38,12 @@ Enter
 Show
 Type "ze cli --user noc -c 'show version'"
 Enter
+Wait+Screen /(?m)^version\s+ze /
 Sleep 2500ms
+Type "ze cli --user noc -c 'show health'"
+Enter
+Wait+Screen /restricted by access control/
+Sleep 3s
 
 Hide
 Type "ze-demo card rbac deny"
@@ -57,6 +62,26 @@ Sleep 3s
 Sleep 1500ms
 
 Hide
+Type "ze-demo card rbac edit"
+Enter
+Show
+Sleep 4500ms
+
+Hide
+Type "clear"
+Enter
+Show
+Type "ze cli --user noc"
+Enter
+Wait+Screen /ze> /
+Type "configure"
+Enter
+Wait+Screen /restricted by access control: config enter/
+Sleep 6s
+Hide
+Type "exit"
+Enter
+Wait+Screen /\$ /
 Type "ze-demo run rbac stop"
 Enter
 Wait+Screen /terminal demo stopped/

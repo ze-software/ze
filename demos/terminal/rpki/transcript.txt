@@ -13,7 +13,9 @@ $ ze-demo card topic-rpki overview
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/rpki/1-cache.conf
+ze# show | compare
 ze# load file absolute merge topics/rpki/2-policy.conf
+ze# show | compare
 ze# load file absolute merge topics/rpki/3-attach.conf
 ze# show | compare
 ze# commit now

@@ -6,6 +6,23 @@ same tone. Each decision is quoted verbatim, then followed by how a demo applies
 it. How a demo is built, rendered and published is in `gh-pages.md`. The public
 gallery is `../guide/terminal-demonstrations.md`.
 
+## Guide the viewer through the recording
+
+The gallery and the feature guides share the player in
+`website/assets/js/lab-player.js`. Give every lab a goal and an ordered list
+of steps in `lab-lessons.js`. For each step, name the action, explain it
+before the command runs and point out one result to check. Explain which
+example starts the lab before showing imported data. Use the recorded card
+title or prefix a unique stretch of terminal text with `@` to locate the
+step in order. Avoid elapsed times, which change between recordings.
+
+The contents stay visible until the viewer chooses a chapter or presses
+Play. The standalone IRR tape uses `Set Presentation Chaptered` to carry
+its own introductions. Shared fragments use the compact form in the
+continuous showcase. Keep both paths in sync. After rendering, run
+`node --test website/tools/lab-player.test.mjs` from the repository root
+with the generated casts in `../gh-pages/assets/demos`.
+
 ## The owner's decisions
 
 ### 1. Load the configuration in sections, do not type it
@@ -16,7 +33,8 @@ gallery is `../guide/terminal-demonstrations.md`.
 The demo does not type configuration one character at a time. It loads the
 configuration into the running router one section at a time with a
 `load merge`-style verb. Each section is shown on screen and explained as it is
-loaded. Then the demo runs `show | compare` and `commit now`.
+loaded. Run `show | compare` after **each** merge and hold the output so
+the viewer can read the cumulative changes. Commit once the batch is complete.
 
 The sections load inside the SSH editor, which holds the terminal, so the
 explanation takes two kinds of card. The owner chose both on 2026-10-11:
@@ -80,7 +98,7 @@ Each feature recording has five beats, in this order:
 | Beat | What the viewer sees |
 |------|----------------------|
 | 1. The lab | The topology, briefly: which peers and daemons exist, and why |
-| 2. The load | The feature's configuration loaded section by section, each section explained, then `show \| compare` and `commit now` |
+| 2. The load | The feature's configuration loaded section by section, each section explained and checked with `show \| compare` before a single `commit now` |
 | 3. The proof | The operational show commands an operator uses to see that the feature works |
 | 4. The failure | At least one realistic failure or misconfiguration, scripted |
 | 5. The diagnosis | Ze's own tools (show commands, counters, logs, monitor, debug) reveal the cause, then the fix |

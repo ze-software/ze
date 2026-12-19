@@ -26,6 +26,10 @@ Type "load file absolute merge topics/vrrp/1-group.conf"
 Enter
 Wait+Screen /merged from \S*1-group\.conf/
 Sleep 1500ms
+Type "show | compare"
+Enter
+Wait+Screen /\+ /
+Sleep 5s
 Card topic-vrrp tracking
 Type "load file absolute merge topics/vrrp/2-tracking.conf"
 Enter
@@ -33,7 +37,7 @@ Wait+Screen /merged from \S*2-tracking\.conf/
 Sleep 1500ms
 Type "show | compare"
 Enter
-Sleep 3s
+Sleep 5s
 Type "commit now"
 Enter
 Wait+Screen /Session committed/

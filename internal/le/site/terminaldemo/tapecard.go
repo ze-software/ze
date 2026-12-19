@@ -50,6 +50,10 @@ func tapeCard(argument string) (string, time.Duration, error) {
 	if !ok {
 		return "", 0, fmt.Errorf("names %q, which internal/le/site/terminaldemo/cards.json does not hold; add the card there", key)
 	}
+	// The chaptered lab gives readers about 220 words per minute.
+	if strings.HasPrefix(text, "\n  IRR LAB   ") {
+		return text, 2*time.Second + time.Duration(len(strings.Fields(text)))*270*time.Millisecond, nil
+	}
 	return text, cardHold(text), nil
 }
 

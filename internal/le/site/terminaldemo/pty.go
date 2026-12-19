@@ -54,13 +54,15 @@ var ptyKeys = map[string][]byte{
 }
 
 type tapeSettings struct {
-	fontSize int
-	height   int
-	padding  int
-	shell    string
-	typing   time.Duration
-	wait     time.Duration
-	width    int
+	// Shared fragments default to the compact showcase presentation.
+	chaptered bool
+	fontSize  int
+	height    int
+	padding   int
+	shell     string
+	typing    time.Duration
+	wait      time.Duration
+	width     int
 	// resultHold is the reading floor after each visible Wait+Screen.
 	resultHold time.Duration
 	// enterPause is how long a typed command line shows before Enter runs it.
@@ -315,6 +317,14 @@ func parseTape(path, root string) (terminalTape, error) {
 	hidden := false
 	for _, line := range lines {
 		word, argument, _ := strings.Cut(line.text, " ")
+		// Select presentation actions after expanding Source. Both recordings
+		// still drive the same configuration files and operational commands.
+		if word == "Chaptered" || word == "Compact" {
+			if (word == "Chaptered") != tape.settings.chaptered {
+				continue
+			}
+			word, argument, _ = strings.Cut(argument, " ")
+		}
 		name, modifier, _ := strings.Cut(word, "+")
 		requiresArgument := name == "Output" || name == "Screenshot" || name == "Set" || name == tapeCardCommand || name == tapeSleepCommand || name == tapeSourceCommand || name == tapeTypeCommand || name == tapeWaitCommand
 		known := name == "Down" || name == tapeEnterCommand || name == "Escape" || name == tapeHideCommand || name == "Left" || requiresArgument || name == tapeShowCommand
@@ -420,6 +430,12 @@ func applyTapeSetting(settings *tapeSettings, argument string) error {
 	key, value, _ := strings.Cut(strings.TrimSpace(argument), " ")
 	value = strings.TrimSpace(value)
 	switch key {
+	case "Presentation":
+		if value != "Chaptered" && value != "Compact" {
+			return fmt.Errorf("unknown presentation %q, want Chaptered or Compact", value)
+		}
+		settings.chaptered = value == "Chaptered"
+		return nil
 	case "FontFamily", "Framerate", "Theme":
 		return nil
 	case "Shell":

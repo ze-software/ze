@@ -8,10 +8,15 @@ journey: Evaluate
 
 These recordings run real Ze commands against isolated local fixtures. Each checked-in tape file defines every keystroke, pause, and terminal size. A release can therefore regenerate the recordings when Ze changes.
 
-A terminal demo is an asciicast. The page replays terminal events as selectable
-text, so you can copy a command. The browser demonstration uses a WebP screenshot
-and a transcript, not encoded video. The recordings use no public service, and
-the terminal player is served from this site.
+Choose a chapter from the contents or press **Play** to start the first step.
+Each chapter explains what we’ll do and what to look for in the output.
+Use **Chapters** to revisit a step, **Zoom** to enlarge the terminal or
+**Full screen** to use the whole display.
+
+You can select and copy commands in the terminal. The guided player adds
+reading time to the recording and shortens long pauses in some walkthroughs.
+The browser lab walks you through one captured screen. All the examples
+use local fixtures and the player runs from this site.
 <!-- source: internal/le/site/demo.go -- demoKindAssets, renderDemoHTML -->
 
 Each demo also appears beside the documentation for the feature it exercises. The transcript below each player provides the same command sequence without replaying the recording.
@@ -68,15 +73,9 @@ the same configuration and demonstration fragments as this continuous recording.
 
 <!-- terminal-demo: rib-fib -->
 
-<!-- ## Live warnings and retained errors
+## Live warnings and retained errors
 
-     The health-reports demo is not embedded while its recording is wrong. Its
-     tape drives an SSH session whose commands the CLI answers with a completion
-     listing rather than a result, so the recording holds the intro card, a
-     config box and the recap, and none of the output this gallery describes.
-     Restore this heading and marker when the recording shows the session again.
-     Recorded in plan/journal/green-that-could-not-have-been-red.md
-     terminal-demo-disabled: health-reports -->
+<!-- terminal-demo: health-reports -->
 
 ## Configuration views and formatter pipes
 

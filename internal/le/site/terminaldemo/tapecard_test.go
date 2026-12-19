@@ -245,3 +245,77 @@ func TestTopicOverviewCardNamesEverySection(t *testing.T) {
 		}
 	}
 }
+
+// TestIRRWalkthrough checks the standalone lab's reading order and that
+// every merge is reviewed before the next edit or commit.
+func TestIRRWalkthrough(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..", "demos", "terminal")
+	tape, err := parseTape(filepath.Join(root, "irr-filter", "demo.tape"), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	columns, _, err := terminalGrid(tape.settings)
+	if err != nil || columns > 100 {
+		t.Fatalf("IRR lab needs a readable terminal, got %d columns (%v)", columns, err)
+	}
+	phases := []string{"contents", "network", "base", "server", "set", "filter", "verify", "wrong", "diagnose", "repair", "result"}
+	phase, loads := 0, 0
+	pending := false
+	for _, action := range tape.actions {
+		switch action.name {
+		case tapeCardCommand:
+			if phase >= len(phases) || action.text != cards["irr-filter:"+phases[phase]] {
+				t.Fatalf("unexpected IRR chapter at %s", action.where)
+			}
+			if pending {
+				t.Fatalf("%s: chapter changed before show | compare", action.where)
+			}
+			phase++
+		case tapeTypeCommand:
+			if pending && action.text != "show | compare" {
+				t.Fatalf("%s: want show | compare after merge, got %q", action.where, action.text)
+			}
+			pending = sectionLoadPattern.MatchString(action.text)
+			if pending {
+				loads++
+			}
+		}
+	}
+	if phase != len(phases) || loads != 5 || pending {
+		t.Fatalf("incomplete IRR lab: %d cards, %d loads, comparison pending %t", phase, loads, pending)
+	}
+}
+
+// Check the expanded actions so that standalone and showcase conditionals
+// cannot hide an unreviewed merge in a shared fragment.
+func TestEveryLabComparesEachMerge(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..", "demos", "terminal")
+	paths, err := filepath.Glob(filepath.Join(root, "*", "demo.tape"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("find lab tapes: %v", err)
+	}
+	for _, path := range paths {
+		t.Run(filepath.Base(filepath.Dir(path)), func(t *testing.T) {
+			tape, err := parseTape(path, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pending := false
+			for _, action := range tape.actions {
+				if pending && action.name == tapeCardCommand {
+					t.Fatalf("%s: introduced another section before comparing", action.where)
+				}
+				if action.name != tapeTypeCommand {
+					continue
+				}
+				if pending && action.text != "show | compare" {
+					t.Fatalf("%s: expected show | compare, got %q", action.where, action.text)
+				}
+				pending = sectionLoadPattern.MatchString(action.text)
+			}
+			if pending {
+				t.Fatal("last merge has no comparison")
+			}
+		})
+	}
+}

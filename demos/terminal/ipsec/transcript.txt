@@ -15,8 +15,11 @@ and the route through vpn-xfrm (if-id 42).
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/ipsec/1-ike.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/2-esp.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/3-peer.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/4-xfrm.conf
 ze# show | compare
 ze# commit now

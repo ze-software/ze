@@ -26,6 +26,10 @@ Type "load file absolute merge topics/ospf/1-area.conf"
 Enter
 Wait+Screen /merged from \S*1-area\.conf/
 Sleep 1500ms
+Type "show | compare"
+Enter
+Wait+Screen /\+ /
+Sleep 5s
 Card topic-ospf interface
 Type "load file absolute merge topics/ospf/2-interface.conf"
 Enter
@@ -33,7 +37,7 @@ Wait+Screen /merged from \S*2-interface\.conf/
 Sleep 1500ms
 Type "show | compare"
 Enter
-Sleep 3s
+Sleep 5s
 Type "commit now"
 Enter
 Wait+Screen /Session committed/

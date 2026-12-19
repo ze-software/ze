@@ -29,6 +29,10 @@ Type "load file absolute merge topics/bfd/1-profile.conf"
 Enter
 Wait+Screen /merged from \S*1-profile\.conf/
 Sleep 1500ms
+Type "show | compare"
+Enter
+Wait+Screen /\+ /
+Sleep 5s
 Card topic-bfd peer
 Type "load file absolute merge topics/bfd/2-peer.conf"
 Enter
@@ -36,7 +40,7 @@ Wait+Screen /merged from \S*2-peer\.conf/
 Sleep 1500ms
 Type "show | compare"
 Enter
-Sleep 3s
+Sleep 5s
 Type "commit now"
 Enter
 Wait+Screen /Session committed/

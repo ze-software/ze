@@ -31,10 +31,18 @@ Card topic-rpki cache
 Type "load file absolute merge topics/rpki/1-cache.conf"
 Enter
 Wait+Screen /merged from \S*1-cache\.conf/
+Type "show | compare"
+Enter
+Wait+Screen /\+ /
+Sleep 5s
 Card topic-rpki policy
 Type "load file absolute merge topics/rpki/2-policy.conf"
 Enter
 Wait+Screen /merged from \S*2-policy\.conf/
+Type "show | compare"
+Enter
+Wait+Screen /\+ /
+Sleep 5s
 Card topic-rpki attach
 Type "load file absolute merge topics/rpki/3-attach.conf"
 Enter
@@ -42,7 +50,7 @@ Wait+Screen /merged from \S*3-attach\.conf/
 Type "show | compare"
 Enter
 Wait+Screen /bgp-rpki/
-Sleep 1500ms
+Sleep 5s
 Type "commit now"
 Enter
 Wait+Screen /Session committed/

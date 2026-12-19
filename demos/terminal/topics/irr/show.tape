@@ -1,42 +1,50 @@
-Type "ze-demo card topic-irr proof"
-Enter
-Wait+Screen /====/
-Sleep 2500ms
+Compact Type "ze-demo card topic-irr proof"
+Compact Enter
+Compact Wait+Screen /====/
+Compact Sleep 2500ms
+Chaptered Card irr-filter verify
 Type "ze cli -c 'show bgp irr | yaml | no-more'"
 Enter
 Wait+Screen /status: ok/
+Chaptered Sleep 5s
 Type "ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'"
 Enter
 Wait+Screen /2001:db8::\/32/
-Sleep 1500ms
+Compact Sleep 1500ms
+Chaptered Sleep 6s
 Type "ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'"
 Enter
 Wait+Screen /accepted: true/
+Chaptered Sleep 5s
 Type "ze cli -c 'show bgp irr check customer 192.168.0.0/24 | yaml | no-more'"
 Enter
 Wait+Screen /accepted: false/
+Chaptered Sleep 5s
 Type "ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'"
 Enter
 Wait+Screen /10\.0\.0\.0\/24/
 Wait+Screen /10\.0\.1\.0\/24/
-Sleep 2s
-Type "ze-demo card topic-irr failure"
-Enter
-Wait+Screen /====/
-Sleep 2500ms
+Compact Sleep 2s
+Compact Type "ze-demo card topic-irr failure"
+Compact Enter
+Compact Wait+Screen /====/
+Compact Sleep 2500ms
+Chaptered Sleep 5s
+Chaptered Card irr-filter wrong
 Type "sshpass -e ssh ze-demo"
 Enter
 Wait+Screen /ze> /
 Type "configure"
 Enter
 Wait+Screen /ze#/
-Card topic-irr wrong
+Compact Card topic-irr wrong
 Type "load file absolute merge topics/irr/4-wrong-as-set.conf"
 Enter
 Wait+Screen /merged from \S*4-wrong-as-set\.conf/
 Type "show | compare"
 Enter
 Wait+Screen /AS-V4ONLY/
+Chaptered Sleep 5s
 Type "commit now"
 Enter
 Wait+Screen /Session committed/
@@ -56,33 +64,38 @@ Wait+Screen /Topic ready/
 Type "clear"
 Enter
 Show
+Chaptered Card irr-filter diagnose
 Type "ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'"
 Enter
 Wait+Screen /accepted: false/
+Chaptered Sleep 5s
 Type "ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'"
 Enter
 Wait+Screen /192\.0\.2\.0\/24/
 Type "ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'"
 Enter
 Wait+Screen /192\.0\.2\.0\/24/
-Sleep 2s
-Type "ze-demo card topic-irr recovery"
-Enter
-Wait+Screen /====/
-Sleep 2500ms
+Compact Sleep 2s
+Compact Type "ze-demo card topic-irr recovery"
+Compact Enter
+Compact Wait+Screen /====/
+Compact Sleep 2500ms
+Chaptered Sleep 5s
+Chaptered Card irr-filter repair
 Type "sshpass -e ssh ze-demo"
 Enter
 Wait+Screen /ze> /
 Type "configure"
 Enter
 Wait+Screen /ze#/
-Card topic-irr as-set
+Compact Card topic-irr as-set
 Type "load file absolute merge topics/irr/2-as-set.conf"
 Enter
 Wait+Screen /merged from \S*2-as-set\.conf/
 Type "show | compare"
 Enter
 Wait+Screen /AS-TEST/
+Chaptered Sleep 5s
 Type "commit now"
 Enter
 Wait+Screen /Session committed/
@@ -95,6 +108,7 @@ Wait+Screen /\$ /
 Type "ze cli -c 'update irr as-set AS-TEST | yaml | no-more'"
 Enter
 Wait+Screen /ipv4-count:/
+Chaptered Sleep 5s
 Type "ze-demo run showcase-lab control customer reannounce"
 Enter
 Wait+Screen /Customer routes announced/
@@ -108,8 +122,11 @@ Show
 Type "ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'"
 Enter
 Wait+Screen /accepted: true/
+Chaptered Sleep 5s
 Type "ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'"
 Enter
 Wait+Screen /10\.0\.0\.0\/24/
 Wait+Screen /10\.0\.1\.0\/24/
-Sleep 2500ms
+Compact Sleep 2500ms
+Chaptered Sleep 6s
+Chaptered Card irr-filter result

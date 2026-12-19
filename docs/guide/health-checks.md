@@ -189,16 +189,7 @@ backend is loaded, has no row at all rather than a `healthy` row nobody
 measured.
 <!-- source: internal/core/health/registry.go -- RegisterWhen, invokeCheck -->
 
-<!-- The health-reports demo is not embedded while its recording is wrong. The
-     tape drives an SSH session whose commands the CLI answers with a completion
-     listing rather than a result, so the recording shows the intro card, a
-     config box and the recap, and none of the health, warning or error output
-     the page describes. The transcript gate refuses it, which is the first
-     check that has ever compared this demo against what it claims: a .webm
-     cannot report that it recorded a rejection. Restore this marker when the
-     recording shows the session again.
-     Recorded in plan/journal/green-that-could-not-have-been-red.md -->
-<!-- terminal-demo-disabled: health-reports -->
+<!-- terminal-demo: health-reports -->
 
 ## Runtime: `show warnings` / `show errors`
 
