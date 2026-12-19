@@ -704,10 +704,52 @@ func (p *Peer) announceDown(r *Reactor, closed sessionClose) {
 // the attached process's to replay, and a token on it would authorize a replay
 // for an update the session already sent.
 //
+// The up names the last UPDATE published before it (PeerInfo.AttachedAfter). A
+// process that counts what a source sent starts its count there: no process
+// named here is sent that UPDATE or an earlier one, because the published graph
+// lacks its edge.
+//
 // The caller MUST hold neither r.mu nor p.mu, and MUST NOT have published the
 // processes' delivery edges yet: the delivery waits for every process
 // (peerBindEvents), and the graph without the edges is what keeps the
-// session's messages away from a process that has not been told it is up.
+// session's messages away from a process that has not been told it is up. It
+// MUST keep a receiveHold from before this call until the edges are published,
+// or an UPDATE in between is counted by neither the up nor the feed.
+func (p *Peer) bindProcesses(r *Reactor, session *Session, bus plugin.BusBlock, names []string, effDiff *effectivePeerBusDiff) {
+	stateNames, negotiatedNames := attachedEventProcesses(bus, names, effDiff)
+	p.sendAttachedUp(r, session, p.publishedReceive(), stateNames, negotiatedNames)
+}
+
+// sendAttachedUp delivers the targeted up of session, then its negotiated
+// event, and returns once every named process acknowledged. The session records
+// each process that took the up, so a process that is restarting while a reload
+// attaches it is not told a second time (attachReplacedProcess). The caller MUST
+// hold neither r.mu nor p.mu.
+func (p *Peer) sendAttachedUp(r *Reactor, session *Session, attachedAfter uint64, stateNames, negotiatedNames []string) {
+	sink := bindEventsOf(r)
+	if sink == nil {
+		return
+	}
+	if len(stateNames) == 0 && len(negotiatedNames) == 0 {
+		return
+	}
+	var neg any
+	if session != nil {
+		session.mu.RLock()
+		negotiated := session.negotiated
+		session.mu.RUnlock()
+		if negotiated != nil {
+			neg = format.NegotiatedToDecoded(negotiated)
+		}
+	}
+	info := boundPeerInfo(p, session)
+	info.AttachedAfter = attachedAfter
+	if session != nil {
+		info.PeerUpReceipt = &session.pluginReadiness
+	}
+	sink.OnPeerBound(&info, neg, stateNames, negotiatedNames)
+}
+
 // effectivePeerBusDiff captures the difference in compiled delivery edges for
 // one peer between the running DeliveryGraph and a reload candidate graph,
 // including edits written solely on central bus > endpoint blocks.
@@ -849,16 +891,13 @@ func mergeSortedNames(a, b []string) []string {
 	return merged
 }
 
-func (p *Peer) bindProcesses(r *Reactor, session *Session, bus plugin.BusBlock, names []string, effDiff *effectivePeerBusDiff) {
-	sink := bindEventsOf(r)
-	if sink == nil {
-		return
-	}
+// attachedEventProcesses splits names into the processes whose feed holds
+// bgp:state and the ones whose feed holds bgp:negotiated.
+func attachedEventProcesses(bus plugin.BusBlock, names []string, effDiff *effectivePeerBusDiff) (stateNames, negotiatedNames []string) {
 	if len(names) == 0 {
-		return
+		return nil, nil
 	}
 	feeds, _ := busSendEndpointFeeds(bus.Send)
-	var stateNames, negotiatedNames []string
 	for _, name := range names {
 		if spec, ok := feeds[name]; ok {
 			if spec.receivesState() {
@@ -879,20 +918,7 @@ func (p *Peer) bindProcesses(r *Reactor, session *Session, bus plugin.BusBlock, 
 			}
 		}
 	}
-	if len(stateNames) == 0 && len(negotiatedNames) == 0 {
-		return
-	}
-	var neg any
-	if session != nil {
-		session.mu.RLock()
-		negotiated := session.negotiated
-		session.mu.RUnlock()
-		if negotiated != nil {
-			neg = format.NegotiatedToDecoded(negotiated)
-		}
-	}
-	info := boundPeerInfo(p, session)
-	sink.OnPeerBound(&info, neg, stateNames, negotiatedNames)
+	return stateNames, negotiatedNames
 }
 
 // unbindProcesses tells the named processes that the peer is down for them
@@ -960,18 +986,30 @@ func (p *Peer) catchUpBoundProcesses(bus plugin.BusBlock, gained []string, effDi
 		}
 	}
 	if refresh {
-		err := p.requestRouteRefreshAll(session)
-		// The session has ended, and the peer announces its whole table on the
-		// next one, so the new processes miss nothing.
-		if errors.Is(err, ErrNotConnected) {
-			return
-		}
-		if err != nil {
-			reportMissedPeerEvent(p.addrString, "A route-refresh request for newly attached processes "+strings.Join(gained, ", ")+" failed: "+err.Error())
-			peerLogger().Warn("bound process catch-up: route refresh not sent", "code", bgpserver.CodeDoctorBGPPluginEventsUndelivered, "fix", bgpserver.PluginEventsUndeliveredFix,
-				"peer", p.settings.Address, "processes", gained, "error", err)
-		}
+		p.requestCatchUpRefresh(session, gained, session.sendRouteRefresh)
 	}
+}
+
+// requestCatchUpRefresh asks the peer to announce its routes again, for
+// processes that were not fed when it announced them, and reports a request that
+// was not sent. send is requestRouteRefresh's. The caller MUST NOT hold r.mu or
+// p.mu.
+func (p *Peer) requestCatchUpRefresh(session *Session, processes []string, send func(frame []byte) error) {
+	neg, err := p.sessionNegotiated(session)
+	if err == nil {
+		err = p.requestRouteRefresh(neg, neg.Families(), send)
+	}
+	if err == nil {
+		return
+	}
+	// The session has ended, and the peer announces its whole table on the
+	// next one, so the new processes miss nothing.
+	if errors.Is(err, ErrNotConnected) {
+		return
+	}
+	reportMissedPeerEvent(p.addrString, "A route-refresh request for newly attached processes "+strings.Join(processes, ", ")+" failed: "+err.Error())
+	peerLogger().Warn("bound process catch-up: route refresh not sent", "code", bgpserver.CodeDoctorBGPPluginEventsUndelivered, "fix", bgpserver.PluginEventsUndeliveredFix,
+		"peer", p.settings.Address, "processes", processes, "error", err)
 }
 
 // restartForBinding ends target because a bus feed change could not be
@@ -1009,9 +1047,8 @@ func (p *Peer) sessionNegotiated(session *Session) (*NegotiatedCapabilities, err
 }
 
 // requestRouteRefreshAll asks the peer, on session, to re-send its routes for
-// every family that session negotiated. Two callers need it: a reload that
-// attached a process (catchUpBoundProcesses), and an import policy relaxation
-// (swapImportRising) whose recovery must reach the session it was judged on.
+// every family that session negotiated. An import policy relaxation needs it
+// (swapImportRising), whose recovery must reach the session it was judged on.
 // Every consumer still fed receives the routes a second time, which is an
 // implicit replacement of routes it already holds (RFC 4271 Section 3.1).
 //
@@ -1028,13 +1065,15 @@ func (p *Peer) requestRouteRefreshAll(session *Session) error {
 	if err != nil {
 		return err
 	}
-	return p.requestRouteRefresh(session, neg, neg.Families())
+	return p.requestRouteRefresh(neg, neg.Families(), session.sendRouteRefresh)
 }
 
-// requestRouteRefresh asks the peer, on session, to re-send its routes of
-// families. neg MUST be what session negotiated. The contract is otherwise
-// requestRouteRefreshAll's.
-func (p *Peer) requestRouteRefresh(session *Session, neg *NegotiatedCapabilities, families []family.Family) error {
+// requestRouteRefresh asks the peer to re-send its routes of families. send
+// writes one request and names the session: it MUST be that session's
+// sendRouteRefresh, or its sendRouteRefreshWithin for a caller that cannot wait
+// for a busy write path. neg MUST be what that session negotiated. The contract
+// is otherwise requestRouteRefreshAll's.
+func (p *Peer) requestRouteRefresh(neg *NegotiatedCapabilities, families []family.Family, send func(frame []byte) error) error {
 	// RFC 2918 Section 4: "A BGP speaker may send a ROUTE-REFRESH message to
 	// its peer only if it has received the Route Refresh Capability from its
 	// peer."
@@ -1050,7 +1089,7 @@ func (p *Peer) requestRouteRefresh(session *Session, neg *NegotiatedCapabilities
 			SAFI:    fam.SAFI,
 			Subtype: message.RouteRefreshNormal,
 		}
-		if err := session.sendRouteRefresh(message.PackTo(rr, nil)); err != nil {
+		if err := send(message.PackTo(rr, nil)); err != nil {
 			return fmt.Errorf("peer %s: ROUTE-REFRESH for %s not sent: %w", p.addrString, fam, err)
 		}
 		p.incrRefreshSent()

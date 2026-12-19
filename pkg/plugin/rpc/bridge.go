@@ -1150,6 +1150,7 @@ type StructuredEvent struct {
 	MessageID           uint64           // Unique message ID (0 for non-message events)
 	State               SessionState     // For state events: SessionStateUp, SessionStateDown
 	InitialReplay       uint64           // Exact peer-up replay session receipt; zero when absent.
+	AttachedAfter       uint64           // On an up with ReasonAttached: the last UPDATE the session carried before this process was fed; none at or below it follows the up.
 	DestinationSession  uint64           // Captured connection identity on state, actual SENT UPDATE and refresh events.
 	SelectedDestination bool             // This recipient is the complete ordinary output owner.
 	OrdinaryReplayOwned bool             // Captured UP has ordinary output; auxiliary automatic replay stands down, without granting authority.
@@ -1217,6 +1218,7 @@ func PutStructuredEvent(se *StructuredEvent) {
 	se.MessageID = 0
 	se.State = SessionStateUnspecified
 	se.InitialReplay = 0
+	se.AttachedAfter = 0
 	se.DestinationSession = 0
 	se.SelectedDestination = false
 	se.OrdinaryReplayOwned = false

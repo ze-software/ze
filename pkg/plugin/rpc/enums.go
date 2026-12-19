@@ -477,13 +477,16 @@ const (
 // fires even for peers that are not Established at removal time.
 const ReasonPeerRemoved = "removed"
 
-// ReasonAttached is the SessionStateUp reason emitted when a reload attaches a
-// process to a session that was already up. The process is told the session is
-// up before any message of it reaches the process, and the event is not a new
-// session: it carries no initial-replay token, arms no replay fence, and
-// a plugin that replays routes toward a peer on up skips the replay for it.
-// Emitted by the reactor's ordered bind delivery (peer_derived_bindings.go)
-// through the plugin server's targeted up, to the attached processes alone.
+// ReasonAttached is the SessionStateUp reason emitted when a process is told of
+// a session that was already up: a reload attached the process to the peer, or
+// the process was started again. After a reload, no message of the session
+// reaches the process before this up. After a restart, UPDATEs of the session
+// can come first, because the process's feed was never removed. The event is not
+// a new session: it carries no initial-replay token, arms no replay fence, and a
+// plugin that replays routes toward a peer on up skips the replay for it.
+// Emitted by the reactor (peer_derived_bindings.go,
+// register_process_replacement.go) through the plugin server's targeted up, to
+// those processes alone.
 const ReasonAttached = "attached"
 
 // ReasonExportPolicy requests a learned-only reoffer from an existing ordinary

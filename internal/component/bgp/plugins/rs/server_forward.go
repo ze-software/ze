@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -102,35 +103,140 @@ func (rs *routeServer) explainNoTarget() string {
 }
 
 func (rs *routeServer) batchForwardUpdate(key workerKey, sourcePeer string, msgID uint64, families map[family.Family]bool) {
-	rs.batchForwardUpdateWithWithdraw(key, sourcePeer, msgID, families, false)
+	rs.forwardUpdate(key, sourcePeer, updateFacts{msgID: msgID, families: families})
 }
 
-func (rs *routeServer) batchForwardUpdateWithWithdraw(key workerKey, sourcePeer string, msgID uint64, families map[family.Family]bool, hasWithdraw bool) {
+// updateFacts is what the live forward and its discard report read of one
+// UPDATE, taken from it before it is forwarded.
+type updateFacts struct {
+	msgID    uint64
+	taken    uint64 // workItem.taken
+	families map[family.Family]bool
+	// withdraws says that the UPDATE removes a route: its loss is an error.
+	withdraws bool
+	// endOfRIB says that the UPDATE is an End-of-RIB marker, which names no route.
+	endOfRIB bool
+}
+
+// replayCovers reports whether the peer-up replays account for an UPDATE from
+// source that no live target takes, so that nothing is lost. Every client that
+// is up and negotiated a family of the UPDATE has to be covered
+// (replayCarries): one that is not makes the answer false, whatever the replays
+// of the others carry. With no such client the answer is false too.
+//
+// The caller MUST hold rs.mu.
+func (rs *routeServer) replayCovers(source workerKey, update updateFacts) bool {
+	covered := false
+	for key, peer := range rs.peers {
+		if key.owner == source.owner {
+			continue
+		}
+		if !peer.updateTarget() {
+			continue
+		}
+		for fam := range update.families {
+			if !peer.SupportsFamily(fam) {
+				continue
+			}
+			if !rs.replayCarries(key, peer, fam, update) {
+				return false
+			}
+			covered = true
+		}
+	}
+	return covered
+}
+
+// replayCarries reports whether the replay of client peer leaves it right about
+// fam after update. The client needs an output receipt (targetOf), a replay it
+// was owed (no InitialReplay for an attached client) that has not failed, and a
+// cut at or above the UPDATE (PeerState.ForwardFrom).
+//
+// A FlowSpec rule does not depend on the receive store: the RIB supplies the
+// replay (replayFlowSpecs), and a removed rule is withdrawn by the validation
+// relay (relayFlowSpecValidation). Any other family needs bgp-adj-rib-in, and an
+// UPDATE the replay waited for (waitReplaySources): the store holds its routes
+// and has dropped the ones it withdraws before the first page is read.
+//
+// The replay did not wait for an UPDATE numbered at or below the cut that this
+// plugin took after the client came up. Its withdrawal still reaches the client
+// with receive validation on, because the store then relays every removal
+// (replayValidation, which no cut holds back).
+//
+// The caller MUST hold rs.mu.
+func (rs *routeServer) replayCarries(key workerKey, peer *PeerState, fam family.Family, update updateFacts) bool {
+	// refuse-by-default: guards replayCovers -- handleStateUp refused this client's replay, so nothing carries the UPDATE to it and the loss is reported
+	if _, err := targetOf(key, peer); err != nil {
+		return false
+	}
+	if peer.InitialReplay == 0 {
+		return false
+	}
+	if peer.replayFailure != nil {
+		return false
+	}
+	if update.msgID > peer.ForwardFrom {
+		return false
+	}
+	if ribevents.IsFlowSpec(fam) {
+		return true
+	}
+	if rs.replayStoreAbsent {
+		return false
+	}
+	if update.taken <= peer.forwardFromTaken {
+		return true
+	}
+	if !update.withdraws {
+		return false
+	}
+	if !ribevents.ValidationEnabled() {
+		return false
+	}
+	return isRSSimplePrefixFamily(fam)
+}
+
+// forwardUpdate queues one UPDATE for every live target. An UPDATE with no live
+// target is reported as discarded, unless the peer-up replays account for it
+// (replayCovers) or it is an End-of-RIB marker.
+func (rs *routeServer) forwardUpdate(key workerKey, sourcePeer string, update updateFacts) {
 	batch := rs.workerBatch(key)
 	rs.mu.RLock()
-	batch.targetBuf = rs.selectForwardTargets(batch.targetBuf, key, msgID, families)
+	batch.targetBuf = rs.selectForwardTargets(batch.targetBuf, key, update.msgID, update.families)
+	discarded := false
 	var reason string
 	if len(batch.targetBuf) == 0 {
-		reason = rs.explainNoTarget()
+		// RFC 4724 Section 2: "An UPDATE message with no reachable Network Layer
+		// Reachability Information (NLRI) and empty withdrawn NLRI is specified as
+		// the End-of-RIB marker": dropping it loses no route.
+		if !update.endOfRIB {
+			discarded = !rs.replayCovers(key, update)
+		}
+		if discarded {
+			reason = rs.explainNoTarget()
+		}
 	}
 	rs.mu.RUnlock()
-	if len(batch.targetBuf) == 0 {
-		rs.reportForwardDiscarded(sourcePeer, key.owner, msgID, reason, hasWithdraw)
+	if discarded {
+		rs.reportForwardDiscarded(sourcePeer, key.owner, update.msgID, reason, update.withdraws)
 	}
-	rs.accumulateForward(batch, msgID, batch.targetBuf)
+	rs.accumulateForward(batch, update.msgID, batch.targetBuf)
 }
 
 // A skip receipt already names the exact original UP. Its endpoint is display
 // data; only owner plus destination session selects the actor under mu.
 // This engine handback still needs its definitive response even if the
 // operator did not grant this process ordinary UPDATE output to that peer.
-func (rs *routeServer) fastPathOwedTarget(target rpc.ForwardTarget, source workerKey, msgID uint64, families map[family.Family]bool) bool {
+// An error says that the target names no client (rpc.ForwardTarget.Address), so
+// nobody can tell whether one is owed the UPDATE. False with no error says that
+// the target is owed nothing. The caller MUST hold rs.mu.
+func (rs *routeServer) fastPathOwedTarget(target rpc.ForwardTarget, source workerKey, msgID uint64, families map[family.Family]bool) (bool, error) {
 	if target.DestinationOwner == source.owner {
-		return false
+		return false, nil
 	}
 	address, err := target.Address()
 	if err != nil {
-		return false
+		return false, err
 	}
 	for key, peer := range rs.peers {
 		if key.owner != target.DestinationOwner {
@@ -140,30 +246,30 @@ func (rs *routeServer) fastPathOwedTarget(target rpc.ForwardTarget, source worke
 			continue
 		}
 		if key.address != address {
-			return false
+			return false, nil
 		}
 		if !peer.Up {
-			return false
+			return false, nil
 		}
 		if !peer.RSClient {
-			return false
+			return false, nil
 		}
 		if msgID != 0 {
 			if msgID <= peer.ForwardFrom {
-				return false
+				return false, nil
 			}
 		}
 		if peer.Families == nil {
-			return true
+			return true, nil
 		}
 		for fam := range families {
 			if peer.SupportsFamily(fam) {
-				return true
+				return true, nil
 			}
 		}
-		return false
+		return false, nil
 	}
-	return false
+	return false, nil
 }
 
 func (rs *routeServer) batchForwardUpdateSkipped(key workerKey, msgID uint64, families map[family.Family]bool, skipped []rpc.ForwardTarget) {
@@ -176,8 +282,16 @@ func (rs *routeServer) batchForwardUpdateSkipped(key workerKey, msgID uint64, fa
 		return
 	}
 	targets := batch.targetBuf[:0]
+	var refused uint64
+	var refusal error
 	for _, target := range skipped {
-		if rs.fastPathOwedTarget(target, key, msgID, families) {
+		owed, err := rs.fastPathOwedTarget(target, key, msgID, families)
+		if err != nil {
+			refused++
+			refusal = err
+			continue
+		}
+		if owed {
 			if !slices.Contains(targets, target) {
 				targets = append(targets, target)
 			}
@@ -197,12 +311,21 @@ func (rs *routeServer) batchForwardUpdateSkipped(key workerKey, msgID uint64, fa
 		if slices.Contains(targets, target) {
 			continue
 		}
-		if rs.fastPathOwedTarget(target, key, msgID, families) {
+		owed, err := rs.fastPathOwedTarget(target, key, msgID, families)
+		if err != nil {
+			refused++
+			refusal = err
+			continue
+		}
+		if owed {
 			targets = append(targets, target)
 		}
 	}
 	batch.targetBuf = targets
 	rs.mu.RUnlock()
+	if refused != 0 {
+		rs.warnHandbackRefused(key, msgID, refused, refusal)
+	}
 	slices.SortFunc(targets, compareForwardTarget)
 	rs.accumulateForward(batch, msgID, targets)
 }

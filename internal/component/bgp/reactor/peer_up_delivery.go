@@ -303,6 +303,25 @@ func (s *sessionPluginReadiness) AcknowledgeProcessPeerUp(process string) {
 	s.mu.Unlock()
 }
 
+// toldPeerUp reports whether process handled an up of this session, the
+// session's own or an attached one, and did not end since. It stays true for a
+// process that a reload detached and told of a down: only a reload feeds that
+// process again, and it tells the process without this answer (bindProcesses).
+// Safe for concurrent use.
+func (s *sessionPluginReadiness) toldPeerUp(process string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.acked[process]
+}
+
+// ForgetProcessPeerUp drops the acknowledgement of a process that ended: the
+// next process of that name was told nothing. Safe for concurrent use.
+func (s *sessionPluginReadiness) ForgetProcessPeerUp(process string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.acked, process)
+}
+
 // WaitProcessPeerUp blocks until process acknowledges this session's UP state,
 // sessionDone closes, or ctx expires. Returns nil when process acknowledged or
 // the session ended, and ctx.Err() on caller cancellation/deadline. Safe for

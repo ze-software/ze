@@ -250,6 +250,12 @@ bgp-rs forwards it there when it is above the peer-up cut
 (`docs/architecture/bgp/structural-forwarding.md`).
 <!-- source: internal/component/bgp/reactor/peer.go -- takeInitialReplayReceipt, replayOwns -->
 
+An up with `"reason": "attached"` can carry `attached-after`, the `msg-id` of the
+last UPDATE the session had carried before the process was fed, as a decimal
+string. None at or below it follows the up
+([process protocol](process-protocol.md)).
+<!-- source: internal/component/bgp/format/text_json.go -- appendStateChangeJSON -->
+
 For a peer-up replay claimant with no UPDATE send grant, native state UP
 includes the optional boolean `update-send-denied` with value `true`. Native
 text includes `update-send-denied true`. Only the receiving claimant sees the

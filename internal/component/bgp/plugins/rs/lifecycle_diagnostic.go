@@ -50,7 +50,7 @@ func (rs *routeServer) lifecycleDoctorCheck(name string) ([]rpc.DoctorCheckDiagn
 		scope := fmt.Sprintf("Route-server peer %s owner %d connection %d: ", key.address, key.owner, key.connectionID)
 		if actor.replayFailure != nil {
 			rows = append(rows, rpc.DoctorCheckDiagnostic{Code: lifecycleDoctorCode, Severity: statusError,
-				Message: scope + actor.replayFailure.Error(), Fix: lifecycleDoctorFix})
+				Message: scope + actor.replayFailure.Error(), Fix: replayFailureFix(key.address, actor.replayFailure)})
 		}
 		if actor.sourceReleaseOwed {
 			rows = append(rows, rpc.DoctorCheckDiagnostic{Code: lifecycleDoctorCode, Severity: statusError,
@@ -99,4 +99,28 @@ func (rs *routeServer) warnLifecycle(message string, attrs ...any) {
 	}
 	attrs = append(attrs, "why", lifecycleDoctorWhy)
 	logger().Warn(message, attrs...)
+}
+
+// warnHandbackRefused reports handed-back targets that name no client. The
+// engine takes each target from the client's own Peer and Session
+// (capturedForwardTarget), so only a defect, or a client whose session ended
+// while the engine handled the UPDATE, produces one. Every UPDATE of a busy
+// source could carry one, so a line is logged once per report window, with the
+// number of targets refused since the plugin started. The caller MUST NOT hold
+// lifecycleReportMu.
+func (rs *routeServer) warnHandbackRefused(source workerKey, msgID, refused uint64, cause error) {
+	now := rs.now()
+	rs.lifecycleReportMu.Lock()
+	rs.handbackRefused += refused
+	total := rs.handbackRefused
+	due := !now.Before(rs.handbackReportAt)
+	if due {
+		rs.handbackReportAt = now.Add(rpc.ReportRaiseWindow)
+	}
+	rs.lifecycleReportMu.Unlock()
+	if !due {
+		return
+	}
+	rs.warnLifecycle("handed-back forward target refused", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "error", cause,
+		"source-peer", source.address, "message-id", msgID, "refused-total", total)
 }

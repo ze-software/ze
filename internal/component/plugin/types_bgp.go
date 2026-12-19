@@ -355,6 +355,11 @@ type PeerInfo struct {
 	// InitialReplay identifies the exact session whose peer-up replay is owed.
 	// Zero is not a replay receipt.
 	InitialReplay uint64
+	// AttachedAfter is the last UPDATE the session had carried when a process was
+	// told that it is up: none at or below it follows. Set only on a targeted
+	// attached up, and zero there when the process lacks routes the peer cannot
+	// send again. It grants nothing.
+	AttachedAfter uint64
 	// DestinationSession identifies the captured connection for its entire
 	// lifetime, including DOWN, actual SENT UPDATE, received refresh and attachment after initial sync.
 	// SelectedOwner is the resolved ordinary owner, before per-process event

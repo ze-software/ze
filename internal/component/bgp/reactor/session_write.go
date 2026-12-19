@@ -2105,7 +2105,24 @@ func (s *Session) sendRouteRefresh(frame []byte) error {
 		return err
 	}
 	defer s.releaseWrites()
+	return s.writeRouteRefreshHeld(frame)
+}
 
+// sendRouteRefreshWithin is sendRouteRefresh for a caller that MUST NOT queue
+// behind another writer for longer than wait: it answers errWritePathBusy, with
+// nothing written, when the path stayed held that long. Its own write has the
+// budget of sendRouteRefresh's.
+func (s *Session) sendRouteRefreshWithin(wait time.Duration, frame []byte) error {
+	if err := s.acquireWriteWithin(wait, fwdWriteDeadline()); err != nil {
+		return err
+	}
+	defer s.releaseWrites()
+	return s.writeRouteRefreshHeld(frame)
+}
+
+// writeRouteRefreshHeld writes frame for the two senders above, under
+// sendRouteRefresh's contract. The caller MUST hold the write path.
+func (s *Session) writeRouteRefreshHeld(frame []byte) error {
 	// A failed write sealed the session, and its error says why it ended.
 	if s.writeFailed != nil {
 		return s.writeFailed

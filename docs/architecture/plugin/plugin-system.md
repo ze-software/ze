@@ -1008,8 +1008,11 @@ wait at once, with no WARN.
 
 `bgp-rs` declares the barrier because `handleState` sets `Up` and captures
 `ForwardFrom` in one critical section. An UPDATE taken delivery of before that
-lands at or below the peer's cut and belongs to the announce-only Adj-RIB-In
-replay, so its withdrawals never reach the peer.
+lands at or below the peer's cut and belongs to the Adj-RIB-In replay. That
+replay sends routes and no withdrawals, so it first waits until Adj-RIB-In has
+taken in what each source had sent when the peer came up
+([how it waits](../bgp/structural-forwarding.md#receive-validation-and-cache-changes)).
+<!-- source: internal/component/bgp/plugins/rs/replay_sources.go -- waitReplaySources -->
 
 <!-- source: internal/component/bgp/server/events.go -- countPeerUpBarrier, deliverPeerState -->
 <!-- source: internal/component/bgp/reactor/peer.go -- waitPeerUpBarrier -->

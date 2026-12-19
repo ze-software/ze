@@ -89,14 +89,13 @@ func init() {
 		// start. See ClaimPeerUpReplay in server_handlers.go.
 		Claims:            []string{ClaimPeerUpReplay, disseminationRole},
 		ClaimSessionScope: []rpc.FilterSessionFact{{Fact: rsClientLeaf, Values: []string{"true"}}},
-		// A replay relays the routes of route-server clients alone
-		// (currentStoredRouteLocked).
+		// noteSourceUpdate counts the UPDATEs of route-server clients alone.
 		ReplaySourceScope: []rpc.FilterSessionFact{{Fact: rsClientLeaf, Values: []string{"true"}}},
 		Dissemination:     disseminationDecls(),
 		// handleState makes a peer a live forward target (Up + ForwardFrom, one
 		// critical section, server_handlers.go). An UPDATE taken delivery of
 		// before that lands at or below the peer's cut, so it belongs to the
-		// announce-only Adj-RIB-In replay and its withdrawals are lost. Declaring
+		// Adj-RIB-In replay, which sends routes and no withdrawals. Declaring
 		// the barrier makes the engine hold this peer's initial-sync End-of-RIB
 		// until this plugin has taken delivery of the peer-up event, so a peer
 		// that waits for the End-of-RIB before sending cannot land in that window.

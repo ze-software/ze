@@ -670,7 +670,9 @@ the sent ADD-PATH identifier is not an ingress identifier. The existing sent
 receipt also retains explicit local origin or the stable source-Peer incarnation
 and received ADD-PATH presence/identifier. Address equality or an absent source
 field is not proof of origin. The final writer keeps no forwarded attributes
-after a physical call. Ordinary positive replay and lifecycle feedback remain
+after a physical call, only a digest of them that tells it a later write of the
+same received UPDATE repeats what the peer holds. Such a repeat sends no event,
+and the row here stays right because neither its body nor its source changed. Ordinary positive replay and lifecycle feedback remain
 observational: they do not write ownership or attributes, and a new
 advertisement replaces them. Two writer-owned replay transition notices
 (`policy-withdrawn` and `policy-restored`, carrying `ReplayPriorReceipt`)
@@ -740,9 +742,9 @@ restoration precedes queued live changes and lifecycle cleanup. Both local and
 forwarded history retain their logical old sent revision, while the new wire
 message has its own unique ID. This does not depend on the optional Adj-RIB-In
 plugin. See [replay cursor](../bgp/replay-cursor.md).
-An up with reason `attached`, which a reload sends when it attaches a process to
-a session already up, carries no initial token: the session's initial routing
-update already went out. Every plugin that acts toward the peer on up records
+An up with reason `attached` tells a process of a session already up: a reload
+attached the process, or the process was started again. It carries no initial
+token, because the session's initial routing update already went out. Every plugin that acts toward the peer on up records
 the peer up and skips that action on it: `bgp-adj-rib-in`, `bgp-rr`, `bgp-rs`
 and `bgp-rib` start no replay and report no ready, `bgp-watchdog` resends no
 announced route, and `redistribute-orchestrator` fires no redistribute replay.
@@ -4637,6 +4639,20 @@ connection. It carries no routes. A pending or refused projection cannot
 complete the destination's initial replay, and its retry has sent no pages.
 An unregistered receive store leaves the independent FlowSpec replay available.
 Historical GR routes keep their original retained membership checks.
+
+The route server waits the same way, for the last UPDATE it took from each
+eligible live source. Its source workers apply an UPDATE after the event loop
+took it, so for a source that ended it waits for that worker instead. A refused
+projection is an optional read failure there. One that stays pending for the
+whole replay ends it with no page, no End-of-RIB and a lifecycle error
+([the route server's wait](../bgp/structural-forwarding.md#receive-validation-and-cache-changes)).
+
+Both run one loop, `ribevents.ReplaySourceWait`. The store's answer names the
+sources it is behind for (`behind`, their positions in the question), so the next
+question holds those alone, and a replay that runs out of time reports them.
+<!-- source: internal/core/bgp/ribevents/replay_wait.go -- ReplaySourceWait.Run -->
+<!-- source: internal/component/bgp/plugins/rs/replay_sources.go -- replaySourcesLocked, waitReplaySources -->
+<!-- source: internal/component/bgp/plugins/rs/replay_read.go -- endReplaySourceWait -->
 <!-- source: internal/component/bgp/plugins/rr/replay_sources.go -- captureReplaySources, waitReplaySources -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/replay_sources.go -- replaySourceProgressCommand -->
 
@@ -4646,8 +4662,34 @@ current `sourceLive.processedMsgID`, advanced only after the whole typed or
 JSON UPDATE has committed its effects. Withdraw-only and empty UPDATEs advance
 that position too. An unrelated source's larger message ID cannot satisfy it.
 Duplicate UP on the same physical connection preserves the position; a new
-physical connection starts at zero. There is no retained route-removal history.
-<!-- source: internal/component/bgp/plugins/adj_rib_in/source_state.go -- sourceLive, noteSourceProcessed -->
+physical connection starts at zero, with two exceptions. There is no retained
+route-removal history.
+
+- An UPDATE can reach the store before the state-up event of its connection: an
+  `update-delay` release delivers the up beside the read loop. The store keeps
+  the highest such number for each peer owner, answers from it, and the up takes
+  it over. A removed peer drops it.
+- A reload can attach the store to a running session, and a restarted store
+  finds its sources up. The attached up carries `attached-after`, the last UPDATE
+  the session had carried, and the count starts there: none at or below it
+  follows. The store's position over the whole stream moves to that number too,
+  because a quiet source sends nothing that would move it. The up of a restarted
+  store carries no number when the source cannot send its routes again. The store
+  lacks them, and stays behind for that source until it sends an UPDATE or starts
+  a new session.
+
+  Two gaps stay open. The store counts as covering that number before the source
+  has answered the ROUTE-REFRESH, because a plain ROUTE-REFRESH has no end marker
+  (RFC 2918). A route-server client that comes up in between reads a store with
+  no routes and gets its End-of-RIB first, then the routes as the source sends
+  them. RFC 4724 Section 4.2 makes a client that retains stale routes drop them
+  at that marker. And a withdrawal that a source sends while no `bgp-rs` runs
+  reaches no client: a ROUTE-REFRESH brings back announcements, never a
+  withdrawal.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/source_state.go -- sourceLive, earlyProgress, recordSourceStateWithFactsLocked, noteSourceProcessed -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- recordPeerStateWithFacts -->
+<!-- test: internal/component/bgp/plugins/adj_rib_in/source_progress_start_test.go TestAttachedStoreCountsFromWhereItsFeedStarts, TestUpdateAheadOfItsStateUpCounts -->
+<!-- test: internal/component/bgp/plugins/rs/replay_attached_store_test.go TestPeerUpReplayCompletesFromAnAttachedStore -->
 
 If an original source is live but its processing has not reached the requested
 minimum, the whole existing eligibility answer is `pending: true` with no

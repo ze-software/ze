@@ -4798,6 +4798,48 @@ toward the peer on up MUST skip the replay for it. An endpoint removed from a
 peer's compiled filter by a reload receives a `state` down with reason
 `removed`, to it alone. A changed filter scope is a down, then an `attached`
 up.
+
+The attached up carries `attached-after`, the `msg-id` of the last UPDATE the
+session had handed to the endpoints before this one was fed. No UPDATE at or below
+that number follows the up, so an endpoint that answers for what the peer sent
+starts its count there. The number is exact: from before the up until the endpoint
+is fed, Ze accepts no further UPDATE from that peer. The peer's read loop stops at
+the next UPDATE for as long as the endpoint takes to acknowledge the up, and
+everything accepted before has been handed out, so an endpoint that waits for
+this peer's UPDATEs meanwhile is answered. The HoldTimer runs on meanwhile: an
+endpoint that takes longer than what is left of it costs the peer its session. A
+forked endpoint that does not acknowledge within `ze.plugin.delivery.timeout` (5
+seconds by default) is stopped. An endpoint inside the daemon has no such bound.
+The field is a decimal string in JSON, a number on the typed event, absent when
+there is no number to name, and not in the text encoding.
+
+An endpoint that ends and is started again is told of each session that is up and
+feeds it, the same way: a `state` up with reason `attached`, then `negotiated` if
+its filter admits it. This includes a session that came up while the endpoint was
+down. Ze records which processes acknowledged an up of a session, so the endpoint
+hears one up for each session, also when a reload attached it meanwhile. UPDATEs
+can reach the new process ahead of that up, because its feed was never removed.
+When the endpoint was told of every session, Ze sends one ROUTE-REFRESH for each
+negotiated family to every peer that feeds it UPDATEs and had announced routes.
+A request waits one second at most for another writer to release the session's
+write path, and all of them together use no more than half of the time the restart
+has left, so a peer that stopped reading does not fail the restart. Ze logs a
+request it did not send under `doctor-bgp-plugin-events-undelivered`. The endpoint
+then lacks that peer's earlier routes until the peer sends them again, on its next
+session at the latest.
+One session is not covered: the one whose own up was being delivered when the
+endpoint became ready, if that delivery had chosen its recipients before. A
+restart never ends the session of a peer that cannot send its routes again: the up
+then carries no `attached-after`, and the endpoint stays without those routes
+until the peer's next session.
+<!-- source: internal/component/bgp/reactor/peer_derived_bindings.go -- bindProcesses -->
+<!-- source: internal/component/bgp/reactor/receive_publication.go -- holdReceive -->
+<!-- source: internal/component/bgp/reactor/register_process_replacement.go -- attachReplacedProcess -->
+<!-- test: internal/component/bgp/reactor/peer_attached_after_test.go TestAttachedUpNamesWhereTheFeedStarts -->
+<!-- test: internal/component/bgp/reactor/register_process_replacement_test.go TestReplacedProcessIsToldOfRunningSessions -->
+<!-- test: internal/component/bgp/reactor/register_process_replacement_test.go TestReplacedProcessIsToldOfEverySessionFirst -->
+<!-- test: internal/component/bgp/reactor/register_process_replacement_test.go TestReloadAndReplacementTellAProcessOnce -->
+<!-- test: internal/component/bgp/reactor/register_process_replacement_test.go TestStuckPeerDoesNotHoldAReplacement -->
 <!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph, PeerScopedProcs -->
 <!-- source: internal/component/bgp/server/events.go -- onPeerBound, onPeerUnbound -->
 <!-- source: internal/component/plugin/server/delivery_reconcile.go -- deliveryDisagreements -->

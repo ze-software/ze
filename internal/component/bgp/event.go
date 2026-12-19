@@ -547,6 +547,7 @@ type Event struct {
 	// State and captured refresh delivery fields.
 	State               string `json:"state,omitempty"`
 	InitialReplay       uint64 `json:"initial-replay,string,omitempty"`
+	AttachedAfter       uint64 `json:"attached-after,string,omitempty"` // On an up with rpc.ReasonAttached: the last UPDATE the session carried before this process was fed.
 	DestinationSession  uint64 `json:"destination-session,string,omitempty"`
 	SelectedDestination bool   `json:"selected-destination,omitempty"`
 	OrdinaryReplayOwned bool   `json:"ordinary-replay-owned,omitempty"`

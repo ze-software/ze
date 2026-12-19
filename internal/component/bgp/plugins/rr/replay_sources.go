@@ -5,6 +5,7 @@ package rr
 import (
 	"context"
 	"fmt"
+	"net/netip"
 
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 )
@@ -44,31 +45,38 @@ func (rr *routeReflector) captureReplaySources(target peerTarget) {
 // projection without repeating any partially completed write from this wait.
 // A source that ended no longer owes live progress. Its historical stored
 // paths still require ordinary exact retained membership to be replayed.
+// The loop is ribevents.ReplaySourceWait, shared with the route server.
 func (rr *routeReflector) waitReplaySources(ctx context.Context, target peerTarget, sources []ribevents.ReplaySource) error {
-	var pending []ribevents.ReplaySource
-	for len(sources) != 0 {
-		if !rr.targetCurrent(target) {
-			return nil
-		}
-		pending = pending[:0]
-		rr.mu.RLock()
-		for _, source := range sources {
-			state := rr.peers[peerIdentity{owner: source.PeerOwner, connection: source.ConnectionID, address: source.Address}]
-			if state != nil && state.Up {
-				pending = append(pending, source)
+	wait := ribevents.ReplaySourceWait{
+		Dispatch:    rr.dispatchCommand,
+		Destination: target.identity.address.String(),
+		Owed: func() ([]ribevents.ReplaySource, []netip.Addr, bool) {
+			if !rr.targetCurrent(target) {
+				return nil, nil, false
 			}
-		}
-		rr.mu.RUnlock()
-		covered, err := ribevents.ReadReplaySourceProgress(ctx, rr.dispatchCommand, target.identity.address.String(), pending)
-		if err != nil {
-			return fmt.Errorf("bgp-rr replay source progress: %w", err)
-		}
-		if covered {
-			return nil
-		}
-		if err := waitStoredEligibility(ctx); err != nil {
-			return fmt.Errorf("bgp-rr replay source progress: %w", err)
-		}
+			return rr.liveReplaySources(sources), nil, true
+		},
+	}
+	// The caller checks the target again before it sends anything.
+	if _, err := wait.Run(ctx); err != nil {
+		return fmt.Errorf("bgp-rr replay source progress: %w", err)
 	}
 	return nil
+}
+
+// liveReplaySources returns the captured sources whose session is still up.
+func (rr *routeReflector) liveReplaySources(sources []ribevents.ReplaySource) []ribevents.ReplaySource {
+	var live []ribevents.ReplaySource
+	rr.mu.RLock()
+	defer rr.mu.RUnlock()
+	for _, source := range sources {
+		state := rr.peers[peerIdentity{owner: source.PeerOwner, connection: source.ConnectionID, address: source.Address}]
+		if state == nil {
+			continue
+		}
+		if state.Up {
+			live = append(live, source)
+		}
+	}
+	return live
 }

@@ -280,6 +280,7 @@ func getStructuredStateEvent(peer *plugin.PeerInfo, state rpc.SessionState, reas
 	se.EventType = rpc.EventKindState
 	se.State = state
 	se.InitialReplay = peer.InitialReplay
+	se.AttachedAfter = peer.AttachedAfter
 	se.DestinationSession = peer.DestinationSession
 	se.SelectedDestination = peer.SelectedDestination
 	se.OrdinaryReplayOwned = peer.OrdinaryReplayOwned
@@ -1130,11 +1131,13 @@ func peerSessionFactValue(peer *plugin.PeerInfo, fact string) (string, bool) {
 // deliverPeerState (so an origin offer made synchronously from inside that
 // handler does not wait on a later process in the same sequential loop) and
 // records when each process finishes handling this session's UP state, whether
-// or not it declared PeerUpBarrier.
+// or not it declared PeerUpBarrier. ForgetProcessPeerUp drops that record for a
+// process that ended.
 type peerUpProcessTracker interface {
 	BeginPeerUpDelivery(process string)
 	EndPeerUpDelivery(process string)
 	AcknowledgeProcessPeerUp(process string)
+	ForgetProcessPeerUp(process string)
 }
 
 // deliverPeerState delivers one peer state event to procs, sequentially and in
@@ -1264,6 +1267,13 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 			peerUpTracker.EndPeerUpDelivery(proc.Name())
 			if r.Err == nil {
 				peerUpTracker.AcknowledgeProcessPeerUp(proc.Name())
+				// A process can end after it answered. Its cleanup drops the
+				// acknowledgements it finds, and this one can come after that. The
+				// flag is set before the cleanup, so it MUST be read after the
+				// acknowledgement: then one of the two drops it.
+				if proc.RuntimeCleanupBegan() {
+					peerUpTracker.ForgetProcessPeerUp(proc.Name())
+				}
 			}
 		}
 		if r.Err != nil {

@@ -2930,6 +2930,7 @@ Every writer of a session socket takes the session's write path through one acqu
 | Writer | Wait for the write path | Budget of the write |
 |--------|-------------------------|---------------------|
 | UPDATE, raw message and ROUTE-REFRESH writers, forward pool batches included | until it is free | the session budget: 30 seconds, set by `ze.fwd.write.deadline` |
+| A ROUTE-REFRESH for a process that was started again | one second at most, and all of them together no longer than half of what the restart has left; a busy path leaves the request unsent and reported | the session budget |
 | A request-scoped write (an API route batch) | until it is free or the request ends | the earlier of the request's deadline and the session budget; a canceled request expires the deadline at once |
 | KEEPALIVE, OPEN, NOTIFICATION | no longer than the control budget | the control budget: a third of the hold time, held between 10 and 30 seconds; one second for the NOTIFICATION of a hold timer or Send Hold Timer expiry and of the read task's panic guard |
 | A route-server fast-path write | none: a busy path sends the UPDATE to the destination's forward worker | the session budget, armed once per destination per batch and left standing |
@@ -2937,6 +2938,7 @@ Every writer of a session socket takes the session's write path through one acqu
 | A held run of messages (the initial sync's config routes and End-of-RIB) | until it is free, once for the run | the session budget, armed again for each message |
 <!-- source: internal/component/bgp/reactor/session_write.go -- sendUpdateCounted, requestWriteDeadline, writeMessageWithin, controlWriteDeadline, flushFwdDirty, holdWrites, sendUpdateHeld -->
 <!-- source: internal/component/bgp/reactor/forward_pool.go -- fwdBatchHandler, fwdWriteDeadlineDefault, fwdWriteDeadline -->
+<!-- source: internal/component/bgp/reactor/register_process_replacement.go -- refreshWaitMax, refreshWaitEnd -->
 
 When a write passes its budget it fails, and the writer retires the session: the connection is sealed and closed, the error reaches `Session.Run`, and the peer reconnects. The budget bounds one write and its flush, never a run of them, so a long initial sync to a peer that keeps reading is not cut.
 <!-- source: internal/component/bgp/reactor/session_write.go -- flushWrites, retireWrite -->
@@ -4475,7 +4477,9 @@ a process attached before it starts receives it and needs no second one.
    peer-up barrier, and the claimed roles on it are judged over every process the
    peer feeds. The delivery waits for every acknowledgement, and the graph still
    lacks the new edges, so no message of the session reaches a process before
-   its up.
+   its up. From before the up until step 3 has republished the graph, the peer
+   accepts no further UPDATE (`Peer.holdReceive`), so the last UPDATE the up names
+   is the last one the process is not fed.
 3. The bindings are written and the graph republished, and the session's
    phase is read under the same reactor lock. The session's close marks it
    closing (`Peer.announceClosed`) under that lock BEFORE its FSM down reads

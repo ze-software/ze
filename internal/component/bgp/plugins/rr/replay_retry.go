@@ -68,14 +68,15 @@ func (rr *routeReflector) rememberReplay(target peerTarget, initialReplay uint64
 	var tb textbuf.Buffer
 	tb.Str("bgp-rr: peer-up replay for peer ").Str(peerAddr).
 		Str(" failed (").Err(cause).
-		Str("); the peer may be missing reflected routes")
+		Str("); ").Str(replayFailureEffect(cause))
 	msg := tb.String()
-	reportErr := rr.raiseTransientError(replayDoctorCode, peerAddr, msg, replayDoctorFix)
+	fix := replayFailureFix(cause)
+	reportErr := rr.raiseTransientError(replayDoctorCode, peerAddr, msg, fix)
 	logger().Warn(msg,
 		"code", replayDoctorCode,
 		"peer", peerAddr,
 		"error", cause,
-		"fix", replayDoctorFix,
+		"fix", fix,
 		issuequeue.Outcome(reportErr))
 }
 

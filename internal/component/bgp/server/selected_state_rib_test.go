@@ -22,6 +22,8 @@ import (
 
 type recordingPeerUpTracker struct {
 	events []string
+	// onAck, when not nil, runs at the end of each AcknowledgeProcessPeerUp.
+	onAck func()
 }
 
 func (r *recordingPeerUpTracker) ExpectPeerUp(name string) {
@@ -46,6 +48,13 @@ func (r *recordingPeerUpTracker) EndPeerUpDelivery(name string) {
 
 func (r *recordingPeerUpTracker) AcknowledgeProcessPeerUp(name string) {
 	r.events = append(r.events, "ack-proc:"+name)
+	if r.onAck != nil {
+		r.onAck()
+	}
+}
+
+func (r *recordingPeerUpTracker) ForgetProcessPeerUp(name string) {
+	r.events = append(r.events, "forget-proc:"+name)
 }
 
 // TestStateProjectionCarriesLearnedReplayFact verifies that peer-level
@@ -186,4 +195,37 @@ func TestDeliverPeerStateTracksPerProcessUpDelivery(t *testing.T) {
 	tracker.events = nil
 	deliverPeerState(srv, peer, []*process.Process{proc}, nil, rpc.SessionStateDown, "closed", false, &fmtCache, &scratch)
 	assert.Empty(t, tracker.events, "DOWN delivery must not invoke UP process tracking")
+}
+
+// TestDeliverPeerStateForgetsAnEndedProcess verifies that an acknowledgement is
+// dropped again when the process's runtime cleanup begins right after it.
+//
+// VALIDATES: the order in deliverPeerState: acknowledge, read whether the cleanup
+// began, forget.
+// PREVENTS: a process that ends right after it handled a state up staying listed
+// as told, so that its replacement is never told of that session.
+func TestDeliverPeerStateForgetsAnEndedProcess(t *testing.T) {
+	const name = "test-peer-up-ended-proc"
+	snapshot := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(snapshot) })
+	proc := selectedStateBridgeProcess(t, name, make(chan selectedStateObservation, 4))
+
+	// The cleanup begins as soon as the acknowledgement is recorded, so a
+	// delivery that read the flag before it acknowledged forgets nothing.
+	tracker := &recordingPeerUpTracker{}
+	tracker.onAck = func() { proc.RunRuntimeCleanupOnce(func() {}) }
+	peer := &plugin.PeerInfo{
+		Name:               "peer1",
+		Address:            netip.MustParseAddr("192.0.2.20"),
+		LocalAddress:       netip.MustParseAddr("192.0.2.1"),
+		LocalAS:            65000,
+		PeerAS:             rpc.RemoteASOf(65001),
+		DestinationSession: 51,
+		PeerUpReceipt:      tracker,
+	}
+	var fmtCache formatCache
+	var scratch [512]byte
+	deliverPeerState(newTestServer(t), peer, []*process.Process{proc}, nil, rpc.SessionStateUp, "", false, &fmtCache, &scratch)
+
+	require.Equal(t, []string{"begin:" + name, "end:" + name, "ack-proc:" + name, "forget-proc:" + name}, tracker.events)
 }

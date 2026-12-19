@@ -718,6 +718,7 @@ func (rs *routeServer) claimReplayOwnership() {
 	switch {
 	case isDispatchUnknownCommand(err):
 		// adj-rib-in not loaded; nothing replays but this plugin anyway.
+		rs.noteReplayStore(true)
 		rs.clearReplayClaimFailure()
 	case err != nil || status != statusDone:
 		// Not fatal, but the duplicate-announce this claim prevents is now
@@ -728,8 +729,19 @@ func (rs *routeServer) claimReplayOwnership() {
 			"status", status, "error", err,
 			"fix", lifecycleDoctorFix)
 	default:
+		rs.noteReplayStore(false)
 		rs.clearReplayClaimFailure()
 	}
+}
+
+// noteReplayStore records whether bgp-adj-rib-in is absent, from the last
+// command it was sent: the ownership claim, a peer-up replay's question about
+// its sources (waitReplaySources), or the replay's first page. The last two
+// also find a store loaded after the claim.
+func (rs *routeServer) noteReplayStore(absent bool) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.replayStoreAbsent = absent
 }
 
 // handleStateUp processes peer session establishment.
@@ -738,8 +750,9 @@ func (rs *routeServer) claimReplayOwnership() {
 // to bgp-adj-rib-in, replacing the previous ROUTE-REFRESH approach which
 // caused a thundering herd (N peers × M families). The replay runs in a
 // per-peer lifecycle goroutine (not blocking the event loop).
-// A convergent delta replay loop then covers routes that adj-rib-in may not
-// have stored yet at full-replay time (race between event delivery and replay).
+// The replay first waits until adj-rib-in has taken in what every source had
+// sent by now (waitReplaySources): the two plugins take the UPDATE stream on
+// independent deliveries, so adj-rib-in can be behind this one.
 func (rs *routeServer) handleStateUp(key workerKey, initialReplay, destinationSession, generation uint64) {
 	peerAddr := key.address.String()
 	// ONE critical section makes the peer a live forward target, captures its
@@ -773,8 +786,11 @@ func (rs *routeServer) handleStateUp(key workerKey, initialReplay, destinationSe
 	peer.updateSendDenied = false
 	peer.StateSeen = true
 	// THE CUT. Every UPDATE at or below it is the replay's to deliver, every
-	// UPDATE above it the live rail's (PeerState.ForwardFrom).
+	// UPDATE above it the live rail's (PeerState.ForwardFrom). The sources the
+	// replay waits for are taken with it.
 	peer.ForwardFrom = rs.seenMsgID
+	peer.forwardFromTaken = rs.updatesTaken
+	peer.replaySources = rs.replaySourcesLocked(key)
 	peer.InitialReplay = initialReplay
 	peer.ReplayGen++
 	gen := peer.ReplayGen
@@ -833,6 +849,8 @@ func (rs *routeServer) handleUpWithoutReplay(key workerKey, event *Event) {
 	peer.updateSendDenied = event.UpdateSendDenied
 	peer.StateSeen = true
 	peer.ForwardFrom = rs.seenMsgID
+	peer.forwardFromTaken = rs.updatesTaken
+	peer.replaySources = nil
 	peer.InitialReplay = 0
 	peer.ReplayGen++
 	peer.replayDone = nil
@@ -874,6 +892,20 @@ func (rs *routeServer) replayForPeer(parent context.Context, key workerKey, gen,
 	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
 
+	// RFC 4271 Section 9.2: "All newly installed routes and all newly unfeasible
+	// routes for which there is no replacement route SHALL be advertised to its
+	// peers by means of an UPDATE message."
+	// The live rail sends this client no withdrawal at or below its cut, so the
+	// first page MUST NOT hold a route such a withdrawal removed.
+	current, waitErr := rs.waitReplaySources(ctx, key, gen)
+	if waitErr != nil {
+		rs.endReplaySourceWait(ctx, parent, key, gen, cut, initialReplay, waitErr)
+		return
+	}
+	if !current {
+		return
+	}
+
 	// Full replay from index 0.
 
 	// "<peer> <from-index> <max-msg-id>": resume from the start, stop at the cut.
@@ -885,6 +917,7 @@ func (rs *routeServer) replayForPeer(parent context.Context, key workerKey, gen,
 		return
 	}
 
+	rs.noteReplayStore(false)
 	progress := replayProgressOf(first, 0)
 
 	// A rapid reconnect made this goroutine stale: the newer one owns the
@@ -897,24 +930,27 @@ func (rs *routeServer) replayForPeer(parent context.Context, key workerKey, gen,
 		return
 	}
 
-	// Two convergence phases, because there are two different things to wait for
-	// and only one of them used to be waited on at all. Each plugin has its OWN
-	// delivery goroutine and event queue (plugin/process/delivery.go: one
-	// eventChan per Process), so adj-rib-in routinely trails this plugin by
-	// several UPDATEs, and replay commands arrive on a different path again
-	// (MuxConn).
+	// Two convergence phases, because there are two different things to wait for.
+	// Each plugin has its OWN delivery goroutine and event queue
+	// (plugin/process/delivery.go: one eventChan per Process), so adj-rib-in
+	// routinely trails this plugin by several UPDATEs, and replay commands arrive
+	// on a different path again (MuxConn).
 	//
-	// PHASE 1, catch up to the cut. The cut suppressed every UPDATE at or below
-	// it on the live rail (server_forward.go selectForwardTargets) on the promise
-	// that this replay carries them, and adj-rib-in can only carry them once it
-	// has consumed the stream that far. Nothing here can be inferred from "did
-	// that call return routes": an empty answer means either "level with the cut,
-	// genuinely nothing left" or "not there yet", and the old loop read both as
-	// done -- in fact it skipped the loop ENTIRELY when the full replay came back
-	// empty (last-index 0), which is exactly the state "adj-rib-in has ingested
-	// nothing yet". Then neither rail delivered those routes and they were lost.
-	// test/plugin/forward-overflow-two-tier.ci catches it as an UPDATE dropped
-	// with why="below-cut(N)" and the destination peer missing 10.0.0.0/24.
+	// PHASE 1, catch up to the cut. waitReplaySources covered every source the
+	// store answers for. The store keeps no progress for a source that ended,
+	// whose routes graceful restart can retain, and its position over the whole
+	// stream covers them. A forked store reports no position, and this phase then waits for
+	// nothing (coversCut).
+	//
+	// The cut suppressed every UPDATE at or below it on the live rail
+	// (server_forward.go selectForwardTargets) on the promise that this replay
+	// carries them, and adj-rib-in can only carry them once it has consumed the
+	// stream that far. Nothing here can be inferred from "did that call return
+	// routes": an empty answer means either "level with the cut, genuinely
+	// nothing left" or "not there yet". A replay that reads both as done loses
+	// routes on both rails: test/plugin/forward-overflow-two-tier.ci catches it as
+	// an UPDATE dropped with why="below-cut(N)" and the destination peer missing
+	// 10.0.0.0/24.
 	//
 	// PHASE 2, drain. Once adj-rib-in is level with the cut, an empty answer is
 	// unambiguous, so the original "stop when a call adds nothing" is sound and
@@ -1056,10 +1092,10 @@ type replayProgress struct {
 // for a replay bounded at cut to be ABLE to carry every route the live rail
 // suppressed on the promise that this replay would.
 //
-// No signal (ingested == nil) reads as covered. That is not a fail-open: it means
-// adj-rib-in stores no MessageIDs, so replayCut.excludes (adj_rib_in/replay_cut.go)
-// never excludes anything and its replay is already unbounded. There is nothing to
-// wait for, and waiting would tax every peer-up for it.
+// No signal (ingested == nil) reads as covered: a forked adj-rib-in reports no
+// position over the whole stream, and waiting for one would hold every peer-up
+// for the whole budget. What a forked store owes its live sources was settled by
+// waitReplaySources before the first page.
 func (p replayProgress) coversCut(cut uint64) bool {
 	return p.ingested == nil || *p.ingested >= cut
 }

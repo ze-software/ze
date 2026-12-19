@@ -219,6 +219,7 @@ type bindStep struct {
 	processes  []string // the processes named
 	reason     string
 	replay     uint64   // InitialReplay on the peer info
+	after      uint64   // AttachedAfter on the peer info
 	graphFed   []string // processes the graph fed this peer's received UPDATEs
 	wireFrames int      // BGP messages on the wire so far
 }
@@ -244,6 +245,7 @@ func (b *bindRecorder) record(event, reason string, peer *plugin.PeerInfo, proce
 		processes:  append([]string(nil), processes...),
 		reason:     reason,
 		replay:     peer.InitialReplay,
+		after:      peer.AttachedAfter,
 		graphFed:   recv(b.srv.DeliveryGraph(), bgpevents.EventUpdate, events.DirReceived, peer.AddrStr()),
 		wireFrames: len(bgpFrames(b.t, b.conn.written())),
 	})
@@ -253,6 +255,12 @@ func (b *bindRecorder) OnPeerBound(peer *plugin.PeerInfo, _ any, stateProcesses,
 	b.record("up", rpc.ReasonAttached, peer, stateProcesses)
 	if b.onBind != nil {
 		b.onBind()
+	}
+	// What the dispatcher does for each process that took the up.
+	if receipt, ok := peer.PeerUpReceipt.(*sessionPluginReadiness); ok {
+		for _, name := range stateProcesses {
+			receipt.AcknowledgeProcessPeerUp(name)
+		}
 	}
 }
 

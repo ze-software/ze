@@ -628,8 +628,8 @@ func (rs *routeServer) failReplay(key workerKey, generation uint64, cause error)
 	var tb textbuf.Buffer
 	tb.Str("bgp-rs: peer-up replay for peer ").Str(peerAddr).
 		Str(" failed (").Err(cause).
-		Str("); the peer may be missing routes learned before it came up")
-	_ = raiseTransientIssue(rs.issues, rpc.ReportError, lifecycleDoctorCode, peerAddr, tb.String(), lifecycleDoctorFix)
+		Str("); ").Str(replayFailureEffect(cause))
+	_ = raiseTransientIssue(rs.issues, rpc.ReportError, lifecycleDoctorCode, peerAddr, tb.String(), replayFailureFix(key.address, cause))
 }
 
 func (rs *routeServer) finishReplayOutput(ctx context.Context, key workerKey, generation, initial uint64) {

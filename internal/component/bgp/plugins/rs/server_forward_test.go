@@ -143,7 +143,7 @@ func TestRouteServerServesItsClientSet(t *testing.T) {
 			// Positive: c1 targets every other RS client (c2, c3), not c1 and not i1.
 			c1Targets := rs.selectForwardTargets(nil, c1, 10, families)
 			// Negative 1: fastPathOwedTarget rejects non-RS-client i1.
-			i1FastTarget := rs.fastPathOwedTarget(rsFixtureTarget(i1Spec.addr, i1Spec.owner, i1Spec.session), c1, 10, families)
+			i1FastTarget, i1FastErr := rs.fastPathOwedTarget(rsFixtureTarget(i1Spec.addr, i1Spec.owner, i1Spec.session), c1, 10, families)
 			// Negative 2: i1 as source selects no RS clients.
 			i1Targets := rs.selectForwardTargets(nil, i1, 10, families)
 			rs.mu.RUnlock()
@@ -158,6 +158,7 @@ func TestRouteServerServesItsClientSet(t *testing.T) {
 			require.Empty(t, forwardedTo, "non-RS-client UP must not replay routes")
 			mu.Unlock()
 			require.Equal(t, []string{c2Spec.addr, c3Spec.addr}, rsFixtureAddresses(c1Targets))
+			require.NoError(t, i1FastErr)
 			require.False(t, i1FastTarget, "non-RS-client must not be a fast-path handback target")
 			require.Empty(t, i1Targets, "non-RS-client source must not select any RS client targets")
 

@@ -2065,8 +2065,10 @@ bus {
   feeds it a peer's `bgp:update` and keeps `bgp:update` or `bgp:state` of that
   peer from the store is refused, on either side: the peer's `send`, or the
   store's `receive`. With no `bgp:update` a new client is not sent the routes of
-  that peer. A route reflector holds a new client until the store has what each
-  source sent, so there the client waits two minutes and gets no route at all.
+  that peer. A route server and a route reflector hold a new client until the
+  store has what each source sent
+  ([the wait](../bgp/structural-forwarding.md#receive-validation-and-cache-changes)),
+  so the client waits two minutes and gets no route at all.
   With no `bgp:state` the store keeps the routes of a session that ended. The fix
   is the editor lines to enter in order, such as
   `set bgp peer edge1 bus send to /bus/endpoint/bgp-adj-rib-in`. A list that

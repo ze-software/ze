@@ -256,6 +256,10 @@ type routeServer struct {
 	// lifecycleReportMu guards the single transient-report window, not route state.
 	lifecycleReportMu sync.Mutex
 	lifecycleReportAt time.Time
+	// handbackReportAt bounds and handbackRefused counts what
+	// warnHandbackRefused logs. lifecycleReportMu guards both.
+	handbackReportAt time.Time
+	handbackRefused  uint64
 	// doctorMu guards runtime doctor health fields independently of peer locks.
 	doctorMu             sync.Mutex
 	nlriSplitFailures    map[workerKey]*nlriSplitFailure
@@ -308,6 +312,12 @@ type routeServer struct {
 	// that arrives late is still the replay's, and never both rails'.
 	seenMsgID uint64
 
+	// updatesTaken counts the UPDATEs this plugin took delivery of, in the order
+	// it took them. Protected by mu. Unlike seenMsgID it tells an UPDATE taken
+	// before a client came up from one numbered at or below the client's cut and
+	// taken after it (workItem.taken, PeerState.forwardFromTaken).
+	updatesTaken uint64
+
 	// batches holds per-worker batch state for accumulating forward RPCs.
 	// Each worker goroutine has its own batch (keyed by workerKey).
 	// No concurrent access per key — each worker is single-goroutine.
@@ -357,6 +367,11 @@ type routeServer struct {
 	// warning. Instance-scoped (not package-level) so tests can create fresh
 	// RouteServers that each get a clean Once.
 	adjRibInMissingOnce sync.Once
+
+	// replayStoreAbsent records that bgp-adj-rib-in last answered as an unknown
+	// command, so a peer-up replay carries FlowSpec rules only (replayCarries).
+	// False until a command was answered. Guarded by mu (noteReplayStore).
+	replayStoreAbsent bool
 }
 
 // commandDecls names the commands this plugin serves and states what each
@@ -872,12 +887,21 @@ func (rs *routeServer) dispatchText(text string) {
 	}
 	text, receipt, enveloped, err := bgptypes.UnwrapUpdateText(text)
 	if err != nil {
+		// A refused receipt still has its payload, whose header names the cache
+		// entry this plugin holds. Without a payload the ID stays 0.
+		var refusedID uint64
+		if enveloped {
+			_, id, _, _, headerErr := quickParseTextEvent(text)
+			refusedID = id
+			err = errors.Join(err, headerErr)
+		}
 		reportErr := rs.reportInternalDefect(rsPluginName, textbuf.New().Str("bgp-rs: received UPDATE envelope rejected: ").Err(err).String())
 		logger().Warn("received UPDATE envelope rejected",
 			"code", diagnostic.CodeDoctorInternalDefect,
-			"error", err,
+			"error", err, "message-id", refusedID,
 			"fix", lifecycleDoctorFix,
 			issuequeue.Outcome(reportErr))
+		rs.releaseCache(refusedID)
 		return
 	}
 
@@ -928,6 +952,8 @@ func (rs *routeServer) dispatchText(text string) {
 		if msgID > rs.seenMsgID {
 			rs.seenMsgID = msgID
 		}
+		rs.updatesTaken++
+		taken := rs.updatesTaken
 		rs.mu.Unlock()
 
 		key, keyErr := newWorkerKey(peerAddr, peerOwner, connectionID)
@@ -936,14 +962,11 @@ func (rs *routeServer) dispatchText(text string) {
 			rs.releaseCache(msgID)
 			return
 		}
-		rs.mu.RLock()
-		nonClient := rs.peers[key].nonRSClient()
-		rs.mu.RUnlock()
-		if nonClient {
+		if rs.noteSourceUpdate(key, msgID) {
 			rs.releaseCache(msgID)
 			return
 		}
-		item := workItem{msgID: msgID, sourcePeer: peerAddr, textPayload: payload, sourcePolicyEpoch: sourcePolicyEpoch, sourceReceipt: sourceReceipt, sourceOwner: peerOwner}
+		item := workItem{msgID: msgID, taken: taken, sourcePeer: peerAddr, textPayload: payload, sourcePolicyEpoch: sourcePolicyEpoch, sourceReceipt: sourceReceipt, sourceOwner: peerOwner}
 		if enveloped {
 			item.reactorForwarded = receipt.ReactorForwarded
 			item.fastPathSkipped = receipt.FastPathSkipped
@@ -1017,6 +1040,8 @@ func (rs *routeServer) dispatchStructured(peerAddr string, msg *bgptypes.RawMess
 	if msgID > rs.seenMsgID {
 		rs.seenMsgID = msgID
 	}
+	rs.updatesTaken++
+	taken := rs.updatesTaken
 	rs.mu.Unlock()
 
 	key, keyErr := newWorkerKey(peerAddr, msg.SourceOwner, msg.SourceConnectionID)
@@ -1025,14 +1050,11 @@ func (rs *routeServer) dispatchStructured(peerAddr string, msg *bgptypes.RawMess
 		rs.releaseCache(msgID)
 		return
 	}
-	rs.mu.RLock()
-	nonClient := rs.peers[key].nonRSClient()
-	rs.mu.RUnlock()
-	if nonClient {
+	if rs.noteSourceUpdate(key, msgID) {
 		rs.releaseCache(msgID)
 		return
 	}
-	item := workItem{msgID: msgID, sourcePeer: peerAddr, msg: msg, sourcePolicyEpoch: msg.SourcePolicyEpoch, sourceReceipt: msg.SourceReceipt, sourceOwner: msg.SourceOwner,
+	item := workItem{msgID: msgID, taken: taken, sourcePeer: peerAddr, msg: msg, sourcePolicyEpoch: msg.SourcePolicyEpoch, sourceReceipt: msg.SourceReceipt, sourceOwner: msg.SourceOwner,
 		reactorForwarded: msg.ReactorForwarded, fastPathSkipped: slices.Clone(msg.FastPathSkipped)}
 	if err := rs.dispatchSourceUpdate(key, item, msg.SourceReceipt); err != nil {
 		rs.warnLifecycle("source lease admission refused", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "error", err)

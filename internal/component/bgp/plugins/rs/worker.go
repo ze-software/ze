@@ -51,7 +51,10 @@ func newWorkerKey(address string, owner, connectionID uint64) (workerKey, error)
 // For DirectBridge delivery: msg is set (raw wire data).
 // For fork-mode delivery: textPayload is set (deferred text parsing by worker).
 type workItem struct {
-	msgID             uint64
+	msgID uint64
+	// taken is the UPDATE's place in the order this plugin took delivery of
+	// UPDATEs (routeServer.updatesTaken).
+	taken             uint64
 	sourcePolicyEpoch uint64
 	sourceReceipt     uint64
 	sourceOwner       uint64

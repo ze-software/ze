@@ -4,9 +4,11 @@ package rr
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
@@ -50,7 +52,7 @@ func (rr *routeReflector) replayDoctorCheck(name string) ([]rpc.DoctorCheckDiagn
 		}
 		for _, cause := range causes {
 			if cause != nil {
-				rows = append(rows, rpc.DoctorCheckDiagnostic{Code: replayDoctorCode, Severity: statusError, Message: scope + cause.Error(), Fix: replayDoctorFix})
+				rows = append(rows, rpc.DoctorCheckDiagnostic{Code: replayDoctorCode, Severity: statusError, Message: scope + cause.Error(), Fix: replayFailureFix(cause)})
 			}
 		}
 	}
@@ -109,4 +111,22 @@ func (rr *routeReflector) reportOptionalReplay(parent context.Context, target pe
 	if failed != nil {
 		logger().Warn("Reflector replay warning was not acknowledged by the daemon", "peer", subject, "error", failed, "code", replayDoctorCode, "fix", replayDoctorFix)
 	}
+}
+
+// replayFailureFix is the command that can end the cause of a failed replay. A
+// replay that gave up on its sources needs a new session of one of them: it
+// starts the count of both plugins again.
+func replayFailureFix(cause error) string {
+	if behind, ok := errors.AsType[*ribevents.ReplaySourcesBehindError](cause); ok {
+		return resetPeerFix(behind.First().String())
+	}
+	return replayDoctorFix
+}
+
+// replayFailureEffect says what a failed replay left the peer without.
+func replayFailureEffect(cause error) string {
+	if _, ok := errors.AsType[*ribevents.ReplaySourcesBehindError](cause); ok {
+		return "the peer was sent no reflected route that was stored before it came up"
+	}
+	return "the peer may be missing reflected routes"
 }

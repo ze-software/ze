@@ -486,8 +486,9 @@ func TestDoctorRouteServerTransientEvents(t *testing.T) {
 	rs.releaseParkedValidations(key)
 
 	// AC-22: discarded announcement raises warning; discarded withdrawal raises error.
-	rs.batchForwardUpdateWithWithdraw(key, "192.0.2.41", 10, map[family.Family]bool{family.IPv4Unicast: true}, false)
-	rs.batchForwardUpdateWithWithdraw(key, "192.0.2.41", 11, map[family.Family]bool{family.IPv4Unicast: true}, true)
+	ipv4 := map[family.Family]bool{family.IPv4Unicast: true}
+	rs.forwardUpdate(key, "192.0.2.41", updateFacts{msgID: 10, families: ipv4})
+	rs.forwardUpdate(key, "192.0.2.41", updateFacts{msgID: 11, families: ipv4, withdraws: true})
 
 	// AC-24: processForward with unknown encoding context raises doctor-bgp-withdrawal-untracked.
 	unknownCtx := bgpctx.ContextID(65000)

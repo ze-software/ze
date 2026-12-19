@@ -21,6 +21,10 @@ var errReceivePublicationFailed = errors.New("received UPDATE delivery failed be
 // The immutable worker lifetime prevents a replacement from satisfying its
 // predecessor's unfinished publication receipt.
 type receivePublication struct {
+	// admission is taken for each accepted UPDATE, where nothing contends for
+	// it, and for the whole of a receiveHold, which stops the read loop at the
+	// next UPDATE.
+	admission sync.Mutex
 	accepted  atomic.Uint64
 	completed atomic.Uint64
 	failed    atomic.Bool
@@ -41,17 +45,69 @@ type receivePublicationCut struct {
 
 // acceptedReceive MUST precede the fast forward and delivery enqueue. Production
 // installs the worker's frontier before Session.Run; the CAS initializes only a
-// peer using synchronous delivery, once rather than once per UPDATE.
+// peer using synchronous delivery, once rather than once per UPDATE. It blocks
+// while a receiveHold stands, so the caller MUST hold no reactor, peer or session
+// lock.
 func (p *Peer) acceptedReceive(messageID uint64) *receivePublication {
+	publication := p.receiveFrontier()
+	publication.admission.Lock()
+	publication.accepted.Store(messageID)
+	publication.admission.Unlock()
+	return publication
+}
+
+func (p *Peer) receiveFrontier() *receivePublication {
 	publication := p.receivePublication.Load()
-	if publication == nil {
-		publication = new(receivePublication)
-		if !p.receivePublication.CompareAndSwap(nil, publication) {
-			publication = p.receivePublication.Load()
+	if publication != nil {
+		return publication
+	}
+	publication = new(receivePublication)
+	if p.receivePublication.CompareAndSwap(nil, publication) {
+		return publication
+	}
+	return p.receivePublication.Load()
+}
+
+// receiveHold keeps a source from accepting its next received UPDATE. While it
+// stands every accepted UPDATE is published, so publishedReceive is exact, and a
+// process told that number and fed before the release misses nothing in between.
+//
+// The hold stands while a plugin acknowledges an event. It therefore stops the
+// read loop and never the delivery worker: that plugin, or a recovery round it
+// waits for, can wait for this source's receive cut, and such a wait ends only
+// because nothing accepted is left to publish.
+type receiveHold struct{ publication *receivePublication }
+
+// holdReceive returns once the source accepts nothing and everything it had
+// accepted is published. The caller MUST release the hold, and MUST hold no
+// reactor, peer or session lock: the delivery worker takes the first two.
+//
+// When the session ends meanwhile, the last UPDATEs may stay unpublished. The
+// hold is returned all the same: the down follows, and the next session has a
+// frontier of its own.
+func (p *Peer) holdReceive() *receiveHold {
+	publication := p.receiveFrontier()
+	publication.admission.Lock()
+	cut := receivePublicationCut{publication: publication, messageID: publication.accepted.Load()}
+	if publication.completed.Load() < cut.messageID {
+		if cut.wait(p.ctx) != nil {
+			peerLogger().Debug("session ended before its accepted UPDATEs were published", "peer", p.addrString)
 		}
 	}
-	publication.accepted.Store(messageID)
-	return publication
+	return &receiveHold{publication: publication}
+}
+
+// release lets the source accept UPDATEs again. A nil or released hold has
+// nothing to release. NOT safe for concurrent use.
+func (hold *receiveHold) release() {
+	if hold == nil {
+		return
+	}
+	if hold.publication == nil {
+		return
+	}
+	hold.publication.admission.Unlock()
+	hold.publication = nil
 }
 
 func (p *Peer) receiveCut() receivePublicationCut {
@@ -60,6 +116,17 @@ func (p *Peer) receiveCut() receivePublicationCut {
 		return receivePublicationCut{}
 	}
 	return receivePublicationCut{publication: publication, messageID: publication.accepted.Load()}
+}
+
+// publishedReceive returns the last received UPDATE the peer's delivery worker
+// has handed to the plugin queues on the current session, and zero before the
+// first one. An accepted UPDATE can still follow unless a receiveHold stands.
+func (p *Peer) publishedReceive() uint64 {
+	publication := p.receivePublication.Load()
+	if publication == nil {
+		return 0
+	}
+	return publication.completed.Load()
 }
 
 // receiveCutState is what became of a source since a cold recovery captured
@@ -115,7 +182,7 @@ func (publication *receivePublication) fail() bool {
 }
 
 // wake allocates nothing. With no waiter, completion is two atomic stores
-// or loads; the peer's hot receive loop does not acquire a publication mutex.
+// or loads, and the delivery worker acquires no mutex.
 func (publication *receivePublication) wake() {
 	if !publication.waiting.Load() {
 		return

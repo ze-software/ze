@@ -56,23 +56,24 @@ func (r *AdjRIBInManager) replaySourceProgressCommand(cursor uint64, payload str
 			fixRestartDaemon,
 		)
 	}
-	covered := true
-	for _, source := range sources {
+	var behind []int
+	for position, source := range sources {
 		current, live := r.sourceLive[source.PeerOwner]
-		if !live {
-			covered = false
-			continue
+		if live {
+			if current.address != source.Address {
+				return statusError, "", errors.New("adj-rib-in replay source progress names a different original address")
+			}
+			if current.connectionID == source.ConnectionID {
+				if current.processedMsgID < source.MessageID {
+					behind = append(behind, position)
+				}
+				continue
+			}
 		}
-		if current.address != source.Address {
-			return statusError, "", errors.New("adj-rib-in replay source progress names a different original address")
-		}
-		if current.connectionID != source.ConnectionID {
-			covered = false
-			continue
-		}
-		if current.processedMsgID < source.MessageID {
-			covered = false
+		if !r.earlyCoversLocked(source) {
+			behind = append(behind, position)
 		}
 	}
-	return statusDone, ribevents.ReplaySourceProgress{Covered: &covered}, nil
+	covered := len(behind) == 0
+	return statusDone, ribevents.ReplaySourceProgress{Covered: &covered, Behind: behind}, nil
 }

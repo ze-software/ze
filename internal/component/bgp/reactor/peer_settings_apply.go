@@ -566,6 +566,7 @@ func (p *Peer) applyHotSwappableSettingsTracked(next *PeerSettings, copy setting
 		}
 	}
 
+	var hold *receiveHold
 	if established && len(gained) > 0 {
 		// A process whose feed changed is told down before it is told up, and
 		// its edge is absent from the graph between the two, or a live message
@@ -580,7 +581,10 @@ func (p *Peer) applyHotSwappableSettingsTracked(next *PeerSettings, copy setting
 			p.unbindProcesses(r, rebound)
 		}
 		// Step 2: every attached process acknowledges its up while the graph
-		// still lacks its edge.
+		// still lacks its edge. The peer accepts no UPDATE from before that up
+		// names the last one until step 3 published the edge.
+		hold = p.holdReceive()
+		defer hold.release()
 		p.bindProcesses(r, session, busAfter, gained, effDiff)
 	}
 
@@ -637,6 +641,7 @@ func (p *Peer) applyHotSwappableSettingsTracked(next *PeerSettings, copy setting
 		}
 		r.mu.Unlock()
 	}
+	hold.release()
 	afterGraph := r.DeliveryGraph()
 	if err := p.revokeRemovedSourceGrants(r, &settingsBefore, &settingsAfter, beforeGraph, afterGraph); err != nil {
 		return err

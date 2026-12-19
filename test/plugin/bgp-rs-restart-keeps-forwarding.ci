@@ -1,0 +1,160 @@
+# Test: a restarted bgp-rs passes a source's routes on to every session that stayed up.
+# QUESTION: after `request plugin restart bgp-rs`, with no session going down, does
+# a route that a source sends in answer to Ze's ROUTE-REFRESH reach both clients?
+# A unit test cannot decide this: the restart, the state-up events the engine owes
+# the new process, the ROUTE-REFRESH on the wire and the forward to the clients
+# meet only in a running daemon.
+#
+# VALIDATES: the engine tells a restarted endpoint about every session that is up
+#   and then asks the peers for their routes (Reactor.attachReplacedProcess).
+# PREVENTS: a restarted route server that knows no session and forwards nothing,
+#   or that gets a source's answer before it was told of a client.
+#
+# NON-VACUITY: 203.0.113.0/24 is the subject. The source sends it only after it
+# received a ROUTE-REFRESH, and Ze sends one only because bgp-rs was restarted. So
+# it can reach a client only through the new bgp-rs, on sessions that came up
+# before it. With an engine that asks a source before it told bgp-rs of a client,
+# this test fails in some runs only: the peers are told in no fixed order.
+# TestReplacedProcessIsToldOfEverySessionFirst is the proof of that order.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# The source. It announces 198.51.100.0/24 once a client is Established, waits for
+# the ROUTE-REFRESH for ipv4/unicast, and answers with 203.0.113.0/24.
+stdin=peer-source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.2
+option=linger:value=true
+option=await-file:path=client-a.up
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C000020118C63364
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C000020118CB0071
+EOF_SOURCE
+
+stdin=peer-client-a:terminator=EOF_CLIENT_A
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.3
+option=linger:value=true
+option=established-file:path=client-a.up
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:announced=18C63364
+expect=bgp:conn=1:seq=2:announced=18CB0071
+EOF_CLIENT_A
+
+stdin=peer-client-b:terminator=EOF_CLIENT_B
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=asn:value=65003
+option=open:value=router-id:id=127.0.0.4
+option=linger:value=true
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:announced=18C63364
+expect=bgp:conn=1:seq=2:announced=18CB0071
+EOF_CLIENT_B
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+bus {
+	endpoint bgp-rs {
+		internal bgp-rs;
+	}
+	endpoint bgp-adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer source {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer client-a {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer client-b {
+		connection {
+			remote { ip 127.0.0.4; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			rs-client true;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=peer-source:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer-source
+cmd=background:seq=3:name=peer-client-a:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=peer-client-a
+cmd=background:seq=4:name=peer-client-b:exec=le test peer --bind 127.0.0.4 --port $PORT:stdin=peer-client-b
+cmd=background:seq=5:name=daemon:exec=ze start running.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Both clients hold the first route, so both sessions were up before the restart.
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer client-a | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer client-b | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
+
+cmd=foreground:seq=8:exec=ze cli -c "request plugin restart bgp-rs":exit=0
+expect=stdout:contains=started again
+
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer client-a | json" '"updates-sent": 3':exit=0
+cmd=foreground:seq=10:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer client-b | json" '"updates-sent": 3':exit=0
+
+cmd=stop:seq=11:name=daemon:signal=term
+cmd=stop:seq=12:name=peer-source
+cmd=stop:seq=13:name=peer-client-a
+cmd=stop:seq=14:name=peer-client-b

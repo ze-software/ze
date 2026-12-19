@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/bgp/retention"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
@@ -121,6 +122,24 @@ type PeerState struct {
 	// then this plugin's live forward to make (batchForwardUpdateSkipped).
 	// Zero, for an attached up, owes nothing.
 	InitialReplay uint64
+
+	// seenMsgID is the highest MessageID this plugin took delivery of from this
+	// source, noted on the event goroutine before the UPDATE reaches a worker
+	// (noteSourceUpdate). Guarded by rs.mu. processedMsgID above trails it until
+	// the worker has applied the UPDATE.
+	seenMsgID uint64
+
+	// replaySources names each source and the last UPDATE it had sent when this
+	// peer came up as a client. The peer's replay waits for them before its
+	// first page (waitReplaySources). Written with ForwardFrom, under rs.mu, and
+	// kept for a retry of the same session's replay.
+	replaySources []ribevents.ReplaySource
+
+	// forwardFromTaken is the count of UPDATEs this plugin had taken delivery
+	// of when this peer came up as a client, captured with ForwardFrom. An
+	// UPDATE numbered at or below ForwardFrom and taken later (workItem.taken)
+	// is not one the replay waited for (replayCarries).
+	forwardFromTaken uint64
 }
 
 // updateTarget reports whether this established actor can be an UPDATE target.
@@ -143,6 +162,17 @@ func (p *PeerState) nonRSClient() bool {
 		return true
 	}
 	return p.Up
+}
+
+// ended reports whether this source's session went down. The receive store
+// keeps the progress of every other source, one whose state-up event has not
+// arrived included, and forgets a source that ended. The caller holds the route
+// server's peer lock.
+func (p *PeerState) ended() bool {
+	if !p.StateSeen {
+		return false
+	}
+	return !p.Up
 }
 
 // SupportsFamily returns true if peer supports the given AFI/SAFI.

@@ -374,9 +374,10 @@ func (s *watchdogServer) handleMEDOverride(pool *routePool, peer string, isUp bo
 
 // handlePeerUp routes a peer-up event. An up carrying reason
 // rpc.ReasonAttached is a reload attaching this plugin to a session already
-// established: the peer's initial routing update was sent without this plugin,
-// so it is not this plugin's to resend, and such an up carries no initial-replay
-// receipt to report ready against. Every other up resends the announced routes.
+// established, or this plugin started again during one: the peer's initial
+// routing update was sent without this plugin, so it is not this plugin's to
+// resend, and such an up carries no initial-replay receipt to report ready
+// against. Every other up resends the announced routes.
 func (s *watchdogServer) handlePeerUp(peerAddr, reason string, initialReplay uint64) {
 	if reason == rpc.ReasonAttached {
 		s.markPeerUp(peerAddr)

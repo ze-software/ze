@@ -517,7 +517,8 @@ func attrFlagsClose(buf []byte, flags attribute.AttributeFlags, includeFlags boo
 // terminated by '\n'. reason is written whenever it is non-empty, whatever the
 // state: a "down" carries its close reason, and an "up" carries
 // rpc.ReasonAttached when a reload attached the process to a session already
-// up. Any other "up" passes an empty reason, so the member is omitted.
+// up, or the process was started again during one. Any other "up" passes an
+// empty reason, so the member is omitted.
 func appendStateChangeJSON(buf []byte, peer *plugin.PeerInfo, state rpc.SessionState, reason string, unheldRoles []string) []byte {
 	buf = append(buf, `{"type":"bgp","bgp":{"message":{"type":"state"},`...)
 	buf = appendPeerJSON(buf, peer)
@@ -532,6 +533,11 @@ func appendStateChangeJSON(buf []byte, peer *plugin.PeerInfo, state rpc.SessionS
 	if peer.InitialReplay != 0 {
 		buf = append(buf, `,"initial-replay":"`...)
 		buf = strconv.AppendUint(buf, peer.InitialReplay, 10)
+		buf = append(buf, '"')
+	}
+	if peer.AttachedAfter != 0 {
+		buf = append(buf, `,"attached-after":"`...)
+		buf = strconv.AppendUint(buf, peer.AttachedAfter, 10)
 		buf = append(buf, '"')
 	}
 	if peer.DestinationSession != 0 {

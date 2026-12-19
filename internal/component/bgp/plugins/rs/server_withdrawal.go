@@ -89,7 +89,8 @@ func (rs *routeServer) processForward(key workerKey, item workItem) {
 	if item.reactorForwarded {
 		rs.batchForwardUpdateSkipped(key, item.msgID, families, item.fastPathSkipped)
 	} else {
-		rs.batchForwardUpdateWithWithdraw(key, item.sourcePeer, item.msgID, families, hasWithdraw)
+		rs.forwardUpdate(key, item.sourcePeer, updateFacts{msgID: item.msgID, taken: item.taken,
+			families: families, withdraws: hasWithdraw, endOfRIB: wireIsEndOfRIB(item.msg)})
 	}
 
 	// Update withdrawal map AFTER forwarding using pre-extracted data.
@@ -135,6 +136,20 @@ func (rs *routeServer) processForward(key workerKey, item workItem) {
 	rs.withdrawalMu.Unlock()
 
 	returnNLRIRecords(wireRecords)
+}
+
+// wireIsEndOfRIB reports whether msg is an End-of-RIB marker. The text encoding
+// needs no such question, so msg is nil for it: a marker is written there with
+// no family, and processForward returns before it forwards anything.
+func wireIsEndOfRIB(msg *bgptypes.RawMessage) bool {
+	if msg == nil {
+		return false
+	}
+	if msg.WireUpdate == nil {
+		return false
+	}
+	_, marker := msg.WireUpdate.IsEOR()
+	return marker
 }
 
 // wireHasWithdrawal reports whether msg carries classic Withdrawn Routes or

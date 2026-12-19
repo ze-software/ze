@@ -6,14 +6,18 @@ package adj_rib_in
 import (
 	"net/netip"
 
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// peerBusFacts holds the peer-level bus rib-direction facts carried on an UP
-// state event.
+// peerBusFacts holds the peer-level bus facts carried on an UP state event.
 type peerBusFacts struct {
 	ribFromDisable bool
 	ribToDisable   bool
+	// attachedAfter is the last UPDATE the session had carried when a reload
+	// attached this plugin to it. None at or below it will be delivered, so the
+	// count of the session starts there. Zero on every other up.
+	attachedAfter uint64
 }
 
 // sourceLive is the captured current physical connection for one original
@@ -25,6 +29,14 @@ type sourceLive struct {
 	processedMsgID uint64 // Whole original UPDATE effects committed, never a global ingest maximum.
 	ribFromDisable bool
 	ribToDisable   bool
+}
+
+// earlyProgress is the last UPDATE processed on a physical connection whose
+// state-up event has not been applied. AdjRIBInManager.mu protects it.
+type earlyProgress struct {
+	address      netip.Addr
+	connectionID uint64
+	msgID        uint64
 }
 
 // recordSourceStateWithFactsLocked applies captured physical state and records
@@ -77,6 +89,7 @@ func (r *AdjRIBInManager) recordSourceStateWithFactsLocked(address netip.Addr, u
 				}
 				current.ribFromDisable = facts.ribFromDisable
 				current.ribToDisable = facts.ribToDisable
+				current.processedMsgID = max(current.processedMsgID, facts.attachedAfter)
 				r.sourceLive[owner] = current
 				if facts.ribToDisable {
 					r.purgeSourceRoutesLocked(receivedPeer{address: address, owner: owner})
@@ -93,6 +106,7 @@ func (r *AdjRIBInManager) recordSourceStateWithFactsLocked(address netip.Addr, u
 		r.sourceLive[owner] = sourceLive{
 			address:        address,
 			connectionID:   connectionID,
+			processedMsgID: max(facts.attachedAfter, r.takeEarlyProgressLocked(address, owner, connectionID)),
 			ribFromDisable: facts.ribFromDisable,
 			ribToDisable:   facts.ribToDisable,
 		}
@@ -214,17 +228,33 @@ func (r *AdjRIBInManager) removeObservedRoutesLocked(address netip.Addr) {
 // actual received callbacks run synchronously in ordered SDK delivery and hold
 // mutationMu until this returns. It never creates an owner or advances another
 // physical connection. Empty and withdrawal-only UPDATEs count as processed.
+//
+// An UPDATE can reach this plugin before the state-up event of its connection:
+// the reactor delivers a held up beside the read loop (update-delay). Its
+// number is kept in earlyProgress until that up, because no later event repeats
+// it.
 func (r *AdjRIBInManager) noteSourceProcessed(address netip.Addr, owner, connection, msgID uint64) {
+	if owner == 0 {
+		return
+	}
+	if connection == 0 {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	current, present := r.sourceLive[owner]
 	if !present {
+		r.noteEarlyProgressLocked(address, owner, connection, msgID)
 		return
 	}
-	if current.address != address {
+	if current.connectionID < connection {
+		r.noteEarlyProgressLocked(address, owner, connection, msgID)
 		return
 	}
 	if current.connectionID != connection {
+		return
+	}
+	if current.address != address {
 		return
 	}
 	if msgID <= current.processedMsgID {
@@ -232,6 +262,56 @@ func (r *AdjRIBInManager) noteSourceProcessed(address netip.Addr, owner, connect
 	}
 	current.processedMsgID = msgID
 	r.sourceLive[owner] = current
+}
+
+// noteEarlyProgressLocked keeps the newest connection of owner alone, and the
+// highest UPDATE of it. Caller MUST hold mu.
+func (r *AdjRIBInManager) noteEarlyProgressLocked(address netip.Addr, owner, connection, msgID uint64) {
+	early := r.earlyProgress[owner]
+	if early.connectionID > connection {
+		return
+	}
+	if early.connectionID == connection {
+		if early.address == address {
+			msgID = max(msgID, early.msgID)
+		}
+	}
+	if r.earlyProgress == nil {
+		r.earlyProgress = make(map[uint64]earlyProgress)
+	}
+	r.earlyProgress[owner] = earlyProgress{address: address, connectionID: connection, msgID: msgID}
+}
+
+// takeEarlyProgressLocked removes and returns what was processed on this
+// connection before its up, and drops the entry of an older one. Zero means
+// that nothing was: the count of a new connection starts there. Caller MUST
+// hold mu.
+func (r *AdjRIBInManager) takeEarlyProgressLocked(address netip.Addr, owner, connection uint64) uint64 {
+	early := r.earlyProgress[owner]
+	if early.connectionID > connection {
+		return 0
+	}
+	delete(r.earlyProgress, owner)
+	if early.connectionID != connection {
+		return 0
+	}
+	if early.address != address {
+		return 0
+	}
+	return early.msgID
+}
+
+// earlyCoversLocked reports whether source's UPDATE was processed ahead of the
+// state-up event of its connection. Caller MUST hold mu.
+func (r *AdjRIBInManager) earlyCoversLocked(source ribevents.ReplaySource) bool {
+	early := r.earlyProgress[source.PeerOwner]
+	if early.connectionID != source.ConnectionID {
+		return false
+	}
+	if early.address != source.Address {
+		return false
+	}
+	return early.msgID >= source.MessageID
 }
 
 // endSourceOwner handles only ReasonPeerRemoved's original nonzero owner.
@@ -279,6 +359,7 @@ func (r *AdjRIBInManager) endSourceOwner(owner uint64) {
 	}
 	r.dropSourcePolicyLocked(owner)
 	r.pruneNLRIKeyWarnedOwnerLocked(owner)
+	delete(r.earlyProgress, owner)
 	r.clearOwnerDoctorStateLocked(owner)
 	current, live := r.sourceLive[owner]
 	if !live {

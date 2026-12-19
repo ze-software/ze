@@ -52,7 +52,9 @@ func TestRSUpdateSendDenialKeepsSource(t *testing.T) {
 			families := map[family.Family]bool{family.IPv4Unicast: true}
 			require.Equal(t, []rpc.ForwardTarget{permitted}, rs.selectForwardTargets(nil, origin, 5, families))
 			require.Equal(t, []rpc.ForwardTarget{permitted}, rs.selectForwardTargets(nil, third, 5, families))
-			require.True(t, rs.fastPathOwedTarget(denied, third, 5, families), "explicit engine handback keeps its definitive result path")
+			owed, err := rs.fastPathOwedTarget(denied, third, 5, families)
+			require.NoError(t, err)
+			require.True(t, owed, "explicit engine handback keeps its definitive result path")
 
 			rs.peers[third] = &PeerState{}
 			key := withdrawalKey{owner: 703, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("192.0.2.0/24")}

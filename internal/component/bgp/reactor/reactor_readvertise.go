@@ -289,7 +289,7 @@ func (p *Peer) sendOwedRouteRefresh(session *Session, unjudged bool) {
 	}
 	neg, err := p.sessionNegotiated(session)
 	if err == nil {
-		err = p.requestRouteRefresh(session, neg, families)
+		err = p.requestRouteRefresh(neg, families, session.sendRouteRefresh)
 	}
 	if err == nil {
 		return

@@ -1,12 +1,16 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- optional RS read failures.
+// Related: replay_sources.go -- the wait that endReplaySourceWait ends.
 package rs
 
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -87,13 +91,69 @@ func (rs *routeServer) relayReplayRead(ctx context.Context, destination string, 
 	return &replayOutputError{cause: err}
 }
 
+// isReplayStoreAbsent reports whether err says that no running plugin serves the
+// receive store's commands. ErrReplayStoreAbsent is that answer to a question
+// about source progress, and its text does not carry the engine's marker.
+func isReplayStoreAbsent(err error) bool {
+	if errors.Is(err, ribevents.ErrReplayStoreAbsent) {
+		return true
+	}
+	return isDispatchUnknownCommand(err)
+}
+
+// endReplaySourceWait ends a peer-up replay whose wait for its sources returned
+// cause, before any page was read. An absent store or a refused question is an
+// optional read that failed: the client still gets its FlowSpec rules, its
+// End-of-RIB and its readiness (finishOptionalReplayRead). A store that stayed
+// behind until the wait expired would leave the client without routes or with
+// withdrawn ones, so that replay is reported as failed, with the sources still
+// owed and, as the fix, the reset of the first one and then of the client
+// (replayFailureFix). A wait that was canceled belongs to a plugin that is
+// stopping.
+func (rs *routeServer) endReplaySourceWait(wait, parent context.Context, key workerKey, generation, cut, initial uint64, cause error) {
+	if wait.Err() == nil {
+		rs.finishOptionalReplayRead(parent, key, generation, cut, initial, cause)
+		return
+	}
+	if errors.Is(wait.Err(), context.Canceled) {
+		logger().Debug("peer-up replay stopped while it waited for its sources", "peer", key.address, "error", cause)
+		return
+	}
+	cause = fmt.Errorf("the stored routes were not up to date with what the other peers had sent before this peer came up: %w", cause)
+	logger().Warn("peer-up replay gave up waiting for its sources; this peer was sent no stored route",
+		"code", lifecycleDoctorCode,
+		"peer", key.address, "cut", cut, "error", cause,
+		"fix", replayFailureFix(key.address, cause))
+	rs.failReplay(key, generation, cause)
+}
+
+// replayFailureFix is the command line that can end the cause of client's failed
+// replay. A replay that gave up on its sources needs a new session of one of them,
+// which starts the count of both plugins again, and then one of the client:
+// nothing replays to the session that failed.
+func replayFailureFix(client netip.Addr, cause error) string {
+	if behind, ok := errors.AsType[*ribevents.ReplaySourcesBehindError](cause); ok {
+		return resetPeerFix(behind.First().String()) + " && " + resetPeerFix(client.String())
+	}
+	return lifecycleDoctorFix
+}
+
+// replayFailureEffect says what a failed replay left the client without.
+func replayFailureEffect(cause error) string {
+	if _, ok := errors.AsType[*ribevents.ReplaySourcesBehindError](cause); ok {
+		return "the peer was sent no stored route and no End-of-RIB, and receives nothing until its session restarts"
+	}
+	return "the peer may be missing routes learned before it came up"
+}
+
 func (rs *routeServer) finishOptionalReplayRead(parent context.Context, key workerKey, generation, cut, initial uint64, cause error) {
 	if _, ok := errors.AsType[*replayOutputError](cause); ok {
 		rs.failReplay(key, generation, cause)
 		return
 	}
-	absent := isDispatchUnknownCommand(cause)
+	absent := isReplayStoreAbsent(cause)
 	if absent {
+		rs.noteReplayStore(true)
 		rs.adjRibInMissingOnce.Do(func() {
 			rs.warnLifecycle("bgp-adj-rib-in not loaded; peer-up replay limited to authorized FlowSpec routes", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix)
 		})

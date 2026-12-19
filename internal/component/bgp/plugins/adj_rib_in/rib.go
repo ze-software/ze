@@ -257,6 +257,10 @@ type AdjRIBInManager struct {
 	// sourceLive holds captured physical facts for established original owners.
 	// It contains current owners only; DOWN removes a row, with no history.
 	sourceLive map[uint64]sourceLive
+	// earlyProgress holds, for each original owner, the last UPDATE processed on
+	// a connection whose state-up event has not arrived yet (noteSourceProcessed).
+	// The up moves it into sourceLive. It holds at most one entry for an owner.
+	earlyProgress map[uint64]earlyProgress
 
 	// retentionVerdicts records only attached original UP-to-DOWN lifetimes.
 	retentionVerdicts retention.Ledger
@@ -332,7 +336,8 @@ type AdjRIBInManager struct {
 	replayOwned atomic.Bool
 
 	// ingestedMsgID is the INGEST POSITION: the newest reactor MessageID taken
-	// delivery of, the counterpart of bgp-rs's seenMsgID over the same stream.
+	// delivery of, the counterpart of bgp-rs's seenMsgID over the same stream. An
+	// attached up moves it to the last UPDATE sent before this plugin was fed.
 	// A peer-up cut promises the replay carries everything at or below it, and
 	// this is what lets the caller CHECK that instead of assuming it -- bgp-rs
 	// runs on its own delivery goroutine (plugin/process/delivery.go, one
@@ -864,6 +869,7 @@ func (r *AdjRIBInManager) handleStructuredState(se *rpc.StructuredEvent) {
 	if !r.recordPeerStateWithFacts(peerAddr, isUp, se.PeerOwner, se.ConnectionID, peerBusFacts{
 		ribFromDisable: se.RIBFromDisable,
 		ribToDisable:   se.RIBToDisable,
+		attachedAfter:  se.AttachedAfter,
 	}) {
 		return
 	}
@@ -1294,6 +1300,7 @@ func (r *AdjRIBInManager) handleState(event *bgp.Event) {
 	if !r.recordPeerStateWithFacts(peerAddr, isUp, event.PeerOwner, event.ConnectionID, peerBusFacts{
 		ribFromDisable: event.RIBFromDisable,
 		ribToDisable:   event.RIBToDisable,
+		attachedAfter:  event.AttachedAfter,
 	}) {
 		return
 	}
@@ -1338,7 +1345,16 @@ func (r *AdjRIBInManager) recordPeerStateWithFacts(peerAddr netip.Addr, isUp boo
 	r.mu.Lock()
 	admitted := r.recordSourceStateWithFactsLocked(peerAddr, isUp, owner, connectionID, facts)
 	r.unlockValidation()
-	return admitted
+	if !admitted {
+		return false
+	}
+	if isUp {
+		// No UPDATE at or below the number follows, so the position over the
+		// whole stream passes it too. bgp-rs holds a replay until that position
+		// reaches its cut, and a quiet source sends nothing else that moves it.
+		r.noteIngested(facts.attachedAfter)
+	}
+	return true
 }
 
 // noteIngested advances the ingest position to msgID if it is newer.

@@ -1177,6 +1177,14 @@ the plugin and runs its startup handshake again, which delivers the running
 configuration, and answers `plugin <name> started again`, or `plugin <name> was
 running: stopped and started again` (the `was-running` field says which).
 
+BGP sessions stay up. A restarted plugin that receives a peer's state is told
+which sessions are up. When it also receives the peer's UPDATEs, Ze sends the
+peer a ROUTE-REFRESH for each negotiated family, so the plugin learns the routes
+again. A peer that does not support Route Refresh is asked for nothing: the
+plugin holds its routes again after that peer's next session, which `ze request
+peer <address> teardown 4` starts.
+<!-- source: internal/component/bgp/reactor/register_process_replacement.go -- attachReplacedProcess -->
+
 | Refusal | When |
 |---------|------|
 | `required argument missing: name` | no name was given. The daemon refuses the line against the command's schema, explains why it needs the name, and gives the full corrected command on its `fix:` line, before the command runs |

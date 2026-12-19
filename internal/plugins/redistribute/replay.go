@@ -153,11 +153,12 @@ func setReplayCoordinator(c *replayCoordinator) { replayCoordPtr.Store(c) }
 func getReplayCoordinator() *replayCoordinator { return replayCoordPtr.Load() }
 
 // onStateUp routes a peer-up event. An up carrying reason rpc.ReasonAttached
-// is a reload attaching this plugin to a session already established: the
-// peer's initial routing update was sent without this plugin, so it is not this
-// plugin's to replay. The peer is recorded up, so the next down then up is an
-// edge again, and no replay fires. Every other up goes to onPeerUp. It answers
-// whether a replay fired; no caller reads the replay id onPeerUp also returns.
+// is a reload attaching this plugin to a session already established, or this
+// plugin started again during one: the peer's initial routing update was sent
+// without this plugin, so it is not this plugin's to replay. The peer is
+// recorded up, so the next down then up is an edge again, and no replay fires.
+// Every other up goes to onPeerUp. It answers whether a replay fired; no caller
+// reads the replay id onPeerUp also returns.
 func (c *replayCoordinator) onStateUp(bus ze.EventBus, peer, reason string) bool {
 	if reason == rpc.ReasonAttached {
 		c.markPeerUp(peer)

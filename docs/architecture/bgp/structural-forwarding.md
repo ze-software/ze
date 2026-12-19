@@ -225,6 +225,91 @@ for an UPDATE numbered below its receipt even after the fence is down
 <!-- source: internal/component/bgp/plugins/rs/server_forward.go -- batchForwardUpdateSkipped -->
 <!-- test: internal/component/bgp/reactor/forward_replay_fence_test.go TestRSFastPathHandsAFencedDestinationBack, TestRSFastPathRedoHandsAFencedDestinationBack, TestLiveForwardWaitsForPeerUpReplay, TestEstablishedIsPublishedBehindTheReplayFence, TestRSFastPathHandsBackADestinationNotYetEstablished -->
 
+A replay sends routes and never a withdrawal, and the live rail sends a client
+no UPDATE at or below its cut. So a client's replay reads its first page only
+once the receive store has taken in the last UPDATE each source had sent when
+the client came up (`waitReplaySources`). The store can be behind bgp-rs,
+because each plugin takes the UPDATE stream on its own delivery. Read too
+early, a page holds a route whose withdrawal the store has not seen, and the
+client would keep that route until its session ends. The store answers for each
+source on both transports
+([how it answers](../plugin/rib-storage-design.md#original-source-catch-up-before-cold-membership)).
+
+| Source | What the replay waits for |
+|--------|---------------------------|
+| Sent an UPDATE, and has not ended | The store's answer for that UPDATE. It counts an UPDATE that reached it before the state-up event too |
+| Ended | Its bgp-rs worker, because the store keeps no progress for it. An internal store's position over the whole stream then has to reach the cut too |
+| Sent nothing, or is not a route-server client | Nothing |
+
+The replay asks again only about the sources the store is still behind for, after
+20 milliseconds and then after twice the last pause, up to half a second. The
+route reflector runs the same loop.
+
+The wait for the sources lasts as long as the replay may, two minutes. When it
+runs out, bgp-rs reports `doctor-bgp-rs-lifecycle` for the client and names the
+sources that are still owed: eight of them, and the number of the others. The fix
+it gives is one command line that resets the first source and then the client. A
+new session of a source starts the count of both plugins again, and only a new
+session of the client starts another replay. The client gets
+neither stored routes nor End-of-RIB, and its live forwards stay behind the
+replay fence. bgp-rs does not reset the client, so it stays up with nothing until
+its session restarts. The internal store's position over the whole stream is
+waited for five seconds only, after the first page has left. When that runs out
+the client keeps the pages it got, and the same event is raised.
+
+With no `bgp-adj-rib-in` running there is nothing to wait for, and the client
+gets its FlowSpec rules, End-of-RIB and readiness.
+<!-- source: internal/component/bgp/plugins/rs/replay_sources.go -- noteSourceUpdate, replaySourcesLocked, owedReplaySources, waitReplaySources -->
+<!-- source: internal/core/bgp/ribevents/replay_wait.go -- ReplaySourceWait.Run, ReplaySourcesBehindError -->
+<!-- source: internal/component/bgp/plugins/rs/replay_read.go -- endReplaySourceWait, finishOptionalReplayRead, replayFailureFix -->
+<!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- replayForPeer, coversCut -->
+<!-- test: internal/component/bgp/plugins/rs/replay_sources_test.go TestPeerUpReplaySendsNoRouteItsSourceWithdrew, TestReplayWaitsOnlyForSourcesThatOweAnUpdate, TestReplaySourceWaitEnds -->
+
+An UPDATE the live forward sends to no client is reported as discarded
+(`doctor-bgp-rs-forward-discarded`, an error when it withdraws a route) unless
+the peer-up replays account for it. An UPDATE that reached bgp-rs before a
+client came up, and that its worker handled after, belongs to the replay of that
+client. Every client that is up and negotiated a family of the UPDATE has to be
+covered: one that is not is enough for the report, and so is having no such
+client. A client is covered when it has a destination session receipt, was owed
+a replay that has not failed, and took its cut at or above the UPDATE's
+MessageID. Two UPDATEs at or below the cut are still reported:
+
+| UPDATE | Why its loss is possible |
+|--------|--------------------------|
+| Any UPDATE outside FlowSpec, when no `bgp-adj-rib-in` runs | The replay then carries FlowSpec rules only |
+| An UPDATE outside FlowSpec that bgp-rs took after the client came up, numbered below the cut | MessageIDs are allocated across all peers at once, so one can arrive late. The replay did not wait for it. The client may still have received an announcement reported this way. A withdrawal of a prefix family is not reported while receive validation is on, because the store then relays every removal |
+
+A FlowSpec rule needs neither the store nor the wait: the RIB supplies its
+replay, and the validation relay withdraws it. An End-of-RIB marker names no
+route, so dropping one is never reported.
+
+bgp-rs takes `bgp-adj-rib-in` as absent when its last command to it (the
+ownership claim, the question about the sources or a replay page) was refused
+because no running plugin serves it. Before the first answer it takes the store
+as present.
+
+Three losses stay silent:
+
+- bgp-rs reports nothing for an UPDATE the fast path claimed or handed back,
+  except for a handed-back target that names no client: one without an owner, a
+  session receipt or a readable address. It forwards to the other targets and
+  reports the refused one under `doctor-bgp-rs-lifecycle`, with one log line a
+  minute that counts the refused targets. This holds for a bgp-rs inside the
+  daemon. A forked one refuses the whole UPDATE, forwards it to nobody, and
+  reports `doctor-internal-defect` (`ParseUpdateReceipt`);
+- it reports nothing for a client below its cut while another client is a live
+  target;
+- a forked store reports no position over the whole stream, so a client can miss
+  a route that graceful restart retains when its source ended just before the
+  client came up.
+<!-- source: internal/component/bgp/plugins/rs/server_forward.go -- replayCovers, replayCarries, forwardUpdate -->
+<!-- source: internal/component/bgp/plugins/rs/server_withdrawal.go -- processForward, wireIsEndOfRIB -->
+<!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- claimReplayOwnership, noteReplayStore -->
+<!-- source: internal/component/bgp/plugins/rs/lifecycle_diagnostic.go -- warnHandbackRefused -->
+<!-- test: internal/component/bgp/plugins/rs/fastpath_target_address_test.go TestFastPathHandbackReportsAnUnreadableTarget -->
+<!-- test: internal/component/bgp/plugins/rs/forward_replay_covered_test.go TestForwardWithNoLiveTargetReportsOnlyADiscard, TestEndOfRIBWithNoTargetIsNotADiscard, TestReplayStoreAbsenceFollowsTheLastAnswer -->
+
 Live cache entries and reconstructed stored-route replays retain their dispatch
 peer and session generation. Source removal or re-establishment invalidates
 queued dispatch, and destination workers check that generation before writing.

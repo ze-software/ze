@@ -210,6 +210,7 @@ type Process struct {
 	routingActivationBegun    atomic.Bool // One sender owns this process's single routing-activate delivery.
 	cleanupOnce               sync.Once   // ensures connection cleanup runs exactly once
 	runtimeCleanupOnce        sync.Once   // ensures server runtime cleanup runs exactly once
+	runtimeCleanupBegan       atomic.Bool // Set before the runtime cleanup runs, and never cleared.
 	runtimeCleanupDone        chan struct{}
 }
 
@@ -927,8 +928,17 @@ func (p *Process) Done() <-chan struct{} {
 func (p *Process) RunRuntimeCleanupOnce(cleanup func()) {
 	p.runtimeCleanupOnce.Do(func() {
 		defer close(p.runtimeCleanupDone)
+		p.runtimeCleanupBegan.Store(true)
 		cleanup()
 	})
+}
+
+// RuntimeCleanupBegan reports whether server runtime cleanup of this process
+// generation has begun. It is true before the cleanup removes anything. A caller
+// that records a fact about this process MUST read it after the record: true then
+// says that the cleanup may have missed the record. Safe for concurrent use.
+func (p *Process) RuntimeCleanupBegan() bool {
+	return p.runtimeCleanupBegan.Load()
 }
 
 // WaitRuntimeCleanup waits until server runtime cleanup completes, with no
