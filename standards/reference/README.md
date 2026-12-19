@@ -14,6 +14,7 @@ Ze developers read for context. They are not requirements.
 | Path | Publisher / Contents | Format |
 |------|----------------------|--------|
 | `ietf/<wg>/<stem>.txt` | IETF BCP and Informational RFCs and active drafts (`grow`, `idr`, `opsec`). The file name is the document stem without a revision, as in `standards/rfc/full/` and `standards/rfc/drafts/`. The IETF category is not in the name, because it changes when a draft is published or an RFC is obsoleted | Plain text from the IETF datatracker |
+| `mef/<stem>.md` | Mplify Alliance (formerly MEF Forum) SD-WAN and SASE specifications (`mef/README.md`: MEF 70.2, MEF 88, MEF 105, MEF 117) | Clean-room Markdown reference summaries (copyrighted PDFs are not stored) |
 | `ncsc/<stem>.md` | UK National Cyber Security Centre (NCSC) BGP best-practice guidance (`border-gateway-protocol-technical-paper.md`, Crown copyright under Open Government Licence v3.0) | Markdown converted from the authoritative PDF |
 | `ripe/<stem>.md` | RIPE Best Common Practices collection (`ripe/INDEX.tsv`, all 20 documents from `https://www.ripe.net/publications/docs/ripe-documents/best-common-practices/`, including `ripe-378.md`, `ripe-580.md`, `ripe-690.md`, `ripe-706.md`, `ripe-772.md`, and `ripe-823.md`) | Markdown converted from the authoritative RIPE Document Store pages |
 

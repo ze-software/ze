@@ -7,7 +7,7 @@ Normative standards, external specifications, and non-normative operational refe
 | Directory | Summary |
 |-----------|---------|
 | [rfc/](./rfc/README.md) | IETF RFCs, Internet-Drafts, summaries, conformance profiles, and discrimination records |
-| [reference/](reference/README.md) | Non-normative IETF BCP and Informational, NCSC, and RIPE operational guidance |
+| [reference/](reference/README.md) | Non-normative IETF BCP and Informational, MEF/Mplify, NCSC, and RIPE operational guidance |
 | [iso/](iso/README.md) | Clean-room summaries of ISO/IEC standards such as ISO/IEC 10589 (IS-IS) |
 
 ## Publisher Contract Folders
