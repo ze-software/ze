@@ -260,6 +260,9 @@ or videos.
   [the website style guide](../website/style-guide/index.html#sg-design-principles),
   including its information-preservation map and owner approval for removals.
   This decision applies to the website only.
+- Ask Thomas about each website diagram separately and wait for his approval
+  before starting any work on it, including a sketch or prototype. Approval
+  of a page or another diagram does not cover it.
 - What Thomas has ruled about the website's look or wording stays until he
   changes it. Each ruling is recorded in `website/AI.md`, "Owner rulings",
   applied at the scope he stated in one rule that later elements inherit, and
