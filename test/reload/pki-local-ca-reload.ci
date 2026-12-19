@@ -13,89 +13,96 @@ option=env:var=XDG_DATA_HOME:value=.
 # accidental publication by the refused candidate observable in show env get.
 option=env:var=ze.pid.file:value=
 
-tmpfs=reload-bus.conf:terminator=EOF_BUS
+# runner/expand-workdir writes each .conf from the template of its name: a CA
+# location is absolute, and the work directory exists only once the test runs.
+tmpfs=seed-a.template:terminator=EOF_SEED_A
+pki { local-ca { type location; location "@WORKDIR@/issuer-a"; } }
+EOF_SEED_A
+
+tmpfs=seed-b.template:terminator=EOF_SEED_B
+pki { local-ca { type location; location "@WORKDIR@/issuer-b"; } }
+EOF_SEED_B
+
+tmpfs=ze-bgp.template:terminator=EOF_BOOT
+pki { local-ca { type location; location "@WORKDIR@/issuer-a"; } }
 bus {
     endpoint live-stages {
         external { run "le test fixture reload/live-stages stages.script"; }
         encoding json;
     }
 }
-EOF_BUS
+EOF_BOOT
 
-tmpfs=make-reload-case.py:terminator=EOF_SETUP
-import json
-from pathlib import Path
-import sys
+# The refused candidate: another issuer, and a pid file that must not be published.
+tmpfs=changed-ca.template:terminator=EOF_CHANGED
+pki { local-ca { type location; location "@WORKDIR@/issuer-b"; } }
+environment { daemon { pid refused.pid; } }
+bus {
+    endpoint live-stages {
+        external { run "le test fixture reload/live-stages stages.script"; }
+        encoding json;
+    }
+}
+EOF_CHANGED
 
-base = Path.cwd().resolve()
-issuer_a, issuer_b = base / "issuer-a", base / "issuer-b"
+# The accepted candidate: the boot issuer, and another pid file.
+tmpfs=retained-ca.template:terminator=EOF_RETAINED
+pki { local-ca { type location; location "@WORKDIR@/issuer-a"; } }
+environment { daemon { pid accepted.pid; } }
+bus {
+    endpoint live-stages {
+        external { run "le test fixture reload/live-stages stages.script"; }
+        encoding json;
+    }
+}
+EOF_RETAINED
 
-def local_ca(path):
-    return "pki { local-ca { type location; location " + json.dumps(str(path)) + "; } }\n"
-
-def certificate(path):
-    return (path / "ca-cert.pem").read_text()
-
-def write_config(file, issuer, pid):
-    environment = f"environment {{ daemon {{ pid {pid}; }} }}\n" if pid is not None else ""
-    Path(file).write_text(local_ca(issuer) + environment + Path("reload-bus.conf").read_text())
-
-if sys.argv[1] == "seed":
-    Path("seed-a.conf").write_text(local_ca(issuer_a))
-    Path("seed-b.conf").write_text(local_ca(issuer_b))
-    sys.exit(0)
-
-root_a, root_b = certificate(issuer_a), certificate(issuer_b)
-if root_a == root_b:
-    sys.exit("The two generated CA sources share a certificate")
-
-for marker in ("daemon.pid", "daemon.ready"):
-    Path(marker).unlink(missing_ok=True)
-
-write_config("ze-bgp.conf", issuer_a, None)
-write_config("changed-ca.conf", issuer_b, "refused.pid")
-write_config("retained-ca.conf", issuer_a, "accepted.pid")
-
-def state(pid):
-    if pid is None:
-        config_check = 'lacks show config running => "pid":'
-        current = "-"
-    else:
-        config_check = 'has show config running => "pid":' + json.dumps(pid)
-        current = pid
-    return [
-        "has show pki local-ca pem => \"pem\":" + json.dumps(root_a),
-        "has show config running => \"location\":" + json.dumps(str(issuer_a)),
-        config_check,
-        "has show env get | limit name ze.pid.file => \"current\":" + json.dumps(current),
-    ]
-
-steps = state(None) + [
-    "reload changed-ca.conf",
-    'has show system reload | status => "last-outcome":"failed"',
-] + state(None) + [
-    "say The refused SIGHUP preserved the boot issuer, running config and process environment",
-    "reload retained-ca.conf",
-    'has show system reload | status => "last-outcome":"applied"',
-] + state("accepted.pid") + [
-    "say The corrected SIGHUP kept the issuer and published the new config and environment",
-]
-Path("stages.script").write_text("\n".join(steps) + "\n")
-EOF_SETUP
+# runner/expand-local-ca puts issuer-a's certificate in.
+tmpfs=stages.template:terminator=EOF_STAGES
+has show pki local-ca pem => "pem":@CA-CERTIFICATE-QUOTED@
+has show config running => "location":"@WORKDIR@/issuer-a"
+lacks show config running => "pid":
+has show env get | limit name ze.pid.file => "current":"-"
+reload changed-ca.conf
+has show system reload | status => "last-outcome":"failed"
+has show pki local-ca pem => "pem":@CA-CERTIFICATE-QUOTED@
+has show config running => "location":"@WORKDIR@/issuer-a"
+lacks show config running => "pid":
+has show env get | limit name ze.pid.file => "current":"-"
+say The refused SIGHUP preserved the boot issuer, running config and process environment
+reload retained-ca.conf
+has show system reload | status => "last-outcome":"applied"
+has show pki local-ca pem => "pem":@CA-CERTIFICATE-QUOTED@
+has show config running => "location":"@WORKDIR@/issuer-a"
+has show config running => "pid":"accepted.pid"
+has show env get | limit name ze.pid.file => "current":"accepted.pid"
+say The corrected SIGHUP kept the issuer and published the new config and environment
+EOF_STAGES
 
 # Seed independent disposable signing pairs through Ze's location bootstrap.
-cmd=foreground:seq=1:exec=python3 make-reload-case.py seed:exit=0
-cmd=background:seq=2:exec=ze start seed-a.conf:name=seed-a:ready=Ze running.
-cmd=stop:seq=3:name=seed-a:signal=term
-cmd=background:seq=4:exec=ze start seed-b.conf:name=seed-b:ready=Ze running.
-cmd=stop:seq=5:name=seed-b:signal=term
-cmd=foreground:seq=6:exec=python3 make-reload-case.py run:exit=0
+cmd=foreground:seq=1:exec=le test fixture runner/expand-workdir seed-a.template seed-a.conf:exit=0
+cmd=foreground:seq=2:exec=le test fixture runner/expand-workdir seed-b.template seed-b.conf:exit=0
+cmd=background:seq=3:exec=ze start seed-a.conf:name=seed-a:ready=Ze running.
+cmd=stop:seq=4:name=seed-a:signal=term
+cmd=background:seq=5:exec=ze start seed-b.conf:name=seed-b:ready=Ze running.
+cmd=stop:seq=6:name=seed-b:signal=term
+
+# cmp exits 1 for two files that differ and 2 for one it cannot read. Two sources
+# with one certificate would make the refused change no change.
+cmd=foreground:seq=7:exec=cmp issuer-a/ca-cert.pem issuer-b/ca-cert.pem:exit=1
+# The seed daemons left these, and live-stages reads them for the daemon under test.
+cmd=foreground:seq=8:exec=rm -f daemon.pid daemon.ready:exit=0
+cmd=foreground:seq=9:exec=le test fixture runner/expand-workdir ze-bgp.template ze-bgp.conf:exit=0
+cmd=foreground:seq=10:exec=le test fixture runner/expand-workdir changed-ca.template changed-ca.conf:exit=0
+cmd=foreground:seq=11:exec=le test fixture runner/expand-workdir retained-ca.template retained-ca.conf:exit=0
+cmd=foreground:seq=12:exec=le test fixture runner/expand-workdir stages.template stages.part:exit=0
+cmd=foreground:seq=13:exec=le test fixture runner/expand-local-ca issuer-a stages.part stages.script:exit=0
 
 # reload/live-stages writes each candidate over ze-bgp.conf, sends SIGHUP,
 # and waits for the daemon's reload generation to advance before reading it.
-# It requests shutdown after the final checks. The embedded bus config lets
+# It requests shutdown after the final checks. The bus block of the templates lets
 # the runner recognize that it should wait for that exit.
-cmd=foreground:seq=7:exec=ze start ze-bgp.conf:timeout=60s
+cmd=foreground:seq=14:exec=ze start ze-bgp.conf:timeout=60s
 expect=exit:code=0
 expect=stderr:contains=reload error
 expect=stderr:contains=the reload would change pki local-ca

@@ -19,7 +19,7 @@
 #
 # User choice: `sshd` is guaranteed in `/etc/passwd` on Ze's own docker-host
 # QEMU guest (`internal/appliance/dockerhost/accounts.go`, uid 22) and standard
-# OpenSSH Linux hosts; `check-daemon-caps.sh` resolves its numeric UID/GID from
+# OpenSSH Linux hosts; the steps resolve its numeric UID/GID from
 # `/etc/passwd` rather than hardcoding a single distro UID.
 
 # daemon=root: in a per-test network namespace the runner would otherwise start
@@ -44,7 +44,7 @@ system {
 environment {
 	daemon {
 		user "sshd";
-		pid "cfg/daemon.pid";
+		pid "@WORKDIR@/cfg/daemon.pid";
 	}
 	ssh {
 		enabled true
@@ -56,125 +56,23 @@ environment {
 }
 EOF_CONF
 
-tmpfs=setup.sh:mode=755:terminator=EOF_SETUP
-#!/bin/sh
-set -eu
+# The helpers run as root, and each opens a crash log under its config root, which
+# is the daemon's. Theirs goes elsewhere, so the daemon finds cfg as setup left it.
+cmd=foreground:seq=1:exec=env ZE_CRASH_DIR=helper-crash le test fixture runner/expand-workdir cfg/running.conf cfg/running.conf:exit=0
+cmd=foreground:seq=2:exec=env ZE_CRASH_DIR=helper-crash le test fixture plugin/privilege-drop-setup-daemon:exit=0
 
-want_pair=$(awk -F: '$1 == "sshd" { print $3, $4; exit }' /etc/passwd)
-if [ -z "$want_pair" ]; then
-	echo "FAIL: sshd account not found in /etc/passwd" >&2
-	exit 1
-fi
-set -- $want_pair
-want_uid=$1
-want_gid=$2
-if [ "$want_uid" = "0" ] || [ "$want_gid" = "0" ]; then
-	echo "FAIL: sshd resolved to root ($want_uid:$want_gid)" >&2
-	exit 1
-fi
-
-chmod 711 .
-abs_cfg=$(pwd -P)/cfg
-sed "s|pid \"cfg/daemon.pid\";|pid \"${abs_cfg}/daemon.pid\";|" cfg/running.conf > cfg/running.conf.tmp
-mv cfg/running.conf.tmp cfg/running.conf
-
-chown "$want_uid:$want_gid" cfg cfg/running.conf
-chmod 700 cfg
-chmod 600 cfg/running.conf
-EOF_SETUP
-
-tmpfs=check-daemon-caps.sh:mode=755:terminator=EOF_CHECK
-#!/bin/sh
-set -eu
-
-if [ ! -f cfg/daemon.pid ]; then
-	echo "FAIL: cfg/daemon.pid not found" >&2
-	exit 1
-fi
-pid=$(cat cfg/daemon.pid)
-if [ -z "$pid" ] || [ ! -d "/proc/$pid" ]; then
-	echo "FAIL: daemon pid '$pid' is not running under /proc" >&2
-	exit 1
-fi
-
-want_pair=$(awk -F: '$1 == "sshd" { print $3, $4; exit }' /etc/passwd)
-if [ -z "$want_pair" ]; then
-	echo "FAIL: sshd account not found in /etc/passwd" >&2
-	exit 1
-fi
-set -- $want_pair
-want_uid=$1
-want_gid=$2
-if [ "$want_uid" = "0" ] || [ "$want_gid" = "0" ]; then
-	echo "FAIL: sshd resolved to root ($want_uid:$want_gid)" >&2
-	exit 1
-fi
-
-# privilege.DaemonCapabilities bitmask:
-# CAP_NET_BIND_SERVICE (10) | CAP_NET_ADMIN (12) | CAP_NET_RAW (13) | CAP_BPF (39)
-want_mask="0000008000003400"
-
-check_status_file() {
-	status_file=$1
-	awk -v uid="$want_uid" -v gid="$want_gid" -v mask="$want_mask" -v path="$status_file" '
-		/^Uid:/ {
-			seen_uid = 1
-			if ($2 != uid || $3 != uid || $4 != uid || $5 != uid) {
-				printf "FAIL: %s Uid=%s %s %s %s want %s\n", path, $2, $3, $4, $5, uid > "/dev/stderr"
-				bad = 1
-			}
-		}
-		/^Gid:/ {
-			seen_gid = 1
-			if ($2 != gid || $3 != gid || $4 != gid || $5 != gid) {
-				printf "FAIL: %s Gid=%s %s %s %s want %s\n", path, $2, $3, $4, $5, gid > "/dev/stderr"
-				bad = 1
-			}
-		}
-		/^CapInh:/ { seen_inh = 1; if ($2 != mask) { printf "FAIL: %s CapInh=%s want %s\n", path, $2, mask > "/dev/stderr"; bad = 1 } }
-		/^CapPrm:/ { seen_prm = 1; if ($2 != mask) { printf "FAIL: %s CapPrm=%s want %s\n", path, $2, mask > "/dev/stderr"; bad = 1 } }
-		/^CapEff:/ { seen_eff = 1; if ($2 != mask) { printf "FAIL: %s CapEff=%s want %s\n", path, $2, mask > "/dev/stderr"; bad = 1 } }
-		/^CapAmb:/ { seen_amb = 1; if ($2 != mask) { printf "FAIL: %s CapAmb=%s want %s\n", path, $2, mask > "/dev/stderr"; bad = 1 } }
-		END {
-			if (!seen_uid || !seen_gid || !seen_inh || !seen_prm || !seen_eff || !seen_amb) {
-				printf "FAIL: %s missing credential/capability fields\n", path > "/dev/stderr"
-				exit 1
-			}
-			if (bad) {
-				exit 1
-			}
-		}
-	' "$status_file"
-}
-
-check_status_file "/proc/$pid/status"
-
-threads=0
-for task_status in /proc/"$pid"/task/*/status; do
-	[ -f "$task_status" ] || continue
-	check_status_file "$task_status"
-	threads=$((threads + 1))
-done
-if [ "$threads" -eq 0 ]; then
-	echo "FAIL: no threads found under /proc/$pid/task" >&2
-	exit 1
-fi
-
-echo "OK: daemon pid=$pid uid=$want_uid gid=$want_gid threads=$threads caps=$want_mask"
-EOF_CHECK
-
-cmd=foreground:seq=1:exec=./setup.sh:exit=0
-
-cmd=background:seq=2:name=daemon:exec=ze start cfg/running.conf:ready=Ze running.
+cmd=background:seq=3:name=daemon:exec=ze start cfg/running.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=3:exec=./check-daemon-caps.sh:exit=0
+# The process the pid file names and each of its threads: four uids, four gids,
+# and the inheritable, permitted, effective and ambient sets.
+cmd=foreground:seq=4:exec=env ZE_CRASH_DIR=helper-crash le test fixture plugin/privilege-drop-check-daemon:exit=0
 expect=stdout:contains=OK: daemon pid=
 expect=stdout:contains=caps=0000008000003400
 
-cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
+cmd=foreground:seq=5:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="schema-version":
 expect=stdout:contains="diagnostics":
 reject=stdout:contains=doctor-daemon-capability-missing
 
-cmd=stop:seq=5:name=daemon:signal=term
+cmd=stop:seq=6:name=daemon:signal=term

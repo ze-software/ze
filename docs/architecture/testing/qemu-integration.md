@@ -641,9 +641,9 @@ it: each declares what its own namespace must give it.
 - `privilege-drop-keeps-capabilities` runs `exec=ze start` and asserts its
   drop to `sshd`, which this mode prevents by starting `ze` as uid 1000:
   `privilege.Drop` answers nil for a caller that is not root.
-  `privilege-drop-disk-store-and-plugins` starts `ze` as root from its own
-  script, and its setup relies on the runner's own work directory, which this
-  mode hands to uid 1000. `storage-ntp-restart`'s fixture starts `ze` as root
+  `privilege-drop-disk-store-and-plugins` starts `ze` as root through `env`,
+  and its setup step gives files away (`chown`) in the runner's own work
+  directory, which this mode hands to uid 1000. `storage-ntp-restart`'s fixture starts `ze` as root
   to set the clock, and the `caps=sys-time` gate judged the dropped daemon's
   grant, which lacks it, so the test was skipped. All three declare
   `daemon=root`: the runner leaves their ze and work directory at its own

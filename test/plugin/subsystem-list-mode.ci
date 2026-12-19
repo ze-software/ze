@@ -85,89 +85,10 @@ bgp {
 }
 EOF_CONF
 
-tmpfs=verify-subsystem-mode.py:mode=755:terminator=EOF_VERIFY
-#!/usr/bin/env python3
-import json
-import os
-import subprocess
-
-
-def cli_text(cmd):
-    return subprocess.check_output(["ze", "cli", "-c", cmd], text=True)
-
-
-def cli_json(cmd):
-    return json.loads(cli_text(cmd + " | json"))
-
-
-def must(cond, msg):
-    if not cond:
-        raise SystemExit("FAIL: " + msg)
-
-
-def index_rows(payload, label):
-    subs = payload.get("subsystems")
-    must(isinstance(subs, list), f"{label}: subsystems must be a list: {payload}")
-    must(payload.get("count") == len(subs), f"{label}: count mismatch: {payload}")
-    return {row["name"]: row for row in subs}
-
-
-show_payload = cli_json("show system subsystem list")
-
-show_rows = index_rows(show_payload, "show system subsystem list")
-
-# Choice C-1(a): the retired noun-first `system subsystem list` must be refused.
-r = subprocess.run(["ze", "cli", "-c", "system subsystem list | json"], capture_output=True, text=True)
-must(r.returncode != 0,
-     f"retired `system subsystem list` must be refused: rc={r.returncode}\nstdout={r.stdout}\nstderr={r.stderr}")
-must('"subsystems"' not in r.stdout,
-     f"retired `system subsystem list` must not return a subsystem payload: rc={r.returncode}\nstdout={r.stdout}\nstderr={r.stderr}")
-
-# AC-19: in-daemon plugin reports process-mode="internal" and omits pid.
-must("in-hostname" in show_rows, f"in-hostname missing from {show_rows}")
-in_row = show_rows["in-hostname"]
-must(in_row.get("name") == "in-hostname", f"in-hostname name: {in_row}")
-must(in_row.get("stage") == "Running", f"in-hostname stage: {in_row}")
-must(in_row.get("running") is True, f"in-hostname running: {in_row}")
-must(isinstance(in_row.get("command-count"), int) and not isinstance(in_row.get("command-count"), bool),
-     f"in-hostname command-count: {in_row}")
-must(in_row.get("process-mode") == "internal", f"in-hostname process-mode: {in_row}")
-must("pid" not in in_row, f"in-hostname must omit pid: {in_row}")
-
-# AC-19: separate-process plugin reports process-mode="external" and live positive pid.
-must("my-ddos" in show_rows, f"my-ddos missing from {show_rows}")
-ext_row = show_rows["my-ddos"]
-must(ext_row.get("name") == "my-ddos", f"my-ddos name: {ext_row}")
-must(ext_row.get("stage") == "Running", f"my-ddos stage: {ext_row}")
-must(ext_row.get("running") is True, f"my-ddos running: {ext_row}")
-must(isinstance(ext_row.get("command-count"), int) and not isinstance(ext_row.get("command-count"), bool),
-     f"my-ddos command-count: {ext_row}")
-must(ext_row.get("process-mode") == "external", f"my-ddos process-mode: {ext_row}")
-ext_pid = ext_row.get("pid")
-must(isinstance(ext_pid, int) and not isinstance(ext_pid, bool) and ext_pid > 0,
-     f"my-ddos pid must be positive int: {ext_row}")
-try:
-    os.kill(ext_pid, 0)
-except OSError as exc:
-    raise SystemExit(f"FAIL: my-ddos pid {ext_pid} is not a live OS process: {exc}") from exc
-if os.path.isdir("/proc"):
-    must(os.path.isdir(f"/proc/{ext_pid}"), f"my-ddos /proc/{ext_pid} does not exist")
-
-# Pipe completeness: `| table` renders both plugins, their process modes, and the forked pid.
-table_out = cli_text("show system subsystem list | table")
-must("in-hostname" in table_out, f"table output missing in-hostname:\n{table_out}")
-must("internal" in table_out, f"table output missing internal:\n{table_out}")
-must("my-ddos" in table_out, f"table output missing my-ddos:\n{table_out}")
-must("external" in table_out, f"table output missing external:\n{table_out}")
-must(str(ext_pid) in table_out, f"table output missing external pid {ext_pid}:\n{table_out}")
-
-print(f"OK: verified subsystem list mode in-hostname=internal my-ddos=external pid={ext_pid}")
-EOF_VERIFY
-
 cmd=background:seq=1:name=daemon:exec=ze start running.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=2:exec=python3 verify-subsystem-mode.py:exit=0
+cmd=foreground:seq=2:exec=le test fixture plugin/subsystem-list-check:exit=0
 expect=stdout:contains=OK: verified subsystem list mode
 
 cmd=stop:seq=3:name=daemon:signal=term

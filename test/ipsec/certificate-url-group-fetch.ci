@@ -18,7 +18,7 @@
 #           `show doctor` disagreeing with the fetcher before or after a group edit.
 #
 # HOW:
-#   - `cert-http.py` binds TWO local private HTTP servers on `$PORT`:
+#   - `ipsec/certificate-http` runs twice, one private HTTP server each, on `$PORT`:
 #     - `127.0.0.2:$PORT` (allowed by `@cert-hosts = [ 127.0.0.2/32 ]`) serving
 #       `/responder.der` and `/initiator.der`, logging every GET to `allowed-http.log`.
 #     - `127.0.0.3:$PORT` (denied) serving `/denied.der` (a distinct certificate with a
@@ -51,100 +51,37 @@ option=env:var=ze_test_ike_dataplane:value=noop
 option=env:var=ze_log_ike:value=info
 option=timeout:value=90s
 
-tmpfs=cert-http.py:terminator=EOF_CERT_HTTP
-#!/usr/bin/env python3
-import base64
-import http.server
-import signal
-import sys
-import threading
+# What the two servers serve. denied.der is a distinct certificate, with a SHA-1 hash
+# of its own.
+tmpfs=responder.der:encoding=base64:terminator=EOF_RESPONDER_DER
+MIIBlzCCAT2gAwIBAgIDAQADMAoGCCqGSM49BAMCMBoxGDAWBgNVBAMTD3plLWNlcnQtdGVzdC1jYTAe
+Fw0yNjExMTAwMDAwMDBaFw00NjExMDUwMDAwMDBaMBwxGjAYBgNVBAMTEXplLWNlcnQtcmVzcG9uZGVy
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElvI2zWkIYG/Pd/CEZ5RE7MBdMw9ljF6mjduyA31dPHfD
+zLmBYvHSjAhMTCS36LW62UpbRzDYCRVs5mM7VehN8qNwMG4wHAYDVR0RBBUwE4IRemUtY2VydC1yZXNw
+b25kZXIwDgYDVR0PAQH/BAQDAgeAMB0GA1UdJQQWMBQGCCsGAQUFBwMBBggrBgEFBQcDETAfBgNVHSME
+GDAWgBQgQg6a+58PMvcN+5KThHnPEiaTZzAKBggqhkjOPQQDAgNIADBFAiBR/h9NrkQWwTCpqo0EpNqT
+WgGBJoHrVW97B8/1W0WtDAIhAKfz5MifT3L1lEBRg7Dl4ISkFU51zwhTNB553m2QMHNe
+EOF_RESPONDER_DER
 
-RESPONDER_DER = base64.b64decode(
-    "MIIBlzCCAT2gAwIBAgIDAQADMAoGCCqGSM49BAMCMBoxGDAWBgNVBAMTD3plLWNlcnQtdGVzdC1jYTAe"
-    "Fw0yNjExMTAwMDAwMDBaFw00NjExMDUwMDAwMDBaMBwxGjAYBgNVBAMTEXplLWNlcnQtcmVzcG9uZGVy"
-    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElvI2zWkIYG/Pd/CEZ5RE7MBdMw9ljF6mjduyA31dPHfD"
-    "zLmBYvHSjAhMTCS36LW62UpbRzDYCRVs5mM7VehN8qNwMG4wHAYDVR0RBBUwE4IRemUtY2VydC1yZXNw"
-    "b25kZXIwDgYDVR0PAQH/BAQDAgeAMB0GA1UdJQQWMBQGCCsGAQUFBwMBBggrBgEFBQcDETAfBgNVHSME"
-    "GDAWgBQgQg6a+58PMvcN+5KThHnPEiaTZzAKBggqhkjOPQQDAgNIADBFAiBR/h9NrkQWwTCpqo0EpNqT"
-    "WgGBJoHrVW97B8/1W0WtDAIhAKfz5MifT3L1lEBRg7Dl4ISkFU51zwhTNB553m2QMHNe"
-)
+tmpfs=initiator.der:encoding=base64:terminator=EOF_INITIATOR_DER
+MIIBlzCCAT2gAwIBAgIDAQACMAoGCCqGSM49BAMCMBoxGDAWBgNVBAMTD3plLWNlcnQtdGVzdC1jYTAe
+Fw0yNjExMTAwMDAwMDBaFw00NjExMDUwMDAwMDBaMBwxGjAYBgNVBAMTEXplLWNlcnQtaW5pdGlhdG9y
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAErxoDb89FQUUzGqVpGpeeQhGjd6VFDZR9oW35DWBzOieE
++4E3Zh02FPpP/0w97R4e7FOc60gQGfElGRgwDqx9rKNwMG4wHAYDVR0RBBUwE4IRemUtY2VydC1pbml0
+aWF0b3IwDgYDVR0PAQH/BAQDAgeAMB0GA1UdJQQWMBQGCCsGAQUFBwMBBggrBgEFBQcDETAfBgNVHSME
+GDAWgBQgQg6a+58PMvcN+5KThHnPEiaTZzAKBggqhkjOPQQDAgNIADBFAiEA1us9p1EKoiJNNKMuEewE
+X8y9tiioIPMT0w8n+pL7vJ0CIDPRoifOqDZft8Q0a7WK4nLLMqT77GYq1IHZR9DSN+a6
+EOF_INITIATOR_DER
 
-INITIATOR_DER = base64.b64decode(
-    "MIIBlzCCAT2gAwIBAgIDAQACMAoGCCqGSM49BAMCMBoxGDAWBgNVBAMTD3plLWNlcnQtdGVzdC1jYTAe"
-    "Fw0yNjExMTAwMDAwMDBaFw00NjExMDUwMDAwMDBaMBwxGjAYBgNVBAMTEXplLWNlcnQtaW5pdGlhdG9y"
-    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAErxoDb89FQUUzGqVpGpeeQhGjd6VFDZR9oW35DWBzOieE"
-    "+4E3Zh02FPpP/0w97R4e7FOc60gQGfElGRgwDqx9rKNwMG4wHAYDVR0RBBUwE4IRemUtY2VydC1pbml0"
-    "aWF0b3IwDgYDVR0PAQH/BAQDAgeAMB0GA1UdJQQWMBQGCCsGAQUFBwMBBggrBgEFBQcDETAfBgNVHSME"
-    "GDAWgBQgQg6a+58PMvcN+5KThHnPEiaTZzAKBggqhkjOPQQDAgNIADBFAiEA1us9p1EKoiJNNKMuEewE"
-    "X8y9tiioIPMT0w8n+pL7vJ0CIDPRoifOqDZft8Q0a7WK4nLLMqT77GYq1IHZR9DSN+a6"
-)
-
-DENIED_DER = base64.b64decode(
-    "MIIBjzCCATWgAwIBAgIDAQACMAoGCCqGSM49BAMCMBoxGDAWBgNVBAMTD3plLW9jc3AtdGVzdC1jYTAe"
-    "Fw0yNjA5MDgwMDAwMDBaFw00NjA5MDMwMDAwMDBaMBgxFjAUBgNVBAMTDXplLWVhcC1zZXJ2ZXIwWTAT"
-    "BgcqhkjOPQIBBggqhkjOPQMBBwNCAATL+v7HDrFTrHsCoz228qYTnGaWgMBeeZRFeNK8KQyfdFAYqm5t"
-    "GMW8zXvsIDS7ym2To8npjxxmh5No3OXI/nuLo2wwajAOBgNVHQ8BAf8EBAMCB4AwHQYDVR0lBBYwFAYI"
-    "KwYBBQUHAwEGCCsGAQUFBwMRMB8GA1UdIwQYMBaAFBG5uM+f+NGaFxChHmdaZVGftkfEMBgGA1UdEQQR"
-    "MA+CDXplLWVhcC1zZXJ2ZXIwCgYIKoZIzj0EAwIDSAAwRQIhAJ6QAW9t0fpab6of7e3lh0To4HRd6cpG"
-    "ch4qCJxUUn4cAiBE9OwF7hqQ+Zq6NxGpxdEy6u/ZweaU1wRTXa442gtwrg=="
-)
-
-def make_handler(routes, log_path):
-    lock = threading.Lock()
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            with lock:
-                with open(log_path, "a", encoding="utf-8") as fh:
-                    fh.write(f"GET {self.path}\n")
-                    fh.flush()
-            body = routes.get(self.path)
-            if body is None:
-                self.send_response(404)
-                self.end_headers()
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", "application/pkix-cert")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-        def log_message(self, format, *args):
-            pass
-    return Handler
-
-def main():
-    port = int(sys.argv[1])
-    for path in ("allowed-http.log", "denied-http.log"):
-        with open(path, "w", encoding="utf-8"):
-            pass
-
-    allowed_srv = http.server.ThreadingHTTPServer(
-        ("127.0.0.2", port),
-        make_handler({"/responder.der": RESPONDER_DER, "/initiator.der": INITIATOR_DER}, "allowed-http.log"),
-    )
-    denied_srv = http.server.ThreadingHTTPServer(
-        ("127.0.0.3", port),
-        make_handler({"/denied.der": DENIED_DER}, "denied-http.log"),
-    )
-
-    t1 = threading.Thread(target=allowed_srv.serve_forever, daemon=True)
-    t2 = threading.Thread(target=denied_srv.serve_forever, daemon=True)
-    t1.start()
-    t2.start()
-
-    stop = threading.Event()
-    def on_signal(_signum, _frame):
-        stop.set()
-    signal.signal(signal.SIGTERM, on_signal)
-    signal.signal(signal.SIGINT, on_signal)
-
-    print("CERT_HTTP_READY", flush=True)
-    stop.wait()
-    allowed_srv.shutdown()
-    denied_srv.shutdown()
-
-if __name__ == "__main__":
-    main()
-EOF_CERT_HTTP
+tmpfs=denied.der:encoding=base64:terminator=EOF_DENIED_DER
+MIIBjzCCATWgAwIBAgIDAQACMAoGCCqGSM49BAMCMBoxGDAWBgNVBAMTD3plLW9jc3AtdGVzdC1jYTAe
+Fw0yNjA5MDgwMDAwMDBaFw00NjA5MDMwMDAwMDBaMBgxFjAUBgNVBAMTDXplLWVhcC1zZXJ2ZXIwWTAT
+BgcqhkjOPQIBBggqhkjOPQMBBwNCAATL+v7HDrFTrHsCoz228qYTnGaWgMBeeZRFeNK8KQyfdFAYqm5t
+GMW8zXvsIDS7ym2To8npjxxmh5No3OXI/nuLo2wwajAOBgNVHQ8BAf8EBAMCB4AwHQYDVR0lBBYwFAYI
+KwYBBQUHAwEGCCsGAQUFBwMRMB8GA1UdIwQYMBaAFBG5uM+f+NGaFxChHmdaZVGftkfEMBgGA1UdEQQR
+MA+CDXplLWVhcC1zZXJ2ZXIwCgYIKoZIzj0EAwIDSAAwRQIhAJ6QAW9t0fpab6of7e3lh0To4HRd6cpG
+ch4qCJxUUn4cAiBE9OwF7hqQ+Zq6NxGpxdEy6u/ZweaU1wRTXa442gtwrg==
+EOF_DENIED_DER
 
 # ── Initiator config AFTER policy-only edit: @cert-hosts changes to cidr [ none ] ──
 tmpfs=config2.conf:terminator=EOF_CONFIG2
@@ -459,15 +396,16 @@ vpn {
 }
 EOF_INITIATOR
 
-cmd=background:seq=1:exec=python3 cert-http.py $PORT:name=http-servers:ready=CERT_HTTP_READY
-cmd=background:seq=2:exec=env ze_test_ike_dataplane=noop ze -:stdin=responder-allowed:name=responder-allowed:ready=Ze running.
+cmd=background:seq=1:exec=le test fixture ipsec/certificate-http 127.0.0.2:$PORT allowed-http.log responder.der initiator.der:name=http-allowed:ready=CERT_HTTP_READY
+cmd=background:seq=2:exec=le test fixture ipsec/certificate-http 127.0.0.3:$PORT denied-http.log denied.der:name=http-denied:ready=CERT_HTTP_READY
+cmd=background:seq=3:exec=env ze_test_ike_dataplane=noop ze -:stdin=responder-allowed:name=responder-allowed:ready=Ze running.
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error
-cmd=background:seq=3:exec=env ze_test_ike_dataplane=noop ze -:stdin=responder-denied:name=responder-denied:ready=Ze running.
+cmd=background:seq=4:exec=env ze_test_ike_dataplane=noop ze -:stdin=responder-denied:name=responder-denied:ready=Ze running.
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error
 
-cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=80s
+cmd=foreground:seq=5:exec=ze -:stdin=ze-bgp:timeout=80s
 expect=exit:code=0
 expect=stderr:contains=CERT-URL-GROUP-FETCH-DONE
 expect=stderr:contains=hash-and-url certificate fetch failed

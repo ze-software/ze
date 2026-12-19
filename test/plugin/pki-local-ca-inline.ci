@@ -18,31 +18,29 @@ testpass
 $PORT3
 EOF_INIT
 
-tmpfs=make-inline-case.py:terminator=EOF_SETUP
-import json
-import os
-from pathlib import Path
-import sys
+# runner/expand-workdir and runner/expand-local-ca write each .conf from the
+# template of its name: the CA location is absolute, and the PEM exists only once
+# the seed daemon has run.
+tmpfs=seed.template:terminator=EOF_SEED
+pki { local-ca { type location; location "@WORKDIR@/issuer"; } }
+EOF_SEED
 
-os.umask(0o077)
-issuer = Path.cwd().resolve() / "issuer"
-if sys.argv[1] == "seed":
-    location = json.dumps(str(issuer))
-    Path("seed.conf").write_text(f"pki {{ local-ca {{ type location; location {location}; }} }}\n")
-    sys.exit(0)
+tmpfs=plain-set.template:terminator=EOF_PLAIN
+set pki local-ca type blob
+set pki local-ca blob @CA-BUNDLE-QUOTED@
+EOF_PLAIN
 
-certificate = (issuer / "ca-cert.pem").read_text()
-key = (issuer / "ca-key.pem").read_text()
-bundle = certificate + key
-set_lines = ["set pki local-ca type blob", "set pki local-ca blob " + json.dumps(bundle)]
-Path("plain-set.conf").write_text("\n".join(set_lines) + "\n")
-Path("meta-set.conf").write_text("".join("#test @local %2026-12-03T12:00:00Z " + line + "\n" for line in set_lines))
+tmpfs=meta-set.template:terminator=EOF_META
+#test @local %2026-12-03T12:00:00Z set pki local-ca type blob
+#test @local %2026-12-03T12:00:00Z set pki local-ca blob @CA-BUNDLE-QUOTED@
+EOF_META
 
-Path("inline.conf").write_text(f'''pki {{
-    local-ca {{ type blob; blob "{bundle}"; }}
-    ca public-control {{ certificate "{certificate}"; }}
-}}
-''' + '''system {
+tmpfs=inline.template:terminator=EOF_INLINE
+pki {
+    local-ca { type blob; blob "@CA-BUNDLE@"; }
+    ca public-control { certificate "@CA-CERTIFICATE@"; }
+}
+system {
     authentication {
         user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; }
     }
@@ -63,58 +61,34 @@ bus {
         encoding json;
     }
 }
-''')
-EOF_SETUP
-
-tmpfs=check-inline-case.py:terminator=EOF_CHECK
-import json
-from pathlib import Path
-import sys
-
-notice = "anyone who can read the configuration or its backup can recover the local CA signing key from its $9$ value"
-log = Path("inline.stderr").read_text()
-if log.count(notice) != 1:
-    sys.exit(f"Expected one inline CA startup notice, saw {log.count(notice)}")
-if "The external plugin received the named CA without the local signing block" not in log:
-    sys.exit("The external plugin did not confirm its projected PKI configuration")
-if "ZE-OBSERVER-FAIL" in log:
-    sys.exit("The external observer reported a failure")
-
-running = Path("running.json").read_text()
-if json.loads(running)["pki"]["local-ca"]["blob"] != "/* SECRET-DATA */":
-    sys.exit("The running configuration did not mask the inline CA bundle")
-
-key_prefix = Path("issuer/ca-key.pem").read_text().splitlines()[1]
-for source, content in (("daemon stderr", log), ("running config", running)):
-    if "PRIVATE KEY" in content or key_prefix in content:
-        sys.exit(f"The inline signing key reached {source}")
-print("The daemon logged one inline CA notice and kept its signing key private")
-EOF_CHECK
+EOF_INLINE
 
 # Generate disposable original material in a private directory, then re-use
 # it only as authored inline PEM in a fresh daemon process.
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
-cmd=foreground:seq=2:exec=python3 make-inline-case.py seed:exit=0
+cmd=foreground:seq=2:exec=le test fixture runner/expand-workdir seed.template seed.conf:exit=0
 cmd=background:seq=3:exec=ze start seed.conf:name=seed:ready=Ze running.
 cmd=stop:seq=4:name=seed:signal=term
-cmd=foreground:seq=5:exec=python3 make-inline-case.py run:exit=0
+cmd=foreground:seq=5:exec=le test fixture runner/expand-local-ca issuer plain-set.template plain-set.conf:exit=0
+cmd=foreground:seq=6:exec=le test fixture runner/expand-local-ca issuer meta-set.template meta-set.conf:exit=0
+cmd=foreground:seq=7:exec=le test fixture runner/expand-local-ca issuer inline.template inline.conf:exit=0
 
-cmd=foreground:seq=6:exec=ze config validate plain-set.conf:exit=0
+cmd=foreground:seq=8:exec=ze config validate plain-set.conf:exit=0
 expect=stdout:contains=configuration valid: plain-set.conf
 reject=stdout:contains=PRIVATE KEY
-cmd=foreground:seq=7:exec=ze config validate meta-set.conf:exit=0
+cmd=foreground:seq=9:exec=ze config validate meta-set.conf:exit=0
 expect=stdout:contains=configuration valid: meta-set.conf
 reject=stdout:contains=PRIVATE KEY
 
-# Redirect only the inline daemon's own stderr so the notice can be counted.
-cmd=background:seq=8:exec=sh -c "exec ze start inline.conf 2> inline.stderr":name=inline:ready=Ze running.
+# Keep only the inline daemon's own stderr so the notice can be counted.
+cmd=background:seq=10:exec=le test fixture runner/run-to-file stderr inline.stderr run ze start inline.conf:name=inline:ready=Ze running.
 reject=stdout:contains=PRIVATE KEY
-cmd=foreground:seq=9:exec=le test fixture plugin/bus-wait-file exported.pem:exit=0
-cmd=foreground:seq=10:exec=le test fixture plugin/pki-local-ca-tls issuer exported.pem $PORT $PORT2:exit=0
+cmd=foreground:seq=11:exec=le test fixture plugin/bus-wait-file exported.pem:exit=0
+cmd=foreground:seq=12:exec=le test fixture plugin/pki-local-ca-tls issuer exported.pem $PORT $PORT2:exit=0
 expect=stdout:contains=The exported local CA verified the plugin and managed TLS listeners
-cmd=foreground:seq=11:exec=sh -c "ze cli -c 'show config running | json' > running.json":exit=0
-cmd=stop:seq=12:name=inline:signal=term
-cmd=foreground:seq=13:exec=python3 check-inline-case.py:exit=0
+cmd=foreground:seq=13:exec=le test fixture runner/run-to-file stdout running.json run ze cli -c "show config running | json":exit=0
+cmd=stop:seq=14:name=inline:signal=term
+cmd=foreground:seq=15:exec=le test fixture plugin/pki-inline-check inline.stderr running.json issuer:exit=0
 expect=stdout:contains=The daemon logged one inline CA notice and kept its signing key private
 
 expect=key:path=meta/ca/cert:absent=true

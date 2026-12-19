@@ -33,7 +33,7 @@ var pluginNamespaceNeeds = []struct {
 	},
 	{
 		path: "test/plugin/privilege-drop-disk-store-and-plugins.ci", rootDaemon: true,
-		why: "its script starts ze as root and its store checks assume the runner's own work directory",
+		why: "its env step starts ze as root to prove its drop to sshd, and its setup step gives files away (chown) in the runner's own work directory",
 	},
 	{
 		path: "test/plugin/storage-ntp-restart.ci", rootDaemon: true,

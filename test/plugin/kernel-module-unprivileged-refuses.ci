@@ -41,19 +41,6 @@ Name:	ze
 CapEff:	0000000000000000
 EOF_STATUS
 
-tmpfs=fake-modprobe:mode=755:terminator=EOF_MODPROBE
-#!/bin/sh
-set -eu
-dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-printf '%s\n' "$*" >> "$dir/modprobe.log"
-EOF_MODPROBE
-
-tmpfs=setup.sh:terminator=EOF_SETUP
-#!/bin/sh
-set -eu
-printf '%s/fake-modprobe\n' "$(pwd -P)" > proc/sys/kernel/modprobe
-EOF_SETUP
-
 stdin=ze-bgp:terminator=EOF_CONF
 l2tp {
     enabled false;
@@ -65,7 +52,7 @@ l2tp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=sh setup.sh:exit=0
+cmd=foreground:seq=1:exec=le test fixture plugin/fake-modprobe record:exit=0
 cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=20s
 expect=exit:code=1
 expect=stderr:contains=error: kernel capability:
@@ -75,4 +62,6 @@ expect=stderr:contains=sudo modprobe -- act_police
 expect=stderr:contains=sudo modprobe -- sch_ingress
 expect=stderr:contains=sudo modprobe -- cls_matchall
 expect=stderr:contains=sudo modprobe -- sch_tbf
+# The setup step started the stand-in once and removed the log that start wrote,
+# so a log here is a start by ze.
 expect=file:path=modprobe.log:absent=true
