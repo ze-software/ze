@@ -444,6 +444,16 @@ func markdownAliasDetailList(command *publishedCommand) string {
 	return strings.Join(values, "; ")
 }
 
+// A protocol can add a pipe with the same name as another protocol's pipe.
+func llmsProviderPipes(command *publishedCommand) []string {
+	pipes := command.ProviderPipes()
+	values := make([]string, 0, len(pipes))
+	for _, pipe := range pipes {
+		values = append(values, pipe.Protocol+":"+markdownCodeLiteral(pipe.Name))
+	}
+	return values
+}
+
 func renderCommandLLMS(commands []publishedCommand) []byte {
 	var out textbuf.Buffer
 	out.Str("# Ze\n\n## CLI command surface\n\n")
@@ -482,6 +492,9 @@ func renderCommandLLMS(commands []publishedCommand) []byte {
 					markdownCodeLiteral(alias.Name)+"="+markdownCodeLiteral(alias.Expansion))
 			}
 			meta = append(meta, "aliases "+strings.Join(values, ", "))
+		}
+		if providers := llmsProviderPipes(command); len(providers) != 0 {
+			meta = append(meta, "protocol-pipes "+strings.Join(providers, " "))
 		}
 		if len(command.Args) != 0 {
 			values := make([]string, 0, len(command.Args))

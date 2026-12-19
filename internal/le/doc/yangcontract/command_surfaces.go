@@ -6572,7 +6572,7 @@ func validateLLMSCommandContract(
 	issues = append(issues, validateCommandMetaSegments(path, command, segments)...)
 	issues = append(issues, compareCommandNamedGroups(
 		path, command.Path, "wire method", splitNonEmpty(command.WireMethod, "\x00"),
-		commandMetaGroups(meta, "wire", func(value string) []string {
+		commandMetaGroups(segments, "wire", func(value string) []string {
 			return []string{value}
 		}),
 	)...)
@@ -6587,13 +6587,13 @@ func validateLLMSCommandContract(
 	}
 	issues = append(issues, compareCommandNamedGroups(
 		path, command.Path, "answer shape", splitNonEmpty(command.AnswerShape, "\x00"),
-		commandMetaGroups(meta, "shape", func(value string) []string {
+		commandMetaGroups(segments, "shape", func(value string) []string {
 			return []string{value}
 		}),
 	)...)
 	issues = append(issues, compareCommandNamedGroups(
 		path, command.Path, "address field", command.AddressFields,
-		commandMetaGroups(meta, "address-fields", strings.Fields),
+		commandMetaGroups(segments, "address-fields", strings.Fields),
 	)...)
 	expectedFilters := make([]string, 0, len(command.Pipes()))
 	for _, filter := range command.Pipes() {
@@ -6601,7 +6601,7 @@ func validateLLMSCommandContract(
 	}
 	issues = append(issues, compareCommandNamedGroups(
 		path, command.Path, "command filter", expectedFilters,
-		commandMetaGroups(meta, "filters", parseLLMSCodeValues),
+		commandMetaGroups(segments, "filters", parseLLMSCodeValues),
 	)...)
 	expectedAliases := make([]string, 0, len(command.Aliases()))
 	for _, alias := range command.Aliases() {
@@ -6610,7 +6610,17 @@ func validateLLMSCommandContract(
 	}
 	issues = append(issues, compareCommandNamedGroups(
 		path, command.Path, "pipe alias", expectedAliases,
-		commandMetaGroups(meta, "aliases", parseLLMSAliases),
+		commandMetaGroups(segments, "aliases", parseLLMSAliases),
+	)...)
+	issues = append(issues, compareCommandNamedGroups(
+		path, command.Path, "protocol pipe", llmsProviderPipes(command),
+		commandMetaGroups(segments, "protocol-pipes", func(value string) []string {
+			values, valid := splitMarkdownOutsideCode(value, " ")
+			if !valid {
+				return []string{""}
+			}
+			return values
+		}),
 	)...)
 	expectedArgs := make([]string, 0, len(command.Args))
 	for _, arg := range command.Args {
@@ -6619,21 +6629,21 @@ func validateLLMSCommandContract(
 	}
 	issues = append(issues, compareCommandNamedGroups(
 		path, command.Path, "argument", expectedArgs,
-		commandMetaGroups(meta, "args", parseLLMSCommaValues),
+		commandMetaGroups(segments, "args", parseLLMSCommaValues),
 	)...)
 	issues = append(issues, compareCommandNamedGroups(
 		path, command.Path, "usage", splitNonEmpty(command.Usage, "\x00"),
-		commandMetaGroups(meta, "usage", parseLLMSCodeValues),
+		commandMetaGroups(segments, "usage", parseLLMSCodeValues),
 	)...)
 	expectedFailures := renderedFailureDetailValues(expectedMarkdownFailureDetails(command.Failures))
 	issues = append(issues, compareCommandNamedGroups(
 		path, command.Path, "command failure", expectedFailures,
-		commandMetaGroups(meta, "failures", parseLLMSFailures),
+		commandMetaGroups(segments, "failures", parseLLMSFailures),
 	)...)
 	expectedExamples := renderedExampleDetailValues(expectedMarkdownExampleDetails(command.Examples))
 	issues = append(issues, compareCommandNamedGroups(
 		path, command.Path, "command example", expectedExamples,
-		commandMetaGroups(meta, "examples", parseLLMSExamples),
+		commandMetaGroups(segments, "examples", parseLLMSExamples),
 	)...)
 	return issues
 }
@@ -6644,7 +6654,8 @@ func validateCommandMetaSegments(
 	segments []string,
 ) []Issue {
 	known := []string{
-		"wire ", "pipes ", "shape ", "address-fields ", "filters ", "aliases ", "args ", "usage ", "failures ", "examples ",
+		"wire ", "pipes ", "shape ", "address-fields ", "filters ", "aliases ", "protocol-pipes ",
+		"args ", "usage ", "failures ", "examples ",
 	}
 	counts := make(map[string]int, len(known))
 	var issues []Issue
@@ -6732,13 +6743,9 @@ func commandMetaPipeGroups(meta, availability string) [][]string {
 }
 
 func commandMetaGroups(
-	meta, label string,
+	segments []string, label string,
 	parse func(string) []string,
 ) [][]string {
-	segments, valid := splitMarkdownOutsideCode(meta, "; ")
-	if !valid {
-		return nil
-	}
 	var marker textbuf.Buffer
 	prefix := marker.Str(label).Byte(' ').String()
 	var groups [][]string

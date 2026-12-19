@@ -206,3 +206,33 @@ func TestWikiValidatorRoundTripsProviderOperations(t *testing.T) {
 		t.Fatalf("validator accepted a wiki that drops a provider operation:\n%s", mutated)
 	}
 }
+
+// VALIDATES: llms.txt identifies a provider operation by both protocol and name.
+// PREVENTS: rejecting the live show rib row or accepting a changed provider list.
+func TestLLMSProviderPipes(t *testing.T) {
+	command := providerCatalogCommand()
+	page := string(renderCommandLLMS([]publishedCommand{command}))
+	identity, meta, description, count, valid :=
+		llmsCommandMetadata(llmsCommandSurfaceContent(page), command.Path)
+	const segment = "protocol-pipes bgp:`limit` bgp:`count` bgp:`extensive` ospf:`limit`"
+	if count != 1 || !valid || !strings.Contains(meta, segment) {
+		t.Fatalf("missing provider operations in %q", page)
+	}
+	check := func(metadata string) []Issue {
+		return validateLLMSCommandContract("llms.txt", identity, metadata, description, &command)
+	}
+	if issues := check(meta); len(issues) != 0 {
+		t.Fatalf("rejected the provider list: %#v", issues)
+	}
+	for _, changed := range []string{
+		strings.Replace(meta, "; "+segment, "", 1),
+		strings.Replace(meta, " bgp:`limit`", "", 1),
+		strings.Replace(meta, "ospf:`limit`", "isis:`limit`", 1),
+		meta + " bgp:`unknown`",
+		meta + "; " + segment,
+	} {
+		if len(check(changed)) == 0 {
+			t.Errorf("accepted changed provider operations in %q", changed)
+		}
+	}
+}
