@@ -204,6 +204,16 @@ On a host that is not the appliance, the same quota facts must hold for the file
 | A server for a package test | `internal/le/interoplab/labtest/labtest.go` `Start`; `docs/architecture/testing/interop.md`, "A package test's own server container (labtest)" | Starts one real server container for a `_test.go` file | Extends by use: the interop test starts a real registry with it |
 | A local server inside a functional fixture | `internal/test/fixture/storage_consumer_restart.go` `storageHistoryRestart` | A compiled fixture serves a local HTTP manifest to the daemon under test | Model: a compiled fixture serves a local registry to the daemon in the `.ci` tests |
 
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-29 | "it rewrites the boot partition and the two root slots from the new image and never writes the persistent partition" | agrees | No installer is touched. On the appliance the store's folders are on the persistent partition, which an update does not write, so images, writable layers and volumes survive it |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-28 | "carries metadata checksums (`metadata_csum`)" | agrees | This spec formats nothing. The store asks whether project quota is enforced on that filesystem and changes none of its features |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-29 | "installs the A/B layout: a boot partition, two root slots and one shared persistent partition" | agrees | The store adds folders under the data directory of the shared persistent partition, and no partition |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-29 | "An installer never reformats the persistent partition without telling the operator first." | agrees | No install command or option is touched, and the store never reformats: where a cap cannot be enforced, a container config is refused |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-12-18 | "The partition table of an appliance disk is grown in an order that leaves the kernel a table to read after every write" | agrees | This spec writes and grows no partition table. The growth it depends on is made by `spec-appliance-perm-grows-at-install` |
+
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
