@@ -291,7 +291,9 @@ settings input and the plugin declaration index. Repeated preparation reuses it.
 OPEN admission, AS and identifier checks, collision comparison, negotiation and
 the reload baseline all use this same proposal. An incumbent publishing a dynamic
 peer's learned AS cannot change a candidate that already prepared its OPEN; a
-candidate prepared afterwards captures the published AS. The Session retains the
+candidate prepared afterwards captures the published AS. That holds only while the
+incumbent is Established (`openingSettings`): see "The AS a dynamic member
+learned" below. The Session retains the
 shared settings pointer separately so policy reloads still reach live traffic.
 <!-- source: internal/component/bgp/reactor/session_open_proposal.go -- preparedOpen, openProposal -->
 <!-- source: internal/component/bgp/reactor/session_negotiate.go -- prepareOpen, openSettingsSnapshot, buildOpenFromSnapshot -->
@@ -342,6 +344,69 @@ its incumbent before a later reload closes that now-stale selected offer.
 <!-- source: internal/component/bgp/reactor/incoming_candidate.go -- resolve, finishIncomingHandoff -->
 <!-- source: internal/component/bgp/reactor/session_open_admission.go -- selectNegotiationEpoch -->
 
+### The AS a dynamic member learned
+
+No configuration states the AS of a dynamic member. It comes from the OPEN of one
+session, and `Peer.peerASConnection` records which. The member object outlives
+that session, until `scheduleDynamicPeerCleanup` removes it or its address
+connects again. The AS then has two readers with different questions:
+
+| Who asks | Answer |
+|----------|--------|
+| A connection that has yet to send its OPEN (`openingSettings`) | The learned AS only while its session is Established. After that the group's template decides, as for the member's first connection, so an OPEN of any AS is accepted. A migration group (RFC 7705) accepts its two AS numbers at all times |
+| An event of one session: a message, an FSM change, a close (`peerASOn`) | The AS that session learned or negotiated, never the AS of the session before it |
+| The peer between two sessions: `show bgp peer`, an AS selector, the source facts of a retained path, a reload that swaps the group's filter chains | The last AS learned. The paths Graceful Restart retains are still that peer's, and their iBGP or eBGP verdict and their chains are read from the member |
+
+When a session of another AS enters Established, `dropDepartedAS` runs first,
+before the encoding contexts, the forwarding facts or the state are published:
+
+1. It has `bgp-rib` purge the stale paths of the address (`runRetainedPurge`) and
+   waits for the answer. RFC 4724 Section 4.2 lets a speaker delete the stale
+   routes once it determines that its peer no longer forwards, and another router
+   now answers at the address. The same AS purges nothing: its routing updates
+   replace the stale paths.
+2. It puts the member back in the state `createDynamicPeer` leaves: no AS, the
+   group's unresolved chains, and a raised export watermark, so a route sent to
+   the departed AS is judged again before it is replayed.
+
+A purge that fails closes the new session and raises
+`doctor-bgp-departed-paths-kept` with the fix, because the paths of one AS would
+otherwise be read as routes of the other. The member keeps the departed AS, and
+the neighbor's next connection tries the purge again. The two AS numbers of a
+migration group are one peer, so a change between them purges nothing.
+
+One window stays. A connection accepted while the old session is Established
+captures the old AS. When that session then ends before the connection's OPEN
+arrives, an OPEN of another AS is refused with Bad Peer AS, and the neighbor's
+next connection is accepted.
+<!-- source: internal/component/bgp/reactor/dynamic_peer_as.go -- openingSettings, peerASOn, dropDepartedAS, reportDepartedPathsKept -->
+<!-- source: internal/component/bgp/reactor/source_policy_reload.go -- runRetainedPurge -->
+<!-- test: internal/component/bgp/reactor/dynamic_peer_as_test.go TestDynamicMemberReturnsWithAnotherAS, TestSecondASRefusedWhileFirstSessionIsUp, TestReloadBetweenTwoASesOfAMember, TestDepartedPathsPurgedBeforeAnotherASEstablishes, TestRefusedPurgeClosesTheSessionOfAnotherAS -->
+
+### How long an idle dynamic member stays
+
+A member's idle time is the group's `connect-retry`. It starts when
+`createDynamicPeer` builds the member, so one whose session never reaches
+Established leaves too and frees its place under `max-peers`. It starts again
+when a session that was Established ends (`scheduleDynamicPeerCleanup`). A member
+has one idle timer, so the time counts from the end of the last session. When it
+ends, `removeIdleDynamicPeer` looks at the
+member:
+
+| The member | What happens |
+|------------|--------------|
+| Has an Established session | It stays. The end of that session starts the next idle time |
+| Has a connection, but no Established session: an OPEN exchange, or a connection that waits for the next session | It stays, and the idle time starts again, because an exchange that fails starts none |
+| Has no connection | It is removed, with the paths Graceful Restart retained for it |
+
+The timer is guarded by the reactor lock. A callback that fired just before a
+later session ended finds another timer on the member and does nothing. Every
+removal stops the timer (`removalLocked`), and the down of a removed member
+starts none.
+<!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- scheduleDynamicPeerCleanup, startIdleTimerLocked, removeIdleDynamicPeer, holdsConnection -->
+<!-- source: internal/component/bgp/reactor/peer_removal.go -- removalLocked -->
+<!-- test: internal/component/bgp/reactor/peer_removal_test.go TestDynamicIdleTimeCountsFromTheLastSession, TestDynamicIdleTimerThatLostTheRaceRemovesNothing, TestDynamicIdleTimeoutSparesAConnection, TestMemberThatNeverEstablishedIsRemoved -->
+
 ## FSM state callback
 
 Ordinary Sessions install their publication callback in `runOnce` before TCP.
@@ -353,7 +418,10 @@ take additional locks safely.
 <!-- source: internal/component/bgp/fsm/fsm.go — change -->
 <!-- source: internal/component/bgp/reactor/peer_run.go — SetCallback closure -->
 
-**On transition into `StateEstablished`:**
+**On transition into `StateEstablished`:** a dynamic member whose new session
+carries another AS first drops what it holds of the departed one
+(`dropDepartedAS`, "The AS a dynamic member learned" above); a refusal closes the
+session there. Then:
 
 1. Clear any recorded dial failure (`clearDialFailure`), capture the
    negotiated capabilities via `session.Negotiated()` and store them as
@@ -367,7 +435,8 @@ take additional locks safely.
    that is not one published node compiles a graph of its own.
 3. `session.startRecovery(p)`, so the first owed key has a worker before
    Established is published, then mark the cycle as having reached
-   Established.
+   Established. A dynamic peer then re-resolves its settings from the OPEN
+   (`resolveDynamicPeerSettings`): step 5 reads iBGP or eBGP off its AS.
 4. Open the session's peer-up delivery latch (`openPeerUpDelivery`), so an
    origin offer racing the publication waits for the deciding process's UP
    acknowledgement.
@@ -386,9 +455,8 @@ take additional locks safely.
    `setState` itself no longer touches the gate.
 6. `setEstablishedNow()` records the establishment timestamp, and the
    End-of-RIB timer starts when graceful restart was negotiated.
-7. A dynamic peer re-resolves its settings from the OPEN
-   (`resolveDynamicPeerSettings`), and the session captures its source
-   receipt; a refused receipt closes the session.
+7. The session captures its source receipt; a refused receipt closes the
+   session.
 8. Emit `session established` info log with local AS, peer AS, and the
    RFC 8212 absent-policy warning.
 9. `startEstablishedSession(session)`: reset the peer-up barrier for this
@@ -505,7 +573,8 @@ ports remain zero; listener and dial-target configuration are never substituted.
 Every `plugin.PeerInfo` the reactor builds (`runOnce`'s wire observer,
 `establishedPeerInfo`, `notifyMessageReceiver`, the close, removal, congestion
 and negotiated events) carries the peer's AS as `rpc.RemoteAS`, through
-`rpc.RemoteASOf`. A dynamic peer's settings hold 0 until Established, and 0
+`rpc.RemoteASOf`. A dynamic peer's settings hold 0 until Established, or the AS
+of the session before, which `peerASOn` answers as 0 for this one, and 0
 becomes the not-yet-known state, which text writes as `remote as unknown` and
 JSON as an absent `remote.as`. `notifyMessageReceiver` closes one window: the
 KEEPALIVEs exchanged in OpenConfirm, after negotiation resolved the AS from the
@@ -634,7 +703,8 @@ The down, on every exit from `runOnce`:
    (`ErrWriteBudgetExpired`), which the session raised as
    `doctor-bgp-peer-not-reading` when the write failed.
 6. Notify the reactor via `reactor.notifyPeerClosed(p, closed)`, which tells
-   the observers and then schedules a dynamic peer's cleanup.
+   the observers and then starts a dynamic peer's idle time ("How long an idle
+   dynamic member stays" above).
 7. Log `session closed` with the reason and append the history row, which
    carries the same reason.
 

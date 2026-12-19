@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md — BGP capability negotiation
 // Overview: session.go — BGP session struct and lifecycle
 // Related: negotiated.go — NegotiatedCapabilities produced by negotiation
+// Related: dynamic_peer_as.go — openingSettings, the settings snapshot prepareOpen takes
 
 package reactor
 

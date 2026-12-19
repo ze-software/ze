@@ -114,6 +114,8 @@ In order:
    `ze_bgp_open_rejected_bad_peer_as_total`. `peerASAccepted` accepts the
    configured remote AS, or either AS of an RFC 7705 Section 4.2 migration
    pair, and skips the comparison for a dynamic peer whose AS is not known yet.
+   The AS such a peer learned counts as known only while the session it came from
+   is Established (`openingSettings`, `dynamic_peer_as.go`).
    `validateOpenIdentifier` then applies RFC 6286 Section 2.2 (Bad BGP
    Identifier).
 5. If an `openValidator` is configured (e.g. RFC 9234 role check), it

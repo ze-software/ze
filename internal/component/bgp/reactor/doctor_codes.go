@@ -79,6 +79,7 @@ const (
 	codeDoctorBGPPathsLimitIncident  = "doctor-bgp-paths-limit-incident"
 	codeDoctorBGPBFDStartTimeout     = "doctor-bgp-bfd-start-timeout"
 	codeDoctorBGPCacheAckTracking    = "doctor-bgp-cache-ack-tracking"
+	codeDoctorBGPDepartedPathsKept   = "doctor-bgp-departed-paths-kept"
 
 	exampleShowDoctor      = "ze show doctor"
 	exampleShowErrors      = "ze show errors"
@@ -105,6 +106,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{Code: codeDoctorBGPPathsLimitIncident, Title: "BGP path limit changed delivery of an UPDATE", Description: "The event identifies a path count or ranking failure, or a peer exceeding the advertised receive limit. Inspect the named peer and family before changing its limit.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPBFDStartTimeout, Title: "BFD did not come up in time to establish BGP", Description: "The BFD strict-mode start timer expired while BGP waited for BFD Up. Check the peer’s BFD session, authentication and reachability.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPCacheAckTracking, Title: "Cache consumer unregister cleanup is limited", Description: "An unordered consumer has no acknowledgement tracking slot. On unregister, entries it retained must wait for the cache safety valve. Inspect the registered cache consumers.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPDepartedPathsKept, Title: "Paths of the previous peer at an address were not purged", Description: "A peer of another AS connected from the address of a dynamic group member whose paths Graceful Restart can still retain. Ze purges those paths before it accepts the new peer. That purge failed, so Ze closed the new session, and the neighbor can connect again. Apply the fix the event names.", Examples: []string{exampleShowErrors}},
 	{Code: codeDoctorBGPFilterNotCompiled, Title: "BGP policy filter could not be compiled", Description: "An active filter attachment has no executable chain, or a dynamic peer resolved its attachment to an undefined filter. The finding names the peer, direction and filter.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPConfigNotInEffect, Title: "BGP configuration not in effect", Description: "A BGP reload, rollback, filter rebuild or import policy transaction failed. The finding identifies the affected operation.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPSendRefused, Title: "BGP UPDATE send permission denied", Description: "The compiled bus grants prevented a process from sending a route to this peer. The finding names the process and the affected grant.", Examples: []string{exampleShowDoctor}},

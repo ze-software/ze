@@ -100,7 +100,9 @@ func (o *apiStateObserver) OnPeerClosed(peer *Peer, closed sessionClose) {
 		return
 	}
 	s := peer.Settings()
-	peerAS := peer.PeerAS()
+	// A dynamic peer's session that ends before Established never published
+	// its AS, and the settings can hold the one of the session before it.
+	peerAS := peer.peerASOn(peer.currentSession())
 	peerInfo := plugin.PeerInfo{
 		PeerOwner:       peer.sourceOwner,
 		Address:         s.Address,

@@ -1,0 +1,141 @@
+# Test: the paths retained for a listen-range member go before another AS is up at its address
+# QUESTION: a member of AS 65003 negotiates Graceful Restart, announces a prefix
+#   and loses TCP with no NOTIFICATION, so bgp-rib retains the prefix stale. A
+#   peer of AS 65004 then connects from the same address. Is the prefix of AS
+#   65003 gone when that session is up, and is the session up at all? A unit test
+#   cannot decide it: the reactor waits for the purge inside the FSM callback that
+#   establishes the session, so the answer needs the real bgp-rib, its withdrawal
+#   to a third peer through the reactor, and the real bgp-gr beside them. The
+#   reactor's unit tests answer the purge from a fixture.
+# VALIDATES: spec-irr-policy-per-session AC-32, the BGP half, under RFC 4724
+#   Section 4.2: the second session establishes, the first AS's prefix is in
+#   neither bgp-rib nor the watcher then, and the second AS's own prefix is in both.
+# PREVENTS: routes of one AS judged and forwarded as routes of the AS that came
+#   after it, and a session that hangs because bgp-rib waits for what the FSM
+#   callback holds.
+#
+# Three peers, each in an AS of its own. Both members dial ze from 127.0.0.1 and
+# state Graceful Restart for ipv4/unicast with the Forwarding State bit. The
+# watcher is configured at 127.0.0.2, and bgp-rs sends it what the members send.
+# bgp-rs may send to the watcher alone, so a member receives the observer's
+# routes and nothing of the other peers.
+#
+# ORDERING: the observer (internal/test/fixture/gr_member_as_change_fixture.go)
+# sends the first member 192.0.2.0/24 once bgp-rs has both peers up, and the
+# member announces 10.87.1.0/24. The watcher answers it with 203.0.113.0/24, which
+# tells the observer that the watcher holds it. The observer sends 198.51.100.0/24
+# and the member closes TCP. Once bgp-rib holds the prefix stale, the observer
+# writes first-member-retained, and the second member starts (runner/after-files).
+# The watcher announces 100.64.0.0/24 once it has the withdrawal and the new
+# prefix, and the observer ends the test only after that.
+#
+# HOW IT GOES RED: dropDepartedAS (internal/component/bgp/reactor/dynamic_peer_as.go)
+# returning before runRetainedPurge. bgp-gr keeps the stale prefix until the
+# End-of-RIB of the new session, because the new OPEN states the Forwarding State
+# bit, and the second member never sends one. The observer reads the RIB once,
+# at its first look that shows AS 65004 Established, and finds 10.87.1.0/24. A
+# purge that waits for the FSM callback shows as a session that never establishes.
+
+option=timeout:value=60s
+
+stdin=first:terminator=EOF_FIRST
+option=asn:value=65003
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=open:value=router-id:id=10.0.0.3
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+expect=bgp:conn=1:seq=1:announced=18C00002
+# 10.87.1.0/24, AS_PATH 65003
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB400304C0000201180A5701
+expect=bgp:conn=1:seq=3:announced=18C63364
+# TCP closes with no NOTIFICATION.
+action=close:conn=1:seq=4
+EOF_FIRST
+
+stdin=second:terminator=EOF_SECOND
+option=asn:value=65004
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=linger:value=true
+option=open:value=router-id:id=10.0.0.4
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+# 10.87.2.0/24, AS_PATH 65004, and no End-of-RIB
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEC400304C0000201180A5702
+EOF_SECOND
+
+stdin=watcher:terminator=EOF_WATCHER
+option=asn:value=65002
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=linger:value=true
+option=open:value=router-id:id=10.0.0.2
+expect=bgp:conn=1:seq=1:announced=180A5701
+# 203.0.113.0/24, AS_PATH 65002
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218CB0071
+# One group: ze owes no order between two prefixes.
+expect=bgp:conn=1:seq=3:withdrawn=180A5701
+expect=bgp:conn=1:seq=3:announced=180A5702
+# 100.64.0.0/24, AS_PATH 65002
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218644000
+EOF_WATCHER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/watcher ]; } }
+	}
+	endpoint gr { internal bgp-gr; }
+	endpoint bgp-rib { internal bgp-rib; }
+	endpoint observer {
+		external { run "le test fixture plugin/gr-dynamic-member-as-change"; }
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	group ix {
+		connection {
+			remote { ip dynamic; connect false; range 127.0.0.1/32; }
+			local { ip 127.0.0.1; accept true; }
+		}
+		session {
+			asn { local 65000; }
+			router-id 1.2.3.4;
+			rs-client true;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer watcher {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			rs-client true;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		timer { connect-retry 1; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=watcher
+cmd=background:seq=2:exec=le test peer --dial 127.0.0.1:$PORT:stdin=first
+cmd=background:seq=3:exec=le test fixture runner/after-files first-member-retained run le test peer --dial 127.0.0.1:$PORT -:stdin=second
+cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: the retained path of one AS was gone when another AS came up at its address
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:contains=doctor-bgp-departed-paths-kept
+reject=stderr:pattern=panic

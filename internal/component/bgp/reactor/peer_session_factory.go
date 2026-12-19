@@ -37,7 +37,7 @@ func (p *Peer) newSessionWithEpoch(epoch negotiationEpoch) *Session {
 	session.SetSourceID(p.sourceID)
 	session.SetConnectRetryCounter(&p.connectRetryCounter)
 	session.setPluginCapabilitySnapshotGetter(p.pluginCapabilitySnapshot)
-	session.setSettingsSnapshotGetter(p.settingsSnapshot)
+	session.setSettingsSnapshotGetter(p.openingSettings)
 	session.setPluginFamiliesGetter(p.getPluginFamilies)
 	session.setOpenValidator(func(address string, local, remote *message.Open) error {
 		return p.validateOpen(session, address, remote)
@@ -84,7 +84,7 @@ func (p *Peer) newSessionWithEpoch(epoch negotiationEpoch) *Session {
 		p.emitConnected(session)
 	}
 	if p.reactor != nil {
-		settings := p.settingsSnapshot()
+		settings := p.openingSettings()
 		wirePeer := plugin.PeerInfo{
 			PeerOwner:    p.sourceOwner,
 			ConnectionID: session.connectionID,

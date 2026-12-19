@@ -61,6 +61,11 @@ func irrOneSessionChangesSet(ctx context.Context, p *sdk.Plugin) error {
 	if err := irrReleaseOnPolicies(ctx, p, []irrPolicy{stays, moves}); err != nil {
 		return err
 	}
+	// The scripted peers expect ze's wire output, so each session has to be up
+	// before the observer may end.
+	if err := waitPeersEOR08(ctx, p, addrLoopback, addrLoopbackSecond); err != nil {
+		return err
+	}
 	if err := irrAwaitStoredRoutes(ctx, p, map[string][]string{
 		addrLoopback:       {irrListedPrefix},
 		addrLoopbackSecond: {irrV4OnlyPrefix},
@@ -235,6 +240,11 @@ func irrReferenceChangeReadmits(ctx context.Context, p *sdk.Plugin) error {
 	if err := irrReleaseOnPolicies(ctx, p, []irrPolicy{bare}); err != nil {
 		return err
 	}
+	// The scripted peer expects ze's wire output, so its session has to be up
+	// before the observer may end.
+	if err := waitPeersEOR08(ctx, p, addrLoopback); err != nil {
+		return err
+	}
 	underBare := map[string][]string{addrLoopback: {irrV4OnlyPrefix}}
 	if err := irrAwaitStoredRoutes(ctx, p, underBare); err != nil {
 		return err
@@ -275,6 +285,11 @@ func irrReferenceChangeReadmits(ctx context.Context, p *sdk.Plugin) error {
 // moment, would still be in the Adj-RIB-In at the end.
 func irrDynamicMember(ctx context.Context, p *sdk.Plugin) error {
 	first := irrPolicy{peers: []string{irrMemberName}, asn: irrMemberFirstASN, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeeringDB, status: irrPolicyOK}
+	// The scripted peer expects ze's wire output, so its session has to be up
+	// before the observer may end.
+	if err := waitPeersEOR08(ctx, p, addrLoopback); err != nil {
+		return err
+	}
 	if err := irrMemberIsFiltered(ctx, p, first, irrListedPrefix, irrMemberSecondPrefix); err != nil {
 		return fmt.Errorf("the member of AS %d: %w", first.asn, err)
 	}

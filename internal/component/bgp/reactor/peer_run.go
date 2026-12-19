@@ -387,6 +387,15 @@ func (p *Peer) runOnce() (runErr error) {
 		}
 
 		if to == fsm.StateEstablished {
+			// What the member still holds of another AS at this address ends
+			// before anything below publishes this session.
+			// RFC 4724 Section 4.2
+			if refusal := p.dropDepartedAS(session); refusal != nil {
+				reportDepartedPathsKept(p, refusal)
+				session.setCloseReason(refusal)
+				session.closeConn()
+				return
+			}
 			// This connection resolved any previously recorded dial failure.
 			p.clearDialFailure(session)
 			// Pre-compute negotiated capabilities for O(1) access during route sending
@@ -396,6 +405,13 @@ func (p *Peer) runOnce() (runErr error) {
 			// Before Established is published, so the first owed key has a worker.
 			session.startRecovery(p)
 			p.cycleReachedEstablished.Store(true)
+			// Dynamic peers: set PeerAS from OPEN and resolve config variables, on
+			// every establishment (the AS can change on reconnection). It comes
+			// before enterEstablished, which reads iBGP or eBGP off the AS to name
+			// the processes the replay fence waits for (initialUpdateReporters).
+			if p.settings.IsDynamic {
+				p.resolveDynamicPeerSettings(session)
+			}
 			// Open the peer-up delivery latch before enterEstablished publishes
 			// PeerStateEstablished so any origin offer racing right after
 			// Established waits for the deciding process's UP acknowledgement
@@ -411,11 +427,6 @@ func (p *Peer) runOnce() (runErr error) {
 				p.health.startEORTimer(neg.GracefulRestart.RestartTime, len(neg.Families()))
 			}
 
-			// Dynamic peers: set PeerAS from OPEN and resolve config variables.
-			// Re-resolve on every establishment (ASN may change on reconnection).
-			if p.settings.IsDynamic {
-				p.resolveDynamicPeerSettings(session)
-			}
 			if p.reactor != nil {
 				if err := session.captureSourceReceipt(p, &sourceReceipts); err != nil {
 					peerUp.finish()

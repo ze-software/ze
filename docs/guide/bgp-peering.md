@@ -271,6 +271,9 @@ A per-peer plugin config that a group states reaches its members. RFC 9234 role 
 
 A configuration reload keeps a member's session up when its settings did not change. Ze removes a member in three cases only: its group is gone, its address left every range, or the group template would now build different settings for that address. A wider range or a raised `max-peers` changes no member and bounces no session.
 
+When a member's session has ended and its address connects again with another AS, Ze accepts it as it accepted the first one: the same member, `dyn-<address>`, then shows the new remote AS in `show bgp peer`, its filters are resolved for that AS, and any route Graceful Restart still kept from the previous AS is withdrawn before the new session starts. While the first session is up, a second connection from the address with another AS is refused with Bad Peer AS. Between the two sessions `show bgp peer` keeps the AS of the one that ended.
+<!-- source: internal/component/bgp/reactor/dynamic_peer_as.go -- openingSettings, dropDepartedAS -->
+
 ## Address families
 
 The engine provides IPv4 and IPv6 unicast and multicast. Plugins register VPN, EVPN, FlowSpec, labeled-unicast, BGP-LS, MVPN, RTC, MUP, VPLS, and SR Policy families. The current encode, decode, and route-configuration status is maintained on the [BGP protocol page](../features/bgp-protocol.md).

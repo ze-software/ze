@@ -72,7 +72,7 @@ func (p *Peer) emitFSMEvents(from, to fsm.State) {
 func fsmEventPeerInfo(peer *Peer) plugin.PeerInfo {
 	s := peer.Settings()
 	local, localString := connectedLocalEndpoint(peer, s.LocalAddress, peer.localAddrString)
-	peerAS := peer.PeerAS()
+	peerAS := peer.peerASOn(peer.currentSession())
 	return plugin.PeerInfo{
 		PeerOwner:       peer.sourceOwner,
 		Address:         s.Address,

@@ -2,6 +2,8 @@
 // RFC: standards/rfc/short/rfc4271.md — Section 4.2, the peer's AS arrives in its OPEN
 // Related: reactor_connection.go — TCP accept integration point
 // Related: reactor_peers.go — peer add/remove/lookup
+// Related: dynamic_peer_as.go — how long a learned AS stands, and the return of another AS
+// Related: dynamic_peer_idle.go — the removal of a member whose neighbor does not return
 
 package reactor
 
@@ -147,6 +149,9 @@ func (r *Reactor) createDynamicPeer(dg *DynamicGroupConfig, remoteAddr netip.Add
 	key := ps.PeerKey()
 	r.putPeerLocked(key, peer)
 	dg.ActivePeers.Add(1)
+	// A member whose session never reaches Established has no down to start its
+	// idle time, and would keep its place under max-peers for good.
+	r.startIdleTimerLocked(peer)
 
 	if r.fwdWeights != nil {
 		r.fwdWeights.AddPeer(peer.peerAddrLabel(), totalPrefixMax(ps.PrefixMaximum), len(ps.PrefixMaximum))
@@ -768,6 +773,7 @@ func (p *Peer) resolveDynamicPeerSettings(session *Session) {
 	facts := p.dynamicSessionFacts(remoteAS)
 	for {
 		read := p.readDynamicTemplate()
+		read.connectionID = session.connectionID
 		newImport := resolveDynamicPolicy(read.importTemplate, facts, localAS, remoteIP, "import")
 		newExport := resolveDynamicPolicy(read.exportTemplate, facts, localAS, remoteIP, "export")
 		if p.publishDynamicResolution(read, remoteAS, newImport, newExport) {
@@ -786,15 +792,18 @@ type dynamicTemplateRead struct {
 	generation     uint64
 	importTemplate filterapi.Policy
 	exportTemplate filterapi.Policy
+	// connectionID is the session whose OPEN the chains are resolved for
+	// (Peer.peerASConnection). resolveDynamicPeerSettings sets it on the read.
+	connectionID uint64
 }
 
 // readDynamicTemplate reads the template pair and its generation under p.mu.
 // The caller resolves it with the lock released and hands the result to
 // publishDynamicResolution with this read.
-func (p *Peer) readDynamicTemplate() dynamicTemplateRead {
+func (p *Peer) readDynamicTemplate() *dynamicTemplateRead {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return dynamicTemplateRead{
+	return &dynamicTemplateRead{
 		generation:     p.dynGeneration,
 		importTemplate: p.dynImportPolicy,
 		exportTemplate: p.dynExportPolicy,
@@ -819,12 +828,12 @@ func (p *Peer) dynamicSessionFacts(remoteAS uint32) filterapi.PeerFilterInfo {
 // (writeDynamicTemplateLocked bumps dynGeneration): those chains were built
 // from a template the operator no longer has, and the caller resolves again.
 //
-// The three fields are written under p.mu so cross-goroutine readers (the
+// The fields are written under p.mu so cross-goroutine readers (the
 // routerid_unique.go identifier claim, PeerInfo builders, API/plugin Settings
 // snapshots, filter getters) observe consistent values via the
 // PeerAS()/ImportPolicy()/ExportPolicy() accessors, never a torn policy value
 // or an unsynchronized PeerAS.
-func (p *Peer) publishDynamicResolution(read dynamicTemplateRead, remoteAS uint32, newImport, newExport filterapi.Policy) bool {
+func (p *Peer) publishDynamicResolution(read *dynamicTemplateRead, remoteAS uint32, newImport, newExport filterapi.Policy) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.dynGeneration != read.generation {
@@ -832,6 +841,7 @@ func (p *Peer) publishDynamicResolution(read dynamicTemplateRead, remoteAS uint3
 	}
 	p.settings.PeerAS = remoteAS
 	p.resolvedPeerAS.Store(remoteAS)
+	p.peerASConnection = read.connectionID
 	p.settings.ImportPolicy = newImport
 	if !p.settings.ExportPolicy.SameDecisions(newExport) {
 		// RFC 2918 Section 4
@@ -851,7 +861,10 @@ func (p *Peer) publishDynamicResolution(read dynamicTemplateRead, remoteAS uint3
 // that established between the plan and this write would otherwise keep
 // unresolved chains. A peer that has not learned its AS keeps them unresolved,
 // the state createDynamicPeer leaves, and its establishment resolves them from
-// the new pair. This runs on the reload goroutine, not a hot path, so the
+// the new pair. Between two sessions the AS is the last one learned, because the
+// chains still judge the paths Graceful Restart retains for that peer; a peer of
+// another AS starts again from the new pair (dropDepartedAS). This runs on the
+// reload goroutine, not a hot path, so the
 // allocation and the per-peer chain compile (resolveDynamicPolicy) under p.mu
 // are accepted.
 //
@@ -892,36 +905,6 @@ func resolveDynamicPolicy(template filterapi.Policy, facts filterapi.PeerFilterI
 			"peer", remoteIP, "direction", direction, "error", err)
 	}
 	return compiled
-}
-
-// scheduleDynamicPeerCleanup starts a timer that removes a dynamic peer after
-// the group's connect-retry timeout if no reconnection arrives. Called from
-// notifyPeerClosed for dynamic peers.
-func (r *Reactor) scheduleDynamicPeerCleanup(peer *Peer) {
-	settings := peer.Settings()
-	timeout := settings.ConnectRetry
-	if timeout == 0 {
-		timeout = DefaultConnectRetry
-	}
-	addr := settings.Address
-	groupName := settings.GroupName
-
-	r.clock.AfterFunc(timeout, func() {
-		r.mu.Lock()
-		current, exists := r.findPeerByAddr(addr)
-		if !exists || current != peer {
-			r.mu.Unlock()
-			return
-		}
-		if current.State() == PeerStateEstablished {
-			r.mu.Unlock()
-			return
-		}
-		removal := r.removeDynamicPeer(current, message.NotifyCeasePeerDeconfigured)
-		r.mu.Unlock()
-		r.completeRemovals(removal)
-		reactorLogger().Info("dynamic peer removed after idle timeout", "addr", addr, "group", groupName)
-	})
 }
 
 // resolveFilterVars replaces $remote_as, $local_as, $remote_ip in filter names.

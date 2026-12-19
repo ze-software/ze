@@ -228,7 +228,7 @@ reached Established, however short. The table of every reset is in
 <!-- source: internal/component/bgp/fsm/state.go -- EventAutomaticStart, EventAutomaticStartWithDampPeerOscillations, EventAutomaticStop, EventOpenCollisionDump -->
 <!-- source: internal/component/bgp/reactor/peer_run.go -- runOnce -->
 
-The `plugin.PeerInfo` that `runOnce` builds for the session's wire observers carries the peer's AS as `rpc.RemoteAS`: a dynamic peer's settings hold 0 until its OPEN is negotiated, and `rpc.RemoteASOf` turns that 0 into the not-yet-known state, so an observer of the OPEN exchange sees `remote as unknown` (text) or no `remote.as` (JSON), never AS 0. See [peer lifecycle](peer-lifecycle.md).
+The `plugin.PeerInfo` that `runOnce` builds for the session's wire observers carries the peer's AS as `rpc.RemoteAS`: the settings a dynamic peer's new session opens with hold 0 (`openingSettings`, also when an earlier session learned an AS), and `rpc.RemoteASOf` turns that 0 into the not-yet-known state, so an observer of the OPEN exchange sees `remote as unknown` (text) or no `remote.as` (JSON), never AS 0. See [peer lifecycle](peer-lifecycle.md).
 <!-- source: internal/component/bgp/reactor/session_connection.go -- teardownAutomatic, CloseWithNotification -->
 
 ### The six BFD strict-mode events
@@ -301,7 +301,7 @@ KEEPALIVEs keep their existing fast path without this additional lock.
 <!-- source: internal/component/bgp/reactor/peer_bfd.go -- bfdSubState -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields, fieldBFDSubState -->
 
-`show bgp peer` leaves the `remote-as` field out of a peer's row while a dynamic peer's AS is not yet negotiated, as the JSON events omit `remote.as`, rather than showing AS 0. An AS selector matches no such peer.
+`show bgp peer` leaves the `remote-as` field out of a peer's row while a dynamic peer's AS is not yet negotiated, as the JSON events omit `remote.as`, rather than showing AS 0. An AS selector matches no such peer. After a dynamic peer's session ended, the row keeps the AS that session learned until the peer is removed or a peer of another AS establishes from the address ([peer lifecycle](peer-lifecycle.md), "The AS a dynamic member learned").
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- setRemoteAS, addPeerDetailFields, filterPeersBySelectorValue -->
 
 <!-- source: internal/component/bgp/fsm/state.go -- BfdSubState, SubStateOpenSentBfdUpPending, SubStateOpenSentConfirmedBfdUpPending -->

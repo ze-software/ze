@@ -296,7 +296,7 @@ func (r *Reactor) notifyPeerClosed(peer *Peer, closed sessionClose) {
 		obs.OnPeerClosed(peer, closed)
 	}
 
-	// Schedule cleanup for dynamic peers after idle timeout.
+	// The idle time of a dynamic peer starts when its session ends.
 	if peer.Settings().IsDynamic {
 		r.scheduleDynamicPeerCleanup(peer)
 	}
@@ -637,12 +637,13 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 		//
 		// A dynamic peer's settings learn its AS only at Established, while the
 		// session's negotiation resolved it from the peer's OPEN in OpenConfirm, so
-		// the KEEPALIVEs exchanged in between name the negotiated AS rather than 0.
+		// the KEEPALIVEs exchanged in between name the negotiated AS rather than 0,
+		// and never the AS the settings still hold of the session before (peerASOn).
 		//
 		// Never Session.Negotiated: on the sent direction the writer that called
 		// this holds the session's writeMu, and Negotiated waits on s.mu, the
 		// reverse of the session's lock order.
-		peerAS = peer.PeerAS()
+		peerAS = peer.peerASOn(session)
 		if peerAS == 0 && session != nil {
 			peerAS = session.negotiatedPeerASNoWait()
 		}

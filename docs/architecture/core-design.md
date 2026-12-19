@@ -4589,7 +4589,10 @@ snapshot and the prefix-stale alarm are rebuilt after the lock is released.
 OPEN identity has a separate lifetime. `prepareOpen` captures a locked settings
 snapshot with its exact message and plugin declarations, and admission and
 negotiation use that immutable proposal. A dynamic incumbent's later AS publication
-cannot change a pending candidate's already-prepared identity. This snapshot does
+cannot change a pending candidate's already-prepared identity. The AS a dynamic
+member learned is in that snapshot only while the session it came from is
+Established (`openingSettings`, `docs/architecture/behavior/peer-lifecycle.md`,
+"The AS a dynamic member learned"). This snapshot does
 not replace the Session's shared settings pointer or freeze live policies.
 <!-- source: internal/component/bgp/reactor/session_negotiate.go -- prepareOpen, openSettingsSnapshot -->
 <!-- source: internal/component/bgp/reactor/session_open_proposal.go -- preparedOpen -->

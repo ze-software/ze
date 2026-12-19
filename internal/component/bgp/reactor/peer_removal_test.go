@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/test/sim"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -139,6 +140,169 @@ func TestDynamicIdleCleanupEmitsRemovalDown(t *testing.T) {
 	_, exists := r.findPeerByAddr(addr)
 	require.False(t, exists, "the idle member must be removed")
 	requireOneRemovalDown(t, rec, member, settings.Name, settings.GroupName, before)
+}
+
+// idleTimeout is the connect-retry of the group idleMember builds.
+const idleTimeout = 120 * time.Second
+
+// idleMember is a dynamic member whose session ended, on a fake clock. No idle
+// time runs yet.
+func idleMember(t *testing.T, address string) (*Reactor, *Peer, *sim.FakeClock) {
+	t.Helper()
+	group := dynamicReloadGroup(t)
+	group.Settings.ConnectRetry = idleTimeout
+	r, member := newDynamicReloadReactor(t, group, netip.MustParseAddr(address), nil)
+	fake := sim.NewFakeClock(time.Now())
+	r.SetClock(fake)
+	member.state.Store(int32(PeerStatePassive))
+	return r, member, fake
+}
+
+func memberPresent(r *Reactor, member *Peer) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	current, exists := r.findPeerByAddr(member.Settings().Address)
+	return exists && current == member
+}
+
+// TestDynamicIdleTimeCountsFromTheLastSession ends a second session of a member
+// 110 seconds after the first one, with an idle timeout of 120 seconds.
+//
+// VALIDATES: the member stays for the whole timeout after the second session,
+// is then removed with one down, and one timer runs at a time.
+// PREVENTS: the timer of the first session removing the member 10 seconds after
+// its last session ended, with the paths Graceful Restart retains.
+// MUTATION: startIdleTimerLocked keeps the timer that already runs.
+func TestDynamicIdleTimeCountsFromTheLastSession(t *testing.T) {
+	r, member, fake := idleMember(t, "185.1.69.47")
+	rec := recordRemovals(r)
+	settings := member.Settings()
+	before := member.forwardGeneration.Load()
+
+	r.scheduleDynamicPeerCleanup(member)
+	fake.Add(110 * time.Second)
+	secondEnd := fake.Now()
+	r.scheduleDynamicPeerCleanup(member)
+	deadline, running := fake.NextTimer()
+	require.True(t, running)
+	assert.Equal(t, secondEnd.Add(idleTimeout), deadline, "the timer of the first session still runs")
+
+	fake.Add(idleTimeout - time.Second)
+	require.True(t, memberPresent(r, member), "the member left before its idle time was over")
+	require.Empty(t, rec.seen())
+	fake.Add(time.Second)
+	require.False(t, memberPresent(r, member), "the idle member must be removed")
+	requireOneRemovalDown(t, rec, member, settings.Name, settings.GroupName, before)
+}
+
+// TestDynamicIdleTimerThatLostTheRaceRemovesNothing runs the callback of a
+// timer that fired before a later session ended, and got r.mu after it: Stop
+// cannot recall such a callback.
+//
+// VALIDATES: the callback changes nothing and the later timer stays. A removal by
+// another path leaves no timer, and the down of a removed member starts none.
+// PREVENTS: a member removed at the end of a session by the timer of an earlier
+// one, when both meet at r.mu.
+// MUTATION: removeIdleDynamicPeer does not compare the timer that fired.
+func TestDynamicIdleTimerThatLostTheRaceRemovesNothing(t *testing.T) {
+	r, member, _ := idleMember(t, "185.1.69.48")
+	r.scheduleDynamicPeerCleanup(member)
+	fired := member.idleTimer
+	r.scheduleDynamicPeerCleanup(member)
+	later := member.idleTimer
+	require.NotSame(t, fired, later)
+
+	r.removeIdleDynamicPeer(member, fired)
+	require.True(t, memberPresent(r, member), "the replaced timer removed the member")
+	require.Same(t, later, member.idleTimer)
+
+	r.mu.Lock()
+	removal := r.removeDynamicPeer(member, message.NotifyCeasePeerDeconfigured)
+	r.mu.Unlock()
+	r.completeRemovals(removal)
+	assert.Nil(t, member.idleTimer, "the removed member left a timer")
+	r.scheduleDynamicPeerCleanup(member)
+	assert.Nil(t, member.idleTimer, "the down of a removed member started a timer")
+}
+
+// TestDynamicIdleTimeoutSparesAConnection lets the idle time end while the
+// neighbor has a connection to the member and no session is Established.
+//
+// VALIDATES: the member keeps the connection, and its idle time starts again, so
+// it is still removed when that connection leads nowhere.
+// PREVENTS: a Cease in the middle of an OPEN exchange, and a member that stays
+// for good because an exchange that fails schedules no cleanup.
+// MUTATION: removeIdleDynamicPeer does not ask holdsConnection.
+func TestDynamicIdleTimeoutSparesAConnection(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		connect func(t *testing.T, member *Peer)
+		leave   func(member *Peer)
+	}{
+		{"session in its OPEN exchange", func(t *testing.T, member *Peer) {
+			t.Helper()
+			_, local := collisionProofTCPPair(t)
+			session := NewSession(member.Settings())
+			session.mu.Lock()
+			session.conn = local
+			session.mu.Unlock()
+			member.mu.Lock()
+			member.session = session
+			member.mu.Unlock()
+		}, func(member *Peer) {
+			member.mu.Lock()
+			member.session = nil
+			member.mu.Unlock()
+		}},
+		{"connection waiting for the next session", func(t *testing.T, member *Peer) {
+			t.Helper()
+			_, local := collisionProofTCPPair(t)
+			require.Equal(t, inboundKept, member.setInboundConnection(local))
+		}, func(member *Peer) {
+			member.takeInboundConnection()
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, member, fake := idleMember(t, "185.1.69.49")
+			r.scheduleDynamicPeerCleanup(member)
+			tc.connect(t, member)
+
+			fake.Add(idleTimeout)
+			require.True(t, memberPresent(r, member), "the member was removed under its connection")
+
+			tc.leave(member)
+			fake.Add(idleTimeout)
+			require.False(t, memberPresent(r, member), "the idle time did not start again")
+		})
+	}
+}
+
+// TestMemberThatNeverEstablishedIsRemoved creates a member whose neighbor
+// connected and went no further.
+//
+// VALIDATES: the member is removed at the end of its idle time, and its place
+// under max-peers is free again.
+// PREVENTS: addresses of a listen range that only open a TCP connection filling
+// max-peers for good, so that no real member can connect.
+// MUTATION: createDynamicPeer starts no idle time.
+func TestMemberThatNeverEstablishedIsRemoved(t *testing.T) {
+	group := dynamicReloadGroup(t)
+	group.Settings.ConnectRetry = idleTimeout
+	r := New(&Config{ListenAddr: "127.0.0.1:0", Standalone: true})
+	r.dynamicGroups = []*DynamicGroupConfig{group}
+	fake := sim.NewFakeClock(time.Now())
+	r.SetClock(fake)
+	r.mu.Lock()
+	member, err := r.createDynamicPeer(group, netip.MustParseAddr("185.1.69.50"))
+	r.mu.Unlock()
+	require.NoError(t, err)
+
+	fake.Add(idleTimeout - time.Second)
+	require.True(t, memberPresent(r, member), "the member left before its idle time was over")
+	require.Equal(t, int32(1), group.ActivePeers.Load())
+	fake.Add(time.Second)
+	assert.False(t, memberPresent(r, member), "the member that never established is still there")
+	assert.Zero(t, group.ActivePeers.Load(), "its place under max-peers is still taken")
 }
 
 // TestReloadRemoveEmitsRemovalDown checks a reload whose configuration drops a

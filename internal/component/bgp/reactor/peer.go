@@ -733,6 +733,19 @@ type Peer struct {
 	dynExportPolicy filterapi.Policy
 	dynGeneration   uint64
 
+	// peerASConnection is the connectionID of the session whose OPEN named the
+	// AS a dynamic peer's settings hold, 0 while settings.PeerAS is what the
+	// configuration says. The AS outlives that session in the settings, for the
+	// paths Graceful Restart retains, so a reader that asks about one session
+	// compares this (openingSettings, peerASOn). Guarded by p.mu and written
+	// with settings.PeerAS.
+	peerASConnection uint64
+
+	// idleTimer runs while a dynamic peer waits for its neighbor to return
+	// after a session, nil otherwise (dynamic_peer_idle.go). Guarded by the
+	// reactor's r.mu, never by p.mu.
+	idleTimer *dynamicIdleTimer
+
 	// Collision detection (RFC 4271 §6.8):
 	// When an incoming connection arrives while we're in OpenConfirm,
 	// we queue it here and wait for its OPEN to resolve the collision.
@@ -965,7 +978,7 @@ func (p *Peer) Settings() *PeerSettings {
 // settingsSnapshot returns a copy of the peer's settings taken under p.mu, for a
 // caller that must read the struct as a whole.
 //
-// The reload path and a Session preparing its OPEN are those callers.
+// The reload path is that caller. A Session preparing its OPEN takes openingSettings.
 // reconcilePeersJournaled (reactor_api.go) compares
 // the configured peers against the running ones and hands the result to
 // peerSettingsSwapPlan (peer_settings_apply.go), which copies the struct and reads
@@ -986,7 +999,9 @@ func (p *Peer) settingsSnapshot() *PeerSettings {
 }
 
 // PeerAS returns the peer's ASN under p.mu. For a dynamic peer this is 0 until the OPEN is
-// processed and resolveDynamicPeerSettings publishes the learned ASN; a static peer sets it
+// processed and resolveDynamicPeerSettings publishes the learned ASN. The ASN then stays after
+// its session ended, until a peer of another AS establishes (dropDepartedAS), so a reader that
+// names the AS of ONE session MUST use peerASOn. A static peer sets it
 // at construction and never mutates it. Cross-goroutine readers MUST use this accessor
 // rather than p.settings.PeerAS, which resolveDynamicPeerSettings writes under p.mu.
 func (p *Peer) PeerAS() uint32 {
