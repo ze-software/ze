@@ -32,9 +32,11 @@ import (
 // compiled-in plugin serving it, and ends with the fix that runs it: the
 // restart of the endpoint the configuration runs it under, the endpoint to
 // configure when none does, the plugin's own name when no process manager is
-// there to ask, and the plugin list when no compiled-in plugin serves the
-// command. Every answer still wraps ErrUnknownCommand.
-// PREVENTS: the admin console, or any surface, answering a command it offers
+// there to ask, and the list of running plugins when no compiled-in plugin serves the
+// command. Every answer still wraps ErrUnknownCommand, and only the one of a
+// configured plugin wraps ErrConfiguredPluginNotRunning.
+// PREVENTS: a caller that does less without the plugin answering as complete
+// while a configured plugin is down; the admin console, or any surface, answering a command it offers
 // with "plugin command not registered (plugin may not be running)", which
 // names no plugin and no fix.
 func TestForwardToUnregisteredPluginNamesThePluginAndTheFix(t *testing.T) {
@@ -65,13 +67,17 @@ func TestForwardToUnregisteredPluginNamesThePluginAndTheFix(t *testing.T) {
 		command string
 		problem string
 		fix     string
+		// configured is true where ze knows that the configuration runs the
+		// plugin.
+		configured bool
 	}{
 		{
-			name:    "configured-under-another-endpoint",
-			ctx:     serverWith([]plugin.PluginConfig{{Name: "edge-state", Internal: true, Run: implementation}}),
-			command: command,
-			problem: `plugin "edge-state" serves it and is not running`,
-			fix:     "ze request plugin restart edge-state",
+			name:       "configured-under-another-endpoint",
+			ctx:        serverWith([]plugin.PluginConfig{{Name: "edge-state", Internal: true, Run: implementation}}),
+			command:    command,
+			problem:    `plugin "edge-state" serves it and is not running`,
+			fix:        "ze request plugin restart edge-state",
+			configured: true,
 		},
 		{
 			name:    "not-configured",
@@ -92,7 +98,7 @@ func TestForwardToUnregisteredPluginNamesThePluginAndTheFix(t *testing.T) {
 			ctx:     serverWith(nil),
 			command: "show zz-absence-fixture unknown",
 			problem: "no running plugin serves it",
-			fix:     "ze show plugin list",
+			fix:     "ze show system subsystem list",
 		},
 	}
 	for _, tc := range cases {
@@ -100,6 +106,7 @@ func TestForwardToUnregisteredPluginNamesThePluginAndTheFix(t *testing.T) {
 			d := NewDispatcher()
 			_, err := d.ForwardToPlugin(tc.ctx, tc.command, nil, "")
 			require.ErrorIs(t, err, ErrUnknownCommand)
+			assert.Equal(t, tc.configured, errors.Is(err, ErrConfiguredPluginNotRunning), "the cause of %v", err)
 			refusal, isOperator := errors.AsType[*opererr.Error](err)
 			require.True(t, isOperator, "want an operator error, got %v", err)
 			assert.Contains(t, refusal.Problem(), `"`+tc.command+`"`)

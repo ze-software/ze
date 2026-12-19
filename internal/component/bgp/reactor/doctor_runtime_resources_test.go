@@ -198,7 +198,8 @@ func TestBGPRuntimeRecoveryOwnerMissing(t *testing.T) {
 }
 
 // VALIDATES: the editor remedy follows the compiled command declaration. If
-// no single provider can be added, doctor directs the operator to inspect plugins.
+// no single provider can be added, doctor names the list of compiled-in plugins, or the list of
+// running ones when the provider is configured already.
 func TestBGPRuntimeRecoveryOwnerMissingReadsCompiledDeclarations(t *testing.T) {
 	const provider = "test-route-recovery"
 	const inspect = "ze show plugin list"
@@ -215,7 +216,7 @@ func TestBGPRuntimeRecoveryOwnerMissingReadsCompiledDeclarations(t *testing.T) {
 			name:      "provider already configured under another name",
 			providers: []string{provider},
 			endpoints: []PluginConfig{{Name: "routes", CompiledPlugin: provider}},
-			fix:       inspect,
+			fix:       "ze show system subsystem list",
 		},
 		{
 			name:      "preferred endpoint occupied by an unrelated process",
@@ -288,7 +289,7 @@ func TestBGPRuntimePluginsNotReady(t *testing.T) {
 	require.True(t, ok)
 	assert.Contains(t, row.Message, p.addrString)
 	assert.Equal(t, diagnostic.SeverityError, row.Severity)
-	assert.Equal(t, "ze show plugin list", row.Fix)
+	assert.Equal(t, "ze show system subsystem list", row.Fix)
 }
 
 // VALIDATES: an owner already installed but denied its source's UPDATEs is

@@ -101,7 +101,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  CodeDoctorPluginAnswerUndelivered,
 		Title: "Answer to a plugin not delivered",
 		Description: "The daemon could not deliver its answer to a plugin's request, so the plugin waits for it until its timeout or goes on without it. " +
-			"The event names the plugin and the request.",
+			"The event names the plugin and the request. " +
+			"The code also reports an answer a plugin gave to a command and ze could not read: the caller gets an error in its place, and the command may have taken effect.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, "ze show diagnostic doctor-plugin-answer-undelivered"},
 	},
 	{

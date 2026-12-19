@@ -189,7 +189,7 @@ func unbackedClaimRows(snapshot *server.DoctorSnapshot) []diagnostic.Diagnostic 
 		var message textbuf.Buffer
 		message.Str("exclusive role ").Str(claim.Role).Str(" is claimed by ").Str(strings.Join(claim.Claimants, ", ")).
 			Str(" and no claimant is running, so the plugin that stood down for it does not perform the role")
-		fix := "ze show plugin list"
+		fix := "ze show system subsystem list"
 		if len(claim.Claimants) != 0 {
 			fix = process.RestartCommand(claim.Claimants[0])
 		}

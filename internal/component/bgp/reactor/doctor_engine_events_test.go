@@ -46,7 +46,7 @@ func TestBGPPluginRequestRefusalRaisesOnce(t *testing.T) {
 	require.Len(t, issues, 1)
 	require.Equal(t, "route-sender", issues[0].Subject)
 	require.Contains(t, issues[0].Message, "destination")
-	require.Equal(t, "ze show plugin list", issues[0].Fix)
+	require.Equal(t, "ze show system subsystem list", issues[0].Fix)
 }
 
 // An operator can send opaque bytes through the raw diagnostic command. Their

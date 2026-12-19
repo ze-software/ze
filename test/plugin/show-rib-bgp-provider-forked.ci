@@ -194,6 +194,6 @@ cmd=foreground:seq=23:exec=ze cli -c "show rib bgp | status | resolve | json":ex
 expect=stdout:contains="route-counts"
 cmd=foreground:seq=24:exec=ze cli -c "show rib bgp | adj-rib-in | count | json":exit=0
 expect=stdout:pattern="count": ?3
-reject=stderr:contains=bgp-adj-rib-in is not running
+reject=stderr:contains=Cannot reach the Adj-RIB-In
 
 cmd=stop:seq=25:name=daemon:signal=term

@@ -441,7 +441,7 @@ peer's configuration.
 
 A plugin-readiness error names the missing process. A peer listed alongside
 it sent End-of-RIB while that process was unavailable. Inspect the process
-with `ze show plugin list`. A recovery-owner error concerns the source of a
+with `ze show system subsystem list`. A recovery-owner error concerns the source of a
 withdrawn route. Commit the editor commands in that row to install the RIB
 provider or grant it the source's UPDATEs.
 

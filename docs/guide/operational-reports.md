@@ -131,7 +131,7 @@ in the architecture reference.
 <!-- source: internal/component/bgp/reactor/session_write_budget.go -- reportWriteBudgetExpiry -->
 
 If a plugin submits a malformed forwarding request, `doctor-plugin-request-refused`
-identifies the caller. Use `ze show plugin list` to inspect it. An internal
+identifies the caller. Use `ze show system subsystem list` to inspect it. An internal
 buffer or encoder error appears under `doctor-internal-defect` in `ze show errors`.
 Repeated incidents from the same failure site or the same plugin are limited
 to one per minute. Output requested with a policy dry run or a status signal

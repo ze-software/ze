@@ -228,6 +228,6 @@ expect=stdout:contains="route-counts"
 # covered by show-rib-bgp-adj-rib-in-fixes.ci and bgp-pre-policy-received-routes.ci.
 cmd=foreground:seq=30:exec=ze cli -c "show rib bgp | adj-rib-in | count | json":exit=0
 expect=stdout:pattern="count": ?3
-reject=stderr:contains=bgp-adj-rib-in is not running
+reject=stderr:contains=Cannot reach the Adj-RIB-In
 
 cmd=stop:seq=31:name=daemon:signal=term

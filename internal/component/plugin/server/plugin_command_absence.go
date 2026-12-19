@@ -8,6 +8,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
@@ -22,9 +23,19 @@ import (
 const pluginCommandNotRunningWhy = "a plugin command is a node of the command tree, so every surface offers it " +
 	"whether or not its plugin runs, and only the running plugin answers it"
 
-// showPluginListFix is the fix of a refusal that cannot name the one plugin
-// that serves the command: the list names each plugin and whether it runs.
-const showPluginListFix = "ze show plugin list"
+// showSubsystemListFix is the fix of a refusal that cannot name the one plugin
+// to restart: the list names each plugin ze started, internal or external, its
+// stage and whether it runs.
+const showSubsystemListFix = "ze show system subsystem list"
+
+// ErrConfiguredPluginNotRunning is the cause of the refusal of a command whose
+// plugin the configuration runs, when that plugin holds no registration of it:
+// it stopped and ze released its commands, it failed, or it is still starting.
+// It wraps ErrUnknownCommand, so a caller that asks only whether a plugin
+// serves the command needs no second branch. A caller that does less without
+// the plugin reads it to tell a plugin that is down from a daemon that runs no
+// such plugin, whose refusal wraps ErrUnknownCommand alone.
+var ErrConfiguredPluginNotRunning = fmt.Errorf("a configured plugin is not running: %w", ErrUnknownCommand)
 
 // forwardRefusal answers the refusal a builtin that forwards to the plugin
 // command name meets when no running plugin has registered name
@@ -35,26 +46,27 @@ const showPluginListFix = "ze show plugin list"
 // (registry.UniqueSelectableCommandProvider) and the step that runs it: the
 // restart of the endpoint the configuration runs it under, or the endpoint to
 // configure when none does. It wraps ErrUnknownCommand, which callers branch
-// on. Safe for concurrent use.
+// on, through ErrConfiguredPluginNotRunning when an endpoint of the
+// configuration runs the plugin. Safe for concurrent use.
 func forwardRefusal(ctx *CommandContext, name string) error {
 	implementation, found := registry.UniqueSelectableCommandProvider(name)
 	if !found {
 		var problem textbuf.Buffer
 		problem.Str("the command ").Quoted(name).Str(" is not available: no running plugin serves it")
-		return opererr.Wrap(ErrUnknownCommand, problem.String(), pluginCommandNotRunningWhy, showPluginListFix)
+		return opererr.Wrap(ErrUnknownCommand, problem.String(), pluginCommandNotRunningWhy, showSubsystemListFix)
 	}
 	pm := processManagerOf(ctx)
 	if pm == nil {
 		// No process manager holds the configured plugins, so ze cannot tell
 		// which endpoint runs this one. The restart names the plugin itself,
 		// and refuses with its own fix when no endpoint of that name exists.
-		return pluginNotRunningRefusal(name, implementation, restartPluginFix(implementation))
+		return notRunningRefusal(ErrUnknownCommand, name, implementation)
 	}
 	for _, configured := range pm.ConfiguredConfigs() {
 		if configured.CompiledIdentity() != implementation {
 			continue
 		}
-		return pluginNotRunningRefusal(name, configured.Name, restartPluginFix(configured.Name))
+		return pluginNotRunningRefusal(name, configured.Name)
 	}
 	var problem textbuf.Buffer
 	problem.Str("the command ").Quoted(name).Str(" is not available: plugin ").Quoted(implementation).
@@ -100,7 +112,7 @@ func externalCommandRefusal(lowerInput string) (refusal error, reached bool) {
 		return nil, false
 	}
 	owner := owners[nodes[i].Module]
-	return pluginNotRunningRefusal(nodes[i].Path, owner, restartPluginFix(owner)), true
+	return pluginNotRunningRefusal(nodes[i].Path, owner), true
 }
 
 // absentCommandRefusal answers the refusal of the command name whose handler,
@@ -124,11 +136,18 @@ func absentCommandRefusal(ctx *CommandContext, name string, err error) error {
 
 // pluginNotRunningRefusal is the refusal of the command name, which the
 // configured plugin endpoint serves and has not registered.
-func pluginNotRunningRefusal(name, endpoint, fix string) error {
+func pluginNotRunningRefusal(name, endpoint string) error {
+	return notRunningRefusal(ErrConfiguredPluginNotRunning, name, endpoint)
+}
+
+// notRunningRefusal is the refusal of the command name, which plugin serves,
+// with the restart of plugin as its fix. cause is ErrConfiguredPluginNotRunning,
+// or ErrUnknownCommand when ze cannot tell whether plugin is configured.
+func notRunningRefusal(cause error, name, plugin string) error {
 	var problem textbuf.Buffer
-	problem.Str("the command ").Quoted(name).Str(" is not available: plugin ").Quoted(endpoint).
+	problem.Str("the command ").Quoted(name).Str(" is not available: plugin ").Quoted(plugin).
 		Str(" serves it and is not running (stopped, failed, or still starting)")
-	return opererr.Wrap(ErrUnknownCommand, problem.String(), pluginCommandNotRunningWhy, fix)
+	return opererr.Wrap(cause, problem.String(), pluginCommandNotRunningWhy, restartPluginFix(plugin))
 }
 
 // restartPluginFix is the command that starts the configured plugin endpoint

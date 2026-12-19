@@ -1635,7 +1635,11 @@ an error from `Run()` with context like `"stage 1 (declare-registration): ..."`.
 <!-- source: pkg/plugin/sdk/sdk.go -- Run -->
 
 **Runtime errors:** Callback handlers return errors via `#<id> error {"code":"...","message":"..."}`.
-Unknown methods are rejected with `"unknown method: <method>"`.
+Unknown methods are rejected with `"unknown method: <method>"` under the code
+`no-handler`, and a command sent to a plugin that set no command handler gets the
+same code. The code says that no code of the plugin ran. For a command, the operator
+is told that the plugin registered it and cannot run it. A plugin written without
+the SDK answers the same code for a method it does not serve.
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- eventLoop, bridgeEventLoop -->
 
 **Connection errors:** When the SDK is waiting for a callback, the engine

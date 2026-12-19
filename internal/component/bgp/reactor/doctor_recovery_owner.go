@@ -50,10 +50,10 @@ func (r *Reactor) recoveryOwnerFindings(rows []diagnostic.Diagnostic) []diagnost
 }
 
 func (r *Reactor) recoveryProviderFix() string {
-	const inspect = showPluginListCommand
+	const inspect = showSubsystemListCommand
 	implementation, found := registry.UniqueSelectableCommandProvider(recoveryCommandName)
 	if !found {
-		return inspect
+		return showPluginListCommand
 	}
 	busy := make(map[string]bool)
 	if r.config != nil {
@@ -116,7 +116,7 @@ func recoveryTargetCovered(paths []string, target *pluginserver.CompiledParticip
 // the same path. Enter all returned edits in one transaction.
 func recoveryGrantFix(graph *pluginserver.DeliveryGraph, source *Peer, name string) string {
 	const update = bgpevents.Namespace + ":" + bgpevents.EventUpdate
-	const inspect = showPluginListCommand
+	const inspect = showSubsystemListCommand
 	srcPath := graph.ParticipantPathForAddr(source.addrString)
 	epPath := plugin.EndpointPath(name)
 	bus := graph.Compiled()

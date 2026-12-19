@@ -15,7 +15,7 @@ const (
 
 	// PluginEventsUndeliveredFix is the executable CLI command operators run
 	// to inspect plugin state when a BGP EventBus notification fails to emit.
-	PluginEventsUndeliveredFix = "ze show plugin list"
+	PluginEventsUndeliveredFix = "ze show system subsystem list"
 
 	// CodeDoctorBGPOpenValidationUnavailable is the doctor diagnostic code
 	// "doctor-bgp-open-validation-unavailable" for an OPEN refused because a
@@ -26,7 +26,7 @@ const (
 
 	// OpenValidationUnavailableFix is the command that shows which plugin is
 	// not running or not answering.
-	OpenValidationUnavailableFix = "ze show plugin list"
+	OpenValidationUnavailableFix = "ze show system subsystem list"
 
 	doctorShowCmd = "ze show doctor"
 )
@@ -46,7 +46,7 @@ func init() {
 			"(such as End-of-RIB, listener-ready, congestion state, or update notification) " +
 			"to subscribers on the internal event bus. " +
 			"The BGP session keeps running, but plugins or components watching that event may miss a state transition. " +
-			"Remedy: inspect running plugins with ze show plugin list and check ze show errors for the failing event.",
+			"Remedy: inspect running plugins with ze show system subsystem list and check ze show errors for the failing event.",
 		Examples: []string{
 			doctorShowCmd,
 			"ze show errors",
@@ -67,7 +67,7 @@ func init() {
 		Description: "A plugin holds OPEN policy for this peer (for example bgp-role, the RFC 9234 role check) and could not be asked: " +
 			"it has no connection to the engine, or its answer did not arrive. " +
 			"Ze refuses the connection whose OPEN it could not validate. A separately established connection can keep serving the peer. " +
-			"Remedy: find the plugin with ze show plugin list and restart it, or delete the peer's configuration that the plugin validates.",
+			"Remedy: find the plugin with ze show system subsystem list and restart it, or delete the peer's configuration that the plugin validates.",
 		Examples: []string{
 			doctorShowCmd,
 			OpenValidationUnavailableFix,

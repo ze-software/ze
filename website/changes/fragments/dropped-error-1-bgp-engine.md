@@ -20,7 +20,7 @@ Each failure now reaches the operator:
 - Static-route next-hop failures and route-scoped queued or plugin send failures log a rate-limited WARN under `doctor-bgp-route-not-sent`. The line gives fix `ze show bgp peer` and raises an event on `ze show errors` and `ze show doctor`.
 - Default-originate send failures log a rate-limited WARN under `doctor-bgp-default-originate-not-sent` with fix `ze show bgp peer` and raise an error event.
 - BFD session release failures log a WARN under `doctor-bgp-bfd-unavailable` with fix `ze show bfd` and raise an error event.
-- Failed BGP event-bus emits (End-of-RIB, listener-ready, congestion, and update-notification) log a WARN under `doctor-bgp-plugin-events-undelivered` with fix `ze show plugin list` and raise an error event.
+- Failed BGP event-bus emits (End-of-RIB, listener-ready, congestion, and update-notification) log a WARN under `doctor-bgp-plugin-events-undelivered` with fix `ze show system subsystem list` and raise an error event.
 - Failed cache acknowledgements on refused batches log a rate-limited WARN under `doctor-bgp-cache-pressure` with fix `ze show cache` and raise an error event.
 - Received UPDATE payloads that fail attribute indexing log a rate-limited WARN under `doctor-bgp-malformed-from-peer` with fix `ze show bgp peer`. The engine raises an error event and keeps wire bytes zero-copy.
 

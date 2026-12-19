@@ -8,25 +8,25 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // documentPluginResponse reads a bounded answer once, retaining both its
 // document and original completed outcome. A lost terminator cannot discard a
 // valid document which the reader already observed or expose its transport cause.
-func documentPluginResponse(command string, answer *rpc.Answer) (*plugin.Response, error) {
+// endpoint is the plugin that answered: an answer ze cannot read is refused
+// naming it (unreadableAnswerRefusal).
+func documentPluginResponse(command, endpoint string, answer *rpc.Answer) (*plugin.Response, error) {
 	document, collapseErr := rpc.CollapseAnswer(answer)
 	if transportErr := answer.Err(); transportErr != nil {
 		return interruptedDocumentResponse(command, document, errors.Join(transportErr, collapseErr))
 	}
 	if collapseErr != nil {
-		var tb textbuf.Buffer
-		return &plugin.Response{Status: plugin.StatusError, Error: tb.Str("failed to read answer: ").Err(collapseErr).String()}, nil
+		return plugin.OperatorErrorResponse(unreadableAnswerRefusal(command, endpoint, collapseErr)), nil
 	}
 	metadata, err := answer.RecordAnswerMetadata()
 	if err != nil {
-		return nil, err
+		return nil, unreadableAnswerRefusal(command, endpoint, err)
 	}
 	// Absence is the actual reader result, never an inference from JSON keys
 	// or bytes which happen to resemble an empty collection or failure text.
@@ -36,7 +36,7 @@ func documentPluginResponse(command string, answer *rpc.Answer) (*plugin.Respons
 		response.Data = plugin.RawJSON(document)
 	}
 	if err := response.CompleteRecordAnswer(metadata); err != nil {
-		return nil, err
+		return nil, unreadableAnswerRefusal(command, endpoint, err)
 	}
 	return response, nil
 }

@@ -4,6 +4,8 @@ package rib
 
 import (
 	"errors"
+	"net"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,9 +14,11 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // TestShowBGPRIBAdjRIBInForwardingWiring verifies that forwardRibRoutes, the
@@ -28,7 +32,11 @@ func TestShowBGPRIBAdjRIBInForwardingWiring(t *testing.T) {
 		srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 		require.NoError(t, err)
 		if pluginName != "" && len(cmds) > 0 {
-			proc := process.NewProcess(plugin.PluginConfig{Name: pluginName})
+			// The plugin is one the configuration runs, which is what makes
+			// its restart the fix.
+			config := plugin.PluginConfig{Name: pluginName, Internal: true}
+			srv.SetProcessManagerForTest(process.NewProcessManager([]plugin.PluginConfig{config}))
+			proc := process.NewProcess(config)
 			defs := make([]pluginserver.CommandDef, len(cmds))
 			for i, name := range cmds {
 				defs[i] = pluginserver.CommandDef{Name: name}
@@ -62,17 +70,41 @@ func TestShowBGPRIBAdjRIBInForwardingWiring(t *testing.T) {
 		{"adj-rib-in-status", []command.PipeOperation{{Name: pipeOpAdjRIBIn}, {Name: pipeOpStatus}}},
 		{"adj-rib-in-summary", []command.PipeOperation{{Name: pipeOpAdjRIBIn}, {Name: pipeOpSummary}}},
 	}
+	// The shipped ze compiles bgp-adj-rib-in in, and the fix names the plugin
+	// the registry says serves the command, so this binary registers it too.
+	snapshot := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(snapshot) })
+	if !registry.Has("bgp-adj-rib-in") {
+		require.NoError(t, registry.Register(registry.Registration{
+			Name:        "bgp-adj-rib-in",
+			Description: "stand-in for the compiled-in plugin that serves the hidden queries",
+			Commands: []rpc.CommandDecl{
+				{Name: cmdAdjRIBInQueryRoutes}, {Name: cmdAdjRIBInQueryPrePolicy}, {Name: cmdAdjRIBInQueryStatus},
+			},
+			RunEngine:  func(net.Conn) int { return 0 },
+			CLIHandler: func([]string) int { return 0 },
+		}))
+	}
+	// requireAdjRefusal checks the one refusal every Adj-RIB-In failure gets:
+	// it names the plugin, never the hidden command, and prints one fix.
+	requireAdjRefusal := func(t *testing.T, resp *plugin.Response, err error) {
+		t.Helper()
+		require.NotNil(t, resp)
+		assert.Equal(t, plugin.StatusError, resp.Status)
+		var oe *opererr.Error
+		require.True(t, errors.As(err, &oe), "absent bgp-adj-rib-in must return opererr")
+		assert.Contains(t, oe.Problem(), "bgp-adj-rib-in")
+		assert.NotContains(t, oe.Problem(), "query-", "the operator never typed the hidden command")
+		assert.Equal(t, "ze request plugin restart bgp-adj-rib-in", oe.Fix())
+		assert.Equal(t, 1, strings.Count(resp.Error, "fix: "), "one fix in:\n%s", resp.Error)
+	}
 	for _, tc := range absentCases {
 		t.Run("absent_"+tc.name, func(t *testing.T) {
 			srv := newServer(t, "", nil...)
 			resp, err := dispatch(t, srv, tc.ops...)
 			require.Error(t, err)
-			require.NotNil(t, resp)
-			assert.Equal(t, plugin.StatusError, resp.Status)
-			var oe *opererr.Error
-			require.True(t, errors.As(err, &oe), "absent bgp-adj-rib-in must return opererr")
-			assert.Contains(t, oe.Problem(), "bgp-adj-rib-in")
-			assert.Contains(t, oe.Fix(), "bgp-adj-rib-in")
+			require.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
+			requireAdjRefusal(t, resp, err)
 		})
 	}
 
@@ -96,8 +128,11 @@ func TestShowBGPRIBAdjRIBInForwardingWiring(t *testing.T) {
 	for _, tc := range targetCases {
 		t.Run("target_"+tc.name, func(t *testing.T) {
 			srv := newServer(t, tc.pluginName, tc.targetCmd)
-			_, err := dispatch(t, srv, tc.ops...)
+			resp, err := dispatch(t, srv, tc.ops...)
 			require.ErrorIs(t, err, pluginserver.ErrPluginProcessNotRunning, "expected forwarding to %s", tc.targetCmd)
+			if tc.pluginName == "bgp-adj-rib-in" {
+				requireAdjRefusal(t, resp, err)
+			}
 		})
 	}
 }

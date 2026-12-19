@@ -16,7 +16,7 @@ import (
 // caller MUST authenticate and recheck the Process lifetime separately.
 func (s *Server) CheckDisseminationSource(proc *process.Process, peer DeliveryPeer, namespace, role string) error { //nolint:gocritic // hugeParam: cold lifecycle check; value parameter matches Server dissemination API
 	if proc == nil {
-		return opererr.New("Source lease has no selecting process", "The request cannot be authenticated", "ze show plugin list")
+		return opererr.New("Source lease has no selecting process", "The request cannot be authenticated", showSubsystemListFix)
 	}
 	declaration := proc.Registration()
 	if declaration == nil {

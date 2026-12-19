@@ -275,6 +275,6 @@ func (s *Server) recordPostStartupOn(proc *process.Process, conn *plugipc.Plugin
 		return
 	}
 	logger().Warn("plugin did not receive its post-startup callback, so work it starts after "+
-		"startup is not running; check it is running with `ze show plugin list` and read its log",
+		"startup is not running; check it is running with `ze show system subsystem list` and read its log",
 		"plugin", proc.Name(), "error", err, "code", CodeDoctorPluginPostStartupUndelivered)
 }

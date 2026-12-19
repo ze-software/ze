@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -285,19 +286,58 @@ func (r *Reactor) purgeRetained(peer *Peer) error {
 	request := &pluginserver.CommandContext{Server: r.api, RequestContext: context.Background()}
 	response, err := r.api.Dispatcher().ForwardToPlugin(request, retainedPurgeCommand, []string{peer.addrString}, "*")
 	if err != nil {
-		return fmt.Errorf("peer %s: the import policy now rejects its routes, but the paths its previous session "+
-			"left retained (Graceful Restart) could not be purged and stay advertised until the restart timer "+
-			"expires: %w; run `request bgp rib purge-stale %s`", peer.addrString, err, peer.addrString)
+		return retainedPurgeRefusal(peer.addrString, err, retainedPurgeFix(peer.addrString))
 	}
 	if response == nil {
-		return fmt.Errorf("peer %s: purge of its retained paths returned no answer; run `request bgp rib purge-stale %s`",
-			peer.addrString, peer.addrString)
+		return retainedPurgeRefusal(peer.addrString, errors.New("the purge returned no answer"), retainedPurgeFix(peer.addrString))
 	}
 	if response.Error != "" {
-		return fmt.Errorf("peer %s: purge of its retained paths failed: %s; run `request bgp rib purge-stale %s`",
-			peer.addrString, response.Error, peer.addrString)
+		// bgp-rib ran the purge and refused. The purge is not the fix: after a
+		// destination refused a withdrawal (purgeStaleRefused), running it
+		// again withdraws nothing. bgp-rib's text carries its own remedy.
+		return retainedPurgeRefusal(peer.addrString, errors.New(response.Error), "ze show errors")
 	}
 	return nil
+}
+
+// retainedPurgeFix is the command that purges address's retained paths.
+func retainedPurgeFix(address string) string { return "ze " + retainedPurgeCommand + " " + address }
+
+// retainedPurgeRefusal is the operator error of a purge of address's retained
+// paths that failed because of cause. fix repairs a cause that names no repair
+// of its own. A cause that is an operator error, native or as the text an
+// answer carried, brings its own fix, and the purge is run after it, because
+// bgp-rib cannot purge while it does not answer.
+//
+// Only a purge that was never sent leaves the paths in place for certain. One
+// that got no answer, or that bgp-rib refused, can have removed them.
+func retainedPurgeRefusal(address string, cause error, fix string) *opererr.Error {
+	problem := "peer " + address + ": the import policy now rejects its routes, but the purge of the paths its " +
+		"previous session left retained (Graceful Restart) did not complete"
+	why := "a retained path can still be advertised"
+	if purgeNotSent(cause) {
+		why = "those paths were not purged and stay advertised until the restart timer expires"
+	}
+	inner, operator := errors.AsType[*opererr.Error](cause)
+	if !operator {
+		if rendered, err := opererr.FromRendered(cause.Error()); err == nil {
+			inner, operator = rendered, true
+		}
+	}
+	if operator {
+		return opererr.Wrap(inner.Unwrap(), problem,
+			why+". Apply the fix below, then run "+retainedPurgeFix(address)+". "+inner.Problem()+": "+inner.Why(), inner.Fix())
+	}
+	return opererr.Wrap(cause, problem, why, fix)
+}
+
+// purgeNotSent reports whether bgp-rib held the purge command and ze did not
+// send it, so no path was removed.
+func purgeNotSent(cause error) bool {
+	if errors.Is(cause, pluginserver.ErrPluginProcessNotRunning) {
+		return true
+	}
+	return errors.Is(cause, pluginserver.ErrPluginConnectionClosed)
 }
 
 // prepareImportInvalidation captures the owners, pauses the session's input,

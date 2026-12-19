@@ -29,7 +29,7 @@ func TestPostStartupFailureWarnsWhileRunning(t *testing.T) {
 	running := &Server{ctx: context.Background()}
 	running.recordPostStartupOutcome(watchdog, errors.New("exec: le: not found in PATH"))
 	out := buf.String()
-	for _, want := range []string{"level=WARN", "conf-watchdog", "exec: le: not found in PATH", "ze show plugin list"} {
+	for _, want := range []string{"level=WARN", "conf-watchdog", "exec: le: not found in PATH", "ze show system subsystem list"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("running daemon: log %q lacks %q", out, want)
 		}

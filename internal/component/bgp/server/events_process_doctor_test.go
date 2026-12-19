@@ -38,6 +38,6 @@ func TestOnMessageReceivedWriteFailureReportsUndelivered(t *testing.T) {
 	require.Len(t, issues, 1)
 	require.Equal(t, CodeDoctorBGPPluginEventsUndelivered, issues[0].Code)
 	require.Contains(t, issues[0].Message, proc.Name())
-	require.Equal(t, "ze show plugin list", issues[0].Fix)
+	require.Equal(t, "ze show system subsystem list", issues[0].Fix)
 	require.Contains(t, log.String(), CodeDoctorBGPPluginEventsUndelivered)
 }

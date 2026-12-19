@@ -887,11 +887,9 @@ func (p *Plugin) activateBridge() {
 		// path as the document that walk collapses to
 		// (Records.MarshalJSON, pkg/plugin/records.go).
 		p.bridge.SetExecuteCommand(func(serial, command string, args []string, peer string, pipe []rpc.PipeOperation) (*rpc.ExecuteCommandOutput, error) {
-			status, data, err := onExecuteFn(serial, command, args, peer, pipe)
-			if err != nil {
-				return nil, err
-			}
-			return executeCommandOutput(status, data)
+			return executeCommandValue(onExecuteFn, &rpc.ExecuteCommandInput{
+				Serial: serial, Command: command, Args: args, Peer: peer, Pipe: pipe,
+			})
 		})
 	}
 	p.bridge.SetReady()

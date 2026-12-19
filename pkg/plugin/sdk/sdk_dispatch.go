@@ -117,6 +117,10 @@ func isConnectionClosed(err error) bool {
 		strings.Contains(msg, "read/write on closed pipe")
 }
 
+// unknownMethodText is the answer to a callback the plugin registered no
+// handler for. It travels under rpc.CodeNoHandler.
+func unknownMethodText(method string) string { return "unknown method: " + method }
+
 // getCallback returns the registered handler for a callback method name.
 func (p *Plugin) getCallback(method string) callbackHandler {
 	p.mu.Lock()
@@ -197,7 +201,7 @@ func (p *Plugin) handleBridgeCallback(cb rpc.BridgeCallback) (stop bool, err err
 
 	handler := p.getCallback(cb.Method)
 	if handler == nil {
-		cb.Result <- rpc.BridgeCallbackResult{Err: fmt.Errorf("unknown method: %s", cb.Method)}
+		cb.Result <- rpc.BridgeCallbackResult{Err: rpc.NewCodedError(rpc.CodeNoHandler, unknownMethodText(cb.Method))}
 		return false, nil
 	}
 	// The last metric updates go before the removal is acknowledged.
@@ -322,7 +326,7 @@ func (p *Plugin) eventLoop(ctx context.Context) error {
 
 		handler := p.getCallback(req.Method)
 		if handler == nil {
-			if sendErr := p.sendCallbackError(ctx, req.ID, "unknown method: "+req.Method); sendErr != nil {
+			if sendErr := p.engineMux.SendCodedError(ctx, req.ID, rpc.CodeNoHandler, unknownMethodText(req.Method)); sendErr != nil {
 				return workers.callbackWriteFailure(ctx, sendErr)
 			}
 			continue
@@ -402,6 +406,9 @@ func (p *Plugin) answerExecuteCommand(ctx context.Context, req *rpc.Request) err
 	answer := p.engineMux.AnswerWriter(ctx)
 
 	result, err := executeCommandAnswer(fn, req.Params, answer, req.ID)
+	if errors.Is(err, errNoCommandHandler) {
+		return p.engineMux.SendCodedError(ctx, req.ID, rpc.CodeNoHandler, err.Error())
+	}
 	if err != nil {
 		return p.sendCallbackError(ctx, req.ID, err.Error())
 	}

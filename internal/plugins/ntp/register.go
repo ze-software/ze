@@ -574,7 +574,24 @@ func ntpReadRefusal(cause error) *opererr.Error {
 	return ntpCommandReadRefusal("show system date", cause)
 }
 
+// ntpCommandReadRefusal is the refusal of the command name when the NTP state
+// could not be read because of cause. A cause that is an operator error, native
+// or as the text an answer carried, holds the fix: a plugin that does not run
+// is started by it, and reading the state again is not. That fix is kept, so
+// the refusal prints one.
 func ntpCommandReadRefusal(name string, cause error) *opererr.Error {
+	inner, operator := errors.AsType[*opererr.Error](cause)
+	if !operator {
+		if rendered, err := opererr.FromRendered(cause.Error()); err == nil {
+			inner, operator = rendered, true
+		}
+	}
+	if operator {
+		return opererr.Wrap(inner.Unwrap(), name+" cannot read NTP state",
+			"The NTP state is read from the running NTP plugin. Apply the fix below, then run ze "+name+" again. "+
+				inner.Problem()+": "+inner.Why(),
+			inner.Fix())
+	}
 	return opererr.New(name+" cannot read NTP state",
 		cause.Error()+" The NTP state must be read from its running owner before this command can succeed.",
 		"ze show system ntp")

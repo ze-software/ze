@@ -2601,12 +2601,12 @@ func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *Regis
 
 	proc := cmd.Process
 	if proc == nil || !proc.Running() {
-		return nil, ErrPluginProcessNotRunning
+		return nil, stoppedPluginRefusal(cmdCtx, cmd)
 	}
 
 	conn := proc.Conn()
 	if conn == nil {
-		return nil, ErrPluginConnectionClosed
+		return nil, closedConnectionRefusal(cmdCtx, cmd.Name, proc.Name())
 	}
 
 	parentCtx := context.Background()
@@ -2623,9 +2623,7 @@ func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *Regis
 	if applyEvents {
 		if err := d.drainCommandEvents(rpcCtx, cmd, proc, conn); err != nil {
 			cancel()
-			return nil, opererr.Wrap(err, "Cannot run "+cmd.Name+" on plugin "+proc.Name(),
-				"Queued events were not successfully applied by the same plugin owner, so the command was not sent",
-				"ze show errors")
+			return nil, undrainedCommandRefusal(cmdCtx, cmd, err)
 		}
 	}
 
@@ -2639,17 +2637,20 @@ func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *Regis
 		Pipe:    pluginPipe(slices.Concat(staged, pipe)),
 	}
 	answer, err := conn.SendExecuteCommandAnswer(rpcCtx, input)
+	// refuse-by-default: guards dispatchCommandArgsResponse -- the failure is an error Response, which that caller would drop beside a non-nil error
 	if err != nil {
+		// Built before cancel: it reads rpcCtx to tell a call that ran out of
+		// time from a plugin that refused.
+		failure := unansweredCommandResponse(rpcCtx, cmdCtx, cmd.Name, proc.Name(), conn.HasBridge(), err)
 		cancel()
-		var tb textbuf.Buffer
-		return &plugin.Response{Status: plugin.StatusError, Error: tb.Str("failed to send request: ").Err(err).String()}, nil
+		return failure, nil
 	}
 	if answer.Type != rpc.AnswerTypeDocument {
 		return streamedPluginResponse(cmd.Name, answer, sync.OnceFunc(cancel)), nil
 	}
 
 	defer cancel()
-	return documentPluginResponse(cmd.Name, answer)
+	return documentPluginResponse(cmd.Name, proc.Name(), answer)
 }
 
 // modelJudgedArgs judges args, the words typed after the plugin command
@@ -2693,7 +2694,7 @@ func (d *Dispatcher) drainCommandEvents(ctx context.Context, cmd *RegisteredComm
 		return ErrPluginProcessNotRunning
 	}
 	if current.Process != proc {
-		return ErrPluginProcessNotRunning
+		return errCommandOwnerReplaced
 	}
 	if !proc.Running() {
 		return ErrPluginProcessNotRunning

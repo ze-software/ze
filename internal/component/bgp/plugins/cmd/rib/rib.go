@@ -429,19 +429,30 @@ func forwardRibRoutes(ctx *pluginserver.CommandContext, validated command.Valida
 
 // forwardToAdjRIBIn forwards a command bgp-adj-rib-in serves, with args: an
 // Adj-RIB-In view from show rib bgp to one of its hidden plumbing commands, or
-// one of the request bgp adj-rib-in commands (positionalCommands). It turns an
-// absent plugin into an actionable opererr naming bgp-adj-rib-in.
+// one of the request bgp adj-rib-in commands (positionalCommands).
+//
+// The forward's own refusal of an absent plugin names targetCmd, a hidden
+// command the operator of a view never typed. So the problem is worded here,
+// and the rest of that refusal is kept: its fix, which is the exact command
+// for this configuration, and its cause, which callers branch on.
 func forwardToAdjRIBIn(ctx *pluginserver.CommandContext, targetCmd string, args []string) (*plugin.Response, error) {
 	resp, err := ctx.Dispatcher().ForwardToPlugin(ctx, targetCmd, args, ctx.PeerSelector())
-	if err != nil && isAdjRIBInPluginAbsentError(err) {
-		fault := opererr.Wrap(err,
-			"Cannot reach the Adj-RIB-In because plugin bgp-adj-rib-in is not running",
-			"The Adj-RIB-In and pre-policy views and the request bgp adj-rib-in commands are answered by the bgp-adj-rib-in plugin process, which must be loaded and running",
-			"Enable bgp-adj-rib-in in your BGP configuration and check its status with: ze show plugin list",
-		)
-		return plugin.OperatorErrorResponse(fault), fault
+	if err == nil {
+		return resp, nil
 	}
-	return resp, err
+	if !isAdjRIBInPluginAbsentError(err) {
+		return resp, err
+	}
+	refusal, operator := errors.AsType[*opererr.Error](err)
+	if !operator {
+		return resp, err
+	}
+	fault := opererr.Wrap(refusal.Unwrap(),
+		"Cannot reach the Adj-RIB-In because plugin bgp-adj-rib-in does not answer",
+		"The Adj-RIB-In and pre-policy views and the request bgp adj-rib-in commands are answered by the bgp-adj-rib-in plugin process, which must be loaded and running",
+		refusal.Fix(),
+	)
+	return plugin.OperatorErrorResponse(fault), fault
 }
 
 func isAdjRIBInPluginAbsentError(err error) bool {
@@ -614,6 +625,109 @@ func isRIBPluginAbsentError(err error) bool {
 	return errors.Is(err, pluginserver.ErrUnknownCommand)
 }
 
+// clearOutBothFailed is the refusal of a clear bgp rib out that neither
+// bgp-rib (fwdErr) nor the reactor (reactorErr) completed. Each failure may
+// carry a fix of its own, and a refusal has one: bgp-rib's when it has one,
+// because it holds the routes of every other peer, then the reactor's.
+//
+// bgp-rib's failure can be an answer that was lost or could not be read, after
+// it resent the routes, so the reason says only what ze knows.
+func clearOutBothFailed(fwdErr, reactorErr error) *opererr.Error {
+	fix := "ze show errors"
+	if refusal, operator := operatorErrorOf(reactorErr); operator {
+		fix = refusal.Fix()
+	}
+	if refusal, operator := operatorErrorOf(fwdErr); operator {
+		fix = refusal.Fix()
+	}
+	return opererr.Wrap(&clearOutFailures{forward: fwdErr, resend: reactorErr},
+		"clear bgp rib out did not resend every route",
+		"bgp-rib did not confirm that it resent its routes, and the reactor did not resend the routes of the peers with rib from disable",
+		fix)
+}
+
+// operatorErrorOf answers the operator error err is, native or as the text an
+// answer of bgp-rib carried.
+func operatorErrorOf(err error) (refusal *opererr.Error, operator bool) {
+	if native, found := errors.AsType[*opererr.Error](err); found {
+		return native, true
+	}
+	rendered, notOne := opererr.FromRendered(err.Error())
+	return rendered, notOne == nil
+}
+
+// clearOutFailures is the evidence of clearOutBothFailed: both failures, each
+// without the fix line it may carry, so the refusal prints one.
+type clearOutFailures struct {
+	forward error
+	resend  error
+}
+
+func (f *clearOutFailures) Error() string {
+	var tb textbuf.Buffer
+	return tb.Str("bgp-rib: ").Str(clearOutEvidence(f.forward)).
+		Str("; reactor: ").Str(clearOutEvidence(f.resend)).String()
+}
+
+// Unwrap answers both failures, so a caller still finds the cause of each.
+func (f *clearOutFailures) Unwrap() []error { return []error{f.forward, f.resend} }
+
+// clearOutEvidence is the text of err. An operator error is its problem, then
+// its reason and its cause in brackets, without its fix. The recursion ends
+// with the chain of causes, which ze builds and never reads from outside.
+func clearOutEvidence(err error) string {
+	refusal, operator := operatorErrorOf(err)
+	if !operator {
+		return err.Error()
+	}
+	var tb textbuf.Buffer
+	tb.Str(refusal.Problem()).Str(" (").Str(refusal.Why())
+	if cause := refusal.Unwrap(); cause != nil {
+		tb.Str(": ").Str(clearOutEvidence(cause))
+	}
+	return tb.Byte(')').String()
+}
+
+// noRIBConfigured reports whether fwdErr says that ze knows of no bgp-rib to
+// run the command: no plugin registered it, and ze found none configured. A
+// configured bgp-rib that stopped is refused with another cause, both before ze
+// has released its commands and after.
+func noRIBConfigured(fwdErr error) bool {
+	if errors.Is(fwdErr, pluginserver.ErrConfiguredPluginNotRunning) {
+		return false
+	}
+	return errors.Is(fwdErr, pluginserver.ErrUnknownCommand)
+}
+
+// stoppedRIBWarning is the warning beside the reactor's counts when the
+// configured bgp-rib does not run: the counts then leave out every peer whose
+// routes bgp-rib holds. A daemon that runs no bgp-rib has no such peer, so it
+// gets no warning.
+func stoppedRIBWarning(fwdErr error) []string {
+	if noRIBConfigured(fwdErr) {
+		return nil
+	}
+	var tb textbuf.Buffer
+	tb.Str("bgp-rib did not resend its routes: ").Str(clearOutEvidence(fwdErr))
+	if refusal, operator := operatorErrorOf(fwdErr); operator {
+		tb.Str(". Run ").Str(refusal.Fix()).Str(", then run the clear again")
+	}
+	return []string{tb.String()}
+}
+
+// answeredFailure is the failure resp states, or nil when it states none. A
+// command bgp-rib refused, and one that got no answer from it, come back as an
+// error response with no Go error beside it.
+func answeredFailure(resp *plugin.Response) error {
+	if resp == nil {
+		return nil
+	}
+	if resp.Error == "" {
+		return nil
+	}
+	return errors.New(resp.Error)
+}
+
 func combineClearOutResults(
 	fwdResp *plugin.Response,
 	fwdErr error,
@@ -621,15 +735,20 @@ func combineClearOutResults(
 	reactorErr error,
 ) (*plugin.Response, error) {
 	if reactorErr != nil {
-		combined := reactorErr
-		if fwdErr != nil && !isRIBPluginAbsentError(fwdErr) {
-			combined = errors.Join(fwdErr, reactorErr)
+		if fwdErr == nil {
+			fwdErr = answeredFailure(fwdResp)
 		}
-		return &plugin.Response{Status: plugin.StatusError, Error: combined.Error()}, combined
+		if fwdErr != nil && !noRIBConfigured(fwdErr) {
+			refusal := clearOutBothFailed(fwdErr, reactorErr)
+			return plugin.OperatorErrorResponse(refusal), refusal
+		}
+		return &plugin.Response{Status: plugin.StatusError, Error: reactorErr.Error()}, reactorErr
 	}
 	if fwdErr != nil {
 		if reactorPeers > 0 && isRIBPluginAbsentError(fwdErr) {
-			return clearOutCountsResponse(reactorResent, reactorRefused, reactorPeers), nil
+			counts := clearOutCountsResponse(reactorResent, reactorRefused, reactorPeers)
+			counts.Warnings = stoppedRIBWarning(fwdErr)
+			return counts, nil
 		}
 		return fwdResp, fwdErr
 	}

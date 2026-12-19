@@ -261,8 +261,8 @@ runtime request, see the gotcha below.
   `ListenAddrs` entry (`rest/server.go`); gRPC allows non-loopback only with both
   authentication and TLS configured (`grpc/server.go`).
 - **Plugin-routed commands go stateful per-process.** `routeToProcess` (`internal/component/plugin/server/command.go`)
-  fails fast with `ErrPluginProcessNotRunning`/`ErrPluginConnectionClosed` if the target
-  plugin process is down or its connection is gone (`internal/component/plugin/server/command.go`), an API client
+  fails fast with an operator error wrapping `ErrPluginProcessNotRunning`/`ErrPluginConnectionClosed` if the target
+  plugin process is down or its connection is gone (`internal/component/plugin/server/plugin_command_failure.go`), an API client
   never blocks waiting for a plugin to restart.
 - **`MuxConn` fails closed on protocol garbage.** More than 100 consecutive malformed or
   orphaned response lines closes the connection (`maxConsecutiveBadLines`, `pkg/plugin/rpc/mux.go`,

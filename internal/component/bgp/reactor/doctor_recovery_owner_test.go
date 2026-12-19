@@ -334,6 +334,6 @@ func TestRecoveryGrantFixSkipsRegisteredSentOnlyDirection(t *testing.T) {
 	require.Equal(t, pluginserver.BusOriginRegistered, recvRule.TagOrigins[events.TagDirection].Origin)
 
 	fix := recoveryGrantFix(graph, peer, "rib")
-	assert.Equal(t, "ze show plugin list", fix)
+	assert.Equal(t, "ze show system subsystem list", fix)
 	assert.NotContains(t, fix, "tag direction")
 }

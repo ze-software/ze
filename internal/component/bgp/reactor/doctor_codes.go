@@ -6,6 +6,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
 	"github.com/ze-software/ze/internal/component/bgp/rib"
 	"github.com/ze-software/ze/internal/core/bgp/configop"
+	"github.com/ze-software/ze/internal/core/bgp/doctorcode"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -20,7 +21,7 @@ const (
 	CodeDoctorBGPDefaultOriginateNotSent = "doctor-bgp-default-originate-not-sent"
 	codeDoctorBGPRouteNotSent            = rib.CodeDoctorRouteNotSent
 	codeDoctorBGPCachePressure           = "doctor-bgp-cache-pressure"
-	codeDoctorBGPMalformedFromPeer       = "doctor-bgp-malformed-from-peer"
+	codeDoctorBGPMalformedFromPeer       = doctorcode.MalformedFromPeer
 	// CodeDoctorBGPGRMarker identifies a failure reserving, preparing or consuming the
 	// local graceful-restart marker.
 	CodeDoctorBGPGRMarker        = "doctor-bgp-gr-marker"
@@ -373,6 +374,10 @@ func registerDoctorCodes() {
 // as JSON.
 const doctorJSONExample = "ze doctor '|' json"
 
-// showPluginListCommand is the command an operator runs to see which plugins
-// are running.
-const showPluginListCommand = "ze show plugin list"
+// The two lists of plugins a fix names. showSubsystemListCommand says which
+// plugins ze started and whether each runs. showPluginListCommand says which
+// plugins this binary holds, and the commands each serves.
+const (
+	showSubsystemListCommand = "ze show system subsystem list"
+	showPluginListCommand    = "ze show plugin list"
+)

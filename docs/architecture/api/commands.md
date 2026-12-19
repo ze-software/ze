@@ -2824,7 +2824,15 @@ Before `clear bgp rib out` starts replay, bgp-rib applies its queued events.
 The replay command then uses the same plugin process and connection.
 Both operations share the command deadline. A failed event, stopped owner or
 changed connection refuses the replay before the command is sent.
-<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- forwardRibClearOut -->
+
+When bgp-rib has stopped and the reactor resent the routes of the peers with `rib
+from disable`, the answer is the reactor's counts and a warning that bgp-rib did
+not resend its routes, with the restart that repairs it. The warning is the same
+whether or not ze has released the commands of the stopped bgp-rib. When the
+reactor failed too, the refusal names both failures and that restart. A daemon
+whose configuration runs no bgp-rib gets the reactor's answer alone.
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- forwardRibClearOut, noRIBConfigured, stoppedRIBWarning, clearOutBothFailed -->
+<!-- test: internal/component/bgp/plugins/cmd/rib/clear_out_both_failed_test.go TestClearRibOutWarnsOfAStoppedRIB, TestClearRibOutWarnsOnceTheCommandsAreReleased -->
 <!-- source: internal/component/plugin/server/command.go -- ForwardToPluginAfterEvents, drainCommandEvents -->
 
 RIB route filters such as `received`, `advertised`, `peer`, `family`, `prefix`, `path`, and `community` are command-specific filters registered by the RIB command and handed to its handler as declared pipe operations (`ValidatedArgs.PipeOperations`), which it applies in the RIB iterator before route output is generated.
@@ -4545,7 +4553,67 @@ cannot look up the endpoint, so the fix uses the implementation name in
 For an external plugin, a line no registered command reaches but that reaches a node
 of the plugin's module answers the same refusal with the restart of that
 plugin (`externalCommandRefusal`). A command no single compiled-in plugin
-serves names `ze show plugin list`.
+serves names `ze show system subsystem list`, which says which plugins run.
+`ze show plugin list` does not: it lists the plugins compiled into the binary.
+
+When ze knows that the configuration runs the plugin, the refusal wraps
+`ErrConfiguredPluginNotRunning`, which itself wraps `ErrUnknownCommand`. A caller
+that does less without the plugin reads it to tell a plugin that is down from a
+daemon that runs no such plugin (`clear bgp rib out` warns on the first alone).
+<!-- source: internal/component/plugin/server/plugin_command_absence.go -- ErrConfiguredPluginNotRunning, forwardRefusal, externalCommandRefusal -->
+<!-- test: internal/component/plugin/server/plugin_command_absence_test.go TestForwardToUnregisteredPluginNamesThePluginAndTheFix -->
+
+#### A registered plugin command that gets no answer
+
+A plugin can register a command and then not answer it. The route to the plugin
+(`routeToProcessWithEvents`) answers each failure with an operator error that
+names the command, the plugin and one fix:
+
+| What happened | The caller gets | Fix |
+|---------------|-----------------|-----|
+| The plugin's process does not run | an error that wraps `ErrPluginProcessNotRunning` | `ze request plugin restart <endpoint>`, or `ze show system subsystem list` when the registration names no process |
+| Ze holds no connection to the plugin | an error that wraps `ErrPluginConnectionClosed` | `ze request plugin restart <endpoint>` |
+| The call failed before the answer opened: the connection ended, or the plugin's callback loop failed | an error answer | `ze request plugin restart <endpoint>` |
+| The command's deadline passed or its caller left | an error answer | `ze show system subsystem list`: the plugin may still be running the command, so it is not restarted |
+| The events queued for the plugin were not applied, so the command was not sent | an error that wraps the cause. A plugin that stopped or lost its connection meanwhile gets the row above that says so | `ze show errors` |
+| The plugin registered the command and set no handler for commands (`rpc.CodeNoHandler`) | an error answer | the maintainer of the plugin: a restart changes nothing |
+| The answer breaks the format every plugin answers in | an error answer, or an error when the break is in the answer's counts; the cause is raised as `doctor-plugin-answer-undelivered` | `ze show errors` |
+
+```
+the command "show bmp" was not run: plugin "bgp-bmp" serves it and is not running
+only the running plugin answers a command it registered: plugin process not running
+fix: ze request plugin restart bgp-bmp
+```
+
+The restart is a fix only for a plugin the configuration starts. A plugin session
+that connected by itself (`HandleAdHocPluginSession`, named `cli-debug-<hex>`) is
+not one, so `ze request plugin restart` refuses its name and `ze show system
+subsystem list` does not list it. For such a session the fix in place of the
+restart is to start its program again, and the fix in place of the list is
+`ze cli -c "system command list verbose"` (`startedByConfiguration`,
+`pluginRepair`).
+
+A refusal the plugin's own handler returned is none of these. Its text is the
+answer, byte for byte, whether the plugin runs in this process or is forked
+(`pluginOwnRefusal`). A forked plugin's refusal arrives as an error line. In this
+process the SDK marks the handler's error (`rpc.CommandHandlerError`), because a
+handler whose own call into ze failed returns the same Go error a failed bridge
+answers, and only the mark tells the two apart.
+
+A handler that puts its own words over such an error keeps the error's fix and
+prints no second one: the Adj-RIB-In views (`forwardToAdjRIBIn`), `clear bgp
+rib out` when the reactor fails as well (`clearOutBothFailed`), `show system
+ntp` (`ntpCommandReadRefusal`) and the purge of a peer's retained paths
+(`retainedPurgeRefusal`).
+<!-- source: internal/component/plugin/server/plugin_command_failure.go -- stoppedPluginRefusal, closedConnectionRefusal, undrainedCommandRefusal, unansweredCommandResponse, pluginOwnRefusal, unreadableAnswerRefusal, startedByConfiguration, pluginRepair -->
+<!-- source: pkg/plugin/rpc/command_handler_error.go -- CodeNoHandler, CommandHandlerError -->
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- executeCommandValue, errNoCommandHandler -->
+<!-- source: internal/component/plugin/server/command_answer.go -- documentPluginResponse -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- forwardToAdjRIBIn, clearOutBothFailed -->
+<!-- source: internal/plugins/ntp/register.go -- ntpCommandReadRefusal -->
+<!-- source: internal/component/bgp/reactor/source_policy_reload.go -- retainedPurgeRefusal -->
+<!-- test: internal/component/plugin/server/plugin_command_failure_test.go TestPluginCommandNotSentNamesTheFix, TestPluginOwnRefusalPassesThrough, TestPluginCallFailureNamesTheFix, TestPluginCommandFailureOfAnOwnSessionNamesNoRestart, TestPluginWithNoCommandHandlerNamesTheMaintainer, TestUndrainedPluginCommandNamesTheFix, TestUnreadablePluginAnswerNamesTheFix -->
+<!-- test: pkg/plugin/sdk/command_handler_error_test.go TestBridgedCommandHandlerErrorIsMarked, TestCommandWithNoHandlerAnswersItsCode -->
 
 #### A line no registered command takes
 

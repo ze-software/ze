@@ -542,7 +542,7 @@ func TestBGPRuntimeOpenValidationUnavailable(t *testing.T) {
 	assert.Contains(t, finding.Message, "BGP refused the OPEN for peer 192.0.2.2 on connection 27")
 	assert.Contains(t, finding.Message, "No validation answer from bgp-role")
 	assert.Contains(t, finding.Message, "2026-11-30T12:00:00Z")
-	assert.Equal(t, "ze show plugin list", finding.Fix)
+	assert.Equal(t, "ze show system subsystem list", finding.Fix)
 	assert.NotNil(t, diagnostic.Lookup(finding.Code), "ze show diagnostic does not know the code")
 }
 

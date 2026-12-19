@@ -875,11 +875,12 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 	// Route completion request to process
 	proc := cmd.Process
 	if proc == nil {
-		unavailable := opererr.New("argument completion has no process for "+cmdName, "the plugin's runtime values are unavailable", "show plugin list")
+		unavailable := opererr.New("argument completion has no process for "+cmdName, "the plugin's runtime values are unavailable", showSubsystemListFix)
 		return plugin.OperatorErrorResponse(unavailable), unavailable
 	}
 	if !proc.Running() {
-		unavailable := opererr.New("argument completion's plugin is stopped: "+proc.Name(), "the plugin's runtime values are unavailable", "request plugin restart "+proc.Name())
+		note, fix := pluginRepair(ctx, proc.Name())
+		unavailable := opererr.New("argument completion's plugin is stopped: "+proc.Name(), "the plugin's runtime values are unavailable"+note, fix)
 		return plugin.OperatorErrorResponse(unavailable), unavailable
 	}
 
@@ -895,7 +896,7 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 	})
 
 	if serial == "" {
-		unavailable := opererr.New("argument completion could not start for "+cmdName, "the daemon cannot admit another request", "show plugin list")
+		unavailable := opererr.New("argument completion could not start for "+cmdName, "the daemon cannot admit another request", showSubsystemListFix)
 		return plugin.OperatorErrorResponse(unavailable), unavailable
 	}
 
@@ -917,7 +918,8 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 			completion = &plugin.Response{Status: rpcOut.Status, Data: plugin.RawJSON(rpcOut.Data)}
 		}
 	} else {
-		queryErr = opererr.New("argument completion's plugin has no connection: "+proc.Name(), "the plugin's runtime values are unavailable", "request plugin restart "+proc.Name())
+		note, fix := pluginRepair(ctx, proc.Name())
+		queryErr = opererr.New("argument completion's plugin has no connection: "+proc.Name(), "the plugin's runtime values are unavailable"+note, fix)
 	}
 
 	if err := ctx.Dispatcher().Pending().Complete(serial, completion); err != nil {

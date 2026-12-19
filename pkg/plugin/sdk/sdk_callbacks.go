@@ -358,6 +358,28 @@ func (p *Plugin) OnExecuteCommand(fn ExecuteCommandHandler) {
 	}
 }
 
+// errNoCommandHandler is the answer to a command sent to a plugin that set no
+// handler for one. Its code tells the engine that no code of the plugin ran.
+var errNoCommandHandler = rpc.NewCodedError(rpc.CodeNoHandler, "execute-command handler not set")
+
+// executeCommandValue runs fn, which MUST NOT be nil, over input for a
+// transport whose result is one marshaled value, the direct bridge. Every
+// error it answers is marked as the handler's (rpc.CommandHandlerError): what
+// fn returned, and the failure of the value or walk fn answered with. The
+// engine then tells it from a failure of the bridge, which can be the same Go
+// error.
+func executeCommandValue(fn ExecuteCommandHandler, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
+	status, data, err := fn(input.Serial, input.Command, input.Args, input.Peer, input.Pipe)
+	if err != nil {
+		return nil, rpc.NewCommandHandlerError(err)
+	}
+	out, err := executeCommandOutput(status, data)
+	if err != nil {
+		return nil, rpc.NewCommandHandlerError(err)
+	}
+	return out, nil
+}
+
 // executeCommandAnswer answers one execute-command callback and reports the
 // result the caller must send.
 //
@@ -382,6 +404,8 @@ func (p *Plugin) OnExecuteCommand(fn ExecuteCommandHandler) {
 // The walk runs to its end before this returns, which is what lets a handler
 // hold the state its rows read for exactly the length of its own call (Records,
 // pkg/plugin/records.go).
+//
+// With no handler set it answers errNoCommandHandler.
 func executeCommandAnswer(
 	fn ExecuteCommandHandler,
 	params json.RawMessage,
@@ -389,22 +413,22 @@ func executeCommandAnswer(
 	id uint64,
 ) (json.RawMessage, error) {
 	if fn == nil {
-		return nil, errors.New("execute-command handler not set")
+		return nil, errNoCommandHandler
 	}
 	var input rpc.ExecuteCommandInput
 	if err := json.Unmarshal(params, &input); err != nil {
 		return nil, fmt.Errorf("unmarshal execute-command: %w", err)
 	}
-	status, data, err := fn(input.Serial, input.Command, input.Args, input.Peer, input.Pipe)
-	if err != nil {
-		return nil, err
-	}
 	if answer == nil {
-		out, outErr := executeCommandOutput(status, data)
+		out, outErr := executeCommandValue(fn, &input)
 		if outErr != nil {
 			return nil, outErr
 		}
 		return json.Marshal(out)
+	}
+	status, data, err := fn(input.Serial, input.Command, input.Args, input.Peer, input.Pipe)
+	if err != nil {
+		return nil, err
 	}
 
 	if records, walk := data.(Records); walk {

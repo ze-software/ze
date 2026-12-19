@@ -181,7 +181,7 @@ func reportConnectBackRefused(remote string, err error) {
 	switch {
 	case !named:
 		message.Err(err).Str(", so no plugin is attached to this connection")
-		fix.Str("ze show plugin list")
+		fix.Str("ze show system subsystem list")
 	case refusal.Cause == AuthRefusedName:
 		subject = shownClaim(refusal.Claimed)
 		writeQuotedClaim(message.Str("the claimed name "), refusal.Claimed).Str(" is not ").Str(PluginNameForm).
@@ -191,12 +191,12 @@ func reportConnectBackRefused(remote string, err error) {
 		subject = shownClaim(refusal.Claimed)
 		writeQuotedClaim(message.Str("no secret is bound to plugin "), refusal.Claimed).
 			Str(", so the process is not one ze started under that name")
-		fix.Str("ze show plugin list")
+		fix.Str("ze show system subsystem list")
 	default:
 		subject = shownClaim(refusal.Claimed)
 		writeQuotedClaim(message.Str("the token is not the one ze issued for plugin "), refusal.Claimed).
 			Str(", so the process is not the one ze started under that name")
-		fix.Str("ze show plugin list")
+		fix.Str("ze show system subsystem list")
 	}
 
 	// An error that is not an AuthRefusal can carry a verb the peer sent,

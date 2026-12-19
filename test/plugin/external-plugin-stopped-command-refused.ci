@@ -150,7 +150,7 @@ expect=stderr:contains=fix: ze request plugin restart acme-probe
 # A command-scoped reject reads both streams, so it rejects the fix of the
 # refusal that names no plugin (forwardRefusal), not the command words, which
 # this refusal's own problem line carries.
-reject=stderr:contains=ze show plugin list
+reject=stderr:contains=ze show system subsystem list
 
 # The fix the refusal names works: the plugin starts again and answers.
 cmd=foreground:seq=7:exec=ze cli -c "request plugin restart acme-probe | json":exit=0
