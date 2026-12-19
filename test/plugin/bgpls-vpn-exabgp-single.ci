@@ -26,9 +26,11 @@ option=needs-linux
 option=timeout:value=150s
 option=env:var=ze.log.bgp.rs:value=info
 
-tmpfs=exabgp.conf:terminator=EOF_EXABGP_CONF
+# ExaBGP changes to / before it starts a helper, so the helper is given the
+# absolute path of the file it writes.
+tmpfs=exabgp.template:terminator=EOF_EXABGP_CONF
 process ls-vpn-reader {
-	run ./exabgp-reader.py;
+	run le test fixture exabgp/ls-vpn-reader @WORKDIR@/exabgp.up;
 	encoder json;
 	respawn false;
 }
@@ -60,193 +62,6 @@ neighbor 127.0.0.4 {
 	}
 }
 EOF_EXABGP_CONF
-
-tmpfs=exabgp-reader.py:mode=755:terminator=EOF_EXABGP_READER
-#!/usr/bin/env python3
-import json
-import os
-import sys
-
-
-def node_descriptors_match(entry, want_as, want_router_id):
-    descs = entry.get("node-descriptors")
-    if isinstance(descs, dict):
-        return (
-            descs.get("autonomous-system") == want_as
-            and descs.get("router-id") == want_router_id
-        )
-    if isinstance(descs, list):
-        got_as = None
-        got_rid = None
-        for item in descs:
-            if not isinstance(item, dict):
-                continue
-            if "autonomous-system" in item:
-                got_as = item["autonomous-system"]
-            if "router-id" in item:
-                got_rid = item["router-id"]
-        return got_as == want_as and got_rid == want_router_id
-    return False
-
-
-def matches_ls72_node(entry, want_rd, want_router_id):
-    if not isinstance(entry, dict):
-        return False
-    if entry.get("ls-nlri-type") != "bgpls-node":
-        return False
-    if entry.get("protocol-id") != 3:
-        return False
-    if entry.get("l3-routing-topology") != 256:
-        return False
-    got_rd = entry.get("route-distinguisher")
-    if got_rd is None:
-        got_rd = entry.get("rd")
-    if got_rd != want_rd:
-        return False
-    return node_descriptors_match(entry, 65001, want_router_id)
-
-
-def has_ipv4_prefix(entries, want_prefix):
-    if not isinstance(entries, list):
-        return False
-    for item in entries:
-        if isinstance(item, dict) and item.get("nlri") == want_prefix:
-            return True
-        if item == want_prefix:
-            return True
-    return False
-
-
-def main():
-    state = {
-        "v4_announced": False,
-        "v6_announced": False,
-        "ctrl1_announced": False,
-        "v4_withdrawn": False,
-        "ctrl2_announced": False,
-    }
-    up_written = False
-    v4_acked = False
-    completed = False
-
-    for raw in sys.stdin:
-        line = raw.strip()
-        if not line or line in ("done", "error"):
-            continue
-        sys.stderr.write(f"[exabgp-reader] {line}\n")
-        sys.stderr.flush()
-        try:
-            ev = json.loads(line)
-        except json.JSONDecodeError as exc:
-            sys.stderr.write(f"FAIL: invalid JSON from ExaBGP: {exc}: {line}\n")
-            sys.stderr.flush()
-            return 1
-
-        ev_type = ev.get("type")
-        neighbor = ev.get("neighbor", {})
-
-        if ev_type == "state":
-            st = neighbor.get("state")
-            if st == "up" and not up_written:
-                work_dir = os.path.dirname(os.path.abspath(__file__))
-                tmp_path = os.path.join(work_dir, "exabgp.up.tmp")
-                up_path = os.path.join(work_dir, "exabgp.up")
-                with open(tmp_path, "w", encoding="utf-8") as fh:
-                    fh.write("up\n")
-                os.replace(tmp_path, up_path)
-                up_written = True
-            elif st == "down" and not completed:
-                sys.stderr.write(
-                    f"FAIL: ExaBGP session went down before verification completed: {state}\n"
-                )
-                sys.stderr.flush()
-                return 1
-            continue
-
-        if ev_type != "update":
-            continue
-
-        upd = neighbor.get("message", {}).get("update", {})
-        announce = upd.get("announce", {})
-        withdraw = upd.get("withdraw", {})
-
-        ls_ann = announce.get("bgp-ls bgp-ls-vpn") or announce.get("bgp-ls bgp-ls", {})
-        if isinstance(ls_ann, dict):
-            for entry in ls_ann.get("127.0.0.4", []):
-                if matches_ls72_node(entry, "65001:7", "192.0.2.9"):
-                    state["v4_announced"] = True
-                    if not v4_acked:
-                        v4_acked = True
-                        sys.stdout.write("neighbor 127.0.0.4 announce route 198.51.100.0/24 next-hop 192.0.2.9\n")
-                        sys.stdout.flush()
-            for entry in ls_ann.get("2001:db8::fe", []):
-                if matches_ls72_node(entry, "65001:8", "192.0.2.10"):
-                    state["v6_announced"] = True
-
-        v4_ann = announce.get("ipv4 unicast", {})
-        if isinstance(v4_ann, dict):
-            if has_ipv4_prefix(v4_ann.get("127.0.0.4", []), "10.88.0.0/24"):
-                state["ctrl1_announced"] = True
-            if has_ipv4_prefix(v4_ann.get("127.0.0.4", []), "10.88.1.0/24"):
-                state["ctrl2_announced"] = True
-
-        ls_wd = withdraw.get("bgp-ls bgp-ls-vpn") or withdraw.get("bgp-ls bgp-ls", [])
-        if isinstance(ls_wd, list):
-            for entry in ls_wd:
-                if matches_ls72_node(entry, "65001:7", "192.0.2.9"):
-                    state["v4_withdrawn"] = True
-
-        if all(state.values()) and not completed:
-            completed = True
-            sys.stderr.write(
-                "OK: exabgp decoded ls72 ipv4=127.0.0.4 ipv6=2001:db8::fe "
-                "withdraw=65001:7 control=10.88.1.0/24\n"
-            )
-            sys.stderr.flush()
-            sys.stdout.write("shutdown\n")
-            sys.stdout.flush()
-            # Keep the helper alive until ExaBGP processes shutdown and closes
-            # stdin so exabgp_api_terminate=true never mistakes a clean exit for
-            # a lost helper.
-            for _ in sys.stdin:
-                pass
-            return 0
-
-    if not completed:
-        sys.stderr.write(
-            f"FAIL: ExaBGP stream ended before all LS-VPN events were verified: {state}\n"
-        )
-        sys.stderr.flush()
-        return 1
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-EOF_EXABGP_READER
-
-tmpfs=run-exabgp.sh:mode=755:terminator=EOF_EXABGP_RUN
-#!/bin/sh
-set -eu
-unset PYTHONPATH
-export exabgp_tcp_port="$1"
-export exabgp_api_cli=false
-export exabgp_api_ack=false
-export exabgp_api_terminate=true
-export exabgp_debug_rotate=true
-export exabgp_debug_configuration=true
-export exabgp_api_socketname="exabgp-lsvpn-$1"
-if command -v exabgp >/dev/null 2>&1; then
-	exec exabgp server exabgp.conf
-fi
-if command -v uv >/dev/null 2>&1; then
-	exec uv run --no-project --python 3.12 \
-		--with "exabgp @ git+https://github.com/Exa-Networks/exabgp@2d6190a2f55c98ffff6716b97f9a2e021ef8a7b6" \
-		exabgp server exabgp.conf
-fi
-echo "SETUP ERROR: neither exabgp nor uv found on PATH for pinned ExaBGP 2d6190a2f55c98ffff6716b97f9a2e021ef8a7b6" >&2
-exit 127
-EOF_EXABGP_RUN
 
 stdin=source:terminator=EOF_SOURCE
 option=tcp_connections:value=1
@@ -351,9 +166,11 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le test peer --port $PORT:stdin=source
-cmd=background:seq=2:name=daemon:exec=ze -:stdin=ze-bgp:ready=Ze running.
-cmd=foreground:seq=3:exec=./run-exabgp.sh $PORT2:timeout=150s
+cmd=foreground:seq=1:exec=le test fixture runner/expand-workdir exabgp.template exabgp.conf:exit=0
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=source
+cmd=background:seq=3:name=daemon:exec=ze -:stdin=ze-bgp:ready=Ze running.
+# With an `exabgp` on PATH, pinned-run starts that one with the words from `exabgp server` on.
+cmd=foreground:seq=4:exec=le test fixture exabgp/pinned-run $PORT2 else uv run --no-project --python 3.12 --with "exabgp @ git+https://github.com/Exa-Networks/exabgp@2d6190a2f55c98ffff6716b97f9a2e021ef8a7b6" exabgp server exabgp.conf:timeout=150s
 expect=exit:code=0
 expect=stderr:contains=OK: exabgp decoded ls72 ipv4=127.0.0.4 ipv6=2001:db8::fe withdraw=65001:7 control=10.88.1.0/24
 reject=stderr:pattern=panic

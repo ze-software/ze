@@ -1,5 +1,5 @@
 # Test: `ze exabgp plugin` exits with its script's exit status so ProcessManager respawns a new wrapper PID (re-accepting Stage 3 capabilities), respects `external { respawn false; }`, and respects `external { on-exit keep; }`.
-# QUESTION: with `bus { endpoint s1 { external { run "ze exabgp plugin --route-refresh ./s1.sh"; } } }`
+# QUESTION: with `bus { endpoint s1 { external { run "ze exabgp plugin --route-refresh <script>"; } } }`
 # where the script announces `203.0.113.0/24` toward `edge1` and exits with status 3 once a
 # marker file appears: (1) under default respawn, does the wrapper exit 3, withdraw
 # `203.0.113.0/24` on `edge1`, get respawned by ProcessManager with a NEW wrapper PID, have
@@ -74,85 +74,53 @@ expect=bgp:conn=1:seq=3:announced=18C00002
 reject=bgp:conn=1:scope=withdrawn:pattern=18CB0071
 EOF_PEER3
 
-# Script for Run 1 (default respawn): records wrapper $PPID, announces 203.0.113.0/24,
-# exits 3 on first generation when exit1.go appears, stays alive on second generation.
-tmpfs=s1-respawn.sh:mode=755:terminator=EOF_S1_R1
-#!/bin/sh
-set -eu
-printf '%s\n' "$PPID" >> respawn.pids
-le test fixture plugin/bus-wait-file edge1-r1.up >/dev/null
-printf 'peer * announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
-IFS= read -r _
-if [ ! -f r1.gen1 ]; then
-	le test fixture plugin/bus-touch-file r1.gen1 >/dev/null
-	le test fixture plugin/bus-wait-file exit1.go >/dev/null
-	exit 3
-fi
-le test fixture plugin/bus-touch-file r1.gen2 >/dev/null
-while IFS= read -r _; do
-	:
-done
+# Script for Run 1 (default respawn): records the pid of its wrapper, announces
+# 203.0.113.0/24, and exits 3 when exit1.go appears. The first start writes r1.gen1.
+# A later start finds that file and runs s1-second.steps from there instead.
+tmpfs=s1-respawn.steps:terminator=EOF_S1_R1
+ppid into respawn.pids
+wait-file edge1-r1.up
+send peer * announce route 203.0.113.0/24 next-hop 192.0.2.10
+answer done
+once r1.gen1 else s1-second.steps
+wait-file exit1.go
+exit 3
 EOF_S1_R1
 
-# Script for Run 2 (respawn false): records wrapper $PPID, announces, exits 3 once.
-tmpfs=s1-norespawn.sh:mode=755:terminator=EOF_S1_R2
-#!/bin/sh
-set -eu
-printf '%s\n' "$PPID" >> norespawn.pids
-le test fixture plugin/bus-wait-file edge1-r2.up >/dev/null
-printf 'peer * announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
-IFS= read -r _
-le test fixture plugin/bus-touch-file r2.gen1 >/dev/null
-le test fixture plugin/bus-wait-file exit2.go >/dev/null
+tmpfs=s1-second.steps:terminator=EOF_S1_R1B
+touch-file r1.gen2
+drain
+EOF_S1_R1B
+
+# Script for Run 2 (respawn false): records the pid of its wrapper, announces, exits 3 once.
+tmpfs=s1-norespawn.steps:terminator=EOF_S1_R2
+ppid into norespawn.pids
+wait-file edge1-r2.up
+send peer * announce route 203.0.113.0/24 next-hop 192.0.2.10
+answer done
+touch-file r2.gen1
+wait-file exit2.go
 exit 3
 EOF_S1_R2
 
 # Script for Run 3 (on-exit keep): announces 203.0.113.0/24, exits 3 once.
-tmpfs=s1-keep.sh:mode=755:terminator=EOF_S1_R3
-#!/bin/sh
-set -eu
-le test fixture plugin/bus-wait-file edge1-r3.up >/dev/null
-printf 'peer * announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
-IFS= read -r _
-le test fixture plugin/bus-touch-file r3.gen1 >/dev/null
-le test fixture plugin/bus-wait-file exit3.go >/dev/null
+tmpfs=s1-keep.steps:terminator=EOF_S1_R3
+wait-file edge1-r3.up
+send peer * announce route 203.0.113.0/24 next-hop 192.0.2.10
+answer done
+touch-file r3.gen1
+wait-file exit3.go
 exit 3
 EOF_S1_R3
 
 # Causal fence script for Run 3: announces sentinel 192.0.2.0/24 after s1 has stopped.
-tmpfs=fence-r3.sh:mode=755:terminator=EOF_FENCE3
-#!/bin/sh
-set -eu
-le test fixture plugin/bus-wait-file fence3.go >/dev/null
-printf 'peer * announce route 192.0.2.0/24 next-hop 192.0.2.20\n'
-IFS= read -r _
-le test fixture plugin/bus-touch-file fence3.done >/dev/null
-while IFS= read -r _; do
-	:
-done
+tmpfs=fence-r3.steps:terminator=EOF_FENCE3
+wait-file fence3.go
+send peer * announce route 192.0.2.0/24 next-hop 192.0.2.20
+answer done
+touch-file fence3.done
+drain
 EOF_FENCE3
-
-tmpfs=verify-pids.py:mode=755:terminator=EOF_PIDS
-#!/usr/bin/env python3
-import sys
-
-mode, path = sys.argv[1], sys.argv[2]
-with open(path, encoding="utf-8") as fh:
-    pids = [ln.strip() for ln in fh if ln.strip()]
-
-if mode == "two-distinct":
-    if len(pids) != 2:
-        raise SystemExit(f"{path}: expected 2 wrapper PIDs, got {len(pids)}: {pids}")
-    if pids[0] == pids[1]:
-        raise SystemExit(f"{path}: wrapper PID did not change across script exit (same PID {pids[0]})")
-    print(f"OK: wrapper respawned with new PID ({pids[0]} -> {pids[1]})")
-elif mode == "exactly-one":
-    if len(pids) != 1:
-        raise SystemExit(f"{path}: expected exactly 1 wrapper PID with respawn false, got {len(pids)}: {pids}")
-    print(f"OK: respawn false kept single wrapper PID ({pids[0]}) with no restart")
-else:
-    raise SystemExit(f"unknown mode {mode}")
-EOF_PIDS
 
 tmpfs=run1-respawn.conf:terminator=EOF_CONF1
 system {
@@ -173,7 +141,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint s1 {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast --route-refresh ./s1-respawn.sh";
+			run "ze exabgp plugin --family ipv4/unicast --route-refresh le test fixture exabgp/script s1-respawn.steps";
 		}
 		encoding json;
 		receive { from none; }
@@ -219,7 +187,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint s1 {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast --route-refresh ./s1-norespawn.sh";
+			run "ze exabgp plugin --family ipv4/unicast --route-refresh le test fixture exabgp/script s1-norespawn.steps";
 			respawn false;
 		}
 		encoding json;
@@ -266,7 +234,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint s1 {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast --route-refresh ./s1-keep.sh";
+			run "ze exabgp plugin --family ipv4/unicast --route-refresh le test fixture exabgp/script s1-keep.steps";
 			on-exit keep;
 			respawn false;
 		}
@@ -276,7 +244,7 @@ bus {
 	}
 	endpoint fence {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast ./fence-r3.sh";
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script fence-r3.steps";
 		}
 		encoding json;
 		receive { from none; }
@@ -328,7 +296,7 @@ cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp peer
 expect=stdout:contains=OK:
 cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show rib bgp | advertised" 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=10:exec=python3 verify-pids.py two-distinct respawn.pids:exit=0
+cmd=foreground:seq=10:exec=le test fixture exabgp/wrapper-pids two-distinct respawn.pids:exit=0
 expect=stdout:contains=OK: wrapper respawned with new PID
 
 cmd=stop:seq=11:name=daemon1:signal=term
@@ -353,7 +321,7 @@ cmd=foreground:seq=19:exec=le test fixture daemon/await-answer-all "show bgp pee
 expect=stdout:contains=OK:
 cmd=foreground:seq=20:exec=ze cli -c "show rib bgp | advertised":exit=0
 reject=stdout:contains=203.0.113.0/24
-cmd=foreground:seq=21:exec=python3 verify-pids.py exactly-one norespawn.pids:exit=0
+cmd=foreground:seq=21:exec=le test fixture exabgp/wrapper-pids exactly-one norespawn.pids:exit=0
 expect=stdout:contains=OK: respawn false kept single wrapper PID
 
 cmd=stop:seq=22:name=daemon2:signal=term

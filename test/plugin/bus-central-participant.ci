@@ -27,12 +27,10 @@ testpass
 $PORT2
 EOF_INIT
 
-tmpfs=collector.sh:mode=755:terminator=EOF_COL
-#!/bin/sh
-while IFS= read -r _; do
-	:
-done
-EOF_COL
+# The collector is an ExaBGP script that reads its events and sends nothing.
+tmpfs=drain.steps:terminator=EOF_DRAIN
+drain
+EOF_DRAIN
 
 # (a) Own section only.
 tmpfs=cfg-a.conf:terminator=EOF_CFGA
@@ -53,7 +51,7 @@ environment {
 bus {
 	endpoint collector {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast ./collector.sh";
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script drain.steps";
 		}
 		encoding json;
 	}
@@ -122,7 +120,7 @@ environment {
 bus {
 	endpoint collector {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast ./collector.sh";
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script drain.steps";
 		}
 		encoding json;
 	}
@@ -191,7 +189,7 @@ environment {
 bus {
 	endpoint collector {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast ./collector.sh";
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script drain.steps";
 		}
 		encoding json;
 	}
@@ -265,7 +263,7 @@ environment {
 bus {
 	endpoint collector {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast ./collector.sh";
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script drain.steps";
 		}
 		encoding json;
 	}
@@ -321,65 +319,6 @@ bgp {
 }
 EOF_CFGD
 
-tmpfs=capture-compare-s39.py:mode=755:terminator=EOF_CMP
-#!/usr/bin/env python3
-import json
-import subprocess
-import sys
-
-
-def strip_origins(participants):
-    out = {}
-    for p in participants:
-        path = p.get("path", "")
-        if path not in ("/bgp/group/transit/peer/t1", "/bgp/group/transit/peer/t2", "/bgp/peer/t1", "/bgp/peer/t2"):
-            continue
-        recvs = []
-        for r in p.get("receive", []):
-            recvs.append((
-                r.get("message", ""),
-                bool(r.get("allowed", True)),
-                bool(r.get("dormant", False)),
-                sorted(r.get("targets", [])),
-            ))
-        recvs.sort()
-        out[path] = recvs
-    return out
-
-
-mode = sys.argv[1]
-if mode == "capture":
-    raw = subprocess.check_output(
-        ["ze", "cli", "-c", "show config running | implied | json"],
-        text=True,
-    )
-    doc = json.loads(raw)
-    with open(sys.argv[2], "w", encoding="utf-8") as fh:
-        json.dump(doc, fh)
-    print(f"OK: captured {sys.argv[2]}")
-elif mode == "compare":
-    docs = {}
-    for label in ("a", "b", "c"):
-        with open(f"implied-{label}.json", encoding="utf-8") as fh:
-            docs[label] = json.load(fh)
-    norm_a = strip_origins(docs["a"].get("implied", {}).get("participants", []))
-    norm_b = strip_origins(docs["b"].get("implied", {}).get("participants", []))
-    norm_c = strip_origins(docs["c"].get("implied", {}).get("participants", []))
-    if not norm_a:
-        raise SystemExit(f"no transit peer entries found in implied-a.json: {docs['a']}")
-    if norm_a != norm_b or norm_a != norm_c:
-        raise SystemExit(f"compiled receive filters differ across a/b/c:\n  a={norm_a}\n  b={norm_b}\n  c={norm_c}")
-
-    # Verify (c) attributes both places in origin/source for transit/t1/t2.
-    c_text = json.dumps(docs["c"].get("implied", {}).get("participants", []))
-    if "/bus/endpoint/collector" not in c_text:
-        raise SystemExit(f"expected /bus/endpoint/collector in (c) implied output:\n{c_text}")
-    if "participant /bgp/group/transit" not in c_text and "transit" not in c_text:
-        raise SystemExit(f"expected transit origin attribution in (c) implied output:\n{c_text}")
-    print("OK: (a), (b), and (c) produce equal compiled receive filters for t1 and t2")
-else:
-    raise SystemExit(f"unknown mode {mode}")
-EOF_CMP
 
 # Step 1: offline validation of (a), (b), (c) succeeds and (d) is refused naming both lines.
 cmd=foreground:seq=1:exec=ze config validate cfg-a.conf:exit=0
@@ -400,30 +339,41 @@ cmd=foreground:seq=6:exec=cp cfg-a.conf running.conf:exit=0
 cmd=background:seq=7:name=daemon:exec=ze start running.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=8:exec=python3 capture-compare-s39.py capture implied-a.json:exit=0
-expect=stdout:contains=OK: captured implied-a.json
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-assert-implied snapshot-implied implied-a.json:exit=0
+expect=stdout:contains=OK: snapshotted running implied JSON -> implied-a.json
 
 cmd=foreground:seq=9:exec=le test fixture plugin/bus-sighup-reload cfg-b.conf running.conf r-b.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload cfg-b.conf applied
-cmd=foreground:seq=10:exec=python3 capture-compare-s39.py capture implied-b.json:exit=0
-expect=stdout:contains=OK: captured implied-b.json
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-assert-implied snapshot-implied implied-b.json:exit=0
+expect=stdout:contains=OK: snapshotted running implied JSON -> implied-b.json
 
 cmd=foreground:seq=11:exec=le test fixture plugin/bus-sighup-reload cfg-c.conf running.conf r-c.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload cfg-c.conf applied
-cmd=foreground:seq=12:exec=python3 capture-compare-s39.py capture implied-c.json:exit=0
-expect=stdout:contains=OK: captured implied-c.json
+cmd=foreground:seq=12:exec=le test fixture plugin/bus-assert-implied snapshot-implied implied-c.json:exit=0
+expect=stdout:contains=OK: snapshotted running implied JSON -> implied-c.json
 
-cmd=foreground:seq=13:exec=python3 capture-compare-s39.py compare:exit=0
-expect=stdout:contains=OK: (a), (b), and (c) produce equal compiled receive filters for t1 and t2
+# t1 and t2 compile to the same filters in all three forms. Only the origin and
+# the source of a rule may differ.
+cmd=foreground:seq=13:exec=le test fixture plugin/bus-assert-implied compare-implied-ignore-origin implied-a.json implied-b.json implied-c.json /bgp/group/transit/peer/t1:exit=0
+expect=stdout:contains=OK: compare-implied-ignore-origin verified 3 snapshots match for /bgp/group/transit/peer/t1
+cmd=foreground:seq=14:exec=le test fixture plugin/bus-assert-implied compare-implied-ignore-origin implied-a.json implied-b.json implied-c.json /bgp/group/transit/peer/t2:exit=0
+expect=stdout:contains=OK: compare-implied-ignore-origin verified 3 snapshots match for /bgp/group/transit/peer/t2
+
+# (c) still runs here. Its rule names both places that wrote it, and the collector
+# alone may address t1 and t2.
+cmd=foreground:seq=15:exec=le test fixture plugin/bus-assert-implied rule /bgp/group/transit/peer/t1 receive bgp:update inherited /bus/endpoint/collector --source-contains "/bgp/group/transit > bus" --source-contains "bus > participant /bgp/group/transit":exit=0
+expect=stdout:contains=OK: rule /bgp/group/transit/peer/t1 receive bgp:update origin=inherited
+cmd=foreground:seq=16:exec=le test fixture plugin/bus-assert-implied rule /bgp/group/transit/peer/t2 receive bgp:update inherited /bus/endpoint/collector --source-contains "/bgp/group/transit > bus" --source-contains "bus > participant /bgp/group/transit":exit=0
+expect=stdout:contains=OK: rule /bgp/group/transit/peer/t2 receive bgp:update origin=inherited
 
 # Reloading (d) is refused.
-cmd=foreground:seq=14:exec=le test fixture plugin/bus-sighup-reload-refused cfg-d.conf running.conf r-d.refused:exit=0
+cmd=foreground:seq=17:exec=le test fixture plugin/bus-sighup-reload-refused cfg-d.conf running.conf r-d.refused:exit=0
 expect=stdout:contains=OK: SIGHUP reload cfg-d.conf failed
 
-cmd=stop:seq=15:name=daemon:signal=term
+cmd=stop:seq=18:name=daemon:signal=term
 
 # Step 3: starting (d) directly is also refused naming both lines.
-cmd=foreground:seq=16:exec=ze start cfg-d.conf:timeout=15s
+cmd=foreground:seq=19:exec=ze start cfg-d.conf:timeout=15s
 expect=exit:code=1
 expect=stderr:contains=conflicting bus rules for the same participant
 expect=stderr:contains=/bgp/group/transit > bus > receive > from

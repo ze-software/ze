@@ -207,33 +207,6 @@ bgp {
 }
 EOF_BAD
 
-tmpfs=check-pre-connect.py:mode=755:terminator=EOF_PRE
-#!/usr/bin/env python3
-import json
-import subprocess
-
-out = subprocess.check_output(
-    ["ze", "cli", "-c", "show config running | implied | json"],
-    text=True,
-)
-doc = json.loads(out)
-implied = doc.get("implied", {})
-
-endpoints = implied.get("endpoints", [])
-if not any(ep.get("name") == "bgp-nlri-flowspec" or ep.get("compiled-plugin") == "bgp-nlri-flowspec" for ep in endpoints):
-    raise SystemExit(f"bgp-nlri-flowspec missing from implied.endpoints (dynamic group ipv4/flow): {endpoints}")
-
-watcher_dormant = False
-for p in implied.get("participants", []):
-    if p.get("path") == "/bus/endpoint/watcher":
-        for r in p.get("receive", []):
-            if r.get("message") == "bgp:state" and r.get("dormant"):
-                watcher_dormant = True
-if not watcher_dormant:
-    raise SystemExit(f"watcher bgp:state rule must be dormant before 127.0.0.2 connects: {implied.get('participants')}")
-
-print("OK: pre-connect implied view shows bgp-nlri-flowspec auto-loaded and watcher dormant")
-EOF_PRE
 
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:name=daemon:exec=ze start running.conf:ready=Ze running.
@@ -241,47 +214,49 @@ reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
 # Before any dynamic peer connects: verify implied bgp-nlri-flowspec and dormant watcher.
-cmd=foreground:seq=3:exec=python3 check-pre-connect.py:exit=0
-expect=stdout:contains=OK: pre-connect implied view shows bgp-nlri-flowspec auto-loaded and watcher dormant
+cmd=foreground:seq=3:exec=le test fixture plugin/bus-assert-implied endpoint bgp-nlri-flowspec:exit=0
+expect=stdout:contains=OK: implied endpoint bgp-nlri-flowspec
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-assert-implied rule /bus/endpoint/watcher receive bgp:state dormant --dormant:exit=0
+expect=stdout:contains=OK: rule /bus/endpoint/watcher receive bgp:state origin=dormant
 
 # Connect dyn2 peer first (127.0.0.5), then dyn1 peers (127.0.0.3 and 127.0.0.2).
 # Connecting dyn2 and 127.0.0.3 before 127.0.0.2 provides a causal fence once
 # 127.0.0.2's state arrives at both collector and watcher.
-cmd=background:seq=4:name=peer-d2:exec=le test peer --bind 127.0.0.5 --dial 127.0.0.1:$PORT:stdin=peer-d2
-cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file d2.up:exit=0
+cmd=background:seq=5:name=peer-d2:exec=le test peer --bind 127.0.0.5 --dial 127.0.0.1:$PORT:stdin=peer-d2
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-wait-file d2.up:exit=0
 expect=stdout:contains=OK: marker file d2.up appeared
 
-cmd=background:seq=6:name=peer-d1y:exec=le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT:stdin=peer-d1y
-cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file d1y.up:exit=0
+cmd=background:seq=7:name=peer-d1y:exec=le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT:stdin=peer-d1y
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-wait-file d1y.up:exit=0
 expect=stdout:contains=OK: marker file d1y.up appeared
 
-cmd=background:seq=8:name=peer-d1x:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=peer-d1x
-cmd=foreground:seq=9:exec=le test fixture plugin/bus-wait-file d1x.up:exit=0
+cmd=background:seq=9:name=peer-d1x:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=peer-d1x
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-wait-file d1x.up:exit=0
 expect=stdout:contains=OK: marker file d1x.up appeared
 
 # Poll until collector sees both dyn1 peers and watcher sees 127.0.0.2.
-cmd=foreground:seq=10:exec=le test fixture plugin/bus-assert-implied poll-file-contains collector.log 127.0.0.2:exit=0
+cmd=foreground:seq=11:exec=le test fixture plugin/bus-assert-implied poll-file-contains collector.log 127.0.0.2:exit=0
 expect=stdout:contains=OK: file collector.log contains 127.0.0.2
-cmd=foreground:seq=11:exec=le test fixture plugin/bus-assert-implied poll-file-contains collector.log 127.0.0.3:exit=0
+cmd=foreground:seq=12:exec=le test fixture plugin/bus-assert-implied poll-file-contains collector.log 127.0.0.3:exit=0
 expect=stdout:contains=OK: file collector.log contains 127.0.0.3
-cmd=foreground:seq=12:exec=le test fixture plugin/bus-assert-implied poll-file-contains watcher.log 127.0.0.2:exit=0
+cmd=foreground:seq=13:exec=le test fixture plugin/bus-assert-implied poll-file-contains watcher.log 127.0.0.2:exit=0
 expect=stdout:contains=OK: file watcher.log contains 127.0.0.2
 
 # Negative delivery assertions: collector never saw dyn2 (127.0.0.5); watcher never saw 127.0.0.3 or 127.0.0.5.
-cmd=foreground:seq=13:exec=le test fixture plugin/bus-assert-implied file-not-contains collector.log 127.0.0.5:exit=0
+cmd=foreground:seq=14:exec=le test fixture plugin/bus-assert-implied file-not-contains collector.log 127.0.0.5:exit=0
 expect=stdout:contains=OK: file collector.log does not contain 127.0.0.5
-cmd=foreground:seq=14:exec=le test fixture plugin/bus-assert-implied file-not-contains watcher.log 127.0.0.3:exit=0
+cmd=foreground:seq=15:exec=le test fixture plugin/bus-assert-implied file-not-contains watcher.log 127.0.0.3:exit=0
 expect=stdout:contains=OK: file watcher.log does not contain 127.0.0.3
-cmd=foreground:seq=15:exec=le test fixture plugin/bus-assert-implied file-not-contains watcher.log 127.0.0.5:exit=0
+cmd=foreground:seq=16:exec=le test fixture plugin/bus-assert-implied file-not-contains watcher.log 127.0.0.5:exit=0
 expect=stdout:contains=OK: file watcher.log does not contain 127.0.0.5
 
-cmd=stop:seq=16:name=daemon:signal=term
-cmd=stop:seq=17:name=peer-d1x
-cmd=stop:seq=18:name=peer-d1y
-cmd=stop:seq=19:name=peer-d2
+cmd=stop:seq=17:name=daemon:signal=term
+cmd=stop:seq=18:name=peer-d1x
+cmd=stop:seq=19:name=peer-d1y
+cmd=stop:seq=20:name=peer-d2
 
 # Negative commit check: /bgp/ip/203.0.113.7 outside every dynamic range is refused listing both ranges.
-cmd=foreground:seq=20:exec=ze config validate bad-outside-range.conf:exit=1
+cmd=foreground:seq=21:exec=ze config validate bad-outside-range.conf:exit=1
 expect=stdout:contains=/bgp/ip/203.0.113.7
 expect=stdout:contains=127.0.0.0/30 (group dyn1)
 expect=stdout:contains=127.0.0.4/30 (group dyn2)

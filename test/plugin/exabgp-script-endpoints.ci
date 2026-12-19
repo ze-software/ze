@@ -14,16 +14,18 @@
 # VALIDATES: spec-explicit-plugin-and-attach-config S17 / AC-12, AC-33.
 # PREVENTS: migration emitting retired `exabgp` / `attach process` syntax, cross-peer route
 # leakage from bare ExaBGP announcements, or `p2` receiving unrequested peer events.
+# The start of a script named by a relative path is proven by a Go test,
+# TestFleetStartsAScriptNamedByARelativePath (internal/plugins/exabgp/bridgerun).
 
 option=timeout:value=90s
 
 tmpfs=exabgp.conf:terminator=EOF_EXABGP
 process p1 {
-	run ./p1.sh;
+	run le test fixture exabgp/script p1.steps;
 	encoder json;
 }
 process p2 {
-	run ./p2.sh;
+	run le test fixture exabgp/script p2.steps;
 }
 neighbor 127.0.0.2 {
 	description "peerA";
@@ -53,128 +55,49 @@ EOF_EXABGP
 # p1: blocks waiting for peerA's UPDATE JSON line on stdin, records it,
 # announces 203.0.113.0/24 with NO neighbor selector, reads ack, writes p1.done,
 # then records any further stdin lines until EOF.
-tmpfs=p1.sh:mode=755:terminator=EOF_P1
-#!/bin/sh
-set -eu
-IFS= read -r first_event
-printf '%s\n' "$first_event" > p1.events
-printf 'announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
-IFS= read -r ack
-printf '%s\n' "$ack" > p1.ack
-le test fixture plugin/bus-touch-file p1.done >/dev/null
-while IFS= read -r extra; do
-	printf '%s\n' "$extra" >> p1.extra
-done
+tmpfs=p1.steps:terminator=EOF_P1
+lines 1 into p1.events
+send announce route 203.0.113.0/24 next-hop 192.0.2.10
+lines 1 into p1.ack
+touch-file p1.done
+record into p1.extra
 EOF_P1
 
 # p2: waits until peerB is established and p1 completed (causal barrier so any
 # stray peer events for A or B would already be buffered on stdin), announces
 # 198.51.100.0/24 with NO neighbor selector, reads ack (failing if any event
 # line preceded `done`), writes p2.done, and logs any further lines.
-tmpfs=p2.sh:mode=755:terminator=EOF_P2
-#!/bin/sh
-set -eu
-le test fixture plugin/bus-wait-file peerB.up >/dev/null
-le test fixture plugin/bus-wait-file p1.done >/dev/null
-printf 'announce route 198.51.100.0/24 next-hop 192.0.2.20\n'
-IFS= read -r ack
-printf '%s\n' "$ack" > p2.ack
-le test fixture plugin/bus-touch-file p2.done >/dev/null
-while IFS= read -r extra; do
-	printf '%s\n' "$extra" >> p2.extra
-done
+tmpfs=p2.steps:terminator=EOF_P2
+wait-file peerB.up
+wait-file p1.done
+send announce route 198.51.100.0/24 next-hop 192.0.2.20
+answer done alone into p2.ack
+touch-file p2.done
+record into p2.extra
 EOF_P2
 
-tmpfs=verify-migrate.py:mode=755:terminator=EOF_MIGRATE
-#!/usr/bin/env python3
-import subprocess
-import sys
-
-out = subprocess.check_output(["ze", "exabgp", "migrate", "exabgp.conf"], text=True)
-with open("migrated.conf", "w", encoding="utf-8") as fh:
-    fh.write(out)
-
-for forbidden in ("exabgp {", "attach process", "exabgp-bridge", "plugin {"):
-    if forbidden in out:
-        raise SystemExit(f"migrated.conf contains forbidden syntax {forbidden!r}:\n{out}")
-
-for required in (
-    "bus {",
-    "endpoint p1 {",
-    "from [ /bgp/group/default/peer/peerA ]",
-    "allow [ bgp:update ]",
-    "message bgp:update {",
-    "tag direction {",
-    "value [ received ]",
-    "to [ /bgp/group/default/peer/peerA ]",
-    "endpoint p2 {",
-    "from none",
-    "to [ /bgp/group/default/peer/peerB ]",
-):
-    if required not in out:
-        raise SystemExit(f"migrated.conf missing required clause {required!r}:\n{out}")
-
-import re
-if not re.search(r'run "ze exabgp plugin (?:--family \S+ )+--encoder json --api-endpoint p1=p1 --api-endpoint p2=p2 \./p1\.sh"', out):
-    raise SystemExit(f"migrated.conf missing explicit --family flags on p1 run line:\n{out}")
-if not re.search(r'run "ze exabgp plugin (?:--family \S+ )+--api-endpoint p1=p1 --api-endpoint p2=p2 \./p2\.sh"', out):
-    raise SystemExit(f"migrated.conf missing explicit --family flags on p2 run line:\n{out}")
-for fam in ("--family ipv4/unicast", "--family ipv6/unicast"):
-    if fam not in out:
-        raise SystemExit(f"migrated.conf missing expanded family flag {fam!r}:\n{out}")
-
-subprocess.check_call(["ze", "config", "validate", "migrated.conf"])
-print("OK: migrated.conf matches S17 bus endpoint structure and validates cleanly")
+tmpfs=migrated.checks:terminator=EOF_MIGRATE
+lacks exabgp {
+lacks attach process
+lacks exabgp-bridge
+lacks plugin {
+has bus {
+has endpoint p1 {
+has from [ /bgp/group/default/peer/peerA ]
+has allow [ bgp:update ]
+has message bgp:update {
+has tag direction {
+has value [ received ]
+has to [ /bgp/group/default/peer/peerA ]
+has endpoint p2 {
+has from none
+has to [ /bgp/group/default/peer/peerB ]
+# The whole run line of each endpoint: its families, its encoder if it names one, then the script.
+matches run "ze exabgp plugin (?:--family \S+ )+--encoder json --api-endpoint p1=p1 --api-endpoint p2=p2 le test fixture exabgp/script p1\.steps"
+matches run "ze exabgp plugin (?:--family \S+ )+--api-endpoint p1=p1 --api-endpoint p2=p2 le test fixture exabgp/script p2\.steps"
+has --family ipv4/unicast
+has --family ipv6/unicast
 EOF_MIGRATE
-
-tmpfs=verify-events.py:mode=755:terminator=EOF_EVENTS
-#!/usr/bin/env python3
-import json
-import os
-
-with open("p1.events", encoding="utf-8") as fh:
-    lines = [ln.strip() for ln in fh if ln.strip()]
-if len(lines) != 1:
-    raise SystemExit(f"p1.events has {len(lines)} lines, want 1: {lines}")
-
-ev = json.loads(lines[0])
-if ev.get("type") != "update":
-    raise SystemExit(f"p1 event type = {ev.get('type')!r}, want 'update': {ev}")
-
-msg = ev.get("neighbor", {}).get("message", {}).get("update", {})
-attrs = msg.get("attribute", {})
-as_path = attrs.get("as-path")
-seg0 = as_path.get("0") if isinstance(as_path, dict) else None
-if (
-    not isinstance(seg0, dict)
-    or seg0.get("element") != "as-sequence"
-    or seg0.get("value") != [65002, 65100]
-):
-    raise SystemExit(f"p1 event missing segmented as-path [65002, 65100]: {ev}")
-
-raw_text = lines[0]
-if "10.10.0.0/24" not in raw_text:
-    raise SystemExit(f"p1 event missing prefix 10.10.0.0/24: {raw_text}")
-
-with open("p1.ack", encoding="utf-8") as fh:
-    p1_ack = fh.read().strip()
-if p1_ack != "done":
-    raise SystemExit(f"p1 announce ack = {p1_ack!r}, want 'done'")
-
-with open("p2.ack", encoding="utf-8") as fh:
-    p2_ack = fh.read().strip()
-if p2_ack != "done":
-    raise SystemExit(f"p2 received unexpected stdin before done ack: {p2_ack!r}")
-
-if os.path.exists("p2.extra"):
-    with open("p2.extra", encoding="utf-8") as fh:
-        extra = [ln.strip() for ln in fh if ln.strip() and ln.strip() != "shutdown"]
-    extra = [ln for ln in extra if not ln.startswith("shutdown ")]
-    if extra:
-        raise SystemExit(f"p2 received unexpected events: {extra}")
-
-print("OK: p1 received peerA UPDATE JSON with segmented AS_PATH; p2 received no events; both acks done")
-EOF_EVENTS
 
 # Peer A (127.0.0.2, AS 65002): sends 10.10.0.0/24 with 4-byte AS_PATH [65002, 65100],
 # expects p1's 203.0.113.0/24 (18CB0071), rejects p2's 198.51.100.0/24 (18C63364).
@@ -205,26 +128,28 @@ reject=bgp:conn=1:scope=announced:pattern=18CB0071
 EOF_PEERB
 
 # Step 1: migrate exabgp.conf and verify exact bus output.
-cmd=foreground:seq=1:exec=python3 verify-migrate.py:exit=0
-expect=stdout:contains=OK: migrated.conf matches S17 bus endpoint structure and validates cleanly
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stdout migrated.conf run ze exabgp migrate exabgp.conf:exit=0
+cmd=foreground:seq=2:exec=le test fixture exabgp/check-migrated migrated.conf migrated.checks:exit=0
+expect=stdout:contains=OK: migrated.conf holds 19 checks
+cmd=foreground:seq=3:exec=ze config validate migrated.conf:exit=0
 
 # Step 2: start peers and run migrated.conf UNEDITED.
-cmd=background:seq=2:name=peerA:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerA
-cmd=background:seq=3:name=peerB:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=peerB
-cmd=background:seq=4:name=daemon:exec=ze start migrated.conf:ready=Ze running.
+cmd=background:seq=4:name=peerA:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerA
+cmd=background:seq=5:name=peerB:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=peerB
+cmd=background:seq=6:name=daemon:exec=ze start migrated.conf:ready=Ze running.
 reject=stderr:pattern=doctor-plugin-request-refused
 reject=stderr:pattern=registration does not declare
 reject=stderr:pattern=send allow-list
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file p1.done:exit=0
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file p1.done:exit=0
 expect=stdout:contains=OK: marker file p1.done appeared
-cmd=foreground:seq=6:exec=le test fixture plugin/bus-wait-file p2.done:exit=0
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-wait-file p2.done:exit=0
 expect=stdout:contains=OK: marker file p2.done appeared
 
-cmd=stop:seq=7:name=daemon:signal=term
-cmd=stop:seq=8:name=peerA
-cmd=stop:seq=9:name=peerB
+cmd=stop:seq=9:name=daemon:signal=term
+cmd=stop:seq=10:name=peerA
+cmd=stop:seq=11:name=peerB
 
-cmd=foreground:seq=10:exec=python3 verify-events.py:exit=0
+cmd=foreground:seq=12:exec=le test fixture exabgp/endpoint-events p1.events p1.ack p2.ack p2.extra:exit=0
 expect=stdout:contains=OK: p1 received peerA UPDATE JSON with segmented AS_PATH; p2 received no events; both acks done

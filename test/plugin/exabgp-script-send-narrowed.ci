@@ -71,123 +71,58 @@ reject=bgp:conn=1:scope=announced:pattern=18C63364
 EOF_EDGE1_V4
 
 # Script for Run 1 (API v6): exercises neighbor-out-of-scope, peer *, bare announce, then post-reload refusal.
-tmpfs=s1-v6.sh:mode=755:terminator=EOF_S1_V6
-#!/bin/sh
-set -eu
-printf '%s\n' "$PPID" > v6-p0.pid
-le test fixture plugin/bus-wait-file edge1-v6.up >/dev/null
-le test fixture plugin/bus-wait-file lab-v6.up >/dev/null
+tmpfs=s1-v6.steps:terminator=EOF_S1_V6
+ppid into v6-p0.pid
+wait-file edge1-v6.up
+wait-file lab-v6.up
 
 # 1. Explicit `peer *` (API v6 form -> auto-locks helper to API v6) narrows to edge1 only.
-printf 'peer * announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
-IFS= read -r star_ack
-printf '%s\n' "$star_ack" > v6.star
+send peer * announce route 203.0.113.0/24 next-hop 192.0.2.10
+answer done alone into v6.star
 
 # 2. Explicit peer naming lab (127.0.0.3), outside send > to [ /bgp/peer/edge1 ]: answered JSON error + error.
-printf 'peer 127.0.0.3 announce route 192.0.2.0/24 next-hop 192.0.2.10\n'
-IFS= read -r oob1
-IFS= read -r oob2
-printf '%s\n%s\n' "$oob1" "$oob2" > v6.oob
+send peer 127.0.0.3 announce route 192.0.2.0/24 next-hop 192.0.2.10
+answer error into v6.oob
 
 # 3. Second `peer *` announcement narrows to edge1 only and answers done.
-printf 'peer * announce route 203.0.113.128/25 next-hop 192.0.2.10\n'
-IFS= read -r bare_ack
-printf '%s\n' "$bare_ack" > v6.bare
+send peer * announce route 203.0.113.128/25 next-hop 192.0.2.10
+answer done alone into v6.bare
 
-le test fixture plugin/bus-touch-file v6.p0.done >/dev/null
+touch-file v6.p0.done
 
 # Wait for live reload omitting "cli:send bgp" from send > allow.
-le test fixture plugin/bus-wait-file v6.reloaded >/dev/null
-printf '%s\n' "$PPID" > v6-p1.pid
+wait-file v6.reloaded
+ppid into v6-p1.pid
 
-printf 'peer * announce route 198.51.100.0/24 next-hop 192.0.2.10\n'
-IFS= read -r ref1
-IFS= read -r ref2
-printf '%s\n%s\n' "$ref1" "$ref2" > v6.refused
+send peer * announce route 198.51.100.0/24 next-hop 192.0.2.10
+answer error into v6.refused
 
-le test fixture plugin/bus-touch-file v6.p1.done >/dev/null
-while IFS= read -r _; do
-	:
-done
+touch-file v6.p1.done
+drain
 EOF_S1_V6
 
 # Script for Run 2 (API v4): announces 203.0.113.0/24, then after reload gets v4 text error.
-tmpfs=s1-v4.sh:mode=755:terminator=EOF_S1_V4
-#!/bin/sh
-set -eu
-printf '%s\n' "$PPID" > v4-p0.pid
-le test fixture plugin/bus-wait-file edge1-v4.up >/dev/null
+tmpfs=s1-v4.steps:terminator=EOF_S1_V4
+ppid into v4-p0.pid
+wait-file edge1-v4.up
 
-printf 'api version 4\n'
-IFS= read -r ver_msg
-IFS= read -r ver_ack
-printf '%s\n%s\n' "$ver_msg" "$ver_ack" > v4.ver
+send api version 4
+lines 2 into v4.ver
 
-printf 'announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
-IFS= read -r bare_ack
-printf '%s\n' "$bare_ack" > v4.bare
+send announce route 203.0.113.0/24 next-hop 192.0.2.10
+answer done alone into v4.bare
 
-le test fixture plugin/bus-touch-file v4.p0.done >/dev/null
+touch-file v4.p0.done
 
-le test fixture plugin/bus-wait-file v4.reloaded >/dev/null
-printf '%s\n' "$PPID" > v4-p1.pid
+wait-file v4.reloaded
+ppid into v4-p1.pid
 
-printf 'announce route 198.51.100.0/24 next-hop 192.0.2.10\n'
-IFS= read -r ref1
-IFS= read -r ref2
-printf '%s\n%s\n' "$ref1" "$ref2" > v4.refused
+send announce route 198.51.100.0/24 next-hop 192.0.2.10
+answer error into v4.refused
 
-le test fixture plugin/bus-touch-file v4.p1.done >/dev/null
-while IFS= read -r _; do
-	:
-done
+touch-file v4.p1.done
+drain
 EOF_S1_V4
-
-tmpfs=verify-acks.py:mode=755:terminator=EOF_ACKS
-#!/usr/bin/env python3
-import json
-import sys
-
-mode = sys.argv[1]
-
-
-def read_lines(path):
-    with open(path, encoding="utf-8") as fh:
-        return [ln.rstrip("\r\n") for ln in fh]
-
-
-if mode == "v6":
-    if read_lines("v6.star") != ["done"]:
-        raise SystemExit(f"v6 peer * ack != done: {read_lines('v6.star')}")
-    if read_lines("v6.bare") != ["done"]:
-        raise SystemExit(f"v6 bare ack != done: {read_lines('v6.bare')}")
-    oob = read_lines("v6.oob")
-    if len(oob) != 2 or oob[1] != "error":
-        raise SystemExit(f"v6 out-of-scope neighbor expected JSON error + error, got: {oob}")
-    oob_obj = json.loads(oob[0])
-    if "error" not in oob_obj or not oob_obj["error"]:
-        raise SystemExit(f"v6 out-of-scope JSON missing error field: {oob_obj}")
-
-    ref = read_lines("v6.refused")
-    if len(ref) != 2 or ref[1] != "error":
-        raise SystemExit(f"v6 allow-list refusal expected JSON error + error, got: {ref}")
-    ref_obj = json.loads(ref[0])
-    if "error" not in ref_obj or not ref_obj["error"]:
-        raise SystemExit(f"v6 refusal JSON missing error field: {ref_obj}")
-    print(f"OK: API v6 verified out-of-scope error, peer */bare done, and JSON allow-list refusal ({ref_obj['error']})")
-
-elif mode == "v4":
-    if read_lines("v4.bare") != ["done"]:
-        raise SystemExit(f"v4 bare ack != done: {read_lines('v4.bare')}")
-    ref = read_lines("v4.refused")
-    if len(ref) != 2 or not ref[0].startswith("error: ") or ref[1] != "error":
-        raise SystemExit(f"v4 allow-list refusal expected 'error: <why>' + 'error', got: {ref}")
-    if ref[0].startswith("{"):
-        raise SystemExit(f"v4 refusal must use text 'error: ...' framing, not JSON: {ref}")
-    print(f"OK: API v4 verified bare done and text allow-list refusal ({ref[0]})")
-else:
-    raise SystemExit(f"unknown mode {mode}")
-EOF_ACKS
 
 # --- Run 1 configs (API v6) ---
 tmpfs=v6-initial.conf:terminator=EOF_V6_0
@@ -215,7 +150,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint s1 {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast ./s1-v6.sh";
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script s1-v6.steps";
 		}
 		encoding json;
 		receive { from none; }
@@ -281,7 +216,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint s1 {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast ./s1-v6.sh";
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script s1-v6.steps";
 		}
 		encoding json;
 		receive { from none; }
@@ -349,7 +284,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint s1 {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast ./s1-v4.sh";
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script s1-v4.steps";
 		}
 		encoding json;
 		receive { from none; }
@@ -403,7 +338,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint s1 {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast ./s1-v4.sh";
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script s1-v4.steps";
 		}
 		encoding json;
 		receive { from none; }
@@ -457,34 +392,37 @@ cmd=foreground:seq=10:exec=le test fixture plugin/bus-assert-refused-count $PORT
 expect=stdout:contains=OK: ze_bus_send_refused_total for /bus/endpoint/s1 = 1
 cmd=foreground:seq=11:exec=le test fixture plugin/bus-assert-same-pid v6-p0.pid v6-p1.pid:exit=0
 expect=stdout:contains=OK: endpoint kept same PID
-cmd=foreground:seq=12:exec=python3 verify-acks.py v6:exit=0
-expect=stdout:contains=OK: API v6 verified
+# v6.p1.done says the script got `done` alone for both `peer *` commands, so the two refusals are left to check.
+cmd=foreground:seq=12:exec=le test fixture exabgp/refusal-shape json v6.oob:exit=0
+expect=stdout:contains=OK: v6.oob is refused as json
+cmd=foreground:seq=13:exec=le test fixture exabgp/refusal-shape json v6.refused:exit=0
+expect=stdout:contains=OK: v6.refused is refused as json
 
-cmd=stop:seq=13:name=daemon1:signal=term
-cmd=stop:seq=14:name=edge1-v6
-cmd=stop:seq=15:name=lab-v6
+cmd=stop:seq=14:name=daemon1:signal=term
+cmd=stop:seq=15:name=edge1-v6
+cmd=stop:seq=16:name=lab-v6
 
 # --- Run 2: API v4 ---
-cmd=foreground:seq=16:exec=cp v4-initial.conf running.conf:exit=0
-cmd=background:seq=17:name=edge1-v4:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=edge1-v4
-cmd=background:seq=18:name=daemon2:exec=ze start running.conf:ready=Ze running.
+cmd=foreground:seq=17:exec=cp v4-initial.conf running.conf:exit=0
+cmd=background:seq=18:name=edge1-v4:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=edge1-v4
+cmd=background:seq=19:name=daemon2:exec=ze start running.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=19:exec=le test fixture plugin/bus-wait-file v4.p0.done:exit=0
+cmd=foreground:seq=20:exec=le test fixture plugin/bus-wait-file v4.p0.done:exit=0
 expect=stdout:contains=OK: marker file v4.p0.done appeared
-cmd=foreground:seq=20:exec=le test fixture plugin/bus-assert-refused-count $PORT3 /bus/endpoint/s1 0:exit=0
+cmd=foreground:seq=21:exec=le test fixture plugin/bus-assert-refused-count $PORT3 /bus/endpoint/s1 0:exit=0
 expect=stdout:contains=OK: ze_bus_send_refused_total for /bus/endpoint/s1 = 0
 
-cmd=foreground:seq=21:exec=le test fixture plugin/bus-sighup-reload v4-narrowed.conf running.conf v4.reloaded:exit=0
+cmd=foreground:seq=22:exec=le test fixture plugin/bus-sighup-reload v4-narrowed.conf running.conf v4.reloaded:exit=0
 expect=stdout:contains=OK: SIGHUP reload v4-narrowed.conf applied
-cmd=foreground:seq=22:exec=le test fixture plugin/bus-wait-file v4.p1.done:exit=0
+cmd=foreground:seq=23:exec=le test fixture plugin/bus-wait-file v4.p1.done:exit=0
 expect=stdout:contains=OK: marker file v4.p1.done appeared
-cmd=foreground:seq=23:exec=le test fixture plugin/bus-assert-refused-count $PORT3 /bus/endpoint/s1 1:exit=0
+cmd=foreground:seq=24:exec=le test fixture plugin/bus-assert-refused-count $PORT3 /bus/endpoint/s1 1:exit=0
 expect=stdout:contains=OK: ze_bus_send_refused_total for /bus/endpoint/s1 = 1
-cmd=foreground:seq=24:exec=le test fixture plugin/bus-assert-same-pid v4-p0.pid v4-p1.pid:exit=0
+cmd=foreground:seq=25:exec=le test fixture plugin/bus-assert-same-pid v4-p0.pid v4-p1.pid:exit=0
 expect=stdout:contains=OK: endpoint kept same PID
-cmd=foreground:seq=25:exec=python3 verify-acks.py v4:exit=0
-expect=stdout:contains=OK: API v4 verified
+cmd=foreground:seq=26:exec=le test fixture exabgp/refusal-shape text v4.refused:exit=0
+expect=stdout:contains=OK: v4.refused is refused as text
 
-cmd=stop:seq=26:name=daemon2:signal=term
-cmd=stop:seq=27:name=edge1-v4
+cmd=stop:seq=27:name=daemon2:signal=term
+cmd=stop:seq=28:name=edge1-v4
