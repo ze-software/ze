@@ -1,0 +1,110 @@
+//go:build linux
+
+// Design: docs/architecture/static-routes.md -- main and named table writers
+// Related: backend_linux.go -- buildRoute emits named-table multipath routes
+// Related: locrib.go -- staticPath carries main-table ECMP to the FIB writer
+
+package static
+
+import (
+	"net/netip"
+
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/kernelcap"
+	"github.com/ze-software/ze/internal/core/routingtable"
+)
+
+func init() {
+	kernelcap.MustRegisterOption("static-table-ipv4", pluginName, "CONFIG_IP_MULTIPLE_TABLES",
+		"routing table with an IPv4 static route", staticTableInUse(false))
+	kernelcap.MustRegisterOption("static-table-ipv6", pluginName, "CONFIG_IPV6_MULTIPLE_TABLES",
+		"routing table with an IPv6 static route", staticTableInUse(true))
+	kernelcap.MustRegisterOption("static-multipath-ipv4", pluginName, "CONFIG_IP_ROUTE_MULTIPATH",
+		"an IPv4 static route with multiple next hops", staticMultipathInUse)
+}
+
+// Named tables go directly to the interface backend, even with a dummy
+// main-table FIB. The Linux interface backend defaults to kernel.
+func staticKernelBackend(tree *config.Tree) bool {
+	if tree == nil {
+		return false
+	}
+	if block := tree.GetContainer("interface"); block != nil {
+		if backend, set := block.Get("backend"); set {
+			return backend == dataPlaneKernel
+		}
+	}
+	return true
+}
+
+func staticTableInUse(ipv6 bool) func(*config.Tree) bool {
+	return func(tree *config.Tree) bool {
+		if !staticKernelBackend(tree) {
+			return false
+		}
+		return namedStaticRouteMatches(tree, func(prefix netip.Prefix, _ *config.Tree) bool {
+			return prefix.Addr().Is6() == ipv6
+		})
+	}
+}
+
+func namedStaticRouteMatches(tree *config.Tree, match func(netip.Prefix, *config.Tree) bool) bool {
+	routing := tree.GetContainer(routingtable.ConfigRoot)
+	if routing == nil {
+		return false
+	}
+	for _, table := range routing.GetList(routingtable.TableListKey) {
+		if staticRouteMatches(table.GetContainer(pluginName), match) {
+			return true
+		}
+	}
+	return false
+}
+
+func staticRouteMatches(parent *config.Tree, match func(netip.Prefix, *config.Tree) bool) bool {
+	if parent == nil {
+		return false
+	}
+	for key, route := range parent.GetList("route") {
+		prefix, err := netip.ParsePrefix(key)
+		if err != nil {
+			// The static route verifier reports malformed prefixes.
+			continue
+		}
+		if match(prefix, route) {
+			return true
+		}
+	}
+	return false
+}
+
+func staticMultipathInUse(tree *config.Tree) bool {
+	if !staticKernelBackend(tree) {
+		return false
+	}
+	if namedStaticRouteMatches(tree, ipv4MultipathRoute) {
+		return true
+	}
+	// Static selects the plane's writer implicitly unless a FIB was chosen.
+	if fib := tree.GetContainer("fib"); fib != nil && len(fib.ContainerNames()) > 0 {
+		if fib.GetContainer(dataPlaneKernel) == nil {
+			return false
+		}
+	}
+	block := tree.GetContainer(pluginName)
+	if block == nil {
+		return false
+	}
+	return staticRouteMatches(block.GetList("table")["default"], ipv4MultipathRoute)
+}
+
+func ipv4MultipathRoute(prefix netip.Prefix, route *config.Tree) bool {
+	if !prefix.Addr().Is4() {
+		return false
+	}
+	next := route.GetContainer("next")
+	if next == nil {
+		return false
+	}
+	return len(next.GetList("hop"))+len(next.GetList("interface")) > 1
+}

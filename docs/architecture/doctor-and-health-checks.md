@@ -713,6 +713,35 @@ loads on demand:
 | `wireguard` | `CONFIG_WIREGUARD` | a `wireguard` interface under the kernel backend | generic netlink family `wireguard` |
 | `xfrm-interface` | `CONFIG_XFRM_INTERFACE` | an `xfrm` interface under the kernel backend | `RTM_NEWLINK` with `NLM_F_CREATE` for kind `xfrm` and interface id 0, inside a throwaway network namespace: `EINVAL` is `xfrmi_newlink` refusing id 0 after the kind resolved, `EOPNOTSUPP` is "Unknown device type" |
 
+The kernel interface backend checks the driver for the configured link.
+Dummy, veth and bridge links each have their own driver. A unit with a
+`vlan-id` needs `8021q`. An untagged unit can use an arbitrary unit number.
+The nine tunnel choices use six drivers. GRE and GRETAP share `ip_gre`,
+their IPv6 counterparts share `ip6_gre`, and `ip6tnl` and `ipip6` share
+`ip6_tunnel`. The remaining drivers are `ipip`, `sit` and `vxlan`.
+A VRRP group needs `macvlan`. A PPPoE client needs `pppoe` even when the
+box runs no access concentrator.
+
+Other checks follow the feature that installs a rule or opens a socket.
+For example, Ze checks TCP MD5 for a peer with an effective key or a
+dynamic template that supplies one. Policy rules and static routes
+that use named tables require multiple tables for the address family
+they select. A configured IPv4 static route with several next hops
+requires IPv4 multipath support.
+
+A module check uses the same driver name for loading and probing. A
+kernel option with no independent module is checked in `/proc/config.gz`.
+A kernel that hides its configuration gives an unknown result for such
+an option. Run `ze doctor` to check the active configuration or
+`ze doctor kernel-capabilities` to check all registered features.
+
+<!-- source: internal/component/kernelcap/requirements_linux.go -- MustRegisterModule, MustRegisterOption -->
+<!-- source: internal/plugins/iface/netlink/register_link_requirements_linux.go -- tunnelInUse, vlanInUse -->
+<!-- source: internal/component/bgp/config/register_kernelcap_linux.go -- bgpTCPMD5InUse -->
+<!-- source: internal/plugins/policyroute/register_kernelcap_linux.go -- policyRuleInUse -->
+<!-- source: internal/plugins/routingtable/register_kernelcap_linux.go -- routingRuleInUse -->
+<!-- source: internal/plugins/static/register_kernelcap_linux.go -- staticTableInUse, staticMultipathInUse -->
+
 The `container` plugin enrols `container-cpu-limit`
 (`CONFIG_CFS_BANDWIDTH`), in use when the configuration holds a container
 instance whose `enabled` is not false. Its probe reads whether
@@ -722,8 +751,28 @@ build can leave the plugin out
 (`docs/architecture/container/runtime.md`, "The kernel requirement").
 <!-- source: internal/plugins/container/kernelcap_linux.go -- containerKernelCapabilities, containerInUse, cpuLimitProbe -->
 
-The kernel firewall backend (`internal/plugins/firewall/nft`) enrols six
-capabilities: `firewall-nftables` (`CONFIG_NF_TABLES`), `firewall-flowtable`
+The firewall checks the selected table family and the expressions each
+rule uses. These include connection tracking and marks, address translation,
+logging, rate limits, reject replies and routing lookups. A masquerade
+rule needs the NAT chain driver and masquerade expression. It does not
+need the separate SNAT and DNAT expression. Control-plane protection,
+connection-tracking helpers and container networks also declare the
+kernel dependencies of the rules and links they create themselves.
+
+<!-- source: internal/plugins/firewall/nft/register_expressions_linux.go -- firewallNATInUse, firewallCTInUse -->
+<!-- source: internal/plugins/container/register_network_kernelcap_linux.go -- containerNATInUse -->
+<!-- source: internal/plugins/copp/register_kernelcap_linux.go -- coppTablesInUse -->
+<!-- source: internal/component/config/system/register_helper_tables_linux.go -- helperTablesInUse -->
+
+Connection tracking helpers use an IPv4 or an inet table according to the
+protocol. When a rule translates addresses, Ze also checks the NAT companion
+of each selected helper that has one. For example, FTP through masquerade
+needs both `nf_conntrack_ftp` and `nf_nat_ftp`. Without translation, the
+tracking module alone handles FTP. Container NAT checks the families of
+the network prefixes and published addresses.
+
+Further checks in the kernel firewall backend include
+`firewall-nftables` (`CONFIG_NF_TABLES`), `firewall-flowtable`
 (`CONFIG_NFT_FLOW_OFFLOAD`), `firewall-tproxy` (`CONFIG_NFT_TPROXY`),
 `firewall-socket` (`CONFIG_NFT_SOCKET`), `firewall-concat-interval`
 (`CONFIG_NF_TABLES`, module `nf_tables`, codes

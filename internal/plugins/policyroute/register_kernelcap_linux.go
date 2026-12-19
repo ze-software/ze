@@ -1,0 +1,63 @@
+//go:build linux
+
+// Design: docs/architecture/policyroute/policy-routing.md -- per-family ip rules
+// Related: translate.go -- buildActions determines the rules a policy installs
+
+package policyroute
+
+import (
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/kernelcap"
+	"github.com/ze-software/ze/internal/core/policygroup"
+)
+
+func init() {
+	kernelcap.MustRegisterOption("policy-route-ipv4", "policy-routes", "CONFIG_IP_MULTIPLE_TABLES",
+		"policy route selecting an IPv4 table or next hop", policyRuleInUse(false))
+	kernelcap.MustRegisterOption("policy-route-ipv6", "policy-routes", "CONFIG_IPV6_MULTIPLE_TABLES",
+		"policy route selecting an IPv6 table", policyRuleInUse(true))
+}
+
+// Use the same group resolution and translation as apply. A table action
+// can emit rules for both families, while a verdict alone emits none.
+// Config verification owns invalid policies and isolates them individually.
+func policyRuleInUse(ipv6 bool) func(*config.Tree) bool {
+	return func(tree *config.Tree) bool {
+		if tree == nil {
+			return false
+		}
+		policy := tree.GetContainer(configRootPolicy)
+		if policy == nil {
+			return false
+		}
+		if len(policy.GetList("route")) == 0 {
+			return false
+		}
+		if block := tree.GetContainer("interface"); block != nil {
+			if backend, set := block.Get("backend"); set && backend != "kernel" {
+				return false
+			}
+		}
+		groups := policygroup.FromSection(policy.ToPluginMap())
+		for name, entry := range policy.GetList("route") {
+			route, err := parsePolicyRoute(name, entry.ToPluginMap())
+			if err != nil {
+				continue
+			}
+			routes := []PolicyRoute{route}
+			if err := resolvePolicyGroups(routes, groups); err != nil {
+				continue
+			}
+			result, err := newAllocator().translate(routes)
+			if err != nil {
+				continue
+			}
+			for _, rule := range result.IPRules {
+				if rule.IsV6 == ipv6 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+}
