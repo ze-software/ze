@@ -1,0 +1,120 @@
+# Question: when a configured neighbor connects to another local address than the
+# one its peer is configured with, does the operator read why Ze closed the
+# connection, in the daemon's log and in `show errors`?
+#
+# A unit test cannot decide it: the connection goes through the daemon's real
+# listeners, the event goes through its report bus and its command dispatcher,
+# and the line must be visible at the default log level (no ze.log override
+# here).
+#
+# Peer edge is the neighbor 127.0.0.1, and its local address is 127.0.0.1. The
+# fixture connects from 127.0.0.1 to 127.0.0.2, where Ze listens for two other
+# peers. There are two of them on purpose: a listener with one peer on a port of
+# its own gives that peer every connection, whatever address it comes from
+# (peer-port-listener-direct-route.ci). With two, Ze looks the neighbor up by
+# its address, finds edge, and refuses the connection.
+#
+# VALIDATES: one warning and one `show errors` entry, both under
+#            doctor-bgp-inbound-refused, with the peer, the neighbor's address
+#            and port, the reason and the next command.
+# PREVENTS:  a neighbor whose connections are closed with nothing to read on
+#            Ze's side.
+#
+# It does not prove:
+# - that a connection waits while its peer is being replaced, or is refused when
+#   the TCP-MD5 password changed (peer_replacement_test.go and
+#   peer_replacement_password_test.go, internal/component/bgp/reactor)
+# - the limit of one line a minute, or which refusals raise no event
+#   (inbound_refusal_diagnostic_test.go, same directory)
+# - the other reasons, or that `show doctor` reports the event
+# - which bytes Ze sends before it closes the connection: the fixture checks
+#   only that Ze closes it
+
+option=timeout:value=30s
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+bus {
+	endpoint inbound-refused-show {
+		external {
+			run "le test fixture plugin/inbound-refused-show 127.0.0.2:$PORT";
+		}
+		encoding json;
+	}
+}
+bgp {
+	peer edge {
+		connection {
+			remote {
+				ip 127.0.0.1
+				connect false
+			}
+			local {
+				ip 127.0.0.1
+				accept true
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+	}
+	peer other-first {
+		connection {
+			remote {
+				ip 127.0.0.3
+				connect false
+			}
+			local {
+				ip 127.0.0.2
+				accept true
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+	}
+	peer other-second {
+		connection {
+			remote {
+				ip 127.0.0.4
+				connect false
+			}
+			local {
+				ip 127.0.0.2
+				accept true
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start ze-bgp.conf:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=OK: show errors names the peer, the refused connection, the reason and the next command
+expect=stderr:pattern=level=WARN msg="a connection from a configured BGP peer was closed before its session started".*peer=127\.0\.0\.1 remote=127\.0\.0\.1:[0-9]+ reason="the connection arrived on another local address or port than the one configured for this peer".*code=doctor-bgp-inbound-refused fix="ze show bgp peer \| limit peer 127\.0\.0\.1"
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
