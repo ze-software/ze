@@ -1504,8 +1504,8 @@ Declaring a `ze:validate` is not sufficient to make it run. `ValidateCustomSecti
 iterates `validatedSections`, a list of top-level section names, and checks only
 inside those, so an annotation under any other section never executes. A section
 is a top-level container or a top-level list. `sectionData` reads either one, and
-`ValidateTreeAllModules` checks each entry of a list section, its key included,
-as `routing-table[<name>]`.
+`ValidateTreeAllModules` checks each entry of a container or list section, its key included
+(for example `table[<name>]` under `routing`).
 
 <!-- source: internal/component/config/validate_sections.go -- validatedSections, sectionData -->
 <!-- source: internal/component/config/yang/validator.go -- ValidateTreeAllModules, walkList -->
@@ -1667,7 +1667,7 @@ Two tests walk the linked schema, including augments and unions. For each
 
 The mandatory check (RFC 7950 Section 7.6.5) is not bound by that list.
 `mandatoryFailures` walks every other top-level section present in the config,
-containers and lists alike (a `routing-rule` entry owes its mandatory leaves),
+containers and lists alike (a `routing { rule ... }` entry owes its mandatory leaves),
 the set `Validator.Sections` derives from the compiled schema, and keeps only
 the missing-mandatory errors, so no custom validator gains reach through it.
 `bgpMandatoryFailures` does the same for the whole bgp section, peer and group

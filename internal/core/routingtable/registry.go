@@ -45,11 +45,11 @@ func (r *Registry) Resolve(name string) (uint32, error) {
 		return 0, nil
 	}
 	if r == nil || r.tables == nil {
-		return 0, fmt.Errorf("routing-table %q: not found", name)
+		return 0, fmt.Errorf("routing table %q: not found", name)
 	}
 	id, ok := r.tables[name]
 	if !ok {
-		return 0, fmt.Errorf("routing-table %q: not found", name)
+		return 0, fmt.Errorf("routing table %q: not found", name)
 	}
 	return id, nil
 }

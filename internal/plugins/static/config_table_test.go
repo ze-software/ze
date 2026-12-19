@@ -25,7 +25,7 @@ func testRegistry() *routingtable.Registry {
 }
 
 func TestExtractRouteInTable(t *testing.T) {
-	input := `{"routing-table":{"lns":{"id":"100","static":{"route":{"0.0.0.0/0":{"next":{"hop":{"10.0.0.1":{}}}}}}}}}` //nolint:lll // JSON test fixture
+	input := `{"routing":{"table":{"lns":{"id":"100","static":{"route":{"0.0.0.0/0":{"next":{"hop":{"10.0.0.1":{}}}}}}}}}}` //nolint:lll // JSON test fixture
 	routes, err := parseRoutingTableStaticRoutes(input, testRegistry())
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func TestExtractInterfaceOnlyRoute(t *testing.T) {
 }
 
 func TestExtractTableAndInterface(t *testing.T) {
-	input := `{"routing-table":{"lns":{"id":"100","static":{"route":{"0.0.0.0/0":{"next":{"interface":{"tun100":{}}}}}}}}}` //nolint:lll // JSON test fixture
+	input := `{"routing":{"table":{"lns":{"id":"100","static":{"route":{"0.0.0.0/0":{"next":{"interface":{"tun100":{}}}}}}}}}}` //nolint:lll // JSON test fixture
 	routes, err := parseRoutingTableStaticRoutes(input, testRegistry())
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestExtractMixedECMP(t *testing.T) {
 func TestExtractSamePrefixDifferentTables(t *testing.T) {
 	sections := []sdk.ConfigSection{
 		{Root: pluginName, Data: `{"static":{"table":{"default":{"route":{"0.0.0.0/0":{"next":{"hop":{"10.0.0.1":{}}}}}}}}}`},
-		{Root: routingtable.ConfigRoot, Data: `{"routing-table":{"lns":{"id":"100","static":{"route":{"0.0.0.0/0":{"next":{"interface":{"tun100":{}}}}}}}}}`},
+		{Root: routingtable.ConfigRoot, Data: `{"routing":{"table":{"lns":{"id":"100","static":{"route":{"0.0.0.0/0":{"next":{"interface":{"tun100":{}}}}}}}}}}`},
 	}
 	routes, found, err := verifyCandidateStatic(sections)
 	if err != nil {
@@ -178,12 +178,12 @@ func TestRejectBFDOnInterfaceOnly(t *testing.T) {
 	}
 }
 
-// VALIDATES: parseRoutingTableStaticRoutes refuses a routing-table entry whose
+// VALIDATES: parseRoutingTableStaticRoutes refuses a routing table entry whose
 // name is absent from the routing-table registry via reg.Resolve.
-// PREVENTS: a route under an unregistered routing-table name from silently
+// PREVENTS: a route under an unregistered routing table name from silently
 // resolving to table 0.
 func TestRejectUnknownTableName(t *testing.T) {
-	input := `{"routing-table":{"nonexistent":{"id":"100","static":{"route":{"10.0.0.0/8":{"next":{"hop":{"10.0.0.1":{}}}}}}}}}` //nolint:lll // JSON test fixture
+	input := `{"routing":{"table":{"nonexistent":{"id":"100","static":{"route":{"10.0.0.0/8":{"next":{"hop":{"10.0.0.1":{}}}}}}}}}}` //nolint:lll // JSON test fixture
 	_, err := parseRoutingTableStaticRoutes(input, routingtable.New(nil))
 	if err == nil {
 		t.Fatal("expected error for unknown routing table")
@@ -195,7 +195,7 @@ func TestRejectUnknownTableName(t *testing.T) {
 
 // VALIDATES: any non-default table name under top-level `static { table <name> }`
 // is refused with an *opererr.Error pointing the operator to
-// `routing-table <name> { static { ... } }`.
+// `routing { table <name> { static { ... } } }`.
 // PREVENTS: silent acceptance of the retired `static { table <name> }` form.
 func TestRejectNonDefaultStaticTable(t *testing.T) {
 	input := `{"static":{"table":{"lns":{"route":{"10.0.0.0/8":{"next":{"hop":{"10.0.0.1":{}}}}}}}}}` //nolint:lll // JSON test fixture
@@ -207,8 +207,8 @@ func TestRejectNonDefaultStaticTable(t *testing.T) {
 	if !ok {
 		t.Fatalf("error type = %T, want *opererr.Error", err)
 	}
-	if !strings.Contains(opErr.Error(), "routing-table lns { static {") {
-		t.Errorf("error %q must point to routing-table lns { static { ... } }", opErr.Error())
+	if !strings.Contains(opErr.Error(), "routing { table lns { static {") {
+		t.Errorf("error %q must point to routing { table lns { static { ... } } }", opErr.Error())
 	}
 }
 
@@ -248,27 +248,29 @@ func TestInterfaceOnlyWithWeight(t *testing.T) {
 }
 
 // VALIDATES: AC-1, AC-2, AC-3, AC-6 (spec-tproxy-intercept-2) -- routing-table
-// declares ConfigNeeds on ["routing-table", "*", "static"] -> "static" with
+// declares ConfigNeeds on ["routing", "table", "*", "static"] -> "static" with
 // OptionalDependencies: ["static"], static drops "routing-table" from
 // Dependencies (zero cycle in ResolveDependencies / TopologicalTiers) and sets
-// HoldsBoot: true + BootHoldRoots: ["routing-table"], verifyStaticSections
-// accepts a routing-table-only config with local routes, staticPath refuses
-// actionLocal, and YANG accepts local under routing-table <name> { static }
+// HoldsBoot: true + BootHoldRoots: ["routing/table"], verifyStaticSections
+// accepts a routing-only config with local routes, staticPath refuses
+// actionLocal, and YANG accepts local under routing { table <name> { static } }
 // while refusing local under top-level static { table default }.
 // PREVENTS: a circular dependency between routing-table and static, missing
 // auto-load when no top-level static block is written, VPP boot pruning a
 // mandatory local route instead of holding boot, or local routes leaking into
 // the main table / Loc-RIB.
 func TestStaticNestedTableAutoLoadAndLocal(t *testing.T) {
+	const routingTablePlugin = "routing-table"
+
 	t.Run("routing-table ConfigNeeds and cycle-free dependency graph", func(t *testing.T) {
-		rtReg := registry.Lookup(routingtable.ConfigRoot)
+		rtReg := registry.Lookup(routingTablePlugin)
 		if rtReg == nil {
 			t.Fatal("routing-table plugin not registered")
 		}
 		if !slices.Contains(rtReg.OptionalDependencies, pluginName) {
 			t.Errorf("routing-table OptionalDependencies = %v, want %q", rtReg.OptionalDependencies, pluginName)
 		}
-		wantPath := []string{routingtable.ConfigRoot, registry.AnyEntry, pluginName}
+		wantPath := []string{routingtable.ConfigRoot, routingtable.TableListKey, registry.AnyEntry, pluginName}
 		hasNeed := slices.ContainsFunc(rtReg.ConfigNeeds, func(n registry.ConfigNeed) bool {
 			return slices.Equal(n.Path, wantPath) &&
 				n.Value == registry.AnyValue &&
@@ -283,9 +285,9 @@ func TestStaticNestedTableAutoLoadAndLocal(t *testing.T) {
 		if stReg == nil {
 			t.Fatal("static plugin not registered")
 		}
-		if slices.Contains(stReg.Dependencies, routingtable.ConfigRoot) {
+		if slices.Contains(stReg.Dependencies, routingTablePlugin) {
 			t.Errorf("static Dependencies = %v must not contain %q (would cycle with routing-table ConfigNeeds)",
-				stReg.Dependencies, routingtable.ConfigRoot)
+				stReg.Dependencies, routingTablePlugin)
 		}
 		if !slices.Contains(stReg.ConfigReads, routingtable.ConfigRoot) {
 			t.Errorf("static ConfigReads = %v, want %q", stReg.ConfigReads, routingtable.ConfigRoot)
@@ -293,25 +295,27 @@ func TestStaticNestedTableAutoLoadAndLocal(t *testing.T) {
 		if !stReg.HoldsBoot {
 			t.Error("static HoldsBoot = false, want true")
 		}
-		if !slices.Contains(stReg.BootHoldRoots, routingtable.ConfigRoot) {
-			t.Errorf("static BootHoldRoots = %v, want %q", stReg.BootHoldRoots, routingtable.ConfigRoot)
+		if !slices.Contains(stReg.BootHoldRoots, routingtable.TableConfigPath) {
+			t.Errorf("static BootHoldRoots = %v, want %q", stReg.BootHoldRoots, routingtable.TableConfigPath)
 		}
 
 		cfgWithNestedStatic := map[string]any{
 			routingtable.ConfigRoot: map[string]any{
-				"tproxy": map[string]any{
-					"id": "100",
-					pluginName: map[string]any{
-						"route": map[string]any{
-							"0.0.0.0/0": map[string]any{
-								"local": map[string]any{"interface": "lo"},
+				routingtable.TableListKey: map[string]any{
+					"tproxy": map[string]any{
+						"id": "100",
+						pluginName: map[string]any{
+							"route": map[string]any{
+								"0.0.0.0/0": map[string]any{
+									"local": map[string]any{"interface": "lo"},
+								},
 							},
 						},
 					},
 				},
 			},
 		}
-		resolved, err := registry.ResolveDependencies([]string{routingtable.ConfigRoot}, nil, config.ConfigNeedHolds(cfgWithNestedStatic))
+		resolved, err := registry.ResolveDependencies([]string{routingTablePlugin}, nil, config.ConfigNeedHolds(cfgWithNestedStatic))
 		if err != nil {
 			t.Fatalf("ResolveDependencies with nested static: %v", err)
 		}
@@ -324,10 +328,12 @@ func TestStaticNestedTableAutoLoadAndLocal(t *testing.T) {
 
 		cfgWithoutNestedStatic := map[string]any{
 			routingtable.ConfigRoot: map[string]any{
-				"tproxy": map[string]any{"id": "100"},
+				routingtable.TableListKey: map[string]any{
+					"tproxy": map[string]any{"id": "100"},
+				},
 			},
 		}
-		resolvedPlain, err := registry.ResolveDependencies([]string{routingtable.ConfigRoot}, nil, config.ConfigNeedHolds(cfgWithoutNestedStatic))
+		resolvedPlain, err := registry.ResolveDependencies([]string{routingTablePlugin}, nil, config.ConfigNeedHolds(cfgWithoutNestedStatic))
 		if err != nil {
 			t.Fatalf("ResolveDependencies without nested static: %v", err)
 		}
@@ -336,10 +342,10 @@ func TestStaticNestedTableAutoLoadAndLocal(t *testing.T) {
 		}
 	})
 
-	t.Run("verifyStaticSections accepts routing-table-only config with local routes", func(t *testing.T) {
+	t.Run("verifyStaticSections accepts routing-only config with local routes", func(t *testing.T) {
 		sections := []sdk.ConfigSection{{
 			Root: routingtable.ConfigRoot,
-			Data: `{"routing-table":{"tproxy":{"id":"100","static":{"route":{"0.0.0.0/0":{"local":{"interface":"lo"}},"::/0":{"local":{"interface":"lo"}}}}}}}`, //nolint:lll // JSON test fixture
+			Data: `{"routing":{"table":{"tproxy":{"id":"100","static":{"route":{"0.0.0.0/0":{"local":{"interface":"lo"}},"::/0":{"local":{"interface":"lo"}}}}}}}}`, //nolint:lll // JSON test fixture
 		}}
 		tables, err := candidateTables(sections)
 		if err != nil {
@@ -374,7 +380,7 @@ func TestStaticNestedTableAutoLoadAndLocal(t *testing.T) {
 			t.Error("parseStaticConfig accepted local action in main table, want error")
 		}
 
-		emptyIf := `{"routing-table":{"tproxy":{"id":"100","static":{"route":{"0.0.0.0/0":{"local":{"interface":""}}}}}}}`
+		emptyIf := `{"routing":{"table":{"tproxy":{"id":"100","static":{"route":{"0.0.0.0/0":{"local":{"interface":""}}}}}}}}`
 		if _, err := parseRoutingTableStaticRoutes(emptyIf, routingtable.New(map[string]uint32{"tproxy": 100})); err == nil {
 			t.Error("parseRoutingTableStaticRoutes accepted empty local interface, want error")
 		}
@@ -389,31 +395,33 @@ func TestStaticNestedTableAutoLoadAndLocal(t *testing.T) {
 		}
 	})
 
-	t.Run("YANG accepts local under routing-table and refuses local under top-level static", func(t *testing.T) {
+	t.Run("YANG accepts local under routing table and refuses local under top-level static", func(t *testing.T) {
 		schema, err := config.YANGSchema()
 		if err != nil {
 			t.Fatalf("YANGSchema: %v", err)
 		}
 
 		valid := `
-routing-table tproxy {
-    id 100;
-    static {
-        route 0.0.0.0/0 {
-            local {
-                interface lo;
+routing {
+    table tproxy {
+        id 100;
+        static {
+            route 0.0.0.0/0 {
+                local {
+                    interface lo;
+                }
             }
-        }
-        route ::/0 {
-            local {
-                interface lo;
+            route ::/0 {
+                local {
+                    interface lo;
+                }
             }
         }
     }
 }
 `
 		if _, err := config.NewParser(schema).Parse(valid); err != nil {
-			t.Fatalf("YANG rejected local route under routing-table: %v", err)
+			t.Fatalf("YANG rejected local route under routing table: %v", err)
 		}
 
 		invalidMain := `

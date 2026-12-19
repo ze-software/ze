@@ -77,7 +77,7 @@ func TestAcceptValidTableID(t *testing.T) {
 }
 
 func TestParseRoutingTableConfig(t *testing.T) {
-	input := `{"routing-table":{"lns":{"id":100},"surfprotect":{"id":200}}}`
+	input := `{"routing":{"table":{"lns":{"id":100},"surfprotect":{"id":200}}}}`
 	tables, err := ParseConfig(input)
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestParseRoutingTableConfig(t *testing.T) {
 }
 
 func TestParseRoutingTableConfigRejectsReserved(t *testing.T) {
-	input := `{"routing-table":{"bad":{"id":254}}}`
+	input := `{"routing":{"table":{"bad":{"id":254}}}}`
 	_, err := ParseConfig(input)
 	if err == nil {
 		t.Fatal("expected error for reserved table ID 254")
@@ -102,7 +102,7 @@ func TestParseRoutingTableConfigRejectsReserved(t *testing.T) {
 }
 
 func TestParseRoutingTableConfigRejectsDefault(t *testing.T) {
-	input := `{"routing-table":{"default":{"id":100}}}`
+	input := `{"routing":{"table":{"default":{"id":100}}}}`
 	_, err := ParseConfig(input)
 	if err == nil {
 		t.Fatal("expected error for name 'default' (built-in)")
@@ -110,7 +110,7 @@ func TestParseRoutingTableConfigRejectsDefault(t *testing.T) {
 }
 
 func TestParseRoutingTableConfigEmpty(t *testing.T) {
-	input := `{"routing-table":{}}`
+	input := `{"routing":{"table":{}}}`
 	tables, err := ParseConfig(input)
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +121,7 @@ func TestParseRoutingTableConfigEmpty(t *testing.T) {
 }
 
 func TestParseRoutingTableConfigMissingID(t *testing.T) {
-	input := `{"routing-table":{"lns":{}}}`
+	input := `{"routing":{"table":{"lns":{}}}}`
 	_, err := ParseConfig(input)
 	if err == nil {
 		t.Fatal("expected error for missing id")

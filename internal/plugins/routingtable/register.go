@@ -14,8 +14,8 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/opererr"
+	rt "github.com/ze-software/ze/internal/core/routingtable"
 	"github.com/ze-software/ze/internal/core/slogutil"
-	"github.com/ze-software/ze/internal/core/textbuf"
 	rtyang "github.com/ze-software/ze/internal/plugins/routingtable/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -31,9 +31,9 @@ type routingTableConfig struct {
 	rules  []routingRule
 }
 
-// routingTableState holds the running routing-table map alongside the kernel
-// rule reconciler so single-root reloads (editing only routing-rule or only
-// routing-table) validate and re-resolve against the unchanged sibling root.
+// routingTableState holds the running routing table map alongside the kernel
+// rule reconciler so `show routing rule` can validate `| limit table` names
+// against the configured tables.
 //
 // Safe for concurrent use.
 type routingTableState struct {
@@ -74,8 +74,8 @@ func init() {
 	command.RegisterValueKind(command.ValueKind{
 		Name:      valueKindRoutingRuleFamily,
 		Check:     checkRoutingRuleFamily,
-		Noun:      "routing-rule family",
-		Plural:    "routing-rule families",
+		Noun:      "routing rule family",
+		Plural:    "routing rule families",
 		Example:   familyNameIPv4,
 		Enumerate: routingRuleFamilyTokens,
 	})
@@ -93,20 +93,20 @@ func init() {
 		Description:          "Named routing table registry and standalone fwmark routing rules",
 		Features:             "yang",
 		YANG:                 rtyang.ZeRoutingTableConf,
-		ConfigRoots:          []string{pluginName, routingRuleRoot},
+		ConfigRoots:          []string{rt.ConfigRoot},
 		OptionalDependencies: []string{staticPluginName},
 		ConfigNeeds: []registry.ConfigNeed{{
-			Path:      []string{pluginName, registry.AnyEntry, staticPluginName},
+			Path:      []string{rt.ConfigRoot, rt.TableListKey, registry.AnyEntry, staticPluginName},
 			Value:     registry.AnyValue,
 			Providers: []string{staticPluginName},
 		}},
 		DataPlaneFeatures: []registry.DataPlaneFeature{{
-			ConfigPath:   routingRuleRoot,
+			ConfigPath:   routingRuleConfigPath,
 			Why:          "standalone routing rules program Linux kernel ip rule entries",
 			Planes:       []string{"kernel"},
 			InUseKind:    registry.DataPlaneInUsePredicate,
 			InUse:        routingRuleDataPlaneInUse,
-			DisablePaths: []string{routingRuleRoot},
+			DisablePaths: []string{rt.RuleConfigPath},
 		}},
 		Commands:                commandDecls(),
 		Pipes:                   pipeDecls(),
@@ -129,102 +129,48 @@ func init() {
 }
 
 // routingRuleDataPlaneInUse reports whether the lowered candidate config tree
-// defines at least one top-level `routing-rule` entry. Configs carrying only
-// `routing-table` entries answer InUse=false so named-table VPP configs remain
-// accepted, and VPP start-time exclusion prunes only `routing-rule`.
+// defines at least one `routing { rule ... }` entry. Configs carrying only
+// `routing { table ... }` entries answer InUse=false so named-table VPP configs
+// remain accepted, and VPP start-time exclusion prunes only `routing/rule`.
 func routingRuleDataPlaneInUse(tree map[string]any) registry.DataPlaneFeatureUse {
-	if len(configvalue.ListEntries(tree[routingRuleRoot])) == 0 {
+	routingMap, _ := tree[rt.ConfigRoot].(map[string]any)
+	if len(configvalue.ListEntries(routingMap[rt.RuleListKey])) == 0 {
 		return registry.DataPlaneFeatureUse{}
 	}
 	return registry.DataPlaneFeatureUse{
 		InUse:      true,
-		ConfigPath: routingRuleRoot,
-		SecondFix:  "delete " + routingRuleRoot,
+		ConfigPath: routingRuleConfigPath,
+		SecondFix:  "delete " + routingRuleConfigPath,
 	}
 }
 
 func verifyRoutingTableConfig(sections []sdk.ConfigSection) error {
-	_, _, err := parseRoutingTableSections(sections, nil)
+	_, _, err := parseRoutingTableSections(sections)
 	return err
 }
 
-// parseRoutingTableSections reads `routing-table` and `routing-rule` sections
-// of one delivery and validates every routing-rule against the candidate
-// routing-table map. When state is non-nil (live reload), a root absent from a
-// single-root reload carries forward its running counterpart so editing only
-// `routing-rule` sees the running tables and deleting a referenced
-// `routing-table` is refused even when `routing-rule` did not change.
-func parseRoutingTableSections(sections []sdk.ConfigSection, state *routingTableState) (routingTableConfig, bool, error) {
-	var (
-		tables    map[string]uint32
-		ruleJSON  string
-		hasTables bool
-		hasRules  bool
-	)
+// parseRoutingTableSections reads the single `routing` section of one delivery,
+// parsing `routing { table ... }` and validating every `routing { rule ... }`
+// entry against the candidate table map.
+func parseRoutingTableSections(sections []sdk.ConfigSection) (routingTableConfig, bool, error) {
 	for _, section := range sections {
-		switch section.Root {
-		case pluginName:
-			parsed, err := ParseConfig(section.Data)
-			if err != nil {
-				return routingTableConfig{}, true, err
-			}
-			tables = parsed
-			hasTables = true
-		case routingRuleRoot:
-			ruleJSON = section.Data
-			hasRules = true
+		if section.Root != rt.ConfigRoot {
+			continue
 		}
-	}
-	if !hasTables && !hasRules {
-		return routingTableConfig{}, false, nil
-	}
-	if !hasTables {
-		if state != nil {
-			tables = state.snapshotTables()
-		} else {
-			tables = map[string]uint32{}
+		tables, err := ParseConfig(section.Data)
+		if err != nil {
+			return routingTableConfig{}, true, err
 		}
-	}
-
-	var (
-		rules []routingRule
-		err   error
-	)
-	if hasRules {
-		rules, err = parseRoutingRules(ruleJSON, tables)
-	} else if state != nil {
-		rules, err = resolveCarriedRules(state.reconciler.activeRules(), tables)
-	}
-	if err != nil {
-		return routingTableConfig{}, true, err
-	}
-	return routingTableConfig{
-		tables: tables,
-		rules:  rules,
-	}, true, nil
-}
-
-func resolveCarriedRules(carried []routingRule, tables map[string]uint32) ([]routingRule, error) {
-	if len(carried) == 0 {
-		return nil, nil
-	}
-	resolved := make([]routingRule, len(carried))
-	for i, r := range carried {
-		tableID, exists := tables[r.Table]
-		if !exists {
-			var problem, fix textbuf.Buffer
-			problem.Str(routingRulePrefix).Quoted(r.Name).Str(": routing-table ").Quoted(r.Table).Str(" is not defined")
-			fix.Str("set routing-table ").Str(r.Table).Str(" id 100 or delete routing-rule ").Str(r.Name)
-			return nil, opererr.New(
-				problem.String(),
-				"every routing-rule must reference an existing top-level routing-table entry; deleting a referenced table is refused",
-				fix.String(),
-			)
+		rules, err := parseRoutingRules(section.Data, tables)
+		if err != nil {
+			return routingTableConfig{}, true, err
 		}
-		r.TableID = tableID
-		resolved[i] = r
+		return routingTableConfig{
+			tables: tables,
+			rules:  rules,
+		}, true, nil
 	}
-	return resolved, nil
+	return routingTableConfig{}, false, nil
 }
 
 // newRoutingTableConfigTx is the plugin's side of the config transaction using
@@ -238,9 +184,7 @@ func newRoutingTableConfigTx() *sdk.ConfigTx[routingTableConfig] {
 func newRoutingTableConfigTxWithState(state *routingTableState) *sdk.ConfigTx[routingTableConfig] {
 	return sdk.NewConfigTx(
 		routingTableConfig{},
-		func(sections []sdk.ConfigSection) (routingTableConfig, bool, error) {
-			return parseRoutingTableSections(sections, state)
-		},
+		parseRoutingTableSections,
 		func(cfg routingTableConfig) error {
 			return installRoutingTableConfig(state, cfg)
 		},
@@ -290,7 +234,7 @@ func runRoutingTablePlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:  []string{pluginName, routingRuleRoot},
+		WantsConfig:  []string{rt.ConfigRoot},
 		VerifyBudget: 1,
 		ApplyBudget:  2,
 		Commands:     commandDecls(),

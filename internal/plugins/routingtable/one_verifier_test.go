@@ -28,8 +28,8 @@ func TestOneVerifierPerPlugin(t *testing.T) {
 		sections []sdk.ConfigSection
 		refused  bool
 	}{
-		{"accepted", tableSection(`{"routing-table":{"red":{"id":"100"}}}`), false},
-		{"reserved id", tableSection(`{"routing-table":{"red":{"id":"254"}}}`), true},
+		{"accepted", tableSection(`{"routing":{"table":{"red":{"id":"100"}}}}`), false},
+		{"reserved id", tableSection(`{"routing":{"table":{"red":{"id":"254"}}}}`), true},
 		{"malformed", tableSection(`{`), true},
 	}
 	for _, tc := range cases {

@@ -13,7 +13,11 @@ module ze-static-conf {
          per-next-hop weights. BFD profiles enable fast failover.
          Main-table routes live under static { table default { ... } }
          (table 0, kernel RT_TABLE_MAIN 254). Named-table static routes
-         live inside routing-table <name> { static { ... } }.";
+         live inside routing { table <name> { static { ... } } }.";
+
+    revision 2026-12-19 {
+        description "Retarget static augment from /rt:routing-table to /rt:routing/rt:table.";
+    }
 
     revision 2026-12-18 {
         description "Extract grouping static-routes and augment top-level routing-table with nested static container.";
@@ -28,7 +32,7 @@ module ze-static-conf {
     }
 
     grouping static-routes {
-        description "Reusable list of static route entries shared by the main static table and named routing-table static blocks.";
+        description "Reusable list of static route entries shared by the main static table and named routing table static blocks.";
 
         list route {
             key "prefix";
@@ -242,14 +246,14 @@ module ze-static-conf {
         list table {
             key "name";
             description "Main-table static route grouping. Only 'default' (table 0, kernel main table) is
-                accepted under top-level static; configure named-table routes inside routing-table <name> { static { ... } }.";
+                accepted under top-level static; configure named-table routes inside routing { table <name> { static { ... } } }.";
             ze:help "Main routing table grouping ('default') holding static routes.";
 
             leaf name {
                 type string;
                 description
                     "Must be 'default' (table 0, kernel main table). Named routing tables are
-                    configured under top-level routing-table <name> { static { ... } }, and
+                    configured under routing { table <name> { static { ... } } }, and
                     any other name here is refused at validation.";
                 ze:help "Table name; use 'default' for the main table.";
             }
@@ -258,7 +262,7 @@ module ze-static-conf {
         }
     }
 
-    augment "/rt:routing-table" {
+    augment "/rt:routing/rt:table" {
         container static {
             description "Static routes installed directly into this named routing table. Routes here
                 bypass the shared Loc-RIB and are not redistributed into BGP or IGPs.";

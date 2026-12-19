@@ -13,13 +13,14 @@ import (
 
 // ReferenceSourceName names the ze:reference source for configured named
 // routing tables (`ze:reference "routing-table"`). Editor completion offers
-// these names and commit refuses any name not declared in `routing-table`.
+// these names and commit refuses any name not declared in `routing { table }`.
 const ReferenceSourceName = pluginName
 
-// routingTableReference answers the configured named routing-table entries
-// from the top-level `list routing-table` map in Tree.ToPluginMap form.
+// routingTableReference answers the configured named routing table entries
+// from `routing { table ... }` in Tree.ToPluginMap form.
 func routingTableReference(root map[string]any, _ []string) yang.ReferenceAnswer {
-	entries := configvalue.ListEntries(root[pluginName])
+	routingMap, _ := root[rt.ConfigRoot].(map[string]any)
+	entries := configvalue.ListEntries(routingMap[rt.TableListKey])
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		if entry.Key == "" {

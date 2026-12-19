@@ -1,2 +1,2 @@
-// Package routingtable maps routing-table names to kernel table IDs.
+// Package routingtable maps named routing tables to kernel table IDs.
 package routingtable

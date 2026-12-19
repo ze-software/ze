@@ -87,8 +87,10 @@ environment {
 		}
 	}
 }
-routing-table blue {
-	id 171
+routing {
+	table blue {
+		id 171
+	}
 }
 bus {
 	endpoint bgp-rib {

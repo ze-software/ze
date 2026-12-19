@@ -1,8 +1,8 @@
 # Test: Umbrella end-to-end dual-stack IPv4+IPv6 transparent proxy (TPROXY)
 #       router configuration combining all four `spec-tproxy-intercept` child
 #       capabilities in one live daemon run: `tproxy` + `socket-transparent`,
-#       top-level `routing-table` nested `local` routes (auto-loading `static`
-#       with no top-level `static {}` block) + standalone fwmark `routing-rule`,
+#       `routing { table ... }` nested `local` routes (auto-loading `static`
+#       with no top-level `static {}` block) + standalone fwmark `routing { rule ... }`,
 #       `policy address-pair-group` + `external` address-group sets with live
 #       out-of-band netlink element survival across unrelated firewall reload,
 #       and `family inet` `destination-local` / `fib` / masked `tcp-flags` /
@@ -13,7 +13,7 @@
 #           auto-load `static` without a top-level `static {}` block and program
 #           all `inet` prerouting/forward firewall terms, PIPAPO pair sets,
 #           external sets, `RTN_LOCAL` `lo` routes, and IPv4/IPv6 fwmark
-#           `routing-rule` entries cleanly with zero firewall drift, and do
+#           `routing { rule ... }` entries cleanly with zero firewall drift, and do
 #           out-of-band `nft add element` entries in `pg4_ext-bypass-v4` and
 #           `pg6_ext-bypass-v6` survive an unrelated live firewall commit/reload
 #           with `show system drift` remaining `clean`?
@@ -22,7 +22,7 @@
 # daemon over real Linux `nf_tables` and `rtnetlink` proves YANG schema
 # composition, `ConfigNeed` auto-loading of `static` beside `firewall` and
 # `routing-table`, live CLI inspection (`show firewall ruleset`,
-# `show firewall group`, `show routing-rule`, `show rib static`,
+# `show firewall group`, `show routing rule`, `show rib static`,
 # `show system drift`), and in-place external-set survival across a real
 # session-editor commit/reload work together end to end.
 # VALIDATES: spec-tproxy-intercept-0-umbrella AC-1, AC-2 (composition of
@@ -30,7 +30,7 @@
 # PREVENTS: cross-feature YANG or validation regressions when combining TPROXY,
 #           nested local routes, standalone fwmark rules, PIPAPO pair sets,
 #           external sets, and `family inet` FIB/TCP-flags/MSS clamping;
-#           `static` failing to auto-load from `routing-table` beside
+#           `static` failing to auto-load from `routing { table ... }` beside
 #           `firewall`; false firewall drift on split TPROXY/pair/external
 #           rules; or live firewall reload wiping externally populated sets.
 
@@ -66,32 +66,34 @@ environment {
 		server main { ip 127.0.0.1; port $PORT3; }
 	}
 }
-routing-table tproxy {
-	id 100;
-	static {
-		route 0.0.0.0/0 {
-			local {
-				interface lo;
+routing {
+	table tproxy {
+		id 100;
+		static {
+			route 0.0.0.0/0 {
+				local {
+					interface lo;
+				}
 			}
-		}
-		route ::/0 {
-			local {
-				interface lo;
+			route ::/0 {
+				local {
+					interface lo;
+				}
 			}
 		}
 	}
-}
-routing-rule tproxy-v4 {
-	priority 100;
-	family ipv4;
-	mark 1;
-	table tproxy;
-}
-routing-rule tproxy-v6 {
-	priority 100;
-	family ipv6;
-	mark 1;
-	table tproxy;
+	rule tproxy-v4 {
+		priority 100;
+		family ipv4;
+		mark 1;
+		table tproxy;
+	}
+	rule tproxy-v6 {
+		priority 100;
+		family ipv6;
+		mark 1;
+		table tproxy;
+	}
 }
 policy {
 	address-pair-group intercept-pairs {
@@ -284,7 +286,7 @@ reject=stderr:pattern=fatal error
 # Deterministic readiness barriers for async OnAllPluginsReady static routes and routing rules.
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib static | limit table tproxy | json compact" "0.0.0.0/0" "::/0":exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show routing-rule | json compact" "tproxy-v4" "tproxy-v6":exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show routing rule | json compact" "tproxy-v4" "tproxy-v6":exit=0
 expect=stdout:contains=OK:
 
 # 3. Verify `static` auto-loaded with no top-level `static {}` block.
@@ -339,7 +341,7 @@ expect=stdout:pattern="timeout":\s*300
 expect=stdout:pattern="count":\s*0
 
 # 6. Verify standalone fwmark routing rules for IPv4 and IPv6.
-cmd=foreground:seq=11:exec=ze cli -c "show routing-rule | json":exit=0
+cmd=foreground:seq=11:exec=ze cli -c "show routing rule | json":exit=0
 expect=stdout:pattern="name":\s*"tproxy-v4"
 expect=stdout:pattern="name":\s*"tproxy-v6"
 expect=stdout:pattern="priority":\s*100
@@ -349,7 +351,7 @@ expect=stdout:pattern="mark":\s*"0x1"
 expect=stdout:pattern="table":\s*"tproxy"
 expect=stdout:pattern="table-id":\s*100
 
-# 7. Verify nested `local` routes in routing-table `tproxy` via `show rib static`.
+# 7. Verify nested `local` routes in routing table `tproxy` via `show rib static`.
 cmd=foreground:seq=12:exec=ze cli -c "show rib static | limit table tproxy | json":exit=0
 expect=stdout:pattern="prefix":\s*"0\.0\.0\.0/0"
 expect=stdout:pattern="prefix":\s*"::/0"

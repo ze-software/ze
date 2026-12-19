@@ -26,15 +26,17 @@ static {
 
 ### Named routing tables
 
-Define a named table as a top-level `routing-table <name>` block and place its
+Define a named table inside the top-level `routing` block (`routing { table <name> { ... } }`) and place its
 static routes inside its nested `static` container:
 
 ```ze
-routing-table lns {
-    id 100
-    static {
-        route 0.0.0.0/0 {
-            next interface tun100
+routing {
+    table lns {
+        id 100
+        static {
+            route 0.0.0.0/0 {
+                next interface tun100
+            }
         }
     }
 }
@@ -262,44 +264,46 @@ static {
 
 ### Local delivery routes (named tables, kernel-only)
 
-Inside a named routing table (`routing-table <name> { static { ... } }`), a
+Inside a named routing table (`routing { table <name> { static { ... } } }`), a
 route may use the `local { interface <if>; }` action to program a Linux
 `RTN_LOCAL` route (`proto 251`, `SCOPE_HOST` on IPv4) on that interface. This is
-commonly paired with standalone `routing-rule` entries for transparent proxy
+commonly paired with standalone `routing { rule <name> { ... } }` entries for transparent proxy
 (TPROXY) interception so marked packets are delivered to local listening
 sockets:
 
 ```ze
-routing-table tproxy {
-    id 100
-    static {
-        route 0.0.0.0/0 {
-            local {
-                interface lo
+routing {
+    table tproxy {
+        id 100
+        static {
+            route 0.0.0.0/0 {
+                local {
+                    interface lo
+                }
             }
-        }
-        route ::/0 {
-            local {
-                interface lo
+            route ::/0 {
+                local {
+                    interface lo
+                }
             }
         }
     }
 }
 ```
 
-- `local` is accepted only inside `routing-table <name> { static { ... } }`;
+- `local` is accepted only inside `routing { table <name> { static { ... } } }`;
   writing `local` under top-level `static { table default { ... } }` is refused
   by the schema.
 - Named-table `local` routes bypass the Loc-RIB and are never redistributed to
   BGP or IGPs.
-- Configuring `routing-table <name> { static { ... } }` automatically loads the
+- Configuring `routing { table <name> { static { ... } } }` automatically loads the
   `static` plugin even when no top-level `static { }` block is written, and
   `show config running | implied` lists it.
 - `local` programs Linux kernel netlink routes only (`ze:backend "kernel"`):
   configuring it under `interface { backend vpp; }` is refused at
   `ze config validate`, commit, reload, and daemon start.
 
-<!-- source: internal/plugins/static/yang/ze-static-conf.yang -- augment /rt:routing-table, case local -->
+<!-- source: internal/plugins/static/yang/ze-static-conf.yang -- augment /rt:routing/rt:table, case local -->
 <!-- source: internal/plugins/static/backend_linux.go -- buildLocalNetlinkRoute, removeLocalRoute -->
 <!-- source: internal/plugins/routingtable/register.go -- ConfigNeeds auto-load for nested static -->
 

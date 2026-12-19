@@ -8,7 +8,7 @@ import "testing"
 // a string-valued id was rejected as "missing or invalid" and the routing table
 // failed to configure. This test would have caught that.
 func TestParseConfig_StringValuedDelivery(t *testing.T) {
-	data := `{"routing-table":{"red":{"id":"100"},"blue":{"id":"50000"}}}`
+	data := `{"routing":{"table":{"red":{"id":"100"},"blue":{"id":"50000"}}}}`
 	tables, err := ParseConfig(data)
 	if err != nil {
 		t.Fatal(err)

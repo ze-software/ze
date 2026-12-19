@@ -1,6 +1,6 @@
-// Design: docs/architecture/policyroute/policy-routing.md -- standalone routing-rule parsing and validation
+// Design: docs/architecture/policyroute/policy-routing.md -- standalone routing rule parsing and validation
 // Related: rule_reconcile.go -- kernel iprule.Mark reconciler
-// Related: cmd_show.go -- show routing-rule command handler
+// Related: cmd_show.go -- show routing rule command handler
 
 package routingtable
 
@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	routingRuleRoot = "routing-rule"
+	routingRuleConfigPath = rt.ConfigRoot + " " + rt.RuleListKey
 
 	routingRuleNameLenMax     = 63
 	routingRulePriorityMin    = 1
@@ -32,8 +32,8 @@ const (
 	familyNameIPv4            = "ipv4"
 	familyNameIPv6            = "ipv6"
 	familyNameUnspecified     = "unspecified"
-	routingRulePrefix         = "routing-rule "
-	setRoutingRulePrefix      = "set routing-rule "
+	routingRulePrefix         = "routing rule "
+	setRoutingRulePrefix      = "set routing rule "
 	routingRulePriorityFix    = " priority <1-29999 or 30001-32765>"
 	routingRuleMarkRangeLabel = "0x50000-0x5ffff"
 )
@@ -65,7 +65,7 @@ func (f RuleFamily) String() string {
 }
 
 // routingRule is one validated standalone mark-based policy routing rule
-// (`routing-rule <name>`).
+// (`routing { rule <name> { ... } }`).
 type routingRule struct {
 	Name           string
 	Priority       uint32
@@ -94,8 +94,8 @@ func parseRuleFamily(raw string) (RuleFamily, bool) {
 	}
 }
 
-// parseRoutingRules parses and validates the top-level `list routing-rule`
-// config JSON against the candidate routing-table map.
+// parseRoutingRules parses and validates the `routing { rule ... }` config JSON
+// against the candidate routing table map.
 func parseRoutingRules(jsonData string, tables map[string]uint32) ([]routingRule, error) {
 	if strings.TrimSpace(jsonData) == "" {
 		return nil, nil
@@ -103,23 +103,37 @@ func parseRoutingRules(jsonData string, tables map[string]uint32) ([]routingRule
 	var tree map[string]any
 	if err := json.Unmarshal([]byte(jsonData), &tree); err != nil {
 		return nil, opererr.Wrap(err,
-			"routing-rule: failed to parse configuration JSON",
-			"the delivered routing-rule config section is not valid JSON",
-			"check routing-rule syntax with ze config validate",
+			"routing rule: failed to parse configuration JSON",
+			"the delivered routing config section is not valid JSON",
+			"check routing rule syntax with ze config validate",
 		)
 	}
 
-	rawVal, exists := tree[routingRuleRoot]
-	// refuse-by-default: guards parseRoutingTableSections -- an empty reload payload "{}" removes all routing rules
+	rawRouting, hasRouting := tree[rt.ConfigRoot]
+	// refuse-by-default: guards parseRoutingTableSections -- an empty reload payload "{}" removes all routing rules.
+	if !hasRouting {
+		return nil, nil
+	}
+	routingMap, ok := rawRouting.(map[string]any)
+	if !ok {
+		return nil, opererr.New(
+			"routing rule: routing configuration root must be an object",
+			"delivered routing section is not a keyed map",
+			"check routing rule syntax with ze config validate",
+		)
+	}
+
+	rawVal, exists := routingMap[rt.RuleListKey]
+	// refuse-by-default: guards parseRoutingTableSections -- a routing section without a rule list removes all routing rules.
 	if !exists {
 		return nil, nil
 	}
 	rawRules, ok := rawVal.(map[string]any)
 	if !ok {
 		return nil, opererr.New(
-			"routing-rule: configuration root must be a map of named rules",
-			"delivered routing-rule section is not a keyed map",
-			"check routing-rule syntax with ze config validate",
+			"routing rule: configuration list must be a map of named rules",
+			"delivered routing rule section is not a keyed map",
+			"check routing rule syntax with ze config validate",
 		)
 	}
 	if len(rawRules) == 0 {
@@ -175,7 +189,7 @@ func parseOneRoutingRule(name string, raw any, tables map[string]uint32) (routin
 		problem.Str(routingRulePrefix).Quoted(name).Str(": entry must be a configuration block")
 		return routingRule{}, opererr.New(
 			problem.String(),
-			"each routing-rule entry must be a block containing priority, family, mark, and table",
+			"each routing rule entry must be a block containing priority, family, mark, and table",
 			setRoutingRulePrefix+name+" priority 100",
 		)
 	}
@@ -220,9 +234,9 @@ func parseOneRoutingRule(name string, raw any, tables map[string]uint32) (routin
 func validateRoutingRuleName(name string) error {
 	if name == "" {
 		return opererr.New(
-			"routing-rule entry is missing a name",
-			"every routing-rule requires a non-empty name (1 to 63 characters)",
-			"set routing-rule <name> priority 100",
+			"routing rule entry is missing a name",
+			"every routing rule requires a non-empty name (1 to 63 characters)",
+			"set routing rule <name> priority 100",
 		)
 	}
 	if len(name) > routingRuleNameLenMax {
@@ -230,8 +244,8 @@ func validateRoutingRuleName(name string) error {
 		problem.Str(routingRulePrefix).Quoted(name).Str(": name exceeds 63 characters")
 		return opererr.New(
 			problem.String(),
-			"routing-rule names are limited to 1..63 characters",
-			"rename the routing-rule to 63 characters or fewer",
+			"routing rule names are limited to 1..63 characters",
+			"rename the routing rule to 63 characters or fewer",
 		)
 	}
 	return nil
@@ -244,7 +258,7 @@ func parseRoutingRulePriority(name string, raw any) (uint32, error) {
 		problem.Str(routingRulePrefix).Quoted(name).Str(": missing or invalid priority")
 		return 0, opererr.New(
 			problem.String(),
-			"every routing-rule requires an integer priority between 1 and 32765",
+			"every routing rule requires an integer priority between 1 and 32765",
 			setRoutingRulePrefix+name+" priority 100",
 		)
 	}
@@ -285,7 +299,7 @@ func parseRoutingRuleFamilyField(name string, raw any) (RuleFamily, error) {
 		problem.Str(routingRulePrefix).Quoted(name).Str(": missing family")
 		return RuleFamilyUnspecified, opererr.New(
 			problem.String(),
-			"every routing-rule must set family to ipv4 or ipv6",
+			"every routing rule must set family to ipv4 or ipv6",
 			setRoutingRulePrefix+name+" family ipv4",
 		)
 	}
@@ -309,7 +323,7 @@ func parseRoutingRuleMarkFields(name string, rawMark, rawMask any) (uint32, uint
 		problem.Str(routingRulePrefix).Quoted(name).Str(": missing mark")
 		return 0, 0, opererr.New(
 			problem.String(),
-			"every routing-rule requires a non-zero 32-bit packet fwmark",
+			"every routing rule requires a non-zero 32-bit packet fwmark",
 			setRoutingRulePrefix+name+" mark 0x1",
 		)
 	}
@@ -512,8 +526,8 @@ func parseRoutingRuleTable(name string, raw any, tables map[string]uint32) (stri
 		problem.Str(routingRulePrefix).Quoted(name).Str(": missing table")
 		return "", 0, opererr.New(
 			problem.String(),
-			"every routing-rule must target a configured top-level routing-table entry",
-			setRoutingRulePrefix+name+" table <routing-table-name>",
+			"every routing rule must target a configured routing table entry",
+			setRoutingRulePrefix+name+" table <table-name>",
 		)
 	}
 	if tableName == "" {
@@ -521,27 +535,27 @@ func parseRoutingRuleTable(name string, raw any, tables map[string]uint32) (stri
 		problem.Str(routingRulePrefix).Quoted(name).Str(": table name is empty")
 		return "", 0, opererr.New(
 			problem.String(),
-			"every routing-rule must target a configured top-level routing-table entry",
-			setRoutingRulePrefix+name+" table <routing-table-name>",
+			"every routing rule must target a configured routing table entry",
+			setRoutingRulePrefix+name+" table <table-name>",
 		)
 	}
 	if tableName == rt.MainTableName {
 		var problem textbuf.Buffer
-		problem.Str(routingRulePrefix).Quoted(name).Str(": table \"default\" is built-in and cannot be targeted by routing-rule")
+		problem.Str(routingRulePrefix).Quoted(name).Str(": table \"default\" is built-in and cannot be targeted by routing rule")
 		return "", 0, opererr.New(
 			problem.String(),
-			"routing-rule targets an operator-defined routing-table entry rather than the built-in main table",
-			setRoutingRulePrefix+name+" table <routing-table-name>",
+			"routing rule targets an operator-defined routing table entry rather than the built-in main table",
+			setRoutingRulePrefix+name+" table <table-name>",
 		)
 	}
 	tableID, exists := tables[tableName]
 	if !exists {
 		var problem, fix textbuf.Buffer
-		problem.Str(routingRulePrefix).Quoted(name).Str(": routing-table ").Quoted(tableName).Str(" is not defined")
-		fix.Str("set routing-table ").Str(tableName).Str(" id 100 or delete routing-rule ").Str(name)
+		problem.Str(routingRulePrefix).Quoted(name).Str(": routing table ").Quoted(tableName).Str(" is not defined")
+		fix.Str("set routing table ").Str(tableName).Str(" id 100 or delete routing rule ").Str(name)
 		return "", 0, opererr.New(
 			problem.String(),
-			"every routing-rule must reference an existing top-level routing-table entry; deleting a referenced table is refused",
+			"every routing rule must reference an existing routing table entry; deleting a referenced table is refused",
 			fix.String(),
 		)
 	}

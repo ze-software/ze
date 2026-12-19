@@ -47,7 +47,7 @@ type nextHop struct {
 type staticRoute struct {
 	Prefix netip.Prefix
 	Table  uint32
-	// TableName is the configured routing-table name of a NAMED-table route,
+	// TableName is the configured routing table name of a NAMED-table route,
 	// the name `show rib static` answers in its table key; it is empty for a
 	// main-table route (Table 0), whose name is routingtable.MainTableName.
 	// It names the table and installs nothing: routesEqual keys on Table, and

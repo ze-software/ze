@@ -50,7 +50,7 @@ func validateRouteMetric(metric uint32, maxEncodable uint64) error {
 //	{"static": {"table": {"default": {"route": {"<prefix>": {...}}}}}}
 //
 // Only the built-in "default" table (table 0) is accepted under top-level
-// static; named-table static routes live inside `routing-table <name> { static { ... } }`
+// static; named-table static routes live inside `routing { table <name> { static { ... } } }`
 // and are parsed by parseRoutingTableStaticRoutes.
 func parseStaticConfig(jsonData string) ([]staticRoute, error) {
 	var data map[string]any
@@ -96,33 +96,43 @@ func parseStaticConfig(jsonData string) ([]staticRoute, error) {
 	return routes, nil
 }
 
-// parseRoutingTableStaticRoutes parses static routes nested inside top-level
-// `routing-table <name> { static { route ... } }` entries from the delivered
-// `routing-table` config section. The tree shape is:
+// parseRoutingTableStaticRoutes parses static routes nested inside
+// `routing { table <name> { static { route ... } } }` entries from the
+// delivered `routing` config section. The tree shape is:
 //
-//	{"routing-table": {"<name>": {"id": <number>, "static": {"route": {"<prefix>": {...}}}}}}
+//	{"routing": {"table": {"<name>": {"id": <number>, "static": {"route": {"<prefix>": {...}}}}}}}
 //
-// Table names are resolved against reg (built from the same candidate
-// routing-table section). Routing tables without a nested `static` container
-// are skipped cleanly.
+// Table names are resolved against reg (built from the same candidate routing
+// section). Routing tables without a nested `static` container and sibling keys
+// such as `rule` are skipped cleanly.
 func parseRoutingTableStaticRoutes(jsonData string, reg *routingtable.Registry) ([]staticRoute, error) {
 	var data map[string]any
 	if err := json.Unmarshal([]byte(jsonData), &data); err != nil {
-		return nil, fmt.Errorf("unmarshal routing-table static routes: %w", err)
+		return nil, fmt.Errorf("unmarshal routing static routes: %w", err)
 	}
 
 	raw, exists := data[routingtable.ConfigRoot]
-	// refuse-by-default: guards verifyStaticSections -- an empty {} section is how a deleted routing-table root arrives, holding zero routes.
+	// refuse-by-default: guards verifyStaticSections -- an empty {} section is how a deleted routing root arrives, holding zero routes.
 	if !exists {
 		return nil, nil
 	}
-	rtTree, ok := raw.(map[string]any)
+	routingTree, ok := raw.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("routing-table section has unexpected type %T, want object", raw)
+		return nil, fmt.Errorf("routing section has unexpected type %T, want object", raw)
+	}
+
+	rawTables, hasTables := routingTree[routingtable.TableListKey]
+	// refuse-by-default: guards verifyStaticSections -- a routing section without a table list (for example rule-only or empty) holds zero static routes.
+	if !hasTables {
+		return nil, nil
+	}
+	tableTree, ok := rawTables.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("routing table section has unexpected type %T, want object", rawTables)
 	}
 
 	var routes []staticRoute
-	for _, entry := range configvalue.ListEntries(rtTree) {
+	for _, entry := range configvalue.ListEntries(tableTree) {
 		staticMap, hasStatic := entry.Fields[pluginName].(map[string]any)
 		if !hasStatic {
 			continue
@@ -135,7 +145,7 @@ func parseRoutingTableStaticRoutes(jsonData string, reg *routingtable.Registry) 
 
 		tableID, err := reg.Resolve(entry.Key)
 		if err != nil {
-			return nil, fmt.Errorf("routing-table %q static routes: %w", entry.Key, err)
+			return nil, fmt.Errorf("routing table %q static routes: %w", entry.Key, err)
 		}
 
 		tableName := ""
@@ -407,15 +417,15 @@ func cfgFloat(v any) (float64, bool) {
 
 // nonDefaultStaticTableError is the operator error for a named routing table
 // placed under top-level `static { table <name> }` instead of inside
-// `routing-table <name> { static { ... } }`.
+// `routing { table <name> { static { ... } } }`.
 func nonDefaultStaticTableError(tableName string) error {
 	var what textbuf.Buffer
 	what.Str("static table ").Quoted(tableName).Str(" is not allowed under top-level static")
 	var why textbuf.Buffer
-	why.Str("top-level static { table ... } only accepts the main table \"default\"; named-table static routes belong inside routing-table ").
-		Str(tableName).Str(" { static { ... } }")
+	why.Str("top-level static { table ... } only accepts the main table \"default\"; named-table static routes belong inside routing { table ").
+		Str(tableName).Str(" { static { ... } } }")
 	var fix textbuf.Buffer
-	fix.Str("delete static table ").Str(tableName).Str(" and add routes under routing-table ").Str(tableName).Str(" { static { ... } }")
+	fix.Str("delete static table ").Str(tableName).Str(" and add routes under routing { table ").Str(tableName).Str(" { static { ... } } }")
 	return opererr.New(what.String(), why.String(), fix.String())
 }
 
@@ -425,7 +435,7 @@ func localInMainTableError(prefixStr string) error {
 	var what textbuf.Buffer
 	what.Str("static route ").Str(prefixStr).Str(": local action is not allowed in the main table")
 	var fix textbuf.Buffer
-	fix.Str("move the route into routing-table <name> { static { route ").Str(prefixStr).Str(" { local { interface ...; } } } }")
+	fix.Str("move the route into routing { table <name> { static { route ").Str(prefixStr).Str(" { local { interface ...; } } } } }")
 	return opererr.New(
 		what.String(),
 		"local routes (RTN_LOCAL) are supported only inside named routing tables and are never installed in the main table or shared Loc-RIB",

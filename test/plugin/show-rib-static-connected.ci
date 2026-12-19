@@ -52,11 +52,13 @@ environment {
 fib {
 	dummy { }
 }
-routing-table blue {
-	id 171
-	static {
-		route 198.51.100.0/24 {
-			blackhole { }
+routing {
+	table blue {
+		id 171
+		static {
+			route 198.51.100.0/24 {
+				blackhole { }
+			}
 		}
 	}
 }

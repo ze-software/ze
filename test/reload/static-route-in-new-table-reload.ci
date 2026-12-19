@@ -1,10 +1,10 @@
 # Test: one reload that adds a routing table and a static route in it commits.
-# Initial config: routing-table red (id 100); static has a blackhole route in
+# Initial config: `routing { table red { id 100 } }`; static has a blackhole route in
 #                 the default table.
-# After SIGHUP:   routing-table also defines lns (id 200), and static gains a
-#                 blackhole route in table lns. Both arrive in one commit.
+# After SIGHUP:   `routing` also defines `table lns` (id 200) with a nested static
+#                 blackhole route. Both arrive in one commit.
 # Expected: the commit succeeds: static verifies the route's table against
-#           the routing-table section of the same commit, so lns resolves
+#           the `routing` section of the same commit, so lns resolves
 #           although the routing-table plugin installs it only at apply.
 #
 # VALIDATES: spec-plugin-reload-applies-or-refuses R-9: static's verify
@@ -27,8 +27,10 @@ option=env:var=ze.log.static:value=info
 option=env:var=ze.log.routing.table:value=info
 
 stdin=ze-bgp:terminator=EOF_CONF
-routing-table red {
-	id 100
+routing {
+	table red {
+		id 100
+	}
 }
 static {
 	table default {
@@ -40,14 +42,16 @@ static {
 EOF_CONF
 
 tmpfs=config2.conf:terminator=EOF_CONF2
-routing-table red {
-	id 100
-}
-routing-table lns {
-	id 200
-	static {
-		route 198.51.100.0/24 {
-			blackhole { }
+routing {
+	table red {
+		id 100
+	}
+	table lns {
+		id 200
+		static {
+			route 198.51.100.0/24 {
+				blackhole { }
+			}
 		}
 	}
 }

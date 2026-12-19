@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	testRoutingTableLNS = `{"routing-table":{"lns":{"id":"100","static":{"route":{"10.10.0.0/24":{"next":{"hop":{"192.0.2.1":{}}}}}}}}}`
+	testRoutingTableLNS = `{"routing":{"table":{"lns":{"id":"100","static":{"route":{"10.10.0.0/24":{"next":{"hop":{"192.0.2.1":{}}}}}}}}}}`
 	testStaticMainOnly  = `{"static":{"table":{"default":{"route":{"10.20.0.0/24":{"next":{"hop":{"192.0.2.2":{}}}}}}}}}`
 	testIfaceKernel     = `{"interface":{"backend":"kernel"}}`
 	testIfaceVPP        = `{"interface":{"backend":"vpp"}}`

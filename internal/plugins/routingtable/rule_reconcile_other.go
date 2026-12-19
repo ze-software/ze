@@ -1,4 +1,4 @@
-// Design: docs/architecture/policyroute/policy-routing.md -- non-Linux iprule.Mark encoding for routing-rule
+// Design: docs/architecture/policyroute/policy-routing.md -- non-Linux iprule.Mark encoding for routing rule
 // Related: rule_reconcile.go -- reconciler transaction logic
 
 //go:build !linux

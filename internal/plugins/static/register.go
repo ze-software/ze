@@ -162,8 +162,8 @@ func init() {
 		// A next-hop's bfd-profile names a profile under the bfd root, so
 		// commit hands static the candidate bfd section to check it against
 		// (checkBFDProfiles). A read never auto-loads static.
-		// A route's table names an entry under the routing-table root, so
-		// commit hands static the candidate routing-table section too
+		// A route's table names an entry under the routing root (`routing { table }`),
+		// so commit hands static the candidate routing section too
 		// (candidateTables): a table and a route in it then commit together.
 		// The interface root supplies both declared dynamic interface names
 		// (candidateDeclaredNames) and the configured data-plane selector
@@ -177,16 +177,17 @@ func init() {
 		// policy is a hard dependency of every protocol with a filter attachment:
 		// the filter instances its chains name live under the policy root.
 		// routing-table is NOT a dependency: static reads the candidate
-		// routing-table section via ConfigReads and never calls
+		// routing section via ConfigReads and never calls
 		// routingtable.GetRegistry(), keeping routing-table's ConfigNeeds edge
 		// to static cycle-free.
 		Dependencies: []string{"rib", policy.PluginName},
 		// Static routes are an essential service that holds boot on a data-plane
-		// mismatch. BootHoldRoots also protects nested static blocks under
-		// routing-table (such as kernel-only local routes) so VPP boot refuses
-		// rather than pruning local out of a mandatory choice action.
+		// mismatch. BootHoldRoots narrows protection to `routing/table` (for
+		// nested static blocks such as kernel-only local routes) so VPP boot
+		// refuses rather than pruning local out of a mandatory choice action
+		// while still allowing VPP startup pruning of sibling `routing/rule`.
 		HoldsBoot:     true,
-		BootHoldRoots: []string{routingtable.ConfigRoot},
+		BootHoldRoots: []string{routingtable.TableConfigPath},
 		// A main-table static route is a Loc-RIB path, so the system RIB
 		// selects it and a FIB plugin writes it. With no writer the route
 		// reaches arbitration and stops there. The engine resolves the writer
@@ -358,10 +359,10 @@ func classifyDeclared(routes []staticRoute, declared iface.DeclaredNames) {
 }
 
 // candidateTables builds the registry a route's table resolves against from
-// the routing-table section of the delivery, never from the installed
-// registry: every participant verifies before any applies, so a table this
-// commit adds is not installed when static verifies a route in it. A delivery
-// with no routing-table section defines no named table.
+// the routing section of the delivery, never from the installed registry:
+// every participant verifies before any applies, so a table this commit adds
+// is not installed when static verifies a route in it. A delivery with no
+// routing section defines no named table.
 func candidateTables(sections []sdk.ConfigSection) (*routingtable.Registry, error) {
 	for _, section := range sections {
 		if section.Root != routingtable.ConfigRoot {
@@ -377,9 +378,9 @@ func candidateTables(sections []sdk.ConfigSection) (*routingtable.Registry, erro
 }
 
 // verifyStaticSections parses static routes from both the top-level `static`
-// section (main table 0) and any `routing-table <name> { static { ... } }`
-// entries in the `routing-table` section, and reports whether either section
-// was delivered.
+// section (main table 0) and any `routing { table <name> { static { ... } } }`
+// entries in the `routing` section, and reports whether either section was
+// delivered.
 func verifyStaticSections(sections []sdk.ConfigSection, tables *routingtable.Registry) ([]staticRoute, bool, error) {
 	var routes []staticRoute
 	found := false

@@ -1,6 +1,6 @@
 //go:build linux
 
-// Design: docs/architecture/policyroute/policy-routing.md -- Linux netns integration proof for standalone routing-rule reconciler
+// Design: docs/architecture/policyroute/policy-routing.md -- Linux netns integration proof for standalone routing rule reconciler
 //
 // VALIDATES: AC-4 (spec-tproxy-intercept-2) -- routingRuleReconciler installs
 // IPv4 and IPv6 fwmark rules (with mark, mark-mask, optional input-interface,

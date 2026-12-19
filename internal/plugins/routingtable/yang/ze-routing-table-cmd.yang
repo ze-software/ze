@@ -7,25 +7,35 @@ module ze-routing-table-cmd {
 
     description
         "Operational command schema for standalone kernel routing rules
-         (show routing-rule). Owned by the routing-table plugin so that removing
+         (show routing rule). Owned by the routing-table plugin so that removing
          the plugin removes both the command schema and its handler together.";
+
+    revision 2026-12-19 {
+        description "Nest show routing rule under show routing container.";
+    }
 
     revision 2026-12-18 {
         description "Initial revision adding show routing-rule.";
     }
 
     augment "/clishowcmd:show" {
-        container routing-rule {
+        container routing {
             config false;
-            ze:command "ze-routingtable:show-routing-rule";
-            description
-                "Lists active standalone fwmark policy routing rules managed by Ze,
-                 sorted by address family, priority, and rule name. Each row shows
-                 the rule name, priority, family, hexadecimal mark and mark-mask,
-                 optional input-interface, target routing table name, and kernel
-                 table-id. Narrow results with '| limit name <name>',
-                 '| limit family <ipv4|ipv6>', or '| limit table <table-name>'.";
-            ze:help "Show active standalone fwmark routing rules.";
+            description "Operational routing tables and standalone fwmark policy routing rules.";
+            ze:help "Show routing rules.";
+
+            container rule {
+                config false;
+                ze:command "ze-routingtable:show-routing-rule";
+                description
+                    "Lists active standalone fwmark policy routing rules managed by Ze
+                     (show routing rule), sorted by address family, priority, and rule
+                     name. Each row shows the rule name, priority, family, hexadecimal
+                     mark and mark-mask, optional input-interface, target routing table
+                     name, and kernel table-id. Narrow results with '| limit name <name>',
+                     '| limit family <ipv4|ipv6>', or '| limit table <table-name>'.";
+                ze:help "Show active standalone fwmark routing rules.";
+            }
         }
     }
 }

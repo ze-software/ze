@@ -125,7 +125,7 @@ func checkInterfaceNexthopBackend(ctx registry.DoctorCheckContext) []rpc.DoctorC
 // hasInterfaceOnlyNextHop reports whether any static route declares a next-hop
 // under `next > interface` (the address-less, interface-only form). It walks
 // both `static > table > route > next > interface` and
-// `routing-table > static > route > next > interface`.
+// `routing > table > static > route > next > interface`.
 func hasInterfaceOnlyNextHop(tree *config.Tree) bool {
 	if static := tree.GetContainer(pluginName); static != nil {
 		for _, table := range static.GetListOrdered("table") {
@@ -134,13 +134,15 @@ func hasInterfaceOnlyNextHop(tree *config.Tree) bool {
 			}
 		}
 	}
-	for _, rt := range tree.GetListOrdered(routingtable.ConfigRoot) {
-		nested := rt.Value.GetContainer(pluginName)
-		if nested == nil {
-			continue
-		}
-		if routeListHasInterfaceOnlyNextHop(nested) {
-			return true
+	if routing := tree.GetContainer(routingtable.ConfigRoot); routing != nil {
+		for _, rt := range routing.GetListOrdered(routingtable.TableListKey) {
+			nested := rt.Value.GetContainer(pluginName)
+			if nested == nil {
+				continue
+			}
+			if routeListHasInterfaceOnlyNextHop(nested) {
+				return true
+			}
 		}
 	}
 	return false

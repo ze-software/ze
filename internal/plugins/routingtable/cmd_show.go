@@ -1,5 +1,5 @@
-// Design: docs/architecture/api/commands.md -- show routing-rule command surface
-// Related: yang/ze-routing-table-cmd.yang -- YANG command tree for show routing-rule
+// Design: docs/architecture/api/commands.md -- show routing rule command surface
+// Related: yang/ze-routing-table-cmd.yang -- YANG command tree for show routing rule
 // Related: register.go -- plugin registration sharing commandDecls and pipeDecls
 
 package routingtable
@@ -13,13 +13,14 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	rt "github.com/ze-software/ze/internal/core/routingtable"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 const (
-	cmdShowRoutingRule  = "show routing-rule"
+	cmdShowRoutingRule  = "show routing rule"
 	wireShowRoutingRule = "ze-routingtable:show-routing-rule"
 
 	pipeOpLimit = "limit"
@@ -40,19 +41,19 @@ const (
 
 	valueKindRoutingRuleFamily = "routing-rule-family"
 
-	fixShowRoutingRuleLimit = "show routing-rule | limit name <name>"
+	fixShowRoutingRuleLimit = cmdShowRoutingRule + " | limit name <name>"
 
 	// cmdShowRunningConfig and cmdShowRoutingTables are the fixes of a refused
 	// table name. `| get` refuses a field the answer does not hold, so a
 	// configuration with no routing table is shown whole.
 	cmdShowRunningConfig = "show config running"
-	cmdShowRoutingTables = cmdShowRunningConfig + " | get " + pluginName
+	cmdShowRoutingTables = cmdShowRunningConfig + " | get " + rt.ConfigRoot
 
 	// heldNamesListed bounds the names a refusal lists.
 	heldNamesListed = 16
 )
 
-// showRoutingRuleRow is one operational row returned by `show routing-rule`.
+// showRoutingRuleRow is one operational row returned by `show routing rule`.
 // Every JSON key is lowercase kebab-case per docs/architecture/api/commands.md.
 type showRoutingRuleRow struct {
 	Name           string `json:"name"`
@@ -117,7 +118,7 @@ func commandDecls() []sdk.CommandDecl {
 	}
 }
 
-// pipeDecls declares the pipe operations owned by `show routing-rule`.
+// pipeDecls declares the pipe operations owned by `show routing rule`.
 func pipeDecls() []sdk.PipeDecl {
 	return []sdk.PipeDecl{
 		{
@@ -135,7 +136,7 @@ func pipeDecls() []sdk.PipeDecl {
 	}
 }
 
-// handleCommand answers `show routing-rule` from the active rules. A rule name
+// handleCommand answers `show routing rule` from the active rules. A rule name
 // or a table name the plugin does not hold is refused. A filter that names what
 // the plugin holds and matches no rule answers an empty list.
 func handleCommand(state *routingTableState, cmdName string, pipe []sdk.PipeOperation) (string, any, error) {
@@ -177,7 +178,7 @@ func refuseUnknownRule(rules []routingRule, name string) error {
 		held = append(held, rules[i].Name)
 	}
 	var problem, why textbuf.Buffer
-	problem.Str("show routing-rule: no routing rule is named ").Quoted(name)
+	problem.Str(cmdShowRoutingRule).Str(": no routing rule is named ").Quoted(name)
 	if len(held) == 0 {
 		why.Str("no routing rule is active")
 	} else {
@@ -204,7 +205,7 @@ func refuseUnknownTable(rules []routingRule, tables map[string]uint32, name stri
 		}
 	}
 	var problem, why textbuf.Buffer
-	problem.Str("show routing-rule: no routing table is named ").Quoted(name)
+	problem.Str(cmdShowRoutingRule).Str(": no routing table is named ").Quoted(name)
 	if len(tables) == 0 {
 		why.Str("no routing table is configured")
 		return opererr.New(problem.String(), why.String(), cmdShowRunningConfig)
@@ -229,14 +230,14 @@ func parseRoutingRuleShowPipe(pipe []sdk.PipeOperation) (routingRuleShowFilter, 
 	for _, op := range pipe {
 		if !strings.EqualFold(op.Name, pipeOpLimit) {
 			return routingRuleShowFilter{}, opererr.New(
-				"show routing-rule: unsupported pipe operation "+op.Name,
-				"supported show routing-rule pipe operations: limit (name, family, table)",
+				cmdShowRoutingRule+": unsupported pipe operation "+op.Name,
+				"supported "+cmdShowRoutingRule+" pipe operations: limit (name, family, table)",
 				fixShowRoutingRuleLimit,
 			)
 		}
 		if len(op.Args) != 2 {
 			return routingRuleShowFilter{}, opererr.New(
-				"show routing-rule: limit requires key and value",
+				cmdShowRoutingRule+": limit requires key and value",
 				"provide a limit key (name, family, or table) followed by its value",
 				fixShowRoutingRuleLimit,
 			)
@@ -245,7 +246,7 @@ func parseRoutingRuleShowPipe(pipe []sdk.PipeOperation) (routingRuleShowFilter, 
 		val := op.Args[1]
 		if val == "" {
 			return routingRuleShowFilter{}, opererr.New(
-				"show routing-rule: empty limit value for key "+key,
+				cmdShowRoutingRule+": empty limit value for key "+key,
 				"every | limit filter requires a non-empty value",
 				fixShowRoutingRuleLimit,
 			)
@@ -254,7 +255,7 @@ func parseRoutingRuleShowPipe(pipe []sdk.PipeOperation) (routingRuleShowFilter, 
 		case limitKeyName:
 			if filter.name != "" {
 				return routingRuleShowFilter{}, opererr.New(
-					"show routing-rule: multiple limit name filters are not supported",
+					cmdShowRoutingRule+": multiple limit name filters are not supported",
 					"specify at most one | limit name filter",
 					fixShowRoutingRuleLimit,
 				)
@@ -263,7 +264,7 @@ func parseRoutingRuleShowPipe(pipe []sdk.PipeOperation) (routingRuleShowFilter, 
 		case limitKeyFamily:
 			if filter.family != RuleFamilyUnspecified {
 				return routingRuleShowFilter{}, opererr.New(
-					"show routing-rule: multiple limit family filters are not supported",
+					cmdShowRoutingRule+": multiple limit family filters are not supported",
 					"specify at most one | limit family filter",
 					cmdShowRoutingRule+" | limit family ipv4",
 				)
@@ -271,8 +272,8 @@ func parseRoutingRuleShowPipe(pipe []sdk.PipeOperation) (routingRuleShowFilter, 
 			family, valid := parseRuleFamily(strings.ToLower(val))
 			if !valid {
 				return routingRuleShowFilter{}, opererr.New(
-					"show routing-rule: invalid family "+val,
-					"valid routing-rule families are ipv4 and ipv6",
+					cmdShowRoutingRule+": invalid family "+val,
+					"valid routing rule families are ipv4 and ipv6",
 					cmdShowRoutingRule+" | limit family ipv4",
 				)
 			}
@@ -280,7 +281,7 @@ func parseRoutingRuleShowPipe(pipe []sdk.PipeOperation) (routingRuleShowFilter, 
 		case limitKeyTable:
 			if filter.table != "" {
 				return routingRuleShowFilter{}, opererr.New(
-					"show routing-rule: multiple limit table filters are not supported",
+					cmdShowRoutingRule+": multiple limit table filters are not supported",
 					"specify at most one | limit table filter",
 					cmdShowRoutingRule+" | limit table <table-name>",
 				)
@@ -288,8 +289,8 @@ func parseRoutingRuleShowPipe(pipe []sdk.PipeOperation) (routingRuleShowFilter, 
 			filter.table = val
 		default:
 			return routingRuleShowFilter{}, opererr.New(
-				"show routing-rule: unknown limit key "+key,
-				"valid limit keys for show routing-rule: name, family, table",
+				cmdShowRoutingRule+": unknown limit key "+key,
+				"valid limit keys for "+cmdShowRoutingRule+": name, family, table",
 				fixShowRoutingRuleLimit,
 			)
 		}

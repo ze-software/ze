@@ -320,7 +320,7 @@ func (rm *routeManager) applyRoutesLocked(routes []staticRoute) error {
 		key := routeKey{table: r.Table, prefix: r.Prefix}
 		existing := rm.routes[key]
 		if existing != nil && routesEqual(existing.route, r) {
-			// A routing-table renamed with its ID kept changes no install, so
+			// A routing table renamed with its ID kept changes no install, so
 			// the route is not reprogrammed; only the name show rib static
 			// answers follows the config.
 			existing.route.TableName = r.TableName

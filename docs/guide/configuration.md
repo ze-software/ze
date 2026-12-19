@@ -5921,7 +5921,7 @@ isis: isis/hostname: "café.example" is not a valid IS-IS hostname for isis/host
 
 The rules cover `interface`, `sysctl`, `fib`, `bus`, `telemetry`, `vpp`, `vpn`,
 `pki`, `l2tp`, `isis`, `ospf`, `service`, `system`, `rib`, `rsvp-te` and
-`routing-table`. A BGP value is unaffected here because BGP has always had its
+`routing`. A BGP value is unaffected here because BGP has always had its
 own deeper check at startup.
 
 **A missing mandatory field stops the daemon too.** A leaf the YANG schema marks
@@ -6126,7 +6126,7 @@ static {
 }
 ```
 
-Named tables are defined as top-level `routing-table <name> { id <n>; static { ... } }`
+Named tables are defined under top-level `routing { table <name> { id <n>; static { ... } } }`
 blocks mapping names to kernel table IDs and holding their static routes. Interface-only next-hops (no gateway) are supported for
 point-to-point links. Multiple next-hops create an ECMP multipath route.
 Weight controls traffic distribution (higher = more). BFD failover

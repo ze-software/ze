@@ -5,11 +5,12 @@ package routingtable
 import (
 	"testing"
 
+	rt "github.com/ze-software/ze/internal/core/routingtable"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func tableSection(data string) []sdk.ConfigSection {
-	return []sdk.ConfigSection{{Root: pluginName, Data: data}}
+	return []sdk.ConfigSection{{Root: rt.ConfigRoot, Data: data}}
 }
 
 // TestConfigTxAppliesReloadedTables proves AC-1 to AC-4 for routing-table: a
@@ -23,10 +24,10 @@ func tableSection(data string) []sdk.ConfigSection {
 func TestConfigTxAppliesReloadedTables(t *testing.T) {
 	t.Cleanup(func() { SetRegistry(nil) })
 	tx := newRoutingTableConfigTx()
-	if err := tx.Configure(tableSection(`{"routing-table":{"red":{"id":"100"}}}`)); err != nil {
+	if err := tx.Configure(tableSection(`{"routing":{"table":{"red":{"id":"100"}}}}`)); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
-	if err := tx.Verify(tableSection(`{"routing-table":{"red":{"id":"100"},"blue":{"id":"200"}}}`)); err != nil {
+	if err := tx.Verify(tableSection(`{"routing":{"table":{"red":{"id":"100"},"blue":{"id":"200"}}}}`)); err != nil {
 		t.Fatalf("verify: %v", err)
 	}
 	if _, err := GetRegistry().Resolve("blue"); err == nil {
@@ -57,11 +58,11 @@ func TestConfigTxAppliesReloadedTables(t *testing.T) {
 func TestConfigTxRefusedTablesInstallNothing(t *testing.T) {
 	t.Cleanup(func() { SetRegistry(nil) })
 	tx := newRoutingTableConfigTx()
-	if err := tx.Configure(tableSection(`{"routing-table":{"red":{"id":"100"}}}`)); err != nil {
+	if err := tx.Configure(tableSection(`{"routing":{"table":{"red":{"id":"100"}}}}`)); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
 	installed := GetRegistry()
-	if err := tx.Verify(tableSection(`{"routing-table":{"red":{"id":"254"}}}`)); err == nil {
+	if err := tx.Verify(tableSection(`{"routing":{"table":{"red":{"id":"254"}}}}`)); err == nil {
 		t.Fatal("verify accepted the reserved table ID 254")
 	}
 	if err := tx.Apply(); err == nil {

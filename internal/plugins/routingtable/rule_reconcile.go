@@ -1,4 +1,4 @@
-// Design: docs/architecture/policyroute/policy-routing.md -- standalone routing-rule reconciler
+// Design: docs/architecture/policyroute/policy-routing.md -- standalone routing rule reconciler
 // Related: rule_reconcile_linux.go -- Linux iprule.Mark encoding
 // Related: rule_reconcile_other.go -- non-Linux iprule.Mark encoding
 
@@ -20,7 +20,7 @@ type ownedRoutingRule struct {
 }
 
 // routingRuleReconciler owns the kernel ip rules installed by standalone
-// `routing-rule` entries. It diffs desired rules against owned rules, adds new
+// `routing { rule ... }` entries. It diffs desired rules against owned rules, adds new
 // rules before deleting removed ones (rolling back newly added rules on add
 // failure), retains any failed deletions in pendingDeletes for retry on later
 // reconciles and shutdown, and deletes only its own rules on shutdown.
@@ -213,7 +213,7 @@ func (rec *routingRuleReconciler) doctorDeleteFindings() []rpc.DoctorCheckDiagno
 		Code:     codeRoutingRuleDeleteFailed,
 		Severity: string(diagnostic.SeverityWarning),
 		Message:  msg,
-		Fix:      "inspect kernel rules with ip rule show and re-apply routing-rule configuration",
+		Fix:      "inspect kernel rules with ip rule show and re-apply routing rule configuration",
 	}}
 }
 

@@ -5,11 +5,16 @@ module ze-routing-table-conf {
     import ze-extensions { prefix ze; }
 
     description
-        "Named routing table registry for Ze.
-         Maps human-readable names to kernel table IDs.
-         Used by static routes and policy routing to reference
-         tables by name. The name 'default' is built-in and
-         maps to table 0 (kernel RT_TABLE_MAIN 254).";
+        "Named kernel routing table registry and standalone fwmark policy routing
+         rules for Ze. Maps human-readable table names to kernel table IDs under
+         routing { table <name> { ... } } and programs standalone ip rules under
+         routing { rule <name> { ... } }. Used by static routes and policy routing
+         to reference tables by name. The name 'default' is built-in and maps to
+         table 0 (kernel RT_TABLE_MAIN 254).";
+
+    revision 2026-12-19 {
+        description "Group table and rule lists under the top-level routing container.";
+    }
 
     revision 2026-12-18 {
         description "Promote routing-table to a top-level list, add optional description leaf, and add standalone routing-rule list.";
@@ -17,51 +22,6 @@ module ze-routing-table-conf {
 
     revision 2026-05-15 {
         description "Initial revision.";
-    }
-
-    list routing-table {
-        key "name";
-        description
-            "Ze builds one registry from these entries, and named-table static routes
-             live inside the augmented static block under each entry. One entry maps
-             one name to one kernel table identifier. Ze refuses an entry named
-             default, because default is built-in and maps to table 0 (kernel
-             RT_TABLE_MAIN 254), and refuses an entry with no id. Two entries CAN
-             carry the same identifier, because the registry keys on the name.";
-        ze:help "Named routing table mapping a name to a kernel table ID.";
-
-        leaf name {
-            type string;
-            description
-                "The name is the list key, and it is the value a routing rule or
-                 show rib limit carries in its table field. Ze refuses the built-in
-                 name default, which always resolves to table 0.";
-            ze:help "Table name referenced by static routes and routing rules.";
-        }
-
-        leaf id {
-            type uint32 {
-                range "1..252 | 256..4294967295";
-            }
-            mandatory true;
-            description
-                "The leaf is mandatory. The range refuses 0 and 253 to 255, because
-                 253 is the kernel default table, 254 is the main table and 255 is
-                 the local table. Ze also refuses an identifier inside a range Ze
-                 reserves for its own tables (internal/core/iprule, ZeTableRanges:
-                 VRF tables, policy routing auto tables, IPsec source-guard tables),
-                 and an identifier this build cannot
-                 program through netlink without truncation.";
-            ze:help "Kernel routing table ID; not 0, 253-255 or a range Ze reserves";
-        }
-
-        leaf description {
-            type string { length "0..255"; }
-            description
-                "Optional operator note describing the purpose of this routing table.
-                 It stays in configuration and is never sent to the kernel.";
-            ze:help "Operator note for this routing table.";
-        }
     }
 
     typedef fwmark-value {
@@ -83,87 +43,142 @@ module ze-routing-table-conf {
         description "IP address family for a standalone kernel routing rule.";
     }
 
-    list routing-rule {
-        key "name";
+    container routing {
         description
-            "Standalone Linux kernel policy routing rule (ip rule) matching packets by
-             fwmark (with optional bitmask and ingress interface) and directing lookup
-             to a named routing-table. Kernel data plane only; refused under interface
-             backend vpp. Does not require firewall or policy route configuration.";
-        ze:help "Kernel fwmark policy routing rule targeting a named routing table.";
+            "Named kernel routing tables and standalone fwmark policy routing rules.
+             Define named tables under routing { table <name> { ... } } and standalone
+             kernel ip rules under routing { rule <name> { ... } }.";
+        ze:help "Named routing tables and standalone routing rules.";
 
-        leaf name {
-            type string {
-                length "1..63";
+        list table {
+            key "name";
+            description
+                "Ze builds one registry from these routing { table ... } entries, and
+                 named-table static routes live inside the augmented static block under
+                 each entry. One entry maps one name to one kernel table identifier. Ze
+                 refuses an entry named default, because default is built-in and maps to
+                 table 0 (kernel RT_TABLE_MAIN 254), and refuses an entry with no id.
+                 Two entries CAN carry the same identifier, because the registry keys on
+                 the name.";
+            ze:help "Named routing table mapping a name to a kernel table ID.";
+
+            leaf name {
+                type string;
+                description
+                    "The name is the list key, and it is the value a routing rule or
+                     show rib limit carries in its table field. Ze refuses the built-in
+                     name default, which always resolves to table 0.";
+                ze:help "Table name referenced by static routes and routing rules.";
             }
-            description
-                "Unique operator-chosen name for this routing rule, used as the list key
-                 and shown by show routing-rule.";
-            ze:help "Routing rule name (1-63 characters).";
-        }
 
-        leaf priority {
-            type uint32 {
-                range "1..32765";
+            leaf id {
+                type uint32 {
+                    range "1..252 | 256..4294967295";
+                }
+                mandatory true;
+                description
+                    "The leaf is mandatory. The range refuses 0 and 253 to 255, because
+                     253 is the kernel default table, 254 is the main table and 255 is
+                     the local table. Ze also refuses an identifier inside a range Ze
+                     reserves for its own tables (internal/core/iprule, ZeTableRanges:
+                     VRF tables, policy routing auto tables, IPsec source-guard tables),
+                     and an identifier this build cannot program through netlink without
+                     truncation.";
+                ze:help "Kernel routing table ID; not 0, 253-255, or a reserved range.";
             }
-            mandatory true;
-            description
-                "Linux ip rule evaluation priority (lower values run first). Valid values
-                 are 1 to 32765 (after kernel local table 0 and before kernel main table
-                 32766). Priority 30000 is reserved for the IPsec source-guard rule, and
-                 duplicate priorities within the same address family are refused.";
-            ze:help "Kernel rule priority (1-32765; 30000 reserved; unique per family).";
-        }
 
-        leaf family {
-            type rule-family;
-            mandatory true;
-            description
-                "IP address family (ipv4 or ipv6) of the Linux FIB rule table where this
-                 routing rule is installed. The same priority may be used once in ipv4
-                 and once in ipv6.";
-            ze:help "Address family for this routing rule (ipv4 or ipv6).";
-        }
-
-        leaf mark {
-            type fwmark-value;
-            mandatory true;
-            description
-                "32-bit packet firewall mark to match, written in hexadecimal (0x1) or
-                 decimal (1). Must be non-zero and outside the 0x50000-0x5FFFF range
-                 reserved for policy-based routing.";
-            ze:help "Packet fwmark value to match (hex 0x... or decimal; non-zero).";
-        }
-
-        leaf mark-mask {
-            type fwmark-value;
-            description
-                "Optional 32-bit bitmask applied to the packet mark before comparing with
-                 mark, written in hexadecimal (0x1) or decimal. Defaults to 0xffffffff
-                 (exact 32-bit match) when omitted; an explicit zero mask is refused.";
-            ze:help "Optional fwmark bitmask (hex 0x... or decimal; default 0xffffffff).";
-        }
-
-        leaf input-interface {
-            type string {
-                length "1..15";
+            leaf description {
+                type string { length "0..255"; }
+                description
+                    "Optional operator note describing the purpose of this routing table.
+                     It stays in configuration and is never sent to the kernel.";
+                ze:help "Operator note for this routing table.";
             }
-            description
-                "Optional Linux ingress interface name (ip rule iif) restricting this
-                 routing rule to packets arriving on that device. Maximum 15 characters
-                 (IFNAMSIZ-1), with no whitespace or slashes.";
-            ze:help "Optional ingress interface name (iif, 1-15 characters).";
         }
 
-        leaf table {
-            type string;
-            ze:reference "routing-table";
-            mandatory true;
+        list rule {
+            key "name";
             description
-                "Name of the target routing-table entry whose kernel table ID this rule
-                 looks up on match. Must reference a configured top-level routing-table
-                 entry; deleting a referenced routing-table is refused.";
-            ze:help "Target named routing-table to look up when this rule matches.";
+                "Standalone Linux kernel policy routing rule (ip rule) under
+                 routing { rule <name> { ... } } matching packets by fwmark (with
+                 optional bitmask and ingress interface) and directing lookup to a
+                 named routing table. Kernel data plane only; refused under interface
+                 backend vpp. Does not require firewall or policy route configuration.";
+            ze:help "Kernel fwmark policy routing rule targeting a named routing table.";
+
+            leaf name {
+                type string {
+                    length "1..63";
+                }
+                description
+                    "Unique operator-chosen name for this routing rule, used as the list key
+                     and shown by show routing rule.";
+                ze:help "Routing rule name (1-63 characters).";
+            }
+
+            leaf priority {
+                type uint32 {
+                    range "1..32765";
+                }
+                mandatory true;
+                description
+                    "Linux ip rule evaluation priority (lower values run first). Valid values
+                     are 1 to 32765 (after kernel local table 0 and before kernel main table
+                     32766). Priority 30000 is reserved for the IPsec source-guard rule, and
+                     duplicate priorities within the same address family are refused.";
+                ze:help "Kernel rule priority (1-32765; 30000 reserved; unique per family).";
+            }
+
+            leaf family {
+                type rule-family;
+                mandatory true;
+                description
+                    "IP address family (ipv4 or ipv6) of the Linux FIB rule table where this
+                     routing rule is installed. The same priority may be used once in ipv4
+                     and once in ipv6.";
+                ze:help "Address family for this routing rule (ipv4 or ipv6).";
+            }
+
+            leaf mark {
+                type fwmark-value;
+                mandatory true;
+                description
+                    "32-bit packet firewall mark to match, written in hexadecimal (0x1) or
+                     decimal (1). Must be non-zero and outside the 0x50000-0x5FFFF range
+                     reserved for policy-based routing.";
+                ze:help "Packet fwmark value to match (hex 0x... or decimal; non-zero).";
+            }
+
+            leaf mark-mask {
+                type fwmark-value;
+                description
+                    "Optional 32-bit bitmask applied to the packet mark before comparing with
+                     mark, written in hexadecimal (0x1) or decimal. Defaults to 0xffffffff
+                     (exact 32-bit match) when omitted; an explicit zero mask is refused.";
+                ze:help "Optional fwmark bitmask (hex 0x... or decimal; default 0xffffffff).";
+            }
+
+            leaf input-interface {
+                type string {
+                    length "1..15";
+                }
+                description
+                    "Optional Linux ingress interface name (ip rule iif) restricting this
+                     routing rule to packets arriving on that device. Maximum 15 characters
+                     (IFNAMSIZ-1), with no whitespace or slashes.";
+                ze:help "Optional ingress interface name (iif, 1-15 characters).";
+            }
+
+            leaf table {
+                type string;
+                ze:reference "routing-table";
+                mandatory true;
+                description
+                    "Name of the target routing { table <name> } entry whose kernel table ID
+                     this rule looks up on match. Must reference a configured routing table
+                     entry; deleting a referenced routing table is refused.";
+                ze:help "Target named routing table to look up when this rule matches.";
+            }
         }
     }
 }

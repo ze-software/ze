@@ -1,6 +1,6 @@
-# Test: a live edit of routing-table reaches the routing-table plugin
-# Initial config: routing-table defines red (100).
-# After SIGHUP:   routing-table defines red (100) and blue (171).
+# Test: a live edit of `routing { table ... }` reaches the routing-table plugin
+# Initial config: `routing` defines table red (100).
+# After SIGHUP:   `routing` defines table red (100) and table blue (171).
 # Expected: the plugin installs the reloaded tables at apply and logs the
 #           registry it published, with both tables counted.
 #
@@ -20,18 +20,22 @@
 option=env:var=ze.log.routing.table:value=info
 
 stdin=ze-bgp:terminator=EOF_CONF
-routing-table red {
-	id 100
+routing {
+	table red {
+		id 100
+	}
 }
 EOF_CONF
 
 # Rewritten config: table blue is added, red is unchanged.
 tmpfs=config2.conf:terminator=EOF_CONF2
-routing-table red {
-	id 100
-}
-routing-table blue {
-	id 171
+routing {
+	table red {
+		id 100
+	}
+	table blue {
+		id 171
+	}
 }
 EOF_CONF2
 

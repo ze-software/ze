@@ -35,11 +35,13 @@ bus {
 	}
 }
 
-routing-table blue {
-	id 171
-	static {
-		route 198.18.71.0/24 {
-			next { hop 192.0.2.1 { } }
+routing {
+	table blue {
+		id 171
+		static {
+			route 198.18.71.0/24 {
+				next { hop 192.0.2.1 { } }
+			}
 		}
 	}
 }

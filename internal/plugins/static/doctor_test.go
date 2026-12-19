@@ -18,8 +18,9 @@ import (
 )
 
 // treeWithInterfaceNexthop builds a config tree with one static route inside a
-// named routing-table block that forwards over an interface-only next-hop. When
-// backend != "" it also adds an `interface { backend <backend> }` stanza.
+// named `routing { table ... }` block that forwards over an interface-only
+// next-hop. When backend != "" it also adds an `interface { backend <backend> }`
+// stanza.
 func treeWithInterfaceNexthop(backend string) *config.Tree {
 	tree := config.NewTree()
 
@@ -33,7 +34,8 @@ func treeWithInterfaceNexthop(backend string) *config.Tree {
 	rtEntry.Set("id", "100")
 	nestedStatic := rtEntry.GetOrCreateContainer(pluginName)
 	nestedStatic.AddListEntry("route", "0.0.0.0/0", route)
-	tree.AddListEntry(routingtable.ConfigRoot, "lns", rtEntry)
+	routing := tree.GetOrCreateContainer(routingtable.ConfigRoot)
+	routing.AddListEntry(routingtable.TableListKey, "lns", rtEntry)
 
 	if backend != "" {
 		iface := tree.GetOrCreateContainer("interface")

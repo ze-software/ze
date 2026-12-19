@@ -149,9 +149,9 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"populating multiple source slots is refused at verify; no repository " +
 			"config writes a positional one-line policy address-group",
 	},
-	"routing-table/static/route": {
+	"routing/table/static/route": {
 		slots: "description metric distance tag blackhole last:reject -> description metric distance tag",
-		reason: "augment \"/rt:routing-table\" uses static-routes and appends case local " +
+		reason: "augment \"/rt:routing/rt:table\" uses static-routes and appends case local " +
 			"(a non-presence container) to choice action after reject. Under the old " +
 			"name-sorted rule blackhole took the fifth value, next ended the slots, " +
 			"and reject stood last; under definition order next comes fifth and ends " +
@@ -159,7 +159,7 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"without taking a scalar value. Refused: an old line's fifth value or " +
 			"bracketed last value now lands on next or local, neither of which holds " +
 			"a scalar value; a line of four values or fewer reads the same, and no " +
-			"repository config writes a positional one-line routing-table static route",
+			"repository config writes a positional one-line routing table static route",
 	},
 	"static/table/route": {
 		slots: "description metric distance tag blackhole last:reject -> description metric distance tag last:reject",

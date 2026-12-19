@@ -112,7 +112,7 @@ var validatedSections = []string{
 	sectionInterface, "sysctl", "fib", sectionBus, sectionWeb, "ssh", "dns",
 	sectionTelemetry, sectionLookingGlass, "mcp", "managed", "vpp",
 	"vpn", "pki", "l2tp", "isis", "ospf", "service", "system", "rib",
-	"rsvp-te", "routing-table",
+	"rsvp-te", "routing",
 }
 
 // SectionValidationError is one failure the walk found, paired with the

@@ -433,7 +433,7 @@ Several plugins read a root another plugin owns, either through the SDK
 `Registration.WantsConfig` or through the registry's `ConfigReads`, and each
 such read makes them a participant in every transaction that changes that root
 (section 7). Examples: `interface` reads `class-of-service` to resolve unit QoS
-profiles against the candidate; `static` reads `routing-table`, `bfd` and
+profiles against the candidate; `static` reads `routing`, `bfd` and
 `interface`; `bgp` and `ospf` read `bfd`; `bgp-rpki` reads `pki`; `bgp-bmp`
 reads `environment`, `system` and `policy`; `imageserver` reads `policy`. To list them, grep `ConfigReads:` and
 `WantsConfig:` in the non-test Go files.

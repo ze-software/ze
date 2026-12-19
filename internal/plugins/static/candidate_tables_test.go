@@ -17,15 +17,15 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-const routingTableLNSWithRoute = `{"routing-table":{"lns":{"id":"100","static":{"route":{"0.0.0.0/0":{"next":{"hop":{"10.0.0.1":{}}}}}}}}}` //nolint:lll // JSON test fixture
+const routingTableLNSWithRoute = `{"routing":{"table":{"lns":{"id":"100","static":{"route":{"0.0.0.0/0":{"next":{"hop":{"10.0.0.1":{}}}}}}}}}}` //nolint:lll // JSON test fixture
 
 // TestStaticVerifyResolvesCandidateTable proves R-9: a route inside a
-// `routing-table <name> { static { ... } }` entry the same commit defines is
-// accepted and carries that table's ID (even when no top-level `static {}`
+// `routing { table <name> { static { ... } } }` entry the same commit defines
+// is accepted and carries that table's ID (even when no top-level `static {}`
 // section is delivered), while the installed registry, which knows no table, is
 // ignored.
-// VALIDATES: spec-plugin-reload-applies-or-refuses R-9 and top-level
-// routing-table nested static parsing.
+// VALIDATES: spec-plugin-reload-applies-or-refuses R-9 and `routing { table }`
+// nested static parsing.
 // PREVENTS: a commit adding a table and a route inside it being refused or
 // ignored because static read the installed registry or skipped deliveries
 // without a top-level `static` section.
@@ -56,7 +56,7 @@ func TestStaticVerifyResolvesCandidateTable(t *testing.T) {
 
 // TestStaticVerifyRefusesNamedTableUnderTopLevelStatic proves that a named
 // table placed under top-level `static { table <name> }` is refused with a
-// clear operator error pointing to `routing-table <name> { static { ... } }`,
+// clear operator error pointing to `routing { table <name> { static { ... } } }`,
 // even when the installed registry defines that table.
 // VALIDATES: retiring `static { table <name> }` for non-default tables.
 // PREVENTS: the retired top-level named-table syntax being silently accepted.
@@ -65,7 +65,7 @@ func TestStaticVerifyRefusesNamedTableUnderTopLevelStatic(t *testing.T) {
 	t.Cleanup(func() { routingtable.SetRegistry(nil) })
 	sections := []sdk.ConfigSection{
 		{Root: pluginName, Data: `{"static":{"table":{"lns":{"route":{"0.0.0.0/0":{"next":{"hop":{"10.0.0.1":{}}}}}}}}}`},
-		{Root: routingtable.ConfigRoot, Data: `{"routing-table":{"lns":{"id":"100"}}}`},
+		{Root: routingtable.ConfigRoot, Data: `{"routing":{"table":{"lns":{"id":"100"}}}}`},
 	}
 	_, _, err := verifyCandidateStatic(sections)
 	if err == nil {
@@ -74,7 +74,7 @@ func TestStaticVerifyRefusesNamedTableUnderTopLevelStatic(t *testing.T) {
 	if _, ok := errors.AsType[*opererr.Error](err); !ok {
 		t.Fatalf("error type = %T, want *opererr.Error", err)
 	}
-	for _, want := range []string{`static table "lns" is not allowed`, `routing-table lns { static {`} {
+	for _, want := range []string{`static table "lns" is not allowed`, `routing { table lns { static {`} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("verify error %q does not carry %q", err, want)
 		}

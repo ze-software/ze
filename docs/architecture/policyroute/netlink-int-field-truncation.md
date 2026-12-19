@@ -63,7 +63,7 @@ bounds is a stdlib constant, not duplicated knowledge.
   build no config value reaches it. `test/parse/netlink-int-field-range.ci` pins
   the opposite invariant, that the full uint32 range stays accepted, so the bound
   cannot be quietly narrowed to a 32-bit constant.
-<!-- source: test/parse/netlink-int-field-range.ci -- full uint32 range acceptance for routing-table, policy route, and static metric -->
+<!-- source: test/parse/netlink-int-field-range.ci -- full uint32 range acceptance for routing table, policy route, and static metric -->
 
 ## Traps
 

@@ -1,4 +1,4 @@
-// Design: docs/architecture/policyroute/policy-routing.md -- standalone routing-rule validation, data-plane predicate, reconciler, and show command
+// Design: docs/architecture/policyroute/policy-routing.md -- standalone routing rule validation, data-plane predicate, reconciler, and show command
 
 package routingtable
 
@@ -13,58 +13,65 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/opererr"
+	rt "github.com/ze-software/ze/internal/core/routingtable"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func tableAndRuleSections(tableJSON, ruleJSON string) []sdk.ConfigSection {
-	var sections []sdk.ConfigSection
+	body := make(map[string]json.RawMessage, 2)
 	if tableJSON != "" {
-		sections = append(sections, sdk.ConfigSection{Root: pluginName, Data: tableJSON})
+		body[rt.TableListKey] = json.RawMessage(tableJSON)
 	}
 	if ruleJSON != "" {
-		sections = append(sections, sdk.ConfigSection{Root: routingRuleRoot, Data: ruleJSON})
+		body[rt.RuleListKey] = json.RawMessage(ruleJSON)
 	}
-	return sections
+	payload, err := json.Marshal(map[string]any{rt.ConfigRoot: body})
+	if err != nil {
+		panic("BUG: marshal test routing section: " + err.Error())
+	}
+	return []sdk.ConfigSection{{Root: rt.ConfigRoot, Data: string(payload)}}
 }
 
 // VALIDATES: AC-4, AC-5, and AC-6 of spec-tproxy-intercept-2 -- valid IPv4 and
-// IPv6 routing-rule entries (including shared priority across distinct families,
-// optional mark-mask defaulting to 0xffffffff, optional input-interface),
-// refusals for reserved priority 30000, out-of-range priorities 0 and 32766,
-// duplicate (family, priority), unknown or deleted target routing-table, zero
-// mark, zero mark-mask, policyroute reserved mark overlap 0x50000..0x5FFFF,
-// invalid family, and invalid input-interface; plus DataPlaneFeature predicate
-// isolation on VPP and `show routing-rule` kebab-case JSON shape and `| limit`
-// filtering.
+// IPv6 `routing { rule ... }` entries (including shared priority across
+// distinct families, optional mark-mask defaulting to 0xffffffff, optional
+// input-interface), refusals for reserved priority 30000, out-of-range
+// priorities 0 and 32766, duplicate (family, priority), unknown or deleted
+// target routing table, zero mark, zero mark-mask, policyroute reserved mark
+// overlap 0x50000..0x5FFFF, invalid family, and invalid input-interface; plus
+// DataPlaneFeature predicate isolation on VPP and `show routing rule`
+// kebab-case JSON shape and `| limit` filtering.
 // PREVENTS: silent acceptance of colliding kernel priorities or policyroute
 // fwmarks, orphaned rules surviving table deletion, VPP refusing
-// routing-table-only configs, or non-kebab-case / null JSON answers.
+// table-only configs, or non-kebab-case / null JSON answers.
 func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 	t.Run("valid IPv4 and IPv6 rules with shared priority across families", func(t *testing.T) {
 		tables := map[string]uint32{"tproxy": 100}
 		ruleJSON := `{
-			"routing-rule": {
-				"tproxy-v6": {
-					"priority": "100",
-					"family": "ipv6",
-					"mark": "0x1",
-					"table": "tproxy"
-				},
-				"tproxy-v4": {
-					"priority": "100",
-					"family": "ipv4",
-					"mark": "0x1",
-					"mark-mask": "0x1",
-					"input-interface": "eth0",
-					"table": "tproxy"
-				},
-				"decimal-rule": {
-					"priority": "200",
-					"family": "ipv4",
-					"mark": "42",
-					"table": "tproxy"
+			"routing": {
+				"rule": {
+					"tproxy-v6": {
+						"priority": "100",
+						"family": "ipv6",
+						"mark": "0x1",
+						"table": "tproxy"
+					},
+					"tproxy-v4": {
+						"priority": "100",
+						"family": "ipv4",
+						"mark": "0x1",
+						"mark-mask": "0x1",
+						"input-interface": "eth0",
+						"table": "tproxy"
+					},
+					"decimal-rule": {
+						"priority": "200",
+						"family": "ipv4",
+						"mark": "42",
+						"table": "tproxy"
+					}
 				}
 			}
 		}`
@@ -99,85 +106,85 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		}{
 			{
 				name:        "reserved IPsec priority 30000",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"30000","family":"ipv4","mark":"0x1","table":"tproxy"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"30000","family":"ipv4","mark":"0x1","table":"tproxy"}}}}`,
 				wantContain: "30000",
 			},
 			{
 				name:        "priority 0 below minimum",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"0","family":"ipv4","mark":"0x1","table":"tproxy"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"0","family":"ipv4","mark":"0x1","table":"tproxy"}}}}`,
 				wantContain: "below minimum",
 			},
 			{
 				name:        "priority 32766 above maximum",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"32766","family":"ipv4","mark":"0x1","table":"tproxy"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"32766","family":"ipv4","mark":"0x1","table":"tproxy"}}}}`,
 				wantContain: "32765",
 			},
 			{
 				name: "duplicate priority in same family",
-				ruleJSON: `{"routing-rule":{
+				ruleJSON: `{"routing":{"rule":{
 					"a":{"priority":"100","family":"ipv4","mark":"0x1","table":"tproxy"},
 					"b":{"priority":"100","family":"ipv4","mark":"0x2","table":"tproxy"}
-				}}`,
+				}}}`,
 				wantContain: "duplicate priority 100",
 			},
 			{
 				name:        "unknown target table",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","table":"missing"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","table":"missing"}}}}`,
 				wantContain: `"missing"`,
 			},
 			{
 				name:        "built-in default table refused",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","table":"default"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","table":"default"}}}}`,
 				wantContain: "default",
 			},
 			{
 				name:        "mark zero refused",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x0","table":"tproxy"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x0","table":"tproxy"}}}}`,
 				wantContain: "non-zero",
 			},
 			{
 				name:        "explicit mark-mask zero refused",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","mark-mask":"0","table":"tproxy"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","mark-mask":"0","table":"tproxy"}}}}`,
 				wantContain: "mark-mask must be non-zero",
 			},
 			{
 				name:        "disjoint mark and mark-mask refused",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","mark-mask":"0x2","table":"tproxy"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","mark-mask":"0x2","table":"tproxy"}}}}`,
 				wantContain: "no overlapping bits",
 			},
 			{
 				name:        "policyroute reserved mark lower bound 0x50000",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x50000","table":"tproxy"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x50000","table":"tproxy"}}}}`,
 				wantContain: "0x50000-0x5ffff",
 			},
 			{
 				name:        "policyroute reserved mark interior 0x50001",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x50001","table":"tproxy"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x50001","table":"tproxy"}}}}`,
 				wantContain: "0x50000-0x5ffff",
 			},
 			{
 				name:        "policyroute reserved mark upper bound 0x5FFFF",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x5ffff","table":"tproxy"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x5ffff","table":"tproxy"}}}}`,
 				wantContain: "0x50000-0x5ffff",
 			},
 			{
 				name:        "invalid family",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"100","family":"inet","mark":"0x1","table":"tproxy"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"inet","mark":"0x1","table":"tproxy"}}}}`,
 				wantContain: "invalid family",
 			},
 			{
 				name:        "input-interface exceeds 15 chars",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","input-interface":"sixteencharacter","table":"tproxy"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","input-interface":"sixteencharacter","table":"tproxy"}}}}`,
 				wantContain: "15 characters",
 			},
 			{
 				name:        "input-interface contains slash",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","input-interface":"eth0/1","table":"tproxy"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","input-interface":"eth0/1","table":"tproxy"}}}}`,
 				wantContain: "invalid input-interface",
 			},
 			{
 				name:        "input-interface contains whitespace",
-				ruleJSON:    `{"routing-rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","input-interface":"eth 0","table":"tproxy"}}}`,
+				ruleJSON:    `{"routing":{"rule":{"bad":{"priority":"100","family":"ipv4","mark":"0x1","input-interface":"eth 0","table":"tproxy"}}}}`,
 				wantContain: "invalid input-interface",
 			},
 		}
@@ -198,19 +205,19 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		}
 	})
 
-	t.Run("deleting routing-table referenced by routing-rule is refused", func(t *testing.T) {
+	t.Run("deleting routing table referenced by routing rule is refused", func(t *testing.T) {
 		t.Cleanup(func() { SetRegistry(nil) })
 
-		// 1. Both sections delivered together with table missing.
+		// 1. Candidate routing section with table missing while rule references it.
 		sections := tableAndRuleSections(
-			`{"routing-table":{}}`,
-			`{"routing-rule":{"tproxy-v4":{"priority":"100","family":"ipv4","mark":"0x1","table":"tproxy"}}}`,
+			`{}`,
+			`{"tproxy-v4":{"priority":"100","family":"ipv4","mark":"0x1","table":"tproxy"}}`,
 		)
 		if err := verifyRoutingTableConfig(sections); err == nil {
 			t.Fatal("verifyRoutingTableConfig accepted rule referencing deleted table")
 		}
 
-		// 2. Live single-root reload deleting only routing-table while routing-rule stays active.
+		// 2. Live reload through ConfigTx with single routing section.
 		rec := &routingRuleReconciler{
 			addRule:    func(iprule.Mark) error { return nil },
 			removeRule: func(iprule.Mark) error { return nil },
@@ -218,36 +225,40 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		state := newRoutingTableState(rec)
 		tx := newRoutingTableConfigTxWithState(state)
 		boot := tableAndRuleSections(
-			`{"routing-table":{"tproxy":{"id":"100"}}}`,
-			`{"routing-rule":{"tproxy-v4":{"priority":"100","family":"ipv4","mark":"0x1","table":"tproxy"}}}`,
+			`{"tproxy":{"id":"100"}}`,
+			`{"tproxy-v4":{"priority":"100","family":"ipv4","mark":"0x1","table":"tproxy"}}`,
 		)
 		if err := tx.Configure(boot); err != nil {
 			t.Fatalf("Configure() error = %v", err)
 		}
 
-		// Reload delivers only the changed routing-table section (deleted).
-		if err := tx.Verify(tableAndRuleSections(`{"routing-table":{}}`, "")); err == nil {
-			t.Fatal("live reload Verify accepted deleting routing-table referenced by active routing-rule")
+		// Reload deleting table while rule stays present is refused.
+		if err := tx.Verify(tableAndRuleSections("", `{"tproxy-v4":{"priority":"100","family":"ipv4","mark":"0x1","table":"tproxy"}}`)); err == nil {
+			t.Fatal("live reload Verify accepted deleting routing table referenced by routing rule")
 		}
 
-		// Reload editing only routing-rule sees the unchanged running routing-table.
-		onlyRuleEdit := tableAndRuleSections(
-			"",
-			`{"routing-rule":{"tproxy-v4":{"priority":"110","family":"ipv4","mark":"0x2","table":"tproxy"}}}`,
+		// Reload editing rule while keeping table updates active rule.
+		ruleEdit := tableAndRuleSections(
+			`{"tproxy":{"id":"100"}}`,
+			`{"tproxy-v4":{"priority":"110","family":"ipv4","mark":"0x2","table":"tproxy"}}`,
 		)
-		if err := tx.Verify(onlyRuleEdit); err != nil {
-			t.Fatalf("live reload editing only routing-rule failed: %v", err)
+		if err := tx.Verify(ruleEdit); err != nil {
+			t.Fatalf("live reload editing routing rule failed: %v", err)
 		}
 		if err := tx.Apply(); err != nil {
 			t.Fatalf("live reload Apply failed: %v", err)
 		}
 		active := rec.activeRules()
 		if len(active) != 1 || active[0].Priority != 110 || active[0].Mark != 0x2 || active[0].TableID != 100 {
-			t.Fatalf("active rules after rule-only reload = %+v", active)
+			t.Fatalf("active rules after rule reload = %+v", active)
 		}
 
-		// Reload changing routing-table id updates active rule's TableID automatically.
-		if err := tx.Verify(tableAndRuleSections(`{"routing-table":{"tproxy":{"id":"200"}}}`, "")); err != nil {
+		// Reload changing table id updates active rule's TableID automatically.
+		tableIDEdit := tableAndRuleSections(
+			`{"tproxy":{"id":"200"}}`,
+			`{"tproxy-v4":{"priority":"110","family":"ipv4","mark":"0x2","table":"tproxy"}}`,
+		)
+		if err := tx.Verify(tableIDEdit); err != nil {
 			t.Fatalf("live reload changing table id Verify failed: %v", err)
 		}
 		if err := tx.Apply(); err != nil {
@@ -259,20 +270,20 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		}
 	})
 
-	t.Run("DataPlaneFeature predicate allows routing-table-only on VPP and refuses routing-rule", func(t *testing.T) {
+	t.Run("DataPlaneFeature predicate allows table-only on VPP and refuses routing rule", func(t *testing.T) {
 		reg := registry.Lookup(pluginName)
 		if reg == nil {
 			t.Fatal("routing-table plugin not registered")
 		}
-		if !slices.Equal(reg.ConfigRoots, []string{pluginName, routingRuleRoot}) {
-			t.Fatalf("ConfigRoots = %v, want [%s %s]", reg.ConfigRoots, pluginName, routingRuleRoot)
+		if !slices.Equal(reg.ConfigRoots, []string{rt.ConfigRoot}) {
+			t.Fatalf("ConfigRoots = %v, want [%s]", reg.ConfigRoots, rt.ConfigRoot)
 		}
 		if len(reg.DataPlaneFeatures) != 1 {
 			t.Fatalf("DataPlaneFeatures len = %d, want 1", len(reg.DataPlaneFeatures))
 		}
 		feat := reg.DataPlaneFeatures[0]
-		if feat.ConfigPath != routingRuleRoot {
-			t.Errorf("ConfigPath = %q, want %q", feat.ConfigPath, routingRuleRoot)
+		if feat.ConfigPath != routingRuleConfigPath {
+			t.Errorf("ConfigPath = %q, want %q", feat.ConfigPath, routingRuleConfigPath)
 		}
 		if !slices.Equal(feat.Planes, []string{"kernel"}) {
 			t.Errorf("Planes = %v, want [kernel]", feat.Planes)
@@ -280,44 +291,50 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		if feat.InUseKind != registry.DataPlaneInUsePredicate {
 			t.Errorf("InUseKind = %v, want DataPlaneInUsePredicate", feat.InUseKind)
 		}
-		if !slices.Equal(feat.DisablePaths, []string{routingRuleRoot}) {
-			t.Errorf("DisablePaths = %v, want [%s]", feat.DisablePaths, routingRuleRoot)
+		if !slices.Equal(feat.DisablePaths, []string{rt.RuleConfigPath}) {
+			t.Errorf("DisablePaths = %v, want [%s]", feat.DisablePaths, rt.RuleConfigPath)
 		}
 		if feat.InUse == nil {
 			t.Fatal("DataPlaneFeature.InUse is nil")
 		}
 
 		rtOnly := map[string]any{
-			"routing-table": map[string]any{
-				"tproxy": map[string]any{"id": "100"},
+			"routing": map[string]any{
+				"table": map[string]any{
+					"tproxy": map[string]any{"id": "100"},
+				},
 			},
 		}
 		if use := feat.InUse(rtOnly); use.InUse {
-			t.Errorf("InUse(routing-table-only) = true, want false")
+			t.Errorf("InUse(table-only) = true, want false")
 		}
 
 		emptyRuleMap := map[string]any{
-			"routing-rule": map[string]any{},
+			"routing": map[string]any{
+				"rule": map[string]any{},
+			},
 		}
 		if use := feat.InUse(emptyRuleMap); use.InUse {
-			t.Errorf("InUse(empty routing-rule) = true, want false")
+			t.Errorf("InUse(empty routing rule) = true, want false")
 		}
 
 		withRule := map[string]any{
-			"routing-table": map[string]any{
-				"tproxy": map[string]any{"id": "100"},
-			},
-			"routing-rule": map[string]any{
-				"tproxy-v4": map[string]any{
-					"priority": "100",
-					"family":   "ipv4",
-					"mark":     "0x1",
-					"table":    "tproxy",
+			"routing": map[string]any{
+				"table": map[string]any{
+					"tproxy": map[string]any{"id": "100"},
+				},
+				"rule": map[string]any{
+					"tproxy-v4": map[string]any{
+						"priority": "100",
+						"family":   "ipv4",
+						"mark":     "0x1",
+						"table":    "tproxy",
+					},
 				},
 			},
 		}
 		if use := feat.InUse(withRule); !use.InUse {
-			t.Errorf("InUse(with routing-rule) = false, want true")
+			t.Errorf("InUse(with routing rule) = false, want true")
 		}
 	})
 
@@ -467,7 +484,7 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		}
 	})
 
-	t.Run("show routing-rule returns kebab-case rows, hex marks, empty array, and honors limit filters", func(t *testing.T) {
+	t.Run("show routing rule returns kebab-case rows, hex marks, empty array, and honors limit filters", func(t *testing.T) {
 		rec := &routingRuleReconciler{
 			addRule:    func(iprule.Mark) error { return nil },
 			removeRule: func(iprule.Mark) error { return nil },
@@ -483,7 +500,7 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 			t.Fatalf("marshal empty: %v", err)
 		}
 		if string(rawEmpty) != "[]" {
-			t.Fatalf("empty show routing-rule JSON = %s, want []", rawEmpty)
+			t.Fatalf("empty show routing rule JSON = %s, want []", rawEmpty)
 		}
 
 		rules := []routingRule{
@@ -569,7 +586,7 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 	})
 }
 
-// showRuleState is the state `show routing-rule` reads: two IPv4 rules that
+// showRuleState is the state `show routing rule` reads: two IPv4 rules that
 // select table tproxy, and a configured table spare that no rule selects.
 func showRuleState(t *testing.T) *routingTableState {
 	t.Helper()
@@ -596,7 +613,7 @@ func limitOps(pairs ...[2]string) []sdk.PipeOperation {
 	return ops
 }
 
-// VALIDATES: the owner rule of the name kind: `show routing-rule | limit name`
+// VALIDATES: the owner rule of the name kind: `show routing rule | limit name`
 // and `| limit table` refuse a name the plugin does not hold, with the name
 // typed, the names held, and the command that lists them.
 // PREVENTS: a mistyped rule or table answered with an empty list.
@@ -610,32 +627,32 @@ func TestShowRoutingRuleRefusesUnknownName(t *testing.T) {
 	}{
 		{
 			name: "unknown rule", state: showRuleState(t), pipe: limitOps([2]string{limitKeyName, "wbe"}),
-			problem: `show routing-rule: no routing rule is named "wbe"`,
+			problem: `show routing rule: no routing rule is named "wbe"`,
 			why:     "the active routing rules are dns, web",
-			fix:     "show routing-rule",
+			fix:     "show routing rule",
 		},
 		{
 			name: "unknown table", state: showRuleState(t), pipe: limitOps([2]string{limitKeyTable, "tporxy"}),
-			problem: `show routing-rule: no routing table is named "tporxy"`,
+			problem: `show routing rule: no routing table is named "tporxy"`,
 			why:     "the configured routing tables are spare, tproxy",
-			fix:     "show config running | get routing-table",
+			fix:     "show config running | get routing",
 		},
 		{
 			name: "held rule and unknown table", state: showRuleState(t),
 			pipe:    limitOps([2]string{limitKeyName, "web"}, [2]string{limitKeyTable, "tporxy"}),
-			problem: `show routing-rule: no routing table is named "tporxy"`,
+			problem: `show routing rule: no routing table is named "tporxy"`,
 			why:     "the configured routing tables are spare, tproxy",
-			fix:     "show config running | get routing-table",
+			fix:     "show config running | get routing",
 		},
 		{
 			name: "no rule active", state: empty, pipe: limitOps([2]string{limitKeyName, "web"}),
-			problem: `show routing-rule: no routing rule is named "web"`,
+			problem: `show routing rule: no routing rule is named "web"`,
 			why:     "no routing rule is active",
-			fix:     "show routing-rule",
+			fix:     "show routing rule",
 		},
 		{
 			name: "no table configured", state: empty, pipe: limitOps([2]string{limitKeyTable, "tproxy"}),
-			problem: `show routing-rule: no routing table is named "tproxy"`,
+			problem: `show routing rule: no routing table is named "tproxy"`,
 			why:     "no routing table is configured",
 			fix:     "show config running",
 		},

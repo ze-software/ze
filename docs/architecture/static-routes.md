@@ -200,10 +200,10 @@ partition is now true by construction rather than by convention.
 
 Main-table routes live under `static { table default { route ... } }` (table 0),
 while named-table static routes live inside top-level
-`routing-table <name> { id <n>; static { route ... } }` (augmented onto
+`routing { table <name> { id <n>; static { route ... } } }` (augmented onto
 `ze-routing-table-conf` by `ze-static-conf.yang`). Any non-`default` table name
 placed under top-level `static { table <name> }` is refused with an operator
-error pointing to `routing-table <name> { static { ... } }`. The table name to
+error pointing to `routing { table <name> { static { ... } } }`. The table name to
 table ID mapping lives in the `routingtable` plugin, not inside static, because
 policy routing, routing rules, and a later VRF feature share the same registry.
 
@@ -222,7 +222,7 @@ policy routing, routing rules, and a later VRF feature share the same registry.
 <!-- source: test/reload/static-route-in-new-table-reload.ci -- single-commit table and nested static reload -->
 <!-- source: test/reload/routing-table-reload.ci -- live routing-table reload -->
 <!-- source: test/plugin/show-rib-static-connected.ci -- show rib static across default and named tables -->
-<!-- source: test/static/routing-table-local-and-rule.ci -- nested local routes, auto-load, live reload, and show routing-rule -->
+<!-- source: test/static/routing-table-local-and-rule.ci -- nested local routes, auto-load, live reload, and show routing rule -->
 
 The registry is a package-level `atomic.Pointer[Registry]`. A plugin registers
 itself in `init()`, which rules out constructor injection, and `bfdapi.GetService()`
@@ -231,8 +231,8 @@ again at the apply of each reload that changes the tables, and a rollback
 publishes back the tables the apply replaced.
 
 Static does not resolve a route's table against that registry. It reads the
-`routing-table` root (`ConfigReads`), so every commit that reaches static
-delivers the candidate routing-table section beside the static one, and static
+`routing` root (`ConfigReads`), so every commit that reaches static
+delivers the candidate `routing` section beside the static one, and static
 resolves against that section (`candidateTables`). Every participant verifies
 before any applies, so a table added in the same commit as a route in it is not
 in the registry yet when static verifies the route; resolving against the
@@ -252,7 +252,7 @@ installed, so a named table is out of both the Loc-RIB and the redistribute bus.
 
 Named routing tables also admit the `local { interface <name>; }` route action
 (`actionLocal`), grafted onto `choice action` solely inside
-`augment "/rt:routing-table"` in `ze-static-conf.yang` (so YANG rejects `local`
+`augment "/rt:routing/rt:table"` in `ze-static-conf.yang` (so YANG rejects `local`
 under top-level `static { table default }`, and `parseRoute` plus `staticPath`
 refuse it in table 0 as defense in depth). On Linux, `buildRoute` installs a
 `local` route as `RTN_LOCAL` with `Protocol: rtproto.Static` (251), `LinkIndex`
@@ -264,7 +264,7 @@ The `local` container carries `ze:backend "kernel"`, so VPP refuses it through
 the unified data-plane verdict and `toVPPRoute` returns an explicit error rather
 than panicking. `routesEqual` compares `LocalInterface` so changing the target
 interface reconciles the route on reload.
-<!-- source: internal/plugins/static/yang/ze-static-conf.yang -- augment /rt:routing-table, case local -->
+<!-- source: internal/plugins/static/yang/ze-static-conf.yang -- augment /rt:routing/rt:table, case local -->
 <!-- source: internal/plugins/static/model.go -- actionLocal, staticRoute.LocalInterface -->
 <!-- source: internal/plugins/static/config.go -- parseRoute, localInMainTableError -->
 <!-- source: internal/plugins/static/diff.go -- routesEqual -->
@@ -454,17 +454,17 @@ is reached through the dispatcher's provider forwarding alone.
 ## Startup ordering and emit rules
 
 The plugin loads when the config carries a top-level `static { }` root, OR
-automatically when any `routing-table <name> { static { ... } }` block is
+automatically when any `routing { table <name> { static { ... } } }` block is
 present without a top-level `static { }` root. That auto-load is declared on
 `routing-table`'s own `Registration` via `OptionalDependencies: ["static"]` and
-`ConfigNeeds` targeting `["routing-table", "*", "static"]` (`registry.AnyEntry`,
+`ConfigNeeds` targeting `["routing", "table", "*", "static"]` (`registry.AnyEntry`,
 `registry.AnyValue`), which also surfaces `static` in `show config running | implied`.
 `static` does NOT list `"routing-table"` in `Dependencies` (keeping the edge
-cycle-free); it reads the candidate `routing-table` section through
-`ConfigReads: ["routing-table"]` and parses both `static` and `routing-table`
+cycle-free); it reads the candidate `routing` section through
+`ConfigReads: ["routing"]` and parses both `static` and `routing`
 sections in `verifyStaticSections`. `static` declares `HoldsBoot: true` and
-`BootHoldRoots: ["routing-table"]` so a data-plane mismatch under either
-`static` or `routing-table <name> { static { ... } }` (such as a kernel-only
+`BootHoldRoots: ["routing"]` so a data-plane mismatch under either
+`static` or `routing { table <name> { static { ... } } }` (such as a kernel-only
 `local` route on VPP) refuses boot cleanly rather than pruning a mandatory
 action. It also declares `OptionalDependencies: ["interface"]`, so static is
 ordered into a later startup tier than the iface component and its next hops
@@ -475,7 +475,7 @@ plugin still runs static.
 <!-- source: internal/plugins/routingtable/register.go -- init, OptionalDependencies, ConfigNeeds -->
 <!-- source: internal/plugins/static/register.go -- init, HoldsBoot, BootHoldRoots, ConfigReads, verifyStaticSections -->
 <!-- test: internal/plugins/static/config_table_test.go TestStaticNestedTableAutoLoadAndLocal -->
-<!-- source: test/static/routing-table-local-and-rule.ci -- auto-loading static from routing-table nested static without a top-level static block -->
+<!-- source: test/static/routing-table-local-and-rule.ci -- auto-loading static from routing table nested static without a top-level static block -->
 
 Startup configuration validates and retains the initial route set without
 installing it. `OnStarted` binds the available BFD service; `OnAllPluginsReady`

@@ -8,18 +8,23 @@ import (
 	"testing"
 )
 
-// VALIDATES: routingTableReference returns sorted configured top-level
-// routing-table entry names, omits the built-in "default" name and empty keys,
-// and answers empty when no routing-table entries are configured.
-// PREVENTS: ze:reference "routing-table" offering stale nested "table" keys or
-// accepting the built-in "default" table as a named routing-table entry.
+// VALIDATES: routingTableReference returns sorted configured `routing { table }`
+// entry names, omits the built-in "default" name and empty keys, and answers
+// empty when no routing table entries are configured.
+// PREVENTS: ze:reference "routing-table" reading a stale root path or
+// accepting the built-in "default" table as a named routing table entry.
 func TestRoutingTableReferenceSource(t *testing.T) {
 	root := map[string]any{
-		"routing-table": map[string]any{
-			"tproxy":  map[string]any{"id": "100", "static": map[string]any{}},
-			"blue":    map[string]any{"id": "171"},
-			"default": map[string]any{"id": "1"},
-			"":        map[string]any{"id": "2"},
+		"routing": map[string]any{
+			"table": map[string]any{
+				"tproxy":  map[string]any{"id": "100", "static": map[string]any{}},
+				"blue":    map[string]any{"id": "171"},
+				"default": map[string]any{"id": "1"},
+				"":        map[string]any{"id": "2"},
+			},
+			"rule": map[string]any{
+				"tproxy-v4": map[string]any{"priority": "100"},
+			},
 		},
 	}
 	answer := routingTableReference(root, nil)

@@ -1,9 +1,9 @@
 # Test: `ze config validate` checks the routes of a named routing table against
 # the ze:validate rules of the static module.
 #
-# QUESTION: does the section walk reach a top-level list? `routing-table` is a
-# list, not a container, so a walk that looks the section up as a container
-# checks nothing under it.
+# QUESTION: does the section walk reach entries under `routing { table ... }`?
+# `table` is a list inside the top-level `routing` container, so a walk that
+# misses `routing` checks nothing under it.
 # WHY NOT A UNIT TEST: TestRoutingTableEntriesAreWalked
 # (internal/component/config/infra) proves the walk itself. Only the command
 # shows that an operator reads its verdict and the place of the bad value.
@@ -13,44 +13,50 @@
 #            fits either address family and a fix, and the corrected block is
 #            accepted.
 # PREVENTS:  an IPv4 typo called a bad IPv6 value, and a ze:validate rule under
-#            `routing-table` that never runs. The static plugin's verifier
+#            `routing` that never runs. The static plugin's verifier
 #            refuses both values as well, with no path, so the paths asserted
 #            below come from the walk alone.
 #
-# DISCRIMINATOR: drop "routing-table" from validatedSections
+# DISCRIMINATOR: drop "routing" from validatedSections
 # (internal/component/config/validate_sections.go) and seq 1 and 2 lose the path.
 
 stdin=bad-prefix:refused=config-yang-type:terminator=EOF_PREFIX
-routing-table lns {
-	id 100;
-	static {
-		route 10.0.0.999/8 {
-			next { hop 192.0.2.1 { } }
+routing {
+	table lns {
+		id 100;
+		static {
+			route 10.0.0.999/8 {
+				next { hop 192.0.2.1 { } }
+			}
 		}
 	}
 }
 EOF_PREFIX
 
 stdin=bad-hop:refused=config-yang-type:terminator=EOF_HOP
-routing-table lns {
-	id 100;
-	static {
-		route 10.0.0.0/8 {
-			next { hop 192.0.2.999 { } }
+routing {
+	table lns {
+		id 100;
+		static {
+			route 10.0.0.0/8 {
+				next { hop 192.0.2.999 { } }
+			}
 		}
 	}
 }
 EOF_HOP
 
 stdin=good:terminator=EOF_GOOD
-routing-table lns {
-	id 100;
-	static {
-		route 10.0.0.0/8 {
-			next { hop 192.0.2.1 { } }
-		}
-		route 2001:db8::/32 {
-			next { hop 2001:db8:ffff::1 { } }
+routing {
+	table lns {
+		id 100;
+		static {
+			route 10.0.0.0/8 {
+				next { hop 192.0.2.1 { } }
+			}
+			route 2001:db8::/32 {
+				next { hop 2001:db8:ffff::1 { } }
+			}
 		}
 	}
 }
@@ -58,13 +64,13 @@ EOF_GOOD
 
 cmd=foreground:seq=1:exec=ze config validate -:stdin=bad-prefix
 expect=exit:code=1
-expect=stdout:contains=routing-table[lns]/static/route[10.0.0.999/8]: "10.0.0.999/8" is not an IPv4 or IPv6 prefix
+expect=stdout:contains=routing: routing/table[lns]/static/route[10.0.0.999/8]: "10.0.0.999/8" is not an IPv4 or IPv6 prefix
 expect=stdout:contains=fix: write it as <address>/<length>, such as 10.0.0.0/8 or 2001:db8::/32
 reject=stdout:contains=valid IPv6 prefix
 
 cmd=foreground:seq=2:exec=ze config validate -:stdin=bad-hop
 expect=exit:code=1
-expect=stdout:contains=routing-table[lns]/static/route[10.0.0.0/8]/next/hop[192.0.2.999]: "192.0.2.999" is not an IPv4 or IPv6 address
+expect=stdout:contains=routing: routing/table[lns]/static/route[10.0.0.0/8]/next/hop[192.0.2.999]: "192.0.2.999" is not an IPv4 or IPv6 address
 expect=stdout:contains=fix: write one address, such as 192.0.2.1 or 2001:db8::1
 reject=stdout:contains=valid IPv6 address
 
