@@ -152,7 +152,15 @@ func buildPeerPopulationsCollected(tree *config.Tree, collector *pendingExternal
 		dynByGroup[dg.GroupName] = dg.Settings
 	}
 
+	bgpContainer := tree.GetContainer("bgp")
+	if bgpContainer == nil {
+		return peers, groups, bgpTree, nil
+	}
+
 	if len(settings) == 0 {
+		if err := validateUnattachedRoutes(bgpContainer); err != nil {
+			return nil, nil, nil, err
+		}
 		return peers, groups, bgpTree, nil
 	}
 
@@ -160,10 +168,6 @@ func buildPeerPopulationsCollected(tree *config.Tree, collector *pendingExternal
 	// Routes accumulate from 2 layers:
 	//   Layer 1: Group-level routes (shared by all peers in the group)
 	//   Layer 2: Peer's own routes
-	bgpContainer := tree.GetContainer("bgp")
-	if bgpContainer == nil {
-		return peers, groups, bgpTree, nil
-	}
 
 	// Build name -> PeerSettings index for matching.
 	// The peer list key is now the peer name (not the IP address).
@@ -196,10 +200,12 @@ func buildPeerPopulationsCollected(tree *config.Tree, collector *pendingExternal
 			groupBus = parsed
 		}
 
+		validatedGroupRoutes := false
 		if ds, ok := dynByGroup[groupEntry.Key]; ok {
 			if err := patchRoutes(ds, groupEntry.Key, groupTree); err != nil {
 				return nil, nil, nil, err
 			}
+			validatedGroupRoutes = true
 			if !groupBus.IsEmpty() {
 				ds.GroupBus = groupBus.Clone()
 				ds.GroupBusSource = groupBusSource
@@ -242,10 +248,16 @@ func buildPeerPopulationsCollected(tree *config.Tree, collector *pendingExternal
 			if err := patchRoutes(ps, addr, groupTree); err != nil {
 				return nil, nil, nil, err
 			}
+			validatedGroupRoutes = true
 
 			// Layer 2: Routes from peer's own tree.
 			if err := patchRoutes(ps, addr, peerTree); err != nil {
 				return nil, nil, nil, err
+			}
+		}
+		if !validatedGroupRoutes {
+			if _, err := extractRoutesFromTree(groupTree); err != nil {
+				return nil, nil, nil, fmt.Errorf("bgp group %s routes: %w", groupEntry.Key, err)
 			}
 		}
 	}
@@ -766,6 +778,20 @@ func applyPeerSchemaDefaults(bgpTree map[string]any) {
 			config.ApplyDefaults(tmpl.Template, peerSchema)
 		}
 	}
+}
+
+// validateUnattachedRoutes checks route/update blocks declared on the global
+// bgp container and every group when no peer inherits from them.
+func validateUnattachedRoutes(bgpContainer *config.Tree) error {
+	if _, err := extractRoutesFromTree(bgpContainer); err != nil {
+		return fmt.Errorf("bgp routes: %w", err)
+	}
+	for _, groupEntry := range bgpContainer.GetListOrdered("group") {
+		if _, err := extractRoutesFromTree(groupEntry.Value); err != nil {
+			return fmt.Errorf("bgp group %s routes: %w", groupEntry.Key, err)
+		}
+	}
+	return nil
 }
 
 // patchRoutes extracts routes from a peer's *Tree and patches them into PeerSettings.

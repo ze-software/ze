@@ -2002,3 +2002,67 @@ func TestResolveBGPTreeExcludesChildPluginSubRootsFromPeerDefaults(t *testing.T)
 	assert.NotContains(t, dynGroups[0].Template, "epe", "child-plugin container must not leak into dynamic group templates")
 	assert.NotContains(t, dynGroups[0].Template, "ls-export", "child-plugin container must not leak into dynamic group templates")
 }
+
+// TestResolveBGPTreeAccumulatesAnonymousUpdatesAcrossLayers verifies that
+// anonymous update blocks on bgp, group, and peer accumulate as distinct
+// entries rather than field-merging under the synthetic "default" key.
+//
+// VALIDATES: Group and peer anonymous update blocks both survive ResolveBGPTree
+// without forming a hybrid nlri entry (e.g. operation=eor with ipv4-prefix).
+// PREVENTS: Keyless update list entries colliding and corrupting inherited nlri rows.
+func TestResolveBGPTreeAccumulatesAnonymousUpdatesAcrossLayers(t *testing.T) {
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+
+	input := `
+bgp {
+    session { asn { local 65000; } }
+    group g1 {
+        update {
+            attribute { origin igp; next-hop 10.0.0.1; }
+            nlri { ipv4/unicast add 10.0.0.0/24; }
+        }
+        peer p1 {
+            connection { remote { ip 192.0.2.1; } }
+            session { asn { remote 65001; } }
+            update {
+                nlri { ipv4/unicast eor; }
+            }
+        }
+    }
+}
+`
+	tree, err := config.NewParser(schema).Parse(input)
+	require.NoError(t, err)
+
+	result, err := ResolveBGPTree(tree)
+	require.NoError(t, err)
+
+	peer := resolvedPeer(t, result, "p1")
+	updates, ok := peer["update"].(map[string]any)
+	require.True(t, ok, "resolved peer must carry update map")
+	require.Len(t, updates, 2, "group and peer anonymous updates must both survive without colliding")
+
+	sawAdd := false
+	sawEOR := false
+	for _, raw := range updates {
+		upd, ok := raw.(map[string]any)
+		require.True(t, ok)
+		nlriMap, ok := upd["nlri"].(map[string]any)
+		require.True(t, ok)
+		entry, ok := nlriMap["ipv4/unicast"].(map[string]any)
+		require.True(t, ok)
+		switch entry["operation"] {
+		case "add":
+			require.Equal(t, "10.0.0.0/24", entry["ipv4-prefix"])
+			sawAdd = true
+		case "eor":
+			require.NotContains(t, entry, "ipv4-prefix", "eor entry must not inherit ipv4-prefix from group update")
+			sawEOR = true
+		default:
+			t.Fatalf("unexpected operation %v in resolved update", entry["operation"])
+		}
+	}
+	require.True(t, sawAdd, "group add update must be retained")
+	require.True(t, sawEOR, "peer eor update must be retained")
+}

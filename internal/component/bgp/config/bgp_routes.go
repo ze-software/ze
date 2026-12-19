@@ -127,8 +127,8 @@ func extractRoutesFromUpdateBlock(update *config.Tree) (*UpdateBlockRoutes, erro
 		if err != nil {
 			return nil, fmt.Errorf("%s nlri: %w", famName, err)
 		}
-		// Withdrawals and end-of-RIB markers never originate a route.
-		if nlri.Operation != "add" {
+		// End-of-RIB markers carry no route to validate or originate.
+		if nlri.Operation == "eor" {
 			continue
 		}
 
@@ -145,11 +145,19 @@ func extractRoutesFromUpdateBlock(update *config.Tree) (*UpdateBlockRoutes, erro
 			if err != nil {
 				return nil, fmt.Errorf("%s nlri: %w", famName, err)
 			}
+			// Withdrawals are validated symmetrically above but never originated.
+			if nlri.Operation != "add" {
+				continue
+			}
 			route, err := pluginRouteFromRegistry(famName, req, pr, generic)
 			if err != nil {
 				return nil, fmt.Errorf("%s attributes: %w", famName, err)
 			}
 			result.PluginRoutes = append(result.PluginRoutes, route)
+			continue
+		}
+		// Withdrawals never originate a static route.
+		if nlri.Operation != "add" {
 			continue
 		}
 

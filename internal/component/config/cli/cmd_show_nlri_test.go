@@ -32,21 +32,36 @@ func TestConfigShowNLRI(t *testing.T) {
 
 // VALIDATES: The YANG mandatory walk and the route loader agree about
 // markers and updates even when the operator supplies named fields.
+// PREVENTS: Invalid named-field NLRI rows failing silently or for the wrong reason.
 func TestConfigValidateNLRIPayload(t *testing.T) {
 	for _, tc := range []struct {
-		row   string
-		valid bool
+		row      string
+		valid    bool
+		wantDiag string
 	}{
-		{"l2vpn/evpn eor", true},
-		{"ipv4/unicast { operation eor; }", true},
-		{"ipv4/unicast { operation add; }", false},
-		{"ipv4/unicast { operation del; }", false},
-		{"ipv4/unicast { operation eor; ipv4-prefix [ 192.0.2.0/24 ]; }", false},
+		{"l2vpn/evpn eor", true, ""},
+		{"ipv4/unicast { operation eor; }", true, ""},
+		{"ipv4/unicast { operation add; }", false, "ipv4-prefix"},
+		{"ipv4/unicast { operation del; }", false, "ipv4-prefix"},
+		{"ipv4/unicast { operation eor; ipv4-prefix [ 192.0.2.0/24 ]; }", false, "eor takes no payload"},
 	} {
 		body := strings.Replace(validConfig, "peer peer1 {", "peer peer1 { update { nlri "+tc.row+" }", 1)
 		result := runValidation(body, "nlri.conf")
 		if result.Valid != tc.valid {
 			t.Errorf("%s: valid = %t, diagnostics = %v", tc.row, result.Valid, result.Diagnostics)
+			continue
+		}
+		if tc.wantDiag != "" {
+			matched := false
+			for _, d := range result.Diagnostics {
+				if strings.Contains(d.Message, tc.wantDiag) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				t.Errorf("%s: diagnostics = %v, want message containing %q", tc.row, result.Diagnostics, tc.wantDiag)
+			}
 		}
 	}
 }

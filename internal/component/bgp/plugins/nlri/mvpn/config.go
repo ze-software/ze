@@ -6,13 +6,11 @@ package mvpn
 
 import (
 	"errors"
-	"fmt"
 	"net/netip"
-	"strconv"
-	"strings"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/bgp/nlri"
 )
 
 // MVPN path attribute wire constants.
@@ -101,47 +99,25 @@ func appendMVPNAddr(buf []byte, addr netip.Addr) []byte {
 	return append(buf, b[:]...)
 }
 
-// rdStringToBytes parses an RFC 4364 Route Distinguisher string (ASN:NN or IP:NN)
-// into its 8-byte wire form (2-byte type + 6-byte value).
+// validateMVPNTree rejects specifying both source and rp in one MVPN route.
+func validateMVPNTree(tree *config.Tree) error {
+	_, hasSource := tree.Get("source")
+	_, hasRP := tree.Get("rp")
+	if hasSource && hasRP {
+		return errMVPNSourceRPConflict
+	}
+	return nil
+}
+
+// rdStringToBytes parses an RFC 4364 Route Distinguisher string into its 8-byte
+// wire form via nlri.ParseRDString (supporting asplain, RFC 5396 asdot, IPv4,
+// and explicit type-prefixed forms).
 func rdStringToBytes(s string) ([8]byte, error) {
+	parsed, err := nlri.ParseRDString(s)
+	if err != nil {
+		return [8]byte{}, err
+	}
 	var rd [8]byte
-	left, right, found := strings.Cut(s, ":")
-	if !found {
-		return rd, fmt.Errorf("invalid rd %q: expected ASN:NN or IP:NN", s)
-	}
-
-	if ip, err := netip.ParseAddr(left); err == nil && ip.Is4() {
-		num, err := strconv.ParseUint(right, 10, 16)
-		if err != nil {
-			return rd, fmt.Errorf("invalid rd number %q", right)
-		}
-		b := ip.As4()
-		rd[1] = 1 // Type 1 (IPv4)
-		copy(rd[2:6], b[:])
-		rd[6], rd[7] = byte(num>>8), byte(num)
-		return rd, nil
-	}
-
-	// asn.Parse reads all three RFC 5396 spellings, so the RD's AS number is
-	// written in the notation the operator reads it in. netip decided the
-	// IPv4 form above, so a dotted token reaches here as an AS number.
-	number, err := asn.Parse(left)
-	if err != nil {
-		return rd, fmt.Errorf("invalid rd ASN %q", left)
-	}
-	administrator := uint64(number)
-	num, err := strconv.ParseUint(right, 10, 32)
-	if err != nil {
-		return rd, fmt.Errorf("invalid rd number %q", right)
-	}
-	if administrator <= 0xFFFF {
-		rd[1] = 0 // Type 0 (2-byte ASN, 4-byte number)
-		rd[2], rd[3] = byte(administrator>>8), byte(administrator)
-		rd[4], rd[5], rd[6], rd[7] = byte(num>>24), byte(num>>16), byte(num>>8), byte(num)
-	} else {
-		rd[1] = 2 // Type 2 (4-byte ASN, 2-byte number)
-		rd[2], rd[3], rd[4], rd[5] = byte(administrator>>24), byte(administrator>>16), byte(administrator>>8), byte(administrator)
-		rd[6], rd[7] = byte(num>>8), byte(num)
-	}
+	parsed.WriteTo(rd[:], 0)
 	return rd, nil
 }

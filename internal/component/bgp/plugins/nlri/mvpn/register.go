@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/mvpn/yang"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -60,7 +61,27 @@ func init() {
 		},
 	}
 	fields := nlriconfig.Fields{Node: nlriconfig.Payload(yang.ZeMvpnConf), Leading: "route-type"}
-	nlriconfig.Register(reg.Families, fields.Node.Name, fields.Parse, fields.Format)
+	parse := func(words []string) (*config.Tree, error) {
+		tree, err := fields.Parse(words)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateMVPNTree(tree); err != nil {
+			return nil, err
+		}
+		return tree, nil
+	}
+	format := func(tree *config.Tree) ([]string, error) {
+		words, err := fields.Format(tree)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateMVPNTree(tree); err != nil {
+			return nil, err
+		}
+		return words, nil
+	}
+	nlriconfig.Register(reg.Families, fields.Node.Name, parse, format)
 	reg.CLIHandler = func(args []string) int {
 		var family *string
 		cfg := cli.BaseConfig(&reg)

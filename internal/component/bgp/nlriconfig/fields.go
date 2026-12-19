@@ -116,9 +116,54 @@ func Set(tree *config.Tree, node *model.Node, key string, values ...string) erro
 	return nil
 }
 
+// CheckChildren refuses any value, multi-value, container or list in tree that
+// node does not declare with the matching YANG kind.
+func CheckChildren(tree *config.Tree, node *model.Node) error {
+	for _, key := range tree.Values() {
+		child := node.DataChild(key)
+		if child == nil {
+			return fmt.Errorf("unknown %s field %q", node.Name, key)
+		}
+		if !child.IsLeaf() && !child.IsLeafList() {
+			return fmt.Errorf("unknown %s field %q", node.Name, key)
+		}
+	}
+	for _, key := range tree.MultiValueNames() {
+		child := node.DataChild(key)
+		if child == nil {
+			return fmt.Errorf("unknown %s field %q", node.Name, key)
+		}
+		if !child.IsLeafList() {
+			return fmt.Errorf("unknown %s field %q", node.Name, key)
+		}
+	}
+	for _, name := range tree.ContainerNames() {
+		child := node.DataChild(name)
+		if child == nil {
+			return fmt.Errorf("unexpected %s container %q", node.Name, name)
+		}
+		if child.Kind != model.NodeContainer {
+			return fmt.Errorf("unexpected %s container %q", node.Name, name)
+		}
+	}
+	for _, name := range tree.ListNames() {
+		child := node.DataChild(name)
+		if child == nil {
+			return fmt.Errorf("unexpected %s list %q", node.Name, name)
+		}
+		if !child.IsList() {
+			return fmt.Errorf("unexpected %s list %q", node.Name, name)
+		}
+	}
+	return nil
+}
+
 // Format prints the positional field first. A leading RD stays before the
 // operation, and the remaining fields keep the order the operator wrote.
 func (f Fields) Format(tree *config.Tree) ([]string, error) {
+	if err := CheckChildren(tree, f.Node); err != nil {
+		return nil, err
+	}
 	var words []string
 	if f.Leading != "" {
 		first, ok := tree.Get(f.Leading)

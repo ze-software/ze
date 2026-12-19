@@ -16,9 +16,10 @@ import (
 )
 
 var (
-	errMVPNMissingSourceAS = errors.New("mvpn shared-join and source-join require a source-as")
-	errMVPNMissingSource   = errors.New("mvpn nlri requires a source (rp for shared-join, source otherwise)")
-	errMVPNMissingGroup    = errors.New("mvpn nlri requires a group")
+	errMVPNMissingSourceAS  = errors.New("mvpn shared-join and source-join require a source-as")
+	errMVPNMissingSource    = errors.New("mvpn nlri requires a source (rp for shared-join, source otherwise)")
+	errMVPNMissingGroup     = errors.New("mvpn nlri requires a group")
+	errMVPNSourceRPConflict = errors.New("mvpn nlri cannot specify both source and rp")
 )
 
 // mvpnFields holds one MCAST-VPN NLRI as its tokens name it, before encoding.
@@ -66,6 +67,7 @@ func parseMVPNFields(content []string, isIPv6 bool) (mvpnFields, error) {
 	}
 
 	var source, group, rdText string
+	var hasSource, hasRP bool
 	sourceASSet := false
 	for i := 1; i < len(content); i += 2 {
 		key := content[i]
@@ -74,8 +76,18 @@ func parseMVPNFields(content []string, isIPv6 bool) (mvpnFields, error) {
 		}
 		value := content[i+1]
 		switch key {
-		case "rp", "source":
+		case "rp":
+			if hasSource {
+				return mvpnFields{}, errMVPNSourceRPConflict
+			}
 			source = value
+			hasRP = true
+		case "source":
+			if hasRP {
+				return mvpnFields{}, errMVPNSourceRPConflict
+			}
+			source = value
+			hasSource = true
 		case "group":
 			group = value
 		case "rd":

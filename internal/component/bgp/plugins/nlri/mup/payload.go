@@ -75,6 +75,9 @@ func parsePayload(words []string) (*config.Tree, error) {
 // Keep the TEID width separate in the tree even though the compact form
 // gives the identifier and its width as one slash-separated argument.
 func formatPayload(tree *config.Tree) ([]string, error) {
+	if err := nlriconfig.CheckChildren(tree, routeSchema); err != nil {
+		return nil, err
+	}
 	kind, ok := tree.Get(kwRouteType)
 	if !ok {
 		return nil, errMUPMissingRouteType

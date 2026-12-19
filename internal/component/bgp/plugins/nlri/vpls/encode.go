@@ -16,6 +16,9 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// vplsLabelMax is the maximum 20-bit MPLS label value (RFC 4761 Section 3.2.2).
+const vplsLabelMax = 1<<20 - 1
+
 var (
 	errRdRequiresValue            = errors.New("rd requires value")
 	errVeIdRequiresValue          = errors.New("ve-id requires value")
@@ -92,7 +95,10 @@ func EncodeNLRIHex(family string, args []string) (string, error) {
 			if err != nil {
 				return "", fmt.Errorf("invalid label: %w", err)
 			}
-			labelBase = uint32(v) //nolint:gosec // validated by ParseUint with bitSize 32
+			if v > vplsLabelMax {
+				return "", fmt.Errorf("invalid label-base %d: MPLS label exceeds 20 bits (0..1048575)", v)
+			}
+			labelBase = uint32(v) //nolint:gosec // validated <= 0xFFFFF
 		default:
 			return "", fmt.Errorf("unknown VPLS keyword: %s", args[i])
 		}
@@ -186,6 +192,9 @@ func parseVPLSArgs(args []string) (bgptypes.VPLSRoute, error) {
 			n, err := strconv.ParseUint(value, 10, 32)
 			if err != nil {
 				return route, fmt.Errorf("invalid label: %s", value)
+			}
+			if n > vplsLabelMax {
+				return route, fmt.Errorf("invalid label-base %d: MPLS label exceeds 20 bits (0..1048575)", n)
 			}
 			route.LabelBase = uint32(n)
 		case "next-hop":

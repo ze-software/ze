@@ -28,15 +28,27 @@ module ze-mvpn-conf {
                 description "Select an active source advertisement or a join for the shared or source tree.";
                 ze:help "Multicast VPN route type";
             }
-            leaf source {
-                type zt:ip-address;
-                description "Identify the sender of packets addressed to the multicast group.";
-                ze:help "Multicast source";
-            }
-            leaf rp {
-                type zt:ip-address;
-                description "Name the root of the shared multicast tree.";
-                ze:help "Rendezvous point";
+            choice source-address {
+                description "Specify either a multicast source address or a rendezvous point address.";
+                ze:help "Multicast source or rendezvous point";
+                case source {
+                    description "Identify the sender of packets addressed to the multicast group.";
+                    ze:help "Multicast source";
+                    leaf source {
+                        type zt:ip-address;
+                        description "Identify the sender of packets addressed to the multicast group.";
+                        ze:help "Multicast source";
+                    }
+                }
+                case rp {
+                    description "Name the root of the shared multicast tree.";
+                    ze:help "Rendezvous point";
+                    leaf rp {
+                        type zt:ip-address;
+                        description "Name the root of the shared multicast tree.";
+                        ze:help "Rendezvous point";
+                    }
+                }
             }
             leaf group {
                 type zt:ip-address;

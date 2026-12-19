@@ -364,9 +364,9 @@ func parseSegmentList(tokens []string) (srpSegmentList, int, error) {
 			if i+1 >= len(tokens) || tokens[i] != "srv6" {
 				return sl, 0, fmt.Errorf("expected 'type-b srv6 <sid>'")
 			}
-			addr, err := netip.ParseAddr(tokens[i+1])
+			addr, err := parseSRv6SID("type-b srv6", tokens[i+1])
 			if err != nil {
-				return sl, 0, fmt.Errorf("invalid SRv6 SID: %w", err)
+				return sl, 0, err
 			}
 			seg.typeB = true
 			seg.srv6SID = addr
@@ -513,18 +513,24 @@ func buildBindingSIDSRv6SubTLV(sid netip.Addr) []byte {
 // SRv6 SID is a 128-bit IPv6 address, so an IPv4 or IPv4-mapped address is
 // refused rather than written as a 16-octet value nobody configured.
 func parseBindingSIDSRv6(token string) (netip.Addr, error) {
+	return parseSRv6SID("binding-sid srv6", token)
+}
+
+// parseSRv6SID validates that token is a real, unzoned 128-bit IPv6 address
+// (not IPv4, not IPv4-mapped IPv6, and carrying no zone suffix).
+func parseSRv6SID(field, token string) (netip.Addr, error) {
 	sid, err := netip.ParseAddr(token)
 	if err != nil {
-		return netip.Addr{}, fmt.Errorf("invalid binding-sid srv6 %q: %w; give an IPv6 address such as 2001:db8::1", token, err)
+		return netip.Addr{}, fmt.Errorf("invalid %s %q: %w; give an IPv6 address such as 2001:db8::1", field, token, err)
 	}
 	if !sid.Is6() {
-		return netip.Addr{}, fmt.Errorf("invalid binding-sid srv6 %q: an SRv6 SID is an IPv6 address; give one such as 2001:db8::1", token)
+		return netip.Addr{}, fmt.Errorf("invalid %s %q: an SRv6 SID is an IPv6 address; give one such as 2001:db8::1", field, token)
 	}
 	if sid.Is4In6() {
-		return netip.Addr{}, fmt.Errorf("invalid binding-sid srv6 %q: an IPv4-mapped address is not an SRv6 SID; give an IPv6 address such as 2001:db8::1", token)
+		return netip.Addr{}, fmt.Errorf("invalid %s %q: an IPv4-mapped address is not an SRv6 SID; give an IPv6 address such as 2001:db8::1", field, token)
 	}
 	if sid.Zone() != "" {
-		return netip.Addr{}, fmt.Errorf("invalid binding-sid srv6 %q: an SRv6 SID carries no zone; remove the %%%s suffix", token, sid.Zone())
+		return netip.Addr{}, fmt.Errorf("invalid %s %q: an SRv6 SID carries no zone; remove the %%%s suffix", field, token, sid.Zone())
 	}
 	return sid, nil
 }

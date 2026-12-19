@@ -58,7 +58,19 @@ func init() {
 		InProcessConfigRouteParser: parseConfigRoute,
 	}
 	fields := nlriconfig.Fields{Node: nlriconfig.Payload(yang.ZeFlowspecConf), Brackets: true}
-	nlriconfig.Register(reg.Families, fields.Node.Name, fields.Parse, fields.Format)
+	for _, spec := range []struct {
+		family string
+		isIPv6 bool
+		isVPN  bool
+	}{
+		{IPv4FlowSpec.String(), false, false},
+		{IPv6FlowSpec.String(), true, false},
+		{IPv4FlowSpecVPN.String(), false, true},
+		{IPv6FlowSpecVPN.String(), true, true},
+	} {
+		parse, format := flowSpecCodec(fields, spec.family, spec.isIPv6, spec.isVPN)
+		nlriconfig.Register([]string{spec.family}, fields.Node.Name, parse, format)
+	}
 	reg.CLIHandler = func(args []string) int {
 		var family *string
 		cfg := cli.BaseConfig(&reg)

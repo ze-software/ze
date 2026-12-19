@@ -806,7 +806,11 @@ func deepMergeAt(dst, src map[string]any, cumulative map[string]bool, prefix str
 			continue
 		}
 		if listNode, isList := childSchema.(*config.ListNode); isList {
-			mergeListEntries(dstMap, srcMap, cumulative, path, listNode)
+			if listNode.KeyName == "" {
+				mergeKeylessListEntries(dstMap, srcMap)
+			} else {
+				mergeListEntries(dstMap, srcMap, cumulative, path, listNode)
+			}
 			continue
 		}
 		if config.IsReplaceWhole(childSchema) {
@@ -841,5 +845,44 @@ func mergeListEntries(dst, src map[string]any, cumulative map[string]bool, prefi
 			continue
 		}
 		deepMergeAt(dstEntryMap, srcEntryMap, cumulative, entryPath, listNode)
+	}
+}
+
+// mergeKeylessListEntries accumulates entries of a keyless YANG list (such as
+// bgp/update) across inheritance layers under non-colliding keys rather than
+// field-merging distinct entries that happened to share a synthetic key like
+// "default".
+func mergeKeylessListEntries(dst, src map[string]any) {
+	keys := make([]string, 0, len(src))
+	for k := range src {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	var tb textbuf.Buffer
+	for _, entryKey := range keys {
+		srcEntry := src[entryKey]
+		var copied any
+		if srcEntryMap, ok := srcEntry.(map[string]any); ok {
+			copied = deepCopyMap(srcEntryMap)
+		} else {
+			copied = cloneScalarOrSlice(srcEntry)
+		}
+		if _, exists := dst[entryKey]; !exists {
+			dst[entryKey] = copied
+			continue
+		}
+		base := entryKey
+		if hash := strings.LastIndexByte(base, '#'); hash > 0 {
+			if _, err := strconv.Atoi(base[hash+1:]); err == nil {
+				base = base[:hash]
+			}
+		}
+		for n := int64(1); ; n++ {
+			candidate := tb.Reset().Str(base).Byte('#').Int(n).String()
+			if _, exists := dst[candidate]; !exists {
+				dst[candidate] = copied
+				break
+			}
+		}
 	}
 }

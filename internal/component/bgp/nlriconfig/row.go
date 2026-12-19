@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/syntax.md - NLRI grammar.
+// Design: docs/architecture/config/syntax.md -- NLRI grammar.
 // Package nlriconfig binds compact BGP update rows to their YANG fields.
 // The config tree is the common representation for the editor, migration,
 // plugins and the peer loader. Only the text boundaries deal in words.
@@ -70,7 +70,9 @@ func prefixField(family string) (string, error) {
 
 // splitOperation accepts qualifiers before the operation as well as after
 // it. Words inside a family payload can never select another operation.
-func splitOperation(words []string) (string, []string, error) {
+// Pre-operation qualifiers are returned separately from post-operation body
+// words so positional-route-type plugins keep their route type at index 0.
+func splitOperation(words []string) (op string, preQuals, postBody []string, err error) {
 	i := 0
 	for i+1 < len(words) && (words[i] == "rd" || words[i] == "label") {
 		i += 2
@@ -78,15 +80,15 @@ func splitOperation(words []string) (string, []string, error) {
 	if i < len(words) {
 		switch words[i] {
 		case "add", "del", eor:
-			return words[i], slices.Concat(words[:i], words[i+1:]), nil
+			return words[i], words[:i], words[i+1:], nil
 		}
 	}
-	return "", nil, errors.New("missing operation keyword (add/del/eor) after the family or qualifiers")
+	return "", nil, nil, errors.New("missing operation keyword (add/del/eor) after the family or qualifiers")
 }
 
 // Parse constructs a row from the words following the family key.
 func Parse(family string, words []string) (*config.Tree, error) {
-	op, body, err := splitOperation(words)
+	op, preQuals, postBody, err := splitOperation(words)
 	if err != nil {
 		return nil, err
 	}
@@ -95,22 +97,43 @@ func Parse(family string, words []string) (*config.Tree, error) {
 	switch {
 	case op == eor:
 		// A VPN marker may be scoped by the RD written before eor.
-		if len(body) == 2 && body[0] == "rd" && words[0] == "rd" {
-			entry.Set("rd", body[1])
-		} else if len(body) != 0 {
+		if len(postBody) != 0 {
 			return nil, errors.New("eor takes no routes; remove the payload")
 		}
-	case len(body) == 0:
+		if len(preQuals) != 0 {
+			if len(preQuals) != 2 {
+				return nil, errors.New("eor takes no routes; remove the payload")
+			}
+			if preQuals[0] != "rd" {
+				return nil, errors.New("eor takes no routes; remove the payload")
+			}
+			entry.Set("rd", preQuals[1])
+		}
+	case len(postBody) == 0:
 		return nil, fmt.Errorf("%s needs a route for %s", op, family)
 	default:
 		if codec, ok := codecs[family]; ok {
+			body := postBody
+			if len(preQuals) != 0 {
+				// Append pre-operation qualifiers after post-operation words so
+				// positional-route-type plugins (evpn, mup, mvpn) still find the
+				// route type at index 0, while key-value codecs (vpls, flowspec)
+				// accept the qualifier at any position and sr-policy refuses it.
+				body = slices.Concat(postBody, preQuals)
+			}
 			payload, err := codec.parse(body)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", family, err)
 			}
 			entry.SetContainer(codec.container, payload)
-		} else if err := parsePrefixes(family, body, entry); err != nil {
-			return nil, err
+		} else {
+			body := postBody
+			if len(preQuals) != 0 {
+				body = slices.Concat(preQuals, postBody)
+			}
+			if err := parsePrefixes(family, body, entry); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if _, err := Read(family, entry); err != nil {

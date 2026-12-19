@@ -39,7 +39,9 @@ module ze-vpls-conf {
                 ze:help "Label block size";
             }
             leaf label-base {
-                type uint32;
+                type uint32 {
+                    range "0..1048575";
+                }
                 description "Assign the first label in the block to the site at the configured offset.";
                 ze:help "First label";
             }

@@ -138,3 +138,16 @@ func TestRDStringToBytes(t *testing.T) {
 		}
 	}
 }
+
+// TestParseMVPNFieldsRejectsSourceAndRP verifies that providing both source
+// and rp in one MVPN route is refused rather than silently dropping the first.
+//
+// VALIDATES: parseMVPNFields rejects conflicting source and rp fields.
+// PREVENTS: Silent overwrite when both source and rp are present.
+func TestParseMVPNFieldsRejectsSourceAndRP(t *testing.T) {
+	args := strings.Fields("source-ad source 192.0.2.1 rp 192.0.2.2 group 239.0.0.1 rd 65000:1")
+	_, err := parseMVPNFields(args, false)
+	if err == nil || !strings.Contains(err.Error(), "source and rp") {
+		t.Fatalf("parseMVPNFields(source+rp) error = %v, want source/rp conflict", err)
+	}
+}

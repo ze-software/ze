@@ -79,6 +79,12 @@ registrations. Missing the plugin registry entry means `--nlri decode` and
                             The daemon starts it for a configured family, so a stub fails startup
 [ ] reg.CLIHandler calls cli.RunPlugin (srpolicy/register.go): `process separate;` runs it,
       so a stub that returns at once fails the separate-process smoke case
+[ ] If the family has configured static routes (`update { nlri { ... } }`):
+      - Add `yang/ze-<name>-conf.yang` augmenting `/bgp:bgp/.../bgp:update/bgp:nlri/bgp:payload`
+        at global, peer, group, and group/peer scopes with a `route` grouping
+      - Register the compact-row parser and formatter via `nlriconfig.Register(...)` in `register.go`
+        (using `nlriconfig.Fields`, `nlriconfig.Payload`, `nlriconfig.Set` for standard named fields)
+      - Run `./le yang glue update`
 [ ] Run ./le repo update (updates internal/component/plugin/all/all.go)
 ```
 

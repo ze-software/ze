@@ -96,3 +96,33 @@ func TestVPLSRouteParserRejectsDanglingToken(t *testing.T) {
 		t.Fatalf("parseVPLSArgs error = %v, want label", err)
 	}
 }
+
+// TestParseConfigRoute_VPLSMissingRD verifies that a VPLS config route without
+// rd reports missing RD rather than a stale missing-operation error.
+//
+// VALIDATES: vplsArgsFromContent reports errRdRequiredForVpls when rd is absent.
+// PREVENTS: `l2vpn/vpls add ve-id 5 ...` failing with "missing operation keyword".
+func TestParseConfigRoute_VPLSMissingRD(t *testing.T) {
+	_, err := parseConfigRoute(registry.ConfigRouteRequest{
+		Content: strings.Fields("ve-id 5 ve-block-offset 1 ve-block-size 8 label-base 10702"),
+	})
+	if err == nil || !strings.Contains(err.Error(), errRdRequiredForVpls.Error()) {
+		t.Fatalf("parseConfigRoute missing rd error = %v, want %q", err, errRdRequiredForVpls.Error())
+	}
+}
+
+// TestVPLSEncodeRejectsLabelOver20Bits verifies that VPLS encoders reject
+// label-base values larger than the 20-bit MPLS label ceiling (1048575).
+//
+// VALIDATES: EncodeNLRIHex and parseVPLSArgs enforce 0..1048575 on label-base.
+// PREVENTS: Silent 20-bit label truncation on the wire.
+func TestVPLSEncodeRejectsLabelOver20Bits(t *testing.T) {
+	_, err := EncodeNLRIHex(familyVPLS, strings.Fields("rd 1:1 ve-id 1 ve-block-offset 0 ve-block-size 10 label-base 1048576"))
+	if err == nil || !strings.Contains(err.Error(), "20 bits") {
+		t.Fatalf("EncodeNLRIHex label-base 1048576 error = %v, want 20-bit bounds error", err)
+	}
+	_, err = parseVPLSArgs(strings.Fields("rd 1:1 ve-block-offset 0 ve-block-size 10 label-base 1048576"))
+	if err == nil || !strings.Contains(err.Error(), "20 bits") {
+		t.Fatalf("parseVPLSArgs label-base 1048576 error = %v, want 20-bit bounds error", err)
+	}
+}

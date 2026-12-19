@@ -5,6 +5,10 @@ module ze-types {
 
     description "Common types for ZeBGP configuration";
 
+    revision 2026-12-19 {
+        description "Widen route-distinguisher pattern to match ParseRDString (RFC 4364 Types 0-2, RFC 5396 asdot, and optional explicit type prefix).";
+    }
+
     revision 2026-12-18 {
         description "peer-selector holds 1 to 1024 characters, so an empty selector is refused.";
     }
@@ -376,9 +380,9 @@ module ze-types {
 
     typedef route-distinguisher {
         type string {
-            pattern '([0-9]+:[0-9]+)|([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+)';
+            pattern '(([02]:)?[0-9]+(\.[0-9]+)?|(1:)?[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+):[0-9]+';
         }
-        description "Route Distinguisher (Type 0 or Type 1)";
+        description "Route Distinguisher (RFC 4364 Type 0, 1, or 2; supports asplain, RFC 5396 asdot, IPv4, and optional explicit type prefix)";
     }
 
     // IPC types

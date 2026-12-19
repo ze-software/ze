@@ -341,8 +341,9 @@ const (
 	respDecodedJSON = "decoded json "
 )
 
-// getEVPNYANG returns the embedded YANG schema for the evpn plugin.
-// EVPN plugin doesn't augment config schema, returns empty.
+// getEVPNYANG returns empty because the compiled ze-evpn-conf YANG module
+// registers directly via internal/component/plugin/all/all_ze_bgp.go rather
+// than through the legacy CLI YANG text hook.
 func getEVPNYANG() string {
 	return ""
 }

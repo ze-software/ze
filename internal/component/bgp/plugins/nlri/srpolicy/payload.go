@@ -4,6 +4,7 @@
 package srpolicy
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -13,7 +14,11 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-var routeSchema = nlriconfig.Payload(yang.ZeSrPolicyConf)
+var (
+	routeSchema       = nlriconfig.Payload(yang.ZeSrPolicyConf)
+	segmentListSchema = routeSchema.DataChild(segmentListField)
+	segmentSchema     = segmentListSchema.DataChild(segmentField)
+)
 
 const (
 	bindingSID       = "binding-sid"
@@ -33,9 +38,14 @@ var sidLengths = [...]string{"block-length", "node-length", "function-length", "
 func parsePayload(words []string) (*config.Tree, error) {
 	tree := config.NewTree()
 	paths := 0
+	hasBindingSID := false
 	for len(words) != 0 {
 		key := words[0]
 		words = words[1:]
+		switch key {
+		case bindingLabel, bindingAddress, bindingNull:
+			return nil, fmt.Errorf("use %s mpls|srv6|null instead of %s", bindingSID, key)
+		}
 		if key == segmentListField {
 			path, n, err := parseSegmentList(words)
 			if err != nil {
@@ -55,6 +65,10 @@ func parsePayload(words []string) (*config.Tree, error) {
 		value := words[0]
 		words = words[1:]
 		if key == bindingSID {
+			if hasBindingSID {
+				return nil, errors.New("specify at most one binding-sid (mpls, srv6, or null)")
+			}
+			hasBindingSID = true
 			switch value {
 			case "null":
 				key, value = bindingNull, "true"
@@ -116,6 +130,18 @@ func pathTree(path srpSegmentList, weighted bool) *config.Tree {
 }
 
 func formatPayload(tree *config.Tree) ([]string, error) {
+	if err := nlriconfig.CheckChildren(tree, routeSchema); err != nil {
+		return nil, err
+	}
+	bsidCount := 0
+	for _, name := range []string{bindingLabel, bindingAddress, bindingNull} {
+		if _, found := tree.Get(name); found {
+			bsidCount++
+		}
+	}
+	if bsidCount > 1 {
+		return nil, errors.New("specify at most one binding-sid (binding-label, binding-address, or binding-null)")
+	}
 	var words []string
 	for child := range routeSchema.DataChildren() {
 		key := child.Name
@@ -135,6 +161,9 @@ func formatPayload(tree *config.Tree) ([]string, error) {
 		}
 	}
 	for _, list := range tree.GetListOrdered(segmentListField) {
+		if err := nlriconfig.CheckChildren(list.Value, segmentListSchema); err != nil {
+			return nil, fmt.Errorf("segment-list %s: %w", list.Key, err)
+		}
 		words = append(words, segmentListField)
 		if weight, found := list.Value.Get("weight"); found {
 			words = append(words, "weight", weight)
@@ -157,6 +186,9 @@ func formatPayload(tree *config.Tree) ([]string, error) {
 // Refuse an incomplete or conflicting set of independently edited fields.
 // Writing only the valid subset would change the installed path on replay.
 func segmentWords(tree *config.Tree) ([]string, error) {
+	if err := nlriconfig.CheckChildren(tree, segmentSchema); err != nil {
+		return nil, err
+	}
 	label, mpls := tree.Get("mpls")
 	sid, srv6 := tree.Get("srv6")
 	if mpls == srv6 {

@@ -6,14 +6,11 @@ package vpls
 
 import (
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 )
-
-var errMissingVplsOperation = errors.New("missing operation keyword (add/del/eor) for family l2vpn/vpls")
 
 // VPLS path attribute wire constants.
 const (
@@ -75,11 +72,9 @@ func parseConfigRoute(req registry.ConfigRouteRequest) (registry.PluginRoute, er
 // other token is a key followed by its value.
 func vplsArgsFromContent(content []string) ([]string, error) {
 	var rd, veID, offset, size, base string
-	sawOp := false
 	for i := 0; i < len(content); {
 		tok := content[i]
 		if tok == "add" || tok == "del" || tok == "eor" {
-			sawOp = true
 			i++
 			continue
 		}
@@ -102,9 +97,6 @@ func vplsArgsFromContent(content []string) ([]string, error) {
 		i += 2
 	}
 
-	if !sawOp {
-		return nil, errMissingVplsOperation
-	}
 	if rd == "" {
 		return nil, errRdRequiredForVpls
 	}

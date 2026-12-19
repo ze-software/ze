@@ -46,22 +46,38 @@ module ze-sr-policy-conf {
                 description "Set the priority carried in the candidate path attributes.";
                 ze:help "Policy priority";
             }
-            leaf binding-label {
-                type uint32 {
-                    range "16..1048575";
+            choice binding-sid {
+                description "Bind this policy to at most one binding SID in the binding SID sub-TLV (RFC 9830 Section 2.4.2).";
+                ze:help "Binding SID for this policy";
+                case mpls {
+                    description "Bind this policy to a nonreserved MPLS label.";
+                    ze:help "MPLS binding SID";
+                    leaf binding-label {
+                        type uint32 {
+                            range "16..1048575";
+                        }
+                        description "Bind this policy to the specified nonreserved MPLS label.";
+                        ze:help "MPLS binding label";
+                    }
                 }
-                description "Bind this policy to the specified nonreserved MPLS label.";
-                ze:help "MPLS binding label";
-            }
-            leaf binding-address {
-                type zt:ipv6-address;
-                description "Carry this IPv6 segment identifier using the binding-sid srv6 form.";
-                ze:help "SRv6 binding SID in the binding SID attribute";
-            }
-            leaf binding-null {
-                type empty;
-                description "Mark this policy as carrying an explicit null binding SID.";
-                ze:help "Null binding SID";
+                case srv6 {
+                    description "Bind this policy to an IPv6 SID using the binding-sid srv6 sub-TLV.";
+                    ze:help "SRv6 binding SID";
+                    leaf binding-address {
+                        type zt:ipv6-address;
+                        description "Carry this IPv6 segment identifier using the binding-sid srv6 form.";
+                        ze:help "SRv6 binding SID in the binding SID attribute";
+                    }
+                }
+                case null {
+                    description "Mark this policy as carrying an explicit null binding SID.";
+                    ze:help "Null binding SID";
+                    leaf binding-null {
+                        type empty;
+                        description "Mark this policy as carrying an explicit null binding SID.";
+                        ze:help "Null binding SID";
+                    }
+                }
             }
             leaf srv6-binding-sid {
                 type zt:ipv6-address;

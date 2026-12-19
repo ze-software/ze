@@ -114,8 +114,9 @@ func EncodeNLRIHex(famName string, args []string) (string, error) {
 	return textbuf.StringHexUpper(wireBytes), nil
 }
 
-// getFlowSpecYANG returns the embedded YANG schema for the flowspec plugin.
-// FlowSpec plugin doesn't augment config schema, returns empty.
+// getFlowSpecYANG returns empty because the compiled ze-flowspec-conf YANG
+// module registers directly via internal/component/plugin/all/all_ze_bgp.go
+// rather than through the legacy CLI YANG text hook.
 func getFlowSpecYANG() string {
 	return ""
 }

@@ -7,13 +7,14 @@ package flowspec
 import (
 	"errors"
 	"fmt"
-	"net/netip"
 	"slices"
-	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/bgp/nlri"
+	"github.com/ze-software/ze/internal/core/bgp/nlri/flowspec"
 )
 
 // FlowSpec path attribute wire constants.
@@ -23,6 +24,68 @@ const (
 )
 
 var errFlowSpecMissingCriteria = errors.New("flowspec nlri requires match criteria")
+
+// flowSpecCodec wraps fields with family-specific RD and AFI validation so both
+// compact syntax and named YANG blocks reject mismatched fields and RD usage.
+func flowSpecCodec(fields nlriconfig.Fields, famName string, isIPv6, isVPN bool) (func([]string) (*config.Tree, error), func(*config.Tree) ([]string, error)) {
+	parse := func(words []string) (*config.Tree, error) {
+		tree, err := fields.Parse(words)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateFlowSpecTree(tree, famName, isIPv6, isVPN); err != nil {
+			return nil, err
+		}
+		return tree, nil
+	}
+	format := func(tree *config.Tree) ([]string, error) {
+		words, err := fields.Format(tree)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateFlowSpecTree(tree, famName, isIPv6, isVPN); err != nil {
+			return nil, err
+		}
+		return words, nil
+	}
+	return parse, format
+}
+
+// validateFlowSpecTree enforces FlowSpec family invariants: flow-vpn families
+// require rd, global flow families forbid rd, IPv4 families refuse IPv6-only
+// match leaves, and IPv6 families refuse IPv4-only match leaves.
+func validateFlowSpecTree(tree *config.Tree, famName string, isIPv6, isVPN bool) error {
+	_, hasRD := tree.Get("rd")
+	if isVPN {
+		if !hasRD {
+			return fmt.Errorf("%s requires rd", famName)
+		}
+	} else if hasRD {
+		return fmt.Errorf("%s does not take rd; use %s-vpn for a VPN FlowSpec route", famName, famName)
+	}
+	hasCriterion := false
+	for _, key := range tree.Values() {
+		if key == "rd" {
+			continue
+		}
+		hasCriterion = true
+		if isIPv6 {
+			switch key {
+			case flowspec.KwDestinationIPv4, flowspec.KwSourceIPv4, flowspec.KwProtocol, flowspec.KwDSCP:
+				return fmt.Errorf("%s is only valid for IPv4 FlowSpec families, not %s", key, famName)
+			}
+			continue
+		}
+		switch key {
+		case flowspec.KwDestinationIPv6, flowspec.KwSourceIPv6, flowspec.KwNextHeader, flowspec.KwTrafficClass, flowspec.KwFlowLabel:
+			return fmt.Errorf("%s is only valid for IPv6 FlowSpec families, not %s", key, famName)
+		}
+	}
+	if !hasCriterion {
+		return errFlowSpecMissingCriteria
+	}
+	return nil
+}
 
 // parseConfigRoute implements registry.InProcessConfigRouteParser for FlowSpec.
 // It builds the RFC 8955 NLRI from the match-criteria tokens (wrapping with a
@@ -162,46 +225,16 @@ func wrapFlowSpecVPN(rd [8]byte, components []byte) []byte {
 	return nlri
 }
 
-// flowRDStringToBytes parses an RFC 4364 Route Distinguisher string (ASN:NN or
-// IP:NN) into its 8-byte wire form.
+// flowRDStringToBytes parses an RFC 4364 Route Distinguisher string into its
+// 8-byte wire form via nlri.ParseRDString (supporting asplain, RFC 5396 asdot,
+// IPv4, and explicit type-prefixed forms).
 func flowRDStringToBytes(s string) ([8]byte, error) {
+	parsed, err := nlri.ParseRDString(s)
+	if err != nil {
+		return [8]byte{}, err
+	}
 	var rd [8]byte
-	left, right, found := strings.Cut(s, ":")
-	if !found {
-		return rd, fmt.Errorf("invalid rd %q: expected ASN:NN or IP:NN", s)
-	}
-	if ip, err := netip.ParseAddr(left); err == nil && ip.Is4() {
-		num, err := strconv.ParseUint(right, 10, 16)
-		if err != nil {
-			return rd, fmt.Errorf("invalid rd number %q", right)
-		}
-		b := ip.As4()
-		rd[1] = 1 // Type 1 (IPv4)
-		copy(rd[2:6], b[:])
-		rd[6], rd[7] = byte(num>>8), byte(num)
-		return rd, nil
-	}
-	// asn.Parse reads all three RFC 5396 spellings, so the RD's AS number is
-	// written in the notation the operator reads it in. netip decided the
-	// IPv4 form above, so a dotted token reaches here as an AS number.
-	number, err := asn.Parse(left)
-	if err != nil {
-		return rd, fmt.Errorf("invalid rd ASN %q", left)
-	}
-	administrator := uint64(number)
-	num, err := strconv.ParseUint(right, 10, 32)
-	if err != nil {
-		return rd, fmt.Errorf("invalid rd number %q", right)
-	}
-	if administrator <= 0xFFFF {
-		rd[1] = 0 // Type 0
-		rd[2], rd[3] = byte(administrator>>8), byte(administrator)
-		rd[4], rd[5], rd[6], rd[7] = byte(num>>24), byte(num>>16), byte(num>>8), byte(num)
-	} else {
-		rd[1] = 2 // Type 2
-		rd[2], rd[3], rd[4], rd[5] = byte(administrator>>24), byte(administrator>>16), byte(administrator>>8), byte(administrator)
-		rd[6], rd[7] = byte(num>>8), byte(num)
-	}
+	parsed.WriteTo(rd[:], 0)
 	return rd, nil
 }
 
