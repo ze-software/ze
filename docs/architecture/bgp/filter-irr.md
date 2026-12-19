@@ -302,6 +302,12 @@ another peer. `test/plugin/filter-irr-readmit.ci` proves the path end to end.
 Removing the `filter_irr/` directory removes every IRR filter feature. The
 plugin self-containment test proves it.
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| RFC 2622 Section 5 states the form of an AS-SET name. "All as-set names start with prefix "as-"." "A hierarchical set name is a sequence of set names and AS numbers separated by colons ":"." "At least one component of such a name must be an actual set name (i.e. start with one of the prefixes above)." "All the set name components of an hierarchical name has to be of the same type." The example it gives is AS1:AS-CUSTOMERS. | https://www.rfc-editor.org/rfc/rfc2622.txt Section 5 | verified: The quoted sentences were read in the downloaded text. | 2026-12-19 |
+
 ## Constraints
 
 **The per-peer `irr { as-set }` YANG augment must cover three paths**: a
