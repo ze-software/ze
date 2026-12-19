@@ -64,10 +64,11 @@ configured value. A value that names no mode is not used: the login opens
 operational and its welcome screen says which value was refused and how to fix
 it.
 
-`ze cli` always opens operational and `ze config edit` always opens the
-editor, whatever this setting says, because each asks the daemon for its mode.
-From the operational prompt, an editing command such as `set` opens the
-editor.
+`ze cli` requests the operational prompt. Over SSH, `ze config edit`,
+`configure` and automatic entry through an editing command such as `set`
+all require [`config enter`](../authorization/index.md#configuration-mode). If the
+profile denies entry, a plain SSH login starts at `ze>` even when the
+default is the editor. An explicit request to start in the editor fails.
 <!-- source: internal/component/ssh/login_mode.go -- ResolveLoginMode -->
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory, configuredLoginMode -->
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- environment/ssh/login-mode -->

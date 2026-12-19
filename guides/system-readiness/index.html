@@ -23,6 +23,8 @@
         <meta property="og:url" content="https://ze-software.net/guides/system-readiness/" />
         <link rel="stylesheet" href="../../assets/site.css" />
         <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+        <link rel="stylesheet" href="../../assets/vendor/asciinema-player.css" />
+        <script src="../../assets/vendor/asciinema-player.min.js" defer></script>
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
@@ -487,16 +489,55 @@ or <code>down</code>. The overall status is the worst of all components. A compo
 has nothing to measure on this host, such as <code>vpp</code> when another interface
 backend is loaded, has no row at all rather than a <code>healthy</code> row nobody
 measured.</p>
-<!-- The health-reports demo is not embedded while its recording is wrong. The
-     tape drives an SSH session whose commands the CLI answers with a completion
-     listing rather than a result, so the recording shows the intro card, a
-     config box and the recap, and none of the health, warning or error output
-     the page describes. The transcript gate refuses it, which is the first
-     check that has ever compared this demo against what it claims: a .webm
-     cannot report that it recorded a rejection. Restore this marker when the
-     recording shows the session again.
-     Recorded in plan/journal/green-that-could-not-have-been-red.md -->
-<!-- terminal-demo-disabled: health-reports -->
+<figure class="terminal-demo" data-terminal-demo="health-reports">
+  <div class="terminal-demo__intro">
+    <div>
+      <span class="terminal-demo__eyebrow">Ze terminal lab</span>
+      <h3>Tell an active warning from a past event</h3>
+      <p>We’ll follow a warning from login to the affected neighbour. Then we’ll close a test connection and find the event in the router’s history.</p>
+    </div>
+    <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
+  </div>
+  <div class="terminal-demo__frame">
+    <div class="terminal-demo__bar" aria-hidden="true">
+      <span class="terminal-demo__dots"><i></i><i></i><i></i></span>
+      <span>health-reports.terminal</span>
+      <span>CAST</span>
+    </div>
+    <div
+      class="terminal-demo__player"
+      data-terminal-demo-player
+      data-cast-src="../../assets/demos/health-reports.cast?v=dd41be1b11"
+      data-cols="137"
+      data-rows="36"
+      style="--demo-aspect: 82.2 / 47.52"
+      aria-label="Tell an active warning from a past event demonstration"
+    ></div>
+    <noscript>
+      <p class="terminal-demo__noscript">This recording is replayed by the
+      page's own player. <a href="../../assets/demos/health-reports.cast?v=dd41be1b11">Download the asciicast</a> or
+      <a href="../../assets/demos/health-reports.txt?v=0c1665e75e">read the transcript</a>.</p>
+    </noscript>
+  </div>
+  <figcaption>
+    <span>Ze dev-26.51.50</span><span>2 minutes 13 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/health-reports.txt?v=0c1665e75e">Plain-text transcript</a>
+  </figcaption>
+  <details class="terminal-demo__transcript">
+    <summary>Read the demonstration transcript</summary>
+    <pre><code>$ sshpass -e ssh ze-demo
+Warning: stale-prefix-data has stale prefix data (updated 2024-01-01)
+$ sshpass -e ssh ze-demo &#39;show health&#39;
+ipsec  down  ike engine not running
+$ sshpass -e ssh ze-demo &#39;show warnings | limit source bgp&#39;
+bgp  prefix-stale  warning  127.0.0.2  ... 2024-01-01
+$ sshpass -e ssh ze-demo &#39;request peer 127.0.0.2 teardown 4&#39;
+$ sshpass -e ssh ze-demo &#39;show errors | limit source bgp&#39;
+bgp  notification-sent  error  127.0.0.2  direction sent  code 6  subcode 4
+
+Health reports aggregate component state. Warnings describe conditions that remain active and disappear when resolved. Errors retain discrete events. The login banner and filtered commands use the same report bus.</code></pre>
+  </details>
+</figure>
 <h2 id="runtime-show-warnings-show-errors">Runtime: <code>show warnings</code> / <code>show errors</code></h2>
 <p>The report bus surfaces individual anomalies:</p>
 <ul>

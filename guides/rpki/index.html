@@ -1030,8 +1030,8 @@ the check waits for a strictly newer event.</p>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Enable RPKI live and diagnose a cache outage</h3>
-      <p>Commit the RTR cache and validation binding live, distinguish Valid, NotFound and ineligible Invalid routes, diagnose a stopped cache, and restore synchronization.</p>
+      <h3>Check who can announce a route</h3>
+      <p>Resource Public Key Infrastructure (RPKI) lets the holder of an address block say which network may announce it. We’ll check three routes, then see what happens when Ze loses access to those records.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -1044,21 +1044,21 @@ the check waits for a strictly newer event.</p>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/rpki.cast?v=5311553df1"
+      data-cast-src="../../assets/demos/rpki.cast?v=79b57e0263"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Enable RPKI live and diagnose a cache outage demonstration"
+      aria-label="Check who can announce a route demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/rpki.cast?v=5311553df1">Download the asciicast</a> or
-      <a href="../../assets/demos/rpki.txt?v=5d20b7b4b8">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/rpki.cast?v=79b57e0263">Download the asciicast</a> or
+      <a href="../../assets/demos/rpki.txt?v=f9c04f0001">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>2 minutes 38 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/rpki.txt?v=5d20b7b4b8">Plain-text transcript</a>
+    <span>Ze a16790b4c3</span><span>2 minutes 59 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/rpki.txt?v=f9c04f0001">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -1077,7 +1077,9 @@ $ ze-demo card topic-rpki overview
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/rpki/1-cache.conf
+ze# show | compare
 ze# load file absolute merge topics/rpki/2-policy.conf
+ze# show | compare
 ze# load file absolute merge topics/rpki/3-attach.conf
 ze# show | compare
 ze# commit now

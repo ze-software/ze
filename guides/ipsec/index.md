@@ -32,13 +32,13 @@ for IKE and
 [`show security ipsec security-associations`](https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-security-ipsec-security-associations.html)
 for the installed IPsec SAs and SPIs.
 
-### Demo: Build and repair a native IPsec tunnel live
+### Demo: Find out why an encrypted tunnel stopped working
 
-Commit IKE, ESP, selectors and XFRM routing over SSH, prove kernel SPIs with protected traffic, diagnose an ESP mismatch, and restore the tunnel.
+Internet Protocol Security (IPsec) protects packets between two networks. We’ll send a ping through an encrypted tunnel, change one encryption setting and use the logs to find the disagreement.
 
-[Download the asciicast recording](../../assets/demos/ipsec.cast?v=5856f34c8f) · [Plain-text transcript](../../assets/demos/ipsec.txt?v=1a816631f8)
+[Download the asciicast recording](../../assets/demos/ipsec.cast?v=6d6d00ce5a) · [Plain-text transcript](../../assets/demos/ipsec.txt?v=897917dc71)
 
-Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 44 seconds.
+Recorded with Ze a16790b4c3 in a Linux namespace lab using Ze recorder. Duration: 4 minutes 16 seconds.
 
 ```console
 Native IKEv2 and Linux IPsec, configured live
@@ -58,8 +58,11 @@ and the route through vpn-xfrm (if-id 42).
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/ipsec/1-ike.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/2-esp.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/3-peer.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/4-xfrm.conf
 ze# show | compare
 ze# commit now

@@ -32,9 +32,9 @@ The recording below signs in to a local Ze instance, edits a YANG-backed value,
 reviews the generated diff, commits the browser session's draft, and verifies
 the active value. The daemon and browser run locally during generation.
 
-### Demo: Edit and commit configuration in the browser
+### Demo: Rename a router in the browser
 
-Change a YANG-backed setting, review the generated diff, commit the draft, and verify the active value.
+Saving a draft leaves the router’s name unchanged. Follow the steps to review the new name, apply it and check what the router kept.
 
 [View the WebP screenshot](../../assets/demos/web-config.webp?v=cc1c81754e) · [Plain-text transcript](../../assets/demos/web-config.txt?v=a614767cf2)
 

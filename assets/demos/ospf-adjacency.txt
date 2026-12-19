@@ -9,6 +9,7 @@ Load: area 0 and broadcast interface timers 10/40 in one SSH candidate.
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/ospf/1-area.conf
+ze# show | compare
 ze# load file absolute merge topics/ospf/2-interface.conf
 ze# show | compare
 ze# commit now

@@ -277,9 +277,9 @@ ze cli -c "monitor traceroute 8.8.8.8 | log | resolve"
 <!-- source: internal/component/cli/model_dashboard.go -- isDashboardCommand -->
 <!-- source: internal/component/cli/model_dashboard_render.go -- dashboardStateName, stateColor, dashboardReason -->
 
-### Demo: Operate BGP from the live dashboard
+### Demo: Check a connection to another router
 
-Connect to Ze over SSH, open the live BGP dashboard, sort peers, and inspect one session.
+Routers use the Border Gateway Protocol (BGP) to exchange routes. We’ll find one neighbour on the dashboard and check whether its connection is up.
 
 [Download the asciicast recording](../../assets/demos/cli-dashboard.cast?v=699b284491) · [Plain-text transcript](../../assets/demos/cli-dashboard.txt?v=4f47cea2bb)
 

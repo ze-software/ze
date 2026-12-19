@@ -155,10 +155,11 @@ variable (<code>ZE_SSH_LOGIN_MODE</code>), set before ze starts, overrides the
 configured value. A value that names no mode is not used: the login opens
 operational and its welcome screen says which value was refused and how to fix
 it.</p>
-<p><code>ze cli</code> always opens operational and <code>ze config edit</code> always opens the
-editor, whatever this setting says, because each asks the daemon for its mode.
-From the operational prompt, an editing command such as <code>set</code> opens the
-editor.</p>
+<p><code>ze cli</code> requests the operational prompt. Over SSH, <code>ze config edit</code>,
+<code>configure</code> and automatic entry through an editing command such as <code>set</code>
+all require <a href="../authorization/#configuration-mode"><code>config enter</code></a>. If the
+profile denies entry, a plain SSH login starts at <code>ze&gt;</code> even when the
+default is the editor. An explicit request to start in the editor fails.</p>
 <h3 id="the-attached-console">The attached console</h3>
 <p><code>ze start --cli</code> starts the daemon and attaches an interactive console to it.
 The console dispatches each command in the daemon process, so it needs no SSH
@@ -1179,7 +1180,7 @@ none says so.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 10:57 UTC</span>
                 </div>
             </div>
         </footer>

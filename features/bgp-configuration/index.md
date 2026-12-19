@@ -222,9 +222,9 @@ check fails closed and reports `doctor-config-claims-unavailable` when no plugin
 in the build declares a config root at all.
 <!-- source: internal/component/doctor/checks_config_claims.go -- checkConfigClaims, configClaimDiagnostics -->
 
-### Demo: Find every peer affected by a group change
+### Demo: Find out which neighbours a change would affect
 
-Inspect and validate a BGP group, then use Ze's dependency graph to prove which peers inherit the value before scheduling maintenance.
+A group lets us give several routers the same setting. Before we edit the transit group, we’ll ask Ze which neighbours would be affected.
 
 [Download the asciicast recording](../../assets/demos/config-graph.cast?v=02a46f42ab) · [Plain-text transcript](../../assets/demos/config-graph.txt?v=7a64ac5a0c)
 

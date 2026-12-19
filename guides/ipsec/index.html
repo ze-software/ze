@@ -151,8 +151,8 @@ for the installed IPsec SAs and SPIs.</p>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Build and repair a native IPsec tunnel live</h3>
-      <p>Commit IKE, ESP, selectors and XFRM routing over SSH, prove kernel SPIs with protected traffic, diagnose an ESP mismatch, and restore the tunnel.</p>
+      <h3>Find out why an encrypted tunnel stopped working</h3>
+      <p>Internet Protocol Security (IPsec) protects packets between two networks. We’ll send a ping through an encrypted tunnel, change one encryption setting and use the logs to find the disagreement.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -165,21 +165,21 @@ for the installed IPsec SAs and SPIs.</p>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/ipsec.cast?v=5856f34c8f"
+      data-cast-src="../../assets/demos/ipsec.cast?v=6d6d00ce5a"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Build and repair a native IPsec tunnel live demonstration"
+      aria-label="Find out why an encrypted tunnel stopped working demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/ipsec.cast?v=5856f34c8f">Download the asciicast</a> or
-      <a href="../../assets/demos/ipsec.txt?v=1a816631f8">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/ipsec.cast?v=6d6d00ce5a">Download the asciicast</a> or
+      <a href="../../assets/demos/ipsec.txt?v=897917dc71">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>3 minutes 44 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/ipsec.txt?v=1a816631f8">Plain-text transcript</a>
+    <span>Ze a16790b4c3</span><span>4 minutes 16 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/ipsec.txt?v=897917dc71">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -200,8 +200,11 @@ and the route through vpn-xfrm (if-id 42).
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/ipsec/1-ike.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/2-esp.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/3-peer.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/4-xfrm.conf
 ze# show | compare
 ze# commit now

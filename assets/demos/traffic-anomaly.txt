@@ -9,6 +9,7 @@ Load: bounded eBPF accounting and traffic0 attachment in one SSH candidate.
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/traffic/1-accounting.conf
+ze# show | compare
 ze# load file absolute merge topics/traffic/2-interface.conf
 ze# show | compare
 ze# commit now

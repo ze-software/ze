@@ -125,7 +125,7 @@ sections:</p>
 </tr>
 <tr>
 <td><code>edit</code></td>
-<td>Configuration (write) commands: <code>clear</code>, <code>set</code>, <code>delete</code>, <code>request</code>, <code>commit</code>, <code>update</code>, <code>create</code>, <code>send</code>, <code>debug</code>, <code>cache</code>, and everything else</td>
+<td>Entry into the configuration editor and commands such as <code>clear</code>, <code>set</code>, <code>delete</code>, <code>request</code>, <code>commit</code>, <code>update</code>, <code>create</code>, <code>send</code>, <code>debug</code>, <code>cache</code>, and everything else</td>
 <td><code>false</code></td>
 </tr>
 </tbody>
@@ -292,7 +292,7 @@ start of the typed string, so an entry whose <code>match</code> is <code>bgp</co
 stops covering the command it was written for. Write <code>show bgp</code>, <code>show system</code>,
 and <code>request reload</code> instead.</p>
 <h3 id="configuration-mode">Configuration mode</h3>
-<p>A configuration change is never authorized by what the user typed. Each
+<p>Ze checks entry into the interactive editor separately from each change. Each
 change is authorized by a permission string from a fixed table, judged in the
 <code>edit</code> section. The SSH session editor, the web editor, the web terminal and
 the REST and gRPC config sessions use the same strings, so one profile entry
@@ -305,6 +305,10 @@ governs a change on every surface.</p>
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>configure</code>, direct editor login or automatic entry in the terminal</td>
+<td><code>config enter</code></td>
+</tr>
 <tr>
 <td><code>set</code>, <code>activate</code>, <code>resume</code></td>
 <td><code>config set</code></td>
@@ -339,12 +343,20 @@ governs a change on every surface.</p>
 </tr>
 </tbody>
 </table>
-<p><code>configure</code> is never authorized: it only switches the CLI into configuration
-mode, and an entry that matches <code>configure</code> matches nothing Ze checks.
-Navigation and display (<code>edit</code>, <code>up</code>, <code>top</code>, <code>show</code> and <code>show sessions</code>,
-<code>option</code>, <code>help</code>) are not checked, so a read-only user can browse the
-configuration. <code>run &lt;command&gt;</code> is authorized as the operational command it runs. <code>top &lt;command&gt;</code>
-is judged as the command it runs, so <code>top set ...</code> needs <code>config set</code>.</p>
+<p>The SSH and web terminals check <code>config enter</code> in the profile’s <code>edit</code>
+section before opening the editor. The same check applies when you type
+<code>set</code> at <code>ze&gt;</code> or request the editor with <code>ze config edit</code> over SSH. For a
+named configuration the permission includes the name, for example
+<code>config enter branch.conf</code>. The daemon’s own configuration uses <code>config enter</code>.</p>
+<p><strong>Review existing profiles before upgrading.</strong> A prefix rule for <code>config</code>
+already includes entry. If your profile denies by default and grants only
+specific changes such as <code>config set</code>, add <code>config enter</code> to keep interactive
+access. To keep a user out of the editor, leave entry denied and check their
+other profiles for broader grants. Review operational commands separately
+in the <code>run</code> section.</p>
+<p>Entry lets the user browse settings with <code>show</code>, <code>edit</code>, <code>up</code> and <code>top</code>.
+Each change still needs its own permission. For example, <code>top set ...</code>
+needs <code>config set</code>. Ze checks <code>run &lt;command&gt;</code> as the operational command it runs.</p>
 <p>When the profiles load, Ze logs the warning <code>authz match entry does not match any known command</code> for each prefix entry that matches neither a command nor
 one of these permission strings, such as a misspelled <code>confg set</code>. An entry
 <code>config</code>, <code>config commit</code> or <code>config commit client-edge.conf</code> is known and
@@ -366,7 +378,7 @@ edit <code>client-edge.conf</code>, but refuses a commit of <code>client-edge.co
 <p>A refused change prints <code>command restricted by access control:</code> followed by
 the permission string, then <code>ask an administrator for a profile whose edit section allows &lt;permission&gt;</code>. Nothing changes:
 not the candidate, not the stored configuration, not the running one.</p>
-<p>An SSH session with no authorizer refuses every change. A daemon with no
+<p>An SSH session with no authorizer refuses editor entry and every change. A daemon with no
 <code>system.authorization</code> stays permissive (see "Fail-closed behaviour" below).
 The console of <code>ze start --cli</code>, and <code>ze config edit</code> in file mode (<code>-f</code>) or
 backup mode (<code>--backup</code>), authenticate nobody and keep every verb.
@@ -524,14 +536,12 @@ behaviour</a> applies.</p>
 <p>Allows everything. Both <code>run</code> and <code>edit</code> default to <code>allow</code> with no
 entries.</p>
 <h3 id="read-only"><code>read-only</code></h3>
-<p>Allows all operational commands except <code>restart</code>, <code>kill</code>, <code>clear</code> and
-<code>debug</code>. Denies all
-configuration commands. The <code>edit</code> section judges every command whose verb is
-not a read verb, so the store maintenance commands <code>delete data key</code>,
-<code>update data key</code>, <code>update data config</code> and <code>request data repair</code> are denied
-too, before their handler runs, while <code>show data check</code> is allowed. Every
-configuration-mode change is refused too, because its permission string is
-judged in <code>edit</code>; browsing the configuration is not.</p>
+<p>Allows operational reads, including <code>show data check</code>. The profile denies
+<code>config enter</code>, so <code>configure</code> leaves you at the operational prompt. It also
+denies configuration changes and commands such as <code>restart</code>, <code>kill</code>, <code>clear</code>,
+<code>debug</code>, <code>delete data key</code>, <code>update data key</code>, <code>update data config</code> and
+<code>request data repair</code>. Use a narrower profile if the user needs only
+<a href="../operator-access-rbac/"><code>show version</code></a>.</p>
 <table>
 <thead>
 <tr>

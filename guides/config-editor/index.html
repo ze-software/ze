@@ -145,15 +145,13 @@ remain usable after reopening; an older relative record whose address was not
 stored is masked conservatively. Mode snapshots are detached, bounded by the
 configured entry count, and deduplicate consecutive displayed commands.</p>
 <h3 id="who-may-change-the-configuration">Who may change the configuration</h3>
-<p>On a daemon with <code>system.authorization</code> configured, an SSH session, and
-<code>ze config edit</code> in session mode, checks every change against the user's
-profile before it runs. Each verb that changes the candidate, the store or the
-running configuration (<code>set</code>, <code>delete</code>, <code>commit</code>, <code>rollback</code>, <code>load</code> and the
-others) is judged in the profile's <code>edit</code> section by its permission string,
-such as <code>config set</code> or <code>config commit</code>. Browsing is never checked: <code>edit</code>,
-<code>up</code>, <code>top</code>, <code>show</code> (<code>show sessions</code> included), <code>option</code> and <code>help</code> work for
-every user. A refused
-line changes nothing and answers:</p>
+<p>When <code>system.authorization</code> is configured, the SSH and web terminals check
+<code>config enter</code> in the profile’s <code>edit</code> section before opening the editor.
+This includes <code>ze config edit</code> in session mode. Once inside, you can browse
+with <code>edit</code>, <code>up</code>, <code>top</code> and <code>show</code>.</p>
+<p>Each change needs its own permission. For example, <code>set</code> needs <code>config set</code>
+and <code>commit</code> needs <code>config commit</code>. If Ze refuses a commit, the candidate
+stays as it was and you see this message.</p>
 <pre><code>command restricted by access control: config commit
 ask an administrator for a profile whose edit section allows `config commit`
 </code></pre>
@@ -1285,8 +1283,8 @@ stored revisions after the automatic rollback, before testing acceptance.</p>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Protect live SSH commits with rollback</h3>
-      <p>Load a risky hostname change over SSH, observe automatic rollback, then accept a second change and prove it persists on the same running router.</p>
+      <h3>Make a remote change you can undo</h3>
+      <p>What if a change cuts off your connection? We’ll use a harmless hostname change to see how Ze restores the previous settings unless you confirm in time.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -1303,7 +1301,7 @@ stored revisions after the automatic rollback, before testing acceptance.</p>
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Protect live SSH commits with rollback demonstration"
+      aria-label="Make a remote change you can undo demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the

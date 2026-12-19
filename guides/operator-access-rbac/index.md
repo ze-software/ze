@@ -1,12 +1,22 @@
 # Operator access with SSH and RBAC
 
-Use this when the box already has Ze installed and `ze init` has created the `database/` store, and you want real operator accounts instead of a single bootstrap admin.
+Role-based access control (RBAC) lets you decide which commands each operator
+can run. In Ze, you put the rules in a named profile and assign that profile
+to a user. For example, the network operations centre (NOC) team can check
+the router’s software version without permission to reset counters or change settings.
 
-The example keeps `admin` as a recovery account, adds a read-only NOC user, adds an operator user, enables SSH on TCP/2222, and applies profile-based command authorization.
+Start with Ze installed and the configuration store created by `ze init`.
+We’ll keep `admin` for recovery, add a read-only account called `noc` and a
+separate operator account, and enable Secure Shell (SSH) on local port 2222.
+
+**Check the prompt before you use this profile.** On a Ze build that enforces
+`config enter`, the `noc` account stays at `ze>` when it tries `configure`.
+If you see `ze#`, the account can browse settings. Stop and check the Ze
+version and the account’s other profiles before giving anyone access.
 
 Ze SSH is an application management plane. The daemon terminates SSH itself and
-starts a Ze command session, so a successful login grants access to Ze commands
-and the config editor rather than to a Unix shell. Local users, TACACS+, and
+starts a Ze command session. Your profile controls which commands you can run
+and whether you can open the configuration editor. Local users, TACACS+, and
 RADIUS all map back to Ze authorization profiles, audit, and accounting.
 
 <!-- source: internal/component/authz/yang/ze-authz-conf.yang -- system.authentication.user base fields and system.authorization.profile -->
@@ -36,10 +46,13 @@ This page uses three local profiles.
 | Profile | Run commands | Edit commands | Intended user |
 | --- | --- | --- | --- |
 | `admin` | allow all | allow all | recovery and senior operators |
-| `read-only` | allow normal `show`, `monitor`, `resolve`, and help commands | deny all | NOC screens and audit users |
+| `version-check` | allow exactly `show version` | deny all | NOC operator checking the software version |
 | `operator` | allow run commands | allow configuration changes only | operators allowed to change config through the editor |
 
-The entries use prefix matching. `match "debug"` matches `debug ospf ...`, but not `show debug ...`.
+The custom `version-check` profile denies commands by default in both sections.
+Entry 10 uses a regular expression. The `^` and `$` mark the start and end of
+the command, so the exception for `show version` does not allow `show health`.
+Ze checks `clear` under `edit`, even when you type it at the operational prompt.
 
 The `operator` profile allows the edit entry `config`. Every configuration
 change is authorized by a string that starts with `config` (`config set`,
@@ -47,22 +60,30 @@ change is authorized by a string that starts with `config` (`config set`,
 terminal, and the REST and gRPC config sessions. So that one entry allows every
 change in configuration mode, while the edit section's `default-action deny`
 still refuses `clear`, `request` and the other commands that act on the box.
-An entry that matches `configure` or `commit` covers no configuration change.
+Ze checks `configure` as `config enter` and `commit` as `config commit`.
 [Authorization](../authorization/index.md), "Configuration mode", lists the strings.
 <!-- source: internal/component/cli/config_permission.go -- ConfigPermission -->
 
 ## 3. Build and load a set-format update
 
-Use `ze passwd` before writing stored config values. This keeps plaintext out of shell history, process arguments, and the stored command history.
+Use this block on a fresh lab instance. If these users or profiles already
+exist, review their assignments first. Adding a profile does not remove
+permissions granted by another one. Give `noc` only the `version-check` profile.
+
+Run this in an interactive terminal. Enter a different password for each
+account when prompted. The example binds SSH to loopback for local testing.
 
 The commands below read the current active config from zefs, convert it to set format, append the SSH and RBAC changes, render the import file, validate the result, then load it back into zefs with one `ze config import` command. Unrelated existing config sections stay in the candidate because they came from `ze config cat`.
 
 ```bash
 set -euo pipefail
 
-ADMIN_HASH="$(printf '%s\n' 'CHANGE_ME_BOOTSTRAP' | /usr/local/bin/ze passwd)"
-NOC_HASH="$(printf '%s\n' 'CHANGE_ME_NOC' | /usr/local/bin/ze passwd)"
-OPERATOR_HASH="$(printf '%s\n' 'CHANGE_ME_OPERATOR' | /usr/local/bin/ze passwd)"
+echo 'Choose the admin password'
+ADMIN_HASH="$(/usr/local/bin/ze passwd)"
+echo 'Choose the noc password'
+NOC_HASH="$(/usr/local/bin/ze passwd)"
+echo 'Choose the operator password'
+OPERATOR_HASH="$(/usr/local/bin/ze passwd)"
 
 umask 077
 CONFIG_SET="$(mktemp)"
@@ -73,7 +94,7 @@ sudo /usr/local/bin/ze config cat edge-01.conf | /usr/local/bin/ze config migrat
 
 cat >>"$CONFIG_SET" <<EOF
 set environment ssh enabled enable
-set environment ssh server main ip 0.0.0.0
+set environment ssh server main ip 127.0.0.1
 set environment ssh server main port 2222
 set environment ssh idle-timeout 600
 set environment ssh max-sessions 32
@@ -81,19 +102,18 @@ set environment ssh max-sessions 32
 set system authentication user admin password "$ADMIN_HASH"
 set system authentication user admin profile admin
 set system authentication user noc password "$NOC_HASH"
-set system authentication user noc profile read-only
+set system authentication user noc profile version-check
 set system authentication user operator password "$OPERATOR_HASH"
 set system authentication user operator profile operator
 
 set system authorization profile admin run default-action allow
 set system authorization profile admin edit default-action allow
 
-set system authorization profile read-only run default-action allow
-set system authorization profile read-only run entry 10 action deny
-set system authorization profile read-only run entry 10 match debug
-set system authorization profile read-only run entry 20 action deny
-set system authorization profile read-only run entry 20 match clear
-set system authorization profile read-only edit default-action deny
+set system authorization profile version-check run default-action deny
+set system authorization profile version-check run entry 10 action allow
+set system authorization profile version-check run entry 10 match "^show version$"
+set system authorization profile version-check run entry 10 regex true
+set system authorization profile version-check edit default-action deny
 
 set system authorization profile operator run default-action allow
 set system authorization profile operator edit default-action deny
@@ -115,59 +135,54 @@ sudo /usr/local/bin/ze start
 
 ## 4. Test each account
 
+Use a separate interactive shell for these checks. Enter the password for
+each account when prompted. First confirm that all three logins work.
+
 ```bash
 export XDG_RUNTIME_DIR=/run/ze
-
-ZE_SSH_PASSWORD='CHANGE_ME_BOOTSTRAP' \
-  /usr/local/bin/ze cli --user admin -c "help"
-
-ZE_SSH_PASSWORD='CHANGE_ME_NOC' \
-  /usr/local/bin/ze cli --user noc -c "help"
-
-ZE_SSH_PASSWORD='CHANGE_ME_OPERATOR' \
-  /usr/local/bin/ze cli --user operator -c "help"
+/usr/local/bin/ze cli --user admin -c "help"
+/usr/local/bin/ze cli --user operator -c "help"
+/usr/local/bin/ze cli --user noc -c "show version"
 ```
 
-Test that NOC is refused a command its profile denies. The `read-only` profile above denies the `clear` prefix:
+The last command should print the running version. Next try two commands
+as the same user. Run these on the lab router only. Resetting counters
+would erase traffic measurements if the account had wider permissions.
 
 ```bash
-ZE_SSH_PASSWORD='CHANGE_ME_NOC' \
-  /usr/local/bin/ze cli --user noc -c "clear interface counters all"
+/usr/local/bin/ze cli --user noc -c "show health"
+/usr/local/bin/ze cli --user noc -c "clear interface counters all"
 ```
 
-Authorization refuses it, and says so:
+Each must return `error: command restricted by access control`. A login
+failure or an unknown command proves nothing about the profile. If either
+command succeeds, check the account’s other profiles and the active rules.
 
-```
-error: command restricted by access control
-```
-
-Check the daemon logs if it succeeds instead:
+Finally, check whether `noc` can open the configuration editor. Start an
+interactive session so you can see the prompt after the command.
 
 ```bash
-journalctl -u ze.service -n 100 --no-pager
+/usr/local/bin/ze cli --user noc
 ```
 
-Pick a real command the profile denies when you write your own check. A command Ze does not have reports `unknown command` and exits non-zero for everyone, authorized or not, so testing with one proves nothing about your profiles: the check would pass even with authorization disabled. `configure` is one of these. It is a mode switch inside the interactive CLI, not a daemon command, and it is never authorized, so `ze cli -c "configure"` is never an authorization test.
+Type `configure` at `ze>`. Look for the refusal and check that the prompt
+still ends in `>`.
 
-Test configuration mode interactively, because `ze cli -c` runs one operational command and never reaches the editor. Log in as `noc`, enter configuration mode and try a change:
-
-```bash
-ZE_SSH_PASSWORD='CHANGE_ME_NOC' /usr/local/bin/ze cli --user noc
+```text
+ze> configure
+command restricted by access control: config enter
+ask an administrator for a profile whose edit section allows `config enter`
+ze>
 ```
 
-```
-configure
-set system host check-only
-```
+The `edit` section denies entry, so Ze never displays the configuration.
+Typing an editor command such as `set` at `ze>` requires the same permission.
+Run `show version` again to check that your session still works, then type
+`exit`.
 
-The `read-only` profile denies the edit section, so the change is refused and the candidate is unchanged. The refusal names the permission and how to get it:
-
-```
-command restricted by access control: config set
-ask an administrator for a profile whose edit section allows `config set`
-```
-
-`show`, `edit`, `up` and `top` still work, so NOC can browse the configuration. Repeat the same lines as `operator`: the `set` is accepted. Then type `discard all` to drop it, or `commit` to apply it. The same profile also refuses `operator` the `clear interface counters all` command, because `clear` is in the edit section and only `config` is allowed there.
+Repeat the interactive check as `operator`. The rule allowing `config` covers
+`config enter`, so `configure` opens the editor at `ze#`. Type `exit` to
+return to `ze>` without changing any settings.
 <!-- source: internal/component/cli/model_commands.go -- dispatchCommandWords -->
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
 
@@ -204,32 +219,44 @@ A logged-in recovery session keeps the recovery profile while the `admin` accoun
 
 If you never want the bootstrap admin to authenticate, disable it explicitly with `meta/instance/admin-disabled`; accept that you then depend entirely on your configured accounts for access.
 
-### Demo: Prove read-only RBAC enforcement
+### Demo: Test a read-only account
 
-Run an allowed NOC command, then show Ze explicitly refuse a known state-changing command.
+We’ll use role-based access control (RBAC) to allow only show version. Watch what happens when noc types configure. If you see ze#, the recording predates the editor entry check. That build lets noc read settings.
 
-[Download the asciicast recording](../../assets/demos/rbac.cast?v=08ca191f80) · [Plain-text transcript](../../assets/demos/rbac.txt?v=d2a17306f1)
+[Download the asciicast recording](../../assets/demos/rbac.cast?v=97e73b65da) · [Plain-text transcript](../../assets/demos/rbac.txt?v=abd08aaeb3)
 
-Recorded with Ze dev-26.51.50 on macOS and Linux using Ze recorder. Duration: 1 minute 34 seconds.
+Recorded with Ze a16790b4c3 on macOS and Linux using Ze recorder. Duration: 3 minutes 2 seconds.
 
 ```console
-$ ze config show rbac.conf system authorization profile read-only
-default-action allow
-entry 20 {
-   action deny
-   match clear
+$ ze config show rbac.conf system authorization profile version-check
+run {
+    default-action deny
+    entry 10 {
+        action allow
+        match "^show version$"
+        regex enable
+    }
 }
+edit default-action deny
 
-$ ze config show rbac.conf system authentication user noc profile
-profile read-only
+$ ze config show rbac.conf system authentication user noc | grep '^profile '
+profile version-check
 
 $ ze cli --user noc -c 'show version'
-version: ze 26.07.18
+The response shows the running Ze version.
+
+$ ze cli --user noc -c 'show health'
+error: command restricted by access control
 
 $ ze cli --user noc -c 'clear interface counters all'
 error: command restricted by access control
 
-The recording displays the command restriction and the NOC user's profile binding before exercising both paths. The daemon allows `show version`, then rejects the matching `clear` command before execution.
+$ ze cli --user noc
+ze> configure
+ze# set system host check-only
+command restricted by access control: config set
+
+The account can enter the editor and browse the configuration. It cannot change the hostname. Use this profile only for someone who may read the configuration.
 ```
 
 

@@ -21,7 +21,7 @@ sections:
 | Section | Governs | ReadOnly flag |
 |---------|---------|---------------|
 | `run` | Operational (read-only) commands: the read verbs `show`, `monitor` and `resolve`, plus the noun-first roots `validate`, `help`, `system`, `plugin` and `rib` | `true` |
-| `edit` | Configuration (write) commands: `clear`, `set`, `delete`, `request`, `commit`, `update`, `create`, `send`, `debug`, `cache`, and everything else | `false` |
+| `edit` | Entry into the configuration editor and commands such as `clear`, `set`, `delete`, `request`, `commit`, `update`, `create`, `send`, `debug`, `cache`, and everything else | `false` |
 
 The dispatcher classifies commands automatically by their leading verb.
 You do not choose which section a command falls into.
@@ -181,7 +181,7 @@ and `request reload` instead.
 
 ### Configuration mode
 
-A configuration change is never authorized by what the user typed. Each
+Ze checks entry into the interactive editor separately from each change. Each
 change is authorized by a permission string from a fixed table, judged in the
 `edit` section. The SSH session editor, the web editor, the web terminal and
 the REST and gRPC config sessions use the same strings, so one profile entry
@@ -189,6 +189,7 @@ governs a change on every surface.
 
 | Editor verb | Permission string |
 |-------------|-------------------|
+| `configure`, direct editor login or automatic entry in the terminal | `config enter` |
 | `set`, `activate`, `resume` | `config set` |
 | `delete`, `deactivate` | `config delete` |
 | `commit` | `config commit` |
@@ -199,12 +200,22 @@ governs a change on every surface.
 | `save`, `load` | `config save` |
 <!-- source: internal/component/cli/config_permission.go -- ConfigPermission -->
 
-`configure` is never authorized: it only switches the CLI into configuration
-mode, and an entry that matches `configure` matches nothing Ze checks.
-Navigation and display (`edit`, `up`, `top`, `show` and `show sessions`,
-`option`, `help`) are not checked, so a read-only user can browse the
-configuration. `run <command>` is authorized as the operational command it runs. `top <command>`
-is judged as the command it runs, so `top set ...` needs `config set`.
+The SSH and web terminals check `config enter` in the profile’s `edit`
+section before opening the editor. The same check applies when you type
+`set` at `ze>` or request the editor with `ze config edit` over SSH. For a
+named configuration the permission includes the name, for example
+`config enter branch.conf`. The daemon’s own configuration uses `config enter`.
+
+**Review existing profiles before upgrading.** A prefix rule for `config`
+already includes entry. If your profile denies by default and grants only
+specific changes such as `config set`, add `config enter` to keep interactive
+access. To keep a user out of the editor, leave entry denied and check their
+other profiles for broader grants. Review operational commands separately
+in the `run` section.
+
+Entry lets the user browse settings with `show`, `edit`, `up` and `top`.
+Each change still needs its own permission. For example, `top set ...`
+needs `config set`. Ze checks `run <command>` as the operational command it runs.
 
 When the profiles load, Ze logs the warning `authz match entry does not match
 any known command` for each prefix entry that matches neither a command nor
@@ -237,7 +248,7 @@ the permission string, then `ask an administrator for a profile whose edit
 section allows <permission>`. Nothing changes:
 not the candidate, not the stored configuration, not the running one.
 
-An SSH session with no authorizer refuses every change. A daemon with no
+An SSH session with no authorizer refuses editor entry and every change. A daemon with no
 `system.authorization` stays permissive (see "Fail-closed behaviour" below).
 The console of `ze start --cli`, and `ze config edit` in file mode (`-f`) or
 backup mode (`--backup`), authenticate nobody and keep every verb.
@@ -436,14 +447,12 @@ entries.
 
 ### `read-only`
 
-Allows all operational commands except `restart`, `kill`, `clear` and
-`debug`. Denies all
-configuration commands. The `edit` section judges every command whose verb is
-not a read verb, so the store maintenance commands `delete data key`,
-`update data key`, `update data config` and `request data repair` are denied
-too, before their handler runs, while `show data check` is allowed. Every
-configuration-mode change is refused too, because its permission string is
-judged in `edit`; browsing the configuration is not.
+Allows operational reads, including `show data check`. The profile denies
+`config enter`, so `configure` leaves you at the operational prompt. It also
+denies configuration changes and commands such as `restart`, `kill`, `clear`,
+`debug`, `delete data key`, `update data key`, `update data config` and
+`request data repair`. Use a narrower profile if the user needs only
+[`show version`](../operator-access-rbac/index.md).
 <!-- source: internal/component/plugin/server/command.go -- IsReadOnlyPath -->
 <!-- source: internal/test/fixture/storage_live_authz_fixture.go -- storageLiveAuthzReadOnly -->
 

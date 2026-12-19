@@ -71,9 +71,9 @@ refeed cannot complete, Ze reports the failure under
 <!-- source: internal/component/bgp/reactor/readvertise_diagnostic.go -- CodeDoctorBGPNextHopReadvertise, raiseReadvertiseWarning -->
 
 
-### Demo: Follow a route from BGP RIB to Linux FIB
+### Demo: Check that a route reached Linux
 
-Inject one route, inspect BGP best-path selection, and verify Linux installed it with Ze's route protocol ID. Validation also proves withdrawal removes it.
+Ze chooses a route from its routing information base (RIB). Linux uses its forwarding information base (FIB) to send packets. We’ll look for the same destination and next hop in both places.
 
 [Download the asciicast recording](../../assets/demos/rib-fib.cast?v=cfb3ee3b46) · [Plain-text transcript](../../assets/demos/rib-fib.txt?v=429d8c44e7)
 

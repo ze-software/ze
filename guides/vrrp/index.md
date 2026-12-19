@@ -445,13 +445,13 @@ checks exclusive VIP ownership, the VRID 12 virtual MAC and reachability
 through each transition.
 <!-- source: internal/le/site/terminaldemo/validate_topic_vrrp.go -- checkTopicVRRPTracking -->
 
-### Demo: Track an uplink and fail over without stopping Ze
+### Demo: Keep a gateway available if a link fails
 
-Commit VRRP and uplink tracking live, observe priority reduction and backup demotion, then prove master failover and recovery while the shown Ze stays running.
+The Virtual Router Redundancy Protocol (VRRP) lets two routers share one gateway address. We’ll disconnect a link and check which router takes over.
 
-[Download the asciicast recording](../../assets/demos/vrrp-tracking.cast?v=16f6a28ce2) · [Plain-text transcript](../../assets/demos/vrrp-tracking.txt?v=03066538bd)
+[Download the asciicast recording](../../assets/demos/vrrp-tracking.cast?v=697ae12d0d) · [Plain-text transcript](../../assets/demos/vrrp-tracking.txt?v=577d1b843c)
 
-Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 30 seconds.
+Recorded with Ze a16790b4c3 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 40 seconds.
 
 ```console
 VRRP tracking and peer-failover walkthrough
@@ -465,6 +465,7 @@ Load: gateway group and tracked zetrk1 decrement 150 in one SSH candidate.
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/vrrp/1-group.conf
+ze# show | compare
 ze# load file absolute merge topics/vrrp/2-tracking.conf
 ze# show | compare
 ze# commit now

@@ -435,9 +435,9 @@ appends one line per round and annotates hops with ASN names, useful for
 identifying which network a path change occurs in. `| log | resolve` adds
 reverse DNS hostnames instead.
 
-### Demo: Trace a live path without external services
+### Demo: See where packets go
 
-Run Ze's live traceroute through a deterministic Linux network-namespace lab.
+We’ll trace the path to a host through a lab router, then monitor the same path to see how the response times change.
 
 [Download the asciicast recording](../../assets/demos/traceroute.cast?v=514b0e2748) · [Plain-text transcript](../../assets/demos/traceroute.txt?v=218424e1bb)
 

@@ -286,9 +286,9 @@ explicit blob artifact for appliance builders.
 <!-- source: internal/component/config/storage/open.go -- detect -->
 <!-- source: cmd/ze/ze_core_autoinit.go -- gokrazyAutoInit -->
 
-### Demo: Create ZeFS and commit over SSH
+### Demo: Save your first router setting
 
-Create the ZeFS database, edit the active configuration through Ze's SSH management plane, and verify the committed setting.
+We’ll set up ZeFS, where Ze stores its configuration. Then we’ll connect over Secure Shell (SSH), change how Ze displays a report and run it again to check the result.
 
 [Download the asciicast recording](../../assets/demos/zefs-config.cast?v=efff51174e) · [Plain-text transcript](../../assets/demos/zefs-config.txt?v=f3fd9f09d3)
 

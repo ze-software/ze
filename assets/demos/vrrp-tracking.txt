@@ -9,6 +9,7 @@ Load: gateway group and tracked zetrk1 decrement 150 in one SSH candidate.
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/vrrp/1-group.conf
+ze# show | compare
 ze# load file absolute merge topics/vrrp/2-tracking.conf
 ze# show | compare
 ze# commit now

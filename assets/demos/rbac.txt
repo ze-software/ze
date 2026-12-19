@@ -1,17 +1,29 @@
-$ ze config show rbac.conf system authorization profile read-only
-default-action allow
-entry 20 {
-   action deny
-   match clear
+$ ze config show rbac.conf system authorization profile version-check
+run {
+    default-action deny
+    entry 10 {
+        action allow
+        match "^show version$"
+        regex enable
+    }
 }
+edit default-action deny
 
-$ ze config show rbac.conf system authentication user noc profile
-profile read-only
+$ ze config show rbac.conf system authentication user noc | grep '^profile '
+profile version-check
 
 $ ze cli --user noc -c 'show version'
-version: ze 26.07.18
+The response shows the running Ze version.
+
+$ ze cli --user noc -c 'show health'
+error: command restricted by access control
 
 $ ze cli --user noc -c 'clear interface counters all'
 error: command restricted by access control
 
-The recording displays the command restriction and the NOC user's profile binding before exercising both paths. The daemon allows `show version`, then rejects the matching `clear` command before execution.
+$ ze cli --user noc
+ze> configure
+ze# set system host check-only
+command restricted by access control: config set
+
+The account can enter the editor and browse the configuration. It cannot change the hostname. Use this profile only for someone who may read the configuration.

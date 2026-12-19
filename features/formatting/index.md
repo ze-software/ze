@@ -244,9 +244,9 @@ comparison.
 <!-- source: internal/component/config/cli/cmd_show.go -- path-scoped hierarchical view -->
 <!-- source: internal/component/config/cli/cmd_migrate.go -- set and hierarchical rendering -->
 
-### Demo: Render one configuration for humans and automation
+### Demo: Read the same settings two ways
 
-Show one BGP peer as hierarchical blocks and set commands, round-trip between both with identical canonical output, then compose match and count over Ze's plugin registry.
+We’ll find a neighbour’s address in a configuration file and again in a list of commands. Then we’ll check that converting between the two formats preserves every setting.
 
 [Download the asciicast recording](../../assets/demos/config-views.cast?v=1bf7ab4c04) · [Plain-text transcript](../../assets/demos/config-views.txt?v=50dfd3fb49)
 

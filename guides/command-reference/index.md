@@ -167,9 +167,9 @@ position can collide with a command name (a config file named `bgp` or `signal`
 would dispatch as that command). Use `ze start <config-file>`. Reading config
 from stdin (`ze -`) is unaffected.
 
-### Demo: Discover Ze commands interactively
+### Demo: Find a command from a few letters
 
-Use type-ahead filtering and drill-down navigation in Ze's interactive command launcher.
+Type part of a command to narrow the menu. We’ll find traceroute, go back and look for the command that checks whether Ze is ready to run.
 
 [Download the asciicast recording](../../assets/demos/launcher.cast?v=ce8175dd5b) · [Plain-text transcript](../../assets/demos/launcher.txt?v=0399dbc59f)
 
@@ -1567,9 +1567,9 @@ the CLI. An unknown view produces an error listing the available views.
 A section is collected only when the chain asks for it, through its alias,
 `| get <section>`, `| depth <n>` or `| recursive`.
 
-### Demo: Inspect a Linux host before Ze starts
+### Demo: Check a Linux machine before starting Ze
 
-Use Ze's offline command fallback to read the complete kernel, CPU, and memory inventory in human-readable structured output.
+We’ll find the Linux version, count processor cores and check how much memory is available. These checks still work when the Ze service is stopped.
 
 [Download the asciicast recording](../../assets/demos/host-inventory.cast?v=b1b4c516ad) · [Plain-text transcript](../../assets/demos/host-inventory.txt?v=c197a8f8ea)
 

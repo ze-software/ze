@@ -260,55 +260,64 @@ The failure changes the peer to `AS-V4ONLY`, which lacks the customer prefix. Af
 <!-- source: demos/terminal/topics/irr/show.tape -- failure, diagnosis and live repair -->
 <!-- source: internal/le/site/terminaldemo/scenarios_routing.go -- checkTopicIRR, requireIRRState -->
 <!-- source: internal/le/site/terminaldemo/validate_policy_evidence.go -- orderIRRAnnouncements, requireIRRCustomerCleared, awaitIRRCustomer, requireIRRRoutes -->
-### Demo: Add IRR filtering to an existing BGP peer
+### Demo: Choose which customer routes to accept
 
-Load the local test IRR server, AS-SET and import policy over SSH, prove route acceptance and refusal, then diagnose and repair a wrong AS-SET without restarting Ze.
+An Internet Routing Registry (IRR) lists the address blocks a network announces. We’ll use those records to build a filter, then find out why a customer route disappears when we choose the wrong group.
 
-[Download the asciicast recording](../../assets/demos/irr-filter.cast?v=0531d39ffe) · [Plain-text transcript](../../assets/demos/irr-filter.txt?v=70bec97915)
+[Download the asciicast recording](../../assets/demos/irr-filter.cast?v=02036d5adc) · [Plain-text transcript](../../assets/demos/irr-filter.txt?v=ae1d5c0760)
 
-Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 28 seconds.
+Recorded with Ze a16790b4c3 in a Linux namespace lab using Ze recorder. Duration: 6 minutes 11 seconds.
 
 ```console
-IRR: live import filtering and repair
+Live IRR filtering
 
-The running base router has a customer in AS 65001 and no IRR policy.
-The IRR service at 127.0.0.1:4343 is a local test server, not a public registry.
-AS-TEST contains 10.0.0.0/24 but not 192.168.0.0/24.
+01  The network topology
+Ze (AS 65000) receives routes from the customer (AS 65001).
+Its Internet Routing Registry (IRR) server is a local test fixture.
 
-$ ze-demo card topic-irr lab
+02  The starting configuration
+Lab setup imports demos/terminal/showcase-lab/ze.conf before Ze starts.
+The customer is configured and will announce routes after the commit.
+$ grep -A 15 'peer customer' demos/terminal/showcase-lab/ze.conf
 $ ze cli -c 'show bgp irr | yaml | no-more'
 
-Load three sections in one SSH candidate:
-$ ze-demo card topic-irr overview
+03  Connect to the registry
+Review each pending change in the same SSH session.
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/irr/1-server.conf
+ze# show | compare
+
+04  Choose the customer’s AS-SET
 ze# load file absolute merge topics/irr/2-as-set.conf
+ze# show | compare
+
+05  Apply the import filter
 ze# load file absolute merge topics/irr/3-import.conf
 ze# show | compare
 ze# commit now
 ze# exit
 ze> exit
 
+06  Check which routes passed
 The customer announces both disputed routes and two controls. Inspect show bgp
 irr, show bgp irr | prefixes | limit peer customer and show bgp irr check customer for each prefix.
 Adj-RIB-In must contain 10.0.0.0/24 and the final accepted 10.0.1.0/24 control,
 but omit both 192.168.0.0/24 and the wrong-set 192.0.2.0/24 control.
 
-$ ze-demo card topic-irr proof
 $ ze cli -c 'show bgp irr | yaml | no-more'
 $ ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
 $ ze cli -c 'show bgp irr check customer 192.168.0.0/24 | yaml | no-more'
 $ ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'
 
+07  Introduce a mistake
 Load 4-wrong-as-set.conf in the SSH editor and commit. The local AS-V4ONLY
 object is valid, but its 192.0.2.0/24 prefix does not authorize this customer.
 Before reannouncing, wait for the old session and its routes to clear. The new
 fixture sends AS-V4ONLY's accepted 192.0.2.0/24 control last. Only after that
 control arrives can the absence of both 10.0 routes prove refusal, not delay.
 
-$ ze-demo card topic-irr failure
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/irr/4-wrong-as-set.conf
@@ -316,16 +325,18 @@ ze# show | compare
 ze# commit now
 ze# exit
 ze> exit
+
+08  Trace the missing route
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
 $ ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'
 $ ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'
 
+09  Restore service
 Load 2-as-set.conf again and commit the repair. Run update irr as-set
 AS-TEST, then ze-demo run showcase-lab control customer reannounce. Inspect
 the accepted decision, 10.0.0.0/24 and its final 10.0.1.0/24 control again.
 The wrong-set control and outside route must be absent. Ze stays running.
 
-$ ze-demo card topic-irr recovery
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/irr/2-as-set.conf
@@ -337,9 +348,6 @@ $ ze cli -c 'update irr as-set AS-TEST | yaml | no-more'
 $ ze-demo run showcase-lab control customer reannounce
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
 $ ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'
-
-These are the authored walkthrough steps. Runtime validation and recording
-must succeed before this source is published as a recording.
 ```
 
 

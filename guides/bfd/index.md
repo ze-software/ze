@@ -763,13 +763,13 @@ before its negotiated hold timer. The lab also checks released-session
 retirement and restores the link without replacing the shown Ze process.
 <!-- source: internal/le/site/terminaldemo/validate_topic_bfd.go -- checkTopicBFD -->
 
-### Demo: Let BFD protect a live BGP session
+### Demo: Spot a failed link quickly
 
-Commit BFD onto an established FRR BGP peer, cut the link, inspect diagnostics and peer history, then restore both sessions without restarting Ze.
+Two routers exchange routes using the Border Gateway Protocol (BGP). We’ll add Bidirectional Forwarding Detection (BFD) to check the path, then cut the link and see how quickly the routers notice.
 
-[Download the asciicast recording](../../assets/demos/bfd-failover.cast?v=993f78b1a2) · [Plain-text transcript](../../assets/demos/bfd-failover.txt?v=e6bae0f753)
+[Download the asciicast recording](../../assets/demos/bfd-failover.cast?v=7c1912d8d3) · [Plain-text transcript](../../assets/demos/bfd-failover.txt?v=eb3e2aca46)
 
-Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 6 seconds.
+Recorded with Ze a16790b4c3 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 15 seconds.
 
 ```console
 BFD live opt-in and link-failure walkthrough
@@ -784,6 +784,7 @@ Load: profile fast and peer frr BFD binding, section by section in one SSH candi
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/bfd/1-profile.conf
+ze# show | compare
 ze# load file absolute merge topics/bfd/2-peer.conf
 ze# show | compare
 ze# commit now

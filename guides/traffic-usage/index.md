@@ -142,13 +142,13 @@ zero.
 <!-- source: internal/le/site/terminaldemo/scenarios_showcase_network.go -- startShowcaseTraffic -->
 <!-- source: internal/le/site/terminaldemo/validate_topic_traffic.go -- checkTopicTrafficUsage -->
 
-### Demo: Attribute a live traffic burst
+### Demo: Find the source of a traffic spike
 
-Enable eBPF accounting on the running router, attribute an unexpected ICMP and HTTP burst to its source and port, stop the sender, and observe recovery.
+We’ll measure a quiet link, start a large transfer and use the change in byte counts to identify the sender and the service it’s using.
 
-[Download the asciicast recording](../../assets/demos/traffic-anomaly.cast?v=6640ca2def) · [Plain-text transcript](../../assets/demos/traffic-anomaly.txt?v=4ed9e52a82)
+[Download the asciicast recording](../../assets/demos/traffic-anomaly.cast?v=847e92a92f) · [Plain-text transcript](../../assets/demos/traffic-anomaly.txt?v=1167c1c9c9)
 
-Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 11 seconds.
+Recorded with Ze a16790b4c3 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 20 seconds.
 
 ```console
 Traffic usage live attribution walkthrough
@@ -162,6 +162,7 @@ Load: bounded eBPF accounting and traffic0 attachment in one SSH candidate.
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/traffic/1-accounting.conf
+ze# show | compare
 ze# load file absolute merge topics/traffic/2-interface.conf
 ze# show | compare
 ze# commit now

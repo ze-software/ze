@@ -656,8 +656,8 @@ Restoring interval 10 must restore the adjacency and route in the same process.<
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Enable OSPF and diagnose a Hello mismatch</h3>
-      <p>Commit OSPF live, follow a Full neighbor through the router database to its loopback route, then diagnose and repair mismatched Hello timers.</p>
+      <h3>Track down a missing route</h3>
+      <p>Open Shortest Path First (OSPF) lets routers share information about their links. We’ll change how often one router sends a Hello message and follow the missing route back to that change.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -670,21 +670,21 @@ Restoring interval 10 must restore the adjacency and route in the same process.<
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/ospf-adjacency.cast?v=4c2bc92cc6"
+      data-cast-src="../../assets/demos/ospf-adjacency.cast?v=08fc0bb1d3"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Enable OSPF and diagnose a Hello mismatch demonstration"
+      aria-label="Track down a missing route demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/ospf-adjacency.cast?v=4c2bc92cc6">Download the asciicast</a> or
-      <a href="../../assets/demos/ospf-adjacency.txt?v=3ec1aff462">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/ospf-adjacency.cast?v=08fc0bb1d3">Download the asciicast</a> or
+      <a href="../../assets/demos/ospf-adjacency.txt?v=6a8d2f466f">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>3 minutes 8 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/ospf-adjacency.txt?v=3ec1aff462">Plain-text transcript</a>
+    <span>Ze a16790b4c3</span><span>3 minutes 18 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/ospf-adjacency.txt?v=6a8d2f466f">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -699,6 +699,7 @@ Load: area 0 and broadcast interface timers 10/40 in one SSH candidate.
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/ospf/1-area.conf
+ze# show | compare
 ze# load file absolute merge topics/ospf/2-interface.conf
 ze# show | compare
 ze# commit now

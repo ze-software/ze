@@ -189,16 +189,28 @@ backend is loaded, has no row at all rather than a `healthy` row nobody
 measured.
 <!-- source: internal/core/health/registry.go -- RegisterWhen, invokeCheck -->
 
-<!-- The health-reports demo is not embedded while its recording is wrong. The
-     tape drives an SSH session whose commands the CLI answers with a completion
-     listing rather than a result, so the recording shows the intro card, a
-     config box and the recap, and none of the health, warning or error output
-     the page describes. The transcript gate refuses it, which is the first
-     check that has ever compared this demo against what it claims: a .webm
-     cannot report that it recorded a rejection. Restore this marker when the
-     recording shows the session again.
-     Recorded in plan/journal/green-that-could-not-have-been-red.md -->
-<!-- terminal-demo-disabled: health-reports -->
+### Demo: Tell an active warning from a past event
+
+We’ll follow a warning from login to the affected neighbour. Then we’ll close a test connection and find the event in the router’s history.
+
+[Download the asciicast recording](../../assets/demos/health-reports.cast?v=dd41be1b11) · [Plain-text transcript](../../assets/demos/health-reports.txt?v=0c1665e75e)
+
+Recorded with Ze dev-26.51.50 on macOS and Linux using Ze recorder. Duration: 2 minutes 13 seconds.
+
+```console
+$ sshpass -e ssh ze-demo
+Warning: stale-prefix-data has stale prefix data (updated 2024-01-01)
+$ sshpass -e ssh ze-demo 'show health'
+ipsec  down  ike engine not running
+$ sshpass -e ssh ze-demo 'show warnings | limit source bgp'
+bgp  prefix-stale  warning  127.0.0.2  ... 2024-01-01
+$ sshpass -e ssh ze-demo 'request peer 127.0.0.2 teardown 4'
+$ sshpass -e ssh ze-demo 'show errors | limit source bgp'
+bgp  notification-sent  error  127.0.0.2  direction sent  code 6  subcode 4
+
+Health reports aggregate component state. Warnings describe conditions that remain active and disappear when resolved. Errors retain discrete events. The login banner and filtered commands use the same report bus.
+```
+
 
 ## Runtime: `show warnings` / `show errors`
 

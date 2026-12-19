@@ -819,8 +819,8 @@ retirement and restores the link without replacing the shown Ze process.</p>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Let BFD protect a live BGP session</h3>
-      <p>Commit BFD onto an established FRR BGP peer, cut the link, inspect diagnostics and peer history, then restore both sessions without restarting Ze.</p>
+      <h3>Spot a failed link quickly</h3>
+      <p>Two routers exchange routes using the Border Gateway Protocol (BGP). We’ll add Bidirectional Forwarding Detection (BFD) to check the path, then cut the link and see how quickly the routers notice.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -833,21 +833,21 @@ retirement and restores the link without replacing the shown Ze process.</p>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/bfd-failover.cast?v=993f78b1a2"
+      data-cast-src="../../assets/demos/bfd-failover.cast?v=7c1912d8d3"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Let BFD protect a live BGP session demonstration"
+      aria-label="Spot a failed link quickly demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/bfd-failover.cast?v=993f78b1a2">Download the asciicast</a> or
-      <a href="../../assets/demos/bfd-failover.txt?v=e6bae0f753">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/bfd-failover.cast?v=7c1912d8d3">Download the asciicast</a> or
+      <a href="../../assets/demos/bfd-failover.txt?v=eb3e2aca46">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>2 minutes 6 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/bfd-failover.txt?v=e6bae0f753">Plain-text transcript</a>
+    <span>Ze a16790b4c3</span><span>2 minutes 15 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/bfd-failover.txt?v=eb3e2aca46">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -863,6 +863,7 @@ Load: profile fast and peer frr BFD binding, section by section in one SSH candi
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/bfd/1-profile.conf
+ze# show | compare
 ze# load file absolute merge topics/bfd/2-peer.conf
 ze# show | compare
 ze# commit now

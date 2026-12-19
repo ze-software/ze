@@ -64,6 +64,7 @@
 <li><a href="#rpki-validation-enforcement">RPKI validation enforcement</a></li>
 <li><a href="#live-irr-filtering-and-as-set-diagnosis">Live IRR filtering and AS-SET diagnosis</a></li>
 <li><a href="#route-installation-from-bgp-rib-to-linux-fib">Route installation from BGP RIB to Linux FIB</a></li>
+<li><a href="#live-warnings-and-retained-errors">Live warnings and retained errors</a></li>
 <li><a href="#configuration-views-and-formatter-pipes">Configuration views and formatter pipes</a></li>
 <li><a href="#bfd-triggered-bgp-failover">BFD-triggered BGP failover</a></li>
 <li><a href="#ospf-adjacency-and-learned-route">OSPF adjacency and learned route</a></li>
@@ -73,10 +74,14 @@
 <li><a href="#offline-linux-host-inventory">Offline Linux host inventory</a></li>
 <li><a href="#configuration-dependency-impact">Configuration dependency impact</a></li>
 </ol></details></nav><div class="doc-body">
-<p>A terminal demo is an asciicast. The page replays terminal events as selectable
-text, so you can copy a command. The browser demonstration uses a WebP screenshot
-and a transcript, not encoded video. The recordings use no public service, and
-the terminal player is served from this site.</p>
+<p>Choose a chapter from the contents or press <strong>Play</strong> to start the first step.
+Each chapter explains what we’ll do and what to look for in the output.
+Use <strong>Chapters</strong> to revisit a step, <strong>Zoom</strong> to enlarge the terminal or
+<strong>Full screen</strong> to use the whole display.</p>
+<p>You can select and copy commands in the terminal. The guided player adds
+reading time to the recording and shortens long pauses in some walkthroughs.
+The browser lab walks you through one captured screen. All the examples
+use local fixtures and the player runs from this site.</p>
 <p>Each demo also appears beside the documentation for the feature it exercises. The transcript below each player provides the same command sequence without replaying the recording.</p>
 <h2 id="continuous-live-configuration-showcase">Continuous live configuration showcase</h2>
 <p>One independently recorded session starts with ExaBGP migration and the live BGP
@@ -89,7 +94,7 @@ the same configuration and demonstration fragments as this continuous recording.
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
       <h3>One running router, eight live configuration topics</h3>
-      <p>Migrate ExaBGP, operate the BGP dashboard, then configure, prove, diagnose and repair eight features in one continuous session without restarting Ze.</p>
+      <p>We’ll start with the router’s existing connections. We’ll add features one at a time, introduce faults and use the router’s output to find the cause.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -102,7 +107,7 @@ the same configuration and demonstration fragments as this continuous recording.
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/showcase.cast?v=36d62413cd"
+      data-cast-src="../../assets/demos/showcase.cast?v=cbaf3d6284"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
@@ -110,13 +115,13 @@ the same configuration and demonstration fragments as this continuous recording.
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/showcase.cast?v=36d62413cd">Download the asciicast</a> or
-      <a href="../../assets/demos/showcase.txt?v=3f3f4ecd66">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/showcase.cast?v=cbaf3d6284">Download the asciicast</a> or
+      <a href="../../assets/demos/showcase.txt?v=1530d01f1e">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>22 minutes 44 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/showcase.txt?v=3f3f4ecd66">Plain-text transcript</a>
+    <span>Ze a16790b4c3</span><span>24 minutes 55 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/showcase.txt?v=1530d01f1e">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -173,7 +178,9 @@ RPKI live configuration, outage diagnosis and recovery:
 $ ze-demo card topic-rpki lab
 ze&gt; configure
 ze# load file absolute merge topics/rpki/1-cache.conf
+ze# show | compare
 ze# load file absolute merge topics/rpki/2-policy.conf
+ze# show | compare
 ze# load file absolute merge topics/rpki/3-attach.conf
 ze# show | compare
 ze# commit now
@@ -188,17 +195,21 @@ IRR live configuration, wrong AS-SET and repaired route decisions:
 $ ze-demo card topic-irr lab
 ze&gt; configure
 ze# load file absolute merge topics/irr/1-server.conf
+ze# show | compare
 ze# load file absolute merge topics/irr/2-as-set.conf
+ze# show | compare
 ze# load file absolute merge topics/irr/3-import.conf
 ze# show | compare
 ze# commit now
 $ ze cli -c &#39;show bgp irr check customer 10.0.0.0/24 | yaml | no-more&#39;
 ze&gt; configure
 ze# load file absolute merge topics/irr/4-wrong-as-set.conf
+ze# show | compare
 ze# commit now
 $ ze cli -c &#39;show bgp irr | prefixes | limit peer customer | yaml | no-more&#39;
 ze&gt; configure
 ze# load file absolute merge topics/irr/2-as-set.conf
+ze# show | compare
 ze# commit now
 $ ze cli -c &#39;update irr as-set AS-TEST | yaml | no-more&#39;
 $ ze-demo run showcase-lab control customer reannounce
@@ -208,6 +219,7 @@ BFD opt-in, link failure and session recovery:
 $ ze-demo card topic-bfd overview
 ze&gt; configure
 ze# load file absolute merge topics/bfd/1-profile.conf
+ze# show | compare
 ze# load file absolute merge topics/bfd/2-peer.conf
 ze# show | compare
 ze# commit now
@@ -221,6 +233,7 @@ OSPF adjacency, Hello mismatch diagnosis and recovery:
 $ ze-demo card topic-ospf overview
 ze&gt; configure
 ze# load file absolute merge topics/ospf/1-area.conf
+ze# show | compare
 ze# load file absolute merge topics/ospf/2-interface.conf
 ze# show | compare
 ze# commit now
@@ -228,10 +241,12 @@ $ ze cli -c &#39;show ospf neighbor | recursive | no-more&#39;
 $ ze cli -c &#39;show rib ospf | no-more&#39;
 ze&gt; configure
 ze# load file absolute merge topics/ospf/3-mismatch.conf
+ze# show | compare
 ze# commit now
 $ ze cli -c &#39;show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more&#39;
 ze&gt; configure
 ze# load file absolute merge topics/ospf/4-recovery.conf
+ze# show | compare
 ze# commit now
 $ ze cli -c &#39;show ospf neighbor | recursive | no-more&#39;
 $ ze cli -c &#39;show rib ospf | no-more&#39;
@@ -240,8 +255,11 @@ IPsec live tunnel, proposal mismatch and protected traffic recovery:
 $ ze-demo card topic-ipsec lab
 ze&gt; configure
 ze# load file absolute merge topics/ipsec/1-ike.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/2-esp.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/3-peer.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/4-xfrm.conf
 ze# show | compare
 ze# commit now
@@ -249,6 +267,7 @@ $ ze cli -c &#39;show vpn ipsec dataplane sa | no-more&#39;
 $ ze-demo run showcase-lab control vpn ping
 ze&gt; configure
 ze# load file absolute merge topics/ipsec/5-mismatch.conf
+ze# show | compare
 ze# commit now
 $ ze cli -c &#39;show vpn ipsec | limit peer responder | no-more&#39;
 $ ze cli -c &#39;show log recent | limit level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml | no-more&#39;
@@ -256,6 +275,7 @@ $ ze cli -c &#39;show vpn ipsec dataplane sa | yaml | no-more&#39;
 $ ze cli -c &#39;show vpn ipsec dataplane drift | yaml | no-more&#39;
 ze&gt; configure
 ze# load file absolute merge topics/ipsec/2-esp.conf
+ze# show | compare
 ze# commit now
 $ ze cli -c &#39;clear vpn ipsec sa peer responder | no-more&#39;
 $ ze-demo run showcase-lab control vpn ping
@@ -265,6 +285,7 @@ VRRP tracked preference, reduced-priority takeover and recovery:
 $ ze-demo card topic-vrrp overview
 ze&gt; configure
 ze# load file absolute merge topics/vrrp/1-group.conf
+ze# show | compare
 ze# load file absolute merge topics/vrrp/2-tracking.conf
 ze# show | compare
 ze# commit now
@@ -281,6 +302,7 @@ Traffic accounting, heavier senders and settled counters:
 $ ze-demo card topic-traffic overview
 ze&gt; configure
 ze# load file absolute merge topics/traffic/1-accounting.conf
+ze# show | compare
 ze# load file absolute merge topics/traffic/2-interface.conf
 ze# show | compare
 ze# commit now
@@ -319,8 +341,8 @@ $ ze-demo card showcase recap</code></pre>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Discover Ze commands interactively</h3>
-      <p>Use type-ahead filtering and drill-down navigation in Ze&#39;s interactive command launcher.</p>
+      <h3>Find a command from a few letters</h3>
+      <p>Type part of a command to narrow the menu. We’ll find traceroute, go back and look for the command that checks whether Ze is ready to run.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -337,7 +359,7 @@ $ ze-demo card showcase recap</code></pre>
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Discover Ze commands interactively demonstration"
+      aria-label="Find a command from a few letters demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
@@ -364,8 +386,8 @@ Press Escape to move back through the menu and return to the shell.</code></pre>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Operate BGP from the live dashboard</h3>
-      <p>Connect to Ze over SSH, open the live BGP dashboard, sort peers, and inspect one session.</p>
+      <h3>Check a connection to another router</h3>
+      <p>Routers use the Border Gateway Protocol (BGP) to exchange routes. We’ll find one neighbour on the dashboard and check whether its connection is up.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -382,7 +404,7 @@ Press Escape to move back through the menu and return to the shell.</code></pre>
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Operate BGP from the live dashboard demonstration"
+      aria-label="Check a connection to another router demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
@@ -407,8 +429,8 @@ The dashboard polls three local BGP sessions. Press &#34;s&#34; to sort by the n
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Create ZeFS and commit over SSH</h3>
-      <p>Create the ZeFS database, edit the active configuration through Ze&#39;s SSH management plane, and verify the committed setting.</p>
+      <h3>Save your first router setting</h3>
+      <p>We’ll set up ZeFS, where Ze stores its configuration. Then we’ll connect over Secure Shell (SSH), change how Ze displays a report and run it again to check the result.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -425,7 +447,7 @@ The dashboard polls three local BGP sessions. Press &#34;s&#34; to sort by the n
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Create ZeFS and commit over SSH demonstration"
+      aria-label="Save your first router setting demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
@@ -477,8 +499,8 @@ $ ze cli -c &#39;show bgp | summary | raw&#39; | ze pipe text
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Prove read-only RBAC enforcement</h3>
-      <p>Run an allowed NOC command, then show Ze explicitly refuse a known state-changing command.</p>
+      <h3>Test a read-only account</h3>
+      <p>We’ll use role-based access control (RBAC) to allow only show version. Watch what happens when noc types configure. If you see ze#, the recording predates the editor entry check. That build lets noc read settings.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -491,41 +513,53 @@ $ ze cli -c &#39;show bgp | summary | raw&#39; | ze pipe text
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/rbac.cast?v=08ca191f80"
+      data-cast-src="../../assets/demos/rbac.cast?v=97e73b65da"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Prove read-only RBAC enforcement demonstration"
+      aria-label="Test a read-only account demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/rbac.cast?v=08ca191f80">Download the asciicast</a> or
-      <a href="../../assets/demos/rbac.txt?v=d2a17306f1">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/rbac.cast?v=97e73b65da">Download the asciicast</a> or
+      <a href="../../assets/demos/rbac.txt?v=abd08aaeb3">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>1 minute 34 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/rbac.txt?v=d2a17306f1">Plain-text transcript</a>
+    <span>Ze a16790b4c3</span><span>3 minutes 2 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/rbac.txt?v=abd08aaeb3">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
-    <pre><code>$ ze config show rbac.conf system authorization profile read-only
-default-action allow
-entry 20 {
-   action deny
-   match clear
+    <pre><code>$ ze config show rbac.conf system authorization profile version-check
+run {
+    default-action deny
+    entry 10 {
+        action allow
+        match &#34;^show version$&#34;
+        regex enable
+    }
 }
+edit default-action deny
 
-$ ze config show rbac.conf system authentication user noc profile
-profile read-only
+$ ze config show rbac.conf system authentication user noc | grep &#39;^profile &#39;
+profile version-check
 
 $ ze cli --user noc -c &#39;show version&#39;
-version: ze 26.07.18
+The response shows the running Ze version.
+
+$ ze cli --user noc -c &#39;show health&#39;
+error: command restricted by access control
 
 $ ze cli --user noc -c &#39;clear interface counters all&#39;
 error: command restricted by access control
 
-The recording displays the command restriction and the NOC user&#39;s profile binding before exercising both paths. The daemon allows `show version`, then rejects the matching `clear` command before execution.</code></pre>
+$ ze cli --user noc
+ze&gt; configure
+ze# set system host check-only
+command restricted by access control: config set
+
+The account can enter the editor and browse the configuration. It cannot change the hostname. Use this profile only for someone who may read the configuration.</code></pre>
   </details>
 </figure>
 <h2 id="traceroute-in-an-isolated-linux-lab">Traceroute in an isolated Linux lab</h2>
@@ -533,8 +567,8 @@ The recording displays the command restriction and the NOC user&#39;s profile bi
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Trace a live path without external services</h3>
-      <p>Run Ze&#39;s live traceroute through a deterministic Linux network-namespace lab.</p>
+      <h3>See where packets go</h3>
+      <p>We’ll trace the path to a host through a lab router, then monitor the same path to see how the response times change.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -551,7 +585,7 @@ The recording displays the command restriction and the NOC user&#39;s profile bi
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Trace a live path without external services demonstration"
+      aria-label="See where packets go demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
@@ -577,8 +611,8 @@ The destination and router live in an isolated Linux network-namespace lab. Ze s
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze browser lab</span>
-      <h3>Edit and commit configuration in the browser</h3>
-      <p>Change a YANG-backed setting, review the generated diff, commit the draft, and verify the active value.</p>
+      <h3>Rename a router in the browser</h3>
+      <p>Saving a draft leaves the router’s name unchanged. Follow the steps to review the new name, apply it and check what the router kept.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -588,7 +622,7 @@ The destination and router live in an isolated Linux network-namespace lab. Ze s
       <span>web-config.browser</span>
       <span>WEBP</span>
     </div>
-    <a href="../../assets/demos/web-config.webp?v=cc1c81754e"><img src="../../assets/demos/web-config.webp?v=cc1c81754e" alt="Edit and commit configuration in the browser demonstration" loading="lazy"></a>
+    <a href="../../assets/demos/web-config.webp?v=cc1c81754e"><img src="../../assets/demos/web-config.webp?v=cc1c81754e" alt="Rename a router in the browser demonstration" loading="lazy"></a>
   </div>
   <figcaption>
     <span>Ze dev-26.51.50</span><span>58 seconds</span><span>macOS and Linux</span><span>Browser</span><span>agent-browser 0.26.0 / Playwright 1.55.0 CDP</span>
@@ -615,8 +649,8 @@ Expected result: Ze commits the browser user&#39;s isolated draft and the active
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Protect live SSH commits with rollback</h3>
-      <p>Load a risky hostname change over SSH, observe automatic rollback, then accept a second change and prove it persists on the same running router.</p>
+      <h3>Make a remote change you can undo</h3>
+      <p>What if a change cuts off your connection? We’ll use a harmless hostname change to see how Ze restores the previous settings unless you confirm in time.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -633,7 +667,7 @@ Expected result: Ze commits the browser user&#39;s isolated draft and the active
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Protect live SSH commits with rollback demonstration"
+      aria-label="Make a remote change you can undo demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
@@ -707,8 +741,8 @@ must succeed before this source is published as a recording.</code></pre>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Enable RPKI live and diagnose a cache outage</h3>
-      <p>Commit the RTR cache and validation binding live, distinguish Valid, NotFound and ineligible Invalid routes, diagnose a stopped cache, and restore synchronization.</p>
+      <h3>Check who can announce a route</h3>
+      <p>Resource Public Key Infrastructure (RPKI) lets the holder of an address block say which network may announce it. We’ll check three routes, then see what happens when Ze loses access to those records.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -721,21 +755,21 @@ must succeed before this source is published as a recording.</code></pre>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/rpki.cast?v=5311553df1"
+      data-cast-src="../../assets/demos/rpki.cast?v=79b57e0263"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Enable RPKI live and diagnose a cache outage demonstration"
+      aria-label="Check who can announce a route demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/rpki.cast?v=5311553df1">Download the asciicast</a> or
-      <a href="../../assets/demos/rpki.txt?v=5d20b7b4b8">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/rpki.cast?v=79b57e0263">Download the asciicast</a> or
+      <a href="../../assets/demos/rpki.txt?v=f9c04f0001">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>2 minutes 38 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/rpki.txt?v=5d20b7b4b8">Plain-text transcript</a>
+    <span>Ze a16790b4c3</span><span>2 minutes 59 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/rpki.txt?v=f9c04f0001">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -754,7 +788,9 @@ $ ze-demo card topic-rpki overview
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/rpki/1-cache.conf
+ze# show | compare
 ze# load file absolute merge topics/rpki/2-policy.conf
+ze# show | compare
 ze# load file absolute merge topics/rpki/3-attach.conf
 ze# show | compare
 ze# commit now
@@ -807,8 +843,8 @@ must succeed before this source is published as a recording.</code></pre>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Add IRR filtering to an existing BGP peer</h3>
-      <p>Load the local test IRR server, AS-SET and import policy over SSH, prove route acceptance and refusal, then diagnose and repair a wrong AS-SET without restarting Ze.</p>
+      <h3>Choose which customer routes to accept</h3>
+      <p>An Internet Routing Registry (IRR) lists the address blocks a network announces. We’ll use those records to build a filter, then find out why a customer route disappears when we choose the wrong group.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -821,64 +857,73 @@ must succeed before this source is published as a recording.</code></pre>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/irr-filter.cast?v=0531d39ffe"
-      data-cols="137"
-      data-rows="36"
-      style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Add IRR filtering to an existing BGP peer demonstration"
+      data-cast-src="../../assets/demos/irr-filter.cast?v=02036d5adc"
+      data-cols="96"
+      data-rows="26"
+      style="--demo-aspect: 57.599999999999994 / 34.32"
+      aria-label="Choose which customer routes to accept demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/irr-filter.cast?v=0531d39ffe">Download the asciicast</a> or
-      <a href="../../assets/demos/irr-filter.txt?v=70bec97915">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/irr-filter.cast?v=02036d5adc">Download the asciicast</a> or
+      <a href="../../assets/demos/irr-filter.txt?v=ae1d5c0760">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>3 minutes 28 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/irr-filter.txt?v=70bec97915">Plain-text transcript</a>
+    <span>Ze a16790b4c3</span><span>6 minutes 11 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/irr-filter.txt?v=ae1d5c0760">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
-    <pre><code>IRR: live import filtering and repair
+    <pre><code>Live IRR filtering
 
-The running base router has a customer in AS 65001 and no IRR policy.
-The IRR service at 127.0.0.1:4343 is a local test server, not a public registry.
-AS-TEST contains 10.0.0.0/24 but not 192.168.0.0/24.
+01  The network topology
+Ze (AS 65000) receives routes from the customer (AS 65001).
+Its Internet Routing Registry (IRR) server is a local test fixture.
 
-$ ze-demo card topic-irr lab
+02  The starting configuration
+Lab setup imports demos/terminal/showcase-lab/ze.conf before Ze starts.
+The customer is configured and will announce routes after the commit.
+$ grep -A 15 &#39;peer customer&#39; demos/terminal/showcase-lab/ze.conf
 $ ze cli -c &#39;show bgp irr | yaml | no-more&#39;
 
-Load three sections in one SSH candidate:
-$ ze-demo card topic-irr overview
+03  Connect to the registry
+Review each pending change in the same SSH session.
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/irr/1-server.conf
+ze# show | compare
+
+04  Choose the customer’s AS-SET
 ze# load file absolute merge topics/irr/2-as-set.conf
+ze# show | compare
+
+05  Apply the import filter
 ze# load file absolute merge topics/irr/3-import.conf
 ze# show | compare
 ze# commit now
 ze# exit
 ze&gt; exit
 
+06  Check which routes passed
 The customer announces both disputed routes and two controls. Inspect show bgp
 irr, show bgp irr | prefixes | limit peer customer and show bgp irr check customer for each prefix.
 Adj-RIB-In must contain 10.0.0.0/24 and the final accepted 10.0.1.0/24 control,
 but omit both 192.168.0.0/24 and the wrong-set 192.0.2.0/24 control.
 
-$ ze-demo card topic-irr proof
 $ ze cli -c &#39;show bgp irr | yaml | no-more&#39;
 $ ze cli -c &#39;show bgp irr | prefixes | limit peer customer | yaml | no-more&#39;
 $ ze cli -c &#39;show bgp irr check customer 10.0.0.0/24 | yaml | no-more&#39;
 $ ze cli -c &#39;show bgp irr check customer 192.168.0.0/24 | yaml | no-more&#39;
 $ ze cli -c &#39;show rib bgp | adj-rib-in | limit peer customer | no-more&#39;
 
+07  Introduce a mistake
 Load 4-wrong-as-set.conf in the SSH editor and commit. The local AS-V4ONLY
 object is valid, but its 192.0.2.0/24 prefix does not authorize this customer.
 Before reannouncing, wait for the old session and its routes to clear. The new
 fixture sends AS-V4ONLY&#39;s accepted 192.0.2.0/24 control last. Only after that
 control arrives can the absence of both 10.0 routes prove refusal, not delay.
 
-$ ze-demo card topic-irr failure
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/irr/4-wrong-as-set.conf
@@ -886,16 +931,18 @@ ze# show | compare
 ze# commit now
 ze# exit
 ze&gt; exit
+
+08  Trace the missing route
 $ ze cli -c &#39;show bgp irr check customer 10.0.0.0/24 | yaml | no-more&#39;
 $ ze cli -c &#39;show bgp irr | prefixes | limit peer customer | yaml | no-more&#39;
 $ ze cli -c &#39;show rib bgp | adj-rib-in | limit peer customer | no-more&#39;
 
+09  Restore service
 Load 2-as-set.conf again and commit the repair. Run update irr as-set
 AS-TEST, then ze-demo run showcase-lab control customer reannounce. Inspect
 the accepted decision, 10.0.0.0/24 and its final 10.0.1.0/24 control again.
 The wrong-set control and outside route must be absent. Ze stays running.
 
-$ ze-demo card topic-irr recovery
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/irr/2-as-set.conf
@@ -906,10 +953,7 @@ ze&gt; exit
 $ ze cli -c &#39;update irr as-set AS-TEST | yaml | no-more&#39;
 $ ze-demo run showcase-lab control customer reannounce
 $ ze cli -c &#39;show bgp irr check customer 10.0.0.0/24 | yaml | no-more&#39;
-$ ze cli -c &#39;show rib bgp | adj-rib-in | limit peer customer | no-more&#39;
-
-These are the authored walkthrough steps. Runtime validation and recording
-must succeed before this source is published as a recording.</code></pre>
+$ ze cli -c &#39;show rib bgp | adj-rib-in | limit peer customer | no-more&#39;</code></pre>
   </details>
 </figure>
 <h2 id="route-installation-from-bgp-rib-to-linux-fib">Route installation from BGP RIB to Linux FIB</h2>
@@ -917,8 +961,8 @@ must succeed before this source is published as a recording.</code></pre>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Follow a route from BGP RIB to Linux FIB</h3>
-      <p>Inject one route, inspect BGP best-path selection, and verify Linux installed it with Ze&#39;s route protocol ID. Validation also proves withdrawal removes it.</p>
+      <h3>Check that a route reached Linux</h3>
+      <p>Ze chooses a route from its routing information base (RIB). Linux uses its forwarding information base (FIB) to send packets. We’ll look for the same destination and next hop in both places.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -935,7 +979,7 @@ must succeed before this source is published as a recording.</code></pre>
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Follow a route from BGP RIB to Linux FIB demonstration"
+      aria-label="Check that a route reached Linux demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
@@ -958,22 +1002,63 @@ $ ip -details route show exact 198.51.100.0/24
 The route enters Ze&#39;s BGP RIB, wins best-path selection, reaches the protocol-independent system RIB, and is programmed into Linux with Ze&#39;s route protocol ID. The validator withdraws it and confirms kernel removal.</code></pre>
   </details>
 </figure>
-<!-- ## Live warnings and retained errors
+<h2 id="live-warnings-and-retained-errors">Live warnings and retained errors</h2>
+<figure class="terminal-demo" data-terminal-demo="health-reports">
+  <div class="terminal-demo__intro">
+    <div>
+      <span class="terminal-demo__eyebrow">Ze terminal lab</span>
+      <h3>Tell an active warning from a past event</h3>
+      <p>We’ll follow a warning from login to the affected neighbour. Then we’ll close a test connection and find the event in the router’s history.</p>
+    </div>
+    <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
+  </div>
+  <div class="terminal-demo__frame">
+    <div class="terminal-demo__bar" aria-hidden="true">
+      <span class="terminal-demo__dots"><i></i><i></i><i></i></span>
+      <span>health-reports.terminal</span>
+      <span>CAST</span>
+    </div>
+    <div
+      class="terminal-demo__player"
+      data-terminal-demo-player
+      data-cast-src="../../assets/demos/health-reports.cast?v=dd41be1b11"
+      data-cols="137"
+      data-rows="36"
+      style="--demo-aspect: 82.2 / 47.52"
+      aria-label="Tell an active warning from a past event demonstration"
+    ></div>
+    <noscript>
+      <p class="terminal-demo__noscript">This recording is replayed by the
+      page's own player. <a href="../../assets/demos/health-reports.cast?v=dd41be1b11">Download the asciicast</a> or
+      <a href="../../assets/demos/health-reports.txt?v=0c1665e75e">read the transcript</a>.</p>
+    </noscript>
+  </div>
+  <figcaption>
+    <span>Ze dev-26.51.50</span><span>2 minutes 13 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/health-reports.txt?v=0c1665e75e">Plain-text transcript</a>
+  </figcaption>
+  <details class="terminal-demo__transcript">
+    <summary>Read the demonstration transcript</summary>
+    <pre><code>$ sshpass -e ssh ze-demo
+Warning: stale-prefix-data has stale prefix data (updated 2024-01-01)
+$ sshpass -e ssh ze-demo &#39;show health&#39;
+ipsec  down  ike engine not running
+$ sshpass -e ssh ze-demo &#39;show warnings | limit source bgp&#39;
+bgp  prefix-stale  warning  127.0.0.2  ... 2024-01-01
+$ sshpass -e ssh ze-demo &#39;request peer 127.0.0.2 teardown 4&#39;
+$ sshpass -e ssh ze-demo &#39;show errors | limit source bgp&#39;
+bgp  notification-sent  error  127.0.0.2  direction sent  code 6  subcode 4
 
-     The health-reports demo is not embedded while its recording is wrong. Its
-     tape drives an SSH session whose commands the CLI answers with a completion
-     listing rather than a result, so the recording holds the intro card, a
-     config box and the recap, and none of the output this gallery describes.
-     Restore this heading and marker when the recording shows the session again.
-     Recorded in plan/journal/green-that-could-not-have-been-red.md
-     terminal-demo-disabled: health-reports -->
+Health reports aggregate component state. Warnings describe conditions that remain active and disappear when resolved. Errors retain discrete events. The login banner and filtered commands use the same report bus.</code></pre>
+  </details>
+</figure>
 <h2 id="configuration-views-and-formatter-pipes">Configuration views and formatter pipes</h2>
 <figure class="terminal-demo" data-terminal-demo="config-views">
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Render one configuration for humans and automation</h3>
-      <p>Show one BGP peer as hierarchical blocks and set commands, round-trip between both with identical canonical output, then compose match and count over Ze&#39;s plugin registry.</p>
+      <h3>Read the same settings two ways</h3>
+      <p>We’ll find a neighbour’s address in a configuration file and again in a list of commands. Then we’ll check that converting between the two formats preserves every setting.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -990,7 +1075,7 @@ The route enters Ze&#39;s BGP RIB, wins best-path selection, reaches the protoco
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Render one configuration for humans and automation demonstration"
+      aria-label="Read the same settings two ways demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
@@ -1041,8 +1126,8 @@ Hierarchical and set syntax are alternate presentations of the same parsed confi
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Let BFD protect a live BGP session</h3>
-      <p>Commit BFD onto an established FRR BGP peer, cut the link, inspect diagnostics and peer history, then restore both sessions without restarting Ze.</p>
+      <h3>Spot a failed link quickly</h3>
+      <p>Two routers exchange routes using the Border Gateway Protocol (BGP). We’ll add Bidirectional Forwarding Detection (BFD) to check the path, then cut the link and see how quickly the routers notice.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -1055,21 +1140,21 @@ Hierarchical and set syntax are alternate presentations of the same parsed confi
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/bfd-failover.cast?v=993f78b1a2"
+      data-cast-src="../../assets/demos/bfd-failover.cast?v=7c1912d8d3"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Let BFD protect a live BGP session demonstration"
+      aria-label="Spot a failed link quickly demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/bfd-failover.cast?v=993f78b1a2">Download the asciicast</a> or
-      <a href="../../assets/demos/bfd-failover.txt?v=e6bae0f753">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/bfd-failover.cast?v=7c1912d8d3">Download the asciicast</a> or
+      <a href="../../assets/demos/bfd-failover.txt?v=eb3e2aca46">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>2 minutes 6 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/bfd-failover.txt?v=e6bae0f753">Plain-text transcript</a>
+    <span>Ze a16790b4c3</span><span>2 minutes 15 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/bfd-failover.txt?v=eb3e2aca46">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -1085,6 +1170,7 @@ Load: profile fast and peer frr BFD binding, section by section in one SSH candi
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/bfd/1-profile.conf
+ze# show | compare
 ze# load file absolute merge topics/bfd/2-peer.conf
 ze# show | compare
 ze# commit now
@@ -1118,8 +1204,8 @@ $ ze-demo card topic-bfd recap</code></pre>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Enable OSPF and diagnose a Hello mismatch</h3>
-      <p>Commit OSPF live, follow a Full neighbor through the router database to its loopback route, then diagnose and repair mismatched Hello timers.</p>
+      <h3>Track down a missing route</h3>
+      <p>Open Shortest Path First (OSPF) lets routers share information about their links. We’ll change how often one router sends a Hello message and follow the missing route back to that change.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -1132,21 +1218,21 @@ $ ze-demo card topic-bfd recap</code></pre>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/ospf-adjacency.cast?v=4c2bc92cc6"
+      data-cast-src="../../assets/demos/ospf-adjacency.cast?v=08fc0bb1d3"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Enable OSPF and diagnose a Hello mismatch demonstration"
+      aria-label="Track down a missing route demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/ospf-adjacency.cast?v=4c2bc92cc6">Download the asciicast</a> or
-      <a href="../../assets/demos/ospf-adjacency.txt?v=3ec1aff462">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/ospf-adjacency.cast?v=08fc0bb1d3">Download the asciicast</a> or
+      <a href="../../assets/demos/ospf-adjacency.txt?v=6a8d2f466f">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>3 minutes 8 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/ospf-adjacency.txt?v=3ec1aff462">Plain-text transcript</a>
+    <span>Ze a16790b4c3</span><span>3 minutes 18 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/ospf-adjacency.txt?v=6a8d2f466f">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -1161,6 +1247,7 @@ Load: area 0 and broadcast interface timers 10/40 in one SSH candidate.
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/ospf/1-area.conf
+ze# show | compare
 ze# load file absolute merge topics/ospf/2-interface.conf
 ze# show | compare
 ze# commit now
@@ -1203,8 +1290,8 @@ $ ze-demo card topic-ospf recap</code></pre>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Build and repair a native IPsec tunnel live</h3>
-      <p>Commit IKE, ESP, selectors and XFRM routing over SSH, prove kernel SPIs with protected traffic, diagnose an ESP mismatch, and restore the tunnel.</p>
+      <h3>Find out why an encrypted tunnel stopped working</h3>
+      <p>Internet Protocol Security (IPsec) protects packets between two networks. We’ll send a ping through an encrypted tunnel, change one encryption setting and use the logs to find the disagreement.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -1217,21 +1304,21 @@ $ ze-demo card topic-ospf recap</code></pre>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/ipsec.cast?v=5856f34c8f"
+      data-cast-src="../../assets/demos/ipsec.cast?v=6d6d00ce5a"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Build and repair a native IPsec tunnel live demonstration"
+      aria-label="Find out why an encrypted tunnel stopped working demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/ipsec.cast?v=5856f34c8f">Download the asciicast</a> or
-      <a href="../../assets/demos/ipsec.txt?v=1a816631f8">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/ipsec.cast?v=6d6d00ce5a">Download the asciicast</a> or
+      <a href="../../assets/demos/ipsec.txt?v=897917dc71">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>3 minutes 44 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/ipsec.txt?v=1a816631f8">Plain-text transcript</a>
+    <span>Ze a16790b4c3</span><span>4 minutes 16 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/ipsec.txt?v=897917dc71">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -1252,8 +1339,11 @@ and the route through vpn-xfrm (if-id 42).
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/ipsec/1-ike.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/2-esp.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/3-peer.conf
+ze# show | compare
 ze# load file absolute merge topics/ipsec/4-xfrm.conf
 ze# show | compare
 ze# commit now
@@ -1320,8 +1410,8 @@ https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Attribute a live traffic burst</h3>
-      <p>Enable eBPF accounting on the running router, attribute an unexpected ICMP and HTTP burst to its source and port, stop the sender, and observe recovery.</p>
+      <h3>Find the source of a traffic spike</h3>
+      <p>We’ll measure a quiet link, start a large transfer and use the change in byte counts to identify the sender and the service it’s using.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -1334,21 +1424,21 @@ https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/traffic-anomaly.cast?v=6640ca2def"
+      data-cast-src="../../assets/demos/traffic-anomaly.cast?v=847e92a92f"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Attribute a live traffic burst demonstration"
+      aria-label="Find the source of a traffic spike demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/traffic-anomaly.cast?v=6640ca2def">Download the asciicast</a> or
-      <a href="../../assets/demos/traffic-anomaly.txt?v=4ed9e52a82">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/traffic-anomaly.cast?v=847e92a92f">Download the asciicast</a> or
+      <a href="../../assets/demos/traffic-anomaly.txt?v=1167c1c9c9">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>2 minutes 11 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/traffic-anomaly.txt?v=4ed9e52a82">Plain-text transcript</a>
+    <span>Ze a16790b4c3</span><span>2 minutes 20 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/traffic-anomaly.txt?v=1167c1c9c9">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -1363,6 +1453,7 @@ Load: bounded eBPF accounting and traffic0 attachment in one SSH candidate.
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/traffic/1-accounting.conf
+ze# show | compare
 ze# load file absolute merge topics/traffic/2-interface.conf
 ze# show | compare
 ze# commit now
@@ -1397,8 +1488,8 @@ $ ze-demo card topic-traffic recap</code></pre>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Track an uplink and fail over without stopping Ze</h3>
-      <p>Commit VRRP and uplink tracking live, observe priority reduction and backup demotion, then prove master failover and recovery while the shown Ze stays running.</p>
+      <h3>Keep a gateway available if a link fails</h3>
+      <p>The Virtual Router Redundancy Protocol (VRRP) lets two routers share one gateway address. We’ll disconnect a link and check which router takes over.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -1411,21 +1502,21 @@ $ ze-demo card topic-traffic recap</code></pre>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/vrrp-tracking.cast?v=16f6a28ce2"
+      data-cast-src="../../assets/demos/vrrp-tracking.cast?v=697ae12d0d"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Track an uplink and fail over without stopping Ze demonstration"
+      aria-label="Keep a gateway available if a link fails demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/vrrp-tracking.cast?v=16f6a28ce2">Download the asciicast</a> or
-      <a href="../../assets/demos/vrrp-tracking.txt?v=03066538bd">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/vrrp-tracking.cast?v=697ae12d0d">Download the asciicast</a> or
+      <a href="../../assets/demos/vrrp-tracking.txt?v=577d1b843c">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>2 minutes 30 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/vrrp-tracking.txt?v=03066538bd">Plain-text transcript</a>
+    <span>Ze a16790b4c3</span><span>2 minutes 40 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/vrrp-tracking.txt?v=577d1b843c">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -1440,6 +1531,7 @@ Load: gateway group and tracked zetrk1 decrement 150 in one SSH candidate.
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/vrrp/1-group.conf
+ze# show | compare
 ze# load file absolute merge topics/vrrp/2-tracking.conf
 ze# show | compare
 ze# commit now
@@ -1483,8 +1575,8 @@ $ ze-demo card topic-vrrp recap</code></pre>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Inspect a Linux host before Ze starts</h3>
-      <p>Use Ze&#39;s offline command fallback to read the complete kernel, CPU, and memory inventory in human-readable structured output.</p>
+      <h3>Check a Linux machine before starting Ze</h3>
+      <p>We’ll find the Linux version, count processor cores and check how much memory is available. These checks still work when the Ze service is stopped.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -1501,7 +1593,7 @@ $ ze-demo card topic-vrrp recap</code></pre>
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Inspect a Linux host before Ze starts demonstration"
+      aria-label="Check a Linux machine before starting Ze demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
@@ -1534,8 +1626,8 @@ The commands work without a running Ze daemon. Every field returned by `ze show 
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Find every peer affected by a group change</h3>
-      <p>Inspect and validate a BGP group, then use Ze&#39;s dependency graph to prove which peers inherit the value before scheduling maintenance.</p>
+      <h3>Find out which neighbours a change would affect</h3>
+      <p>A group lets us give several routers the same setting. Before we edit the transit group, we’ll ask Ze which neighbours would be affected.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -1552,7 +1644,7 @@ The commands work without a running Ze daemon. Every field returned by `ze show 
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Find every peer affected by a group change demonstration"
+      aria-label="Find out which neighbours a change would affect demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
@@ -1595,7 +1687,7 @@ No reporting helper creates the displayed relationships. The command filters Ze&
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 10:57 UTC</span>
                 </div>
             </div>
         </footer>

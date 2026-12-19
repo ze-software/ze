@@ -816,13 +816,13 @@ the check waits for a strictly newer event.
 <!-- source: internal/le/site/terminaldemo/validate_policy_evidence.go -- beginRPKIOutage, rpkiCycleEvent, checkTransitConnectionLog -->
 
 
-### Demo: Enable RPKI live and diagnose a cache outage
+### Demo: Check who can announce a route
 
-Commit the RTR cache and validation binding live, distinguish Valid, NotFound and ineligible Invalid routes, diagnose a stopped cache, and restore synchronization.
+Resource Public Key Infrastructure (RPKI) lets the holder of an address block say which network may announce it. We’ll check three routes, then see what happens when Ze loses access to those records.
 
-[Download the asciicast recording](../../assets/demos/rpki.cast?v=5311553df1) · [Plain-text transcript](../../assets/demos/rpki.txt?v=5d20b7b4b8)
+[Download the asciicast recording](../../assets/demos/rpki.cast?v=79b57e0263) · [Plain-text transcript](../../assets/demos/rpki.txt?v=f9c04f0001)
 
-Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 38 seconds.
+Recorded with Ze a16790b4c3 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 59 seconds.
 
 ```console
 RPKI: live policy, failure diagnosis and recovery
@@ -840,7 +840,9 @@ $ ze-demo card topic-rpki overview
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/rpki/1-cache.conf
+ze# show | compare
 ze# load file absolute merge topics/rpki/2-policy.conf
+ze# show | compare
 ze# load file absolute merge topics/rpki/3-attach.conf
 ze# show | compare
 ze# commit now

@@ -866,13 +866,13 @@ with `show ospf interface | recursive` and the actual rejection reason with
 Restoring interval 10 must restore the adjacency and route in the same process.
 <!-- source: internal/le/site/terminaldemo/validate_topic_ospf.go -- checkTopicOSPF -->
 
-### Demo: Enable OSPF and diagnose a Hello mismatch
+### Demo: Track down a missing route
 
-Commit OSPF live, follow a Full neighbor through the router database to its loopback route, then diagnose and repair mismatched Hello timers.
+Open Shortest Path First (OSPF) lets routers share information about their links. We’ll change how often one router sends a Hello message and follow the missing route back to that change.
 
-[Download the asciicast recording](../../assets/demos/ospf-adjacency.cast?v=4c2bc92cc6) · [Plain-text transcript](../../assets/demos/ospf-adjacency.txt?v=3ec1aff462)
+[Download the asciicast recording](../../assets/demos/ospf-adjacency.cast?v=08fc0bb1d3) · [Plain-text transcript](../../assets/demos/ospf-adjacency.txt?v=6a8d2f466f)
 
-Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 8 seconds.
+Recorded with Ze a16790b4c3 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 18 seconds.
 
 ```console
 OSPF live adjacency and Hello-mismatch walkthrough
@@ -886,6 +886,7 @@ Load: area 0 and broadcast interface timers 10/40 in one SSH candidate.
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/ospf/1-area.conf
+ze# show | compare
 ze# load file absolute merge topics/ospf/2-interface.conf
 ze# show | compare
 ze# commit now

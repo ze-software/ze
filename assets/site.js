@@ -1869,6 +1869,14 @@ return src;
 return src+(src.indexOf("?")===-1?"?":"&")+"v="+cast.sha256.slice(0,12);
 }
 function initTerminalDemoPlayers(){
+var browser=document.querySelector('[data-terminal-demo="web-config"]');
+if(browser){
+import("./lab-player.js").then(function(labs){
+labs.browserLab(browser);
+}).catch(function(error){
+console.warn("Showing the captured browser screen",error);
+});
+}
 var mounts=slice(document.querySelectorAll("[data-terminal-demo-player]"));
 if(!mounts.length||typeof AsciinemaPlayer==="undefined"){
 return;
@@ -1882,6 +1890,18 @@ if(!src){
 return;
 }
 mount.setAttribute("data-terminal-demo-mounted","true");
+if(mount.closest("[data-terminal-demo]")){
+import("./lab-player.js").then(function(labs){
+return labs.mountLab(mount,castVersion(manifest,src));
+}).catch(function(error){
+console.warn("Playing the original recording",error);
+mountRecording(mount,src,manifest);
+});
+return;
+}
+mountRecording(mount,src,manifest);
+}
+function mountRecording(mount,src,manifest){
 var chapter=mount.closest("[data-cast-start]");
 var preview=mount.closest("[data-cast-poster]");
 var poster=chapter?chapter.getAttribute("data-cast-start"):
