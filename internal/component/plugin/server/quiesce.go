@@ -91,7 +91,9 @@ func quiesceAll(ctx context.Context, quiescers []Quiescer, perTimeout time.Durat
 	for i, err := range errs {
 		if err != nil {
 			failed = append(failed, names[i])
-			reasons = append(reasons, fmt.Errorf("%s: %w", names[i], err))
+			// The answer has one fix, so the fix lines of a subsystem's own
+			// refusal go. Its problem and its reason stay.
+			reasons = append(reasons, fmt.Errorf("%s: %s", names[i], opererr.WithoutFixes(err.Error())))
 		}
 	}
 	if len(failed) > 0 {
@@ -102,7 +104,7 @@ func quiesceAll(ctx context.Context, quiescers []Quiescer, perTimeout time.Durat
 		resp := plugin.OperatorErrorResponse(opererr.Wrap(errors.Join(reasons...),
 			tb.Str("quiesce failed for: ").Str(textbuf.Join(failed, ", ")).String(),
 			"a subsystem still had work pending when its drain ended, so stopping the daemon or reading the result now would miss that work",
-			"request quiesce"))
+			"ze request quiesce"))
 		resp.Data = plugin.Map{"quiesced": names, "failed": failed}
 		return resp
 	}

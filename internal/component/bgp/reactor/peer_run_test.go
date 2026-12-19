@@ -535,6 +535,36 @@ func sessionDownRemoteClose(t *testing.T) {
 	}
 }
 
+// TestPanicInTheLeaveArmReleasesTheDown proves a panic in the leave arm ends the
+// session as any other panic on its read goroutine does.
+//
+// Method: the remote closes a live session, so the read goroutine runs the leave
+// arm, which panics first. The down must arrive and runOnce must return.
+//
+// VALIDATES: the down does not wait for an arm that is gone.
+// PREVENTS: a peer whose goroutine waits for the leave signal for good, never
+// tells the plugins down and never connects again.
+func TestPanicInTheLeaveArmReleasesTheDown(t *testing.T) {
+	c := newSessionEndCase(t, acceptingLiveSettings(t, "10.0.0.1", 65000, 65002))
+	c.install(t, sessionEndHooks{leaveArm: func() { panic("test: leave arm panic") }})
+	c.sendHeld(t, 2, false)
+	_ = c.v.remote.Close() // The remote ends the session with no NOTIFICATION.
+	c.releaseReceiver()
+	select {
+	case <-c.observer.downAdded:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no down after the leave arm panicked")
+	}
+	lowEventually(t, func() bool { return c.p.currentSession() != c.session }, "runOnce returned")
+	downs := c.observer.records()
+	if len(downs) != 1 {
+		t.Fatalf("downs = %+v, want exactly one", downs)
+	}
+	if downs[0].published != 2 {
+		t.Fatalf("down arrived after %d published UPDATEs, want 2", downs[0].published)
+	}
+}
+
 // sessionDownContendedTeardown is case (1): Session.Teardown runs on another
 // goroutine while the read loop is paused, and the leave arm on that
 // goroutine is held until runOnce's Session.Run returned and the delivery

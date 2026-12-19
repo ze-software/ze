@@ -119,10 +119,12 @@ func (h *sessionEndHooks) runDrained() {
 // caller, the hold timer, the BFD subscriber or a forward-pool worker. So it
 // waits on nothing those goroutines own. It marks the session closing, does
 // the reactor bookkeeping, clears the encoding contexts and leaves
-// PeerStateEstablished, then closes the leave signal as its last statement.
-// The down, the "session closed" log line and the history row are
+// PeerStateEstablished, then closes the leave signal as its last step. A panic in
+// the arm closes the signal too: sessionDown waits for it with no bound, and the
+// peer would never connect again. The down, the "session closed" log line and the history row are
 // sessionDown's, once the buffered UPDATEs were published.
 func (p *Peer) leaveSession(session *Session, leave *sessionLeave, from, to fsm.State, event fsm.Event) {
+	defer close(leave.signal)
 	p.sessionEndHooks.Load().runLeaveArm()
 
 	// Release any BFD session opened on Established, without waiting for its
@@ -188,7 +190,6 @@ func (p *Peer) leaveSession(session *Session, leave *sessionLeave, from, to fsm.
 		From:      from.String(),
 		To:        to.String(),
 	}
-	close(leave.signal)
 }
 
 // sessionDown is Peer.runOnce's down, deferred after the delivery worker

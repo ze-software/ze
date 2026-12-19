@@ -349,17 +349,32 @@ func (f *FSM) change(to State) {
 	}
 
 	f.draining = true
-	// Runs with f.mu held on both exits: runCallback re-locks before a panic
-	// leaves it. A panicking callback must not leave draining set, or every
-	// later transition would queue behind a drainer that is gone. The entries
-	// still queued stay in order for the next enqueuer to drain.
-	defer func() { f.draining = false }()
+	f.drainPending()
+}
+
+// drainPending runs the callback of each queued transition, in order, then clears
+// draining. A callback that panics does not stop it: the rest of the queue runs
+// while the panic unwinds. The last transition of a session can be in it, and no
+// later event would then drain it, while the reactor waits for its callback (the
+// leave-Established arm).
+//
+// Called with f.mu held, and leaves it held on both exits: runCallback locks again
+// before a panic leaves it. Each recursion follows an entry taken from the queue,
+// so the queue bounds the depth.
+func (f *FSM) drainPending() {
+	defer func() {
+		if len(f.pending) > 0 {
+			f.drainPending()
+			return
+		}
+		f.pending = nil // release the drained backing array
+		f.draining = false
+	}()
 	for len(f.pending) > 0 {
 		t := f.pending[0]
 		f.pending = f.pending[1:]
 		f.runCallback(f.callback, t)
 	}
-	f.pending = nil // release the drained backing array
 }
 
 // runCallback runs one queued transition's callback with f.mu released.

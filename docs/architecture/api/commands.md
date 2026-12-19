@@ -4856,8 +4856,12 @@ names the peer, what it owes, and the process a replay waits for:
 ```
 quiesce failed for: bgp-peer-sync
 a subsystem still had work pending when its drain ended, so stopping the daemon or reading the result now would miss that work: bgp-peer-sync: peer 192.0.2.1: a peer-up replay to it has not reported done (waiting for bgp-rs): context deadline exceeded
-fix: request quiesce
+fix: ze request quiesce
 ```
+
+The answer has one fix. When a subsystem refuses with an operator error of its
+own, its problem and its reason stay in the answer, and its fix lines are left out.
+<!-- test: internal/component/plugin/server/quiesce_test.go TestQuiesceAnswerHoldsOneFix -->
 
 **What the barrier does NOT cover.** A peer with no session, and a peer whose
 TCP connect has not completed, are both reported settled: neither has a

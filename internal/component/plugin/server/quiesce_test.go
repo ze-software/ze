@@ -8,7 +8,11 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
+
+// quiesceFix is the last line of a failed quiesce.
+const quiesceFix = "\nfix: ze request quiesce"
 
 // TestQuiescerRegistryRegistersAndLists verifies runtime registration and
 // retrieval of subsystem drains.
@@ -124,8 +128,39 @@ func TestQuiesceErrorCarriesWhatTheSubsystemOwes(t *testing.T) {
 	if !contains(resp.Error, "bgp-peer-sync: "+owed) {
 		t.Errorf("error %q does not carry what the subsystem was waiting for", resp.Error)
 	}
-	if !strings.HasSuffix(resp.Error, "request quiesce") {
+	if !strings.HasSuffix(resp.Error, quiesceFix) {
 		t.Errorf("error %q does not end with the command to run", resp.Error)
+	}
+}
+
+// TestQuiesceAnswerHoldsOneFix verifies a failed drain whose own error is an
+// operator error still gives the operator one fix.
+//
+// Method: the drain fails with two nested operator errors, as bgp-gr's refusal
+// inside the process package's does. The test counts the fix lines of the answer
+// and reads the problem and the reason of both refusals in it.
+//
+// VALIDATES: one problem, one fix in the answer, and nothing else lost.
+// PREVENTS: three fix lines, two of them the fix of another refusal.
+func TestQuiesceAnswerHoldsOneFix(t *testing.T) {
+	inner := opererr.New("The retention of 192.0.2.1 did not end", "bgp-rib did not answer", "ze show bgp peer")
+	outer := opererr.Wrap(inner, "Plugin bgp-gr did not finish", "Its work is still owed", "ze show plugin list")
+	resp := quiesceAll(context.Background(), []Quiescer{
+		{Name: "plugin-events", Quiesce: func(context.Context) error { return outer }},
+	}, time.Second)
+	if got := strings.Count(resp.Error, "fix: "); got != 1 {
+		t.Errorf("error %q holds %d fixes, want 1", resp.Error, got)
+	}
+	if !strings.HasSuffix(resp.Error, quiesceFix) {
+		t.Errorf("error %q does not end with the command to run", resp.Error)
+	}
+	for _, want := range []string{
+		"plugin-events: Plugin bgp-gr did not finish", "Its work is still owed",
+		"The retention of 192.0.2.1 did not end", "bgp-rib did not answer",
+	} {
+		if !contains(resp.Error, want) {
+			t.Errorf("error %q lost %q", resp.Error, want)
+		}
 	}
 }
 

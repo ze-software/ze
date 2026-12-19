@@ -55,3 +55,41 @@ func TestCallbackPanicLeavesFSMUsable(t *testing.T) {
 		t.Fatalf("second callback saw %v, want Idle", seen[1])
 	}
 }
+
+// TestCallbackPanicStillRunsTheQueuedTransition proves a transition queued while a
+// callback runs has its own callback run, although the first one panics.
+//
+// Method: the callback of Idle->Connect stops the FSM, which queues Connect->Idle
+// behind it, and then panics. The test reads the callbacks before any later event,
+// as at the end of a session, where none comes.
+//
+// VALIDATES: every transition reaches the callback, with no later event to drain it.
+// PREVENTS: the reactor waiting for good for the leave arm of a session whose
+// Established arm panicked while a teardown queued the leave.
+func TestCallbackPanicStillRunsTheQueuedTransition(t *testing.T) {
+	f := New()
+	var seen []State
+	f.SetCallback(func(_, to State, _ Event) {
+		seen = append(seen, to)
+		if to != StateConnect {
+			return
+		}
+		if err := f.Event(EventManualStop); err != nil {
+			t.Errorf("Event(ManualStop) inside the callback: %v", err)
+		}
+		panic("callback failure")
+	})
+
+	if got := eventRecovering(f, EventManualStart); got != "callback failure" {
+		t.Fatalf("Event(ManualStart) recovered %v, want the callback's panic", got)
+	}
+	if len(seen) != 2 {
+		t.Fatalf("callbacks seen = %v, want [Connect Idle]", seen)
+	}
+	if seen[1] != StateIdle {
+		t.Fatalf("second callback saw %v, want Idle", seen[1])
+	}
+	if got := eventRecovering(f, EventManualStart); got != "callback failure" {
+		t.Fatalf("the next start recovered %v, want its callback to run and panic", got)
+	}
+}
