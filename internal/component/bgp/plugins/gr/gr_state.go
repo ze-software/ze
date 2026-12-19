@@ -299,12 +299,13 @@ type sessionDownPlan struct {
 	prevSource        grSource
 	purgeAllPrevious  bool
 	purgePreviousFams []family.Family
-	// markStaleFams lists the families that start a conventional GR period or
-	// enter LLGR at this DOWN while other families stay in their LLGR period;
-	// each gets a per-family GR mark-stale. It is read only when
-	// preservedLLGRActive is set, and is nil when this DOWN starts no such
-	// family.
+	// markStaleFams lists the families that start a conventional GR period at
+	// this DOWN (with cap.RestartTime).
 	markStaleFams []family.Family
+	// immediateLLGRFams lists the families omitted from the received GR
+	// capability that enter LLGR immediately with an effective GR Restart Time
+	// of zero (RFC 9494 Section 4.2).
+	immediateLLGRFams []family.Family
 	// preservedLLGRFams lists, sorted, the families whose LLST timer keeps
 	// running across this DOWN. The routes the ended connection delivered for
 	// them are retained too, so the caller marks them LLGR-stale. Nil unless
@@ -440,6 +441,8 @@ func (m *grStateManager) onSessionDownPlan(source grSource, cap *grPeerCap, llgr
 		return plan
 	}
 
+	plan.markStaleFams = newGRFamilies
+	plan.immediateLLGRFams = immediate
 	var state *grPeerState
 	if prev != nil && len(preservedLLGR) > 0 {
 		// Reuse prev in place so running LLST timer closures (which guard on
@@ -457,7 +460,6 @@ func (m *grStateManager) onSessionDownPlan(source grSource, cap *grPeerCap, llgr
 		} else {
 			state.restartDeadline = time.Time{}
 		}
-		plan.markStaleFams = slices.Concat(newGRFamilies, immediate)
 		plan.preservedLLGRFams = make([]family.Family, 0, len(preservedLLGR))
 		for fam := range preservedLLGR {
 			plan.preservedLLGRFams = append(plan.preservedLLGRFams, fam)
@@ -491,8 +493,11 @@ func (m *grStateManager) onSessionDownPlan(source grSource, cap *grPeerCap, llgr
 				m.mu.Unlock()
 				return
 			}
-			// RFC 9494 Section 4.2. Retention and stale marking have completed;
-			// omitted families start their LLST budget at the original DOWN.
+			// RFC 9494 Section 4.2: "Once the Restart Time period ends (including
+			// the case in which the Restart Time is zero), the LLGR period is said
+			// to have begun and the following procedures MUST be performed:"
+			// Retention and stale marking have completed; omitted families start
+			// their LLST budget at the original DOWN.
 			pending = m.enterLLGRLocked(source, state, immediate, downAt)
 			m.mu.Unlock()
 		}
@@ -536,8 +541,11 @@ func (m *grStateManager) startRestartTimer(source grSource, state *grPeerState) 
 	}
 	m.mu.Unlock()
 
-	// RFC 4724 Section 4.2. A zero or elapsed deadline expires synchronously,
-	// after stale marking, rather than racing the session-down commands.
+	// RFC 4724 Section 4.2: "If the session does not get re-established within
+	// the "Restart Time" that the peer advertised previously, the Receiving
+	// Speaker MUST delete all the stale routes from the peer that it is
+	// retaining." A zero or elapsed deadline expires synchronously, after stale
+	// marking, rather than racing the session-down commands.
 	m.handleTimerExpired(source, state)
 }
 
@@ -824,7 +832,11 @@ func (m *grStateManager) handleTimerExpired(source grSource, owner *grPeerState)
 
 	// RFC 9494: Check if LLGR is available for any stale family
 	if state.llgrCap != nil && len(state.llgrCap.Families) > 0 {
-		// RFC 9494 Section 4.2. Already-running LLST families are not restarted.
+		// RFC 9494 Section 4.2: "If a Long-Lived Stale Time timer is running for
+		// routes with a given AFI/SAFI received from a peer, it MUST NOT be
+		// updated (other than by manual operator intervention) until the peer
+		// has established and synchronized a new session." Already-running LLST
+		// families are not restarted.
 		pending := m.enterLLGRLocked(source, state, m.allStaleFamiliesLocked(state), state.restartDeadline)
 		state.restartDeadline = time.Time{}
 		state.restartTimer = nil

@@ -250,23 +250,30 @@ func TestRFC9494ReconnectDuringLLGREntrySendsTheRestToTheOriginalConnection(t *t
 	mu.Lock()
 	before := len(commands)
 	mu.Unlock()
+	maxRemaining := time.Until(deadline)
 	releaseOnce.Do(func() { close(release) })
 	select {
 	case <-joined:
 	case <-t.Context().Done():
 		t.Fatal("LLGR entry did not run to its end")
 	}
+	minRemaining := time.Until(deadline)
 
 	owner := strconv.FormatUint(old.owner, 10)
 	original := strconv.FormatUint(old.connectionID, 10)
 	mu.Lock()
 	rest := commands[before:]
 	mu.Unlock()
-	require.Equal(t, [][]string{
-		{"request bgp rib source attach-community", "owner", owner, "connection", original, "family", "ipv4/unicast", "community", "ffff0006"},
-		{"request bgp rib source mark-stale", "owner", owner, "connection", original, "restart-time", "0", "stale-level", "2", "long-lived-deadline", strconv.FormatInt(deadline.UnixNano(), 10), "family", "ipv4/unicast"},
-		{"clear bgp rib out-excluding-owner", "owner", owner, "family", "ipv4/unicast"},
-	}, rest, "the entry sends its remaining commands, in order, to the original connection")
+	require.Len(t, rest, 3, "the entry sends its remaining commands, in order, to the original connection")
+	require.Equal(t, []string{"request bgp rib source attach-community", "owner", owner, "connection", original, "family", "ipv4/unicast", "community", "ffff0006"}, rest[0])
+	require.Len(t, rest[1], 13)
+	require.Equal(t, []string{"request bgp rib source mark-stale", "owner", owner, "connection", original, "restart-time", "0", "stale-level", "2", "long-lived-remaining"}, rest[1][:10])
+	remainingNs, err := strconv.ParseInt(rest[1][10], 10, 64)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, time.Duration(remainingNs), minRemaining)
+	require.LessOrEqual(t, time.Duration(remainingNs), maxRemaining)
+	require.Equal(t, []string{"family", "ipv4/unicast"}, rest[1][11:])
+	require.Equal(t, []string{"clear bgp rib out-excluding-owner", "owner", owner, "family", "ipv4/unicast"}, rest[2])
 
 	gp.state.mu.Lock()
 	running := captured.llgrFamilies[family.IPv4Unicast]

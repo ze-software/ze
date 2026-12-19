@@ -218,7 +218,7 @@ func positionalCommands() []positionalCommand {
 			leaves: slices.Concat(physicalSource, []positionalLeaf{flag(leafOnDown), restKeyword("families")})},
 		{wireMethod: "ze-bgp:rib-source-release-routes", path: "request bgp rib source release-routes", leaves: physicalSource},
 		{wireMethod: "ze-bgp:rib-source-mark-stale", path: "request bgp rib source mark-stale",
-			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword("restart-time"), keyword("stale-level"), keyword("long-lived-deadline"), keyword(leafFamily)})},
+			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword("restart-time"), keyword("stale-level"), keyword("long-lived-remaining"), keyword(leafFamily)})},
 		{wireMethod: "ze-bgp:rib-source-purge-stale", path: "request bgp rib source purge-stale",
 			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword(leafFamily)})},
 		{wireMethod: "ze-bgp:rib-source-attach-community", path: "request bgp rib source attach-community",

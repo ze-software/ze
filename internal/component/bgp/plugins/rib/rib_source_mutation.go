@@ -159,10 +159,14 @@ func (r *RIBManager) retainPhysicalStateLocked(source ribPhysicalSource, familie
 	r.stopGRExpiryLocked(previous)
 	current := &peerGRState{source: &source, earlier: earlier}
 	r.grState[source.owner] = current
-	// RFC 9494 Section 4.2. The helper can stop between retain-routes and
-	// mark-stale. Restore the timer here, while peerMu still guards the
-	// change of ownership. A family already purged or refreshed in full
-	// has no earlier stale route and carries no deadline into a new cycle.
+	// RFC 9494 Section 4.2: "If a Long-Lived Stale Time timer is running for
+	// routes with a given AFI/SAFI received from a peer, it MUST NOT be updated
+	// (other than by manual operator intervention) until the peer has
+	// established and synchronized a new session." The helper can stop between
+	// retain-routes and mark-stale, so restore the running timer here while
+	// peerMu guards the change of ownership. A family already purged or
+	// refreshed in full has no earlier stale route and carries no deadline into
+	// a new cycle.
 	if len(earlier) > 0 {
 		routes := r.bgpPeers[source.owner]
 		for _, fam := range families {
@@ -237,13 +241,42 @@ func (r *RIBManager) removePhysicalEntriesLocked(source ribPhysicalSource, inclu
 	return result
 }
 
+// physicalRemovalEffect names how a physical-source removal updates the active
+// peerGRState timer and family deadlines after dropping matching routes.
+type physicalRemovalEffect uint8
+
+const (
+	// removalKeepState leaves familyExpiry and the cycle timer unchanged
+	// (community-filtered deletion removes only matching routes, and
+	// expirePhysicalFamily updates familyExpiry after sweeping every connection).
+	removalKeepState physicalRemovalEffect = iota
+	// removalPruneFamily removes a purged family from familyExpiry, recomputes
+	// ExpiresAt, and re-arms the cycle timer.
+	removalPruneFamily
+	// removalCompleteCycle stops the cycle timer and deletes grState and
+	// retainedPeers.
+	removalCompleteCycle
+)
+
+// maxFamilyExpiry returns the latest deadline recorded in expiries. Caller
+// MUST pass a non-empty map.
+func maxFamilyExpiry(expiries map[family.Family]time.Time) time.Time {
+	var latest time.Time
+	for _, expiry := range expiries {
+		if expiry.After(latest) {
+			latest = expiry
+		}
+	}
+	return latest
+}
+
 // removePhysicalSource closes only original input and joins its selected
 // output before its lease release. Every caller MUST propagate its refusal.
 // RFC 4724 Section 4.2: "If the session does not get re-established within the
 // "Restart Time" that the peer advertised previously, the Receiving Speaker MUST
 // delete all the stale routes from the peer that it is retaining."
-func (r *RIBManager) removePhysicalSource(source ribPhysicalSource, selected *family.Family, includeEntry func(*storage.RouteEntry) bool, complete bool) (int, error) {
-	count, join, err := r.beginPhysicalRemoval(source, selected, includeEntry, nil, complete)
+func (r *RIBManager) removePhysicalSource(source ribPhysicalSource, selected *family.Family, includeEntry func(*storage.RouteEntry) bool, effect physicalRemovalEffect) (int, error) {
+	count, join, err := r.beginPhysicalRemoval(source, selected, includeEntry, nil, effect)
 	if err != nil {
 		return 0, err
 	}
@@ -253,7 +286,7 @@ func (r *RIBManager) removePhysicalSource(source ribPhysicalSource, selected *fa
 // beginPhysicalRemoval drops the matching input and holds the original leases
 // until the caller joins the resulting output. A superseded timer returns no
 // work. The caller MUST call each returned join exactly once, outside peerMu.
-func (r *RIBManager) beginPhysicalRemoval(source ribPhysicalSource, selected *family.Family, includeEntry func(*storage.RouteEntry) bool, timer *peerGRState, complete bool) (int, func() error, error) {
+func (r *RIBManager) beginPhysicalRemoval(source ribPhysicalSource, selected *family.Family, includeEntry func(*storage.RouteEntry) bool, timer *peerGRState, effect physicalRemovalEffect) (int, func() error, error) {
 	if timer != nil {
 		r.peerMu.RLock()
 		current := r.grState[source.owner] == timer
@@ -303,16 +336,36 @@ func (r *RIBManager) beginPhysicalRemoval(source ribPhysicalSource, selected *fa
 	writes := r.withdrawPhysicalRemovedSentLocked(source, result.removed)
 	retiredStages := r.markRetiredStagesForPhysicalRemovedLocked(source, result.removed)
 	state := r.grState[source.owner]
-	if source.ownsState(state) {
-		if complete {
+	switch effect {
+	case removalCompleteCycle:
+		if source.ownsState(state) {
 			r.stopGRExpiryLocked(state)
 			delete(r.grState, source.owner)
 			delete(r.retainedPeers, source.owner)
 		}
-	}
-	if complete {
 		// A released earlier connection is no longer part of the cycle.
 		state.forgetEarlier(source)
+	case removalPruneFamily:
+		if selected != nil && source.ownsState(state) {
+			if _, tracked := state.familyExpiry[*selected]; tracked {
+				delete(state.familyExpiry, *selected)
+				if len(state.familyExpiry) > 0 {
+					state.ExpiresAt = maxFamilyExpiry(state.familyExpiry)
+				} else {
+					now := time.Now()
+					if state.ExpiresAt.IsZero() || state.ExpiresAt.After(now) {
+						state.ExpiresAt = now
+					}
+				}
+				r.stopGRExpiryLocked(state)
+				if !r.stopping {
+					r.armPhysicalExpiryLocked(state)
+				}
+			}
+		}
+	case removalKeepState:
+		// Community-filtered deletion and per-family timer expiry manage
+		// familyExpiry outside this removal step.
 	}
 	if routes := r.bgpPeers[source.owner]; routes != nil {
 		if routes.Len() == 0 {
@@ -418,11 +471,15 @@ func (r *RIBManager) expirePhysicalFamily(state *peerGRState, selected *family.F
 	connections := slices.Clone(state.earlier)
 	r.peerMu.RUnlock()
 	var joins []func() error
+	effect := removalKeepState
+	if selected == nil {
+		effect = removalCompleteCycle
+	}
 	for _, connection := range append(connections, state.source.connection) {
 		source := ribPhysicalSource{owner: state.source.owner, connection: connection}
 		_, join, err := r.beginPhysicalRemoval(source, selected, func(entry *storage.RouteEntry) bool {
 			return entry.StaleLevel > storage.StaleLevelFresh
-		}, state, selected == nil)
+		}, state, effect)
 		if err != nil {
 			reportExpiryFailure(err)
 		}

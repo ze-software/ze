@@ -253,14 +253,15 @@ routes the plugin left fresh on the lost connection as it processes DOWN.
 Routes marked stale with zero Restart Time and still awaiting an LLGR
 deadline expire five seconds after that mark.
 
-When a family enters its LLGR period, the GR plugin gives the RIB the original
-expiry time for that family. If the plugin stops, the RIB still removes the
-family's stale routes at that time, including those of earlier connections.
-A second restart leaves this deadline unchanged, even if the plugin stops
-between retaining the new connection and marking its routes. A blocked
-withdrawal cannot extend another family's deadline. Other families still in
-conventional Graceful Restart keep their own safety timers. The five seconds
-after the last deadline allow the plugin to finish releasing the cycle.
+When a family enters its LLGR period, the GR plugin gives the RIB the remaining
+monotonic duration of that family's timer (`long-lived-remaining`), which the
+RIB anchors to its own monotonic clock. If the plugin stops, the RIB still
+removes the family's stale routes at that deadline, including those of earlier
+connections. A second restart leaves this deadline unchanged, even if the
+plugin stops between retaining the new connection and marking its routes. A
+blocked withdrawal cannot extend another family's deadline. Other families
+still in conventional Graceful Restart keep their own safety timers. The five
+seconds after the last deadline allow the plugin to finish releasing the cycle.
 <!-- source: internal/component/bgp/plugins/gr/gr_consecutive.go -- markLLGRStale -->
 <!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- markPhysicalSourceCommand -->
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- markStaleCommand, grTimerMargin -->
@@ -915,7 +916,7 @@ Automatic GR requests use `request bgp rib source <operation> owner <id>
 connection <id>`. The connection remains the original physical source even
 after reconnect. Retention appends `on-down families <afi/safi> ...`; the
 family list comes last. Stale marking appends `restart-time <seconds>` and,
-for LLGR, `stale-level 2 long-lived-deadline <Unix nanoseconds> family <afi/safi>`.
+for LLGR, `stale-level 2 long-lived-remaining <nanoseconds> family <afi/safi>`.
 Family purges append
 `family <afi/safi>`, and community operations append `family <afi/safi>
 community <eight hex digits>`. Release has no operation arguments.

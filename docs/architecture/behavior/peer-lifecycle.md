@@ -423,8 +423,8 @@ the last session. When it ends, `removeIdleDynamicPeer` looks at the member:
 |------------|--------------|
 | Has a connection: in its OPEN exchange, waiting for the next session, undecided in a collision, or on its way into a session (`Peer.inboundAccepts`) | It stays, and the idle time starts again, because an exchange that fails starts none |
 | Has no connection, and `bgp-rib` still retains paths for its address | It stays, and the idle time starts again |
-| Has no connection, and `bgp-rib` gives no usable answer | It stays, and the idle time starts again. Ze logs a warning and raises `doctor-bgp-retention-unanswered` with the fix, at most once in ten minutes for one member |
-| Has no connection, and `bgp-rib` retains nothing or is not loaded | It is removed |
+| Has no connection, and `bgp-rib` gives no usable answer (including a configured `bgp-rib` that is stopped or restarting) | It stays, and the idle time starts again. Ze logs a warning and raises `doctor-bgp-retention-unanswered` with the fix, at most once in ten minutes for one member |
+| Has no connection, and `bgp-rib` retains nothing or is not configured | It is removed |
 
 A removal drops the paths Graceful Restart and LLGR retain for the member. RFC 9494
 Section 4.2 says that the stale routes MUST be retained until the session is
@@ -437,10 +437,14 @@ plus the Long-Lived Stale Time of its neighbor.
 idle time, with the hidden command `request bgp rib query-retained <peer>`. The answer
 holds `stale-routes`, the number of stale routes at that address. A stale path
 keeps the member. A restart cycle with no stale path does not. An answer that
-lacks the count is unusable. `bgp-rib` counts the routes and builds no row, because the question comes
+lacks the count is unusable, and a configured `bgp-rib` that is stopped or
+restarting (`ErrConfiguredPluginNotRunning`) is unusable too, so the member stays;
+only a daemon with no `bgp-rib` configured (`ErrUnknownCommand` alone) removes the
+member without a reply. `bgp-rib` counts the routes and builds no row, because the question comes
 back after each idle time for as long as an LLGR period lasts. The reactor has no copy,
 no second timer and no limit of its own. The question goes out on the timer's goroutine, with
-neither `r.mu` nor `p.mu` held, and waits no longer than the timeout of that
+neither `r.mu` nor `p.mu` held, its request context derived from `r.ctx` so reactor
+stop cancels it promptly, and waits no longer than the timeout of that
 command. `removeIdleDynamicPeer` then looks at the member again: a session that came
 up meanwhile stopped the idle time, so the member stays with it.
 
@@ -449,23 +453,30 @@ session's `transport`, which is stored and cleared with its connection.
 
 The timer is guarded by the reactor lock. A callback that fired just before it was
 stopped or replaced finds another timer on the member, or none, and does nothing.
-Every removal stops the timer (`removalLocked`), and the end of a removed member's
-session starts none. A stopping reactor asks nothing and removes no idle member.
+Every removal stops the timer (`removalLocked`), `signalStop` stops every peer's
+idle timer under `r.mu`, `startIdleTimerLocked` arms no timer once `r.stopping`
+is set, and the end of a removed member's session starts none. A stopping reactor
+asks nothing and removes no idle member.
 
-One window stays. A connection the listener accepted and the reactor has yet to
-hand to the member (`acceptOrReject`) is not the member's. An idle time that ends
-there removes a member with no retained path. The member refuses the
-connection as a peer that left, and `routeInbound` gives it to a new member of the
-group. A connection the member's session took in that instant ends with Cease,
-Peer De-configured, and the neighbor has to connect again.
+When an inbound connection matches an existing dynamic member under `r.mu`
+(`tryCreateDynamicPeerEligible`), any active idle timer is re-armed before `r.mu`
+is released, so a previously armed timer that already fired sees
+`peer.idleTimer != fired` and does nothing while `acceptOrReject` hands the socket
+to `acceptConnection`. `acceptConnection` raises `Peer.inboundAccepts` before
+releasing `p.mu.RUnlock()`, so `holdsConnection` sees no gap between the session
+lookup and transport installation. A connection accepted by the listener before
+`tryCreateDynamicPeerEligible` runs may find an already-removed member, in which
+case `tryCreateDynamicPeerEligible` creates a fresh member of the group for it.
 <!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- scheduleDynamicPeerCleanup, restartIdleTime, stopIdleTime, startIdleTimerLocked, removeIdleDynamicPeer, idleTimeEndedLocked, holdsConnection -->
 <!-- source: internal/component/bgp/reactor/dynamic_peer_retained.go -- retainsPaths, reportRetentionUnanswered -->
 <!-- source: internal/core/bgp/ribevents/replay.go -- QueryRetainedCommand, RetainedAnswer -->
-<!-- test: internal/component/bgp/reactor/dynamic_peer_retained_test.go TestRetainedMemberOutlivesItsIdleTime, TestRetentionThatRanOutLetsTheMemberGo, TestIdleTimeAsksTheRIBAboutTheMember, TestUnansweredRetentionKeepsTheMember, TestSessionDuringTheRetentionQuestionKeepsTheMember, TestIdleMemberLeavesWithNoRIB, TestStoppingReactorRemovesNoIdleMember -->
+<!-- test: internal/component/bgp/reactor/dynamic_peer_retained_test.go TestRetainedMemberOutlivesItsIdleTime, TestRetentionThatRanOutLetsTheMemberGo, TestIdleTimeAsksTheRIBAboutTheMember, TestUnansweredRetentionKeepsTheMember, TestStoppedConfiguredRIBKeepsTheMember, TestReactorStopCancelsInFlightRetentionQuery, TestSessionDuringTheRetentionQuestionKeepsTheMember, TestIdleMemberLeavesWithNoRIB, TestStoppingReactorRemovesNoIdleMember -->
 <!-- source: internal/component/bgp/reactor/peer_connection.go -- acceptConnection, consumeInbound -->
+<!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- tryCreateDynamicPeerEligible -->
+<!-- source: internal/component/bgp/reactor/reactor.go -- signalStop -->
 <!-- source: internal/component/bgp/reactor/peer_removal.go -- removalLocked -->
 <!-- test: internal/component/bgp/reactor/peer_removal_test.go TestDynamicIdleTimeCountsFromTheLastSession, TestDynamicIdleTimerThatLostTheRaceRemovesNothing, TestDynamicIdleTimeoutSparesAConnection, TestMemberThatNeverEstablishedIsRemoved -->
-<!-- test: internal/component/bgp/reactor/dynamic_peer_idle_test.go TestEstablishedMemberHasNoIdleTime, TestIdleTimeDoesNotEndDuringTheDown, TestRefusedSessionIsNotAnnouncedDown, TestConnectionOnItsWayIntoASessionKeepsTheMember, TestUndecidedConnectionKeepsTheMember -->
+<!-- test: internal/component/bgp/reactor/dynamic_peer_idle_test.go TestEstablishedMemberHasNoIdleTime, TestIdleTimeDoesNotEndDuringTheDown, TestRefusedSessionIsNotAnnouncedDown, TestConnectionOnItsWayIntoASessionKeepsTheMember, TestUndecidedConnectionKeepsTheMember, TestReactorStopStopsDynamicIdleTimers, TestInboundHandoffInvalidatesFiringIdleTimer -->
 
 ## FSM state callback
 

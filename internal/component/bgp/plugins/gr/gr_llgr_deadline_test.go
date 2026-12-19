@@ -4,6 +4,7 @@
 package gr
 
 import (
+	"encoding/json"
 	"strconv"
 	"testing"
 	"testing/synctest"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // TestLLGRExpiryWithoutGR removes the GR plugin's timers once two families are
@@ -93,7 +95,7 @@ func TestLLGRDoesNotExtendConventionalSafetyTimer(t *testing.T) {
 //
 // VALIDATES: RFC 9494 Section 4.2, a still-stale route retains the original
 // deadline even if the helper never gets to repeat it for the new connection.
-// PREVENTS: retain-routes cancelling the only timer that still runs.
+// PREVENTS: retain-routes canceling the only timer that still runs.
 // MUTATION: omit the timer transfer in retainPhysicalStateLocked.
 func TestLLGRRetainKeepsOriginalDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -168,9 +170,8 @@ func TestLLGRIncompleteFirstMark(t *testing.T) {
 		rib.receivedIPv6()
 		rib.command("request bgp rib source retain-routes", "owner", "701", "connection", "41", "on-down", "families", "ipv4/unicast", "ipv6/unicast")
 		rib.command("request bgp rib source mark-stale", "owner", "701", "connection", "41", "restart-time", "0")
-		deadline := time.Now().Add(9 * time.Second)
 		rib.command("request bgp rib source mark-stale", "owner", "701", "connection", "41", "restart-time", "0",
-			"stale-level", "2", "long-lived-deadline", strconv.FormatInt(deadline.UnixNano(), 10), "family", "ipv4/unicast")
+			"stale-level", "2", "long-lived-remaining", strconv.FormatInt((9*time.Second).Nanoseconds(), 10), "family", "ipv4/unicast")
 		gp.state.stopAll()
 		rib.down()
 		rib.requireStale("2001:db8::/32", 1)
@@ -208,5 +209,175 @@ func TestLLGRMarkKeepsOriginalDeadline(t *testing.T) {
 		require.Empty(t, rib.routes(llgrRouteOfFirst))
 		require.Empty(t, rib.routes(llgrRouteOfSecond))
 		requireFresh(t, rib, llgrRouteOfEvery)
+	})
+}
+
+// TestLLGROmittedGRFamilyUsesZeroRestartTimeAndAccurateExpiresAt verifies that
+// an address family omitted from the received GR capability is deemed to have
+// a zero GR Restart Time (RFC 9494 Section 4.2) even when cap.RestartTime is
+// nonzero, on both first and consecutive restarts, and that ExpiresAt reflects
+// the LLGR deadline rather than the inflated Restart Time.
+//
+// VALIDATES: RFC 9494 Section 4.2, omitted-GR immediate-LLGR families get
+// restart-time 0 (not cap.RestartTime = 120) so an interrupted handoff expires
+// in 5s rather than 125s, and ExpiresAt reports downAt + LLST (10s).
+// PREVENTS: retaining an omitted-GR family for 125s on interrupted handoff or
+// reporting an inflated 120s ExpiresAt in RIB status.
+// MUTATION: send cap.RestartTime for immediateLLGRFams in handleStructuredState
+// or keep max(old, new) instead of recomputing ExpiresAt from familyExpiry.
+func TestLLGROmittedGRFamilyUsesZeroRestartTimeAndAccurateExpiresAt(t *testing.T) {
+	grStatusRows := func(t *testing.T, rib *realGRRIB) []map[string]any {
+		t.Helper()
+		raw, err := rib.engine.ExecutePeerPipe(rib.ctx, "request bgp rib query-routes", nil, "*", []rpc.PipeOperation{
+			{Name: "status"},
+		})
+		require.NoError(t, err)
+		var payload struct {
+			GRState []map[string]any `json:"gr-state"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &payload))
+		return payload.GRState
+	}
+
+	t.Run("interrupted-handoff", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			gp, rib := newGRWithRealRIB(t)
+			gp.peerCaps[rib.source.owner] = testCap(120, famIPv6)
+			gp.peerLLGRCaps[rib.source.owner] = &llgrPeerCap{connectionID: rib.source.connectionID, Families: []llgrCapFamily{
+				{Family: family.IPv4Unicast, ForwardState: true, LLST: 10},
+			}}
+			declareLocalLLGR(gp, rib.source, family.IPv4Unicast)
+			rib.received("18c63364", grReceivedAttrs)
+			rib.receivedIPv6()
+
+			var markCmds [][]string
+			gp.answerHook = func(command string, args ...string) json.RawMessage {
+				if command == "request bgp rib source mark-stale" {
+					markCmds = append(markCmds, append([]string{command}, args...))
+				}
+				// Simulate GR stopping after level-1 mark-stale, before immediate LLGR entry reaches the RIB.
+				if command == "request bgp rib source delete-with-community" {
+					gp.state.stopAll()
+					return nil
+				}
+				return rib.command(command, args...)
+			}
+
+			rfc9494Down(t, gp, true)
+			synctest.Wait()
+			rib.down()
+
+			require.Contains(t, markCmds, []string{
+				"request bgp rib source mark-stale", "owner", "701", "connection", "41",
+				"restart-time", "120", "family", "ipv6/unicast",
+			})
+			require.Contains(t, markCmds, []string{
+				"request bgp rib source mark-stale", "owner", "701", "connection", "41",
+				"restart-time", "0", "family", "ipv4/unicast",
+			})
+
+			<-time.After(5*time.Second - time.Nanosecond)
+			synctest.Wait()
+			rib.requireStale("198.51.100.0/24", 1)
+			rib.requireStale("2001:db8::/32", 1)
+
+			<-time.After(time.Nanosecond)
+			synctest.Wait()
+			require.Empty(t, rib.routes("198.51.100.0/24"), "omitted-GR family must not be held for cap.RestartTime")
+			rib.requireStale("2001:db8::/32", 1)
+		})
+	})
+
+	t.Run("accurate-expires-at", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			gp, rib := newGRWithRealRIB(t)
+			gp.peerCaps[rib.source.owner] = testCap(120)
+			gp.peerLLGRCaps[rib.source.owner] = &llgrPeerCap{connectionID: rib.source.connectionID, Families: []llgrCapFamily{
+				{Family: family.IPv4Unicast, ForwardState: true, LLST: 4},
+			}}
+			declareLocalLLGR(gp, rib.source, family.IPv4Unicast)
+			rib.received("18c63364", grReceivedAttrs)
+
+			downAt := time.Now()
+			rfc9494Down(t, gp, true)
+			synctest.Wait()
+			rib.down()
+			gp.state.stopAll()
+
+			rows := grStatusRows(t, rib)
+			require.Len(t, rows, 1)
+			require.Equal(t, downAt.Add(4*time.Second).Format(time.RFC3339), rows[0]["expires-at"],
+				"ExpiresAt must match the 4s LLGR deadline, not cap.RestartTime (120s)")
+
+			<-time.After(4*time.Second - time.Nanosecond)
+			synctest.Wait()
+			rib.requireStale("198.51.100.0/24", 2)
+
+			<-time.After(time.Nanosecond)
+			synctest.Wait()
+			require.Empty(t, rib.routes("198.51.100.0/24"))
+
+			<-time.After(5 * time.Second)
+			synctest.Wait()
+			require.Empty(t, grStatusRows(t, rib))
+		})
+	})
+
+	t.Run("consecutive-restart-omitted-family", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			gp, rib := newGRWithRealRIB(t)
+			// First restart: IPv6 enters LLGR (60s) immediately.
+			gp.peerCaps[rib.source.owner] = testCap(0, famIPv6)
+			gp.peerLLGRCaps[rib.source.owner] = &llgrPeerCap{connectionID: rib.source.connectionID, Families: []llgrCapFamily{
+				{Family: family.IPv6Unicast, ForwardState: true, LLST: 60},
+			}}
+			declareLocalLLGR(gp, rib.source, family.IPv6Unicast)
+			rib.receivedIPv6()
+			rfc9494Down(t, gp, true)
+			synctest.Wait()
+			rib.down()
+
+			// Reconnect on connection 42 with RestartTime=120 omitting IPv4 from GR,
+			// while advertising LLGR for both IPv6 (preserved) and IPv4 (new immediate).
+			<-time.After(4 * time.Second)
+			succ := grFixtureSource(t, testPeer, rib.source.owner, 42)
+			succCap := testCap(120, famIPv6)
+			succCap.connectionID = succ.connectionID
+			gp.peerCaps[succ.owner] = succCap
+			gp.peerLLGRCaps[succ.owner] = &llgrPeerCap{connectionID: succ.connectionID, Families: []llgrCapFamily{
+				{Family: family.IPv6Unicast, ForwardState: true, LLST: 60},
+				{Family: family.IPv4Unicast, ForwardState: true, LLST: 10},
+			}}
+			declareLocalLLGR(gp, succ, family.IPv6Unicast, family.IPv4Unicast)
+			gp.handleStateEvent(succ, map[string]any{"state": "up"})
+			rib.reconnect(succ, 142)
+			rib.received("18c63364", grReceivedAttrs)
+
+			var markCmds [][]string
+			gp.answerHook = func(command string, args ...string) json.RawMessage {
+				if command == "request bgp rib source mark-stale" {
+					markCmds = append(markCmds, append([]string{command}, args...))
+				}
+				if command == "request bgp rib source delete-with-community" && len(args) >= 6 && args[5] == "ipv4/unicast" {
+					gp.state.stopAll()
+					return nil
+				}
+				return rib.command(command, args...)
+			}
+
+			gp.handleStructuredState(succ, rpc.SessionStateDown, rpc.ReasonTCPFailure)
+			synctest.Wait()
+			rib.down()
+
+			require.Contains(t, markCmds, []string{
+				"request bgp rib source mark-stale", "owner", "701", "connection", "42",
+				"restart-time", "0", "family", "ipv4/unicast",
+			})
+
+			<-time.After(5 * time.Second)
+			synctest.Wait()
+			require.Empty(t, rib.routes("198.51.100.0/24"), "omitted-GR family on consecutive restart must not be held for cap.RestartTime")
+			rib.requireStale("2001:db8::/32", 2)
+		})
 	})
 }

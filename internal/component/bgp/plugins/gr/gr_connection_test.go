@@ -227,19 +227,27 @@ func TestGRReconnectRevokesHeldLLGREntryTail(t *testing.T) {
 	mu.Lock()
 	before := len(commands)
 	mu.Unlock()
+	maxRemaining := time.Until(deadline)
 	once.Do(func() { close(release) })
 	select {
 	case <-joined:
 	case <-t.Context().Done():
 		t.Fatal("LLGR entry tail did not join")
 	}
+	minRemaining := time.Until(deadline)
 	mu.Lock()
-	require.Equal(t, [][]string{
-		{"request bgp rib source attach-community", "owner", "1346", "connection", "2346", "family", "ipv4/unicast", "community", "ffff0006"},
-		{"request bgp rib source mark-stale", "owner", "1346", "connection", "2346", "restart-time", "0", "stale-level", "2", "long-lived-deadline", strconv.FormatInt(deadline.UnixNano(), 10), "family", "ipv4/unicast"},
-		{"clear bgp rib out-excluding-owner", "owner", "1346", "family", "ipv4/unicast"},
-	}, commands[before:], "a reconnect does not stop an LLGR entry whose period has begun")
+	tail := commands[before:]
 	mu.Unlock()
+	require.Len(t, tail, 3, "a reconnect does not stop an LLGR entry whose period has begun")
+	require.Equal(t, []string{"request bgp rib source attach-community", "owner", "1346", "connection", "2346", "family", "ipv4/unicast", "community", "ffff0006"}, tail[0])
+	require.Len(t, tail[1], 13)
+	require.Equal(t, []string{"request bgp rib source mark-stale", "owner", "1346", "connection", "2346", "restart-time", "0", "stale-level", "2", "long-lived-remaining"}, tail[1][:10])
+	remainingNs, err := strconv.ParseInt(tail[1][10], 10, 64)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, time.Duration(remainingNs), minRemaining)
+	require.LessOrEqual(t, time.Duration(remainingNs), maxRemaining)
+	require.Equal(t, []string{"family", "ipv4/unicast"}, tail[1][11:])
+	require.Equal(t, []string{"clear bgp rib out-excluding-owner", "owner", "1346", "family", "ipv4/unicast"}, tail[2])
 	require.Equal(t, []family.Family{family.IPv4Unicast}, gp.state.retainedFamilies(old))
 	grConnectionState(t, gp, fresh, true, rpc.SessionStateDown)
 	require.Equal(t, []family.Family{family.IPv4Unicast}, gp.state.retainedFamilies(fresh))

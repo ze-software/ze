@@ -73,10 +73,14 @@ func (r *Reactor) stopIdleTime(peer *Peer) {
 }
 
 // startIdleTimerLocked starts peer's idle time again, in place of the one that
-// runs. The caller MUST hold r.mu for writing, and peer MUST be in r.peers:
-// removalLocked stops the timer of a peer that leaves.
+// runs. A stopping reactor stops any running timer and arms none. The caller
+// MUST hold r.mu for writing, and peer MUST be in r.peers: removalLocked and
+// signalStop stop the timer of a peer that leaves or stops.
 func (r *Reactor) startIdleTimerLocked(peer *Peer) {
 	peer.stopIdleTimerLocked()
+	if r.stopping {
+		return
+	}
 	timeout := peer.Settings().ConnectRetry
 	if timeout == 0 {
 		timeout = DefaultConnectRetry

@@ -125,12 +125,15 @@ func (r *RIBManager) launchPeerUpReplay(peerOwner uint64, peerAddr string, cameU
 }
 
 // startGRExpiryLocked counts scheduled timers, including a replaced callback
-// that already started. MUST hold peerMu and reject new work after stopping.
+// that already started. Stops any prior scheduled timer on state before
+// installing the new one so a concurrent re-arm can never orphan a timer.
+// MUST hold peerMu and reject new work after stopping.
 // A successful Stop and the callback are mutually exclusive discharge owners.
 func (r *RIBManager) startGRExpiryLocked(state *peerGRState, delay time.Duration, expire func()) {
 	if r.stopping {
 		panic("BUG: GR timer admitted after RIB shutdown")
 	}
+	r.stopGRExpiryLocked(state)
 	r.grTimers.Add(1)
 	state.expiryOwned = true
 	state.expiryTimer = time.AfterFunc(delay, func() {

@@ -3359,18 +3359,22 @@ copy is still current.
 The operator commands above address every owner at the address. The GR plugin
 uses `request bgp rib source mark-stale` to name one connection. Level 1 marks a
 route stale. Level 2 lowers its preference during Long-Lived Graceful Restart.
-At level 2 the plugin supplies the family and its `long-lived-deadline` in Unix
-nanoseconds. The RIB expires each family at that instant, across every retained
+At level 2 the plugin supplies the family and its `long-lived-remaining`
+duration in nanoseconds. The RIB anchors that remaining duration to its own
+monotonic clock and expires each family at that deadline across every retained
 connection, even if the GR plugin has stopped. It never purges a fresh replacement.
 On a consecutive restart the RIB transfers surviving families' deadlines
 when it accepts the retention, before the new connection's marks. At each
 deadline it removes the expired input of every retained connection and
-arms the next timer before waiting for withdrawals to complete. A family
-still in conventional GR keeps its own Restart Time plus five seconds.
+arms the next timer before waiting for withdrawals to complete. A per-family
+`purge-stale` also removes that family from `familyExpiry`, recomputes
+`ExpiresAt`, and re-arms the cycle timer. A family still in conventional GR
+keeps its own Restart Time plus five seconds.
 
 When the GR plugin stops during the handoff, DOWN removes fresh routes of
 the lost connection that the plugin never marked. A level 1 mark with zero
-Restart Time has a five-second safety margin if its LLGR mark never arrives.
+Restart Time has a five-second safety margin if its LLGR mark never arrives,
+including when the peer held zero routes at DOWN.
 The safety timer also clears the cycle five seconds after its last deadline if
 no release arrived. The RIB discards the cycle when the peer goes down without
 retention or an operator purges the last stale path, even with no Adj-RIB-In.

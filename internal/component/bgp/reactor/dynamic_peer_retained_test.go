@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
@@ -569,4 +570,111 @@ func TestStoppingReactorRemovesNoIdleMember(t *testing.T) {
 	require.Empty(t, rec.seen())
 	_, running := fake.NextTimer()
 	require.False(t, running, "another idle time runs")
+}
+
+// TestStoppedConfiguredRIBKeepsTheMember ends the idle time of a member when no
+// RIB process has registered the query command, comparing a daemon whose
+// configuration runs bgp-rib (stopped or restarting) with one that runs none.
+//
+// VALIDATES: a configured bgp-rib that is stopped (ErrConfiguredPluginNotRunning)
+// keeps the idle dynamic member, re-arms its idle timer, and raises
+// doctor-bgp-retention-unanswered with the plugin restart fix; an unconfigured
+// RIB (ErrUnknownCommand alone) removes the member with no error raised.
+// PREVENTS: a stopping or restarting bgp-rib misread as absent, which deletes
+// the member and drops paths RFC 9494 Section 4.2 says to retain.
+// MUTATION: retainsPaths short-circuits on a nil registry lookup or ignores
+// ErrConfiguredPluginNotRunning.
+func TestStoppedConfiguredRIBKeepsTheMember(t *testing.T) {
+	require.True(t, registry.Has("bgp-rib"), "precondition: bgp-rib is compiled into the registry")
+	for _, tc := range []struct {
+		name    string
+		configs []plugin.PluginConfig
+		stays   bool
+		fix     string
+	}{
+		{
+			name:    "configured-stopped",
+			configs: []plugin.PluginConfig{{Name: "bgp-rib", Internal: true}},
+			stays:   true,
+			fix:     "ze request plugin restart bgp-rib",
+		},
+		{
+			name:    "unconfigured",
+			configs: nil,
+			stays:   false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report.ResetForTest()
+			t.Cleanup(report.ResetForTest)
+			r, member, fake := idleMember(t, "185.1.69.67")
+			srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, &reactorAPIAdapter{r: r})
+			require.NoError(t, err)
+			srv.SetProcessManagerForTest(process.NewProcessManager(tc.configs))
+			r.SetPluginServer(srv)
+			require.Nil(t, srv.Dispatcher().Registry().Lookup(ribevents.QueryRetainedCommand),
+				"precondition: no running process holds the query command")
+
+			r.scheduleDynamicPeerCleanup(member)
+			fired := idleTimerOf(r, member)
+			require.NotNil(t, fired)
+
+			fake.Add(idleTimeout)
+			if !tc.stays {
+				require.False(t, memberPresent(r, member), "an unconfigured RIB must let the idle member go")
+				assert.Empty(t, retentionUnansweredEvents(member.peerAddrLabel()))
+				return
+			}
+			require.True(t, memberPresent(r, member), "a stopped configured bgp-rib must keep the idle member")
+			next := idleTimerOf(r, member)
+			require.NotNil(t, next, "the idle timer must be re-armed")
+			require.NotSame(t, fired, next)
+			events := retentionUnansweredEvents(member.peerAddrLabel())
+			require.Len(t, events, 1)
+			assert.Equal(t, tc.fix, events[0].Fix)
+		})
+	}
+}
+
+// TestReactorStopCancelsInFlightRetentionQuery blocks bgp-rib while
+// removeIdleDynamicPeer waits on retainsPaths, then stops the reactor.
+//
+// VALIDATES: Reactor.Stop cancels r.ctx, which cancels retainsPaths's
+// RequestContext so removeIdleDynamicPeer returns promptly instead of waiting
+// for the command timeout, without removing the member or raising an error.
+// PREVENTS: retainsPaths using context.Background and hanging past reactor stop.
+// MUTATION: retainsPaths passes context.Background() instead of r.ctx.
+func TestReactorStopCancelsInFlightRetentionQuery(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	asked, release := make(chan struct{}), make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(release) })
+	defer letGo()
+	lab, member := answeringRIBLab(t, "canceling-rib", &answeringRIB{answer: func() (any, error) {
+		close(asked)
+		<-release
+		return map[string]any{"stale-routes": 0}, nil
+	}})
+	lowEventually(t, func() bool { return idleTimerOf(lab.r, member) != nil }, "idle time after the session")
+	fired := idleTimerOf(lab.r, member)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		lab.r.removeIdleDynamicPeer(member, fired)
+	}()
+	select {
+	case <-asked:
+	case <-time.After(startWindowBound):
+		require.FailNow(t, "bgp-rib was never asked")
+	}
+
+	stopAndWait(t, lab.r)
+	select {
+	case <-ended:
+	case <-time.After(startWindowBound):
+		require.FailNow(t, "retainsPaths did not cancel on Reactor.Stop")
+	}
+	assert.True(t, memberPresent(lab.r, member))
+	assert.Nil(t, idleTimerOf(lab.r, member), "Reactor.Stop must leave no idle timer running")
+	assert.Empty(t, retentionUnansweredEvents(member.peerAddrLabel()))
 }

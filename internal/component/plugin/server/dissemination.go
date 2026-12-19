@@ -500,6 +500,12 @@ func (g *DeliveryGraph) disseminationNodeIndex(peer *DeliveryPeer) (int, bool) {
 // that ResolveDisseminationOwnerWithRIB answers it from the role graph shared by
 // its generation rather than from a compile of its own. Safe for concurrent use.
 func (g *DeliveryGraph) HoldsNode(peer *DeliveryPeer) bool {
+	if g == nil {
+		return false
+	}
+	if peer == nil {
+		return false
+	}
 	destination := *peer
 	destination.SourceOnly = false
 	_, ok := g.disseminationNodeIndex(&destination)

@@ -34,7 +34,10 @@ import (
 // RIB lists the earlier connections that still own retained routes
 // (rib_source_commands.go, retainedSourceAnswer). The two plugins share no
 // package, so the name is written on both sides of the command.
-const answerKeyEarlierConnections = "earlier-connections"
+const (
+	answerKeyEarlierConnections = "earlier-connections"
+	cmdRIBSourceMarkStale       = "request bgp rib source mark-stale"
+)
 
 // grEarlierRetained is the record of one retained cycle's earlier connections.
 // It is valid only for the cycle addressed by current; a later cycle of the
@@ -227,7 +230,10 @@ func (gp *grPlugin) restalePreservedLLGR(source grSource, families []family.Fami
 			restaled = append(restaled, fam)
 			continue
 		}
-		// RFC 9494 Section 4.2.
+		// RFC 9494 Section 4.2: "If the timer for the Long-Lived Stale Time for
+		// a given AFI/SAFI expires before the session is re-established, the
+		// helper MUST delete all stale routes of that AFI/SAFI from the
+		// neighbor that it is retaining."
 		gp.dispatchRetained(source, "request bgp rib source purge-stale", "family", famStr)
 	}
 	gp.readvertiseLLGR(source, restaled)
@@ -244,7 +250,9 @@ func (gp *grPlugin) removeNoLLGR(source grSource, famStr string) {
 }
 
 // attachLLGRStale attaches LLGR_STALE (0xFFFF0006) to the stale routes of one
-// family. RFC 9494 Section 4.2.
+// family.
+// RFC 9494 Section 4.2: "The helper router MUST attach the LLGR_STALE community
+// to the stale routes being retained."
 func (gp *grPlugin) attachLLGRStale(source grSource, famStr string) {
 	gp.dispatchSource(source, "request bgp rib source attach-community", "family", famStr, "community", "ffff0006")
 }
@@ -253,16 +261,20 @@ func (gp *grPlugin) attachLLGRStale(source grSource, famStr string) {
 // threshold. RFC 9494 Section 4.2: "If a Long-Lived Stale Time timer is running
 // for routes with a given AFI/SAFI received from a peer, it MUST NOT be updated
 // (other than by manual operator intervention) until the peer has established
-// and synchronized a new session." The original expiry bounds retention,
-// including the time spent dispatching the mark to the RIB. If expiry raced
-// the DOWN, mark the just-retained routes so the following purge reaches them.
+// and synchronized a new session." The remaining duration is derived from Go's
+// monotonic clock so wall-clock jumps cannot shorten or extend retention, and
+// includes time spent dispatching earlier commands. If expiry raced the DOWN,
+// send 1ns so the RIB marks the just-retained routes and expires them
+// immediately if the following purge does not arrive.
 func (gp *grPlugin) markLLGRStale(source grSource, fam family.Family) {
-	deadline, active := gp.state.llgrDeadline(source, fam)
-	if !active {
-		deadline = time.Now()
+	remaining := time.Nanosecond
+	if deadline, active := gp.state.llgrDeadline(source, fam); active {
+		if left := time.Until(deadline); left > 0 {
+			remaining = left
+		}
 	}
-	gp.dispatchSource(source, "request bgp rib source mark-stale", "restart-time", "0", "stale-level", "2",
-		"long-lived-deadline", textbuf.StringInt(deadline.UnixNano()), "family", fam.String())
+	gp.dispatchSource(source, cmdRIBSourceMarkStale, grRestartTimeLeaf, "0", "stale-level", "2",
+		"long-lived-remaining", textbuf.StringInt(int64(remaining)), "family", fam.String())
 }
 
 // readvertiseLLGR resends, to every other peer, the routes of the families

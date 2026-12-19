@@ -2856,10 +2856,11 @@ request bgp rib delete-with-community <peer> <family> <hex>  # Delete routes car
 ```
 
 To mark one connection for Long-Lived Graceful Restart, `bgp-gr` sends
-`request bgp rib source mark-stale owner <owner> connection <connection> restart-time 0 stale-level 2 long-lived-deadline <expiry> family <family>`.
-The expiry is the original deadline of that family in Unix nanoseconds. The
-command accepts 1 through 9223372036854775807, the positive values that fit
-the RIB's signed 64-bit timestamp.
+`request bgp rib source mark-stale owner <owner> connection <connection> restart-time 0 stale-level 2 long-lived-remaining <nanoseconds> family <family>`.
+The value is the remaining monotonic duration of that family's LLST timer in
+nanoseconds, which the RIB anchors to its own monotonic clock so wall-clock
+jumps cannot shorten or extend retention. The command accepts 1 through
+9223372036854775807, the positive values that fit a signed 64-bit duration.
 <!-- source: internal/component/bgp/plugins/gr/gr_consecutive.go -- markLLGRStale -->
 <!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- markPhysicalSourceCommand -->
 

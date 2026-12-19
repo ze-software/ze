@@ -137,7 +137,7 @@ func TestPositionalCommandsKeepTheirLines(t *testing.T) {
 		{path: pathSourceRelease, tokens: []string{"owner", "5", "connection", "9"}},
 		{path: pathSourceMarkStale, tokens: []string{"owner", "5", "connection", "9", "restart-time", "120"}},
 		{path: pathSourceMarkStale, tokens: []string{"owner", "5", "connection", "9", "restart-time", "0", "stale-level", "2", "family", "ipv4/unicast"}},
-		{path: pathSourceMarkStale, tokens: []string{"owner", "5", "connection", "9", "restart-time", "0", "stale-level", "2", "long-lived-deadline", "1797702000123456789", "family", "ipv4/unicast"}},
+		{path: pathSourceMarkStale, tokens: []string{"owner", "5", "connection", "9", "restart-time", "0", "stale-level", "2", "long-lived-remaining", "10000000000", "family", "ipv4/unicast"}},
 		{path: pathSourcePurgeStale, tokens: []string{"owner", "5", "connection", "9"}},
 		{path: pathSourcePurgeStale, tokens: []string{"owner", "5", "connection", "9", "family", "ipv4/unicast"}},
 		{path: pathSourceAttachCommunity, tokens: []string{"owner", "5", "connection", "9", "family", "ipv4/unicast", "community", "ffff0006"}},
@@ -188,21 +188,21 @@ func TestPositionalCommandsKeepTheirLines(t *testing.T) {
 	assert.Empty(t, args)
 }
 
-// VALIDATES: AC-66. The model accepts exactly the positive Unix nanoseconds
-// that the RIB can read as a signed 64-bit deadline.
-// PREVENTS: losing the deadline keyword or forwarding an overflowing value.
+// VALIDATES: AC-66. The model accepts exactly the positive nanosecond
+// durations that the RIB can read as a signed 64-bit remaining LLGR duration.
+// PREVENTS: losing the remaining-duration keyword or forwarding an overflowing value.
 func TestPositionalLongLivedDeadlineBounds(t *testing.T) {
-	for _, deadline := range []string{"1", "9223372036854775807", "0", "-1", "9223372036854775808"} {
+	for _, remaining := range []string{"1", "9223372036854775807", "0", "-1", "9223372036854775808"} {
 		tokens := []string{"owner", "5", "connection", "9", "restart-time", "0", "stale-level", "2",
-			"long-lived-deadline", deadline, "family", "ipv4/unicast"}
+			"long-lived-remaining", remaining, "family", "ipv4/unicast"}
 		args, err := judgePositional(t, pathSourceMarkStale, tokens)
-		switch deadline {
+		switch remaining {
 		case "1", "9223372036854775807":
-			require.NoError(t, err, deadline)
+			require.NoError(t, err, remaining)
 			assert.Equal(t, tokens, args)
 		default:
-			require.Error(t, err, deadline)
-			assert.Contains(t, err.Error(), "long-lived-deadline")
+			require.Error(t, err, remaining)
+			assert.Contains(t, err.Error(), "long-lived-remaining")
 		}
 	}
 }

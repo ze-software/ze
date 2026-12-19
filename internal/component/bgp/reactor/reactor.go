@@ -2748,6 +2748,7 @@ func (r *Reactor) signalStop() stopWaits {
 	waits := stopWaits{listener: r.listener, signals: r.signals, peers: make([]*Peer, 0, len(r.peers))}
 	for _, peer := range r.peers {
 		waits.peers = append(waits.peers, peer)
+		peer.stopIdleTimerLocked()
 		peer.Stop()
 		peer.clearReadvertiseWarning()
 		// The capture is terminated HERE and not left to the peer goroutine's

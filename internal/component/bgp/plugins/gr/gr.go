@@ -657,26 +657,50 @@ func (gp *grPlugin) handleStructuredState(source grSource, state rpc.SessionStat
 			}
 		}
 		if plan.activated {
-			// RFC 9494 Section 4.2.
+			// RFC 9494 Section 4.2: "After the session goes down, and before the
+			// session is re-established, the stale routes for an AFI/SAFI MUST be
+			// retained."
 			gp.retainPeerFamilies(source, previous)
-			if plan.preservedLLGRActive {
-				// The stale routes of the earlier connections keep their
-				// stale-level 2 and LLGR_STALE community. Families that start a
-				// period at this DOWN get the level-1 GR marking first. The
-				// preserved families keep their original LLST deadlines.
+			perFamily := plan.preservedLLGRActive || (len(plan.immediateLLGRFams) > 0 && cap.RestartTime > 0)
+			if perFamily {
+				// Families that start a conventional GR period at this DOWN get
+				// cap.RestartTime; omitted-GR families deemed zero Restart Time
+				// get 0. Preserved LLGR families keep their original deadlines.
 				for _, fam := range plan.markStaleFams {
-					gp.dispatchSource(source, "request bgp rib source mark-stale", "restart-time", textbuf.StringUint16(cap.RestartTime), "family", fam.String())
+					gp.dispatchSource(source, cmdRIBSourceMarkStale, grRestartTimeLeaf, textbuf.StringUint16(cap.RestartTime), "family", fam.String())
 				}
-				// RFC 4724 Section 4.2, RFC 9494 Section 4.2.
-				gp.restalePreservedLLGR(source, plan.preservedLLGRFams)
+				// RFC 9494 Section 4.2: "If the Graceful Restart Capability that
+				// was received does not list all AFIs/SAFIs supported by the
+				// session, then the GR Restart Time shall be deemed zero for
+				// those AFIs/SAFIs that are not listed."
+				for _, fam := range plan.immediateLLGRFams {
+					gp.dispatchSource(source, cmdRIBSourceMarkStale, grRestartTimeLeaf, "0", "family", fam.String())
+				}
+				if plan.preservedLLGRActive {
+					// RFC 4724 Section 4.2: "it MUST retain the routes received
+					// from the peer for all the address families that were
+					// previously received in the Graceful Restart Capability and
+					// MUST mark them as stale routing information."
+					// RFC 9494 Section 4.2: "However, in the case of consecutive
+					// restarts, the previously marked stale routes MUST NOT be
+					// deleted before the timer for the Long-Lived Stale Time
+					// expires."
+					gp.restalePreservedLLGR(source, plan.preservedLLGRFams)
+				}
 			} else {
-				gp.dispatchSource(source, "request bgp rib source mark-stale", "restart-time", textbuf.StringUint16(cap.RestartTime))
+				gp.dispatchSource(source, cmdRIBSourceMarkStale, grRestartTimeLeaf, textbuf.StringUint16(cap.RestartTime))
 			}
 		} else {
 			// Nothing is retained, so no earlier connection is either.
 			gp.dropEarlierRetained(source.owner)
 		}
-		// RFC 4724 Section 4.2, RFC 9494 Section 4.2.
+		// RFC 4724 Section 4.2: "If the session does not get re-established
+		// within the "Restart Time" that the peer advertised previously, the
+		// Receiving Speaker MUST delete all the stale routes from the peer that
+		// it is retaining."
+		// RFC 9494 Section 4.2: "Once the Restart Time period ends (including
+		// the case in which the Restart Time is zero), the LLGR period is said
+		// to have begun and the following procedures MUST be performed:"
 		// Retain and mark stale before GR expiry or immediate LLGR entry.
 		if plan.completeDown != nil {
 			plan.completeDown()

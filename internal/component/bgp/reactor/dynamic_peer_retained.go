@@ -31,20 +31,31 @@ const retentionReportWindow = 10 * time.Minute
 // comes back after each idle time of a retention that can last hours.
 //
 // A non-nil error means that nobody knows, and the caller MUST NOT read it as
-// "not retained". The caller MUST hold neither r.mu nor peer.mu.
+// "not retained". Only a daemon with no bgp-rib configured answers (false, nil)
+// without a reply; a configured bgp-rib that is stopped or restarting returns
+// its error so the member stays. The caller MUST hold neither r.mu nor peer.mu.
 func (r *Reactor) retainsPaths(peer *Peer) (bool, error) {
 	// refuse-by-default: guards removeIdleDynamicPeer -- with no plugin server no process retains a path for the peer
 	if r.api == nil {
 		return false, nil
 	}
-	dispatcher := r.api.Dispatcher()
-	// refuse-by-default: guards removeIdleDynamicPeer -- only bgp-rib retains a previous session's paths, and it is not loaded
-	if dispatcher.Registry().Lookup(ribevents.QueryRetainedCommand) == nil {
-		return false, nil
+	r.mu.RLock()
+	reqCtx := r.ctx
+	r.mu.RUnlock()
+	if reqCtx == nil {
+		reqCtx = context.Background()
 	}
-	request := &pluginserver.CommandContext{Server: r.api, RequestContext: context.Background()}
+	dispatcher := r.api.Dispatcher()
+	request := &pluginserver.CommandContext{Server: r.api, RequestContext: reqCtx}
 	response, err := dispatcher.ForwardToPlugin(request, ribevents.QueryRetainedCommand, []string{peer.addrString}, "*")
-	document, err := plugin.ResponseJSON(response, err)
+	if err != nil {
+		// refuse-by-default: guards removeIdleDynamicPeer -- no bgp-rib is configured, so no process retains a previous session's paths
+		if errors.Is(err, pluginserver.ErrUnknownCommand) && !errors.Is(err, pluginserver.ErrConfiguredPluginNotRunning) {
+			return false, nil
+		}
+		return false, err
+	}
+	document, err := plugin.ResponseJSON(response, nil)
 	if err != nil {
 		return false, err
 	}

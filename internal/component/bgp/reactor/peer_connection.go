@@ -25,14 +25,16 @@ func (p *Peer) acceptConnection(conn net.Conn) error {
 		return errCollisionHandoff
 	}
 	session := p.session
-	p.mu.RUnlock()
-
 	if session == nil {
+		p.mu.RUnlock()
 		return ErrNotConnected
 	}
-
+	// Raised before releasing p.mu so holdsConnection never observes a gap
+	// between p.session lookup and Session.Accept installing the transport.
 	p.inboundAccepts.Add(1)
+	p.mu.RUnlock()
 	defer p.inboundAccepts.Add(-1)
+
 	return session.Accept(conn)
 }
 

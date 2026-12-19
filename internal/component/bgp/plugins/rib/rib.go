@@ -2073,7 +2073,7 @@ func (r *RIBManager) applyPeerTransitionLocked(t peerTransition) peerTransitionE
 // An interrupted handoff has no authority to keep a route fresh after DOWN.
 // The caller holds peerMu and a DOWN output hold for this source.
 func (r *RIBManager) finishRetentionOnDownLocked(state *peerGRState, effects *peerTransitionEffects) {
-	if state.expiryTimer == nil && !r.stopping && len(state.familyExpiry) > 0 {
+	if state.expiryTimer == nil && !r.stopping {
 		r.armPhysicalExpiryLocked(state)
 	}
 	source := *state.source

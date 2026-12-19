@@ -143,9 +143,8 @@ func TestLLGRExpiryBeforeOutputJoin(t *testing.T) {
 		address := netip.MustParseAddr("192.0.2.251")
 		mark := func(connection uint64, fam string, seconds time.Duration) {
 			t.Helper()
-			deadline := time.Now().Add(seconds * time.Second)
 			grSourceCommandRun(t, r, "mark-stale", 1270, connection, "restart-time", "0",
-				"stale-level", "2", "long-lived-deadline", strconv.FormatInt(deadline.UnixNano(), 10), "family", fam)
+				"stale-level", "2", "long-lived-remaining", strconv.FormatInt((seconds*time.Second).Nanoseconds(), 10), "family", fam)
 		}
 		grSourceCommandRoute(t, r, address, 1270, 41, 8270, 70, nil)
 		grSourceCommandRun(t, r, "retain-routes", 1270, 41, "on-down", "families", "ipv4/unicast")
@@ -198,12 +197,12 @@ func TestLLGRDeadlineRefusals(t *testing.T) {
 	original := r.grState[731]
 	require.NotNil(t, original)
 	for _, tail := range [][]string{
-		{"0", "stale-level", "2", "long-lived-deadline"},
-		{"0", "stale-level", "2", "long-lived-deadline", "invalid", "family", "ipv4/unicast"},
-		{"0", "stale-level", "2", "long-lived-deadline", "0", "family", "ipv4/unicast"},
-		{"0", "stale-level", "2", "long-lived-deadline", "1797702000123456789"},
-		{"0", "stale-level", "1", "long-lived-deadline", "1797702000123456789", "family", "ipv4/unicast"},
-		{"1", "stale-level", "2", "long-lived-deadline", "1797702000123456789", "family", "ipv4/unicast"},
+		{"0", "stale-level", "2", "long-lived-remaining"},
+		{"0", "stale-level", "2", "long-lived-remaining", "invalid", "family", "ipv4/unicast"},
+		{"0", "stale-level", "2", "long-lived-remaining", "0", "family", "ipv4/unicast"},
+		{"0", "stale-level", "2", "long-lived-remaining", "10000000000"},
+		{"0", "stale-level", "1", "long-lived-remaining", "10000000000", "family", "ipv4/unicast"},
+		{"1", "stale-level", "2", "long-lived-remaining", "10000000000", "family", "ipv4/unicast"},
 	} {
 		args := append([]string{"owner", "731", "connection", "91", "restart-time"}, tail...)
 		status, _, err := r.handleCommand(cmdRIBSourceMarkStale, "*", args)
@@ -255,4 +254,119 @@ func TestQueryRetainedIsInternal(t *testing.T) {
 	fix, internal := command.InternalOnlyCommandFix(ribevents.QueryRetainedCommand)
 	require.True(t, internal)
 	assert.Equal(t, "show rib bgp | received | status", fix)
+}
+
+// TestPerFamilyPurgeStalePrunesFamilyExpiryAndRecomputesExpiresAt proves that
+// per-family purge-stale removes that family from familyExpiry, shrinks
+// ExpiresAt to the remaining families (or now when none remain), and re-arms
+// the cycle timer so purged families never trigger a spurious later expiry.
+//
+// VALIDATES: per-family purge-stale updates familyExpiry, ExpiresAt, and the
+// cycle timer.
+// PREVENTS: stale familyExpiry entries keeping ExpiresAt inflated or firing a
+// spurious timer after the family was purged.
+// MUTATION: omit the removalPruneFamily branch in beginPhysicalRemoval.
+func TestPerFamilyPurgeStalePrunesFamilyExpiryAndRecomputesExpiresAt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, _ := sourceLeaseTestRIB(t, true)
+		address := netip.MustParseAddr("192.0.2.252")
+		grSourceCommandRoute(t, r, address, 1271, 41, 8271, 71, nil)
+		entry := grSourceCommandRead(t, r, 1271, 71)
+		r.bgpPeers[1271].InsertEntry(family.IPv6Unicast, entry, 0, 0, []byte{32, 0x20, 1, 0x0d, 0xb8})
+		grSourceCommandRun(t, r, "retain-routes", 1271, 41, "on-down", "families", "ipv4/unicast", "ipv6/unicast")
+
+		start := time.Now()
+		grSourceCommandRun(t, r, "mark-stale", 1271, 41, "restart-time", "0",
+			"stale-level", "2", "long-lived-remaining", strconv.FormatInt((10*time.Second).Nanoseconds(), 10), "family", "ipv4/unicast")
+		grSourceCommandRun(t, r, "mark-stale", 1271, 41, "restart-time", "0",
+			"stale-level", "2", "long-lived-remaining", strconv.FormatInt((60*time.Second).Nanoseconds(), 10), "family", "ipv6/unicast")
+
+		r.peerMu.Lock()
+		state := r.grState[1271]
+		require.NotNil(t, state)
+		require.Len(t, state.familyExpiry, 2)
+		require.Equal(t, start.Add(60*time.Second), state.ExpiresAt)
+		r.peerMu.Unlock()
+
+		// Purging ipv6/unicast removes its deadline and shrinks ExpiresAt to ipv4's 10s.
+		grSourceCommandRun(t, r, "purge-stale", 1271, 41, "family", "ipv6/unicast")
+		r.peerMu.Lock()
+		_, hasIPv6 := state.familyExpiry[family.IPv6Unicast]
+		_, hasIPv4 := state.familyExpiry[family.IPv4Unicast]
+		require.False(t, hasIPv6, "purged family must be removed from familyExpiry")
+		require.True(t, hasIPv4, "remaining family must keep its deadline")
+		require.Equal(t, start.Add(10*time.Second), state.ExpiresAt)
+		r.peerMu.Unlock()
+
+		// Purging the last family empties familyExpiry, shrinks ExpiresAt to now,
+		// and arms cleanup in grTimerMargin (5s) rather than keeping 10s+5s.
+		<-time.After(time.Second)
+		purgeAt := time.Now()
+		grSourceCommandRun(t, r, "purge-stale", 1271, 41, "family", "ipv4/unicast")
+		r.peerMu.Lock()
+		require.Empty(t, state.familyExpiry)
+		require.Equal(t, purgeAt, state.ExpiresAt)
+		r.peerMu.Unlock()
+
+		// A fresh route installed after the purge survives cleanup without spurious expiry.
+		grSourceCommandRoute(t, r, address, 1271, 42, 8272, 72, nil)
+		<-time.After(grTimerMargin - time.Nanosecond)
+		synctest.Wait()
+		r.peerMu.Lock()
+		require.NotNil(t, r.grState[1271])
+		r.peerMu.Unlock()
+
+		<-time.After(time.Nanosecond)
+		synctest.Wait()
+		r.peerMu.Lock()
+		require.Nil(t, r.grState[1271], "empty cycle must clean up after grTimerMargin")
+		require.False(t, r.retainedPeers[1271])
+		r.peerMu.Unlock()
+		require.Zero(t, grSourceCommandRead(t, r, 1271, 72).StaleLevel)
+	})
+}
+
+// TestZeroRoutePeerWithZeroRestartTimeArmsCleanupOnDown proves that a peer
+// with zero received routes marked stale with restart-time 0 still arms its
+// safety cleanup timer on DOWN instead of leaking grState and retainedPeers.
+//
+// VALIDATES: finishRetentionOnDownLocked arms armPhysicalExpiryLocked even
+// when familyExpiry is empty.
+// PREVENTS: indefinite grState / retainedPeers leak for zero-route peers with
+// restart-time 0.
+// MUTATION: guard armPhysicalExpiryLocked on len(state.familyExpiry) > 0.
+func TestZeroRoutePeerWithZeroRestartTimeArmsCleanupOnDown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, _ := sourceLeaseTestRIB(t, true)
+		address := netip.MustParseAddr("192.0.2.253")
+		r.peerMu.Lock()
+		r.peerMeta[1272] = &peerMetadata{Address: address, ConnectionID: 41}
+		r.peerMu.Unlock()
+
+		grSourceCommandRun(t, r, "retain-routes", 1272, 41, "on-down", "families", "ipv4/unicast")
+		grSourceCommandRun(t, r, "mark-stale", 1272, 41, "restart-time", "0")
+
+		r.peerMu.Lock()
+		require.Nil(t, r.bgpPeers[1272])
+		require.NotNil(t, r.grState[1272])
+		require.Empty(t, r.grState[1272].familyExpiry)
+		require.Nil(t, r.grState[1272].expiryTimer)
+		r.applyPeerTransitionLocked(peerTransition{owner: 1272, addr: address, wasUp: true})
+		require.NotNil(t, r.grState[1272].expiryTimer, "DOWN must arm cleanup timer even with empty familyExpiry")
+		r.peerMu.Unlock()
+
+		<-time.After(grTimerMargin - time.Nanosecond)
+		synctest.Wait()
+		r.peerMu.Lock()
+		require.NotNil(t, r.grState[1272])
+		require.True(t, r.retainedPeers[1272])
+		r.peerMu.Unlock()
+
+		<-time.After(time.Nanosecond)
+		synctest.Wait()
+		r.peerMu.Lock()
+		require.Nil(t, r.grState[1272], "zero-route restart-time 0 cycle must expire after grTimerMargin")
+		require.False(t, r.retainedPeers[1272])
+		r.peerMu.Unlock()
+	})
 }

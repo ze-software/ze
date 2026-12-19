@@ -6,6 +6,7 @@
 package reactor
 
 import (
+	"context"
 	"net"
 	"net/netip"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/test/sim"
 )
 
 // idleTimerOf reads the idle timer of peer under the lock that guards it.
@@ -328,4 +330,109 @@ func TestRolledBackReplacementLeavesTheMemberToItsGroup(t *testing.T) {
 			assert.Equal(t, int32(1), group.ActivePeers.Load())
 		})
 	}
+}
+
+// TestReactorStopStopsDynamicIdleTimers starts a reactor on a fake clock,
+// admits a dynamic member with an active idle timer, and stops the reactor.
+//
+// VALIDATES: Reactor.Stop stops active dynamic idle timers under r.mu so none
+// leak on the clock or fire after stop or a subsequent restart.
+// PREVENTS: idle timers outliving Reactor.Stop and removing a member later.
+// MUTATION: signalStop does not call peer.stopIdleTimerLocked.
+func TestReactorStopStopsDynamicIdleTimers(t *testing.T) {
+	group := dynamicReloadGroup(t)
+	group.Settings.ConnectRetry = idleTimeout
+	r := New(&Config{ListenAddr: "", Standalone: true})
+	fake := sim.NewFakeClock(time.Now())
+	r.SetClock(fake)
+	r.SetDynamicGroups([]*DynamicGroupConfig{group})
+	rec := recordRemovals(r)
+	require.NoError(t, r.StartWithContext(context.Background()))
+
+	member := r.tryCreateDynamicPeer(netip.MustParseAddr("185.1.69.67"))
+	require.NotNil(t, member)
+	armed := idleTimerOf(r, member)
+	require.NotNil(t, armed, "precondition: dynamic member has an active idle timer")
+	_, running := fake.NextTimer()
+	require.True(t, running, "precondition: idle timer is armed on the reactor clock")
+
+	stopAndWait(t, r)
+	assert.Nil(t, idleTimerOf(r, member), "Reactor.Stop must clear peer.idleTimer")
+	_, running = fake.NextTimer()
+	assert.False(t, running, "Reactor.Stop must stop the underlying idle timer")
+
+	// Simulate a subsequent restart clearing r.stopping: neither advancing the
+	// clock nor a stale callback from the pre-stop timer may remove member.
+	r.mu.Lock()
+	r.stopping = false
+	r.mu.Unlock()
+	fake.Add(idleTimeout)
+	r.removeIdleDynamicPeer(member, armed)
+	require.True(t, memberPresent(r, member), "a pre-stop idle timer must not remove the member")
+	assert.Empty(t, rec.seen())
+}
+
+// TestInboundHandoffInvalidatesFiringIdleTimer matches an inbound connection to
+// an existing idle dynamic member, then runs a concurrently firing
+// removeIdleDynamicPeer callback from the timer that was armed before handoff.
+//
+// VALIDATES: matching an existing idle dynamic member re-arms peer.idleTimer
+// under r.mu so a stale timer firing before acceptConnection does nothing, an
+// Established member without an idle timer gains none on a colliding match, and
+// acceptConnection with a nil session returns ErrNotConnected without leaking
+// inboundAccepts.
+// PREVENTS: an idle timer removing a dynamic member in the window between
+// peerForConnection and acceptConnection.
+// MUTATION: tryCreateDynamicPeerEligible does not re-arm peer.idleTimer when an
+// existing dynamic member matches.
+func TestInboundHandoffInvalidatesFiringIdleTimer(t *testing.T) {
+	_, local := collisionProofTCPPair(t)
+	localTCP, ok := local.LocalAddr().(*net.TCPAddr)
+	require.True(t, ok)
+
+	group := dynamicReloadGroup(t)
+	group.Settings.ConnectRetry = idleTimeout
+	group.Settings.LocalPort = uint16(localTCP.Port)
+	addr := netip.MustParseAddr("185.1.69.68")
+	r, member := newDynamicReloadReactor(t, group, addr, nil)
+	fake := sim.NewFakeClock(time.Now())
+	r.SetClock(fake)
+	member.state.Store(int32(PeerStatePassive))
+	rec := recordRemovals(r)
+
+	// Control: acceptConnection with nil session fails cleanly without leaving
+	// inboundAccepts raised.
+	require.ErrorIs(t, member.acceptConnection(local), ErrNotConnected)
+	assert.Zero(t, member.inboundAccepts.Load())
+
+	r.scheduleDynamicPeerCleanup(member)
+	fired := idleTimerOf(r, member)
+	require.NotNil(t, fired)
+
+	matched, _ := r.peerForConnection(local, addr)
+	require.Same(t, member, matched)
+	rearmed := idleTimerOf(r, member)
+	require.NotNil(t, rearmed)
+	require.NotSame(t, fired, rearmed, "inbound match must replace the previously armed idle timer")
+
+	r.removeIdleDynamicPeer(member, fired)
+	require.True(t, memberPresent(r, member), "stale idle timer removed the member during inbound handoff")
+	assert.Empty(t, rec.seen())
+
+	// An Established member has no idle timer; a colliding inbound match must
+	// not arm one.
+	r.stopIdleTime(member)
+	require.Nil(t, idleTimerOf(r, member))
+	matched, _ = r.peerForConnection(local, addr)
+	require.Same(t, member, matched)
+	assert.Nil(t, idleTimerOf(r, member), "inbound match on an Established member must not arm an idle timer")
+
+	// When re-armed for an unestablished handoff, the fresh timer still cleans
+	// up the member after idleTimeout.
+	r.scheduleDynamicPeerCleanup(member)
+	matched, _ = r.peerForConnection(local, addr)
+	require.Same(t, member, matched)
+	fake.Add(idleTimeout)
+	require.False(t, memberPresent(r, member), "the re-armed idle timer did not clean up an unestablished member")
+	require.Len(t, rec.seen(), 1)
 }

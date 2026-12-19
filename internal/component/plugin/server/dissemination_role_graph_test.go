@@ -483,3 +483,21 @@ func TestDisseminationRoleGraphFallsBackForUnpublishedDestination(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, uint64(0), compileBusCalls.Load()-before, "the shared graph outlives the isolated builds")
 }
+
+// TestDeliveryGraphHoldsNodeNilGuards proves HoldsNode returns false for a nil
+// receiver or nil peer argument without panicking, matching sibling
+// *DeliveryGraph methods.
+//
+// VALIDATES: (*DeliveryGraph).HoldsNode guards nil receiver and nil peer.
+// PREVENTS: a nil-pointer dereference when a caller queries an unpublished graph
+// or a nil peer descriptor.
+func TestDeliveryGraphHoldsNodeNilGuards(t *testing.T) {
+	peers := roleGraphStaticPeers(1)
+	srv := roleGraphServer(t, plugin.BusConfig{}, peers, map[string]*plugin.PluginRegistration{"ordinary": roleGraphRegistration()})
+
+	var nilGraph *DeliveryGraph
+	require.False(t, nilGraph.HoldsNode(&peers[0]))
+	require.False(t, nilGraph.HoldsNode(nil))
+	require.False(t, srv.DeliveryGraph().HoldsNode(nil))
+	require.True(t, srv.DeliveryGraph().HoldsNode(&peers[0]))
+}

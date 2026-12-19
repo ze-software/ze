@@ -191,7 +191,7 @@ func (r *RIBManager) releasePhysicalSourceCommand(_ string, args []string) (stri
 	if len(rest) != 0 {
 		return statusError, nil, sourceCommandRefused("Source release has an unbound argument")
 	}
-	count, err := r.removePhysicalSource(source, nil, func(*storage.RouteEntry) bool { return true }, true)
+	count, err := r.removePhysicalSource(source, nil, func(*storage.RouteEntry) bool { return true }, removalCompleteCycle)
 	if err != nil {
 		return statusError, nil, err
 	}
@@ -238,33 +238,35 @@ func (r *RIBManager) markPhysicalSourceCommand(_ string, args []string) (string,
 			rest = rest[2:]
 		}
 	}
-	var deadline time.Time
-	if len(rest) > 0 && rest[0] == "long-lived-deadline" {
+	var remaining time.Duration
+	if len(rest) > 0 && rest[0] == "long-lived-remaining" {
 		if len(rest) < 2 {
-			return statusError, nil, sourceCommandRefused("The long-lived deadline has no value")
+			return statusError, nil, sourceCommandRefused("The long-lived remaining duration has no value")
 		}
 		ns, parseErr := strconv.ParseInt(rest[1], 10, 64)
 		if parseErr != nil {
-			return statusError, nil, sourceCommandRefused("The long-lived deadline must be an integer in Unix nanoseconds")
+			return statusError, nil, sourceCommandRefused("The long-lived remaining duration must be an integer in nanoseconds")
 		}
 		if ns <= 0 {
-			return statusError, nil, sourceCommandRefused("The long-lived deadline must be a positive number of Unix nanoseconds")
+			return statusError, nil, sourceCommandRefused("The long-lived remaining duration must be a positive number of nanoseconds")
 		}
 		if level != 2 {
-			return statusError, nil, sourceCommandRefused("A long-lived deadline requires stale level 2")
+			return statusError, nil, sourceCommandRefused("A long-lived remaining duration requires stale level 2")
 		}
 		if restart != 0 {
-			return statusError, nil, sourceCommandRefused("A long-lived deadline requires stale level 2 and zero Restart Time")
+			return statusError, nil, sourceCommandRefused("A long-lived remaining duration requires stale level 2 and zero Restart Time")
 		}
-		deadline = time.Unix(0, ns)
+		remaining = time.Duration(ns)
 		rest = rest[2:]
 	}
 	selected, err := parsePhysicalSourceFamily(rest)
 	if err != nil {
 		return statusError, nil, err
 	}
-	if !deadline.IsZero() && selected == nil {
-		return statusError, nil, sourceCommandRefused("A long-lived deadline requires an address family")
+	if remaining > 0 {
+		if selected == nil {
+			return statusError, nil, sourceCommandRefused("A long-lived remaining duration requires an address family")
+		}
 	}
 	r.peerMu.Lock()
 	state := r.grState[source.owner]
@@ -310,25 +312,32 @@ func (r *RIBManager) markPhysicalSourceCommand(_ string, args []string) (string,
 	if replacement.familyExpiry == nil {
 		replacement.familyExpiry = make(map[family.Family]time.Time)
 	}
-	hasLLGRDeadline := !deadline.IsZero()
-	if !hasLLGRDeadline {
+	hasLLGRRemaining := remaining > 0
+	var deadline time.Time
+	if hasLLGRRemaining {
+		// RFC 9494 Section 4.2: "For each AFI/SAFI for which it has received a nonzero
+		// Long-Lived Stale Time, the helper router MUST start a timer for that Long-
+		// Lived Stale Time." This family alone has entered LLGR; anchor remaining to
+		// now so the stored deadline keeps Go's monotonic clock reading.
+		deadline = now.Add(remaining)
+		replacement.familyExpiry[*selected] = deadline
+	} else {
 		deadline = now.Add(time.Duration(restart) * time.Second)
 		for _, fam := range families {
 			// An interrupted transition with zero Restart Time must still
 			// expire. The LLGR mark replaces only its own family's deadline.
 			replacement.familyExpiry[fam] = deadline.Add(grTimerMargin)
 		}
-	} else {
-		// RFC 9494 Section 4.2. This family alone has entered LLGR.
-		replacement.familyExpiry[*selected] = deadline
 	}
-	if deadline.After(replacement.ExpiresAt) {
+	if len(replacement.familyExpiry) > 0 {
+		replacement.ExpiresAt = maxFamilyExpiry(replacement.familyExpiry)
+	} else if deadline.After(replacement.ExpiresAt) {
 		replacement.ExpiresAt = deadline
 	}
 	r.grState[source.owner] = replacement
 	// For a first mark with zero Restart Time the DOWN arms any deadline
 	// left over once the GR plugin has finished the immediate LLGR marks.
-	if restart > 0 || state.expiryTimer != nil || hasLLGRDeadline {
+	if restart > 0 || state.expiryTimer != nil || hasLLGRRemaining {
 		r.armPhysicalExpiryLocked(replacement)
 	}
 	r.peerMu.Unlock()
@@ -352,7 +361,7 @@ func (r *RIBManager) purgePhysicalSourceCommand(_ string, args []string) (string
 		return statusError, nil, err
 	}
 	// RFC 4724 Section 4.2: purge only stale original received routes.
-	count, err := r.removePhysicalSource(source, selected, func(entry *storage.RouteEntry) bool { return entry.StaleLevel > storage.StaleLevelFresh }, false)
+	count, err := r.removePhysicalSource(source, selected, func(entry *storage.RouteEntry) bool { return entry.StaleLevel > storage.StaleLevelFresh }, removalPruneFamily)
 	if err != nil {
 		return statusError, nil, err
 	}
@@ -468,7 +477,7 @@ func (r *RIBManager) deletePhysicalSourceCommunityCommand(_ string, args []strin
 			return false
 		}
 		return containsCommunity(data, community[:])
-	}, false)
+	}, removalKeepState)
 	if refused := errors.Join(err, unavailable); refused != nil {
 		return statusError, nil, refused
 	}

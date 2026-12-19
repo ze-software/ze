@@ -652,6 +652,13 @@ func (r *Reactor) tryCreateDynamicPeerEligible(addr netip.Addr, eligible func(*P
 			if !eligible(settings) {
 				return nil
 			}
+			// Re-arm any active idle timer under r.mu so a previously armed
+			// timer that already fired fails peer.idleTimer != fired in
+			// idleTimeEndedLocked while this connection is handed to
+			// acceptConnection.
+			if peer.idleTimer != nil {
+				r.startIdleTimerLocked(peer)
+			}
 		}
 		return peer
 	}
