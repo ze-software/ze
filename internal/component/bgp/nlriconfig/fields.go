@@ -117,7 +117,10 @@ func Set(tree *config.Tree, node *model.Node, key string, values ...string) erro
 }
 
 // CheckChildren refuses any value, multi-value, container or list in tree that
-// node does not declare with the matching YANG kind.
+// node does not declare with the matching YANG kind. It accepts the dual views
+// TreeFromPluginMap creates when the wire map cannot distinguish a scalar from
+// a singleton leaf-list or a container of maps from a keyed list, while still
+// failing closed on unknown or mismatched children.
 func CheckChildren(tree *config.Tree, node *model.Node) error {
 	for _, key := range tree.Values() {
 		child := node.DataChild(key)
@@ -130,32 +133,64 @@ func CheckChildren(tree *config.Tree, node *model.Node) error {
 	}
 	for _, key := range tree.MultiValueNames() {
 		child := node.DataChild(key)
-		if child == nil {
-			return fmt.Errorf("unknown %s field %q", node.Name, key)
+		if child != nil {
+			if child.IsLeafList() {
+				continue
+			}
+			if child.IsLeaf() {
+				if scalar, ok := tree.Get(key); ok {
+					if vals := tree.GetSlice(key); len(vals) == 1 {
+						if vals[0] == scalar {
+							continue
+						}
+					}
+				}
+			}
 		}
-		if !child.IsLeafList() {
-			return fmt.Errorf("unknown %s field %q", node.Name, key)
-		}
+		return fmt.Errorf("unknown %s field %q", node.Name, key)
 	}
 	for _, name := range tree.ContainerNames() {
 		child := node.DataChild(name)
-		if child == nil {
-			return fmt.Errorf("unexpected %s container %q", node.Name, name)
+		if child != nil {
+			if child.Kind == model.NodeContainer {
+				continue
+			}
+			if child.IsList() {
+				if len(tree.GetList(name)) > 0 {
+					continue
+				}
+			}
 		}
-		if child.Kind != model.NodeContainer {
-			return fmt.Errorf("unexpected %s container %q", node.Name, name)
-		}
+		return fmt.Errorf("unexpected %s container %q", node.Name, name)
 	}
 	for _, name := range tree.ListNames() {
 		child := node.DataChild(name)
-		if child == nil {
-			return fmt.Errorf("unexpected %s list %q", node.Name, name)
+		if child != nil {
+			if child.IsList() {
+				continue
+			}
+			if child.Kind == model.NodeContainer {
+				if tree.GetContainer(name) != nil {
+					continue
+				}
+			}
 		}
-		if !child.IsList() {
-			return fmt.Errorf("unexpected %s list %q", node.Name, name)
-		}
+		return fmt.Errorf("unexpected %s list %q", node.Name, name)
 	}
 	return nil
+}
+
+// treeKeys returns scalar keys in written order followed by any multi-value
+// keys absent from Values (such as multi-element leaf-lists from
+// TreeFromPluginMap).
+func treeKeys(tree *config.Tree) []string {
+	keys := tree.Values()
+	for _, key := range tree.MultiValueNames() {
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 // Format prints the positional field first. A leading RD stays before the
@@ -180,7 +215,7 @@ func (f Fields) Format(tree *config.Tree) ([]string, error) {
 			words = append(words, rd, value)
 		}
 	}
-	for _, key := range tree.Values() {
+	for _, key := range treeKeys(tree) {
 		if key == f.Leading {
 			continue
 		}

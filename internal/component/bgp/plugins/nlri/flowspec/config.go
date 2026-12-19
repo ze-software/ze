@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/flowspec"
@@ -33,7 +34,7 @@ func flowSpecCodec(fields nlriconfig.Fields, famName string, isIPv6, isVPN bool)
 		if err != nil {
 			return nil, err
 		}
-		if err := validateFlowSpecTree(tree, famName, isIPv6, isVPN); err != nil {
+		if err := validateFlowSpecTree(tree, fields.Node, famName, isIPv6, isVPN); err != nil {
 			return nil, err
 		}
 		return tree, nil
@@ -43,7 +44,7 @@ func flowSpecCodec(fields nlriconfig.Fields, famName string, isIPv6, isVPN bool)
 		if err != nil {
 			return nil, err
 		}
-		if err := validateFlowSpecTree(tree, famName, isIPv6, isVPN); err != nil {
+		if err := validateFlowSpecTree(tree, fields.Node, famName, isIPv6, isVPN); err != nil {
 			return nil, err
 		}
 		return words, nil
@@ -54,7 +55,7 @@ func flowSpecCodec(fields nlriconfig.Fields, famName string, isIPv6, isVPN bool)
 // validateFlowSpecTree enforces FlowSpec family invariants: flow-vpn families
 // require rd, global flow families forbid rd, IPv4 families refuse IPv6-only
 // match leaves, and IPv6 families refuse IPv4-only match leaves.
-func validateFlowSpecTree(tree *config.Tree, famName string, isIPv6, isVPN bool) error {
+func validateFlowSpecTree(tree *config.Tree, node *model.Node, famName string, isIPv6, isVPN bool) error {
 	_, hasRD := tree.Get("rd")
 	if isVPN {
 		if !hasRD {
@@ -63,10 +64,23 @@ func validateFlowSpecTree(tree *config.Tree, famName string, isIPv6, isVPN bool)
 	} else if hasRD {
 		return fmt.Errorf("%s does not take rd; use %s-vpn for a VPN FlowSpec route", famName, famName)
 	}
+	keys := tree.Values()
+	for _, key := range tree.MultiValueNames() {
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
 	hasCriterion := false
-	for _, key := range tree.Values() {
+	for _, key := range keys {
 		if key == "rd" {
 			continue
+		}
+		if child := node.DataChild(key); child != nil {
+			if child.IsLeafList() {
+				if len(tree.GetSlice(key)) == 0 {
+					continue
+				}
+			}
 		}
 		hasCriterion = true
 		if isIPv6 {

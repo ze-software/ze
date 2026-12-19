@@ -4,6 +4,8 @@
 package nlri_test
 
 import (
+	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -181,6 +183,38 @@ func TestFlowSpecEnforcesRDAndAFI(t *testing.T) {
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
+	t.Run("ipv6/flow rejects multi-element protocol after plugin map round-trip", func(t *testing.T) {
+		entry := config.NewTree()
+		entry.Set("operation", "add")
+		fs := config.NewTree()
+		fs.AppendValue("protocol", "=tcp")
+		fs.AppendValue("protocol", "=udp")
+		entry.SetContainer("flowspec", fs)
+		raw, err := json.Marshal(entry.ToPluginMap())
+		require.NoError(t, err)
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(raw, &decoded))
+		rt, err := config.TreeFromPluginMap(decoded)
+		require.NoError(t, err)
+		_, err = nlriconfig.Read("ipv6/flow", rt)
+		require.ErrorContains(t, err, "IPv4")
+	})
+	t.Run("ipv4/flow-vpn rejects empty port leaf-list after plugin map round-trip", func(t *testing.T) {
+		entry := config.NewTree()
+		entry.Set("operation", "add")
+		fs := config.NewTree()
+		fs.Set("rd", "65000:5")
+		fs.KeepEmptyList("port")
+		entry.SetContainer("flowspec", fs)
+		raw, err := json.Marshal(entry.ToPluginMap())
+		require.NoError(t, err)
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(raw, &decoded))
+		rt, err := config.TreeFromPluginMap(decoded)
+		require.NoError(t, err)
+		_, err = nlriconfig.Read("ipv4/flow-vpn", rt)
+		require.Error(t, err)
+	})
 }
 
 // VALIDATES: SR-Policy rejects conflicting BSIDs and bare YANG BSID leaf names
@@ -348,4 +382,137 @@ func TestMUPAndSRPolicyFormatRejectsUnknownChildren(t *testing.T) {
 		_, err := nlriconfig.Read("ipv6/sr-policy", entry)
 		require.ErrorContains(t, err, "bogus-seg-field")
 	})
+}
+
+func containsTokenSeq(haystack, needle []string) bool {
+	if len(needle) == 0 || len(needle) > len(haystack) {
+		return false
+	}
+	for i := 0; i <= len(haystack)-len(needle); i++ {
+		if slices.Equal(haystack[i:i+len(needle)], needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// VALIDATES: All six NLRI family plugins read back cleanly through
+// nlriconfig.Read after a ToPluginMap, JSON, and TreeFromPluginMap round-trip,
+// preserving scalar leaves, ordered lists, and multi-element leaf-lists.
+// PREVENTS: Plugin reload regressions from TreeFromPluginMap dual-view entries
+// or dropped FlowSpec multi-element match criteria.
+func TestAllPluginFamiliesReadAfterPluginMapRoundTrip(t *testing.T) {
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name     string
+		family   string
+		row      string
+		wantSeqs [][]string
+	}{
+		{
+			name:   "evpn",
+			family: "l2vpn/evpn",
+			row:    "l2vpn/evpn add mac-ip rd 65000:1 mac 02:00:00:00:00:01 label 80",
+			wantSeqs: [][]string{
+				{"mac-ip"},
+				{"rd", "65000:1"},
+				{"mac", "02:00:00:00:00:01"},
+				{"label", "80"},
+			},
+		},
+		{
+			name:   "flowspec/ipv4-flow",
+			family: "ipv4/flow",
+			row:    "ipv4/flow add destination-ipv4 192.0.2.0/24 port [ =80 =443 ]",
+			wantSeqs: [][]string{
+				{"destination-ipv4", "192.0.2.0/24"},
+				{"port", "[", "=80", "=443", "]"},
+			},
+		},
+		{
+			name:   "flowspec/port-only",
+			family: "ipv4/flow",
+			row:    "ipv4/flow add port [ =80 =443 ]",
+			wantSeqs: [][]string{
+				{"port", "[", "=80", "=443", "]"},
+			},
+		},
+		{
+			name:   "flowspec/ipv4-flow-vpn",
+			family: "ipv4/flow-vpn",
+			row:    "ipv4/flow-vpn rd 65000:5 add destination-ipv4 192.0.2.0/24 port [ =80 =443 ]",
+			wantSeqs: [][]string{
+				{"rd", "65000:5", "add"},
+				{"destination-ipv4", "192.0.2.0/24"},
+				{"port", "[", "=80", "=443", "]"},
+			},
+		},
+		{
+			name:   "mup",
+			family: "ipv4/mup",
+			row:    "ipv4/mup add mup-isd 192.0.2.0/24 rd 65000:3",
+			wantSeqs: [][]string{
+				{"mup-isd", "192.0.2.0/24"},
+				{"rd", "65000:3"},
+			},
+		},
+		{
+			name:   "mvpn",
+			family: "ipv4/mvpn",
+			row:    "ipv4/mvpn add source-ad source 192.0.2.1 group 239.0.0.1 rd 65000:4",
+			wantSeqs: [][]string{
+				{"source-ad"},
+				{"source", "192.0.2.1"},
+				{"group", "239.0.0.1"},
+				{"rd", "65000:4"},
+			},
+		},
+		{
+			name:   "srpolicy",
+			family: "ipv4/sr-policy",
+			row:    "ipv4/sr-policy add distinguisher 1 color 42 endpoint 192.0.2.1 binding-sid mpls 100 segment-list weight 1 segment type-a mpls 16001 segment-list segment type-a mpls 16002",
+			wantSeqs: [][]string{
+				{"distinguisher", "1"},
+				{"color", "42"},
+				{"endpoint", "192.0.2.1"},
+				{"binding-sid", "mpls", "100"},
+				{"segment-list", "weight", "1", "segment", "type-a", "mpls", "16001"},
+				{"segment-list", "segment", "type-a", "mpls", "16002"},
+			},
+		},
+		{
+			name:   "vpls",
+			family: "l2vpn/vpls",
+			row:    "l2vpn/vpls rd 65000:1 add ve-id 5 label-base 10702 ve-block-offset 1 ve-block-size 8",
+			wantSeqs: [][]string{
+				{"rd", "65000:1", "add"},
+				{"ve-id", "5"},
+				{"label-base", "10702"},
+				{"ve-block-offset", "1"},
+				{"ve-block-size", "8"},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tree, err := config.NewParser(schema).Parse("bgp { peer test { update { nlri { " + tc.row + "; } } } }")
+			require.NoError(t, err)
+			rows := tree.GetContainer("bgp").GetList("peer")["test"].GetListOrdered("update")[0].Value.GetListOrdered("nlri")
+			require.Len(t, rows, 1)
+
+			raw, err := json.Marshal(rows[0].Value.ToPluginMap())
+			require.NoError(t, err)
+			var decoded map[string]any
+			require.NoError(t, json.Unmarshal(raw, &decoded))
+			roundTripped, err := config.TreeFromPluginMap(decoded)
+			require.NoError(t, err)
+
+			route, err := nlriconfig.Read(tc.family, roundTripped)
+			require.NoError(t, err)
+			require.Equal(t, "add", route.Operation)
+			for _, seq := range tc.wantSeqs {
+				require.True(t, containsTokenSeq(route.Payload, seq), "payload %v missing sequence %v", route.Payload, seq)
+			}
+		})
+	}
 }

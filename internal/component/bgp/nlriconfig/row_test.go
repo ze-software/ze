@@ -2,6 +2,7 @@
 package nlriconfig_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -111,4 +112,144 @@ func TestNLRIFieldsFormatRejectsUnexpectedContainerAndList(t *testing.T) {
 	withList.AddListEntry("items", "1", config.NewTree())
 	_, err = fields.Format(withList)
 	require.ErrorContains(t, err, "items")
+}
+
+// VALIDATES: CheckChildren and Fields.Format accept trees round-tripped through
+// ToPluginMap, JSON, and TreeFromPluginMap, preserving scalar leaves,
+// multi-element leaf-lists, keyed lists, and containers of sub-containers while
+// still refusing genuinely invalid shapes.
+// PREVENTS: False rejections of TreeFromPluginMap dual-view entries and silent
+// loss of multi-element leaf-lists during formatting.
+func TestNLRIConfigReadSurvivesPluginMapRoundTrip(t *testing.T) {
+	node := &model.Node{
+		Name: "sample",
+		Kind: model.NodeContainer,
+		Children: []*model.Node{
+			{Name: "rd", Kind: model.NodeLeaf},
+			{Name: "ports", Kind: model.NodeLeafList},
+			{
+				Name: "items",
+				Kind: model.NodeList,
+				Children: []*model.Node{
+					{Name: "k", Kind: model.NodeLeaf},
+				},
+			},
+			{
+				Name: "meta",
+				Kind: model.NodeContainer,
+				Children: []*model.Node{
+					{
+						Name: "a",
+						Kind: model.NodeContainer,
+						Children: []*model.Node{
+							{Name: "k", Kind: model.NodeLeaf},
+						},
+					},
+					{
+						Name: "b",
+						Kind: model.NodeContainer,
+						Children: []*model.Node{
+							{Name: "k", Kind: model.NodeLeaf},
+						},
+					},
+				},
+			},
+		},
+	}
+	fields := nlriconfig.Fields{Node: node, Brackets: true}
+
+	t.Run("accepts dual views and preserves multi-element leaf-list", func(t *testing.T) {
+		orig := config.NewTree()
+		orig.Set("rd", "65000:1")
+		orig.AppendValue("ports", "=80")
+		orig.AppendValue("ports", "=443")
+
+		item1 := config.NewTree()
+		item1.Set("k", "v1")
+		item2 := config.NewTree()
+		item2.Set("k", "v2")
+		orig.AddListEntry("items", "1", item1)
+		orig.AddListEntry("items", "2", item2)
+
+		meta := config.NewTree()
+		subA := config.NewTree()
+		subA.Set("k", "1")
+		subB := config.NewTree()
+		subB.Set("k", "2")
+		meta.SetContainer("a", subA)
+		meta.SetContainer("b", subB)
+		orig.SetContainer("meta", meta)
+
+		raw, err := json.Marshal(orig.ToPluginMap())
+		require.NoError(t, err)
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(raw, &decoded))
+		roundTripped, err := config.TreeFromPluginMap(decoded)
+		require.NoError(t, err)
+
+		// Confirm TreeFromPluginMap produced the dual-view shapes under test.
+		require.Contains(t, roundTripped.Values(), "rd")
+		require.Contains(t, roundTripped.MultiValueNames(), "rd")
+		require.NotContains(t, roundTripped.Values(), "ports")
+		require.Contains(t, roundTripped.MultiValueNames(), "ports")
+		require.Contains(t, roundTripped.ContainerNames(), "items")
+		require.Contains(t, roundTripped.ListNames(), "items")
+		require.Contains(t, roundTripped.ContainerNames(), "meta")
+		require.Contains(t, roundTripped.ListNames(), "meta")
+
+		require.NoError(t, nlriconfig.CheckChildren(roundTripped, node))
+		words, err := fields.Format(roundTripped)
+		require.NoError(t, err)
+		require.Equal(t, []string{"rd", "65000:1", "ports", "[", "=80", "=443", "]"}, words)
+	})
+
+	t.Run("rejects unknown leaf", func(t *testing.T) {
+		bad := config.NewTree()
+		bad.Set("bogus", "1")
+		require.ErrorContains(t, nlriconfig.CheckChildren(bad, node), "bogus")
+	})
+
+	t.Run("rejects multi-value scalar leaf", func(t *testing.T) {
+		bad := config.NewTree()
+		bad.AppendValue("rd", "65000:1")
+		bad.AppendValue("rd", "65000:2")
+		require.ErrorContains(t, nlriconfig.CheckChildren(bad, node), "rd")
+	})
+
+	t.Run("rejects mismatched scalar and singleton multi-value leaf", func(t *testing.T) {
+		bad := config.NewTree()
+		bad.Set("rd", "65000:1")
+		bad.AppendValue("rd", "65000:2")
+		require.ErrorContains(t, nlriconfig.CheckChildren(bad, node), "rd")
+	})
+
+	t.Run("rejects unknown multi-value name", func(t *testing.T) {
+		bad := config.NewTree()
+		bad.AppendValue("bogus", "1")
+		require.ErrorContains(t, nlriconfig.CheckChildren(bad, node), "bogus")
+	})
+
+	t.Run("rejects list entry on unknown or leaf name", func(t *testing.T) {
+		for _, key := range []string{"bogus", "rd"} {
+			bad := config.NewTree()
+			entry := config.NewTree()
+			entry.Set("k", "1")
+			bad.AddListEntry(key, "1", entry)
+			require.ErrorContains(t, nlriconfig.CheckChildren(bad, node), key)
+		}
+	})
+
+	t.Run("rejects container on leaf name", func(t *testing.T) {
+		bad := config.NewTree()
+		child := config.NewTree()
+		child.Set("k", "1")
+		bad.SetContainer("rd", child)
+		require.ErrorContains(t, nlriconfig.CheckChildren(bad, node), "rd")
+	})
+
+	t.Run("rejects empty container on list name", func(t *testing.T) {
+		bad := config.NewTree()
+		bad.SetContainer("items", config.NewTree())
+		require.ErrorContains(t, nlriconfig.CheckChildren(bad, node), "items")
+	})
 }
