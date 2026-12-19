@@ -181,26 +181,19 @@ Run free -m in the Linux shell to see the free memory, then press Start lab agai
 EOF
 }
 
-# Put ze at /usr/bin/ze and the configs under /etc/ze-lab, then ask the
-# binary for its version, which names the commit it was built from.
+# Keep the binary in the download directory until it runs and the configs
+# unpack. A retry clears that directory before it needs room for another Ze.
 install_ze() {
     fetch_start=$(uptime_cs)
     log_command tar -xzf "$download_dir/$ze_archive" -C "$download_dir/unpacked" ze
     if ! fetch_error=$(mkdir "$download_dir/unpacked" 2>&1 &&
-        tar -xzf "$download_dir/$ze_archive" -C "$download_dir/unpacked" ze 2>&1 &&
-        mv -f "$download_dir/unpacked/ze" /usr/bin/ze 2>&1); then
+        tar -xzf "$download_dir/$ze_archive" -C "$download_dir/unpacked" ze 2>&1); then
         unpack_failed "$ze_archive"
         return 1
     fi
     rm -f "$download_dir/$ze_archive"
-    log_command tar -xzf "$download_dir/$config_archive" -C /
-    if ! fetch_error=$(tar -xzf "$download_dir/$config_archive" -C / 2>&1); then
-        unpack_failed "$config_archive"
-        return 1
-    fi
-    startup_message 'Unpacked /usr/bin/ze, /etc/ze-lab/Ze1/ze.conf and /etc/ze-lab/Ze2/ze.conf in %s s.\n' "$(seconds_since "$fetch_start")"
-    log_command /usr/bin/ze version --extended
-    if ! fetch_details=$(/usr/bin/ze version --extended 2>"$download_dir/version.err"); then
+    log_command "$download_dir/unpacked/ze" version --extended
+    if ! fetch_details=$("$download_dir/unpacked/ze" version --extended 2>"$download_dir/version.err"); then
         cat >&2 <<EOF
 The downloaded Ze does not run in the lab, so no router was started.
 Error: $(cat "$download_dir/version.err")
@@ -208,6 +201,16 @@ Press Start lab again. If the same error comes back, report it with this log at 
 EOF
         return 1
     fi
+    log_command tar -xzf "$download_dir/$config_archive" -C /
+    if ! fetch_error=$(tar -xzf "$download_dir/$config_archive" -C / 2>&1); then
+        unpack_failed "$config_archive"
+        return 1
+    fi
+    if ! fetch_error=$(mv -f "$download_dir/unpacked/ze" /usr/bin/ze 2>&1); then
+        unpack_failed "$ze_archive"
+        return 1
+    fi
+    startup_message 'Unpacked /usr/bin/ze, /etc/ze-lab/Ze1/ze.conf and /etc/ze-lab/Ze2/ze.conf in %s s.\n' "$(seconds_since "$fetch_start")"
     # The binary reports its own identity: the first line is the release line
     # ("ze nightly-26.51.40 <commit> (built <date>)", the commit there when the
     # build stamped one), and the "commit:" line names the commit. The log
@@ -231,9 +234,10 @@ EOF
             *" $fetch_commit ("*) fetch_version="${fetch_version%% "$fetch_commit" (*} (${fetch_version#* "$fetch_commit" (}" ;;
         esac
     fi
-    startup_message 'Ze version: %s%s\n' "$fetch_version" "${fetch_commit:+, commit $fetch_commit}"
+    fetch_identity="$fetch_version${fetch_commit:+, commit $fetch_commit}"
+    startup_message 'Ze version: %s\n' "$fetch_identity"
     if ! cat "$download_dir/$ze_archive.sha256" "$download_dir/$config_archive.sha256" > "$installed.new" ||
-        ! printf '%s\n' "$fetch_version" >> "$installed.new" ||
+        ! printf '%s\n' "$fetch_identity" >> "$installed.new" ||
         ! mv -f "$installed.new" "$installed"; then
         echo "Ze is installed, but the record $installed could not be written, so the next start downloads it again." >&2
     fi

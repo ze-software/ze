@@ -5,6 +5,12 @@ set -euo pipefail
 source_dir=$(cd "$(dirname "$0")" && pwd)
 upstream_sources() (
     cd "$source_dir/upstream"
+    # macOS ships bsdtar, which cannot set the fixed archive timestamp.
+    # Homebrew installs GNU tar alongside it as gtar.
+    local pack=tar
+    if [[ $OSTYPE == darwin* ]] && command -v gtar >/dev/null; then
+        pack=gtar
+    fi
     # Keep local source edits and additions. Leave ignored compiler output
     # and locally deleted files out of both the copy and its fingerprint.
     git ls-files --cached --others --exclude-standard --deduplicate -z -- . |
@@ -12,7 +18,7 @@ upstream_sources() (
             if [[ -f $path || -L $path ]]; then printf '%s\0' "$path"; fi
         done |
         LC_ALL=C sort -zu |
-        tar --null --no-recursion --files-from=- --format=gnu --mtime=@0 \
+        "$pack" --null --no-recursion --files-from=- --format=gnu --mtime=@0 \
             --owner=0 --group=0 --mode='a=rX,u+w' -cf -
 )
 runtime_inputs() (

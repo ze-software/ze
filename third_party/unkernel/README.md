@@ -87,8 +87,10 @@ root tmpfs the full archive and its binary do not fit together while it
 unpacks (Facts, the unpack failure row). Each file comes
 whole, with a 20-second timeout for the connection and each read. The
 launcher checks both archives against their `SHA256SUMS` lines before it
-unpacks either. It then puts `ze` at `/usr/bin/ze` and the configs under
-`/etc/ze-lab/`, and runs `ze version`.
+unpacks either. It runs `ze version --extended` in the download directory,
+unpacks the configs under `/etc/ze-lab/` and moves Ze to `/usr/bin/ze`.
+If either step before the move fails, the next download clears the staged
+binary before unpacking another copy.
 
 **Startup log** shows each download with its address, its size and its
 duration, the checksum result, the unpack time and the Ze version, in one
@@ -102,8 +104,10 @@ and received SHA-256. Open the address it names in a browser tab, then press
 **Start lab** again.
 
 From the Linux shell, `ze-lab start` downloads again after a failed attempt.
-After a finished download it keeps the files, edited configs included, while
-`/run/ze-lab-installed.sha256` exists. Delete that file to download again.
+After a finished download it reports the same version and commit and keeps
+the files, edited configs included, while `/run/ze-lab-installed.sha256` exists.
+Delete that file to download again.
+<!-- source: internal/le/site/routerlab_install_test.go -- TestRouterLabInstallRetry -->
 <!-- source: third_party/unkernel/ze-lab.sh -- nightly_host, fetch_ze, download, verify, install_ze -->
 
 ## Diagnose a slow start
@@ -296,8 +300,11 @@ bash third_party/unkernel/build-image.sh --lab-inputs
 bash third_party/unkernel/build-image.sh --lab-identity
 ```
 
-`TestRouterLabInputRecord` checks the record and that the identity changes
-with each of its inputs.
+The input record uses GNU tar to give every source file a fixed timestamp.
+On macOS, install it with `brew install gnu-tar`. The script uses `gtar`
+when available there. `TestRouterLabInputRecord` checks the record and
+that the identity changes with each of its inputs.
+<!-- source: third_party/unkernel/build.sh -- upstream_sources, runtime_inputs -->
 
 ## How a lab build reaches the homepage
 
