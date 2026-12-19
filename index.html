@@ -660,10 +660,16 @@
                                     <div id="router-lab-terminal"></div>
                                     <div class="router-lab-statusbar">
                                         <strong>Lab status</strong>
-                                        <p id="router-lab-status" role="status"></p>
+                                        <div class="router-lab-status-content">
+                                            <p id="router-lab-status" role="status"></p>
+                                            <span id="router-lab-transfer" hidden>
+                                                <progress aria-label="Ze archive download"></progress>
+                                                <span></span>
+                                            </span>
+                                        </div>
                                     </div>
                                 </div>
-                                <script type="module" src="assets/router-lab.js?v=22"></script>
+                                <script type="module" src="assets/router-lab.js?v=23"></script>
                             </div>
                             <div class="hero-lab-explanation">
                                 <div id="hero-lab-explanation">
@@ -1550,7 +1556,7 @@ Chaos testing with MCP inspection, watchdog anomaly detection, and MRT recording
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="license/">Ze is AGPLv3 open source.</a>
                     <a href="legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 15:02 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 16:07 UTC</span>
                 </div>
             </div>
         </footer>
