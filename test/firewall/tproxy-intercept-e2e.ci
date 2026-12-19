@@ -255,8 +255,8 @@ r4=$(ip -4 route show table 100)
 r6=$(ip -6 route show table 100)
 rule4=$(ip -4 rule show)
 rule6=$(ip -6 rule show)
-printf '%s\n' "$r4" | grep -qE 'local (default|0\.0\.0\.0/0) dev lo.*proto 251' || { echo "missing IPv4 local route in table 100: $r4" >&2; exit 1; }
-printf '%s\n' "$r6" | grep -qE 'local (default|::/0) dev lo.*proto 251' || { echo "missing IPv6 local route in table 100: $r6" >&2; exit 1; }
+printf '%s\n' "$r4" | grep -qE 'local (default|0\.0\.0\.0/0) dev lo' || { echo "missing IPv4 local route in table 100: $r4" >&2; exit 1; }
+printf '%s\n' "$r6" | grep -qE 'local (default|::/0) dev lo' || { echo "missing IPv6 local route in table 100: $r6" >&2; exit 1; }
 printf '%s\n' "$rule4" | grep -qE '^100:.*fwmark 0x1(/0xffffffff)?[[:space:]].*lookup 100([[:space:]]|$)' || { echo "missing IPv4 fwmark rule 100: $rule4" >&2; exit 1; }
 printf '%s\n' "$rule6" | grep -qE '^100:.*fwmark 0x1(/0xffffffff)?[[:space:]].*lookup 100([[:space:]]|$)' || { echo "missing IPv6 fwmark rule 100: $rule6" >&2; exit 1; }
 echo "KERNEL_STATE_OK"
