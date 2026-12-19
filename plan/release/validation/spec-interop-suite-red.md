@@ -102,7 +102,7 @@ lower bound reports the second.
 **Its own docstring records that this already happened once**: the helper read
 `show rib status` until 2026-08-04, the daemon answered `unknown command`, and it
 returned 0 for every caller. The verb was corrected; the fail-open was not.
-Measured again on 2026-08-05: `ze show bgp rib status` answers `unknown command`
+Measured again on 2026-08-05: `ze show rib bgp | status` answers `unknown command`
 in the scenario container, so the helper is masking a second fault the same way.
 
 That shape is the same one that produced a BLOCKER in

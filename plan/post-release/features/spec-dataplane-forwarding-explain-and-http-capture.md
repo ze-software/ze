@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 A skeleton note, not a design: no design decision is made here.
 
-Ze already provides separate point diagnostics across its control and forwarding planes: `show route lookup <destination-ip>` (`internal/component/iface/cmd/show_route_lookup.go`) performs a longest-prefix FIB lookup through the active interface backend, `show firewall trace` (`internal/component/firewall/explain.go`) evaluates applied firewall tables offline, `show bgp rib | best | reason` explains BGP best-path selection, and `show capture interface` (`internal/plugins/diag/cmd/capture_interface.go` and `capture_interface_linux.go`) captures bounded frames on a Linux interface and returns base64-encoded PCAP plus text lines.
+Ze already provides separate point diagnostics across its control and forwarding planes: `show route lookup <destination-ip>` (`internal/component/iface/cmd/show_route_lookup.go`) performs a longest-prefix FIB lookup through the active interface backend, `show firewall trace` (`internal/component/firewall/explain.go`) evaluates applied firewall tables offline, `show rib bgp | best | reason` explains BGP best-path selection, and `show capture interface` (`internal/plugins/diag/cmd/capture_interface.go` and `capture_interface_linux.go`) captures bounded frames on a Linux interface and returns base64-encoded PCAP plus text lines.
 
 Two gaps remain for operators and automation, especially when Ze drives a non-Linux dataplane (VPP, a switch ASIC, or a userspace software forwarder) whose transit packets do not traverse the Linux networking stack:
 

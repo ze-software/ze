@@ -140,7 +140,7 @@ UPDATE/s, 296% CPU):
 
 **Resolved 2026-10-09: the empty table was cdb9cfb751's defect, already fixed.**
 The smoke-6 `ze` was built before cdb9cfb751 (`lg: fill the best-routes table`),
-whose looking glass sent `show bgp rib best <family>`, which bgp-rib refuses, and
+whose looking glass sent `show rib bgp | best <family>`, which bgp-rib refuses, and
 read the refusal as an empty table. The loopback reproduction above did not
 isolate that: its injector named `127.0.0.1` as NEXT_HOP, which RFC 7606
 treat-as-withdraw removes (`NEXT_HOP is not a unicast host address`, logged at
@@ -317,7 +317,7 @@ socket-layer write coalescing), not to remaining low-hanging fruit.
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- Inbound BGP UPDATE wire bytes (children 1, 2); CLI/API `show bgp rib` request (child 3).
+- Inbound BGP UPDATE wire bytes (children 1, 2); CLI/API `show rib bgp` request (child 3).
 
 ### Transformation Path
 1. TCP read -> WireUpdate (lazy) -> ReceivedUpdate cached in RecentUpdateCache (child 1 touches the EBGP wire variant cache on this object).
@@ -446,7 +446,7 @@ preserve RFC 4271 semantics byte-for-byte, asserted by existing unit tests).
 3. **Phase: Child 2** - closed 2026-09-05, including Phase B
 4. **Phase: Child 3** - closed 2026-08-12
 5. **Phase: Re-measure + close** - resolve the outstanding AC-1/AC-3 evidence decision, record the final measurements and round summary, then review this umbrella for closure. All children are already closed
-   - Tests: the existing entry-point proof of the closed children's daemon changes, recorded here: `test/plugin/community-strip.ci` (a route forwarded by `bgp-rs` through an export filter that modifies it, the cached `ReceivedUpdate` of `received_update.go`, asserted as exact UPDATE hex) and `test/plugin/bgp-as-notation.ci` (`show bgp rib | received` renders the AS path through `rib_attr_format.go`); `filter_delta.go` was deleted by 2e5c2d012a (2026-11-03), so no test reaches it, and `community-strip.ci` now drives the filter chain that replaced it
+   - Tests: the existing entry-point proof of the closed children's daemon changes, recorded here: `test/plugin/community-strip.ci` (a route forwarded by `bgp-rs` through an export filter that modifies it, the cached `ReceivedUpdate` of `received_update.go`, asserted as exact UPDATE hex) and `test/plugin/bgp-as-notation.ci` (`show rib bgp | received` renders the AS path through `rib_attr_format.go`); `filter_delta.go` was deleted by 2e5c2d012a (2026-11-03), so no test reaches it, and `community-strip.ci` now drives the filter chain that replaced it
 
 ### Critical Review Checklist (/implement stage 6)
 | Check | What to verify for this spec |

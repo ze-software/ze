@@ -43,7 +43,7 @@ config tree (`s.tree()`) and ignores `req.GetType()`, so every read under
 inside `bgp-rib`: `(*RIBManager).status`, through `statusWithPrefixCounts`
 (`internal/component/bgp/plugins/rib/rib_commands.go`), computes
 all-family per-peer `in` and `out` counts under `route-counts` for
-`show bgp rib status`, and `(*RIBManager).updateMetrics`
+`show rib bgp | status`, and `(*RIBManager).updateMetrics`
 (`internal/component/bgp/plugins/rib/rib.go`) publishes them to
 Prometheus gauges, but neither feeds the declared YANG state tree. The YANG
 `description` text on `rib`, `adj-rib-in`, and `adj-rib-out` still carries the
@@ -61,7 +61,7 @@ a parallel mechanism beside it, per `ai/rules/no-layering.md`):
 1. Extract one shared, lock-held per-peer route-count helper
    (`perPeerRouteCountsLocked`) in `bgp-rib`, used by both
    `(*RIBManager).status` and the new operational-state producer,
-   guaranteeing exact mathematical agreement between `show bgp rib status` and
+   guaranteeing exact mathematical agreement between `show rib bgp | status` and
    `/bgp/rib/{adj-rib-in,adj-rib-out}`.
 2. Implement the `/bgp/rib` operational-state snapshot producer and path
    resolver (`(*RIBManager).handleOperationalState`) in `bgp-rib`, serving
@@ -126,7 +126,7 @@ the 2026-09-04 `plan/journal/unwired-feature.md` row.
 - [ ] `internal/le/site/config_test.go` - `TestTheConfigurationMirrorReadsAsThePublishedMirror` asserts rendered config documentation matches `internal/le/site/testdata/published-configuration.md`
 
 **Behavior to preserve:**
-- `show bgp rib status` (with and without an optional `<afi/safi>` family filter) keeps its exact JSON envelope, keys (`running`, `peers`, `routes-in`, `routes-out`, `stale-routes`, `route-counts`, `route-counts-by-owner`, optional `selected-output`, optional `gr-state`), its zero row for an up peer holding no route, and per-peer `{in, out}` values.
+- `show rib bgp | status` (with and without an optional `<afi/safi>` family filter) keeps its exact JSON envelope, keys (`running`, `peers`, `routes-in`, `routes-out`, `stale-routes`, `route-counts`, `route-counts-by-owner`, optional `selected-output`, optional `gr-state`), its zero row for an up peer holding no route, and per-peer `{in, out}` values.
 - `ze_rib_routes_in`, `ze_rib_routes_out`, `ze_rib_routes_in_total`, and `ze_rib_routes_out_total` Prometheus metrics keep their exact names, labels, and values.
 - `/bgp/rib` remains `config false`: CLI `set bgp rib ...`, config file parsing, and gNMI `Set` on any path under `/bgp/rib` continue to be refused as read-only.
 - gNMI `Get` with `DataType == CONFIG` on `/bgp/rib/...` continues to return `NotFound` (config tree never contains `config false` operational data).
@@ -135,8 +135,8 @@ the 2026-09-04 `plan/journal/unwired-feature.md` row.
 
 **Behavior to change:**
 - `bgp-rib` registers as the operational-state producer for YANG path `/bgp/rib` via the state-provider contract landed by `spec-improve-2-gnmi-state.md`, working identically whether `bgp-rib` runs in-process or as a forked external subprocess.
-- gNMI `Get` with `DataType == STATE`, `OPERATIONAL`, or `ALL` on `/bgp/rib`, `/bgp/rib/adj-rib-in`, `/bgp/rib/adj-rib-out`, their `peer` lists, keyed `peer[address=<ip>]` entries, or `address` / `route-count` leaves returns live per-peer route counts matching `show bgp rib status`.
-- `ze-rib.yang` `description` statements on `rib`, `adj-rib-in`, and `adj-rib-out` no longer claim "No code answers a read of this subtree"; they document the live operational-state producer alongside `show bgp rib status`, and the published site reference goldens are updated to match.
+- gNMI `Get` with `DataType == STATE`, `OPERATIONAL`, or `ALL` on `/bgp/rib`, `/bgp/rib/adj-rib-in`, `/bgp/rib/adj-rib-out`, their `peer` lists, keyed `peer[address=<ip>]` entries, or `address` / `route-count` leaves returns live per-peer route counts matching `show rib bgp | status`.
+- `ze-rib.yang` `description` statements on `rib`, `adj-rib-in`, and `adj-rib-out` no longer claim "No code answers a read of this subtree"; they document the live operational-state producer alongside `show rib bgp | status`, and the published site reference goldens are updated to match.
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -156,9 +156,9 @@ the 2026-09-04 `plan/journal/unwired-feature.md` row.
 | `ai/doors/system.md` | A plugin can run in another process | the door every change reads | "Every plugin, ours included, runs either internal (a goroutine in the daemon) or external (a forked subprocess that talks only over TLS and RPC). The SDK hides which. Code that only works internal is broken." | agrees | `bgp-rib` registers its `/bgp/rib` operational-state callback through `spec-improve-2-gnmi-state.md`'s SDK / process-boundary provider mechanism in `runRIBPlugin` rather than exposing an in-process pointer to `gnmi` |
 | `docs/architecture/plugin/rib-storage-design.md` | Received source-policy provenance | the `// Design:` page of the `internal/component/bgp/plugins/rib/` sources; a page this spec modifies | "The containing received store is keyed by the nonzero configured Peer owner. Its metadata holds the observed address and current Session token." | agrees | `perPeerRouteCountsLocked` and `handleOperationalState` read `bgpPeers` and `ribOut` by configured peer owner, resolve peer addresses through `peerAddressLocked`, include `ribInPool[bgpProtocolID]`, and add a new section to this page documenting the `/bgp/rib` operational-state producer |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-08-21 | "The pipe wins: a command path names the subject and stops; scope, presentation and format are pipe operations after it, selector words included" | agrees | Does not add or alter any CLI command path or pipe operation |
-| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-30 | "A pipe operation works on the answer of the command before it" | agrees | Adds no pipe operation and no command replacement of one; `show bgp rib status` keeps its answer and the generic pipes that work on it |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-30 | "A pipe operation works on the answer of the command before it" | agrees | Adds no pipe operation and no command replacement of one; `show rib bgp \| status` keeps its answer and the generic pipes that work on it |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-01 | "reserve storage for its restart marker before it is needed" | agrees | The producer reads route counts only and changes no graceful-restart marker, restart, reboot or restore path |
-| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "a list holding a single object renders vertically as key-value rows" | agrees | Changes no text or table rendering; the gNMI answer is JSON or `JSON_IETF` built from the YANG shape, and `show bgp rib status` keeps its structured answer |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "a list holding a single object renders vertically as key-value rows" | agrees | Changes no text or table rendering; the gNMI answer is JSON or `JSON_IETF` built from the YANG shape, and `show rib bgp \| status` keeps its structured answer |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "BGP peer `capabilities` and `statistics` views are declared command-owned pipe operations" | agrees | Adds no `show bgp` view, subcommand or command-owned pipe operation |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "no `request interface` command" | agrees | Adds no `request` command of any kind |
 | `docs/architecture/update-building.md` | Design decisions | decision of 2026-11-23 | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-session opt-in (`session { flowspec-redirect-next-hop true; }`, default `false`), written automatically by `ze exabgp migrate` when a migrated neighbor uses Simpson actions or serves an API process on a FlowSpec family" | agrees | Does not modify FlowSpec next-hop emission or BGP UPDATE building |
@@ -191,7 +191,7 @@ the 2026-09-04 `plan/journal/unwired-feature.md` row.
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-28 | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib`" | agrees | Programs no route and no MPLS entry; it reads Adj-RIB-In and Adj-RIB-Out counts only |
 | `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-23 | "installs it on the running listener at that reload" | agrees | Changes no managed listener or certificate; the gNMI listener that answers the read keeps its existing TLS handling |
 | `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-25 | "Allow first provisioning and later edits from the device" | agrees | Changes no fleet provisioning or web Config tab behaviour |
-| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-11-22 | "use symmetric `short-lived` and `long-lived` containers inside `graceful-restart`" | agrees | Changes no graceful-restart configuration; stale routes count in `route-count` exactly as `show bgp rib status` counts them today |
+| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-11-22 | "use symmetric `short-lived` and `long-lived` containers inside `graceful-restart`" | agrees | Changes no graceful-restart configuration; stale routes count in `route-count` exactly as `show rib bgp \| status` counts them today |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "The short form at the edge of the tree is a screen display only" | agrees | Changes no config printer; the gNMI answer is JSON or `JSON_IETF` built from the YANG shape |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "A list the printer groups into one multi-entry block prints its entry on the list's own line" | agrees | Changes no grouped-list printing on any screen or file form |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A validation hint whose line is the line that opens a context" | agrees | Adds no validation hint and changes no editor view |
@@ -235,7 +235,7 @@ the 2026-09-04 `plan/journal/unwired-feature.md` row.
 
 ### Changed-Wire Census
 
-**Search evidence:** Searched `internal/`, `test/`, and `docs/` for `adj-rib-in`, `adj-rib-out`, `ze-rib.yang`, and `(*RIBManager).status` (`rib_commands.go` `statusWithPrefixCounts` positive control: `show bgp rib status` and `summary.go` consumer). No wire format changes in this spec: BGP wire messages (`internal/component/bgp/message/`, `wireu/`) are untouched; `show bgp rib status` JSON output shape (`route-counts` map of `in`/`out`) is preserved byte-for-byte; the generic plugin-to-gNMI state-provider RPC/DirectBridge wire format is owned by prerequisite `plan/release/fixes/spec-improve-2-gnmi-state.md`; and the `/bgp/rib/{adj-rib-in,adj-rib-out}` gNMI operational payload strictly conforms to the existing `ze-rib.yang` `container rib` schema, which previously had zero writers or readers.
+**Search evidence:** Searched `internal/`, `test/`, and `docs/` for `adj-rib-in`, `adj-rib-out`, `ze-rib.yang`, and `(*RIBManager).status` (`rib_commands.go` `statusWithPrefixCounts` positive control: `show rib bgp | status` and `summary.go` consumer). No wire format changes in this spec: BGP wire messages (`internal/component/bgp/message/`, `wireu/`) are untouched; `show rib bgp | status` JSON output shape (`route-counts` map of `in`/`out`) is preserved byte-for-byte; the generic plugin-to-gNMI state-provider RPC/DirectBridge wire format is owned by prerequisite `plan/release/fixes/spec-improve-2-gnmi-state.md`; and the `/bgp/rib/{adj-rib-in,adj-rib-out}` gNMI operational payload strictly conforms to the existing `ze-rib.yang` `container rib` schema, which previously had zero writers or readers.
 
 ### Integration Points
 - `(*RIBManager).status` - shares `perPeerRouteCountsLocked` with `handleOperationalState` so CLI status and gNMI operational state never diverge.
@@ -266,7 +266,7 @@ the 2026-09-04 `plan/journal/unwired-feature.md` row.
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
 | R-1 | Holding `r.peerMu.RLock()` while building response trees or writing over IPC stalls BGP UPDATE processing under route churn | `-race` concurrency test or latency spikes in RIB benchmarks | Copy only per-peer `(in, out)` integers inside `perPeerRouteCountsLocked`, release `peerMu.RUnlock()` immediately, and construct all JSON/tree outputs lock-free |
-| R-2 | Drift between `show bgp rib status` (`route-counts`) and `/bgp/rib/{adj-rib-in,adj-rib-out}` (e.g., manual injected routes, multi-owner same-address peers, or non-BGP redistribution sources) | Disagreement in unit or `.ci` comparison assertions | Both paths call the exact same `perPeerRouteCountsLocked` helper; unit and `.ci` tests assert exact equality between gNMI Get and `show bgp rib status` |
+| R-2 | Drift between `show rib bgp \| status` (`route-counts`) and `/bgp/rib/{adj-rib-in,adj-rib-out}` (e.g., manual injected routes, multi-owner same-address peers, or non-BGP redistribution sources) | Disagreement in unit or `.ci` comparison assertions | Both paths call the exact same `perPeerRouteCountsLocked` helper; unit and `.ci` tests assert exact equality between gNMI Get and `show rib bgp \| status` |
 | R-3 | `bgp-rib` running in a separate/forked process (`external` / `process separate`) fails to answer `/bgp/rib` because of an accidental in-process singleton read | `./le plugin boundary check` or external-plugin functional test failure | Register and dispatch exclusively through `spec-improve-2-gnmi-state.md`'s SDK boundary; include a forked-transport test in `rib_state_test.go` and verify with `./le plugin boundary check` |
 | R-4 | Updating `ze-rib.yang` descriptions breaks published site reference golden tests | `TestTheConfigurationMirrorReadsAsThePublishedMirror` failure in `internal/le/site/` | Refresh the published configuration mirror and YANG config tree goldens under `internal/le/site/testdata/` in the same commit |
 
@@ -290,9 +290,9 @@ the 2026-09-04 `plan/journal/unwired-feature.md` row.
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | Live `bgp-rib` holds Adj-RIB-In routes from peer A (across IPv4 and IPv6 families) and Adj-RIB-Out routes to peer B; gNMI `Get` (`STATE` or `OPERATIONAL`) requests `/bgp/rib`, `/bgp/rib/adj-rib-in`, `/bgp/rib/adj-rib-out`, `/bgp/rib/adj-rib-in/peer[address=A]/route-count`, and `/bgp/rib/adj-rib-out/peer[address=B]/route-count` | Every path returns the exact all-family per-peer route counts matching `show bgp rib status` (`route-counts[A].in` and `route-counts[B].out`), encoded as `uint32` / JSON per `ze-rib.yang`, with `address` equal to the canonical peer IP string | None: every declared node under `/bgp/rib/{adj-rib-in,adj-rib-out}` must return its live value matching `show bgp rib status` |
+| AC-1 | Live `bgp-rib` holds Adj-RIB-In routes from peer A (across IPv4 and IPv6 families) and Adj-RIB-Out routes to peer B; gNMI `Get` (`STATE` or `OPERATIONAL`) requests `/bgp/rib`, `/bgp/rib/adj-rib-in`, `/bgp/rib/adj-rib-out`, `/bgp/rib/adj-rib-in/peer[address=A]/route-count`, and `/bgp/rib/adj-rib-out/peer[address=B]/route-count` | Every path returns the exact all-family per-peer route counts matching `show rib bgp \| status` (`route-counts[A].in` and `route-counts[B].out`), encoded as `uint32` / JSON per `ze-rib.yang`, with `address` equal to the canonical peer IP string | None: every declared node under `/bgp/rib/{adj-rib-in,adj-rib-out}` must return its live value matching `show rib bgp \| status` |
 | AC-2 | Manually injected BGP routes (`request bgp rib inject`) and multiple configured peer owners sharing one remote IP address exist alongside non-BGP redistribution routes (`ribInPool[proto != bgpProtocolID]`) | `adj-rib-in/peer[address=<ip>]/route-count` includes manual BGP injections and sums same-address peer owners, while excluding non-BGP redistribution sources — matching `(*RIBManager).status("")` exactly | Non-BGP redistribution tables remain excluded from `bgp/rib/adj-rib-in/peer` because `ze-rib.yang` defines `peer` as BGP peers keyed by peer IP address (matching `status("")`) |
-| AC-3 | A peer holds routes in `adj-rib-in` only (0 in `adj-rib-out`), or its last route is withdrawn/cleared (`clear bgp rib in` or `request bgp rib withdraw`), or the RIB holds zero routes overall | Container reads (`/bgp/rib`, `/bgp/rib/adj-rib-in`, `/bgp/rib/adj-rib-out`) succeed with empty `peer` entries when no peer holds routes in that direction; a peer with count 0 is omitted from that direction's `peer` list and direct reads of `peer[address=<ip>]` return `NotFound` | Empty containers `/bgp/rib`, `/bgp/rib/adj-rib-in`, `/bgp/rib/adj-rib-out` remain present (not `NotFound`) when `bgp-rib` is running so controllers can poll an idle router without treating zero routes as an error. `show bgp rib status` keeps its `{in: 0, out: 0}` row for an up peer that holds no route; the gNMI list omits that peer because `ze-rib.yang` defines `peer` as "One entry for each peer that holds a route", so this is the one permitted difference between the two answers |
+| AC-3 | A peer holds routes in `adj-rib-in` only (0 in `adj-rib-out`), or its last route is withdrawn/cleared (`clear bgp rib in` or `request bgp rib withdraw`), or the RIB holds zero routes overall | Container reads (`/bgp/rib`, `/bgp/rib/adj-rib-in`, `/bgp/rib/adj-rib-out`) succeed with empty `peer` entries when no peer holds routes in that direction; a peer with count 0 is omitted from that direction's `peer` list and direct reads of `peer[address=<ip>]` return `NotFound` | Empty containers `/bgp/rib`, `/bgp/rib/adj-rib-in`, `/bgp/rib/adj-rib-out` remain present (not `NotFound`) when `bgp-rib` is running so controllers can poll an idle router without treating zero routes as an error. `show rib bgp \| status` keeps its `{in: 0, out: 0}` row for an up peer that holds no route; the gNMI list omits that peer because `ze-rib.yang` defines `peer` as "One entry for each peer that holds a route", so this is the one permitted difference between the two answers |
 | AC-4 | gNMI `Get` requests `/bgp/rib` with `DataType=ALL` vs `DataType=CONFIG`, or requests an unknown child segment or unknown peer address under `/bgp/rib/...`, or `bgp-rib` is not running | `DataType=ALL` returns live `/bgp/rib` operational state (merged cleanly with `/bgp` config when `/bgp` is queried); `DataType=CONFIG` on `/bgp/rib` returns `NotFound`; unknown child segments or absent peer keys return `NotFound`; when `bgp-rib` is not running, `/bgp/rib` returns `NotFound` without panicking | `DataType=CONFIG` continues to serve only writable config nodes per gNMI Section 3.3.1 |
 | AC-5 | `bgp-rib` runs as a forked external subprocess (over TLS RPC, not DirectBridge) and receives a gNMI `Get` (`STATE`) for `/bgp/rib` | Returns the identical live per-peer Adj-RIB-In and Adj-RIB-Out counts as an in-process `bgp-rib`, and `./le plugin boundary check` reports zero violations | None: process-boundary parity is mandatory for every Ze plugin (`ai/doors/system.md`) |
 | AC-6 | Operator or schema reader inspects `ze-rib.yang` (`container rib`, `adj-rib-in`, `adj-rib-out`) and the published site configuration snapshots | `description` and `ze:help` agree on every node under `bgp/rib`, contain no "No code answers a read" contradiction, carry a YANG `revision` entry for this change, and `TestTheConfigurationMirrorReadsAsThePublishedMirror` passes | None: stale "No code answers" prose must not survive in `ze-rib.yang` or its published mirrors |
@@ -327,13 +327,13 @@ the 2026-09-04 `plan/journal/unwired-feature.md` row.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `gnmi-bgp-rib-state` | `test/plugin/gnmi-bgp-rib-state.ci` | Real `ze` daemon + `le test peer` + gNMI listener: verifies gNMI `Get` (`STATE`, `OPERATIONAL`, `ALL`, `CONFIG`) on `/bgp/rib`, `/bgp/rib/adj-rib-in/...`, `/bgp/rib/adj-rib-out/...` matches `show bgp rib status` across route receipt, advertisement, and withdrawal | |
+| `gnmi-bgp-rib-state` | `test/plugin/gnmi-bgp-rib-state.ci` | Real `ze` daemon + `le test peer` + gNMI listener: verifies gNMI `Get` (`STATE`, `OPERATIONAL`, `ALL`, `CONFIG`) on `/bgp/rib`, `/bgp/rib/adj-rib-in/...`, `/bgp/rib/adj-rib-out/...` matches `show rib bgp \| status` across route receipt, advertisement, and withdrawal | |
 
 ### Interop Tests (Scope: plugin)
 - N-A: Zero BGP wire-protocol changes (no OPEN, UPDATE, NOTIFICATION, or KEEPALIVE bytes change). gNMI client interaction is verified in `test/plugin/gnmi-bgp-rib-state.ci`.
 
 ## Subsystems changed
-- `internal/component/bgp/plugins/rib/` - extract the shared lock-held per-peer route-count helper (`perPeerRouteCountsLocked`) out of the `show bgp rib status` counting path; add the `/bgp/rib` operational-state snapshot producer and path resolver (`(*RIBManager).handleOperationalState`, `uint32` count conversion); declare `/bgp/rib` as this plugin's operational-state provider on both `registry.Registration` and the Stage 1 `sdk.Registration`, and bind the SDK state-read callback in `runRIBPlugin`, all through the contract `spec-improve-2-gnmi-state.md` lands
+- `internal/component/bgp/plugins/rib/` - extract the shared lock-held per-peer route-count helper (`perPeerRouteCountsLocked`) out of the `show rib bgp | status` counting path; add the `/bgp/rib` operational-state snapshot producer and path resolver (`(*RIBManager).handleOperationalState`, `uint32` count conversion); declare `/bgp/rib` as this plugin's operational-state provider on both `registry.Registration` and the Stage 1 `sdk.Registration`, and bind the SDK state-read callback in `runRIBPlugin`, all through the contract `spec-improve-2-gnmi-state.md` lands
 - `internal/component/bgp/plugins/rib/yang/` - the `ze-rib` module: `description` on `rib`, `adj-rib-in` and `adj-rib-out` brought into agreement with `ze:help` (no "No code answers a read"), and a new `revision` entry
 - `internal/le/site/testdata/` - the published configuration mirror and published YANG config tree goldens refreshed to the new `ze-rib` descriptions
 
@@ -345,11 +345,11 @@ The tests this spec plans (`internal/component/bgp/plugins/rib/rib_state_test.go
 | YANG schema (new RPCs/config) | Yes | The `ze-rib` module in `internal/component/bgp/plugins/rib/yang/` (existing `config false` `rib` subtree kept; descriptions and `revision` updated; zero new config leaves or RPCs) |
 | YANG validation constraints | N-A | Existing `config false` `address` (`string`) and `route-count` (`uint32`) leaves are read-only operational state; no writable config constraints added |
 | YANG custom validators | N-A | No new writable config leaves |
-| CLI commands/flags | N-A | `show bgp rib status` is preserved unchanged; no CLI commands or flags added |
+| CLI commands/flags | N-A | `show rib bgp \| status` is preserved unchanged; no CLI commands or flags added |
 | CLI grammar (keyword before value) | N-A | No CLI commands or keywords added |
 | Editor autocomplete | N-A | No writable config nodes added (`bgp/rib` remains `config false`) |
 | Functional test for new RPC/API | Yes | `test/plugin/gnmi-bgp-rib-state.ci` exercises gNMI `Get` (`STATE`/`OPERATIONAL`/`ALL`/`CONFIG`) against live `bgp-rib` |
-| Pipe completeness | N-A | gNMI `Get` serves YANG operational state, not CLI commands; `show bgp rib status` pipe handling is unchanged |
+| Pipe completeness | N-A | gNMI `Get` serves YANG operational state, not CLI commands; `show rib bgp \| status` pipe handling is unchanged |
 | Env var registration | N-A | No new environment variables |
 | Doctor check for runtime dependencies | N-A | No new file path, socket, service, kernel module, listen port, procfs/sysctl, binary, or certificate |
 | Doctor code per problem class | N-A | Read-only operational query introduces no refusal, `Warn`/`Error` log class, or report-bus event; absent peers and unknown paths return standard gNMI `NotFound` |
@@ -361,7 +361,7 @@ The tests this spec plans (`internal/component/bgp/plugins/rib/rib_state_test.go
 |---|----------|----------|---------------|
 | 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | Completes an already-declared `config false` YANG subtree; `docs/features.md` tracks the parent gNMI state capability in `spec-improve-2-gnmi-state.md` |
 | 2 | Config syntax changed? | No | `bgp/rib` is `config false`; writable config syntax is unchanged |
-| 3 | CLI command added/changed? | No | `show bgp rib status` is unchanged |
+| 3 | CLI command added/changed? | No | `show rib bgp \| status` is unchanged |
 | 4 | API/RPC added/changed? | No | Generic gNMI `Get` `DataType` support is documented by `spec-improve-2-gnmi-state.md`; this spec adds one provider under the declared `/bgp/rib` path |
 | 5 | Plugin added/changed? | No | Existing `bgp-rib` plugin gains an operational-state producer without changing its operator configuration surface in `docs/guide/plugins.md` |
 | 6 | Has a user guide page? | No | No separate guide page describes `/bgp/rib` as unimplemented (verified by grep of `docs/`) |
@@ -374,7 +374,7 @@ The tests this spec plans (`internal/component/bgp/plugins/rib/rib_state_test.go
 | 13 | Route metadata keys added/changed? | No | No route metadata keys added or changed |
 | 14 | Prometheus counters added/changed? | No | Existing RIB gauges unchanged |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | Plugin name, commands, sends, receives, capabilities, and inventory unchanged |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | `docs/architecture/plugin/rib-storage-design.md` (updated). Advisory mentions unaffected (no change to anchored behavior): `docs/DESIGN.md` (overall architecture), `docs/architecture/api/commands.md` (`show bgp rib status` unchanged), `docs/architecture/behavior/fsm-established.md` (FSM unchanged), `docs/architecture/decisions/001-pull-model-metrics.md` (Prometheus metrics unchanged), `docs/architecture/doctor-and-health-checks.md` (doctor checks unchanged), `docs/architecture/plugin/plugin-relationships.md` (dependencies/bus topics unchanged), `docs/architecture/rib-transition.md` (RIB storage transition unchanged), `docs/architecture/rib/forward-handle.md` (fast path unchanged), `docs/architecture/route-selection.md` (best-path unchanged), `docs/architecture/update-building.md` (UPDATE building unchanged), `docs/config-reference.md` (anchors `blackhole-honor-fields` only), `docs/features/api-commands.md` (CLI commands unchanged), `docs/features/plugins.md` (plugin inventory unchanged), `docs/guide/bgp-resilience.md` (GR/resilience unchanged), `docs/guide/bmp.md` (BMP unchanged), `docs/guide/configuration.md` (anchors `blackhole-honor-fields` only), `docs/guide/graceful-restart.md` (GR unchanged), `docs/guide/looking-glass.md` (LG unchanged), `docs/guide/monitoring.md` (Prometheus gauges unchanged), `docs/guide/route-injection.md` (route injection unchanged), `docs/plugin-development/metrics.md` (metrics registration unchanged), `docs/plugin-development/schema.md` (YANG registration unchanged), `docs/plugin-overview.md` (plugin overview unchanged) |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | `docs/architecture/plugin/rib-storage-design.md` (updated). Advisory mentions unaffected (no change to anchored behavior): `docs/DESIGN.md` (overall architecture), `docs/architecture/api/commands.md` (`show rib bgp \| status` unchanged), `docs/architecture/behavior/fsm-established.md` (FSM unchanged), `docs/architecture/decisions/001-pull-model-metrics.md` (Prometheus metrics unchanged), `docs/architecture/doctor-and-health-checks.md` (doctor checks unchanged), `docs/architecture/plugin/plugin-relationships.md` (dependencies/bus topics unchanged), `docs/architecture/rib-transition.md` (RIB storage transition unchanged), `docs/architecture/rib/forward-handle.md` (fast path unchanged), `docs/architecture/route-selection.md` (best-path unchanged), `docs/architecture/update-building.md` (UPDATE building unchanged), `docs/config-reference.md` (anchors `blackhole-honor-fields` only), `docs/features/api-commands.md` (CLI commands unchanged), `docs/features/plugins.md` (plugin inventory unchanged), `docs/guide/bgp-resilience.md` (GR/resilience unchanged), `docs/guide/bmp.md` (BMP unchanged), `docs/guide/configuration.md` (anchors `blackhole-honor-fields` only), `docs/guide/graceful-restart.md` (GR unchanged), `docs/guide/looking-glass.md` (LG unchanged), `docs/guide/monitoring.md` (Prometheus gauges unchanged), `docs/guide/route-injection.md` (route injection unchanged), `docs/plugin-development/metrics.md` (metrics registration unchanged), `docs/plugin-development/schema.md` (YANG registration unchanged), `docs/plugin-overview.md` (plugin overview unchanged) |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | The published configuration mirror and published YANG config tree goldens under `internal/le/site/testdata/` render the `ze-rib` descriptions verbatim and are refreshed in the same commit |
 
 ## Design presentation
@@ -385,7 +385,7 @@ The tests this spec plans (`internal/component/bgp/plugins/rib/rib_state_test.go
 YANG subtree `/bgp/rib` (`adj-rib-in/peer[address]/route-count` and
 `adj-rib-out/peer[address]/route-count`) through the operational-state provider
 mechanism delivered by `plan/release/fixes/spec-improve-2-gnmi-state.md`. Both
-`show bgp rib status` and gNMI `Get` (`STATE`, `OPERATIONAL`, `ALL`) read from
+`show rib bgp | status` and gNMI `Get` (`STATE`, `OPERATIONAL`, `ALL`) read from
 one shared lock-held counter helper (`perPeerRouteCountsLocked`), so CLI and
 gNMI counts always agree, whether `bgp-rib` runs in-process or forked. The
 contradictory "No code answers a read of this subtree" notes in `ze-rib.yang`
@@ -396,21 +396,21 @@ operational-state producer.
 
 1. **gNMI Get `STATE` on `/bgp/rib/adj-rib-in/peer[address=192.0.2.1]/route-count`** (with 5 received routes from `192.0.2.1`):
    - **Before:** returns gRPC `NotFound` (`path not found: /bgp/rib/adj-rib-in/peer/192.0.2.1/route-count`) because gNMI walked only the running config tree and `bgp-rib` registered no operational-state producer.
-   - **After:** returns `5` (`uint32` / JSON value), matching `show bgp rib status` `route-counts["192.0.2.1"].in`.
+   - **After:** returns `5` (`uint32` / JSON value), matching `show rib bgp | status` `route-counts["192.0.2.1"].in`.
 2. **gNMI Get `STATE` on `/bgp/rib`** (with 5 received from `192.0.2.1` and 2 sent to `192.0.2.2`):
    - **Before:** returns gRPC `NotFound`.
    - **After:** returns JSON containing `adj-rib-in.peer["192.0.2.1"]` (`address: "192.0.2.1"`, `route-count: 5`) and `adj-rib-out.peer["192.0.2.2"]` (`address: "192.0.2.2"`, `route-count: 2`), omitting peers with zero routes in that direction while returning empty containers when idle.
 3. **YANG description in `ze-rib.yang` and published configuration reference:**
    - **Before:** `container rib` and `adj-rib-in` / `adj-rib-out` state "No code answers a read of it today" / "No code answers a read of this subtree."
-   - **After:** `description` and `ze:help` agree that `bgp-rib` answers operational-state reads (`STATE`, `OPERATIONAL`, `ALL`) over gNMI alongside `show bgp rib status`.
+   - **After:** `description` and `ze:help` agree that `bgp-rib` answers operational-state reads (`STATE`, `OPERATIONAL`, `ALL`) over gNMI alongside `show rib bgp | status`.
 
 ### Alternatives set aside
 
 | Alternative | Why set aside |
 |-------------|---------------|
-| Delete `/bgp/rib/{adj-rib-in,adj-rib-out}` from `ze-rib.yang` and rely only on `show bgp rib status` | Rejected by owner decision (2026-11-24): northbound gNMI controllers need a YANG operational-state path for per-peer RIB counts |
+| Delete `/bgp/rib/{adj-rib-in,adj-rib-out}` from `ze-rib.yang` and rely only on `show rib bgp \| status` | Rejected by owner decision (2026-11-24): northbound gNMI controllers need a YANG operational-state path for per-peer RIB counts |
 | Expose `bgp-rib`'s `activeManager` singleton directly to `internal/component/gnmi` | Violates `ai/doors/system.md` (process-boundary parity: breaks when `bgp-rib` runs forked), `ai/doors/api-surfaces.md` (`gnmi` must not import protocol/plugin packages), and `feature-gates.txt` (`ze_gnmi` vs `ze_bgp` compile-out isolation) |
-| Re-implement per-peer counting inside the state producer or shell out to `show bgp rib status` text parsing | Re-implementing risks drift from `status("")` on manual injections, multi-owner addresses, or non-BGP pools; sharing `perPeerRouteCountsLocked` keeps one source of truth with zero extra serialization |
+| Re-implement per-peer counting inside the state producer or shell out to `show rib bgp \| status` text parsing | Re-implementing risks drift from `status("")` on manual injections, multi-owner addresses, or non-BGP pools; sharing `perPeerRouteCountsLocked` keeps one source of truth with zero extra serialization |
 | Invent a RIB-only gNMI hook before `spec-improve-2-gnmi-state.md` lands | Violates `ai/rules/no-layering.md` and the 2026-11-24 owner decision; `spec-improve-2-gnmi-state.md` owns the generic state-provider registry |
 
 ### Documents departed from
@@ -430,7 +430,7 @@ none
 2. **Phase 2: Shared counter helper and operational-state snapshot producer** -- extract `perPeerRouteCountsLocked` from `(*RIBManager).status` and implement `handleOperationalState`, path resolution, IPv4/IPv6 key canonicalization, zero-count omission, and `uint32` clamping.
    - Tests: `TestPerPeerRouteCountsMatchesStatus`, `TestRIBStateSnapshotPathsAndValues`, `TestRIBStateUint32ClampBoundary`, `TestRIBStateConcurrentUpdatesNoRace`, plus Phase 1 wiring tests now passing
    - Subsystems: `internal/component/bgp/plugins/rib/`
-   - Verify: tests fail before implementation, pass after under `-race`, and `show bgp rib status` existing tests remain green unchanged.
+   - Verify: tests fail before implementation, pass after under `-race`, and `show rib bgp | status` existing tests remain green unchanged.
 3. **Phase 3: YANG descriptions, docs, site goldens, and functional test** -- update the `ze-rib` module's descriptions and add its revision, update `docs/architecture/plugin/rib-storage-design.md`, refresh the published configuration mirror and YANG config tree goldens, and add `test/plugin/gnmi-bgp-rib-state.ci`.
    - Tests: `TestZeRibYANGDescriptionsAgree`, `TestTheConfigurationMirrorReadsAsThePublishedMirror`, `test/plugin/gnmi-bgp-rib-state.ci`, `./le plugin boundary check`, `./le arch tier check`, `./le yang glue check`, `./le doc check all`
    - Subsystems: `internal/component/bgp/plugins/rib/yang/`, `internal/le/site/testdata/`
@@ -460,7 +460,7 @@ none
 |-------|-----------------|
 | Input validation | Requested `peer[address=<addr>]` keys are parsed with `netip.ParseAddr` (invalid strings cleanly return `NotFound` without panicking or allocating unbounded state); path depth stays bounded by `gnmi/path.go`'s `maxPathDepth` |
 | Resource exhaustion | `handleOperationalState` holds `peerMu.RLock` only for an `O(peers)` integer copy (never walking route tables or copying prefixes/attributes), bounded by `spec-improve-2-gnmi-state.md`'s per-provider deadline |
-| Information exposure | Exposes only per-peer route counts already exposed by `show bgp rib status` and Prometheus gauges, gated behind existing gNMI bearer-token and TLS auth (`gnmi/server.go`) |
+| Information exposure | Exposes only per-peer route counts already exposed by `show rib bgp \| status` and Prometheus gauges, gated behind existing gNMI bearer-token and TLS auth (`gnmi/server.go`) |
 
 ### Failure Routing
 | Failure | Route To |
@@ -493,7 +493,7 @@ is already fixed, flip the 2026-09-04 row to `fixed:`; otherwise note that the
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
 | Wire `bgp-rib` onto `spec-improve-2-gnmi-state.md`'s generic operational-state provider contract | Build a RIB-specific gNMI hook; delete `bgp/rib` from `ze-rib.yang` | Honors the 2026-11-24 owner decision, enforces registration over hardcoding (`ai/rules/plugins.md`), preserves `ze_bgp`/`ze_gnmi` compile-out isolation, and guarantees internal/forked process-boundary parity |
-| Share `perPeerRouteCountsLocked` between `(*RIBManager).status` and `handleOperationalState` | Duplicate map walks in the state producer; invoke `show bgp rib status` internally | Single source of truth prevents drift on multi-family totals, manual BGP injections, same-address multi-owner aggregation, and non-BGP pool exclusion |
+| Share `perPeerRouteCountsLocked` between `(*RIBManager).status` and `handleOperationalState` | Duplicate map walks in the state producer; invoke `show rib bgp \| status` internally | Single source of truth prevents drift on multi-family totals, manual BGP injections, same-address multi-owner aggregation, and non-BGP pool exclusion |
 | Omit zero-count peers from `adj-rib-in/peer` and `adj-rib-out/peer` while keeping empty containers reachable | Emit `{route-count: 0}` for peers with routes only in the opposite direction; return `NotFound` for empty containers | Matches `ze-rib.yang`'s "One entry for each peer that holds a route" while letting controllers poll `/bgp/rib`, `/bgp/rib/adj-rib-in`, and `/bgp/rib/adj-rib-out` cleanly on an idle router |
 
 ## Known Limitations
@@ -576,5 +576,5 @@ it. That spec is a skeleton that another agent designs; this spec records the
 dependency and does not design it. The counting code moved since the spec was
 written, so the shared helper the spec extracts now wraps the
 `newRIBStatusCounts` accumulator inside `statusWithPrefixCounts`, and the zero
-rows that `show bgp rib status` now keeps for an up peer with no route are the
+rows that `show rib bgp | status` now keeps for an up peer with no route are the
 one stated difference from the gNMI list.

@@ -266,15 +266,15 @@ paste any printed line into the configuration to change it.
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "Human rendering (`\| text` and `\| table`) fits the terminal" | agrees | The standard table and text layout rules remain in force. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "Identity-keyed maps no longer exist in `show bgp*` or anywhere" | agrees | Each value is a list row carrying its own path and name. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "`peer` vs `address` field names across all five `show bgp`" | agrees | Peer records keep their existing fields. |
-| `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "Uniform route payload shape and pipe lookup: Nest `show bgp rib`" | agrees | The report adds no route fields. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "Uniform route payload shape and pipe lookup: Nest `show rib bgp`" | agrees | The report adds no route fields. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "Every command that has `\| limit` keys declares one default" | agrees | The display adds no limit key. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "When the one word typed after a command names a" | agrees | The existing implied view keeps its command grammar. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "A word left over after a command's declared grammar, and" | agrees | Dispatch still rejects surplus words. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "Every command declares, for each of its `\| limit` keys," | agrees | The report adds no argument or typed selector. |
-| `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "On `show bgp` and `show bgp rib`, whose `\| limit family`" | agrees | No BGP family selector changes. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "On `show bgp` and `show rib bgp`, whose `\| limit family`" | agrees | No BGP family selector changes. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "Before the first release Ze owes no backward compatibility to" | agrees | The display adds no command alias. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "A configured object whose name is the word of a" | agrees | Plugin names appear as data and never enter command dispatch. |
-| `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "The one word typed after `show bgp rib` is an" | agrees | The report changes no RIB lookup. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "The one word typed after `show rib bgp` is an" | agrees | The report changes no RIB lookup. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/cli` | "`\| limit` is pre-processing: it narrows the command's own data," | agrees | The renderer adds no limit key or row filter. |
 | `docs/architecture/web-interface.md` | Design decisions | `internal/component/config` | "No default: refuse to start Looking Glass unless auth-mode (open," | agrees | No looking glass listener changes. |
 | `docs/architecture/web-interface.md` | Design decisions | `internal/component/config` | "Login form + session cookie (matching the web UI), plus" | agrees | The command retains its existing authentication. |

@@ -35,15 +35,15 @@ rest held.)
 
 ## Task
 
-Make the birdwatcher `routes_filtered` field real. Today it is always 0 because Ze does not
-retain import-filtered routes at all: the inbound filter reject gate drops a rejected route
-before it is cached or dispatched, so no current-state count of "routes this peer sent that
-our policy rejected" can exist.
+Make the birdwatcher `routes_filtered` field report how many routes from a peer
+are currently rejected by import policy. The Looking Glass reports zero today.
+The route-server client retention described under Existing Mechanisms does
+not supply this count.
 
 **Design: copy BIRD's `import keep filtered`.** When retention is enabled for a peer, a route
 rejected by import policy is RETAINED and marked filtered, is visible to `show`/Looking Glass,
-and is never eligible for best-path selection. When retention is off (the default), the reject
-gate keeps its current zero-cost drop and `routes_filtered` stays honestly 0.
+and is never eligible for best-path selection. With this option off (the default),
+keep existing ingress behavior and report zero for `routes_filtered`.
 
 A second, independent capability is also in scope:
 
@@ -183,7 +183,7 @@ are not verifiable locally.** Cite this section, not that doc.
 
 **Behavior to preserve:**
 - `routes_filtered` MUST stay 0 (honest) whenever retention is disabled. Never fabricate a number.
-- The reject gate's zero-cost drop stays the DEFAULT path. Retention is opt-in; operators who do not enable it pay nothing (`ai/rules/completion.md`).
+- The default path adds no storage for this feature and preserves route-server client retention.
 - Best-path selection MUST NOT see filtered routes.
 - BMP-monitored peers keep their honest hardcoded 0.
 - `/routes/noexport/{name}` stays an empty stub (export filtering is out of scope).
@@ -194,6 +194,19 @@ are not verifiable locally.** Cite this section, not that doc.
 - `routes-filtered` is emitted in the peer summary row when (and only when) retention is enabled.
 - `handleAPIRoutesFiltered` returns the real filtered routes instead of an empty list.
 - Independently, Option B exposes a per-peer cumulative reject counter under a distinct `*-total` key.
+
+## Existing Mechanisms (MANDATORY)
+
+The July notes above predate the separate delivery of rejected routes for
+route-server clients. Their description of a reject as a simple drop no
+longer applies to those clients.
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Import rejection | `internal/component/bgp/reactor/reactor_notify.go`, `notifyOneMessage` and `enqueueFilteredIngress` | Withdraws the superseded route and sends denied routes from route-server clients separately on `update-filtered`. | Extend the rejection handling for opted-in peers. Preserve withdrawals and the existing client behavior even when the option is off. |
+| Filtered Adj-RIB-In entries | `docs/architecture/plugin/rib-storage-design.md`, Route-server pre-policy Adj-RIB-In retention | The plugin marks denied routes with `ImportFiltered` and excludes them from replay and selection. | Keep that exclusion when reporting rejected routes. A cumulative rejection counter cannot tell which entries remain. |
+| Original route inspection | `docs/architecture/plugin/rib-storage-design.md`, Opt-in original received routes | `show rib bgp \| pre-policy` shows received routes before import policy for selected peers and families. | Does not supply the filtered count because the view also includes accepted routes. |
+| Looking Glass | `internal/component/lg/handler_api.go`, `transformProtocols` and `handleAPIRoutesFiltered` | Reads `routes-filtered` from the peer summary and returns an empty filtered route list. | Supply the current count through the summary and extend the existing endpoint to list the same routes. |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -345,7 +358,7 @@ are not verifiable locally.** Cite this section, not that doc.
 | Prometheus counters/metrics | [x] | Option B's cumulative reject counter as a distinct `*_total` metric; `docs/plugin-development/metrics.md` |
 | Functional test for new RPC/API | [x] | `test/plugin/*.ci` above |
 | Doctor check | [ ] No - no new runtime dependency (no file, socket, port, or external binary) |
-| CLI grammar | [ ] No new CLI verb; `show bgp rib ... filtered` scope wording is a follow-up if wanted |
+| CLI grammar | [ ] No new CLI verb; `show rib bgp ... filtered` scope wording is a follow-up if wanted |
 
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
