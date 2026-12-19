@@ -270,7 +270,7 @@ func buildUmbrellaFirewallTables(t *testing.T, includeAuditTerm bool) []firewall
 	if includeAuditTerm {
 		tb.Str(`,"`).Str(umbrellaTermAuditUDP).Str(`":{"when":{"protocol":"udp","destination-port":"19999"},"then":{"counter":{},"accept":""}}`)
 	}
-	tb.Str(`}}}}}}`)
+	tb.Str(`}}}}}}}`)
 
 	return parseAndValidateDynamic(t, tb.String(), groups)
 }
