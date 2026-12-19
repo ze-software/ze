@@ -4,51 +4,58 @@
 package lsdb
 
 import (
+	"slices"
 	"time"
 
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
 
+// purgedLSA names one MaxAge LSA in its store. iface is set for a link-scope LSA only. entry
+// is set for an LSA that reached MaxAge in this tick, which is still to be flooded.
+type purgedLSA struct {
+	area  types.AreaID
+	iface string
+	key   types.LSAKey
+	entry *Entry
+	link  bool
+}
+
 // Tick ages the database once. The caller supplies now so production can use a
 // 1s ticker and tests can advance a fake monotonic clock.
+//
+// It also tries again to remove each MaxAge LSA still in the database, because no other event
+// may do it: an LSA received at MaxAge can be on no retransmission list from the start, and a
+// list also empties without an acknowledgment, when its neighbor is lost or sends the LSA back.
+//
+// RFC 2328 Section 14: "A MaxAge LSA must be removed immediately from the router's link state
+// database as soon as both a) it is no longer contained on any neighbor Link state
+// retransmission lists and b) none of the router's neighbors are in states Exchange or
+// Loading."
 func (d *LSDB) Tick(now time.Time) TickResult {
-	var purges []struct {
-		area  types.AreaID
-		iface string
-		key   types.LSAKey
-		link  bool
-	}
+	var purges, retained []purgedLSA
 	d.mu.Lock()
 	for area, store := range d.areas {
 		for key, entry := range store.entries {
 			if entry.purged {
+				retained = append(retained, purgedLSA{area: area, key: key})
 				continue
 			}
 			if entry.Header(now).Age.IsMaxAge() {
 				entry.markPurged(now)
-				purges = append(purges, struct {
-					area  types.AreaID
-					iface string
-					key   types.LSAKey
-					link  bool
-				}{area: area, key: key})
+				purges = append(purges, purgedLSA{area: area, key: key, entry: entry})
 				d.mPurges.With(key.Type.String()).Inc()
 			}
 		}
 	}
 	for key, entry := range d.asExternal.entries {
 		if entry.purged {
+			retained = append(retained, purgedLSA{area: types.BackboneArea, key: key})
 			continue
 		}
 		if entry.Header(now).Age.IsMaxAge() {
 			entry.markPurged(now)
-			purges = append(purges, struct {
-				area  types.AreaID
-				iface string
-				key   types.LSAKey
-				link  bool
-			}{area: types.BackboneArea, key: key})
+			purges = append(purges, purgedLSA{area: types.BackboneArea, key: key, entry: entry})
 			d.mPurges.With(key.Type.String()).Inc()
 		}
 	}
@@ -56,16 +63,12 @@ func (d *LSDB) Tick(now time.Time) TickResult {
 	// backbone area like Type 5; age and purge them on the same path.
 	for key, entry := range d.asOpaque.entries {
 		if entry.purged {
+			retained = append(retained, purgedLSA{area: types.BackboneArea, key: key})
 			continue
 		}
 		if entry.Header(now).Age.IsMaxAge() {
 			entry.markPurged(now)
-			purges = append(purges, struct {
-				area  types.AreaID
-				iface string
-				key   types.LSAKey
-				link  bool
-			}{area: types.BackboneArea, key: key})
+			purges = append(purges, purgedLSA{area: types.BackboneArea, key: key, entry: entry})
 			d.mPurges.With(key.Type.String()).Inc()
 		}
 	}
@@ -73,16 +76,12 @@ func (d *LSDB) Tick(now time.Time) TickResult {
 		area := d.linkAreas[iface]
 		for key, entry := range store.entries {
 			if entry.purged {
+				retained = append(retained, purgedLSA{area: area, iface: iface, key: key, link: true})
 				continue
 			}
 			if entry.Header(now).Age.IsMaxAge() {
 				entry.markPurged(now)
-				purges = append(purges, struct {
-					area  types.AreaID
-					iface string
-					key   types.LSAKey
-					link  bool
-				}{area: area, iface: iface, key: key, link: true})
+				purges = append(purges, purgedLSA{area: area, iface: iface, key: key, entry: entry, link: true})
 				d.mPurges.With(key.Type.String()).Inc()
 			}
 		}
@@ -93,17 +92,24 @@ func (d *LSDB) Tick(now time.Time) TickResult {
 	}
 	for _, p := range purges {
 		if p.link {
-			d.floodLink(p.iface, p.area, p.key)
+			d.floodLink(p.iface, types.RouterID{}, p.area, p.entry)
 			continue
 		}
-		d.floodExcept("", types.RouterID{}, p.area, p.key)
+		d.floodEntry("", types.RouterID{}, p.area, p.entry)
 	}
-	for _, p := range purges {
+	flushed := slices.Concat(purges, retained)
+	if len(flushed) == 0 {
+		return TickResult{}
+	}
+	// One snapshot serves them all. A neighbor held in Loading can retain thousands of them, and
+	// each snapshot waits for the interface and the neighbor tables.
+	topology := d.topologySnapshot()
+	for _, p := range flushed {
 		if p.link {
-			d.deletePurgedLinkIfAcked(p.iface, p.area, p.key)
+			d.deletePurgedLinkIfAcked(topology, p.iface, p.area, p.key)
 			continue
 		}
-		d.deletePurgedIfAcked(p.area, p.key)
+		d.deletePurged(topology, p.area, p.key)
 	}
 	return TickResult{Purged: len(purges)}
 }
@@ -216,7 +222,7 @@ func (d *LSDB) RefreshSelf(now time.Time) int {
 			d.mu.Unlock()
 			d.mRefreshes.With(item.key.Type.String()).Inc()
 			if item.link {
-				d.floodLink(item.iface, item.area, item.key)
+				d.floodLink(item.iface, types.RouterID{}, item.area, res.Entry)
 			} else {
 				d.floodExcept("", types.RouterID{}, item.area, item.key)
 			}

@@ -151,7 +151,7 @@ func opaqueEncoder(key types.LSAKey, opts types.Options, body []byte) SelfLSAEnc
 	}
 }
 
-// flushSelfLinkOpaque MaxAge-flushes a self-originated Type-9 opaque LSA on iface: it
+// flushSelfLinkOpaque MaxAge-flushes a self-originated link-scope LSA of any type on iface: it
 // re-stamps the stored bytes to MaxAge with the next sequence, floods the purge out the
 // link, and deletes the entry once acknowledged (RFC 2328 §14.1, link-scope variant). The stored
 // copy can be the one a neighbor returned after this router restarted.
@@ -164,9 +164,10 @@ func (d *LSDB) flushSelfLinkOpaque(iface string, key types.LSAKey) (packet.LSAHe
 	if !ok {
 		return packet.LSAHeader{}, false
 	}
-	rh, ok := d.restampLinkSelf(iface, key, lsa, types.LSAge(types.MaxAge), seq)
+	area := d.linkAreaOf(iface)
+	rh, ok := d.restampLinkSelf(iface, area, key, lsa, types.LSAge(types.MaxAge), seq)
 	if ok {
-		d.deletePurgedLinkIfAcked(iface, d.linkAreaOf(iface), key)
+		d.deletePurgedLinkIfAcked(d.topologySnapshot(), iface, area, key)
 	}
 	return rh, ok
 }

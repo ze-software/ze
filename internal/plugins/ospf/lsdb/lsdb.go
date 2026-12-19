@@ -94,8 +94,6 @@ type LSDB struct {
 	// that this origination was queued even if an LSAck or teardown raced.
 	graceQueued map[NeighborKey]map[types.LSAKey]packet.LSAHeader
 	delayedAck  map[string]map[types.LSAKey]packet.LSAHeader
-	arrival     map[types.AreaID]map[types.LSAKey]time.Time
-	linkArrival map[string]map[types.LSAKey]time.Time
 	own         map[types.AreaID]map[types.LSAKey]ownRecord
 	linkOwn     map[string]map[types.LSAKey]ownRecord
 
@@ -144,8 +142,6 @@ func New(now func() time.Time) *LSDB {
 		retransmit:       make(map[NeighborKey]map[types.LSAKey]*retransmitEntry),
 		graceQueued:      make(map[NeighborKey]map[types.LSAKey]packet.LSAHeader),
 		delayedAck:       make(map[string]map[types.LSAKey]packet.LSAHeader),
-		arrival:          make(map[types.AreaID]map[types.LSAKey]time.Time),
-		linkArrival:      make(map[string]map[types.LSAKey]time.Time),
 		own:              make(map[types.AreaID]map[types.LSAKey]ownRecord),
 		linkOwn:          make(map[string]map[types.LSAKey]ownRecord),
 		mLSAs:            nop.GaugeVec("", "", nil),
@@ -463,12 +459,12 @@ func (d *LSDB) installLocked(area types.AreaID, raw []byte, h packet.LSAHeader, 
 		if fr == Older || fr == Equal {
 			return installResult{Freshness: fr, Entry: existing, Previous: existing}, true
 		}
-		if enforceMinArrival && d.arrivedTooSoonLocked(area, key, now) {
+		// RFC 2328 Section 13 (5) (a)
+		if enforceMinArrival && d.arrivedTooSoonLocked(existing, now) {
 			return installResult{Freshness: Equal, Entry: existing, Previous: existing, TooSoon: true}, true
 		}
 		entry := newEntry(h, raw, now, self)
 		store.entries[key] = entry
-		d.noteArrivalLocked(area, key, now)
 		return installResult{Freshness: Newer, Stored: true, Entry: entry, Previous: existing}, true
 	}
 	limit := MaxLSAsPerArea
@@ -481,13 +477,9 @@ func (d *LSDB) installLocked(area types.AreaID, raw []byte, h packet.LSAHeader, 
 	if len(store.entries) >= limit {
 		return installResult{Freshness: Older}, false
 	}
-	if enforceMinArrival && d.arrivedTooSoonLocked(area, key, now) {
-		return installResult{Freshness: Equal, TooSoon: true}, true
-	}
 	entry := newEntry(h, raw, now, self)
 	store.entries[key] = entry
 	store.rebuildSortedLocked()
-	d.noteArrivalLocked(area, key, now)
 	d.publishSizeMetricLocked(area, key.Type)
 	return installResult{Freshness: Newer, Stored: true, Entry: entry}, true
 }
@@ -516,22 +508,20 @@ func normaliseLSA(lsa packet.LSA) ([]byte, packet.LSAHeader, bool) {
 	return raw, lsa.Header, true
 }
 
-func (d *LSDB) arrivedTooSoonLocked(area types.AreaID, key types.LSAKey, now time.Time) bool {
-	arrivals := d.arrival[area]
-	if arrivals == nil {
+// arrivedTooSoonLocked reports whether held, the database copy of an LSA of which a newer instance
+// is received at now, came in by flooding too recently to be replaced. The limit protects a copy
+// the database holds. An LSA the database does not hold is installed whenever it comes in, also
+// right after its flush was removed. The caller MUST hold d.mu.
+//
+// RFC 2328 Section 13 (5) (a): "If there is already a database copy, and if the database copy was
+// received via flooding and installed less than MinLSArrival seconds ago, discard the new LSA
+// (without acknowledging it) and examine the next LSA (if any) listed in the Link State Update
+// packet."
+func (d *LSDB) arrivedTooSoonLocked(held *Entry, now time.Time) bool {
+	if held.self {
 		return false
 	}
-	last, ok := arrivals[key]
-	return ok && now.Sub(last) < d.timers.MinLSArrival
-}
-
-func (d *LSDB) noteArrivalLocked(area types.AreaID, key types.LSAKey, now time.Time) {
-	arrivals := d.arrival[area]
-	if arrivals == nil {
-		arrivals = make(map[types.LSAKey]time.Time)
-		d.arrival[area] = arrivals
-	}
-	arrivals[key] = now
+	return now.Sub(held.installedAt) < d.timers.MinLSArrival
 }
 
 // Lookup returns the current header for key.

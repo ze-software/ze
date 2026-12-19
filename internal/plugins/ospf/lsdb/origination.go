@@ -766,21 +766,21 @@ func (d *LSDB) areaSelfKeys(area types.AreaID, router types.RouterID) []types.LS
 // one at the same sequence below MaxAge (RFC 2328 Section 13.1), so neighbors accept the
 // flush and purge the stale instance from the routing domain.
 func (d *LSDB) flushReceivedSelfLSA(area types.AreaID, lsa packet.LSA) bool {
-	if lsa.Header.Age.IsMaxAge() {
-		return true // already a flush in flight; normal flooding propagates it
-	}
 	key := lsa.Header.Key()
-	body := make([]byte, len(lsa.Body))
-	copy(body, lsa.Body)
-	h := lsa.Header
+	raw, h, ok := normaliseLSA(lsa)
+	if !ok {
+		return true
+	}
 	// RFC 2328 Section 13.4: "the LSA should be flushed from the routing domain by
 	// incrementing the received LSA's LS age to MaxAge and reflooding (see Section 14.1)."
 	// RFC 2328 Section 14.1: "An LSA can be flushed from the routing domain by setting its
 	// LS age to MaxAge, while leaving its LS sequence number alone, and then reflooding
 	// the LSA."
-	h.Age = types.LSAge(types.MaxAge)
-	h.Checksum = 0
-	res, ok := d.install(area, packet.LSA{Header: h, Body: body}, true, false)
+	flushed, ok := restampLSA(packet.LSA{Header: h, RawBytes: raw}, types.LSAge(types.MaxAge), h.Sequence)
+	if !ok {
+		return true
+	}
+	res, ok := d.install(area, flushed, true, false)
 	if ok && res.Entry != nil {
 		d.mu.Lock()
 		own := d.own[area]
@@ -790,7 +790,7 @@ func (d *LSDB) flushReceivedSelfLSA(area types.AreaID, lsa packet.LSA) bool {
 		}
 		own[key] = ownRecord{sequence: h.Sequence, last: d.now()}
 		d.mu.Unlock()
-		d.floodExcept("", types.RouterID{}, area, key)
+		d.floodEntry("", types.RouterID{}, area, res.Entry)
 		d.notifyChange(area)
 	}
 	return true
@@ -965,7 +965,7 @@ func (d *LSDB) installOriginated(area types.AreaID, lsa packet.LSA, key types.LS
 	} else {
 		d.mOriginations.With(key.Type.String()).Inc()
 	}
-	d.floodExcept("", types.RouterID{}, area, key)
+	d.floodEntry("", types.RouterID{}, area, res.Entry)
 	d.notifyChange(area)
 	return h, true
 }
@@ -1005,8 +1005,12 @@ func (d *LSDB) handleSelfReceived(area types.AreaID, lsa packet.LSA) bool {
 		// the routing domain by premature aging, not silently dropped.
 		return d.flushReceivedSelfLSA(area, lsa)
 	}
+	// RFC 2328 Section 13.4: "However, if the received self-originated LSA is newer than the
+	// last instance that the router actually originated, the router must take special action."
+	// Any other copy takes the ordinary steps (7) and (8) of Section 13: the same instance
+	// back from a neighbor is an implied acknowledgment.
 	if CompareHeaders(lsa.Header, local) != Newer {
-		return true
+		return false
 	}
 	// RFC 2328 Section 13.4: "In all these cases, instead of updating the LSA, the LSA
 	// should be flushed from the routing domain by incrementing the received LSA's LS age
@@ -1019,6 +1023,7 @@ func (d *LSDB) handleSelfReceived(area types.AreaID, lsa packet.LSA) bool {
 		return d.flushReceivedSelfLSA(area, lsa)
 	}
 	current, ok := d.LookupLSA(area, key)
+	// refuse-by-default: guards ReceiveUpdate -- true drops the LSA when the copy just left, so it is not installed as received
 	if !ok {
 		return true
 	}
@@ -1026,10 +1031,11 @@ func (d *LSDB) handleSelfReceived(area types.AreaID, lsa packet.LSA) bool {
 	if lsa.Header.Sequence.IsMax() {
 		next = types.MaxSequenceNumber
 	}
-	current.RawBytes = nil
-	current.Header.Sequence = next
-	current.Header.Age = 0
-	current.Header.Checksum = 0
+	current, ok = restampLSA(current, 0, next)
+	// refuse-by-default: guards ReceiveUpdate -- true drops an LSA that cannot be sent again, so it is not installed as received
+	if !ok {
+		return true
+	}
 	res, ok := d.install(area, current, true, false)
 	if ok && res.Entry != nil {
 		d.mu.Lock()
@@ -1040,7 +1046,7 @@ func (d *LSDB) handleSelfReceived(area types.AreaID, lsa packet.LSA) bool {
 		}
 		own[key] = ownRecord{sequence: next, last: d.now()}
 		d.mu.Unlock()
-		d.floodExcept("", types.RouterID{}, area, key)
+		d.floodEntry("", types.RouterID{}, area, res.Entry)
 		d.notifyChange(area)
 	}
 	return true

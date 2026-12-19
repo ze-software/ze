@@ -24,6 +24,16 @@ drain, adjacency events and snapshots.
   Down neighbours and non-adjacent 2-Way neighbours still reject DDs.
   <!-- source: internal/plugins/ospf/neighbor/table.go -- twoWayReceivedLocked -->
   <!-- source: internal/plugins/ospf/neighbor/dd.go -- handleDBDesc -->
+- **The Database summary list is taken when the negotiation ends, without the
+  MaxAge LSAs.** No flood reaches a neighbour below Exchange, so a list from the
+  start of ExStart would miss what was installed since. The list taken at ExStart
+  is a candidate only. A MaxAge LSA goes on the neighbour's retransmission list
+  instead (RFC 2328 Sections 10.3 and 14, RFC 5250 Section 3.2). The LSDB owns
+  that list, and the NSM reaches it through `QueueDatabaseCopy`.
+  <!-- source: internal/plugins/ospf/neighbor/dd.go -- handleExStartDDLocked -->
+  <!-- source: internal/plugins/ospf/neighbor/table.go -- databaseSummaryLocked, queueMaxAgeLocked -->
+  <!-- source: internal/plugins/ospf/lsdb/flooding.go -- QueueDatabaseCopy -->
+  <!-- test: internal/plugins/ospf/neighbor/dd_maxage_test.go TestMaxAgeLSAsGoOnTheRetransmissionList -->
 - **Every Exchange DD carries the negotiated master/slave role.** The shared
   sender sets MS for the master before encoding and caching the packet.
   This covers the first summary, later pages, empty final packets and

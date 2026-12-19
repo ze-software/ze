@@ -1,15 +1,18 @@
 // VALIDATES: the per-interface link-store helpers in link_scope.go: LinkLSAs returns
 // every link-local-scope LSA stored for an interface in stable key order; and the
-// self-Link-LSA stale sweep FlushStaleLinkSelfLSAs -> deleteLinkLSA fully removes a
-// self Link-LSA absent from the regenerated keep set.
-// PREVENTS: a link view that omits stored LSAs or returns them unordered, and a stale
-// sweep that leaves a withdrawn self Link-LSA in the per-interface store.
+// self-Link-LSA stale sweep FlushStaleLinkSelfLSAs floods a self Link-LSA absent from the
+// regenerated keep set at MaxAge, and the last acknowledgment removes it (RFC 2328
+// Sections 14 and 14.1).
+// PREVENTS: a link view that omits stored LSAs or returns them unordered, a stale
+// sweep that leaves a withdrawn self Link-LSA in the per-interface store, and one that
+// drops it without a word to the neighbors, which then keep it for up to an hour.
 package lsdb
 
 import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
 
@@ -44,7 +47,7 @@ func TestLinkLSAsReturnsSortedForInterface(t *testing.T) {
 }
 
 func TestFlushStaleLinkSelfLSAsRemovesDropped(t *testing.T) {
-	db, _, _ := opaqueOriginateDB(t)
+	db, tx, _ := opaqueOriginateDB(t)
 	a0 := area("0.0.0.0")
 	h, ok := db.OriginateOpaque(OpaqueOriginateInput{
 		Router: rid("1.1.1.1"), OpaqueType: 1, OpaqueID: 0x03, Scope: types.LSTypeOpaqueLink,
@@ -57,18 +60,32 @@ func TestFlushStaleLinkSelfLSAsRemovesDropped(t *testing.T) {
 		t.Fatalf("self link opaque not installed")
 	}
 
-	// Regenerate with an empty keep set: the self Link-LSA is stale and removed outright.
+	// Regenerate with an empty keep set: the self Link-LSA is stale, and its flush is flooded
+	// to the Full neighbor of eth0.
+	tx.sends = nil
 	if n := db.FlushStaleLinkSelfLSAs(rid("1.1.1.1"), map[LinkLSARef]struct{}{}); n != 1 {
-		t.Fatalf("FlushStaleLinkSelfLSAs removed %d, want 1", n)
+		t.Fatalf("FlushStaleLinkSelfLSAs flushed %d, want 1", n)
 	}
-	if _, ok := db.LookupLinkLSA("eth0", h.Key()); ok {
-		t.Fatalf("stale self Link-LSA still present after flush")
+	if len(tx.sends) != 1 || tx.sends[0].iface != "eth0" || tx.sends[0].pkt.LSUpdate == nil {
+		t.Fatalf("the flush sent %+v, want one LS Update on eth0", tx.sends)
 	}
+	flushed := tx.sends[0].pkt.LSUpdate.LSAs[0].Header
+	if flushed.Key() != h.Key() || !flushed.Age.IsMaxAge() || !flushed.Sequence.NewerThan(h.Sequence) {
+		t.Fatalf("flooded %+v, want %v at MaxAge past sequence %v", flushed, h.Key(), h.Sequence)
+	}
+	// The neighbor has not acknowledged it, so it stays, and the next pass flushes nothing.
+	if held, ok := db.LookupLinkLSA("eth0", h.Key()); !ok || !held.Header.Age.IsMaxAge() {
+		t.Fatalf("before the acknowledgment the store holds %+v (%v), want the LSA at MaxAge", held.Header, ok)
+	}
+	if n := db.FlushStaleLinkSelfLSAs(rid("1.1.1.1"), map[LinkLSARef]struct{}{}); n != 0 {
+		t.Fatalf("a second pass flushed %d, want 0", n)
+	}
+	db.ReceiveAck(AckInput{Interface: "eth0", AreaID: a0, RouterID: rid("2.2.2.2"), Ack: packet.LSAck{Headers: []packet.LSAHeader{flushed}}})
 	if got := db.LinkLSAs("eth0"); len(got) != 0 {
-		t.Fatalf("eth0 link store not empty after flush: %+v", got)
+		t.Fatalf("eth0 link store not empty after the last acknowledgment: %+v", got)
 	}
-	// deleteLinkLSA on an unknown interface reports nothing removed.
-	if db.deleteLinkLSA("eth9", h.Key()) {
-		t.Fatalf("deleteLinkLSA(unknown) reported a removal")
+	// A flush on an unknown interface reports nothing flushed.
+	if _, ok := db.WithdrawLinkSelf("eth9", h.Key()); ok {
+		t.Fatalf("WithdrawLinkSelf(unknown) reported a flush")
 	}
 }

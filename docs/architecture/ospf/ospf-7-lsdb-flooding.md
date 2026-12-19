@@ -21,12 +21,12 @@ LSRefresh and MaxSequenceNumber restart (RFC 2328 Sections 12 to 14).
   while it waits (Section 14 ages an LSA while it is in the database), and
   `RetransmitTick` sends that age plus InfTransDelay: the bump is counted once
   per transmission, and a retransmission never leaves younger than it is.
-  <!-- source: internal/plugins/ospf/lsdb/flooding.go -- floodCopy, floodExcept, RetransmitTick -->
+  <!-- source: internal/plugins/ospf/lsdb/flooding.go -- floodCopy, floodEntry, RetransmitTick -->
   <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- floodLink -->
 - **Self-originated Grace-LSA queue evidence outlives acks and link teardown.**
   When `floodLink` queues a self-originated Grace-LSA (checked against
   `d.selfRouter` under `d.mu`, excluding peer Grace-LSAs aged to MaxAge by
-  `Tick`) onto a neighbor's retransmit list, `recordSelfGraceQueued` records the
+  `Tick`) onto a neighbor's retransmit list, `recordSelfGraceQueuedLocked` records the
   instance header in `graceQueued[nbr][key]`. Neither `ReceiveAck` nor
   `ReleaseLink` clears `graceQueued`, so restart-kind drain can verify via
   `GraceQueued` and `SameInstance` whether a specific originated instance was
@@ -34,7 +34,7 @@ LSRefresh and MaxSequenceNumber restart (RFC 2328 Sections 12 to 14).
   teardown raced ahead of the wait-set build, and poll completion with
   `RetransmitPending`.
   <!-- source: internal/plugins/ospf/lsdb/lsdb.go -- LSDB -->
-  <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- floodLink, recordSelfGraceQueued -->
+  <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- floodLink, recordSelfGraceQueuedLocked -->
   <!-- source: internal/plugins/ospf/lsdb/flooding.go -- RetransmitPending, GraceQueued, SameInstance -->
 - **A link-scope flush is newer than the copy it flushes, and leaves at once.**
   After a restart the stored copy is the one a neighbor returned, and this router
@@ -70,6 +70,94 @@ LSRefresh and MaxSequenceNumber restart (RFC 2328 Sections 12 to 14).
   <!-- source: internal/plugins/ospf/types/lstype.go -- LSType.LinkLocal -->
   <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- installLinkOriginated, ReleaseLink -->
   <!-- source: internal/plugins/ospf/neighbor/lsreq.go -- lookupLSAHeaderLocked, lookupLSALocked -->
+- **A received link-scope LSA is flooded on its own link, by the steps every other LSA
+  takes.** The receiving interface is its only eligible interface (RFC 5340 Section
+  4.5.2, and RFC 5250 Section 3.1 for a Type-9 opaque LSA). The retransmission lists
+  are cleared per link, because one neighbor's Type-9 LSAs on two links can have the
+  same key.
+  <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- floodLink -->
+  <!-- source: internal/plugins/ospf/lsdb/flooding.go -- ReceiveUpdate, removeFromLinkRetransmit -->
+  <!-- test: internal/plugins/ospf/lsdb/link_flood_test.go TestReceivedLinkScopeLSAIsFloodedOnItsLink -->
+- **One function runs RFC 2328 Section 13.3 on an interface, for every scope.**
+  `floodInterface` first fills the retransmission lists, and only then decides whether
+  to send. On the interface the LSA came from, Ze sends it again in two cases: as
+  Designated Router of a broadcast or NBMA network, when the sender is not the Backup,
+  and on Point-to-MultiPoint, which has no Designated Router. In any other role Ze sends
+  nothing at once, and the lists make it retransmit if the Designated Router fails. On
+  NBMA and Point-to-MultiPoint every neighbor in Exchange or above gets a unicast copy,
+  the sender included (Section 13.3 (5)). An LSA that was flooded back is not
+  acknowledged (Table 19).
+  <!-- source: internal/plugins/ospf/lsdb/flooding.go -- floodInterface, queueFlood, floodsBack, sendFlood, ackForReceive -->
+  <!-- test: internal/plugins/ospf/lsdb/flood_back_test.go TestReceivedAreaLSAOnItsInterface -->
+- **This router's own LSA back from a neighbor is an acknowledgment.** Only an instance
+  newer than the database copy takes the special action of RFC 2328 Section 13.4. The
+  same instance takes step (7) of Section 13, as any LSA does, and an older one step (8).
+  Ignoring them leaves the LSA on a retransmission list on both sides.
+  <!-- source: internal/plugins/ospf/lsdb/origination.go -- handleSelfReceived -->
+  <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- handleSelfLinkReceived -->
+  <!-- test: internal/plugins/ospf/lsdb/flood_back_test.go TestOwnLSABackIsAnAcknowledgment -->
+- **The database copy answers an older instance at most once per MinLSArrival** (RFC 2328
+  Section 13 (8)). Each entry keeps the time its instance last left in a Link State
+  Update, whoever asked for it: a flood, a retransmission, such an answer, or the answer
+  to a Link State Request, which the neighbor machine sends and reports through
+  `NoteUpdateSent`.
+  <!-- source: internal/plugins/ospf/lsdb/flooding.go -- NoteUpdateSent, sentTooRecently -->
+  <!-- source: internal/plugins/ospf/neighbor/lsreq.go -- sendLSUpdatePacketLocked -->
+  <!-- test: internal/plugins/ospf/lsdb/flood_back_test.go TestDatabaseCopyIsSentBackOncePerMinLSArrival -->
+- **A Link-LSA this router no longer originates is flushed, never only deleted.** A
+  neighbor keeps an LSA it is not told about until the LSA reaches MaxAge by itself
+  (RFC 2328 Section 14.1).
+  <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- FlushStaleLinkSelfLSAs -->
+  <!-- test: internal/plugins/ospf/lsdb/link_scope_view_test.go TestFlushStaleLinkSelfLSAsRemovesDropped -->
+- **An LSA from before a restart is replaced at once, or flushed.** When Ze still
+  originates it, it sends the contents it holds one sequence number past the received
+  instance. When it holds none, it floods the received instance at MaxAge. Either way
+  the database satisfies the Link State Request for it, so the adjacency leaves Loading.
+  Both re-stamp the encoded bytes, because encoding the fields again writes OSPFv2 bytes
+  for an OSPFv3 LSA.
+  <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- handleSelfLinkReceived, restampLSA -->
+  <!-- source: internal/plugins/ospf/lsdb/origination.go -- handleSelfReceived, flushReceivedSelfLSA -->
+  <!-- test: internal/plugins/ospf/lsdb/flood_back_test.go TestRestartedRouterReplacesItsOldLSAs -->
+- **An interface keeps the Link-LSA of another interface of this router as it keeps that of
+  any router.** Two interfaces can attach to one link (RFC 5340 Section 4.9). Ze has no
+  Active and Standby interfaces (the gap of requirement RFC5340-4.9-1), so it forms one
+  adjacency on each, and each receives the Link-LSA of the other. The received copy
+  satisfies the Link State Request for it, so Loading ends. The originating interface alone
+  refreshes the LSA and answers for it. Its flush replaces the copies on the others.
+  <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- originatesElsewhereLocked, originatesOnLinkLocked -->
+  <!-- test: internal/plugins/ospf/lsdb/flush_window_test.go TestLinkLSAOfAnotherInterfaceIsKeptAsReceived -->
+  <!-- test: internal/plugins/ospf/neighbor/link_lsa_loading_test.go TestLoadingEndsWithTheLinkLSAOfAnotherInterface -->
+- **The flood takes the entry its caller installed, and does not depend on the database still
+  holding it.** An installed flush is on no list until the flood puts it there, and the aging
+  tick runs on another worker, so it can remove the LSA in between. The neighbors must hear
+  of the flush all the same. When the database holds another instance by then, that one is
+  flooded, because a list holds one instance per LSA and must keep the newer.
+  <!-- source: internal/plugins/ospf/lsdb/flooding.go -- floodEntry, copyToFloodLocked -->
+  <!-- test: internal/plugins/ospf/lsdb/flush_window_test.go TestFlushIsFloodedWhenTheAgingTickRunsFirst, TestNewerCopyIsFloodedInsteadOfAReplacedOne -->
+- **On each interface, the choice of the instance and its place on the lists are one step
+  under the database lock.** Several workers originate LSAs. With two steps, an older flood
+  could overwrite the newer instance that another worker queued in between, against RFC 2328
+  Section 13.2. The packets leave after the step, outside the lock.
+  <!-- source: internal/plugins/ospf/lsdb/flooding.go -- queueFlood -->
+  <!-- test: internal/plugins/ospf/lsdb/flush_window_test.go TestInstanceInstalledDuringAFloodStaysOnTheLists -->
+- **MinLSArrival protects a database copy that came in by flooding, and nothing else** (RFC
+  2328 Section 13 (5)(a)). The time is that of the copy itself. An LSA the database does not
+  hold is installed whenever it comes in, so one that its originator brings back right after
+  a flush does not wait for a retransmission.
+  <!-- source: internal/plugins/ospf/lsdb/lsdb.go -- arrivedTooSoonLocked -->
+  <!-- test: internal/plugins/ospf/lsdb/flush_window_test.go TestLSAComesBackRightAfterItsFlush, TestMinLSArrivalDoesNotProtectAnOwnCopy -->
+- **A flushed LSA leaves the database as soon as nothing retains it** (RFC 2328 Section
+  14): no retransmission list holds it, and no neighbor is in Exchange or Loading. For a
+  link-scope LSA only the lists and the neighbors of its link count. An acknowledgment
+  tries the removal, and so does each aging tick, because a list also empties without
+  one. The tick judges every flushed LSA on one topology snapshot. So a withdrawn LSA is
+  visible at MaxAge for a moment only when no neighbor is left to tell. A MaxAge LSA the
+  database does not hold is acknowledged and discarded (Section 13 (4)), this router's own
+  included.
+  <!-- source: internal/plugins/ospf/lsdb/aging.go -- Tick -->
+  <!-- source: internal/plugins/ospf/lsdb/flooding.go -- ReceiveUpdate, ReceiveAck, deletePurged -->
+  <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- deletePurgedLinkIfAcked -->
+  <!-- test: internal/plugins/ospf/lsdb/flood_back_test.go TestFlushedLSALeavesTheDatabase, TestFlushedLinkLSAIsJudgedOnItsLink, TestLateFlushIsAcknowledgedAndDropped -->
 - **The neighbor Loading path drains an LS Request entry only after the LSDB
   confirms it accepted an equal or newer instance.** Otherwise Loading bypasses
   the flooding receive policy.
@@ -156,8 +244,9 @@ LSRefresh and MaxSequenceNumber restart (RFC 2328 Sections 12 to 14).
   pass. The two iterate the same set, or self-LSAs expire silently.
   <!-- source: internal/plugins/ospf/lsdb/aging.go -- Tick, RefreshSelf -->
 - `RetransmitPending` returning false does NOT by itself prove an LSAck arrived:
-  interface teardown (`ReleaseLink`) and newer-instance replacement also clear
-  the retransmit list. Callers waiting for acknowledgement MUST pair
-  `RetransmitPending` with a neighbor-liveness check (`hasFullNeighbor`) and
-  confirm queue admission via `GraceQueued` + `SameInstance`.
+  interface teardown (`ReleaseLink`), newer-instance replacement and the LSA
+  itself back from that neighbor also clear the retransmit list. Callers waiting
+  for acknowledgement MUST pair `RetransmitPending` with a neighbor-liveness
+  check (`hasFullNeighbor`) and confirm queue admission via `GraceQueued` +
+  `SameInstance`.
   <!-- source: internal/plugins/ospf/lsdb/flooding.go -- RetransmitPending, GraceQueued -->

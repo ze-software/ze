@@ -7,6 +7,38 @@ import (
 	"testing"
 )
 
+// VALIDATES: the checker accepts FRR's opaque-area database only when its backbone holds the
+// injected Type-10 LSA of Ze.
+// PREVENTS: ospf-virtual-link-frr passing on an opaque LSA of another router, of another area or
+// with another Link State ID, or on an answer that holds no database.
+func TestVirtualLinkOpaqueAtFRR(t *testing.T) {
+	t.Parallel()
+	ze := netip.MustParseAddr("172.30.44.2")
+	database := func(area, router, id string) string {
+		return fmt.Sprintf(`{"routerId":"172.30.44.3","areaLocalOpaqueLsa":{"areas":{%q:[{"lsaAge":1,"linkStateId":%q,"advertisingRouter":%q}]}}}`, area, id, router)
+	}
+	for _, test := range []struct {
+		name   string
+		answer string
+		want   bool
+	}{
+		{"injected LSA", database("0.0.0.0", "172.30.44.2", "200.0.16.146"), true},
+		{"another router", database("0.0.0.0", "172.30.44.3", "200.0.16.146"), false},
+		{"the transit area", database("0.0.0.1", "172.30.44.2", "200.0.16.146"), false},
+		{"another opaque LSA", database("0.0.0.0", "172.30.44.2", "4.0.0.0"), false},
+		{"an empty backbone", `{"areaLocalOpaqueLsa":{"areas":{"0.0.0.0":[]}}}`, false},
+		{"no database", `{}`, false},
+		{"no answer", "", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			if err := virtualLinkOpaqueAtFRR(test.answer, ze); (err == nil) != test.want {
+				t.Fatalf("accepted = %v (%v), want %v", err == nil, err, test.want)
+			}
+		})
+	}
+}
+
 func TestVirtualLinkMetricsRequireEndpointEvidence(t *testing.T) {
 	t.Parallel()
 	for _, v6 := range []bool{false, true} {

@@ -5464,8 +5464,16 @@ router as next hop on `eth1`, and requires withdrawal and restoration across the
 same down/up cycle. IPv6 uses the transit router's observed link-local address.
 Neither endpoint receives a preinstalled transit or backbone route; FRR uses
 its normal zebra forwarding and BIRD exports OSPF routes through its kernel protocol.
+
+`ospf-virtual-link-frr` ends with assertion 12. The checker injects a Type-10 opaque LSA
+into Ze's backbone (`debug ip ospf inject opaque`) and waits for it under area `0.0.0.0` of
+the far endpoint's `show ip ospf database opaque-area json`. The virtual link is Ze's only
+backbone adjacency and is already Full, so only a flood over it carries the LSA (RFC 5250
+Section 3.1). Both endpoints set the O-bit (`opaque true`, `capability opaque`), because
+FRR 10.7.1's `ospf_ls_upd_list_lsa` drops an opaque LSA from a neighbor that did not.
+Assertion 12 has not run yet.
 <!-- source: internal/le/interoplab/bgp/prepare_virtual_link.go -- prepareVirtualLinkPeers -->
-<!-- source: internal/le/interoplab/bgp/check_virtual_link.go -- checkOSPFVirtualLink -->
+<!-- source: internal/le/interoplab/bgp/check_virtual_link.go -- checkOSPFVirtualLink, requireOpaqueOverVirtualLink -->
 <!-- source: test/interop/scenarios/ospf-virtual-link-frr/ -- OSPFv2 configurations -->
 <!-- source: test/interop/scenarios/ospfv3-vlink-frr/ -- OSPFv3 configurations -->
 
@@ -5481,26 +5489,40 @@ route.
 <!-- source: internal/le/interoplab/bgp/register_ospfv3_lan_dr_others.go -- init -->
 <!-- source: internal/le/interoplab/bgp/check_ospfv3_lan_dr_others.go -- checkOSPFv3LANDROthers -->
 
+`ospfv3-lan-ze-dr-frr` makes Ze the Designated Router of the lab bridge, with two FRR
+routers of priority 0, `frr` and `frr-sink`. Those two have no adjacency with each other,
+so a new Link-LSA of `frr` reaches `frr-sink` only when Ze floods it back out of the
+interface it came in on (RFC 5340 Section 4.5.2, RFC 2328 Section 13.3). The checker reads
+on `frr-sink` that Ze leads and that `frr` is 2-Way, then that `frr`'s Link-LSA lacks
+`2001:db8:88::/64`. It adds `2001:db8:88::3/64` to `frr`'s `eth0`, and the prefix must
+appear in that Link-LSA on `frr-sink`. Last it reads the neighbor states again. FRR
+originates the new Link-LSA because `ospf6_zebra_if_address_update_add` calls
+`ospf6_interface_connected_route_update`. A Ze that keeps a received link-scope LSA to
+itself fails assertion 3. Not yet run.
+<!-- source: internal/le/interoplab/bgp/register_ospfv3_lan_ze_dr.go -- init -->
+<!-- source: internal/le/interoplab/bgp/check_ospfv3_lan_ze_dr.go -- checkOSPFv3LANZeDR -->
+
 `ospf-self-lsa-flush-frr` proves RFC 2328 Section 13.4 for an LSA Ze no
 longer wishes to originate. Two reloads leave FRR holding Ze's default
 AS-external-LSA at sequence 0x80000003 or later. FRR's `eth0` then goes down,
 Ze is stopped and started (`opStop`, then `opStart`), so it originates the
-default again at 0x80000001, and `ze-reload-withdraw.conf` withdraws it. With
-no neighbour to acknowledge the flush, Ze keeps its own copy at MaxAge,
-0x80000002, and the checker reads that copy out of `show ospf database
-external` before FRR comes back. In the database exchange that follows, FRR
-hands Ze its newer instance. Ze must flush it at MaxAge with FRR's own
+default again at 0x80000001, and `ze-reload-withdraw.conf` withdraws it. No
+neighbour is left to acknowledge the flush, so Ze's own copy must leave its
+database (RFC 2328 Section 14), and the checker waits for that in
+`show ospf database | limit type external` before FRR comes back. In the
+database exchange that follows, FRR hands Ze the instance from before the
+restart. Ze must flush it at MaxAge with FRR's own
 sequence number, so the LSA must leave FRR's database and the default must
 leave `show ip route ospf json`, whose answer is `{}` once FRR's OSPF table is
 empty. The text form prints nothing then, and the lab never reads an empty
-answer as an absence. A Ze that re-originates the withdrawn body at age 0
-leaves both in place, and the absences time out. `opStop` returns only once
+answer as an absence. A Ze that keeps its flushed copy fails assertion 18. A Ze
+that ignores the returned instance leaves both in FRR and fails assertion 21.
+The branch of `(*LSDB).handleSelfReceived` for a copy still held at MaxAge is
+proven by `TestRFC2328SelfOriginatedNoLongerWantedIsFlushed` alone. `opStop` returns only once
 Docker reports the container stopped, so the start that follows cannot race a
-container that is still shutting down. Results on 2026-11-14 (arm64, QEMU
-docker-lab guest, FRR 10.7.1): with the `if local.Age.IsMaxAge()` branch removed
-from `(*LSDB).handleSelfReceived`, FAIL at assertion 21, the withdrawn LSA never
-leaving FRR's database; the real build passes (2m24s).
-<!-- source: internal/le/interoplab/bgp/check_ospf_self_flush.go -- ospfSelfLSAFlushOperations, ospfSelfFlushFRRRoutes -->
+container that is still shutting down. The scenario has not run since step 4
+waits for the copy to leave.
+<!-- source: internal/le/interoplab/bgp/check_ospf_self_flush.go -- ospfSelfLSAFlushOperations, ospfSelfFlushFRRRoutes, ospfSelfFlushZeExternals -->
 <!-- source: internal/le/interoplab/bgp/check_engine.go -- opStop -->
 
 `ospf-gr-frr` and `ospf-gr-helper-broadcast-frr` prepare FRR 10.7.1 with

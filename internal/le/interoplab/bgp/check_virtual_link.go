@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -116,7 +117,75 @@ func checkOSPFVirtualLink(ctx context.Context, check *interoplab.CheckContext) e
 	if err := waitVirtualLinkRoute(ctx, check.Lab, v6, true); err != nil {
 		return fail(11, err)
 	}
+	if v6 {
+		return nil
+	}
+	if err := requireOpaqueOverVirtualLink(ctx, check.Lab, networkHostAddress(check.Network, zeHostNumber)); err != nil {
+		return fail(12, err)
+	}
 	return nil
+}
+
+// virtualLinkOpaqueInject makes Ze originate a Type-10 opaque LSA in the backbone, the area
+// debugInjectOpaque always takes, with Opaque Type 200 and Opaque ID 4242.
+const virtualLinkOpaqueInject = "debug ip ospf inject opaque scope area id 4242 type 200 hex 01020304"
+
+// virtualLinkOpaqueLSID is the Link State ID of that LSA: the Opaque Type in the first octet and
+// the Opaque ID in the other three (RFC 5250 Section 3).
+var virtualLinkOpaqueLSID = netip.AddrFrom4([4]byte{200, 0, 0x10, 0x92})
+
+// requireOpaqueOverVirtualLink makes Ze originate a backbone Type-10 opaque LSA and waits for it
+// in the far endpoint's backbone database. The virtual link is already Full, so no Database
+// Description can carry the LSA, and it is Ze's only backbone adjacency: the LSA arrives only
+// when Ze floods it there (RFC 5250 Section 3.1, RFC 2328 Section 13.3).
+//
+// FRR 10.7.1 ospfd/ospf_packet.c ospf_ls_upd_list_lsa takes an opaque LSA only from a neighbor
+// whose Database Descriptions carried the O-bit, which is why both configurations make their
+// router opaque-capable.
+func requireOpaqueOverVirtualLink(ctx context.Context, lab interoplab.CheckerLab, zeRouter string) error {
+	ze, err := netip.ParseAddr(zeRouter)
+	if err != nil {
+		return fmt.Errorf("the router ID of Ze: %w", err)
+	}
+	for _, text := range []string{"debug ospf inject enable", virtualLinkOpaqueInject} {
+		command := zeCommand(text)
+		if _, err := lab.Exec(ctx, "ze", command, queryEnvironment("ze", command)); err != nil {
+			return fmt.Errorf("%s on Ze: %w", text, err)
+		}
+	}
+	command := []string{cmdVtysh, "-c", frrShowOSPFDatabaseOpaqueAreaJSON}
+	var last string
+	_, _, err = interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 30 * time.Second, Interval: time.Second, Description: "Ze's backbone Type-10 LSA at the far end of the virtual link"},
+		func(ctx context.Context) (string, error) {
+			output, err := lab.Query(ctx, peerFRR, command, nil)
+			last = output
+			return output, err
+		}, func(output string) bool { return virtualLinkOpaqueAtFRR(output, ze) == nil })
+	if err != nil {
+		return errors.Join(err, virtualLinkOpaqueAtFRR(last, ze), fmt.Errorf("last reply: %q", last))
+	}
+	return nil
+}
+
+// virtualLinkOpaqueAtFRR accepts FRR's opaque-area database when its backbone holds the LSA that
+// virtualLinkOpaqueInject makes ze originate.
+func virtualLinkOpaqueAtFRR(output string, ze netip.Addr) error {
+	var database frrOpaqueAreaDatabase
+	if err := json.Unmarshal([]byte(output), &database); err != nil {
+		return fmt.Errorf("decode FRR's opaque-area database: %w", err)
+	}
+	if database.AreaLocalOpaque == nil {
+		return errors.New("FRR's opaque-area database has no areaLocalOpaqueLsa object")
+	}
+	for _, lsa := range database.AreaLocalOpaque.Areas["0.0.0.0"] {
+		if lsa.AdvertisingRouter != ze {
+			continue
+		}
+		if lsa.LinkStateID == virtualLinkOpaqueLSID {
+			return nil
+		}
+	}
+	return fmt.Errorf("FRR's backbone holds no Type-10 LSA %s of %s", virtualLinkOpaqueLSID, ze)
 }
 
 func requireVirtualLinkContinuity(before, after virtualLinkObservation) error {

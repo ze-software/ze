@@ -38,6 +38,13 @@ type linkScopeLSDB interface {
 	LinkLSAs(string) []packet.LSA
 }
 
+// retransmitLSDB is the database that owns the neighbors' Link state retransmission lists, and
+// that knows when each of its LSAs last left in a Link State Update.
+type retransmitLSDB interface {
+	QueueDatabaseCopy(string, types.AreaID, types.RouterID, types.LSAKey) bool
+	NoteUpdateSent(string, types.AreaID, []packet.LSA)
+}
+
 type Table struct {
 	mu        sync.RWMutex
 	cfg       map[string]InterfaceConfig
@@ -632,7 +639,43 @@ func (t *Table) startExchangeLocked(cfg InterfaceConfig, n *Neighbor) {
 	}
 }
 
+// databaseSummaryLocked is the Database summary list for a neighbor on the interface of cfg.
+//
+// RFC 5250 Section 3.2: "Any advertisement whose age is equal to MaxAge MUST be omitted from
+// the Database summary list."
 func (t *Table) databaseSummaryLocked(cfg InterfaceConfig) []packet.LSAHeader {
+	return slices.DeleteFunc(t.databaseHeadersLocked(cfg), func(h packet.LSAHeader) bool {
+		return h.Age.IsMaxAge()
+	})
+}
+
+// queueMaxAgeLocked puts the MaxAge LSAs that databaseSummaryLocked leaves out on the
+// retransmission list of n, which then learns of the flush. An opaque LSA goes to an
+// opaque-capable neighbor only (RFC 5250 Section 3.1).
+//
+// RFC 5250 Section 3.2: "It MUST instead be added to the neighbor's link-state retransmission
+// list."
+func (t *Table) queueMaxAgeLocked(cfg InterfaceConfig, n *Neighbor) {
+	flooder, ok := t.lsdb.(retransmitLSDB)
+	if !ok {
+		return
+	}
+	for _, h := range t.databaseHeadersLocked(cfg) {
+		if !h.Age.IsMaxAge() {
+			continue
+		}
+		if h.Type.IsOpaque() && !n.Options.Has(types.OptionO) {
+			continue
+		}
+		if !flooder.QueueDatabaseCopy(cfg.Name, cfg.AreaID, n.RouterID, h.Key()) {
+			t.recordEventLocked("maxage-not-queued")
+		}
+	}
+}
+
+// databaseHeadersLocked lists every LSA of the database whose scope reaches the interface of
+// cfg, the MaxAge ones included.
+func (t *Table) databaseHeadersLocked(cfg InterfaceConfig) []packet.LSAHeader {
 	out := t.lsdb.Summary(cfg.AreaID)
 	// RFC 5250 Section 3.2: "AS External and type-11 Opaque LSAs MUST be
 	// omitted from a virtual neighbor's Database summary list."

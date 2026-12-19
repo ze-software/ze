@@ -1,7 +1,7 @@
 // VALIDATES: NBMA and non-broadcast point-to-multipoint flooding fans out a unicast
 // LSUpdate to each Flood-eligible neighbor (IPv4 address / IPv6 link-local) instead of a
-// multicast group, and PtMP re-floods a received LSA to the other neighbors (no DR-relay
-// suppression) but never back to the sender.
+// multicast group, and PtMP re-floods a received LSA to every adjacent neighbor (no DR-relay
+// suppression), the sender included.
 // PREVENTS: a non-broadcast interface silently multicasting a flood its neighbors never
 // receive.
 package lsdb
@@ -119,7 +119,10 @@ func TestOSPFPtMPFloodUnicast(t *testing.T) {
 }
 
 // TestOSPFPtMPFloodNoDRRelaySuppression: an LSA received on a PtMP interface is
-// re-flooded to the OTHER neighbors (no DR-relay suppression), never back to the sender.
+// re-flooded to every adjacent neighbor there (no DR-relay suppression), the sender included.
+// RFC 2328 Section 13.3 (5): "On non-broadcast networks, separate Link State Update packets
+// must be sent, as unicasts, to each adjacent neighbor (i.e., those in state Exchange or
+// greater)."
 func TestOSPFPtMPFloodNoDRRelaySuppression(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(0, 0)}
 	db := newTestDB(clock)
@@ -145,7 +148,11 @@ func TestOSPFPtMPFloodNoDRRelaySuppression(t *testing.T) {
 	if !hasAddr(dsts, naddr4("10.0.0.3")) {
 		t.Fatalf("PtMP did not re-flood to the other neighbor 10.0.0.3; dsts=%v", dsts)
 	}
-	if hasAddr(dsts, naddr4("10.0.0.2")) {
-		t.Fatalf("PtMP re-flooded back to the sender 10.0.0.2; dsts=%v", dsts)
+	if len(dsts) != 2 || !hasAddr(dsts, naddr4("10.0.0.2")) {
+		t.Fatalf("PtMP flood dsts = %v, want one copy to each neighbor, the sender 10.0.0.2 included", dsts)
+	}
+	// RFC 2328 Table 19: the LSA was flooded back, so the sender gets no acknowledgment.
+	if n := db.FlushDelayedAcks("ptp0"); n != 0 {
+		t.Fatalf("%d acknowledgments for an LSA that was flooded back, want none", n)
 	}
 }

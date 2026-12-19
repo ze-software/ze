@@ -68,13 +68,15 @@ other lock held. Entry points are `registerOSPF` (`register.go`, plugin registra
 5. **NSM Hello event -> adjacency decision.** `Table.hello` (`neighbor/table.go`) creates/updates the
    `Neighbor`, drives Down->Init->TwoWay (RFC 2328 §10.3), and when `shouldAdj` (`neighbor/nsm.go`,
    RFC 2328 §10.4: always for p2p/PtMP, DR/BDR-relative for broadcast/NBMA) holds
-   (`neighbor/table.go`), starts Exchange: `startExchangeLocked` seeds the Database Summary from
-   the LSDB (`neighbor/table.go` -> `lsdb.Summary`), `sendInitialDDLocked` sends the empty
-   negotiating DD (`neighbor/dd.go`), and the neighbor moves to ExStart
+   (`neighbor/table.go`), starts Exchange: `startExchangeLocked` takes a candidate Database
+   Summary from the LSDB (`neighbor/table.go` -> `lsdb.Summary`), `sendInitialDDLocked` sends the
+   empty negotiating DD (`neighbor/dd.go`), and the neighbor moves to ExStart
    (`neighbor/table.go`).
 6. **Database Description exchange.** `handleDBDesc` (`neighbor/dd.go`) branches on state: ExStart
    negotiates master/slave by Router ID (RFC 2328 §10.8, `neighbor/dd.go` ->
-   `handleExStartDDLocked`); Exchange walks the paginated Headers list and queues an LS Request when the
+   `handleExStartDDLocked`) and then takes the Database Summary again, with the MaxAge LSAs left
+   out and queued for retransmission instead (`neighbor/table.go` -> `databaseSummaryLocked`,
+   `queueMaxAgeLocked`); Exchange walks the paginated Headers list and queues an LS Request when the
    peer's header is newer (`neighbor/dd.go` -> `handleExchangeDDLocked`, request build at
    `neighbor/dd.go`); on the last non-More DD the neighbor moves to Loading if the request list is
    non-empty (`neighbor/dd.go`) or straight to Full (`neighbor/dd.go`). A sequence-number
@@ -95,7 +97,7 @@ other lock held. Entry points are `registerOSPF` (`register.go`, plugin registra
    checksum, drops by area type (`lsdb/flooding.go` -> `shouldDropByArea`), installs
    (`lsdb/lsdb.go` `install`/`installLocked`, freshness via `CompareHeaders`), and on `Newer`:
    removes the LSA from every retransmit list, floods it out every other eligible interface
-   (`lsdb/flooding.go` -> `floodExcept`, `lsdb/flooding.go`), decides the RFC 2328 Table 19
+   (`lsdb/flooding.go` -> `floodEntry`, `lsdb/flooding.go`), decides the RFC 2328 Table 19
    acknowledgment (`lsdb/flooding.go` -> `ackForReceive`), and calls `notifyChange`
    (`lsdb/lsdb.go`) which is wired to `engine.triggerSPF` (`spf_wiring.go`, `spf_wiring.go`).
 10. **LSA origination (self).** `engine.lsdbTopology` (`instance.go`) derives the primary IPv4
@@ -122,8 +124,9 @@ other lock held. Entry points are `registerOSPF` (`register.go`, plugin registra
     (interface,neighbor) retransmit entry whose RxmtInterval has elapsed (RFC 2328 §13.5, first resend
     waits a full interval because `queueRetransmit` stamps `last` at queue time,
     `lsdb/flooding.go`); `ReceiveAck` (`lsdb/flooding.go`) clears matching entries, and once
-    every retransmit list has acked a MaxAge purge, `deletePurgedIfAcked` (`lsdb/flooding.go`)
-    removes the LSA from its store.
+    no retransmit list holds a MaxAge purge and no neighbor is in Exchange or Loading,
+    `deletePurged` (`lsdb/flooding.go`) or `deletePurgedLinkIfAcked` (`lsdb/link_scope.go`)
+    removes the LSA from its store, on the last ack or on the next `Tick` (`lsdb/aging.go`).
 13. **SPF trigger -> Dijkstra.** `TriggerArea` (`spf/computer.go`) marks the area dirty and arms an
     exponential-backoff `AfterFunc` (delay/hold/max-hold, `spf/computer.go` -> `bumpDelayLocked`) so
     a burst of LSDB changes coalesces into one `Computer.Run` (`spf/computer.go`). `Run` rebuilds
@@ -174,7 +177,7 @@ other lock held. Entry points are `registerOSPF` (`register.go`, plugin registra
 | `neighbor/dd.go` | RFC 2328 §10.6/10.8 Database Description exchange: ExStart master/slave negotiation, Exchange pagination, request-list build |
 | `neighbor/lsreq.go` | LS Request/LS Update per-neighbor exchange (Loading state); `headerNewer` freshness (RFC 2328 §13.1) |
 | `lsdb/lsdb.go` | `LSDB`: per-area + AS-wide + link-scope LSA stores; `Install`/`install` (freshness-gated); `Lookup`/`Summary` |
-| `lsdb/flooding.go` | RFC 2328 §13 receive/flood/retransmit/ack procedure (`ReceiveUpdate`, `floodExcept`, `RetransmitTick`, `ackForReceive`) |
+| `lsdb/flooding.go` | RFC 2328 §13 receive/flood/retransmit/ack procedure (`ReceiveUpdate`, `floodEntry`, `RetransmitTick`, `ackForReceive`) |
 | `lsdb/origination.go` | Self Router-LSA/Network-LSA origination from the live topology snapshot (`OriginateFromTopology`, `OriginateRouter`, `installOriginated`) |
 | `spf/graph.go` | `Source` (narrow LSDB read API) + `Graph`/`VertexID`; `BuildGraph` (OSPFv2 Router/Network-LSA decode) |
 | `spf/spf.go` | RFC 2328 §16.1 stage-1 Dijkstra (`computeWithNextHop`, heap, `relax`, next-hop resolution) |
@@ -209,9 +212,10 @@ other lock held. Entry points are `registerOSPF` (`register.go`, plugin registra
   byte-identical to the last self-instance, so the 1-second retransmit-tick call to
   `originateSelfLSAs` (`instance.go`) does not churn the sequence number on every tick.
 - **Flood-back exception.** RFC 2328 §13.3: a DR re-floods a received LSA back out the receiving
-  broadcast/NBMA interface only when it came from a DROther, never from the BDR
-  (`lsdb/flooding.go`); this suppresses the acknowledgment (`ackForReceive` floodedBack case,
-  `lsdb/flooding.go`).
+  broadcast/NBMA interface only when it came from a DROther, never from the BDR, and any router
+  re-floods it on Point-to-MultiPoint (`floodsBack`, `lsdb/flooding.go`). Link-scope LSAs take the
+  same steps on their own link (`floodLink`, `lsdb/link_scope.go`). The flood back suppresses the
+  acknowledgment (`ackForReceive` floodedBack case, `lsdb/flooding.go`).
 - **AS-wide vs area-scoped store split.** Type 5 (AS-External) and Type 11 (AS-scope opaque) share one
   AS-wide store; Type 11 is NOT `ASWide()`-typed so it must be named explicitly
   (`isASWideType`, `lsdb/flooding.go`) everywhere a stub/NSSA area filter or flood-scope check is

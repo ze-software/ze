@@ -6,9 +6,8 @@ package bgp
 import "time"
 
 // ospfSelfLSAFlushOperations is the interop proof of D-8 (commit 19de202493):
-// a self-originated LSA that Ze receives newer than its own database copy, while
-// that copy is already at MaxAge because Ze withdrew it, is flushed and not
-// brought back to life.
+// a self-originated LSA that Ze receives after it withdrew its own copy is
+// flushed and not left alive in the routing domain.
 //
 // RFC 2328 Section 13.4: "It may be the case the router no longer wishes to
 // originate the received LSA. Possible examples include: 1) the LSA is a
@@ -17,8 +16,8 @@ import "time"
 // LSA, the LSA should be flushed from the routing domain by incrementing the
 // received LSA's LS age to MaxAge and reflooding (see Section 14.1)."
 //
-// The condition needs a neighbor that holds a NEWER instance than the MaxAge
-// copy Ze withdrew, and only a restart makes Ze's sequence number go backwards:
+// The condition needs a neighbor that holds an instance Ze no longer originates
+// and that heard no flush of it, and only a restart makes Ze forget its own:
 //
 //  1. Ze originates its default AS-external-LSA (metric 4711). Two reloads
 //     (4242, then 4711 again) leave FRR holding it at 0x80000003 or later:
@@ -27,23 +26,24 @@ import "time"
 //  3. Ze stops and starts. It holds no record of its old instance and
 //     originates the default again at InitialSequenceNumber 0x80000001.
 //  4. ze-reload-withdraw.conf drops default-information. flushSelfLSA ages
-//     Ze's own copy to MaxAge at 0x80000002. With no neighbor, no
-//     acknowledgement ever deletes it, so the MaxAge copy stays in Ze's LSDB.
-//  5. FRR's eth0 comes up. In the database exchange FRR's 0x80000003 is newer
-//     than Ze's 0x80000002, so Ze requests it and handleSelfReceived
+//     Ze's own copy to MaxAge. No neighbor is left to acknowledge it, so the
+//     copy leaves Ze's LSDB at the next aging tick, and step 4 waits for that.
+//     RFC 2328 Section 14: "A MaxAge LSA must be removed immediately from the
+//     router's link state database as soon as both a) it is no longer contained
+//     on any neighbor Link state retransmission lists and b) none of the
+//     router's neighbors are in states Exchange or Loading."
+//  5. FRR's eth0 comes up. In the database exchange FRR lists its 0x80000003,
+//     of which Ze holds no copy, so Ze requests it and handleSelfReceived
 //     (internal/plugins/ospf/lsdb/origination.go) receives it.
 //
-// At HEAD the database copy is at MaxAge, so handleSelfReceived calls
-// flushReceivedSelfLSA: Ze installs the received instance at MaxAge with the
-// received sequence and refloods it, FRR takes it as more recent, and the LSA
-// and FRR's OSPF default route disappear. With the `if local.Age.IsMaxAge()`
-// branch reverted, handleSelfReceived re-originates the old body (metric 4711)
-// at age 0 with the sequence one past the received one: FRR installs that, the
-// withdrawn default comes back to life, and nothing in Ze ever withdraws it
-// again (defaultInfoOriginated is already false, and RefreshSelf keeps the
-// entry alive). The final absences then time out. The no-local-record path
-// (Ze's copy deleted before step 5) would flush under both builds, which is
-// why step 4 asserts the MaxAge copy in Ze's own LSDB before FRR comes back.
+// Ze holds no copy, so handleSelfReceived calls flushReceivedSelfLSA: Ze
+// installs the received instance at MaxAge with the received sequence and
+// refloods it, FRR takes it as more recent, and the LSA and FRR's OSPF default
+// route disappear. A Ze that ignores the received instance leaves both in FRR,
+// and the final absences time out. A Ze that keeps its flushed copy fails
+// step 4. The branch of handleSelfReceived for a copy still held at MaxAge is
+// not reached here: TestRFC2328SelfOriginatedNoLongerWantedIsFlushed
+// (internal/plugins/ospf/lsdb) proves that one.
 //
 // FRR decides with ospf_lsa_more_recent (ospfd/ospf_lsa.c, FRR 10.3.1), called
 // from ospf_ls_upd step (5), "if (current == NULL || (ret =
@@ -64,8 +64,7 @@ import "time"
 //
 // Ze's flush carries FRR's own sequence and body, so the checksum is equal and
 // the MaxAge comparison makes it the more recent instance; FRR then removes it
-// through ospf_lsa_maxage and ospf_maxage_lsa_remover. The reverted build's
-// age-0 instance at a higher sequence wins the first comparison instead.
+// through ospf_lsa_maxage and ospf_maxage_lsa_remover.
 //
 // FRR prints the "OSPF Router with ID" heading whether or not it holds an
 // AS-external-LSA, which is the proof each database absence ran.
@@ -86,17 +85,17 @@ var ospfSelfLSAFlushOperations = []operation{
 	// Step 3. Ze restarts from ze.conf and originates the default at 0x80000001.
 	{kind: opStop, peer: "ze", timeout: 30 * time.Second},
 	{kind: opStart, peer: "ze"},
-	{kind: opWaitContains, peer: "ze", command: zeCommand("show ospf database | limit type external"), contains: []string{ospfSelfFlushZeRouter, ospfSelfFlushZeInitialSequence}, timeout: 90 * time.Second},
+	{kind: opWaitContains, peer: "ze", command: ospfSelfFlushZeExternals, contains: []string{ospfSelfFlushZeRouter, ospfSelfFlushZeInitialSequence}, timeout: 90 * time.Second},
 	{kind: opRequireContains, peer: peerFRR, command: ospfSelfFlushFRRDefaultLSA, contains: []string{ospfSelfFlushZeAdvertises, ospfSelfFlushMetricBoot}},
-	// Step 4. Ze withdraws the default; its own copy stays at MaxAge, 0x80000002.
+	// Step 4. Ze withdraws the default, and its own flushed copy leaves its LSDB.
 	{kind: opExec, peer: "ze", command: []string{"sh", "-c", "cp " + zeMountedStepReloadConfig(ospfSelfFlushWithdrawConfig) + " " + zeRunningConfig}},
 	{kind: opSignal, peer: "ze", argument: signalHUP},
-	{kind: opWaitContains, peer: "ze", command: zeCommand("show ospf database | limit type external"), contains: []string{ospfSelfFlushZeRouter, ospfSelfFlushZeWithdrawnSequence, ospfSelfFlushMaxAge}, timeout: 30 * time.Second},
-	// Step 5. FRR returns and hands Ze its newer instance in the exchange.
+	{kind: opWaitAbsent, peer: "ze", command: ospfSelfFlushZeExternals, absent: []string{ospfSelfFlushZeRouter}, proof: []string{ospfSelfFlushZeExternalsKey}, timeout: 30 * time.Second},
+	// Step 5. FRR returns and hands Ze the instance it still holds in the exchange.
 	{kind: opExec, peer: peerFRR, command: []string{"ip", ipObjectLink, ipActionSet, containerInterface, linkUp}},
 	{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowOSPFNeighbor}, contains: []string{ospfStateFull}, timeout: 90 * time.Second},
 	// The verdict. FRR's maxage remover runs on a timer, so the LSDB absence gets
-	// two minutes; the reverted build's live instance never leaves.
+	// two minutes; an instance nobody flushes stays for the rest of its hour.
 	{kind: opWaitAbsent, peer: peerFRR, command: ospfSelfFlushFRRDefaultLSA, absent: []string{ospfSelfFlushZeAdvertises}, proof: []string{ospfSelfFlushFRRHeading}, timeout: 120 * time.Second},
 	{kind: opWaitAbsent, peer: peerFRR, command: ospfSelfFlushFRRRoutes, absent: []string{ospfSelfFlushDefaultPrefix}, proof: []string{ospfSelfFlushFRRRouteJSONClose}, timeout: 30 * time.Second},
 	// A refresh or a late re-origination would bring it back; it stays gone.
@@ -113,8 +112,8 @@ const (
 	ospfSelfFlushZeAdvertises = "Advertising Router: " + zeLabAddress
 	ospfSelfFlushFRRHeading   = "OSPF Router with ID"
 	// ospfSelfFlushMetricBoot is the metric of ze.conf, the config Ze restarts
-	// from and the body the reverted build brings back; ospfSelfFlushMetricReload
-	// is ze-reload.conf's, which forces the extra sequence number.
+	// from; ospfSelfFlushMetricReload is ze-reload.conf's, which forces the extra
+	// sequence number.
 	ospfSelfFlushMetricBoot   = "Metric: 4711"
 	ospfSelfFlushMetricReload = "Metric: 4242"
 	// FRR's OSPF route table holds only Ze's default, so once the default is
@@ -126,13 +125,16 @@ const (
 	ospfSelfFlushDefaultPrefix     = `"0.0.0.0/0"`
 	ospfSelfFlushZeRouter          = `"advertising-router": "` + zeLabAddress + `"`
 	// Ze prints an LS sequence number as a signed 32-bit integer:
-	// 0x80000001 is -2147483647 and 0x80000002 is -2147483646.
-	ospfSelfFlushZeInitialSequence   = `"sequence": "-2147483647"`
-	ospfSelfFlushZeWithdrawnSequence = `"sequence": "-2147483646"`
-	ospfSelfFlushMaxAge              = `"age": 3600`
+	// 0x80000001 is -2147483647.
+	ospfSelfFlushZeInitialSequence = `"sequence": "-2147483647"`
+	// ospfSelfFlushZeExternalsKey is the key of the AS-external-LSAs in the answer to
+	// ospfSelfFlushZeExternals. Ze prints it over an empty list too, so it proves that the
+	// query answered.
+	ospfSelfFlushZeExternalsKey = `"as-external"`
 )
 
 var (
+	ospfSelfFlushZeExternals   = zeCommand("show ospf database | limit type external")
 	ospfSelfFlushFRRDefaultLSA = []string{cmdVtysh, "-c", "show ip ospf database external 0.0.0.0"}
 	ospfSelfFlushFRRRoutes     = []string{cmdVtysh, "-c", "show ip route ospf json"}
 )

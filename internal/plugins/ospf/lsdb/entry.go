@@ -30,8 +30,11 @@ type Entry struct {
 	baseAge     types.LSAge
 	baseTime    time.Time
 	installedAt time.Time
-	self        bool
-	purged      bool
+	// sentAt is when this instance last left in a Link State Update, and zero when it never
+	// did (RFC 2328 Section 13 (8)). The LSDB lock guards it.
+	sentAt time.Time
+	self   bool
+	purged bool
 }
 
 func newEntry(h packet.LSAHeader, raw []byte, now time.Time, self bool) *Entry {

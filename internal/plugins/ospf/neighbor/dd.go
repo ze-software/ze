@@ -86,6 +86,16 @@ func (t *Table) handleExStartDDLocked(cfg InterfaceConfig, n *Neighbor, dd packe
 	}
 	n.Master = localMaster
 	n.Options = dd.Options
+	if t.lsdb != nil {
+		// The list startExchangeLocked took lacks every LSA installed since ExStart began,
+		// and no flood reaches a neighbor below Exchange, so it is taken again here.
+		//
+		// RFC 2328 Section 10.3, event NegotiationDone: "The router must list the contents of
+		// its entire area link state database in the neighbor Database summary list."
+		n.SummaryList = t.databaseSummaryLocked(cfg)
+		// RFC 5250 Section 3.2
+		t.queueMaxAgeLocked(cfg, n)
+	}
 	if !n.Options.Has(types.OptionO) {
 		// RFC 5250 Section 3.1 permits opaque summary headers only when
 		// this negotiated DD, not a Hello or our own options, advertises O.

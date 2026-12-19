@@ -6,7 +6,6 @@ package lsdb
 import (
 	"bytes"
 	"net/netip"
-	"time"
 
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	"github.com/ze-software/ze/internal/plugins/ospf/transport"
@@ -53,44 +52,22 @@ func (d *LSDB) installLinkLocked(iface string, area types.AreaID, raw []byte, h 
 		if fr == Older || fr == Equal {
 			return installResult{Freshness: fr, Entry: existing, Previous: existing}, true
 		}
-		if enforceMinArrival && d.arrivedTooSoonLinkLocked(iface, key, now) {
+		// RFC 2328 Section 13 (5) (a)
+		if enforceMinArrival && d.arrivedTooSoonLocked(existing, now) {
 			return installResult{Freshness: Equal, Entry: existing, Previous: existing, TooSoon: true}, true
 		}
 		entry := newEntry(h, raw, now, self)
 		store.entries[key] = entry
-		d.noteLinkArrivalLocked(iface, key, now)
 		return installResult{Freshness: Newer, Stored: true, Entry: entry, Previous: existing}, true
 	}
 	if len(store.entries) >= MaxLSAsPerArea {
 		return installResult{Freshness: Older}, false
 	}
-	if enforceMinArrival && d.arrivedTooSoonLinkLocked(iface, key, now) {
-		return installResult{Freshness: Equal, TooSoon: true}, true
-	}
 	entry := newEntry(h, raw, now, self)
 	store.entries[key] = entry
 	store.rebuildSortedLocked()
-	d.noteLinkArrivalLocked(iface, key, now)
 	d.publishSizeMetricLocked(area, key.Type)
 	return installResult{Freshness: Newer, Stored: true, Entry: entry}, true
-}
-
-func (d *LSDB) arrivedTooSoonLinkLocked(iface string, key types.LSAKey, now time.Time) bool {
-	arrivals := d.linkArrival[iface]
-	if arrivals == nil {
-		return false
-	}
-	last, ok := arrivals[key]
-	return ok && now.Sub(last) < d.timers.MinLSArrival
-}
-
-func (d *LSDB) noteLinkArrivalLocked(iface string, key types.LSAKey, now time.Time) {
-	arrivals := d.linkArrival[iface]
-	if arrivals == nil {
-		arrivals = make(map[types.LSAKey]time.Time)
-		d.linkArrival[iface] = arrivals
-	}
-	arrivals[key] = now
 }
 
 // LookupLink returns the current header for a link-scoped LSA on iface.
@@ -154,7 +131,6 @@ func (d *LSDB) ReleaseLink(iface string) int {
 	}
 	delete(d.links, iface)
 	delete(d.linkAreas, iface)
-	delete(d.linkArrival, iface)
 	delete(d.linkOwn, iface)
 	delete(d.delayedAck, iface)
 	for nbr := range d.retransmit {
@@ -204,22 +180,33 @@ func (d *LSDB) RenewLinkSelf(iface string, key types.LSAKey) (packet.LSAHeader, 
 	if purge {
 		age = types.LSAge(types.MaxAge)
 	}
-	return d.restampLinkSelf(iface, key, lsa, age, seq)
+	return d.restampLinkSelf(iface, d.linkAreaOf(iface), key, lsa, age, seq)
 }
 
 // restampLinkSelf installs and floods lsa again as an instance with the given age and sequence.
 // It re-stamps the encoded bytes, so it serves OSPFv2 and OSPFv3 alike.
-func (d *LSDB) restampLinkSelf(iface string, key types.LSAKey, lsa packet.LSA, age types.LSAge, seq types.LSSequenceNumber) (packet.LSAHeader, bool) {
+func (d *LSDB) restampLinkSelf(iface string, area types.AreaID, key types.LSAKey, lsa packet.LSA, age types.LSAge, seq types.LSSequenceNumber) (packet.LSAHeader, bool) {
+	out, ok := restampLSA(lsa, age, seq)
+	if !ok {
+		return packet.LSAHeader{}, false
+	}
+	return d.installLinkOriginated(iface, area, out, key)
+}
+
+// restampLSA returns a copy of lsa as the instance with the given age and sequence. It works on
+// the encoded bytes of lsa, because encoding the fields again writes the OSPFv2 format and no
+// OSPFv3 LSA survives that. It answers false when lsa carries no encoded bytes.
+func restampLSA(lsa packet.LSA, age types.LSAge, seq types.LSSequenceNumber) (packet.LSA, bool) {
 	raw := bytes.Clone(lsa.RawBytes)
 	cksum, ok := packet.RefreshLSAInPlace(raw, age, seq)
 	if !ok {
-		return packet.LSAHeader{}, false
+		return packet.LSA{}, false
 	}
 	h := lsa.Header
 	h.Age = age
 	h.Sequence = seq
 	h.Checksum = cksum
-	return d.installLinkOriginated(iface, d.linkAreaOf(iface), packet.LSA{Header: h, RawBytes: raw}, key)
+	return packet.LSA{Header: h, RawBytes: raw}, true
 }
 
 func (d *LSDB) existingLinkSelfBodyUnchanged(iface string, key types.LSAKey, body []byte) (packet.LSAHeader, bool) {
@@ -304,87 +291,53 @@ func (d *LSDB) installLinkOriginated(iface string, area types.AreaID, lsa packet
 	h := res.Entry.Header(d.now())
 	d.mu.Unlock()
 	d.mOriginations.With(key.Type.String()).Inc()
-	d.floodLink(iface, area, key)
+	d.floodLink(iface, types.RouterID{}, area, res.Entry)
 	d.notifyChange(area)
 	return h, true
 }
 
-func (d *LSDB) floodLink(ifaceName string, area types.AreaID, key types.LSAKey) {
+// floodLink floods entry, a link-scope LSA the caller installed on ifaceName, out of that
+// interface, its only eligible one: an OSPFv3 Link-LSA or Grace-LSA, or an OSPFv2 Type-9 opaque
+// LSA. queueFlood chooses the instance. sender is the neighbor the LSA was received from,
+// and zero for an LSA this router originated or aged out. It reports whether a received LSA was
+// flooded back out, so that its sender needs no acknowledgment (RFC 2328 Table 19).
+//
+// RFC 5340 Section 4.5.2: "If the flooding scope is "link-local flooding scope", then there is
+// a single eligible interface, the one connecting to the LSA's associated link (which is also
+// the interface on which the LSA was received in a Link State Update packet)."
+func (d *LSDB) floodLink(ifaceName string, sender types.RouterID, area types.AreaID, entry *Entry) bool {
 	if ifaceName == "" {
-		return
+		return false
 	}
-	var iface InterfaceInfo
-	found := false
-	topology := d.topologySnapshot()
-	for idx := range topology {
-		if topology[idx].Name == ifaceName {
-			iface = topology[idx]
-			found = true
-			break
+	received := sender != (types.RouterID{})
+	iface := interfaceIn(d.topologySnapshot(), ifaceName)
+	if iface == nil {
+		return false
+	}
+	if !received && isGraceLSA(d.keyOf(entry)) && d.selfFlushSuppressed() {
+		// RFC 2328 Section 13.3 (1)
+		flood, ok := d.queueFlood(iface, area, entry, sender)
+		if !ok {
+			return false
 		}
-	}
-	if !found {
-		return
-	}
-	var entry *Entry
-	d.mu.RLock()
-	store := d.linkForReadLocked(ifaceName)
-	if store != nil {
-		entry = store.entries[key]
-	}
-	d.mu.RUnlock()
-	if entry == nil {
-		return
-	}
-	lsa, ok := entry.LSA(d.now())
-	if !ok {
-		return
-	}
-	raw := lsa.RawBytes
-	restartGrace := isGraceLSA(key) && d.selfFlushSuppressed()
-	queued := false
-	for _, nbr := range iface.Neighbors {
-		if !isFloodEligibleNeighborState(nbr.State) || nbr.RouterID == (types.RouterID{}) {
-			continue
-		}
-		// RFC 5250 Section 3.1: Opaque LSAs are flooded only to opaque-capable neighbors
-		// (those that set the O-bit in their DD). A Type-9 link-local opaque LSA queued for a
-		// non-opaque neighbor would waste its LSDB and provoke acks; the area/AS flood path
-		// (floodExcept) applies the same gate.
-		if lsa.Header.Type.IsOpaque() && !nbr.OpaqueCapable {
-			continue
-		}
-		nbrKey := NeighborKey{Interface: iface.Name, RouterID: nbr.RouterID}
-		if d.queueRetransmit(area, nbrKey, lsa.Header, raw) {
-			queued = true
-			if isGraceLSA(key) {
-				d.recordSelfGraceQueued(nbrKey, key, lsa.Header)
-			}
-		}
-	}
-	if restartGrace {
 		// RFC 3623 Section 5: "The grace-LSAs are encapsulated in Link State Update Packets
 		// and sent out to all interfaces, even though the restarted router has no adjacencies
 		// and no knowledge of previous adjacencies." and "On broadcast networks, this LSA must
 		// be flooded to the AllSPFRouters multicast address (224.0.0.5) since the restarting
 		// router is not aware of its previous DR state."
 		// RFC 2328 Section 13.3 (5).
-		d.sendLSUpdate(iface.Name, allSPFRoutersFor(iface), area, []packet.LSA{floodCopy(lsa, iface.TransmitDelay)})
-		return
+		d.sendLSUpdate(iface.Name, allSPFRoutersFor(iface), area, []packet.LSA{floodCopy(flood.lsa, iface.TransmitDelay)})
+		return false
 	}
-	if !queued {
-		return
-	}
-	// RFC 2328 Section 13.3 (5).
-	d.sendLSUpdate(iface.Name, floodDestination(iface), area, []packet.LSA{floodCopy(lsa, iface.TransmitDelay)})
+	// RFC 2328 Section 13.3
+	sent := d.floodInterface(iface, area, entry, sender, received)
+	return received && sent
 }
 
-// recordSelfGraceQueued records h as the last self-originated Grace-LSA instance queued
-// for nbr under key. Reading d.selfRouter under d.mu excludes a neighbor's Grace-LSA
-// that Tick aged to MaxAge and flooded through floodLink.
-func (d *LSDB) recordSelfGraceQueued(nbr NeighborKey, key types.LSAKey, h packet.LSAHeader) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+// recordSelfGraceQueuedLocked records h as the last self-originated Grace-LSA instance queued
+// for nbr under key. Comparing with d.selfRouter excludes a neighbor's Grace-LSA that Tick
+// aged to MaxAge and flooded through floodLink. The caller MUST hold d.mu.
+func (d *LSDB) recordSelfGraceQueuedLocked(nbr NeighborKey, key types.LSAKey, h packet.LSAHeader) {
 	if d.selfRouter == (types.RouterID{}) {
 		return
 	}
@@ -412,14 +365,26 @@ func isGraceLSA(key types.LSAKey) bool {
 }
 
 // allSPFRoutersFor returns the AllSPFRouters group of the interface's address family.
-func allSPFRoutersFor(iface InterfaceInfo) netip.Addr {
+func allSPFRoutersFor(iface *InterfaceInfo) netip.Addr {
 	if iface.IsV6 {
 		return allSPFRoutersV6
 	}
 	return transport.AllSPFRouters
 }
 
-func (d *LSDB) deletePurgedLinkIfAcked(iface string, area types.AreaID, key types.LSAKey) {
+// deletePurgedLinkIfAcked removes the flushed link-scope LSA key from the store of iface once
+// nothing retains it there. Another link can hold another LSA under the same key, so only the
+// lists and the neighbors of iface count. The caller takes topology, so that one snapshot serves
+// every LSA of an aging tick.
+//
+// RFC 2328 Section 14: "A MaxAge LSA must be removed immediately from the router's link state
+// database as soon as both a) it is no longer contained on any neighbor Link state
+// retransmission lists and b) none of the router's neighbors are in states Exchange or
+// Loading."
+func (d *LSDB) deletePurgedLinkIfAcked(topology []InterfaceInfo, iface string, area types.AreaID, key types.LSAKey) {
+	if info := interfaceIn(topology, iface); info != nil && hasExchangeOrLoadingNeighbor(info) {
+		return
+	}
 	d.mu.Lock()
 	changed := false
 	defer func() {
@@ -436,8 +401,11 @@ func (d *LSDB) deletePurgedLinkIfAcked(iface string, area types.AreaID, key type
 	if entry == nil || !entry.purged {
 		return
 	}
-	for _, lsas := range d.retransmit {
-		if rt, ok := lsas[key]; ok && rt.area == area {
+	for nbr, lst := range d.retransmit {
+		if nbr.Interface != iface {
+			continue
+		}
+		if lst[key] != nil {
 			return
 		}
 	}
@@ -453,7 +421,7 @@ func (d *LSDB) sendDirectLinkLSUpdate(iface string, dst netip.Addr, area types.A
 	if !dst.IsValid() {
 		return
 	}
-	lsa, ok := entry.LSA(d.now())
+	lsa, ok := d.lsaOf(entry)
 	if !ok {
 		return
 	}
@@ -462,14 +430,24 @@ func (d *LSDB) sendDirectLinkLSUpdate(iface string, dst netip.Addr, area types.A
 	d.sendLSUpdate(iface, dst, area, []packet.LSA{lsa})
 }
 
-// handleSelfLinkReceived implements the RFC 2328 sec 13.4 fight-back for link-scoped LSAs.
-// A neighbor may flood a self-originated Link-LSA that is newer than our own record: a stale
-// instance still circulating after this router restarted, or another router using our Router
-// ID. We never install the foreign copy; instead we advance our own sequence record past it so
-// the next origination re-originates a strictly newer instance that supersedes it across the
-// link. (The area path reinstalls a re-stamped copy directly, but that goes through the neutral
-// re-encode, which misparses an OSPFv3 Link-LSA -- so the link path reclaims via the next
-// origination instead.) Returns true so the caller does not install the received self-LSA.
+// handleSelfLinkReceived is the special action of RFC 2328 Section 13.4 on iface for a received
+// link-scope LSA of this router that is newer than the copy it holds: an instance from before
+// this router restarted, or one of another router with the same Router ID. It reports whether
+// the caller is done with the LSA. This router's own instance back from a neighbor is not
+// newer, and takes the ordinary steps of Section 13 as an implied acknowledgment.
+//
+// When this router originates the LSA on iface, it sends the contents it holds in an instance one
+// past the received one. When another interface of this router originates it, the LSA takes the
+// ordinary steps and iface keeps it as it keeps the LSA of any other router, because that other
+// interface answers for it. In any other case the received instance is flushed, also when iface
+// holds a copy it kept that way. The database of iface then holds an instance that satisfies a
+// Link State Request for the LSA, so the adjacency can leave Loading.
+//
+// RFC 2328 Section 13.4: "In most cases, the router must then advance the LSA's LS sequence
+// number one past the received LS sequence number, and originate a new instance of the LSA."
+// and "In all these cases, instead of updating the LSA, the LSA should be flushed from the
+// routing domain by incrementing the received LSA's LS age to MaxAge and reflooding (see
+// Section 14.1)."
 func (d *LSDB) handleSelfLinkReceived(iface string, lsa packet.LSA) bool {
 	// RFC 3623 sec 2: during graceful restart the restarting router keeps (does not flush) its
 	// received self-originated link-scope LSAs, including its own pre-restart Grace-LSAs.
@@ -485,30 +463,90 @@ func (d *LSDB) handleSelfLinkReceived(iface string, lsa packet.LSA) bool {
 	key := lsa.Header.Key()
 	local, have := d.LookupLink(iface, key)
 	if have && CompareHeaders(lsa.Header, local) != Newer {
-		return true // our instance is current or newer; ignore the received copy
+		return false
 	}
 	d.mu.Lock()
+	// The own-sequence record of the LSA is on the interface that originates it, not here.
+	if d.originatesElsewhereLocked(iface, key) {
+		d.mu.Unlock()
+		return false
+	}
 	own := d.linkOwn[iface]
 	if own == nil {
 		own = make(map[types.LSAKey]ownRecord)
 		d.linkOwn[iface] = own
 	}
 	// Bump our record to the received sequence (clearing last so the next origination is not
-	// rate-limited) unless we already hold a strictly newer one, so the next OriginateLinkSelf
+	// rate-limited) unless we already hold a strictly newer one, so the next origination
 	// produces received.Sequence.Next() and reclaims the LSA. A zero record is "no sequence yet"
 	// (0 is not a valid signed OSPF sequence, and would falsely compare newer than the negative
 	// InitialSequenceNumber), so always bump in that case.
 	if rec := own[key]; rec.sequence == 0 || !rec.sequence.NewerThan(lsa.Header.Sequence) {
 		own[key] = ownRecord{sequence: lsa.Header.Sequence}
 	}
+	originated := d.originatesOnLinkLocked(iface, key)
 	d.mu.Unlock()
+	if originated && !local.Age.IsMaxAge() {
+		d.RenewLinkSelf(iface, key)
+		return true
+	}
+	raw, h, ok := normaliseLSA(lsa)
+	// refuse-by-default: guards ReceiveUpdate -- true drops an LSA that cannot be flushed, so it is not installed as received
+	if !ok {
+		return true
+	}
+	info, ok := d.interfaceByName(iface)
+	// refuse-by-default: guards ReceiveUpdate -- true drops the LSA of an interface that left, so it is not installed as received
+	if !ok {
+		return true
+	}
+	d.restampLinkSelf(iface, info.AreaID, key, packet.LSA{Header: h, RawBytes: raw}, types.LSAge(types.MaxAge), h.Sequence)
 	return true
 }
 
-// FlushStaleLinkSelfLSAs removes self Link-LSAs no longer present in the regenerated keep set.
+// originatesOnLinkLocked reports whether this router originates the link-scope LSA key on iface:
+// iface holds an instance this router originated there and has not flushed. A received copy is
+// none, even when it names this router. The caller MUST hold d.mu.
+func (d *LSDB) originatesOnLinkLocked(iface string, key types.LSAKey) bool {
+	store := d.linkForReadLocked(iface)
+	if store == nil {
+		return false
+	}
+	entry := store.entries[key]
+	if entry == nil {
+		return false
+	}
+	return entry.self && !entry.purged
+}
+
+// originatesElsewhereLocked reports whether key is the Link-LSA of an interface of this router
+// other than iface. Two interfaces can attach to one link, and the Link-LSA of one is then flooded
+// to the other. It is not a stale LSA: flushing it would make this router flush it and originate
+// it in turn. The Link State ID of a Link-LSA is its Interface ID, so no two interfaces share the
+// key. The caller MUST hold d.mu.
+//
+// RFC 5340 Section 4.9: "In addition, a link-LSA will be generated for each of the interfaces."
+func (d *LSDB) originatesElsewhereLocked(iface string, key types.LSAKey) bool {
+	if key.Type != types.LSTypeLink {
+		return false
+	}
+	for name := range d.links {
+		if name == iface {
+			continue
+		}
+		if d.originatesOnLinkLocked(name, key) {
+			return true
+		}
+	}
+	return false
+}
+
+// FlushStaleLinkSelfLSAs flushes the self Link-LSAs no longer present in the regenerated keep
+// set, and reports how many it flushed. Each one is flooded at MaxAge (RFC 2328 Section 14.1),
+// because a neighbor keeps an LSA it is not told about until the LSA reaches MaxAge by itself.
 // Grace-LSAs (OSPFv2 Opaque Type 3 and OSPFv3 LSTypeGraceV6) are excluded: their lifecycle is
 // owned by the Graceful Restart restarter (prepareRestart / exitRestart), not by link-LSA
-// self-origination, so a maintenance origination pass must not delete an in-flight Grace-LSA.
+// self-origination, so a maintenance origination pass must not flush an in-flight Grace-LSA.
 func (d *LSDB) FlushStaleLinkSelfLSAs(router types.RouterID, keep map[LinkLSARef]struct{}) int {
 	d.mu.RLock()
 	var stale []LinkLSARef
@@ -532,34 +570,11 @@ func (d *LSDB) FlushStaleLinkSelfLSAs(router types.RouterID, keep map[LinkLSARef
 	d.mu.RUnlock()
 	count := 0
 	for _, ref := range stale {
-		if d.deleteLinkLSA(ref.Interface, ref.Key) {
+		if _, ok := d.flushSelfLinkOpaque(ref.Interface, ref.Key); ok {
 			count++
 		}
 	}
 	return count
-}
-
-func (d *LSDB) deleteLinkLSA(iface string, key types.LSAKey) bool {
-	d.mu.Lock()
-	area := d.linkAreas[iface]
-	changed := false
-	defer func() {
-		d.mu.Unlock()
-		if changed {
-			d.notifyChange(area)
-		}
-	}()
-	store := d.links[iface]
-	if store == nil || store.entries[key] == nil {
-		return false
-	}
-	delete(store.entries, key)
-	changed = true
-	store.rebuildSortedLocked()
-	if own := d.linkOwn[iface]; own != nil {
-		delete(own, key)
-	}
-	return true
 }
 
 func linkLocalFromRaw(raw []byte) (netip.Addr, bool) {

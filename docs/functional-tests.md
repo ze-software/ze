@@ -3505,7 +3505,8 @@ The OSPF FRR interop scenarios exercise the unified OSPF engine against a live F
 (`ospfv3-multiarea-frr`: FRR installs Ze's area-1 prefix `2001:db8:a1::/64` as an inter-area
 route), stub-area ABR default origination (`ospfv3-stub-frr`: FRR installs the Ze-originated
 `::/0`, no Type-5 leak), broadcast DR route install (`ospfv3-broadcast-frr`), a route between two LAN routers that are
-neither DR nor BDR (`ospfv3-lan-dr-others-frr`), and ASBR
+neither DR nor BDR (`ospfv3-lan-dr-others-frr`), the flooding of a received Link-LSA by a Ze
+Designated Router (`ospfv3-lan-ze-dr-frr`), and ASBR
 redistribution into AS-External / NSSA Type-7. Route assertions on the shared LAN use a
 passive dummy interface carrying a unique global prefix that exists only on Ze, since a
 segment prefix connected on both sides cannot be asserted as a route. They run under the

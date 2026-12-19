@@ -226,6 +226,10 @@ func (t *Table) sendLSUpdatePacketLocked(cfg InterfaceConfig, n *Neighbor, lsas 
 	buf := t.encoder.EncodeLSUpdate(cfg.RouterID, cfg.AreaID, packet.LSUpdate{LSAs: lsas})
 	// RFC 2328 Section 8.1
 	_ = t.sender.SendPacket(cfg.Name, transport.PacketDestination(cfg.NetworkType, n.Address), buf)
+	// RFC 2328 Section 13 (8): the database does not send one of these back within MinLSArrival.
+	if flooder, ok := t.lsdb.(retransmitLSDB); ok {
+		flooder.NoteUpdateSent(cfg.Name, cfg.AreaID, lsas)
+	}
 }
 
 func (t *Table) resendLastLSReqLocked(cfg InterfaceConfig, n *Neighbor) {

@@ -200,6 +200,15 @@ func (d *LSDB) ReceiveUpdate(in ReceiveInput) string {
 			continue
 		}
 		if lsa.Header.Type.LinkLocal() {
+			// RFC 2328 Section 13 (4), quoted below for the other scopes. Only the neighbors
+			// on this link can have the LSA in a Database summary list.
+			if lsa.Header.Age.IsMaxAge() && !hasExchangeOrLoadingNeighbor(&iface) {
+				if _, exists := d.LookupLink(in.Interface, lsa.Header.Key()); !exists {
+					d.sendAck(in.Interface, in.Src, in.AreaID, []packet.LSAHeader{lsa.Header})
+					continue
+				}
+			}
+			// RFC 2328 Section 13.4
 			if d.handleSelfLinkReceived(in.Interface, lsa) {
 				continue
 			}
@@ -215,8 +224,9 @@ func (d *LSDB) ReceiveUpdate(in ReceiveInput) string {
 			}
 			switch res.Freshness {
 			case Newer:
-				d.removeFromAllRetransmit(in.AreaID, lsa.Header.Key())
-				d.ackForReceive(in, lsa.Header, false, false, false)
+				d.removeFromLinkRetransmit(in.Interface, lsa.Header.Key())
+				floodedBack := d.floodLink(in.Interface, in.RouterID, in.AreaID, res.Entry)
+				d.ackForReceive(in, lsa.Header, false, false, floodedBack)
 				d.notifyChange(in.AreaID)
 				// OSPF Graceful Restart: surface a content change to the helper's
 				// strict-LSA-checking exit (RFC 3623 Section 3.2).
@@ -224,15 +234,19 @@ func (d *LSDB) ReceiveUpdate(in ReceiveInput) string {
 					d.notifyContentChange(in.AreaID, lsa.Header.Type)
 				}
 				// RFC 5250 Section 3: deliver a Type-9 opaque LSA to its consumer on a
-				// newer install only; the store + flood above already ran for every LSA.
+				// newer install only; the store + flood above already ran, consumer or not.
 				d.deliverOpaqueOnNewer(in, lsa)
 			case Equal:
 				implied := d.clearRetransmit(NeighborKey{Interface: in.Interface, RouterID: in.RouterID}, in.AreaID, lsa.Header)
 				d.ackForReceive(in, lsa.Header, true, implied, false)
 			case Older:
 				if res.Entry != nil {
-					dbh := res.Entry.Header(d.now())
+					dbh := d.headerOf(res.Entry)
 					if dbh.Age.IsMaxAge() && dbh.Sequence.IsMax() {
+						continue
+					}
+					// RFC 2328 Section 13 (8), quoted at sentTooRecently.
+					if d.sentTooRecently(res.Entry) {
 						continue
 					}
 					d.sendDirectLinkLSUpdate(in.Interface, in.Src, in.AreaID, res.Entry, iface.TransmitDelay)
@@ -242,14 +256,22 @@ func (d *LSDB) ReceiveUpdate(in ReceiveInput) string {
 			}
 			continue
 		}
-		if d.handleSelfReceived(in.AreaID, lsa) {
-			continue
-		}
+		// RFC 2328 Section 13: "(4) Else if the LSA's LS age is equal to MaxAge, and there is
+		// currently no instance of the LSA in the router's link state database, and none of
+		// router's neighbors are in states Exchange or Loading, then take the following
+		// actions: a) Acknowledge the receipt of the LSA by sending a Link State
+		// Acknowledgment packet back to the sending neighbor (see Section 13.5), and b)
+		// Discard the LSA and examine the next LSA (if any) listed in the Link State Update
+		// packet." A late copy of this router's own flush ends here too, so the neighbor that
+		// retransmits it gets its acknowledgment.
 		if lsa.Header.Age.IsMaxAge() {
-			if _, exists := d.Lookup(in.AreaID, lsa.Header.Key()); !exists && !d.hasExchangeOrLoadingForKey(in.AreaID, lsa.Header.Key()) {
+			if _, exists := d.Lookup(in.AreaID, lsa.Header.Key()); !exists && !hasExchangeOrLoadingForKey(d.topologySnapshot(), in.AreaID, lsa.Header.Key()) {
 				d.sendAck(in.Interface, in.Src, in.AreaID, []packet.LSAHeader{lsa.Header})
 				continue
 			}
+		}
+		if d.handleSelfReceived(in.AreaID, lsa) {
+			continue
 		}
 		res, ok := d.install(in.AreaID, lsa, false, true)
 		if !ok {
@@ -264,7 +286,7 @@ func (d *LSDB) ReceiveUpdate(in ReceiveInput) string {
 		switch res.Freshness {
 		case Newer:
 			d.removeFromAllRetransmit(in.AreaID, lsa.Header.Key())
-			floodedBack := d.floodExcept(in.Interface, in.RouterID, in.AreaID, lsa.Header.Key())
+			floodedBack := d.floodEntry(in.Interface, in.RouterID, in.AreaID, res.Entry)
 			d.ackForReceive(in, lsa.Header, false, false, floodedBack)
 			d.notifyChange(in.AreaID)
 			// OSPF Graceful Restart: surface a content change to the helper's
@@ -284,8 +306,12 @@ func (d *LSDB) ReceiveUpdate(in ReceiveInput) string {
 				// number MaxSequenceNumber, the sequence is wrapping and the old instance must be
 				// completely flushed before any new instance; discard the older received LSA
 				// silently -- do not send the database copy back and do not acknowledge it.
-				dbh := res.Entry.Header(d.now())
+				dbh := d.headerOf(res.Entry)
 				if dbh.Age.IsMaxAge() && dbh.Sequence.IsMax() {
+					continue
+				}
+				// RFC 2328 Section 13 (8), quoted at sentTooRecently.
+				if d.sentTooRecently(res.Entry) {
 					continue
 				}
 				d.sendDirectLSUpdate(in.Interface, in.Src, in.AreaID, res.Entry, iface.TransmitDelay)
@@ -302,6 +328,10 @@ func (d *LSDB) ReceiveUpdate(in ReceiveInput) string {
 func (d *LSDB) ReceiveAck(in AckInput) string {
 	for _, h := range in.Ack.Headers {
 		d.clearRetransmit(NeighborKey{Interface: in.Interface, RouterID: in.RouterID}, in.AreaID, h)
+		if h.Type.LinkLocal() {
+			d.deletePurgedLinkIfAcked(d.topologySnapshot(), in.Interface, in.AreaID, h.Key())
+			continue
+		}
 		d.deletePurgedIfAcked(in.AreaID, h.Key())
 	}
 	return ""
@@ -337,43 +367,38 @@ func shouldDropByArea(areaType string, typ types.LSType) bool {
 }
 
 func (d *LSDB) interfaceByName(name string) (InterfaceInfo, bool) {
-	d.mu.RLock()
-	topology := d.topology
-	d.mu.RUnlock()
-	if topology == nil {
+	iface := interfaceIn(d.topologySnapshot(), name)
+	if iface == nil {
 		return InterfaceInfo{}, false
 	}
-	ifaces := topology()
-	for idx := range ifaces {
-		if ifaces[idx].Name == name {
-			return ifaces[idx], true
+	return *iface, true
+}
+
+// interfaceIn returns the interface called name in topology, and nil when topology lists none.
+func interfaceIn(topology []InterfaceInfo, name string) *InterfaceInfo {
+	for idx := range topology {
+		if topology[idx].Name == name {
+			return &topology[idx]
 		}
 	}
-	return InterfaceInfo{}, false
+	return nil
 }
 
 func (d *LSDB) topologySnapshot() []InterfaceInfo {
 	d.mu.RLock()
 	topology := d.topology
 	d.mu.RUnlock()
+	// refuse-by-default: guards floodEntry -- a database wired to no topology has no interface to flood out of
 	if topology == nil {
 		return nil
 	}
 	return topology()
 }
 
-// floodExcept floods the stored LSA out every eligible interface. incoming is the interface
-// the LSA was received on (empty for self-originated floods) and sender is the neighbor it
-// was received from. RFC 2328 §13.3 step 1(b,c): the LSA is normally NOT re-flooded out the
-// receiving interface, EXCEPT when this router is the Designated Router on it and the LSA was
-// received from a DROther (not the DR/BDR) -- the DR must re-flood to AllSPFRouters so the
-// other DROthers on the segment receive it. The return value reports whether the LSA was
-// flooded back out the receiving interface; RFC 2328 Table 19 uses that to suppress the ack.
+// floodExcept floods the database copy of key as floodEntry does, and floods nothing when there is
+// none. A caller that installed an LSA at MaxAge MUST call floodEntry instead, because the copy
+// can be gone by now.
 func (d *LSDB) floodExcept(incoming string, sender types.RouterID, area types.AreaID, key types.LSAKey) bool {
-	ifs := d.topologySnapshot()
-	if len(ifs) == 0 {
-		return false
-	}
 	var entry *Entry
 	d.mu.RLock()
 	store := d.dbForReadLocked(area, key)
@@ -384,70 +409,217 @@ func (d *LSDB) floodExcept(incoming string, sender types.RouterID, area types.Ar
 	if entry == nil {
 		return false
 	}
+	return d.floodEntry(incoming, sender, area, entry)
+}
+
+// keyOf returns the key of entry, an entry of this database. Entry.Key copies the whole header, and
+// the aging tick writes the LS age of that header under d.mu. The caller MUST NOT hold d.mu.
+func (d *LSDB) keyOf(entry *Entry) types.LSAKey {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return entry.Key()
+}
+
+// headerOf returns the header of entry, an entry of this database, at its age now. It takes the
+// copy under d.mu for the reason keyOf gives. The caller MUST NOT hold d.mu.
+func (d *LSDB) headerOf(entry *Entry) packet.LSAHeader {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return entry.Header(d.now())
+}
+
+// lsaOf returns a copy of the LSA of entry, an entry of this database, at its age now, and false
+// when entry has no encoded bytes. It takes the copy under d.mu, because the aging tick writes the
+// LS age in the encoded bytes too. The caller MUST NOT hold d.mu.
+func (d *LSDB) lsaOf(entry *Entry) (packet.LSA, bool) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return entry.LSA(d.now())
+}
+
+// storeOnLocked returns the store for the LSA key on iface, an interface of area, and nil when
+// there is none. The caller MUST hold d.mu.
+func (d *LSDB) storeOnLocked(iface string, area types.AreaID, key types.LSAKey) *areaDB {
+	if key.Type.LinkLocal() {
+		return d.linkForReadLocked(iface)
+	}
+	return d.dbForReadLocked(area, key)
+}
+
+// copyToFloodLocked returns the instance of entry to flood. The caller installed entry in store
+// and released d.mu since, so store can have changed. When it holds another instance, that one is
+// flooded: the retransmission lists take one instance per LSA, and the older one must not replace
+// the newer. When it holds none, the aging tick or an acknowledgment removed the flushed LSA
+// because no list held it yet, and entry is flooded: its neighbors still have to hear of the
+// flush. The caller MUST hold d.mu.
+//
+// RFC 2328 Section 14.1: "An LSA can be flushed from the routing domain by setting its LS age to
+// MaxAge, while leaving its LS sequence number alone, and then reflooding the LSA."
+func (d *LSDB) copyToFloodLocked(store *areaDB, entry *Entry) (packet.LSA, bool) {
+	if store != nil {
+		if held := store.entries[entry.Key()]; held != nil {
+			entry = held
+		}
+	}
+	return entry.LSA(d.now())
+}
+
+// floodEntry floods entry, an LSA the caller installed, out every eligible interface.
+// queueFlood chooses the instance on each of them. incoming is the interface the LSA was
+// received on (empty for self-originated floods) and sender is the neighbor it was received
+// from. The return value reports whether the LSA was flooded back out the receiving interface;
+// RFC 2328 Table 19 uses that to suppress the ack.
+//
+// RFC 2328 Section 13 (5) (b): "Otherwise immediately flood the new LSA out some subset of the
+// router's interfaces (see Section 13.3)."
+func (d *LSDB) floodEntry(incoming string, sender types.RouterID, area types.AreaID, entry *Entry) bool {
+	ifs := d.topologySnapshot()
+	if len(ifs) == 0 {
+		return false
+	}
+	key := d.keyOf(entry)
 	floodedBack := false
 	for idx := range ifs {
 		iface := &ifs[idx]
-		onReceiving := incoming != "" && iface.Name == incoming
-		nonBroadcast := isNonBroadcastNetwork(iface.NetworkType)
-		if onReceiving && !nonBroadcast {
-			// Re-flood out the receiving interface only as the DR receiving from a DROther
-			// (not from the BDR); the BDR and DROthers never re-flood back (RFC 2328 §13.3).
-			// NBMA and point-to-multipoint have no multicast DR relay, so the per-neighbor
-			// unicast fan-out below reaches every OTHER adjacent neighbor (RFC 2328 §13.3
-			// Table 19); there is no DR-relay suppression to apply.
-			if iface.State != InterfaceStateDR || sender == iface.BDR {
-				continue
-			}
-		}
 		if !eligibleInterface(*iface, area, key.Type) {
 			continue
 		}
-		lsa, ok := entry.LSA(d.now())
-		if !ok {
+		received := incoming != "" && iface.Name == incoming
+		if received {
+			floodedBack = d.floodInterface(iface, iface.AreaID, entry, sender, true)
 			continue
 		}
-		raw := lsa.RawBytes
-		queued := false
-		var unicast []netip.Addr
-		for _, nbr := range iface.Neighbors {
-			if !isFloodEligibleNeighborState(nbr.State) || nbr.RouterID == (types.RouterID{}) {
-				continue
-			}
-			// Never retransmit back to the neighbor the LSA was received from.
-			if onReceiving && nbr.RouterID == sender {
-				continue
-			}
-			// RFC 5250 Section 3.1: opaque LSAs are flooded ONLY to opaque-capable
-			// neighbors (those that set the O-bit in their DD packets). Skip a
-			// non-opaque neighbor for any opaque LSA (types 9/10/11).
-			if key.Type.IsOpaque() && !nbr.OpaqueCapable {
-				continue
-			}
-			if d.queueRetransmit(iface.AreaID, NeighborKey{Interface: iface.Name, RouterID: nbr.RouterID}, lsa.Header, raw) {
-				queued = true
-			}
-			if nonBroadcast && nbr.Address.IsValid() {
-				unicast = append(unicast, nbr.Address)
-			}
+		d.floodInterface(iface, iface.AreaID, entry, types.RouterID{}, false)
+	}
+	return floodedBack
+}
+
+// floodInterface runs the steps of RFC 2328 Section 13.3 for entry on the eligible interface
+// iface, and reports whether it sent the LSA there. received says that the LSA arrived on iface,
+// from the neighbor sender.
+func (d *LSDB) floodInterface(iface *InterfaceInfo, area types.AreaID, entry *Entry, sender types.RouterID, received bool) bool {
+	flood, ok := d.queueFlood(iface, area, entry, sender)
+	if !ok {
+		return false
+	}
+	// RFC 2328 Section 13.3 (2): "If in the previous step, the LSA was NOT added to any of the
+	// Link state retransmission lists, there is no need to flood the LSA out the interface and
+	// the next interface should be examined."
+	if !flood.queued {
+		return false
+	}
+	// The LSA stays on the lists queueFlood filled when it is not sent here.
+	//
+	// RFC 2328 Section 13.3: "However, in these cases the flooding procedure must be
+	// absolutely sure that the neighbors eventually do receive the LSA, so the LSA is still
+	// added to each adjacency's Link state retransmission list."
+	if received && !floodsBack(iface, sender) {
+		return false
+	}
+	d.sendFlood(iface, area, flood.lsa, flood.unicast)
+	return true
+}
+
+// floodsBack reports whether this router floods an LSA out of iface again after it received the
+// LSA there from sender: as the Designated Router when the sender is not the Backup, and always on
+// a point-to-multipoint network.
+//
+// This departs from the two steps quoted below. By them, a router that is neither Designated
+// Router nor Backup floods back an LSA from a sender that is neither. Ze does not. The reason is
+// the point-to-point interface, which has neither role: the flood back would replace the Link
+// State Acknowledgment of Section 13.5, which TestRFC2328NewerLSAAcknowledgedThroughReceiveUpdate
+// requires there.
+//
+// RFC 2328 Section 13.3 (3): "If the new LSA was received on this interface, and it was
+// received from either the Designated Router or the Backup Designated Router, chances are that
+// all the neighbors have received the LSA already.  Therefore, examine the next interface."
+// RFC 2328 Section 13.3 (4): "If the new LSA was received on this interface, and the interface
+// state is Backup (i.e., the router itself is the Backup Designated Router), examine the next
+// interface.  The Designated Router will do the flooding on this interface."
+func floodsBack(iface *InterfaceInfo, sender types.RouterID) bool {
+	if iface.NetworkType == types.NetworkPointToMultipoint {
+		return true
+	}
+	if iface.State != InterfaceStateDR {
+		return false
+	}
+	return sender != iface.BDR
+}
+
+// interfaceFlood is what step 1 of RFC 2328 Section 13.3 leaves for the next steps on one interface.
+type interfaceFlood struct {
+	lsa    packet.LSA // the instance to send
+	queued bool       // a retransmission list took it
+	// unicast holds the addresses step 5 sends lsa to on a non-broadcast network. The sender's
+	// address is one of them: the copy it gets back is its acknowledgment (Table 19).
+	unicast []netip.Addr
+}
+
+// queueFlood is step 1 of RFC 2328 Section 13.3 on iface: it puts the LSA of entry on the
+// retransmission list of each neighbor that must receive it. copyToFloodLocked chooses the
+// instance. sender is the neighbor the LSA was received from on iface, which goes on no list, or
+// zero when it was not received there. It reports false, and queues nothing, when the instance
+// has no encoded bytes to send.
+//
+// The choice and the lists are one step under d.mu. This router's own LSAs are installed by
+// several workers, and a newer instance that one of them queued between the two would be
+// overwritten by the older one.
+//
+// RFC 2328 Section 13.2: "This old instance must also be removed from all neighbors' Link state
+// retransmission lists (see Section 10)."
+func (d *LSDB) queueFlood(iface *InterfaceInfo, area types.AreaID, entry *Entry, sender types.RouterID) (interfaceFlood, bool) {
+	nonBroadcast := isNonBroadcastNetwork(iface.NetworkType)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	key := entry.Key()
+	lsa, ok := d.copyToFloodLocked(d.storeOnLocked(iface.Name, area, key), entry)
+	if !ok {
+		return interfaceFlood{}, false
+	}
+	flood := interfaceFlood{lsa: lsa}
+	for _, nbr := range iface.Neighbors {
+		if !isFloodEligibleNeighborState(nbr.State) || nbr.RouterID == (types.RouterID{}) {
+			continue
 		}
-		if queued {
-			// RFC 2328 Section 13.3 (5).
-			out := floodCopy(lsa, iface.TransmitDelay)
-			if nonBroadcast {
-				// Fan out one unicast copy per Flood-eligible neighbor (RFC 2328 §13.3);
-				// the built LSA buffer is reused for each send.
-				for _, dst := range unicast {
-					d.sendLSUpdate(iface.Name, dst, iface.AreaID, []packet.LSA{out})
-				}
-			} else {
-				d.sendLSUpdate(iface.Name, floodDestination(*iface), iface.AreaID, []packet.LSA{out})
-			}
-			if onReceiving {
-				floodedBack = true
+		// RFC 5250 Section 3.1: "Opaque LSAs MUST be placed on the link-state
+		// retransmission lists of opaque-capable neighbors and MUST NOT be placed on the
+		// link-state retransmission lists of non-opaque-capable neighbors."
+		if key.Type.IsOpaque() && !nbr.OpaqueCapable {
+			continue
+		}
+		if nonBroadcast && nbr.Address.IsValid() {
+			flood.unicast = append(flood.unicast, nbr.Address)
+		}
+		// RFC 2328 Section 13.3 (1) (c): "If the new LSA was received from this neighbor,
+		// examine the next neighbor."
+		if nbr.RouterID == sender {
+			continue
+		}
+		nbrKey := NeighborKey{Interface: iface.Name, RouterID: nbr.RouterID}
+		if d.queueRetransmitLocked(area, nbrKey, lsa.Header, lsa.RawBytes) {
+			flood.queued = true
+			if isGraceLSA(key) {
+				d.recordSelfGraceQueuedLocked(nbrKey, key, lsa.Header)
 			}
 		}
 	}
-	return floodedBack
+	return flood, true
+}
+
+// sendFlood is step 5 of RFC 2328 Section 13.3 on iface: one multicast, or on a non-broadcast
+// network one copy to each address of unicast, which queueFlood returned.
+func (d *LSDB) sendFlood(iface *InterfaceInfo, area types.AreaID, lsa packet.LSA, unicast []netip.Addr) {
+	out := floodCopy(lsa, iface.TransmitDelay)
+	if !isNonBroadcastNetwork(iface.NetworkType) {
+		d.sendLSUpdate(iface.Name, floodDestination(*iface), area, []packet.LSA{out})
+		return
+	}
+	// RFC 2328 Section 13.3 (5): "On non-broadcast networks, separate Link State Update
+	// packets must be sent, as unicasts, to each adjacent neighbor (i.e., those in state
+	// Exchange or greater)."
+	for _, dst := range unicast {
+		d.sendLSUpdate(iface.Name, dst, area, []packet.LSA{out})
+	}
 }
 
 // eligibleInterface is the send-side counterpart of shouldDropByArea: an ABR must not flood
@@ -501,9 +673,17 @@ func floodDestination(iface InterfaceInfo) netip.Addr {
 	return transport.AllSPFRouters
 }
 
+// queueRetransmit is queueRetransmitLocked for a caller that does not hold d.mu.
 func (d *LSDB) queueRetransmit(area types.AreaID, nbr NeighborKey, h packet.LSAHeader, raw []byte) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.queueRetransmitLocked(area, nbr, h, raw)
+}
+
+// queueRetransmitLocked puts a copy of the LSA with header h and encoded bytes raw on the
+// retransmission list of nbr, in place of any other instance of it there. It reports false when
+// the list is full. The caller MUST hold d.mu.
+func (d *LSDB) queueRetransmitLocked(area types.AreaID, nbr NeighborKey, h packet.LSAHeader, raw []byte) bool {
 	lst := d.retransmit[nbr]
 	if lst == nil {
 		lst = make(map[types.LSAKey]*retransmitEntry)
@@ -521,6 +701,28 @@ func (d *LSDB) queueRetransmit(area types.AreaID, nbr NeighborKey, h packet.LSAH
 	// time so RetransmitTick does not resend on its very next tick (last left zero would).
 	lst[key] = &retransmitEntry{area: area, key: key, lsa: h, held: newEntry(h, owned, now, false), last: now}
 	return true
+}
+
+// QueueDatabaseCopy puts the database copy of key on the retransmission list of the neighbor
+// router on iface, whose area is area, and reports whether it did. The neighbor machine calls
+// it for the MaxAge LSAs its Database summary list leaves out. It reads no topology, so the
+// caller may hold the neighbor table's lock. Safe for concurrent use.
+//
+// RFC 2328 Section 14: "When creating a Database summary list for a newly forming adjacency,
+// any MaxAge LSAs present in the link state database are added to the neighbor's Link state
+// retransmission list instead of the neighbor's Database summary list."
+func (d *LSDB) QueueDatabaseCopy(iface string, area types.AreaID, router types.RouterID, key types.LSAKey) bool {
+	var lsa packet.LSA
+	var ok bool
+	if key.Type.LinkLocal() {
+		lsa, ok = d.LookupLinkLSA(iface, key)
+	} else {
+		lsa, ok = d.LookupLSA(area, key)
+	}
+	if !ok {
+		return false
+	}
+	return d.queueRetransmit(area, NeighborKey{Interface: iface, RouterID: router}, lsa.Header, lsa.RawBytes)
 }
 
 func (d *LSDB) clearRetransmit(nbr NeighborKey, area types.AreaID, h packet.LSAHeader) bool {
@@ -549,8 +751,9 @@ func (d *LSDB) clearRetransmit(nbr NeighborKey, area types.AreaID, h packet.LSAH
 
 // RetransmitPending reports whether key is currently queued for retransmission to nbr.
 // Safe for concurrent use. An interface teardown (ReleaseLink) or a newer received LSA
-// (removeFromAllRetransmit) also clears retransmit entries without an LSAck, so callers
-// waiting for acknowledgement MUST pair this with a neighbor-liveness check.
+// (removeFromAllRetransmit, removeFromLinkRetransmit) also clears retransmit entries without
+// an LSAck, so callers waiting for acknowledgement MUST pair this with a neighbor-liveness
+// check.
 func (d *LSDB) RetransmitPending(nbr NeighborKey, key types.LSAKey) bool {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
@@ -590,6 +793,23 @@ func (d *LSDB) removeFromAllRetransmit(area types.AreaID, key types.LSAKey) {
 		if entry := lst[key]; entry != nil && (isASWideType(key.Type) || entry.area == area) {
 			delete(lst, key)
 		}
+		if len(lst) == 0 {
+			delete(d.retransmit, nbr)
+		}
+	}
+}
+
+// removeFromLinkRetransmit takes the link-scope LSA key off the retransmit lists of the
+// neighbors on iface. Another link can hold another LSA under the same key (one neighbor sends
+// its OSPFv2 Grace-LSA on each of its links, with one Link State ID), so its lists are kept.
+func (d *LSDB) removeFromLinkRetransmit(iface string, key types.LSAKey) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for nbr, lst := range d.retransmit {
+		if nbr.Interface != iface {
+			continue
+		}
+		delete(lst, key)
 		if len(lst) == 0 {
 			delete(d.retransmit, nbr)
 		}
@@ -676,8 +896,9 @@ func isFloodEligibleNeighborState(state string) bool {
 	}
 }
 
-func (d *LSDB) hasExchangeOrLoadingForKey(area types.AreaID, key types.LSAKey) bool {
-	topology := d.topologySnapshot()
+// hasExchangeOrLoadingForKey reports whether topology lists a neighbor in state Exchange or Loading
+// in the flooding scope of key, which is an LSA of area.
+func hasExchangeOrLoadingForKey(topology []InterfaceInfo, area types.AreaID, key types.LSAKey) bool {
 	for idx := range topology {
 		iface := &topology[idx]
 		if isASWideType(key.Type) {
@@ -687,10 +908,19 @@ func (d *LSDB) hasExchangeOrLoadingForKey(area types.AreaID, key types.LSAKey) b
 		} else if iface.AreaID != area {
 			continue
 		}
-		for _, n := range iface.Neighbors {
-			if n.State == NeighborStateExchange || n.State == NeighborStateLoading {
-				return true
-			}
+		if hasExchangeOrLoadingNeighbor(iface) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasExchangeOrLoadingNeighbor reports whether a neighbor on iface is in state Exchange or
+// Loading, the two states RFC 2328 Section 13 (4) and Section 14 name.
+func hasExchangeOrLoadingNeighbor(iface *InterfaceInfo) bool {
+	for _, n := range iface.Neighbors {
+		if n.State == NeighborStateExchange || n.State == NeighborStateLoading {
+			return true
 		}
 	}
 	return false
@@ -855,7 +1085,7 @@ func (d *LSDB) sendDirectLSUpdate(iface string, dst netip.Addr, area types.AreaI
 	if !dst.IsValid() {
 		return
 	}
-	lsa, ok := entry.LSA(d.now())
+	lsa, ok := d.lsaOf(entry)
 	if !ok {
 		return
 	}
@@ -879,7 +1109,49 @@ func (d *LSDB) sendLSUpdate(iface string, dst netip.Addr, area types.AreaID, lsa
 	buf := enc.EncodeLSUpdate(routerID, area, packet.LSUpdate{LSAs: lsas})
 	// RFC 2328 Section 8.1
 	_ = tx(iface, d.linkDestination(iface, dst), buf)
+	d.NoteUpdateSent(iface, area, lsas)
 	d.mUpdatesSent.With(iface).Inc()
+}
+
+// NoteUpdateSent records that lsas, copies of the LSAs of this database, left now in a Link State
+// Update on iface, whose area is area. The database calls it for the updates it sends, and the
+// neighbor machine for its answers to Link State Requests. An instance the database has replaced
+// since is not recorded. The caller MUST NOT hold d.mu. Safe for concurrent use.
+func (d *LSDB) NoteUpdateSent(iface string, area types.AreaID, lsas []packet.LSA) {
+	now := d.now()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := range lsas {
+		h := &lsas[i].Header
+		key := h.Key()
+		store := d.storeOnLocked(iface, area, key)
+		if store == nil {
+			continue
+		}
+		entry := store.entries[key]
+		if entry == nil {
+			continue
+		}
+		if entry.header.Sequence == h.Sequence {
+			entry.sentAt = now
+		}
+	}
+}
+
+// sentTooRecently reports whether entry, the database copy of an LSA of which an older instance
+// was received, left in a Link State Update less than MinLSArrival ago. It is then not sent back.
+//
+// RFC 2328 Section 13 (8): "Otherwise, as long as the database copy has not been sent in a Link
+// State Update within the last MinLSArrival seconds, send the database copy back to the sending
+// neighbor, encapsulated within a Link State Update Packet."
+func (d *LSDB) sentTooRecently(entry *Entry) bool {
+	now := d.now()
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if entry.sentAt.IsZero() {
+		return false
+	}
+	return now.Sub(entry.sentAt) < d.timers.MinLSArrival
 }
 
 func (d *LSDB) sendAck(iface string, dst netip.Addr, area types.AreaID, headers []packet.LSAHeader) {
@@ -920,8 +1192,20 @@ func (d *LSDB) linkDestination(iface string, dst netip.Addr) netip.Addr {
 	return transport.PacketDestination(info.NetworkType, dst)
 }
 
+// deletePurgedIfAcked is deletePurged on the topology of this moment, for one LSA.
 func (d *LSDB) deletePurgedIfAcked(area types.AreaID, key types.LSAKey) {
-	retainForLoading := d.hasExchangeOrLoadingForKey(area, key)
+	d.deletePurged(d.topologySnapshot(), area, key)
+}
+
+// deletePurged removes the flushed area-scope or AS-scope LSA key once nothing retains it. The
+// caller takes topology, so that one snapshot serves every LSA of an aging tick.
+//
+// RFC 2328 Section 14: "A MaxAge LSA must be removed immediately from the router's link state
+// database as soon as both a) it is no longer contained on any neighbor Link state
+// retransmission lists and b) none of the router's neighbors are in states Exchange or
+// Loading."
+func (d *LSDB) deletePurged(topology []InterfaceInfo, area types.AreaID, key types.LSAKey) {
+	retainForLoading := hasExchangeOrLoadingForKey(topology, area, key)
 	d.mu.Lock()
 	store := d.dbForLocked(area, key)
 	entry := store.entries[key]

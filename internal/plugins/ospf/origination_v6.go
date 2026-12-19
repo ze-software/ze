@@ -74,7 +74,7 @@ func v6IntraAreaPrefixKey(router types.RouterID) types.LSAKey {
 // prefixes, DR Network-LSAs, and DR Network-referencing Intra-Area-Prefix-LSAs built
 // from link-scoped Link-LSAs. Each area is independent, so the iteration order does
 // not matter. After regenerating the current set it MaxAge-flushes stale area-scope
-// LSAs and releases stale self Link-LSAs, so withdrawn reachability does not linger.
+// LSAs and stale self Link-LSAs, so withdrawn reachability does not linger.
 // It returns the number of LSAs (re)originated; an unchanged topology re-originates nothing.
 func (e *engine) v6OriginateSelf(router types.RouterID, maxMetric, maxMetricStub bool) int {
 	if e.lsdb == nil || router == (types.RouterID{}) {
