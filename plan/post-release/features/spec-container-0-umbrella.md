@@ -540,7 +540,7 @@ Abbreviations: S1 runtime, S2 image store, S3 network, S4 operator surface, S5 s
 | Item | Owner and place | State | Remains |
 |------|-----------------|-------|---------|
 | The size cap, `show container store`, `store largest-image` | S2 "Capped storage", phase 6, AC-15, AC-16, AC-22; S4 table S-3 and rule V-12 | No cap is applied. After the release, by the ruling of 2026-11-17 | Carry the ruling into S2 and S4; decide what `show container store` answers with no cap; the `largest-image` leaf, which one doctor fix line already names |
-| The persistent partition grows at install | SA phases 4 to 8 | Phases 1 to 3 done. Growth is written and not wired. The storage command is a stub | Phases 4 to 8. One decision blocks it: the kernel's `gpt` boot option |
+| The persistent partition grows at install | SA phases 4 to 8 | Phases 1 to 3 done. Growth is written and not wired. The storage command is a stub | Phases 4 to 8. No decision blocks it: the write order is decided (2026-12-18) and written |
 | Runtime: doctor for privilege, the forked plugin, the appliance boot proof | S1 phases 8 and 9 | Six runtime checks exist. None of the four forked-plugin and privilege tests exists, nor the boot proof | Those tests and the proof |
 | Runtime: reload keeps unchanged containers, state across a daemon restart | S1 AC-18, AC-20, AC-22 | Not proven | The tests |
 | Image store: the remaining fetch tests, store doctor, the interop registry proof | S2 phase 8 and phase 9, functional table | Seven fetch tests absent. The four interop tests absent | As listed there |
@@ -575,7 +575,7 @@ Each is recorded as a deviation in the child that holds the text. The text itsel
 | The word `destination-local`, the dual-stack match, a shifted port range | S3 Design Insights; the handover, open item 4 |
 | Interface names that start with `zc` are refused; a network with translation off still needs a firewall section | S3 question Q-1, AC-23 |
 | A registry proxy setting; IPv6 forwarding and router advertisements; an unknown state for `show container store` | S2 Deviations; the handover, open item 6 |
-| The kernel's `gpt` boot option; the withheld device-node capability | SA assumption A-15; the handover, open item 7 |
+| The withheld device-node capability | The handover, open item 7 |
 | A doctor code of its own for a refused binding write | S2 Deviations |
 | What an unhealthy result does | S6 |
 
