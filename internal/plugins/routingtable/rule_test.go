@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -473,7 +474,7 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		}
 
 		// Empty state returns [] (never null).
-		status, data, err := handleCommand(rec, cmdShowRoutingRule, nil)
+		status, data, err := handleCommand(newRoutingTableState(rec), cmdShowRoutingRule, nil)
 		if err != nil || status != rpc.StatusDone {
 			t.Fatalf("empty handleCommand = (%q, %v), want done/nil", status, err)
 		}
@@ -494,7 +495,7 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 			t.Fatalf("reconcile: %v", err)
 		}
 
-		status, data, err = handleCommand(rec, cmdShowRoutingRule, nil)
+		status, data, err = handleCommand(newRoutingTableState(rec), cmdShowRoutingRule, nil)
 		if err != nil || status != rpc.StatusDone {
 			t.Fatalf("handleCommand = (%q, %v)", status, err)
 		}
@@ -528,7 +529,7 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		}
 
 		// Filter by | limit family ipv6.
-		_, famData, err := handleCommand(rec, cmdShowRoutingRule, []sdk.PipeOperation{{Name: "limit", Args: []string{"family", "ipv6"}}})
+		_, famData, err := handleCommand(newRoutingTableState(rec), cmdShowRoutingRule, []sdk.PipeOperation{{Name: "limit", Args: []string{"family", "ipv6"}}})
 		if err != nil {
 			t.Fatalf("limit family ipv6 error = %v", err)
 		}
@@ -541,7 +542,7 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		}
 
 		// Filter by | limit table tproxy.
-		_, tblData, err := handleCommand(rec, cmdShowRoutingRule, []sdk.PipeOperation{{Name: "limit", Args: []string{"table", "tproxy"}}})
+		_, tblData, err := handleCommand(newRoutingTableState(rec), cmdShowRoutingRule, []sdk.PipeOperation{{Name: "limit", Args: []string{"table", "tproxy"}}})
 		if err != nil {
 			t.Fatalf("limit table tproxy error = %v", err)
 		}
@@ -554,7 +555,7 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 		}
 
 		// Filter by | limit name alt-v4.
-		_, nameData, err := handleCommand(rec, cmdShowRoutingRule, []sdk.PipeOperation{{Name: "limit", Args: []string{"name", "alt-v4"}}})
+		_, nameData, err := handleCommand(newRoutingTableState(rec), cmdShowRoutingRule, []sdk.PipeOperation{{Name: "limit", Args: []string{"name", "alt-v4"}}})
 		if err != nil {
 			t.Fatalf("limit name alt-v4 error = %v", err)
 		}
@@ -566,4 +567,149 @@ func TestRoutingRuleValidationAndCollisions(t *testing.T) {
 			t.Errorf("limit name alt-v4 rows = %+v", nameRows)
 		}
 	})
+}
+
+// showRuleState is the state `show routing-rule` reads: two IPv4 rules that
+// select table tproxy, and a configured table spare that no rule selects.
+func showRuleState(t *testing.T) *routingTableState {
+	t.Helper()
+	state := newRoutingTableState(&routingRuleReconciler{
+		addRule:    func(iprule.Mark) error { return nil },
+		removeRule: func(iprule.Mark) error { return nil },
+	})
+	if err := state.reconciler.reconcile([]routingRule{
+		{Name: "web", Priority: 100, Family: RuleFamilyIPv4, Mark: 0x1, MarkMask: 0x1, Table: "tproxy", TableID: 100},
+		{Name: "dns", Priority: 200, Family: RuleFamilyIPv4, Mark: 0x2, MarkMask: 0x2, Table: "tproxy", TableID: 100},
+	}); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	state.setTables(map[string]uint32{"tproxy": 100, "spare": 200})
+	return state
+}
+
+// limitOps builds one `| limit <key> <value>` operation per pair.
+func limitOps(pairs ...[2]string) []sdk.PipeOperation {
+	ops := make([]sdk.PipeOperation, 0, len(pairs))
+	for _, pair := range pairs {
+		ops = append(ops, sdk.PipeOperation{Name: pipeOpLimit, Args: []string{pair[0], pair[1]}})
+	}
+	return ops
+}
+
+// VALIDATES: the owner rule of the name kind: `show routing-rule | limit name`
+// and `| limit table` refuse a name the plugin does not hold, with the name
+// typed, the names held, and the command that lists them.
+// PREVENTS: a mistyped rule or table answered with an empty list.
+func TestShowRoutingRuleRefusesUnknownName(t *testing.T) {
+	empty := newRoutingTableState(newRoutingRuleReconciler())
+	for _, tc := range []struct {
+		name              string
+		state             *routingTableState
+		pipe              []sdk.PipeOperation
+		problem, why, fix string
+	}{
+		{
+			name: "unknown rule", state: showRuleState(t), pipe: limitOps([2]string{limitKeyName, "wbe"}),
+			problem: `show routing-rule: no routing rule is named "wbe"`,
+			why:     "the active routing rules are dns, web",
+			fix:     "show routing-rule",
+		},
+		{
+			name: "unknown table", state: showRuleState(t), pipe: limitOps([2]string{limitKeyTable, "tporxy"}),
+			problem: `show routing-rule: no routing table is named "tporxy"`,
+			why:     "the configured routing tables are spare, tproxy",
+			fix:     "show config running | get routing-table",
+		},
+		{
+			name: "held rule and unknown table", state: showRuleState(t),
+			pipe:    limitOps([2]string{limitKeyName, "web"}, [2]string{limitKeyTable, "tporxy"}),
+			problem: `show routing-rule: no routing table is named "tporxy"`,
+			why:     "the configured routing tables are spare, tproxy",
+			fix:     "show config running | get routing-table",
+		},
+		{
+			name: "no rule active", state: empty, pipe: limitOps([2]string{limitKeyName, "web"}),
+			problem: `show routing-rule: no routing rule is named "web"`,
+			why:     "no routing rule is active",
+			fix:     "show routing-rule",
+		},
+		{
+			name: "no table configured", state: empty, pipe: limitOps([2]string{limitKeyTable, "tproxy"}),
+			problem: `show routing-rule: no routing table is named "tproxy"`,
+			why:     "no routing table is configured",
+			fix:     "show config running",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, data, err := handleCommand(tc.state, cmdShowRoutingRule, tc.pipe)
+			if status != rpc.StatusError || data != nil {
+				t.Fatalf("handleCommand = (%q, %v), want an error with no data", status, data)
+			}
+			refusal, isOperator := errors.AsType[*opererr.Error](err)
+			if !isOperator {
+				t.Fatalf("error = %v, want an operator error", err)
+			}
+			if refusal.Problem() != tc.problem {
+				t.Errorf("problem = %q, want %q", refusal.Problem(), tc.problem)
+			}
+			if refusal.Why() != tc.why {
+				t.Errorf("why = %q, want %q", refusal.Why(), tc.why)
+			}
+			if refusal.Fix() != tc.fix {
+				t.Errorf("fix = %q, want %q", refusal.Fix(), tc.fix)
+			}
+		})
+	}
+}
+
+// VALIDATES: a filter that names what the plugin holds and matches no rule
+// answers an empty list: a family with no rule, a configured table no rule
+// selects, and a held rule of the other family.
+// PREVENTS: the refusal of an unknown name reaching a true empty answer.
+func TestShowRoutingRuleHeldNameWithNoMatchIsEmpty(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		pipe []sdk.PipeOperation
+	}{
+		{name: "family with no rule", pipe: limitOps([2]string{limitKeyFamily, "ipv6"})},
+		{name: "table no rule selects", pipe: limitOps([2]string{limitKeyTable, "spare"})},
+		{name: "held rule of the other family", pipe: limitOps([2]string{limitKeyName, "web"}, [2]string{limitKeyFamily, "ipv6"})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, data, err := handleCommand(showRuleState(t), cmdShowRoutingRule, tc.pipe)
+			if err != nil {
+				t.Fatalf("handleCommand error = %v, want none", err)
+			}
+			if status != rpc.StatusDone {
+				t.Fatalf("status = %q, want %q", status, rpc.StatusDone)
+			}
+			rows, ok := data.([]showRoutingRuleRow)
+			if !ok {
+				t.Fatalf("payload type = %T, want []showRoutingRuleRow", data)
+			}
+			if rows == nil || len(rows) != 0 {
+				t.Errorf("rows = %#v, want an empty list", rows)
+			}
+		})
+	}
+}
+
+// VALIDATES: a refusal lists at most heldNamesListed names and counts the rest.
+// PREVENTS: a router with many routing tables answering one unbounded line.
+func TestShowRoutingRuleRefusalBoundsTheNames(t *testing.T) {
+	names := make([]string, 0, heldNamesListed+1)
+	for i := range heldNamesListed {
+		names = append(names, "t"+string(rune('a'+i)))
+	}
+	var atBound textbuf.Buffer
+	writeHeldNames(&atBound, names)
+	want := strings.Join(names, ", ")
+	if got := atBound.String(); got != want {
+		t.Errorf("names at the bound = %q, want %q", got, want)
+	}
+	var pastBound textbuf.Buffer
+	writeHeldNames(&pastBound, append(names, "tz"))
+	if got := pastBound.String(); got != want+" and 1 more" {
+		t.Errorf("names past the bound = %q, want %q", got, want+" and 1 more")
+	}
 }

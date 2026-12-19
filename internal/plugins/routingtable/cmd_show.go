@@ -5,6 +5,8 @@
 package routingtable
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -39,6 +41,15 @@ const (
 	valueKindRoutingRuleFamily = "routing-rule-family"
 
 	fixShowRoutingRuleLimit = "show routing-rule | limit name <name>"
+
+	// cmdShowRunningConfig and cmdShowRoutingTables are the fixes of a refused
+	// table name. `| get` refuses a field the answer does not hold, so a
+	// configuration with no routing table is shown whole.
+	cmdShowRunningConfig = "show config running"
+	cmdShowRoutingTables = cmdShowRunningConfig + " | get " + pluginName
+
+	// heldNamesListed bounds the names a refusal lists.
+	heldNamesListed = 16
 )
 
 // showRoutingRuleRow is one operational row returned by `show routing-rule`.
@@ -124,7 +135,10 @@ func pipeDecls() []sdk.PipeDecl {
 	}
 }
 
-func handleCommand(rec *routingRuleReconciler, cmdName string, pipe []sdk.PipeOperation) (string, any, error) {
+// handleCommand answers `show routing-rule` from the active rules. A rule name
+// or a table name the plugin does not hold is refused. A filter that names what
+// the plugin holds and matches no rule answers an empty list.
+func handleCommand(state *routingTableState, cmdName string, pipe []sdk.PipeOperation) (string, any, error) {
 	if cmdName != cmdShowRoutingRule {
 		var problem textbuf.Buffer
 		problem.Str("routing-table: unknown command ").Quoted(cmdName)
@@ -138,8 +152,76 @@ func handleCommand(rec *routingRuleReconciler, cmdName string, pipe []sdk.PipeOp
 	if err != nil {
 		return rpc.StatusError, nil, err
 	}
-	rows := formatRoutingRuleRows(rec.activeRules(), filter)
-	return rpc.StatusDone, rows, nil
+	rules := state.reconciler.activeRules()
+	if refusal := refuseUnknownRule(rules, filter.name); refusal != nil {
+		return rpc.StatusError, nil, refusal
+	}
+	if refusal := refuseUnknownTable(rules, state.snapshotTables(), filter.table); refusal != nil {
+		return rpc.StatusError, nil, refusal
+	}
+	return rpc.StatusDone, formatRoutingRuleRows(rules, filter), nil
+}
+
+// refuseUnknownRule refuses a `| limit name` value no active rule carries,
+// listing the names the rules carry, so a mistyped name is never answered with
+// an empty list. It answers nil for a held name and when no name is given.
+func refuseUnknownRule(rules []routingRule, name string) error {
+	if name == "" {
+		return nil
+	}
+	held := make([]string, 0, len(rules))
+	for i := range rules {
+		if rules[i].Name == name {
+			return nil
+		}
+		held = append(held, rules[i].Name)
+	}
+	var problem, why textbuf.Buffer
+	problem.Str("show routing-rule: no routing rule is named ").Quoted(name)
+	if len(held) == 0 {
+		why.Str("no routing rule is active")
+	} else {
+		why.Str("the active routing rules are ")
+		writeHeldNames(&why, held)
+	}
+	return opererr.New(problem.String(), why.String(), cmdShowRoutingRule)
+}
+
+// refuseUnknownTable refuses a `| limit table` value that is no configured
+// routing table, listing the configured ones. A configured table no rule
+// selects is held, so it answers nil and the list is empty. The rules are read
+// too because a commit installs them before it publishes their tables.
+func refuseUnknownTable(rules []routingRule, tables map[string]uint32, name string) error {
+	if name == "" {
+		return nil
+	}
+	if _, held := tables[name]; held {
+		return nil
+	}
+	for i := range rules {
+		if rules[i].Table == name {
+			return nil
+		}
+	}
+	var problem, why textbuf.Buffer
+	problem.Str("show routing-rule: no routing table is named ").Quoted(name)
+	if len(tables) == 0 {
+		why.Str("no routing table is configured")
+		return opererr.New(problem.String(), why.String(), cmdShowRunningConfig)
+	}
+	why.Str("the configured routing tables are ")
+	writeHeldNames(&why, slices.Collect(maps.Keys(tables)))
+	return opererr.New(problem.String(), why.String(), cmdShowRoutingTables)
+}
+
+// writeHeldNames writes names sorted, at most heldNamesListed of them, then
+// the count of the rest.
+func writeHeldNames(why *textbuf.Buffer, names []string) {
+	slices.Sort(names)
+	why.Join(names[:min(len(names), heldNamesListed)], ", ")
+	if len(names) > heldNamesListed {
+		why.Str(" and ").Int(int64(len(names) - heldNamesListed)).Str(" more")
+	}
 }
 
 func parseRoutingRuleShowPipe(pipe []sdk.PipeOperation) (routingRuleShowFilter, error) {

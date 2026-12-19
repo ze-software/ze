@@ -273,7 +273,7 @@ func runRoutingTablePlugin(conn net.Conn) int {
 	newRoutingTableConfigTxWithState(state).Register(p)
 
 	p.OnExecuteCommand(func(_, cmdName string, _ []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
-		return handleCommand(reconciler, cmdName, pipe)
+		return handleCommand(state, cmdName, pipe)
 	})
 
 	p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {

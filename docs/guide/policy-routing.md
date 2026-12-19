@@ -80,7 +80,7 @@ route leaves are commit-only: groups populated from external runtime sources
 are refused at commit.
 <!-- source: test/parse/policy-route-set-reference.ci -- policy route @address-group and @port-group validation and type refusals -->
 
-```
+```ze
 policy {
     address-group bypass {
         cidr [ 192.0.2.10 192.0.2.20 ];
@@ -154,7 +154,7 @@ Table 100 must be populated separately via static routes. Define a named
 routing table mapping to kernel table ID 100 and add the route inside its
 nested `static` block:
 
-```
+```ze
 routing-table pbr {
     id 100
     static {
@@ -342,7 +342,7 @@ steering those marks into a named `routing-table`, configure top-level
 `routing-rule` entries directly. Standalone routing rules are owned by the
 `routing-table` plugin and require neither `policy route` nor `firewall`:
 
-```
+```ze
 routing-table tproxy {
     id 100
     static {
@@ -401,6 +401,10 @@ ze> show routing-rule | limit family ipv6
 ze> show routing-rule | limit table tproxy
 ze> show routing-rule tproxy-v4
 ```
+
+A rule name or a table name Ze does not hold is refused, and the refusal lists
+the names it holds. A family with no rule, or a configured table that no rule
+selects, answers an empty list.
 
 Output columns use lowercase kebab-case keys: `name`, `priority`, `family`,
 `mark`, `mark-mask`, `input-interface`, `table`, and `table-id`.
