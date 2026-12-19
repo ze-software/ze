@@ -1,0 +1,455 @@
+# Test: End-to-end YANG validation, live daemon commit and kernel nftables
+#       programming, `show firewall ruleset`, `show firewall trace`, zero-drift
+#       `show system drift`, `ze show diagnostic`, and VPP/family/IPv4-discard
+#       refusals for `family inet` `destination-local`, `fib`, masked
+#       `tcp-flags` (`<flags>/<mask>`, `none/<mask>`), and dual-stack
+#       `tcp-mss-clamp-to-pmtu`.
+# Question: Across the live `ze` binary, YANG schema, config validator, kernel
+#           nftables backend, and SSH CLI:
+#           1. Does `ze config validate` refuse `fib { type [ blackhole ]; }`
+#              in `family ip` and unrestricted `family inet` tables (naming
+#              `inet_dev_addr_type`, `RT_TABLE_LOCAL`, and the IPv6 fix),
+#              refuse `destination-local` and `fib` in `family bridge` tables
+#              and under `firewall backend vpp`, and accept `tcp-flags none/syn,rst;`
+#              under `firewall backend vpp`?
+#           2. Does a live `ze` daemon start and program both a dual-stack
+#              `family inet` table (carrying `destination-local`, `fib` lookup
+#              on `source-address` and inverted `destination-address`, an
+#              IPv6-restricted `fib` discard-type term, `tcp-flags syn/syn,rst`
+#              with `tcp-mss-clamp-to-pmtu`, and `tcp-flags none/syn,rst`) and
+#              a `family ip6` table carrying `fib` `blackhole`/`unreachable`/`prohibit`?
+#           3. Do `show firewall ruleset`, `show firewall trace`,
+#              `show system drift | limit subsystem firewall | json`, and
+#              `ze show diagnostic` expose the applied tables and terms,
+#              unevaluated `destination-local`/`fib`/`tcp-flags` trace steps,
+#              clean zero drift, and the `doctor-firewall-fib-inet-*` codes?
+# Why a unit test cannot decide it: unit tests exercise parser, validator,
+# lowering, and trace functions in isolation, whereas only the live `ze` binary
+# and daemon prove YANG schema loading, `ze:backend "kernel"` gating (and its
+# deliberate absence on `tcp-flags`), real Linux `CONFIG_NFT_FIB_INET` apply
+# over netlink, SSH CLI show/trace/drift RPC dispatch, and doctor code
+# registration work together end to end.
+# VALIDATES: spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity AC-1, AC-2,
+#            AC-4, AC-5, AC-6.
+# PREVENTS: YANG schema/parser drift, IPv4-capable `fib` discard types escaping
+#           `ze config validate`, `family bridge` or VPP accepting kernel-only
+#           `destination-local`/`fib`, `tcp-flags` losing VPP support,
+#           false drift on `family inet` FIB or masked `tcp-flags` rules, or
+#           missing `doctor-firewall-fib-inet-*` diagnostics.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.firewall:value=info
+
+stdin=ip-fib-blackhole:refused=config-plugin-verify:terminator=EOF_IP_BLACKHOLE
+firewall {
+	backend kernel;
+	table bad_ip {
+		family ip;
+		chain prerouting {
+			type filter;
+			hook prerouting;
+			priority -150;
+			policy accept;
+			term drop-bh {
+				when {
+					fib {
+						lookup source-address;
+						type [ blackhole ];
+					}
+				}
+				then {
+					drop;
+				}
+			}
+		}
+	}
+}
+EOF_IP_BLACKHOLE
+
+stdin=inet-fib-unrestricted-blackhole:refused=config-plugin-verify:terminator=EOF_INET_BLACKHOLE
+firewall {
+	backend kernel;
+	table bad_inet {
+		family inet;
+		chain prerouting {
+			type filter;
+			hook prerouting;
+			priority -150;
+			policy accept;
+			term drop-bh-inet {
+				when {
+					fib {
+						lookup source-address;
+						type [ blackhole ];
+					}
+				}
+				then {
+					drop;
+				}
+			}
+		}
+	}
+}
+EOF_INET_BLACKHOLE
+
+stdin=bridge-dest-local:refused=config-plugin-verify:terminator=EOF_BRIDGE_DEST_LOCAL
+firewall {
+	backend kernel;
+	table bad_bridge_dl {
+		family bridge;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term bad-dl {
+				when {
+					destination-local;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_BRIDGE_DEST_LOCAL
+
+stdin=bridge-fib:refused=config-plugin-verify:terminator=EOF_BRIDGE_FIB
+firewall {
+	backend kernel;
+	table bad_bridge_fib {
+		family bridge;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term bad-fib {
+				when {
+					fib {
+						lookup source-address;
+						type [ local ];
+					}
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_BRIDGE_FIB
+
+stdin=vpp-dest-local:refused=config-plugin-verify:terminator=EOF_VPP_DEST_LOCAL
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table intercept {
+		family inet;
+		chain prerouting {
+			type filter;
+			hook prerouting;
+			priority -150;
+			policy accept;
+			term local-bypass {
+				when {
+					destination-local;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_DEST_LOCAL
+
+stdin=vpp-fib:refused=config-plugin-verify:terminator=EOF_VPP_FIB
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table intercept {
+		family inet;
+		chain prerouting {
+			type filter;
+			hook prerouting;
+			priority -150;
+			policy accept;
+			term fib-local {
+				when {
+					fib {
+						lookup source-address;
+						type [ local ];
+					}
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_FIB
+
+stdin=vpp-tcp-flags-none:terminator=EOF_VPP_TCP_FLAGS
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table wan {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-no-syn-rst {
+				when {
+					protocol tcp;
+					tcp-flags none/syn,rst;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_TCP_FLAGS
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=fib-inet.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+firewall {
+	backend kernel;
+	table inet_fib {
+		family inet;
+		chain prerouting {
+			type filter;
+			hook prerouting;
+			priority -150;
+			policy accept;
+			term skip-dest-local {
+				when {
+					destination-local;
+				}
+				then {
+					accept;
+				}
+			}
+			term allow-src-local-unicast {
+				when {
+					fib {
+						lookup source-address;
+						type [ local unicast ];
+					}
+				}
+				then {
+					accept;
+				}
+			}
+			term allow-dst-not-lbm {
+				when {
+					fib {
+						lookup destination-address;
+						type [ local broadcast multicast ];
+						invert true;
+					}
+				}
+				then {
+					accept;
+				}
+			}
+			term drop-v6-discard {
+				when {
+					source-address 2001:db8::/32;
+					fib {
+						lookup source-address;
+						type [ blackhole unreachable prohibit ];
+					}
+				}
+				then {
+					drop;
+				}
+			}
+		}
+		chain forward {
+			type filter;
+			hook forward;
+			priority -150;
+			policy accept;
+			term clamp-syn {
+				when {
+					protocol tcp;
+					tcp-flags syn/syn,rst;
+				}
+				then {
+					tcp-mss-clamp-to-pmtu;
+				}
+			}
+			term allow-non-syn-rst {
+				when {
+					protocol tcp;
+					tcp-flags none/syn,rst;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+	table ip6_fib {
+		family ip6;
+		chain prerouting {
+			type filter;
+			hook prerouting;
+			priority -150;
+			policy accept;
+			term drop-ip6-discard {
+				when {
+					fib {
+						lookup source-address;
+						type [ blackhole unreachable prohibit ];
+					}
+				}
+				then {
+					drop;
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+# Offline refusal checks.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=ip-fib-blackhole:exit=1
+expect=stdout:contains=inet_dev_addr_type
+expect=stdout:contains=RT_TABLE_LOCAL
+expect=stdout:contains=move term drop-bh to a family ip6 table or restrict the term to IPv6
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=inet-fib-unrestricted-blackhole:exit=1
+expect=stdout:contains=inet_dev_addr_type
+expect=stdout:contains=RT_TABLE_LOCAL
+expect=stdout:contains=move term drop-bh-inet to a family ip6 table or restrict the term to IPv6
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=bridge-dest-local:exit=1
+expect=stdout:contains=destination-local is valid only in family ip, ip6, or inet, got bridge
+expect=stdout:contains=move term bad-dl to a table of family ip, ip6, or inet
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=bridge-fib:exit=1
+expect=stdout:contains=fib match is valid only in family ip, ip6, or inet, got bridge
+expect=stdout:contains=move term bad-fib to a table of family ip, ip6, or inet
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=vpp-dest-local:exit=1
+expect=stdout:contains=destination-local
+expect=stdout:contains=ze:backend "kernel"
+expect=stdout:contains=set firewall backend kernel
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=vpp-fib:exit=1
+expect=stdout:contains=fib
+expect=stdout:contains=ze:backend "kernel"
+expect=stdout:contains=set firewall backend kernel
+
+# VPP accepts masked tcp-flags none/<mask> (leaf tcp-flags is NOT kernel-only).
+cmd=foreground:seq=7:exec=ze config validate -:stdin=vpp-tcp-flags-none:exit=0
+expect=stdout:contains=configuration valid
+
+# Doctor diagnostic codes enrolled for firewall-fib-inet.
+cmd=foreground:seq=8:exec=ze show diagnostic doctor-firewall-fib-inet-unavailable:exit=0
+expect=stdout:contains=doctor-firewall-fib-inet-unavailable
+expect=stdout:contains=CONFIG_NFT_FIB_INET
+
+cmd=foreground:seq=9:exec=ze show diagnostic doctor-firewall-fib-inet-unknown:exit=0
+expect=stdout:contains=doctor-firewall-fib-inet-unknown
+expect=stdout:contains=CONFIG_NFT_FIB_INET
+
+# Valid dual-stack inet + ip6 config validates offline and boots cleanly.
+cmd=foreground:seq=10:exec=ze config validate fib-inet.conf:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=11:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=12:name=daemon:exec=ze start fib-inet.conf:ready=Ze running.
+expect=stderr:contains=firewall config applied
+reject=stderr:pattern=panic
+
+# Inspect applied rulesets via SSH CLI.
+cmd=foreground:seq=13:exec=ze cli -c "show firewall ruleset | limit name inet_fib | json":exit=0
+expect=stdout:contains=inet_fib
+expect=stdout:contains=skip-dest-local
+expect=stdout:contains=allow-src-local-unicast
+expect=stdout:contains=allow-dst-not-lbm
+expect=stdout:contains=drop-v6-discard
+expect=stdout:contains=clamp-syn
+expect=stdout:contains=allow-non-syn-rst
+
+cmd=foreground:seq=14:exec=ze cli -c "show firewall ruleset | limit name ip6_fib | json":exit=0
+expect=stdout:contains=ip6_fib
+expect=stdout:contains=drop-ip6-discard
+
+# Verify committed running configuration preserves FIB, masked tcp-flags, and MSS clamp syntax.
+cmd=foreground:seq=15:exec=ze cli -c "show config running | json":exit=0
+expect=stdout:contains="destination-local"
+expect=stdout:contains="lookup": "source-address"
+expect=stdout:contains="lookup": "destination-address"
+expect=stdout:contains="invert"
+expect=stdout:contains="tcp-flags": "syn/syn,rst"
+expect=stdout:contains="tcp-flags": "none/syn,rst"
+expect=stdout:contains="tcp-mss-clamp-to-pmtu"
+
+# Offline packet trace reports destination-local, fib, and tcp-flags as unevaluated.
+cmd=foreground:seq=16:exec=ze cli -c "show firewall trace table inet_fib chain prerouting protocol tcp source-address 192.0.2.2 destination-address 198.51.100.10 destination-port 80 | json":exit=0
+expect=stdout:contains=skip-dest-local
+expect=stdout:contains=unevaluated predicate: destination-local
+expect=stdout:contains=allow-src-local-unicast
+expect=stdout:contains=unevaluated predicate: fib
+expect=stdout:contains=allow-dst-not-lbm
+expect=stdout:pattern="incomplete":\s*true
+
+cmd=foreground:seq=17:exec=ze cli -c "show firewall trace table inet_fib chain forward protocol tcp source-address 192.0.2.2 destination-address 198.51.100.10 destination-port 80 | json":exit=0
+expect=stdout:contains=clamp-syn
+expect=stdout:contains=allow-non-syn-rst
+expect=stdout:contains=unevaluated predicate: tcp-flags
+expect=stdout:pattern="incomplete":\s*true
+
+cmd=foreground:seq=18:exec=ze cli -c "show firewall trace table ip6_fib chain prerouting protocol tcp source-address 2001:db8::1 destination-address 2001:db8::2 destination-port 80 | json":exit=0
+expect=stdout:contains=drop-ip6-discard
+expect=stdout:contains=unevaluated predicate: fib
+expect=stdout:pattern="incomplete":\s*true
+
+# Firewall drift check is clean across both inet and ip6 tables.
+cmd=foreground:seq=19:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
+expect=stdout:pattern="subsystem":\s*"firewall"
+expect=stdout:pattern="status":\s*"clean"
+expect=stdout:pattern="drifted-count":\s*0
+reject=stdout:pattern="status":\s*"drifted"
+reject=stdout:pattern="status":\s*"error"
+
+cmd=stop:seq=20:name=daemon:signal=term

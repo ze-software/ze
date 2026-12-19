@@ -88,6 +88,12 @@ func TestLowerFIBTypeMatchSingleTypes(t *testing.T) {
 						Data:     nativeUint32Bytes(rt.rtn),
 					},
 				}
+				if rt.bit&firewall.FIBTypeIPv6Only != 0 {
+					want = append([]expr.Any{
+						&expr.Meta{Key: expr.MetaKeyNFPROTO, Register: 1},
+						&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{unix.NFPROTO_IPV6}},
+					}, want...)
+				}
 				if !reflect.DeepEqual(got, want) {
 					t.Fatalf("lowerMatch(%s/%s/invert=%t) = %#v, want %#v", rt.name, sd.name, invert, got, want)
 				}
@@ -260,5 +266,106 @@ func TestLowerFIBTypeMatchRefusals(t *testing.T) {
 		if _, err := lowerMatch(badCtx, multi); !errors.Is(err, errMultiFIBTypeMatchRequiresA) {
 			t.Errorf("multi-type with ctx=%#v err = %v, want %v", badCtx, err, errMultiFIBTypeMatchRequiresA)
 		}
+	}
+}
+
+// VALIDATES: spec-tproxy-intercept-4 AC-3 -- IPv6-only FIB discard types
+// (blackhole, unreachable, prohibit) emit a leading `meta nfproto ipv6` guard
+// in family inet (including when restricted via protocol icmpv6 or icmpv6-type,
+// which only emit `meta l4proto == 58`), emit no redundant guard in family ip6,
+// and deduplicate when the rule already carries an IPv6 nfproto guard.
+// PREVENTS: crafted IPv4 packets with IP protocol 58 bypassing the IPv6-only
+// restriction and hitting nft_fib4_eval_type, where Linux never reports
+// blackhole/unreachable/prohibit (silently dropping matches or falsely
+// matching under invert true).
+func TestLowerFIBTypeMatchIPv6OnlyNFProtoGuard(t *testing.T) {
+	conn, err := nftables.New()
+	if err != nil {
+		t.Fatalf("nftables.New: %v", err)
+	}
+	inetCtx := &lowerCtx{
+		conn:  conn,
+		table: &nftables.Table{Name: "ze_fib_inet", Family: nftables.TableFamilyINet},
+		sets:  map[string]*nftables.Set{},
+	}
+	ip6Ctx := &lowerCtx{
+		conn:  conn,
+		table: &nftables.Table{Name: "ze_fib_ip6", Family: nftables.TableFamilyIPv6},
+		sets:  map[string]*nftables.Set{},
+	}
+
+	singleDiscard := firewall.MatchFIBType{
+		Side:   firewall.FIBSideSrc,
+		Types:  firewall.FIBTypeBlackhole,
+		Invert: true,
+	}
+	multiDiscard := firewall.MatchFIBType{
+		Side:   firewall.FIBSideSrc,
+		Types:  firewall.FIBTypeBlackhole | firewall.FIBTypeUnreachable | firewall.FIBTypeProhibit,
+		Invert: false,
+	}
+
+	// Family ip6 needs no nfproto guard (2 expressions: Fib + Cmp/Lookup).
+	for _, m := range []firewall.MatchFIBType{singleDiscard, multiDiscard} {
+		got, err := lowerMatch(ip6Ctx, m)
+		if err != nil {
+			t.Fatalf("lowerMatch(ip6, %+v): %v", m, err)
+		}
+		if len(got) != 2 {
+			t.Fatalf("ip6 len(exprs) = %d, want 2: %#v", len(got), got)
+		}
+		if _, ok := got[0].(*expr.Fib); !ok {
+			t.Fatalf("ip6 exprs[0] = %T, want *expr.Fib", got[0])
+		}
+	}
+
+	// Family inet with icmpv6 protocol/type restriction must still carry
+	// `meta nfproto == ipv6` ahead of expr.Fib for both single and multi-type.
+	for _, tc := range []struct {
+		name  string
+		match firewall.MatchFIBType
+	}{
+		{"single blackhole inverted", singleDiscard},
+		{"multi blackhole+unreachable+prohibit", multiDiscard},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exprs := lowerTermOneRule(t, inetCtx, &firewall.Term{
+				Name: "icmpv6-fib-discard",
+				Matches: []firewall.Match{
+					firewall.MatchProtocol{Protocol: "icmpv6"},
+					tc.match,
+				},
+			})
+			// meta l4proto == 58 (2) + meta nfproto == ipv6 (2) + Fib + Cmp/Lookup (2) = 6
+			if len(exprs) != 6 {
+				t.Fatalf("len(exprs) = %d, want 6: %#v", len(exprs), exprs)
+			}
+			meta, ok := exprs[2].(*expr.Meta)
+			if !ok || meta.Key != expr.MetaKeyNFPROTO {
+				t.Fatalf("exprs[2] = %#v, want *expr.Meta{Key: MetaKeyNFPROTO}", exprs[2])
+			}
+			cmp, ok := exprs[3].(*expr.Cmp)
+			if !ok || cmp.Op != expr.CmpOpEq || !bytes.Equal(cmp.Data, []byte{unix.NFPROTO_IPV6}) {
+				t.Fatalf("exprs[3] = %#v, want CmpEq NFPROTO_IPV6", exprs[3])
+			}
+			if _, ok := exprs[4].(*expr.Fib); !ok {
+				t.Fatalf("exprs[4] = %T, want *expr.Fib", exprs[4])
+			}
+		})
+	}
+
+	// When the term is already family-pinned (NFProto == FamilyIP6),
+	// stripLeadingNFProtoGuard must deduplicate the guard so only one
+	// `meta nfproto == ipv6` appears in the lowered rule.
+	pinned := lowerTermOneRule(t, inetCtx, &firewall.Term{
+		Name:    "pinned-ipv6-fib-discard",
+		NFProto: firewall.FamilyIP6,
+		Matches: []firewall.Match{multiDiscard},
+	})
+	if len(pinned) != 4 {
+		t.Fatalf("pinned inet len(exprs) = %d, want 4 (1 nfproto guard + Fib + Lookup): %#v", len(pinned), pinned)
+	}
+	if _, ok := pinned[2].(*expr.Fib); !ok {
+		t.Fatalf("pinned exprs[2] = %T, want *expr.Fib", pinned[2])
 	}
 }

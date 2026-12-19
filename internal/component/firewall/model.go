@@ -330,8 +330,8 @@ const (
 )
 
 var fibSideNames = map[FIBSide]string{
-	FIBSideSrc: "source-address",
-	FIBSideDst: "destination-address",
+	FIBSideSrc: leafSourceAddr,
+	FIBSideDst: leafDestAddr,
 }
 
 var fibSideByName = nameIndex(fibSideNames)

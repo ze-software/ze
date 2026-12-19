@@ -1085,9 +1085,9 @@ func parseAddressMatch(members []string, isSource bool) (Match, error) {
 		}
 		return MatchInSet{SetName: setName, MatchField: field}, nil
 	}
-	leaf := "destination-address"
+	leaf := leafDestAddr
 	if isSource {
-		leaf = "source-address"
+		leaf = leafSourceAddr
 	}
 	prefixes, err := ParseAddressList(leaf, members)
 	if err != nil {

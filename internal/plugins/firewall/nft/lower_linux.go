@@ -209,6 +209,12 @@ func fibTypeSetElements(rtns []uint32) []nftables.SetElement {
 //   - multiple route types: expr.Fib + expr.Lookup against an anonymous
 //     constant fib_addrtype set holding each 4-byte native-endian uint32
 //     unix.RTN_* key (with Invert propagated to expr.Lookup)
+//
+// When any IPv6-only discard type (blackhole, unreachable, prohibit) is
+// present in an inet table, lowerFIBTypeMatch prepends `meta nfproto ipv6` so
+// crafted IPv4 packets (for example IPv4 with protocol 58) cannot slip past
+// `meta l4proto == 58` into nft_fib4_eval_type, where Linux never reports
+// those route types.
 func lowerFIBTypeMatch(ctx *lowerCtx, m firewall.MatchFIBType) ([]expr.Any, error) {
 	var flagSADDR, flagDADDR bool
 	switch m.Side {
@@ -229,6 +235,11 @@ func lowerFIBTypeMatch(ctx *lowerCtx, m firewall.MatchFIBType) ([]expr.Any, erro
 		return nil, errFIBMatchUnknownTypes
 	}
 
+	var guard []expr.Any
+	if m.Types&firewall.FIBTypeIPv6Only != 0 {
+		guard = nfprotoGuard(ctx.tableFamily(), unix.NFPROTO_IPV6)
+	}
+
 	rtns := fibTypeRTNs(m.Types)
 	fibExpr := &expr.Fib{
 		Register:       1,
@@ -241,14 +252,14 @@ func lowerFIBTypeMatch(ctx *lowerCtx, m firewall.MatchFIBType) ([]expr.Any, erro
 		if m.Invert {
 			op = expr.CmpOpNeq
 		}
-		return []expr.Any{
+		return append(guard,
 			fibExpr,
 			&expr.Cmp{
 				Op:       op,
 				Register: 1,
 				Data:     binaryutil.NativeEndian.PutUint32(rtns[0]),
 			},
-		}, nil
+		), nil
 	}
 
 	if ctx == nil {
@@ -270,7 +281,7 @@ func lowerFIBTypeMatch(ctx *lowerCtx, m firewall.MatchFIBType) ([]expr.Any, erro
 	if err := ctx.conn.AddSet(anonSet, fibTypeSetElements(rtns)); err != nil {
 		return nil, fmt.Errorf("add anonymous fib route-type set: %w", err)
 	}
-	return []expr.Any{
+	return append(guard,
 		fibExpr,
 		&expr.Lookup{
 			SourceRegister: 1,
@@ -278,7 +289,7 @@ func lowerFIBTypeMatch(ctx *lowerCtx, m firewall.MatchFIBType) ([]expr.Any, erro
 			SetName:        anonSet.Name,
 			Invert:         m.Invert,
 		},
-	}, nil
+	), nil
 }
 
 // lowerSocketTransparentMatch lowers firewall.MatchSocketTransparent to

@@ -536,9 +536,9 @@ func validateTCPFlags(tbl *Table, ch *Chain, term *Term, m MatchTCPFlags) error 
 func ipHeaderMatchLeaf(m Match) (string, bool) {
 	switch v := m.(type) {
 	case MatchSourceAddress:
-		return "source-address", true
+		return leafSourceAddr, true
 	case MatchDestinationAddress:
-		return "destination-address", true
+		return leafDestAddr, true
 	case MatchSourcePort:
 		return "source-port", true
 	case MatchDestinationPort:

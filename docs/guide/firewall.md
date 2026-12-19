@@ -631,9 +631,10 @@ tcp-flags` carries no `ze:backend` restriction). On the `kernel` backend, Ze
 prepends a `meta l4proto tcp` guard before checking TCP flags, so terms without
 `protocol tcp;` match TCP only. On the `vpp` backend, Ze lowers `tcp-flags` to
 TCP ACL flag masks. The leaf is valid in `ip`, `ip6`, and `inet` tables, and
-verify refuses it in `arp` tables. Firewall text formatting and the web UI
-render masked flag matches with their mask (such as `tcp flags syn/syn,rst` and
-`tcp flags none/syn,rst`).
+verify refuses it in `arp` tables. CLI text formatting (`show firewall ruleset`)
+renders masked flag matches with named flags and masks (such as `tcp flags
+syn/syn,rst` and `tcp flags none/syn,rst`), while the web UI renders hexadecimal
+flag/mask summaries (such as `tcp flags 0x2/0x6` and `tcp flags 0x0/0x6`).
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- typedef tcp-flags, leaf tcp-flags -->
 <!-- source: internal/component/firewall/config.go -- ParseTCPFlags, parseWhenBlock -->
 <!-- source: internal/component/firewall/validate.go -- validateTCPFlags -->
