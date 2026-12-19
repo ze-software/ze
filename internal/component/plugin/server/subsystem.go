@@ -610,8 +610,8 @@ func findHandlerByCommand(handlers map[string]*SubsystemHandler, command string)
 
 // matchCommand answers the longest command this subsystem declares that
 // prefixes input on a word boundary, lowercased as the model keys it, and ""
-// when none matches; the tokens are then judged against no definitions. The
-// words after it are read with wordsAfterCommand.
+// when none matches: input then names no command of this subsystem. The words
+// after it are read with wordsAfterCommand.
 func (h *SubsystemHandler) matchCommand(input string) string {
 	lower := strings.ToLower(strings.TrimSpace(input))
 	path := ""

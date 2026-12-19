@@ -462,7 +462,7 @@ func TestDispatchSubsystemUsesCommandContextContext(t *testing.T) {
 	proc.SetConn(muxPluginConn(t, engineSide))
 	markProcessRunning(t, proc)
 
-	handler := &SubsystemHandler{proc: proc}
+	handler := &SubsystemHandler{proc: proc, commands: []string{"show version"}}
 	subsystemConn := ipc.NewPluginConn(subsystemSide, subsystemSide)
 
 	readCtx, readCancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
@@ -497,6 +497,50 @@ func TestDispatchSubsystemUsesCommandContextContext(t *testing.T) {
 		assert.ErrorIs(t, readErr, context.DeadlineExceeded)
 	case <-time.After(time.Second):
 		t.Fatal("subsystem read did not complete")
+	}
+}
+
+// TestDispatchSubsystemRefusesACommandNoLongerDeclared dispatches a command to
+// a subsystem that does not declare it: the state a subsystem that starts again
+// leaves when it declares its commands anew after Dispatch found it by the old
+// ones.
+//
+// VALIDATES: the line is refused as an unknown command and nothing is sent;
+// method: the subsystem reads its end of the connection until the engine closes
+// it, so a command sent would be read as a request.
+// PREVENTS: an operator's command panicking the daemon with "BUG: opererr.New
+// called with an empty fix", because the line was judged as the command "".
+func TestDispatchSubsystemRefusesACommandNoLongerDeclared(t *testing.T) {
+	for name, declared := range map[string][]string{
+		"declares nothing":         nil,
+		"declares another command": {"show uptime"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			engineSide, subsystemSide := net.Pipe()
+			t.Cleanup(func() { _ = engineSide.Close() })
+			t.Cleanup(func() { _ = subsystemSide.Close() })
+			proc := process.NewProcess(plugin.PluginConfig{Name: "test-subsystem"})
+			proc.SetConn(muxPluginConn(t, engineSide))
+			markProcessRunning(t, proc)
+			handler := &SubsystemHandler{proc: proc, commands: declared}
+
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			subsystemConn := ipc.NewPluginConn(subsystemSide, subsystemSide)
+			read := make(chan error, 1)
+			go func() {
+				_, err := subsystemConn.ReadRequest(ctx)
+				read <- err
+			}()
+
+			resp, err := NewDispatcher().dispatchSubsystem(&CommandContext{RequestContext: ctx}, handler, "show version")
+			require.ErrorIs(t, err, ErrUnknownCommand)
+			assert.Nil(t, resp)
+			assert.Contains(t, err.Error(), `unknown command "show version"`)
+
+			require.NoError(t, engineSide.Close())
+			assert.Error(t, <-read, "the subsystem read a request for a command it does not declare")
+		})
 	}
 }
 

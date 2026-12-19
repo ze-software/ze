@@ -2363,6 +2363,13 @@ func (d *Dispatcher) recordCommandAuditOutcome(ctx *CommandContext, action, inpu
 // written before any chain.
 func (d *Dispatcher) dispatchSubsystem(ctx *CommandContext, handler *SubsystemHandler, input string) (*plugin.Response, error) {
 	path := handler.matchCommand(input)
+	// The subsystem declared the command when Dispatch found it (FindHandler).
+	// One that starts again declares its commands anew (onRegistration), and can
+	// leave this one out before the line is read here. The line then names no
+	// command, and is refused as such a line is.
+	if path == "" {
+		return nil, d.unknownCommandRefusal(input)
+	}
 	args, err := wordsAfterCommand(input, path)
 	if err != nil {
 		return nil, err
