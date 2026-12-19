@@ -26,7 +26,7 @@ func TestImagePackagingAllowsLaterGoEdits(t *testing.T) {
 		if err != nil {
 			return source, err
 		}
-		source.Inputs = []Input{{Path: "cmd/ze/main.go", SHA256: sum}}
+		source.Inputs = []Input{{Path: "cmd/ze/main.go", SHA256: sum}, fixtureLicense(t, root)}
 		source.Digest = sourceDigest(inputDigest(source.Inputs), source.Toolchain, source.Tags)
 		return source, nil
 	}

@@ -19,17 +19,34 @@ func (run imageRunner) Run(ctx context.Context, command interoplab.ProcessComman
 	return run(ctx, command)
 }
 
+func fixtureVersionOutput(version, arch string, source Source) string {
+	commit := source.Commit[:12]
+	return "ze " + version + " " + commit + " (built " + source.BuildDate + ")\n  commit:   " + commit +
+		"\n  go:       " + source.Toolchain + "\n  os/arch:  linux/" + arch + "\n  cgo:      disabled"
+}
+
 func TestExportImageChecksRuntimeIdentityBeforeSaving(t *testing.T) {
-	for _, wrong := range []string{"", "version", "date", "go", "architecture", "cgo"} {
+	for _, wrong := range []string{"", "version", "date", "go", "architecture", "cgo", "dirty", "commit", "commit detail"} {
 		t.Run(wrong, func(t *testing.T) {
 			_, deps := fixture(t)
 			source, err := deps.source(t.Context(), "")
 			if err != nil {
 				t.Fatal(err)
 			}
+			if wrong == "dirty" {
+				source.Dirty = false
+			}
 			version := versionOf(t, source)
 			id := "sha256:" + strings.Repeat("a", 64)
-			versionOutput := "ze " + version + " (built " + source.BuildDate + ")\n  go:       " + source.Toolchain + "\n  os/arch:  linux/arm64\n  cgo:      disabled"
+			versionOutput := fixtureVersionOutput(version, "arm64", source)
+			switch wrong {
+			case "dirty":
+				versionOutput = fixtureVersionOutput(version+"-dirty", "arm64", source)
+			case "commit":
+				versionOutput = strings.Replace(versionOutput, source.Commit[:12], "bbbbbbbbbbbb", 1)
+			case "commit detail":
+				versionOutput = strings.Replace(versionOutput, "commit:   "+source.Commit[:12], "commit:   bbbbbbbbbbbb", 1)
+			}
 			for key, value := range map[string]string{"version": version, "date": source.BuildDate, "go": source.Toolchain, "architecture": "linux/arm64", "cgo": "disabled"} {
 				if key == wrong {
 					versionOutput = strings.ReplaceAll(versionOutput, value, "wrong")

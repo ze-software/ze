@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	zeversion "github.com/ze-software/ze/internal/core/version"
 	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
@@ -87,6 +88,20 @@ func prepareImagesWithDocker(ctx context.Context, root, output, version string, 
 	return artifacts, images, nil
 }
 
+// The preview daemon is stamped with -buildvcs=false and runs without an
+// appliance manifest. Its extended output therefore has no optional fields.
+func checkImageVersion(output, version, arch string, source Source) error {
+	commit := source.Commit[:12]
+	title := "ze " + version + " " + commit + " (built " + source.BuildDate + ")"
+	want := zeversion.DrawExtended(title, zeversion.Identity{
+		Commit: commit, Go: source.Toolchain, OS: targetOS, Arch: arch, CGO: "disabled",
+	})
+	if output != want {
+		return fmt.Errorf("image version differs from the preview build: got %q, expected %q", output, want)
+	}
+	return nil
+}
+
 func exportImage(ctx context.Context, docker *interoplab.Docker, built interoplab.ImageResult, role, executable, arch, output, version string, source Source) (Artifact, Image, error) {
 	inspection, err := docker.InspectImage(ctx, built.Reference)
 	if err != nil {
@@ -99,10 +114,9 @@ func exportImage(ctx context.Context, docker *interoplab.Docker, built interopla
 	if err != nil {
 		return Artifact{}, Image{}, err
 	}
-	for _, required := range []string{version, source.BuildDate, "go:       " + source.Toolchain, "os/arch:  linux/" + arch, "cgo:      disabled"} {
-		if !strings.Contains(result.Stdout, required) {
-			return Artifact{}, Image{}, fmt.Errorf("%s image does not report %q: %s", role, required, result.Stdout)
-		}
+	report := strings.TrimSpace(result.Stdout)
+	if err := checkImageVersion(report, version, arch, source); err != nil {
+		return Artifact{}, Image{}, fmt.Errorf("%s: %w", role, err)
 	}
 	file := "ze-" + version + "-" + role + "-linux-" + arch + ".docker.tar"
 	if err := docker.SaveImage(ctx, inspection.ID, filepath.Join(output, file)); err != nil {
@@ -112,5 +126,5 @@ func exportImage(ctx context.Context, docker *interoplab.Docker, built interopla
 	if err != nil {
 		return Artifact{}, Image{}, err
 	}
-	return Artifact{File: file, Kind: "docker", OS: targetOS, Arch: arch, SHA256: sum}, Image{Role: role, Tag: built.Tag, ID: inspection.ID, OS: targetOS, Arch: arch, File: file, Tags: slices.Clone(source.Tags), VersionOutput: strings.TrimSpace(result.Stdout)}, nil
+	return Artifact{File: file, Kind: "docker", OS: targetOS, Arch: arch, SHA256: sum}, Image{Role: role, Tag: built.Tag, ID: inspection.ID, OS: targetOS, Arch: arch, File: file, Tags: slices.Clone(source.Tags), VersionOutput: report}, nil
 }

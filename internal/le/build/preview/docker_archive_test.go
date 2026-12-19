@@ -434,7 +434,7 @@ func TestDockerArchiveBoundsMetadataAndRefusesRepeatedEntries(t *testing.T) {
 }
 
 func TestCheckBindsEachDockerArtifactToOneImageRecord(t *testing.T) {
-	for _, attack := range []string{"none", "duplicate-file", "unrelated-tar-with-fresh-checksums"} {
+	for _, attack := range []string{"none", "duplicate-file", "unrelated-tar-with-fresh-checksums", "commit", "tags", "version-suffix"} {
 		t.Run(attack, func(t *testing.T) {
 			root, deps := fixture(t)
 			output := filepath.Join(t.TempDir(), "preview")
@@ -459,11 +459,20 @@ func TestCheckBindsEachDockerArtifactToOneImageRecord(t *testing.T) {
 					t.Fatal(err)
 				}
 				manifest.Artifacts = append(manifest.Artifacts, Artifact{File: name, Kind: "docker", OS: "linux", Arch: "amd64", SHA256: sum})
-				archive.image.File, archive.image.Role, archive.image.VersionOutput = name, role, manifest.Version
+				archive.image.File, archive.image.Role = name, role
+				archive.image.VersionOutput = fixtureVersionOutput(manifest.Version, "amd64", manifest.Source)
+				archive.image.Tags = manifest.Source.Tags
 				manifest.Images = append(manifest.Images, archive.image)
 			}
-			if attack == "duplicate-file" {
+			switch attack {
+			case "duplicate-file":
 				manifest.Images[1].File = manifest.Images[0].File
+			case "commit":
+				manifest.Images[1].VersionOutput = strings.ReplaceAll(manifest.Images[1].VersionOutput, manifest.Source.Commit[:12], "bbbbbbbbbbbb")
+			case "tags":
+				manifest.Images[1].Tags = []string{"ze_core"}
+			case "version-suffix":
+				manifest.Images[1].VersionOutput = fixtureVersionOutput(manifest.Version+"-other", "amd64", manifest.Source)
 			}
 			rewriteManifest(t, output, manifest)
 			_, err = check(output, deps.inspect)

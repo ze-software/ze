@@ -64,12 +64,22 @@ func TestSelectedInputIdentityIncludesNewRuntimeSource(t *testing.T) {
 	}
 }
 
+func fixtureLicense(t *testing.T, root string) Input {
+	t.Helper()
+	sum, err := fileSum(filepath.Join(root, "LICENSE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Input{Path: "LICENSE", SHA256: sum}
+}
+
 func fixture(t *testing.T) (string, dependencies) {
 	t.Helper()
 	root := t.TempDir()
 	put(t, root, "LICENSE", "GPL source license")
 	start := time.Date(2026, time.November, 11, 0, 0, 0, 0, time.UTC)
 	source := Source{Commit: strings.Repeat("a", 40), Dirty: true, BuildDate: start.Format(time.RFC3339), Toolchain: "go1.27.2", Tags: []string{"ze_core", "ze_distro", "ze_bgp"}, Inputs: []Input{{Path: "cmd/ze/main.go", SHA256: strings.Repeat("b", 64)}}}
+	source.Inputs = append(source.Inputs, fixtureLicense(t, root))
 	source.Digest = sourceDigest(inputDigest(source.Inputs), source.Toolchain, source.Tags)
 	deps := dependencies{
 		now:    func() time.Time { return start },
@@ -178,6 +188,51 @@ func TestPrepareAndCheckBindBothTargetsAndRejectTampering(t *testing.T) {
 	}
 	if _, err := prepare(context.Background(), root, out, false, 0, deps); err == nil {
 		t.Fatal("existing output overwritten")
+	}
+}
+
+// VALIDATES: each target carries the licence captured before compilation.
+// PREVENTS: a later restoration hiding different licences in the two archives.
+func TestPreviewRefusesTransientLicenseChange(t *testing.T) {
+	root, deps := fixture(t)
+	build := deps.build
+	deps.build = func(ctx context.Context, root, arch, output, version, commit, date string) error {
+		license := "GPL source license"
+		if arch == archAMD64 {
+			license = "temporary license"
+		}
+		put(t, root, "LICENSE", license)
+		return build(ctx, root, arch, output, version, commit, date)
+	}
+	out := filepath.Join(t.TempDir(), "preview")
+	if _, err := prepare(t.Context(), root, out, false, 0, deps); err == nil || !strings.Contains(err.Error(), "LICENSE") {
+		t.Fatalf("expected refusal for a different archived LICENSE, got %v", err)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("failed preview left output behind: %v", err)
+	}
+}
+
+// VALIDATES: the portable checker requires exactly one captured licence.
+// PREVENTS: a missing or ambiguous input passing with fresh outer checksums.
+func TestPreviewRequiresOneLicenseInput(t *testing.T) {
+	root, deps := fixture(t)
+	out := filepath.Join(t.TempDir(), "preview")
+	manifest, err := prepare(t.Context(), root, out, false, 0, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, count := range []int{0, 2} {
+		source := &manifest.Source
+		source.Inputs = source.Inputs[:1]
+		for range count {
+			source.Inputs = append(source.Inputs, fixtureLicense(t, root))
+		}
+		source.Digest = sourceDigest(inputDigest(source.Inputs), source.Toolchain, source.Tags)
+		rewriteManifest(t, out, manifest)
+		if _, err := check(out, deps.inspect); err == nil || !strings.Contains(err.Error(), "LICENSE") {
+			t.Errorf("expected refusal for %d LICENSE inputs, got %v", count, err)
+		}
 	}
 }
 

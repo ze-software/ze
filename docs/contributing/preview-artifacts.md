@@ -48,7 +48,11 @@ output directories are refused. The complete source identity is checked after
 both native binaries and archives are complete, before image packaging starts.
 An input change during that phase refuses the bundle and names the first
 differing input when available. Later Go source edits do not change the
-completed outputs or their captured identity.
+completed outputs or their captured identity. The checker also compares the
+SHA-256 of each archived `LICENSE` with the single licence entry in the
+captured inputs. Restoring the original file between builds cannot hide a
+different licence in either archive.
+<!-- source: internal/le/build/preview/check.go -- check, checkArchiveWithin -->
 <!-- source: internal/le/build/preview/preview.go -- prepare; internal/le/build/compile/daemon.go -- BuildDaemon -->
 
 Both commands print the bundle directory, manifest and checksum paths, preview
@@ -66,11 +70,15 @@ installation commands. The source-building `deploy/docker/Dockerfile` and
 `ze_distro`. Their commands and the preview images therefore have different
 inventories. The preview manifest records the exact tags, immutable IDs, local
 tags and architecture; each final image is exported as a Docker archive.
+Before saving an image, the builder checks the complete `ze version --extended`
+report against the version, commit, build date, Go toolchain, platform and
+CGO setting of the preview. The portable checker compares the recorded
+report and build tags with the manifest without running the image.
 This proves neither a second image architecture nor a running BGP session.
 Each staged runtime recipe is hashed before its Docker build and must match
 the captured recipe input. A later restoration of the checkout cannot hide a
 change already copied into a staged recipe.
-<!-- source: internal/le/build/preview/images.go -- prepareImages -->
+<!-- source: internal/le/build/preview/images.go -- prepareImages, checkImageVersion, exportImage -->
 <!-- source: internal/le/interoplab/runtime_image.go -- StageRuntimeImage -->
 <!-- source: deploy/docker/Dockerfile.runtime -- deployment and lab -->
 

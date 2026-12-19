@@ -132,6 +132,21 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 	if sourceDigest(inputDigest(manifest.Source.Inputs), manifest.Source.Toolchain, manifest.Source.Tags) != manifest.Source.Digest {
 		return manifest, errors.New("preview selected-input inventory differs from source digest")
 	}
+	var licenseSum string
+	for _, input := range manifest.Source.Inputs {
+		if input.Path == "LICENSE" {
+			if licenseSum != "" {
+				return manifest, errors.New("repeated LICENSE in preview source inputs")
+			}
+			if len(input.SHA256) != 64 {
+				return manifest, errors.New("invalid LICENSE hash in preview source inputs")
+			}
+			licenseSum = input.SHA256
+		}
+	}
+	if licenseSum == "" {
+		return manifest, errors.New("missing LICENSE in preview source inputs")
+	}
 	checksums, err := regularFile(output, "SHA256SUMS", bundleMetadataLimit)
 	if err != nil {
 		return manifest, err
@@ -189,7 +204,7 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 		if binaries[arch] == "" || archives[arch] == "" {
 			return manifest, fmt.Errorf("incomplete Linux %s preview", arch)
 		}
-		if err := checkArchive(filepath.Join(output, archives[arch]), filepath.Join(output, binaries[arch])); err != nil {
+		if err := checkArchive(filepath.Join(output, archives[arch]), filepath.Join(output, binaries[arch]), licenseSum); err != nil {
 			return manifest, fmt.Errorf("%s: %w", archives[arch], err)
 		}
 	}
@@ -200,8 +215,32 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 	imageFiles := map[string]bool{}
 	for _, image := range manifest.Images {
 		artifact, found := dockerArtifacts[image.File]
-		if !found || imageFiles[image.File] || image.OS != artifact.OS || image.Arch != artifact.Arch || !validImageDigest(image.ID) || roles[image.Role] || (image.Role != "deployment" && image.Role != "lab") || !strings.Contains(image.VersionOutput, manifest.Version) {
-			return manifest, errors.New("invalid preview image record")
+		if !found {
+			return manifest, fmt.Errorf("no Docker artifact for preview image %s", image.File)
+		}
+		if imageFiles[image.File] {
+			return manifest, fmt.Errorf("repeated preview image file %s", image.File)
+		}
+		if image.OS != artifact.OS {
+			return manifest, fmt.Errorf("preview image OS differs from %s", image.File)
+		}
+		if image.Arch != artifact.Arch {
+			return manifest, fmt.Errorf("preview image architecture differs from %s", image.File)
+		}
+		if !validImageDigest(image.ID) {
+			return manifest, fmt.Errorf("invalid preview image ID for %s", image.File)
+		}
+		if roles[image.Role] {
+			return manifest, fmt.Errorf("repeated preview image role %q", image.Role)
+		}
+		if image.Role != "deployment" && image.Role != "lab" {
+			return manifest, fmt.Errorf("unknown preview image role %q", image.Role)
+		}
+		if !slices.Equal(image.Tags, manifest.Source.Tags) {
+			return manifest, fmt.Errorf("%s image build tags differ from the preview source", image.Role)
+		}
+		if err := checkImageVersion(image.VersionOutput, manifest.Version, image.Arch, manifest.Source); err != nil {
+			return manifest, fmt.Errorf("%s: %w", image.Role, err)
 		}
 		roles[image.Role] = true
 		imageFiles[image.File] = true
@@ -293,16 +332,16 @@ func verifySum(root, name, want string) error {
 // unbounded CPU and time.
 const archiveSizeLimit = layerSizeLimit
 
-func checkArchive(path, binary string) error {
-	return checkArchiveWithin(path, binary, archiveSizeLimit)
+func checkArchive(path, binary, licenseSum string) error {
+	return checkArchiveWithin(path, binary, licenseSum, archiveSizeLimit)
 }
 
-// checkArchiveWithin verifies the preview archive at path against binary,
+// checkArchiveWithin verifies the preview archive against binary and licenseSum,
 // reading at most limit decompressed bytes. Every read of the stream (the
-// tar headers, the hashed ze entry, the skipped bodies and the final drain)
+// tar headers, the hashed ze and LICENSE entries, the skipped README and the final drain)
 // goes through one limited reader, so a stream longer than limit is refused
 // with the size-limit error wherever it ran out. limit MUST be positive.
-func checkArchiveWithin(path, binary string, limit int64) error {
+func checkArchiveWithin(path, binary, licenseSum string, limit int64) error {
 	file, err := os.Open(path) //nolint:gosec // G304: check joins a manifest name safeName confines to the bundle directory the caller named
 	if err != nil {
 		return err
@@ -342,7 +381,7 @@ func checkArchiveWithin(path, binary string, limit int64) error {
 			return errors.New("preview archive contains unexpected files or ownership")
 		}
 		seen[header.Name] = true
-		if header.Name == "ze" {
+		if header.Name == "ze" || header.Name == "LICENSE" {
 			// A sparse entry's holes are filled with zeros that never pass
 			// through the limited reader, so the declared size is what bounds
 			// the hash. Skipped bodies are never expanded: Next discards them
@@ -359,8 +398,20 @@ func checkArchiveWithin(path, binary string, limit int64) error {
 			if err != nil {
 				return err
 			}
-			if sum != want || header.Mode != 0o755 {
+			if header.Name == "LICENSE" {
+				if sum != licenseSum {
+					return errors.New("preview archive LICENSE differs from the captured licence")
+				}
+				if header.Mode != 0o644 {
+					return errors.New("preview archive LICENSE has the wrong mode")
+				}
+				continue
+			}
+			if sum != want {
 				return errors.New("preview archive binary differs")
+			}
+			if header.Mode != 0o755 {
+				return errors.New("preview archive binary has the wrong mode")
 			}
 		}
 	}

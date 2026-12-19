@@ -78,7 +78,7 @@ func TestPreviewImagesReuseOnlyTheCheckedNativeBinary(t *testing.T) {
 			body, err := json.Marshal(map[string]any{"Id": id})
 			return interoplab.ProcessResult{Stdout: string(body)}, err
 		case slices.Contains(argv, "run"):
-			text := "ze " + version + " (built " + source.BuildDate + ")\n  go:       " + source.Toolchain + "\n  os/arch:  linux/arm64\n  cgo:      disabled"
+			text := fixtureVersionOutput(version, "arm64", source)
 			return interoplab.ProcessResult{Stdout: text}, nil
 		case slices.Contains(argv, "save"):
 			index := slices.Index(argv, "--output")

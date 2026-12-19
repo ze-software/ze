@@ -62,7 +62,7 @@ func TestEachImageRefusesChangedRuntimeRecipe(t *testing.T) {
 					body, err := json.Marshal(map[string]any{"Id": id})
 					return interoplab.ProcessResult{Stdout: string(body)}, err
 				case slices.Contains(argv, "run"):
-					return interoplab.ProcessResult{Stdout: "ze " + version + " (built " + source.BuildDate + ")\n  go:       " + source.Toolchain + "\n  os/arch:  linux/amd64\n  cgo:      disabled"}, nil
+					return interoplab.ProcessResult{Stdout: fixtureVersionOutput(version, "amd64", source)}, nil
 				case slices.Contains(argv, "save"):
 					index := slices.Index(argv, "--output")
 					err := os.WriteFile(argv[index+1], []byte("saved image"), 0o644)

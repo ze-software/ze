@@ -32,6 +32,7 @@ func TestPreviewCommandAnswersSummarizeInsteadOfDumpingInputs(t *testing.T) {
 	for index := range initial.Inputs {
 		initial.Inputs[index] = Input{Path: fmt.Sprintf("runtime-population/file-%05d.go", index), SHA256: strings.Repeat("a", 64)}
 	}
+	initial.Inputs = append(initial.Inputs, fixtureLicense(t, root))
 	initial.Digest = sourceDigest(inputDigest(initial.Inputs), initial.Toolchain, initial.Tags)
 	deps.source = func(context.Context, string) (Source, error) { return initial, nil }
 	output := filepath.Join(t.TempDir(), "preview")
