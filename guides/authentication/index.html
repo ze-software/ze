@@ -198,16 +198,16 @@ for the same reason.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>ze config commit</code>, with a chain already running</td>
-<td>REFUSED. The commit is rolled back and the running chain is kept</td>
+<td><code>commit now</code> in the configuration editor, with a chain already running</td>
+<td>If the new chain fails to build, Ze refuses the commit and keeps the running chain</td>
 </tr>
 <tr>
-<td>The same, after a boot that composed no chain</td>
-<td>Nothing. The rebuild is skipped, so a corrected config needs a restart</td>
+<td><code>commit now</code> after a boot that built no chain</td>
+<td>Ze skips the rebuild. Restart Ze after you correct the configuration</td>
 </tr>
 <tr>
 <td>Boot</td>
-<td>The broken backend is logged and dropped. What composed answers</td>
+<td>Ze logs and drops the broken backend. The remaining backends handle logins</td>
 </tr>
 </tbody>
 </table>
@@ -260,7 +260,7 @@ $2a$10$abcdefghijklmnopqrstuABCDEFGHIJKLMNOPQRSTUVWXYZ012345678
 </tbody>
 </table>
 <p>Example using the plaintext form:</p>
-<pre><code>system {
+<pre><code class="language-ze">system {
     authentication {
         user alice {
             plaintext-password "secret"
@@ -963,7 +963,7 @@ and continues.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

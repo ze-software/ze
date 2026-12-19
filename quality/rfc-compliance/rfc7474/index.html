@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>2</strong><b>of 12 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 12 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 12 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>29</strong><b>29 of 33 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>31</strong><b>31 of 33 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -259,7 +259,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>11</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>29</td>
+<td>31</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc7474.md</code></td>
@@ -463,8 +463,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7474-2-4">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L428" title="internal/plugins/ospf/auth_keystore_test.go" target="_blank" rel="noopener"><code>TestBootCountMonotonicAcrossRestart</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_state_store_gate_test.go#L186" title="internal/plugins/ospf/rfc7474_state_store_gate_test.go" target="_blank" rel="noopener"><code>TestOSPFESNWrapPersistsBeforeRestart</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_state_store_gate_test.go#L259" title="internal/plugins/ospf/rfc7474_state_store_gate_test.go" target="_blank" rel="noopener"><code>TestOSPFESNWrapFailureRefusesPackets</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_state_store_gate_test.go#L334" title="internal/plugins/ospf/rfc7474_state_store_gate_test.go" target="_blank" rel="noopener"><code>TestOSPFESNWrapPersistsBeforeRestart</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_state_store_gate_test.go#L410" title="internal/plugins/ospf/rfc7474_state_store_gate_test.go" target="_blank" rel="noopener"><code>TestOSPFESNWrapFailureRefusesPackets</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7474-2-5">RFC7474-2-5</code></td><td colspan="3"><span class="rfc-subject">Upon reception, the sequence number MUST be greater than the sequence number in the last OSPF packet of that type accepted from the sending OSPF neighbor. (§2)</span></td></tr>
@@ -664,15 +664,15 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7474-2-4"><code>RFC7474-2-4</code></a></h3>
 <p>OSPF routers implementing this specification MUST use available mechanisms to preserve the sequence number&#39;s strictly increasing property for the deployed life of the OSPFv2 router (including cold restarts). (§2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: a sequence reused after a cold restart or a low-word wrap. TestBootCountMonotonicAcrossRestart asserts the persisted boot count strictly increases per load; TestOSPFESNWrapPersistsBeforeRestart asserts the wrapped boot count is persisted (value 2) and a second engine&#39;s first packet (3&lt;&lt;32|1) sorts above the first engine&#39;s final packet; TestOSPFESNWrapFailureRefusesPackets asserts signPacket emits nothing when the durable increment is unavailable, corrupt, failed, exhausted, missing or non-increasing. Lost storage is the separate RFC7474-8-1 gap.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/plugins/ospf/rfc7474_state_store_gate_test.go::TestOSPFESNWrapFailureRefusesPackets, internal/plugins/ospf/rfc7474_state_store_gate_test.go::TestOSPFESNWrapPersistsBeforeRestart moved. Forbidden: a sequence reused after a cold restart or a low-word wrap. TestBootCountMonotonicAcrossRestart asserts the persisted boot count strictly increases per load; TestOSPFESNWrapPersistsBeforeRestart asserts the wrapped boot count is persisted (value 2) and a second engine&#39;s first packet (3&lt;&lt;32|1) sorts above the first engine&#39;s final packet; TestOSPFESNWrapFailureRefusesPackets asserts signPacket emits nothing when the durable increment is unavailable, corrupt, failed, exhausted, missing or non-increasing. Lost storage is the separate RFC7474-8-1 gap.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_state_store_gate_test.go#L259" title="internal/plugins/ospf/rfc7474_state_store_gate_test.go" target="_blank" rel="noopener"><code>TestOSPFESNWrapFailureRefusesPackets</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_state_store_gate_test.go#L410" title="internal/plugins/ospf/rfc7474_state_store_gate_test.go" target="_blank" rel="noopener"><code>TestOSPFESNWrapFailureRefusesPackets</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L428" title="internal/plugins/ospf/auth_keystore_test.go" target="_blank" rel="noopener"><code>TestBootCountMonotonicAcrossRestart</code></a></td>
@@ -680,9 +680,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_state_store_gate_test.go#L186" title="internal/plugins/ospf/rfc7474_state_store_gate_test.go" target="_blank" rel="noopener"><code>TestOSPFESNWrapPersistsBeforeRestart</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_state_store_gate_test.go#L334" title="internal/plugins/ospf/rfc7474_state_store_gate_test.go" target="_blank" rel="noopener"><code>TestOSPFESNWrapPersistsBeforeRestart</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1133,7 +1133,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

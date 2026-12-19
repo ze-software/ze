@@ -1239,6 +1239,11 @@ behind an <code>SO_REUSEPORT</code> gate, and colliding test-fake pool IDs.</p>
 <td>Sleep too tight under load</td>
 <td>Increase the inter-message delay, or synchronize</td>
 </tr>
+<tr>
+<td>A stopped grandchild still counts as running</td>
+<td>Its parent died first, so it stays a zombie until the host's init reaps it, and signal 0 and <code>getpgid</code> still answer for it</td>
+<td>Ask <code>testcond.ProcessExited</code>. Assert the reaping of the product's own direct child separately</td>
+</tr>
 </tbody>
 </table>
 <p>Keep portable protocol assertions running on every platform. An unsupported
@@ -1361,7 +1366,7 @@ negotiated link-local address pair.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:38 UTC</span>
                 </div>
             </div>
         </footer>

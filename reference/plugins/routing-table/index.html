@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>routing-table plugin - Ze</title>
-        <meta name="description" content="routing-table plugin: Named routing table registry: maps names to kernel table IDs" />
+        <meta name="description" content="routing-table plugin: Named routing table registry and standalone fwmark routing rules" />
         <meta property="og:title" content="routing-table plugin - Ze" />
-        <meta property="og:description" content="routing-table plugin: Named routing table registry: maps names to kernel table IDs" />
+        <meta property="og:description" content="routing-table plugin: Named routing table registry and standalone fwmark routing rules" />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="routing-table plugin - Ze" />
-        <meta name="twitter:description" content="routing-table plugin: Named routing table registry: maps names to kernel table IDs" />
+        <meta name="twitter:description" content="routing-table plugin: Named routing table registry and standalone fwmark routing rules" />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -45,36 +45,36 @@
         <main id="top" class="has-page-sidebar" tabindex="-1">
             <section class="md-content reveal cat-automate plugin-detail" aria-labelledby="plugin-detail-title">
 <div class="journey-hero reveal cat-automate">
-    <span class="journey-eyebrow">Routing Table</span>
+    <span class="journey-eyebrow">Routing</span>
     <h1 id="plugin-detail-title"><code>routing-table</code></h1>
-    <p>Named routing table registry: maps names to kernel table IDs</p>
+    <p>Named routing table registry and standalone fwmark routing rules</p>
 </div>
                 <div class="plugin-detail-grid">
                     <article class="plugin-detail-panel">
                         <h2>At a glance</h2>
                         <dl class="plugin-detail-facts">
-                            <div><dt>Registry area</dt><dd>Routing Table</dd></div>
+                            <div><dt>Registry area</dt><dd>Routing</dd></div>
                             <div><dt>Kind</dt><dd>Runtime plugin</dd></div>
                             <div><dt>Source path</dt><dd><code>internal/plugins/routingtable</code></dd></div>
-                            <div><dt>YANG modules</dt><dd>1</dd></div>
+                            <div><dt>YANG modules</dt><dd>2</dd></div>
                             <div><dt>Metadata source</dt><dd>Registration</dd></div>
                         </dl>
                     </article>
                     <article class="plugin-detail-panel">
                         <h2>Configuration</h2>
-                        <ul><li><a href="../../../reference/configuration/#routing-table"><code>routing-table</code></a></li></ul>
+                        <ul><li><a href="../../../reference/configuration/#routing"><code>routing</code></a></li></ul>
                     </article>
                     <article class="plugin-detail-panel">
                         <h2>Dependencies</h2>
                         <h3>Required</h3>
                         <p class="plugin-detail-empty">None declared.</p>
                         <h3>Optional</h3>
-                        <p class="plugin-detail-empty">None declared.</p>
+                        <ul><li><a href="../static/"><code>static</code></a></li></ul>
                     </article>
                     <article class="plugin-detail-panel">
                         <h2>Used by</h2>
                         <h3>Required dependency for</h3>
-                        <ul><li><a href="../static/"><code>static</code></a></li></ul>
+                        <p class="plugin-detail-empty">None declared.</p>
                         <h3>Optional dependency for</h3>
                         <p class="plugin-detail-empty">None declared.</p>
                     </article>
@@ -85,7 +85,7 @@
                             <div><dt>Package</dt><dd><code>internal/plugins/routingtable</code></dd></div>
                         </dl>
                         <h3>YANG files</h3>
-                        <ul><li><code>internal/plugins/routingtable/yang/ze-routing-table-conf.yang</code></li></ul>
+                        <ul><li><code>internal/plugins/routingtable/yang/ze-routing-table-cmd.yang</code></li><li><code>internal/plugins/routingtable/yang/ze-routing-table-conf.yang</code></li></ul>
                     </article>
                 </div>
             </section>
@@ -119,7 +119,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

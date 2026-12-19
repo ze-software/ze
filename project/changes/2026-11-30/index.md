@@ -56,14 +56,15 @@ Before moving to the new build, `ze config validate` lists every refused setting
 
 New:
 
-- Coordinated routing drain on shutdown: `bgp drain-on-shutdown`, `ospf drain-on-shutdown`, and `isis drain-on-shutdown` (seconds, default `0`, maximum `60`) signal neighbours before Ze stops. BGP sends `GRACEFUL_SHUTDOWN` (`65535:0`, RFC 8326) and `LOCAL_PREF 0` to iBGP peers, OSPF and OSPFv3 advertise max-metric LSAs (RFC 6987) and start planned Graceful Restart on restarts, and IS-IS sets the overload bit (RFC 3787). Tested against FRR; interop reports against other routers are welcome. Receiver-side RFC 8326 handling and RSVP-TE drain are not built yet:
+- Coordinated routing drain on shutdown: `bgp drain-on-shutdown`, `ospf drain-on-shutdown`, and `isis drain-on-shutdown` (seconds, default `0`, maximum `60`) signal neighbours before Ze stops. BGP sends `GRACEFUL_SHUTDOWN` (`65535:0`, RFC 8326) and `LOCAL_PREF 0` to iBGP peers, OSPF and OSPFv3 advertise max-metric LSAs (RFC 6987) and start planned Graceful Restart on restarts, and IS-IS sets the overload bit (RFC 3787). Tested against FRR; interop reports against other routers are welcome. Receiver-side RFC 8326 handling and RSVP-TE drain are not built yet. Merge each setting into the corresponding configured protocol. OSPF still requires its router ID and area configuration.
 ```
 bgp { drain-on-shutdown 15; }
 ospf { drain-on-shutdown 15; }
 isis { drain-on-shutdown 15; }
 ```
 
-- Opt-in pre-policy Adj-RIB-In retention (`bgp { pre-policy-rib }`, inspected with `show rib bgp | pre-policy`) and richer `show bgp | summary` counters. `show rib bgp` gains pipe operations (`| candidates`, `| depth <n>`, `| recursive`, `| totals`, `| cidr-only`, `| limit regexp <pattern>`, `| limit community-list <name>`, `| limit as-path-list <name>`), and bulk resets add `request bgp reset all`, `external`, and `peer-group`.
+- Ze can retain routes in the Adj-RIB-In before import policy runs. The `pre-policy-rib` block under `bgp` selects peers and address families. For a configured peer called `transit-a`, `pre-policy-rib { peer transit-a { family [ ipv4/unicast ]; } }` selects its IPv4 unicast routes. You can inspect them with `show rib bgp | pre-policy`.
+- `show bgp | summary` gains more counters. `show rib bgp` gains pipe operations (`| candidates`, `| depth <n>`, `| recursive`, `| totals`, `| cidr-only`, `| limit regexp <pattern>`, `| limit community-list <name>`, `| limit as-path-list <name>`), and bulk resets add `request bgp reset all`, `external`, and `peer-group`.
 - ExaBGP bridge adds `show neighbor` (API 4) and `peer show` (API 6), plus `rib { to enable|disable; from enable|disable; }` and `external { on-exit withdraw|keep; }` on `bus` endpoints.
 
 Fixed:

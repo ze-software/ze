@@ -83,7 +83,7 @@ commands.</p>
 </ol></details></nav><div class="doc-body">
 <h2 id="quick-start">Quick Start</h2>
 <p>Enable REST in your config:</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     api-server {
         rest {
             enabled true;
@@ -490,7 +490,7 @@ and a text the leaf does not declare writes no key. The gRPC <code>CommandInfo</
 <h2 id="grpc-services">gRPC Services</h2>
 <p>Proto definitions: <code>api/proto/ze.proto</code>, package <code>ze.api.v1</code>.</p>
 <p>Enable gRPC:</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     api-server {
         grpc {
             enabled true;
@@ -611,7 +611,7 @@ grpcurl -plaintext -d '{"command":"show bgp peer"}' \
 </code></pre>
 <h3 id="tls">TLS</h3>
 <p>Configure TLS via YANG before binding gRPC outside loopback:</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     api-server {
         grpc {
             enabled true;
@@ -627,7 +627,7 @@ gRPC down and reported under <code>doctor-service-not-started</code>, while REST
 keep running. Reloads still refuse that configuration.</p>
 <h2 id="cors">CORS</h2>
 <p>For browser-based clients, set an allowed origin:</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     api-server {
         rest {
             enabled true;
@@ -812,7 +812,7 @@ dispatcher command strings.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

@@ -9,7 +9,7 @@ label-push entries, so Ze forwards labeled traffic without VPP.
 MPLS label processing is per-interface. Enable it on each interface that should
 accept labeled packets:
 
-```
+```ze
 interface {
     ethernet eth0 {
         unit 0 {
@@ -101,7 +101,7 @@ Two label-distribution protocols are available (both experimental):
 
 ### LDP configuration
 
-```
+```ze
 ldp {
     lsr-id 10.0.0.1
     transport-address 10.0.0.1

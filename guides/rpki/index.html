@@ -111,7 +111,7 @@ outcomes. A session-down event still removes retained routes when its peer AS
 is unknown.</p>
 <h2 id="configuration">Configuration</h2>
 <p>Add the <code>bgp-rpki</code> and <code>bgp-adj-rib-in</code> plugins, then configure one or more RTR cache servers under <code>bgp { rpki { ... } }</code>.</p>
-<pre><code>bus {
+<pre><code class="language-ze">bus {
     endpoint rpki {
         internal bgp-rpki;
     }
@@ -169,8 +169,9 @@ it needs neither flag. Run v0.6.4 with both flags, or a later release.</p>
 <p>Choose TLS unless the cache is on a trusted, controlled network. Unprotected TCP
 requires an explicit <code>trusted-network true</code>; that setting records the operator's
 choice, not a measurement of the network's security.</p>
-<p>For native mutual TLS, name a CA and a client identity from the
-<a href="../configuration-model/#pki-certificate-store">PKI certificate store</a>:</p>
+<p>For native mutual TLS, configure the CA <code>rtr-ca</code> and client identity
+<code>rtr-router</code> in the <a href="../configuration-model/#pki-certificate-store">PKI certificate store</a>
+before adding this BGP block.</p>
 <pre><code>bgp {
     router-id 192.0.2.254
     session {
@@ -313,20 +314,32 @@ its own, and it inherits what the group states. A NAMED peer that gives no
 <code>connection / remote / ip</code> of its own is different: ze never builds it from the template, so
 it has no address at all and it uses the global actions. It is reported at startup with
 <code>rpki: per-peer action override ignored: no static remote ip</code>.</p>
-<pre><code>bgp {
-    rpki {                                  /* global: caches + baseline actions */
+<pre><code class="language-ze">bgp {
+    router-id 198.51.100.1;
+    session { asn { local 65000; } }
+    rpki {
         cache-server 192.0.2.1 { port 323; trusted-network true; }
         action { invalid reject; not-found accept; }
     }
     group transit {
-        rpki { action { invalid reject; } }        /* group default for members */
+        rpki { action { invalid reject; } }
         peer customer-a {
-            rpki { action { invalid log-only; } }  /* per-peer override; not-found inherits global */
+            connection {
+                local { ip 198.51.100.1; }
+                remote { ip 198.51.100.2; }
+            }
+            session { asn { remote 65001; } }
+            # Override invalid and inherit not-found from the global action.
+            rpki { action { invalid log-only; } }
         }
     }
-    group ix {                                     /* listen range: no peer blocks */
-        connection { remote { ip dynamic; range 192.0.2.0/24; } }
-        rpki { action { invalid reject; } }         /* every session this group accepts */
+    group ix {
+        connection {
+            local { ip 203.0.113.1; accept true; }
+            remote { ip dynamic; connect false; range 203.0.113.0/24; }
+        }
+        # Apply this action to every session accepted on the range.
+        rpki { action { invalid reject; } }
     }
 }
 </code></pre>
@@ -368,7 +381,7 @@ makes the announcement Invalid on length alone, and a session running
 Section 3.3 states that an operator must make sure origin validation does not
 block a legitimate announcement carrying BLACKHOLE, and this leaf is that
 mechanism.</p>
-<pre><code>bgp {
+<pre><code class="language-ze">bgp {
     router-id 192.0.2.1;
     session {
         asn {
@@ -376,6 +389,11 @@ mechanism.</p>
         }
     }
     peer transit-a {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session { asn { remote 65001; } }
         rpki {
             action { invalid reject; }
             blackhole-exempt true;
@@ -433,7 +451,7 @@ community.</p>
 </table>
 <p>Enable these leaves only for trusted eBGP peers such as an IXP route server or
 an adjacent AS under common administration.</p>
-<pre><code>bgp {
+<pre><code class="language-ze">bgp {
     router-id 192.0.2.1;
     session {
         asn {
@@ -467,7 +485,7 @@ an adjacent AS under common administration.</p>
 }
 </code></pre>
 <h3 id="bus-delivery">Bus Delivery</h3>
-<p>Both <code>bgp-rpki</code> and <code>bgp-adj-rib-in</code> register <code>bgp:update-received</code> and <code>bgp:state</code> on the message bus automatically when loaded, so no per-peer attachment is required. UPDATEs supply the received routes; state events remove a disconnected peer's tracked paths; <code>bgp-adj-rib-in</code> owns the validation gate and retained received routes.</p>
+<p>Both <code>bgp-rpki</code> and <code>bgp-adj-rib-in</code> register <code>bgp:update</code> and <code>bgp:state</code> on the message bus automatically when loaded, so no per-peer attachment is required. UPDATEs supply the received routes; state events remove a disconnected peer's tracked paths; <code>bgp-adj-rib-in</code> owns the validation gate and retained received routes.</p>
 <p>Neither plugin sends toward peers or requires OPEN events, so widening a peer's
 receive-only <code>bus</code> filter to deliver to them while the session is already up
 can take effect on the established session. A commit or reload that brings a peer
@@ -554,6 +572,26 @@ an UPDATE that arrived before RPKI's asynchronous startup callback, without
 waiting for another UPDATE or a later cache change. Each event groups all
 retained prefixes and families from the same peer and received UPDATE, so the
 RPKI decorator can correlate the complete verdict set with that UPDATE.</p>
+<p>The engine hands each UPDATE to <code>bgp-rpki</code> and <code>bgp-adj-rib-in</code> separately, so
+the store can be behind. Before it turns the validation gate on, at startup and
+on a policy change, <code>bgp-rpki</code> waits until the store holds every UPDATE already
+handed to <code>bgp-rpki</code>, so that each of them is in the snapshot. An UPDATE that
+arrives during the change is judged under the new policy once the change ends.
+The wait ends after 2 seconds whatever the store does, and validation then
+starts. A store that is still behind, refuses the question or does not answer
+it is logged under <code>doctor-rpki-verdict-undelivered</code>, and its late routes wait
+for the validation timeout, which admits them unvalidated. The same report can
+name a peer whose session ended during the change: its end can reach <code>bgp-rpki</code>
+only after the change, and no route of it is late. When the store is not
+running there is nothing to wait for, and the change is refused.</p>
+<p>Peers wait for <code>bgp-rpki</code> during the change. A store busy with an earlier
+command would lengthen that, so <code>bgp-rpki</code> first waits up to 15 seconds for the
+store to answer, and only then begins the change. When <code>bgp-rpki</code> runs inside
+the daemon, UPDATEs still flow during that first wait. When it runs as a
+separate process (<code>process separate</code>), it handles the change and its UPDATEs
+one after another, so they wait for both. The two waits share one limit of 30
+seconds. If the change is refused, <code>bgp-rpki</code> puts the previous policy back
+without repeating the first wait.</p>
 <p>This matters most when UPDATEs arrive before the first sync completes. Those
 routes validate NotFound against an empty VRP set, and the default
 <code>not-found accept</code> installs them. Re-validation after the sync applies the
@@ -758,7 +796,7 @@ between polls even after a successful sync.</p>
         external { run "/usr/local/bin/my-consumer"; }
         encoding json;
         receive {
-            allow [ rpki:update-rpki ];
+            allow [ bgp:update-rpki ];
         }
     }
 }
@@ -780,7 +818,7 @@ between polls even after a successful sync.</p>
 <p>Verification runs on IPv4 unicast and IPv6 unicast routes only, as draft-ietf-sidrops-aspa-verification Section 6.2 requires. A route of any other address family carries no ASPA state, is not tracked for re-validation, and no ASPA action excludes it.</p>
 <p>ASPA is opt-in. Enable it under <code>rpki / aspa / validation</code> and configure <code>role / import</code> on each participating peer or group. Once enabled, the default policy keeps Invalid routes in the Adj-RIB-In but excludes them from route selection and advertisement. Valid and Unknown routes are accepted unless another configured policy rejects them.</p>
 <h3 id="configuration_1">Configuration</h3>
-<pre><code>bgp {
+<pre><code class="language-ze">bgp {
     router-id 192.0.2.254;
     session {
         asn {
@@ -1157,7 +1195,7 @@ must succeed before this source is published as a recording.</code></pre>
 <tr>
 <td>Routes accepted without validation</td>
 <td><code>bgp-rpki</code> endpoint not loaded or peer excluded by a <code>bus</code> filter override</td>
-<td>Ensure <code>bgp-rpki</code> is loaded and no <code>bus</code> block excludes <code>/bus/endpoint/rpki</code> from receiving <code>bgp:update-received</code> and <code>bgp:state</code>; widening a peer's receive-only bus filter applies to a running session without resetting it when the peer supports Route Refresh or has announced no route yet; a peer without Route Refresh that has announced routes is restarted (see Bus Delivery)</td>
+<td>Ensure <code>bgp-rpki</code> is loaded and no <code>bus</code> block excludes <code>/bus/endpoint/rpki</code> from receiving <code>bgp:update</code> and <code>bgp:state</code>; widening a peer's receive-only bus filter applies to a running session without resetting it when the peer supports Route Refresh or has announced no route yet; a peer without Route Refresh that has announced routes is restarted (see Bus Delivery)</td>
 </tr>
 </tbody>
 </table>
@@ -1246,7 +1284,7 @@ requested serial and checks the resulting received-route and socket state.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

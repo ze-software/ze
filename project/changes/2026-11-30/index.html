@@ -132,14 +132,15 @@
                             <h2>🛰️ Routing and BGP</h2>
                             <p>New:</p>
 <ul>
-<li>Coordinated routing drain on shutdown: <code>bgp drain-on-shutdown</code>, <code>ospf drain-on-shutdown</code>, and <code>isis drain-on-shutdown</code> (seconds, default <code>0</code>, maximum <code>60</code>) signal neighbours before Ze stops. BGP sends <code>GRACEFUL_SHUTDOWN</code> (<code>65535:0</code>, RFC 8326) and <code>LOCAL_PREF 0</code> to iBGP peers, OSPF and OSPFv3 advertise max-metric LSAs (RFC 6987) and start planned Graceful Restart on restarts, and IS-IS sets the overload bit (RFC 3787). Tested against FRR; interop reports against other routers are welcome. Receiver-side RFC 8326 handling and RSVP-TE drain are not built yet:</li>
+<li>Coordinated routing drain on shutdown: <code>bgp drain-on-shutdown</code>, <code>ospf drain-on-shutdown</code>, and <code>isis drain-on-shutdown</code> (seconds, default <code>0</code>, maximum <code>60</code>) signal neighbours before Ze stops. BGP sends <code>GRACEFUL_SHUTDOWN</code> (<code>65535:0</code>, RFC 8326) and <code>LOCAL_PREF 0</code> to iBGP peers, OSPF and OSPFv3 advertise max-metric LSAs (RFC 6987) and start planned Graceful Restart on restarts, and IS-IS sets the overload bit (RFC 3787). Tested against FRR; interop reports against other routers are welcome. Receiver-side RFC 8326 handling and RSVP-TE drain are not built yet. Merge each setting into the corresponding configured protocol. OSPF still requires its router ID and area configuration.</li>
 </ul>
 <pre><code>bgp { drain-on-shutdown 15; }
 ospf { drain-on-shutdown 15; }
 isis { drain-on-shutdown 15; }
 </code></pre>
 <ul>
-<li>Opt-in pre-policy Adj-RIB-In retention (<code>bgp { pre-policy-rib }</code>, inspected with <code>show rib bgp | pre-policy</code>) and richer <code>show bgp | summary</code> counters. <code>show rib bgp</code> gains pipe operations (<code>| candidates</code>, <code>| depth &lt;n&gt;</code>, <code>| recursive</code>, <code>| totals</code>, <code>| cidr-only</code>, <code>| limit regexp &lt;pattern&gt;</code>, <code>| limit community-list &lt;name&gt;</code>, <code>| limit as-path-list &lt;name&gt;</code>), and bulk resets add <code>request bgp reset all</code>, <code>external</code>, and <code>peer-group</code>.</li>
+<li>Ze can retain routes in the Adj-RIB-In before import policy runs. The <code>pre-policy-rib</code> block under <code>bgp</code> selects peers and address families. For a configured peer called <code>transit-a</code>, <code>pre-policy-rib { peer transit-a { family [ ipv4/unicast ]; } }</code> selects its IPv4 unicast routes. You can inspect them with <code>show rib bgp | pre-policy</code>.</li>
+<li><code>show bgp | summary</code> gains more counters. <code>show rib bgp</code> gains pipe operations (<code>| candidates</code>, <code>| depth &lt;n&gt;</code>, <code>| recursive</code>, <code>| totals</code>, <code>| cidr-only</code>, <code>| limit regexp &lt;pattern&gt;</code>, <code>| limit community-list &lt;name&gt;</code>, <code>| limit as-path-list &lt;name&gt;</code>), and bulk resets add <code>request bgp reset all</code>, <code>external</code>, and <code>peer-group</code>.</li>
 <li>ExaBGP bridge adds <code>show neighbor</code> (API 4) and <code>peer show</code> (API 6), plus <code>rib { to enable|disable; from enable|disable; }</code> and <code>external { on-exit withdraw|keep; }</code> on <code>bus</code> endpoints.</li>
 </ul>
 <p>Fixed:</p>
@@ -217,7 +218,7 @@ isis { drain-on-shutdown 15; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

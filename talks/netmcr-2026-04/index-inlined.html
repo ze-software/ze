@@ -465,16 +465,16 @@
             <li>Ze stores config in <span class="em">ZeFS</span>: a blob store that tracks revisions, not a flat text file</li>
             <li>This is what makes Ze behave like a <span class="em">network OS</span>, not a Unix daemon:</li>
         </ul>
-        <h3>Network OS workflow (via built-in SSH server)</h3>
+        <h3>SSH workflow (commands updated 19 December 2026)</h3>
         <ul>
             <li>CLI connects internally over SSH (same interface local or remote)</li>
         </ul>
         <table style="margin: 10px 0;">
             <tr><td><code>ze config edit</code></td><td>Opens interactive editor session</td></tr>
-            <tr><td><code>set bgp peer 10.0.0.1 as 65001</code></td><td>Modify config in draft</td></tr>
-            <tr><td><code>diff</code></td><td>Review pending changes</td></tr>
-            <tr><td><code>commit</code> / <code>commit confirmed 5</code></td><td>Apply (with optional auto-revert in N minutes)</td></tr>
-            <tr><td><code>rollback 1</code></td><td>Restore previous revision</td></tr>
+            <tr><td><code>set bgp peer upstream connection remote ip 10.0.0.1</code><br><code>set bgp peer upstream session asn remote 65001</code></td><td>Edit the existing peer in the draft</td></tr>
+            <tr><td><code>show | compare</code></td><td>Review pending changes</td></tr>
+            <tr><td><code>commit now</code> / <code>commit confirmed 300</code></td><td>Apply now or revert after 300 seconds unless confirmed with <code>commit accept</code></td></tr>
+            <tr><td><code>rollback 1</code></td><td>Restore revision 1</td></tr>
         </table>
         <h3>Extras</h3>
         <ul>
@@ -540,7 +540,7 @@
         <h2>Plugin Filters and Developer Tools</h2>
         <h3>Route filters</h3>
         <ul>
-            <li>External route filters on import/export via <code>redistribution { import [...] export [...] }</code></li>
+            <li>Name external filters as <code>&lt;plugin&gt;:&lt;filter&gt;</code> in the BGP import or export <code>filters</code> list (syntax updated 19 December 2026)</li>
             <li>Filters chain as piped transforms with delta-only attribute changes</li>
         </ul>
         <h3>Three filter categories (always applied in order)</h3>

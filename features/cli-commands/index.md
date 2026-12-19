@@ -90,14 +90,15 @@ decimal form whichever notation you typed. AS 0 is refused, because RFC 7607 res
 fix: create bgp peer 192.0.2.7 asn <asn>
 ```
 
-A line with a fault in a word it typed keeps the
-general fix:
+A line that holds any other fault, such as a keyword with no value, keeps the
+general fix. `clear l2tp session id 7 cause invalid actor` answers:
 
 ```
 this command has 2 faults, so Ze did not run it
 Ze runs a command only when every word of it is valid, and each line below is one fault:
-- invalid value "x", expected unsigned integer
-- router-id requires a value: it is the last word, so nothing follows it to read as its value; write the value right after the keyword, as in 'router-id <router-id>'
+- clear l2tp session id cause: "invalid" is not an unsigned integer
+  cause accepts a value in 0..4294967295
+- actor requires a value: it is the last word, so nothing follows it to read as its value; write the value right after the keyword, as in 'actor <actor>'
 fix: correct each fault listed above, then type the command again
 ```
 <!-- source: internal/component/plugin/server/command.go -- Dispatch, argFaultOutsideSelector -->
@@ -302,7 +303,7 @@ The daemon retains hook-built SSH through the plugin server's `OnStop` callbacks
 <!-- source: internal/component/ssh/ssh.go -- Stop, sessionCloseMiddleware -->
 <!-- source: internal/component/ssh/model_lifetime.go -- modelSessions, modelSession -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
-<!-- source: cmd/ze/hub/infra_setup.go -- setupInfraHook -->
+<!-- source: cmd/ze/hub/infra_setup.go -- setupHubManagement -->
 <!-- source: internal/component/cli/history.go -- History type -->
 
 History publication failures reach the model's close error. The latest completed

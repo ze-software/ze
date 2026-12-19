@@ -310,6 +310,16 @@ https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/
 </tr>
 </tbody>
 </table>
+<p>The IPsec engine is the <code>ike</code> plugin, and it runs inside the daemon only. The
+<code>show vpn ipsec</code> and <code>clear vpn ipsec sa</code> commands, the <code>ipsec</code> health check and
+the redistribution of tunnel routes work on what the engine holds in the
+daemon's memory, so an engine in a process of its own would install live tunnels
+that none of them sees. A configuration with <code>vpn { ipsec { } }</code> starts the
+engine, and no <code>bus</code> block is needed. A commit refuses <code>process separate;</code> for
+it, <code>ze doctor</code> reports an <code>external</code> block that runs it, and <code>ze plugin ike</code>
+says why it stops. Each gives the <code>internal</code> endpoint to write, as in
+<code>bus { endpoint ike { internal ike; } }</code>.</p>
+<!-- test: test/ipsec/ipsec-engine-own-process-refused.ci -->
 <h2 id="configuration">Configuration</h2>
 <p>IPsec is configured under <code>vpn { ipsec { } }</code>. Named <code>ike-group</code> and <code>esp-group</code> blocks hold the IKE and ESP proposals and lifetimes. Each <code>site-to-site</code> peer references a group pair, sets its authentication, and binds to an XFRM interface for route-based forwarding. A peer's and <code>remote-access</code>'s <code>ike-group</code> and <code>esp-group</code> are leafrefs: commit, a SIGHUP reload and <code>ze config validate</code> refuse a name no group declares, naming the groups that exist, and the editor completes the names.</p>
 <p>IPsec programs Linux kernel XFRM states and policies only. Under <code>interface backend vpp</code>, any configuration holding <code>vpn ipsec</code> is refused at <code>ze config validate</code>, commit, reload, and daemon start (and reported by <code>ze doctor</code> under <code>doctor-dataplane-mismatch</code>), naming <code>vpn ipsec</code> with the fix <code>set interface backend kernel</code>. See <a href="../dataplane-features/">Features by Data Plane</a>.</p>
@@ -1085,23 +1095,26 @@ Run <code>ze doctor</code> to detect an unvalidated startup config that lacks an
 <p>A site-to-site peer can authenticate twice in each direction: for example a
 device certificate first, then a pre-shared key that belongs to a user or to a
 third party behind the gateway. The first round is the <code>authentication</code> block
-you already have. <code>second-round</code> adds one more round for each direction:</p>
-<pre><code>vpn ipsec site-to-site peer branch-1 authentication {
-    mode x509
-    local-id ze-device.example.com
-    remote-id 192.0.2.1
-    certificate ze-device
-    ca-certificate site-ca
-    second-round {
-        local {
-            mode pre-shared-secret
-            pre-shared-secret &lt;secret&gt;
-            id ze-user.example.com
-        }
-        remote {
-            mode pre-shared-secret
-            pre-shared-secret &lt;secret&gt;
-            id gateway-user.example.com
+you already have. This excerpt adds <code>second-round</code> to an existing peer. Keep its
+IKE and ESP groups, name your configured certificates and replace both secrets.</p>
+<pre><code class="language-ze-second-round">vpn ipsec site-to-site peer branch-1 {
+    authentication {
+        mode x509
+        local-id ze-device.example.com
+        remote-id 192.0.2.1
+        certificate ze-device
+        ca-certificate site-ca
+        second-round {
+            local {
+                mode pre-shared-secret
+                pre-shared-secret &lt;secret&gt;
+                id ze-user.example.com
+            }
+            remote {
+                mode pre-shared-secret
+                pre-shared-secret &lt;secret&gt;
+                id gateway-user.example.com
+            }
         }
     }
 }
@@ -1377,8 +1390,10 @@ certificate once that time passes. Replace the value before it does, the same di
 <p>RFC 9190 Section 5.4 puts a MUST on a peer that uses Certificate Status Requests to check a
 chain: "it MUST treat a CertificateEntry (but not the trust anchor) without a valid
 CertificateStatus extension as invalid and abort the handshake with an appropriate alert". The
-<code>certificate-status-request</code> leaf makes Ze such a peer, and it is <code>false</code> by default:</p>
-<pre><code class="language-text">ipsec {
+<code>certificate-status-request</code> leaf defaults to <code>false</code>. To require a stapled response,
+add the following setting to the existing EAP-TLS peer. Keep its IKE and ESP groups,
+certificate references and server identity.</p>
+<pre><code class="language-ze-staple">vpn ipsec site-to-site {
     peer headquarters {
         authentication {
             mode eap-tls;
@@ -1514,7 +1529,7 @@ has one half-open slot, held for 30 seconds, so a single spoofed datagram bearin
 peer's source address would otherwise deny it service, and one datagram every 30 seconds
 would deny it indefinitely. Raise the value to tolerate that many half-open handshakes
 before challenging.</p>
-<pre><code class="language-text">vpn {
+<pre><code class="language-ze">vpn {
     ipsec {
         cookie-threshold 0;
     }
@@ -1822,7 +1837,7 @@ MTU of the first-hop link, and the next large packet finds the path MTU again
 (RFC 4301 Section 8.2.2, the RFC 1191 Section 6.3 reset). The period is the
 kernel's route PMTU expiry, 600 seconds by default, one value per address
 family of the tunnel endpoints, set like any other kernel tunable:</p>
-<pre><code>sysctl {
+<pre><code class="language-ze">sysctl {
     setting net.ipv4.route.mtu_expires {
         value 300;
     }
@@ -1844,7 +1859,7 @@ Over VPP the SA's PMTU is the MTU of the outgoing interface.</p>
 entries, because a protect entry names an ESP transform and a peer to negotiate
 keys with. The other two name neither, so no negotiation can produce them and
 they are written directly:</p>
-<pre><code>set vpn ipsec policy drop-guest action discard
+<pre><code class="language-ze">set vpn ipsec policy drop-guest action discard
 set vpn ipsec policy drop-guest local prefix 10.0.0.0/24
 set vpn ipsec policy drop-guest remote prefix 192.168.99.0/24
 set vpn ipsec policy drop-guest order 800
@@ -1979,7 +1994,7 @@ it, reading port 0 from every fragment but the first, so on such a kernel a
 commit refuses a bypass with a port, unless its <code>local prefix</code> is one address of
 this host (a /32 or /128 that an interface holds), because forwarded traffic on
 that port would meet the next entry instead:</p>
-<pre><code>set vpn ipsec policy ssh-ze action bypass
+<pre><code class="language-ze">set vpn ipsec policy ssh-ze action bypass
 set vpn ipsec policy ssh-ze protocol 6
 set vpn ipsec policy ssh-ze local prefix 192.0.2.1/32
 set vpn ipsec policy ssh-ze local port 22
@@ -2107,7 +2122,7 @@ traffic", at the granularity of ICMP type. An <code>in</code> entry with <code>d
 one type arriving at Ze, and with <code>bypass</code> accepts it. The Linux kernel checks
 every ICMP message delivered to Ze against the inbound policies before it
 processes it (<code>icmp_rcv</code>, <code>net/ipv4/icmp.c</code>, and its IPv6 counterpart):</p>
-<pre><code>set vpn ipsec policy no-redirect action discard
+<pre><code class="language-ze">set vpn ipsec policy no-redirect action discard
 set vpn ipsec policy no-redirect direction in
 set vpn ipsec policy no-redirect protocol 1
 set vpn ipsec policy no-redirect icmp-type 5
@@ -2186,7 +2201,7 @@ the clear. Ze installs last IN and OUT entries for IPv4 and IPv6 at the largest
 priority the kernel holds, so every entry above is searched first. Forwarding
 uses the namespace's XFRM default disposition, after ordinary policies and the
 ICMP quoted-header lookup. Its disposition is one leaf:</p>
-<pre><code>set vpn ipsec unmatched discard
+<pre><code class="language-ze">set vpn ipsec unmatched discard
 </code></pre>
 <table>
 <thead>
@@ -2226,13 +2241,13 @@ policies with SPD <code>socket</code> and role <code>ike-bypass</code>), the neg
 your <code>policy</code> entries stay open. So write a <code>bypass</code>
 entry under <code>policy</code> for every flow that must still cross in the clear, for
 example a BGP neighbor:</p>
-<pre><code>set vpn ipsec policy frr-bgp action bypass
+<pre><code class="language-ze">set vpn ipsec policy frr-bgp action bypass
 set vpn ipsec policy frr-bgp local prefix 172.28.0.2/32
 set vpn ipsec policy frr-bgp remote prefix 172.28.0.4/32
 </code></pre>
 <p>and ICMP for both address families, which keeps ping, traceroute, <code>show mtu</code>,
 path-MTU errors and IPv6 neighbor discovery working:</p>
-<pre><code>set vpn ipsec policy icmp4 action bypass
+<pre><code class="language-ze">set vpn ipsec policy icmp4 action bypass
 set vpn ipsec policy icmp4 protocol 1
 set vpn ipsec policy icmp4 order 3000
 set vpn ipsec policy icmp4 local prefix 0.0.0.0/0
@@ -2518,7 +2533,7 @@ and <code>IPV6_IPSEC_POLICY</code>). The kernel consults it before any SPD entry
 ALLOW socket policy takes that socket past every entry, the discard catch-all
 included. Linux asks only for <code>CAP_NET_ADMIN</code>, and a Ze appliance gives that to
 every external plugin it starts. One leaf decides:</p>
-<pre><code>set vpn ipsec application-override deny
+<pre><code class="language-ze">set vpn ipsec application-override deny
 </code></pre>
 <table>
 <thead>
@@ -2892,10 +2907,8 @@ the monitor keeps failing, usually a missing <code>CAP_NET_ADMIN</code>.</p>
 <!-- test: internal/component/ike/engine/doctor_esp_form_fast_path_test.go TestESPFormOwnedTableAccept -->
 <p>Ze's own firewall commits hold the fast path off while they land: the IKE
 engine registers a firewall commit observer that takes the hold before the
-nftables backend applies a reconcile and releases it once the apply returns.
-With the IKE engine run as a forked plugin, the daemon's commits take no hold,
-and Ze learns of them from the nftables monitor alone.</p>
-<p>The check reads the state the IKE engine's own process holds, so it is a runtime
+nftables backend applies a reconcile and releases it once the apply returns.</p>
+<p>The check reads the state the running IKE engine holds, so it is a runtime
 check the engine answers: <code>show doctor</code> runs it, and so does <code>ze doctor</code> when the
 running daemon answers it. A <code>ze doctor</code> no daemon answered reports
 <code>doctor-runtime-not-checked</code> instead.</p>
@@ -3137,11 +3150,6 @@ window matters, commit the rule that drops ESP through Ze's firewall, whose
 commits hold the fast path off while they land.</p>
 </li>
 <li>
-<p>An IKE engine run as an external plugin takes no hold across Ze's own
-firewall reloads, so those reloads have the same monitor window. Where the
-window matters, run the IKE engine inside the daemon, as Ze does by default.</p>
-</li>
-<li>
 <p>The hold Ze's own firewall commit takes stops the fast path from rewriting
 from the moment it begins. A datagram the fast path rewrote just before that
 is still on its way to the firewall hooks as UDP to port 4500, and if the
@@ -3247,8 +3255,9 @@ does with one local and two remote selectors. A packet is either IPv4 or IPv6, s
 selector is never combined with an IPv6 one: a dual-stack peer with one IPv4 entry and one
 IPv6 entry already names every combination. A list such as local 10.1.0.0/16 with remote
 10.2.0.0/16, then local 10.3.0.0/16 with remote 10.4.0.0/16, would be offered as
-10.1.0.0/16 with 10.4.0.0/16 as well, so <code>ze config verify</code> refuses it and names the
-missing combination. Add the missing entries, or remove the entry that brings in the
+10.1.0.0/16 with 10.4.0.0/16 as well. Run <code>ze config validate &lt;file&gt;</code> to check
+the list offline. The IKE validator rejects the list and names a missing
+combination. Add the missing entries, or remove the entry that brings in the
 extra prefix.</p>
 <p>An omitted <code>port</code>, or <code>port any</code>, leaves that side unconstrained. A specific port
 requires a protocol that defines the field: TCP (6), UDP (17), SCTP (132) or
@@ -3391,11 +3400,13 @@ address in TSi and in TSr, so every prefix must be a single host, and a <code>vt
 refused because an XFRM interface carries tunnel encapsulation. A transport-mode Child SA
 also carries exactly one selector pair: the kernel's transport-mode SA holds one selector
 (<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/linux-limitations.md#ll-xfrm-state-one-selector" target="_blank" rel="noopener">LL-XFRM-STATE-ONE-SELECTOR</a>),
-and one wide enough for several pairs would admit traffic that no pair negotiated. So
-<code>ze config verify</code> and <code>ze config commit</code> refuse a transport-mode peer that configures more
-than one <code>traffic-selector</code> entry, or a single entry whose <code>@group</code> expansion yields more
-than one host pair or any non-host subnet: keep one host pair in one entry, or set <code>mode tunnel</code>. The far end can
-still propose several pairs. As responder Ze answers such a proposal with the first one. As
+and one wide enough for several pairs would admit traffic that no pair negotiated.</p>
+<p>Check a file offline with <code>ze config validate &lt;file&gt;</code>. When you run <code>commit now</code>
+in the configuration editor, the IKE plugin checks the selectors before the
+daemon applies the change. Both checks reject multiple <code>traffic-selector</code>
+entries or an <code>@group</code> that expands to several host pairs or a non-host subnet.
+Keep one host pair in one entry, or set <code>mode tunnel</code>.</p>
+<p>The far end can still propose several pairs. As responder Ze answers such a proposal with the first one. As
 initiator it refuses an answer of several pairs and deletes the SA, so configure one selector
 on the far end too.</p>
 <p>A tunnel-mode peer's <code>vti { bind &lt;name&gt; }</code> names an <code>interface { xfrm &lt;name&gt; { if-id } }</code>
@@ -3862,7 +3873,7 @@ request reached (RFC 7296 Section 2.11; tracked by
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

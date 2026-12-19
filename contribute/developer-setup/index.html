@@ -668,9 +668,13 @@ reports the step <code>skipped</code>: it has no <code>/dev/ppp</code>, and the 
 Linux VM.</p>
 <p><strong>Kernel features.</strong> A test that needs a kernel feature runs on Ze's kernel,
 which carries it. The nftables flowtable test needs <code>NF_FLOW_TABLE</code>,
-<code>NF_FLOW_TABLE_INET</code> and <code>NFT_FLOW_OFFLOAD</code>, and the tc ingress policer tests
-need <code>NET_ACT_POLICE</code> and <code>NET_ACT_GACT</code>. Ze's kernel builds all five in
-(<code>deploy/kernel/runtime/kernel.config</code> and <code>runtime.config</code>). A distribution kernel
+<code>NF_FLOW_TABLE_INET</code> and <code>NFT_FLOW_OFFLOAD</code>; the nftables tproxy and
+socket-transparent test needs <code>NF_TPROXY_IPV4</code>, <code>NF_TPROXY_IPV6</code>, <code>NFT_TPROXY</code>,
+<code>NF_SOCKET_IPV4</code>, <code>NF_SOCKET_IPV6</code> and <code>NFT_SOCKET</code>; the nftables fib-inet
+test needs <code>NFT_FIB_IPV4</code>, <code>NFT_FIB_IPV6</code> and <code>NFT_FIB_INET</code>; and the tc
+ingress policer tests need <code>NET_ACT_POLICE</code> and <code>NET_ACT_GACT</code>. Ze's kernel
+builds all of them in (<code>deploy/kernel/runtime/kernel.config</code> and
+<code>runtime.config</code>). A distribution kernel
 may build them as modules or not at all, and the kernel then answers the test
 with a bare <code>no such file or directory</code>. The test still fails, never skips, and
 its failure adds a line for each option the running kernel lacks or has not
@@ -757,7 +761,7 @@ preventing the lists from drifting apart.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:38 UTC</span>
                 </div>
             </div>
         </footer>

@@ -8,7 +8,7 @@ The work left is kept as a list of items, each either required before the first 
 
 - BGP: an eBGP peer without an import or export policy no longer takes or sends routes (RFC 8212 Section 3), iBGP is not affected. Should you want the old behaviour, add `filter { import { final accept; } export { final accept; } }`. Both `ze config validate` and the session warn, giving the command to run.
 - Policy: `bgp { policy { ... } }` moved to a top-level `policy { ... }`, used by BGP, IS-IS, OSPF, static, connected and the RIB. The old form is refused and should be moved by hand.
-- Policy: a chain can no longer name a `prefix-list` (or any other list) directly. The list goes in a `match` instance, `policy { match customers { prefix-list CUSTOMERS; } }`, which the chain then uses with `filters [ customers ]`.
+- Policy chains stopped accepting list names directly. The `match` block introduced here has since become a named statement. To accept only prefixes in an existing `CUSTOMERS` list, the current definition is `policy { statement customers { rule allow { when { prefix-list CUSTOMERS; } action accept; } default deny; } }`. The chain refers to the statement with `filters [ customers ];`.
 - Redistribution: the `family` and `tag` leaves of a redistribute import, as well as OSPF's redistribute `metric`, `metric-type` and `tag`, are replaced by filters, and the old leaves are refused.
 - ADD-PATH `limit N;` is now `limit { receive N; }`.
 

@@ -19,7 +19,7 @@ The destination peer must negotiate the FlowSpec family. Save this minimal
 sender configuration as `flowspec-sender.conf`; configure the remote router as
 AS 64501 at `192.0.2.20`.
 
-```text
+```ze
 bus {
     endpoint rib { internal bgp-rib; }
 }
@@ -28,7 +28,7 @@ bgp {
     router-id 192.0.2.10;
     session { asn { local 64500; } }
     filter {
-        import { final reject; }
+        import { final deny; }
         export { final accept; }
     }
 

@@ -135,7 +135,7 @@ The container holds the plugin switch, the reusable profiles, and the sessions a
   - **interface** `string`: Egress interface name.
     Ze binds the socket of the loop to this interface with SO_BINDTODEVICE. One socket serves every session of one VRF and hop mode. Ze binds it only when each session in the default VRF names the same interface. A mix of names leaves the socket unbound, with a warning in the log. In a VRF other than default the VRF device wins, and this leaf is dropped from the socket binding; it still names the session's link. An IPv6 link-local peer needs this leaf in every VRF.
   - **local** `string`: Local source address (optional).
-    While the leaf is absent, the kernel selects the source address. The address is part of the session key. A change to it therefore releases the running session, and creates a new one at the next config load. An address written with a zone is refused: the link is written in interface.
+    While the leaf is absent, Ze uses the address the link holds in the subnet of the peer, and the kernel selects one when no single link holds such an address. A protocol that shares the session and names an address replaces that choice for as long as it uses the session. The address is part of the session key. A change to it therefore releases the running session, and creates a new one at the next config load. An address written with a zone is refused: the link is written in interface.
   - **peer** `string`: Peer IPv4 or IPv6 address.
     The value is the first word after the list name, so single-hop-session 203.0.113.9 names this peer. Ze refuses an address it cannot parse, and IPv4 and IPv6 are both accepted. RFC 5881 Section 5 requires a received TTL of 255, so Ze discards a Control packet from this peer that crossed a router. An IPv6 link-local peer (fe80::/10) is refused unless the entry names its link in interface, and an address written with a zone (fe80::b%eth0) is refused: the link is written in interface.
   - **profile** `leafref`: Named profile to inherit timer parameters from.
@@ -385,8 +385,6 @@ A peer inherits from its group defaults. A group inherits from this global level
         Ze opens a listener of its own for this peer on the local address and this port, and answers an inbound connection there. The default is 179, and a peer at 179 shares the global listener. The range is 1 to 65535, and Ze refuses a config outside it. Ze binds no local source port on an outbound connection, so the value applies to the listener alone. connection > remote > port is the port Ze dials, and the two are independent.
     - **md5** `container`: TCP MD5 authentication (RFC 2385)
       Ze applies TCP_MD5SIG to the dialing socket and to the listening socket. A peer with no matching key cannot open the TCP connection, so the session never reaches OPEN.
-      - **ip** `ip-address`: MD5 authentication IP
-        The default is the peer address. Set the leaf for a multi-hop peer whose key is bound to another address.
       - **password** `string`: MD5 authentication password
         The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never reaches the wire, because RFC 2385 carries a digest in a TCP option.
     - **remote** `container`: Remote endpoint for the TCP session.
@@ -558,8 +556,6 @@ A peer inherits from its group defaults. A group inherits from this global level
           Ze opens a listener of its own for this peer on the local address and this port, and answers an inbound connection there. The default is 179, and a peer at 179 shares the global listener. The range is 1 to 65535, and Ze refuses a config outside it. Ze binds no local source port on an outbound connection, so the value applies to the listener alone. connection > remote > port is the port Ze dials, and the two are independent.
       - **md5** `container`: TCP MD5 authentication (RFC 2385)
         Ze applies TCP_MD5SIG to the dialing socket and to the listening socket. A peer with no matching key cannot open the TCP connection, so the session never reaches OPEN.
-        - **ip** `ip-address`: MD5 authentication IP
-          The default is the peer address. Set the leaf for a multi-hop peer whose key is bound to another address.
         - **password** `string`: MD5 authentication password
           The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never reaches the wire, because RFC 2385 carries a digest in a TCP option.
       - **remote** `container`: Remote endpoint for the TCP session.
@@ -884,11 +880,11 @@ A peer inherits from its group defaults. A group inherits from this global level
       - **flowspec-redirect-next-hop** `boolean`: Carry MP_REACH next hop for 0x0800 FlowSpec redirect (draft-simpson).
         RFC 8955 Section 4 requires the MP_REACH_NLRI Next-Hop Network Address Length of every advertised Flow Specification to be 0. When false (the default), Ze emits a zero-length next hop on every FlowSpec route, including one carrying the 0x0800 redirect-to-IP-next-hop extended community. Set this leaf to true on a peer that needs the draft-simpson-idr-flowspec-redirect-02 Section 3 extension, where a 0x0800 FlowSpec route carries its redirect target in the MP_REACH_NLRI next-hop field on origination and forwarding. ze exabgp migrate sets this leaf when a migrated neighbor uses a Simpson redirect action or serves an API process on a FlowSpec family.
       - **irr** `container`: Per-peer IRR filter settings.
-        Ze resolves the prefixes of a peer only when the peer asked for it. A filter chain that names bgp-filter-irr asks for it, and so does an as-set written here. A peer that states no remote ASN is never resolved.
+        Which AS-SET filters the sessions below this point. Ze fetches a prefix list for a session only when its import filters name bgp-filter-irr, or when an as-set is written here. A value on a peer wins over the value on its group. A configured peer that states no remote ASN has no list.
         - **as-set** `string`: Explicit AS-SET name for the IRR prefix lookup.
-          The AS-SET whose prefixes the IRR filter enforces for this peer. The irr plugin fetches and stores that AS-SET's prefix list, and the filter reads the stored copy. If this leaf is empty, the irr plugin asks PeeringDB which AS-SET the peer's remote ASN names.
+          The AS-SET whose prefixes the filter bgp-filter-irr accepts on the session. On a group it applies to each peer and listen-range member that states none of its own. The irr plugin fetches and stores the prefix list, and the filter reads the stored copy. With no as-set, the irr plugin asks PeeringDB which AS-SET the remote ASN registers, and uses the prefixes registered to the ASN itself when there is none. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, does not read this leaf.
         - **enable** `enumeration`: Enable or disable IRR filtering for this peer.
-          disable takes the peer out of the filter, so the filter does not ask the irr plugin to fetch a list for it. The other peers of the same remote ASN keep their list.
+          disable takes the peer out of the filter bgp-filter-irr: its routes pass to the rest of the filter chain, and the filter does not ask the irr plugin to fetch a list for it. The other peers of the same remote ASN keep their list. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, still applies to the peer.
           - `disable`: Disable IRR filtering for this peer.
           - `enable`: Enable IRR filtering for this peer (default).
       - **link-local** `ipv6-address`: IPv6 link-local address advertised after the global next hop (RFC 2545 Section 3).
@@ -918,7 +914,7 @@ A peer inherits from its group defaults. A group inherits from this global level
     - **timer** `container`: BGP session timers: hold time, keepalive interval, and connect retry delay.
       The speaker proposes the hold time in OPEN. The two peers negotiate it to the lower of their two values.
       - **connect-retry** `uint16`: Connect retry interval in seconds. Ze reads it for a dynamic peer alone.
-        Ze removes a disconnected dynamic peer after this delay when no connection comes back. A static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf does not change that backoff.
+        Ze removes a disconnected dynamic peer after this delay when no connection comes back and Graceful Restart retains none of its routes. While it retains some, Ze waits for this delay again. A static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf does not change that backoff.
       - **delay-open** `uint16`: Delay OPEN by 0..240 seconds; 0 disables DelayOpen.
         RFC 4271 DelayOpen: hold a connected socket without sending OPEN until the peer sends OPEN or this timer expires. Zero sends OPEN immediately.
       - **keepalive** `uint16`: Keepalive interval in seconds (RFC 4271 Section 10). 0 = auto: hold-time/3.
@@ -1234,11 +1230,11 @@ A peer inherits from its group defaults. A group inherits from this global level
     - **flowspec-redirect-next-hop** `boolean`: Carry MP_REACH next hop for 0x0800 FlowSpec redirect (draft-simpson).
       RFC 8955 Section 4 requires the MP_REACH_NLRI Next-Hop Network Address Length of every advertised Flow Specification to be 0. When false (the default), Ze emits a zero-length next hop on every FlowSpec route, including one carrying the 0x0800 redirect-to-IP-next-hop extended community. Set this leaf to true on a peer that needs the draft-simpson-idr-flowspec-redirect-02 Section 3 extension, where a 0x0800 FlowSpec route carries its redirect target in the MP_REACH_NLRI next-hop field on origination and forwarding. ze exabgp migrate sets this leaf when a migrated neighbor uses a Simpson redirect action or serves an API process on a FlowSpec family.
     - **irr** `container`: Per-peer IRR filter settings.
-      Ze resolves the prefixes of a peer only when the peer asked for it. A filter chain that names bgp-filter-irr asks for it, and so does an as-set written here. A peer that states no remote ASN is never resolved.
+      Which AS-SET filters the sessions below this point. Ze fetches a prefix list for a session only when its import filters name bgp-filter-irr, or when an as-set is written here. A value on a peer wins over the value on its group. A configured peer that states no remote ASN has no list.
       - **as-set** `string`: Explicit AS-SET name for the IRR prefix lookup.
-        The AS-SET whose prefixes the IRR filter enforces for this peer. The irr plugin fetches and stores that AS-SET's prefix list, and the filter reads the stored copy. If this leaf is empty, the irr plugin asks PeeringDB which AS-SET the peer's remote ASN names.
+        The AS-SET whose prefixes the filter bgp-filter-irr accepts on the session. On a group it applies to each peer and listen-range member that states none of its own. The irr plugin fetches and stores the prefix list, and the filter reads the stored copy. With no as-set, the irr plugin asks PeeringDB which AS-SET the remote ASN registers, and uses the prefixes registered to the ASN itself when there is none. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, does not read this leaf.
       - **enable** `enumeration`: Enable or disable IRR filtering for this peer.
-        disable takes the peer out of the filter, so the filter does not ask the irr plugin to fetch a list for it. The other peers of the same remote ASN keep their list.
+        disable takes the peer out of the filter bgp-filter-irr: its routes pass to the rest of the filter chain, and the filter does not ask the irr plugin to fetch a list for it. The other peers of the same remote ASN keep their list. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, still applies to the peer.
         - `disable`: Disable IRR filtering for this peer.
         - `enable`: Enable IRR filtering for this peer (default).
     - **link-local** `ipv6-address`: IPv6 link-local address advertised after the global next hop (RFC 2545 Section 3).
@@ -1268,7 +1264,7 @@ A peer inherits from its group defaults. A group inherits from this global level
   - **timer** `container`: BGP session timers: hold time, keepalive interval, and connect retry delay.
     The speaker proposes the hold time in OPEN. The two peers negotiate it to the lower of their two values.
     - **connect-retry** `uint16`: Connect retry interval in seconds. Ze reads it for a dynamic peer alone.
-      Ze removes a disconnected dynamic peer after this delay when no connection comes back. A static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf does not change that backoff.
+      Ze removes a disconnected dynamic peer after this delay when no connection comes back and Graceful Restart retains none of its routes. While it retains some, Ze waits for this delay again. A static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf does not change that backoff.
     - **delay-open** `uint16`: Delay OPEN by 0..240 seconds; 0 disables DelayOpen.
       RFC 4271 DelayOpen: hold a connected socket without sending OPEN until the peer sends OPEN or this timer expires. Zero sends OPEN immediately.
     - **keepalive** `uint16`: Keepalive interval in seconds (RFC 4271 Section 10). 0 = auto: hold-time/3.
@@ -1499,8 +1495,6 @@ A peer inherits from its group defaults. A group inherits from this global level
         Ze opens a listener of its own for this peer on the local address and this port, and answers an inbound connection there. The default is 179, and a peer at 179 shares the global listener. The range is 1 to 65535, and Ze refuses a config outside it. Ze binds no local source port on an outbound connection, so the value applies to the listener alone. connection > remote > port is the port Ze dials, and the two are independent.
     - **md5** `container`: TCP MD5 authentication (RFC 2385)
       Ze applies TCP_MD5SIG to the dialing socket and to the listening socket. A peer with no matching key cannot open the TCP connection, so the session never reaches OPEN.
-      - **ip** `ip-address`: MD5 authentication IP
-        The default is the peer address. Set the leaf for a multi-hop peer whose key is bound to another address.
       - **password** `string`: MD5 authentication password
         The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never reaches the wire, because RFC 2385 carries a digest in a TCP option.
     - **remote** `container`: Remote endpoint for the TCP session.
@@ -1825,11 +1819,11 @@ A peer inherits from its group defaults. A group inherits from this global level
     - **flowspec-redirect-next-hop** `boolean`: Carry MP_REACH next hop for 0x0800 FlowSpec redirect (draft-simpson).
       RFC 8955 Section 4 requires the MP_REACH_NLRI Next-Hop Network Address Length of every advertised Flow Specification to be 0. When false (the default), Ze emits a zero-length next hop on every FlowSpec route, including one carrying the 0x0800 redirect-to-IP-next-hop extended community. Set this leaf to true on a peer that needs the draft-simpson-idr-flowspec-redirect-02 Section 3 extension, where a 0x0800 FlowSpec route carries its redirect target in the MP_REACH_NLRI next-hop field on origination and forwarding. ze exabgp migrate sets this leaf when a migrated neighbor uses a Simpson redirect action or serves an API process on a FlowSpec family.
     - **irr** `container`: Per-peer IRR filter settings.
-      Ze resolves the prefixes of a peer only when the peer asked for it. A filter chain that names bgp-filter-irr asks for it, and so does an as-set written here. A peer that states no remote ASN is never resolved.
+      Which AS-SET filters the sessions below this point. Ze fetches a prefix list for a session only when its import filters name bgp-filter-irr, or when an as-set is written here. A value on a peer wins over the value on its group. A configured peer that states no remote ASN has no list.
       - **as-set** `string`: Explicit AS-SET name for the IRR prefix lookup.
-        The AS-SET whose prefixes the IRR filter enforces for this peer. The irr plugin fetches and stores that AS-SET's prefix list, and the filter reads the stored copy. If this leaf is empty, the irr plugin asks PeeringDB which AS-SET the peer's remote ASN names.
+        The AS-SET whose prefixes the filter bgp-filter-irr accepts on the session. On a group it applies to each peer and listen-range member that states none of its own. The irr plugin fetches and stores the prefix list, and the filter reads the stored copy. With no as-set, the irr plugin asks PeeringDB which AS-SET the remote ASN registers, and uses the prefixes registered to the ASN itself when there is none. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, does not read this leaf.
       - **enable** `enumeration`: Enable or disable IRR filtering for this peer.
-        disable takes the peer out of the filter, so the filter does not ask the irr plugin to fetch a list for it. The other peers of the same remote ASN keep their list.
+        disable takes the peer out of the filter bgp-filter-irr: its routes pass to the rest of the filter chain, and the filter does not ask the irr plugin to fetch a list for it. The other peers of the same remote ASN keep their list. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, still applies to the peer.
         - `disable`: Disable IRR filtering for this peer.
         - `enable`: Enable IRR filtering for this peer (default).
     - **link-local** `ipv6-address`: IPv6 link-local address advertised after the global next hop (RFC 2545 Section 3).
@@ -1859,7 +1853,7 @@ A peer inherits from its group defaults. A group inherits from this global level
   - **timer** `container`: BGP session timers: hold time, keepalive interval, and connect retry delay.
     The speaker proposes the hold time in OPEN. The two peers negotiate it to the lower of their two values.
     - **connect-retry** `uint16`: Connect retry interval in seconds. Ze reads it for a dynamic peer alone.
-      Ze removes a disconnected dynamic peer after this delay when no connection comes back. A static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf does not change that backoff.
+      Ze removes a disconnected dynamic peer after this delay when no connection comes back and Graceful Restart retains none of its routes. While it retains some, Ze waits for this delay again. A static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf does not change that backoff.
     - **delay-open** `uint16`: Delay OPEN by 0..240 seconds; 0 disables DelayOpen.
       RFC 4271 DelayOpen: hold a connected socket without sending OPEN until the peer sends OPEN or this timer expires. Zero sends OPEN immediately.
     - **keepalive** `uint16`: Keepalive interval in seconds (RFC 4271 Section 10). 0 = auto: hold-time/3.
@@ -2854,7 +2848,7 @@ Ze copies the ordinary environment settings in this block into environment varia
     - **port** `listener-port`: Listen TCP port; 0 means OS-assigned
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
   - **tls** `container`: TLS certificate that serves the MCP endpoint over HTTPS.
-    This container is required when auth-mode is secret, secret-list, or oauth and a listen endpoint is not a loopback address. ze config verify rejects a config that leaves cert or key empty in that case, and one that sets cert without key.
+    An MCP listener outside loopback requires authentication and TLS. Set both cert and key. For a loopback listener, omit both to use HTTP. Use 'ze config validate <file>' to check the settings. Ze loads the certificate and private key when the server starts.
     - **cert** `string`: Path to PEM-encoded certificate file (or a chain).
       Ze serves the endpoint over HTTPS when cert and key are both set, and over HTTP when both are absent. A partial pair is rejected. Ze reads the pair at start and accepts TLS 1.2 as its lowest version. Changing the pair requires a restart. A pair that fails to load stops the MCP server, and Ze prints the reason. ze doctor reads the file and reports it missing, or near its expiry date.
     - **key** `string`: Path to PEM-encoded private-key file.
@@ -3007,7 +3001,7 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
 - **backend** `string`: Firewall backend implementation, kernel by default.
   Firewall backend implementation. The default is kernel, which is nftables through libnftnl. A future backend can declare itself through firewall.RegisterBackend. The ze:backend YANG extension on feature nodes declares per-feature backend support, so the commit-time gate rejects a config that uses an unsupported primitive.
 - **flush-on-shutdown** `boolean`: Remove ze-owned nftables tables when the ze process stops in an orderly way.
-  Remove ze-owned nftables tables from the kernel when the ze process stops in an orderly way (SIGTERM). The default is true, so a stopped daemon leaves no rules behind. Set the leaf to false to use ze as a one-shot provisioner: program the rules, let the process exit, and leave them running in the kernel, like nft -f. The leaf keys off how the process exits, and it is unrelated to BGP graceful restart. A crash never runs the shutdown path, so tables always persist across a crash whatever this leaf holds. The leaf governs every ze table producer (firewall, control-plane-protection, policy-routes, ddos-local), which share one backend.
+  Remove ze-owned nftables tables from the kernel when the ze process stops in an orderly way (SIGTERM). The default is true, so a stopped daemon leaves no rules behind. Set the leaf to false to use ze as a one-shot provisioner: program the rules, let the process exit, and leave them running in the kernel, like nft -f. The leaf keys off how the process exits, and it is unrelated to BGP graceful restart. A crash never runs the shutdown path, so tables always persist across a crash whatever this leaf holds. The leaf governs the tables of firewall, control-plane-protection and policy-routes, and the ip rules and routes of policy-routes. It does not keep a ddos-local drop rule: that is an attack response, and ze clears it at the next start.
 - **global-options** `container`: Network security defaults mapped to kernel sysctls.
   Network security defaults mapped to kernel sysctls. The container provides VyOS-compatible keyword toggles for common settings. At apply time each keyword translates to a sysctl key and value pair emitted to the sysctl plugin. An explicit sysctl setting always overrides these.
   - **all-ping** `enumeration`: Control ICMP echo (ping) responses.
@@ -3163,6 +3157,12 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
           Ze clamps the TCP MSS option to the MTU of the route the packet takes, less the fixed IP and TCP headers: 40 bytes for IPv4 and 60 for IPv6, so a 1492-byte PPPoE route gives 1452 or 1432. The kernel also takes the MTU of the route back to the source when it is smaller. An MSS already at or below that value is left alone, so the clamp never raises it. The kernel computes the route MSS only at the forward, output and postrouting hooks, so verify refuses the leaf in a chain of another hook, or in a regular chain such a chain reaches by jump or goto. The table MUST be of family ip, ip6 or inet, and the leaf cannot be combined with tcp-mss-set in one term.
         - **tcp-mss-set** `uint16`: Clamp the TCP MSS to at most this value (a smaller MSS is kept)
           The value is an upper bound on the TCP MSS option. A larger MSS is lowered to the value, and an MSS already at or below it is left alone, so the clamp never raises the segment size a host offered. A packet with no MSS option is not changed, and only a SYN carries one. The value is 1 to 65535, and verify refuses 0. The table MUST be of family ip, ip6 or inet, because arp, bridge and netdev carry no TCP header to change. A clamp repairs a path whose smallest link cannot carry the segment size the two ends agreed.
+        - **tproxy** `container`: Deliver packet to a local IP_TRANSPARENT socket without rewriting headers.
+          Deliver a matched TCP or UDP packet to a local IP_TRANSPARENT socket without rewriting its destination IP address or port. Valid only in ip, ip6, or inet tables on prerouting filter chains (or regular chains reachable only from prerouting filter chains) and requires an explicit tcp or udp protocol match. Cannot be combined with dnat, snat, masquerade, or redirect in the same term. If no matching transparent socket exists, nftables stops evaluating the rule before any trailing mark-set action.
+          - **to-address** `ip-address`: Optional local listener IPv4 or IPv6 address.
+            Optional local IPv4 or IPv6 address bound by the IP_TRANSPARENT listener. When omitted, the kernel uses the incoming interface address. When set in an inet table, the address family narrows the term to that IP family; verify refuses an address whose family disagrees with an ip or ip6 table.
+          - **to-port** `port`: Local IP_TRANSPARENT listener port (1-65535).
+            Local listening port (1 to 65535) of the IP_TRANSPARENT proxy socket that receives the intercepted packet. Required so nftables always directs matched flows to an explicit proxy listener port.
       - **when** `container`: Match criteria
         Every match in this container MUST hold at the same time for the term to act, because they lower into one kernel rule. A when block that declares no match matches every packet the chain sees.
         - **connection-mark** `mark-value`: Connection mark value with an optional mask.
@@ -3176,12 +3176,30 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
           The stored-list rule is the one source-as-set states. The match needs a prefix list the irr plugin stored, so run 'update irr as-set <name>' first. A config commit is refused when nothing is stored.
         - **destination-asn** `asn`: Match the destination address against the IRR-resolved prefixes of this ASN.
           The stored-list rule is the one source-asn states. The match needs a prefix list the irr plugin stored, so run 'update irr asn <N>' first. A config commit is refused when nothing is stored.
-        - **destination-local** `empty`: Match a destination address this router holds
-          The term matches a packet whose destination address is one this router holds on any of its interfaces, as the kernel's local routing table answers when the packet is seen, so an address added after the commit matches too. A packet routed through the router to another host does not match. A destination translation that carries this match captures only traffic addressed to the router, never transit traffic to the same port. Ze reads the leaf as a presence flag, so it takes no value. The kernel backend lowers it to fib daddr type local. It is valid in a table of family ip or ip6. Verify refuses it in a table of family inet, arp, bridge or netdev, and the vpp backend refuses it.
+        - **destination-local** `empty`: Match a destination address this router holds.
+          The term matches a packet whose destination address is one this router holds on any of its interfaces, as the kernel's local routing table answers when the packet is seen, so an address added after the commit matches too. A packet routed through the router to another host does not match. A destination translation that carries this match captures only traffic addressed to the router, never transit traffic to the same port. Ze reads the leaf as a presence flag, so it takes no value. The kernel backend lowers it to fib daddr type local. It is valid in a table of family ip, ip6, or inet. Verify refuses it in a table of family arp, bridge or netdev, and the vpp backend refuses it.
         - **destination-port** `port-member`: Destination port, range, list, or @port-group.
           The value takes the same four forms as source-port: a port, range, comma list, or @name for a policy port-group. The match reads the transport header at a fixed offset and carries no protocol guard of its own. Name the protocol leaf in the same when block, or the term reads those two bytes out of any protocol the chain sees.
         - **dscp** `dscp-value`: DSCP value
           The value is a number 0 to 63, or a symbolic name such as ef, af41 or cs6. The match is IPv4-only. Verify refuses it in a table of family ip6, arp, bridge or netdev, and names the family it read.
+        - **fib** `container`: Match packet source or destination address against kernel FIB route type.
+          Match the packet source or destination address against its Linux kernel FIB route type (nftables fib saddr/daddr type). Valid in ip, ip6, and inet tables; verify refuses arp, bridge, and netdev tables and the vpp backend refuses it. The types local, unicast, broadcast, multicast, and anycast work across ip, ip6, and inet. On the kernel backend, blackhole, unreachable, and prohibit are IPv6-only (valid in family ip6 or IPv6-only family inet terms; refused on IPv4-capable terms), and IPv6 unreachable also matches addresses with no route.
+          - **invert** `boolean`: Negate the FIB route-type match (default false).
+            Negate the FIB route-type match so the term matches packets whose looked-up address does NOT have any of the listed route types.
+          - **lookup** `enumeration`: Packet address to look up in the FIB (source-address or destination-address).
+            Packet address header field looked up in the kernel FIB: source-address lowers to fib saddr type, and destination-address lowers to fib daddr type.
+            - `destination-address`: Look up the packet destination IP address in the kernel FIB.
+            - `source-address`: Look up the packet source IP address in the kernel FIB.
+          - **type** `enumeration[]`: FIB route types (blackhole, unreachable or no route, and prohibit are IPv6-only).
+            One or more kernel FIB route types to match. local, unicast, broadcast, multicast, and anycast work on ip, ip6, and inet tables. On the kernel backend, blackhole, unreachable, and prohibit are IPv6-only (valid in family ip6 or IPv6-only family inet terms; refused on IPv4-capable terms because Linux IPv4 nft_fib address-type lookup queries only RT_TABLE_LOCAL and never reports them). On IPv6, unreachable also matches addresses with no route.
+            - `anycast`: Local anycast address (RTN_ANYCAST).
+            - `blackhole`: Blackhole route (RTN_BLACKHOLE, IPv6-only on kernel backend).
+            - `broadcast`: Broadcast address (RTN_BROADCAST).
+            - `local`: Address assigned locally to this router (RTN_LOCAL).
+            - `multicast`: Multicast address (RTN_MULTICAST).
+            - `prohibit`: Administratively prohibited route (RTN_PROHIBIT, IPv6-only on kernel backend).
+            - `unicast`: Routable unicast destination address (RTN_UNICAST).
+            - `unreachable`: Unreachable route or no route (RTN_UNREACHABLE, IPv6-only on kernel backend).
         - **hop-limit** `uint8`: Exact IPv6 hop limit (0-255).
           Exact IPv6 Hop Limit header byte (0 to 255), read at IPv6 network-header offset 7 (RFC 8200 Section 3). Valid in ip6 and inet tables; in inet, the kernel backend prepends a meta nfproto ipv6 guard. Verify refuses it in ip, arp, bridge and netdev tables, and the vpp backend refuses it.
         - **icmp-type** `string`: ICMPv4 type, as an nftables symbolic name or a byte value 0..255.
@@ -3206,6 +3224,8 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
           - `tcp`: Match TCP, IP protocol 6.
           - `udp`: Match UDP, IP protocol 17.
           - `vrrp`: Match VRRP, IP protocol 112.
+        - **socket-transparent** `empty`: Match packets belonging to a local transparent socket (IP_TRANSPARENT).
+          Match a packet belonging to an existing local transparent socket (IP_TRANSPARENT). The kernel backend lowers this to a socket transparent lookup comparing against 1. Valid in ip, ip6, and inet tables; verify refuses it in arp, bridge, and netdev tables, and the vpp backend refuses it.
         - **source-address** `address-member[]`: Source prefixes, hosts, @address-group references, or none.
           Each member is a prefix, a bare host address, a @name policy address-group reference, or the lone keyword none to match nobody. One member is written source-address 10.0.0.0/8; and several are written source-address [ 10.0.0.0/8 @noc ];. In the editor, set adds one member, delete removes one, and insert places one. A network prefix carries its length and must use its network address: a member 10.0.0.1/24 is refused with the fix that deletes it and sets 10.0.0.0/24. A bare host address such as 10.0.0.1 or 2001:db8::1 is stored and presented as 10.0.0.1/32 or 2001:db8::1/128. Verify refuses more than 128 written members, mixed-family literals, and redundant literal members. A lone @name builds one shared named interval set per applicable family in this table; a mixed list expands up to 65,536 prefixes per family into an anonymous interval set. In an inet table, a group covering IPv4 and IPv6 emits the IPv4 term and an adjacent IPv6 twin term named <term>_v6. Ze reads the IPv4 source at network-header offset 12 and the IPv6 source at offset 8.
           - `none`: Match nobody. Use this value alone.
@@ -3213,10 +3233,12 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
           The match needs a prefix list the irr plugin stored, so run 'update irr as-set <name>' first. A config commit is refused when nothing is stored.
         - **source-asn** `asn`: Match the source address against the IRR-resolved prefixes of this ASN.
           The match needs a prefix list the irr plugin stored, so run 'update irr asn <N>' first. A config commit is refused when nothing is stored.
+        - **source-destination-address** `address-pair-member[]`: Match correlated (source, destination) pairs from @address-pair-group.
+          Match correlated (source, destination) address or prefix pairs declared in a policy address-pair-group (@name). Unlike combining source-address and destination-address (which matches their Cartesian product), each pair matches only its own source and destination prefixes together. Lowers on Linux to a per-family concatenated interval (PIPAPO) set (pg2v4_<name> and pg2v6_<name>). Valid in ip, ip6, and inet tables; refused in arp, bridge, and netdev tables and on VPP.
         - **source-port** `port-member`: Source port, range, list, or @port-group.
           The value is one port, a range such as 80-90, a comma list such as 22,80,443, or @name for a policy port-group. Verify refuses a port of 0, an inverted range, an overlapping or adjacent literal pair, and more than 128 comma entries. Several literal ranges lower to one anonymous interval set in the kernel; a @name reference builds one shared named set in this table.
-        - **tcp-flags** `tcp-flags`: Comma-separated TCP flags to match (fin, syn, rst, psh, ack, urg).
-          Comma-separated TCP header flags that MUST be set in the packet (fin, syn, rst, psh, ack, urg). Ze builds the mask from the same list, so flags omitted from the leaf are not checked. The kernel backend guards the match with meta l4proto tcp so a term omitting protocol tcp only inspects TCP headers. The vpp backend maps it to TCP ACL flag masks. Valid in ip, ip6 and inet tables. Verify refuses it in arp tables.
+        - **tcp-flags** `tcp-flags`: TCP flags to match (<flags>, <flags>/<mask>, or none/<mask>).
+          TCP header flag match written as <flags>, <flags>/<mask>, or none/<mask> (flag names: fin, syn, rst, psh, ack, urg). When /<mask> is omitted, Ze builds the mask from <flags> so omitted flags are ignored. Use none/<mask> to match packets with none of the masked flags set. The kernel backend guards the match with meta l4proto tcp, and the vpp backend maps it to TCP ACL flag masks. Valid in ip, ip6, and inet tables; verify refuses it in arp tables.
     - **type** `chain-type`: Chain type (base chains only)
       A base chain MUST carry a type, and verify refuses one that does not. The value filter selects packet filtering, nat selects network address translation, and route selects the routing decision override. Each lowers to the nftables chain type of the same name.
       - `filter`: Packet filtering
@@ -6396,8 +6418,8 @@ The presence of this container starts the OSPFv2 engine, which RFC 2328 defines.
   RFC 3623 defines Graceful Restart for OSPFv2, and RFC 5187 for OSPFv3. The container is family-neutral and drives both address families. The OSPFv3 family inherits it unless that family configures its own.
   - **helper** `container`: Helper role of this router.
     In this role Ze holds the adjacency to a restarting neighbor and stops LSDB churn for the grace period of that neighbor.
-    - **strict-lsa-checking** `boolean`: Stop helper mode when a changed LSA would flood to the restarting router.
-      RFC 3623 Appendix B.2 names this value RestartHelperStrictLSAChecking, and section 3.2 states the rule. Ze stops helper mode when it installs a changed LSA that would flood to the restarting router.
+    - **strict-lsa-checking** `boolean`: Stop helper mode when a changed topology LSA would flood to the restarting router.
+      RFC 3623 Appendix B.2 names this value RestartHelperStrictLSAChecking, and section 3.2 states the rule. Ze stops helper mode when it installs a changed topology LSA that would flood to the restarting router. A topology LSA has LS type 1 to 5 or 7, or is an OSPFv3 LSA of area or AS scope.
     - **support** `boolean`: RFC 3623 Appendix B.2 RestartHelperSupport: act as a helper for a restarting neighbor.
       RFC 3623 section 3.1 enters helper mode on two conditions. This router MUST hold a Full adjacency with the restarting router. The database MUST NOT have changed since that router restarted. A false value refuses helper mode, so the restart drops the adjacency.
   - **restarter** `container`: Restarting-router role of this router.
@@ -6662,6 +6684,18 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
       Maximum number of distinct host addresses the kernel dynamic set can hold at one time (1 to 65536). When full, new addresses are not added and existing entries are never evicted, while refreshes of existing entries still succeed.
     - **timeout** `uint32`: Sliding entry timeout in seconds (1..86400).
       Sliding expiry lifetime in seconds for each learned address (1 to 86400). Every successful add-to-group match resets the address's deadline to now plus timeout; read-only lookups do not extend it.
+  - **external** `container`: Externally populated kernel set preserved across firewall reloads.
+    Externally managed kernel nf_tables set whose elements are populated out-of-band via netlink by an external daemon or controller. Ze creates the empty table-scoped set and preserves its live elements across unrelated firewall reloads and rollbacks. Mutually exclusive with all other group sources, refuses invert yes, and may be referenced by at most one firewall table.
+    - **family** `enumeration`: Address family for externally populated elements (ipv4 or ipv6).
+      Address family stored in this externally populated kernel set (ipv4 or ipv6). Must match the family of the firewall table and terms that reference this group.
+      - `ipv4`: Store IPv4 addresses or IPv4 address pairs.
+      - `ipv6`: Store IPv6 addresses or IPv6 address pairs.
+    - **interval** `boolean`: Enable CIDR/interval matching in the kernel set (default true).
+      Enable interval/prefix matching on the kernel set. Defaults to true so an external controller can insert CIDR prefixes or address ranges; set false for exact host hash lookups.
+    - **size** `uint32`: Optional maximum number of elements the kernel set can hold.
+      Optional maximum element capacity enforced by the kernel set. Omit or leave unset for no fixed entry limit. Changing size recreates and flushes the set.
+    - **timeout** `uint32`: Optional default element timeout in seconds.
+      Optional default element expiry timeout in seconds. When non-zero, enables the kernel timeout flag on the set so externally inserted elements expire automatically.
   - **invert** `enumeration`: Match the complement of this group in each family it contains.
     Invert membership within each address family present in this group. A family with no members still matches nobody. You cannot invert an empty group or one that holds none.
     - `no`: Match addresses inside this group.
@@ -6674,6 +6708,32 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
     Minimum interval in seconds before Ze re-queries a DNS name in this group, even when the DNS response carries a shorter or zero TTL.
   - **url** `string`: HTTP or HTTPS URL of a plain-text address and prefix list.
     HTTP or HTTPS URL of a plain-text address and prefix list. Each non-blank, non-comment line supplies one IPv4 or IPv6 host address or CIDR prefix in its first field (before whitespace or ';'). Both http:// and https:// URLs are accepted without an opt-in; other schemes and embedded userinfo credentials are refused. Mutually exclusive with cidr, country, and dns.
+- **address-pair-group <name>** `list`: Name a group of correlated (source, destination) address or prefix pairs.
+  Define correlated (source, destination) host address or CIDR prefix pairs referenced as @name from firewall source-destination-address matches. Both addresses in one pair must share the same IP family (IPv4 or IPv6).
+  - **description** `string`: Optional operator description for this address-pair group.
+    Free-form operator note explaining what flows this address-pair group represents. Not evaluated by the dataplane.
+  - **external** `container`: Externally populated concatenated pair set preserved across firewall reloads.
+    Externally managed kernel nf_tables concatenated pair set whose elements are populated out-of-band via netlink by an external daemon or controller. Ze creates the empty table-scoped set (pg2v4_<name> or pg2v6_<name>) and preserves its live elements across unrelated firewall reloads and rollbacks. Mutually exclusive with static pair entries, refuses invert yes, and may be referenced by at most one firewall table.
+    - **family** `enumeration`: Address family for externally populated elements (ipv4 or ipv6).
+      Address family stored in this externally populated kernel set (ipv4 or ipv6). Must match the family of the firewall table and terms that reference this group.
+      - `ipv4`: Store IPv4 addresses or IPv4 address pairs.
+      - `ipv6`: Store IPv6 addresses or IPv6 address pairs.
+    - **interval** `boolean`: Enable CIDR/interval matching in the kernel set (default true).
+      Enable interval/prefix matching on the kernel set. Defaults to true so an external controller can insert CIDR prefixes or address ranges; set false for exact host hash lookups.
+    - **size** `uint32`: Optional maximum number of elements the kernel set can hold.
+      Optional maximum element capacity enforced by the kernel set. Omit or leave unset for no fixed entry limit. Changing size recreates and flushes the set.
+    - **timeout** `uint32`: Optional default element timeout in seconds.
+      Optional default element expiry timeout in seconds. When non-zero, enables the kernel timeout flag on the set so externally inserted elements expire automatically.
+  - **invert** `enumeration`: Negate pair membership during firewall lookup.
+    Negate membership when matching packets against this address-pair group. Refused on an empty static group or an externally populated group.
+    - `no`: Match traffic inside the pairs in this group.
+    - `yes`: Match traffic outside the pairs in this group.
+  - **pair <name>** `list`: Correlated (source, destination) address or prefix pair.
+    One ordered (source, destination) host address or CIDR prefix pair. Bare host addresses normalize to /32 or /128; mixed IPv4 and IPv6 within one pair is refused.
+    - **destination** `address`: Destination IPv4 or IPv6 host address or CIDR prefix.
+      Destination IPv4 or IPv6 host address or CIDR network prefix. Must belong to the same IP family as source.
+    - **source** `address`: Source IPv4 or IPv6 host address or CIDR prefix.
+      Source IPv4 or IPv6 host address or CIDR network prefix. Must belong to the same IP family as destination.
 - **as-path-length <name>** `list`: Named AS-path length filter instance.
   *Provided by `bgp-filter-aspath-length` ([ze-filter-aspath-length.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_aspath_length/yang/ze-filter-aspath-length.yang))*
   Ze rejects a route whose AS-path length falls outside the configured min..max range. Both min and max are optional, and an omitted bound is open.
@@ -7055,18 +7115,80 @@ The system RIB takes the best route each protocol offers and selects one system 
       - `accept`: Accept a route that passes every filter
       - `deny`: Deny a route that passes every filter
 
-## routing-table
+## routing
 
-*Provided by `routing-table` ([ze-routing-table-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/routingtable/yang/ze-routing-table-conf.yang))*
+*Provided by `routing-table` ([ze-routing-table-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/routingtable/yang/ze-routing-table-cmd.yang), [ze-routing-table-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/routingtable/yang/ze-routing-table-conf.yang))*
 
-Named routing table definitions. Each entry maps a name to a kernel routing table ID.
+Named routing tables and standalone routing rules.
 
-Ze builds one registry from these entries, and a static route or a policy route resolves its table name against that registry. The name default is built-in and resolves to table 0, so no entry can carry that name.
+Named kernel routing tables and standalone fwmark policy routing rules. Define named tables under routing { table <name> { ... } } and standalone kernel ip rules under routing { rule <name> { ... } }.
 
-- **table <name>** `list`: A named routing table.
-  One entry maps one name to one kernel table identifier. Ze refuses an entry named default, and refuses an entry with no id. Two entries CAN carry the same identifier, because the registry keys on the name.
-  - **id** `uint32`: Kernel routing table ID; not 0, 253-255 or a range Ze reserves
+- **rule <name>** `list`: Kernel fwmark policy routing rule targeting a named routing table.
+  Standalone Linux kernel policy routing rule (ip rule) under routing { rule <name> { ... } } matching packets by fwmark (with optional bitmask and ingress interface) and directing lookup to a named routing table. Kernel data plane only; refused under interface backend vpp. Does not require firewall or policy route configuration.
+  - **family** `rule-family`: Address family for this routing rule (ipv4 or ipv6).
+    IP address family (ipv4 or ipv6) of the Linux FIB rule table where this routing rule is installed. The same priority may be used once in ipv4 and once in ipv6.
+    - `ipv4`: Match IPv4 packets in the Linux IPv4 FIB rule table.
+    - `ipv6`: Match IPv6 packets in the Linux IPv6 FIB rule table.
+  - **input-interface** `string`: Optional ingress interface name (iif, 1-15 characters).
+    Optional Linux ingress interface name (ip rule iif) restricting this routing rule to packets arriving on that device. Maximum 15 characters (IFNAMSIZ-1), with no whitespace or slashes.
+  - **mark** `fwmark-value`: Packet fwmark value to match (hex 0x... or decimal; non-zero).
+    32-bit packet firewall mark to match, written in hexadecimal (0x1) or decimal (1). Must be non-zero and outside the 0x50000-0x5FFFF range reserved for policy-based routing.
+  - **mark-mask** `fwmark-value`: Optional fwmark bitmask (hex 0x... or decimal; default 0xffffffff).
+    Optional 32-bit bitmask applied to the packet mark before comparing with mark, written in hexadecimal (0x1) or decimal. Defaults to 0xffffffff (exact 32-bit match) when omitted; an explicit zero mask is refused.
+  - **priority** `uint32`: Kernel rule priority (1-32765; 30000 reserved; unique per family).
+    Linux ip rule evaluation priority (lower values run first). Valid values are 1 to 32765 (after kernel local table 0 and before kernel main table 32766). Priority 30000 is reserved for the IPsec source-guard rule, and duplicate priorities within the same address family are refused.
+  - **table** `string`: Target named routing table to look up when this rule matches.
+    Name of the target routing { table <name> } entry whose kernel table ID this rule looks up on match. Must reference a configured routing table entry; deleting a referenced routing table is refused.
+- **table <name>** `list`: Named routing table mapping a name to a kernel table ID.
+  Ze builds one registry from these routing { table ... } entries, and named-table static routes live inside the augmented static block under each entry. One entry maps one name to one kernel table identifier. Ze refuses an entry named default, because default is built-in and maps to table 0 (kernel RT_TABLE_MAIN 254), and refuses an entry with no id. Two entries CAN carry the same identifier, because the registry keys on the name.
+  - **description** `string`: Operator note for this routing table.
+    Optional operator note describing the purpose of this routing table. It stays in configuration and is never sent to the kernel.
+  - **id** `uint32`: Kernel routing table ID; not 0, 253-255, or a reserved range.
     The leaf is mandatory. The range refuses 0 and 253 to 255, because 253 is the kernel default table, 254 is the main table and 255 is the local table. Ze also refuses an identifier inside a range Ze reserves for its own tables (internal/core/iprule, ZeTableRanges: VRF tables, policy routing auto tables, IPsec source-guard tables), and an identifier this build cannot program through netlink without truncation.
+  - **static** `container`: Static routes installed in this named routing table.
+    Static routes installed directly into this named routing table. Routes here bypass the shared Loc-RIB and are not redistributed into BGP or IGPs.
+    - **route <prefix>** `list`: A static route entry.
+      The prefix is the key, so one table holds one entry for each prefix. Ze compares every leaf of the entry at a reload, the description included, and reprograms the route when one of them changed.
+      - **action** `choice`: What to do with matching packets.
+        One case is required. Ze stops the load for a route that names no action, and it names the prefix in the error. Main-table actions (next, blackhole, reject) reach the redistribute bus; named routing tables also accept local on the kernel data plane.
+        - **discard** `case`: Drop the packet and tell the sender nothing.
+          The case holds the blackhole container, and the presence of that container selects the action. Ze installs the route with the kernel blackhole type, so the kernel drops the packet and answers nothing.
+          - **blackhole** `container`: Drop the packet and send no ICMP message to the sender.
+            The sender sees a timeout rather than a refusal, so a traceroute stops at this hop with no reply. Use reject when the sender SHOULD learn the destination is unreachable.
+        - **forward** `case`: Send the packet on toward a next hop.
+          The case holds the next container, which carries gateway next hops and interface next hops. Two or more next hops of either kind become one ECMP route. A redistribute consumer sees this route only while one of its next hops is active.
+          - **next** `container`: Forward action. Contains gateway and interface next-hops that may be combined for ECMP.
+            Ze reads the hop list and the interface list, and joins the two into one set of next hops. A route whose next container holds neither one stops the config load. One next hop becomes a plain route, and two or more become a multipath route.
+            - **hop <address>** `list`: Forward via gateway. Multiple entries produce ECMP with traffic distributed by weight.
+              The gateway address is the key, so one route holds one entry for each gateway. Ze shares the traffic between the entries in proportion to their weights. An entry can name its own BFD profile, and a next hop whose BFD session goes down leaves the group.
+              - **bfd-profile** `string`: BFD profile name for this next-hop, from the bfd/profile list.
+                BFD profile name (from bfd/profile list). When the BFD session to this next-hop goes down, Ze removes the next-hop from the ECMP group. Ze then reprograms the route with the remaining active next-hops. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The leaf names a list of another module that a build without BFD leaves out, so it is a ze:reference, not a leafref. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3).
+              - **interface** `string`: Outgoing interface. Required when the next-hop is a link-local IPv6 address.
+                Ze resolves the name to a kernel interface index and sets it on the route. A link-local IPv6 gateway needs it, because the same address can exist on every link. A name that resolves to no interface skips this one route, which show rib static | skipped then reports with its reason.
+              - **weight** `uint16`: ECMP weight of this next-hop, 1 by default.
+                ECMP weight. A higher value receives proportionally more traffic. The default of 1 gives equal distribution.
+            - **interface <name>** `list`: Forward through the interface only, with no gateway address.
+              Forward through the interface only, with no gateway address. This form serves point-to-point links, such as PPPoE and GRE tunnels, where the next-hop is implicit. Multiple entries can coexist with gateway next-hops for mixed ECMP.
+              - **weight** `uint16`: ECMP weight. Higher values receive proportionally more traffic.
+                The range is 1 to 65535, and Ze reads 0 as 1. The weight counts only against the other next hops of the same route. A route with one next hop ignores it.
+        - **local** `case`: Deliver matching packets locally on a named interface.
+          The case holds the local container, which delivers matching packets locally to sockets on the named interface through a kernel RTN_LOCAL route. Allowed only inside named routing tables and restricted to the kernel data plane.
+          - **local** `container`: Deliver matching packets locally on the named interface.
+            Install a kernel local route (RTN_LOCAL) in this named routing table so matching packets are delivered to local sockets on the named interface, as used for transparent proxy interception. Supported only on the kernel data plane and never placed in the main table or shared Loc-RIB.
+            - **interface** `string`: Local delivery interface name (for example lo).
+              Name of the local interface (such as lo) on which matching packets are delivered locally. Ze resolves the name to its kernel interface index through the interface resolver; maximum 15 characters matching Linux IFNAMSIZ.
+        - **unreachable** `case`: Drop the packet and answer the sender.
+          The case holds the reject container, and the presence of that container selects the action. Ze installs the route with the kernel unreachable type, so the kernel answers with ICMP destination unreachable.
+          - **reject** `container`: Drop the packet and send an ICMP unreachable to the sender.
+            The sender learns at once rather than waiting for a timeout, which is what separates this from blackhole. The reply itself costs a packet per dropped packet.
+      - **description** `string`: Operator note for this route.
+        The note reaches show rib static and nothing else. It is not sent to the kernel, and no filter reads it. Ze compares the note at a reload, so a change to the note alone reprograms the route. The length is 0 to 255 characters.
+      - **distance** `uint8`: Administrative distance for this route alone (overrides rib distance static).
+        Ze ranks this route at the value against every other protocol's route for the same prefix, in place of the distance rib distance static declares. The value applies to this route alone. Lower wins, and 0 is the best rank. Without the leaf the route ranks at the declared static distance, and a reload that changes the declaration re-ranks it.
+      - **metric** `uint32`: Route metric. Used as kernel route priority (lower is preferred) and carried in redistribute.
+        Ze writes the value into the netlink route priority. The kernel prefers the lower priority when two routes cover the same prefix. 0 leaves the attribute out, so the kernel applies its own default. The redistribute event carries the same value.
+      - **tag** `uint32`: Opaque tag Ze attaches to this route for policy and redistribution.
+        Ze prints the value in the tag attribute of show rib static and in the config diff. A redistribute import rule can select routes by tag: write the same value in a tag leaf under redistribute destination <proto> import static. When Ze redistributes the route into OSPF, it writes the value into the External Route Tag of the AS-external LSA, and the tag on the route wins over the tag configured for the source. Ze writes the value into no kernel route, because Linux has no route tag attribute. A change to tag alone re-applies the route, because the config diff compares the field.
 
 ## rsvp-te
 
@@ -7493,12 +7615,12 @@ Ze programs each route into the kernel through netlink, or into the VPP dataplan
       Every present import policy must set final accept or final deny, even with no filters.
       - `accept`: Accept a route that passes every filter
       - `deny`: Deny a route that passes every filter
-- **table <name>** `list`: A named routing table that holds static routes.
-  A named routing table grouping. The table name is resolved to a kernel table ID through the routing-table registry. Use 'default' for the main routing table.
+- **table <name>** `list`: Main routing table grouping ('default') holding static routes.
+  Main-table static route grouping. Only 'default' (table 0, kernel main table) is accepted under top-level static; configure named-table routes inside routing { table <name> { static { ... } } }.
   - **route <prefix>** `list`: A static route entry.
     The prefix is the key, so one table holds one entry for each prefix. Ze compares every leaf of the entry at a reload, the description included, and reprograms the route when one of them changed.
     - **action** `choice`: What to do with matching packets.
-      One case is required. Ze stops the load for a route that names none of next, blackhole and reject, and it names the prefix in the error. Every case reaches the redistribute bus.
+      One case is required. Ze stops the load for a route that names no action, and it names the prefix in the error. Main-table actions (next, blackhole, reject) reach the redistribute bus; named routing tables also accept local on the kernel data plane.
       - **discard** `case`: Drop the packet and tell the sender nothing.
         The case holds the blackhole container, and the presence of that container selects the action. Ze installs the route with the kernel blackhole type, so the kernel drops the packet and answers nothing.
         - **blackhole** `container`: Drop the packet and send no ICMP message to the sender.
@@ -7730,9 +7852,9 @@ The container holds the host and domain names, authentication and authorization,
           - `allow`: Permit the command this entry matches and stop the search.
           - `deny`: Refuse the command this entry matches and stop the search.
         - **match** `string`: Command path prefix or regex pattern
-          Command path prefix, or a regular expression when regex is true. A prefix comparison ignores case and stops at a word boundary. 'show bgp' therefore matches 'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. An empty match is rejected at commit. A match that names no command Ze knows is logged as a warning and kept, because a plugin can register its commands later.
+          Command path prefix, or a regular expression when regex is true. A prefix comparison ignores case and stops at a word boundary. 'show bgp' therefore matches 'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. Ze refuses an entry with no match at commit and at reload, and a prefix no command line is written as: one with a space at either end, two in a row outside quotes, or quotes around a word that needs none. When it starts on one, a deny entry denies every command that reaches it, and an allow entry grants nothing. A prefix that names no command Ze knows, or leaves out a selector that stands between the words of one, is logged as a warning and kept, because a plugin can register its commands later. The line holds a mandatory selector in its place, so 'request peer 192.0.2.9 pause' matches and 'request peer pause' does not.
         - **regex** `boolean`: If true, match is a regular expression
-          If true, match is a regular expression. Ze compiles the pattern at commit and rejects one it cannot compile. The pattern is not anchored, so it matches anywhere inside the command text. Write ^ and $ where the whole command has to match. A regex entry is case sensitive, unlike a prefix entry.
+          If true, match is a regular expression. Ze refuses a pattern that does not compile at commit and at reload. When it starts on one, a deny entry denies every command that reaches it, and an allow entry grants nothing. The pattern is not anchored, so it matches anywhere inside the command text. Write ^ and $ where the whole command has to match. A regex entry ignores case, as a prefix entry does. A group such as (?-i:Edge-A) compares its own letters exactly.
     - **run** `container`: Operational command authorization (read-only commands)
       Operational command authorization, which is the set of read-only commands. Ze evaluates this section when the dispatcher marks the command read-only, and the edit section for every other command.
       - **default-action** `enumeration`: Action when no entry matches
@@ -7746,9 +7868,9 @@ The container holds the host and domain names, authentication and authorization,
           - `allow`: Permit the command this entry matches and stop the search.
           - `deny`: Refuse the command this entry matches and stop the search.
         - **match** `string`: Command path prefix or regex pattern
-          Command path prefix, or a regular expression when regex is true. A prefix comparison ignores case and stops at a word boundary. 'show bgp' therefore matches 'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. An empty match is rejected at commit. A match that names no command Ze knows is logged as a warning and kept, because a plugin can register its commands later.
+          Command path prefix, or a regular expression when regex is true. A prefix comparison ignores case and stops at a word boundary. 'show bgp' therefore matches 'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. Ze refuses an entry with no match at commit and at reload, and a prefix no command line is written as: one with a space at either end, two in a row outside quotes, or quotes around a word that needs none. When it starts on one, a deny entry denies every command that reaches it, and an allow entry grants nothing. A prefix that names no command Ze knows, or leaves out a selector that stands between the words of one, is logged as a warning and kept, because a plugin can register its commands later. The line holds a mandatory selector in its place, so 'request peer 192.0.2.9 pause' matches and 'request peer pause' does not.
         - **regex** `boolean`: If true, match is a regular expression
-          If true, match is a regular expression. Ze compiles the pattern at commit and rejects one it cannot compile. The pattern is not anchored, so it matches anywhere inside the command text. Write ^ and $ where the whole command has to match. A regex entry is case sensitive, unlike a prefix entry.
+          If true, match is a regular expression. Ze refuses a pattern that does not compile at commit and at reload. When it starts on one, a deny entry denies every command that reaches it, and an allow entry grants nothing. The pattern is not anchored, so it matches anywhere inside the command text. Write ^ and $ where the whole command has to match. A regex entry ignores case, as a prefix entry does. A group such as (?-i:Edge-A) compares its own letters exactly.
 - **commit-revisions** `uint16`: Maximum number of config archive files kept per file:// location.
   After each archive write, Ze prunes the files beyond this count, oldest first. 0 disables the pruning and keeps every file. The count applies to a file:// archive only, and Ze never prunes an HTTP archive.
 - **conntrack** `container`: Connection tracking (conntrack) module loading, table tuning, and timeout configuration.

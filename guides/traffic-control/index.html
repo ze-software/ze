@@ -88,7 +88,7 @@ the operator chooses one via the <code>backend</code> leaf.</p>
 </tbody>
 </table>
 <p>Selection (matching the default <code>interface backend kernel</code>):</p>
-<pre><code>traffic {
+<pre><code class="language-ze">traffic {
     control {
         backend kernel;
         interface eth0 {
@@ -104,7 +104,7 @@ the operator chooses one via the <code>backend</code> leaf.</p>
 }
 </code></pre>
 <p>With VPP, pair <code>traffic control backend vpp</code> with <code>interface backend vpp</code>:</p>
-<pre><code>interface {
+<pre><code class="language-ze">interface {
     backend vpp;
 }
 traffic {
@@ -154,7 +154,7 @@ and the kernel backend then ignored it in silence.</p>
 <h2 id="kernel-backend-tbf-root-rate">Kernel Backend: TBF Root Rate</h2>
 <p>TBF is classless on Linux. Its rate belongs to the root qdisc, not to an
 invented class:</p>
-<pre><code>traffic {
+<pre><code class="language-ze">traffic {
     control {
         backend kernel
         interface eth0 {
@@ -208,10 +208,9 @@ ze traffic control show interface eth0       # Offline human-readable QoS + stat
 <p>VPP works, but it is not supported in the first release, which supports only
 the <code>kernel</code> backend. This section and the next describe the VPP backend for
 those who try it.</p>
-<p>The VPP backend rejects qdisc and filter types that cannot be represented
-faithfully in VPP. Rejection fires at <code>ze config commit</code> (daemon config-verify)
-with a message of the form <code>&lt;type&gt;: not supported by backend vpp</code>, so operators
-learn about incompatibilities before the config lands rather than after Apply.</p>
+<p>When you run <code>commit now</code> in the configuration editor, the traffic plugin
+checks the candidate before the daemon applies it. The VPP backend rejects
+unsupported qdiscs and filters and names the incompatible setting.</p>
 <table>
 <thead>
 <tr>
@@ -269,7 +268,7 @@ learn about incompatibilities before the config lands rather than after Apply.</
 </tbody>
 </table>
 <p><strong><code>protocol</code> and <code>dscp</code> filters are supported; <code>mark</code> is rejected.</strong> A class may
-carry <code>match protocol &lt;n&gt;</code> or <code>match dscp &lt;n&gt;</code>: the backend then builds per-family
+carry <code>match protocol { value 6; }</code> or <code>match dscp { value 48; }</code>: the backend then builds per-family
 (IPv4 + IPv6) classify tables, adds a session steering the match to the
 class policer (<code>ClassifyAddDelSession.HitNextIndex</code> = policer index), and binds
 the tables to the interface's <code>policer-classify</code> feature so only matching traffic
@@ -446,7 +445,7 @@ default and range.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

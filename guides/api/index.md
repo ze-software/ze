@@ -12,7 +12,7 @@ commands.
 
 Enable REST in your config:
 
-```
+```ze
 environment {
     api-server {
         rest {
@@ -347,7 +347,7 @@ Proto definitions: `api/proto/ze.proto`, package `ze.api.v1`.
 
 Enable gRPC:
 
-```
+```ze
 environment {
     api-server {
         grpc {
@@ -444,7 +444,7 @@ grpcurl -plaintext -d '{"command":"show bgp peer"}' \
 
 Configure TLS via YANG before binding gRPC outside loopback:
 
-```
+```ze
 environment {
     api-server {
         grpc {
@@ -467,7 +467,7 @@ keep running. Reloads still refuse that configuration.
 
 For browser-based clients, set an allowed origin:
 
-```
+```ze
 environment {
     api-server {
         rest {

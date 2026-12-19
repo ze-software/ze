@@ -87,7 +87,7 @@ same command dispatcher used by the CLI and web interface.</p>
 ze --mcp 9718 config.conf
 </code></pre>
 <p><strong>Config file:</strong></p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     mcp {
         enabled true;
         server main {
@@ -155,7 +155,7 @@ authorization server is not an immediate per-token revocation mechanism in Ze.</
 caller as an anonymous identity, so even an unauthenticated deployment runs the
 same uniform code path.</p>
 <h3 id="secret-single-shared-secret">secret (single shared secret)</h3>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     mcp {
         enabled true;
         auth-mode secret;
@@ -169,7 +169,7 @@ secret. Clients send it in the RFC 6750 header <code>Authorization: Bearer &lt;s
 The <code>secret</code> leaf is <code>ze:sensitive</code> -- masked in <code>show config</code> output. A
 <code>secret</code> leaf set without an explicit <code>auth-mode</code> infers <code>secret</code>.</p>
 <h3 id="secret-list-per-identity-secrets">secret-list (per-identity secrets)</h3>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     mcp {
         enabled true;
         auth-mode secret-list;
@@ -196,7 +196,7 @@ is the tool's command with its <code>action</code>, its parameters, its free-tex
 command into a mutating one, a <code>| save</code>, or a command Ze does not recognize
 needs <code>mcp.write</code>.</p>
 <h3 id="oauth-oauth-21-resource-server">oauth (OAuth 2.1 resource server)</h3>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     mcp {
         enabled true;
         bind-remote true;
@@ -925,7 +925,7 @@ keeps naming the taskId that <code>task-call</code> produced.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

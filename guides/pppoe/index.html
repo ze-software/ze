@@ -97,7 +97,7 @@ PPP Driver (internal/component/l2tp/ppp/)
 Auth/Pool/Shaper plugins (shared with L2TP)
 </code></pre>
 <h2 id="configuration">Configuration</h2>
-<pre><code>interface {
+<pre><code class="language-ze">interface {
     ethernet eth0 {
         unit 100 {
             vlan-id 100
@@ -114,10 +114,10 @@ pppoe {
     max-sessions-per-mac 8
     padi-rate-limit 100
     lcp {
-        restart-timer 3000      // milliseconds, 100..60000
-        max-terminate 2         // transmissions, including the first
-        max-configure 10        // transmissions without a valid reply
-        max-failure 5           // Naks before rejecting unacceptable options
+        restart-timer 3000      # milliseconds, 100..60000
+        max-terminate 2         # transmissions, including the first
+        max-configure 10        # transmissions without a valid reply
+        max-failure 5           # Naks before rejecting unacceptable options
     }
     interface eth0 {
     }
@@ -259,7 +259,7 @@ opt-in, and rejects an unknown authentication method, with
 credential for one transport gets the same treatment on the other.
 Explicit no-auth sessions need no local user entry.</p>
 <p>The flat <code>authentication-allow</code> leaf sits beside <code>auth-method</code>:</p>
-<pre><code>pppoe {
+<pre><code class="language-ze">pppoe {
     auth-method chap-md5
     authentication-allow [chap-md5 ms-chap-v2 pap]
 }
@@ -296,7 +296,7 @@ negotiated peer MRU still lowers the transmit MTU. The kernel receive buffer
 keeps its required 1500-octet capacity.</p>
 <p>The credential comes from the same auth plugins the L2TP LNS uses. Configure a
 local user, or a RADIUS server:</p>
-<pre><code>l2tp {
+<pre><code class="language-ze">l2tp {
     auth {
         local {
             user alice {
@@ -349,10 +349,12 @@ interface: the link is point-to-point, so that route reaches the
 subscriber. A route the data plane refuses, or a profile
 over the limit below, takes the session down. The L2TP guide describes the
 installed routes (<a href="../l2tp/#radius-framed-routes">RADIUS framed routes</a>).</p>
-<p>Ze refuses the whole route update if the RADIUS profile has more than 64
-valid framed routes. <code>doctor-pppoe-framed-route-limit</code> identifies the
-subscriber. Correct its RADIUS profile and use <code>ze show pppoe session</code> to
-locate the session before reconnecting it.</p>
+<p>If the RADIUS profile has more than 64 valid framed routes, Ze ends the
+session with a PADT when IPCP or IPv6CP opens, before the session is up, and
+publishes none of the routes. <code>ze doctor</code> reports <code>doctor-pppoe-framed-route-limit</code>, which names the
+subscriber, its access interface index, its PPPoE session ID and the route
+count. Correct its RADIUS profile to at most 64 entries, then let the
+subscriber reconnect.</p>
 <h3 id="pppoe-client-keepalive-and-redial">PPPoE client keepalive and redial</h3>
 <p>The client's <code>lcp restart-timer</code> sets the Configure-Request retransmission
 interval in milliseconds (100 to 60000, default 3000). <code>lcp max-configure</code>
@@ -669,7 +671,7 @@ ID for L2TP) and SessionID.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

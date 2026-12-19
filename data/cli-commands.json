@@ -10114,7 +10114,7 @@
         "type": "uint"
       },
       {
-        "description": "The value is 0 to 65535 seconds and Ze reads it for a dynamic peer alone.\nA disconnected dynamic peer is removed after this delay when no connection comes back. A\nstatic peer reconnects on its own backoff, which this value does not change. Absent, the\nvalue is 120.",
+        "description": "The value is 0 to 65535 seconds and Ze reads it for a dynamic peer alone.\nA disconnected dynamic peer is removed after this delay when no connection comes back and\nGraceful Restart retains none of its routes. A static peer reconnects on its own backoff, which this value does not change. Absent, the\nvalue is 120.",
         "name": "connect-retry",
         "short-help": "ConnectRetry interval in seconds",
         "type": "uint"
@@ -10685,7 +10685,7 @@
   {
     "args": [
       {
-        "description": "The interface that receives the address. This form creates\nno interface, so the name must be present in the kernel before the command runs.",
+        "description": "The interface that receives the unit or the address. The forms\nwithout a type keyword create no parent interface, so the name must be present in the kernel\nbefore the command runs.",
         "mandatory": true,
         "name": "name",
         "short-help": "Interface name",
@@ -10710,12 +10710,12 @@
         "text": "interface"
       },
       {
-        "kind": "keyword",
-        "text": "address"
-      },
-      {
         "kind": "value",
         "text": "name"
+      },
+      {
+        "kind": "keyword",
+        "text": "address"
       },
       {
         "kind": "value",
@@ -10959,7 +10959,7 @@
       }
     ],
     "short-help": "Add an IP address to an interface.",
-    "usage": "create interface address <name> <prefix>",
+    "usage": "create interface <name> address <prefix>",
     "wire-method": "ze-iface:interface-addr-add"
   },
   {
@@ -12689,10 +12689,10 @@
   {
     "args": [
       {
-        "description": "The parent interface. This form creates no interface, so\nthe name must be present in the kernel before the command runs.",
+        "description": "The interface that receives the unit or the address. The forms\nwithout a type keyword create no parent interface, so the name must be present in the kernel\nbefore the command runs.",
         "mandatory": true,
         "name": "name",
-        "short-help": "Parent interface name",
+        "short-help": "Interface name",
         "type": "string"
       },
       {
@@ -12714,12 +12714,12 @@
         "text": "interface"
       },
       {
-        "kind": "keyword",
-        "text": "unit"
-      },
-      {
         "kind": "value",
         "text": "name"
+      },
+      {
+        "kind": "keyword",
+        "text": "unit"
       },
       {
         "kind": "value",
@@ -12963,7 +12963,7 @@
       }
     ],
     "short-help": "Add a VLAN sub-interface (802.1Q tagged).",
-    "usage": "create interface unit <name> <vid>",
+    "usage": "create interface <name> unit <vid>",
     "wire-method": "ze-iface:interface-unit-add"
   },
   {
@@ -32426,7 +32426,16 @@
     "wire-method": "ze-bgp:commit"
   },
   {
-    "description": "Captures the config into the store for later rollback or comparison. Optional\nname labels the snapshot; defaults to a timestamp.",
+    "args": [
+      {
+        "description": "The archive block under system archive whose location receives the copy. It\ndoes not label the copy: the block's filename format names the file.",
+        "mandatory": true,
+        "name": "name",
+        "short-help": "Archive block name",
+        "type": "string"
+      }
+    ],
+    "description": "Ze reads the configuration the daemon runs from and writes one copy to the\nlocation of the named archive block, whatever trigger that block has. The\nanswer names the location, with no credentials in it. A name that matches no\nblock under system archive is refused with the names that exist.",
     "grammar": [
       {
         "kind": "keyword",
@@ -32439,6 +32448,10 @@
       {
         "kind": "keyword",
         "text": "archive"
+      },
+      {
+        "kind": "value",
+        "text": "name"
       }
     ],
     "mode": "daemon",
@@ -32677,8 +32690,8 @@
         "source": "generic"
       }
     ],
-    "short-help": "Save a snapshot of the current running configuration.",
-    "usage": "request config archive",
+    "short-help": "Copy the daemon's configuration to a named archive block.",
+    "usage": "request config archive <name>",
     "wire-method": "ze-config:archive-trigger"
   },
   {
@@ -62695,8 +62708,11 @@
     "column-orders": [
       [
         "asn",
+        "filter",
         "as-set",
+        "selected-by",
         "status",
+        "reason",
         "error",
         "ipv4-count",
         "ipv6-count",
@@ -62707,11 +62723,11 @@
         "peers"
       ]
     ],
-    "description": "Lists each enrolled ASN with the AS-SET it is filtered by, the prefix\ncounts of the stored copy the filter enforces, which copy that is (server,\ngeneration, checked-at, refreshed-at), and whether it could be read. Use\n| prefixes or | get prefixes with | limit peer or | limit asn to materialize\nresolved prefix lists. The irr plugin fetches and stores the copies; show irr\nanswers when each is due.",
+    "description": "Shows which AS-SET filters each BGP session. Sessions with the same AS\nnumber, filter, AS-SET and way of choosing it share one row, which names them\nunder peers. A member of a listen range is listed once the filter follows it. Each\nrow says how the AS-SET was chosen (selected-by), whether its prefix list is\nloaded, how many prefixes it holds, and which stored copy it is (server,\ngeneration, checked-at, refreshed-at). Use | prefixes or | get prefixes with\n| limit peer or | limit asn to show the prefixes. The irr plugin fetches and\nstores the lists; show irr answers when each is due.",
     "examples": [
       {
         "command": "show bgp irr",
-        "summary": "Show IRR filter enforcement status for all enrolled ASNs"
+        "summary": "Show which AS-SET filters each BGP session"
       },
       {
         "command": "show bgp irr | status",
@@ -63005,10 +63021,10 @@
     "answer-shape": "doc",
     "args": [
       {
-        "description": "The address of an IRR-filtered peer, spelled as the configuration\nspells it. The prefix is evaluated against the list of the ASN that peer is enrolled\nunder. An address no enrolled ASN carries is refused.",
+        "description": "The name or address of one peer: a configured peer, or a member of\na listen range the filter follows. The prefix is judged by that session's own IRR\nfilters, never by those of another session with the same AS number. A peer with no\nIRR filter and no AS-SET is refused.",
         "mandatory": true,
         "name": "peer",
-        "short-help": "Peer address.",
+        "short-help": "Peer name or address.",
         "type": "string"
       },
       {
@@ -63023,14 +63039,18 @@
       [
         "prefix",
         "asn",
+        "filter",
+        "as-set",
+        "selected-by",
         "accepted",
+        "reason",
         "matched-entry"
       ]
     ],
-    "description": "Reports whether the\nprefix would be accepted or rejected, and which entry matches.",
+    "description": "Answers whether the IRR filters of one peer accept\na prefix, with the filter and AS-SET that decided, the entry that matches, and\nthe reason for a refusal. When several IRR filters apply to the peer, all of them\nmust accept the prefix. Type the peer, then the prefix.",
     "examples": [
       {
-        "command": "show bgp irr check peer 192.0.2.1 prefix 198.51.100.0/24",
+        "command": "show bgp irr check 192.0.2.1 198.51.100.0/24",
         "summary": "Check whether a peer's IRR filter accepts a prefix"
       }
     ],
@@ -69331,13 +69351,6 @@
         "local-only": true,
         "name": "save",
         "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "description": "Include registered defaults and implied configuration beside written config",
-        "name": "implied",
-        "source": "command"
       }
     ],
     "short-help": "Inspect masked committed configuration source.",
@@ -74210,13 +74223,6 @@
         "local-only": true,
         "name": "save",
         "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "description": "Include registered defaults and implied configuration beside written config",
-        "name": "implied",
-        "source": "command"
       }
     ],
     "short-help": "Read the masked source tree at an optional path.",
@@ -111771,6 +111777,305 @@
     "short-help": "Look up which route the kernel would use for a given IP.",
     "usage": "show route lookup <ip>",
     "wire-method": "ze-iface:show-route-lookup"
+  },
+  {
+    "answer-shape": "tab",
+    "column-orders": [
+      [
+        "name",
+        "priority",
+        "family",
+        "mark",
+        "mark-mask",
+        "input-interface",
+        "table",
+        "table-id"
+      ]
+    ],
+    "description": "Lists active standalone fwmark policy routing rules managed by Ze\n(show routing rule), sorted by address family, priority, and rule\nname. Each row shows the rule name, priority, family, hexadecimal\nmark and mark-mask, optional input-interface, target routing table\nname, and kernel table-id. Narrow results with '| limit name <name>',\n'| limit family <ipv4|ipv6>', or '| limit table <table-name>'.",
+    "examples": [
+      {
+        "command": "show routing rule",
+        "summary": "Show all active standalone routing rules"
+      },
+      {
+        "command": "show routing rule | limit name tproxy-v4",
+        "summary": "Show a single routing rule by name"
+      },
+      {
+        "command": "show routing rule | limit family ipv4",
+        "summary": "Show IPv4 routing rules only"
+      },
+      {
+        "command": "show routing rule | limit table tproxy",
+        "summary": "Show routing rules targeting table tproxy"
+      }
+    ],
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "show"
+      },
+      {
+        "kind": "keyword",
+        "text": "routing"
+      },
+      {
+        "kind": "keyword",
+        "text": "rule"
+      }
+    ],
+    "mode": "read-only",
+    "path": "show routing rule",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Count the rows",
+        "name": "count",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Take first N rows",
+        "name": "first",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "always",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "always",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "description": "Narrow routing rules by name, family, or target routing table",
+        "keys": [
+          "name",
+          "family",
+          "table"
+        ],
+        "name": "limit",
+        "source": "command"
+      }
+    ],
+    "short-help": "Show active standalone fwmark routing rules.",
+    "usage": "show routing rule",
+    "wire-method": "ze-routingtable:show-routing-rule"
   },
   {
     "answer-shape": "doc",

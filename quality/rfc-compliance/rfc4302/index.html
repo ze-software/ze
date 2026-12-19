@@ -644,9 +644,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3.4.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4302-3.4.2-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4302_ipsec_test.go#L116" title="internal/plugins/ospf/rfc4302_ipsec_test.go" target="_blank" rel="noopener"><code>TestAHInboundRequirePolicyInstalled</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go#L206" title="internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4302UnknownSPIAHPacketIsDiscardedAndCounted</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go#L245" title="internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4302UnknownSPIAHPacketIsDiscardedAndCounted</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4302_ipsec_test.go#L124" title="internal/plugins/ospf/rfc4302_ipsec_test.go" target="_blank" rel="noopener"><code>TestAHInboundRequirePolicyInstalled</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go#L229" title="internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4302InstalledSPIAHPacketFindsItsSA</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go#L268" title="internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4302InstalledSPIAHPacketFindsItsSA</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4302-3.4.3-1">RFC4302-3.4.3-1</code></td><td colspan="3"><span class="rfc-subject">All AH implementations MUST support the anti-replay service, though its use may be enabled or disabled by the receiver on a per-SA basis. (§3.4.3)</span></td></tr>
@@ -1147,13 +1147,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC4302-3.4.1-1, so there is no linked test.</p>
 <h3><a href="#rfc4302-3.4.2-1"><code>RFC4302-3.4.2-1</code></a></h3>
 <p>If no valid Security Association exists for this packet the receiver MUST discard the packet; this is an auditable event. (§3.4.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-30 (OSPF judge, continuations 3+4): whole-stack: new rfc4302_ah_unknown_spi_linux_test.go runs in a private user+net namespace (judge ran it: child PASS, not SKIP), installs the OSPF AH SAs (SPI 256) through newIPsecInstaller over real XFRM, and sends a raw AH packet to fe80::1. Positive: unknown SPI -&gt; nothing reaches a raw-89 socket and XfrmInNoStates rises by exactly 1 (the auditable event; a counter, no audit log with SPI/time/addresses, which is the SHOULD beside this row). Negative: the installed SPI -&gt; XfrmInNoStates unchanged and XfrmInStateProtoError +1, proving the lookup runs against the SAD Ze installed. The kernel performs the discard; Ze&#39;s part is the SAD. HEAD tags on TestAHInboundRequirePolicyInstalled kept as supplementary (coverage ratchet).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go::TestRFC4302InstalledSPIAHPacketFindsItsSA, internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go::TestRFC4302UnknownSPIAHPacketIsDiscardedAndCounted moved. Re-judged 2026-09-30 (OSPF judge, continuations 3+4): whole-stack: new rfc4302_ah_unknown_spi_linux_test.go runs in a private user+net namespace (judge ran it: child PASS, not SKIP), installs the OSPF AH SAs (SPI 256) through newIPsecInstaller over real XFRM, and sends a raw AH packet to fe80::1. Positive: unknown SPI -&gt; nothing reaches a raw-89 socket and XfrmInNoStates rises by exactly 1 (the auditable event; a counter, no audit log with SPI/time/addresses, which is the SHOULD beside this row). Negative: the installed SPI -&gt; XfrmInNoStates unchanged and XfrmInStateProtoError +1, proving the lookup runs against the SAD Ze installed. The kernel performs the discard; Ze&#39;s part is the SAD. HEAD tags on TestAHInboundRequirePolicyInstalled kept as supplementary (coverage ratchet).</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go#L229" title="internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4302InstalledSPIAHPacketFindsItsSA</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go#L268" title="internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4302InstalledSPIAHPacketFindsItsSA</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1163,7 +1163,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go#L206" title="internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4302UnknownSPIAHPacketIsDiscardedAndCounted</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go#L245" title="internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4302UnknownSPIAHPacketIsDiscardedAndCounted</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1703,7 +1703,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

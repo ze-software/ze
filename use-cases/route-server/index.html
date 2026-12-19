@@ -87,8 +87,8 @@
 <h2 id="complete-lab-configuration">Complete lab configuration</h2>
 <p>Save the following as <code>route-server.conf</code>. It declares three members, origin
 validation, retained inbound routes, route-server forwarding, BGP Role, and a
-loopback-only Looking Glass:</p>
-<pre><code class="language-text">bus {
+Looking Glass that accepts unauthenticated queries on loopback only.</p>
+<pre><code class="language-ze">bus {
     endpoint rib {
         internal bgp-rib;
     }
@@ -112,6 +112,7 @@ loopback-only Looking Glass:</p>
 environment {
     looking-glass {
         enabled true;
+        auth-mode open;
         server main {
             ip 127.0.0.1;
             port 8443;
@@ -123,8 +124,12 @@ policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ];
     }
-    match reject-asn-NO-TRANSIT {
-        reject-asn NO-TRANSIT;
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
     }
 }
 
@@ -322,7 +327,7 @@ ze cli -c "show errors"
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

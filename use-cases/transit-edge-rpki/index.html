@@ -75,7 +75,7 @@
 preference 200 and Transit B receives 100, so Transit A wins when both paths are
 otherwise eligible. RPKI Invalid routes remain in Adj-RIB-In but cannot be selected
 or exported.</p>
-<pre><code class="language-text">bus {
+<pre><code class="language-ze">bus {
     endpoint rib {
         internal bgp-rib;
     }
@@ -88,9 +88,6 @@ or exported.</p>
     endpoint role {
         internal bgp-role;
     }
-    endpoint modify {
-        internal bgp-filter-modify;
-    }
     endpoint transit-filter {
         internal bgp-filter-path-asn;
     }
@@ -100,17 +97,23 @@ policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ];
     }
-    match reject-asn-NO-TRANSIT {
-        reject-asn NO-TRANSIT;
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
     }
-    modify TRANSIT-A-PREF {
-        set {
-            local-preference 200;
+    statement TRANSIT-A-PREF {
+        rule pref {
+            set { local-preference 200; }
+            action continue;
         }
     }
-    modify TRANSIT-B-PREF {
-        set {
-            local-preference 100;
+    statement TRANSIT-B-PREF {
+        rule pref {
+            set { local-preference 100; }
+            action continue;
         }
     }
 }
@@ -171,7 +174,7 @@ bgp {
             }
             filter {
                 import {
-                    filters [ modify:TRANSIT-A-PREF ];
+                    filters [ TRANSIT-A-PREF ];
                     final accept;
                 }
             }
@@ -193,7 +196,7 @@ bgp {
             }
             filter {
                 import {
-                    filters [ modify:TRANSIT-B-PREF ];
+                    filters [ TRANSIT-B-PREF ];
                     final accept;
                 }
             }
@@ -306,7 +309,7 @@ preference returns without stale paths.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

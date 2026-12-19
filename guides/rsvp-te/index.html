@@ -91,7 +91,7 @@ establish complete RFC conformance. Use for evaluation, not production
 forwarding.</p>
 </blockquote>
 <h2 id="configuration">Configuration</h2>
-<pre><code>rsvp-te {
+<pre><code class="language-ze">rsvp-te {
     router-id          10.0.0.1
     refresh-period     30
     refresh-multiplier 3
@@ -163,7 +163,7 @@ a bypass that merges at a next-next hop (for node protection).</li>
 endpoint IPv4 address. Rules are evaluated in ascending numeric <code>index</code> order,
 and the first matching rule decides <code>permit</code> or <code>deny</code>. When no rule matches,
 <code>default-action</code> applies (<code>permit</code> by default).</p>
-<pre><code class="language-text">policy {
+<pre><code class="language-ze">policy {
     address-group pe {
         cidr [ 10.0.0.0/30 2001:db8::/64 ];
     }
@@ -442,7 +442,7 @@ path handles these messages and programs the kernel label through <code>fib-kern
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

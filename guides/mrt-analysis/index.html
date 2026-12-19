@@ -362,7 +362,7 @@ timestamps (BGP4MP_ET), add-path aware, on-demand CLI dump via
 <p><code>mrt peer-filter</code> accepts canonical IPv4 and IPv6 CIDR prefixes, bare host
 addresses (normalized to <code>/32</code> or <code>/128</code>), <code>@&lt;address-group&gt;</code> references
 defined under <code>policy address-group</code>, and literal <code>none</code>:</p>
-<pre><code class="language-text">policy {
+<pre><code class="language-ze">policy {
     address-group upstreams {
         cidr [ 192.0.2.0/30 2001:db8::/64 ];
     }
@@ -370,7 +370,7 @@ defined under <code>policy address-group</code>, and literal <code>none</code>:<
 mrt {
     peer-filter [ @upstreams ];
     updates {
-        path "/var/log/ze/mrt-updates-%Y%m%d.mrt";
+        file "/var/log/ze/mrt-updates-%Y%m%d.mrt";
     }
 }
 </code></pre>
@@ -455,7 +455,7 @@ BGP implementations handle similar problems</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

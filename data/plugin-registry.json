@@ -900,7 +900,9 @@
       "sysctl"
     ],
     "optional_dependencies": [],
-    "start_after": [],
+    "start_after": [
+      "bgp-rib"
+    ],
     "source_dir": "internal/plugins/fib/kernel",
     "yang_files": [
       "internal/plugins/fib/kernel/yang/ze-fib-conf.yang",
@@ -1325,7 +1327,9 @@
       "policy"
     ],
     "dependencies": [],
-    "optional_dependencies": [],
+    "optional_dependencies": [
+      "address-group"
+    ],
     "start_after": [],
     "source_dir": "internal/component/policy",
     "yang_files": [
@@ -1387,15 +1391,18 @@
   },
   {
     "name": "routing-table",
-    "description": "Named routing table registry: maps names to kernel table IDs",
+    "description": "Named routing table registry and standalone fwmark routing rules",
     "config_roots": [
-      "routing-table"
+      "routing"
     ],
     "dependencies": [],
-    "optional_dependencies": [],
+    "optional_dependencies": [
+      "static"
+    ],
     "start_after": [],
     "source_dir": "internal/plugins/routingtable",
     "yang_files": [
+      "internal/plugins/routingtable/yang/ze-routing-table-cmd.yang",
       "internal/plugins/routingtable/yang/ze-routing-table-conf.yang"
     ]
   },
@@ -1424,7 +1431,6 @@
       "static"
     ],
     "dependencies": [
-      "routing-table",
       "rib",
       "policy"
     ],

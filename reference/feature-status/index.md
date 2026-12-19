@@ -766,7 +766,7 @@ An appliance behind a mirror names where each file is read from, per registry, u
 
 ### BGP Protocol
 
-*Partial · Experimental · protocol · 38 tests · 12 interop*
+*Partial · Experimental · protocol · 38 tests · 13 interop*
 
 For ordinary BGP transit, attach the same `bgp-rib` process to the source and
 destination peers. Ze advertises the selected learned route to each destination
@@ -806,7 +806,7 @@ scenario configures aggregation yet.
 
 ### Dynamic peer groups
 
-*Complete · Experimental · daemon · 6 tests · 1 interop*
+*Complete · Experimental · daemon · 6 tests · 2 interop*
 
 A group whose `connection/remote/ip` is `dynamic` accepts a session from any address inside its `range` list and opens its own listening socket, so a configuration naming no static peer still accepts members. Each accepted connection becomes one peer that inherits the group's whole resolved settings, its families, its `bus` block and its per-peer plugin config. Overlapping ranges resolve by longest prefix match. `max-peers` bounds the group (1..100000, default 1000).
 
@@ -824,9 +824,13 @@ Automatic config migration and plugin bridge, including bus-endpoint peer inspec
 
 ### IRR BGP Import Filtering
 
-*Complete · Stub-backed · daemon · 4 tests*
+*Complete · Stub-backed · daemon · 10 tests*
 
-`bgp-filter-irr` enforces per-ASN import prefix-lists from explicit or PeeringDB-discovered IRR AS-SETs and rejects received prefixes outside the selected list. It fetches nothing: the `irr` plugin fetches, schedules (`system irr refresh-interval`) and stores every list, and the filter reads the stored copies, so a restart enforces the lists it enforced before with no IRR query. Includes status, prefix inspection and dry-run checks; `update irr` and `clear irr` refresh and remove the stored lists.
+`bgp-filter-irr` gives each BGP session the import prefix-list of its own IRR AS-SET and rejects received prefixes outside it. The AS-SET is the peer's, else its group's, else the one PeeringDB registers, else the prefixes registered to the AS itself. `bgp-filter-irr:AS-CUSTOMER` names one in the filter.
+
+Two sessions of one AS can enforce two AS-SETs, and the members of a dynamic group are filtered too. It fetches nothing: the `irr` plugin fetches, schedules (`system irr refresh-interval`) and stores every list, and the filter reads the stored copies, so a restart enforces the lists it enforced before with no IRR query.
+
+Includes status, prefix inspection and dry-run checks; `update irr` and `clear irr` refresh and remove the stored lists.
 
 ### IXP Route Server Dynamic Peers
 
@@ -982,7 +986,7 @@ Native OSPF engine with one `ospf` config root for OSPFv2 IPv4 and OSPFv3 IPv6 (
 
 Native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195/5305/5301/5303/5308) running directly over Layer 2: L1+L2 levels, broadcast + point-to-point circuits with DIS election and pseudo-nodes, adjacency FSM, link-state database with flooding (CSNP/PSNP sync), SPF, and FIB install via the shared Loc-RIB. Authentication (RFC 5304 HMAC-MD5, RFC 5310 generic crypto / HMAC-SHA, and cleartext) is configured as named `key-chains` with `$9$`-encoded secrets: per-interface chains authenticate Hellos (IIH), per-level chains (area key L1 / domain key L2) authenticate LSPs and CSNP/PSNP; the Authentication TLV is emitted first, LSP digests zero the Authentication Value + Checksum + Remaining Lifetime before signing (Fletcher checksum computed after), purges are authenticated, key rotation is hitless via send/accept lifetimes, and every digest compare is constant-time.
 
-Auth-failure rejections increment `ze_isis_auth_failures_total{level,interface}`. Redistribution meshes IS-IS with BGP in both directions through the protocol-agnostic redistribute framework: a single source `isis` exports SPF routes (`redistribute { destination bgp { import isis } }`), and an `isis` consumer imports connected/static/BGP prefixes into IS-IS LSPs as Extended IP Reachability (TLV 135, `redistribute { destination isis { import connected/static/bgp } }`); enabled and passive interface prefixes are also advertised.
+Auth-failure rejections increment `ze_isis_auth_failures_total{level,interface}`. Redistribution meshes IS-IS with BGP in both directions through the protocol-agnostic redistribute framework: a single source `isis` exports SPF routes (`redistribute { destination bgp { import isis } }`), and an `isis` consumer imports connected/static/BGP prefixes into IS-IS LSPs as Extended IP Reachability (TLV 135, `redistribute { destination isis { import connected; import static; import bgp; } }`); enabled and passive interface prefixes are also advertised.
 
 TLV 135 carries no external bit (RFC 5305 sec 4); the up/down bit is set only on a down-level leak (RFC 2966). Redistribution counters are `ze_isis_redist_injected_total{source,afi}`, `ze_isis_redist_withdrawn_total{source,afi}`, `ze_isis_redist_inject_failures_total{source}`, and `ze_isis_lsp_reoriginations_total{level}`.
 
@@ -1024,7 +1028,7 @@ Dataplane: RSVP-TE/LDP emit push/swap/pop forwarding entries on the `mpls-fib` e
 
 ### BFD Liveness Detection
 
-*Partial · Experimental · protocol · 8 tests · 9 interop*
+*Partial · Experimental · protocol · 8 tests · 10 interop*
 
 RFC 5880 Bidirectional Forwarding Detection plugin: pinned single-hop (UDP 3784) and multi-hop (UDP 4784) sessions, profile-driven timer bundles, GTSM enforcement (IP_TTL=255 outbound / IP_RECVTTL ingress gate), multi-hop min-TTL floor, RFC 5880 §6.8.7 TX jitter (0-25%, clamped to [10%, 25%) when detect-multiplier=1), SO_BINDTODEVICE for single-hop interface and multi-VRF binding, BGP peer opt-in with RFC 9384 Cease subcode 10 teardown, BFD strict mode (draft-ietf-idr-bgp-bfd-strict-mode: capability 74 negotiated in OPEN, the BFD session opened before the BGP FSM starts, the BGP session held in OpenSent or, with DelayOpen, Connect/Active until BFD is Up or AdminDown, the BfdHoldTimer for a negotiated hold time of zero, and FSM events 30 to 35), `show bfd` (narrowed by `| limit address <peer>`, viewed through `| status` or `| summary`) and `show bfd profile` commands, `ze_bfd_*` Prometheus metrics, RFC 5880 §6.7 Simple Password and keyed SHA1/MD5 authentication (including meticulous variants and persisted keyed sequence numbers), and single-hop RFC 5880 §6.4 Echo send, reflection and RTT measurement. Compile-out-able with the `ze_bfd` build tag (default-on in `ZE_FEATURES`): a stripped build drops the engine, session, transport, auth, and command surface and rejects a `bfd {}` block, while the nil-able client seam (`bfd/api`, with the `bfd/packet` State/Diag types) stays always-on so BGP, OSPF, and static route monitors run without BFD by their existing warn-and-degrade path.
 
@@ -1118,11 +1122,11 @@ If you replace a running `fib kernel` writer whose `flush-on-stop` is `false`, i
 
 ### Firewall
 
-*Complete · Experimental · daemon · 28 tests · 2 interop*
+*Complete · Experimental · daemon · 32 tests · 2 interop*
 
-Packet filter and NAT via the nftables backend on Linux. The abstract model's match types are the `Match` implementations in `internal/component/firewall/model.go`: source/destination address, port ranges, protocol, input/output interface with wildcard prefix, connection state, marks, DSCP, ICMP type, ICMPv6 type, TCP flags, named sets, IPv4 TTL and IPv6 hop limit below a threshold, the TCP port and destination quoted inside an ICMP error, ARP operation and sender address, and ND target address, plus two predicates only the daemon builds: link-layer unicast (VRRP) and a route into an IPsec transform (the IKE tunnel-source guard).
+Packet filter and NAT via the nftables backend on Linux. The abstract model's match types are the `Match` implementations in `internal/component/firewall/model.go`: source/destination address, correlated source-destination address pairs (`source-destination-address` referencing `policy address-pair-group`, lowered to PIPAPO concatenated interval sets `pg2v4_`/`pg2v6_`, kernel backend only), destination-local (in `ip`, `ip6`, and `inet` tables, kernel backend only), FIB route-type matching (`fib { lookup source-address|destination-address; type [... ]; invert...; }`, kernel backend only, with `local`/`unicast`/`broadcast`/`multicast`/`anycast` across `ip`/`ip6`/`inet` and `blackhole`/`unreachable`/`prohibit` on IPv6 only), socket-transparent (existing local `IP_TRANSPARENT` socket, kernel backend only), port ranges, protocol, input/output interface with wildcard prefix, connection state, marks, DSCP, ICMP type, ICMPv6 type, TCP flags (`<flags>`, `<flags>/<mask>`, and `none/<mask>` on both `kernel` and `vpp` backends), named sets (including `external` kernel sets preserved across unrelated reloads and rollbacks with live `show firewall group` readback, kernel backend only), IPv4 TTL and IPv6 hop limit below a threshold, the TCP port and destination quoted inside an ICMP error, ARP operation and sender address, and ND target address, plus two predicates only the daemon builds: link-layer unicast (VRRP) and a route into an IPsec transform (the IKE tunnel-source guard).
 
-Its action and modifier types are the `Action` implementations: accept, drop, reject, jump/goto/return, SNAT/DNAT with address ranges, masquerade, redirect, notrack, flow offload, conntrack helper assignment (built by `system conntrack module`, not by a `firewall { }` term), set mark/connmark/DSCP/TCP-MSS, TCP-MSS clamped to the route MTU (`tcp-mss-clamp-to-pmtu`, forward, output and postrouting chains only), counter, log, rate limit. The `lan-services` topology scenario proves `tcp-mss-set` and `masquerade` on a CPE converted from VyOS, and `road-warrior` proves masquerade of WireGuard client traffic.
+Its action and modifier types are the `Action` implementations: accept, drop, reject, jump/goto/return, SNAT/DNAT with address ranges, masquerade, redirect, tproxy (transparent interception to a local `IP_TRANSPARENT` socket on prerouting filter chains, kernel backend only), notrack, flow offload, conntrack helper assignment (built by `system conntrack module`, not by a `firewall { }` term), set mark/connmark/DSCP/TCP-MSS, TCP-MSS clamped to the route MTU (`tcp-mss-clamp-to-pmtu`, forward, output and postrouting chains only), add-to-group, counter, log, rate limit. The `lan-services` topology scenario proves `tcp-mss-set` and `masquerade` on a CPE converted from VyOS, and `road-warrior` proves masquerade of WireGuard client traffic.
 
 NAT exclude rules emit a Return verdict to skip translation. Global-options container maps keyword toggles (all-ping, broadcast-ping, syn-cookies, source-validation, etc.) to kernel sysctls via the sysctl plugin's default layer; explicit sysctl settings always override.
 
@@ -1249,21 +1253,29 @@ A prefix leaving the RIB is withdrawn from the FIB only where ze has an install 
 
 ### Policy Address Groups
 
-*Partial · Experimental · daemon · 60 tests · 3 interop*
+*Partial · Experimental · daemon · 61 tests · 3 interop*
 
 Define named reusable lists once under `policy` and reference them as `@<name>`
 from any leaf or list key carrying the matching typed typedef:
 
-- `policy address-group <name> { cidr [... ]; url <http-or-https-url>; dns [... ]; country [... ]; dynamic { family ipv4|ipv6; timeout 1..86400; size 1..65536; }; invert yes; }` (`policy:address-member`)
+- `policy address-group <name> { cidr [... ]; url <http-or-https-url>; dns [... ]; country [... ]; dynamic { family ipv4|ipv6; timeout 1..86400; size 1..65536; }; external { family ipv4|ipv6; interval true|false; size <n>; timeout <sec>; }; invert yes; }` (`policy:address-member`)
   defines IPv4 and IPv6 addresses and prefixes. Each populated group carries at
-  most one source (`cidr`, `url`, `dns`, `country`, or `dynamic`). Bare hosts
-  normalize to `/32` or `/128`, explicit `none` matches nobody, and empty groups
-  act as placeholders. `invert yes` complements each family on `cidr`, `url`,
-  `dns`, and `country` groups, and Ze refuses `invert yes` on `dynamic` groups.
+  most one source (`cidr`, `url`, `dns`, `country`, `dynamic`, or `external`).
+  Bare hosts normalize to `/32` or `/128`, explicit `none` matches nobody, and
+  empty groups act as placeholders. `invert yes` complements each family on
+  `cidr`, `url`, `dns`, and `country` groups, and Ze refuses `invert yes` on
+  `dynamic` and `external` groups.
   The `address-group` plugin owns live `url`, `dns`, and `country` sources
   with `system address-group` defaults, `system rir delegation-source` options,
   and chunked `statestore` persistence. It also provides
   `show`/`update`/`clear policy address-group` and Prometheus metrics.
+- `policy address-pair-group <name> { pair <id> { source <addr>; destination <addr>; }; external { family ipv4|ipv6; interval true|false; size <n>; timeout <sec>; }; invert yes; }` (`policy:address-pair-member`)
+  defines correlated `(source, destination)` host address or CIDR prefix pairs
+  for firewall `when { source-destination-address @<name>; }` terms on the
+  Linux `kernel` backend, lowered to per-family PIPAPO concatenated interval
+  sets (`pg2v4_<name>` and `pg2v6_<name>`). Mixed IPv4/IPv6 within a single
+  pair is refused, non-empty static pair groups support `invert yes`, and empty
+  static or `external` pair groups refuse `invert yes`.
 - `policy port-group <name> { port [... ]; }` (`policy:port-member`) for
   decimal ports and inclusive ranges (`1-65535`).
 - `policy interface-group <name> { interface [... ]; }` (`policy:interface-member`)
@@ -1288,6 +1300,17 @@ membership does not persist across reboot or daemon shutdown, and
 `show firewall group` and `show firewall ruleset` report live occupancy
 (`count`) and remaining `expires`.
 
+Externally populated `external` groups (augmented onto `policy address-group`
+and `policy address-pair-group` by `ze-firewall-conf.yang` with
+`ze:backend "kernel"`) create empty table-scoped kernel sets (`pg4_`, `pg6_`,
+`pg2v4_`, `pg2v6_`) populated out-of-band over netlink. Like `dynamic` groups,
+each `external` group belongs to at most one firewall table, refuses `invert
+yes`, is refused by non-firewall consumers and VPP, survives unrelated firewall
+reloads and restore rollbacks in place (refusing incompatible pre-existing
+out-of-band kernel sets rather than silently wiping them), and exposes live
+elements via `show firewall group` and `show firewall ruleset` without
+triggering drift.
+
 Forwarding consumers — firewall terms (`source-address`, `destination-address`,
 `source-port`, `destination-port`, `input-interface`, `output-interface`),
 policy routes (`source-address`, `destination-address`, `source-port`,
@@ -1302,10 +1325,10 @@ destination groups. Policy routes, WireGuard `allowed-ips`, service lists,
 BGP, and protocol consumers without `ze:sourced-address-group-reader` refuse
 sourced groups at commit and in `ze config validate`. The firewall and
 policy-routing backends build table-local kernel sets automatically using the
-reserved prefixes `pg4_` (IPv4), `pg6_` (IPv6), `pgp_` (ports), `pgi_`
-(interfaces), and `pgh_` (SHA-256 fallback when the generated name would exceed
-255 bytes), plus `pg4__empty`/`pg6__empty` for address leaves resolving to
-nobody.
+reserved prefixes `pg4_` (IPv4), `pg6_` (IPv6), `pg2v4_` (IPv4 pairs), `pg2v6_`
+(IPv6 pairs), `pgp_` (ports), `pgi_` (interfaces), and `pgh_` (SHA-256 fallback
+when the generated name would exceed 255 bytes), plus `pg4__empty`/`pg6__empty`
+for address leaves resolving to nobody.
 
 BGP, route-policy, MRT, CoPP, and looking-glass consumers read static CIDR
 address groups through the same `policy:address-member` type and commit-only
@@ -1427,9 +1450,9 @@ Reverse Path Forwarding query: longest-prefix-match against Loc-RIB for any CIDR
 
 ### Static Routes
 
-*Complete · Experimental · daemon · 14 tests*
+*Complete · Experimental · daemon · 15 tests*
 
-Config-driven static route plugin with named routing tables (policy-based routing), interface-only next-hops (PPPoE/GRE tunnels), mixed ECMP (gateway + interface-only in same group), next-hops through an interface Ze creates on demand (a `pppoe-client`), which wait as inactive members while the device is absent and join or leave the group as it comes up or goes, with no reload, ECMP (multiple active next-hops), per-next-hop weighted load balancing, BFD-tracked failover (next-hop removed from ECMP group on session DOWN, re-added on UP), blackhole/reject, IPv4/IPv6, config reload reconciliation, and redistribute integration (`redistribute { import static }`). Named tables resolved via routing-table registry; non-default table routes are PBR-only (not redistributed into BGP) and are programmed directly, via netlink multipath or VPP via GoVPP.
+Config-driven static route plugin with named routing tables (`routing { table <name> { id <n>; static {... } } }`, which auto-loads `static` without requiring a top-level `static { }` block), interface-only next-hops (PPPoE/GRE tunnels), mixed ECMP (gateway + interface-only in same group), next-hops through an interface Ze creates on demand (a `pppoe-client`), which wait as inactive members while the device is absent and join or leave the group as it comes up or goes, with no reload, ECMP (multiple active next-hops), per-next-hop weighted load balancing, BFD-tracked failover (next-hop removed from ECMP group on session DOWN, re-added on UP), blackhole/reject, named-table `local { interface <name>; }` routes (`RTN_LOCAL`, `rtproto.Static`, Linux kernel data plane only), IPv4/IPv6, config reload reconciliation, and redistribute integration (`redistribute { destination bgp { import static; } }`). Named tables are resolved via the `routing-table` registry (which also owns standalone kernel fwmark `routing { rule... }` entries and `show routing rule`); non-default table routes are PBR-only (not redistributed into BGP) and are programmed directly, via netlink multipath/`RTN_LOCAL` or VPP via GoVPP.
 
 A MAIN-table route is a Loc-RIB path instead: `rib { distance { static N } }` ranks it against BGP, OSPF and IS-IS for the same prefix, and the FIB plugin programs the winner as `RTPROT_ZE`, so one writer owns the entry. Such a route needs a FIB plugin and Ze loads one: static declares that it needs a data plane, each FIB plugin declares the data plane it programs, and the engine resolves the pair against the backend `interface { backend }` selects, so no `fib { }` block is required and an explicit one always wins.
 
@@ -1549,7 +1572,7 @@ pool declines IPv6 requests. Subscriber IPv6 traffic and prefix delegation
 belong to the post-release IPv6 subscriber spec under the owner's existing
 release decision.
 
-RFC 2661 L2TPv2 LNS/LAC with full BNG stack: tunnel lifecycle (SCCRQ/SCCRP/SCCCN, CHAP-MD5 challenge, HELLO keepalive, StopCCN teardown, tie-breaker), configurable dead-peer detection (`hello-retries` x `hello-interval` ACK-driven keepalive timeout, separate from the ~31s reliable-transport retransmit exhaustion, so a peer that dies without StopCCN is torn down fast while an idle-but-alive peer that only ZLB-ACKs HELLOs is not falsely dropped), reliable delivery with sliding window and congestion avoidance, PPP negotiation (LCP 10-state FSM, PAP/CHAP-MD5/MS-CHAPv2 auth, IPCP/IPv6CP address assignment, proxy LCP), kernel data plane via `l2tp_ppp` netlink sockets and PPPoL2TP sockets. Four plugins: auth-local (static users), auth-radius (RADIUS auth/acct/CoA/DM with failover, real per-subscriber traffic counters in Interim/Stop including RFC 2869 Gigawords), pool (bitmap-backed IPv4 ranges from Ze config), shaper (TC TBF/HTB on pppN interfaces with configured defaults and CoA rate updates). Subscriber route redistribution via `redistribute { import l2tp }`: the real RouteObserver emits add/remove route-change batches, and BGP announce/withdraw plumbing is covered with a synthetic producer. CQM monitoring (100s echo RTT/loss buckets, per-login sample rings, 24h retention). Web UI at `/l2tp` with session list, detail page, uPlot CQM graph with SSE live updates, event timeline, and disconnect with audit trail. `ze_l2tp_*` Prometheus metrics (session/tunnel gauges, per-session byte/packet counters, CQM echo RTT histogram, loss ratio, bucket state). `ze_radius_*` metrics (auth/acct/interim counters, server reachability). RADIUS Access-Accept subscriber profile attributes are consumed: Framed-IP-Address bypasses pool (direct IP assignment), Framed-Pool selects a named pool, Framed-MTU lowers the subscriber's pppN IP MTU (never above what LCP agreed), Session-Timeout/Idle-Timeout enforce session lifetime, Filter-Id sets initial shaping rate at session establishment, Vendor-Specific attributes (RFC 2865 S5.26) extract CoS profiles from Cisco-AVPair/Juniper ERX/Nokia/Huawei VSAs and shaper rates from MikroTik Mikrotik-Rate-Limit (Ze "cos:" Filter-Id takes priority; unknown vendors silently ignored), Acct-Interim-Interval sets the per-session accounting interval for a deployment that left `acct-interval` unset, because RFC 2869 Section 2.1 gives a locally configured value precedence over the Access-Accept, and Framed-Route/Framed-IPv6-Route (RFC 2865 Section 5.22, RFC 6911 Section 3.2) inject per-subscriber static routes into BGP alongside the subscriber /32 or /128. Named pools are configured via YANG `named-pool` list under `l2tp > pool`. PPP auth now defaults to mandatory CHAP-MD5 with finite tunnel/session caps; no-auth requires explicit opt-in, hidden mandatory AVPs are rejected fail-closed. Every Accounting-Request of a session with an IPv4 address carries Framed-IP-Address, the address IPCP actually assigned (RFC 2866 Section 4.1; a session with no IPv4 address sends none rather than a wrong one), and, when `nas-port-id-format` is set, a NAS-Port-Id composed once per session from a `{nas-id}` / `{tunnel-id}` / `{session-id}` template (`nas-port-id-format`, RFC 2869 Section 5.17), so an LNS with no physical port still joins its accounting records. An SCCRQ whose Assigned Tunnel ID AVP carries 0 is a protocol error under RFC 2661 Section 4.4.3: Ze answers it with a StopCCN sent outside any tunnel, allocates no tunnel, and bounds the reply to one per source-address slot per second so a spoofed flood costs nothing. Docker-backed `xl2tpd` evidence covers external LAC control tunnel and incoming-call session setup. A peer-isolated Docker lab (`./le test deployment docker-l2tp-ppp`) proves full PPP LCP/IPCP, kernel pppN creation, dataplane ping, and BGP route redistribution from a live PPP session with Ze LNS, real xl2tpd/pppd LAC, and FRR in separate containers; requires host kernel PPPoL2TP support. Compile-out-able with the `ze_l2tp` build tag (default-on in `ZE_FEATURES`): a stripped build drops the whole BNG subtree (L2TP, PPPoE, subscriber management, local-auth/pool/shaper plugins) and rejects `l2tp {}` and `pppoe {}` blocks; the hub builds the subsystems through the gated `bngRegister` seam, the web session pages and diag l2tp captures answer not-in-this-build, and the cos dynamic RADIUS-CoS handler drops with it.
+RFC 2661 L2TPv2 LNS/LAC with full BNG stack: tunnel lifecycle (SCCRQ/SCCRP/SCCCN, CHAP-MD5 challenge, HELLO keepalive, StopCCN teardown, tie-breaker), configurable dead-peer detection (`hello-retries` x `hello-interval` ACK-driven keepalive timeout, separate from the ~31s reliable-transport retransmit exhaustion, so a peer that dies without StopCCN is torn down fast while an idle-but-alive peer that only ZLB-ACKs HELLOs is not falsely dropped), reliable delivery with sliding window and congestion avoidance, PPP negotiation (LCP 10-state FSM, PAP/CHAP-MD5/MS-CHAPv2 auth, IPCP/IPv6CP address assignment, proxy LCP), kernel data plane via `l2tp_ppp` netlink sockets and PPPoL2TP sockets. Four plugins: auth-local (static users), auth-radius (RADIUS auth/acct/CoA/DM with failover, real per-subscriber traffic counters in Interim/Stop including RFC 2869 Gigawords), pool (bitmap-backed IPv4 ranges from Ze config), shaper (TC TBF/HTB on pppN interfaces with configured defaults and CoA rate updates). Subscriber route redistribution via `redistribute { destination bgp { import l2tp; } }`: the real RouteObserver emits add/remove route-change batches, and BGP announce/withdraw plumbing is covered with a synthetic producer. CQM monitoring (100s echo RTT/loss buckets, per-login sample rings, 24h retention). Web UI at `/l2tp` with session list, detail page, uPlot CQM graph with SSE live updates, event timeline, and disconnect with audit trail. `ze_l2tp_*` Prometheus metrics (session/tunnel gauges, per-session byte/packet counters, CQM echo RTT histogram, loss ratio, bucket state). `ze_radius_*` metrics (auth/acct/interim counters, server reachability). RADIUS Access-Accept subscriber profile attributes are consumed: Framed-IP-Address bypasses pool (direct IP assignment), Framed-Pool selects a named pool, Framed-MTU lowers the subscriber's pppN IP MTU (never above what LCP agreed), Session-Timeout/Idle-Timeout enforce session lifetime, Filter-Id sets initial shaping rate at session establishment, Vendor-Specific attributes (RFC 2865 S5.26) extract CoS profiles from Cisco-AVPair/Juniper ERX/Nokia/Huawei VSAs and shaper rates from MikroTik Mikrotik-Rate-Limit (Ze "cos:" Filter-Id takes priority; unknown vendors silently ignored), Acct-Interim-Interval sets the per-session accounting interval for a deployment that left `acct-interval` unset, because RFC 2869 Section 2.1 gives a locally configured value precedence over the Access-Accept, and Framed-Route/Framed-IPv6-Route (RFC 2865 Section 5.22, RFC 6911 Section 3.2) inject per-subscriber static routes into BGP alongside the subscriber /32 or /128. Named pools are configured via YANG `named-pool` list under `l2tp > pool`. PPP auth now defaults to mandatory CHAP-MD5 with finite tunnel/session caps; no-auth requires explicit opt-in, hidden mandatory AVPs are rejected fail-closed. Every Accounting-Request of a session with an IPv4 address carries Framed-IP-Address, the address IPCP actually assigned (RFC 2866 Section 4.1; a session with no IPv4 address sends none rather than a wrong one), and, when `nas-port-id-format` is set, a NAS-Port-Id composed once per session from a `{nas-id}` / `{tunnel-id}` / `{session-id}` template (`nas-port-id-format`, RFC 2869 Section 5.17), so an LNS with no physical port still joins its accounting records. An SCCRQ whose Assigned Tunnel ID AVP carries 0 is a protocol error under RFC 2661 Section 4.4.3: Ze answers it with a StopCCN sent outside any tunnel, allocates no tunnel, and bounds the reply to one per source-address slot per second so a spoofed flood costs nothing. Docker-backed `xl2tpd` evidence covers external LAC control tunnel and incoming-call session setup. A peer-isolated Docker lab (`./le test deployment docker-l2tp-ppp`) proves full PPP LCP/IPCP, kernel pppN creation, dataplane ping, and BGP route redistribution from a live PPP session with Ze LNS, real xl2tpd/pppd LAC, and FRR in separate containers; requires host kernel PPPoL2TP support. Compile-out-able with the `ze_l2tp` build tag (default-on in `ZE_FEATURES`): a stripped build drops the whole BNG subtree (L2TP, PPPoE, subscriber management, local-auth/pool/shaper plugins) and rejects `l2tp {}` and `pppoe {}` blocks; the hub builds the subsystems through the gated `bngRegister` seam, the web session pages and diag l2tp captures answer not-in-this-build, and the cos dynamic RADIUS-CoS handler drops with it.
 
 **Scope gaps:**
 

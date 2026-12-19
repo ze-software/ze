@@ -206,7 +206,7 @@ The looking glass is read-only, but it still publishes topology and routing info
 
 Ze terminates TLS itself on every server entry that does not set `tls false`. In `auth-mode secret` or `auth-mode user`, non-loopback entries require TLS (both `tls false` and storeless HTTP fallback are refused off loopback). The self-signed certificate needs the `database/` store to hold it, so create one first with `ze init` (see [Build and install Ze on Ubuntu](../ubuntu-build-install/index.md)). Without a store, an explicit `tls true` fails with `looking glass TLS requires persistent storage (run ze init first)`, while in `auth-mode open` an omitted `tls` leaf falls back to plaintext and prints a warning naming the same remedy. Set `certificate <name>` to serve a certificate from the `pki {}` container instead: that material needs no store, and the listener sends the full chain (see [Looking Glass](../looking-glass/index.md)).
 
-```text
+```ze
 environment {
     looking-glass {
         enabled true

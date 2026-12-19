@@ -30,7 +30,7 @@ Route Information Base storage
 Order only when both plugins are selected; never auto-loads a plugin.
 
 - Start after: None
-- Starts before: [`rib`](../rib/index.md)
+- Starts before: [`fib-kernel`](../fib-kernel/index.md), [`rib`](../rib/index.md)
 
 ## Repository artifacts
 

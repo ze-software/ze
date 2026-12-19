@@ -180,7 +180,7 @@ reason beside it.</p>
 <h3 id="native-catalog-lifetime">Native catalog lifetime</h3>
 <p>The <code>doc-drift</code> action builds a native daemon before reading its command catalog.
 SIGINT or SIGTERM cancels that invocation's build or catalog command. The caller's
-context bounds both phases: the five-minute build bound and two-minute catalog
+context bounds both phases: the fifteen-minute build bound and two-minute catalog
 bound never detach them from a caller that stopped. Each process group is stopped
 and joined before its temporary daemon directory is removed. A canceled build
 starts no catalog command, and a canceled invocation returns a failure verdict.
@@ -714,7 +714,11 @@ Check 4 reports a <code>doc-links: ignore</code> marker that states no reason, b
 marker outside the walked corpus suppresses nothing and nobody audits it.
 Check 5 reports a path reference that does not resolve, in any tracked file.
 Two moves remove a finding: repair the reference, or mark its line with a
-marker that states why the path cannot resolve.</p>
+marker that states why the path cannot resolve.
+A token is a repository path only when its first segment is one <code>knownRoots</code> in
+<code>internal/le/doc/citation/citation.go</code> names. <code>etc/</code> is not one: the repository
+tracks nothing there, and a page that writes <code>etc/ze</code> means the config directory
+below an install prefix. The tracked sample is cited as <code>deploy/etc/ze/ze.conf</code>.</p>
 <p>The references that predate check 5 are grandfathered in
 <code>internal/le/doc/check/testdata/doc_citation_baseline.txt</code>, one
 <code>citing file&lt;TAB&gt;dead target</code> pair per line. It records pairs rather than bare
@@ -802,7 +806,7 @@ command validation, and changed-file wiring</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:38 UTC</span>
                 </div>
             </div>
         </footer>

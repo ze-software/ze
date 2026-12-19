@@ -30,7 +30,7 @@ action=type:key=value:key=value:...
 <!-- source: test/parse -- config and schema parse .ci test suite -->
 <!-- source: test/reload -- live config reload .ci test suite -->
 <!-- source: test/draft/plugin -- draft plugin functional .ci tests -->
-<!-- source: test/draft/ui -- draft UI functional .ci tests -->
+<!-- source: test/draft/README.md -- where the drafts of every suite live -->
 
 ## Key Concepts
 
@@ -245,14 +245,17 @@ stdin=<name>:text=<text-value>
 ### Examples
 
 **Multi-line (config):**
-```
+```ze-ci
 stdin=ze-bgp:terminator=EOF_CONF
-peer test-peer {
-    remote {
-        ip 127.0.0.1;
-        as 65533;
+bgp {
+    router-id 10.0.0.2;
+    peer test-peer {
+        connection {
+            local { ip 127.0.0.1; accept false; }
+            remote { ip 127.0.0.1; }
+        }
+        session { asn { local 65533; remote 65533; } }
     }
-    local-as 65533;
 }
 EOF_CONF
 
@@ -510,14 +513,17 @@ both routes and compares the bytes and the execute bit that reached disk.
 
 ### Example
 
-```
+```ze-ci
 tmpfs=peer.conf:terminator=EOF_CONF
-peer test-peer {
-    remote {
-        ip 127.0.0.1;
-        as 65533;
+bgp {
+    router-id 10.0.0.2;
+    peer test-peer {
+        connection {
+            local { ip 127.0.0.1; accept false; }
+            remote { ip 127.0.0.1; }
+        }
+        session { asn { local 65533; remote 65533; } }
     }
-    local-as 65533;
 }
 EOF_CONF
 
@@ -575,6 +581,7 @@ option=<type>:key=value[:key=value...]
 | `timeout` | `value=<duration>` | Test timeout (e.g., `30s`). Overrides auto-timeout. |
 | `tcp_connections` | `value=<N>` | The number of TCP connections the peer serves. It is a BOUND, never a witness: the count says how many connections happened and not who caused them. A peer that closes when its expectations are met makes ze dial again on its retry timer, so `value=2` is reached by a daemon that did nothing. To assert that the DAEMON dropped and restarted a session, add `option=linger`, which makes the peer incapable of causing the second connection. |
 | `linger` | `value=true` | Peer-block only: the check peer never closes a connection itself. After ALL expectations complete it prints its success token and holds the session open (answering KEEPALIVEs) until test teardown. BETWEEN connections, where one connection's expectations are met and a later connection is still owed, it holds that connection until the REMOTE closes it, and fails the test if teardown comes first. Without it a completed peer closes, which ze correctly treats as session-down; that withdraws the peer's routes and races any forwarding still in flight toward other peers, and it also makes the daemon's OWN close unobservable, because ze dials again on its retry timer whoever closed (`test/reload/config-apply-ordering-address-swap.ci` asserts a stop and a restart, and needs the peer to be incapable of causing one). A `conn_map` peer is excluded from the between-connections hold: it serves every connection of one batch in turn and then waits for the daemon to close them all, so holding the first would starve the batch. A `reject=bgp` that fires during either hold RETRACTS the success token already printed, so the peer still fails the test. |
+| `await_eor` | `value=true` | Peer-block only, with `conn_map`: the peer runs no `action=send` and reads no expectation until ze has sent an End-of-RIB on EVERY connection of the batch. Ze sends the marker after the plugins that forward routes hold the peer as a target, so it is the first frame that proves a receiver is live. A test that expects a route and then its withdrawal on the receiver needs it: a route the source sends earlier reaches the receiver by the peer-up replay, which carries only what is still announced, so a route withdrawn meanwhile is never announced there. The peer consumes the first marker of each connection, so the block MUST NOT also expect it; markers of further families are accepted in silence. Any frame other than a KEEPALIVE that arrives before the marker fails the peer by name. See `test/plugin/mup-t1st-malformed-treat-as-withdraw.ci`. |
 | `silent` | `value=true` | Peer-block only, check mode only: the peer stops sending the automatic KEEPALIVE reply it otherwise writes for every message it receives. It holds the TCP connection open and keeps reading and matching expectations. Needed to reach ze's receive hold timer: ze sends its own KEEPALIVE every hold/3 seconds, each automatic reply resets ze's hold timer, and "the peer went quiet" is otherwise unexpressible. A closed connection is a different event on a different code path, so `action=close` does not substitute. **Explicit writes still happen**: `action=send`, `action=notification`, the OPEN handshake itself, and `option=linger`'s post-completion KEEPALIVE loop are unaffected, so `silent` with `linger` is not silent. Sink and echo modes ignore it. See `test/plugin/deadpeer-holddown.ci`. |
 | `stop-reading` | `value=true[:conn=<N>]` | Peer-block only, check mode only: the mirror of `silent`. On connection `<N>` (counted from 1 like the `conn=` of an `expect=bgp` line, default 1) the peer reads the daemon's first UPDATE, judges it like any other frame, and then reads NOTHING more from that connection. It keeps the TCP connection open and writes a KEEPALIVE every second, so ze's receive hold timer never fires, while everything ze writes piles up unread until ze's own write blocks. Needed to reach a session whose peer stopped accepting data: a closed connection and a quiet peer are both different events. **The fill does not depend on the host's default buffer sizes on the peer's side**: the peer shrinks its receive buffer on that connection before the handshake, which also switches the kernel's receive autotuning off. The daemon's send buffer is still the kernel's, so the test must give ze more to send than a send buffer can autotune to (4 MiB with Linux and macOS defaults). **The peer never closes that connection itself.** It reads nothing, so it sees the daemon's close only on the write side: a KEEPALIVE written to a closed connection is answered with a reset and the write after it fails, within two seconds. It then accepts the next connection, which therefore exists only because the DAEMON dropped the session. If teardown comes first, the peer fails with `the daemon never closed the connection the peer stopped reading`. Every other connection is read normally. The first UPDATE MUST meet the last expectation connection `<N>` holds, because no later frame is read: an expectation left behind fails the peer by name. `value=false` leaves the option off; any other value, a `conn=` below 1 or above `tcp_connections`, and a combination with `conn_map`, `silent` or `remote_close` are refused. See `test/plugin/session-peer-stops-reading.ci`. |
 | `established-file` | `path=<name>` | Peer-block only: ze-peer creates an empty marker file on each session's first UPDATE: `<name>` for the first session of the run, `<name>-2` for the second, `<name>-N` for the Nth, so a fixture waits for the session a reload restarted (`await-file established-2`) the way it waits for the first. A relative name resolves in the test's work directory, where ze-peer and every compiled fixture run. The UPDATE, not ze's KEEPALIVE, is the event: RFC 4271 Section 9 permits an UPDATE only in Established, so the file proves the DAEMON is Established, while its KEEPALIVE arrives when it can still be in OpenConfirm. It lets a fixture wait on that state instead of a fixed delay: the reload trigger's `awaitEstablished` (`internal/test/fixture/misc_fixture_shellports.go`) holds the SIGHUP until the file named `established` exists. A session that sends no UPDATE never writes the file. See `test/reload/reload-dynamic-peer-survives.ci`. |
@@ -588,7 +595,7 @@ option=<type>:key=value[:key=value...]
 | `needs-build-tag` | `value=<feature-tag>:state=present\|absent` | Run when the selected DUT has the declared feature state. Repeat for a conjunction over distinct tags. Names come from this CI checkout's `feature-gates.txt` or `developmentBuildTags` (`ze_fleet_ui`, `ze_fleet_ui_sample`). A known mismatch reports SKIP; unreadable, missing, empty, duplicate or malformed Go build-tag metadata reports FAIL. |
 | `needs-path` | `value=<repo-rel-path>[:hint=<cmd>]` | Declares an optional heavyweight artifact. The runner resolves the path against the repository root and prints the native `hint` when the artifact is absent. A malformed or escaping path is a parse error. |
 | `netns-conntrack` | none | Makes the per-test namespace track connections before ze starts: `nf_conntrack_acct` written to 1 and read back, and an inet `le_test_conntrack` table whose one rule loads `ct state`, which registers the conntrack hooks for that namespace (`provisionNetnsConntrack`). A fresh namespace has neither: accounting starts at the module default (off), and the kernel registers the hooks per namespace only once a ruleset references ct, so a ctnetlink dump there reads no flow. A test that reads flows from conntrack, such as flow-export's recent-flow ring, declares it. Outside per-test netns mode the option is inert, and `./le test qemu all` prepares the guest root namespace itself. |
-| `netns-link` | `name=<if>[:address=<cidr>]` | Provisions a dummy interface inside the per-test namespace. The test skips outside the `./le test qemu netns` path because the named link must never be created on the host. |
+| `netns-link` | `name=<if>[:peer=<if>][:address=<cidr>][:vlan=<1..4094>]` | Provisions an interface inside the per-test namespace. Without `peer=` it is a dummy, which drops every packet written to it. With `peer=` it is a veth pair with both ends in that namespace, so a daemon on one end exchanges real packets with a client or a second daemon on the other (`test/ospfv3/ospfv3-drain-on-shutdown.ci`). `address=` goes on the `name=` end alone. `vlan=` adds an 802.1Q sub-interface `<if>.<tag>` on each end. The test skips outside the `./le test qemu netns` path because the named link must never be created on the host. |
 | `exclusive` | `group=<name>` | Never run concurrently with another test carrying the same group name. Tests outside the group are unaffected and keep running alongside, so this costs far less wall-clock than dropping a whole suite to `-p 1`. Use it when tests contend for a kernel-global observation surface that unique names or addresses cannot partition: the ddos tests (`group=ddos-flood`) all flood the same loopback interface, and each daemon's detector picks its victim by top-destination-bytes over that interface's counters, so a sibling's concurrent flood is indistinguishable from the test's own. Applies on every platform and in every runner mode, because the contention is a property of the tests rather than of the host. |
 <!-- source: internal/test/runner/record_parse.go -- parseAndAdd, option parsing -->
 <!-- source: internal/test/peer/await_file.go -- awaitFile, awaitFileBound, replayHeld -->
@@ -697,6 +704,20 @@ When a raw injection races the independent initial-sync marker, put their
 exact wire expectations in the same `seq` group: both are required, but neither
 is required to arrive first. The observer MUST retain its EOR counter barrier
 before requesting shutdown.
+
+A `conn_map` peer serves its whole batch from one process and closes every
+connection when the last expectation is met. A route forwarded from another peer
+may reach a receiver ahead of that receiver's own End-of-RIB
+(`docs/architecture/behavior/peer-lifecycle.md`, "What the End-of-RIB marker
+orders, and what it does not"). When that route is the last expectation, the
+sessions close before the marker is written: ze logs `end-of-rib send failed`
+with `invalid FSM state`, correctly, and an observer that counts `eor-sent` for
+each peer waits until its budget ends. A `conn_map` check peer therefore MUST
+declare `option=linger:value=true` in a file whose fixture declares
+`StopsDaemon`, and the parser refuses the file without it.
+<!-- source: internal/test/runner/peer_contract.go -- validateMappedPeerLingers -->
+<!-- source: internal/test/peer/peer_connmap.go -- processConnBatch, closeConnBatch, awaitEOR -->
+<!-- test: internal/test/peer/conn_map_linger_test.go -- TestMappedPeerStaysUpForTheMarkerAForwardOvertook, TestMappedPeerHoldsItsScriptsForEveryMarker -->
 
 Who stops the daemon decides which side may still be talking to it. For a
 compiled fixture that does not declare `StopsDaemon`, the runner waits for its
@@ -1086,7 +1107,10 @@ authentication accepts it and a TACACS+ server refuses it
 <!-- source: internal/component/cli/sshclient/client.go -- resolvePassword -->
 
 One consequence: a command carrying a `:<word>=` span of its own cannot be
-written on a `cmd=` line. Put it in a `tmpfs=` script and run the script.
+written on a `cmd=` line. Put the text in a `tmpfs=` file when the command can
+read it from one (a config, a `stdin=` block). Otherwise a compiled fixture in
+`internal/test/fixture` builds the command. A `tmpfs=` script is not an answer
+("A step never runs a script of its own", below).
 
 `timeout=` must be a Go duration (`10s`, `1m30s`). Both readers of the value
 keep their own default when it does not parse, so it is refused here instead.
@@ -1193,10 +1217,42 @@ harness command (`le test <name>`) or a stand-in server (`le mock <name>`) run i
 the checkout, because their arguments name packages and paths there. Every other
 step runs in the test's own directory, where the runner writes the `tmpfs=`
 files. A non-harness `le` step that passes `peer.conf` by that name therefore
-looks for it at the root and fails. Put the `le` call in a `tmpfs=` script and run
-the script: it runs in the test's directory, and its `le` is the one the shim
-directory holds.
+looks for it at the root and fails. Start it through a fixture:
+`exec=le test fixture runner/run-to-file run le <words>` runs in the test's
+directory, gives its child that directory, and exits with the child's status. Its
+child `le` is the one the shim directory holds.
 <!-- source: internal/test/runner/runner.go -- repositoryAnchoredBinary, childWorkingDirectory -->
+<!-- source: internal/test/fixture/run_to_file_fixture.go -- runToFile -->
+
+**A step never runs a script of its own.** A `.ci`, `.et` or `.wb` MUST NOT embed
+a shell or Python helper in a `tmpfs=` block, and MUST NOT name `sh`, `bash` or
+`python` in `exec=`. `TestNoPythonLeRemains` fails on every tracked test file
+that does. It matches text anywhere in the file, comments included, and it
+reads tracked files only, so a new file is refused once it is committed and not
+while it is a draft. Another shebang or an `env` in front of the interpreter
+gets past the match and breaks the same rule. What a script would do has a
+direct form:
+
+| A script that would | Write instead |
+|---------------------|---------------|
+| Replace a file, or write fixed text | A `tmpfs=` file, and `exec=cp <new> <live>` at the step that needs it |
+| Wait for a file, or signal with one | `le test fixture plugin/bus-wait-file <path>` and `plugin/bus-touch-file <path>` |
+| Keep a program's output in a file | `le test fixture runner/run-to-file` |
+| Hold a program back until a file exists | `le test fixture runner/after-files` |
+| Name the work directory in a config | `le test fixture runner/expand-workdir` |
+| Write a file past a size limit | `le test fixture runner/fill-file` |
+| Signal a plugin's process | `le test fixture daemon/signal-plugin` |
+| Check that a text is absent | `reject=stdout:contains=` on the command's own step. A reject under a helper that is not the last one reads to the end of the run, so put that step last |
+| Anything else | A compiled fixture of its own, with its decisions in a unit test (`ai/patterns/functional-test.md`) |
+
+The arguments of these fixtures are in `docs/functional-tests.md`, "Steps that
+replace a shell helper".
+<!-- test: internal/le/contract_test.go TestNoPythonLeRemains -->
+<!-- source: internal/test/fixture/register_run_to_file.go -- init -->
+<!-- source: internal/test/fixture/register_after_files.go -- init -->
+<!-- source: internal/test/fixture/register_expand_workdir.go -- init -->
+<!-- source: internal/test/fixture/register_fill_file.go -- init -->
+<!-- source: internal/test/fixture/register_signal_plugin.go -- init -->
 
 An `option=env` directory keeps its meaning on such a step. A `.ci` that sets
 `ZE_CONFIG_DIR`, `ze.data.dir`, `ze.crash.dir`, `ze.scratch.dir`, `HOME`,
@@ -1578,18 +1634,27 @@ expect=json:json={ "type": "update", ... }
 
 ### Example (Multi-Process)
 
-```
+```ze-ci
 stdin=peer:terminator=EOF_PEER
 option=asn:value=65000
 expect=bgp:conn=1:seq=1:hex=FFFF...
 EOF_PEER
 
 stdin=ze-bgp:terminator=EOF_CONF
-peer test-peer { remote { ip 127.0.0.1; } ... }
+bgp {
+    router-id 10.0.0.2;
+    peer test-peer {
+        connection {
+            local { ip 127.0.0.1; accept false; }
+            remote { ip 127.0.0.1; }
+        }
+        session { asn { local 65000; remote 65000; } }
+    }
+}
 EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=foreground:seq=2:exec=ze bgp server -:stdin=ze-bgp:timeout=10s
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=10s
 ```
 
 ### Example (Multi-Peer)
@@ -2185,11 +2250,10 @@ expect=stdout:pattern="interval": "300"
 
 Two gotchas, both load-bearing:
 
-- **`ze config dump` requires a `bgp { }` block** (it resolves the full BGP tree)
-  where `ze config validate` does not. To keep proving that a subsystem-only config
-  validates, keep the original `validate` step on the subsystem-only stdin block and
-  run the `dump` readback against a second stdin block that prepends a minimal `bgp
-  { router-id ... }`.
+- **`ze config dump` needs no `bgp { }` block.** A config without one dumps what
+  it holds and prints no `bgp` key, so the `validate` step and the `dump`
+  readback can share one subsystem-only stdin block. Older tests carry a second
+  block with a minimal `bgp { router-id ... }`, which they no longer need.
 - **A needle containing `:` followed by something shaped like `key=` must use
   `pattern=`.** ~~Only `json=`/`text=`/`hex=`/`pattern=` preserve colons, and
   `contains=` truncates at the first colon.~~
@@ -2220,7 +2284,7 @@ When a unit test already asserts the parsed value, a readback would duplicate it
 Mark the test accept-only instead, with a comment naming the covering test:
 
 ```
-# accept-only: md5 { password; ip } value-parsing is unit-covered by
+# accept-only: md5 { password } value-parsing is unit-covered by
 # TestParsePeerMD5FieldsParsed (internal/component/bgp/reactor/config_test.go).
 ```
 
@@ -2768,40 +2832,62 @@ expect=output:absent=172.16.0.0/16:timeout=10
 
 ## Complete Example
 
-```
-# Embed config using Tmpfs
-tmpfs=test.conf:terminator=EOF_CONF
-peer test-peer {
-    remote {
-        ip 127.0.0.1;
-        as 65000;
-    }
-    router-id 10.0.0.2;
-    local-address 127.0.0.1;
-    local-as 65533;
-    hold-time 180;
+In `test/encode/tmpfs-ebgp.ci`, the peer's `update` block originates
+the route. The `cmd=api` lines describe the expected messages.
 
-    family {
-        ipv4/unicast;
-    }
-    announce {
-        ipv4 {
-            unicast 10.0.0.0/24 next-hop 10.0.1.254;
-        }
-    }
+```ze-ci
+# tmpfs-based encoding test - embeds config directly in .ci file
+tmpfs=tmpfs-ebgp.conf:terminator=EOF_CONF
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65533
+				remote 65000
+			}
+			router-id 10.0.0.2
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+		timer {
+			receive-hold-time 180
+		}
+
+		update {
+			attribute {
+				origin igp
+				next-hop 10.0.1.254
+				local-preference 200
+			}
+			nlri {
+				ipv4/unicast add 10.0.0.0/24
+			}
+		}
+	}
 }
 EOF_CONF
 
-# Test configuration
-option=file:path=test.conf
+option=file:path=tmpfs-ebgp.conf
 option=asn:value=65000
-
-# Expected API command and wire output
-cmd=api:conn=1:seq=1:text=update text origin igp next-hop 10.0.1.254 nlri add 10.0.0.0/24
+cmd=api:conn=1:seq=1:text=send bgp * update text origin igp as-path [65533] nhop 10.0.1.254 nlri add 10.0.0.0/24
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FFFD4003040A0001FE180A0000
-
-# EOR
-cmd=api:conn=1:seq=1:text=announce eor ipv4/unicast
+expect=json:conn=1:seq=1:json={"meta":{"version":"1.0.0","format":"ze-bgp"},"message":{"type":"update"},"as-path":[65533],"origin":"igp","ipv4/unicast":[{"action":"add","nlri":["10.0.0.0/24"],"next-hop":"10.0.1.254"}]}
+cmd=api:conn=1:seq=1:text=send bgp * update text nlri eor
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 ```
 
@@ -3183,16 +3269,17 @@ are recorded on the wait step, including its cause.
 
 ### Example
 
-```
+```ze-ci
 # Test: Edit navigation
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
   router-id 1.2.3.4;
   peer upstream1 {
-    remote {
-      ip 1.1.1.1;
-      as 65001;
+    connection {
+      local { ip auto; }
+      remote { ip 1.1.1.1; }
     }
+    session { asn { local 65000; remote 65001; } }
   }
 }
 EOF_CONF
@@ -3207,7 +3294,7 @@ expect=error:none
 
 input=type:text=set
 input=space
-expect=completion:contains=router-id,local-as,peer
+expect=completion:contains=router-id,session,peer
 ```
 
 ### Test Categories
@@ -3218,7 +3305,7 @@ expect=completion:contains=router-id,local-as,peer
 | Completion | `test/editor/completion/` | commands, YANG paths, values |
 | Commands | `test/editor/commands/` | set, delete, show, compare |
 | Lifecycle | `test/editor/lifecycle/` | commit, rollback, load, history |
-| Validation | `test/editor/validation/` | hold-time, peer-as |
+| Validation | `test/editor/validation/` | `timer receive-hold-time`, `session asn remote` |
 | Pipe | `test/editor/pipe/` | grep, head, tail |
 <!-- source: internal/component/cli/testing/parser.go -- editor test file parsing -->
 <!-- source: internal/component/cli/testing/session_test.go -- editor session tests -->

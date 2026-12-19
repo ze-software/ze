@@ -292,7 +292,7 @@
         {
           "title": "Policies",
           "slug": "policies",
-          "summary": "Ze does not have a built-in filter language in the style of BIRD's filter DSL or FRR's route-map."
+          "summary": "Ze combines composable in-process policy { statement } blocks with plugin filters, assembled by referencing named filters in a peer's filter { import/export } block and defining named instances under..."
         },
         {
           "title": "Route Policy",
@@ -422,12 +422,12 @@
         {
           "title": "Self-Update",
           "slug": "self-update",
-          "summary": "Ze can automatically download, verify, and install firmware updates on non-gokrazy deployments."
+          "summary": "Ze can automatically download, verify, and install firmware updates on direct /usr/local Linux deployments."
         },
         {
           "title": "Zero-Touch Provisioning",
           "slug": "ze-install",
-          "summary": "For an existing Linux distribution, use sudo ./ze install from a built checkout or preview: it installs the binary, initializes absent state and starts the systemd service."
+          "summary": "For an existing Linux distribution, install a .deb/.rpm package (which creates the locked ze:ze account, runs ze init --automatic, installs vendor completions, and starts ze.service) or use a..."
         },
         {
           "title": "MRT Analysis",
@@ -462,7 +462,7 @@
         {
           "title": "Looking Glass",
           "slug": "looking-glass",
-          "summary": "The Looking Glass is the public, read-only side of Ze."
+          "summary": "The Looking Glass is the read-only BGP view of Ze."
         },
         {
           "title": "MCP",

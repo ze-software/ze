@@ -86,8 +86,8 @@ its OPEN. The two peers then hold the lower of the two proposals. Absent, the va
 more than the receive hold time, or the peer is refused. 0 derives it as the larger of 480
 and twice the receive hold time.</td></tr>
 <tr><td><code>connect-retry</code></td><td>uint</td><td>no</td><td>any value of this type</td><td>ConnectRetry interval in seconds</td><td>The value is 0 to 65535 seconds and Ze reads it for a dynamic peer alone.
-A disconnected dynamic peer is removed after this delay when no connection comes back. A
-static peer reconnects on its own backoff, which this value does not change. Absent, the
+A disconnected dynamic peer is removed after this delay when no connection comes back and
+Graceful Restart retains none of its routes. A static peer reconnects on its own backoff, which this value does not change. Absent, the
 value is 120.</td></tr>
 <tr><td><code>connect</code></td><td>enum</td><td>no</td><td><code>true</code> <code>false</code></td><td>Dial the peer, default true</td><td>The value is true or false and nothing else. With false, the session comes
 up only when the peer opens the TCP connection and &#39;accept&#39; lets it in.</td></tr>
@@ -169,7 +169,7 @@ the running configuration, or the command is refused and no peer is created.</td
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

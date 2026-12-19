@@ -224,6 +224,13 @@ standard network OS approach: authorize the command, not every parameter.</p>
 (the <code>regexp</code> package syntax). The regex is tested with <code>MatchString</code>,
 meaning it matches anywhere in the command unless you anchor it with <code>^</code>
 and <code>$</code>.</p>
+<p>A regular expression ignores case, as a prefix does, because the dispatcher
+runs a command typed in any case: <code>"^restart$"</code> matches <code>RESTART</code>. A leading
+<code>(?i)</code> is accepted and changes nothing. To compare one part with its letters as
+typed, such as a name that differs from another only by case, write that part as
+<code>(?-i:Edge-A)</code>. An allow entry on <code>Edge-A</code> without that group therefore also
+grants the command on <code>edge-a</code>. A character class ignores case too: <code>[A-Z]</code>
+matches a lower-case letter and <code>[^A-Z]</code> matches none.</p>
 <p>Examples:</p>
 <table>
 <thead>
@@ -256,20 +263,151 @@ and <code>$</code>.</p>
 </tr>
 </tbody>
 </table>
-<p>Regex entries are compiled and validated at config load. An invalid
-regex causes a config validation error.</p>
+<p>An entry whose regular expression does not compile, or whose <code>match</code> is empty,
+cannot be compared with a command. A <code>deny</code> entry then denies every command that
+reaches it, and an <code>allow</code> entry grants nothing. The entries before it keep
+deciding. You meet this only when Ze starts on such a configuration: it starts,
+and the log and <code>ze doctor</code> name the entry and the command that corrects it.
+<code>ze config validate</code>, a commit and a reload refuse the configuration.</p>
+<p>The same holds for a prefix that is not written as a command line is. The line has
+one space between two words and none at its ends, and it quotes a word only when
+the word is empty or holds white space, a quote or a backslash:</p>
+<table>
+<thead>
+<tr>
+<th>Meant for</th>
+<th><code>match</code> that begins no line</th>
+<th><code>match</code> to write</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>every peer</td>
+<td><code>"request peer "</code></td>
+<td><code>"request peer"</code></td>
+</tr>
+<tr>
+<td>the peer <code>edge1</code></td>
+<td><code>"request peer \"edge1\""</code></td>
+<td><code>"request peer edge1"</code></td>
+</tr>
+</tbody>
+</table>
+<p>A name that holds a space needs its quotes: the peer <code>edge 1</code> is written <code>match "request peer \"edge 1\""</code>. Without them Ze reads two words, and accepts the entry.</p>
+<p>When the broken <code>deny</code> entry is in the <code>edit</code> section of your own profile, it can
+also refuse the correction, because <code>config set</code> and <code>config commit</code> reach it.
+Log in with <a href="../operator-access-rbac/#the-recovery-account">the recovery account</a>
+and type the correction there, or correct the configuration file and reload Ze.</p>
 <p><strong>Use prefix matching when you can.</strong> It is simpler, faster, and covers
 most real-world policies. Use regex only when you need to restrict which
 sub-commands are allowed under a common prefix, or when the command
 structure requires non-prefix patterns.</p>
 <h2 id="what-string-gets-matched">What string gets matched</h2>
 <p>The authorization check receives the <strong>line as the dispatcher reads it</strong>:
-the words typed, every argument and pipe operation included, with two
-rewrites. A word that a command's default selector takes is written in its
+the words typed, every argument and pipe operation included, with four
+rewrites. On a command whose usage shows a mandatory <code>&lt;selector&gt;</code>, the selector
+is written in that place, however it was typed:</p>
+<table>
+<thead>
+<tr>
+<th>Typed</th>
+<th>Matched as</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>clear bgp rib in selector 192.0.2.9</code> (the form MCP, REST, gRPC and the web admin form can send)</td>
+<td><code>clear bgp rib in 192.0.2.9</code></td>
+</tr>
+<tr>
+<td><code>clear bgp rib out family ipv4/unicast 192.0.2.9</code></td>
+<td><code>clear bgp rib out 192.0.2.9 family ipv4/unicast</code></td>
+</tr>
+<tr>
+<td><code>clear 192.0.2.9 bgp rib in</code></td>
+<td><code>clear bgp rib in 192.0.2.9</code></td>
+</tr>
+<tr>
+<td><code>request peer pause 192.0.2.9</code></td>
+<td><code>request peer 192.0.2.9 pause</code></td>
+</tr>
+</tbody>
+</table>
+<p>Any other mandatory value that a command shows between its words is written in its
+place too, as described below the next table.</p>
+<p>A word that a command's default selector takes is written in its
 pipe form, so <code>show l2tp session 7</code> is matched as <code>show l2tp session | limit id 7</code>. On a command its owner opens to protocol providers (<code>show rib</code> is the
 command built for this), the one word that selects a protocol is written as
 <code>| limit protocol &lt;p&gt;</code>, and that stage moves first among the <code>| limit</code>
 stages: <code>show rib bgp | limit family ipv4/unicast</code> and <code>show rib | limit family ipv4/unicast | limit protocol bgp</code> are both matched as <code>show rib | limit protocol bgp | limit family ipv4/unicast</code>. An entry that matches <code>show rib | limit protocol bgp</code> therefore governs every spelling of that line.</p>
+<p><strong>An entry on the words after the selector matches no line.</strong> The last row above
+is why: with the selector written in its place, no line begins with <code>request peer pause</code>. An entry whose <code>match</code> is <code>request peer pause</code>, allow or deny,
+therefore never applies, and neither does <code>send bgp withdraw</code> or <code>update bgp peer prefix</code>. Write the selector's place into it:</p>
+<table>
+<thead>
+<tr>
+<th>Intended for</th>
+<th>Entry that applies</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>allow <code>request peer pause</code> on every peer</td>
+<td><code>regex true</code>, <code>match "^request peer [^ \"]+ pause( |$)"</code></td>
+</tr>
+<tr>
+<td>deny <code>request peer pause</code> on every peer</td>
+<td><code>regex true</code>, <code>match "^request peer .+ pause( |$)"</code></td>
+</tr>
+<tr>
+<td><code>request peer pause</code> with the selector 192.0.2.9</td>
+<td><code>match "request peer 192.0.2.9 pause"</code></td>
+</tr>
+<tr>
+<td>every <code>request peer</code> command with the selector 192.0.2.9</td>
+<td><code>match "request peer 192.0.2.9"</code></td>
+</tr>
+</tbody>
+</table>
+<p>The dispatcher runs a command typed in any case, and Ze writes the words that name
+the command in its own letters before it compares an entry: <code>REQUEST peer Edge1 PAUSE</code> is matched as <code>request peer Edge1 pause</code>. Every other word, such as the peer
+name <code>Edge1</code>, keeps the letters typed, and both kinds of entry ignore case.</p>
+<p>The two regular expressions differ because a selector that holds a space is
+written in quotes in the line. The deny form covers such a selector. The allow
+form matches no quote, so it leaves every quoted selector to the default action.
+The deny form also refuses another command whose text holds the word, such as
+<code>request peer edge1 disable will pause soon</code>.</p>
+<p>A line that types any other value between the words of a command names no command,
+and is refused before authorization: <code>request bgp-rib plugin restart</code> does not run
+<code>request plugin restart</code>. The same holds for a second value typed there beside the
+selector (<code>request 192.0.2.9 peer ipv4/unicast refresh</code>). A line that gives the
+selector twice is refused before authorization too.</p>
+<p>Some commands show a value between their words that is not a selector, and an entry
+is written with the value in that place. <code>create interface &lt;name&gt; address &lt;prefix&gt;</code>
+is covered by <code>match "create interface eth0"</code> for one interface. The <code>dummy name</code>,
+<code>bridge name</code> and <code>veth name</code> forms are other commands, with entries of their own,
+such as <code>match "create interface dummy name eth0"</code>.</p>
+<p>Such a value can also be typed after the command, and Ze writes a mandatory one in its
+place before it compares an entry: <code>update fleet divergence name adopt edge-01 version &lt;v&gt;</code> is matched as <code>update fleet divergence name edge-01 adopt version &lt;v&gt;</code>.
+An entry that names the value therefore covers both lines, and an entry that leaves it
+out, such as <code>create interface address</code> or <code>update fleet divergence name adopt</code>, never
+applies. To cover every value, write a regular expression with <code>regex true</code>, as for the
+peer above: <code>match "^request config artifact .+ set( |$)"</code> for a deny entry, <code>match "^request config artifact [^ \"]+ set( |$)"</code> for an allow entry. An entry that ends in
+front of the value, such as <code>match "request config artifact"</code>, covers every command
+that begins with those words.</p>
+<p>An optional value is compared where it is typed: <code>delete agent skill agent all</code> and
+<code>delete agent all skill</code> need an entry each.</p>
+<p>A value that follows the command is compared as typed: <code>request plugin restart bgp-rib</code> and <code>request plugin restart name bgp-rib</code> run the same command, and MCP, REST,
+gRPC and the web admin form send the second. Cover both with <code>regex true</code>, <code>match "^request plugin restart (name )?bgp-rib( |$)"</code>.</p>
+<p><strong>An entry compares the text of the selector and never works out which peers it
+names.</strong> An entry that denies <code>clear bgp rib out 192.0.2.9</code> does not match the
+same command typed with <code>*</code>, with the pattern <code>192.0.2.*</code>, with a list such as
+<code>192.0.2.7,192.0.2.9</code>, with the exclusion <code>!192.0.2.7</code>, with that peer's name,
+with its port (<code>192.0.2.9:179</code>), or with a space inside quotes (<code>" 192.0.2.9"</code>),
+and each of those also acts on 192.0.2.9. To confine a user to some peers,
+set <code>default-action deny</code> in the <code>edit</code> section and write one <code>allow</code> entry for
+each selector the user may type. A <code>deny</code> entry on one peer in a section that
+allows everything else does not confine anybody.</p>
 <p>The provider that answers such a line is reached through its hidden command,
 which is not authorized again, so it needs no entry of its own. An operator
 who types the hidden command is refused, with the line that selects the
@@ -357,10 +495,24 @@ in the <code>run</code> section.</p>
 <p>Entry lets the user browse settings with <code>show</code>, <code>edit</code>, <code>up</code> and <code>top</code>.
 Each change still needs its own permission. For example, <code>top set ...</code>
 needs <code>config set</code>. Ze checks <code>run &lt;command&gt;</code> as the operational command it runs.</p>
-<p>When the profiles load, Ze logs the warning <code>authz match entry does not match any known command</code> for each prefix entry that matches neither a command nor
-one of these permission strings, such as a misspelled <code>confg set</code>. An entry
-<code>config</code>, <code>config commit</code> or <code>config commit client-edge.conf</code> is known and
-logs nothing.</p>
+<p>When the profiles load, Ze logs a warning for each prefix entry that matches neither a
+command nor one of these permission strings, and <code>ze doctor</code> reports the same entry
+under <code>doctor-authz-match-unknown-command</code>. Both say what the entry does not do, why,
+and what to write:</p>
+<pre><code>authorization entry 10 of profile ops refuses nothing: no command line begins with "request config artifact set"
+the command is written request config artifact &lt;artifact&gt; set, and Ze compares an entry with the value in that place
+fix: match "^request config artifact .+ set( |$)" with regex true, or one entry for each value
+</code></pre>
+<p>An allow entry <code>grants nothing</code> in place of <code>refuses nothing</code>. For an entry that names
+no command, such as a misspelled <code>confg set</code>, the reason is <code>Ze knows no command that begins with these words</code>, and the fix is the command that lists the ones it knows.
+An entry that is empty or not written as a command line is gets no such warning: the
+start reports it with its profile, as described under "Regex matching".</p>
+<p>The check covers the words of the command and a value between them, so <code>request peer 192.0.2.9 pause</code> is known, and <code>request peer pause</code> and <code>create interface address</code>,
+which leave out the value, are reported. It does not judge the words after the
+command, so an entry <code>show rib bgp</code> is not reported although no line begins with it.
+Neither is <code>delete container volume name instance web</code>, which matches no line because Ze
+writes the volume behind <code>name</code>, in front of the instance. An entry <code>config</code>, <code>config commit</code> or <code>config commit client-edge.conf</code> is known.</p>
+<!-- test: internal/component/config/infra/authz_match_refusal_test.go TestUnknownMatchEntrySaysWhatToWrite -->
 <p>An SSH session that edits another stored configuration than the daemon's own,
 such as a hub editing a client's configuration with <code>ze config edit client-edge.conf</code>, adds the configuration's name to the string:
 <code>config commit client-edge.conf</code>. Prefix matching keeps an entry <code>config</code> or
@@ -375,6 +527,10 @@ edit <code>client-edge.conf</code>, but refuses a commit of <code>client-edge.co
     }
 }
 </code></pre>
+<p>Ze adds the name as it is, with no quotes around it. A prefix cannot name a
+configuration whose name holds a quote, a backslash, a tab, a space at its end or
+two spaces in a row: validation refuses the entry. Write it with <code>regex true</code>, as
+in <code>match "^config commit my  router[.]conf$"</code>.</p>
 <p>A refused change prints <code>command restricted by access control:</code> followed by
 the permission string, then <code>ask an administrator for a profile whose edit section allows &lt;permission&gt;</code>. Nothing changes:
 not the candidate, not the stored configuration, not the running one.</p>
@@ -394,7 +550,7 @@ handlers need <code>update system firmware apply</code> and its reboot handler
 <h2 id="configuration">Configuration</h2>
 <h3 id="defining-profiles">Defining profiles</h3>
 <p>Profiles are defined under <code>system &gt; authorization</code>:</p>
-<pre><code>system {
+<pre><code class="language-ze">system {
     authorization {
         profile admin {
             run {
@@ -473,7 +629,7 @@ definition. Commit and <code>ze config validate</code> refuse any other name.</p
 <h3 id="tacacs-profile-mapping">TACACS+ profile mapping</h3>
 <p>For TACACS+ authenticated users, profiles are assigned by privilege
 level using <code>tacacs-profile</code>:</p>
-<pre><code>system {
+<pre><code class="language-ze">system {
     authentication {
         tacacs-profile 15 { profile [ admin ]; }
         tacacs-profile 1  { profile [ read-only ]; }
@@ -740,7 +896,7 @@ access.</p>
 <p>To allow private-key bundle export, add an explicit <code>allow</code> entry in the
 profile's <code>edit</code> section. Write either the canonical command path (for all
 certificates) or the certificate-scoped form (for one certificate):</p>
-<pre><code>system {
+<pre><code class="language-ze">system {
     authorization {
         profile pki-exporter {
             run {
@@ -778,6 +934,10 @@ only to local explicit-grant evaluation.</p>
 <ul>
 <li>Every profile has a non-empty name</li>
 <li>Every entry has a non-empty <code>match</code> string</li>
+<li>Every prefix is written as a command line is: no space at either end, no two in
+a row outside quotes, and no quotes around a word that needs none</li>
+<li>No two entries of a section have the same number (<code>10</code> and <code>010</code> are one
+number). A start on such a section asks the <code>deny</code> entry first</li>
 <li>Regex entries compile without errors</li>
 <li>Every profile a user's <code>profile</code>, a <code>tacacs-profile</code>'s <code>profile</code> or the
 RADIUS <code>default-profile</code> names is defined under <code>system authorization</code> or
@@ -786,10 +946,14 @@ built in (<code>admin</code>, <code>read-only</code>)</li>
 <pre><code>$ ze config validate myconfig.conf
 configuration valid
 </code></pre>
-<p>An invalid regex pattern causes a validation error:</p>
-<pre><code>$ ze config validate bad.conf
-profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: missing closing ]: `[broken`
+<p>A commit and a reload run the same checks. An invalid regex pattern is refused
+with the entry, the reason and the correction:</p>
+<pre><code>authorization profile "test", run entry 10: "[broken" is not a regular expression Ze can read (missing closing ])
+no command can be compared with it, so the entry cannot decide anything; Ze names one such entry at a time
+fix: set system authorization profile test run entry 10 match "&lt;a regular expression&gt;"
 </code></pre>
+<p><code>show config validation &lt;file&gt; | json</code> reports it under the code
+<code>config-authz-profile</code>, with the reason in <code>help</code> and the correction in <code>fix</code>.</p>
 <h2 id="things-that-do-not-work">Things that do NOT work</h2>
 <table>
 <thead>
@@ -959,7 +1123,7 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 10:57 UTC</span>
                 </div>
             </div>
         </footer>

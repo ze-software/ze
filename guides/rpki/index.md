@@ -22,7 +22,7 @@ is unknown.
 
 Add the `bgp-rpki` and `bgp-adj-rib-in` plugins, then configure one or more RTR cache servers under `bgp { rpki { ... } }`.
 
-```
+```ze
 bus {
     endpoint rpki {
         internal bgp-rpki;
@@ -89,8 +89,9 @@ Choose TLS unless the cache is on a trusted, controlled network. Unprotected TCP
 requires an explicit `trusted-network true`; that setting records the operator's
 choice, not a measurement of the network's security.
 
-For native mutual TLS, name a CA and a client identity from the
-[PKI certificate store](../configuration-model/index.md#pki-certificate-store):
+For native mutual TLS, configure the CA `rtr-ca` and client identity
+`rtr-router` in the [PKI certificate store](../configuration-model/index.md#pki-certificate-store)
+before adding this BGP block.
 
 ```
 bgp {
@@ -173,21 +174,33 @@ its own, and it inherits what the group states. A NAMED peer that gives no
 it has no address at all and it uses the global actions. It is reported at startup with
 `rpki: per-peer action override ignored: no static remote ip`.
 
-```
+```ze
 bgp {
-    rpki {                                  /* global: caches + baseline actions */
+    router-id 198.51.100.1;
+    session { asn { local 65000; } }
+    rpki {
         cache-server 192.0.2.1 { port 323; trusted-network true; }
         action { invalid reject; not-found accept; }
     }
     group transit {
-        rpki { action { invalid reject; } }        /* group default for members */
+        rpki { action { invalid reject; } }
         peer customer-a {
-            rpki { action { invalid log-only; } }  /* per-peer override; not-found inherits global */
+            connection {
+                local { ip 198.51.100.1; }
+                remote { ip 198.51.100.2; }
+            }
+            session { asn { remote 65001; } }
+            # Override invalid and inherit not-found from the global action.
+            rpki { action { invalid log-only; } }
         }
     }
-    group ix {                                     /* listen range: no peer blocks */
-        connection { remote { ip dynamic; range 192.0.2.0/24; } }
-        rpki { action { invalid reject; } }         /* every session this group accepts */
+    group ix {
+        connection {
+            local { ip 203.0.113.1; accept true; }
+            remote { ip dynamic; connect false; range 203.0.113.0/24; }
+        }
+        # Apply this action to every session accepted on the range.
+        rpki { action { invalid reject; } }
     }
 }
 ```
@@ -222,7 +235,7 @@ Section 3.3 states that an operator must make sure origin validation does not
 block a legitimate announcement carrying BLACKHOLE, and this leaf is that
 mechanism.
 
-```
+```ze
 bgp {
     router-id 192.0.2.1;
     session {
@@ -231,6 +244,11 @@ bgp {
         }
     }
     peer transit-a {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session { asn { remote 65001; } }
         rpki {
             action { invalid reject; }
             blackhole-exempt true;
@@ -277,7 +295,7 @@ community.
 Enable these leaves only for trusted eBGP peers such as an IXP route server or
 an adjacent AS under common administration.
 
-```
+```ze
 bgp {
     router-id 192.0.2.1;
     session {
@@ -316,7 +334,7 @@ bgp {
 
 ### Bus Delivery
 
-Both `bgp-rpki` and `bgp-adj-rib-in` register `bgp:update-received` and `bgp:state` on the message bus automatically when loaded, so no per-peer attachment is required. UPDATEs supply the received routes; state events remove a disconnected peer's tracked paths; `bgp-adj-rib-in` owns the validation gate and retained received routes.
+Both `bgp-rpki` and `bgp-adj-rib-in` register `bgp:update` and `bgp:state` on the message bus automatically when loaded, so no per-peer attachment is required. UPDATEs supply the received routes; state events remove a disconnected peer's tracked paths; `bgp-adj-rib-in` owns the validation gate and retained received routes.
 <!-- source: internal/component/bgp/plugins/rpki/register.go -- Dependencies: bgp-adj-rib-in -->
 
 Neither plugin sends toward peers or requires OPEN events, so widening a peer's
@@ -404,6 +422,29 @@ an UPDATE that arrived before RPKI's asynchronous startup callback, without
 waiting for another UPDATE or a later cache change. Each event groups all
 retained prefixes and families from the same peer and received UPDATE, so the
 RPKI decorator can correlate the complete verdict set with that UPDATE.
+
+The engine hands each UPDATE to `bgp-rpki` and `bgp-adj-rib-in` separately, so
+the store can be behind. Before it turns the validation gate on, at startup and
+on a policy change, `bgp-rpki` waits until the store holds every UPDATE already
+handed to `bgp-rpki`, so that each of them is in the snapshot. An UPDATE that
+arrives during the change is judged under the new policy once the change ends.
+The wait ends after 2 seconds whatever the store does, and validation then
+starts. A store that is still behind, refuses the question or does not answer
+it is logged under `doctor-rpki-verdict-undelivered`, and its late routes wait
+for the validation timeout, which admits them unvalidated. The same report can
+name a peer whose session ended during the change: its end can reach `bgp-rpki`
+only after the change, and no route of it is late. When the store is not
+running there is nothing to wait for, and the change is refused.
+
+Peers wait for `bgp-rpki` during the change. A store busy with an earlier
+command would lengthen that, so `bgp-rpki` first waits up to 15 seconds for the
+store to answer, and only then begins the change. When `bgp-rpki` runs inside
+the daemon, UPDATEs still flow during that first wait. When it runs as a
+separate process (`process separate`), it handles the change and its UPDATEs
+one after another, so they wait for both. The two waits share one limit of 30
+seconds. If the change is refused, `bgp-rpki` puts the previous policy back
+without repeating the first wait.
+<!-- source: internal/component/bgp/plugins/rpki/rpki_reload.go -- changeConfig, restoreConfig, awaitStoreAnswer, awaitDeliveredStored, reportStoreBehind -->
 
 This matters most when UPDATEs arrive before the first sync completes. Those
 routes validate NotFound against an empty VRP set, and the default
@@ -604,7 +645,7 @@ bus {
         external { run "/usr/local/bin/my-consumer"; }
         encoding json;
         receive {
-            allow [ rpki:update-rpki ];
+            allow [ bgp:update-rpki ];
         }
     }
 }
@@ -638,7 +679,7 @@ ASPA is opt-in. Enable it under `rpki / aspa / validation` and configure `role /
 
 ### Configuration
 
-```
+```ze
 bgp {
     router-id 192.0.2.254;
     session {
@@ -903,7 +944,7 @@ When the rpki plugin is not loaded, routes flow directly into Adj-RIB-In without
 | Routes delayed 30s then accepted | RPKI validation callback missing or unresponsive | Check process bindings and plugin logs; an empty or expired cache returns NotFound without this delay |
 | All routes Invalid | Wrong cache server data, or origin AS mismatch | Check `show bgp rpki \| roas` output, verify VRP coverage |
 | No VRPs loaded | Cache empty or RTR synchronization failed | Check `show bgp rpki \| status` and plugin logs; for TLS, check the named credentials, certificate chains, and DNS reference name |
-| Routes accepted without validation | `bgp-rpki` endpoint not loaded or peer excluded by a `bus` filter override | Ensure `bgp-rpki` is loaded and no `bus` block excludes `/bus/endpoint/rpki` from receiving `bgp:update-received` and `bgp:state`; widening a peer's receive-only bus filter applies to a running session without resetting it when the peer supports Route Refresh or has announced no route yet; a peer without Route Refresh that has announced routes is restarted (see Bus Delivery) |
+| Routes accepted without validation | `bgp-rpki` endpoint not loaded or peer excluded by a `bus` filter override | Ensure `bgp-rpki` is loaded and no `bus` block excludes `/bus/endpoint/rpki` from receiving `bgp:update` and `bgp:state`; widening a peer's receive-only bus filter applies to a running session without resetting it when the peer supports Route Refresh or has announced no route yet; a peer without Route Refresh that has announced routes is restarted (see Bus Delivery) |
 
 
 ### Decisions queued across source cleanup

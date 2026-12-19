@@ -9,10 +9,10 @@ Ze uses a JUNOS-like hierarchical configuration format.
 | Blocks | `name { ... }` | `bgp { ... }` |
 | Values | `key value` or `key value;` | `router-id 1.2.3.4` |
 | Comments | `#` to end of line; `ze config fmt` keeps each one beside its statement, and so does an editor commit with no editing session, which writes the hierarchical form; a commit from an editing session writes the set-meta form, which drops them | `# this is a comment` |
-| Lists | `[ item1 item2 ]` | `receive [ update state ]` |
+| Lists | `[ item1 item2 ]` | `allow [ bgp:update bgp:state ]` |
 | Strings | Unquoted or `"double quoted"` | `run "/usr/bin/my-plugin"` |
 | Terminators | `;`, or automatic after a value token at a newline, EOF, or before `}` | Both `edit { default-action deny }` and `edit { default-action deny;}` work |
-| Inline blocks | `name { key value; key value; }` | `remote { ip 10.0.0.1; as 65001; }` |
+| Inline blocks | `name { key value; key value; }` | `remote { ip 10.0.0.1; port 179; }` |
 <!-- source: internal/component/config/tokenizer.go -- tokenizer.scan -->
 <!-- source: internal/component/cli/editor.go -- Editor.stampedWorkingContent -->
 
@@ -50,7 +50,7 @@ cannot resolve is redacted in full after `set`.
 
 ## File Format
 
-```
+```ze
 # Global BGP settings
 bgp {
     router-id 1.2.3.4;
@@ -216,7 +216,7 @@ Define a group once under `policy`. An address list that accepts groups
 can then refer to it as `@noc`. For example, this group holds one IPv4
 network, one IPv6 network and a single IPv4 host.
 
-```text
+```ze
 policy {
     address-group noc {
         cidr [ 198.51.100.0/24 2001:db8:100::/48 192.0.2.7 ];
@@ -254,7 +254,7 @@ An address group can instead populate its members from a live HTTP/HTTPS list
 registration-country files (`country`), owned by the `address-group` plugin,
 with system-wide refresh and retry defaults under `system address-group`:
 
-```text
+```ze
 system {
     address-group {
         refresh-interval 3600;
@@ -279,7 +279,7 @@ policy {
 ```
 
 Each populated group carries at most one source (`cidr`, `url`, `dns`,
-`country`, or `dynamic`). To combine sources, name multiple groups in the
+`country`, `dynamic`, or `external`). To combine sources, name multiple groups in the
 consumer leaf. `country` accepts only assigned uppercase ISO 3166-1 alpha-2
 country codes (for example `NL`, `BE`, `US`, and `GB`) and refuses `EU`, `AP`,
 and `UK`. It matches RIR registration records rather than physical device
@@ -288,10 +288,10 @@ without a commit (see
 [Sourced Address Groups](../firewall/index.md#sourced-address-groups-url-dns-and-country)).
 <!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- country, url, dns, refresh-interval, retry-interval, ttl-floor, system address-group -->
 
-Consumers that read members only from the commit refuse sourced and `dynamic`
-groups at commit and in `ze config validate`, naming the group, leaf, reason,
-and fix. Those consumers include policy routes, service source access lists,
-WireGuard `allowed-ips`, BGP prefix lists, and route policy.
+Consumers that read members only from the commit refuse sourced, `dynamic`, and
+`external` groups at commit and in `ze config validate`, naming the group, leaf,
+reason, and fix. Those consumers include policy routes, service source access
+lists, WireGuard `allowed-ips`, BGP prefix lists, and route policy.
 <!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
 
 An address group can also declare a packet-learned `dynamic` source for
@@ -299,7 +299,7 @@ firewall filter terms on the Linux `kernel` backend. Populate it with
 `add-to-group` in a `then` block and match it by `@<name>` in any chain of the
 same firewall table:
 
-```text
+```ze
 policy {
     address-group recent {
         dynamic {
@@ -353,6 +353,59 @@ and does not persist across reboot or daemon shutdown (see
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container dynamic, container add-to-group -->
 <!-- source: internal/component/firewall/dynamic_group.go -- parseDynamicPacketSet, parseAddToGroupAction, validateDynamicSingleTable -->
 <!-- source: internal/core/policygroup/packetset.go -- RegisterPacketSetSource, ParsePacketSet -->
+
+On the Linux `kernel` firewall backend, `address-group` and
+`address-pair-group` also accept an `external` container for kernel sets
+populated out-of-band over netlink, and `policy address-pair-group` defines
+correlated `(source, destination)` host or CIDR prefix pairs referenced from
+firewall `when { source-destination-address @<name>; }` terms:
+
+```text
+policy {
+    address-group bypass-targets {
+        external {
+            family ipv4;
+            interval true;
+            size 65536;
+        }
+    }
+    address-pair-group intercept-pairs {
+        pair p1 {
+            source 192.0.2.0/24;
+            destination 198.51.100.0/24;
+        }
+        pair p2 {
+            source 2001:db8:1::/48;
+            destination 2001:db8:2::/48;
+        }
+    }
+    address-pair-group ext-pairs {
+        external {
+            family ipv4;
+            interval true;
+            size 65536;
+            timeout 300;
+        }
+    }
+}
+```
+
+In `address-pair-group`, each `pair` entry takes mandatory `source` and
+`destination` addresses or CIDR prefixes of the same IP family (bare hosts
+normalize to `/32` or `/128`; mixed IPv4 and IPv6 in one pair is refused).
+Nested or duplicate pairs — where one pair's `source` and `destination` are both
+contained within another pair in the same `address-pair-group` — are refused at
+verify because Linux kernel concatenated interval sets reject nested pairs.
+Non-empty static pair groups support `invert yes`; empty static pair groups and
+all `external` groups refuse `invert yes`. An `external` container requires
+`family` (`ipv4` or `ipv6`), defaults `interval` to `true`, accepts optional
+`size` and `timeout` (seconds), may be referenced by at most one firewall
+table, and preserves its elements populated over netlink across unrelated reloads
+and rollbacks (see
+[Correlated Address-Pair Groups and External Sets](../firewall/index.md#correlated-address-pair-groups-and-external-sets)).
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list address-pair-group, typedef address-pair-member -->
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container external, grouping external-set-leaves, leaf-list source-destination-address -->
+<!-- source: internal/core/policygroup/pair.go -- ParsePairGroup -->
 
 ### Typed policy groups
 
@@ -447,7 +500,7 @@ static CIDR `policy address-group` definitions through `policy:address-member`:
 GeoDNS `source` uses `@group` keys directly with the existing `host-set`
 reference and longest-prefix matching:
 
-```text
+```ze
 policy {
     address-group eu {
         cidr [ 192.0.2.0/24 2001:db8:e::/48 ];
@@ -456,6 +509,10 @@ policy {
 }
 service {
     geodns {
+        zone geodns.example.;
+        host-set eu {
+            host app.geodns.example. { address 198.51.100.10; }
+        }
         source @eu {
             host-set eu;
         }
@@ -528,7 +585,7 @@ selected routes through the shared Loc-RIB -> sysrib -> fibkernel path.
 <!-- source: internal/plugins/ospf/lsdb/flooding.go -- ReceiveUpdate, ReceiveAck -->
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- module ze-ospf-conf -->
 
-```
+```ze
 ospf {
     router-id 10.0.0.1
     reference-bandwidth 100000
@@ -605,8 +662,9 @@ reports an unsound range. When enabled the RI LSA advertises SR-Algorithm 0 plus
 the Extended Prefix LSA carries the node Prefix-SIDs, and the Extended Link LSA carries the
 Adjacency-SIDs. See the OSPF guide's Segment Routing section.
 
-```
+```ze
 ospf {
+    router-id 10.0.0.1;
     opaque true;
     segment-routing {
         enable true;
@@ -628,8 +686,11 @@ repair-list fallback, which requires `segment-routing` and carries repair labels
 IPv4 only); `node-protection` (default `true`) prefers node-protecting alternates.
 It is a router-wide policy that also drives the OSPFv3 family (base-LFA selection).
 
-```
+```ze
 ospf {
+    router-id 10.0.0.1;
+    opaque true;
+    segment-routing { enable true; }
     fast-reroute {
         enable true
         mode ti-lfa
@@ -656,7 +717,7 @@ nothing, and it is inert in an area that also sets `no-summary true` because RFC
 option mutually exclusive. The two leaves together validate and load; the area
 takes its default from the border router's summary-LSA.
 
-```
+```ze
 ospf {
     router-id 10.0.0.1
     areas {
@@ -683,7 +744,7 @@ ospf {
 }
 ```
 
-```
+```ze
 ospf {
     router-id 172.30.0.2
     address-family ipv6 {
@@ -753,18 +814,30 @@ ospf {
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- key-chains, authentication, extended-sequence -->
 <!-- source: internal/plugins/ospf/auth_keystore.go -- configure, decodeSecret -->
 
-Redistribution and default-route origination make the router an ASBR. The `ospf`
-container configures `default-information originate`, and its `filter export`
-chain judges every redistributed route: a `modify` instance there sets the
-external metric, the metric-type (`type-1`/`type-2`) and the route tag, and a
-route no filter sets takes metric 20, `type-2` and its own tag. The shared
-top-level `redistribute` block enrols the actual route flow: `destination ospf`
-imports routes as OSPFv2 Type 5 LSAs for IPv4, OSPFv3 AS-External-LSAs for
-normal IPv6 areas, or OSPFv3 NSSA-LSAs for attached IPv6 NSSA areas.
-`destination bgp { import ospf }` exports OSPF routes. `import ospf` into OSPF
-itself is a runtime no-op (loop prevention).
+Redistribution and default route origination make the router an ASBR.
+Under `ospf`, `default-information` controls the default route. The export
+chain runs before OSPF originates each external LSA. A rule in a policy
+statement can set the metric, metric type and tag. If neither the import
+nor the export chain changes them, OSPF uses metric 20, `type-2` and the
+route's original tag.
 
-```
+Under `redistribute`, `destination ospf` selects the sources. OSPF advertises
+accepted routes in OSPFv2 Type 5 LSAs for IPv4, OSPFv3 AS-External-LSAs for
+normal IPv6 areas and OSPFv3 NSSA-LSAs for attached IPv6 NSSA areas.
+The reverse rule, `destination bgp { import ospf; }`, exports OSPF routes
+to BGP. OSPF ignores imports from itself to prevent loops.
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- default-information, redistribute and filter export -->
+
+```ze
+bgp {
+    router-id 10.0.0.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+
 policy {
     statement ospf-export-connected {
         rule tag-connected {
@@ -798,13 +871,6 @@ ospf {
         }
     }
 
-    redistribute {
-        connected {
-        }
-        static {
-        }
-    }
-
     areas {
         area 0.0.0.0 {
         }
@@ -828,11 +894,13 @@ redistribute {
 }
 ```
 
-With `default-information originate` and `always false`, the Type 5 default
-(`0.0.0.0/0`) is advertised only while a non-OSPF default route exists in the
-RIB; `always true` advertises it unconditionally. The `redistribute` source list
-accepts `connected`, `static`, `kernel`, `bgp`, and `isis`; the
-`default-information` and per-source `metric` are bound to `0..16777215`.
+With `default-information originate` and `always false`, Ze advertises the
+Type 5 default (`0.0.0.0/0`) only while the RIB contains a non-OSPF default
+route. Set `always true` to advertise it unconditionally. The default route
+metric ranges from 0 to 16777215. Use the export policy to set the metric
+for redistributed routes. The per-source setting under `ospf redistribute`
+is `nssa-propagate`, which controls Type 7 propagation.
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- default-information, list redistribute and nssa-propagate -->
 
 `ospf { drain-on-shutdown <seconds>; }` (default `0`, replacing the removed
 `max-metric router-lsa on-shutdown` leaf) enables OSPF's pre-stop drain across
@@ -897,9 +965,9 @@ Peers are keyed by name (`peer <name> { }`) where the name must start with a let
 | `connection { md5 { password; } }` | TCP MD5 authentication | No |
 | `connection { ttl { min; } }` | Minimum TTL for incoming packets | No |
 | `connection { ttl { set; } }` | TTL for outgoing packets | No |
-| `group-updates` | Enable/disable UPDATE grouping | No (default: enable) |
+| `behavior { group-updates true; }` | Enable/disable UPDATE grouping | No (default: enable) |
 | `behavior { manual-eor; }` | `true` withholds every automatic End-of-RIB marker from this peer: the one its initial sync sends after Ze's own table, and the one a plugin's replay (the route server's, the route reflector's) sends when it ends. A marker a process or the operator asks for (`update text nlri eor`, `mp <family> eor`, or an ExaBGP script's `announce eor`) is always written, during the initial sync too, after the routes already queued for the peer. Set it when a process that originates every route decides when the table is complete. RFC 4724 Section 4 still owes the peer the marker once the initial routing update completes, so that process must ask for it | No (default: `false`) |
-| `behavior { rs-fast-path; }` | Enable reactor-native RS forwarding, which bypasses plugin dispatch for UPDATE forwarding. The fast path runs each destination's active export filters itself, not a bypass. Destinations with an effective export reject, including absent EBGP export policy, or whose export filters could not run, or whose export filters refused an UPDATE that must be withdrawn one address family at a time, return on the skipped list, and `bgp-rs` applies policy to them on the cached path. Both peers must admit `bgp-rs` on the bus: the source delivers `bgp:update-received` to the route server, and the destination accepts `bgp:update` from it. Both directions are allowed by default unless narrowed in a peer's `bus { ... }` block ([Route Reflection, Plugin Bindings](https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md#plugin-bindings)) | No (default: `false`) |
+| `behavior { rs-fast-path; }` | Enable reactor-native RS forwarding, which bypasses plugin dispatch for UPDATE forwarding. The fast path runs each destination's active export filters itself, not a bypass. Destinations with an effective export reject, including absent EBGP export policy, or whose export filters could not run, or whose export filters refused an UPDATE that must be withdrawn one address family at a time, return on the skipped list, and `bgp-rs` applies policy to them on the cached path. Both peers must admit `bgp-rs` on the bus: the source delivers `bgp:update` with direction `received` to the route server, and the destination accepts `bgp:update` from it. Both directions are allowed by default unless narrowed in a peer's `bus { ... }` block ([Route Reflection, Plugin Bindings](https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md#plugin-bindings)) | No (default: `false`) |
 | `blackhole { }` | Honor RFC 7999's BLACKHOLE community from this peer. See [Blackhole Honoring](#blackhole-honoring-rfc-7999) | No (default: off) |
 | `flowspec-redirect-check { enabled }` | The draft-simpson-idr-flowspec-redirect-02 Section 3 check on a FlowSpec rule from an EBGP peer that carries a redirect-to-IP action (0x0800) to next hop X. Ze finds the longest unicast match for X in the rule's own domain (a flow-vpn rule's Route Distinguisher); when its origin AS is not the peer's AS, Ze keeps the rule but drops the action: it installs the rule without 0x0800 and forwards it without 0x0800 and with a zero next-hop length. `false` turns the check off for the session. Also settable at the bgp and group levels; the peer's value beats the group's, and the group's beats the bgp level's | No (default: the check runs) |
 | `srv6-sid-resolvability { ignore; family <name> { ignore; } }` | Local policy for RFC 9252 Sections 5 and 6 SRv6 Service SID resolvability before BGP best-path selection. When omitted everywhere, Ze enforces strict resolvability and excludes any path whose reconstructed Service SID has no covering route in the Loc-RIB (retaining it in Adj-RIB-In for automatic recovery when locator reachability changes). Setting `ignore true` (or `family <name> { ignore true; }` for a registered address family such as `ipv4/mpls-vpn`, `ipv6/mpls-vpn`, `ipv4/unicast`, `ipv6/unicast`, or `l2vpn/evpn`) bypasses the BGP pre-selection reachability check at that scope so paths can win best-path and be propagated (for example on a route reflector or when an alternate steering mechanism reaches the egress PE); `sysrib` keeps its single-SID FIB guard as defense-in-depth, and neither RFC 9252 Section 7 SID validity nor RFC 4271 `NEXT_HOP` resolvability is bypassed. Settable at `bgp`, `group`, `peer`, and `group/peer` scopes; most-specific wins (`peer family` > `peer` > `group family` > `group` > `bgp family` > `bgp` > strict default `false`). Reload and rollback re-evaluate retained routes immediately | No (default: strict resolvability enforced) |
@@ -930,7 +998,7 @@ of additions and withdrawals while the local best path settles.
 `update-delay` holds the first advertisement until the RIB settles, so the
 neighbor receives one set:
 
-```
+```ze
 bgp {
     router-id 192.0.2.1
     session {
@@ -1022,8 +1090,8 @@ covered eBGP, originated, and eBGP-to-iBGP paths with `65535:0` (and sets
 waits up to the configured seconds (bounded by the 60 s daemon drain ceiling;
 values above the BGP drain budget are refused at commit). Reflected paths
 (RFC 4456 Section 10) and learned paths sent to route-server clients (RFC 7947
-Section 2.2.4) stay untagged, and per-peer `send-community` suppression is
-honoured. On `request restart`, `request reboot`, or SSH `restart`/`reboot`,
+Section 2.2.4) stay untagged, and Ze honors the peer's `session community send` setting.
+For example, `session { community { send [ none ]; } }` suppresses all communities. On `request restart`, `request reboot`, or SSH `restart`/`reboot`,
 BGP stays silent to preserve RFC 4724 graceful restart.
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- leaf drain-on-shutdown -->
 <!-- source: internal/component/bgp/plugin/drain.go -- handleBGPDrain, verifyBGPDrainOnShutdown -->
@@ -1033,11 +1101,13 @@ BGP stays silent to preserve RFC 4724 graceful restart.
 RFC 5396 Section 2 names three ways to write an AS number. Ze accepts all three
 wherever an AS number is configured, whatever `as-notation` says:
 
-```
+```ze
 bgp {
-    session { asn { local 1.10; } }     // asdot, the same AS as 65546
+    router-id 192.0.2.1;
+    session { asn { local 1.10; } }     # asdot, the same AS as 65546
     peer transit-a {
-        session { asn { remote 65546; } }   // asplain
+        connection { local { ip 198.51.100.1; } remote { ip 198.51.100.2; } }
+        session { asn { remote 65546; } }   # asplain
     }
 }
 ```
@@ -1090,12 +1160,14 @@ and the router's own AS stays in the global `bgp { session { asn { local } } }`.
 RFC 7705 Section 3.3 calls the two values the "Local AS" and the globally
 configured ASN.
 
-```
+```ze
 bgp {
+    router-id 192.0.2.1;
     session {
         asn { local 65000; }        # the router's own AS
     }
     peer legacy-customer {
+        connection { local { ip 198.51.100.1; } remote { ip 198.51.100.2; } }
         session {
             asn {
                 local 65010          # the AS this customer still peers with
@@ -1151,21 +1223,24 @@ AS_PATH at all. It lets one iBGP session run under either of two AS numbers
 while a router is renumbered, so the sessions to that router do not all have to
 be reconfigured in one maintenance window.
 
-```
+```ze
 bgp {
+    router-id 192.0.2.1;
     session {
-        asn { local 64500; }         // the ASN the router keeps
+        asn { local 64500; }         # the ASN the router keeps
     }
     group route-reflector-clients {
         session {
             asn {
-                migration 64510      // the ASN being retired
+                migration 64510      # the ASN being retired
             }
         }
         peer already-renumbered {
+            connection { local { ip 198.51.100.1; } remote { ip 198.51.100.2; } }
             session { asn { remote 64500; } }
         }
         peer still-on-the-legacy-asn {
+            connection { local { ip 198.51.100.1; } remote { ip 198.51.100.3; } }
             session { asn { remote 64510; } }
         }
     }
@@ -1228,7 +1303,7 @@ agreement does not replace RFC 8212 import policy. Naming the prefixes a peer
 can blackhole satisfies RFC 7999's separate agreement requirement:
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
 
-```
+```ze
 bgp {
     router-id 192.0.2.1
     session {
@@ -1237,6 +1312,8 @@ bgp {
         }
     }
     peer transit-a {
+        connection { local { ip 203.0.113.1; } remote { ip 203.0.113.2; } }
+        session { asn { remote 65001; } }
         blackhole {
             prefixes [ 192.0.2.0/24 198.51.100.0/24 ];
         }
@@ -1253,7 +1330,7 @@ bgp {
 Most operators run RTBH on their own community rather than on the well-known
 one. Name it, and name both when a peer sends either:
 
-```
+```ze
 bgp {
     router-id 192.0.2.1
     session {
@@ -1262,6 +1339,8 @@ bgp {
         }
     }
     peer transit-a {
+        connection { local { ip 203.0.113.1; } remote { ip 203.0.113.2; } }
+        session { asn { remote 65001; } }
         blackhole {
             communities [ blackhole 65001:666 ];
             prefixes    [ 192.0.2.0/24 198.51.100.0/24 ];
@@ -1309,7 +1388,7 @@ A listen-range group states the agreement for every session it accepts. Such a
 session has no `peer` block, so the group is where an IXP route server writes
 one `blackhole` container for all of its members:
 
-```
+```ze
 bgp {
     router-id 192.0.2.1;
     session {
@@ -1319,6 +1398,7 @@ bgp {
     }
     group ix {
         connection {
+            local { ip auto; }
             remote {
                 ip    dynamic;
                 range 192.0.2.0/24;
@@ -1382,8 +1462,11 @@ rule conditioned on a community rewrites whatever attribute the operator chooses
 and a next-hop rewrite toward an address routed to a discard is the vendor
 two-step form of the same idea:
 
-```text
+```ze
 policy {
+    prefix-list AUTHORIZED {
+        entry customer { prefix 198.51.100.0/24; le 32; }
+    }
     statement RTBH-IN {
         rule allow-authorized {
             when { prefix-list AUTHORIZED; community [ 65001:666 ]; }
@@ -1405,14 +1488,17 @@ bgp {
         }
     }
     peer transit-a {
+        connection { local { ip 203.0.113.1; } remote { ip 203.0.113.2; } }
+        session { asn { remote 65001; } }
         filter { import { filters [ RTBH-IN ]; final deny; } }
     }
 }
 ```
 
-A route that meets no stated value passes through unchanged, so the rest of the
-session forwards normally. On Linux the rewritten next-hop MUST resolve through a
-device: route it to a dummy interface. A kernel `blackhole` route for that
+The peer can announce `198.51.100.0/24` and its more specific prefixes. Ze rewrites
+the next hop only when the route also carries `65001:666`. The final `deny` rejects
+prefixes outside that range. On Linux the rewritten next hop must resolve through a
+device. To discard that traffic, route it to a dummy interface. A kernel `blackhole` route for that
 address makes the gateway unresolvable and the route is never installed.
 
 ### Blackhole with origin validation
@@ -1426,7 +1512,7 @@ then makes the /32 Invalid on length alone, and a session that rejects Invalid
 routes drops the announcement before the blackhole logic sees it. The symptom is
 a peer that reports the announcement as sent and a Ze that installs nothing.
 
-```
+```ze
 bgp {
     router-id 192.0.2.1;
     session {
@@ -1435,6 +1521,8 @@ bgp {
         }
     }
     peer transit-a {
+        connection { local { ip 203.0.113.1; } remote { ip 203.0.113.2; } }
+        session { asn { remote 65001; } }
         rpki {
             action { invalid reject; }
             blackhole-exempt true;
@@ -1503,9 +1591,13 @@ Configure capabilities under `session { capability { } }` on a peer or group.
 | Graceful Restart | `graceful-restart { short-lived { restart-time 120; } }` | See [Graceful Restart guide](../graceful-restart/index.md) |
 | ADD-PATH | `add-path { direction send/receive; limit { receive 10; } }` | See [ADD-PATH guide](../add-path/index.md) |
 | Extended Next Hop | `nexthop { ipv4/unicast ipv6; }` | Per-family NH mapping |
-| BGP Role | `role provider` | provider, customer, rs, rs-client, peer |
 | Software Version | `software-version { encoding legacy; }` | presence; `mode`, and `encoding` `draft` (default) or `legacy` |
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- capability definitions -->
+
+Set the local BGP role directly on the peer or group, outside `session`.
+For example, `role { import provider; }` advertises the provider role.
+The other roles are `customer`, `rs`, `rs-client` and `peer`.
+<!-- source: internal/component/bgp/plugins/role/yang/ze-role.yang -- role-config, peer and group augments -->
 
 ### Software Version toward FRR and ExaBGP
 
@@ -1606,7 +1698,10 @@ peer transit-a {
 
 ### Prefix Limits
 
-Every family must have a prefix maximum. Ze refuses to start without one.
+Every configured family must have a prefix maximum. Ze refuses to start without
+one. The first example goes inside `session`. The following peer examples show
+alternative limits for an existing `peer transit-a` under `bgp`. Keep its
+connection settings and AS numbers when you change the limits.
 
 A peer keeps its configured prefix limits when the plugin that registered a
 family restarts. Ze remembers the family's numeric AFI and SAFI when it accepts
@@ -1630,20 +1725,22 @@ family {
 Warning defaults to 90% of maximum when not set. Enforcement behavior is set in
 the same per-family `prefix` block, so each family gets its own policy:
 
-```
+```ze-peer
 peer transit-a {
-    family {
-        ipv4/unicast {
-            prefix {
-                maximum 1000000
-                teardown false
-                idle-timeout 30
+    session {
+        family {
+            ipv4/unicast {
+                prefix {
+                    maximum 1000000
+                    teardown false
+                    idle-timeout 30
+                }
             }
-        }
-        ipv6/unicast {
-            prefix {
-                maximum 200000
-                teardown true
+            ipv6/unicast {
+                prefix {
+                    maximum 200000
+                    teardown true
+                }
             }
         }
     }
@@ -1668,14 +1765,16 @@ The two values count different things. `offered` counts wire events, and
 limit governs what the peer offered or what the receiver kept, so this is an
 operator choice rather than a fixed answer.
 
-```
+```ze-peer
 peer transit-a {
-    family {
-        ipv4/unicast {
-            prefix {
-                maximum 1000000
-                teardown false
-                count installed
+    session {
+        family {
+            ipv4/unicast {
+                prefix {
+                    maximum 1000000
+                    teardown false
+                    count installed
+                }
             }
         }
     }
@@ -1758,19 +1857,21 @@ the peer.
 This is the default because a peer that reconnects into the same limit exceeds
 it again and flaps. To ask for the reconnect anyway:
 
-```
+```ze-peer
 peer transit-a {
-    family {
-        ipv4/unicast {
-            prefix {
-                maximum 1000000
-                reconnect backoff
+    session {
+        family {
+            ipv4/unicast {
+                prefix {
+                    maximum 1000000
+                    reconnect backoff
+                }
             }
-        }
-        ipv6/unicast {
-            prefix {
-                maximum 200000
-                idle-timeout 30
+            ipv6/unicast {
+                prefix {
+                    maximum 200000
+                    idle-timeout 30
+                }
             }
         }
     }
@@ -1825,7 +1926,7 @@ dump.
 
 Ze can query PeeringDB to suggest prefix maximums. Configure the PeeringDB API URL and margin in the system block:
 
-```
+```ze
 system {
     peeringdb {
         url "https://www.peeringdb.com"
@@ -1850,7 +1951,7 @@ share the five Regional Internet Registry delegated-extended statistics files
 configured under `system rir`. Override any registry with a mirror URL or a
 local air-gapped file instead of its default published HTTPS URL:
 
-```
+```ze
 system {
     rir {
         delegation-source ripencc {
@@ -1887,7 +1988,7 @@ records the URLs that run read.
 
 Ze can apply hardware tuning at startup and on config commit. Tuning operations are Linux-only and require root or `CAP_SYS_ADMIN`.
 
-```
+```ze
 system {
     tuning {
         cpu {
@@ -1928,7 +2029,7 @@ This block asks the kernel to write its own panic message and backtrace into a
 reserved memory region that a warm reboot does not clear. Ze reads the record on
 the next healthy boot and stores it as an ordinary crash report.
 
-```
+```ze
 system {
     crash-dump {
         enabled true;
@@ -1976,18 +2077,21 @@ beside what you wrote.
 Write a `bus { ... }` block on a peer, a group, a plugin's configuration
 section, or centrally under `bus { participant <path> { ... } }` only when you
 need to narrow allowed messages, restrict destinations (`to`) or senders
-(`from`), or filter by message tags:
+(`from`), or filter by message tags.
+This excerpt assumes the endpoints `bgp-rib` and `rpki` already exist.
+Use `bgp:update` in the peer's `send` list. Include `bgp:refresh` so the
+RIB receives route refresh requests.
 
-```
+```ze-peer
 peer transit-a {
-    ...
+    # Keep the existing connection and session settings.
     bus {
         receive {
             allow [ bgp:update ];
             from  [ /bus/endpoint/bgp-rib ];
         }
         send {
-            allow [ bgp:update-received bgp:state ];
+            allow [ bgp:update bgp:state bgp:refresh ];
             to    [ /bus/endpoint/bgp-rib /bus/endpoint/rpki ];
         }
     }
@@ -1996,17 +2100,32 @@ peer transit-a {
 
 `send > to` replaces the registered destination set whole (there is no add
 form); writing `none` sends to nobody. `receive > from` defaults to everybody;
-writing `none` accepts from nobody. Per-message `message <name> { to|from ...;
-tag <t> [ ... ]; }` entries override the block-level list for that message.
+writing `none` accepts from nobody. A `message` entry can override the destination or sender for one message.
+To receive only the UPDATEs a peer sent, add
+`message bgp:update { tag direction { value [ received ]; } }` under `receive`.
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- receive and send message tag filters -->
 
-Base BGP messages include `bgp:update` (`bgp:update-received`,
-`bgp:update-sent`), `bgp:update-filtered`, `bgp:open`, `bgp:notification`,
+On a route-server client, a `send > to` list that names `bgp-rs` has to name
+`bgp-adj-rib-in` too, under the name its endpoint has in your config. The same
+holds for a list that names `bgp-rr` on any peer that feeds a route reflector,
+iBGP or eBGP. A new client is sent the routes `bgp-adj-rib-in` holds, so Ze
+refuses the commit when a peer's routes reach the route server or the reflector
+and not that store. The refusal prints the lines to enter, in order:
+
+```
+set bgp peer transit-a bus send to /bus/endpoint/bgp-adj-rib-in
+```
+<!-- source: internal/component/bgp/config/bus_requirement_replay.go -- checkReplayStoreRequirements -->
+
+The `direction` tag on `bgp:update` distinguishes `received` and `sent` UPDATEs.
+Other BGP messages include `bgp:update-filtered`, `bgp:open`, `bgp:notification`,
 `bgp:keepalive`, `bgp:refresh`, `bgp:state`, `bgp:negotiated`, `bgp:eor`,
 `bgp:raw`, and `bgp:rpki`. `bgp:update-filtered` carries ingress-denied UPDATEs
 for route-server clients (`rs-client true`) so `bgp-adj-rib-in` retains the
 pre-policy population (RFC 7947 Section 2.1). Plugins may register more (for
-example `rpki:update-rpki` from `bgp-rpki-decorator`). Command messages use the
+example `bgp:update-rpki` from `bgp-rpki-decorator`). Command messages use the
 `cli:<command path>` namespace.
+<!-- source: internal/component/bgp/plugins/rpki_decorator/register.go -- rpkiDecoratorSends -->
 
 Write a `bus` block on a group and every peer of that group inherits it item by
 item, dynamic members included. A member that writes a field replaces only that
@@ -2016,13 +2135,14 @@ produces, peer by peer.
 Control whether a bus participant exchanges routes with the RIB using the `rib`
 block (`to enable|disable;` and `from enable|disable;`, both `enable` by
 default) on `bus { endpoint <name> { ... } }` or centrally on
-`bus { participant <path> { ... } }`:
+`bus { participant <path> { ... } }`. This example adds a `rib` block to an
+existing endpoint and assumes `transit-a` is already configured.
 
-```
+```ze-rib
 bus {
     endpoint script-a {
+        # Keep the endpoint's internal or external declaration.
         rib { to disable; from enable; }
-        ...
     }
     participant /bgp/peer/transit-a {
         rib { to disable; from enable; }
@@ -2052,7 +2172,7 @@ peer; changing a running endpoint's `rib to` is refused and requires restarting
 
 Configure `bgp { pre-policy-rib { ... } }` to keep an independent read-only copy of received routes before inbound import filters change or reject them. The pool shares `maximum-paths` (`1..262144`, default `32768`) and `maximum-wire-bytes` (`1024..268435456`, default `33554432`) across the listed peers and families.
 
-```
+```ze
 bgp {
     pre-policy-rib {
         maximum-paths 32768;
@@ -2074,9 +2194,13 @@ Route filtering is configured via `filter` blocks at bgp, group, or peer level.
 Each direction is a presence container with an ordered `filters` list and a
 required `final accept` or `final deny`. References name instances from
 the top-level `policy` block or explicit `<plugin>:<filter>` plugin filters.
+The example assumes the plugins provide `rpki:validate`, `community:scrub` and
+`aspath:prepend`. Substitute your own filter names before loading it.
 
-```
+```ze
 bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
     filter {
         import { filters [ rpki:validate ]; final accept; }
     }
@@ -2086,6 +2210,7 @@ bgp {
         }
         peer customer-a {
             connection {
+                local { ip 10.0.0.2; }
                 remote {
                     ip 10.0.0.1;
                 }
@@ -2145,44 +2270,59 @@ See [Route Filters](../redistribution/index.md) for details.
 
 ## Cross-Protocol Redistribute
 
-The `redistribute` block nests import rules under a destination protocol.
-Each destination protocol registers a `RedistConsumer`; the orchestrator
-dispatches accepted routes to the matching consumer.
+Each `destination` names the protocol that receives the routes. Write an
+`import` for each source. To restrict a source to one address family, match
+`family` in a policy statement and name it in that import's `filters` list.
 
-| Consumer | Purpose |
-|----------|---------|
-| BGP `IngressFilter` | Ingress ACL: when the source is `ibgp` or `ebgp`, gates received UPDATEs from intra-BGP sources. |
-| `redistribute-orchestrator` plugin | Dispatches non-BGP route-change events to registered consumers (BGP, IS-IS). |
+Here BGP imports IPv4 unicast routes from connected interfaces and all routes
+from L2TP and IS-IS. IS-IS imports connected, static and BGP routes. The
+`final deny` on the connected import into BGP applies only to that import.
+<!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- destination, import, filters and final -->
 
-```text
-policy {
-    statement redistribute-bgp-ebgp {
-        rule allow-families {
-            when { family [ ipv4/unicast ipv4/vpn ]; }
-            action accept;
+```ze
+bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
         }
     }
-    statement redistribute-bgp-connected {
+}
+isis {
+    net 49.0001.0000.0000.0001.00
+}
+policy {
+    statement connected-v4 {
         rule allow-v4 {
-            when { family [ ipv4/unicast ]; }
-            action accept;
+            when {
+                family [ ipv4/unicast ]
+            }
+            action accept
         }
     }
 }
 redistribute {
     destination bgp {
-        import ebgp { filters [ redistribute-bgp-ebgp ]; final deny; }         # intra-BGP ACL
-        import l2tp;                                                         # egress, all families
-        import connected { filters [ redistribute-bgp-connected ]; final deny; }  # egress, IPv4 unicast only
-        import isis;                                                         # IS-IS SPF routes into BGP
+        import l2tp
+        import connected {
+            filters [ connected-v4 ]
+            final deny
+        }
+        import isis
     }
     destination isis {
-        import connected;                                    # connected/static/BGP into
-        import static;                                       # IS-IS LSPs as TLV 135
-        import bgp;                                          # Extended IP Reachability
+        import connected
+        import static
+        import bgp
     }
 }
 ```
+
+To select both IPv4 unicast and VPNv4 routes in a policy, use
+`when { family [ ipv4/unicast ipv4/mpls-vpn ]; }`. The source must supply
+the families the policy selects.
+<!-- source: internal/component/bgp/plugins/nlri/vpn/types.go -- IPv4VPN -->
+<!-- source: internal/component/policy/match_route.go -- compileRouteFamily -->
 
 `import isis` pulls IS-IS SPF routes (both levels, single source `isis`) into BGP.
 `destination isis` injects connected/static/BGP prefixes into the IS-IS link-state
@@ -2190,18 +2330,10 @@ database as Extended IP Reachability (TLV 135); `destination isis { import isis 
 is accepted by the schema but is a runtime no-op (loop prevention rejects
 redistributing IS-IS into itself).
 
-Both consumers read the same `redistribute.Global()` evaluator, so a single
-config block governs both behaviors. The producer side (per-protocol route-
-change events) lives in each protocol component; the orchestrator
-(`redistribute-orchestrator`) enumerates non-consumer producers at startup and subscribes.
-
-The orchestrator auto-loads when `redistribute {}` is present in the
-config (it claims `ConfigRoots: ["redistribute"]`). No `bus { endpoint
-redistribute-orchestrator { ... } }` block is required. No ingress filter reads
-the `redistribute` block: a rule states which routes move BETWEEN protocols, and
-gating BGP's own Adj-RIB-In on one dropped every received route, so the
-`bgp-redistribute` ingress plugin was removed.
-
+Ze loads `redistribute-orchestrator` automatically. The `bgp` source selects
+best paths from the Loc-RIB. Use `ibgp` or `ebgp` to select only the paths
+learned from that class of peer. To filter UPDATEs as they arrive, use a BGP
+import policy. Redistribution applies after route selection.
 <!-- source: internal/component/config/redistribute/evaluator.go -- shared Global evaluator -->
 <!-- source: internal/component/config/redistribute/consumer.go -- consumer registry -->
 <!-- source: internal/component/plugin/all/ingress_redistribution_test.go -- no registered ingress filter drops an UPDATE for the redistribute block -->
@@ -2223,7 +2355,7 @@ host bits set are refused.
 <!-- source: internal/component/bgp/plugins/filter_prefix/config.go -- parsePrefixLists, parseOneEntry -->
 <!-- source: internal/component/policy/match_prefix.go -- ExpandPrefixBounds, ParsePrefixBounds -->
 
-```text
+```ze
 policy {
     prefix-list CUSTOMERS {
         entry block-a {
@@ -2249,8 +2381,11 @@ policy {
 }
 
 bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
     peer customer-a {
         connection {
+            local { ip 10.0.0.2; }
             remote {
                 ip 10.0.0.1;
             }
@@ -2310,47 +2445,56 @@ Routing Registry) data and applies them as import filters, replacing the
 external bgpq4 workflow. The `irr` plugin queries the whois server for each
 AS-SET's prefixes and stores them; the filter enforces what it stored.
 
-```
+```ze
+bus {
+    endpoint bgp-filter-irr { internal bgp-filter-irr; }
+}
+
 system {
     irr {
-        server whois.radb.net    // IRR whois server (default)
-        refresh-interval 3600    // seconds between re-queries: 0 (manual only) or 60-86400
+        server whois.radb.net    # IRR whois server (default)
+        refresh-interval 3600    # seconds between re-queries: 0 (manual only) or 60-86400
     }
     peeringdb {
-        url https://www.peeringdb.com  // PeeringDB API base URL (default)
+        url https://www.peeringdb.com  # PeeringDB API base URL (default)
     }
 }
 
 bgp {
+    router-id 192.0.2.1;
     peer customer-a {
+        connection { local { ip 198.51.100.1; } remote { ip 198.51.100.2; } }
         session {
             asn { local 65000; remote 65001; }
             irr {
-                as-set AS-CUSTOMER    // explicit AS-SET (omit for PeeringDB auto-discovery)
+                as-set AS-CUSTOMER    # omit it to let Ze find the AS-SET
             }
         }
         filter {
-            import { filters [ bgp-filter-irr:65001 ]; final accept; }
+            import { filters [ bgp-filter-irr ]; final accept; }
         }
     }
 }
 ```
 
-The suffix in `bgp-filter-irr:65001` is the peer's remote ASN. Use the
-corresponding ASN in each peer's filter reference. The filter builds a
-prefix-list keyed by ASN from the AS-SET the `irr` plugin stored. Routes with
-prefixes in the list are accepted; all others are rejected (implicit deny).
+Write `bgp-filter-irr` once, in a peer, a group or the `bgp` block. Each session
+then accepts the prefixes of its own AS-SET and rejects all others. Ze takes the
+first of these that exists:
 
-When `irr { as-set }` is omitted, the `irr` plugin auto-discovers the AS-SET
-from PeeringDB using the peer's remote ASN. If PeeringDB has no AS-SET
-registered for the ASN, it falls back to querying IRR directly using
-`AS<number>` (e.g. `AS65001`). If the IRR query also fails, the stored
-prefix-list is preserved and `show irr` reports the set as `failing`; with
-nothing stored yet, `show bgp irr` reports the ASN `pending` and its
-announcements are rejected.
-Set `irr { enable disable; }` to opt a peer out of IRR filtering entirely.
-Static peers inherit their group's remote ASN and IRR settings for leaves
-they omit.
+1. the `as-set` of the peer's `session irr`
+2. the `as-set` of its group's `session irr`
+3. the AS-SET PeeringDB registers for the remote ASN
+4. the prefixes registered to the AS itself (`AS65001`)
+
+To name the AS-SET in the filter instead, write `bgp-filter-irr:AS-CUSTOMER`. It
+wins over the four choices above. Two sessions of one AS can use two AS-SETs, and
+the members of a dynamic group are filtered too.
+
+If the IRR server does not answer, the stored prefix-list stays in force and
+`show irr` reports the set as `failing`. With nothing stored yet, `show bgp irr`
+reports `pending` and the session's announcements are rejected.
+With `session { irr { enable disable; } }`, `bgp-filter-irr` passes all routes of
+that peer to the rest of the chain.
 
 For a complete configuration, verification workflow, troubleshooting table,
 and local recording, see [Filter BGP Imports with IRR](../irr-filtering/index.md).
@@ -2362,9 +2506,9 @@ survive restarts and the filter enforces the stored lists with no query at start
 
 | Command | Purpose |
 |---------|---------|
-| `show bgp irr` | Per-ASN status: AS-SET, prefix count, the stored copy enforced (server, generation, checked-at, refreshed-at) |
+| `show bgp irr` | The AS-SET each session enforces, how it was chosen, its status, prefix counts and stored copy |
 | `show bgp irr \| prefixes \| limit peer <peer>` | List all prefixes for a peer |
-| `show bgp irr check <peer> <prefix>` | Test if a prefix would be accepted |
+| `show bgp irr check <peer> <prefix>` | Test if a prefix would be accepted, and why not |
 | `update irr all` | Fetch and store every AS-SET a consumer names, now |
 | `update irr asn <asn>` | Fetch and store the AS-SET of one AS number |
 | `update irr as-set <as-set>` | Fetch and store one AS-SET |
@@ -2386,7 +2530,7 @@ matches its space-separated decimal AS path. Matching uses Go RE2 (linear time,
 inherently ReDoS-safe). Use `[0-9]` instead of `\d` in regex strings (ze's
 config parser interprets backslash as escape).
 
-```text
+```ze
 policy {
     as-path-list ALLOW-PEER {
         entry "^65001";
@@ -2410,6 +2554,8 @@ bgp {
         }
     }
     peer customer-a {
+        connection { local { ip 203.0.113.1; } remote { ip 203.0.113.2; } }
+        session { asn { remote 65001; } }
         filter { import { filters [ ALLOW-PEER-IN ]; final deny; } }
     }
 }
@@ -2426,7 +2572,7 @@ with a peer, and the keyword each ASN is written under says where in the path it
 is unacceptable. A route matching any of them is rejected and the session stays
 up.
 
-```text
+```ze
 policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 3356 ];
@@ -2452,6 +2598,8 @@ bgp {
         }
     }
     peer peer-a {
+        connection { local { ip 203.0.113.1; } remote { ip 203.0.113.2; } }
+        session { asn { remote 65001; } }
         filter {
             import { filters [ reject-asn-NO-TRANSIT ]; final accept; }
             export { filters [ reject-asn-NO-TRANSIT ]; final accept; }
@@ -2522,7 +2670,7 @@ defaulting to `standard`) with no per-entry `action`: a route matches
 `when { community-match NAME; }` in a `statement` rule when any listed community
 is present in its matching attribute.
 
-```text
+```ze
 policy {
     community-match BLOCK-NO-EXPORT {
         entry no-export { type standard; }
@@ -2547,6 +2695,8 @@ bgp {
         }
     }
     peer transit-a {
+        connection { local { ip 203.0.113.1; } remote { ip 203.0.113.2; } }
+        session { asn { remote 65001; } }
         filter { import { filters [ BLOCK-NO-EXPORT-IN ]; final accept; } }
     }
 }
@@ -2589,8 +2739,11 @@ Each rule has:
 when the last rule of a `default deny` statement uses `action next`, because
 matching routes would fall into `default deny`.
 
-```text
+```ze
 policy {
+    prefix-list CUSTOMERS {
+        entry block-a { prefix 10.0.0.0/8; ge 16; le 24; }
+    }
     statement CUSTOMERS-IN {
         rule allow-customers {
             when { prefix-list CUSTOMERS; }
@@ -2618,6 +2771,8 @@ bgp {
         }
     }
     peer transit-a {
+        connection { local { ip 203.0.113.1; } remote { ip 203.0.113.2; } }
+        session { asn { remote 65001; } }
         filter {
             import { filters [ CUSTOMERS-IN ]; final deny; }
             export { filters [ PREPEND-3 ]; final accept; }
@@ -2642,7 +2797,7 @@ bgp {
 `increment` and `decrement` compute from the value the route carries. When the
 route carries none, they start from `bgp { defaults { attribute { } } }`:
 
-```text
+```ze
 bgp {
     router-id 192.0.2.1;
     session {
@@ -2697,7 +2852,7 @@ The system RIB selects one route for each prefix, then publishes it to the FIB.
 The `fib-withhold` leaf-list names the protocols whose selected routes ze does
 NOT write:
 
-```
+```ze
 rib {
     distance {
         ebgp 20;
@@ -2759,7 +2914,7 @@ on a link whose connected route no plugin inserted is on-link all the same.
 Use `fib dummy` when Ze must select routes in the system RIB and write none of
 them to any forwarding table:
 
-```
+```ze
 fib {
     dummy { }
 }
@@ -2873,7 +3028,7 @@ Enable MPLS label processing on an interface (Linux LSR). This sets
 `net.mpls.conf.<iface>.input=1`; the global label-table size is set via
 the `net.mpls.platform_labels` sysctl.
 
-```
+```ze
 interface ethernet eth0 {
     unit 0 {
         mpls { enable true }
@@ -2890,7 +3045,7 @@ The `rsvp-te {}` container configures explicitly-routed MPLS tunnels with
 bandwidth admission control. RSVP runs directly on IP (protocol 46, requires
 `CAP_NET_RAW`).
 
-```
+```ze
 rsvp-te {
     router-id 10.0.0.1
     interface eth0 {
@@ -2941,7 +3096,7 @@ requires `CAP_NET_RAW`. At least one Network Entity Title (`net`) is required;
 the System ID is derived from the 6 octets before the NSEL of the first NET
 unless an explicit `system-id` is given.
 
-```
+```ze
 isis {
     net 49.0001.0000.0000.0001.00
     level l1-l2
@@ -2972,19 +3127,19 @@ DIS priority per level.
 optional `send-lifetime` / `accept-lifetime` windows for hitless rotation. Chains
 are referenced by per-interface (IIH Hellos) and per-level (LSP/CSNP/PSNP)
 `auth-key-chain` leaves: the *area* key for Level 1 and the *domain* key for
-Level 2:
+Level 2. Replace both redacted secrets with the keys agreed with your neighbours.
 
-```
+```ze
 isis {
     net 49.0001.0000.0000.0001.00
     key-chains area-key {
         key 1 {
             algorithm hmac-sha-256
-            secret $9$....               # entered plaintext, $9$-encoded on commit
+            secret <replace-with-secret>   # entered plaintext, $9$-encoded on commit
         }
     }
     key-chains iih-key {
-        key 1 { algorithm hmac-sha-256  secret ... }
+        key 1 { algorithm hmac-sha-256; secret <replace-with-secret>; }
     }
     level-1 { auth-key-chain area-key }       # L1 LSP/CSNP/PSNP
     interfaces {
@@ -3048,8 +3203,10 @@ CA. Expired certificates are rejected with a descriptive error.
 ## IPsec VPN Configuration
 
 The `vpn { ipsec {} }` container configures site-to-site IPsec VPN tunnels. The data model
-defines ESP groups, IKE groups, and peers. Ze validates the config at load time; strongSwan
-handles runtime negotiation.
+defines ESP groups, IKE groups, and peers. Ze validates the configuration at load
+time and negotiates IKEv2 directly. This example assumes interfaces `pppoe0` and
+`vti0`, a `pki ca exa-vpn-ca` entry and a `pki certificate EXAFO000000400`
+entry with its private key. See [Native IKEv2 and IPsec](../ipsec/index.md).
 
 ```
 vpn {
@@ -3063,7 +3220,6 @@ vpn {
             pfs disable
             proposal 10 {
                 encryption aes128gcm
-                hash sha256
             }
         }
 
@@ -3093,10 +3249,8 @@ vpn {
                     mode x509
                     local-id EXAFO000000400
                     remote-id management-bridge
-                    x509 {
-                        ca-certificate exa-vpn-ca
-                        certificate EXAFO000000400
-                    }
+                    ca-certificate exa-vpn-ca
+                    certificate EXAFO000000400
                 }
                 vti {
                     bind vti0
@@ -3107,7 +3261,10 @@ vpn {
 }
 ```
 
-Encryption algorithms: `aes128`, `aes256`, `aes128gcm`, `aes256gcm`, and the AES CCM set
+<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- site-to-site authentication -->
+<!-- source: internal/component/ike/ipsec/config.go -- parseESPProposal -->
+
+IKE and ESP accept `aes128`, `aes256`, `aes128gcm` and `aes256gcm`. IKE also accepts
 `aes128ccm8`, `aes256ccm8`, `aes128ccm12`, `aes256ccm12`, `aes128ccm16` and `aes256ccm16`.
 The number after `ccm` is the ICV size in octets, which RFC 5282 Section 7.2 gives its own
 Transform ID. Section 7.2 recommends the 16 octet ICV for IKE.
@@ -3132,11 +3289,11 @@ needs `hash`, because RFC 4303 Section 3.2 forbids ESP with neither confidential
 integrity. An `ike-group` proposal that names `null` is refused at commit, because RFC 7296
 Section 5 forbids ENCR_NULL for the IKE SA.
 
-The schema also names `chacha20poly1305` and `3des`, and no build carries a transform for
-either. A proposal that names one is refused at commit, and the refusal lists the
-implemented set.
-Hash algorithms: `sha256`, `sha384`, `sha512`. The schema also names `sha1`, and no build
-carries a transform for it, so the same refusal applies.
+ESP also accepts `chacha20poly1305` and `3des`. Both IKE and ESP accept
+`sha256`, `sha384` and `sha512`. Only ESP accepts `sha1` for integrity.
+Check that your data plane can install the ESP transforms you select.
+<!-- source: internal/component/ike/crypto/transform.go -- espOnlyEncryptionRegistry, espOnlyIntegrityRegistry, prfRegistry -->
+<!-- source: internal/component/ike/ipsec/algorithm_support.go -- EncryptionImplementedESP, HashImplementedESP -->
 
 An IKE proposal requires `hash` beside every cipher, because it names the PRF that
 RFC 7296 Section 3.3.3 makes mandatory. An ESP proposal requires `hash` beside a non-AEAD
@@ -3195,7 +3352,7 @@ default the logical name is also used as the OS/kernel device name, so every int
 whose name already matches its kernel device resolves unchanged. To alias a logical name
 to a *different* kernel device, set the `os-name` selector on an ethernet interface:
 
-```
+```ze
 interface {
     ethernet uplink {
         os-name eth0;   # logical "uplink" binds to kernel device eth0
@@ -3207,7 +3364,7 @@ Every subsystem that takes an interface (IS-IS, routing, and others) refers to t
 logical name. A shared resolver in the `iface` component maps the logical name to its
 kernel device via the `os-name` selector (defaulting to the name itself) and serves the
 ifindex, MAC, MTU, and addresses, so operator-facing names are decoupled from kernel
-device names. IS-IS, for example, resolves `isis { interface uplink { } }` to kernel
+device names. IS-IS, for example, resolves `isis { interfaces { interface uplink { } } }` to kernel
 device `eth0` through this resolver. The device can also be selected by its hardware MAC
 instead of by name (see [Binding by Hardware MAC](#binding-by-hardware-mac-macmatch)).
 
@@ -3232,7 +3389,7 @@ Names and OS device names can change between boots (NIC reordering, slot moves).
 logical interface to a physical NIC regardless of the name the kernel gives it, select the
 device by its hardware MAC with `mac { match }`:
 
-```
+```ze
 interface {
     ethernet uplink {
         mac {
@@ -3304,7 +3461,7 @@ The config opens with the SSH listener on the host and port `ze init` asked for,
 endpoint it also saves for `ze cli`, so the CLI reaches the daemon a bare `ze start`
 runs. With the defaults:
 
-```
+```ze
 environment {
     ssh {
         enabled true;
@@ -3374,7 +3531,7 @@ first-boot template). The appliance discovers its own interfaces at first boot i
 
 ### Example
 
-```
+```ze
 interface {
     ethernet uplink {
         mac {
@@ -3428,7 +3585,7 @@ default (no kernel call is made).
 Ze talks to the kernel directly via ethtool ioctls and sysfs writes. The `ethtool(8)`
 CLI program is not required.
 
-```
+```ze
 interface {
     ethernet uplink {
         mac {
@@ -3557,7 +3714,7 @@ below `delay-min`. A change to these leaves alone keeps the running session:
 the next session and the next wait use the new values. Any other change to the
 client restarts it.
 
-```
+```ze
 interface {
     ethernet eth2 {
     }
@@ -3611,7 +3768,7 @@ ospf 110, isis 115, ibgp 200. Those seven are declared in one place and every
 protocol reads its own from there:
 <!-- source: internal/component/sysrib/yang/ze-rib-conf.yang -- distance -->
 
-```
+```ze
 rib {
     distance {
         connected 5;
@@ -3689,7 +3846,7 @@ for both.
 <!-- source: internal/component/iface/register.go -- handleLinkDown, handleLinkUp, handleLinkDownIPv6, handleLinkUpIPv6 -->
 <!-- source: internal/component/iface/register.go -- writtenRoutePriorities, suppressRAForConfig, suppressAcceptRaDefrtr, handleRouterDiscovered -->
 
-```
+```ze
 interface {
     ethernet uplink {
         mac {
@@ -3771,7 +3928,7 @@ afterwards writes the previous maps back.
 <!-- source: internal/plugins/iface/netlink/manage_linux.go -- CreateVLAN IngressQosMap/EgressQosMap, UpdateVLANQoSMap -->
 <!-- source: internal/component/iface/config_apply.go -- applyConfig, indexUnitQoS -->
 
-```
+```ze
 interface {
     ethernet eth0 {
         unit v100 {
@@ -3820,7 +3977,7 @@ commit, so one commit can add a profile and the unit that uses it.
 <!-- source: internal/component/iface/config.go -- parseUnits class-of-service resolution -->
 <!-- source: internal/component/iface/config.go -- parseResolvedIfaceSections, candidateCoSProfiles -->
 
-```
+```ze
 class-of-service {
     ieee-802.1p residential {
         ingress {
@@ -3866,7 +4023,7 @@ Reverse Path Forwarding verification. Three modes are available:
 | `strict` | `rp_filter=1` | Packet must arrive on the interface the kernel would use to reach the source |
 | `loose` | `rp_filter=2` | Source address must be reachable via any interface |
 
-```
+```ze
 interface {
     ethernet eth0 {
         mac {
@@ -3937,7 +4094,7 @@ router, and learn DNS resolvers. This is the job radvd does on other systems.
 The container is Linux only and kernel backend only. A tree with `backend vpp` rejects
 it at config verify with `feature not supported by backend "vpp"`.
 
-```
+```ze
 interface {
     backend kernel;
     ethernet eth0 {
@@ -4060,7 +4217,7 @@ for the send loop, the counters, and the RFC references.
 
 Ze can monitor disk health via direct ATA/NVMe ioctls (no `smartctl` binary needed).
 
-```
+```ze
 storage {
     smart {
         enabled true;
@@ -4255,7 +4412,7 @@ system {
 
 Kernel tunables are managed by the `sysctl` plugin via a generic key/value list:
 
-```
+```ze
 sysctl {
     setting net.ipv4.conf.all.forwarding {
         value 1
@@ -4297,7 +4454,7 @@ Five built-in profiles cover common network operator use cases:
 
 Apply profiles to an interface unit:
 
-```
+```ze
 interface {
     ethernet eth0 {
         unit default {
@@ -4312,7 +4469,7 @@ Multiple profiles per unit are composable; last wins on key overlap.
 
 User-defined profiles are declared in the `sysctl` config block:
 
-```
+```ze
 sysctl {
     profile my-edge {
         setting net.ipv4.conf.<iface>.forwarding {
@@ -4333,7 +4490,7 @@ The `<iface>` placeholder is substituted with the actual interface name at apply
 
 Declarative connection tracking management under `system { conntrack {} }`. Covers helper module loading, table sizing, protocol timeouts, and TCP behavior flags:
 
-```
+```ze
 system {
     conntrack {
         module ftp
@@ -4409,36 +4566,36 @@ via sFlow v5, NetFlow v9 (RFC 3954), or IPFIX (RFC 7011). Configured under a
 single `flow-export { }` section. The component loads only when this section is
 present. See the [Flow Export guide](../flow-export/index.md) for the full reference.
 
-```
+```ze
 flow-export {
     collector edge-sflow {
         address 192.0.2.10;
-        port 6343;             // default 6343
-        protocol sflow;        // sflow | netflow9 | ipfix
-        polling-interval 20;   // counter polling seconds, default 20
+        port 6343;             # default 6343
+        protocol sflow;        # sflow | netflow9 | ipfix
+        polling-interval 20;   # counter polling seconds, default 20
         agent-address 198.51.100.1;
-        source-address 198.51.100.1;  // optional: bind UDP datagrams to this local IP
+        source-address 198.51.100.1;  # optional: bind UDP datagrams to this local IP
     }
     collector ipfix {
         address 192.0.2.21;
         port 4739;
         protocol ipfix;
-        template-refresh 600;  // NetFlow v9 / IPFIX, default 600
+        template-refresh 600;  # NetFlow v9 / IPFIX, default 600
         observation-domain 1;
     }
     sampling {
         interface eth0 {
-            rate 1024;         // 1-in-N packets
-            trunc-size 128;    // header bytes, default 128
-            group 1;           // psample group, default 1
+            rate 1024;         # 1-in-N packets
+            trunc-size 128;    # header bytes, default 128
+            group 1;           # psample group, default 1
         }
     }
     conntrack {
         enabled true;
-        active-timeout 60;     // seconds between table dumps, default 60
+        active-timeout 60;     # seconds between table dumps, default 60
     }
     enrichment {
-        bgp true;              // attach BGP next-hop to flow records
+        bgp true;              # attach BGP next-hop to flow records
     }
 }
 ```
@@ -4461,21 +4618,21 @@ interfaces using eBPF programs attached via TCX. Configured under a single
 and is Linux only (no-op elsewhere). See the
 [Traffic Usage guide](../traffic-usage/index.md) for the full reference.
 
-```
+```ze
 traffic {
     usage {
         enabled true
-        interfaces {             // keyed list, like ospf/isis; names are ze
-            interface eth0 {     // interface names, resolved to the OS device
+        interfaces {             # Use the interface names configured in Ze.
+            interface eth0 {
             }
             interface wan {
-                track-ip false   // per-interface override of the global default
-                max-entries 65536 // ... and a larger top-talker map for the WAN
+                track-ip false   # per-interface override of the global default
+                max-entries 65536 # larger top-talker map for the WAN
             }
         }
-        interval 1000            // map poll interval ms (global), default 1000, 100..3600000
-        track-ip true            // global default, inherited per interface
-        max-entries 10240        // global default per-map LRU capacity
+        interval 1000            # map poll interval ms (global), default 1000, 100..3600000
+        track-ip true            # global default, inherited per interface
+        max-entries 10240        # global default per-map LRU capacity
     }
 }
 ```
@@ -4500,15 +4657,12 @@ traffic). TCX requires Linux >= 6.6 with `CAP_BPF` and `CAP_NET_ADMIN`; `show do
 
 Global settings outside BGP:
 
-```
+```ze
 environment {
     daemon {
         load-kernel-modules true;  # load missing kernel modules on vendor kernels
     }
     hide-version true;     # keep X-Ze-Version off every HTTP response
-    tcp {
-        attempts 3;        # connection retry attempts
-    }
     log {
         level warn;        # default log level
         bgp.routes debug;  # per-subsystem override
@@ -4705,7 +4859,7 @@ name to one range of next-hop addresses. The looking glass shows the name
 beside a next hop inside the range, in its route tables and in its next-hop
 graph.
 
-```
+```ze
 environment {
     looking-glass {
         enabled true;
@@ -4747,6 +4901,9 @@ gNMI, the looking glass, and MCP each declare an explicit `auth-mode` enumeratio
 - **Looking glass (`environment looking-glass`)**: `auth-mode` has no default when enabled; omitting it fails validation (`config-lg-invalid`) and leaves the looking glass unstarted at `ze start`. `open` serves public read-only pages and APIs; `secret` requires `Authorization: Bearer <secret>`; `user` authenticates AAA users via browser login form (`ze-lg-session` cookie) or HTTP Basic Auth and enforces per-command RBAC. Non-loopback endpoints in `secret` or `user` mode require TLS.
 - **MCP (`environment mcp`)**: uses `secret` (one shared secret in `environment mcp secret`) or `secret-list` (per-identity `identity <name> secret` entries) alongside `oauth` and loopback-only `none`. Non-loopback binds (`bind-remote true`) require an authenticating mode and TLS (`environment mcp tls cert` and `key`).
 
+The example uses PEM files on disk for gNMI. For the looking glass, configure
+`pki certificate lan` with its private key before referring to it here.
+
 ```
 environment {
     gnmi {
@@ -4781,7 +4938,7 @@ environment {
 Every service that accepts inbound connections models its listen endpoints
 as a named YANG list:
 
-```
+```ze
 environment {
     web {
         enabled true;
@@ -4897,7 +5054,7 @@ add the new address on another port first, or remove the old one first.
 `system host` names the router. Ze uses it as its own identity everywhere (the
 prompt, BMP `sysName`, archives), and it supports `$ENV_VAR` expansion:
 
-```
+```ze
 system {
     host cpe-lab;
 }
@@ -4929,7 +5086,7 @@ only Ze's own identity.
 
 Configure static DNS name servers and resolver tuning under `system {}`:
 
-```
+```ze
 system {
     name-server [8.8.8.8 1.1.1.1]
     dns {
@@ -4982,7 +5139,7 @@ Configure periodic version checks and optional automated self-update under `syst
 
 **Check-only (default, existing behavior):**
 
-```
+```ze
 system {
     update-check {
         url https://update.example.com/version.json
@@ -4994,7 +5151,7 @@ Daily check, report only. No download, no staging, no restart.
 
 **Fully automated (fleet):**
 
-```
+```ze
 system {
     update-check {
         url https://update.example.com/version.json
@@ -5017,7 +5174,7 @@ replace binary only between 2 AM and 6 AM, restart at 3 AM.
 
 **Immediate restart (lab/single device):**
 
-```
+```ze
 system {
     update-check {
         url https://update.example.com/version.json
@@ -5064,7 +5221,7 @@ clients the [source access lists](https://github.com/ze-software/ze/blob/main/do
 queries to the upstream servers that `forward dns-source` selects. It does not recurse from the root and does not validate
 DNSSEC.
 
-```
+```ze
 service {
 	dns-resolver {
 		enabled true
@@ -5101,7 +5258,7 @@ Every leaf, refusal and command is in the [LAN DNS Resolver guide](https://githu
 
 Configure NTP under `environment { ntp { } }`:
 
-```
+```ze
 environment {
     ntp {
         enabled true
@@ -5155,7 +5312,7 @@ so an unprivileged developer host keeps its clock and the QEMU guest
 
 Ze includes a built-in DHCP server plugin (RFC 2131/2132) for CPE deployments.
 
-```
+```ze
 service {
     dhcp-server {
         enabled true;
@@ -5256,7 +5413,7 @@ or broadcast address of its subnet. Set it when the interface holds several
 addresses in one subnet and clients must use one of them, such as a VRRP
 virtual address:
 
-```
+```ze
 service {
     dhcp-server {
         listen-interface br0;
@@ -5275,7 +5432,7 @@ The DHCP server supports PXE boot provisioning (RFC 4578). When enabled, the
 server detects PXE clients via option 60 (`PXEClient:` prefix), reads client
 architecture from option 93, and responds with the appropriate bootfile.
 
-```
+```ze
 service {
     dhcp-server {
         enabled true;
@@ -5320,7 +5477,7 @@ BIOS bootfile.
 The TFTP server serves files read-only, for PXE boot and for
 `ze init --from tftp://`. It refuses every write request.
 
-```
+```ze
 service {
     tftp-server {
         enabled true;
@@ -5361,7 +5518,7 @@ as it was.
 
 Configure reactor behavior under `environment { reactor { } }`:
 
-```
+```ze
 environment {
     reactor {
         update-groups true;           # cross-peer UPDATE grouping (default: true)
@@ -5413,7 +5570,7 @@ L2TPv2 (RFC 2661) tunnel support uses two config blocks. Protocol settings
 live under the root-level `l2tp {}` block. Listener endpoints follow the
 standard named-server pattern under `environment { l2tp { } }`.
 
-```
+```ze
 l2tp {
     enabled true;
     shared-secret "my-tunnel-secret";
@@ -5481,7 +5638,7 @@ declares it: `set interface ethernet <name>`, or for a VLAN unit
 `eth0` is an `ethernet` entry and `eth0.100` is its VLAN 100 unit.
 <!-- source: internal/component/iface/interface_reference.go -- configuredInterfaceReference, checkConfiguredInterface -->
 
-```
+```ze
 interface {
     ethernet eth0 {
         unit 100 {
@@ -5576,7 +5733,7 @@ address another subscriber holds is refused, even outside the current ranges.
 <!-- source: internal/component/l2tp/plugins/pool/register.go -- handle -->
 <!-- source: internal/component/l2tp/plugins/pool/radius.go -- reserveRADIUSAddressLocked -->
 
-```
+```ze
 l2tp {
     pool {
         ipv4 {
@@ -5613,10 +5770,9 @@ A named pool's `configured` source is its own `dns-primary` and
 With no `dns-source`, a subscriber gets the MS-Primary-DNS-Server and
 MS-Secondary-DNS-Server of its Access-Accept when RADIUS sends either, the
 pool's `dns-primary` and `dns-secondary` otherwise, and the IPv4 resolvers Ze
-learned (DHCPv4, IPCP) when the pool names none:
-`source radius configured received mode first-usable`. Before this default a
-pool offered only its own two leaves; `dns-source { source configured; }`
-keeps that. `self` offers the pool's `gateway`. The selection fills the
+learned through DHCPv4 or IPCP when the pool names none. The default is
+`dns-source { source [ radius configured received ]; mode first-usable; }`.
+Use `dns-source { source [ configured ]; }` to offer only the pool's servers. `self` offers the pool's `gateway`. The selection fills the
 primary slot, then the secondary, so a pool naming only `dns-secondary`
 offers it as the primary. A loopback address is never offered, and each one
 dropped is logged.
@@ -5770,16 +5926,20 @@ this before you upgrade.
 release the rules ran in `ze config validate`, in the API commit hook and in the
 web editor, and nowhere else. A file edited by hand and loaded with `ze start`
 or `ze -` reached the protocol encoders unchecked. It no longer does: ze exits
-with status 1, prints one line for each refused value, and binds nothing, so the
-daemon does not half-start. The line names the section, the leaf and the rule:
+with status 1, prints each refused value on a line of its own below the header,
+and binds nothing, so the daemon does not half-start. That line names the
+section, the leaf and the rule. Some refusals add the reason and the fix on the
+lines below it:
 
 ```
-error: load config: config validation failed: isis: isis/hostname: "café.example" is not a valid IS-IS hostname for isis/hostname: octet 4 is 0xc3. RFC 5301 section 3 encodes the value in 7-bit ASCII, so each character must be a printable ASCII character from space (0x20) to tilde (0x7e)
+error: load config: config validation failed:
+isis: isis/hostname: "café.example" is not a valid IS-IS hostname for isis/hostname: octet 4 is 0xc3. RFC 5301 section 3 encodes the value in 7-bit ASCII, so each character must be a printable ASCII character from space (0x20) to tilde (0x7e)
 ```
 
-The rules cover `interface`, `sysctl`, `fib`, `plugin`, `telemetry`, `vpp`,
-`vpn`, `pki`, `l2tp`, `isis` and `ospf`. A BGP value is unaffected here because
-BGP has always had its own deeper check at startup.
+The rules cover `interface`, `sysctl`, `fib`, `bus`, `telemetry`, `vpp`, `vpn`,
+`pki`, `l2tp`, `isis`, `ospf`, `service`, `system`, `rib`, `rsvp-te` and
+`routing`. A BGP value is unaffected here because BGP has always had its
+own deeper check at startup.
 
 **A missing mandatory field stops the daemon too.** A leaf the YANG schema marks
 `mandatory true` is required whenever its closest ancestor that is not a plain
@@ -5796,7 +5956,8 @@ are built from the group and never from a member. The refusal names the leaf
 and the command that supplies it:
 
 ```
-error: load config: config validation failed: bgp: bgp/router-id: mandatory field "router-id" is missing: the YANG schema marks bgp/router-id mandatory (RFC 7950 Section 7.6.5); add it with `set bgp router-id <value>`
+error: load config: config validation failed:
+bgp: bgp/router-id: mandatory field "router-id" is missing: the YANG schema marks bgp/router-id mandatory (RFC 7950 Section 7.6.5); add it with `set bgp router-id <value>`
 ```
 
 A mandatory choice, such as a static route's action, has no name of its own
@@ -5804,7 +5965,8 @@ in the file, so the refusal lists one command for each of its cases instead,
 and any one of them satisfies it:
 
 ```
-error: load config: config validation failed: static: static/table[default]/route[10.0.0.0/8]/action: mandatory choice "action" is missing: the YANG schema requires one of its cases under static/table[default]/route[10.0.0.0/8] (RFC 7950 Section 7.9.4); add one with `set static table default route 10.0.0.0/8 blackhole`, `set static table default route 10.0.0.0/8 next ...`, `set static table default route 10.0.0.0/8 reject`
+error: load config: config validation failed:
+static: static/table[default]/route[10.0.0.0/8]/action: mandatory choice "action" is missing: the YANG schema requires one of its cases under static/table[default]/route[10.0.0.0/8] (RFC 7950 Section 7.9.4); add one with `set static table default route 10.0.0.0/8 blackhole`, `set static table default route 10.0.0.0/8 next ...`, `set static table default route 10.0.0.0/8 reject`
 ```
 
 **A reload refuses the same way, and the daemon keeps running.** Send SIGHUP
@@ -5813,15 +5975,16 @@ cleared, and the daemon keeps serving the config it already runs. The listeners
 do not rebind and open sessions are not disturbed. The refusal is on stderr:
 
 ```
-reload error: reload: config validation failed: isis: isis/net: "49.0001.00" is not a valid IS-IS NET for isis/net: length 4 octets, want 8..20
+reload error: reload: config validation failed:
+isis: isis/net: "49.0001.00" is not a valid IS-IS NET for isis/net: length 4 octets, want 8..20
 ```
 
 There is no override and no force flag. Fix the value and send SIGHUP again.
 
 **Check before you upgrade.** Run `ze config validate` over the config first.
 It runs the same walk over the same sections, so what it refuses is what the
-daemon will refuse. It reports every refusal in one run, one line each, and it
-starts nothing:
+daemon will refuse. It reports every refusal in one run, each starting on a line
+of its own, and it starts nothing:
 
 ```
 ze config validate /etc/ze/ze.conf
@@ -5843,7 +6006,7 @@ not start. It does not tell you what else is wrong with the machine, so run
 A build with the `ze_container` tag has a `container` root. One `instance`
 entry is one container that Ze itself runs from an OCI image:
 
-```
+```ze
 container {
     instance web {
         image redis:7
@@ -5878,7 +6041,7 @@ A registry needs no statement: Ze reaches it over HTTPS, checks its
 certificate against the system roots, and sends no credentials. One
 `registry` entry changes how one registry is reached:
 
-```
+```ze
 container {
     registry docker.io {
         mirror {
@@ -5932,7 +6095,7 @@ without it the configuration is refused the same way, and `ze doctor` reports
 
 Service healthcheck probes monitor availability and control BGP route announcement via watchdog groups:
 
-```
+```ze
 bgp {
     router-id 192.0.2.1
     session {
@@ -5964,7 +6127,7 @@ Static routes are programmed directly to the kernel or VPP. The plugin
 auto-loads when the config contains a `static { }` section. Routes are
 grouped under named tables for policy-based routing support.
 
-```
+```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -5980,8 +6143,8 @@ static {
 }
 ```
 
-Named tables require a `routing-table` section mapping names to kernel
-table IDs. Interface-only next-hops (no gateway) are supported for
+Named tables are defined under top-level `routing { table <name> { id <n>; static { ... } } }`
+blocks mapping names to kernel table IDs and holding their static routes. Interface-only next-hops (no gateway) are supported for
 point-to-point links. Multiple next-hops create an ECMP multipath route.
 Weight controls traffic distribution (higher = more). BFD failover
 removes a next-hop from the ECMP group on session DOWN and re-adds on UP.

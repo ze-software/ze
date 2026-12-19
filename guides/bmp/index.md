@@ -34,7 +34,7 @@ web, looking glass). Sender config lives under `bgp { bmp { ... } }`.
 The receiver listens for TCP connections from BMP-enabled routers.
 Configured under `environment` to follow ze's service listener pattern.
 
-```
+```ze
 environment {
     bmp {
         enabled true;
@@ -62,7 +62,7 @@ environment {
 
 Multiple listeners are supported (same pattern as SSH/web):
 
-```
+```ze
 environment {
     bmp {
         enabled true;
@@ -116,7 +116,7 @@ needed; BMP configuration does not itself configure IPsec.
 The sender connects to one or more external BMP collectors and streams
 ze's own BGP peer state changes and route updates.
 
-```
+```ze
 bgp {
     router-id 192.0.2.1;
     session {

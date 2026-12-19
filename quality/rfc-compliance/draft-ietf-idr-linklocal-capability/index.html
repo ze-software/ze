@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 15 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 15 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 15 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>57</strong><b>57 of 57 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>59</strong><b>59 of 59 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -251,16 +251,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>57</td>
+<td>59</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>57</td>
+<td>59</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>15</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>57</td>
+<td>59</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/draft-ietf-idr-linklocal-capability.md</code></td>
@@ -329,7 +329,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p><strong>MUST bar</strong></p>
 <div data-ze-rfc-bar="draft-ietf-idr-linklocal-capability:must">Ze verified 13, Not built 2</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="draft-ietf-idr-linklocal-capability:overview">Ze MUST verified 13, Not assessed 12, Not built 2</div>
+<div data-ze-rfc-bar="draft-ietf-idr-linklocal-capability:overview">Ze MUST verified 13, SHOULD verified 1, Not assessed 11, Not built 2</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -386,7 +386,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="draft-ietf-idr-linklocal-capability:should.total">12</span></td>
 </tr>
 <tr><td>SHOULD verified</td>
-<td><span data-ze-rfc="draft-ietf-idr-linklocal-capability:should.proven">0</span></td>
+<td><span data-ze-rfc="draft-ietf-idr-linklocal-capability:should.proven">1</span></td>
 </tr>
 <tr><td>SHOULD OS verified</td>
 <td><span data-ze-rfc="draft-ietf-idr-linklocal-capability:should.os-verified">0</span></td>
@@ -413,7 +413,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="draft-ietf-idr-linklocal-capability:should.exclusion-unchecked">0</span></td>
 </tr>
 <tr><td>SHOULD not assessed</td>
-<td><span data-ze-rfc="draft-ietf-idr-linklocal-capability:should.not-assessed">12</span></td>
+<td><span data-ze-rfc="draft-ietf-idr-linklocal-capability:should.not-assessed">11</span></td>
 </tr>
 <tr><td>SHOULD not built</td>
 <td><span data-ze-rfc="draft-ietf-idr-linklocal-capability:should.not-built">0</span></td>
@@ -613,8 +613,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHOULD</td>
 <td>4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-13">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go#L360" title="internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go" target="_blank" rel="noopener"><code>TestLinkLocalOnlyNextHopFromMultihopPeerIsUnusable</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go#L361" title="internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go" target="_blank" rel="noopener"><code>TestLinkLocalOnlyNextHopFromMultihopPeerIsUnusable</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="draft-ietf-idr-linklocal-capability-4-14">DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-14</code></td><td colspan="3"><span class="rfc-subject">By default, the BGP speaker SHOULD use the Global IPv6 address of the interface that the speaker uses in the next hop to establish the BGP connection to peer X. (§4)</span></td></tr>
@@ -1080,6 +1080,26 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tbody>
 </table>
 </div>
+<h3><a href="#draft-ietf-idr-linklocal-capability-4-13"><code>DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-13</code></a></h3>
+<p>If a BGP speaker receives a route with a link-local-only next hop, the route SHOULD be considered unusable for forwarding, consistent with the next-hop resolvability requirements described in [RFC4271]. (§4)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go#L361" title="internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go" target="_blank" rel="noopener"><code>TestLinkLocalOnlyNextHopFromMultihopPeerIsUnusable</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go#L360" title="internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go" target="_blank" rel="noopener"><code>TestLinkLocalOnlyNextHopFromMultihopPeerIsUnusable</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h3><a href="#draft-ietf-idr-linklocal-capability-4-15"><code>DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-15</code></a></h3>
 <p>if the interface address of the router through which the announced network is reachable for the speaker is the internal peer&#39;s address, the next hop MUST include its own Link- Local IPv6 address. (§4)</p>
 <p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Independent re-judgment at HEAD against draft-ietf-idr-linklocal-capability-06 Section 4 (&#39;if the interface address of the router through which the announced network is reachable for the speaker is the internal peer&#39;s address, the next hop MUST include its own Link-Local IPv6 address.&#39;). Verified both cited producers at HEAD: internal/component/bgp/reactor/forward_next_hop.go::egressNextHopIsPeerOwn and originatedNextHopIsPeerOwn compare the egress/originated next hop to the peer&#39;s own address and withhold the route per RFC 4271 Section 5.1.3 SHALL NOT, so the antecedent never reaches the wire. Row still carries {gap: gap in proof: ...} and zero tagged tests; remains unimplemented.</p>
@@ -1361,7 +1381,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

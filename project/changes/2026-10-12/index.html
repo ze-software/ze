@@ -60,7 +60,7 @@
                             <h2>⚠️ Changes to check</h2>
                             <ul>
 <li>IPsec: traffic that matches no IPsec policy is now dropped by default (RFC 4301 Section 5). A config saved by an older release is rewritten to <code>vpn ipsec unmatched bypass</code> at start, with a warning. A new config drops it too, so it needs bypass policies for BGP, SSH, DNS and NTP, or <code>unmatched bypass</code>.</li>
-<li>BGP filters: every configured <code>import</code> or <code>export</code> must now end with <code>final accept</code> or <code>final reject</code>, as in <code>filter { import { filters [ a b ]; final accept; } }</code>. An <code>accept</code> from one filter now passes the route on to the next one. The old <code>import [ ... ]</code> list is refused.</li>
+<li>BGP filters gained a mandatory final decision for each configured <code>import</code> or <code>export</code>, replacing the bare list. At the time, <code>accept</code> passed the route to the next filter. Since the <a href="/project/changes/2026-11-30/">30 November update</a>, <code>action continue;</code> passes the route to the next statement and <code>action accept;</code> ends the chain. If the route reaches the end of the chain, Ze applies <code>final accept;</code> or <code>final deny;</code>.</li>
 <li>Config: a missing mandatory value is refused at load, validate and commit. A flag takes no value, so <code>disable false;</code>, which used to disable the interface, is refused. A setting that needs a feature this build leaves out is refused, naming the line to remove. Run <code>ze config validate</code> before upgrading.</li>
 <li>CLI: commands that clear everything need an explicit <code>all</code>, as in <code>clear ospf neighbor all</code>, <code>clear vpn ipsec sa all</code> or <code>clear dns cache all</code>. <code>clear bgp rib in</code> and <code>out</code> need a peer.</li>
 </ul>
@@ -161,7 +161,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

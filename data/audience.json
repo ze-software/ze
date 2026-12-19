@@ -43,7 +43,7 @@
             }
         },
         {
-            "title": "Build a Containerlab topology.",
+            "title": "Test Ze in Containerlab.",
             "label": "Containerlab",
             "body": "Use netlab with containerlab to run Ze in a test network. Start with the supplied topology to explore routing and check how Ze behaves before using it in your own network.",
             "success_label": "Success check",

@@ -135,7 +135,7 @@ the redundant sessions double the packet rate and can amplify instability.</p>
 <p>Profiles are named bundles of timer and feature parameters. Sessions
 reference a profile by name and inherit every leaf from it. Profiles are
 optional: sessions can carry their parameters inline.</p>
-<pre><code>bfd {
+<pre><code class="language-ze">bfd {
     profile fast-link {
         desired-min-tx-us   50000;    # 50 ms
         required-min-rx-us  50000;    # 50 ms
@@ -212,7 +212,7 @@ valid only on single-hop sessions -- RFC 5883 §3 prohibits
 multi-hop echo. A configured multi-hop session that uses an echo
 profile is refused at load, and a multi-hop BGP peer that names one
 is refused at commit, each with a descriptive error.</p>
-<pre><code>bfd {
+<pre><code class="language-ze">bfd {
     profile fast-echo {
         desired-min-tx-us   100000;
         required-min-rx-us  100000;
@@ -261,7 +261,7 @@ digest is checked, in the order RFC 5880 §6.7.3 gives, so a first packet that
 fails authentication is discarded and has still set the floor. Ze does not
 yet clear the floor after two Detection Times without a packet (RFC 5880
 §6.8.1), so such a floor stays until the session is recreated.</p>
-<pre><code>bfd {
+<pre><code class="language-ze">bfd {
     persist-dir "/var/lib/ze/bfd";
 
     profile authenticated-fast {
@@ -579,7 +579,7 @@ opposite of what was configured. Ze logs an error naming the peer.</p>
 <h2 id="standalone-sessions">Standalone sessions</h2>
 <p>Some paths have no protocol client. For those, pin the session explicitly
 in the top-level <code>bfd</code> block. It exists for the lifetime of the config.</p>
-<pre><code>bfd {
+<pre><code class="language-ze">bfd {
     profile gateway {
         desired-min-tx-us   200000;
         required-min-rx-us  200000;
@@ -604,34 +604,47 @@ endpoint, or any path whose liveness a script or external tool wants to
 react to via the event stream.</p>
 <p><code>local</code> is the source address of every Control packet the session sends,
 and it must be an address the host holds: on Linux a send from any other
-address is refused and logged. Two sessions to the same peer from two local
+address is refused and logged. On a single-hop session that names an interface
+it must also be in a subnet of that interface that holds the peer (RFC 5881
+§6), or, on a loopback interface, in any subnet of it. Two sessions to the same peer from two local
 addresses stay two sessions (RFC 5883 §4.1), and each sends from its own
-address, so the peer can tell them apart. Off Linux the kernel chooses the
-source address, and ze logs that once.</p>
+address, so the peer can tell them apart. A client that names no local address
+shares the one session to its peer, whatever address that session names; the
+shared session then sends from the <code>local</code> a client did name, for as long as
+that client holds it. While that address is refused (a typing error, or a VRRP
+address another router holds), the shared session sends from the address the
+other client would have used, and <code>show warnings</code> names the refused one. Off
+Linux the kernel chooses the source address, and ze logs that once.</p>
+<p>One shared session answers one session of the neighbor. If the neighbor is
+configured with a BFD session to each of two Ze addresses, and Ze's clients
+share one session, one of the neighbor's two stays Down, and
+<code>ze_bfd_first_packets_ignored_total</code> counts its packets. Configure the neighbor
+with one session, to the address <code>show bfd</code> prints as <code>local</code>, or name a
+different <code>local</code> on each of Ze's clients.</p>
 <h2 id="administrative-shutdown">Administrative shutdown</h2>
-<p><code>shutdown;</code> on a session puts it into <code>AdminDown</code> (RFC 5880 §6.8.16)
+<p><code>shutdown true;</code> on a session puts it into <code>AdminDown</code> (RFC 5880 §6.8.16)
 without removing the config. The peer sees AdminDown via the State field
 and, per RFC 5882, clients with their own liveness signal keep running
-while clients without one treat it as Down.</p>
-<pre><code>bfd {
+while clients without one treat it as Down. This example uses the <code>gateway</code>
+profile from <a href="#standalone-sessions">Standalone sessions</a>.</p>
+<pre><code class="language-ze-bfd">bfd {
     single-hop-session 192.0.2.254 {
         local       192.0.2.1;
         interface   eth0;
         profile     gateway;
-        shutdown;
+        shutdown true;
     }
 }
 </code></pre>
-<p>Remove <code>shutdown;</code> (or set it to <code>false</code> in a tool-driven edit) to
-re-enable the session; it transitions through Down and completes the
+<p>Remove <code>shutdown true;</code> or set <code>shutdown false;</code> to re-enable the session. It transitions through Down and completes the
 three-way handshake normally.</p>
 <h2 id="session-sharing">Session sharing</h2>
 <p>When multiple clients ask for the same path, the BFD plugin creates one
 underlying session and refcounts subscribers. The session runs with the
-timers of the request that created it: a later client joins it as it is,
-and its own timers do not change the session. For example, if BGP asks
-for a 50 ms session and OSPF later asks for a 300 ms session to the same
-peer, they share the 50 ms session.</p>
+timers of the client that asks for the shortest Detection Time, whichever
+client came first, and they are chosen again when a client joins or leaves.
+For example, if BGP asks for a 50 ms session and OSPF asks for a 300 ms
+session to the same peer, they share the 50 ms session.</p>
 <p>One session carries one authentication configuration. A client whose
 profile resolves to a different authentication (another Auth Type, Key ID
 or secret, or authentication where the session has none, or none where it
@@ -969,10 +982,15 @@ what the refusal does to the session:</p>
 <td><code>echo-reflect</code></td>
 <td>The peer's echo function fails, and the peer takes the session Down with Echo Function Failed</td>
 </tr>
+<tr>
+<td><code>control-source</code></td>
+<td>The packet was refused from the preferred local address of the session, which a client names as <code>local</code> or Ze derived from the link, and left from another address of this router. The session keeps running, and the warning stays until that address is accepted</td>
+</tr>
 </tbody>
 </table>
-<p>The transport refuses a single-hop packet whose interface no longer resolves
-or whose peer is on none of that interface's subnets (RFC 5881 §6). The fix of
+<p>The transport refuses a single-hop packet whose interface no longer resolves,
+or whose peer is on none of that interface's subnets, or whose local address is
+in no such subnet that holds the peer (RFC 5881 §6). The fix of
 a session bound to an interface is therefore
 <code>ze cli -c "show interface | limit name &lt;interface&gt; | extensive"</code>, which shows the addresses the
 peer must share a subnet with; the fix of any other session is
@@ -983,7 +1001,7 @@ minutes.</p>
 <!-- test: internal/component/bfd/engine/failure_report_test.go TestControlSendFailureIsRaisedWithItsFixAndClearedWhenASendLands -->
 <!-- test: internal/component/bfd/engine/failure_report_test.go TestEchoReflectWarningIsWithdrawnOnceTheFailuresStop -->
 <h3 id="prometheus-metrics">Prometheus metrics</h3>
-<p>The plugin registers five metric families via
+<p>The plugin registers the metric families below via
 <code>internal/component/bfd/metrics.go</code>. The families appear on the
 telemetry endpoint when <code>telemetry { prometheus { enabled true } }</code>
 is set.</p>
@@ -1037,7 +1055,13 @@ is set.</p>
 <td><code>ze_bfd_send_failures_total</code></td>
 <td>counter</td>
 <td>mode, packet</td>
-<td>Packets the transport refused to send; <code>packet</code> is <code>control</code>, <code>echo</code> or <code>echo-reflect</code> (an echo of the peer's that Ze could not send back)</td>
+<td>Packets the transport refused to send; <code>packet</code> is <code>control</code>, <code>echo</code>, <code>echo-reflect</code> (an echo of the peer's that Ze could not send back) or <code>control-source</code> (a Control packet refused from the preferred local address of the session, then sent from another)</td>
+</tr>
+<tr>
+<td><code>ze_bfd_first_packets_ignored_total</code></td>
+<td>counter</td>
+<td>mode</td>
+<td>Received Control packets with Your Discriminator zero that Ze dropped because another session of the same neighbor sent them. A count that keeps rising means the neighbor has a BFD session to each of two Ze addresses, and one of them stays Down ("Standalone sessions")</td>
 </tr>
 <tr>
 <td><code>ze_bfd_echo_tx_packets_total</code></td>
@@ -1117,7 +1141,7 @@ that floor are discarded before reaching the FSM. Pick <code>min-ttl</code> to b
 link in <code>interface</code>, in the default VRF and in any other: the same address can
 be in use on every link, and the interface is what says which one. One peer on
 two links is two entries:</p>
-<pre><code>bfd {
+<pre><code class="language-ze">bfd {
     single-hop-session fe80::b { interface eth0; }
     single-hop-session fe80::b { interface eth1; }
 }
@@ -1281,7 +1305,7 @@ document for the full gap list and the intended follow-up order.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

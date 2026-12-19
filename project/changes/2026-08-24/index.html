@@ -112,7 +112,7 @@
 <p>A green run proves the written list, not its completeness. The remaining 165 documents still need end-to-end reading.</p>
 <p>What that turned up this week:</p>
 <ul>
-<li><code>local-as no-prepend</code> and <code>replace-as</code> put identical AS_PATHs on the wire. No prepend governs what is learned from the peer and relayed inward. Replace-as governs what is sent to it, and it alone drops the globally configured ASN outbound (RFC 7705 Section 3.3).</li>
+<li>Ze used to send the same AS_PATH for <code>no-prepend</code> and <code>replace-as</code>. The current peer setting <code>session { asn { local-options [ no-prepend ]; } }</code> specifies that Ze adds no local ASN to routes it learns from that peer. Only <code>replace-as</code> leaves the global ASN out of the path sent to the peer (RFC 7705 Section 3.3).</li>
 <li>With <code>accept-mode false</code>, a non-owner Active VRRP router still answered traffic addressed to the virtual address (RFC 9568 Section 6.4.3).</li>
 <li>Ze signed IKEv2 authentication with a hash the peer never advertised, and treated an empty algorithm list as permission to use any (RFC 7427 Section 4).</li>
 </ul>
@@ -160,7 +160,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

@@ -333,7 +333,7 @@ $ ze cli -c 'show bgp | summary | raw' | ze pipe text
 
 Save as `example.conf`:
 
-```
+```ze
 environment {
     ssh {
         enabled true;

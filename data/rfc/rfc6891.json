@@ -8,12 +8,12 @@
   "must": {
     "total": 22,
     "kept": 22,
-    "ze-proven": 0,
+    "ze-proven": 13,
     "os-verified": 0,
-    "os-gap": 0,
+    "os-gap": 2,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 15,
+    "not-assessed": 0,
     "not-built": 7,
     "not-owed": 0,
     "not-owed-by-kind": {}
@@ -30,7 +30,9 @@
     "not-built": 0,
     "not-owed-by-kind": {}
   },
-  "proven-by-kind": {},
+  "proven-by-kind": {
+    "unit": 13
+  },
   "unmet": [
     "RFC6891-6.1.1-1",
     "RFC6891-6.1.1-4",

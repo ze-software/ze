@@ -16,7 +16,7 @@ This example deliberately permits both directions with `final accept`. Use
 that choice only when unrestricted exchange is intended, or add the filters
 your routing agreement requires.
 
-```text
+```ze
 bgp {
     router-id 192.0.2.10
 
@@ -59,7 +59,7 @@ Use the generated [configuration reference](https://ze-software.net/reference/co
 
 Put shared settings in a group and override only what differs on each peer:
 
-```text
+```ze
 bgp {
     router-id 192.0.2.10
 
@@ -117,7 +117,7 @@ A group with `connection { remote { ip dynamic } }` accepts a session from any a
 A member that connects while Ze is still starting its plugins is held: its session opens only once every plugin is running, the same as a configured peer, so its first UPDATE meets the filters its policy names.
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- createDynamicPeer -->
 
-```text
+```ze
 policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ]
@@ -222,8 +222,8 @@ A member is built from the group's own resolved settings, so it inherits every l
 
 A TCP-MD5 password (RFC 2385) on a dynamic group is not enforced yet. A member
 inherits the password, but Ze sets a listen socket's keys from the peers that
-exist, one address each, and a member exists only after its connection was
-accepted. So no listen socket holds the group's password for the group's
+exist, and from the configured ones a commit is replacing at that moment, one
+address each. A member exists only after its connection was accepted. So no listen socket holds the group's password for the group's
 range. A neighbor in the range that sends no password is accepted, and its
 session runs unauthenticated. A neighbor configured with the password cannot
 connect, because Linux drops a signed SYN from an address the listen socket
@@ -235,8 +235,8 @@ with its own address.
 <!-- source: internal/core/network/md5_linux.go -- setTCPMD5Sig -->
 
 A dynamic group's `ttl` (GTSM, RFC 5082) is not applied to the listen socket
-either. Ze takes a listen socket's TTL from the peers that exist, so the
-SYN-ACK that answers the first SYN of a group's neighbor leaves with the
+either. Ze takes a listen socket's TTL from the peers that exist, and from the
+ones a commit is replacing at that moment, so the SYN-ACK that answers the first SYN of a group's neighbor leaves with the
 default TTL, not 255. The same spec fixes it.
 <!-- source: internal/component/bgp/reactor/reactor.go -- listenTTLForListener -->
 
@@ -269,7 +269,13 @@ When a static peer and a dynamic group share one socket, Ze attributes each conn
 
 A per-peer plugin config that a group states reaches its members. RFC 9234 role checks, the RPKI action, the blackhole block, and the community policy all resolve through the group when the member has no entry of its own. See the [BGP Role guide](../bgp-role/index.md).
 
-A configuration reload keeps a member's session up when its settings did not change. Ze removes a member in three cases only: its group is gone, its address left every range, or the group template would now build different settings for that address. A wider range or a raised `max-peers` changes no member and bounces no session.
+A configuration reload keeps a member's session up when its settings did not change. On a reload, Ze removes a member in three cases only: its group is gone, its address left every range, or the group template would now build different settings for that address. A wider range or a raised `max-peers` changes no member and bounces no session.
+
+When a member's session has ended and its address connects again with another AS, Ze accepts it as it accepted the first one: the same member, `dyn-<address>`, then shows the new remote AS in `show bgp peer`, its filters are resolved for that AS, and any route Graceful Restart still kept from the previous AS is withdrawn before the new session starts. While the first session is up, a second connection from the address with another AS is refused with Bad Peer AS. Between the two sessions `show bgp peer` keeps the AS of the one that ended.
+<!-- source: internal/component/bgp/reactor/dynamic_peer_as.go -- openingSettings, dropDepartedAS -->
+
+A member with no session is removed one `connect-retry` of its group (120 seconds by default) after its last session ended, and its place under `max-peers` is free again. While Graceful Restart still retains its routes it stays, and keeps that place, until the retention is over. See [graceful-restart.md](../graceful-restart/index.md), "When the engine ends a retention".
+<!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- removeIdleDynamicPeer -->
 
 ## Address families
 
@@ -335,16 +341,27 @@ Every BGP peer, BGP group, and configured plugin is a participant on Ze's messag
 
 Write a `bus { ... }` block on a peer or group only when you want to override defaults — to narrow allowed message names, restrict which endpoints receive the peer's events (`send { to [ ... ]; }`), limit which endpoints may address the peer (`receive { from [ ... ]; }`), or filter by message tags:
 
-```text
-peer transit-a {
-    bus {
-        receive {
-            allow [ bgp:update ];
-            from  [ /bus/endpoint/rib ];
+```ze
+bus {
+    endpoint rib { internal bgp-rib; }
+}
+bgp {
+    router-id 192.0.2.1;
+    peer transit-a {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
         }
-        send {
-            allow [ bgp:update-received bgp:state bgp:refresh ];
-            to    [ /bus/endpoint/rib ];
+        session { asn { local 64500; remote 64501; } }
+        bus {
+            receive {
+                allow [ bgp:update ];
+                from  [ /bus/endpoint/rib ];
+            }
+            send {
+                allow [ bgp:update bgp:state bgp:refresh ];
+                to    [ /bus/endpoint/rib ];
+            }
         }
     }
 }
@@ -357,7 +374,8 @@ peer transit-a {
 
 `send > to` replaces the registered destination set whole (there is no add form); `none` sends to nobody. `receive > from` defaults to everybody; `none` accepts from nobody. On a group, each field is inherited item by item, and any field a member peer writes replaces that field from its group whole.
 
-The BGP namespace registers `bgp:update` (`bgp:update-received`, `bgp:update-sent`), `bgp:open`, `bgp:notification`, `bgp:keepalive`, `bgp:refresh`, `bgp:state`, `bgp:negotiated`, `bgp:eor`, `bgp:raw`, `bgp:congested`, `bgp:resumed`, `bgp:rpki`, `bgp:listener-ready`, `bgp:update-notification`, `bgp:connected`, `bgp:fsm`, and `bgp:signal`. Plugins register additional messages in their own namespaces, such as `rpki:update-rpki`.
+The peer uses `bgp:update` in both directions. The `send` and `receive` blocks select the direction. The BGP namespace also registers `bgp:open`, `bgp:notification`, `bgp:keepalive`, `bgp:refresh`, `bgp:state`, `bgp:negotiated`, `bgp:eor`, `bgp:raw`, `bgp:congested`, `bgp:resumed`, `bgp:rpki`, `bgp:listener-ready`, `bgp:update-notification`, `bgp:connected`, `bgp:fsm`, and `bgp:signal`. Plugins can register additional messages. For example, `bgp-rpki-decorator` sends `bgp:update-rpki`.
+<!-- source: internal/component/bgp/plugins/rpki_decorator/register.go -- rpkiDecoratorSends -->
 
 An operator command is not gated by a peer's `bus` block. The bus filter governs plugin and participant messages, while AAA checks the operator.
 

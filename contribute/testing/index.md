@@ -1068,6 +1068,8 @@ behind an `SO_REUSEPORT` gate, and colliding test-fake pool IDs.
 | Port reuse race in reactor tests | `Stop()` not waiting for cleanup | Ensure cleanup goroutines complete before returning |
 | Completion test fails intermittently | A real bug, not a flake | Check `completeShowPath` includes YANG schema children |
 | Inter-message timing in plugin tests | Sleep too tight under load | Increase the inter-message delay, or synchronize |
+| A stopped grandchild still counts as running | Its parent died first, so it stays a zombie until the host's init reaps it, and signal 0 and `getpgid` still answer for it | Ask `testcond.ProcessExited`. Assert the reaping of the product's own direct child separately |
+<!-- source: internal/test/testcond/process.go -- ProcessExited -->
 
 Keep portable protocol assertions running on every platform. An unsupported
 platform service is not a reason to skip authentication or lifecycle checks.

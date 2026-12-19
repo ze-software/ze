@@ -107,29 +107,28 @@ which is validated by <code>BPF_PROG_TEST_RUN</code> tests that feed crafted pac
 the loaded programs and assert on the resulting map state.</p>
 <h2 id="configuration">Configuration</h2>
 <p>All traffic usage configuration lives under a single <code>traffic { usage { } }</code> section.</p>
-<pre><code>traffic {
+<pre><code class="language-ze">traffic {
     usage {
         enabled true
         interfaces {
             interface eth0 {
             }
-            interface wan {           // a ze interface name (resolved to its OS device)
-                track-ip false        // override the global track-ip just for wan
-                max-entries 65536     // and give it a larger top-talker map
+            interface wan {           # a ze interface name (resolved to its OS device)
+                track-ip false        # override the global track-ip just for wan
+                max-entries 65536     # and give it a larger top-talker map
             }
         }
         interval 1000
-        track-ip true                 // global default, inherited by eth0
+        track-ip true                 # global default, inherited by eth0
         stale-timeout 300000
         max-entries 10240
     }
 }
 </code></pre>
-<p>Interfaces are listed under <code>interfaces { }</code>, keyed by name, mirroring the OSPF
-and IS-IS interface blocks. Each name is a ze interface name (the logical name
-configured under <code>interface { }</code>); it is resolved to its OS/kernel device
-(honoring the <code>os-name</code> / <code>mac-match</code> selectors) before the eBPF programs are
-attached.</p>
+<p>Each entry under <code>interfaces</code> names a logical interface from the <code>interface</code>
+block. Ze resolves that name to a kernel device before it attaches the eBPF
+programs. To select an Ethernet device, set <code>os-name</code> or specify its hardware
+address under the Ethernet interface, for example <code>mac { match 00:11:22:33:44:55; }</code>.</p>
 <p><code>track-ip</code>, <code>stale-timeout</code>, and <code>max-entries</code> are global defaults that each
 interface inherits unless it sets its own value, so you can (for example) track
 top-talker IPs with a large map on the WAN while leaving the LAN to port/protocol
@@ -510,7 +509,7 @@ form.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

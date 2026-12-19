@@ -332,7 +332,7 @@ Delete clears only its deletion warning. An unknown descriptor Close or channel
 release remains unconfirmed; another session's successful cleanup cannot clear
 it, even when the kernel reuses its descriptor number. Use <code>ze show warnings</code>
 to inspect the retained Linux cause.</p>
-<pre><code>telemetry {
+<pre><code class="language-ze">telemetry {
     prometheus {
         enabled true;
         server main {
@@ -1385,13 +1385,12 @@ leaves the reactor.</p>
 <p>Match <code>passive</code> in lifecycle transition queries that used to match <code>active</code>.</p>
 <p>A non-zero <code>ze_bgp_open_in_established_total</code> names a peer that tried to
 re-negotiate mid-session. Ze answers it with a Cease and closes the connection.</p>
-<p>A non-zero <code>ze_bgp_open_rejected_bad_peer_as_total</code> names a peer whose OPEN
-carried an AS Ze does not accept for it: AS 0 (RFC 7607 Section 2), or an AS
-that is neither the configured <code>remote { as }</code> nor, on a session configured
-with <code>session { asn { migration } }</code>, the other AS of the migration pair
-(RFC 7705 Section 4.2). The usual cause is a mistyped <code>remote { as }</code> on one
-side. Ze refuses the OPEN and
-closes the connection, so the session never establishes and the peer retries.</p>
+<p>A nonzero <code>ze_bgp_open_rejected_bad_peer_as_total</code> means Ze refused the AS in a peer's OPEN.
+Check the remote AS on both routers. For example, with
+<code>session { asn { local 64500; remote 64501; } }</code>, Ze expects the peer to announce AS 64501.
+During an iBGP migration, <code>session &gt; asn &gt; migration</code> lets the peer use either AS in the migration pair
+(RFC 7705 Section 4.2). Ze always rejects AS 0 (RFC 7607 Section 2).
+After a refusal, Ze closes the connection and the peer retries.</p>
 <p><code>ze_bgp_connect_retry_counter</code> is RFC 4271 Section 8.1.1 mandatory session
 attribute 2, "the number of times a BGP peer has tried to establish a peer
 session". The BGP FSM raises it by one on each teardown RFC 4271 Section 8.2.2
@@ -2072,7 +2071,7 @@ runs; a stream the daemon or the connection breaks writes no file.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

@@ -121,7 +121,7 @@
 <p>The prefixes you route are the covering <code>/24</code> and <code>/48</code> prefixes. The host addresses are the DNS service addresses Ze binds on <code>lo</code>; do not import or advertise <code>/32</code> or <code>/128</code> host routes for AS112.</p>
 <h2 id="ze-config">Ze config</h2>
 <p><code>import as112</code> is the trigger. Without it, Ze can answer AS112 DNS locally, but BGP will not receive the AS112 covering prefixes.</p>
-<pre><code class="language-text">service {
+<pre><code class="language-ze">service {
     as112 {
         enabled true
         hostname "as112-ldn1.example.net"
@@ -532,7 +532,7 @@ INTEROP_SCENARIO=as112-redistribute-community-frr ./le test integration interop
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

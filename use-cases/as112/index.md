@@ -28,7 +28,7 @@ The prefixes you route are the covering `/24` and `/48` prefixes. The host addre
 
 `import as112` is the trigger. Without it, Ze can answer AS112 DNS locally, but BGP will not receive the AS112 covering prefixes.
 
-```text
+```ze
 service {
     as112 {
         enabled true

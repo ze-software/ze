@@ -70,7 +70,7 @@
 <li><a href="#known-limitations">Known Limitations</a></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="quick-start">Quick Start</h2>
-<pre><code>service {
+<pre><code class="language-ze">service {
     as112 {
         enabled true
         hostname "node1.example.net"
@@ -81,7 +81,7 @@
 denial for one source, reference a <code>policy address-group</code> in <code>allow-from</code> and
 exclude hosts in <code>deny-from</code> (loopback and the four anycast addresses remain
 always admitted for <code>request as112 healthcheck</code>):</p>
-<pre><code>policy {
+<pre><code class="language-ze">policy {
     address-group lan {
         cidr [ 192.0.2.0/24 2001:db8:1::/64 ]
     }
@@ -282,7 +282,7 @@ ceiling on a stream.</p>
 </table>
 <h3 id="redistribute-origination-same-settings-for-every-peer">Redistribute origination (same settings for every peer)</h3>
 <p>Model the AS112 node as a virtual router with its own ASN and let the four covering prefixes enter the BGP RIB like <code>static</code>/<code>connected</code> redistribution, triggered by one <code>import as112</code> line. The routes are announced only while the DNS node is serving (<code>watchdog</code> default true, RFC 7534 §3.3) and withdrawn on serving loss, <code>enabled false</code>, or shutdown.</p>
-<pre><code>service {
+<pre><code class="language-ze">service {
     as112 {
         enabled true
         asn 112              # origin AS on the wire (default 112); an operator/private ASN overrides
@@ -306,26 +306,72 @@ bgp {
 <h3 id="hand-authored-origination-per-peer-settings">Hand-authored origination (per-peer settings)</h3>
 <p>The <code>healthcheck</code> probe plus <code>watchdog</code>-controlled <code>update</code> block remains available for per-peer origin-AS/community, dedicated peer-group policy, or anycast-path liveness. No AS112-specific BGP code exists; it composes existing mechanisms (see <code>docs/guide/healthcheck.md</code>).</p>
 <h3 id="worked-example">Worked example</h3>
-<pre><code>service {
+<p>These two dedicated peers share a watchdog. The probe checks the IPv4 service
+address, so its result controls both families. Use separate probes and watchdog
+groups if you need independent IPv6 checks. Configure the <a href="#probe-credentials">probe credentials</a>
+before you start Ze and replace the example interface addresses with your own.
+The SSH listener is local to the router.</p>
+<p>Both peers reject imports. Ze adds the local AS before it checks the export
+policy for these locally originated routes. The policy therefore matches the
+four covering prefixes with a single AS in the path. The IPv4 peer uses AS 65000.
+The IPv6 peer uses AS 112 with <code>replace-as</code>. Coordinate with other AS112
+operators before advertising the service globally (RFC 7534 Sections 3.2 and 5).</p>
+<pre><code class="language-ze">environment {
+    ssh {
+        enabled true
+        server local {
+            ip 127.0.0.1
+            port 2222
+        }
+    }
+}
+
+policy {
+    prefix-list AS112-PREFIXES {
+        entry direct-v4 { prefix 192.175.48.0/24; }
+        entry dname-v4 { prefix 192.31.196.0/24; }
+        entry direct-v6 { prefix 2620:4f:8000::/48; }
+        entry dname-v6 { prefix 2001:4:112::/48; }
+    }
+    as-path-list AS112-LOCAL {
+        entry "^(65000|112)$"
+    }
+    statement AS112-OUT {
+        rule local-service {
+            when {
+                prefix-list AS112-PREFIXES
+                as-path AS112-LOCAL
+            }
+            action accept
+        }
+    }
+}
+
+service {
     as112 {
         enabled true
     }
 }
 
 bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+    filter {
+        import {
+            final deny
+        }
+        export {
+            filters [ AS112-OUT ]
+            final deny
+        }
+    }
+
     healthcheck {
         probe as112-anycast {
-            # H1: query an ANYCAST SERVICE ADDRESS, never loopback. A
-            # loopback probe reports UP even when the anycast path itself is
-            # unreachable (IP_FREEBIND lets the server bind before the
-            # address lands on the interface) -- exactly the false positive
-            # RFC 7534 Section 3.3/3.5 forbids.
-            #
-            # This shells out to `ze cli -c "..."`, which dispatches back
-            # into THIS SAME running daemon over SSH. The daemon process
-            # itself must be started with ZE_CONFIG_DIR/ZE_SSH_PASSWORD (or
-            # an equivalent credential) set in its OWN environment, since the
-            # probe subprocess inherits it -- see "Probe credentials" below.
             command "ze cli -c \"request as112 healthcheck target 192.175.48.1\""
             group as112-anycast
             interval 10
@@ -335,24 +381,18 @@ bgp {
         }
     }
 
-    # Two DEDICATED peer-groups for AS112 routes only (RFC 7534 Section 3.4's
-    # prefix/AS-PATH-filter SHOULD): never reuse a general-purpose/transit
-    # peer-group for either update block. `session` is a single container per
-    # peer (not a list) -- AS_PATH origin override and "no override" are two
-    # SEPARATE peer blocks, both referencing the SAME watchdog group below, so
-    # one shared healthcheck probe gates both (see "Shared watchdog groups").
-    # Splitting into per-address-family update blocks (rather than one mixed
-    # block) is required because next-hop is family-specific.
-    #
-    # `connection`/`family` blocks are omitted below for brevity -- fill in
-    # the usual peer connectivity settings as for any other BGP peer-group.
-    # This example (verified with `ze config validate`) focuses only on the
-    # AS112-specific composition: the healthcheck-gated watchdog update block.
     peer as112-ix-peer {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
         session {
             asn {
-                local 65000
                 remote 65001
+            }
+            family ipv4/unicast {
+                mode enable
+                prefix { maximum 10; }
             }
         }
         update {
@@ -365,46 +405,32 @@ bgp {
                 community [ nopeer ]
             }
             nlri {
-                # RFC 7534 Section 3.4 / RFC 7535 Section 2: the covering
-                # /24 prefixes -- NOT the /32 host addresses bound on lo
-                # (finding H3).
+                # Announce the covering prefixes, not the host addresses.
                 ipv4/unicast add 192.175.48.0/24
                 ipv4/unicast add 192.31.196.0/24
             }
             watchdog {
                 name as112-anycast
-                # H2: the withdraw marker is MANDATORY. Its absence defaults
-                # the route to already-announced (no real YANG default
-                # exists despite the misleading description), which would
-                # announce the AS112 prefixes before the DNS service is
-                # confirmed healthy. `ze doctor` also flags an update block
-                # carrying an AS112 covering prefix without this marker
-                # (doctor-as112-watchdog-missing-withdraw).
+                # Keep the routes withdrawn until the probe succeeds.
                 withdraw true
             }
         }
     }
 
-    # Bilateral peer with an AS112-origin override: asn.local + replace-as
-    # overrides AS_PATH origin to 112 for THIS peer-group's routes only. The
-    # peer-group above has no such override, so it announces with ze's real
-    # local AS instead -- both are controlled independently even though they
-    # share the same watchdog group ("as112-anycast").
-    #
-    # HARD WARNING: replace-as 112 on a group with eBGP sessions to
-    # non-private/public ASNs makes this an uncoordinated global AS112 node.
-    # Only do this after RFC 7534 Section 3.2/Section 5 coordination (see the
-    # umbrella's RFC Compliance Mapping). For a local-use mirror (bilateral/
-    # internal peers only), this is safe -- and it is why this example's
-    # remote (65002) is a private-use ASN (RFC 6996). `ze doctor` flags
-    # asn.local 112 + replace-as against a non-private remote ASN
-    # (doctor-as112-global-origin-uncoordinated).
     peer as112-bilateral-peer {
+        connection {
+            local { ip 2001:db8::1; }
+            remote { ip 2001:db8::2; }
+        }
         session {
             asn {
                 local 112
                 local-options [ replace-as ]
                 remote 65002
+            }
+            family ipv6/unicast {
+                mode enable
+                prefix { maximum 10; }
             }
         }
         update {
@@ -425,6 +451,13 @@ bgp {
     }
 }
 </code></pre>
+<p>The probe queries an anycast address because a loopback query could succeed
+even when the service address is unavailable. Keep <code>withdraw true</code> on both
+updates. Without it the routes can go out as soon as a session comes up,
+before the first successful probe. <code>ze doctor</code> reports this omission as
+<code>doctor-as112-watchdog-missing-withdraw</code>. It also reports
+<code>doctor-as112-global-origin-uncoordinated</code> for AS 112 with <code>replace-as</code>
+and a public remote AS.</p>
 <h3 id="probe-credentials">Probe credentials</h3>
 <p>The healthcheck probe's <code>command</code> is a plain shell command (<code>/bin/sh -c "..."</code>), executed as a child of the <code>ze</code> daemon process and inheriting its environment. For <code>ze cli -c "request as112 healthcheck target ..."</code> to authenticate back into the same daemon over SSH:</p>
 <ol>
@@ -492,7 +525,7 @@ bgp {
 <td>8</td>
 <td>RFC 7534 §3.4</td>
 <td>SHOULD restrict outbound advertisement to a prefix filter permitting only the service prefixes + an AS_PATH filter matching only locally-originated routes</td>
-<td>Conditionally met: true if the operator dedicates the target peer-group to AS112 only (recommended above); not enforceable if a general-purpose/transit peer-group is reused</td>
+<td>The worked example checks both the exact prefixes and the AS path. Apply both checks to each export policy for the service.</td>
 </tr>
 <tr>
 <td>9</td>
@@ -621,7 +654,7 @@ bgp {
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

@@ -35,7 +35,7 @@ Follow [Build and install Ze on Ubuntu](../ubuntu-build-install/index.md) throug
 | Config directory | `/etc/ze` |
 | Instance name | `edge-01` |
 | Active config | `edge-01.conf` |
-| Runtime socket | `/run/ze/ze.socket` |
+| SSH listener | `127.0.0.1:2222` |
 
 If your instance name is different, change every `edge-01.conf` command to match it.
 
@@ -289,16 +289,25 @@ sudo systemctl reload ze.service
 
 ## 6. Add TACACS+ later
 
-Local users stay useful as break-glass accounts. TACACS+ can be added under `system.authentication.tacacs` and mapped back to the same local authorization profiles. Use the same zefs update pattern as above and append these set-format lines:
+Keep local accounts for emergency access. This example maps TACACS+ privilege
+level 15 to `admin` and level 1 to a profile that permits only `show version`.
+Replace `SHARED_SECRET` with the server key. If you already configured
+`version-check` with these permissions, omit the first five lines when
+appending the settings to your configuration.
 
-```text
+```ze
+set system authorization profile version-check run default-action deny
+set system authorization profile version-check run entry 10 action allow
+set system authorization profile version-check run entry 10 match "^show version$"
+set system authorization profile version-check run entry 10 regex true
+set system authorization profile version-check edit default-action deny
 set system authentication tacacs server 10.0.0.1 port 49
 set system authentication tacacs server 10.0.0.1 key SHARED_SECRET
 set system authentication tacacs timeout 5
 set system authentication tacacs authorization enable
 set system authentication tacacs accounting enable
 set system authentication tacacs-profile 15 profile admin
-set system authentication tacacs-profile 1 profile read-only
+set system authentication tacacs-profile 1 profile version-check
 ```
 
 TACACS+ authentication is tried before local bcrypt. A server rejection stops the chain. A server outage falls back to local authentication, so break-glass local users can still log in. `strict-fallback true` does not block that login; it makes command *authorization* fail closed (deny) during a TACACS outage instead of falling back to the local RBAC profiles.

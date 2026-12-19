@@ -163,6 +163,7 @@ Generated group for registry entries mapped to the FIB area. Config roots: `fib`
 | [`fib-p4`](fib-p4/index.md) | FIB P4: programs P4 switch forwarding entries from system RIB via gRPC/P4Runtime | `fib/p4` | `rib` | `internal/plugins/fib/p4` |
 | [`fib-vpp`](fib-vpp/index.md) | FIB VPP: programs VPP FIB entries from system RIB via GoVPP binary API | `fib/vpp` | `rib`, `vpp` | `internal/plugins/fib/vpp` |
 
+- [`fib-kernel`](fib-kernel/index.md): Start after `bgp-rib` (order only).
 ## Firewall
 
 Generated group for registry entries mapped to the Firewall area. Config roots: `firewall`, `system`. Source area: `internal/component/firewall`.
@@ -297,13 +298,13 @@ Generated group for registry entries mapped to the Redistribute area. Config roo
 | [`redistribute-orchestrator`](redistribute-orchestrator/index.md) | Redistribute orchestrator: dispatches protocol route events to registered consumers | `redistribute` | `policy` | `internal/plugins/redistribute` |
 
 - [`redistribute-orchestrator`](redistribute-orchestrator/index.md): Start after `bgp` (order only).
-## Routing Table
+## Routing
 
-Generated group for registry entries mapped to the Routing Table area. Config roots: `routing-table`. Source area: `internal/plugins/routingtable`.
+Generated group for registry entries mapped to the Routing area. Config roots: `routing`. Source area: `internal/plugins/routingtable`.
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
-| [`routing-table`](routing-table/index.md) | Named routing table registry: maps names to kernel table IDs | `routing-table` | None | `internal/plugins/routingtable` |
+| [`routing-table`](routing-table/index.md) | Named routing table registry and standalone fwmark routing rules | `routing` | None | `internal/plugins/routingtable` |
 
 ## Service
 
@@ -328,7 +329,7 @@ Generated group for registry entries mapped to the Static area. Config roots: `s
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
-| [`static`](static/index.md) | Static routes: config-driven kernel/VPP route programming with ECMP | `static` | `routing-table`, `rib`, `policy` | `internal/plugins/static` |
+| [`static`](static/index.md) | Static routes: config-driven kernel/VPP route programming with ECMP | `static` | `rib`, `policy` | `internal/plugins/static` |
 
 - [`static`](static/index.md): Start after `bfd`, `redistribute-orchestrator` (order only).
 ## Sysctl

@@ -116,6 +116,15 @@ When `regex` is `true`, the `match` string is a Go regular expression
 meaning it matches anywhere in the command unless you anchor it with `^`
 and `$`.
 
+A regular expression ignores case, as a prefix does, because the dispatcher
+runs a command typed in any case: `"^restart$"` matches `RESTART`. A leading
+`(?i)` is accepted and changes nothing. To compare one part with its letters as
+typed, such as a name that differs from another only by case, write that part as
+`(?-i:Edge-A)`. An allow entry on `Edge-A` without that group therefore also
+grants the command on `edge-a`. A character class ignores case too: `[A-Z]`
+matches a lower-case letter and `[^A-Z]` matches none.
+<!-- source: internal/component/authz/authz.go -- compileEntryRegexp -->
+
 Examples:
 
 | Pattern | Matches | Does not match |
@@ -125,8 +134,33 @@ Examples:
 | `"^restart$"` | `restart` | `restart now` |
 | `"^clear (bgp\|counters)"` | `clear bgp peer1`, `clear counters all` | `clear l2tp session` |
 
-Regex entries are compiled and validated at config load. An invalid
-regex causes a config validation error.
+An entry whose regular expression does not compile, or whose `match` is empty,
+cannot be compared with a command. A `deny` entry then denies every command that
+reaches it, and an `allow` entry grants nothing. The entries before it keep
+deciding. You meet this only when Ze starts on such a configuration: it starts,
+and the log and `ze doctor` name the entry and the command that corrects it.
+`ze config validate`, a commit and a reload refuse the configuration.
+
+The same holds for a prefix that is not written as a command line is. The line has
+one space between two words and none at its ends, and it quotes a word only when
+the word is empty or holds white space, a quote or a backslash:
+
+| Meant for | `match` that begins no line | `match` to write |
+|-----------|-----------------------------|------------------|
+| every peer | `"request peer "` | `"request peer"` |
+| the peer `edge1` | `"request peer \"edge1\""` | `"request peer edge1"` |
+
+A name that holds a space needs its quotes: the peer `edge 1` is written `match
+"request peer \"edge 1\""`. Without them Ze reads two words, and accepts the entry.
+<!-- source: internal/component/authz/authz.go -- LinePrefix, writtenAsLine -->
+<!-- source: internal/component/aaa/command_args.go -- CanonicalCommand -->
+
+When the broken `deny` entry is in the `edit` section of your own profile, it can
+also refuse the correction, because `config set` and `config commit` reach it.
+Log in with [the recovery account](../operator-access-rbac/index.md#the-recovery-account)
+and type the correction there, or correct the configuration file and reload Ze.
+<!-- source: internal/component/authz/authz.go -- Entry.matches -->
+<!-- source: internal/component/config/infra/register.go -- init -->
 
 **Use prefix matching when you can.** It is simpler, faster, and covers
 most real-world policies. Use regex only when you need to restrict which
@@ -136,8 +170,21 @@ structure requires non-prefix patterns.
 ## What string gets matched
 
 The authorization check receives the **line as the dispatcher reads it**:
-the words typed, every argument and pipe operation included, with two
-rewrites. A word that a command's default selector takes is written in its
+the words typed, every argument and pipe operation included, with four
+rewrites. On a command whose usage shows a mandatory `<selector>`, the selector
+is written in that place, however it was typed:
+
+| Typed | Matched as |
+|-------|------------|
+| `clear bgp rib in selector 192.0.2.9` (the form MCP, REST, gRPC and the web admin form can send) | `clear bgp rib in 192.0.2.9` |
+| `clear bgp rib out family ipv4/unicast 192.0.2.9` | `clear bgp rib out 192.0.2.9 family ipv4/unicast` |
+| `clear 192.0.2.9 bgp rib in` | `clear bgp rib in 192.0.2.9` |
+| `request peer pause 192.0.2.9` | `request peer 192.0.2.9 pause` |
+
+Any other mandatory value that a command shows between its words is written in its
+place too, as described below the next table.
+
+A word that a command's default selector takes is written in its
 pipe form, so `show l2tp session 7` is matched as `show l2tp session | limit
 id 7`. On a command its owner opens to protocol providers (`show rib` is the
 command built for this), the one word that selects a protocol is written as
@@ -147,6 +194,72 @@ family ipv4/unicast | limit protocol bgp` are both matched as `show rib |
 limit protocol bgp | limit family ipv4/unicast`. An entry that matches `show
 rib | limit protocol bgp` therefore governs every spelling of that line.
 
+**An entry on the words after the selector matches no line.** The last row above
+is why: with the selector written in its place, no line begins with `request
+peer pause`. An entry whose `match` is `request peer pause`, allow or deny,
+therefore never applies, and neither does `send bgp withdraw` or `update bgp
+peer prefix`. Write the selector's place into it:
+
+| Intended for | Entry that applies |
+|--------------|--------------------|
+| allow `request peer pause` on every peer | `regex true`, `match "^request peer [^ \"]+ pause( \|$)"` |
+| deny `request peer pause` on every peer | `regex true`, `match "^request peer .+ pause( \|$)"` |
+| `request peer pause` with the selector 192.0.2.9 | `match "request peer 192.0.2.9 pause"` |
+| every `request peer` command with the selector 192.0.2.9 | `match "request peer 192.0.2.9"` |
+
+The dispatcher runs a command typed in any case, and Ze writes the words that name
+the command in its own letters before it compares an entry: `REQUEST peer Edge1
+PAUSE` is matched as `request peer Edge1 pause`. Every other word, such as the peer
+name `Edge1`, keeps the letters typed, and both kinds of entry ignore case.
+<!-- source: internal/component/command/tail_judgment.go -- spellCommandWords -->
+
+The two regular expressions differ because a selector that holds a space is
+written in quotes in the line. The deny form covers such a selector. The allow
+form matches no quote, so it leaves every quoted selector to the default action.
+The deny form also refuses another command whose text holds the word, such as
+`request peer edge1 disable will pause soon`.
+
+A line that types any other value between the words of a command names no command,
+and is refused before authorization: `request bgp-rib plugin restart` does not run
+`request plugin restart`. The same holds for a second value typed there beside the
+selector (`request 192.0.2.9 peer ipv4/unicast refresh`). A line that gives the
+selector twice is refused before authorization too.
+
+Some commands show a value between their words that is not a selector, and an entry
+is written with the value in that place. `create interface <name> address <prefix>`
+is covered by `match "create interface eth0"` for one interface. The `dummy name`,
+`bridge name` and `veth name` forms are other commands, with entries of their own,
+such as `match "create interface dummy name eth0"`.
+
+Such a value can also be typed after the command, and Ze writes a mandatory one in its
+place before it compares an entry: `update fleet divergence name adopt edge-01
+version <v>` is matched as `update fleet divergence name edge-01 adopt version <v>`.
+An entry that names the value therefore covers both lines, and an entry that leaves it
+out, such as `create interface address` or `update fleet divergence name adopt`, never
+applies. To cover every value, write a regular expression with `regex true`, as for the
+peer above: `match "^request config artifact .+ set( |$)"` for a deny entry, `match
+"^request config artifact [^ \"]+ set( |$)"` for an allow entry. An entry that ends in
+front of the value, such as `match "request config artifact"`, covers every command
+that begins with those words.
+
+An optional value is compared where it is typed: `delete agent skill agent all` and
+`delete agent all skill` need an entry each.
+
+A value that follows the command is compared as typed: `request plugin restart
+bgp-rib` and `request plugin restart name bgp-rib` run the same command, and MCP, REST,
+gRPC and the web admin form send the second. Cover both with `regex true`, `match
+"^request plugin restart (name )?bgp-rib( |$)"`.
+
+**An entry compares the text of the selector and never works out which peers it
+names.** An entry that denies `clear bgp rib out 192.0.2.9` does not match the
+same command typed with `*`, with the pattern `192.0.2.*`, with a list such as
+`192.0.2.7,192.0.2.9`, with the exclusion `!192.0.2.7`, with that peer's name,
+with its port (`192.0.2.9:179`), or with a space inside quotes (`" 192.0.2.9"`),
+and each of those also acts on 192.0.2.9. To confine a user to some peers,
+set `default-action deny` in the `edit` section and write one `allow` entry for
+each selector the user may type. A `deny` entry on one peer in a section that
+allows everything else does not confine anybody.
+
 The provider that answers such a line is reached through its hidden command,
 which is not authorized again, so it needs no entry of its own. An operator
 who types the hidden command is refused, with the line that selects the
@@ -155,6 +268,7 @@ as a `| limit` value of the wrong type, is refused before authorization.
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, DispatchLine.TypedTokens -->
 <!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, hiddenProviderRefusal -->
 <!-- source: internal/component/plugin/server/command.go -- Dispatch -->
+<!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector, placePathValues -->
 
 For peer-scoped commands dispatched through the typed command system,
 the canonical authorization string prepends `"peer"` to the command
@@ -217,12 +331,34 @@ Entry lets the user browse settings with `show`, `edit`, `up` and `top`.
 Each change still needs its own permission. For example, `top set ...`
 needs `config set`. Ze checks `run <command>` as the operational command it runs.
 
-When the profiles load, Ze logs the warning `authz match entry does not match
-any known command` for each prefix entry that matches neither a command nor
-one of these permission strings, such as a misspelled `confg set`. An entry
-`config`, `config commit` or `config commit client-edge.conf` is known and
-logs nothing.
+When the profiles load, Ze logs a warning for each prefix entry that matches neither a
+command nor one of these permission strings, and `ze doctor` reports the same entry
+under `doctor-authz-match-unknown-command`. Both say what the entry does not do, why,
+and what to write:
+
+```
+authorization entry 10 of profile ops refuses nothing: no command line begins with "request config artifact set"
+the command is written request config artifact <artifact> set, and Ze compares an entry with the value in that place
+fix: match "^request config artifact .+ set( |$)" with regex true, or one entry for each value
+```
+
+An allow entry `grants nothing` in place of `refuses nothing`. For an entry that names
+no command, such as a misspelled `confg set`, the reason is `Ze knows no command that
+begins with these words`, and the fix is the command that lists the ones it knows.
+An entry that is empty or not written as a command line is gets no such warning: the
+start reports it with its profile, as described under "Regex matching".
+
+The check covers the words of the command and a value between them, so `request peer
+192.0.2.9 pause` is known, and `request peer pause` and `create interface address`,
+which leave out the value, are reported. It does not judge the words after the
+command, so an entry `show rib bgp` is not reported although no line begins with it.
+Neither is `delete container volume name instance web`, which matches no line because Ze
+writes the volume behind `name`, in front of the instance. An entry `config`, `config
+commit` or `config commit client-edge.conf` is known.
 <!-- source: internal/component/config/infra/authz.go -- unknownMatchEntries, matchesConfigPermission -->
+<!-- source: internal/component/config/infra/authz_match.go -- commandForms, entryReaches, unknownMatchEntry.refusal, matchFix -->
+<!-- source: internal/component/config/infra/authz_match_doctor.go -- checkAuthzMatch -->
+<!-- test: internal/component/config/infra/authz_match_refusal_test.go TestUnknownMatchEntrySaysWhatToWrite -->
 
 An SSH session that edits another stored configuration than the daemon's own,
 such as a hub editing a client's configuration with `ze config edit
@@ -242,6 +378,12 @@ edit {
 }
 ```
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
+
+Ze adds the name as it is, with no quotes around it. A prefix cannot name a
+configuration whose name holds a quote, a backslash, a tab, a space at its end or
+two spaces in a row: validation refuses the entry. Write it with `regex true`, as
+in `match "^config commit my  router[.]conf$"`.
+<!-- source: internal/component/cli/config_permission.go -- authorizeConfigVerb -->
 
 A refused change prints `command restricted by access control:` followed by
 the permission string, then `ask an administrator for a profile whose edit
@@ -273,7 +415,7 @@ handlers need `update system firmware apply` and its reboot handler
 
 Profiles are defined under `system > authorization`:
 
-```
+```ze
 system {
     authorization {
         profile admin {
@@ -361,7 +503,7 @@ definition. Commit and `ze config validate` refuse any other name.
 For TACACS+ authenticated users, profiles are assigned by privilege
 level using `tacacs-profile`:
 
-```
+```ze
 system {
     authentication {
         tacacs-profile 15 { profile [ admin ]; }
@@ -657,7 +799,7 @@ To allow private-key bundle export, add an explicit `allow` entry in the
 profile's `edit` section. Write either the canonical command path (for all
 certificates) or the certificate-scoped form (for one certificate):
 
-```
+```ze
 system {
     authorization {
         profile pki-exporter {
@@ -699,6 +841,10 @@ only to local explicit-grant evaluation.
 
 - Every profile has a non-empty name
 - Every entry has a non-empty `match` string
+- Every prefix is written as a command line is: no space at either end, no two in
+  a row outside quotes, and no quotes around a word that needs none
+- No two entries of a section have the same number (`10` and `010` are one
+  number). A start on such a section asks the `deny` entry first
 - Regex entries compile without errors
 - Every profile a user's `profile`, a `tacacs-profile`'s `profile` or the
   RADIUS `default-profile` names is defined under `system authorization` or
@@ -709,12 +855,18 @@ $ ze config validate myconfig.conf
 configuration valid
 ```
 
-An invalid regex pattern causes a validation error:
+A commit and a reload run the same checks. An invalid regex pattern is refused
+with the entry, the reason and the correction:
 
 ```
-$ ze config validate bad.conf
-profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: missing closing ]: `[broken`
+authorization profile "test", run entry 10: "[broken" is not a regular expression Ze can read (missing closing ])
+no command can be compared with it, so the entry cannot decide anything; Ze names one such entry at a time
+fix: set system authorization profile test run entry 10 match "<a regular expression>"
 ```
+
+`show config validation <file> | json` reports it under the code
+`config-authz-profile`, with the reason in `help` and the correction in `fix`.
+<!-- source: internal/component/config/infra/authz.go -- validateAuthorizationProfile, uncomparableEntry -->
 
 ## Things that do NOT work
 

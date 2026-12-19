@@ -187,7 +187,7 @@ restart at 03:00.
 
 ### Lab (immediate)
 
-```
+```ze
 system {
     update-check {
         url https://update.example.com/version.json

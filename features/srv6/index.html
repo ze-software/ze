@@ -144,7 +144,7 @@ SID. Ze does not allocate egress Service SIDs or install endpoint behaviors.</p>
 <h2 id="configuration">Configuration</h2>
 <p>EBGP peers require explicit opt-in, in each direction. IBGP peers accept and
 advertise PrefixSID by default.</p>
-<pre><code>bgp {
+<pre><code class="language-ze">bgp {
     router-id 192.0.2.1
     session {
         asn {
@@ -227,7 +227,7 @@ re-enter selection when a covering IPv6 locator route appears.</p>
 <p>Per the RFC 9252 Section 5 local-policy clause, operators can bypass BGP
 pre-selection Service SID reachability checking at <code>bgp</code>, <code>group</code>, <code>peer</code>, or
 <code>group/peer</code> scope (globally or per address family):</p>
-<pre><code>bgp {
+<pre><code class="language-ze">bgp {
     router-id 192.0.2.1
     session {
         asn {
@@ -280,7 +280,7 @@ provisioned outside this ingress FIB path.</p>
 service's Route Target with a <code>policy { statement }</code> (using pure-data
 <code>community-match</code> or inline <code>extended-community</code>); denying a route withholds the
 whole route, not just its Prefix-SID attribute:</p>
-<pre><code class="language-text">policy {
+<pre><code class="language-ze">policy {
     community-match SERVICE-20 {
         entry target:65000:20 {
             type extended;
@@ -651,7 +651,7 @@ propagates without negotiation. Ze does not signal SRv6 support via capabilities
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

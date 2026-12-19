@@ -362,7 +362,7 @@ and restart it, through its systemd unit or by starting the binary directly
 (<code>docs/research/vpp-deployment-reference.md</code>, "Design decisions"). That is not
 built yet; <code>plan/post-release/features/spec-vpp-failure-lifecycle.md</code> owns it.</p>
 <p>Typical configurations:</p>
-<pre><code>vpp {
+<pre><code class="language-ze">vpp {
   enabled  true;
   external true;
   api-socket /run/vpp/api.sock;
@@ -403,7 +403,7 @@ and access interfaces are configured, its registration selects
 The candidate must enable both VPP and LCP; a missing provider or disabled
 prerequisite is refused before apply. No separate plugin toggle is required.</p>
 <p>The <code>vpp { ... }</code> container lives in the main ze config. Minimal example:</p>
-<pre><code>vpp {
+<pre><code class="language-ze">vpp {
   enabled true;
   dpdk {
     interface 0000:03:00.0 {
@@ -579,7 +579,9 @@ defaults do not fit the workload.</p>
 <h3 id="enabling-fib-programming">Enabling FIB programming</h3>
 <p>The VPP component starts VPP, but it does not program routes. That is
 <code>fib-vpp</code>'s job, and it has its own switch under the <code>fib</code> container:</p>
-<pre><code>fib {
+<pre><code class="language-ze">interface { backend vpp; }
+vpp { enabled true; }
+fib {
   vpp {
     enabled true;
     table-id 0;
@@ -875,7 +877,7 @@ and converging sub-second on a full table.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

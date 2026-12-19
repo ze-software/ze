@@ -205,6 +205,7 @@ and <strong>runtime commands</strong> sent to the running daemon via SSH.</p>
 <li><a href="#commit-atomic-updates">Commit (Atomic Updates)</a></li>
 <li><a href="#cache-commands">Cache Commands</a></li>
 <li><a href="#static-routes">Static Routes</a></li>
+<li><a href="#routing-rules">Routing Rules</a></li>
 <li><a href="#connected-routes">Connected Routes</a></li>
 <li><a href="#sysctl-kernel-tunables">Sysctl (Kernel Tunables)</a></li>
 <li><a href="#l2tpv2-operational">L2TPv2 (Operational)</a></li>
@@ -1742,6 +1743,11 @@ and resets the plugin's respawn count, because the limit guards against a crash
 loop nobody asked for and this restart was asked for. The daemon then respawns
 the plugin and runs its startup handshake again, which delivers the running
 configuration, and answers <code>plugin &lt;name&gt; started again</code>, or <code>plugin &lt;name&gt; was running: stopped and started again</code> (the <code>was-running</code> field says which).</p>
+<p>BGP sessions stay up. A restarted plugin that receives a peer's state is told
+which sessions are up. When it also receives the peer's UPDATEs, Ze sends the
+peer a ROUTE-REFRESH for each negotiated family, so the plugin learns the routes
+again. A peer that does not support Route Refresh is asked for nothing: the
+plugin holds its routes again after that peer's next session, which <code>ze request peer &lt;address&gt; teardown 4</code> starts.</p>
 <table>
 <thead>
 <tr>
@@ -1769,6 +1775,14 @@ configuration, and answers <code>plugin &lt;name&gt; started again</code>, or <c
 <tr>
 <td><code>plugin &lt;name&gt; was not restarted: a config transaction is in flight</code></td>
 <td>a reload or commit is running, whichever plugins it talks to; run the command again once it has answered</td>
+</tr>
+<tr>
+<td><code>plugin &lt;name&gt; was not restarted: the restart of plugin &lt;other&gt; is still in progress</code></td>
+<td>ze changes one plugin at a time; run the command again once that restart has answered</td>
+</tr>
+<tr>
+<td><code>plugin &lt;name&gt; was not restarted: ze is still &lt;work&gt;</code></td>
+<td>ze itself is busy with a plugin and no reload or commit is running: it is cleaning up after a plugin that exited, starting one again, finishing a removal, or rebuilding the peers. The message names the work, which ends without your help; run the command again after it</td>
 </tr>
 <tr>
 <td><code>plugin &lt;name&gt; was not restarted: its removal is still pending</code></td>
@@ -2642,9 +2656,18 @@ subcommands reached the in-process handler and were read as interface names:
 the command runs as that view (<code>show interface errors</code> answers what
 <code>show interface | errors</code> answers); typed inside a longer line it is refused
 with the pipe operation to type.</p>
-<p><strong><code>show interface | limit type &lt;type&gt;</code></strong> is case-insensitive; unknown types reject
-with the sorted list of types actually present on the system. Empty-Type
-interfaces are hidden from both the response and the valid-types list.</p>
+<p><strong><code>show interface | limit type &lt;type&gt;</code></strong> is case-insensitive and takes two kinds
+of word: a type Ze knows (<code>ethernet</code>, <code>loopback</code>, <code>tunnel</code> and the other types
+the configuration names, each tunnel encapsulation such as <code>gre</code> or <code>vxlan</code>,
+<code>vlan</code> for a VLAN unit, <code>ppp</code> for a PPP session such as a PPPoE client's, and
+<code>macvlan</code>), and the link type an interface of the host has now, which is what the
+<code>type</code> field shows. On Linux a physical port and <code>lo</code> both have the link type
+<code>device</code>: <code>| limit type loopback</code> lists <code>lo</code>, and <code>| limit type device</code> lists
+both. <code>| limit type ethernet</code> lists the physical ports, and any other link that
+has a MAC address and a link type Ze does not know, such as a bond. It lists no
+VLAN and no macvlan. A known type the host has no interface of answers an empty
+list; any other word is refused with the sorted list of accepted types. An
+interface with no type is never matched by a link type.</p>
 <p><strong><code>show interface | errors</code></strong> skips interfaces without stats and interfaces
 whose <code>RxErrors</code>, <code>RxDropped</code>, <code>TxErrors</code>, <code>TxDropped</code> counters are all
 zero. The response includes only the four counter fields per interface
@@ -3354,8 +3377,9 @@ clear cymru cache address 2001:db8::1               # Remove the origin of one a
 row per owner with its <code>owner</code> name and its <code>removed</code> count. A keyed form also
 answers <code>found</code>, true when any owner held the key. An owner that does not answer
 makes the command an error that names it, says how many entries the others
-removed, and points at <code>show plugin list</code>. The prefix lists the <code>irr</code> plugin
-stores are not a cache and stay: <code>clear irr as-set</code> removes one.</p>
+removed, and points at <code>ze show system subsystem list</code>, which says whether the
+plugin runs. The prefix lists the <code>irr</code> plugin stores are not a cache and stay:
+<code>clear irr as-set</code> removes one.</p>
 <pre><code>clear irr cache all | json
 {"action":"clear-all","removed":3,"owners":[{"owner":"hub","removed":0},{"owner":"irr","removed":3}]}
 </code></pre>
@@ -4223,9 +4247,11 @@ Later store maintenance runs as <code>ze</code>, not root.</p>
 <code>CAP_NET_ADMIN</code>, <code>CAP_NET_RAW</code>, <code>CAP_NET_BIND_SERVICE</code>, and <code>CAP_BPF</code> (for the
 eBPF programs of the IPsec ESP form fast path, the IPsec application override
 guard and traffic-usage).</p>
-<p>The daemon socket is <code>/run/ze/ze.socket</code> under this unit. Configure
-<code>daemon { socket "/run/ze/ze.socket"; }</code> or run operator commands with
-<code>XDG_RUNTIME_DIR=/run/ze</code> so local CLI commands connect to the same socket.</p>
+<p>The service account <code>ze</code> owns the runtime directory. To use its stored
+credentials, run the CLI as that account with the unit's environment.
+For a store in <code>/etc/ze</code>, the following command opens an SSH session.</p>
+<pre><code class="language-bash">sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
+</code></pre>
 <h4 id="ze-install-remote">ze install remote</h4>
 <table>
 <thead>
@@ -4748,7 +4774,12 @@ copy is then repaired as <code>ze data repair</code> repairs it. It answers <cod
 finding, and a warning when an entry did not read or a history key was dropped.
 Each history row retains its <code>severity</code> and its <code>action</code> (<code>reported</code> or
 <code>dropped</code>). Unresolved history errors fail the command while retaining the
-salvage result and the command that checks it. The local repair shares that
+salvage result and the command that checks it. <code>ze cli -c</code> and a plain
+<code>ssh &lt;host&gt; &lt;command&gt;</code> print the result on stdout and the warnings and the error
+on stderr. REST, gRPC, the web terminal and an interactive <code>ze cli</code> or SSH
+session show all three. The operational mode of <code>ze config edit</code> shows the
+result and the error without the warnings. An MCP tool and the web admin card
+show the warnings and the error without the result. The local repair shares that
 verdict and exits 1 for unresolved errors. It also
 answers <code>vanished</code> and one <code>vanished-keys</code> row per key removed during the walk,
 which the held writes keep at zero on the daemon. A relative
@@ -4855,6 +4886,9 @@ client, run <code>ze request fleet disable</code> there, stop Ze, and use <code>
 <pre><code>ze plugin &lt;name&gt; [args]          # Run plugin CLI handler
 ze plugin test                   # Test plugin schema/config
 </code></pre>
+<p>A plugin that works only inside the daemon has no CLI handler. <code>ze plugin &lt;name&gt;</code>
+refuses it with exit code 1, says why, and prints the <code>bus</code> endpoint that runs
+it as an internal plugin.</p>
 <h3 id="ze-completion">ze completion</h3>
 <p>Generate shell completion scripts for bash, zsh, fish, and nushell. The scripts provide tab completion for subcommands, flags, plugin names, YANG schema modules, <code>show</code>/<code>run</code> command trees, and argument values (address families, log levels).</p>
 <pre><code>ze completion bash
@@ -6131,7 +6165,12 @@ outside the system RIB and do not appear in <code>show fib dummy</code>.</p>
 <tr>
 <td><code>show bgp irr</code></td>
 <td>read-only</td>
-<td>Per-ASN IRR filter status: AS-SET, prefix count, and the stored copy enforced (server, generation, checked-at, refreshed-at); <code>show irr</code> gives the refresh schedule</td>
+<td>One row for each AS number, filter, AS-SET and way it was chosen: <code>asn</code>, <code>filter</code>, <code>as-set</code>, <code>selected-by</code> (<code>peer</code>, <code>group</code>, <code>peeringdb</code>, <code>as-number</code>, <code>unconfirmed</code> or <code>filter</code>), <code>status</code> (<code>ok</code>, <code>pending</code>, <code>error</code> or <code>opted-out</code>), <code>reason</code> when no route is filtered by the row, prefix counts, the stored copy (<code>server</code>, <code>generation</code>, <code>checked-at</code>, <code>refreshed-at</code>) and <code>peers</code>: the configured peers, and the <a href="../irr-filtering/#listen-ranges">listen-range members</a> the filter remembers. <a href="../irr-filtering/#verify-before-carrying-traffic">What each value means</a>. <code>show irr</code> gives the refresh schedule</td>
+</tr>
+<tr>
+<td><code>show bgp irr | status</code></td>
+<td>read-only</td>
+<td>The rows, and their counts: <code>total-asns</code>, <code>total-policies</code>, <code>ok</code>, <code>pending</code>, <code>error</code>, <code>opted-out</code> and the prefix totals. <code>| summary</code> gives the counts alone</td>
 </tr>
 <tr>
 <td><code>show bgp irr | prefixes | limit peer &lt;peer&gt;</code></td>
@@ -6141,12 +6180,12 @@ outside the system RIB and do not appear in <code>show fib dummy</code>.</p>
 <tr>
 <td><code>show bgp irr check &lt;peer&gt; &lt;prefix&gt;</code></td>
 <td>read-only</td>
-<td>Test whether a prefix would be accepted by the IRR filter. The IRR fetch commands are the <code>irr</code> plugin's (<code>update irr ...</code>, "show, update and clear irr")</td>
+<td>Test whether that peer's IRR filters accept a prefix: <code>accepted</code>, <code>filter</code>, <code>as-set</code>, <code>selected-by</code>, the <code>matched-entry</code>, and a <code>reason</code> on a refusal (<code>not-in-list</code>, <code>no-list-yet</code> or <code>list-unreadable</code>). An opted-out peer answers <code>accepted: true</code> with the reason <code>opted-out</code>. The IRR fetch commands are the <code>irr</code> plugin's (<code>update irr ...</code>, "show, update and clear irr")</td>
 </tr>
 <tr>
 <td><code>update bgp peer &lt;sel&gt; prefix</code></td>
 <td>write</td>
-<td>Refresh max-prefix limits from PeeringDB (saves to draft; run <code>config commit</code> to apply)</td>
+<td>Refresh maximum prefix limits from PeeringDB. Review the saved draft in the configuration editor and run <code>commit now</code> to apply it.</td>
 </tr>
 <tr>
 <td><code>update bgp config</code></td>
@@ -6351,7 +6390,7 @@ refused, naming the actions.</p>
 <tr>
 <td><code>show rib static</code></td>
 <td>read-only</td>
-<td>Every configured static route, main table, named tables and skipped routes, as <code>show rib</code> rows: one row per next hop and one for a blackhole or reject route, <code>selected</code> on each member static installed, <code>table</code> <code>default</code> or the routing-table name, and the static fields (<code>forwarding-action</code>, <code>weight</code>, <code>bfd-profile</code>, <code>active</code>, <code>tag</code>, <code>description</code>, <code>table-id</code>, <code>skip-reason</code>) under <code>attributes</code></td>
+<td>Every configured static route, main table, named tables and skipped routes, as <code>show rib</code> rows: one row per next hop and one for a blackhole, reject, or <code>local</code> route (a <code>local</code> route sets top-level <code>interface</code> and <code>attributes.forwarding-action</code> <code>"local"</code>), <code>selected</code> on each member static installed, <code>table</code> <code>default</code> or the routing-table name, and the static fields (<code>forwarding-action</code>, <code>weight</code>, <code>bfd-profile</code>, <code>active</code>, <code>tag</code>, <code>description</code>, <code>table-id</code>, <code>skip-reason</code>) under <code>attributes</code></td>
 </tr>
 <tr>
 <td><code>show rib static | skipped</code></td>
@@ -6365,10 +6404,47 @@ refused, naming the actions.</p>
 </tr>
 </tbody>
 </table>
-<p>A main-table static route reaches the FIB through the Loc-RIB, and a named-table route is programmed directly to the kernel (netlink route multipath) or VPP. Skipped and named-table routes are not in the Loc-RIB, so bare <code>show rib</code> does not list them: <code>show rib static</code> answers them from the static plugin. The plugin auto-loads when the config contains a <code>static { }</code> section. See <a href="../static-routes/">Static Routes Guide</a>.</p>
+<p>A main-table static route reaches the FIB through the Loc-RIB, and a named-table route (configured inside <code>routing { table &lt;name&gt; { static { ... } } }</code>) is programmed directly to the kernel (netlink route multipath, or <code>RTN_LOCAL</code> for <code>local { interface &lt;name&gt;; }</code>) or VPP. Skipped and named-table routes are not in the Loc-RIB, so bare <code>show rib</code> does not list them: <code>show rib static</code> answers them from the static plugin. The plugin auto-loads when the config contains a top-level <code>static { }</code> section or any <code>routing { table &lt;name&gt; { static { ... } } }</code> block. See <a href="../static-routes/">Static Routes Guide</a>.</p>
 <pre><code>ze show rib static                          # every static route, one row per next hop
 ze show rib static | skipped                # the routes static could not program, with their reason
 ze show rib static | limit table lns        # the routes of routing table lns
+</code></pre>
+<h3 id="routing-rules">Routing Rules</h3>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Access</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show routing rule</code></td>
+<td>read-only</td>
+<td>List active standalone kernel fwmark routing rules (<code>name</code>, <code>priority</code>, <code>family</code>, <code>mark</code>, <code>mark-mask</code>, <code>input-interface</code>, <code>table</code>, <code>table-id</code>), sorted by address family, priority, and name</td>
+</tr>
+<tr>
+<td><code>show routing rule | limit name &lt;name&gt;</code></td>
+<td>read-only</td>
+<td>Show a single standalone routing rule by name (default selector: <code>show routing rule &lt;name&gt;</code>)</td>
+</tr>
+<tr>
+<td><code>show routing rule | limit family &lt;ipv4|ipv6&gt;</code></td>
+<td>read-only</td>
+<td>Show IPv4 or IPv6 standalone routing rules only</td>
+</tr>
+<tr>
+<td><code>show routing rule | limit table &lt;name&gt;</code></td>
+<td>read-only</td>
+<td>Show standalone routing rules targeting a named routing table</td>
+</tr>
+</tbody>
+</table>
+<pre><code>ze show routing rule                        # all active standalone fwmark routing rules
+ze show routing rule tproxy-v4              # default selector (same as | limit name tproxy-v4)
+ze show routing rule | limit family ipv6    # IPv6 routing rules only
+ze show routing rule | limit table tproxy   # rules targeting routing table tproxy
 </code></pre>
 <h3 id="connected-routes">Connected Routes</h3>
 <table>
@@ -7156,7 +7232,7 @@ active after enabling debug or applying a profile.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:27 UTC</span>
                 </div>
             </div>
         </footer>

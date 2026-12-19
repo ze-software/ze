@@ -49,7 +49,7 @@
     <h1 id="plugin-catalog-title">Plugin catalog</h1>
     <p>Ze features are composed from plugins. This catalog is generated from the live registry and explains what each plugin is for, what it configures, and which other plugins it relies on. Click any plugin to open a local detail page.</p>
 </div>
-                <p class="plugin-summary">Generated from 98 registry entries: 98 runtime plugins. Among runtime plugins, 78 declare configuration roots, 57 declare dependencies, and 80 ship YANG modules.</p>
+                <p class="plugin-summary">Generated from 98 registry entries: 98 runtime plugins. Among runtime plugins, 78 declare configuration roots, 59 declare dependencies, and 80 ship YANG modules.</p>
                 <div class="plugin-console" role="search" aria-label="Search plugins">
                     <label for="plugin-search">Search by feature, protocol, config root, dependency, or source path</label>
                     <input id="plugin-search" type="search" autocomplete="off" placeholder="Try RPKI, FlowSpec, FIB, DHCP, DDoS, l2tp, bgp-filter..." />
@@ -78,7 +78,7 @@
                                     <option value="ospf" data-category="routing" data-label="OSPF">OSPF (1)</option>
                                     <option value="rib" data-category="routing" data-label="RIB">RIB (1)</option>
                                     <option value="redistribute" data-category="routing" data-label="Redistribute">Redistribute (1)</option>
-                                    <option value="routing-table" data-category="routing" data-label="Routing Table">Routing Table (1)</option>
+                                    <option value="routing" data-category="routing" data-label="Routing">Routing (1)</option>
                                     <option value="static" data-category="routing" data-label="Static">Static (1)</option>
                                     </optgroup>
                                     <optgroup label="Policy &amp; security">
@@ -900,7 +900,7 @@
                         <dl class="plugin-meta"><div><dt>Config</dt><dd><code>fib/dummy</code></dd></div><div><dt>Needs</dt><dd><code>rib</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-services" id="plugin-fib-kernel" data-plugin-card data-family="fib" data-category="dataplane" data-search="fib-kernel FIB kernel: programs OS routes from system RIB via netlink/route socket FIB kernel: programs OS routes from system RIB via netlink/route socket internal/plugins/fib/kernel FIB   fib/kernel rib sysctl   internal/plugins/fib/kernel/yang/ze-fib-conf.yang internal/plugins/fib/kernel/yang/ze-fib-kernel-cmd.yang">
+                    <article class="card plugin-card cat-services" id="plugin-fib-kernel" data-plugin-card data-family="fib" data-category="dataplane" data-search="fib-kernel FIB kernel: programs OS routes from system RIB via netlink/route socket FIB kernel: programs OS routes from system RIB via netlink/route socket internal/plugins/fib/kernel FIB   fib/kernel rib sysctl  bgp-rib internal/plugins/fib/kernel/yang/ze-fib-conf.yang internal/plugins/fib/kernel/yang/ze-fib-kernel-cmd.yang">
                         <span class="cat">FIB</span>
                         <h3><a href="fib-kernel/"><code>fib-kernel</code></a></h3>
                         <p class="plugin-desc">FIB kernel: programs OS routes from system RIB via netlink/route socket</p>
@@ -908,9 +908,10 @@
                             <span class="chip mode">config:fib/kernel</span>
                             <span class="chip">needs:rib</span>
                             <span class="chip">needs:sysctl</span>
+                            <span class="chip">Start after:bgp-rib</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>fib/kernel</code></dd></div><div><dt>Needs</dt><dd><code>rib</code>, <code>sysctl</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>fib/kernel</code></dd></div><div><dt>Needs</dt><dd><code>rib</code>, <code>sysctl</code></dd></div><div><dt>Start after</dt><dd><code>bgp-rib</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-services" id="plugin-fib-p4" data-plugin-card data-family="fib" data-category="dataplane" data-search="fib-p4 FIB P4: programs P4 switch forwarding entries from system RIB via gRPC/P4Runtime FIB P4: programs P4 switch forwarding entries from system RIB via gRPC/P4Runtime internal/plugins/fib/p4 FIB   fib/p4 rib   internal/plugins/fib/p4/yang/ze-fib-p4-cmd.yang internal/plugins/fib/p4/yang/ze-fib-p4-conf.yang">
@@ -1271,15 +1272,16 @@
                     <p>Generated group for registry entries mapped to the Policy area. Config roots: <code>policy</code>. Source area: <code>internal/component/policy</code>, <code>internal/plugins/policyroute</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-services" id="plugin-policy" data-plugin-card data-family="policy" data-category="security" data-search="policy Route policy library: the policy root, named filter instances and the route field vocabulary Route policy library: the policy root, named filter instances and the route field vocabulary internal/component/policy Policy   policy    internal/component/policy/yang/ze-policy-conf.yang">
+                    <article class="card plugin-card cat-services" id="plugin-policy" data-plugin-card data-family="policy" data-category="security" data-search="policy Route policy library: the policy root, named filter instances and the route field vocabulary Route policy library: the policy root, named filter instances and the route field vocabulary internal/component/policy Policy   policy  address-group  internal/component/policy/yang/ze-policy-conf.yang">
                         <span class="cat">Policy</span>
                         <h3><a href="policy/"><code>policy</code></a></h3>
                         <p class="plugin-desc">Route policy library: the policy root, named filter instances and the route field vocabulary</p>
                         <div class="chips">
                             <span class="chip mode">config:policy</span>
+                            <span class="chip">optional:address-group</span>
                             <span class="chip">YANG:1</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>policy</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>policy</code></dd></div><div><dt>Optional</dt><dd><code>address-group</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-services" id="plugin-policy-routes" data-plugin-card data-family="policy" data-category="security" data-search="policy-routes Policy-based routing: nftables packet marking and ip rule table selection Policy-based routing: nftables packet marking and ip rule table selection internal/plugins/policyroute Policy   policy/route firewall   internal/plugins/policyroute/yang/ze-policyroute-cmd.yang internal/plugins/policyroute/yang/ze-policyroute-conf.yang">
@@ -1360,23 +1362,24 @@
                     </article>
                     </div>
                 </section>
-                <section class="plugin-group" data-plugin-group data-family="routing-table" data-category="routing" aria-labelledby="plugin-group-routing-table">
+                <section class="plugin-group" data-plugin-group data-family="routing" data-category="routing" aria-labelledby="plugin-group-routing">
                     <div class="plugin-group-head cat-routing">
-                        <h2 id="plugin-group-routing-table">Routing Table</h2>
+                        <h2 id="plugin-group-routing">Routing</h2>
                         <span>1 plugin</span>
                     </div>
-                    <p>Generated group for registry entries mapped to the Routing Table area. Config roots: <code>routing-table</code>. Source area: <code>internal/plugins/routingtable</code>.</p>
+                    <p>Generated group for registry entries mapped to the Routing area. Config roots: <code>routing</code>. Source area: <code>internal/plugins/routingtable</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-routing" id="plugin-routing-table" data-plugin-card data-family="routing-table" data-category="routing" data-search="routing-table Named routing table registry: maps names to kernel table IDs Named routing table registry: maps names to kernel table IDs internal/plugins/routingtable Routing Table   routing-table    internal/plugins/routingtable/yang/ze-routing-table-conf.yang">
-                        <span class="cat">Routing Table</span>
+                    <article class="card plugin-card cat-routing" id="plugin-routing-table" data-plugin-card data-family="routing" data-category="routing" data-search="routing-table Named routing table registry and standalone fwmark routing rules Named routing table registry and standalone fwmark routing rules internal/plugins/routingtable Routing   routing  static  internal/plugins/routingtable/yang/ze-routing-table-cmd.yang internal/plugins/routingtable/yang/ze-routing-table-conf.yang">
+                        <span class="cat">Routing</span>
                         <h3><a href="routing-table/"><code>routing-table</code></a></h3>
-                        <p class="plugin-desc">Named routing table registry: maps names to kernel table IDs</p>
+                        <p class="plugin-desc">Named routing table registry and standalone fwmark routing rules</p>
                         <div class="chips">
-                            <span class="chip mode">config:routing-table</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip mode">config:routing</span>
+                            <span class="chip">optional:static</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>routing-table</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>routing</code></dd></div><div><dt>Optional</dt><dd><code>static</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>
@@ -1467,20 +1470,19 @@
                     <p>Generated group for registry entries mapped to the Static area. Config roots: <code>static</code>. Source area: <code>internal/plugins/static</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-routing" id="plugin-static" data-plugin-card data-family="static" data-category="routing" data-search="static Static routes: config-driven kernel/VPP route programming with ECMP Static routes: config-driven kernel/VPP route programming with ECMP internal/plugins/static Static   static routing-table rib policy interface bfd redistribute-orchestrator internal/plugins/static/yang/ze-static-cmd.yang internal/plugins/static/yang/ze-static-conf.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-static" data-plugin-card data-family="static" data-category="routing" data-search="static Static routes: config-driven kernel/VPP route programming with ECMP Static routes: config-driven kernel/VPP route programming with ECMP internal/plugins/static Static   static rib policy interface bfd redistribute-orchestrator internal/plugins/static/yang/ze-static-cmd.yang internal/plugins/static/yang/ze-static-conf.yang">
                         <span class="cat">Static</span>
                         <h3><a href="static/"><code>static</code></a></h3>
                         <p class="plugin-desc">Static routes: config-driven kernel/VPP route programming with ECMP</p>
                         <div class="chips">
                             <span class="chip mode">config:static</span>
-                            <span class="chip">needs:routing-table</span>
                             <span class="chip">needs:rib</span>
                             <span class="chip">needs:policy</span>
                             <span class="chip">optional:interface</span>
                             <span class="chip">Start after:bfd</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>static</code></dd></div><div><dt>Needs</dt><dd><code>routing-table</code>, <code>rib</code>, <code>policy</code></dd></div><div><dt>Optional</dt><dd><code>interface</code></dd></div><div><dt>Start after</dt><dd><code>bfd</code>, <code>redistribute-orchestrator</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>static</code></dd></div><div><dt>Needs</dt><dd><code>rib</code>, <code>policy</code></dd></div><div><dt>Optional</dt><dd><code>interface</code></dd></div><div><dt>Start after</dt><dd><code>bfd</code>, <code>redistribute-orchestrator</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>
@@ -1752,7 +1754,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

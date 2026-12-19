@@ -89,7 +89,7 @@ references in a <code>filter {}</code> config block. Named filter instances are 
 in the top-level <code>policy { }</code> block, which every protocol shares with policy
 routing's <code>policy route</code>.</p>
 <h3 id="quick-start">Quick Start</h3>
-<pre><code>policy {
+<pre><code class="language-ze">policy {
     loop-detection no-self-as {
         allow-own-as 0;
     }
@@ -169,7 +169,7 @@ Example: <code>rpki:validate</code>, <code>community:scrub</code>.</p>
 </ol>
 <h3 id="deactivating-filters">Deactivating Filters</h3>
 <p>Default filters can be deactivated per-peer using the inline <code>inactive:</code> prefix:</p>
-<pre><code>bgp {
+<pre><code class="language-ze">bgp {
     router-id 192.0.2.1
     session {
         asn {
@@ -291,7 +291,7 @@ rewrite stops later filters, but the final decision still applies.</p>
 (or <code>action next;</code> when later rules in the same statement should also run).
 Unmatched routes fall into the statement's <code>default continue</code> and pass through
 unchanged:</p>
-<pre><code class="language-text">policy {
+<pre><code class="language-ze">policy {
     statement blackhole-to-discard {
         rule rewrite-nh {
             when {
@@ -535,7 +535,7 @@ route, at every level the router originates, not a property the route arrives
 with, so a <code>when { level [ ... ]; }</code> there is refused at load.
 <code>ze config validate</code> refuses a name in <code>filters</code> that the <code>policy</code> root does
 not define.</p>
-<pre><code>policy {
+<pre><code class="language-ze">policy {
     statement loopback-export {
         rule allow-loopbacks {
             when { prefix 0.0.0.0/0 { ge 32; le 32; } }
@@ -693,7 +693,7 @@ cover both paths automatically, and each applies only when a rule uses it.</p>
 <tbody>
 <tr>
 <td><code>import bgp</code> (or <code>ibgp</code>, <code>ebgp</code>)</td>
-<td>peers deliver <code>bgp:update</code>, <code>bgp:state</code>, and <code>bgp:refresh</code> to <code>bgp-rib</code></td>
+<td><code>bgp-rib</code> sees sent and received UPDATEs, peer state changes and received ROUTE-REFRESH messages</td>
 <td>the source is the daemon's own Loc-RIB, fed by peers on the bus</td>
 </tr>
 <tr>
@@ -814,9 +814,10 @@ report and no separate redistribution check exists.</p>
 <p>If BGP cannot announce or withdraw a redistributed route, the log and the
 orchestrator's report bus record <code>doctor-bgp-redistribution</code>. <code>ze show errors</code>
 and the recent-events doctor check retain the failed operation, exact route,
-peer selector and original cause. Run <code>ze show bgp peer</code>, restore the named
-session, negotiated family or <code>send [ update ]</code> grant, then retry the source
-change or its replay. These are bounded incident records; later success does
+peer selector and original cause. Run <code>ze show bgp peer</code> to check the session and negotiated family.
+If bus filters block delivery, restore permission for <code>redistribute-orchestrator</code>
+to send <code>bgp:update</code> to the peer and for the peer to receive it.
+After you correct the failure, retry the source change or its replay. These are bounded incident records; later success does
 not rewrite an earlier failed operation. When an announcement reaches no peer
 and BGP retains no candidate, the incident includes the warnings BGP returned.
 An accepted retained loser with zero
@@ -875,7 +876,7 @@ reload of the rules withdraws it there again under the same admission.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

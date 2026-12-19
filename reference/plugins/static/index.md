@@ -17,13 +17,13 @@ Static routes: config-driven kernel/VPP route programming with ECMP
 
 ## Dependencies
 
-- Required: [`routing-table`](../routing-table/index.md), [`rib`](../rib/index.md), [`policy`](../policy/index.md)
+- Required: [`rib`](../rib/index.md), [`policy`](../policy/index.md)
 - Optional: [`interface`](../interface/index.md)
 
 ## Used by
 
 - Required dependency for: None
-- Optional dependency for: None
+- Optional dependency for: [`routing-table`](../routing-table/index.md)
 
 ## Startup ordering
 

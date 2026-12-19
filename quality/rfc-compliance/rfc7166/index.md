@@ -23,7 +23,7 @@ what Ze owes
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Declared gap or no test | 17 | of 17 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 2 | of 17 mandatory requirements reviewed | 2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 2 | of 17 mandatory requirements reviewed | 2 weak, wrong or unimplemented, 2 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -363,7 +363,7 @@ No test carries RFC7166-4.6-6, so there is no linked test.
 
 If the cryptographic sequence number in the AT is less than or equal to the last sequence number in the last OSPFv3 packet of the same OSPFv3 type successfully received from the neighbor, the OSPFv3 packet MUST be dropped, and an error event SHOULD be logged. (§4.6)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. RFC 7166 Section 4.6: 'If the cryptographic sequence number in the AT is less than or equal to the last sequence number ... the OSPFv3 packet MUST be dropped, and an error event SHOULD be logged.' Verified absent: installAuthHooks returns when the dispatch codec is not v4Codec, so an OSPFv3 engine gets neither signer nor dispatch.authOK; it is the only caller of SetSigner and the only setter of authOK, and nothing under internal/plugins/ospf/v3 parses or verifies a trailer. No sequence check, no drop, no log. Disclosed as Unsupported on the summary.
+Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/plugins/ospf/auth_wiring.go::installAuthHooks moved. RFC 7166 Section 4.6: 'If the cryptographic sequence number in the AT is less than or equal to the last sequence number ... the OSPFv3 packet MUST be dropped, and an error event SHOULD be logged.' Verified absent: installAuthHooks returns when the dispatch codec is not v4Codec, so an OSPFv3 engine gets neither signer nor dispatch.authOK; it is the only caller of SetSigner and the only setter of authOK, and nothing under internal/plugins/ospf/v3 parses or verifies a trailer. No sequence check, no drop, no log. Disclosed as Unsupported on the summary.
 
 No test carries RFC7166-4.6-4, so there is no linked test.
 
@@ -371,7 +371,7 @@ No test carries RFC7166-4.6-4, so there is no linked test.
 
 If the two do not match, the packet MUST be discarded, and an error event SHOULD be logged. (§4.6)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. RFC 7166 Section 4.6: 'If the two do not match, the packet MUST be discarded, and an error event SHOULD be logged.' Verified absent: installAuthHooks installs the verifier only for v4Codec engines and is the sole setter of dispatch.authOK, so no OSPFv3 trailer digest is computed or compared and no mismatch event exists. Disclosed as Unsupported on the summary.
+Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/plugins/ospf/auth_wiring.go::installAuthHooks moved. RFC 7166 Section 4.6: 'If the two do not match, the packet MUST be discarded, and an error event SHOULD be logged.' Verified absent: installAuthHooks installs the verifier only for v4Codec engines and is the sole setter of dispatch.authOK, so no OSPFv3 trailer digest is computed or compared and no mismatch event exists. Disclosed as Unsupported on the summary.
 
 No test carries RFC7166-4.6-7, so there is no linked test.
 

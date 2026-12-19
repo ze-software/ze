@@ -5,7 +5,15 @@
         <link>https://ze-software.net/blog/</link>
         <description>Editorial articles on Ze.</description>
         <language>en</language>
-        <lastBuildDate>Mon, 07 Dec 2026 00:00:00 +0000</lastBuildDate>
+        <lastBuildDate>Sat, 19 Dec 2026 00:00:00 +0000</lastBuildDate>
+        <item>
+            <title>A year of building Ze with AI</title>
+            <link>https://ze-software.net/blog/a-year-of-building-ze-with-ai/</link>
+            <guid isPermaLink="true">https://ze-software.net/blog/a-year-of-building-ze-with-ai/</guid>
+            <pubDate>Sat, 19 Dec 2026 00:00:00 +0000</pubDate>
+            <dc:creator>Thomas Mangin</dc:creator>
+            <description>In one year I went from supervising one coding agent to running several at once. Keeping control of the design is now the hardest part.</description>
+        </item>
         <item>
             <title>Putting Ze on my home router hardware</title>
             <link>https://ze-software.net/blog/testing-ze-on-my-home-router/</link>
@@ -13,14 +21,6 @@
             <pubDate>Mon, 07 Dec 2026 00:00:00 +0000</pubDate>
             <dc:creator>Thomas Mangin</dc:creator>
             <description>Taking a VyOS home router configuration onto an Intel N100 appliance, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze's testing catches upstream.</description>
-        </item>
-        <item>
-            <title>How better models and repository rules accelerated Ze</title>
-            <link>https://ze-software.net/blog/a-year-of-building-ze-with-ai/</link>
-            <guid isPermaLink="true">https://ze-software.net/blog/a-year-of-building-ze-with-ai/</guid>
-            <pubDate>Fri, 27 Nov 2026 00:00:00 +0000</pubDate>
-            <dc:creator>Thomas Mangin</dc:creator>
-            <description>Eleven months of Ze's Git history show two curves moving together: more capable AI models, and months spent building repository rules and the le tooling that now let agents handle high-level work unsupervised.</description>
         </item>
         <item>
             <title>Debugging a live router at two in the morning</title>

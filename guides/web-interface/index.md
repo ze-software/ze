@@ -56,7 +56,7 @@ env ze.web.ui-mode=workbench ze start --web 8443
 
 The web server listen address can also be set in the ze configuration file:
 
-```
+```ze
 environment {
     web {
         enabled true;
@@ -89,7 +89,10 @@ Ze always starts so you can still reach the router to fix its configuration. Whe
 | An insecure web listener binds a non-loopback address | Only the breaching address is not started, while loopback addresses keep running | `doctor-service-not-started` |
 
 A reload carrying any of these problems is refused as a whole, and the running web server keeps its current configuration. `ze config validate` and commit also refuse an undefined `certificate` name.
-<!-- source: cmd/ze/hub/main.go -- runYANGConfig, webListenProblem, webCertificateProblem, filterMgmtListener -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: cmd/ze/hub/source_access.go -- planWebStartup -->
+<!-- source: cmd/ze/hub/service_tls.go -- webCertificateProblem -->
+<!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener -->
 <!-- source: cmd/ze/hub/service_not_started.go -- reportServiceNotStarted, listenUnreadable -->
 <!-- source: cmd/ze/hub/service_tls.go -- webCertificateProblem, reportWebNotStarted -->
 <!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener -->
@@ -123,7 +126,7 @@ The server keeps its private backup working copies under the platform data
 directory's `backups` folder: `/var/lib/ze/backups` on an installed Linux system
 and `/perm/var/lib/ze/backups` on the appliance. To choose a different folder:
 
-```text
+```ze
 environment {
     backup {
         directory "/srv/ze-backups";
@@ -727,7 +730,7 @@ provides configuration editing without an operational command service.
 
 When the daemon refuses a web commit, the browser displays its reason in the
 commit reply.
-<!-- source: internal/component/web/editor.go -- EditorManager.commit -->
+<!-- source: internal/component/web/editor.go -- EditorManager.commitWithOrigin -->
 <!-- source: internal/component/web/editor_commit_window.go -- runCommit -->
 
 The [config editor guide](../config-editor/index.md) describes the command grammar and

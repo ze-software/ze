@@ -113,9 +113,11 @@ for the same reason.
 
 | When | What happens |
 |------|--------------|
-| `ze config commit`, with a chain already running | REFUSED. The commit is rolled back and the running chain is kept |
-| The same, after a boot that composed no chain | Nothing. The rebuild is skipped, so a corrected config needs a restart |
-| Boot | The broken backend is logged and dropped. What composed answers |
+| `commit now` in the configuration editor, with a chain already running | If the new chain fails to build, Ze refuses the commit and keeps the running chain |
+| `commit now` after a boot that built no chain | Ze skips the rebuild. Restart Ze after you correct the configuration |
+| Boot | Ze logs and drops the broken backend. The remaining backends handle logins |
+<!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
+<!-- source: internal/component/cli/contract/commit.go -- commitSubcommands -->
 
 So a config error you commit is caught, while the same error already in the file
 at boot is not. Keep a local account that works on a box whose logins come from
@@ -173,7 +175,7 @@ Three ways to set the password:
 
 Example using the plaintext form:
 
-```
+```ze
 system {
     authentication {
         user alice {

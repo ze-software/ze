@@ -9,8 +9,8 @@ user-facing behaviour; the wire format is documented in
 <!-- This page is the shared IS-IS user guide. Each child spec adds its section;
      keep sections in feature order. -->
 
-> **Interface names are logical.** `interface <name>` in an `isis { }` block refers to
-> the Ze *logical* interface name, not necessarily the kernel device name. By default
+> **Interface names are logical.** In `isis { interfaces { interface uplink { } } }`,
+> `uplink` names the logical interface in Ze. By default
 > the logical name equals the kernel device, but an interface configured with an
 > `os-name` selector binds a logical name to a different kernel device; IS-IS resolves
 > the name to its kernel device through the shared iface resolver. See
@@ -89,7 +89,7 @@ it never computes a path through a wide-only Ze. RFC 3787 section 5 states that
 MUST continue to be used." Set `narrow` while any router in the domain is
 narrow-only:
 
-```
+```ze
 isis {
   net 49.0001.0000.0000.0001.00
   metric-style narrow
@@ -131,7 +131,7 @@ prefixes stay in TLV 236 in every style. A commit that changes only
 Hostname TLV 137, and a peer renders it wherever it would otherwise print a
 6-octet system ID.
 
-```
+```ze
 isis {
   net 49.0001.0000.0000.0001.00
   hostname core-1.example.net
@@ -238,7 +238,7 @@ preference; it does not stop a router winning on the MAC tiebreak). Set the
 priority per interface (and optionally per level) to steer which router becomes the
 DIS:
 
-```
+```ze
 isis {
   interfaces {
     interface eth0 {
@@ -290,21 +290,21 @@ chain holds one or more keys, each with a `key-id`, an `algorithm`, a `$9$`-enco
 `secret`, and optional `send-lifetime` / `accept-lifetime` windows for hitless
 rotation. The secret is stored with the same reversible `$9$` encoding that PPPoE
 and WireGuard keys use, so it never appears as plaintext in `show configuration`,
-logs, or backups.
+logs, or backups. Replace each placeholder with the secret agreed for that chain.
 
-```
+```ze
 isis {
   key-chains area-key {
     key 1 {
       algorithm hmac-sha-256
-      secret $9$....               # entered plaintext, stored $9$-encoded on commit
+      secret <replace-with-secret>
     }
   }
   key-chains domain-key {
-    key 1 { algorithm hmac-sha-256  secret ... }
+    key 1 { algorithm hmac-sha-256; secret <replace-with-secret>; }
   }
   key-chains iih-key {
-    key 1 { algorithm hmac-sha-256  secret ... }
+    key 1 { algorithm hmac-sha-256; secret <replace-with-secret>; }
   }
   level-1 { auth-key-chain area-key }     # L1 LSP/CSNP/PSNP: the area key
   level-2 { auth-key-chain domain-key }   # L2 LSP/CSNP/PSNP: the domain key
@@ -392,7 +392,7 @@ without a restart. The chain cannot match on `level`, because the level is where
 IS-IS injects the route rather than a property it arrives with. This chain advertises only the /32
 loopbacks, at metric 10:
 
-```text
+```ze
 policy {
   statement loopback-export {
     rule allow-loopbacks {
@@ -449,10 +449,12 @@ Redistribution feeds the redistribute orchestrator only; the kernel FIB install 
 IS-IS SPF routes is the separate Loc-RIB path, ranked at the declared IS-IS
 distance (default 115). Each installed path carries the level it was computed
 at, so an `isis filter import` chain can match `level [ 1 ]` or `level [ 2 ]`,
-and a `modify` there can set the distance. IS-IS paths carry no tag, because Ze
+and a rule in the same statement can set the distance with `set { distance 110; }`. IS-IS paths carry no tag, because Ze
 does not implement RFC 5130, so a filter that reads a tag is refused on IS-IS
 ([Route Policy at the Loc-RIB](https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md)). IPv6
 redistribution (TLV 236) works the same way (see below).
+
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- statement rule, set distance -->
 
 ## Dual-stack IPv6
 
@@ -461,7 +463,7 @@ address family per interface; both families then ride a **single shared
 shortest-path tree** (single-topology), so one adjacency carries both IPv4 and
 IPv6 reachability:
 
-```
+```ze
 isis {
   net 49.0001.0000.0000.0001.00
   level l1-l2
@@ -496,12 +498,14 @@ advertised with a metric greater than `MAX_V6_PATH_METRIC` (`0xFE000000`) is
 decoded but excluded from normal SPF (RFC 5308 sec 2), so it never enters the
 IPv6 routing table.
 
-**IPv6 redistribution** works in both directions exactly like IPv4, under the same
-single `isis` source/consumer: `redistribute { destination bgp { import isis } }`
-exports IS-IS IPv6 routes to BGP IPv6 unicast, and `redistribute { destination
-isis { import connected/static/bgp } }` imports IPv6 prefixes as TLV 236 entries
-(with the external bit set, RFC 5308 sec 2). The redistribution counters carry an
-`afi=ipv6` label.
+**IPv6 redistribution** uses the same sources as IPv4.
+`redistribute { destination bgp { import isis; } }` exports IS-IS IPv6 routes
+to BGP IPv6 unicast. In the other direction,
+`redistribute { destination isis { import connected; import static; import bgp; } }`
+imports IPv6 prefixes as TLV 236 entries with the external bit set
+(RFC 5308 Section 2). The redistribution counters carry an `afi=ipv6` label.
+<!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- destination and import -->
+<!-- source: internal/plugins/isis/redistribute/consumer.go -- IS-IS redistribution -->
 
 **Single-topology caveat.** Because IPv6 rides the IPv4 SPF tree, Ze assumes the
 IPv4 and IPv6 topologies are **congruent** when every link that carries IPv4 also

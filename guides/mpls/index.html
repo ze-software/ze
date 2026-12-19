@@ -64,7 +64,7 @@ label-push entries, so Ze forwards labeled traffic without VPP.</p>
 <h2 id="enabling-mpls">Enabling MPLS</h2>
 <p>MPLS label processing is per-interface. Enable it on each interface that should
 accept labeled packets:</p>
-<pre><code>interface {
+<pre><code class="language-ze">interface {
     ethernet eth0 {
         unit 0 {
             mpls {
@@ -136,7 +136,7 @@ routes under <code>kernel</code>, or VPP MPLS table 0 and VPP's labeled IP route
 reservation -- see <a href="../rsvp-te/">RSVP-TE</a>.</li>
 </ul>
 <h3 id="ldp-configuration">LDP configuration</h3>
-<pre><code>ldp {
+<pre><code class="language-ze">ldp {
     lsr-id 10.0.0.1
     transport-address 10.0.0.1
     interfaces eth0
@@ -247,7 +247,7 @@ the command fails and names <code>ze doctor</code>. It does not answer an empty 
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

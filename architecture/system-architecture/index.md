@@ -13,11 +13,10 @@
 > - The daemon is started with `ze start <config-file>`. The bare `ze <config-file>`
 >   launch form was removed from the CLI; the examples below have been corrected to
 >   the surviving form.
-> - The `local-as` / `peer-as` / `peer-group` config grammar shown here has been
->   removed; local AS is now `session { asn { local ... } }` and peer groups are
->   `group` blocks (see [configuration syntax changes](../../reference/deprecations/index.md)
->   and [config syntax](https://github.com/ze-software/ze/blob/main/docs/architecture/config/syntax.md)).
-> - Shipped plugins can also run in their own process: `internal <name>;` with
+> - The configuration examples use `session asn` for AS numbers and `group` for
+>   peer groups. See [configuration syntax changes](../../reference/deprecations/index.md)
+>   and [config syntax](https://github.com/ze-software/ze/blob/main/docs/architecture/config/syntax.md).
+> - Some shipped plugins support their own process via `internal <name>;` with
 >   `process separate;`. For the system RIB, write `internal rib; process
 >   separate;`. Its selected view and forwarding publication use the
 >   authenticated process protocol described below.
@@ -254,7 +253,7 @@ The config file has three sections, parsed in order:
 Global settings applied before forking processes. The block is `environment`,
 modeled in `ze-hub-conf.yang` like every other top-level block.
 
-```
+```ze
 environment {
     log {
         level debug
@@ -271,31 +270,18 @@ fails `ze config validate` and it fails at boot, with the same message.
 
 ### Section 2: Bus Endpoint Declarations
 
-Which endpoints to run (in-daemon or as separate processes). Uses YANG schema from `ze-plugin-conf.yang`.
+The `bus` block names the plugins and selects their placement. BGP runs
+in the daemon. This example starts the BGP RIB separately and keeps
+Graceful Restart in the daemon.
 
-```
+```ze
 bus {
-    # Built-in plugins (shipped with ze, optionally forked with process separate)
-    endpoint bgp {
-        internal bgp;
-        process separate;
-    }
     endpoint rib {
         internal bgp-rib;
         process separate;
     }
     endpoint gr {
         internal bgp-gr;
-        process separate;
-    }
-
-    # Third-party plugins
-    endpoint acme {
-        external {
-            run "/opt/acme/monitor-plugin";
-            respawn true;           # Restart if it exits, if the plugin permits it
-            timeout 60s;            # Startup timeout
-        }
     }
 }
 ```
@@ -311,42 +297,29 @@ must not be restarted stops ze at startup with an error naming both sides.
 
 Configuration for each plugin. Routed by the hub to the appropriate process.
 
-```
-# Routed to ze bgp (handles "bgp" container per ze-bgp-conf.yang)
+```ze
 bgp {
-    local-as 65001;
-    router-id 1.1.1.1;
-
-    peer transit-a {
-        remote {
-            ip 192.0.2.1;
-            as 65002;
-        }
-        passive;
-
-        capability {
-            # GR plugin handles this path (augments BGP schema)
-            graceful-restart {
-                enabled true;
-                restart-time 120;
+    router-id 192.0.2.2;
+    session { asn { local 65001; } }
+    group upstream {
+        peer transit-a {
+            connection {
+                local { ip 192.0.2.2; accept true; }
+                remote { ip 192.0.2.1; connect false; }
+            }
+            session {
+                asn { remote 65002; }
+                family {
+                    ipv4/unicast { prefix { maximum 1000000; } }
+                }
+                capability {
+                    graceful-restart {
+                        short-lived { restart-time 120; }
+                    }
+                }
             }
         }
     }
-
-    peer-group upstream {
-        peer-as 65000;
-    }
-}
-
-# Routed to ze rib (handles "rib" container per ze-rib.yang)
-rib {
-    # RIB-specific settings
-}
-
-# Routed to /opt/acme/plugin (handles "acme" container per acme.yang)
-acme {
-    endpoint "https://monitor.example.com";
-    interval 30;
 }
 ```
 
@@ -367,7 +340,9 @@ Shipped with Ze, same binary:
 
 ### Third-Party Plugins
 
-Any executable that speaks the plugin protocol:
+Replace `/path/to/plugin` with an installed executable that speaks the plugin
+protocol and declares the `my-plugin` configuration root. Validation queries
+the executable for its declaration.
 
 ```
 bus {
@@ -386,55 +361,48 @@ my-plugin {
 
 ### Augmenting Plugins
 
-Some plugins (like GR) don't have their own root config block. They **augment** another plugin's schema:
+The Graceful Restart plugin extends the BGP schema. For a peer outside a
+group, `ze-graceful-restart.yang` attaches its configuration to the peer's
+session.
 
 ```yang
-// ze-gr.yang
-augment "/bgp:bgp/bgp:peer/bgp:capability" {
-    container graceful-restart {
-        leaf enabled { type boolean; }
-        leaf restart-time { type uint16; }
-    }
+augment "/bgp:bgp/bgp:peer/bgp:session/bgp:capability" {
+    uses graceful-restart-config;
 }
 ```
 
-Config for augmenting plugins appears nested within the augmented schema:
+The same grouping applies to a group or a peer inside one. Here a standalone
+peer advertises a restart time of 120 seconds.
 
-```
+```ze
 bgp {
+    router-id 192.0.2.2;
     peer transit-a {
-        remote {
-            ip 192.0.2.1;
-            as 65002;
+        connection {
+            local { ip 192.0.2.2; }
+            remote { ip 192.0.2.1; }
         }
-        capability {
-            graceful-restart {      # Handled by ze gr, not ze bgp
-                enabled true;
+        session {
+            asn { local 65001; remote 65002; }
+            family {
+                ipv4/unicast { prefix { maximum 1000000; } }
+            }
+            capability {
+                graceful-restart {
+                    short-lived { restart-time 120; }
+                }
             }
         }
     }
 }
 ```
 
-**How augmenting plugins work:**
-
-GR registers handler for `bgp.peer.capability.graceful-restart`. Hub sends just that JSON subtree to GR:
-
-```json
-{"enabled": true, "restart-time": 120}
-```
-
-GR then uses the capability API to inject the capability:
-
-```
-# GR sends command:
-capability hex 64 0078 peer 192.168.1.1
-               │    │        └─ target peer
-               │    └─ restart-time (120) in 12-bit format
-               └─ capability code 64 (graceful restart, RFC 4724)
-```
-
-BGP stores registered capabilities and includes them in OPEN messages to peers.
+The plugin registers for the `bgp` configuration root. The peer's
+`session capability graceful-restart` block controls the capability Ze
+sends in its OPEN message. See [Graceful Restart](../../guides/graceful-restart/index.md)
+for the restart timer and address family settings.
+<!-- source: internal/component/bgp/plugins/gr/yang/ze-graceful-restart.yang -- graceful-restart-config -->
+<!-- source: internal/component/bgp/plugins/gr/register.go -- init -->
 
 ### GR Plugin Coordination
 
@@ -472,69 +440,47 @@ pattern: how each component owns its CLI commands, YANG schema, and tests.
 
 ### Command Routing
 
-CLI commands are routed to plugins by prefix:
+The `ze` binary can answer some commands locally. For example, these commands
+list the registered schemas and print the BGP configuration module in a
+build that includes BGP.
 
 ```bash
-# Routed to ze bgp
-ze bgp peer list
-ze bgp peer upstream1 show
-ze send bgp upstream1 update ...
-
-# Routed to ze rib
-ze rib show
-ze rib replay upstream1
-
-# Routed to hub (system commands)
-ze system schema list
-ze system process list
-ze config reload
+ze schema list
+ze schema show ze-bgp-conf
 ```
+<!-- source: internal/component/config/schema/cli/main.go -- cmdList, cmdShow, buildSchemaRegistry -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- module ze-bgp-conf -->
 
 ### How CLI Works
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│ $ ze bgp peer list                                                  │
-│                                                                     │
-│  1. CLI connects to daemon via SSH (127.0.0.1:2222)                 │
-│  2. CLI sends: bgp peer list                                        │
-│  3. Daemon looks up "bgp" in handler map → ze bgp process           │
-│  4. Daemon forwards command via stdin to ze bgp                     │
-│  5. ze bgp executes, sends response via stdout                      │
-│  6. Daemon returns response to CLI via SSH session                  │
-│  7. CLI displays result                                             │
-└─────────────────────────────────────────────────────────────────────┘
-```
+For live state, the CLI sends the command to the daemon over SSH. The
+daemon uses the registered command path to select the handler. For example,
+`show bgp peer` lists configured peers. To limit the response to a peer
+named `upstream1`, pass the whole command to `ze cli -c` in quotes so the
+shell leaves the pipe for Ze.
 
-**Same binary, two modes:**
-- `ze start config.conf` → starts as daemon, listens on SSH port
-- `ze bgp peer list` → connects to running daemon as SSH client
+```bash
+ze show bgp peer
+ze cli -c "show bgp peer | limit peer upstream1"
+ze show rib bgp
+```
+<!-- source: internal/component/cli/client/main.go -- runBGP, newCLIClient, runOne -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- show bgp peer -->
+<!-- source: internal/component/sysrib/yang/ze-sysrib-cmd.yang -- show rib -->
 
-SSH target configurable via env vars `ze_ssh_host` and `ze_ssh_port`
+The last command reads the BGP routing information base (RIB). To
+re-advertise routes to a peer, see the `clear bgp rib out` entry in the
+[command reference](../../guides/command-reference/index.md).
+<!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- clear bgp rib out -->
 
 ### System Commands
 
-Commands handled directly by the hub:
-
-```bash
-# List registered schemas
-ze system schema list
-ze-bgp: bgp, bgp.peer, bgp.peer-group
-ze-rib: rib
-ze-gr: bgp.peer.capability.graceful-restart
-
-# Show a schema
-ze system schema show ze-bgp
-
-# List running processes
-ze system process list
-bgp: pid=1235 state=ready
-rib: pid=1236 state=ready
-gr:  pid=1237 state=ready
-
-# Reload configuration
-ze config reload
-```
+`ze signal status` requests the daemon's status over SSH. After you edit the
+file that the daemon started from, `ze signal reload` asks the daemon to
+read it again. The daemon checks the new configuration before it applies
+the changes.
+<!-- source: internal/plugins/signal/main.go -- commands, Run -->
+<!-- source: cmd/ze/hub/main_reload.go -- newRequestReloadFunc, signalReload, runReloadContext -->
 
 ---
 
@@ -903,45 +849,37 @@ Each external plugin runs in its own process group (`Setpgid`) for clean signal 
 
 ## Example Session
 
+This example assumes a configuration that enables SSH and BGP, and an account
+with permission to reload the daemon. Check the file before you start Ze.
+
 ```bash
-# Start Ze
-$ ze start /etc/ze/config.conf
-[hub] Starting with config /etc/ze/config.conf
-[hub] Forking ze bgp (pid 1235)
-[hub] Forking ze rib (pid 1236)
-[hub] Forking ze gr (pid 1237)
-[hub] All plugins ready
-
-# Check status
-$ ze system process list
-bgp: pid=1235 state=ready uptime=5m
-rib: pid=1236 state=ready uptime=5m
-gr:  pid=1237 state=ready uptime=5m
-
-# List BGP peers
-$ ze bgp peer list
-192.0.2.1  AS65002  Established  5m
-192.0.2.2  AS65003  Active       -
-
-# Show routes
-$ ze rib show
-Prefix          Next-Hop      AS-Path        Peer
-10.0.0.0/24     192.0.2.1     65002          192.0.2.1
-10.0.1.0/24     192.0.2.1     65002 65004    192.0.2.1
-
-# Reload config
-$ ze config reload
-[hub] Reloading configuration
-[hub] Added peer 192.0.2.3
-[hub] Reload complete
-
-# Graceful shutdown
-$ kill -TERM $(pgrep -f "ze start config.conf")
-[hub] Received SIGTERM, shutting down
-[hub] Notifying plugins...
-[bgp] Sending NOTIFICATION to peers
-[hub] All plugins stopped
+ze config validate /etc/ze/config.conf
+ze start /etc/ze/config.conf
 ```
+<!-- source: internal/component/config/cli/cmd_validate.go -- cmdValidate -->
+<!-- source: cmd/ze/ze_core_start.go -- cmdStart -->
+
+In a second terminal, check the daemon, the BGP sessions and the routes.
+
+```bash
+ze signal status
+ze show bgp peer
+ze show rib bgp
+```
+<!-- source: internal/plugins/signal/main.go -- commands -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- show bgp peer -->
+<!-- source: internal/component/sysrib/yang/ze-sysrib-cmd.yang -- show rib -->
+
+After you edit `/etc/ze/config.conf`, request a reload only if the file
+passes validation.
+
+```bash
+ze config validate /etc/ze/config.conf && ze signal reload
+```
+<!-- source: cmd/ze/hub/main_reload.go -- newRequestReloadFunc, signalReload -->
+
+To shut down the daemon at the end of the session, use `ze signal stop`.
+<!-- source: internal/plugins/signal/main.go -- commands -->
 
 ---
 

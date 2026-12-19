@@ -16,7 +16,7 @@ ze --mcp 9718 config.conf
 ```
 
 **Config file:**
-```
+```ze
 environment {
     mcp {
         enabled true;
@@ -83,7 +83,7 @@ same uniform code path.
 
 ### secret (single shared secret)
 
-```
+```ze
 environment {
     mcp {
         enabled true;
@@ -101,7 +101,7 @@ The `secret` leaf is `ze:sensitive` -- masked in `show config` output. A
 
 ### secret-list (per-identity secrets)
 
-```
+```ze
 environment {
     mcp {
         enabled true;
@@ -133,7 +133,7 @@ needs `mcp.write`.
 
 ### oauth (OAuth 2.1 resource server)
 
-```
+```ze
 environment {
     mcp {
         enabled true;
@@ -201,7 +201,8 @@ In each case, Ze logs an error with the fix and reports it in `ze doctor` under
 `doctor-service-not-started`. See [`ai/rules/protocol.md`](https://github.com/ze-software/ze/blob/main/ai/rules/protocol.md)
 for the exact-or-reject contract.
 
-<!-- source: cmd/ze/hub/main.go -- runYANGConfig, mcpListenProblem, mcpCfg.Validate, filterMgmtListener -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: cmd/ze/hub/source_access.go -- planMCPStartup -->
 <!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener, mcpMgmtListener -->
 <!-- source: cmd/ze/hub/service_not_started.go -- reportServiceNotStarted, listenUnreadable, blockUnservable -->
 

@@ -169,7 +169,7 @@ A brief table (Internet-Drafts and other standards) carries Area, Proof and Unme
 |-----|------|-------|----------|-------|
 | RFC 1035 | DNS message behavior | 30 of 32 MUST proven | functional 2, unit 28 | - |
 | RFC 2181 | DNS clarifications | 21 of 23 MUST proven | unit 21 | RFC2181-5.4.1-8 |
-| RFC 6891 | EDNS(0) | 0 of 22 MUST proven | - | RFC6891-6.1.1-1, RFC6891-6.1.1-4, RFC6891-6.1.3-1, RFC6891-7-3, RFC6891-7-5, RFC6891-7-6, RFC6891-7-7 |
+| RFC 6891 | EDNS(0) | 13 of 22 MUST proven | unit 13 | RFC6891-6.1.1-1, RFC6891-6.1.1-4, RFC6891-6.1.3-1, RFC6891-7-3, RFC6891-7-5, RFC6891-7-6, RFC6891-7-7 |
 | RFC 2308 | DNS negative caching | 8 of 12 MUST proven | unit 8 | RFC2308-3-2, RFC2308-5-2, RFC2308-5-3, RFC2308-6-2, RFC2308-6-3, RFC2308-6-4 |
 | RFC 2782 | DNS SRV records | 1 of 7 MUST proven | unit 1 | RFC2782-Notes-2, RFC2782-Notes-3, RFC2782-Priority-1, RFC2782-Target-2 |
 | RFC 4035 | DNSSEC protocol modifications | 14 of 108 MUST proven | unit 14 | RFC4035-2.2-1, RFC4035-3-1, RFC4035-3-2, RFC4035-3-5, RFC4035-3.1-1, RFC4035-3.1-2, RFC4035-3.1-3, RFC4035-3.1.1-3, RFC4035-3.1.1-4, RFC4035-3.1.1-5, RFC4035-3.1.1-6, RFC4035-3.1.1-8, RFC4035-3.1.2-3, RFC4035-3.1.2-4, RFC4035-3.1.3-1, RFC4035-3.1.3.1-1, RFC4035-3.1.3.2-1, RFC4035-3.1.3.3-1, RFC4035-3.1.3.3-2, RFC4035-3.1.3.4-1, RFC4035-3.1.4-1, RFC4035-3.1.4-2, RFC4035-3.1.4-3, RFC4035-3.1.6-6, RFC4035-3.2.1-1, RFC4035-3.2.1-2, RFC4035-3.2.1-3, RFC4035-3.2.2-1, RFC4035-3.2.2-4, RFC4035-3.2.3-2, RFC4035-4.1-5, RFC4035-4.2-1, RFC4035-4.2-3, RFC4035-4.2-5, RFC4035-4.2-6, RFC4035-4.3-1, RFC4035-4.4-1, RFC4035-4.7-2, RFC4035-4.7-3, RFC4035-4.7-7, RFC4035-4.8-1, RFC4035-4.9.3-2, RFC4035-5-1, RFC4035-5-2, RFC4035-5-3, RFC4035-5.2-1, RFC4035-5.2-3, RFC4035-5.3.1-1, RFC4035-5.3.1-10, RFC4035-5.3.1-2, RFC4035-5.3.1-3, RFC4035-5.3.1-4, RFC4035-5.3.1-5, RFC4035-5.3.1-6, RFC4035-5.3.1-7, RFC4035-5.3.1-8, RFC4035-5.3.1-9, RFC4035-5.3.2-1, RFC4035-5.3.2-2, RFC4035-5.3.2-3, RFC4035-5.3.3-1, RFC4035-5.3.3-2, RFC4035-5.4-1, RFC4035-5.4-2, RFC4035-5.4-3, RFC4035-5.4-4, RFC4035-5.5-2, RFC4035-5.5-3 |
@@ -300,7 +300,7 @@ These are not RFCs, but they sit next to RFC implementation status and are usefu
 | RFC 2328 | OSPFv2 | 67 of 67 MUST proven | unit 67 | - |
 | RFC 3101 | OSPF NSSA | 27 of 28 MUST proven | interop 1, unit 26 | RFC3101-3.2-3 |
 | RFC 5250 | OSPFv2 opaque LSAs | 15 of 15 MUST proven | unit 15 | - |
-| RFC 3623 | OSPFv2 Graceful Restart | 9 of 13 MUST proven | unit 9 | RFC3623-3-1, RFC3623-3.1-1, RFC3623-3.2-1 |
+| RFC 3623 | OSPFv2 Graceful Restart | 10 of 13 MUST proven | unit 10 | RFC3623-3.1-1, RFC3623-3.2-1 |
 | RFC 3630 | OSPFv2 Traffic Engineering LSA | 1 of 5 MUST proven | unit 1 | - |
 | RFC 5709 | OSPFv2 HMAC-SHA authentication | 15 of 15 MUST proven | unit 15 | - |
 | RFC 7474 | OSPFv2 manual-key security extension | 11 of 12 MUST proven | unit 11 | RFC7474-8-1 |

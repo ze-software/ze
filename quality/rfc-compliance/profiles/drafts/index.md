@@ -9,7 +9,7 @@ Figures as of the last build, read from [data/rfc/profiles/drafts.json](../../..
 ## Figures
 
 - **MUST bar**: Ze verified 84, Tests awaiting verification 3, OS testing gap 1, Not built 38
-- **Overview bar**: Ze MUST verified 84, SHOULD verified 7, Tests awaiting verification 3, OS testing gap 1, Not assessed 58, Not built 38
+- **Overview bar**: Ze MUST verified 84, SHOULD verified 8, Tests awaiting verification 3, OS testing gap 1, Not assessed 57, Not built 38
 
 | Figure | Rows |
 |---|---|
@@ -30,7 +30,7 @@ Figures as of the last build, read from [data/rfc/profiles/drafts.json](../../..
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
 | SHOULD / MAY rows | 65 |
-| SHOULD verified | 7 |
+| SHOULD verified | 8 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
@@ -39,7 +39,7 @@ Figures as of the last build, read from [data/rfc/profiles/drafts.json](../../..
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 58 |
+| SHOULD not assessed | 57 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -82,7 +82,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY](../../draft-ietf-idr-linklocal-capability/) | Link-Local Next Hop Capability for BGP | Ze verified 13, Not built 2 | Ze MUST verified 13, Not assessed 12, Not built 2 |
+| [DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY](../../draft-ietf-idr-linklocal-capability/) | Link-Local Next Hop Capability for BGP | Ze verified 13, Not built 2 | Ze MUST verified 13, SHOULD verified 1, Not assessed 11, Not built 2 |
 | [DRAFT-IETF-SIDROPS-ASPA-VERIFICATION](../../draft-ietf-sidrops-aspa-verification/) | BGP AS_PATH Verification Based on Autonomous System Provider Authorization (ASPA) Objects | Ze verified 9, Not built 1 | Ze MUST verified 9, Not assessed 10, Not built 1 |
 | [DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02](../../draft-simpson-idr-flowspec-redirect-02/) | BGP Flow-Spec Extended Community for Traffic Redirect to IP Next Hop | Ze verified 2, Not built 1 | Ze MUST verified 2, Not assessed 4, Not built 1 |
 

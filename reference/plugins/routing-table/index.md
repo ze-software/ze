@@ -1,33 +1,33 @@
 # `routing-table` plugin
 
-Named routing table registry: maps names to kernel table IDs
+Named routing table registry and standalone fwmark routing rules
 
 ## At a glance
 
 | Field | Value |
 |-------|-------|
-| Registry area | Routing Table |
+| Registry area | Routing |
 | Kind | Runtime plugin |
 | Source path | `internal/plugins/routingtable` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
-`routing-table`
+`routing`
 
 ## Dependencies
 
 - Required: None
-- Optional: None
+- Optional: [`static`](../static/index.md)
 
 ## Used by
 
-- Required dependency for: [`static`](../static/index.md)
+- Required dependency for: None
 - Optional dependency for: None
 
 ## Repository artifacts
 
 Package: `internal/plugins/routingtable`
 
-YANG files: `internal/plugins/routingtable/yang/ze-routing-table-conf.yang`
+YANG files: `internal/plugins/routingtable/yang/ze-routing-table-cmd.yang`, `internal/plugins/routingtable/yang/ze-routing-table-conf.yang`
 Metadata source: `Registration`

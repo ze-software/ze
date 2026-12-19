@@ -18,7 +18,7 @@ ISP / BNG (accel-ppp)
 
 WAN PPPoE client with IPv6CP, DHCPv6-PD, and LAN delegated-prefix Router Advertisements (based on `test/interop-topology/scenarios/pppoe-dhcpv6-pd-ze-client/ze-cpe.conf`):
 
-```text
+```ze
 interface {
     ethernet eth1 {
     }
@@ -64,7 +64,7 @@ interface {
 
 Default IPv4 route, nftables TCP MSS clamping (avoiding PMTUD blackholes across the 1492-byte PPPoE MTU), IPv4 NAT masquerade, LAN DHCPv4 server, and LAN caching DNS resolver forwarding to PPPoE-learned upstream resolvers with a static fallback (based on `test/interop-topology/cpe/ze-cpe.conf` and `test/pppoe/dns-resolver-forward-ppp-lease.ci`):
 
-```text
+```ze
 static {
     table default {
         route 0.0.0.0/0 {

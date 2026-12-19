@@ -172,7 +172,7 @@ sudo systemctl reload ze.service
 <tbody>
 <tr>
 <td><code>bus { endpoint bgp-rr { internal bgp-rr; } }</code></td>
-<td>Starts the in-process route reflector plugin. It receives <code>bgp:update-received</code>, <code>bgp:state</code>, and <code>bgp:open-received</code> and sends <code>bgp:update</code> across BGP peers automatically by default, with no per-peer attachment needed.</td>
+<td>Starts the reflector in the daemon. Its registered defaults let it see incoming UPDATEs and OPENs, track peer state and send UPDATEs. Keep those defaults so the reflector also receives FlowSpec validation and GR retention events.</td>
 </tr>
 <tr>
 <td><code>family ipv4/flow</code></td>
@@ -304,7 +304,7 @@ address-family ipv4 flowspec
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

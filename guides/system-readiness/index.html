@@ -127,7 +127,7 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-config-reference</code></td>
-<td>A BGP filter chain names an undefined filter. Open the file with <code>ze config edit &lt;file&gt;</code> and correct the reference or define the intended policy. If doctor could not build the policy namespace, <code>ze config validate &lt;file&gt;</code> reports the load error.</td>
+<td>A BGP filter chain names an undefined filter, or a filter that the plugin it names does not serve in that direction. A reference to a plugin that is not compiled into Ze is checked when that plugin starts, not here. Open the file with <code>ze config edit &lt;file&gt;</code> and correct the reference or define the intended policy. If doctor could not build the policy namespace, <code>ze config validate &lt;file&gt;</code> reports the load error.</td>
 </tr>
 <tr>
 <td><code>doctor-config-bgp-peer</code></td>
@@ -961,7 +961,7 @@ is present and emits the registered code.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:38 UTC</span>
                 </div>
             </div>
         </footer>

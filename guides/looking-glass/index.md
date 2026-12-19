@@ -8,7 +8,7 @@ Ze includes a built-in looking glass that provides read-only access to BGP sessi
 
 Add the `looking-glass` block under `environment` in your Ze config and declare an explicit `auth-mode` (`open`, `secret`, or `user` — there is no default when enabled):
 
-```
+```ze
 environment {
     looking-glass {
         enabled true
@@ -46,7 +46,7 @@ Environment variable overrides: `ze.looking-glass.listen=ip:port`, `ze.looking-g
 
 In `auth-mode open`, you can choose for each endpoint whether it serves HTTPS or plain HTTP, and one looking glass serves both at the same time:
 
-```
+```ze
 environment {
     looking-glass {
         enabled true
@@ -195,7 +195,7 @@ A next hop is an address, and an address does not say whether it belongs to an
 exchange LAN or to a transit link. Name the ranges once in the config, and the
 looking glass shows the name beside each next hop inside them:
 
-```
+```ze
 policy {
     address-group ix {
         cidr [ 192.0.2.0/24 2001:db8:ff::/64 ];

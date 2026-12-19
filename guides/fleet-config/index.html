@@ -145,7 +145,7 @@ caches, and reconnects.</p>
 <p>The hub is an ordinary Ze. It becomes a hub when one <code>server</code> block of its
 configuration lists the clients it accepts. The <code>site</code> label in this example
 identifies the site of <code>edge-01</code>.</p>
-<pre><code>bus {
+<pre><code class="language-ze">bus {
     hub {
         server local {
             ip 127.0.0.1;
@@ -805,7 +805,7 @@ the same refusal, so it cannot be told from one the hub does not hold.</p>
 <h3 id="metric-history-settings">Metric History Settings</h3>
 <p>Configure device sampling and hub-side storage budgets under
 <code>bus { hub { history { ... } } }</code>:</p>
-<pre><code>bus {
+<pre><code class="language-ze">bus {
     hub {
         history {
             interval 60;
@@ -856,7 +856,7 @@ the same refusal, so it cannot be told from one the hub does not hold.</p>
 <p>The hub records fleet lifecycle events in an append-only, bounded audit log
 persisted in ZeFS pages under <code>meta/fleet/audit</code>. Tune retention under
 <code>bus { hub { audit { ... } } }</code>:</p>
-<pre><code>bus {
+<pre><code class="language-ze">bus {
     hub {
         audit {
             max-entries 10000;
@@ -963,7 +963,7 @@ the device reports the sequence gap (<code>fleet.receipt.gap</code>) on reconnec
 <p>Alarm delays, thresholds, and closed-episode retention caps live under
 <code>bus { hub { alarms { ... } } }</code> and apply live on reload without restarting the
 hub:</p>
-<pre><code>bus {
+<pre><code class="language-ze">bus {
     hub {
         alarms {
             offline-delay 300;
@@ -1159,6 +1159,11 @@ before they reconnect.</p>
 <td><code>doctor-managed-diverged</code> on the client</td>
 <td>The client runs a configuration that is not the last one its hub gave it, so it holds</td>
 <td>See <a href="#when-a-client-holds">When a Client Holds</a></td>
+</tr>
+<tr>
+<td><code>doctor-managed-config-refused</code> on the client</td>
+<td>The configuration the hub sent does not pass the client's checks. The client keeps the configuration it runs</td>
+<td>Run <code>ze show log recent | limit level warn | limit component hub.managed</code> on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, or when the hub holds the configuration the client runs</td>
 </tr>
 <tr>
 <td><code>doctor-managed-report-failed</code> on the client</td>
@@ -1481,7 +1486,7 @@ MIIB...
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

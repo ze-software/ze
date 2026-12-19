@@ -23,7 +23,7 @@ Sourced policy address-group owner: fetches URL lists, resolves DNS names, impor
 ## Used by
 
 - Required dependency for: None
-- Optional dependency for: None
+- Optional dependency for: [`policy`](../policy/index.md)
 
 ## Repository artifacts
 

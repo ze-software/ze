@@ -59,7 +59,7 @@
                         <div class="md-content">
                             <h2>⚠️ Changes to check: configuration</h2>
                             <ul>
-<li>Plugins are now set up under <code>bus</code>, one endpoint each, internal or external. The old <code>plugin</code>, <code>process</code>, <code>attach</code> and <code>exabgp</code> blocks are refused, and <code>ze exabgp migrate</code> writes the new form:</li>
+<li>Plugins are now set up under <code>bus</code>, one endpoint each, internal or external. The old <code>plugin</code>, <code>process</code>, <code>attach</code> and <code>exabgp</code> blocks are refused, and <code>ze exabgp migrate</code> writes the new form. Replace <code>/usr/local/bin/my-script</code> with your installed plugin before validation.</li>
 </ul>
 <pre><code>bus {
     endpoint rib {
@@ -77,7 +77,7 @@
 <li>The interface, firewall and traffic control backends are now all called <code>kernel</code>, which is the default. The old names <code>netlink</code>, <code>nft</code> and <code>tc</code> are refused.</li>
 <li>The looking glass <code>tls</code> setting now lives in each <code>server</code> entry, so one looking glass can serve HTTP and HTTPS at the same time. The setting for the whole block and the <code>ze.looking-glass.tls</code> variable are gone.</li>
 <li><code>show reload-status</code> is now <code>show system reload status</code>.</li>
-<li>The old <code>host-name</code> and <code>domain-name</code> settings under a peer's <code>session</code> are refused. They now go under <code>capability</code>:</li>
+<li>The old <code>host-name</code> and <code>domain-name</code> settings under a peer's <code>session</code> are refused. Merge this <code>capability</code> block into the existing peer session.</li>
 </ul>
 <pre><code>session {
     capability {
@@ -97,11 +97,12 @@
                         <div class="md-content">
                             <h2>⚠️ Changes to check: BGP</h2>
                             <ul>
-<li><code>next-hop</code> under <code>session</code> is refused. The next hop is now set by an export filter, <code>next-hop:self</code> or <code>next-hop:unchanged</code>, and <code>next-hop:auto</code> ends the chain when neither is written:</li>
+<li><code>next-hop</code> under <code>session</code> is refused. The next hop is now set by an export filter, <code>next-hop:self</code> or <code>next-hop:unchanged</code>, and <code>next-hop:auto</code> ends the chain when neither is written. This peer example permits all eligible exports. Keep your own export restrictions in place.</li>
 </ul>
-<pre><code>filter {
+<pre><code class="language-ze-filter">filter {
     export {
         filters [ next-hop:self ];
+        final accept;
     }
 }
 </code></pre>
@@ -223,7 +224,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

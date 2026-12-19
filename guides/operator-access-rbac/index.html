@@ -107,8 +107,8 @@ RADIUS all map back to Ze authorization profiles, audit, and accounting.</p>
 <td><code>edge-01.conf</code></td>
 </tr>
 <tr>
-<td>Runtime socket</td>
-<td><span class="ev-src"><span class="ev-ref"><code>/run/ze/ze.socket</code></span></span></td>
+<td>SSH listener</td>
+<td><span class="ev-src"><span class="ev-ref"><code>127.0.0.1:2222</code></span></span></td>
 </tr>
 </tbody>
 </table>
@@ -367,14 +367,23 @@ sudo /usr/local/bin/ze config import --yes --name edge-01.conf "$CONFIG_IMPORT"
 sudo systemctl reload ze.service
 </code></pre>
 <h2 id="6-add-tacacs-later">6. Add TACACS+ later</h2>
-<p>Local users stay useful as break-glass accounts. TACACS+ can be added under <code>system.authentication.tacacs</code> and mapped back to the same local authorization profiles. Use the same zefs update pattern as above and append these set-format lines:</p>
-<pre><code class="language-text">set system authentication tacacs server 10.0.0.1 port 49
+<p>Keep local accounts for emergency access. This example maps TACACS+ privilege
+level 15 to <code>admin</code> and level 1 to a profile that permits only <code>show version</code>.
+Replace <code>SHARED_SECRET</code> with the server key. If you already configured
+<code>version-check</code> with these permissions, omit the first five lines when
+appending the settings to your configuration.</p>
+<pre><code class="language-ze">set system authorization profile version-check run default-action deny
+set system authorization profile version-check run entry 10 action allow
+set system authorization profile version-check run entry 10 match "^show version$"
+set system authorization profile version-check run entry 10 regex true
+set system authorization profile version-check edit default-action deny
+set system authentication tacacs server 10.0.0.1 port 49
 set system authentication tacacs server 10.0.0.1 key SHARED_SECRET
 set system authentication tacacs timeout 5
 set system authentication tacacs authorization enable
 set system authentication tacacs accounting enable
 set system authentication tacacs-profile 15 profile admin
-set system authentication tacacs-profile 1 profile read-only
+set system authentication tacacs-profile 1 profile version-check
 </code></pre>
 <p>TACACS+ authentication is tried before local bcrypt. A server rejection stops the chain. A server outage falls back to local authentication, so break-glass local users can still log in. <code>strict-fallback true</code> does not block that login; it makes command <em>authorization</em> fail closed (deny) during a TACACS outage instead of falling back to the local RBAC profiles.</p>
 <h2 id="7-operational-checks">7. Operational checks</h2>
@@ -453,7 +462,7 @@ once with HTTP 401.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

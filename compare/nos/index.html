@@ -1882,7 +1882,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>BGP GR</td>
 <td>Graceful Restart, LLGR</td>
-<td>Present. GR plugin configures restart-time and long-lived-stale-time, augments peer/group capability. <span class="ev-src"><span class="ev-ref"><code>internal/component/bgp/plugins/gr/yang/ze-graceful-restart.yang:1-44</code></span></span></td>
+<td>Under <code>session capability graceful-restart</code>, <code>short-lived { restart-time 120; }</code> sets the restart timer. <code>long-lived { family ipv4/unicast { stale-time 3600; } }</code> sets the LLGR stale time for that family. See. <span class="ev-src"><span class="ev-ref"><code>internal/component/bgp/plugins/gr/yang/ze-graceful-restart.yang</code></span></span></td>
 <td>Present. Global BGP graceful-restart node with <code>stalepath-time</code>; per-neighbor graceful-restart leaf (enable/disable/restart-helper). <span class="ev-src"><span class="ev-ref"><code>include/bgp/protocol-common-config.xml.i:1520-1538</code></span><span class="ev-ref"><code>include/bgp/neighbor-graceful-restart.xml.i:2-24</code></span></span></td>
 <td>Present. freeRtr default filters set <code>graceful-restart 60000</code> and <code>longlived-graceful 0</code> for BGP; capability encode with restart/long-lived timers is source-visible. <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/cfg/cfgRtr.java:377-378</code></span><span class="ev-ref"><code>src/org/freertr/rtr/rtrBgpSpeak.java:211-216</code>, <code>:984</code>, <code>:995</code></span></span></td>
 <td>All three have source evidence, with VyOS at the level of configuration options for FRR.</td>
@@ -1906,7 +1906,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Route policy</td>
 <td>Route maps, route policies, import/export chains</td>
-<td>Ze has BGP policy container and import/export filter chains at global/group/peer levels. Filter plugin imports include as-path, community, family, IRR, modify, prefix, remove-private-as. <span class="ev-src"><span class="ev-ref"><code>internal/component/bgp/yang/ze-bgp-conf.yang:85-106</code></span><span class="ev-ref"><code>internal/component/plugin/all/all.go:150-157</code></span></span></td>
+<td>Define statements under <code>policy</code>. BGP import and export chains can name them at the global, group or peer level. See. <span class="ev-src"><span class="ev-ref"><code>internal/component/policy/yang/ze-policy-conf.yang</code></span><span class="ev-ref"><code>internal/component/bgp/yang/ze-bgp-conf.yang</code></span></span></td>
 <td>VyOS has route-map includes under BGP AFIs and policy route-map definitions. Evidence: contains community and route-map match/set sections such as <code>:963-972</code>, <code>:1337-1360</code>. <span class="ev-src"><span class="ev-ref"><code>include/bgp/afi-route-map.xml.i:1-10</code></span><span class="ev-ref"><code>afi-route-map-vrf.xml.i:1-14</code></span><span class="ev-ref"><code>afi-route-map-vpn.xml.i:1-14</code></span><span class="ev-ref"><code>interface-definitions/policy.xml.in</code></span></span></td>
 <td>freeRtr has <code>tabRtrmapN</code>, <code>tabRtrplc</code>, <code>tabRtrplcN</code>, <code>tabListing</code>, prefix list classes. CLI route-map/route-policy match/set includes AS path, RD, VRF, SRv6, segment routing. <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/tab/tabRtrmapN.java:26-28</code></span><span class="ev-ref"><code>tabRtrplc.java:15-16</code></span><span class="ev-ref"><code>tabRtrplcN.java:20-21</code></span><span class="ev-ref"><code>tabListing.java:28-29</code></span><span class="ev-ref"><code>tabPrfxlstN.java:15-16</code></span><span class="ev-ref"><code>src/org/freertr/cfg/cfgRoump.java:284-355</code>, <code>:414-428</code></span><span class="ev-ref"><code>cfgRouplc.java:198-274</code>, <code>:335-349</code></span></span></td>
 <td>All three have route policy mechanisms. Ze names policy as filter chains rather than traditional route-map.</td>
@@ -1914,7 +1914,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Route redistribution</td>
 <td>Protocol import/export</td>
-<td>Present. Ze uses the protocol-agnostic <code>redistribute</code> framework; IS-IS guide documents <code>redistribute { destination bgp { import isis } }</code> and <code>destination isis { import connected/static/bgp }</code>; IS-IS source/consumer code registers source <code>isis</code> and injects accepted routes into TLV 135/236 LSP entries. <span class="ev-src"><span class="ev-ref"><code>docs/guide/isis.md:135-189</code></span><span class="ev-ref"><code>internal/plugins/isis/redistribute/source.go:41-55</code>, <code>:79-107</code></span><span class="ev-ref"><code>internal/plugins/isis/redistribute/consumer.go:6-18</code>, <code>:147-158</code></span></span></td>
+<td><code>redistribute { destination bgp { import isis; } }</code> imports IS-IS routes into BGP. Under <code>redistribute</code>, <code>destination isis { import connected; import static; import bgp; }</code> selects three sources for IS-IS. See. <span class="ev-src"><span class="ev-ref"><code>docs/guide/isis.md</code></span><span class="ev-ref"><code>internal/component/config/redistribute/yang/ze-redistribute-conf.yang</code></span></span></td>
 <td>Present. VyOS official docs document IS-IS redistribution into Level-1 and Level-2 with route-map policy; local XML includes redistribution in the IS-IS include tree. <span class="ev-src"><span class="ev-ref"><code>https://docs.vyos.io/en/rolling/configuration/protocols/isis.html#route-redistribution</code></span><span class="ev-ref"><code>include/isis/protocol-common-config.xml.i:493-616</code></span></span></td>
 <td>Present. freeRtr IS-IS calls generic redistribution help/config and supports per-level route-map/route-policy in/from directions. <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/rtr/rtrIsis.java:1282</code>, <code>:1551-1554</code>, <code>:1975-2034</code></span></span></td>
 <td>Redistribution is route import/export policy and must not be used as proof of IS-IS inter-level leaking.</td>
@@ -1922,7 +1922,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Prefix filters</td>
 <td>Prefix lists</td>
-<td>Ze prefix-list filter has ordered entries, IPv4/IPv6 CIDR, ge/le, accept/reject. <span class="ev-src"><span class="ev-ref"><code>internal/component/bgp/plugins/filter_prefix/yang/ze-filter-prefix.yang:1-59</code></span></span></td>
+<td>A <code>prefix-list</code> holds IPv4 or IPv6 prefixes with optional <code>ge</code> and <code>le</code> bounds. A statement rule tests membership with <code>when { prefix-list X; }</code> and supplies the action. See. <span class="ev-src"><span class="ev-ref"><code>internal/component/bgp/plugins/filter_prefix/yang/ze-filter-prefix.yang</code></span></span></td>
 <td>VyOS BGP prefix-list imports for IPv4 and IPv6; RIP also has prefix-list includes. <span class="ev-src"><span class="ev-ref"><code>interface-definitions/include/bgp/afi-ipv4-prefix-list.xml.i:1-39</code></span><span class="ev-ref"><code>afi-ipv6-prefix-list.xml.i:1-39</code></span><span class="ev-ref"><code>include/rip/prefix-list.xml.i:1-5</code></span><span class="ev-ref"><code>prefix-list6.xml.i:1-5</code></span></span></td>
 <td>freeRtr prefix-list class <code>tabPrfxlstN</code>; route-map/policy match network in. <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/tab/tabPrfxlstN.java:15-16</code></span><span class="ev-ref"><code>cfgRoump.java:301-302</code></span><span class="ev-ref"><code>cfgRouplc.java:215-216</code></span></span></td>
 <td>All three have prefix filtering evidence.</td>
@@ -1930,7 +1930,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>AS path filters</td>
 <td>AS-path list or regex</td>
-<td>Ze AS-path regex filter with ordered entries and accept/reject. <span class="ev-src"><span class="ev-ref"><code>internal/component/bgp/plugins/filter_aspath/yang/ze-filter-aspath.yang:1-61</code></span></span></td>
+<td>Define regular expressions in an <code>as-path-list</code>. A statement rule tests membership with <code>when { as-path Y; }</code> and supplies the action. See. <span class="ev-src"><span class="ev-ref"><code>internal/component/bgp/plugins/filter_aspath/yang/ze-filter-aspath.yang</code></span></span></td>
 <td>VyOS BGP AS-path filter list under AFI filter-list references <code>policy as-path-list</code>. <span class="ev-src"><span class="ev-ref"><code>interface-definitions/include/bgp/afi-filter-list.xml.i:1-22</code></span></span></td>
 <td>freeRtr AS_PATH read/write in BGP attrs; route-map/route-policy <code>set aspath</code>. <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/rtr/rtrBgpAttr.java:411-493</code></span><span class="ev-ref"><code>src/org/freertr/cfg/cfgRoump.java:340-343</code></span><span class="ev-ref"><code>cfgRouplc.java:261-264</code></span></span></td>
 <td>All three have AS-path evidence.</td>
@@ -2769,7 +2769,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Config storage/archive</td>
 <td>Remote/archive upload</td>
-<td>Ze <code>ze config archive &lt;name&gt;</code> triggers <code>request config archive &lt;name&gt;</code> via daemon and requires <code>system { archive { } }</code>. <span class="ev-src"><span class="ev-ref"><code>internal/component/config/cli/cmd_archive.go:1-76</code></span></span></td>
+<td>Define a named archive, for example <code>system { archive nightly { location "file:///var/backups/ze"; } }</code>. Run <code>ze config archive nightly</code> to request a backup from the daemon. See. <span class="ev-src"><span class="ev-ref"><code>internal/component/config/cli/cmd_archive.go</code></span></span></td>
 <td><code>system config-management commit-archive location</code> supports http, https, ftp, sftp, scp, tftp, and git+ URLs, <code>commit_archive</code> uploads to remote archive. <span class="ev-src"><span class="ev-ref"><code>interface-definitions/system_config-management.xml.in:11-49</code></span><span class="ev-ref"><code>python/vyos/config_mgmt.py:570-573</code></span></span></td>
 <td><code>client config-archive</code> and <code>client config-backup</code> defaults exist; the upload target is set via <code>client config-server</code>/<code>config-username</code>/<code>config-password</code> (<code>:1557-1559</code>). <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/cfg/cfgAll.java:1560-1562,4021-4024</code></span></span></td>
 <td>All have archive hooks/settings; freeRtr sets its upload target through <code>client config-server</code> credentials.</td>
@@ -3466,7 +3466,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Plugin/component model</td>
 <td>Internal plugins and external plugins</td>
-<td><code>PluginConfig</code> includes <code>Run</code>, <code>Encoder</code>, <code>Respawn</code>, <code>WorkDir</code>, <code>ReceiveUpdate</code>, <code>StageTimeout</code>, and <code>Internal</code> fields in. Plugin YANG has <code>plugin internal</code> and <code>plugin external</code> lists in. <span class="ev-src"><span class="ev-ref"><code>internal/component/plugin/types.go:187-203</code></span><span class="ev-ref"><code>internal/component/plugin/yang/ze-plugin-conf.yang:62-115</code></span></span></td>
+<td>Each <code>bus endpoint &lt;name&gt;</code> selects a compiled-in plugin with <code>internal</code> or supplies a command under <code>external</code>. For example, <code>set bus endpoint bgp-rr internal bgp-rr</code> selects the route reflector. See. <span class="ev-src"><span class="ev-ref"><code>internal/component/plugin/yang/ze-plugin-conf.yang:186-248</code></span></span></td>
 <td class="cell-no">✕</td>
 <td class="cell-no">✕</td>
 <td>[analysis] Ze has the richest plugin boundary, including external processes. VyOS supports feature extension at package/script/schema level, but not a generic third-party plugin API in inspected sources. freeRtr extension likely requires source changes and recompilation.</td>
@@ -3690,7 +3690,7 @@ about non-BGP router OS breadth.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:27 UTC</span>
                 </div>
             </div>
         </footer>

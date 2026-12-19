@@ -134,7 +134,6 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 9 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 9 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>20</strong><b>20 of 20 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
-<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>9</strong><b>of 9 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -202,7 +201,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td><span class="rfc-swatch rfc-warn"></span> warn</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -483,9 +482,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7705-4.2-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L81" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationAcceptsEitherASN</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L82" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationAcceptsEitherASN</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_reactor_b_test.go#L24" title="internal/component/bgp/reactor/rfc7705_reactor_b_test.go" target="_blank" rel="noopener"><code>TestRFC7705MigratingPeerEstablishesAsIBGP</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L84" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationAcceptsEitherASN</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L85" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationAcceptsEitherASN</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_reactor_b_test.go#L25" title="internal/component/bgp/reactor/rfc7705_reactor_b_test.go" target="_blank" rel="noopener"><code>TestRFC7705MigratingPeerEstablishesAsIBGP</code></a></span></div>
 </div></td>
 </tr>
@@ -494,8 +493,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7705-4.2-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L141" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationOpenCarriesResolvedASN</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L145" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationOpenCarriesResolvedASN</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L142" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationOpenCarriesResolvedASN</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L146" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationOpenCarriesResolvedASN</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7705-4.2-4">RFC7705-4.2-4</code></td><td colspan="3"><span class="rfc-subject">In each case, the BGP speaker MUST treat UPDATEs sent and received to this peer as if this was a natively configured iBGP session, as defined by [RFC4271] and [RFC4456]. (§4.2)</span></td></tr>
@@ -610,7 +609,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7705-3.3-2"><code>RFC7705-3.3-2</code></a></h3>
 <p>&#34;No Prepend Inbound&#34;: When the BGP router receives inbound BGP UPDATEs from its eBGP neighbor configured with this option, it MUST NOT append the &#34;Local AS&#34; ASN value in the AS_PATH attribute when installing the route or advertising that UPDATE to iBGP neighbors (§3.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-06 against RFC 7705 Section 3.3 (&#34;\&#34;No Prepend Inbound\&#34;: When the BGP router receives inbound BGP UPDATEs from its eBGP neighbor configured with this option, it MUST NOT append the \&#34;Local AS\&#34; ASN value in the AS_PATH attribute when installing the route or advertising that UPDATE to iBGP neighbors&#34;). Commit 40389717a9 added installLiveNextHop(t, source.Address) in TestRFC7705NoPrependInstalledAndAdvertised so the live Loc-RIB resolves NEXT_HOP 192.0.2.1 for ordinary RFC 4271 Section 9.1.2 route selection. No assertion changed: both cases (received AS_PATH without legacy ASN 65010, and received AS_PATH already carrying legacy ASN 65010) still verify exact AS_PATH bytes both in the installed live RIB and on the wire advertised to the internal neighbor, confirming no-prepend neither appends 65010 nor strips an existing occurrence.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705NoPrependInstalledAndAdvertised, internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705NoPrependInstalledAndAdvertised#2 moved. Independent re-judgement 2026-12-06 against RFC 7705 Section 3.3 (&#34;\&#34;No Prepend Inbound\&#34;: When the BGP router receives inbound BGP UPDATEs from its eBGP neighbor configured with this option, it MUST NOT append the \&#34;Local AS\&#34; ASN value in the AS_PATH attribute when installing the route or advertising that UPDATE to iBGP neighbors&#34;). Commit 40389717a9 added installLiveNextHop(t, source.Address) in TestRFC7705NoPrependInstalledAndAdvertised so the live Loc-RIB resolves NEXT_HOP 192.0.2.1 for ordinary RFC 4271 Section 9.1.2 route selection. No assertion changed: both cases (received AS_PATH without legacy ASN 65010, and received AS_PATH already carrying legacy ASN 65010) still verify exact AS_PATH bytes both in the installed live RIB and on the wire advertised to the internal neighbor, confirming no-prepend neither appends 65010 nor strips an existing occurrence.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -710,7 +709,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7705-4.2-2"><code>RFC7705-4.2-2</code></a></h3>
 <p>When configured with this mechanism, a BGP speaker MUST accept BGP OPEN and establish an iBGP session from configured iBGP peers if the ASN value in &#34;My Autonomous System&#34; is either the globally configured ASN or a locally configured ASN provided when this capability is utilized. (§4.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: refusing the OPEN of a configured iBGP peer presenting the global or the locally configured ASN, or not establishing an iBGP session from it. TestRFC7705MigratingPeerEstablishesAsIBGP drives handleOpen then handleKeepalive for both ASNs and asserts Established, no NOTIFICATION and isIBGPWith(advertised) true; negative: a third ASN draws OPEN Message Error / Bad Peer AS and never reaches Established even after a KEEPALIVE. TestMigrationAcceptsEitherASN remains as OpenConfirm-level support.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc7705_session_as_migration_test.go::TestMigrationAcceptsEitherASN, internal/component/bgp/reactor/rfc7705_session_as_migration_test.go::TestMigrationAcceptsEitherASN#2 moved. Forbidden: refusing the OPEN of a configured iBGP peer presenting the global or the locally configured ASN, or not establishing an iBGP session from it. TestRFC7705MigratingPeerEstablishesAsIBGP drives handleOpen then handleKeepalive for both ASNs and asserts Established, no NOTIFICATION and isIBGPWith(advertised) true; negative: a third ASN draws OPEN Message Error / Bad Peer AS and never reaches Established even after a KEEPALIVE. TestMigrationAcceptsEitherASN remains as OpenConfirm-level support.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -721,7 +720,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L84" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationAcceptsEitherASN</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L85" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationAcceptsEitherASN</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -731,7 +730,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L81" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationAcceptsEitherASN</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L82" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationAcceptsEitherASN</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -740,18 +739,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7705-4.2-3"><code>RFC7705-4.2-3</code></a></h3>
 <p>Additionally, a BGP router configured with this mechanism MUST send its own BGP OPEN [RFC4271] (see Section 4.2) using either the globally configured or the locally configured ASN in &#34;My Autonomous System&#34; as follows. (§4.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: sending an OPEN whose My Autonomous System is neither the global nor the locally configured ASN. TestMigrationOpenCarriesResolvedASN reads the OPEN buildOpen produces and asserts My AS and the Four-octet AS capability equal the global ASN before a Bad Peer AS and the locally configured ASN after it (assert.Equal MyAS, ASN4, capability ASN), red on any other AS. Negative: without migration configured the local AS is sent whatever the fallback flag holds.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc7705_session_as_migration_test.go::TestMigrationOpenCarriesResolvedASN, internal/component/bgp/reactor/rfc7705_session_as_migration_test.go::TestMigrationOpenCarriesResolvedASN#2 moved. Forbidden: sending an OPEN whose My Autonomous System is neither the global nor the locally configured ASN. TestMigrationOpenCarriesResolvedASN reads the OPEN buildOpen produces and asserts My AS and the Four-octet AS capability equal the global ASN before a Bad Peer AS and the locally configured ASN after it (assert.Equal MyAS, ASN4, capability ASN), red on any other AS. Negative: without migration configured the local AS is sent whatever the fallback flag holds.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L145" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationOpenCarriesResolvedASN</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L146" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationOpenCarriesResolvedASN</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L141" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationOpenCarriesResolvedASN</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7705_session_as_migration_test.go#L142" title="internal/component/bgp/reactor/rfc7705_session_as_migration_test.go" target="_blank" rel="noopener"><code>TestMigrationOpenCarriesResolvedASN</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -760,7 +759,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7705-4.2-4"><code>RFC7705-4.2-4</code></a></h3>
 <p>In each case, the BGP speaker MUST treat UPDATEs sent and received to this peer as if this was a natively configured iBGP session, as defined by [RFC4271] and [RFC4456]. (§4.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment after BGP export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified RFC 7705 Section 4.2 (&#39;In each case, the BGP speaker MUST treat UPDATEs sent and received to this peer as if this was a natively configured iBGP session, as defined by [RFC4271] and [RFC4456].&#39;), session_as_migration.go (isIBGPWith), reactor_api_forward.go (iBGP non-client split-horizon gate), and TestRFC7705MigrationWireSemantics in rfc7705_live_behavior_test.go. Moving lowLiveSettings and the split-horizon subcase from NextHopMode=NextHopUnchanged to setExportNextHopUnchanged preserves unconfigured iBGP export policy on the live router (which now loads bgp-rr for RouteReflectorClient peers) and preserves FinalAccept in the negative fixture. Q1: compares native iBGP, migration-retained (remote=65000, migration=65010), and migration-legacy (remote=65010, migration=65010), asserting real ingress installs third-party AS_PATH and LOCAL_PREF 231 unchanged, live reflection transmits them without eBGP prepend plus exact ORIGINATOR_ID and CLUSTER_LIST, and non-client-to-non-client forwarding returns an error and emits zero wire bytes. Q2: treating either migration identity as eBGP fails ingress first-AS/LOCAL_PREF checks, adds eBGP AS prepend or omits RFC 4456 reflection attributes, or leaks bytes past the non-client split-horizon gate. Q3: FinalAccept on the negative fixture ensures suppression comes solely from iBGP split horizon, while third-party first AS and LOCAL_PREF 231 isolate iBGP ingress/egress semantics. Q4: covers ingress installation, reflection, and split horizon across both migration identities and native iBGP.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705MigrationWireSemantics, internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705MigrationWireSemantics#2 moved. Independent re-judgment after BGP export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified RFC 7705 Section 4.2 (&#39;In each case, the BGP speaker MUST treat UPDATEs sent and received to this peer as if this was a natively configured iBGP session, as defined by [RFC4271] and [RFC4456].&#39;), session_as_migration.go (isIBGPWith), reactor_api_forward.go (iBGP non-client split-horizon gate), and TestRFC7705MigrationWireSemantics in rfc7705_live_behavior_test.go. Moving lowLiveSettings and the split-horizon subcase from NextHopMode=NextHopUnchanged to setExportNextHopUnchanged preserves unconfigured iBGP export policy on the live router (which now loads bgp-rr for RouteReflectorClient peers) and preserves FinalAccept in the negative fixture. Q1: compares native iBGP, migration-retained (remote=65000, migration=65010), and migration-legacy (remote=65010, migration=65010), asserting real ingress installs third-party AS_PATH and LOCAL_PREF 231 unchanged, live reflection transmits them without eBGP prepend plus exact ORIGINATOR_ID and CLUSTER_LIST, and non-client-to-non-client forwarding returns an error and emits zero wire bytes. Q2: treating either migration identity as eBGP fails ingress first-AS/LOCAL_PREF checks, adds eBGP AS prepend or omits RFC 4456 reflection attributes, or leaks bytes past the non-client split-horizon gate. Q3: FinalAccept on the negative fixture ensures suppression comes solely from iBGP split horizon, while third-party first AS and LOCAL_PREF 231 isolate iBGP ingress/egress semantics. Q4: covers ingress installation, reflection, and split horizon across both migration identities and native iBGP.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1001,7 +1000,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

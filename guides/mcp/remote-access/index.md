@@ -234,7 +234,7 @@ When tunnelling is impractical (many clients, unattended fleets, OAuth-managed
 identities), bind MCP directly to a non-loopback address with TLS and
 authentication:
 
-```
+```ze
 environment {
     mcp {
         enabled true;
@@ -273,14 +273,14 @@ for an authenticated request and rejection checks.
 Alternatively for smaller deployments, use `auth-mode secret-list` with
 per-identity secrets:
 
-```
+```ze
 environment {
     mcp {
         enabled true;
         bind-remote true;
         auth-mode secret-list;
-        identity alice { secret <long-random-string>; scope [ mcp.read mcp.write ]; }
-        identity bob   { secret <long-random-string>; scope [ mcp.read ]; }
+        identity alice { secret <alice-random-secret>; scope [ mcp.read mcp.write ]; }
+        identity bob   { secret <bob-random-secret>; scope [ mcp.read ]; }
         tls {
             cert /etc/ze/mcp.pem;
             key  /etc/ze/mcp.key;
@@ -322,7 +322,8 @@ configuration. A remote authenticated listener never falls back to plaintext,
 and a partial TLS configuration is never ignored.
 
 <!-- source: internal/component/config/loader_extract.go -- MCPListenConfig.Validate, MCPListenConfig.Refusals, MCPExposure -->
-<!-- source: cmd/ze/hub/main.go -- runYANGConfig, mcpListenProblem, mcpCfg.Validate, filterMgmtListener -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: cmd/ze/hub/source_access.go -- planMCPStartup -->
 <!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener, mcpMgmtListener -->
 <!-- source: cmd/ze/hub/service_not_started.go -- reportServiceNotStarted, listenUnreadable, blockUnservable -->
 <!-- source: cmd/ze/hub/service_mcp.go -- checkMCPMigrationExposure -->

@@ -476,9 +476,12 @@ even for root: after transfer, offline maintenance runs as <code>ze</code> with 
 stopped. Use <code>--dry-run</code> to print the unit file without root or systemd,
 <code>--config &lt;dir&gt;</code> to override its config directory, <code>--force</code> to overwrite an
 existing unit, and <code>--start</code> to start the service after enabling it.</p>
-<p>The systemd unit sets <code>XDG_RUNTIME_DIR=/run/ze</code>, so the daemon socket is
-<code>/run/ze/ze.socket</code>. For local operator CLI access, configure
-<code>daemon { socket "/run/ze/ze.socket"; }</code> or export <code>XDG_RUNTIME_DIR=/run/ze</code>.</p>
+<p>The unit sets <code>XDG_RUNTIME_DIR=/run/ze</code>. Systemd creates that directory for
+the <code>ze</code> account. Keep write access with the service account. To use stored
+credentials for the local SSH connection, run the CLI as <code>ze</code> with the same
+directories. This example assumes that the store is in <code>/etc/ze</code>.</p>
+<pre><code class="language-bash">sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
+</code></pre>
 <h2 id="upgrading">Upgrading</h2>
 <p>Install a newer release beside existing versions through the launcher or by
 extracting its tarball:</p>
@@ -1494,7 +1497,7 @@ real network and <code>./bin/ze-host install remote</code> on port 80.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

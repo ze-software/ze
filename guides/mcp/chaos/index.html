@@ -81,10 +81,21 @@ clients):</p>
 <pre><code class="language-bash">./le chaos run --ai-help
 </code></pre>
 <h2 id="ze-mcp-injection">Ze MCP Injection</h2>
-<p>To inject an MCP server into the Ze daemon started by <code>./le chaos run</code>:</p>
-<pre><code class="language-bash">./le chaos run --ze-mcp 9718 ...
+<p>The <code>--ze-mcp</code> option starts a separate MCP listener in the Ze daemon.
+For example, this run exposes Ze commands on the loopback address at port 9718.</p>
+<pre><code class="language-bash">./le chaos run --ze-mcp 9718
 </code></pre>
-<p>This adds <code>environment { mcp { port 9718; } }</code> to the generated Ze config.</p>
+<p>The scenario generator adds this listener to the Ze configuration.</p>
+<pre><code class="language-ze">environment {
+    mcp {
+        enabled true;
+        server main {
+            ip 127.0.0.1;
+            port 9718;
+        }
+    }
+}
+</code></pre>
 <h2 id="tools">Tools</h2>
 <h3 id="chaos-status">chaos_status</h3>
 <p>Full snapshot of the chaos test state: peer counts, route counts, convergence
@@ -240,7 +251,7 @@ no unauthenticated code path, only an accept-all authenticator.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

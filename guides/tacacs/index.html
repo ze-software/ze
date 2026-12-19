@@ -92,7 +92,7 @@ device.</p>
 </tbody>
 </table>
 <h2 id="minimal-config">Minimal config</h2>
-<pre><code>system {
+<pre><code class="language-ze">system {
     authentication {
         tacacs {
             server 10.0.0.1 { port 49; key "unique-secret-for-the-first-server"; }
@@ -424,7 +424,7 @@ may be ignored.</p>
 <p>Each <code>tacacs-profile</code> entry accepts an optional <code>login-service</code> leafref pointing
 at a <code>system authorization login-service</code> set. This lets you restrict remote
 TACACS+ sessions by door without local shadow accounts:</p>
-<pre><code>system {
+<pre><code class="language-ze">system {
     authorization {
         login-service ssh-only {
             service [ ssh ]
@@ -625,7 +625,7 @@ Local summary: <code>standards/rfc/short/rfc8907.md</code>.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

@@ -39,7 +39,7 @@ Auth/Pool/Shaper plugins (shared with L2TP)
 
 ## Configuration
 
-```
+```ze
 interface {
     ethernet eth0 {
         unit 100 {
@@ -57,10 +57,10 @@ pppoe {
     max-sessions-per-mac 8
     padi-rate-limit 100
     lcp {
-        restart-timer 3000      // milliseconds, 100..60000
-        max-terminate 2         // transmissions, including the first
-        max-configure 10        // transmissions without a valid reply
-        max-failure 5           // Naks before rejecting unacceptable options
+        restart-timer 3000      # milliseconds, 100..60000
+        max-terminate 2         # transmissions, including the first
+        max-configure 10        # transmissions without a valid reply
+        max-failure 5           # Naks before rejecting unacceptable options
     }
     interface eth0 {
     }
@@ -185,7 +185,7 @@ Explicit no-auth sessions need no local user entry.
 
 The flat `authentication-allow` leaf sits beside `auth-method`:
 
-```
+```ze
 pppoe {
     auth-method chap-md5
     authentication-allow [chap-md5 ms-chap-v2 pap]
@@ -235,7 +235,7 @@ keeps its required 1500-octet capacity.
 The credential comes from the same auth plugins the L2TP LNS uses. Configure a
 local user, or a RADIUS server:
 
-```
+```ze
 l2tp {
     auth {
         local {
@@ -300,15 +300,17 @@ over the limit below, takes the session down. The L2TP guide describes the
 installed routes ([RADIUS framed routes](../l2tp/index.md#radius-framed-routes)).
 <!-- source: internal/component/l2tp/ppp/framed_route.go -- installNCPFramedRoutesIPv4Locked, withdrawNCPFramedRoutesIPv4, installFramedRoutes, removeFramedRoutes -->
 
-Ze refuses the whole route update if the RADIUS profile has more than 64
-valid framed routes. `doctor-pppoe-framed-route-limit` identifies the
-subscriber. Correct its RADIUS profile and use `ze show pppoe session` to
-locate the session before reconnecting it.
+If the RADIUS profile has more than 64 valid framed routes, Ze ends the
+session with a PADT when IPCP or IPv6CP opens, before the session is up, and
+publishes none of the routes. `ze doctor` reports `doctor-pppoe-framed-route-limit`, which names the
+subscriber, its access interface index, its PPPoE session ID and the route
+count. Correct its RADIUS profile to at most 64 entries, then let the
+subscriber reconnect.
 
 <!-- source: internal/component/l2tp/pppoe/redistribute.go -- source registration -->
-<!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionIPAssigned, handlePPPEvent -->
+<!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionIPAssigned, onSessionDown, handlePPPEvent -->
 <!-- source: internal/component/l2tp/route_observer.go -- assign, withdraw, reemitAll -->
-<!-- source: internal/component/l2tp/route_source.go -- reportFramedRouteRefusal -->
+<!-- source: internal/component/l2tp/route_source.go -- ReportFramedRouteRefusal -->
 
 ### PPPoE client keepalive and redial
 

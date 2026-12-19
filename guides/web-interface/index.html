@@ -144,7 +144,7 @@ default) and <code>workbench</code>. The equivalent environment key is <code>ze.
 </code></pre>
 <h3 id="configuration">Configuration</h3>
 <p>The web server listen address can also be set in the ze configuration file:</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     web {
         enabled true;
         server main {
@@ -211,7 +211,7 @@ credentials. You can upload it here to inspect or edit its configuration.</p>
 <p>The server keeps its private backup working copies under the platform data
 directory's <code>backups</code> folder: <code>/var/lib/ze/backups</code> on an installed Linux system
 and <code>/perm/var/lib/ze/backups</code> on the appliance. To choose a different folder:</p>
-<pre><code class="language-text">environment {
+<pre><code class="language-ze">environment {
     backup {
         directory "/srv/ze-backups";
     }
@@ -1046,7 +1046,7 @@ other changes.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

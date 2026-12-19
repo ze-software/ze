@@ -135,10 +135,10 @@ show traffic feature | limit name 203.0.113.7   // one source
 <p>The detector records confirmations, so the ring says when each incident started and never says when it ended.</p>
 <h2 id="incident-lifecycle-store">Incident lifecycle store</h2>
 <p>The <code>anomaly-observe</code> plugin keeps the other half: it opens a record when an incident is confirmed and closes it with an end time when the incident clears, so a finished incident has a readable duration.</p>
-<pre><code class="language-text">anomaly {
+<pre><code class="language-ze">anomaly {
     observe {
-        incident-ring-size 1000;        // incidents retained in memory
-        stale-incident-timeout 3600;    // seconds before an open incident is closed anyway
+        incident-ring-size 1000;        # incidents retained in memory
+        stale-incident-timeout 3600;    # seconds before an open incident is closed anyway
     }
 }
 </code></pre>
@@ -154,7 +154,7 @@ show traffic feature | limit name 203.0.113.7   // one source
 <p>The output reports whether the plugin is running, how many incidents are still active, and the ring newest-first. Each record carries the entity, cohort, fired features, score, severity, start time, active flag, and, once the incident is over, its end time.</p>
 <h2 id="shadow-first-responder">Shadow-first responder</h2>
 <p>The <code>anomaly-shape</code> responder can act on confirmed source incidents. Destination and port incidents remain available for investigation. It defaults to shadow mode, where it logs the action it would take and installs nothing. Set it explicitly to <code>armed</code> before it can alter traffic.</p>
-<pre><code class="language-text">policy {
+<pre><code class="language-ze">policy {
     address-group protected {
         cidr [ 192.0.2.0/24 2001:db8:5::/48 ];
     }
@@ -162,8 +162,8 @@ show traffic feature | limit name 203.0.113.7   // one source
 }
 anomaly {
     shape {
-        mode shadow;        // default; armed installs live per-source rules
-        action limit;       // rate-limit (default) or drop
+        mode shadow;        # default; armed installs live per-source rules
+        action limit;       # rate-limit (default) or drop
         limit-rate 1000;
         limit-unit second;
         auto-revert-ttl 300;
@@ -406,7 +406,7 @@ anomaly {
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

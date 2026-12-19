@@ -58,7 +58,7 @@ Copy the snapshot key returned by `show config history` before running `cat`:
 ze cli -c "show config history"
 ze cli -c "show config diff"
 ze cli -c "show config cat | limit id <snapshot-key>"
-ze cli -c "request config archive"
+ze cli -c "request config archive <name>"
 ```
 
 The pipe form is the canonical spelling. `show config cat <snapshot-key>` is a

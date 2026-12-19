@@ -50,7 +50,7 @@ The hub is an ordinary Ze. It becomes a hub when one `server` block of its
 configuration lists the clients it accepts. The `site` label in this example
 identifies the site of `edge-01`.
 
-```
+```ze
 bus {
     hub {
         server local {
@@ -810,7 +810,7 @@ the same refusal, so it cannot be told from one the hub does not hold.
 Configure device sampling and hub-side storage budgets under
 `bus { hub { history { ... } } }`:
 
-```
+```ze
 bus {
     hub {
         history {
@@ -839,7 +839,7 @@ The hub records fleet lifecycle events in an append-only, bounded audit log
 persisted in ZeFS pages under `meta/fleet/audit`. Tune retention under
 `bus { hub { audit { ... } } }`:
 
-```
+```ze
 bus {
     hub {
         audit {
@@ -901,7 +901,7 @@ Alarm delays, thresholds, and closed-episode retention caps live under
 `bus { hub { alarms { ... } } }` and apply live on reload without restarting the
 hub:
 
-```
+```ze
 bus {
     hub {
         alarms {
@@ -1034,6 +1034,7 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | The first start fails with `context deadline exceeded` after 30 seconds | The hub did not send the first configuration in time. The client writes no configuration | Check the link to the hub, then run `ze start` again |
 | `doctor-hub-client-missing` on the client | The client applied a configuration with no `client` block, so it follows no hub | Add the `client` block to its configuration on the hub. Then run `ze init --managed --force` on the client, and start it |
 | `doctor-managed-diverged` on the client | The client runs a configuration that is not the last one its hub gave it, so it holds | See [When a Client Holds](#when-a-client-holds) |
+| `doctor-managed-config-refused` on the client | The configuration the hub sent does not pass the client's checks. The client keeps the configuration it runs | Run `ze show log recent \| limit level warn \| limit component hub.managed` on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, or when the hub holds the configuration the client runs |
 | `doctor-managed-report-failed` on the client | A periodic `inventory-report` or `health-report` failed to collect, exceeded 64 KiB, timed out after 30 seconds, or was refused by the hub (configuration sync and heartbeats continue) | Run `ze show doctor` and verify hub connectivity and hub version; the warning clears automatically on the next accepted report of that kind |
 | `doctor-managed-history-checkpoint-failed` on the hub | A hub metric history checkpoint or deletion-intent flush failed against the store (dirty samples stay in memory for retry) | Run `ze show data check` and `ze show fleet sample storage` to verify store health and checkpoint age |
 | `doctor-managed-history-capacity-pressure` on the hub | Hub metric history reached `device-budget-bytes` or `hub-budget-bytes` and evicted oldest buckets first (recent samples and latest readings stay kept) | Run `ze show fleet sample storage`, then raise `bus hub history device-budget-bytes` / `hub-budget-bytes` or shorten `retention-days` if needed |

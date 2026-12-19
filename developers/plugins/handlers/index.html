@@ -709,9 +709,9 @@ config its own module adds. In place of the path, an insertion can carry a
 dynamic peer is judged when its OPEN arrives. Declare the insertions in the <code>Registration</code> you
 pass to <code>p.Run</code>: that Stage 1 declaration is all ze knows of a third-party
 plugin, and ze places the members before any peer starts. Name your filter by
-the process name ze runs you under (<code>&lt;name&gt;:&lt;filter&gt;</code>, the name your
-<code>plugin external &lt;name&gt;</code> entry gives), because that is the reference you
-serve. An insertion marked <code>required</code> carries a <code>reason</code>: the operator cannot
+<code>&lt;name&gt;:&lt;filter&gt;</code>, using the endpoint name from
+<code>bus { endpoint &lt;name&gt; { external { run "..."; } } }</code>. Ze uses that name to
+route requests to your plugin. An insertion marked <code>required</code> carries a <code>reason</code>: the operator cannot
 name, move or deactivate that member, and a config that does is refused at
 verify with your reason, naming the peer, the chain and the reference (this is
 how <code>bgp-role</code> keeps the RFC 9234 Section 5 procedures out of operator reach).
@@ -763,9 +763,11 @@ err := p.Run(ctx, &amp;sdk.Registration{
 <p>During boot and reload auto-load, the engine calls <code>OnRoutingActivate</code> in
 ascending configured <code>rib distance</code> order with a one-second start-to-start
 stagger across distinct protocols. On a crash restart after initial boot
-activation has started, the engine calls <code>OnRoutingActivate</code> immediately with
-zero stagger. Returning a non-nil error refuses activation unconditionally and
-aborts startup or rolls back the live reload.</p>
+activation has started, the engine calls <code>OnRoutingActivate</code> with zero stagger,
+once the new process may send routes and commands. The handler can install its
+routes from this callback. Returning a non-nil error refuses activation
+unconditionally and aborts startup, rolls back the live reload, or fails the
+restart and leaves the plugin stopped.</p>
 <h3 id="nlri-handlers">NLRI Handlers</h3>
 <p>Plugins that handle address families register encode/decode handlers.</p>
 <p>The decode handler takes a third argument, <code>addPath</code>. It states whether each
@@ -983,7 +985,7 @@ return fmt.Errorf("validation failed")
 </tbody>
 </table>
 <p><strong>Unknown methods</strong> are rejected with an error response:</p>
-<pre><code>#5 error {"code":"error","message":"unknown method: ze-plugin-callback:foo"}
+<pre><code>#5 error {"code":"no-handler","message":"unknown method: ze-plugin-callback:foo"}
 </code></pre>
 </div>
 </div>
@@ -998,7 +1000,7 @@ return fmt.Errorf("validation failed")
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:38 UTC</span>
                 </div>
             </div>
         </footer>

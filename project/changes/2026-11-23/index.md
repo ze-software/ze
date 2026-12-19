@@ -6,7 +6,7 @@ There are 199 things left to do before the first release, down from 307 last wee
 
 ## ⚠️ Changes to check: configuration
 
-- Plugins are now set up under `bus`, one endpoint each, internal or external. The old `plugin`, `process`, `attach` and `exabgp` blocks are refused, and `ze exabgp migrate` writes the new form:
+- Plugins are now set up under `bus`, one endpoint each, internal or external. The old `plugin`, `process`, `attach` and `exabgp` blocks are refused, and `ze exabgp migrate` writes the new form. Replace `/usr/local/bin/my-script` with your installed plugin before validation.
 ```
 bus {
     endpoint rib {
@@ -24,7 +24,7 @@ bus {
 - The interface, firewall and traffic control backends are now all called `kernel`, which is the default. The old names `netlink`, `nft` and `tc` are refused.
 - The looking glass `tls` setting now lives in each `server` entry, so one looking glass can serve HTTP and HTTPS at the same time. The setting for the whole block and the `ze.looking-glass.tls` variable are gone.
 - `show reload-status` is now `show system reload status`.
-- The old `host-name` and `domain-name` settings under a peer's `session` are refused. They now go under `capability`:
+- The old `host-name` and `domain-name` settings under a peer's `session` are refused. Merge this `capability` block into the existing peer session.
 ```
 session {
     capability {
@@ -40,11 +40,12 @@ session {
 
 ## ⚠️ Changes to check: BGP
 
-- `next-hop` under `session` is refused. The next hop is now set by an export filter, `next-hop:self` or `next-hop:unchanged`, and `next-hop:auto` ends the chain when neither is written:
-```
+- `next-hop` under `session` is refused. The next hop is now set by an export filter, `next-hop:self` or `next-hop:unchanged`, and `next-hop:auto` ends the chain when neither is written. This peer example permits all eligible exports. Keep your own export restrictions in place.
+```ze-filter
 filter {
     export {
         filters [ next-hop:self ];
+        final accept;
     }
 }
 ```

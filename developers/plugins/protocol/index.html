@@ -2432,6 +2432,13 @@ reconciliation. Success must follow final writer
 completion. Never wait for a sent-event callback to finish the RPC: a lifecycle
 callback may already hold that plugin delivery loop. An unsupported reactor
 returns an error.</p>
+<p>When the destination's session has ended, <code>SelectRoutes</code> and <code>SelectRefresh</code>
+answer <code>failure-cause</code> <code>1</code> in place of their receipts. The Go SDK also returns
+an error that answers <code>errors.Is(err, rpc.ErrSelectedSessionEnded)</code>. Nothing
+reached that session and you owe it nothing more, so send it no retry. Do not
+wait for the peer's DOWN event either: the engine can end a session before that
+event reaches you, and the event can be waiting for the work you are doing.
+Retry any other refusal, because the session can still be established.</p>
 <p>Use <code>SelectRefresh</code> to bracket a selected replay on that same owner's stream.
 Preserve the captured address, <code>peer-owner</code> and <code>destination-session</code>, and name
 one negotiated family. Action <code>1</code> begins and action <code>2</code> ends the replay. Await
@@ -2702,7 +2709,11 @@ plugin's <code>Run</code> returns nil (<code>docs/architecture/api/process-proto
 <p><strong>Stage errors:</strong> If any stage RPC fails (error response or timeout), the SDK returns
 an error from <code>Run()</code> with context like <code>"stage 1 (declare-registration): ..."</code>.</p>
 <p><strong>Runtime errors:</strong> Callback handlers return errors via <code>#&lt;id&gt; error {"code":"...","message":"..."}</code>.
-Unknown methods are rejected with <code>"unknown method: &lt;method&gt;"</code>.</p>
+Unknown methods are rejected with <code>"unknown method: &lt;method&gt;"</code> under the code
+<code>no-handler</code>, and a command sent to a plugin that set no command handler gets the
+same code. The code says that no code of the plugin ran. For a command, the operator
+is told that the plugin registered it and cannot run it. A plugin written without
+the SDK answers the same code for a method it does not serve.</p>
 <p><strong>Connection errors:</strong> When the SDK is waiting for a callback, the engine
 closes the socket to signal a clean shutdown. Canceling <code>Run</code> also stops the
 loop cleanly when that cancellation interrupts a synchronous callback reply.
@@ -2788,7 +2799,7 @@ source provenance before Ze can advertise origin arbitration.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:38 UTC</span>
                 </div>
             </div>
         </footer>

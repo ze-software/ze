@@ -10,8 +10,8 @@ Figures as of the last build, read from [data/rfc/profiles/dns.json](../../../..
 
 ## Figures
 
-- **MUST bar**: Ze verified 117, Not assessed 75, Not built 125
-- **Overview bar**: Ze MUST verified 117, SHOULD verified 2, Not owed 32, Tests awaiting verification 1, Not assessed 324, Not built 127
+- **MUST bar**: Ze verified 130, OS testing gap 2, Not assessed 60, Not built 125
+- **Overview bar**: Ze MUST verified 130, SHOULD verified 2, Not owed 32, Tests awaiting verification 1, OS testing gap 2, Not assessed 309, Not built 127
 
 | Figure | Rows |
 |---|---|
@@ -20,12 +20,12 @@ Figures as of the last build, read from [data/rfc/profiles/dns.json](../../../..
 | Mandatory requirements complete | not complete |
 | MUST rows | 349 |
 | MUST rows kept (the MUST bar) | 317 |
-| Ze verified | 117 |
+| Ze verified | 130 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
-| OS testing gap | 0 |
+| OS testing gap | 2 |
 | Exclusion unchecked | 0 |
-| Not assessed | 75 |
+| Not assessed | 60 |
 | Not built | 125 |
 | MUST rows not owed | 32 |
 | MUST not owed: feature-declined | 0 |
@@ -61,7 +61,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
 | [RFC 2181](../../rfc2181/) | Clarifications to the DNS Specification | Ze verified 21, Not built 1 | Ze MUST verified 21, SHOULD verified 1, Not owed 1, Not assessed 46, Not built 1 |
-| [RFC 6891](../../rfc6891/) | Extension Mechanisms for DNS (EDNS(0)) | Not assessed 15, Not built 7 | Not assessed 35, Not built 7 |
+| [RFC 6891](../../rfc6891/) | Extension Mechanisms for DNS (EDNS(0)) | Ze verified 13, OS testing gap 2, Not built 7 | Ze MUST verified 13, OS testing gap 2, Not assessed 20, Not built 7 |
 
 ### Level 4
 

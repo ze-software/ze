@@ -130,10 +130,10 @@
 <p>That contrast reflects a wider shift in how software developers will build software going forward. Up to now, programmers owned the code they wrote and babysat it line by line to keep it right. Once a codebase grows to millions of lines of code and tests written largely by AI, that model stops working. The engineer's job shifts to writing clear specifications for the intended behaviour, and making sure anything that can go wrong is pinned down by a test so regressions cannot creep back in.</p>
 <p>Measured against that standard, Ze still has a long way to go. When I started the project, I thought a first version would take a month. Scope creep, design changes along the way and the complexity of building a network operating system turned it into a year-long project, and it is still not finished. Before release, we still have to tighten our specifications, clean up the inconsistent CLI commands, test software updates on hardware and validate security.</p>
 <h2 id="the-sanitised-home-router-configuration">The sanitised home router configuration</h2>
-<p>If you are curious, here is what we have done. The file below is the <code>ze.conf</code> that passed <code>ze config validate</code> and booted on the N100, sanitised for publication.</p>
+<p>If you are curious, here is what we have done. The original <code>ze.conf</code> passed <code>ze config validate</code> and booted on the N100. The copy below is sanitised for publication and uses the current <code>when icmp-type</code> syntax. Replace the placeholders before validating it.</p>
 <p>All secrets and private identifiers have been replaced. Passwords, WireGuard keys, PKI private keys and X.509 certificates use <code>&lt;placeholder&gt;</code> values, while the hostname and PPPoE login use example names. Public management prefixes, DNS resolvers and NTP servers use RFC 5737 documentation space (<code>192.0.2.0/24</code>, <code>198.51.100.0/24</code>, <code>203.0.113.0/24</code>), and the IPv6 management tunnel uses RFC 3849 (<code>2001:db8:400::/48</code>). The LAN, rescue and WireGuard ranges use RFC 1918 (<code>192.168.2.0/24</code>, <code>192.168.99.0/24</code>, <code>10.200.25.0/24</code>), and the hardware MAC addresses use RFC 7042 (<code>00:00:5e:00:53:xx</code>). SSH and WireGuard listen ports are set to <code>2222</code> and <code>51820</code>, and extra internal monitoring port rules from my VyOS firewall have been removed.</p>
 <p>A few settings reflect my existing home setup rather than general recommendations. SSH (<code>2222</code>) and web (<code>8080</code>) ports are set in the appliance identity file (<code>appliance.json</code>), so <code>ze.conf</code> only enables those services. Under IPsec, <code>pfs disable</code> and <code>ike-group IKE-RW lifetime 0</code> match the remote management gateway. The <code>wan-mss</code> rule and <code>conntrack</code> modules came straight from the existing VyOS box. As noted above, WireGuard and Prometheus passed validation and were not tested live on this run. Things are still moving fast, so by the time you read this article this configuration is probably already out of date; the generated <a href="../../reference/configuration/">configuration reference</a> always reflects the current tree.</p>
-<pre><code class="language-text">comment head "Sanitised home router configuration validated and booted on an Intel N100 Ze appliance."
+<pre><code class="language-ze-home">comment head "Sanitised home router configuration validated and booted on an Intel N100 Ze appliance."
 comment head "Replace &lt;placeholder&gt; values, MAC addresses, and prefixes before use."
 set firewall backend kernel
 set firewall global-options all-ping enable
@@ -171,7 +171,7 @@ set firewall table v4-input chain input term rule-12 then accept
 set firewall table v4-input chain input term rule-13 when source-address 10.200.25.0/24
 set firewall table v4-input chain input term rule-13 then accept
 set firewall table v4-input chain input term rule-20 when protocol icmp
-set firewall table v4-input chain input term rule-20 from icmp-type echo-request
+set firewall table v4-input chain input term rule-20 when icmp-type echo-request
 set firewall table v4-input chain input term rule-20 then accept
 set firewall table v4-input chain input term rule-25 when connection-state established,related
 set firewall table v4-input chain input term rule-25 then accept
@@ -328,7 +328,7 @@ set telemetry prometheus netdata enabled enable
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

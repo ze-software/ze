@@ -19,10 +19,10 @@ The graph helps answer:
 ## Deploy a complete lab
 
 The graph reads routes through the command dispatcher, so load `bgp-rib` and
-enable the read-only Looking Glass. Save this configuration as
-`as-path-lab.conf`:
+enable the read-only Looking Glass. The lab serves HTTP without authentication
+on loopback only. Save this configuration as `as-path-lab.conf`.
 
-```text
+```ze
 bus {
     endpoint rib { internal bgp-rib; }
 }
@@ -30,7 +30,8 @@ bus {
 environment {
     looking-glass {
         enabled true;
-        server main { ip 127.0.0.1; port 8443; }
+        auth-mode open;
+        server main { ip 127.0.0.1; port 8443; tls false; }
     }
 }
 
@@ -39,7 +40,7 @@ bgp {
     session { asn { local 64500; } }
     filter {
         import { final accept; }
-        export { final reject; }
+        export { final deny; }
     }
 
     peer transit-a {

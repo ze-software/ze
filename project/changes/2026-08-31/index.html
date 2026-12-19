@@ -106,7 +106,7 @@
                             <p>New:</p>
 <ul>
 <li>The bridge is checked against ExaBGP's own tests. All 40 of the upstream <code>qa/api</code> scripts now run against Ze, and 34 of them pass, alongside 42 of 42 encoding cases. None of them ran at all before.</li>
-<li><code>encoder text;</code> gives a script line-based output instead of JSON, and <code>feed &lt;peer&gt; { event [ ... ]; }</code> limits a script to the peers and event kinds it asked for. Every script previously saw every peer.</li>
+<li>The bridge gained line-based output, now selected with <code>--encoder text</code> on <code>ze exabgp plugin</code>. Scripts previously saw every peer. You can now limit what each script receives in its endpoint's <code>receive</code> block, with <code>allow</code> for message types and <code>from</code> for peers.</li>
 <li>Non-route commands are answered rather than stopping the script dead: <code>clear adj-rib</code>, <code>flush adj-rib</code>, <code>announce watchdog</code>, <code>withdraw watchdog</code>, <code>shutdown</code>, <code>enable-ack</code>, <code>disable-ack</code> and <code>silence-ack</code>.</li>
 <li><code>ze exabgp migrate</code> converts the rest of a neighbor when one capability word does not carry over, and names the word on stderr. It refused the whole neighbor before.</li>
 </ul>
@@ -180,7 +180,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

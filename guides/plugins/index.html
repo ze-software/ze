@@ -131,8 +131,8 @@
 </tr>
 <tr>
 <td>Pass routes between peers (transit)</td>
-<td><code>bgp-rib</code> (auto-loaded with <code>bgp {}</code>, optional explicit <code>bus { endpoint ... }</code>)</td>
-<td>Advertises the elected route through the destination export policy. By default <code>bgp-rib</code> receives <code>bgp:update</code>, <code>bgp:state</code>, and <code>bgp:refresh</code> and sends <code>bgp:update</code> across all BGP peers. Custom peer <code>bus { receive ... send ... }</code> overrides must preserve <code>bgp:update-received</code> and <code>bgp:state</code> from sources and <code>bgp:state</code>, <code>bgp:refresh</code>, <code>bgp:update-sent</code>, and send <code>bgp:update</code> on destinations. Each learned-route recipient needs an export policy. <a href="https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md#without-route-reflection" target="_blank" rel="noopener">Configuration</a></td>
+<td><code>bgp-rib</code> (loaded with BGP)</td>
+<td>The RIB advertises the elected route through each destination's <a href="https://github.com/ze-software/ze/blob/main/docs/guide/route-reflection.md#without-route-reflection" target="_blank" rel="noopener">export policy</a>. Keep the registered bus defaults so the RIB sees incoming routes, tracks sent routes and can answer refresh requests.</td>
 </tr>
 <tr>
 <td>Route server (IXP)</td>
@@ -201,7 +201,7 @@ block. Built-in plugins set <code>internal &lt;plugin-name&gt;;</code>, and exte
 an <code>external { run "..."; }</code> block. BGP loads <code>bgp-rib</code> automatically; an
 explicit endpoint declaration is useful when naming that instance, running it in
 a separate process (<code>process separate;</code>), or attaching bus-side filters:</p>
-<pre><code>bus {
+<pre><code class="language-ze">bus {
     endpoint rib {
         internal bgp-rib;
     }
@@ -308,9 +308,13 @@ name the form refuses, or with a token ze did not issue for that name, is
 refused too: the refusal names the claimed name, never the token, and <code>show doctor</code> lists it under the same code.</p>
 <p>A plugin whose registration declares <code>RunsInProcessOnly</code> cannot run with
 <code>process separate;</code> or as an <code>external</code> endpoint: a forked process does not hold
-the daemon state it reaches, so it would start and do nothing. <code>ze doctor</code>
-reports such a block under <code>doctor-plugin-external-unsupported</code>, with the
-in-daemon <code>internal</code> endpoint that runs it instead.</p>
+the daemon state it reaches. The commit refuses
+<code>process separate;</code> for it. <code>ze doctor</code> reports an <code>external</code> block that runs it
+under <code>doctor-plugin-external-unsupported</code>, with the
+in-daemon <code>internal</code> endpoint that runs it instead. <code>ze plugin &lt;name&gt;</code>
+exits 1 for such a plugin and prints why, with the same <code>internal</code> endpoint as
+its fix, and the daemon log carries those lines when an <code>external</code> block runs the
+command. <code>l2tp-pool</code> refuses with a log line of its own once it has connected.</p>
 <h3 id="external-plugins-with-their-own-yang-schema-and-commands">External Plugins with Their Own YANG Schema and Commands</h3>
 <p>An external plugin can bring its own YANG modules in its Stage 1 <code>schemas</code> list: a <code>-conf</code> module for its own configuration root (or an <code>augment</code> of a shared container such as <code>service</code>), a <code>-cmd</code> module for its CLI commands and argument leaves, and an <code>-api</code> module for MCP, REST, and gRPC command parameters. At <code>ze start</code>, the daemon parses the <code>bus</code> and <code>environment</code> blocks first (<code>config.FirstPass</code>), starts every declared external endpoint, reads each plugin's Stage 1 <code>schemas</code> list while holding Stage 1 unanswered, joins and publishes those modules once for the daemon's life, and then parses the full configuration against the combined schema. Each plugin continues its five-stage handshake in its startup tier without being forked a second time, and receives its configuration section at start and on every commit.</p>
 <p>External endpoint declarations and their YANG modules are fixed until <code>ze</code> restarts. A reload (<code>SIGHUP</code> or commit) that adds, removes, or changes a <code>bus { endpoint &lt;name&gt; { external { run ... } } }</code> declaration is refused whole under <code>doctor-config-reload-refused</code>, leaving the running configuration unchanged. If a running external plugin restarts and declares different YANG modules than the ones published at start, that plugin is failed at Stage 1 under <code>doctor-plugin-schema-changed</code> and its commands are released until <code>ze</code> restarts. Invalid, clashing, or unheld-registration modules refuse startup and record <code>doctor-plugin-schema-refused</code>; a declared plugin that fails to declare records <code>doctor-plugin-schema-undeclared</code>.</p>
@@ -494,8 +498,11 @@ defaults: to narrow allowed message names (<code>allow</code>), restrict destina
         external { run /usr/local/bin/watcher; }
         encoding json;
         receive {
-            allow [ bgp:update-received bgp:state ];
-            from  [ /bgp/peer/transit-a ];
+            allow [ bgp:update bgp:state ];
+            from [ /bgp/peer/transit-a ];
+            message bgp:update {
+                tag direction { value [ received ]; }
+            }
         }
         send {
             allow [ none ];
@@ -503,7 +510,13 @@ defaults: to narrow allowed message names (<code>allow</code>), restrict destina
     }
 }
 </code></pre>
-<p>You can also write overrides on a peer or group near the emitter:</p>
+<p>The watcher receives state changes from <code>transit-a</code> and only the UPDATEs
+that Ze receives from that peer. The <code>direction</code> tag describes the BGP
+message on the wire. The endpoint's <code>receive</code> block controls delivery to the
+watcher, so it can also select UPDATEs Ze sent by using <code>value [ sent ];</code>.</p>
+<p>You can also restrict delivery on the peer or group. This excerpt limits the
+peer to receiving UPDATEs from the RIB and sending events to the RIB and watcher.
+It excludes other plugins and blocks refresh requests from the RIB.</p>
 <pre><code>bgp {
     peer transit-a {
         ...
@@ -534,11 +547,15 @@ names both lines.</p>
 <tbody>
 <tr>
 <td><code>bgp:update</code></td>
-<td>Route announcements and withdrawals (<code>bgp:update-received</code>, <code>bgp:update-sent</code>)</td>
+<td>Route announcements and withdrawals. The <code>direction</code> tag selects <code>received</code> or <code>sent</code>.</td>
+</tr>
+<tr>
+<td><code>bgp:update-filtered</code></td>
+<td>Incoming UPDATE rejected by a route server client's import policy</td>
 </tr>
 <tr>
 <td><code>bgp:open</code></td>
-<td>OPEN message</td>
+<td>OPEN message. The <code>direction</code> tag selects <code>received</code> or <code>sent</code>.</td>
 </tr>
 <tr>
 <td><code>bgp:notification</code></td>
@@ -550,7 +567,7 @@ names both lines.</p>
 </tr>
 <tr>
 <td><code>bgp:refresh</code></td>
-<td>Route refresh request</td>
+<td>ROUTE-REFRESH message: a request (<code>refresh</code>) or a marker (<code>borr</code>, <code>eorr</code>), in the <code>received</code> or <code>sent</code> direction</td>
 </tr>
 <tr>
 <td><code>bgp:state</code></td>
@@ -573,7 +590,7 @@ names both lines.</p>
 <td>RPKI validation results</td>
 </tr>
 <tr>
-<td><code>rpki:update-rpki</code></td>
+<td><code>bgp:update-rpki</code></td>
 <td>Merged UPDATE + RPKI validation (from <code>bgp-rpki-decorator</code>)</td>
 </tr>
 <tr>
@@ -614,15 +631,20 @@ from several namespaces or event types. Delivery then wraps the payload:</p>
 delivery use the same callback. Subscribers that do not opt in remain
 byte-compatible with earlier releases.</p>
 <h3 id="directions-and-tag-filters">Directions and Tag Filters</h3>
-<p>Every line in a <code>bus</code> block is grouped by direction:</p>
+<p>An <code>allow</code> list narrows the registered messages to the names you list.
+Use the message name and a tag filter in the configuration, even if an
+internal event label includes the direction. Here the plugin receives state
+changes from the transit group. For UPDATEs, the message's <code>from</code> overrides
+the group selector so only incoming UPDATEs from <code>transit-a</code> reach the plugin.</p>
 <pre><code>bus {
     endpoint my-plugin {
         external { run ./my-plugin.py; }
         receive {
-            allow [ bgp:update-received bgp:state ];
-            from  [ /bgp/group/transit ];
-            message bgp:update-received {
+            allow [ bgp:update bgp:state ];
+            from [ /bgp/group/transit ];
+            message bgp:update {
                 from [ /bgp/peer/transit-a ];
+                tag direction { value [ received ]; }
             }
         }
         send {
@@ -632,11 +654,11 @@ byte-compatible with earlier releases.</p>
     }
 }
 </code></pre>
-<p><code>receive</code> controls inbound delivery (<code>allow</code>, <code>from</code>, and per-message <code>message &lt;name&gt; { from ...; tag &lt;t&gt; [ ... ]; }</code>).
-<code>send</code> controls outbound delivery (<code>allow</code>, <code>to</code>, and per-message <code>message &lt;name&gt; { to ...; tag &lt;t&gt; [ ... ]; }</code>).
-<code>send &gt; to</code> replaces the registered destination set whole (writing <code>none</code> sends
-to nobody); <code>receive &gt; from</code> defaults to everybody (writing <code>none</code> accepts from
-nobody).</p>
+<p>The plugin can send UPDATEs only to the customers group. A <code>send &gt; to</code> list
+replaces the registered destinations. Without a <code>receive &gt; from</code> restriction,
+any sender can supply a permitted message. Use <code>none</code> in either list to block
+all destinations or all senders. Both directions support per-message tag
+filters such as <code>tag direction { value [ received ]; }</code>.</p>
 <p>The two directions are independent. A program with <code>send { allow [ bgp:update ]; }</code>
 and <code>receive { allow [ none ]; }</code> announces to peers and receives no events from
 them. A program with <code>send { allow [ none ]; }</code> watches peers and cannot send
@@ -647,6 +669,10 @@ it item by item. A member that writes a field (<code>send &gt; to</code>, <code>
 <code>send &gt; allow</code>, <code>receive &gt; allow</code>, or a specific <code>message &lt;name&gt;</code> entry)
 replaces ONLY that field from its group; fields the member omits still come from
 its group.</p>
+<p>This excerpt sends the group's state changes and incoming UPDATEs only to
+<code>looking-glass</code>. It replaces the default destinations, so the RIB also loses
+those events. Use an endpoint's <code>receive</code> filter instead if you want the RIB
+to keep receiving them.</p>
 <pre><code>bus {
     endpoint looking-glass {
         external { run ./looking-glass.py; }
@@ -658,8 +684,11 @@ bgp {
     group transit {
         bus {
             send {
-                message bgp:update-received { to [ /bus/endpoint/looking-glass ]; }
-                message bgp:state           { to [ /bus/endpoint/looking-glass ]; }
+                message bgp:update {
+                    to [ /bus/endpoint/looking-glass ];
+                    tag direction { value [ received ]; }
+                }
+                message bgp:state { to [ /bus/endpoint/looking-glass ]; }
             }
         }
 
@@ -668,7 +697,7 @@ bgp {
         peer transit-c {
             bus {
                 send {
-                    message bgp:update-received { to [ none ]; }  # state ONLY to looking-glass
+                    message bgp:update { to [ none ]; }  # keep the state override
                 }
             }
         }
@@ -886,34 +915,37 @@ question this record cannot: whether the host could lock the executable at all,
 BEFORE ze runs (<code>docs/architecture/doctor-and-health-checks.md</code>).</p>
 <p>A reason string reaches CLI output as data, so never put a secret in one.</p>
 <h3 id="storage-and-policy">Storage and Policy</h3>
+<p>The tables summarize the registered messages. Leave <code>allow</code> unset to keep
+all of them. If you copy a summary into an allow list, Ze can no longer
+deliver messages omitted from the list, such as replay requests.</p>
 <table>
 <thead>
 <tr>
 <th>Plugin</th>
 <th>Purpose</th>
-<th>Registered Bus Defaults</th>
+<th>Selected bus defaults</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>bgp-rib</code></td>
 <td>Mandatory Route Information Base with in-memory sent-history replay on reconnect</td>
-<td>Receives <code>bgp:update</code>, <code>bgp:state</code>, <code>bgp:refresh</code>, and sends <code>bgp:update</code>, <code>bgp:refresh</code> (auto-loaded with <code>bgp {}</code>)</td>
+<td>Tracks sent and received UPDATEs, state, negotiated capabilities and End-of-RIB. Receives ROUTE-REFRESH from peers. Sends UPDATEs and ROUTE-REFRESH.</td>
 </tr>
 <tr>
 <td><code>bgp-adj-rib-in</code></td>
 <td>Adj-RIB-In (raw hex replay, auto-replays on peer-up, retains pre-policy filtered UPDATEs for <code>rs-client true</code> peers, reads <code>policy</code> via <code>ConfigReads</code> for <code>community-list</code>/<code>as-path-list</code> inspection, and asks <code>bgp-rib</code> for path selection via <code>request bgp rib query-selected</code>)</td>
-<td>Receives <code>bgp:update-received</code>, <code>bgp:update-filtered-received</code>, <code>bgp:state</code>, sends <code>cli:request bgp rib query-selected</code> (declared via <code>bus { endpoint ... }</code>)</td>
+<td>Receives incoming <code>bgp:update</code> and <code>bgp:update-filtered</code> events and peer state changes. Requests path selection and sends UPDATEs.</td>
 </tr>
 <tr>
 <td><code>bgp-rs</code></td>
 <td>Route server (RFC 7947): forwards each UPDATE, and a client without ADD-PATH is sent the <code>bgp-rib</code>-elected route when sources contest a prefix</td>
-<td>Receives <code>bgp:update-received</code>, <code>bgp:state</code>, <code>bgp:open-received</code>, <code>bgp:refresh</code>, and sends <code>bgp:update</code> (declared via <code>bus { endpoint ... }</code>)</td>
+<td>Tracks incoming UPDATEs and OPENs, peer state, GR retention and validation events. Sends UPDATEs.</td>
 </tr>
 <tr>
 <td><code>bgp-rr</code></td>
 <td>Route reflector (RFC 4456)</td>
-<td>Receives <code>bgp:update-received</code>, <code>bgp:state</code>, <code>bgp:open-received</code>, and sends <code>bgp:update</code> (declared via <code>bus { endpoint ... }</code>)</td>
+<td>Tracks incoming UPDATEs and OPENs, peer state, GR retention and validation events. Sends UPDATEs.</td>
 </tr>
 <tr>
 <td><code>bgp-watchdog</code></td>
@@ -924,14 +956,12 @@ BEFORE ze runs (<code>docs/architecture/doctor-and-health-checks.md</code>).</p>
 </table>
 <h4 id="migrating-from-bgp-persist">Migrating from bgp-persist</h4>
 <p><code>bgp-persist</code> has been removed. Delete any <code>bgp-persist</code> endpoint declaration.
-BGP loads <code>bgp-rib</code> automatically, and <code>bgp-rib</code> receives and sends its
-registered messages (<code>bgp:update</code>, <code>bgp:state</code>, <code>bgp:refresh</code>) across every BGP
-peer by default — no per-peer attachment block is required.</p>
-<p>If you write custom <code>bus { send { ... } receive { ... } }</code> overrides on peers,
-ensure <code>bgp-rib</code> still receives both received and sent UPDATEs, peer state, and
-refresh events, and can send <code>bgp:update</code> to replayed peers. A receive-only
-override does not retain sent history or authorize replay. There is no
-compatibility alias, replacement cache command, or separate persistence store.</p>
+BGP loads <code>bgp-rib</code> automatically with the bus settings it uses for replay.</p>
+<p>If you restrict delivery, keep sent and received UPDATEs, peer state and
+incoming ROUTE-REFRESH messages visible to the RIB. Without sent UPDATEs
+the RIB cannot retain sent history. For replay, allow it to send <code>bgp:update</code>
+to each destination peer. There is no compatibility alias, replacement cache
+command or separate persistence store.</p>
 <p><code>bgp-rib</code> keeps sent history in process memory across a peer disconnect.
 On peer-UP, its initial replay restores only eligible history. Forwarded routes
 must still match their source-Peer incarnation, received path and message
@@ -958,24 +988,24 @@ address. A session whose events named it nothing is selected by no name.</p>
 <tr>
 <th>Plugin</th>
 <th>Purpose</th>
-<th>Registered Bus Defaults</th>
+<th>Selected bus defaults</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>bgp-gr</code></td>
 <td>Graceful Restart (RFC 4724) and Long-Lived GR (RFC 9494)</td>
-<td>Receives <code>bgp:open-received</code>, <code>bgp:state</code>, <code>bgp:eor</code>, and sends <code>bgp:update</code> (declared via <code>bus { endpoint ... }</code>)</td>
+<td>Tracks sent and received OPENs, peer state, End-of-RIB and <code>bgp-gr:retention-ended</code>. Sends retention and cleanup events and requests changes to the RIB.</td>
 </tr>
 <tr>
 <td><code>bgp-rpki</code></td>
 <td>RPKI origin validation (RFC 6811)</td>
-<td>Receives <code>bgp:update-received</code>, <code>bgp:state</code> (declared via <code>bus { endpoint ... }</code>)</td>
+<td>Tracks incoming UPDATEs, peer state, retention and cleanup events. Sends <code>bgp:rpki</code>.</td>
 </tr>
 <tr>
 <td><code>bgp-rpki-decorator</code></td>
-<td>Merged UPDATE+RPKI events</td>
-<td>Receives <code>bgp:update-received</code>, <code>bgp:rpki</code> (declared via <code>bus { endpoint ... }</code>)</td>
+<td>Merged UPDATE and RPKI events</td>
+<td>Combines incoming UPDATEs with <code>bgp:rpki</code> and sends <code>bgp:update-rpki</code>.</td>
 </tr>
 <tr>
 <td><code>bgp-route-refresh</code></td>
@@ -1032,7 +1062,7 @@ no drain of its own (<code>static</code>, <code>connected</code>, <code>kernel</
 <tr>
 <td><code>bgp</code></td>
 <td><code>bgp drain-on-shutdown &lt;seconds&gt;</code></td>
-<td>Tags covered eBGP, originated, and eBGP-to-iBGP routes with RFC 8326 <code>GRACEFUL_SHUTDOWN</code> (<code>LOCAL_PREF 0</code> toward iBGP) at <code>Session.writeUpdateBody</code>, replays <code>bgp-rib</code> <code>ribOut</code>, waits, then teardown sends Cease 6/2 (reflected and route-server learned routes stay untagged; <code>send-community</code> suppression honoured). <span class="ev-src"><span class="ev-ref"><code>65535:0</code></span></span></td>
+<td>Tags covered eBGP, originated, and eBGP-to-iBGP routes with RFC 8326 <code>GRACEFUL_SHUTDOWN</code> (<code>LOCAL_PREF 0</code> toward iBGP) at <code>Session.writeUpdateBody</code>, replays <code>bgp-rib</code> <code>ribOut</code>, waits, then teardown sends Cease 6/2 (reflected and route-server learned routes stay untagged; respects <code>session { community { send [ none ]; } }</code>). <span class="ev-src"><span class="ev-ref"><code>65535:0</code></span></span></td>
 <td>Replies immediately without tagging or Cease to preserve RFC 4724 graceful restart</td>
 </tr>
 <tr>
@@ -1258,7 +1288,7 @@ output lease. <code>show rib</code> queries the daemon's full candidate table,
 including hidden and standby paths, in either placement.</p>
 <p>A separate-process placement runs the same compiled <code>rib</code> implementation over
 TLS connect-back:</p>
-<pre><code>bus {
+<pre><code class="language-ze">bus {
     endpoint sysrib-owner {
         internal rib;
         process separate;
@@ -1508,7 +1538,7 @@ naming the peer and the endpoint.</p>
 <tbody>
 <tr>
 <td><code>import bgp</code></td>
-<td>peers deliver <code>bgp:update</code>, <code>bgp:state</code>, and <code>bgp:refresh</code> to <code>bgp-rib</code>, because the Loc-RIB is the source</td>
+<td>The Loc-RIB supplies the routes. <code>bgp-rib</code> sees sent and received UPDATEs, peer state and incoming ROUTE-REFRESH messages.</td>
 </tr>
 <tr>
 <td><code>destination bgp</code></td>
@@ -1609,7 +1639,7 @@ gives that ASN alone, with no brackets around it.</li>
 listed position, and leaves the session up. It is the cheap answer to a peer
 leaking its transit, which the max-prefix limit otherwise stops by dropping the
 whole session.</p>
-<pre><code class="language-text">policy {
+<pre><code class="language-ze">policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 3356 ];
     }
@@ -1769,7 +1799,7 @@ peer, group, or global filter chain by their unique name.</p>
 <p>Default mode strips private ASNs from <code>AS_PATH</code> and <code>AS4_PATH</code>. The optional
 <code>replace-with peer-as</code> mode replaces each private ASN with the destination peer
 AS on export, or the source peer AS on import.</p>
-<pre><code>policy {
+<pre><code class="language-ze">policy {
     remove-private-as STRIP {
     }
     remove-private-as REPLACE {
@@ -1875,7 +1905,7 @@ resolved (for example, when IS-IS is not running or has no covering locator),
 <code>doctor-bgp-mup-locator-unresolved</code> (<code>ze show warnings</code> / <code>ze show doctor</code>).</p>
 <h2 id="hub-configuration">Hub Configuration</h2>
 <p>For external or separate-process endpoints that connect over TLS, configure the bus hub:</p>
-<pre><code>bus {
+<pre><code class="language-ze">bus {
     hub {
         server local {
             ip 127.0.0.1;
@@ -2095,7 +2125,9 @@ selects from the registry and refuses one that depends on <code>bgp</code>.
 fetches, schedules and stores the IRR prefix lists it enforces, so a config
 using the filter starts <code>irr</code> before it; the filter fetches nothing itself and
 reads the stored lists
-(see <a href="../irr-filtering/">IRR filtering</a>, "After a restart").</p>
+(see <a href="../irr-filtering/">IRR filtering</a>, "After a restart"). A chain names it
+alone, <code>bgp-filter-irr</code>, for each session's own AS-SET, or with one,
+<code>bgp-filter-irr:AS-CUSTOMER</code>.</p>
 <p><code>StartAfter</code> is separate from either kind of dependency. It orders two plugins
 only when both are already selected and never activates its target. BFD starts
 after <code>interface</code> when interface configuration is present, so its logical names
@@ -2115,7 +2147,7 @@ backend. Cycles among selected plugins are refused for order-only edges too.</p>
 <p><code>bgp-rs</code> declares it: it registers the peer as a forward target on that event, and an UPDATE arriving before that is forwarded nowhere. The engine delivers the peer-up event to one plugin at a time and waits for each delivery's result before the peer's initial sync starts. A plugin whose delivery fails or is refused does not delay the End-of-RIB: the engine lowers the count to the acknowledgements it received and logs a WARN naming the peer and the shortfall. A barrier the sync still finds shut is bounded by a 2 second timeout, which logs its own WARN. The expected count is taken over the plugins the event is actually delivered to, so declaring the field without subscribing to state events does not stall anything. It is separate from the session-ready report below: merging them would let a route sender's report satisfy a registrar's obligation.</p>
 <h2 id="session-ready-report">Session-Ready Report</h2>
 <p>A plugin that reports completion of its peer-up route replay declares <code>SignalsSessionReady: true</code> and dispatches <code>request peer &lt;addr&gt; plugin session ready session &lt;captured-token&gt;</code> when its replay attempts finish, including an empty replay. Capture the nonzero uint64 <code>initial-replay</code> token from the original peer-UP event before beginning that replay; never fetch a later session's token to finish old work. This report does not assert successful delivery and does not delay the peer's End-of-RIB marker.</p>
-<p>The declaration is voluntary. A plugin that pushes routes on its own schedule need not declare it; binding that plugin with <code>send [ update ]</code> alone does not make it a session-ready reporter.</p>
+<p>A plugin that pushes routes on its own schedule can omit the declaration. Permission to send <code>bgp:update</code> alone does not make the plugin a session-ready reporter.</p>
 <p>An external plugin has the same declaration under a different name. It is registered nowhere in this tree, so it declares <code>signals-session-ready</code> in its Stage-1 <code>declare-registration</code> instead, and the engine reads it off the running process. Declaring nothing stays the default there too.</p>
 <p>The name your report is credited to is the endpoint name in <code>bus { endpoint &lt;name&gt; { ... } }</code>, whatever your plugin is called. <code>bus { endpoint rs { internal bgp-rs; } }</code> runs the endpoint as <code>rs</code>, and the engine resolves that alias back to the <code>bgp-rs</code> registration identity before it asks whether you declared. Your report carries the endpoint name, so it is credited to <code>rs</code> as well. Running the same compiled-in plugin with <code>process separate;</code> preserves the same registration identity and grants.</p>
 <p>Three facts have to hold before a peer names your endpoint in its barrier, and each one is something you can check in your own config. The compiled bus filter admits <code>bgp:update</code> or <code>bgp:raw</code> toward the peer. The plugin declares the field. The compiled bus filter admits <code>bgp:state</code> from the peer, because the report answers the peer-up event: an endpoint the peer never tells about the session cannot push into that session's initial update, so it is never named.</p>
@@ -2225,7 +2257,7 @@ policy permits it. The command permission lasts for that connection.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

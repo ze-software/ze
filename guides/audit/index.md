@@ -170,7 +170,7 @@ The hub keeps the newest 10,000 fleet audit entries by default and prunes the
 oldest entries as new batches commit. Configure the ceiling (from `100` to
 `100000`) under `bus hub audit`:
 
-```
+```ze
 bus {
     hub {
         audit {

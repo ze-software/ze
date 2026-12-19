@@ -31,7 +31,7 @@ Define credentials, management listeners, TLS identity, target device address, a
 
 Retain local commit history and ship snapshots to `/perm` or an HTTPS archive endpoint automatically on every commit (based on `docs/guide/config-archive.md`):
 
-```text
+```ze
 system {
     host router1;
     domain dc1.example.com;

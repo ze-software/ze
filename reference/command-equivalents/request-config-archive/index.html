@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>request config archive - Command Equivalents - Ze</title>
-        <meta name="description" content="Save a snapshot of the current running configuration." />
+        <meta name="description" content="Copy the daemon&#39;s configuration to a named archive block." />
         <meta property="og:title" content="request config archive - Command Equivalents - Ze" />
-        <meta property="og:description" content="Save a snapshot of the current running configuration." />
+        <meta property="og:description" content="Copy the daemon&#39;s configuration to a named archive block." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="request config archive - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Save a snapshot of the current running configuration." />
+        <meta name="twitter:description" content="Copy the daemon&#39;s configuration to a named archive block." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,13 +48,13 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">request config archive</h1>
-    <p>Save a snapshot of the current running configuration.</p>
+    <p>Copy the daemon&#39;s configuration to a named archive block.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>request config archive</code></dd></div>
-<div><dt>Usage</dt><dd><code>request config archive</code></dd></div>
+<div><dt>Usage</dt><dd><code>request config archive &lt;name&gt;</code></dd></div>
 <div><dt>Mode</dt><dd>Daemon</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-config:archive-trigger</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
@@ -65,9 +65,12 @@
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
-<h3>Description</h3><p>Captures the config into the store for later rollback or comparison. Optional<br>name labels the snapshot; defaults to a timestamp.</p>
+<h3>Description</h3><p>Ze reads the configuration the daemon runs from and writes one copy to the<br>location of the named archive block, whatever trigger that block has. The<br>answer names the location, with no credentials in it. A name that matches no<br>block under system archive is refused with the names that exist.</p>
 <h3>Arguments</h3>
-<p>No command-specific arguments listed.</p>
+<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>name</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Archive block name</td><td>The archive block under system archive whose location receives the copy. It
+does not label the copy: the block&#39;s filename format names the file.</td></tr>
+</tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -132,7 +135,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

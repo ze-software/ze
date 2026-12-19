@@ -4,13 +4,13 @@
     {
       "label": "RFC requirement ledger",
       "path": "data/rfc-requirements.json",
-      "sha256": "70d22d90af9bb79365603c5170b012ec4c698e75e2ecf7c43fc62ba843a412aa"
+      "sha256": "329b8a82789767b616d9fab9509353588a0479c4f0f5a313454899ec0b864f84"
     },
     {
       "label": "Committed spec roadmap",
       "path": "data/release-roadmap.json",
-      "sha256": "4066ede7f867b8617cf11f1d2ba41928475afea8f3951337629a988a5f29aa93",
-      "revision": "1a339c001c97c3d7307d05c52cb6a6485f515e39"
+      "sha256": "7895b52caebb54fc1f4cfbb6c0dc4d2dd220bc9fe4efd8ac055cb360cee120f5",
+      "revision": "706c566b4e1126162fde2b598dd3f3cd2efb9a9c"
     },
     {
       "label": "Proposed release layers",
@@ -1954,6 +1954,14 @@
     },
     {
       "stem": "rfc8410",
+      "title": "",
+      "aggregate": "",
+      "summary": false,
+      "walked": false,
+      "component": []
+    },
+    {
+      "stem": "rfc8660",
       "title": "",
       "aggregate": "",
       "summary": false,
@@ -8388,6 +8396,16 @@
       "to": "rfc4271"
     },
     {
+      "from": "rfc8660",
+      "kind": "builds-on",
+      "to": "rfc3031"
+    },
+    {
+      "from": "rfc8660",
+      "kind": "builds-on",
+      "to": "rfc3032"
+    },
+    {
       "from": "rfc8665",
       "kind": "builds-on",
       "to": "rfc2328"
@@ -8406,6 +8424,11 @@
       "from": "rfc8665",
       "kind": "builds-on",
       "to": "rfc7770"
+    },
+    {
+      "from": "rfc8665",
+      "kind": "builds-on",
+      "to": "rfc8660"
     },
     {
       "from": "rfc8666",
@@ -8465,6 +8488,11 @@
     {
       "from": "rfc8667",
       "kind": "builds-on",
+      "to": "rfc8660"
+    },
+    {
+      "from": "rfc8667",
+      "kind": "builds-on",
       "to": "rfc8665"
     },
     {
@@ -8496,6 +8524,11 @@
       "from": "rfc8669",
       "kind": "builds-on",
       "to": "rfc8277"
+    },
+    {
+      "from": "rfc8669",
+      "kind": "builds-on",
+      "to": "rfc8660"
     },
     {
       "from": "rfc8671",
@@ -9325,6 +9358,11 @@
     {
       "from": "rfc9256",
       "kind": "builds-on",
+      "to": "rfc8660"
+    },
+    {
+      "from": "rfc9256",
+      "kind": "builds-on",
       "to": "rfc8986"
     },
     {
@@ -9861,6 +9899,11 @@
       "from": "rfc9830",
       "kind": "builds-on",
       "to": "rfc7606"
+    },
+    {
+      "from": "rfc9830",
+      "kind": "builds-on",
+      "to": "rfc8660"
     },
     {
       "from": "rfc9830",
@@ -10925,7 +10968,7 @@
         "gated": false,
         "text": "If a BGP speaker receives a route with a link-local-only next hop, the route SHOULD be considered unusable for forwarding, consistent with the next-hop resolvability requirements described in [RFC4271]. (§4)",
         "section": "4",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-14",
@@ -25254,11 +25297,7 @@
         "gated": true,
         "text": "When helping over a virtual link, the helper must also continue to set bit V in its router-LSA for the virtual link's transit area (Section 12.4.1 of [1]). (§3)",
         "section": "3",
-        "status": "not-built",
-        "annotation": {
-          "kind": "gap",
-          "reason": "the helper role keeps X advertised in Router/Network-LSAs but neither gr_helper.go nor gr.go has any virtual-link/transit-area handling, so the transit-area V-bit is not preserved while helping over a virtual link (internal/plugins/ospf/gr_helper.go:279)"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "RFC3623-3.1-1",
@@ -25338,7 +25377,7 @@
         "gated": false,
         "text": "Any received self-originated LSAs that are no longer valid should be flushed. (§2.3)",
         "section": "2.3",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC3623-2.3-5",
@@ -45576,7 +45615,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "ze has no notion of several interfaces sharing one link. Each configured interface is enrolled independently, keyed by its own name and OS ifindex (openInterface, instance.go:679-691; the Interface ID is interfaceIndex, interface_addr.go:107-123), and two interfaces on the same physical link with the same Instance ID form two separate adjacencies rather than one Active/Standby pair. Disclosed in docs/features/rfc-status.md RFC 5340 row"
+          "reason": "ze has no notion of several interfaces sharing one link. Each configured interface is enrolled independently, keyed by its own name and OS ifindex (openInterface, instance.go; the Interface ID is interfaceIndex, interface_addr.go), and two interfaces on the same physical link with the same Instance ID form two separate adjacencies rather than one Active/Standby pair. Both adjacencies can reach Full: each interface keeps the Link-LSA of the other as it keeps that of any router (handleSelfLinkReceived, lsdb/link_scope.go). Disclosed in docs/features/rfc-status.md RFC 5340 row"
         }
       },
       {
@@ -54603,7 +54642,12 @@
         "gated": true,
         "text": "Finally, implementations MUST NOT generate or pass Binary Labels in their communications, as they are now deprecated. (§5)",
         "section": "5",
-        "status": "not-assessed"
+        "status": "os-gap",
+        "annotation": {
+          "kind": "lower-layer",
+          "reason": "vendored miekg/dns message codec, vendor/github.com/miekg/dns; internal/plugins/dnsresolver/forward.go::exchangeWire unpacks every upstream reply through the library's Msg.Unpack, whose UnpackDomainName (vendor/github.com/miekg/dns/msg.go) refuses the 0x40 label type that carries a binary label, and Ze builds every query and reply as names Msg.Pack writes with ordinary labels",
+          "producer": "internal/plugins/dnsresolver/forward.go::exchangeWire"
+        }
       },
       {
         "rid": "RFC6891-6.1.1-1",
@@ -54623,7 +54667,7 @@
         "gated": true,
         "text": "OPT RRs MUST NOT be cached, forwarded, or stored in or loaded from master files. (§6.1.1)",
         "section": "6.1.1",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC6891-6.1.1-3",
@@ -54631,7 +54675,7 @@
         "gated": true,
         "text": "When an OPT RR is included within any DNS message, it MUST be the only OPT RR in that message. (§6.1.1)",
         "section": "6.1.1",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC6891-6.1.1-4",
@@ -54651,7 +54695,12 @@
         "gated": true,
         "text": "NAME | domain name | MUST be 0 (root domain) (§6.1.2)",
         "section": "6.1.2",
-        "status": "not-assessed"
+        "status": "ze-proven",
+        "annotation": {
+          "kind": "single-polarity",
+          "polarity": "positive",
+          "reason": "the obligation is on the OPT RR Ze writes, whose owner is always the root, so no input exists for which another owner is correct"
+        }
       },
       {
         "rid": "RFC6891-6.1.2-2",
@@ -54659,7 +54708,12 @@
         "gated": true,
         "text": "Each option MUST be treated as a bit field. (§6.1.2)",
         "section": "6.1.2",
-        "status": "not-assessed"
+        "status": "os-gap",
+        "annotation": {
+          "kind": "lower-layer",
+          "reason": "vendored miekg/dns option codec, vendor/github.com/miekg/dns; internal/core/dnsserver/client.go::querySubnet reads the client-subnet option and no other, and the library's EDNS0_LOCAL (vendor/github.com/miekg/dns/edns.go) keeps the data of an option code it does not know as the octets received",
+          "producer": "internal/core/dnsserver/client.go::querySubnet"
+        }
       },
       {
         "rid": "RFC6891-6.1.2-3",
@@ -54667,7 +54721,12 @@
         "gated": true,
         "text": "Any OPTION-CODE values not understood by a responder or requestor MUST be ignored. (§6.1.2)",
         "section": "6.1.2",
-        "status": "not-assessed"
+        "status": "ze-proven",
+        "annotation": {
+          "kind": "single-polarity",
+          "polarity": "positive",
+          "reason": "every unknown option code is ignored, so no unknown code exists that a conformant responder acts on"
+        }
       },
       {
         "rid": "RFC6891-6.1.3-1",
@@ -54687,7 +54746,12 @@
         "gated": true,
         "text": "All responses MUST be limited in format to the VERSION level of the request (§6.1.3)",
         "section": "6.1.3",
-        "status": "not-assessed"
+        "status": "ze-proven",
+        "annotation": {
+          "kind": "single-polarity",
+          "polarity": "positive",
+          "reason": "Ze implements version 0 alone, the lowest there is, so no request exists that a reply in its format exceeds"
+        }
       },
       {
         "rid": "RFC6891-6.2.3-1",
@@ -54695,7 +54759,7 @@
         "gated": true,
         "text": "Values lower than 512 MUST be treated as equal to 512. (§6.2.3)",
         "section": "6.2.3",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC6891-6.2.3-2",
@@ -54703,7 +54767,7 @@
         "gated": true,
         "text": "It MUST NOT be cached for use beyond the transaction in which it is advertised. (§6.2.3)",
         "section": "6.2.3",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC6891-6.2.6-1",
@@ -54711,7 +54775,7 @@
         "gated": true,
         "text": "Conformant middleboxes MUST NOT limit DNS messages over UDP to 512 bytes. (§6.2.6)",
         "section": "6.2.6",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC6891-6.2.6-2",
@@ -54719,7 +54783,7 @@
         "gated": true,
         "text": "Middleboxes that simply forward requests to a recursive resolver MUST NOT modify and MUST NOT delete the OPT record contents in either direction. (§6.2.6)",
         "section": "6.2.6",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC6891-6.2.6-3",
@@ -54727,7 +54791,7 @@
         "gated": true,
         "text": "These middleboxes MUST consider the incoming request and any outgoing requests as separate transactions if the characteristics of the messages are different. (§6.2.6)",
         "section": "6.2.6",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC6891-7-1",
@@ -54735,7 +54799,7 @@
         "gated": true,
         "text": "Lack of presence of an OPT record in a request MUST be taken as an indication that the requestor does not implement any part of this specification and that the responder MUST NOT include an OPT record in its response. (§7)",
         "section": "7",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC6891-7-2",
@@ -54743,7 +54807,12 @@
         "gated": true,
         "text": "Extended agents MUST be prepared for handling interactions with unextended clients in the face of new protocol elements and fall back gracefully to unextended DNS when needed. (§7)",
         "section": "7",
-        "status": "not-assessed"
+        "status": "ze-proven",
+        "annotation": {
+          "kind": "single-polarity",
+          "polarity": "positive",
+          "reason": "the obligation is to serve a client that sends no OPT, so no unextended client exists that a conformant agent refuses for it"
+        }
       },
       {
         "rid": "RFC6891-7-3",
@@ -54763,7 +54832,7 @@
         "gated": true,
         "text": "If there is a problem with processing the OPT record itself, such as an option value that is badly formatted or that includes out-of-range values, a FORMERR MUST be returned. (§7)",
         "section": "7",
-        "status": "not-assessed"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC6891-7-5",
@@ -91705,71 +91774,6 @@
   ],
   "diagnostics": [
     {
-      "source": "plan/release/fixes/spec-bmp-late-attach-and-forked.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "bmp-late-attach-and-forked"
-    },
-    {
-      "source": "plan/release/fixes/spec-bmp-sflow-export-rfc-defects.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "bmp-sflow-export-rfc-defects"
-    },
-    {
-      "source": "plan/release/fixes/spec-config-yang-rpc-mandatory-defaults.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "config-yang-rpc-mandatory-defaults"
-    },
-    {
-      "source": "plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "network-services-1-iface-dataplane-defects"
-    },
-    {
-      "source": "plan/release/fixes/spec-network-services-one-off-defects.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "network-services-one-off-defects"
-    },
-    {
-      "source": "plan/release/fixes/spec-pki-certificate-issuance-rfc5280.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "pki-certificate-issuance-rfc5280"
-    },
-    {
-      "source": "plan/release/fixes/spec-rfc4861-ze-owned-must-gaps.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "rfc4861-ze-owned-must-gaps"
-    },
-    {
-      "source": "plan/release/fixes/spec-srv6-evpn-label-width.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "srv6-evpn-label-width"
-    },
-    {
-      "source": "plan/release/fixes/spec-fib-lfa-backup-takeover.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "fib-lfa-backup-takeover"
-    },
-    {
-      "source": "plan/release/validation/spec-rfc-external-program-verification.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "rfc-external-program-verification"
-    },
-    {
-      "source": "plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "rfc-weak-verdict-proof-gaps"
-    },
-    {
-      "source": "plan/post-release/features/spec-tacacs-chap-mschap-login.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "tacacs-chap-mschap-login"
-    },
-    {
-      "source": "plan/post-release/features/spec-appliance-perm-format.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "appliance-perm-format"
-    },
-    {
       "source": "plan/post-release/features/spec-appliance-perm-format.md",
       "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
       "spec": "appliance-perm-format",
@@ -91783,29 +91787,9 @@
     },
     {
       "source": "plan/post-release/features/spec-appliance-perm-kept-on-reinstall.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "appliance-perm-kept-on-reinstall"
-    },
-    {
-      "source": "plan/post-release/features/spec-appliance-perm-kept-on-reinstall.md",
       "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
       "spec": "appliance-perm-kept-on-reinstall",
       "reference": "ONIE-NOS-INTERFACE-x-2"
-    },
-    {
-      "source": "plan/post-release/features/spec-bgp-ls-receiver-accept-and-limit-controls.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "bgp-ls-receiver-accept-and-limit-controls"
-    },
-    {
-      "source": "plan/post-release/features/spec-l2tp-ipv6-subscriber.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "l2tp-ipv6-subscriber"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "onie-1-hardware-model"
     },
     {
       "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
@@ -91839,19 +91823,9 @@
     },
     {
       "source": "plan/post-release/features/spec-onie-1-model-console-and-iso.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "onie-1-model-console-and-iso"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-1-model-console-and-iso.md",
       "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
       "spec": "onie-1-model-console-and-iso",
       "reference": "LINUX-SERIAL-CONSOLE-x-6"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-2-relative-partitions.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "onie-2-relative-partitions"
     },
     {
       "source": "plan/post-release/features/spec-onie-2-relative-partitions.md",
@@ -91884,114 +91858,9 @@
       "reference": "LINUX-EXT4-DISK-LAYOUT-Super-16"
     },
     {
-      "source": "plan/post-release/features/spec-rsvp-refresh-timing.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "rsvp-refresh-timing"
-    },
-    {
-      "source": "plan/post-release/features/spec-rsvp-routing-and-interface-integration.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "rsvp-routing-and-interface-integration"
-    },
-    {
-      "source": "plan/post-release/features/spec-rsvpte-non-rsvp-neighbors.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "rsvpte-non-rsvp-neighbors"
-    },
-    {
-      "source": "plan/post-release/features/spec-tftp-server-uploads.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "tftp-server-uploads"
-    },
-    {
-      "source": "plan/post-release/features/spec-bfd-shared-session-same-remote-system.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "bfd-shared-session-same-remote-system"
-    },
-    {
-      "source": "plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "config-yang-rfc7950-structural-conformance"
-    },
-    {
       "source": "plan/post-release/features/spec-ddos-show-hook.md",
       "message": "title unavailable",
       "spec": "ddos-show-hook"
-    },
-    {
-      "source": "plan/post-release/features/spec-dns-resolver-dnssec-validation.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "dns-resolver-dnssec-validation"
-    },
-    {
-      "source": "plan/post-release/features/spec-ike-responder-auth-malformed-request-notify.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "ike-responder-auth-malformed-request-notify"
-    },
-    {
-      "source": "plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "ipsec-spd-final-discard-vpp-ospf"
-    },
-    {
-      "source": "plan/post-release/features/spec-ntp-client-kiss-of-death.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "ntp-client-kiss-of-death"
-    },
-    {
-      "source": "plan/post-release/features/spec-ospf-rfc1583-compatibility.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "ospf-rfc1583-compatibility"
-    },
-    {
-      "source": "plan/post-release/features/spec-ospfv3-views-every-address-family-ospfv2-instances.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "ospfv3-views-every-address-family-ospfv2-instances"
-    },
-    {
-      "source": "plan/post-release/features/spec-pppoe-ncp-timeout-leaf.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "pppoe-ncp-timeout-leaf"
-    },
-    {
-      "source": "plan/post-release/features/spec-pppoe-rfc4638-max-payload.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "pppoe-rfc4638-max-payload"
-    },
-    {
-      "source": "plan/post-release/features/spec-ra-vrrp-virtual-router.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "ra-vrrp-virtual-router"
-    },
-    {
-      "source": "plan/post-release/features/spec-radius-rfc3162-ipv6-attributes.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "radius-rfc3162-ipv6-attributes"
-    },
-    {
-      "source": "plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "rfc4861-nd-proxy-and-ipsec-nd"
-    },
-    {
-      "source": "plan/post-release/features/spec-rsvpte-non-rsvp-clouds.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "rsvpte-non-rsvp-clouds"
-    },
-    {
-      "source": "plan/post-release/kernel/spec-xfrm-ipv6-mh-selector.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "xfrm-ipv6-mh-selector"
-    },
-    {
-      "source": "plan/post-release/kernel/spec-xfrm-outer-df-set-dscp.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "xfrm-outer-df-set-dscp"
-    },
-    {
-      "source": "plan/proposals/spec-bgp-mrai-pacing.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "bgp-mrai-pacing"
     }
   ],
   "layers": [
@@ -92867,5 +92736,5 @@
     }
   ],
   "default-layer": "base-ipv4-bgp",
-  "roadmap-revision": "1a339c001c97c3d7307d05c52cb6a6485f515e39"
+  "roadmap-revision": "706c566b4e1126162fde2b598dd3f3cd2efb9a9c"
 }

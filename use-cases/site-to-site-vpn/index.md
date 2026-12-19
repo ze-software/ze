@@ -14,7 +14,7 @@ Site A (Ze, 10.78.1.0/24)                  Site B (strongSwan or Ze, 10.78.2.0/2
 
 Route-based IPsec binds an IKEv2 peer to an `xfrm` interface (`if-id 42`) and routes remote subnets into that interface (based on `demos/terminal/topics/ipsec/` and `test/interop-ipsec/scenarios/psk-site-to-site/ze.conf`):
 
-```text
+```ze
 interface {
     xfrm vpn-xfrm {
         if-id 42;
@@ -83,9 +83,14 @@ X.509 certificate authentication uses `pki { ca ...; certificate ...; }` with `a
 
 ## Ze configuration: WireGuard site-to-site
 
-For lightweight peer-to-peer tunnels, declare a `wireguard` interface and point a static route at `wg0` (generate keys with `request wireguard keypair`; based on `test/reload/tx-iface-wireguard-apply.ci`):
+This template routes traffic for the remote LAN through `wg0`. Before validation,
+generate a separate key pair on each router with `request wireguard keypair`.
+Replace the placeholders with the local private key and the remote public key.
+If you use a preshared key, configure the same one on both ends of this tunnel.
+Otherwise remove the `preshared-key` line.
+<!-- source: test/reload/tx-iface-wireguard-apply.ci -->
 
-```text
+```ze-wireguard
 interface {
     wireguard wg0 {
         listen-port 51820;

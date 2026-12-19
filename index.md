@@ -92,7 +92,7 @@ Browse features by category or check the [maturity record](https://ze-software.n
 [Open page](https://ze-software.net/reference/configuration/)
 **Commands**
 
-**540 CLI commands** Syntax, arguments and pipe operators →
+**541 CLI commands** Syntax, arguments and pipe operators →
 
 [Open page](https://ze-software.net/reference/cli/)
 **Plugins**
@@ -260,7 +260,7 @@ Ze began as a reimplementation of ExaBGP in Go and YANG. A year later, it’s a 
 
 ### Ze by the numbers.
 
- [**2.41 million** lines of Go source code](https://ze-software.net/project/activity/) [**2.90 million** lines of Go test code](https://ze-software.net/project/activity/) [**2.09 million** lines of third-party Go code](https://ze-software.net/project/activity/) [Core shared by all protocols](https://ze-software.net/architecture/) [Configuration models in YANG](https://ze-software.net/reference/configuration/) [BGP, interfaces, FIB](https://ze-software.net/features/#routing) [CLI, SSH, web, API, MCP](https://ze-software.net/features/cli-commands/) [Compiled or external plugins](https://ze-software.net/reference/plugins/) [AGPLv3 source](https://ze-software.net/license/)
+ [**2.46 million** lines of Go source code](https://ze-software.net/project/activity/) [**2.98 million** lines of Go test code](https://ze-software.net/project/activity/) [**2.09 million** lines of third-party Go code](https://ze-software.net/project/activity/) [Core shared by all protocols](https://ze-software.net/architecture/) [Configuration models in YANG](https://ze-software.net/reference/configuration/) [BGP, interfaces, FIB](https://ze-software.net/features/#routing) [CLI, SSH, web, API, MCP](https://ze-software.net/features/cli-commands/) [Compiled or external plugins](https://ze-software.net/reference/plugins/) [AGPLv3 source](https://ze-software.net/license/)
 
 **ExaBGP**
 
@@ -432,22 +432,21 @@ Protocol standards called RFCs use **MUST** to say what an implementation is req
 
 #### Requirements for features Ze ships
 
-**91.9%** 3,082 of 3,352 verified by tests
+**92.3%** 3,096 of 3,353 verified by tests
 
-- Ze verified 3,079
+- Ze verified 3,093
 - OS verified 3
 - Tests awaiting verification 3
-- OS testing gap 231
+- OS testing gap 233
 - Exclusion unchecked 21
-- Not assessed 15
 
 #### All RFC requirements that apply to Ze
 
-**66.3%** 3,082 of 4,651 verified by tests
+**66.6%** 3,096 of 4,651 verified by tests
 
-- Not built 1,299
+- Not built 1,298
 
-The larger total includes 1,299 requirements for features Ze has yet to build. We will test those requirements when Ze implements the features.
+The larger total includes 1,298 requirements for features Ze has yet to build. We will test those requirements when Ze implements the features.
 
  [See requirements and test results](https://ze-software.net/quality/rfc-compliance/?rfc=rfc1071,rfc1195,rfc1332,rfc1334,rfc1350,rfc1661,rfc1877,rfc1994,rfc1997,rfc2003,rfc2131,rfc2132,rfc2181,rfc2205,rfc2308,rfc2328,rfc2347,rfc2349,rfc2385,rfc2473,rfc2516,rfc2545,rfc2661,rfc2759,rfc2782,rfc2784,rfc2865,rfc2866,rfc2869,rfc2890,rfc2918,rfc2966,rfc3031,rfc3032,rfc3101,rfc3162,rfc3209,rfc3579,rfc3623,rfc3630,rfc3748,rfc3765,rfc3768,rfc3787,rfc3948,rfc3954,rfc4035,rfc4090,rfc4106,rfc4213,rfc4271,rfc4301,rfc4302,rfc4303,rfc4360,rfc4364,rfc4456,rfc4486,rfc4552,rfc4555,rfc4576,rfc4577,rfc4578,rfc4638,rfc4659,rfc4684,rfc4724,rfc4739,rfc4754,rfc4760,rfc4761,rfc4787,rfc4861,rfc4862,rfc5036,rfc5072,rfc5082,rfc5176,rfc5187,rfc5216,rfc5250,rfc5280,rfc5282,rfc5286,rfc5301,rfc5303,rfc5304,rfc5305,rfc5308,rfc5310,rfc5340,rfc5382,rfc5392,rfc5443,rfc5492,rfc5549,rfc5561,rfc5575,rfc5625,rfc5635,rfc5701,rfc5709,rfc5798,rfc5838,rfc5880,rfc5881,rfc5882,rfc5883,rfc5905,rfc5998,rfc6286,rfc6396,rfc6397,rfc6549,rfc6585,rfc6608,rfc6793,rfc6810,rfc6811,rfc6891,rfc7011,rfc7012,rfc7084,rfc7166,rfc7235,rfc7296,rfc7311,rfc7313,rfc7432,rfc7440,rfc7474,rfc7534,rfc7535,rfc7606,rfc7607,rfc7611,rfc7617,rfc7634,rfc7684,rfc7705,rfc7752,rfc7770,rfc7854,rfc7858,rfc7871,rfc7911,rfc7947,rfc7950,rfc7999,rfc8050,rfc8092,rfc8097,rfc8106,rfc8203,rfc8210,rfc8212,rfc8221,rfc8247,rfc8277,rfc8326,rfc8414,rfc8484,rfc8522,rfc8654,rfc8665,rfc8666,rfc8669,rfc8671,rfc8707,rfc8893,rfc8907,rfc8950,rfc8955,rfc8956,rfc9003,rfc9012,rfc905,rfc9069,rfc9072,rfc9085,rfc9086,rfc9117,rfc9136,rfc9234,rfc9252,rfc9256,rfc9494,rfc9514,rfc9552,rfc9568,rfc9582,rfc9687,rfc9728,rfc9774,rfc9830,rfc9915#rfc-list) [Explore the RFC coverage map](https://ze-software.net/quality/rfc-map/)
 
@@ -457,7 +456,7 @@ The report lists the evidence and gaps for each of the 196 RFCs covered here.
 
 We aim to test every applicable mandatory requirement wherever testing is possible. Each test names the requirement it checks. When we write or change the test, we deliberately break the behavior it checks and confirm that the test fails.
 
-We follow the requirements as later RFCs update or replace them. The 66.3% figure tracks progress towards that goal across all applicable requirements. The test results show the evidence for each requirement and where coverage is missing.
+We follow the requirements as later RFCs update or replace them. The 66.6% figure tracks progress towards that goal across all applicable requirements. The test results show the evidence for each requirement and where coverage is missing.
 
 **How the percentages have changed**
 
@@ -481,15 +480,15 @@ A percentage can change even when the software stays the same. For example, remo
 
  [Explore the BGP lab →](https://ze-software.net/labs/bgp-interop/)
 
-464
+469
 
- 8lab suites 21protocols and test areas +258scenarios added since 1 October
+ 8lab suites 21protocols and test areas +264scenarios added since 1 October
 
 **14** test images in `test/interop/`
 
  Interoperability targets[Docker scenarios and peer checks →](https://ze-software.net/quality/qemu-interop-release/#docker-interop)
 
-**Daily scenario counts · 1 October to 18 December**
+**Daily scenario counts · 1 October to 19 December**
 
 - Routing
 - Access
@@ -499,7 +498,7 @@ A percentage can change even when the software stays the same. For example, remo
 
 Protocol or test areaScenariosWhat the cases cover
 
-1. BGP180
+1. BGP182
 
  Route exchange, path attributes, graceful restart, route reflection, route-server and session cases.
 2. IPsec93
@@ -508,7 +507,7 @@ Protocol or test areaScenariosWhat the cases cover
 3. OSPFv238
 
  Adjacencies, authentication, areas, LSAs, route policy and recovery.
-4. OSPFv321
+4. OSPFv323
 
  IPv6 adjacencies, address families, IPv4 over OSPFv3, IPsec protection and recovery.
 5. L2TP20
@@ -532,7 +531,7 @@ Protocol or test areaScenariosWhat the cases cover
 11. AS1126
 
  Anycast route announcements, communities, origin attributes and redistribution.
-12. BFD5
+12. BFD6
 
  Sessions, link-local peers and simple-password authentication.
 13. BMP4
@@ -563,15 +562,15 @@ Protocol or test areaScenariosWhat the cases cover
 
  TTL protection for ICMP errors related to a protected BGP session.
 
-**All scenarios** 464 Each scenario counts toward one category only. If it tests several protocols, we group it only under the main one it tests.
+**All scenarios** 469 Each scenario counts toward one category only. If it tests several protocols, we group it only under the main one it tests.
 
  Package behavior
 
 ### Go tests
 
-59,400
+60,400+
 
-+25,750 since 1 October
++26,802 since 1 October
 
 Check encoded bytes and parsed values. Verify configuration, state transitions and plugins. Mutation checks with gomu examine whether tests catch code changes.
 
@@ -581,7 +580,7 @@ Check encoded bytes and parsed values. Verify configuration, state transitions a
 
 3,800+
 
-+1,703 since 1 October
++1,739 since 1 October
 
 Start sessions and exchange route updates. Run editor commands, commits and reloads. Check output, errors and saved state.
 
@@ -597,7 +596,7 @@ Generate inputs for parsers and decoders. Probe packets and configuration text f
 
 [Fuzz inputs and regression cases →](https://ze-software.net/quality/unit-fuzz-mutation/#fuzz-targets-are-still-tests)
 
-Each graph shows its count at the last commit of each day, from 1 October to 18 December, drawn from its lowest day to its highest. The figure above each graph counts the tree this site was built from.
+Each graph shows its count at the last commit of each day, from 1 October to 19 December, drawn from its lowest day to its highest. The figure above each graph counts the tree this site was built from.
 
 Ze is written with AI agents working under a quality process based on ISO management systems. [How Ze is developed with AI](https://ze-software.net/project/ai-development/) explains the process.
 
@@ -607,11 +606,11 @@ Ze is written with AI agents working under a quality process based on ISO manage
 
 Specs to the first release · counting down
 
-154
+157
 
 Last closed on 18 December:
 
- 199open on 1 October +388added since −301closed since −132moved after the release
+ 199open on 1 October +391added since −301closed since −132moved after the release
 
 Work closed since 1 October, by component · Hover or select a component for what works today
 
@@ -626,10 +625,10 @@ Work closed since 1 October, by component · Hover or select a component for wha
 9. BMP71%2 left · 5 closed
 10. APIs &amp; web62%3 left · 5 closed7 post-release
 11. Appliance50%8 left · 8 closed21 post-release
-12. Kernel forwarding51%20 left · 21 closed57 post-release
+12. Kernel forwarding51%20 left · 21 closed52 post-release
 13. Daemon &amp; plugins69%21 left · 47 closed38 post-release
-14. Config &amp; CLI51%25 left · 27 closed27 post-release
-15. BGP62%33 left · 56 closed45 post-release
+14. Config &amp; CLI50%26 left · 27 closed27 post-release
+15. BGP61%35 left · 56 closed45 post-release
 16. Release evidence61%39 left · 61 closed97 post-release
 
 ### 301 specs closed since 1 October

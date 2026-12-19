@@ -485,7 +485,7 @@
             "type": "string"
           },
           {
-            "description": "While the leaf is absent, the kernel selects the source address. The address\nis part of the session key. A change to it therefore releases the running session,\nand creates a new one at the next config load. An address written with a zone is\nrefused: the link is written in interface.",
+            "description": "While the leaf is absent, Ze uses the address the link holds in the subnet of\nthe peer, and the kernel selects one when no single link holds such an address. A\nprotocol that shares the session and names an address replaces that choice for as\nlong as it uses the session. The address is part of the session key. A change to\nit therefore releases the running session, and creates a new one at the next\nconfig load. An address written with a zone is refused: the link is written in\ninterface.",
             "kind": "leaf",
             "name": "local",
             "short-help": "Local source address (optional).",
@@ -1497,14 +1497,6 @@
               {
                 "children": [
                   {
-                    "description": "The default is the peer address. Set the leaf for a multi-hop peer whose key is bound\nto another address.",
-                    "kind": "leaf",
-                    "name": "ip",
-                    "short-help": "MD5 authentication IP",
-                    "source": "config",
-                    "type": "ip-address"
-                  },
-                  {
                     "description": "The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never\nreaches the wire, because RFC 2385 carries a digest in a TCP option.",
                     "kind": "leaf",
                     "name": "password",
@@ -2224,14 +2216,6 @@
                   },
                   {
                     "children": [
-                      {
-                        "description": "The default is the peer address. Set the leaf for a multi-hop peer whose key is bound\nto another address.",
-                        "kind": "leaf",
-                        "name": "ip",
-                        "short-help": "MD5 authentication IP",
-                        "source": "config",
-                        "type": "ip-address"
-                      },
                       {
                         "description": "The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never\nreaches the wire, because RFC 2385 carries a digest in a TCP option.",
                         "kind": "leaf",
@@ -3625,7 +3609,7 @@
                   {
                     "children": [
                       {
-                        "description": "The AS-SET whose prefixes the IRR filter enforces for this peer. The irr plugin\nfetches and stores that AS-SET's prefix list, and the filter reads the stored copy. If this leaf\nis empty, the irr plugin asks PeeringDB which AS-SET the peer's remote ASN names.",
+                        "description": "The AS-SET whose prefixes the filter bgp-filter-irr accepts on the session. On a\ngroup it applies to each peer and listen-range member that states none of its own. The irr plugin\nfetches and stores the prefix list, and the filter reads the stored copy. With no as-set, the irr\nplugin asks PeeringDB which AS-SET the remote ASN registers, and uses the prefixes registered to the\nASN itself when there is none. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, does\nnot read this leaf.",
                         "kind": "leaf",
                         "name": "as-set",
                         "short-help": "Explicit AS-SET name for the IRR prefix lookup.",
@@ -3633,7 +3617,7 @@
                         "type": "string"
                       },
                       {
-                        "description": "disable takes the peer out of the filter, so the filter does not ask the irr plugin to\nfetch a list for it. The other peers of the same remote ASN keep their list.",
+                        "description": "disable takes the peer out of the filter bgp-filter-irr: its routes pass to the rest of\nthe filter chain, and the filter does not ask the irr plugin to fetch a list for it. The other\npeers of the same remote ASN keep their list. A filter that names its AS-SET, such as\nbgp-filter-irr:AS-TEST, still applies to the peer.",
                         "kind": "leaf",
                         "name": "enable",
                         "short-help": "Enable or disable IRR filtering for this peer.",
@@ -3651,7 +3635,7 @@
                         ]
                       }
                     ],
-                    "description": "Ze resolves the prefixes of a peer only when the peer asked for it. A filter chain that names\nbgp-filter-irr asks for it, and so does an as-set written here. A peer that states no remote ASN is\nnever resolved.",
+                    "description": "Which AS-SET filters the sessions below this point. Ze fetches a prefix list for a session only\nwhen its import filters name bgp-filter-irr, or when an as-set is written here. A value on a peer wins\nover the value on its group. A configured peer that states no remote ASN has no list.",
                     "kind": "container",
                     "name": "irr",
                     "short-help": "Per-peer IRR filter settings.",
@@ -3766,7 +3750,7 @@
               {
                 "children": [
                   {
-                    "description": "Ze removes a disconnected dynamic peer after this delay when no connection comes back. A\nstatic peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf\ndoes not change that backoff.",
+                    "description": "Ze removes a disconnected dynamic peer after this delay when no connection comes back and\nGraceful Restart retains none of its routes. While it retains some, Ze waits for this delay\nagain. A static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf\ndoes not change that backoff.",
                     "kind": "leaf",
                     "name": "connect-retry",
                     "short-help": "Connect retry interval in seconds. Ze reads it for a dynamic peer alone.",
@@ -5116,7 +5100,7 @@
               {
                 "children": [
                   {
-                    "description": "The AS-SET whose prefixes the IRR filter enforces for this peer. The irr plugin\nfetches and stores that AS-SET's prefix list, and the filter reads the stored copy. If this leaf\nis empty, the irr plugin asks PeeringDB which AS-SET the peer's remote ASN names.",
+                    "description": "The AS-SET whose prefixes the filter bgp-filter-irr accepts on the session. On a\ngroup it applies to each peer and listen-range member that states none of its own. The irr plugin\nfetches and stores the prefix list, and the filter reads the stored copy. With no as-set, the irr\nplugin asks PeeringDB which AS-SET the remote ASN registers, and uses the prefixes registered to the\nASN itself when there is none. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, does\nnot read this leaf.",
                     "kind": "leaf",
                     "name": "as-set",
                     "short-help": "Explicit AS-SET name for the IRR prefix lookup.",
@@ -5124,7 +5108,7 @@
                     "type": "string"
                   },
                   {
-                    "description": "disable takes the peer out of the filter, so the filter does not ask the irr plugin to\nfetch a list for it. The other peers of the same remote ASN keep their list.",
+                    "description": "disable takes the peer out of the filter bgp-filter-irr: its routes pass to the rest of\nthe filter chain, and the filter does not ask the irr plugin to fetch a list for it. The other\npeers of the same remote ASN keep their list. A filter that names its AS-SET, such as\nbgp-filter-irr:AS-TEST, still applies to the peer.",
                     "kind": "leaf",
                     "name": "enable",
                     "short-help": "Enable or disable IRR filtering for this peer.",
@@ -5142,7 +5126,7 @@
                     ]
                   }
                 ],
-                "description": "Ze resolves the prefixes of a peer only when the peer asked for it. A filter chain that names\nbgp-filter-irr asks for it, and so does an as-set written here. A peer that states no remote ASN is\nnever resolved.",
+                "description": "Which AS-SET filters the sessions below this point. Ze fetches a prefix list for a session only\nwhen its import filters name bgp-filter-irr, or when an as-set is written here. A value on a peer wins\nover the value on its group. A configured peer that states no remote ASN has no list.",
                 "kind": "container",
                 "name": "irr",
                 "short-help": "Per-peer IRR filter settings.",
@@ -5257,7 +5241,7 @@
           {
             "children": [
               {
-                "description": "Ze removes a disconnected dynamic peer after this delay when no connection comes back. A\nstatic peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf\ndoes not change that backoff.",
+                "description": "Ze removes a disconnected dynamic peer after this delay when no connection comes back and\nGraceful Restart retains none of its routes. While it retains some, Ze waits for this delay\nagain. A static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf\ndoes not change that backoff.",
                 "kind": "leaf",
                 "name": "connect-retry",
                 "short-help": "Connect retry interval in seconds. Ze reads it for a dynamic peer alone.",
@@ -6204,14 +6188,6 @@
               },
               {
                 "children": [
-                  {
-                    "description": "The default is the peer address. Set the leaf for a multi-hop peer whose key is bound\nto another address.",
-                    "kind": "leaf",
-                    "name": "ip",
-                    "short-help": "MD5 authentication IP",
-                    "source": "config",
-                    "type": "ip-address"
-                  },
                   {
                     "description": "The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never\nreaches the wire, because RFC 2385 carries a digest in a TCP option.",
                     "kind": "leaf",
@@ -7605,7 +7581,7 @@
               {
                 "children": [
                   {
-                    "description": "The AS-SET whose prefixes the IRR filter enforces for this peer. The irr plugin\nfetches and stores that AS-SET's prefix list, and the filter reads the stored copy. If this leaf\nis empty, the irr plugin asks PeeringDB which AS-SET the peer's remote ASN names.",
+                    "description": "The AS-SET whose prefixes the filter bgp-filter-irr accepts on the session. On a\ngroup it applies to each peer and listen-range member that states none of its own. The irr plugin\nfetches and stores the prefix list, and the filter reads the stored copy. With no as-set, the irr\nplugin asks PeeringDB which AS-SET the remote ASN registers, and uses the prefixes registered to the\nASN itself when there is none. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, does\nnot read this leaf.",
                     "kind": "leaf",
                     "name": "as-set",
                     "short-help": "Explicit AS-SET name for the IRR prefix lookup.",
@@ -7613,7 +7589,7 @@
                     "type": "string"
                   },
                   {
-                    "description": "disable takes the peer out of the filter, so the filter does not ask the irr plugin to\nfetch a list for it. The other peers of the same remote ASN keep their list.",
+                    "description": "disable takes the peer out of the filter bgp-filter-irr: its routes pass to the rest of\nthe filter chain, and the filter does not ask the irr plugin to fetch a list for it. The other\npeers of the same remote ASN keep their list. A filter that names its AS-SET, such as\nbgp-filter-irr:AS-TEST, still applies to the peer.",
                     "kind": "leaf",
                     "name": "enable",
                     "short-help": "Enable or disable IRR filtering for this peer.",
@@ -7631,7 +7607,7 @@
                     ]
                   }
                 ],
-                "description": "Ze resolves the prefixes of a peer only when the peer asked for it. A filter chain that names\nbgp-filter-irr asks for it, and so does an as-set written here. A peer that states no remote ASN is\nnever resolved.",
+                "description": "Which AS-SET filters the sessions below this point. Ze fetches a prefix list for a session only\nwhen its import filters name bgp-filter-irr, or when an as-set is written here. A value on a peer wins\nover the value on its group. A configured peer that states no remote ASN has no list.",
                 "kind": "container",
                 "name": "irr",
                 "short-help": "Per-peer IRR filter settings.",
@@ -7746,7 +7722,7 @@
           {
             "children": [
               {
-                "description": "Ze removes a disconnected dynamic peer after this delay when no connection comes back. A\nstatic peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf\ndoes not change that backoff.",
+                "description": "Ze removes a disconnected dynamic peer after this delay when no connection comes back and\nGraceful Restart retains none of its routes. While it retains some, Ze waits for this delay\nagain. A static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf\ndoes not change that backoff.",
                 "kind": "leaf",
                 "name": "connect-retry",
                 "short-help": "Connect retry interval in seconds. Ze reads it for a dynamic peer alone.",
@@ -11755,7 +11731,7 @@
                 "type": "string"
               }
             ],
-            "description": "This container is required when auth-mode is secret, secret-list,\nor oauth and a listen endpoint is not a loopback address. ze config verify rejects a config\nthat leaves cert or key empty in that case, and one that sets cert without key.",
+            "description": "An MCP listener outside loopback requires authentication and TLS.\nSet both cert and key. For a loopback listener, omit both to use HTTP.\nUse 'ze config validate \u003cfile\u003e' to check the settings. Ze loads the certificate\nand private key when the server starts.",
             "kind": "container",
             "name": "tls",
             "short-help": "TLS certificate that serves the MCP endpoint over HTTPS.",
@@ -12313,7 +12289,7 @@
         "type": "string"
       },
       {
-        "description": "Remove ze-owned nftables tables from the kernel when the ze process stops in an orderly way\n(SIGTERM). The default is true, so a stopped daemon leaves no rules behind. Set the leaf to false to\nuse ze as a one-shot provisioner: program the rules, let the process exit, and leave them running in\nthe kernel, like nft -f. The leaf keys off how the process exits, and it is unrelated to BGP\ngraceful restart. A crash never runs the shutdown path, so tables always persist across a crash\nwhatever this leaf holds. The leaf governs every ze table producer (firewall,\ncontrol-plane-protection, policy-routes, ddos-local), which share one backend.",
+        "description": "Remove ze-owned nftables tables from the kernel when the ze process stops in an orderly way\n(SIGTERM). The default is true, so a stopped daemon leaves no rules behind. Set the leaf to false to\nuse ze as a one-shot provisioner: program the rules, let the process exit, and leave them running in\nthe kernel, like nft -f. The leaf keys off how the process exits, and it is unrelated to BGP\ngraceful restart. A crash never runs the shutdown path, so tables always persist across a crash\nwhatever this leaf holds. The leaf governs the tables of firewall, control-plane-protection and\npolicy-routes, and the ip rules and routes of policy-routes. It does not keep a ddos-local drop\nrule: that is an attack response, and ze clears it at the next start.",
         "kind": "leaf",
         "name": "flush-on-shutdown",
         "short-help": "Remove ze-owned nftables tables when the ze process stops in an orderly way.",
@@ -12952,6 +12928,31 @@
                         "short-help": "Clamp the TCP MSS to at most this value (a smaller MSS is kept)",
                         "source": "config",
                         "type": "uint16"
+                      },
+                      {
+                        "children": [
+                          {
+                            "description": "Optional local IPv4 or IPv6 address bound by the IP_TRANSPARENT listener.\nWhen omitted, the kernel uses the incoming interface address. When set in an inet\ntable, the address family narrows the term to that IP family; verify refuses an\naddress whose family disagrees with an ip or ip6 table.",
+                            "kind": "leaf",
+                            "name": "to-address",
+                            "short-help": "Optional local listener IPv4 or IPv6 address.",
+                            "source": "config",
+                            "type": "ip-address"
+                          },
+                          {
+                            "description": "Local listening port (1 to 65535) of the IP_TRANSPARENT proxy socket that\nreceives the intercepted packet. Required so nftables always directs matched flows\nto an explicit proxy listener port.",
+                            "kind": "leaf",
+                            "name": "to-port",
+                            "short-help": "Local IP_TRANSPARENT listener port (1-65535).",
+                            "source": "config",
+                            "type": "port"
+                          }
+                        ],
+                        "description": "Deliver a matched TCP or UDP packet to a local IP_TRANSPARENT socket without\nrewriting its destination IP address or port. Valid only in ip, ip6, or inet tables on\nprerouting filter chains (or regular chains reachable only from prerouting filter chains)\nand requires an explicit tcp or udp protocol match. Cannot be combined with dnat, snat,\nmasquerade, or redirect in the same term. If no matching transparent socket exists,\nnftables stops evaluating the rule before any trailing mark-set action.",
+                        "kind": "container",
+                        "name": "tproxy",
+                        "short-help": "Deliver packet to a local IP_TRANSPARENT socket without rewriting headers.",
+                        "source": "config"
                       }
                     ],
                     "description": "The term MUST carry at least one action here, and verify refuses one that\ncarries none. Ze writes the modifiers first and the NAT and verdict actions\nafter them. A counter or a log in the same term therefore runs before the\npacket is accepted or dropped.",
@@ -13009,10 +13010,10 @@
                         "type": "asn"
                       },
                       {
-                        "description": "The term matches a packet whose destination address is one this router holds on any\nof its interfaces, as the kernel's local routing table answers when the packet is seen, so an\naddress added after the commit matches too. A packet routed through the router to another\nhost does not match. A destination translation that carries this match captures only traffic\naddressed to the router, never transit traffic to the same port. Ze reads the leaf as a\npresence flag, so it takes no value. The kernel backend lowers it to fib daddr type local.\nIt is valid in a table of family ip or ip6. Verify refuses it in a table of family inet,\narp, bridge or netdev, and the vpp backend refuses it.",
+                        "description": "The term matches a packet whose destination address is one this router holds on any\nof its interfaces, as the kernel's local routing table answers when the packet is seen, so an\naddress added after the commit matches too. A packet routed through the router to another\nhost does not match. A destination translation that carries this match captures only traffic\naddressed to the router, never transit traffic to the same port. Ze reads the leaf as a\npresence flag, so it takes no value. The kernel backend lowers it to fib daddr type local.\nIt is valid in a table of family ip, ip6, or inet. Verify refuses it in a table of family\narp, bridge or netdev, and the vpp backend refuses it.",
                         "kind": "leaf",
                         "name": "destination-local",
-                        "short-help": "Match a destination address this router holds",
+                        "short-help": "Match a destination address this router holds.",
                         "source": "config",
                         "type": "empty"
                       },
@@ -13031,6 +13032,83 @@
                         "short-help": "DSCP value",
                         "source": "config",
                         "type": "dscp-value"
+                      },
+                      {
+                        "children": [
+                          {
+                            "description": "Negate the FIB route-type match so the term matches packets whose looked-up\naddress does NOT have any of the listed route types.",
+                            "kind": "leaf",
+                            "name": "invert",
+                            "short-help": "Negate the FIB route-type match (default false).",
+                            "source": "config",
+                            "type": "boolean"
+                          },
+                          {
+                            "description": "Packet address header field looked up in the kernel FIB:\nsource-address lowers to fib saddr type, and destination-address lowers to\nfib daddr type.",
+                            "kind": "leaf",
+                            "name": "lookup",
+                            "short-help": "Packet address to look up in the FIB (source-address or destination-address).",
+                            "source": "config",
+                            "type": "enumeration",
+                            "values": [
+                              {
+                                "name": "destination-address",
+                                "short-help": "Look up the packet destination IP address in the kernel FIB."
+                              },
+                              {
+                                "name": "source-address",
+                                "short-help": "Look up the packet source IP address in the kernel FIB."
+                              }
+                            ]
+                          },
+                          {
+                            "description": "One or more kernel FIB route types to match. local, unicast, broadcast,\nmulticast, and anycast work on ip, ip6, and inet tables. On the kernel backend,\nblackhole, unreachable, and prohibit are IPv6-only (valid in family ip6 or\nIPv6-only family inet terms; refused on IPv4-capable terms because Linux IPv4\nnft_fib address-type lookup queries only RT_TABLE_LOCAL and never reports them).\nOn IPv6, unreachable also matches addresses with no route.",
+                            "kind": "leaf-list",
+                            "name": "type",
+                            "short-help": "FIB route types (blackhole, unreachable or no route, and prohibit are IPv6-only).",
+                            "source": "config",
+                            "type": "enumeration",
+                            "values": [
+                              {
+                                "name": "anycast",
+                                "short-help": "Local anycast address (RTN_ANYCAST)."
+                              },
+                              {
+                                "name": "blackhole",
+                                "short-help": "Blackhole route (RTN_BLACKHOLE, IPv6-only on kernel backend)."
+                              },
+                              {
+                                "name": "broadcast",
+                                "short-help": "Broadcast address (RTN_BROADCAST)."
+                              },
+                              {
+                                "name": "local",
+                                "short-help": "Address assigned locally to this router (RTN_LOCAL)."
+                              },
+                              {
+                                "name": "multicast",
+                                "short-help": "Multicast address (RTN_MULTICAST)."
+                              },
+                              {
+                                "name": "prohibit",
+                                "short-help": "Administratively prohibited route (RTN_PROHIBIT, IPv6-only on kernel backend)."
+                              },
+                              {
+                                "name": "unicast",
+                                "short-help": "Routable unicast destination address (RTN_UNICAST)."
+                              },
+                              {
+                                "name": "unreachable",
+                                "short-help": "Unreachable route or no route (RTN_UNREACHABLE, IPv6-only on kernel backend)."
+                              }
+                            ]
+                          }
+                        ],
+                        "description": "Match the packet source or destination address against its Linux kernel FIB\nroute type (nftables fib saddr/daddr type). Valid in ip, ip6, and inet tables;\nverify refuses arp, bridge, and netdev tables and the vpp backend refuses it.\nThe types local, unicast, broadcast, multicast, and anycast work across ip, ip6,\nand inet. On the kernel backend, blackhole, unreachable, and prohibit are IPv6-only\n(valid in family ip6 or IPv6-only family inet terms; refused on IPv4-capable terms),\nand IPv6 unreachable also matches addresses with no route.",
+                        "kind": "container",
+                        "name": "fib",
+                        "short-help": "Match packet source or destination address against kernel FIB route type.",
+                        "source": "config"
                       },
                       {
                         "description": "Exact IPv6 Hop Limit header byte (0 to 255), read at IPv6 network-header offset 7\n(RFC 8200 Section 3). Valid in ip6 and inet tables; in inet, the kernel backend prepends\na meta nfproto ipv6 guard. Verify refuses it in ip, arp, bridge and netdev tables, and\nthe vpp backend refuses it.",
@@ -13131,6 +13209,14 @@
                         ]
                       },
                       {
+                        "description": "Match a packet belonging to an existing local transparent socket (IP_TRANSPARENT).\nThe kernel backend lowers this to a socket transparent lookup comparing against 1.\nValid in ip, ip6, and inet tables; verify refuses it in arp, bridge, and netdev tables,\nand the vpp backend refuses it.",
+                        "kind": "leaf",
+                        "name": "socket-transparent",
+                        "short-help": "Match packets belonging to a local transparent socket (IP_TRANSPARENT).",
+                        "source": "config",
+                        "type": "empty"
+                      },
+                      {
                         "description": "Each member is a prefix, a bare host address, a @name policy address-group reference,\nor the lone keyword none to match nobody. One member is written source-address 10.0.0.0/8;\nand several are written source-address [ 10.0.0.0/8 @noc ];. In the editor, set adds one\nmember, delete removes one, and insert places one. A network prefix carries its length and\nmust use its network address: a member 10.0.0.1/24 is refused with the fix that deletes it\nand sets 10.0.0.0/24. A bare host address such as 10.0.0.1 or 2001:db8::1 is stored and\npresented as 10.0.0.1/32 or 2001:db8::1/128. Verify refuses more than 128 written members,\nmixed-family literals, and redundant literal members. A lone @name builds one shared named\ninterval set per applicable family in this table; a mixed list expands up to 65,536 prefixes\nper family into an anonymous interval set. In an inet table, a group covering IPv4 and IPv6\nemits the IPv4 term and an adjacent IPv6 twin term named \u003cterm\u003e_v6. Ze reads the IPv4 source\nat network-header offset 12 and the IPv6 source at offset 8.",
                         "kind": "leaf-list",
                         "name": "source-address",
@@ -13161,6 +13247,14 @@
                         "type": "asn"
                       },
                       {
+                        "description": "Match correlated (source, destination) address or prefix pairs declared in a\npolicy address-pair-group (@name). Unlike combining source-address and destination-address\n(which matches their Cartesian product), each pair matches only its own source and\ndestination prefixes together. Lowers on Linux to a per-family concatenated interval\n(PIPAPO) set (pg2v4_\u003cname\u003e and pg2v6_\u003cname\u003e). Valid in ip, ip6, and inet tables;\nrefused in arp, bridge, and netdev tables and on VPP.",
+                        "kind": "leaf-list",
+                        "name": "source-destination-address",
+                        "short-help": "Match correlated (source, destination) pairs from @address-pair-group.",
+                        "source": "config",
+                        "type": "address-pair-member"
+                      },
+                      {
                         "description": "The value is one port, a range such as 80-90, a comma list such as 22,80,443, or @name\nfor a policy port-group. Verify refuses a port of 0, an inverted range, an overlapping or\nadjacent literal pair, and more than 128 comma entries. Several literal ranges lower to one\nanonymous interval set in the kernel; a @name reference builds one shared named set in this\ntable.",
                         "kind": "leaf",
                         "name": "source-port",
@@ -13169,10 +13263,10 @@
                         "type": "port-member"
                       },
                       {
-                        "description": "Comma-separated TCP header flags that MUST be set in the packet (fin, syn, rst,\npsh, ack, urg). Ze builds the mask from the same list, so flags omitted from the leaf\nare not checked. The kernel backend guards the match with meta l4proto tcp so a term\nomitting protocol tcp only inspects TCP headers. The vpp backend maps it to TCP ACL\nflag masks. Valid in ip, ip6 and inet tables. Verify refuses it in arp tables.",
+                        "description": "TCP header flag match written as \u003cflags\u003e, \u003cflags\u003e/\u003cmask\u003e, or none/\u003cmask\u003e\n(flag names: fin, syn, rst, psh, ack, urg). When /\u003cmask\u003e is omitted, Ze builds\nthe mask from \u003cflags\u003e so omitted flags are ignored. Use none/\u003cmask\u003e to match\npackets with none of the masked flags set. The kernel backend guards the match\nwith meta l4proto tcp, and the vpp backend maps it to TCP ACL flag masks. Valid\nin ip, ip6, and inet tables; verify refuses it in arp tables.",
                         "kind": "leaf",
                         "name": "tcp-flags",
-                        "short-help": "Comma-separated TCP flags to match (fin, syn, rst, psh, ack, urg).",
+                        "short-help": "TCP flags to match (\u003cflags\u003e, \u003cflags\u003e/\u003cmask\u003e, or none/\u003cmask\u003e).",
                         "source": "config",
                         "type": "tcp-flags"
                       }
@@ -26241,10 +26335,10 @@
           {
             "children": [
               {
-                "description": "RFC 3623 Appendix B.2 names this value\nRestartHelperStrictLSAChecking, and section 3.2 states the rule. Ze stops helper mode\nwhen it installs a changed LSA that would flood to the restarting router.",
+                "description": "RFC 3623 Appendix B.2 names this value\nRestartHelperStrictLSAChecking, and section 3.2 states the rule. Ze stops helper mode\nwhen it installs a changed topology LSA that would flood to the restarting router. A\ntopology LSA has LS type 1 to 5 or 7, or is an OSPFv3 LSA of area or AS scope.",
                 "kind": "leaf",
                 "name": "strict-lsa-checking",
-                "short-help": "Stop helper mode when a changed LSA would flood to the restarting router.",
+                "short-help": "Stop helper mode when a changed topology LSA would flood to the restarting router.",
                 "source": "config",
                 "type": "boolean"
               },
@@ -27309,6 +27403,57 @@
             "source": "config"
           },
           {
+            "children": [
+              {
+                "description": "Address family stored in this externally populated kernel set (ipv4 or ipv6).\nMust match the family of the firewall table and terms that reference this group.",
+                "kind": "leaf",
+                "name": "family",
+                "short-help": "Address family for externally populated elements (ipv4 or ipv6).",
+                "source": "config",
+                "type": "enumeration",
+                "values": [
+                  {
+                    "name": "ipv4",
+                    "short-help": "Store IPv4 addresses or IPv4 address pairs."
+                  },
+                  {
+                    "name": "ipv6",
+                    "short-help": "Store IPv6 addresses or IPv6 address pairs."
+                  }
+                ]
+              },
+              {
+                "description": "Enable interval/prefix matching on the kernel set. Defaults to true so an\nexternal controller can insert CIDR prefixes or address ranges; set false for\nexact host hash lookups.",
+                "kind": "leaf",
+                "name": "interval",
+                "short-help": "Enable CIDR/interval matching in the kernel set (default true).",
+                "source": "config",
+                "type": "boolean"
+              },
+              {
+                "description": "Optional maximum element capacity enforced by the kernel set. Omit or leave\nunset for no fixed entry limit. Changing size recreates and flushes the set.",
+                "kind": "leaf",
+                "name": "size",
+                "short-help": "Optional maximum number of elements the kernel set can hold.",
+                "source": "config",
+                "type": "uint32"
+              },
+              {
+                "description": "Optional default element expiry timeout in seconds. When non-zero, enables\nthe kernel timeout flag on the set so externally inserted elements expire automatically.",
+                "kind": "leaf",
+                "name": "timeout",
+                "short-help": "Optional default element timeout in seconds.",
+                "source": "config",
+                "type": "uint32"
+              }
+            ],
+            "description": "Externally managed kernel nf_tables set whose elements are populated\nout-of-band via netlink by an external daemon or controller. Ze creates the empty\ntable-scoped set and preserves its live elements across unrelated firewall reloads\nand rollbacks. Mutually exclusive with all other group sources, refuses invert yes,\nand may be referenced by at most one firewall table.",
+            "kind": "container",
+            "name": "external",
+            "short-help": "Externally populated kernel set preserved across firewall reloads.",
+            "source": "config"
+          },
+          {
             "description": "Invert membership within each address family present in this\ngroup. A family with no members still matches nobody.\nYou cannot invert an empty group or one that holds none.",
             "kind": "leaf",
             "name": "invert",
@@ -27363,6 +27508,117 @@
         "kind": "list[name]",
         "name": "address-group",
         "short-help": "Name a group of IPv4 and IPv6 addresses and prefixes.",
+        "source": "config"
+      },
+      {
+        "children": [
+          {
+            "description": "Free-form operator note explaining what flows this address-pair group\nrepresents. Not evaluated by the dataplane.",
+            "kind": "leaf",
+            "name": "description",
+            "short-help": "Optional operator description for this address-pair group.",
+            "source": "config",
+            "type": "string"
+          },
+          {
+            "children": [
+              {
+                "description": "Address family stored in this externally populated kernel set (ipv4 or ipv6).\nMust match the family of the firewall table and terms that reference this group.",
+                "kind": "leaf",
+                "name": "family",
+                "short-help": "Address family for externally populated elements (ipv4 or ipv6).",
+                "source": "config",
+                "type": "enumeration",
+                "values": [
+                  {
+                    "name": "ipv4",
+                    "short-help": "Store IPv4 addresses or IPv4 address pairs."
+                  },
+                  {
+                    "name": "ipv6",
+                    "short-help": "Store IPv6 addresses or IPv6 address pairs."
+                  }
+                ]
+              },
+              {
+                "description": "Enable interval/prefix matching on the kernel set. Defaults to true so an\nexternal controller can insert CIDR prefixes or address ranges; set false for\nexact host hash lookups.",
+                "kind": "leaf",
+                "name": "interval",
+                "short-help": "Enable CIDR/interval matching in the kernel set (default true).",
+                "source": "config",
+                "type": "boolean"
+              },
+              {
+                "description": "Optional maximum element capacity enforced by the kernel set. Omit or leave\nunset for no fixed entry limit. Changing size recreates and flushes the set.",
+                "kind": "leaf",
+                "name": "size",
+                "short-help": "Optional maximum number of elements the kernel set can hold.",
+                "source": "config",
+                "type": "uint32"
+              },
+              {
+                "description": "Optional default element expiry timeout in seconds. When non-zero, enables\nthe kernel timeout flag on the set so externally inserted elements expire automatically.",
+                "kind": "leaf",
+                "name": "timeout",
+                "short-help": "Optional default element timeout in seconds.",
+                "source": "config",
+                "type": "uint32"
+              }
+            ],
+            "description": "Externally managed kernel nf_tables concatenated pair set whose elements\nare populated out-of-band via netlink by an external daemon or controller. Ze\ncreates the empty table-scoped set (pg2v4_\u003cname\u003e or pg2v6_\u003cname\u003e) and preserves\nits live elements across unrelated firewall reloads and rollbacks. Mutually\nexclusive with static pair entries, refuses invert yes, and may be referenced by\nat most one firewall table.",
+            "kind": "container",
+            "name": "external",
+            "short-help": "Externally populated concatenated pair set preserved across firewall reloads.",
+            "source": "config"
+          },
+          {
+            "description": "Negate membership when matching packets against this address-pair group.\nRefused on an empty static group or an externally populated group.",
+            "kind": "leaf",
+            "name": "invert",
+            "short-help": "Negate pair membership during firewall lookup.",
+            "source": "config",
+            "type": "enumeration",
+            "values": [
+              {
+                "name": "no",
+                "short-help": "Match traffic inside the pairs in this group."
+              },
+              {
+                "name": "yes",
+                "short-help": "Match traffic outside the pairs in this group."
+              }
+            ]
+          },
+          {
+            "children": [
+              {
+                "description": "Destination IPv4 or IPv6 host address or CIDR network prefix. Must\nbelong to the same IP family as source.",
+                "kind": "leaf",
+                "name": "destination",
+                "short-help": "Destination IPv4 or IPv6 host address or CIDR prefix.",
+                "source": "config",
+                "type": "address"
+              },
+              {
+                "description": "Source IPv4 or IPv6 host address or CIDR network prefix. Must belong\nto the same IP family as destination.",
+                "kind": "leaf",
+                "name": "source",
+                "short-help": "Source IPv4 or IPv6 host address or CIDR prefix.",
+                "source": "config",
+                "type": "address"
+              }
+            ],
+            "description": "One ordered (source, destination) host address or CIDR prefix pair.\nBare host addresses normalize to /32 or /128; mixed IPv4 and IPv6\nwithin one pair is refused.",
+            "kind": "list[name]",
+            "name": "pair",
+            "short-help": "Correlated (source, destination) address or prefix pair.",
+            "source": "config"
+          }
+        ],
+        "description": "Define correlated (source, destination) host address or CIDR prefix pairs\nreferenced as @name from firewall source-destination-address matches.\nBoth addresses in one pair must share the same IP family (IPv4 or IPv6).",
+        "kind": "list[name]",
+        "name": "address-pair-group",
+        "short-help": "Name a group of correlated (source, destination) address or prefix pairs.",
         "source": "config"
       },
       {
@@ -28860,30 +29116,290 @@
     "short-help": "System RIB configuration.",
     "source": "config"
   },
-  "routing-table": {
+  "routing": {
     "children": [
       {
         "children": [
           {
-            "description": "The leaf is mandatory. The range refuses 0 and 253 to 255, because\n253 is the kernel default table, 254 is the main table and 255 is\nthe local table. Ze also refuses an identifier inside a range Ze\nreserves for its own tables (internal/core/iprule, ZeTableRanges:\nVRF tables, policy routing auto tables, IPsec source-guard tables),\nand an identifier this build cannot\nprogram through netlink without truncation.",
+            "description": "IP address family (ipv4 or ipv6) of the Linux FIB rule table where this\nrouting rule is installed. The same priority may be used once in ipv4\nand once in ipv6.",
             "kind": "leaf",
-            "name": "id",
-            "short-help": "Kernel routing table ID; not 0, 253-255 or a range Ze reserves",
+            "name": "family",
+            "short-help": "Address family for this routing rule (ipv4 or ipv6).",
+            "source": "config",
+            "type": "rule-family",
+            "values": [
+              {
+                "name": "ipv4",
+                "short-help": "Match IPv4 packets in the Linux IPv4 FIB rule table."
+              },
+              {
+                "name": "ipv6",
+                "short-help": "Match IPv6 packets in the Linux IPv6 FIB rule table."
+              }
+            ]
+          },
+          {
+            "description": "Optional Linux ingress interface name (ip rule iif) restricting this\nrouting rule to packets arriving on that device. Maximum 15 characters\n(IFNAMSIZ-1), with no whitespace or slashes.",
+            "kind": "leaf",
+            "name": "input-interface",
+            "short-help": "Optional ingress interface name (iif, 1-15 characters).",
+            "source": "config",
+            "type": "string"
+          },
+          {
+            "description": "32-bit packet firewall mark to match, written in hexadecimal (0x1) or\ndecimal (1). Must be non-zero and outside the 0x50000-0x5FFFF range\nreserved for policy-based routing.",
+            "kind": "leaf",
+            "name": "mark",
+            "short-help": "Packet fwmark value to match (hex 0x... or decimal; non-zero).",
+            "source": "config",
+            "type": "fwmark-value"
+          },
+          {
+            "description": "Optional 32-bit bitmask applied to the packet mark before comparing with\nmark, written in hexadecimal (0x1) or decimal. Defaults to 0xffffffff\n(exact 32-bit match) when omitted; an explicit zero mask is refused.",
+            "kind": "leaf",
+            "name": "mark-mask",
+            "short-help": "Optional fwmark bitmask (hex 0x... or decimal; default 0xffffffff).",
+            "source": "config",
+            "type": "fwmark-value"
+          },
+          {
+            "description": "Linux ip rule evaluation priority (lower values run first). Valid values\nare 1 to 32765 (after kernel local table 0 and before kernel main table\n32766). Priority 30000 is reserved for the IPsec source-guard rule, and\nduplicate priorities within the same address family are refused.",
+            "kind": "leaf",
+            "name": "priority",
+            "short-help": "Kernel rule priority (1-32765; 30000 reserved; unique per family).",
             "source": "config",
             "type": "uint32"
+          },
+          {
+            "description": "Name of the target routing { table \u003cname\u003e } entry whose kernel table ID\nthis rule looks up on match. Must reference a configured routing table\nentry; deleting a referenced routing table is refused.",
+            "kind": "leaf",
+            "name": "table",
+            "short-help": "Target named routing table to look up when this rule matches.",
+            "source": "config",
+            "type": "string"
           }
         ],
-        "description": "One entry maps one name to one kernel table identifier. Ze refuses an\nentry named default, and refuses an entry with no id. Two entries CAN\ncarry the same identifier, because the registry keys on the name.",
+        "description": "Standalone Linux kernel policy routing rule (ip rule) under\nrouting { rule \u003cname\u003e { ... } } matching packets by fwmark (with\noptional bitmask and ingress interface) and directing lookup to a\nnamed routing table. Kernel data plane only; refused under interface\nbackend vpp. Does not require firewall or policy route configuration.",
+        "kind": "list[name]",
+        "name": "rule",
+        "short-help": "Kernel fwmark policy routing rule targeting a named routing table.",
+        "source": "config"
+      },
+      {
+        "children": [
+          {
+            "description": "Optional operator note describing the purpose of this routing table.\nIt stays in configuration and is never sent to the kernel.",
+            "kind": "leaf",
+            "name": "description",
+            "short-help": "Operator note for this routing table.",
+            "source": "config",
+            "type": "string"
+          },
+          {
+            "description": "The leaf is mandatory. The range refuses 0 and 253 to 255, because\n253 is the kernel default table, 254 is the main table and 255 is\nthe local table. Ze also refuses an identifier inside a range Ze\nreserves for its own tables (internal/core/iprule, ZeTableRanges:\nVRF tables, policy routing auto tables, IPsec source-guard tables),\nand an identifier this build cannot program through netlink without\ntruncation.",
+            "kind": "leaf",
+            "name": "id",
+            "short-help": "Kernel routing table ID; not 0, 253-255, or a reserved range.",
+            "source": "config",
+            "type": "uint32"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "description": "The sender sees a timeout rather than a refusal, so a traceroute\nstops at this hop with no reply. Use reject when the sender\nSHOULD learn the destination is unreachable.",
+                            "kind": "container",
+                            "name": "blackhole",
+                            "short-help": "Drop the packet and send no ICMP message to the sender.",
+                            "source": "config"
+                          }
+                        ],
+                        "description": "The case holds the blackhole container, and the presence of that\ncontainer selects the action. Ze installs the route with the kernel blackhole\ntype, so the kernel drops the packet and answers nothing.",
+                        "kind": "case",
+                        "name": "discard",
+                        "short-help": "Drop the packet and tell the sender nothing.",
+                        "source": "config"
+                      },
+                      {
+                        "children": [
+                          {
+                            "children": [
+                              {
+                                "children": [
+                                  {
+                                    "description": "BFD profile name (from bfd/profile list). When the BFD session to this next-hop goes down, Ze\nremoves the next-hop from the ECMP group. Ze then reprograms the route with the remaining active\nnext-hops. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines,\nnaming the profiles that exist; the editor completes those names. The leaf names a list of\nanother module that a build without BFD leaves out, so it is a ze:reference, not a leafref.\nThe session is single-hop, so a commit is also refused when the profile sets passive\n(RFC 5881 Section 3).",
+                                    "kind": "leaf",
+                                    "name": "bfd-profile",
+                                    "short-help": "BFD profile name for this next-hop, from the bfd/profile list.",
+                                    "source": "config",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "description": "Ze resolves the name to a kernel interface index and sets it\non the route. A link-local IPv6 gateway needs it, because the\nsame address can exist on every link. A name that resolves to no\ninterface skips this one route, which show rib static | skipped then\nreports with its reason.",
+                                    "kind": "leaf",
+                                    "name": "interface",
+                                    "short-help": "Outgoing interface. Required when the\nnext-hop is a link-local IPv6 address.",
+                                    "source": "config",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "description": "ECMP weight. A higher value receives proportionally more traffic. The default of 1 gives equal\ndistribution.",
+                                    "kind": "leaf",
+                                    "name": "weight",
+                                    "short-help": "ECMP weight of this next-hop, 1 by default.",
+                                    "source": "config",
+                                    "type": "uint16"
+                                  }
+                                ],
+                                "description": "The gateway address is the key, so one route holds one entry for\neach gateway. Ze shares the traffic between the entries in proportion\nto their weights. An entry can name its own BFD profile, and a next\nhop whose BFD session goes down leaves the group.",
+                                "kind": "list[address]",
+                                "name": "hop",
+                                "short-help": "Forward via gateway. Multiple entries produce\nECMP with traffic distributed by weight.",
+                                "source": "config"
+                              },
+                              {
+                                "children": [
+                                  {
+                                    "description": "The range is 1 to 65535, and Ze reads 0 as 1. The weight\ncounts only against the other next hops of the same route. A\nroute with one next hop ignores it.",
+                                    "kind": "leaf",
+                                    "name": "weight",
+                                    "short-help": "ECMP weight. Higher values receive\nproportionally more traffic.",
+                                    "source": "config",
+                                    "type": "uint16"
+                                  }
+                                ],
+                                "description": "Forward through the interface only, with no gateway address. This form serves point-to-point links,\nsuch as PPPoE and GRE tunnels, where the next-hop is implicit. Multiple entries can coexist with\ngateway next-hops for mixed ECMP.",
+                                "kind": "list[name]",
+                                "name": "interface",
+                                "short-help": "Forward through the interface only, with no gateway address.",
+                                "source": "config"
+                              }
+                            ],
+                            "description": "Ze reads the hop list and the interface list, and joins the two into\none set of next hops. A route whose next container holds neither one\nstops the config load. One next hop becomes a plain route, and two or\nmore become a multipath route.",
+                            "kind": "container",
+                            "name": "next",
+                            "short-help": "Forward action. Contains gateway and interface\nnext-hops that may be combined for ECMP.",
+                            "source": "config"
+                          }
+                        ],
+                        "description": "The case holds the next container, which carries gateway next hops and\ninterface next hops. Two or more next hops of either kind become one ECMP\nroute. A redistribute consumer sees this route only while one of its next\nhops is active.",
+                        "kind": "case",
+                        "name": "forward",
+                        "short-help": "Send the packet on toward a next hop.",
+                        "source": "config"
+                      },
+                      {
+                        "children": [
+                          {
+                            "children": [
+                              {
+                                "description": "Name of the local interface (such as lo) on which\nmatching packets are delivered locally. Ze resolves the name\nto its kernel interface index through the interface resolver;\nmaximum 15 characters matching Linux IFNAMSIZ.",
+                                "kind": "leaf",
+                                "name": "interface",
+                                "short-help": "Local delivery interface name (for example lo).",
+                                "source": "config",
+                                "type": "string"
+                              }
+                            ],
+                            "description": "Install a kernel local route (RTN_LOCAL) in this named\nrouting table so matching packets are delivered to local sockets\non the named interface, as used for transparent proxy interception.\nSupported only on the kernel data plane and never placed in the\nmain table or shared Loc-RIB.",
+                            "kind": "container",
+                            "name": "local",
+                            "short-help": "Deliver matching packets locally on the named interface.",
+                            "source": "config"
+                          }
+                        ],
+                        "description": "The case holds the local container, which delivers matching\npackets locally to sockets on the named interface through a kernel\nRTN_LOCAL route. Allowed only inside named routing tables and\nrestricted to the kernel data plane.",
+                        "kind": "case",
+                        "name": "local",
+                        "short-help": "Deliver matching packets locally on a named interface.",
+                        "source": "config"
+                      },
+                      {
+                        "children": [
+                          {
+                            "description": "The sender learns at once rather than waiting for a timeout, which\nis what separates this from blackhole. The reply itself costs a\npacket per dropped packet.",
+                            "kind": "container",
+                            "name": "reject",
+                            "short-help": "Drop the packet and send an ICMP unreachable to the sender.",
+                            "source": "config"
+                          }
+                        ],
+                        "description": "The case holds the reject container, and the presence of that container\nselects the action. Ze installs the route with the kernel unreachable type,\nso the kernel answers with ICMP destination unreachable.",
+                        "kind": "case",
+                        "name": "unreachable",
+                        "short-help": "Drop the packet and answer the sender.",
+                        "source": "config"
+                      }
+                    ],
+                    "description": "One case is required. Ze stops the load for a route that names no action,\nand it names the prefix in the error. Main-table actions (next, blackhole, reject)\nreach the redistribute bus; named routing tables also accept local on the kernel\ndata plane.",
+                    "kind": "choice",
+                    "name": "action",
+                    "short-help": "What to do with matching packets.",
+                    "source": "config"
+                  },
+                  {
+                    "description": "The note reaches show rib static and nothing else. It is not sent to the\nkernel, and no filter reads it. Ze compares the note at a reload, so a change to\nthe note alone reprograms the route. The length is 0 to 255 characters.",
+                    "kind": "leaf",
+                    "name": "description",
+                    "short-help": "Operator note for this route.",
+                    "source": "config",
+                    "type": "string"
+                  },
+                  {
+                    "description": "Ze ranks this route at the value against every other protocol's route for\nthe same prefix, in place of the distance rib distance static declares. The value\napplies to this route alone. Lower wins, and 0 is the best rank. Without the leaf\nthe route ranks at the declared static distance, and a reload that changes the\ndeclaration re-ranks it.",
+                    "kind": "leaf",
+                    "name": "distance",
+                    "short-help": "Administrative distance for this route alone (overrides rib distance static).",
+                    "source": "config",
+                    "type": "uint8"
+                  },
+                  {
+                    "description": "Ze writes the value into the netlink route priority. The kernel prefers the\nlower priority when two routes cover the same prefix. 0 leaves the attribute\nout, so the kernel applies its own default. The redistribute event carries the\nsame value.",
+                    "kind": "leaf",
+                    "name": "metric",
+                    "short-help": "Route metric. Used as kernel route priority\n(lower is preferred) and carried in redistribute.",
+                    "source": "config",
+                    "type": "uint32"
+                  },
+                  {
+                    "description": "Ze prints the value in the tag attribute of show rib static and in the config\ndiff. A redistribute import rule can select routes by tag: write the same value in\na tag leaf under redistribute destination \u003cproto\u003e import static. When Ze\nredistributes the route into OSPF, it writes the value into the External Route Tag\nof the AS-external LSA, and the tag on the route wins over the tag configured for\nthe source. Ze writes the value into no kernel route, because Linux has no route\ntag attribute. A change to tag alone re-applies the route, because the config diff\ncompares the field.",
+                    "kind": "leaf",
+                    "name": "tag",
+                    "short-help": "Opaque tag Ze attaches to this route for policy and redistribution.",
+                    "source": "config",
+                    "type": "uint32"
+                  }
+                ],
+                "description": "The prefix is the key, so one table holds one entry for each prefix. Ze compares\nevery leaf of the entry at a reload, the description included, and reprograms the\nroute when one of them changed.",
+                "kind": "list[prefix]",
+                "name": "route",
+                "short-help": "A static route entry.",
+                "source": "config"
+              }
+            ],
+            "description": "Static routes installed directly into this named routing table. Routes here\nbypass the shared Loc-RIB and are not redistributed into BGP or IGPs.",
+            "kind": "container",
+            "name": "static",
+            "short-help": "Static routes installed in this named routing table.",
+            "source": "config"
+          }
+        ],
+        "description": "Ze builds one registry from these routing { table ... } entries, and\nnamed-table static routes live inside the augmented static block under\neach entry. One entry maps one name to one kernel table identifier. Ze\nrefuses an entry named default, because default is built-in and maps to\ntable 0 (kernel RT_TABLE_MAIN 254), and refuses an entry with no id.\nTwo entries CAN carry the same identifier, because the registry keys on\nthe name.",
         "kind": "list[name]",
         "name": "table",
-        "short-help": "A named routing table.",
+        "short-help": "Named routing table mapping a name to a kernel table ID.",
         "source": "config"
       }
     ],
-    "description": "Ze builds one registry from these entries, and a static route or a policy\nroute resolves its table name against that registry. The name default is\nbuilt-in and resolves to table 0, so no entry can carry that name.",
+    "description": "Named kernel routing tables and standalone fwmark policy routing rules.\nDefine named tables under routing { table \u003cname\u003e { ... } } and standalone\nkernel ip rules under routing { rule \u003cname\u003e { ... } }.",
     "kind": "container",
-    "name": "routing-table",
-    "short-help": "Named routing table definitions. Each entry maps\na name to a kernel routing table ID.",
+    "name": "routing",
+    "short-help": "Named routing tables and standalone routing rules.",
     "source": "config"
   },
   "rsvp-te": {
@@ -30703,7 +31219,7 @@
                     "source": "config"
                   }
                 ],
-                "description": "One case is required. Ze stops the load for a route that names none of next,\nblackhole and reject, and it names the prefix in the error. Every case reaches the\nredistribute bus.",
+                "description": "One case is required. Ze stops the load for a route that names no action,\nand it names the prefix in the error. Main-table actions (next, blackhole, reject)\nreach the redistribute bus; named routing tables also accept local on the kernel\ndata plane.",
                 "kind": "choice",
                 "name": "action",
                 "short-help": "What to do with matching packets.",
@@ -30749,10 +31265,10 @@
             "source": "config"
           }
         ],
-        "description": "A named routing table grouping. The table name is resolved to a kernel table ID through the\nrouting-table registry. Use 'default' for the main routing table.",
+        "description": "Main-table static route grouping. Only 'default' (table 0, kernel main table) is\naccepted under top-level static; configure named-table routes inside routing { table \u003cname\u003e { static { ... } } }.",
         "kind": "list[name]",
         "name": "table",
-        "short-help": "A named routing table that holds static routes.",
+        "short-help": "Main routing table grouping ('default') holding static routes.",
         "source": "config"
       }
     ],
@@ -31488,7 +32004,7 @@
                         ]
                       },
                       {
-                        "description": "Command path prefix, or a regular expression when regex is true. A prefix\ncomparison ignores case and stops at a word boundary. 'show bgp' therefore matches\n'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. An empty match\nis rejected at commit. A match that names no command Ze knows is logged as a\nwarning and kept, because a plugin can register its commands later.",
+                        "description": "Command path prefix, or a regular expression when regex is true. A prefix\ncomparison ignores case and stops at a word boundary. 'show bgp' therefore matches\n'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. Ze refuses\nan entry with no match at commit and at reload, and a prefix no command line is\nwritten as: one with a space at either end, two in a row outside quotes, or quotes\naround a word that needs none. When it starts on one, a deny entry denies every\ncommand that reaches it, and an allow entry grants nothing. A prefix that names no\ncommand Ze knows, or leaves out a selector that stands between the words of one, is\nlogged as a warning and kept, because a plugin can register its commands later. The\nline holds a mandatory selector in its place, so 'request peer 192.0.2.9 pause'\nmatches and 'request peer pause' does not.",
                         "kind": "leaf",
                         "name": "match",
                         "short-help": "Command path prefix or regex pattern",
@@ -31496,7 +32012,7 @@
                         "type": "string"
                       },
                       {
-                        "description": "If true, match is a regular expression. Ze compiles the pattern at commit and\nrejects one it cannot compile. The pattern is not anchored, so it matches anywhere\ninside the command text. Write ^ and $ where the whole command has to match. A regex\nentry is case sensitive, unlike a prefix entry.",
+                        "description": "If true, match is a regular expression. Ze refuses a pattern that does not\ncompile at commit and at reload. When it starts on one, a deny entry denies every\ncommand that reaches it, and an allow entry grants nothing. The pattern is not\nanchored, so it matches anywhere inside the command text. Write ^ and $ where the\nwhole command has to match. A regex entry ignores case, as a prefix entry does. A\ngroup such as (?-i:Edge-A) compares its own letters exactly.",
                         "kind": "leaf",
                         "name": "regex",
                         "short-help": "If true, match is a regular expression",
@@ -31558,7 +32074,7 @@
                         ]
                       },
                       {
-                        "description": "Command path prefix, or a regular expression when regex is true. A prefix\ncomparison ignores case and stops at a word boundary. 'show bgp' therefore matches\n'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. An empty match\nis rejected at commit. A match that names no command Ze knows is logged as a\nwarning and kept, because a plugin can register its commands later.",
+                        "description": "Command path prefix, or a regular expression when regex is true. A prefix\ncomparison ignores case and stops at a word boundary. 'show bgp' therefore matches\n'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. Ze refuses\nan entry with no match at commit and at reload, and a prefix no command line is\nwritten as: one with a space at either end, two in a row outside quotes, or quotes\naround a word that needs none. When it starts on one, a deny entry denies every\ncommand that reaches it, and an allow entry grants nothing. A prefix that names no\ncommand Ze knows, or leaves out a selector that stands between the words of one, is\nlogged as a warning and kept, because a plugin can register its commands later. The\nline holds a mandatory selector in its place, so 'request peer 192.0.2.9 pause'\nmatches and 'request peer pause' does not.",
                         "kind": "leaf",
                         "name": "match",
                         "short-help": "Command path prefix or regex pattern",
@@ -31566,7 +32082,7 @@
                         "type": "string"
                       },
                       {
-                        "description": "If true, match is a regular expression. Ze compiles the pattern at commit and\nrejects one it cannot compile. The pattern is not anchored, so it matches anywhere\ninside the command text. Write ^ and $ where the whole command has to match. A regex\nentry is case sensitive, unlike a prefix entry.",
+                        "description": "If true, match is a regular expression. Ze refuses a pattern that does not\ncompile at commit and at reload. When it starts on one, a deny entry denies every\ncommand that reaches it, and an allow entry grants nothing. The pattern is not\nanchored, so it matches anywhere inside the command text. Write ^ and $ where the\nwhole command has to match. A regex entry ignores case, as a prefix entry does. A\ngroup such as (?-i:Edge-A) compares its own letters exactly.",
                         "kind": "leaf",
                         "name": "regex",
                         "short-help": "If true, match is a regular expression",

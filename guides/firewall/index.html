@@ -62,8 +62,13 @@ the kernel firewall backend lowers them to nftables kernel expressions.</p>
 <ol>
 <li><a href="#tables-another-feature-installs">Tables another feature installs</a></li>
 <li><a href="#table-families">Table Families</a></li>
-<li><a href="#chain-types">Chain Types</a></li>
-<li><a href="#hooks">Hooks</a></li>
+<li><a href="#chains-hooks-and-the-packet-path">Chains, Hooks, and the Packet Path</a>
+<ol>
+<li><a href="#netfilter-hooks">Netfilter hooks</a></li>
+<li><a href="#chain-types">Chain types</a></li>
+<li><a href="#priority-and-evaluation-order">Priority and evaluation order</a></li>
+<li><a href="#linux-documentation-references">Linux documentation references</a></li>
+</ol></li>
 </ol></li>
 <li><a href="#match-types-when-block">Match Types (when block)</a>
 <ol>
@@ -75,6 +80,7 @@ the kernel firewall backend lowers them to nftables kernel expressions.</p>
 <li><a href="#action-types-then-block">Action Types (then block)</a>
 <ol>
 <li><a href="#tcp-mss-clamping">TCP MSS Clamping</a></li>
+<li><a href="#transparent-proxy-interception-tproxy-and-socket-transparent">Transparent Proxy Interception (tproxy and socket-transparent)</a></li>
 <li><a href="#nat-rule-placement-in-nftables">NAT rule placement in nftables</a></li>
 <li><a href="#nat-exclude">NAT Exclude</a></li>
 <li><a href="#snat-address-ranges">SNAT Address Ranges</a></li>
@@ -113,6 +119,11 @@ the kernel firewall backend lowers them to nftables kernel expressions.</p>
 <li><a href="#single-table-sharing-inversion-and-companion-actions">Single-Table Sharing, Inversion, and Companion Actions</a></li>
 <li><a href="#reload-preservation-non-persistence-and-inspection">Reload Preservation, Non-Persistence, and Inspection</a></li>
 </ol></li>
+<li><a href="#correlated-address-pair-groups-and-external-sets">Correlated Address-Pair Groups and External Sets</a>
+<ol>
+<li><a href="#correlated-source-destination-pair-matching-source-destination-address">Correlated (source, destination) Pair Matching (source-destination-address)</a></li>
+<li><a href="#externally-populated-sets-external">Externally Populated Sets (external)</a></li>
+</ol></li>
 <li><a href="#vpp-backend-compatibility-and-limits">VPP Backend: Compatibility and Limits</a></li>
 <li><a href="#cli">CLI</a></li>
 <li><a href="#lifecycle">Lifecycle</a></li>
@@ -146,7 +157,7 @@ keyword. Removing the conditions would create a catch-all within the same scope.
 </tr>
 </tbody>
 </table>
-<pre><code>firewall {
+<pre><code class="language-ze">firewall {
     backend kernel;
 }
 </code></pre>
@@ -172,7 +183,7 @@ with <code>set firewall backend kernel</code> or <code>set interface backend vpp
 <li><code>ze doctor</code> reports these mismatches under <code>doctor-dataplane-mismatch</code>.</li>
 </ul>
 <p>A VPP firewall configuration pairs matching selectors:</p>
-<pre><code>interface {
+<pre><code class="language-ze">interface {
     backend vpp;
 }
 firewall {
@@ -192,17 +203,48 @@ and never restarts the daemon, so it never reaches this path.</p>
 (and interface) configuration, let the process exit, and leave the rules running
 in the kernel -- the way <code>nft -f</code> programs a ruleset and returns. Nothing is torn
 down when <code>ze</code> quits.</p>
-<pre><code>firewall {
+<pre><code class="language-ze">firewall {
     backend kernel;
     flush-on-shutdown false;   # one-shot: program the rules, exit, leave them running
 }
 </code></pre>
 <p>A crash (SIGKILL, panic, power loss) never runs the shutdown path, so ze-owned
-tables <strong>always</strong> persist across a crash regardless of this setting. The option
-governs every ze table producer that shares the backend -- the firewall
-component, <code>control-plane-protection</code>, <code>policy-routes</code>, and <code>ddos-local</code> -- and
-the firewall component performs the teardown as a single ordered actor so
-plugin table removal never races the backend close.</p>
+tables <strong>always</strong> persist across a crash regardless of this setting. The firewall
+component performs the teardown of every table as a single ordered actor, so
+table removal never races the backend close.</p>
+<p>What <code>flush-on-shutdown false</code> keeps:</p>
+<table>
+<thead>
+<tr>
+<th>Producer</th>
+<th>After an orderly stop</th>
+<th>At the next start</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>firewall tables, <code>control-plane-protection</code></td>
+<td>The tables stay</td>
+<td>Each table the configuration still names is replaced; one it no longer names stays</td>
+</tr>
+<tr>
+<td><code>policy-routes</code></td>
+<td>The <code>ze_pr</code> table, its ip rules and the routes of its next-hop tables stay</td>
+<td>Ze moves from them to what the configuration says, and removes the rules it no longer asks for</td>
+</tr>
+<tr>
+<td><code>ddos-local</code></td>
+<td class="cell-no">✕</td>
+<td>It is cleared, because an attack response does not outlive the process that installed it</td>
+</tr>
+</tbody>
+</table>
+<p>The last one is on purpose, so do not use one-shot mode to keep a DDoS drop; see
+<a href="../ddos-mitigation/">DDoS mitigation</a>. Deleting a producer's configuration and
+reloading always removes what it installed, whatever this option says.</p>
+<p>A producer whose configuration you delete while ze is stopped does not start, so
+nothing clears what its last run left. Start ze with that configuration, delete
+it, and reload.</p>
 <h3 id="the-reconcile-deadline">The reconcile deadline</h3>
 <p>Ze serializes the whole firewall reconcile: a snapshot of every owner's tables
 followed by one <code>Backend.Apply</code>, under one process-wide lock. The owners are the
@@ -294,7 +336,7 @@ filters the traffic and ze does not, which is what the counter reports.</p>
 <h2 id="tables-and-chains">Tables and Chains</h2>
 <p>Ze owns all tables whose kernel name starts with <code>ze_</code>. A table contains one or
 more chains; a base chain has a type, hook, priority, and default policy.</p>
-<pre><code>firewall {
+<pre><code class="language-ze">firewall {
     backend kernel;
     table wan {
         family inet;
@@ -414,10 +456,165 @@ features your build includes, because a feature compiled out of the build
 reserves nothing. The reserved names are listed in
 <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/firewall/table-ownership-and-shutdown-flush.md" target="_blank" rel="noopener">table ownership</a>,
 Rule 2.</p>
-<h3 id="chain-types">Chain Types</h3>
-<p><code>filter</code>, <code>nat</code>, <code>route</code>.</p>
-<h3 id="hooks">Hooks</h3>
-<p><code>input</code>, <code>output</code>, <code>forward</code>, <code>prerouting</code>, <code>postrouting</code>, <code>ingress</code>, <code>egress</code>.</p>
+<h3 id="chains-hooks-and-the-packet-path">Chains, Hooks, and the Packet Path</h3>
+<p>A chain groups ordered <code>term</code> rules inside a table. The name you give a chain (for example <code>chain prerouting</code> or <code>chain wan-in</code>) is arbitrary and is only used to identify it in configuration, in <code>jump</code> or <code>goto</code> targets, and in <code>show firewall</code> output. What attaches a chain to the Linux kernel is its <code>hook</code>.</p>
+<p>Ze supports two kinds of chains, mirroring Linux <code>nftables</code>:</p>
+<ul>
+<li><strong>Base chains</strong> declare <code>type</code>, <code>hook</code>, <code>policy</code> (<code>accept</code> or <code>drop</code>), and an optional <code>priority</code> (defaults to <code>0</code>). The kernel registers a base chain directly at the named Netfilter hook, so packets enter it automatically as they traverse the network stack. If a packet reaches the end of a base chain without matching a terminal verdict, the chain's <code>policy</code> decides its fate.</li>
+<li><strong>Regular chains</strong> omit <code>type</code>, <code>hook</code>, <code>priority</code>, and <code>policy</code>. The kernel never delivers packets to a regular chain on its own. Another chain in the same table must invoke it with <code>jump</code> (if no term decides the packet, evaluation returns to the next term in the caller) or <code>goto</code> (evaluation does not return to the caller).</li>
+</ul>
+<h4 id="netfilter-hooks">Netfilter hooks</h4>
+<p>Netfilter hooks are fixed interception points built into the Linux networking stack. Every packet passing through the kernel triggers the hooks along its path in order, and at each hook the kernel runs every attached base chain for the packet's protocol family.</p>
+<pre><code class="language-text">                                 local process
+                                   ^       |
+                                   |       v
+                               [input]  [output]
+                                   ^       |
+                                   |       v (routing decision)
+wire --&gt; [ingress] --&gt; [prerouting] --&gt; (routing decision) --&gt; [forward] --&gt; [postrouting] --&gt; [egress] --&gt; wire
+                                                                                 ^
+                                                      (from [output]) -----------+
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Hook</th>
+<th>Position in the Linux packet path</th>
+<th>Table families</th>
+<th>Typical router use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ingress</code></td>
+<td>Immediately after the NIC driver passes a frame to the kernel, before IP routing and before <code>prerouting</code></td>
+<td><code>netdev</code>, <code>inet</code> (also used by <code>flowtable</code> blocks with an explicit <code>device</code> list)</td>
+<td>Very early packet drops and <code>flowtable</code> fast-path offload</td>
+</tr>
+<tr>
+<td><code>prerouting</code></td>
+<td>Every incoming packet after basic L3 header validation and before the kernel's routing decision</td>
+<td><code>ip</code>, <code>ip6</code>, <code>inet</code>, <code>bridge</code></td>
+<td>Destination NAT (<code>dnat</code>, <code>redirect</code>), <code>tproxy</code> transparent interception, policy-routing packet marks (<code>mark-set</code>) that influence the routing lookup</td>
+</tr>
+<tr>
+<td><code>input</code></td>
+<td>Incoming packets whose routing decision chose the local router itself</td>
+<td><code>ip</code>, <code>ip6</code>, <code>inet</code>, <code>bridge</code>, <code>arp</code></td>
+<td>Control-plane protection (SSH, BGP, OSPF, management access to the router)</td>
+</tr>
+<tr>
+<td><code>forward</code></td>
+<td>Incoming packets whose routing decision sends them out another interface (transit traffic)</td>
+<td><code>ip</code>, <code>ip6</code>, <code>inet</code>, <code>bridge</code></td>
+<td>Transit filtering between interfaces and zones, TCP MSS clamping on forwarded flows, <code>flow-offload</code> into a flowtable</td>
+</tr>
+<tr>
+<td><code>output</code></td>
+<td>Packets originated by processes running on the router itself, right before or alongside the local routing decision</td>
+<td><code>ip</code>, <code>ip6</code>, <code>inet</code>, <code>bridge</code>, <code>arp</code></td>
+<td>Filtering or marking locally generated traffic, local destination NAT</td>
+</tr>
+<tr>
+<td><code>postrouting</code></td>
+<td>Every outgoing packet (both forwarded and locally originated) after the routing decision, right before transmission</td>
+<td><code>ip</code>, <code>ip6</code>, <code>inet</code>, <code>bridge</code></td>
+<td>Source NAT (<code>snat</code>, <code>masquerade</code>), egress DSCP marking, TCP MSS clamping</td>
+</tr>
+<tr>
+<td><code>egress</code></td>
+<td>Immediately before the packet is handed to the NIC driver for transmission</td>
+<td><code>netdev</code></td>
+<td>Late per-interface egress filtering at the link layer</td>
+</tr>
+</tbody>
+</table>
+<p>In family <code>arp</code>, Linux defines only the <code>input</code> and <code>output</code> hooks; Ze refuses any other hook on an <code>arp</code> table. In <code>netdev</code> and <code>inet</code>, <code>ingress</code> and <code>egress</code> base chains are per-device hooks in the kernel (for flowtables, list the interfaces under <code>flowtable &lt;name&gt; { hook ingress; device [ ... ]; }</code>).</p>
+<h4 id="chain-types">Chain types</h4>
+<p>Every base chain declares a <code>type</code> that tells Linux what kind of work the chain performs at its hook:</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>What the kernel does</th>
+<th>Hooks and families</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>filter</code></td>
+<td>Evaluates matches and applies verdicts (<code>accept</code>, <code>drop</code>, <code>reject</code>, <code>jump</code>, <code>goto</code>, <code>return</code>) or packet actions (<code>mark-set</code>, <code>dscp-set</code>, <code>tcp-mss-clamp</code>, <code>tproxy</code>, <code>flow-offload</code>) on every packet that reaches the hook.</td>
+<td>Every hook supported by the table family.</td>
+</tr>
+<tr>
+<td><code>nat</code></td>
+<td>Runs address and port translation (<code>dnat</code>, <code>snat</code>, <code>masquerade</code>, <code>redirect</code>) on the first packet of each connection tracked by conntrack; subsequent packets in the same flow reuse the stored translation automatically.</td>
+<td><code>ip</code>, <code>ip6</code>, and <code>inet</code> tables at <code>prerouting</code>, <code>input</code>, <code>output</code>, and <code>postrouting</code>, with <code>priority</code> greater than <code>-200</code> so connection tracking runs first. See <a href="#nat-rule-placement-in-nftables">NAT rule placement in nftables</a>.</td>
+</tr>
+<tr>
+<td><code>route</code></td>
+<td>Re-runs the kernel routing lookup after the chain finishes whenever a term modified a routing-relevant field (such as a packet mark or destination address) on a locally originated packet.</td>
+<td><code>output</code> hook in <code>ip</code>, <code>ip6</code>, and <code>inet</code> tables.</td>
+</tr>
+</tbody>
+</table>
+<h4 id="priority-and-evaluation-order">Priority and evaluation order</h4>
+<p>When more than one base chain attaches to the same hook (either in your own tables or alongside Ze's built-in feature tables such as <code>ze_conntrack_helpers</code> at <code>-5</code> or <code>ze_pr</code> at <code>-150</code>), the kernel runs them in ascending numeric <code>priority</code> order: lower numbers run first. Ze accepts integer priorities from <code>-400</code> to <code>400</code> and defaults an omitted priority to <code>0</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Standard nftables landmark</th>
+<th>Priority</th>
+<th>Typical role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>raw</code></td>
+<td><code>-300</code></td>
+<td>Pre-conntrack filtering and mark assignment</td>
+</tr>
+<tr>
+<td><code>conntrack</code> (kernel)</td>
+<td><code>-200</code></td>
+<td>Linux connection-tracking registration (NAT chains must use a priority above <code>-200</code>)</td>
+</tr>
+<tr>
+<td><code>mangle</code></td>
+<td><code>-150</code></td>
+<td>Packet marking, DSCP, and <code>tproxy</code> before NAT and routing</td>
+</tr>
+<tr>
+<td><code>dstnat</code></td>
+<td><code>-100</code></td>
+<td>Destination NAT (<code>dnat</code>, <code>redirect</code>) at <code>prerouting</code> or <code>output</code></td>
+</tr>
+<tr>
+<td><code>filter</code></td>
+<td><code>0</code></td>
+<td>Standard packet filtering</td>
+</tr>
+<tr>
+<td><code>security</code></td>
+<td><code>50</code></td>
+<td>Mandatory access-control packet labelling</td>
+</tr>
+<tr>
+<td><code>srcnat</code></td>
+<td><code>100</code></td>
+<td>Source NAT (<code>snat</code>, <code>masquerade</code>) at <code>postrouting</code> or <code>input</code></td>
+</tr>
+</tbody>
+</table>
+<p>A <code>drop</code> or <code>reject</code> verdict terminates packet processing immediately. An <code>accept</code> verdict ends evaluation of the current base chain and passes the packet on to the next base chain registered at the same hook (if one exists with a higher priority) or to the next stage of the Linux packet path. Because multiple tables share the same hooks, dropping a packet in an earlier base chain prevents later chains from seeing it, while accepting a packet in one base chain still lets a later base chain at the same hook drop it.</p>
+<h4 id="linux-documentation-references">Linux documentation references</h4>
+<p>Ze's <code>kernel</code> backend programs native Linux <code>nf_tables</code> chains directly over netlink, so the kernel's own hook and chain semantics govern packet behaviour:</p>
+<ul>
+<li><a href="https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks" target="_blank" rel="noopener">Netfilter hooks (nftables wiki)</a> for the full Linux hook traversal diagram, family hook matrices, and standard priority definitions.</li>
+<li><a href="https://wiki.nftables.org/wiki-nftables/index.php/Configuring_chains" target="_blank" rel="noopener">Configuring chains (nftables wiki)</a> for base chains, regular chains, chain types, and policy rules.</li>
+<li><a href="https://docs.kernel.org/networking/tproxy.html" target="_blank" rel="noopener">Transparent proxy support (Linux kernel documentation)</a> for how <code>prerouting</code>, <code>socket</code>, <code>tproxy</code>, and local policy routing interact in Linux.</li>
+<li><a href="https://docs.kernel.org/networking/nf_flowtable.html" target="_blank" rel="noopener">Netfilter's flowtable infrastructure (Linux kernel documentation)</a> for how <code>ingress</code> flowtables offload established forwarded flows past the <code>forward</code> hook.</li>
+</ul>
 <h2 id="match-types-when-block">Match Types (when block)</h2>
 <table>
 <thead>
@@ -437,6 +634,11 @@ Rule 2.</p>
 <td><code>destination-address</code></td>
 <td>IP prefixes, hosts, <code>@address-group</code>, or <code>none</code> (a leaf-list)</td>
 <td><code>destination-address 192.168.1.0/24;</code> or <code>destination-address @servers;</code></td>
+</tr>
+<tr>
+<td><code>source-destination-address</code></td>
+<td>Correlated <code>(source, destination)</code> pairs from <code>@address-pair-group</code> (a leaf-list, <code>kernel</code> backend only)</td>
+<td><code>source-destination-address @intercept-pairs;</code></td>
 </tr>
 <tr>
 <td><code>source-port</code></td>
@@ -500,13 +702,23 @@ Rule 2.</p>
 </tr>
 <tr>
 <td><code>tcp-flags</code></td>
-<td>TCP header flags</td>
-<td><code>tcp-flags syn;</code></td>
+<td>TCP header flags (<code>&lt;flags&gt;</code>, <code>&lt;flags&gt;/&lt;mask&gt;</code>, or <code>none/&lt;mask&gt;</code>)</td>
+<td><code>tcp-flags syn;</code> or <code>tcp-flags syn/syn,rst;</code> or <code>tcp-flags none/syn,rst;</code></td>
 </tr>
 <tr>
 <td><code>destination-local</code></td>
-<td>The destination is an address this router holds (no value)</td>
+<td>The destination is an address this router holds (no value, <code>kernel</code> backend only)</td>
 <td><code>destination-local;</code></td>
+</tr>
+<tr>
+<td><code>fib</code></td>
+<td>Kernel FIB route-type lookup on source or destination address (<code>kernel</code> backend only)</td>
+<td><code>fib { lookup source-address; type [ local unicast ]; }</code></td>
+</tr>
+<tr>
+<td><code>socket-transparent</code></td>
+<td>Packet belongs to an existing local transparent socket (<code>IP_TRANSPARENT</code>, <code>kernel</code> backend only)</td>
+<td><code>socket-transparent;</code></td>
 </tr>
 </tbody>
 </table>
@@ -516,7 +728,7 @@ when the packet is seen, so an address added later, such as one a DHCP client
 learns, matches with no commit. A packet the router forwards to another host
 does not match. A destination translation that carries it publishes a port of
 the router without capturing transit traffic to the same port:</p>
-<pre><code>firewall {
+<pre><code class="language-ze">firewall {
     backend kernel;
     table publish {
         family ip;
@@ -539,12 +751,125 @@ the router without capturing transit traffic to the same port:</p>
     }
 }
 </code></pre>
-<p>The kernel firewall backend lowers it to <code>fib daddr type local</code>. It is valid in a table of
-family <code>ip</code> or <code>ip6</code>, and verify refuses it in <code>inet</code>, <code>arp</code>, <code>bridge</code> and
-<code>netdev</code>. The kernel provides the lookup per family, and Ze's kernel is built
-with the <code>ip</code> and <code>ip6</code> ones, so a dual-stack port is published by one term in
-an <code>ip</code> table and one in an <code>ip6</code> table. The <code>vpp</code> backend refuses it at commit, because a VPP ACL has no
-lookup of the router's own addresses.</p>
+<p>The <code>kernel</code> firewall backend lowers <code>destination-local</code> to <code>fib daddr type local</code>.
+It is valid in tables of family <code>ip</code>, <code>ip6</code>, and dual-stack <code>inet</code>, and verify
+refuses it in <code>arp</code>, <code>bridge</code>, and <code>netdev</code>. <code>destination-local</code> carries
+<code>ze:backend "kernel"</code>, so <code>ze config validate</code>, commit, reload, daemon start,
+and the VPP verifier all refuse it under <code>firewall backend vpp</code> because a VPP
+ACL has no lookup of the router's own addresses. In <code>family inet</code>, <code>ze doctor</code>
+and daemon startup check kernel support through the enrolled <code>firewall-fib-inet</code>
+capability (<code>CONFIG_NFT_FIB_INET</code>, modules <code>nft_fib_ipv4</code>, <code>nft_fib_ipv6</code>, and
+<code>nft_fib_inet</code>, diagnostic codes <code>doctor-firewall-fib-inet-unavailable</code> and
+<code>doctor-firewall-fib-inet-unknown</code>).</p>
+<p>For general kernel FIB route-type matching on either packet address, use
+<code>when { fib { ... } }</code>:</p>
+<pre><code>firewall {
+    backend kernel;
+    table intercept {
+        family inet;
+        chain prerouting {
+            type filter;
+            hook prerouting;
+            priority -150;
+            policy accept;
+            term skip-local-dst {
+                when { destination-local; }
+                then { accept; }
+            }
+            term allow-local-or-unicast-src {
+                when {
+                    fib {
+                        lookup source-address;
+                        type [ local unicast ];
+                    }
+                }
+                then { accept; }
+            }
+            term allow-non-local-dst {
+                when {
+                    fib {
+                        lookup destination-address;
+                        type [ local broadcast multicast ];
+                        invert true;
+                    }
+                }
+                then { accept; }
+            }
+            term drop-v6-discard-src {
+                when {
+                    source-address 2001:db8::/32;
+                    fib {
+                        lookup source-address;
+                        type [ blackhole unreachable prohibit ];
+                    }
+                }
+                then { drop; }
+            }
+        }
+    }
+    table filter6 {
+        family ip6;
+        chain prerouting {
+            type filter;
+            hook prerouting;
+            priority -150;
+            policy accept;
+            term drop-discard-src {
+                when {
+                    fib {
+                        lookup source-address;
+                        type [ blackhole unreachable prohibit ];
+                    }
+                }
+                then { drop; }
+            }
+        }
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Values</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>lookup</code></td>
+<td><code>source-address</code>, <code>destination-address</code> (mandatory)</td>
+<td>Packet address looked up in the kernel FIB (<code>fib saddr type</code> or <code>fib daddr type</code>)</td>
+</tr>
+<tr>
+<td><code>type</code></td>
+<td><code>local</code>, <code>unicast</code>, <code>broadcast</code>, <code>multicast</code>, <code>anycast</code>, <code>blackhole</code>, <code>unreachable</code>, <code>prohibit</code> (min 1)</td>
+<td>Kernel FIB route types to match (<code>RTN_*</code>)</td>
+</tr>
+<tr>
+<td><code>invert</code></td>
+<td><code>true</code>, <code>false</code> (default <code>false</code>)</td>
+<td>Negates the lookup (<code>!=</code>) to match addresses whose route type is none of the listed types</td>
+</tr>
+</tbody>
+</table>
+<p>Route-type family scope follows Linux kernel behavior under exact-or-reject:</p>
+<ul>
+<li><strong><code>local</code>, <code>unicast</code>, <code>broadcast</code>, <code>multicast</code>, and <code>anycast</code></strong> work in <code>ip</code>,
+<code>ip6</code>, and dual-stack <code>inet</code> tables.</li>
+<li><strong><code>blackhole</code>, <code>unreachable</code>, and <code>prohibit</code></strong> are IPv6-only on the <code>kernel</code>
+backend: they are accepted in <code>family ip6</code> tables and in IPv6-only terms of a
+<code>family inet</code> table (for example a term constrained by an IPv6 address,
+<code>icmpv6-type</code>, or <code>hop-limit</code> match). Verify refuses them on any IPv4-capable
+term (<code>family ip</code> or an unrestricted <code>family inet</code> term) because Linux IPv4
+<code>nft_fib</code> address-type lookup (<code>inet_dev_addr_type</code>) queries only
+<code>RT_TABLE_LOCAL</code> and never reports <code>blackhole</code>, <code>unreachable</code>, or <code>prohibit</code>.
+On IPv6, <code>unreachable</code> also matches addresses with no route.</li>
+<li>Like <code>destination-local</code>, <code>fib</code> is valid only in <code>ip</code>, <code>ip6</code>, and <code>inet</code>
+tables, carries <code>ze:backend "kernel"</code> (refused under <code>firewall backend vpp</code>),
+and triggers the <code>firewall-fib-inet</code> kernel capability check when used in a
+<code>family inet</code> table.</li>
+</ul>
 <p>Literal source and destination prefixes must use the network address. For
 example, <code>source-address 10.10.10.1/30</code> is refused because it matches the network
 <code>10.10.10.0/30</code>. The error identifies the term and gives the fix,
@@ -676,15 +1001,25 @@ are also accepted.</p>
 <code>nd-neighbor-advert</code>, <code>nd-redirect</code>, <code>mld2-listener-report</code>.
 Numeric values (0-255) are also accepted.</p>
 <h3 id="tcp-flags">TCP Flags</h3>
-<p><code>tcp-flags</code> accepts a comma-separated list of flag names from <code>fin</code>, <code>syn</code>,
-<code>rst</code>, <code>psh</code>, <code>ack</code>, and <code>urg</code>, for example <code>tcp-flags syn;</code> or
-<code>tcp-flags syn,ack;</code>. Ze builds the bitmask from the listed flags, so flags
-omitted from the leaf are not checked.</p>
-<p>On the <code>kernel</code> backend, Ze prepends a <code>meta l4proto tcp</code> guard before it checks
-TCP flags, so terms without <code>protocol tcp;</code> match TCP only. On the <code>vpp</code>
-backend, Ze lowers <code>tcp-flags</code> to TCP ACL flag masks. The
-leaf is valid in <code>ip</code>, <code>ip6</code>, and <code>inet</code> tables, and verify refuses it in
-<code>arp</code> tables.</p>
+<p><code>tcp-flags</code> matches TCP header flag bits from <code>fin</code>, <code>syn</code>, <code>rst</code>, <code>psh</code>, <code>ack</code>,
+and <code>urg</code> in three forms:</p>
+<ul>
+<li><strong><code>&lt;flags&gt;</code></strong> (for example <code>tcp-flags syn;</code> or <code>tcp-flags syn,ack;</code>): Ze sets
+the mask equal to the listed flags, so unlisted flags are ignored.</li>
+<li><strong><code>&lt;flags&gt;/&lt;mask&gt;</code></strong> (for example <code>tcp-flags syn/syn,rst;</code>): Ze tests the bits
+in <code>&lt;mask&gt;</code> and matches when exactly the <code>&lt;flags&gt;</code> bits are set (all bits in
+<code>&lt;flags&gt;</code> must appear in <code>&lt;mask&gt;</code>).</li>
+<li><strong><code>none/&lt;mask&gt;</code></strong> (for example <code>tcp-flags none/syn,rst;</code>): Ze matches TCP
+packets where none of the flags in <code>&lt;mask&gt;</code> are set (such as established ACK
+segments without SYN or RST).</li>
+</ul>
+<p>Both the <code>kernel</code> backend and the <code>vpp</code> backend support all three forms (<code>leaf tcp-flags</code> carries no <code>ze:backend</code> restriction). On the <code>kernel</code> backend, Ze
+prepends a <code>meta l4proto tcp</code> guard before checking TCP flags, so terms without
+<code>protocol tcp;</code> match TCP only. On the <code>vpp</code> backend, Ze lowers <code>tcp-flags</code> to
+TCP ACL flag masks. The leaf is valid in <code>ip</code>, <code>ip6</code>, and <code>inet</code> tables, and
+verify refuses it in <code>arp</code> tables. CLI text formatting (<code>show firewall ruleset</code>)
+renders masked flag matches with named flags and masks (such as <code>tcp flags syn/syn,rst</code> and <code>tcp flags none/syn,rst</code>), while the web UI renders hexadecimal
+flag/mask summaries (such as <code>tcp flags 0x2/0x6</code> and <code>tcp flags 0x0/0x6</code>).</p>
 <h3 id="interface-wildcard">Interface Wildcard</h3>
 <p>A trailing <code>*</code> on an interface name produces a prefix match. For example,
 <code>input-interface "l2tp*"</code> matches any interface whose name starts with <code>l2tp</code>
@@ -755,6 +1090,11 @@ client.</p>
 <td><code>redirect</code></td>
 <td>Redirect to port</td>
 <td><code>redirect { to 8080; }</code></td>
+</tr>
+<tr>
+<td><code>tproxy</code></td>
+<td>Deliver TCP/UDP packet to a local <code>IP_TRANSPARENT</code> socket without rewriting headers (prerouting filter chains, <code>kernel</code> backend only)</td>
+<td><code>tproxy { to-port 12345; }</code> or <code>tproxy { to-address 127.0.0.1; to-port 12345; }</code></td>
 </tr>
 <tr>
 <td><code>notrack</code></td>
@@ -838,12 +1178,14 @@ hooks. Verify refuses the leaf in a chain of another hook, and in a regular
 chain that a chain of another hook reaches through <code>jump</code> or <code>goto</code>, naming
 the table, the chain, the term and the hook it found. The table family must be
 <code>ip</code>, <code>ip6</code> or <code>inet</code>. The <code>vpp</code> backend refuses both actions.</p>
-<p>A home CPE behind PPPoE clamps every SYN it forwards onto the PPPoE session.
-The term matches TCP without a flags condition: only a SYN carries the MSS
-option, and a segment without the option passes unchanged. With the session
-MTU at 1492, a SYN offering 1460 leaves with 1452 over IPv4 and 1432 over
-IPv6:</p>
-<pre><code>firewall {
+<p>A home CPE behind PPPoE clamps every SYN it forwards onto the PPPoE session in
+a single dual-stack <code>family inet</code> chain. Both <code>tcp-mss-clamp-to-pmtu</code> and
+<code>tcp-mss-set</code> clamp IPv4 and IPv6 TCP SYN packets in one <code>family inet</code> rule,
+either matching <code>protocol tcp;</code> alone (since only a SYN carries the MSS option
+and segments without it pass unchanged) or narrowing explicitly with masked
+<code>tcp-flags</code> such as <code>tcp-flags syn/syn,rst;</code>. With the session MTU at 1492, a
+SYN offering 1460 leaves with 1452 over IPv4 and 1432 over IPv6:</p>
+<pre><code class="language-ze">firewall {
     backend kernel;
     table cpe {
         family inet;
@@ -856,6 +1198,7 @@ IPv6:</p>
                 when {
                     output-interface "pppoe*";
                     protocol tcp;
+                    tcp-flags syn/syn,rst;
                 }
                 then { tcp-mss-clamp-to-pmtu; }
             }
@@ -863,6 +1206,91 @@ IPv6:</p>
     }
 }
 </code></pre>
+<h3 id="transparent-proxy-interception-tproxy-and-socket-transparent">Transparent Proxy Interception (<code>tproxy</code> and <code>socket-transparent</code>)</h3>
+<p>Unlike <code>redirect</code>, which performs destination NAT and rewrites the packet's
+destination address and port, <code>tproxy</code> hands a matched TCP or UDP packet to a
+local <code>IP_TRANSPARENT</code> socket while leaving its IP and transport headers
+unchanged. <code>socket-transparent</code> matches packets that already belong to an
+established local transparent socket so returning or subsequent segments bypass
+re-interception and still receive the policy-routing mark.</p>
+<p>Both primitives are kernel-only (<code>ze:backend "kernel"</code>): <code>ze config validate</code>,
+commit, reload, and <code>vpp.Verify</code> refuse them under <code>firewall backend vpp</code>. On
+Linux, <code>ze doctor</code> and daemon start check kernel support through the enrolled
+<code>firewall-tproxy</code> (<code>CONFIG_NFT_TPROXY</code>, <code>nf_tproxy_ipv4</code>, <code>nf_tproxy_ipv6</code>,
+<code>nft_tproxy</code>) and <code>firewall-socket</code> (<code>CONFIG_NFT_SOCKET</code>, <code>nf_socket_ipv4</code>,
+<code>nf_socket_ipv6</code>, <code>nft_socket</code>) capabilities.</p>
+<p>Verify enforces the kernel's placement and match requirements before apply:</p>
+<ul>
+<li><strong>Table family:</strong> <code>socket-transparent</code> and <code>tproxy</code> are valid in <code>ip</code>, <code>ip6</code>,
+and <code>inet</code> tables, and refused in <code>arp</code>, <code>bridge</code>, and <code>netdev</code>.</li>
+<li><strong>Chain placement:</strong> <code>tproxy</code> is allowed only in a <code>type filter</code> base chain at
+<code>hook prerouting</code>, or in a regular chain reachable only from <code>prerouting</code>
+filter base chains. It is refused on <code>input</code>, <code>forward</code>, <code>output</code>, and
+<code>postrouting</code> hooks and on <code>type nat</code> or <code>type route</code> chains.
+<code>socket-transparent</code> is allowed only on <code>prerouting</code>, <code>input</code>, and <code>output</code>
+hooks (including regular chains reachable only from those hooks), and is
+refused on <code>forward</code>, <code>postrouting</code>, <code>ingress</code>, and <code>egress</code> hooks (matching
+Linux <code>nft_socket_validate</code>).</li>
+<li><strong>Protocol and NAT conflicts:</strong> <code>tproxy</code> requires an explicit <code>protocol tcp</code>
+or <code>protocol udp</code> match in the same term and cannot be combined with <code>dnat</code>,
+<code>snat</code>, <code>masquerade</code>, or <code>redirect</code>.</li>
+<li><strong>Target port and address:</strong> <code>to-port</code> is mandatory (<code>1..65535</code>). <code>to-address</code>
+is optional; when set, it must match <code>ip</code> or <code>ip6</code> table families, and in an
+<code>inet</code> table it narrows the term (and any dual-family <code>@address-group</code>
+reference in that term) to that single family. An address-less <code>tproxy</code> in an
+<code>inet</code> table lowers to one IPv4 rule and one IPv6 rule.</li>
+</ul>
+<p>When a term includes <code>tproxy</code>, the kernel backend always emits expressions in
+canonical order regardless of statement order in the <code>then</code> block:</p>
+<ol>
+<li>Observability and rate actions (<code>counter</code>, <code>log</code>, <code>limit-rate</code>)</li>
+<li><code>tproxy</code></li>
+<li>Packet-marking and DSCP mutations (<code>mark-set</code>, <code>connection-mark-set</code>, <code>dscp-set</code>)</li>
+<li>Terminal verdict (<code>accept</code>, <code>drop</code>, <code>jump</code>, <code>goto</code>, <code>return</code>)</li>
+</ol>
+<p>Because <code>tproxy</code> runs before <code>mark-set</code>, a packet that finds no listening
+<code>IP_TRANSPARENT</code> socket stops rule evaluation (<code>NFT_BREAK</code>) before the mark is
+applied, preventing routing loops into the local policy-routing table.</p>
+<pre><code>firewall {
+    backend kernel;
+    table intercept {
+        family inet;
+        chain prerouting {
+            type filter;
+            hook prerouting;
+            priority -150;
+            policy accept;
+            term existing {
+                when {
+                    protocol tcp;
+                    socket-transparent;
+                }
+                then {
+                    mark-set { value 0x1; }
+                    accept;
+                }
+            }
+            term redirect-http {
+                when {
+                    protocol tcp;
+                    destination-port 80;
+                }
+                then {
+                    tproxy { to-port 12345; }
+                    mark-set { value 0x1; }
+                    accept;
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>Pair the firewall table with a <code>routing { table ...; rule ...; }</code> configuration
+that installs a local default route (<code>local { interface lo; }</code>) in a non-main
+table and matches mark <code>0x1</code> with a standalone routing rule (see
+<a href="../policy-routing/">Policy Routing</a> and the Linux kernel
+<a href="https://docs.kernel.org/networking/tproxy.html" target="_blank" rel="noopener">Transparent proxy support</a>
+documentation).</p>
 <h3 id="nat-rule-placement-in-nftables">NAT rule placement in nftables</h3>
 <p><code>ze config validate</code> checks NAT placement before the kernel firewall backend installs the
 rules. NAT base chains use family <code>ip</code>, <code>ip6</code> or <code>inet</code>, a priority greater
@@ -901,7 +1329,7 @@ caused the refusal.</p>
 <p>In a NAT chain, <code>exclude</code> emits a Return verdict so matched traffic skips
 the NAT translation. This replaces the VyOS <code>nat destination rule N exclude</code>
 pattern.</p>
-<pre><code>firewall {
+<pre><code class="language-ze">firewall {
     backend kernel;
     table nat-rules {
         family ip;
@@ -941,7 +1369,7 @@ pattern.</p>
 being duplicated inside each firewall table. Firewall terms reference them by
 <code>@name</code>, and the firewall builds the required table-local nftables sets
 automatically:</p>
-<pre><code>policy {
+<pre><code class="language-ze">policy {
     address-group trusted-nets {
         cidr [ 192.0.2.0/24 198.51.100.1 2001:db8:100::/48 ];
     }
@@ -1019,6 +1447,16 @@ and no <code>timeout</code>, <code>dynamic</code>, or <code>constant</code> flag
 <td><code>policy address-group &lt;name&gt;</code> (IPv6)</td>
 <td><code>pg6_&lt;name&gt;</code></td>
 <td><code>ipv6_addr</code>, <code>flags interval</code></td>
+</tr>
+<tr>
+<td><code>policy address-pair-group &lt;name&gt;</code> (IPv4)</td>
+<td><code>pg2v4_&lt;name&gt;</code></td>
+<td><code>ipv4_addr . ipv4_addr</code>, <code>flags interval</code> (PIPAPO concatenated interval set)</td>
+</tr>
+<tr>
+<td><code>policy address-pair-group &lt;name&gt;</code> (IPv6)</td>
+<td><code>pg2v6_&lt;name&gt;</code></td>
+<td><code>ipv6_addr . ipv6_addr</code>, <code>flags interval</code> (PIPAPO concatenated interval set)</td>
 </tr>
 <tr>
 <td><code>policy port-group &lt;name&gt;</code></td>
@@ -1177,6 +1615,8 @@ before you enforce it. Neither setting admits an unknown source. Without the
 <code>control-plane-protection bgp</code> container Ze builds no access list. The chain
 policy stays <code>accept</code>, so SSH, ICMP and every port the table does not name stay
 reachable. <code>ze doctor</code> names any part of <code>ze_copp</code> the kernel does not hold.
+The <code>copp</code> plugin runs inside the daemon only, because it writes to the daemon's
+firewall table registry: a commit refuses <code>process separate;</code> for it.
 Design: <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/traffic/cp-survival-2-copp-port179.md" target="_blank" rel="noopener">CoPP for BGP</a>.</p>
 <p>Changed from earlier builds, for a configuration you carry forward:</p>
 <table>
@@ -1211,7 +1651,7 @@ security defaults. Each keyword maps to a kernel sysctl. At
 config apply time, the firewall component emits these as sysctl defaults via
 EventBus. Explicit <code>sysctl { setting { ... } }</code> entries always override
 global-options (three-layer priority: config &gt; transient &gt; default).</p>
-<pre><code>firewall {
+<pre><code class="language-ze">firewall {
     backend kernel;
     global-options {
         all-ping enable;
@@ -1295,7 +1735,9 @@ lists. The <code>firewall-irr</code> plugin fetches nothing. The <code>irr</code
 schedules and stores every list a consumer enforces, under the settings of
 <code>system irr</code> (<code>docs/guide/irr-filtering.md</code>); <code>firewall-irr</code> tells it which
 lists the firewall rules name, reads what it stored, and populates nftables
-interval sets. BGP and the firewall naming the same AS-SET share one stored
+interval sets. <code>firewall-irr</code> runs inside the daemon only, because its sets join
+the tables the daemon holds: a commit refuses <code>process separate;</code> for it. BGP
+and the firewall naming the same AS-SET share one stored
 copy, and the stored copy survives a restart: the firewall programs it at start
 without asking the IRR server again.</p>
 <h3 id="operator-workflow">Operator Workflow</h3>
@@ -1304,7 +1746,7 @@ without asking the IRR server again.</p>
 <li>Inspect what is stored: <code>show irr</code>, and what the firewall enforces: <code>show firewall irr</code></li>
 <li>Commit a term whose when-block names the ASN:</li>
 </ol>
-<pre><code>firewall {
+<pre><code class="language-ze">firewall {
     backend kernel;
     table wan {
         family inet;
@@ -1376,10 +1818,10 @@ referenced list at its first start, and refreshes each one every
 <h3 id="irr-settings">IRR Settings</h3>
 <p>The IRR server, the source address and the refresh period are the <code>irr</code>
 plugin's, set once for BGP and the firewall:</p>
-<pre><code>system {
+<pre><code class="language-ze">system {
     irr {
         server whois.radb.net;
-        refresh-interval 3600;  /* 0 = manual only; 60-86400 = seconds */
+        refresh-interval 3600;  # 0 = manual only, 60-86400 = seconds
     }
 }
 </code></pre>
@@ -1430,7 +1872,7 @@ Use them when an AS-SET is deregistered upstream.</p>
 <p>Bind an AS-SET to a customer-facing interface. Packets arriving on that
 interface with source addresses not in the AS-SET's IRR-resolved prefixes
 are dropped (ingress source validation, BCP 38).</p>
-<pre><code>firewall {
+<pre><code class="language-ze">firewall {
     irr {
         interface eth1 {
             source-as-set AS-CUSTOMER-A;
@@ -1506,7 +1948,7 @@ fetch complete). For <code>country</code> groups, add <code>system rir delegatio
 only when you override a registry's default published HTTPS URL with a mirror
 or a local air-gapped file:</li>
 </ol>
-<pre><code>system {
+<pre><code class="language-ze">system {
     address-group {
         refresh-interval 3600;
         country-refresh-interval 86400;
@@ -1842,7 +2284,7 @@ for the full explanation.</li>
 <p>A firewall filter term can learn a matched packet's source or destination
 address into a bounded, timed <code>policy address-group</code>. Other terms and chains in
 the same firewall table then match that <code>@&lt;name&gt;</code> group immediately.</p>
-<pre><code>policy {
+<pre><code class="language-ze">policy {
     address-group scanners {
         dynamic {
             family ipv4;
@@ -1996,6 +2438,145 @@ ze show firewall ruleset wan
 <code>dynamic</code>, <code>size</code>, <code>timeout</code>, occupancy <code>count</code>, and <code>elements</code> with each
 entry's remaining <code>expires</code> duration. Synthetic <code>_ze_dyn_</code> helper chains are
 hidden from <code>show firewall ruleset</code> and drift audits.</p>
+<h2 id="correlated-address-pair-groups-and-external-sets">Correlated Address-Pair Groups and External Sets</h2>
+<p>Two Linux <code>kernel</code>-backend set capabilities extend <code>policy</code> groups for
+correlated flow matching and external control-plane feeds:</p>
+<h3 id="correlated-source-destination-pair-matching-source-destination-address">Correlated <code>(source, destination)</code> Pair Matching (<code>source-destination-address</code>)</h3>
+<p>Writing <code>source-address @a</code> alongside <code>destination-address @b</code> matches their
+Cartesian product (<code>A x B</code>). To match only explicitly paired <code>(source, destination)</code> host addresses or CIDR prefixes, declare a <code>policy address-pair-group</code> and reference it with <code>when { source-destination-address @&lt;name&gt;; }</code>:</p>
+<pre><code class="language-ze">policy {
+    address-pair-group intercept-pairs {
+        pair p1 {
+            source 192.0.2.0/24;
+            destination 198.51.100.0/24;
+        }
+        pair p2 {
+            source 2001:db8:1::/48;
+            destination 2001:db8:2::/48;
+        }
+    }
+}
+firewall {
+    backend kernel;
+    table intercept {
+        family inet;
+        chain prerouting {
+            type filter;
+            hook prerouting;
+            priority -150;
+            policy accept;
+            term match-pairs {
+                when {
+                    source-destination-address @intercept-pairs;
+                }
+                then {
+                    accept;
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<ul>
+<li><strong>PIPAPO lowering and naming:</strong> On Linux, Ze lowers each family to a
+concatenated interval (<code>PIPAPO</code>) nftables set named <code>pg2v4_&lt;name&gt;</code> (IPv4,
+<code>ipv4_addr . ipv4_addr</code>) and <code>pg2v6_&lt;name&gt;</code> (IPv6, <code>ipv6_addr . ipv6_addr</code>),
+keeping port groups on <code>pgp_&lt;name&gt;</code> free of collisions. Bare host addresses
+normalize to <code>/32</code> or <code>/128</code>, and mixed IPv4/IPv6 inside a single <code>pair</code> is
+refused. Nested or duplicate pairs — where one pair's source and destination
+are both contained within another pair in the same <code>address-pair-group</code> — are
+refused at verify because Linux kernel concatenated interval sets reject
+nested pairs (<code>ENOTEMPTY</code>). In <code>family inet</code>, a dual-stack pair group emits
+adjacent IPv4 and IPv6 rules (<code>&lt;term&gt;</code> and <code>&lt;term&gt;_v6</code>).</li>
+<li><strong>Inversion and empty placeholders:</strong> Non-empty static pair groups accept
+<code>invert yes</code> to match packets outside the listed pairs. Empty static pair
+groups refuse <code>invert yes</code> and refuse standing alone in a term (including
+blocking rules), while serving as placeholders beside a populated pair group.</li>
+<li><strong>Kernel readiness and backend support:</strong> <code>source-destination-address</code> is
+kernel-only (<code>ze:backend "kernel"</code>), valid in <code>ip</code>, <code>ip6</code>, and <code>inet</code> tables,
+and refused in <code>arp</code>, <code>bridge</code>, <code>netdev</code>, and under <code>firewall backend vpp</code>.
+On Linux, <code>ze doctor</code> and daemon startup verify PIPAPO support through the
+behavioral <code>firewall-concat-interval</code> capability check
+(<code>doctor-firewall-concat-interval-unavailable</code>,
+<code>doctor-firewall-concat-interval-unknown</code>).</li>
+</ul>
+<h3 id="externally-populated-sets-external">Externally Populated Sets (<code>external</code>)</h3>
+<p>An external daemon or control-plane feed can populate a Ze-owned nftables set
+directly over netlink by declaring <code>external</code> on a <code>policy address-group</code>
+(unary <code>pg4_&lt;name&gt;</code> / <code>pg6_&lt;name&gt;</code>) or <code>policy address-pair-group</code>
+(<code>pg2v4_&lt;name&gt;</code> / <code>pg2v6_&lt;name&gt;</code>):</p>
+<pre><code>policy {
+    address-group bypass-targets {
+        external {
+            family ipv4;
+            interval true;
+            size 65536;
+        }
+    }
+    address-pair-group ext-pairs {
+        external {
+            family ipv4;
+            interval true;
+            size 65536;
+            timeout 300;
+        }
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>external family</code></td>
+<td><code>ipv4</code> or <code>ipv6</code> (mandatory)</td>
+<td>Single address family for the kernel set</td>
+</tr>
+<tr>
+<td><code>external interval</code></td>
+<td>boolean (default <code>true</code>)</td>
+<td>Enables <code>flags interval</code> (CIDR prefix / PIPAPO range elements) when <code>true</code>, or exact host/pair matching when <code>false</code></td>
+</tr>
+<tr>
+<td><code>external size</code></td>
+<td>uint32 (optional)</td>
+<td>Optional maximum element count enforced by the kernel</td>
+</tr>
+<tr>
+<td><code>external timeout</code></td>
+<td>uint32, seconds (optional)</td>
+<td>Optional default element expiry timeout in seconds</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Single-table scoping:</strong> Each <code>external</code> group may be referenced by at most
+one firewall table so the external writer targets one deterministic kernel
+set in <code>ze_&lt;table&gt;</code>. Referencing the same <code>external</code> group from two firewall
+tables is refused at <code>ze config validate</code>, commit, reload, and startup.</li>
+<li><strong><code>invert yes</code> and consumer limits:</strong> <code>external</code> sets start empty, so Ze
+refuses <code>invert yes</code> at commit (because <code>NFT_LOOKUP_F_INV</code> on an empty set
+matches every packet). Service ACLs (<code>allow-from</code>/<code>deny-from</code>), BGP prefix
+lists, policy routes, <code>add-to-group</code>, and <code>firewall backend vpp</code> refuse
+<code>external</code> groups.</li>
+<li><strong>In-place reload and rollback preservation:</strong> Unrelated firewall reloads and
+restore rollbacks update the table in place (<code>FlushChain</code>), keeping surviving
+<code>external</code> sets and their live elements populated over netlink intact. Changing the
+group's own <code>family</code>, <code>interval</code>, <code>size</code>, or <code>timeout</code> in config recreates
+the set cleanly. If an out-of-band kernel set already exists under the same
+name with incompatible attributes, Ze refuses apply instead of silently wiping
+its elements.</li>
+<li><strong>Live inspection and drift:</strong> <code>show firewall group</code>,
+<code>show firewall group | limit name &lt;name&gt;</code>, and <code>show firewall ruleset</code> query
+the live kernel set (<code>readLiveSetFromKernel</code>), reporting <code>external</code>, <code>kernel-set</code>,
+<code>interval</code>, <code>count</code>, and live unary or <code>(source, destination)</code> pair elements.
+Live externally populated elements do not trigger firewall drift.</li>
+</ul>
 <h2 id="vpp-backend-compatibility-and-limits">VPP Backend: Compatibility and Limits</h2>
 <p>VPP works, but it is not supported in the first release, which supports only
 the <code>kernel</code> backend. This section describes the VPP backend for those who try
@@ -2064,13 +2645,13 @@ term.</p>
 <td>Requires both a <code>protocol</code> match and a <code>destination-port</code> match.</td>
 </tr>
 <tr>
-<td><code>connection-mark</code>, <code>notrack</code>, <code>connection-mark-set</code>, <code>tcp-mss-clamp-to-pmtu</code>, <code>flowtable</code> (<code>flow-offload</code>)</td>
+<td><code>connection-mark</code>, <code>notrack</code>, <code>connection-mark-set</code>, <code>tcp-mss-clamp-to-pmtu</code>, <code>flowtable</code> (<code>flow-offload</code>), <code>tproxy</code>, <code>socket-transparent</code>, <code>destination-local</code>, <code>fib</code>, <code>source-destination-address</code>, <code>external</code> groups</td>
 <td class="cell-yes">✓</td>
 <td>Refused</td>
 <td>Refused by <code>ze:backend "kernel"</code> at commit, validate, reload, and start (<code>flow-offload</code> requires a declared <code>flowtable</code>, so refusal names the <code>flowtable</code> node).</td>
 </tr>
 <tr>
-<td><code>reject</code>, <code>redirect</code>, <code>counter</code>, <code>log</code>, <code>jump</code>, <code>goto</code>, <code>return</code>, non-base chains, named sets, <code>dynamic</code> address groups, <code>add-to-group</code>, <code>input-interface</code>, <code>output-interface</code>, <code>destination-local</code>, <code>dscp</code>, <code>dscp-set</code>, <code>tcp-mss-set</code></td>
+<td><code>reject</code>, <code>redirect</code>, <code>counter</code>, <code>log</code>, <code>jump</code>, <code>goto</code>, <code>return</code>, non-base chains, named sets, <code>dynamic</code> address groups, <code>add-to-group</code>, <code>input-interface</code>, <code>output-interface</code>, <code>dscp</code>, <code>dscp-set</code>, <code>tcp-mss-set</code></td>
 <td class="cell-yes">✓</td>
 <td>Refused</td>
 <td>Refused by the VPP verifier.</td>
@@ -2094,11 +2675,11 @@ term.</p>
 <tbody>
 <tr>
 <td><code>show firewall ruleset | limit name &lt;name&gt;</code></td>
-<td>Display the live firewall ruleset, per-term counters, and sets (with live occupancy and <code>expires</code> for <code>dynamic</code> sets) for a table (<code>kernel</code> backend)</td>
+<td>Display the live firewall ruleset, per-term counters, and sets (with live occupancy and elements for <code>dynamic</code> and <code>external</code> sets) for a table (<code>kernel</code> backend)</td>
 </tr>
 <tr>
 <td><code>show firewall group</code></td>
-<td>List applied named sets with live <code>count</code> for <code>dynamic</code> sets. <code>| limit name &lt;name&gt;</code> shows static or live kernel elements with remaining <code>expires</code> (<code>kernel</code> backend)</td>
+<td>List applied named sets with live <code>count</code> and <code>kernel-set</code> for <code>dynamic</code> and <code>external</code> sets. <code>| limit name &lt;name&gt;</code> shows static or live kernel elements (including <code>(source, destination)</code> pairs and remaining <code>expires</code>) (<code>kernel</code> backend)</td>
 </tr>
 <tr>
 <td><code>show firewall trace table &lt;name&gt; ...</code></td>
@@ -2158,10 +2739,10 @@ loads the selected backend, and calls <code>Apply([]Table)</code>. On failure,
 <p>On a <strong>clean</strong> shutdown the component removes every ze-owned table (unless
 <code>flush-on-shutdown false</code>; see <a href="#clean-shutdown-teardown">Clean-shutdown teardown</a>),
 then closes the backend. Because the firewall component owns the shared backend,
-it is the single actor that performs this teardown -- plugins that register
-tables (<code>control-plane-protection</code>, <code>policy-routes</code>, <code>ddos-local</code>) do not run
-their own shutdown withdrawal, so table removal never races the backend close.
-A crash bypasses this path entirely, leaving tables in place.</p>
+it removes every table itself, so table removal never depends on the order the
+plugins stop in. <code>policy-routes</code> also withdraws its own table, with the ip rules
+and routes only it knows, unless <code>flush-on-shutdown</code> is <code>false</code>. <code>ddos-local</code>
+tries to withdraw its drop rule whatever the option says. A crash bypasses this path entirely, leaving tables in place.</p>
 </div>
 </div>
             </section>
@@ -2211,7 +2792,7 @@ A crash bypasses this path entirely, leaving tables in place.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 15:02 UTC</span>
                 </div>
             </div>
         </footer>

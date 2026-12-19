@@ -167,7 +167,7 @@ checks the same property over the registered set.</p>
 <ul>
 <li>Packages containing <code>yang.RegisterCompiledModule</code> calls -&gt; adds to <code>all.go</code> schema imports</li>
 <li>Packages containing <code>pluginserver.RegisterRPCs</code> calls -&gt; adds to <code>all.go</code> RPC imports</li>
-<li>Packages calling a <code>command</code> or <code>command/registry</code> registrar, resolved through the file's imports -&gt; adds to <code>all.go</code> CLI command imports</li>
+<li>Packages calling a <code>command</code> or <code>command/registry</code> registrar that <code>commandRegistrars</code> lists, resolved through the file's imports -&gt; adds to <code>all.go</code> CLI command imports</li>
 <li>Packages under <code>internal/component/</code> calling <code>config.RegisterServiceBlock</code> or <code>config.RegisterServiceChildren</code>, resolved through the file's imports -&gt; adds to <code>all.go</code> (or their feature-gate <code>all_&lt;tag&gt;.go</code>) service block imports</li>
 <li><code>yang/</code> directories containing <code>.yang</code> files -&gt; generates <code>compiled.go</code> and <code>register.go</code></li>
 </ul>
@@ -182,13 +182,19 @@ the generator is a library package, not a standalone program. A generation
 error retains its cause in the diagnostic and returns a failing move result.</p>
 <h3 id="the-cli-command-owner">The CLI command owner</h3>
 <p>A package whose <code>init()</code> calls <code>registry.MustRegisterRootHandler</code>,
-<code>registry.RegisterRoot</code>, <code>command.MustRegisterLocal</code> or any other
-<code>command/registry</code> or <code>command</code> registrar owns a command, and nothing else in the product
-imports it. Without a blank import it compiles, links nowhere and registers
-nothing: <code>ze &lt;command&gt;</code> answers "unknown command" while the build, the lint and
-every gate stay green. <code>./le plugin imports check</code> reports such a package, and
-the walk is deliberately NOT scoped by the plugin search roots, because a
-command owner legitimately lives outside every one of them.</p>
+<code>registry.RegisterRoot</code>, <code>command.MustRegisterLocal</code> or any other registrar that
+<code>commandRegistrars</code> (<code>internal/le/plugin/imports</code>) lists owns a command, and
+nothing else in the product imports it. Without a blank import it compiles,
+links nowhere and registers nothing: <code>ze &lt;command&gt;</code> answers "unknown command"
+while the build, the lint and every gate stay green. <code>./le plugin imports check</code>
+reports such a package, and the walk is deliberately NOT scoped by the plugin
+search roots, because a command owner legitimately lives outside every one of
+them.</p>
+<p>A registrar of the same two packages that declares no command, such as
+<code>command.RegisterValueKind</code>, is not on that list, so a package that calls nothing
+else is no owner and this rule does not link it. <code>TestEveryCommandRegistrarIsMatched</code>
+refuses a registrar that neither that list nor the test's own list of exceptions
+names.</p>
 <p>Three reasons stop the composition root from naming a command owner, and
 <code>cmd/ze/ze_core_dispatch.go</code> blank-imports those by hand with the reason beside
 each line:</p>
@@ -288,9 +294,9 @@ central, the presence test fails (incorrect, caught).</p>
 <p>The package must be blank-imported (directly or transitively) from
 <code>internal/component/plugin/all/all.go</code>. The codegen scans for packages
 containing <code>pluginserver.RegisterRPCs</code> or <code>yang.RegisterCompiledModule</code> calls, a
-<code>command</code> or <code>command/registry</code> registrar call, or a <code>config.RegisterServiceBlock</code>
-/ <code>config.RegisterServiceChildren</code> call under <code>internal/component/</code>, and generates
-the import list.
+call to a <code>command</code> or <code>command/registry</code> registrar that <code>commandRegistrars</code>
+lists, or a <code>config.RegisterServiceBlock</code> / <code>config.RegisterServiceChildren</code> call
+under <code>internal/component/</code>, and generates the import list.
 A registrar call counts when its qualifier names an import of one of those two
 packages (under any alias, or unqualified through a dot import); the two
 declaring packages are never owners themselves.</p>
@@ -573,7 +579,7 @@ of that owner can drift into the central schema under any name.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:38 UTC</span>
                 </div>
             </div>
         </footer>

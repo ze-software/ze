@@ -23,7 +23,7 @@ what Ze owes
 |---|---:|---|---|
 | Partial test coverage | 4 | of 91 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 50 | of 91 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 40 | of 91 mandatory requirements reviewed | 13 weak, wrong or unimplemented, 2 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 40 | of 91 mandatory requirements reviewed | 13 weak, wrong or unimplemented, 5 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -843,7 +843,7 @@ No test carries RFC7950-7.21.5-1, so there is no linked test.
 
 These constraints are enforced in different ways, depending on what type of data the statement defines. o If the constraint is defined on configuration data, it MUST be true in a valid configuration data tree. o If the constraint is defined on state data, it MUST be true in a valid state data tree. o If the constraint is defined on notification content, it MUST be true in any notification data tree. o If the constraint is defined on RPC or action input parameters, it MUST be true in an invocation of the RPC or action operation. o If the constraint is defined on RPC or action output parameters, it MUST be true in the RPC or action reply. (§8.1)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. RFC 7950 Section 8.1 requires valid data trees to satisfy the constraints applicable to them. The compiled walk uses DataChild and checks values, keys, mandatory children and cardinality. A whole-config walk also checks instance references. The walk does not evaluate when, unique or choice exclusivity, so config validation cannot ensure every applicable constraint holds. The missing coverage and behavior remain with spec-config-yang-when-unique-choice.
+Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/component/config/yang/validator.go::walkTree moved. RFC 7950 Section 8.1 requires valid data trees to satisfy the constraints applicable to them. The compiled walk uses DataChild and checks values, keys, mandatory children and cardinality. A whole-config walk also checks instance references. The walk does not evaluate when, unique or choice exclusivity, so config validation cannot ensure every applicable constraint holds. The missing coverage and behavior remain with spec-config-yang-when-unique-choice.
 
 No test carries RFC7950-8.1-1, so there is no linked test.
 
@@ -867,7 +867,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 All key leafs MUST be present for all list entries. o Nodes MUST be present for at most one case branch in all choices. o There MUST be no nodes tagged with "if-feature" present if the "if-feature" expression evaluates to "false" in the server. o There MUST be no nodes tagged with "when" present if the "when" condition evaluates to "false" in the data tree. The following properties are true in a valid data tree: o All "must" constraints MUST evaluate to "true". o All referential integrity constraints defined via the "path" statement MUST be satisfied. o All "unique" constraints on lists MUST be satisfied. o The "mandatory" constraint is enforced for leafs and choices, unless the node or any of its ancestors has a "when" condition or "if-feature" expression that evaluates to "false". (§8.1)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. RFC 7950 Section 8.1 permits data nodes from at most one branch of a choice. The compiled validator traverses every provided data key and checks mandatory children of each populated case without counting populated cases or refusing the second case. CaseInEffect suppresses defaults with multiple populated cases but does not return a validation error. Link-time rejection of duplicate schema children checks ownership of the schema and does not reject distinct data nodes belonging to two cases of one choice. The behavior remains with spec-config-yang-when-unique-choice.
+Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/component/config/yang/validator.go::walkTree moved. RFC 7950 Section 8.1 permits data nodes from at most one branch of a choice. The compiled validator traverses every provided data key and checks mandatory children of each populated case without counting populated cases or refusing the second case. CaseInEffect suppresses defaults with multiple populated cases but does not return a validation error. Link-time rejection of duplicate schema children checks ownership of the schema and does not reject distinct data nodes belonging to two cases of one choice. The behavior remains with spec-config-yang-when-unique-choice.
 
 No test carries RFC7950-8.1-4, so there is no linked test.
 
@@ -1219,7 +1219,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. nega
 
 If the XPath expression references any node that also has associated "when" statements, those "when" expressions MUST be evaluated first. There MUST NOT be any circular dependencies among "when" expressions. (§7.21.5)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. RFC 7950 Section 7.21.5 requires evaluating a referenced node's when expression first and forbids circular when dependencies. The compiled node representation can retain when argument strings, but the validator's walkTree consumes neither a when dependency ordering nor a when expression evaluator. The build-time compiler migration did not supply this behavior. The gap remains with spec-config-yang-when-unique-choice.
+Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/component/config/yang/validator.go::walkTree moved. RFC 7950 Section 7.21.5 requires evaluating a referenced node's when expression first and forbids circular when dependencies. The compiled node representation can retain when argument strings, but the validator's walkTree consumes neither a when dependency ordering nor a when expression evaluator. The build-time compiler migration did not supply this behavior. The gap remains with spec-config-yang-when-unique-choice.
 
 No test carries RFC7950-7.21.5-2, so there is no linked test.
 

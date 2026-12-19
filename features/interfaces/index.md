@@ -284,7 +284,7 @@ that existed is ignored, as above.
 A unit can borrow the IPv4 address of another interface instead of holding a
 subnet of its own (Cisco `ip unnumbered`, Junos `unnumbered-address`):
 
-```
+```ze
 interface {
 	loopback { unit 0 { ipv4 { address [ 192.0.2.1/32 ]; } } }
 	ethernet eth0 { unit 0 { ipv4 { unnumbered loopback; } } }
@@ -531,7 +531,7 @@ device appears, and a config is validated on machines that will never run it.
   connect and owned-address change reconciles each enabled unit: it adds the addresses
   the config and the owned-address registry name, and removes the other addresses on the
   unit, such as one an operator added by hand or one a dropped config line left behind.
-  Three kinds stay in place. A DHCPv4 lease stays because its client registers it as
+  Four kinds stay in place. A DHCPv4 lease stays because its client registers it as
   leased while it holds it, finite or infinite: an infinite lease (RFC 2131 lease time
   0xffffffff) is installed with the kernel's infinite lifetime, which makes it permanent like
   a static address, so only the registration tells the two apart. The reconcile never
@@ -541,8 +541,10 @@ device appears, and a config is validated on machines that will never run it.
   carries. An address with a finite valid lifetime stays: a SLAAC address. Its owner renews
   it and the kernel expires it. An IPv6 link-local address the replaced config did not name stays, because the
   kernel generates one on every IPv6 link (RFC 4291 Section 2.1). A link-local the operator
-  configured and then dropped is removed.
-<!-- source: internal/component/iface/config_apply.go -- reconcileOnReadyWithJournal, learnedAddrSet, addrLearned -->
+  configured and then dropped is removed. The kernel's own 127.0.0.1/8 and ::1/128 on the
+  loopback device always stay, because every service on localhost binds them: a plugin
+  that puts an address on `lo`, as AS112 does, makes it an interface the reconcile visits.
+<!-- source: internal/component/iface/config_apply.go -- reconcileOnReadyWithJournal, learnedAddrSet, kernelLoopbackAddr, addrLearned -->
 <!-- source: internal/component/iface/address_owner.go -- RegisterLeasedAddresses, leasedAddressSet -->
 
 The DHCPv6 client follows RFC 9915. It acquires a lease with Solicit, Advertise,
@@ -722,7 +724,7 @@ one `dhcp-expired` for each, and solicits again.
 
 ## Tunnel Configuration
 
-```
+```ze
 interface {
     tunnel gre0 {
         encapsulation {
@@ -1199,7 +1201,7 @@ prefix advertises something the operator did not write.
 A LAN unit that advertises one prefix, two resolvers, and itself as the default
 router:
 
-```
+```ze
 interface {
     backend kernel;
     ethernet eth0 {

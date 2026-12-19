@@ -10,11 +10,11 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tested both ways | 4 | of 13 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
+| Tested both ways | 5 | of 13 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
 | One polarity plus reason | 5 | of 13 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 13 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 13 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 30 | 30 of 31 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 35 | 35 of 36 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -22,7 +22,7 @@ what Ze owes
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Declared gap or no test | 3 | of 13 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
+| Declared gap or no test | 2 | of 13 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 
 ### Neutral
 
@@ -73,39 +73,39 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Requirements | 26 |
 | Mandatory requirements (MUST level) | 13 |
 | Not applicable, so out of scope | 0 |
-| Declared gaps | 3 |
+| Declared gaps | 2 |
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 31 |
-| Tests linked to requirements | 31 |
+| Test tags | 36 |
+| Tests linked to requirements | 36 |
 | Recorded audit verdicts | 9 |
-| Fault test records | 30 |
+| Fault test records | 35 |
 | Summary | `standards/rfc/short/rfc3623.md` |
 | Requirement table | `standards/rfc/requirements/rfc3623.md` |
 | RFC text | `standards/rfc/full/rfc3623.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Graceful OSPF Restart (RFC 3623): restarter + helper roles; 4 MET (Grace-LSA mandatory TLVs, shared-media type-3, unplanned toggle) + 5 single-polarity positive + 3 gap (virtual-link V-bit, changed-retx-list refusal, the aggregated-adjacency exit ze meets with no test) + 1 not-applicable (the Appendix A IETF process rule on additional TLVs)
+Included in automatic checks: Graceful OSPF Restart (RFC 3623): restarter + helper roles; 5 MET (Grace-LSA mandatory TLVs, shared-media type-3, unplanned toggle, virtual-link V-bit) + 5 single-polarity positive + 2 gap (changed-retx-list refusal, the aggregated-adjacency exit ze meets with no test) + 1 not-applicable (the Appendix A IETF process rule on additional TLVs)
 
 ## Published support status
 
 **Area:** OSPFv2 Graceful Restart
 
-**Test verification:** 9 of 13 MUST proven
+**Test verification:** 10 of 13 MUST proven
 
-**Evidence:** unit 9
+**Evidence:** unit 10
 
-**Unmet:** RFC3623-3-1, RFC3623-3.1-1, RFC3623-3.2-1
+**Unmet:** RFC3623-3.1-1, RFC3623-3.2-1
 
 
 ## Coverage
 
 | Bucket | Count | What it counts |
 |---|---|---|
-| Positive and negative tests | 4 | one part of the mandatory requirements |
-| Annotated (including scoped evidence) | 9 | one part of the mandatory requirements |
+| Positive and negative tests | 5 | one part of the mandatory requirements |
+| Annotated (including scoped evidence) | 8 | one part of the mandatory requirements |
 | Only a positive or negative test | 0 | one part of the mandatory requirements |
 | No test and no annotation | 0 | one part of the mandatory requirements |
 | Partial test coverage (subset of annotated; zero whole-requirement credit) | 0 | also counted in one of the groups above |
@@ -113,14 +113,14 @@ Included in automatic checks: Graceful OSPF Restart (RFC 3623): restarter + help
 | Derived from other rows | 0 | excluded from the total: each summarizes the status of other requirements, which are already counted above |
 | **Mandatory requirements (MUST level)** | **13** | every mandatory requirement appears in exactly one group above |
 
-**Positive and negative tests (4):** [`RFC3623-A-2`](#rfc3623-a-2), [`RFC3623-A-3`](#rfc3623-a-3), [`RFC3623-A-4`](#rfc3623-a-4), [`RFC3623-5-1`](#rfc3623-5-1)
+**Positive and negative tests (5):** [`RFC3623-A-2`](#rfc3623-a-2), [`RFC3623-A-3`](#rfc3623-a-3), [`RFC3623-A-4`](#rfc3623-a-4), [`RFC3623-5-1`](#rfc3623-5-1), [`RFC3623-3-1`](#rfc3623-3-1)
 
-**Annotated (including scoped evidence) (9):** [`RFC3623-A-1`](#rfc3623-a-1), [`RFC3623-A-5`](#rfc3623-a-5), [`RFC3623-2.1-1`](#rfc3623-2.1-1), [`RFC3623-5-2`](#rfc3623-5-2), [`RFC3623-5-3`](#rfc3623-5-3), [`RFC3623-5-4`](#rfc3623-5-4), [`RFC3623-3-1`](#rfc3623-3-1), [`RFC3623-3.1-1`](#rfc3623-3.1-1), [`RFC3623-3.2-1`](#rfc3623-3.2-1)
+**Annotated (including scoped evidence) (8):** [`RFC3623-A-1`](#rfc3623-a-1), [`RFC3623-A-5`](#rfc3623-a-5), [`RFC3623-2.1-1`](#rfc3623-2.1-1), [`RFC3623-5-2`](#rfc3623-5-2), [`RFC3623-5-3`](#rfc3623-5-3), [`RFC3623-5-4`](#rfc3623-5-4), [`RFC3623-3.1-1`](#rfc3623-3.1-1), [`RFC3623-3.2-1`](#rfc3623-3.2-1)
 
 ## Figures
 
-- **MUST bar**: Ze verified 9, Not built 3
-- **Overview bar**: Ze MUST verified 9, SHOULD verified 1, Not owed 1, Not assessed 12, Not built 3
+- **MUST bar**: Ze verified 10, Not built 2
+- **Overview bar**: Ze MUST verified 10, SHOULD verified 2, Not owed 1, Not assessed 11, Not built 2
 
 | Figure | Rows |
 |---|---|
@@ -129,19 +129,19 @@ Included in automatic checks: Graceful OSPF Restart (RFC 3623): restarter + help
 | Mandatory requirements complete | not complete |
 | MUST rows | 13 |
 | MUST rows kept (the MUST bar) | 12 |
-| Ze verified | 9 |
+| Ze verified | 10 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 3 |
+| Not built | 2 |
 | MUST rows not owed | 1 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 1 |
 | SHOULD / MAY rows | 13 |
-| SHOULD verified | 1 |
+| SHOULD verified | 2 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
@@ -150,7 +150,7 @@ Included in automatic checks: Graceful OSPF Restart (RFC 3623): restarter + help
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 12 |
+| SHOULD not assessed | 11 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -171,7 +171,7 @@ Source: [data/rfc/rfc3623.json](../../../data/rfc/rfc3623.json).
 | `RFC3623-5-2` | The grace-LSAs must be originated and be sent *before* the restarted router sends any OSPF Hello Packets. On broadcast networks, this LSA must be flooded to the AllSPFRouters multicast address (224.0.0.5) since the restarting router is not aware of its previous DR state. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC3623RestartGraceLSAFloodedToAllSPFRouters`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_restart_grace_flood_test.go#L45). **positive:** `unit/verify` [`TestRFC3623UnplannedColdStartOriginatesGraceLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_unplanned_cold_start_test.go#L131). **positive:** `unit/verify` [`TestUnplannedGraceLSAFloodsToAllSPFRouters`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_positive_test.go#L154). **negative:** no negative test. **{single-polarity}:** maybeUnplannedRestart enters in-restart then originates one Grace-LSA per interface before interface Hellos begin, and link-local LSAs flood to AllSPFRouters via the standard link-scope path (internal/plugins/ospf/gr_restarter.go:105, lsdb_flooding_test.go:47) |
 | `RFC3623-5-3` | The grace-LSAs are encapsulated in Link State Update Packets and sent out to all interfaces, even though the restarted router has no adjacencies and no knowledge of previous adjacencies. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC3623RestartGraceLSAFloodedToAllSPFRouters`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_restart_grace_flood_test.go#L43). **positive:** `unit/verify` [`TestUnplannedGraceLSAPerActiveInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_positive_test.go#L196). **negative:** no negative test. **{single-polarity}:** grOriginateGraceLSAs walks every active (non-passive) interface and floods each Grace-LSA via OriginateOpaque's standard LSU flooding (internal/plugins/ospf/gr_restarter.go:296, :315) |
 | `RFC3623-5-4` | o The restart reason in the grace-LSAs must be set to 0 (unknown) or 3 (switch to redundant control processor). (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC3623UnplannedGraceLSACarriesUnplannedReason`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_origination_test.go#L80). **positive:** `unit/verify` [`TestUnplannedGraceBeforeHello`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_unplanned_test.go#L58). **negative:** no negative test. **{single-polarity}:** grUnplannedReason returns the constant 3 (redundant control processor), an in-range unplanned reason, and there is no receive-side reason rejection to test negatively (internal/plugins/ospf/gr_restarter.go:88, gr.go:36) |
-| `RFC3623-3-1` | When helping over a virtual link, the helper must also continue to set bit V in its router-LSA for the virtual link's transit area (Section 12.4.1 of [1]). (§3) | MUST | 3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the helper role keeps X advertised in Router/Network-LSAs but neither gr_helper.go nor gr.go has any virtual-link/transit-area handling, so the transit-area V-bit is not preserved while helping over a virtual link (internal/plugins/ospf/gr_helper.go:279) |
+| `RFC3623-3-1` | When helping over a virtual link, the helper must also continue to set bit V in its router-LSA for the virtual link's transit area (Section 12.4.1 of [1]). (§3) | MUST | 3 | **positive:** `unit/verify` [`TestRFC3623HelperKeepsBitVOverAVirtualLink`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_helper_virtual_link_test.go#L108). **negative:** `unit/verify` [`TestRFC3623BitVNeedsTheHelp`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_helper_virtual_link_test.go#L135) |
 | `RFC3623-3.1-1` | Router Y examines the link-state retransmission list for X over the associated network segment. - If there are any LSAs with LS types 1-5,7 on the list, then they all must be periodic refreshes. - If there are instead LSAs on the list whose contents have changed (see Section 3.3 of [7]), Y must refuse to enter helper mode. (§3.1) | MUST | 3.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the helper entry decision has an lsdb-changed branch, but the production caller hardcodes lsdbUnchanged=true, so no production path refuses entry on a changed retransmission-list LSA; the permissive entry is only mitigated by the Section 3.2 strict-checking exit (internal/plugins/ospf/gr_helper.go:40, :128) |
 | `RFC3623-3.2-1` | If Router Y aggregated adjacencies with Router X when entering helper mode (as described in section 3.1), it must also exit helper mode for all adjacencies with Router X when any one of the exit events occurs for an adjacency with Router X. (§3.2) | MUST | 3.2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** gap in proof: internal/plugins/ospf/gr.go::helperKey meets it, since ze keys each helper relationship by interface and restarting router and never aggregates adjacencies across segments, so no aggregated exit is owed; no test asserts it |
 | `RFC3623-2.1-2` | In order to avoid the restarting router's LSAs from aging out, the grace period should not exceed LSRefreshTime (1800 second) [1]. (§2.1) | SHOULD NOT | 2.1 | **positive:** no positive test. **negative:** no negative test |
@@ -180,7 +180,7 @@ Source: [data/rfc/rfc3623.json](../../../data/rfc/rfc3623.json).
 | `RFC3623-2.3-1` | The router should reoriginate its router-LSAs for all attached areas in order to make sure they have the correct contents. (§2.3) | SHOULD | 2.3 | **positive:** no positive test. **negative:** no negative test |
 | `RFC3623-2.3-2` | The router should reoriginate network-LSAs on all segments where it is the Designated Router. (§2.3) | SHOULD | 2.3 | **positive:** no positive test. **negative:** no negative test |
 | `RFC3623-2.3-3` | Any remnant entries in the system forwarding table that were installed before the restart, but that are no longer valid, should be removed. (§2.3) | SHOULD | 2.3 | **positive:** no positive test. **negative:** no negative test |
-| `RFC3623-2.3-4` | Any received self-originated LSAs that are no longer valid should be flushed. (§2.3) | SHOULD | 2.3 | **positive:** no positive test. **negative:** no negative test |
+| `RFC3623-2.3-4` | Any received self-originated LSAs that are no longer valid should be flushed. (§2.3) | SHOULD | 2.3 | **positive:** `unit/verify` [`TestRFC3623ExitFlushesAReceivedNetworkLSANoLongerValid`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_exit_self_lsas_test.go#L80). **positive:** `unit/verify` [`TestRFC3623OSPFv3ExitFlushesAReceivedNetworkLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_v6_exit_self_lsas_test.go#L32). **negative:** `unit/verify` [`TestRFC3623ExitKeepsAReceivedNetworkLSAStillValid`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_exit_self_lsas_test.go#L118) |
 | `RFC3623-2.3-5` | Any grace-LSAs that the router originated should be flushed. (§2.3) | SHOULD | 2.3 | **positive:** no positive test. **negative:** no negative test |
 | `RFC3623-2.1-5` | The router may need to preserve the cryptographic sequence numbers being used on each interface in non-volatile storage. An alternative is to use the router's clock for cryptographic sequence number generation and ensure that the clock is preserved across restarts (either on the same or redundant route processors). (§2.1) | MAY | 2.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC3623-5-5` | To improve the probability that grace-LSAs will be delivered, an implementation may send them multiple times (see for example the Robustness Variable in [8]). (§5) | MAY | 5 | **positive:** no positive test. **negative:** no negative test |
@@ -193,7 +193,6 @@ Source: [data/rfc/rfc3623.json](../../../data/rfc/rfc3623.json).
 | Requirement | State | Reason |
 |---|---|---|
 | [`RFC3623-A-1`](#rfc3623-a-1) Additional Grace-LSA TLVs must be described in an Internet Draft and will be subject to the expert review of the OSPF Working Group. (§A) | no test | no test carries this requirement id; annotated {not-applicable}: heading "Grace-LSA Format"; binds IETF; describing additional Grace-LSA TLVs in an Internet-Draft for OSPF Working Group expert review is an IETF process rule; ze is an OSPF router that originates only TLV types 1, 2 and 3 and ignores unknown types (internal/plugins/ospf/packet/grace_lsa.go) |
-| [`RFC3623-3-1`](#rfc3623-3-1) When helping over a virtual link, the helper must also continue to set bit V in its router-LSA for the virtual link's transit area (Section 12.4.1 of [1]). (§3) | {gap}, no test | the helper role keeps X advertised in Router/Network-LSAs but neither gr_helper.go nor gr.go has any virtual-link/transit-area handling, so the transit-area V-bit is not preserved while helping over a virtual link (internal/plugins/ospf/gr_helper.go:279) |
 | [`RFC3623-3.1-1`](#rfc3623-3.1-1) Router Y examines the link-state retransmission list for X over the associated network segment. - If there are any LSAs with LS types 1-5,7 on the list, then they all must be periodic refreshes. - If there are instead LSAs on the list whose contents have changed (see Section 3.3 of [7]), Y must refuse to enter helper mode. (§3.1) | {gap}, no test | the helper entry decision has an lsdb-changed branch, but the production caller hardcodes lsdbUnchanged=true, so no production path refuses entry on a changed retransmission-list LSA; the permissive entry is only mitigated by the Section 3.2 strict-checking exit (internal/plugins/ospf/gr_helper.go:40, :128) |
 | [`RFC3623-3.2-1`](#rfc3623-3.2-1) If Router Y aggregated adjacencies with Router X when entering helper mode (as described in section 3.1), it must also exit helper mode for all adjacencies with Router X when any one of the exit events occurs for an adjacency with Router X. (§3.2) | {gap}, no test | gap in proof: internal/plugins/ospf/gr.go::helperKey meets it, since ze keys each helper relationship by interface and restarting router and never aggregates adjacencies across segments, so no aggregated exit is owed; no test asserts it |
 
@@ -302,7 +301,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 The grace-LSAs are encapsulated in Link State Update Packets and sent out to all interfaces, even though the restarted router has no adjacencies and no knowledge of previous adjacencies. (§5)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited 2026-12-03 after OSPF drain Phase 5 (0c593b2a42): floodLink added recordSelfGraceQueued inside the neighbor retransmit loop while leaving the zero-adjacency restartGrace LSU send to allSPFRoutersFor unchanged; TestUnplannedGraceLSAPerActiveInterface strengthened its check to require res.Installed on eth0/eth1 while excluding passive0. Single-polarity positive.
+Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/plugins/ospf/lsdb/link_scope.go::floodLink moved. Re-audited 2026-12-03 after OSPF drain Phase 5 (0c593b2a42): floodLink added recordSelfGraceQueued inside the neighbor retransmit loop while leaving the zero-adjacency restartGrace LSU send to allSPFRoutersFor unchanged; TestUnplannedGraceLSAPerActiveInterface strengthened its check to require res.Installed on eth0/eth1 while excluding passive0. Single-polarity positive.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -326,7 +325,10 @@ When helping over a virtual link, the helper must also continue to set bit V in 
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC3623-3-1, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC3623BitVNeedsTheHelp`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_helper_virtual_link_test.go#L135) | unit/verify | mutant, verified |
+| positive | [`TestRFC3623HelperKeepsBitVOverAVirtualLink`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_helper_virtual_link_test.go#L108) | unit/verify | mutant, verified |
 
 ### [`RFC3623-3.1-1`](#rfc3623-3.1-1)
 
@@ -353,6 +355,18 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`checkOSPFGracefulRestartOnRestartFRR`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_drain.go#L437) | interop/nightly | revert, verified |
+
+### [`RFC3623-2.3-4`](#rfc3623-2.3-4)
+
+Any received self-originated LSAs that are no longer valid should be flushed. (§2.3)
+
+Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC3623ExitKeepsAReceivedNetworkLSAStillValid`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_exit_self_lsas_test.go#L118) | unit/verify | revert, verified |
+| positive | [`TestRFC3623ExitFlushesAReceivedNetworkLSANoLongerValid`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_exit_self_lsas_test.go#L80) | unit/verify | revert, verified |
+| positive | [`TestRFC3623OSPFv3ExitFlushesAReceivedNetworkLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_v6_exit_self_lsas_test.go#L32) | unit/verify | revert, verified |
 
 ## Requirement list review
 

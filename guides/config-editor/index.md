@@ -100,7 +100,7 @@ configured entry count, and deduplicate consecutive displayed commands.
 <!-- source: internal/component/ssh/listener_start.go -- registeredListener, serveListener -->
 <!-- source: internal/component/cli/testing/headless.go -- close -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
-<!-- source: cmd/ze/hub/infra_setup.go -- setupInfraHook -->
+<!-- source: cmd/ze/hub/infra_setup.go -- setupHubManagement -->
 <!-- source: cmd/ze/hub/ssh_infra.go -- sshServer -->
 
 ### Who may change the configuration
@@ -517,7 +517,7 @@ tell them.
 <!-- source: internal/component/web/sse.go -- EventBroker.SendNotice -->
 <!-- source: internal/component/cli/editor_commit.go -- reloadSessionView -->
 <!-- source: internal/component/cli/model.go -- handleDraftPoll, draftPollInterval -->
-<!-- source: internal/component/web/editor.go -- EditorManager.commit -->
+<!-- source: internal/component/web/editor.go -- EditorManager.commitWithOrigin -->
 <!-- source: internal/component/cli/model_commands_commit.go -- cmdCommitRequest -->
 
 A STALE conflict on a leaf-list member names the change as you made it,

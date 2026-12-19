@@ -326,7 +326,7 @@ built yet; `plan/post-release/features/spec-vpp-failure-lifecycle.md` owns it.
 
 Typical configurations:
 
-```
+```ze
 vpp {
   enabled  true;
   external true;
@@ -382,7 +382,7 @@ prerequisite is refused before apply. No separate plugin toggle is required.
 
 The `vpp { ... }` container lives in the main ze config. Minimal example:
 
-```
+```ze
 vpp {
   enabled true;
   dpdk {
@@ -435,7 +435,9 @@ defaults do not fit the workload.
 The VPP component starts VPP, but it does not program routes. That is
 `fib-vpp`'s job, and it has its own switch under the `fib` container:
 
-```
+```ze
+interface { backend vpp; }
+vpp { enabled true; }
 fib {
   vpp {
     enabled true;

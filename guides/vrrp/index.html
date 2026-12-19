@@ -140,7 +140,7 @@ Ze does not disable redirects.</p>
 <h2 id="configuration">Configuration</h2>
 <p>A VRRP group lives under the interface unit's address family, next to the
 addresses it backs:</p>
-<pre><code>interface {
+<pre><code class="language-ze">interface {
     backend kernel;
     ethernet eth0 {
         unit 0 {
@@ -409,18 +409,23 @@ processed, as RFC 3768 Section 7.1 says.</p>
 the VRRP Router MUST advertise the Virtual Router MAC address in the Proxy ARP
 message." Linux answers a proxy ARP request with the receiving device's own MAC
 (<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/linux-limitations.md#ll-proxy-arp-mac" target="_blank" rel="noopener">LL-PROXY-ARP-MAC</a>), so
-hosts would keep a MAC that does not move on failover. <code>ze config verify</code> and
-<code>ze config commit</code> therefore refuse proxy ARP on any unit that carries an IPv4
-VRRP group, whatever turns it on: <code>ipv4 proxy-arp true</code> on the unit, a
+hosts would keep a MAC that does not move on failover.</p>
+<p>Use <code>ze config validate &lt;file&gt;</code> to check a file offline. The VRRP plugin
+also checks the candidate before the daemon applies a change from
+<code>commit now</code> in the configuration editor. Both checks refuse proxy ARP on
+any unit that carries an IPv4 VRRP group.</p>
+<p>Proxy ARP can come from <code>ipv4 proxy-arp true</code> on the unit, a
 <code>sysctl-profile</code> on the unit that sets <code>proxy_arp</code> (the builtin <code>proxy</code> profile
 or one of your own), or a <code>sysctl setting</code> of <code>net.ipv4.conf.&lt;device&gt;.proxy_arp</code>,
 <code>net.ipv4.conf.all.proxy_arp</code> or <code>net.ipv4.conf.default.proxy_arp</code>. The last one
 counts because ze creates the virtual-MAC macvlan, which takes the <code>default</code>
 value. <code>proxy_arp_pvlan</code> (private VLAN proxy ARP) is the same reply path, so
-the same keys ending in <code>proxy_arp_pvlan</code> are refused alike. The device is matched under the interface name you configured and under the kernel
-device it resolves to (<code>os-name</code> or <code>mac-match</code>), and a VLAN unit's device
-matches in either spelling, <code>eth0.100</code> or sysctl's <code>eth0/100</code>. Turn proxy ARP
-off there, or run the group on an interface without it.</p>
+Ze also refuses the same keys ending in <code>proxy_arp_pvlan</code>.</p>
+<p>Ze checks the configured interface name and the kernel device name when it
+can resolve the device. An Ethernet interface can select the device by
+<code>os-name</code> or by hardware address, for example <code>mac { match 00:11:22:33:44:55; }</code>.
+For a VLAN, Ze checks both <code>eth0.100</code> and the sysctl spelling <code>eth0/100</code>.
+Turn off proxy ARP there, or run the group on an interface without it.</p>
 <p>The same check runs on a runtime write: <code>set sysctl &lt;key&gt; &lt;value&gt;</code> that turns
 proxy ARP on for a device a running IPv4 VRRP group uses, or for <code>all</code> or
 <code>default</code>, is refused with the same explanation.</p>
@@ -773,7 +778,7 @@ filters link-local multicast will break the election.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

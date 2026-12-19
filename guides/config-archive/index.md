@@ -6,9 +6,9 @@ Ze archives configuration files to local or remote destinations. Archives can be
 
 ## Configuration
 
-Archive destinations are named blocks under `system { archive { } }`. Each block defines one destination with its own trigger, filename format, and timeout.
+Under `system`, define one `archive <name>` block per destination. Each destination has its own trigger, filename format and timeout.
 
-```
+```ze
 system {
     host router1;
     domain dc1.example.com;
@@ -153,7 +153,7 @@ The `.conf` extension is always appended. With the default format `{name}-{host}
 
 The `system` block provides hostname and domain values used in archive filenames and elsewhere.
 
-```
+```ze
 system {
     host router1;
     domain dc1.example.com;
@@ -162,7 +162,7 @@ system {
 
 Both `host` and `domain` support `$ENV` variable expansion. If the value starts with `$`, the remainder is looked up as an OS environment variable:
 
-```
+```ze
 system {
     host $HOSTNAME;
     domain $DOMAIN;
@@ -180,8 +180,8 @@ Trigger a manual archive on the running daemon by destination name:
 ze config archive <name>
 ```
 
-The `<name>` must match a named block under `system { archive { } }` in the
-daemon's active configuration. The CLI sends `request config archive <name>` to
+Use the name of an `archive` block in the daemon's active `system`
+configuration, such as `local-backup` in the example above. The CLI sends `request config archive <name>` to
 the running daemon over SSH; the daemon selects the backup source itself:
 
 - **Stored configuration start:** reads the active stored configuration version.
@@ -237,7 +237,7 @@ All configured destinations are attempted regardless of individual failures. Err
 `commit-revisions` caps the number of archive files a `file://` location keeps.
 It is a `system` leaf, so one value applies to every archive block.
 
-```
+```ze
 system {
     host router1;
     commit-revisions 20;
@@ -281,7 +281,7 @@ The tracker resets on daemon restart since hashes are in-memory only.
 
 ### Local backup on every commit
 
-```
+```ze
 system {
     host $HOSTNAME;
     archive local {
@@ -295,7 +295,7 @@ Every editor `commit` writes a timestamped copy to `/var/backups/ze/`.
 
 ### Daily offsite with change detection
 
-```
+```ze
 system {
     host router1;
     domain dc1.example.com;
@@ -313,7 +313,7 @@ On daemon boot, archives immediately. Every 24 hours, archives again only if the
 
 ### Authenticated HTTPS archive
 
-```
+```ze
 system {
     host router1;
     archive offsite {
@@ -335,7 +335,7 @@ redirect.
 
 ### Multiple destinations
 
-```
+```ze
 system {
     host edge-01;
     archive local {

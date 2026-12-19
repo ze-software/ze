@@ -8,13 +8,13 @@
   "must": {
     "total": 13,
     "kept": 12,
-    "ze-proven": 9,
+    "ze-proven": 10,
     "os-verified": 0,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 3,
+    "not-built": 2,
     "not-owed": 1,
     "not-owed-by-kind": {
       "not-applicable": 1
@@ -22,21 +22,20 @@
   },
   "should": {
     "total": 13,
-    "proven": 1,
+    "proven": 2,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 12,
+    "not-assessed": 11,
     "not-built": 0,
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 9
+    "unit": 10
   },
   "unmet": [
-    "RFC3623-3-1",
     "RFC3623-3.1-1",
     "RFC3623-3.2-1"
   ]

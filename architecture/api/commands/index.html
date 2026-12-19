@@ -184,6 +184,7 @@
 </ol></li>
 <li><a href="#plugin-command-completion">Plugin Command Completion</a>
 <ol>
+<li><a href="#a-registered-plugin-command-that-gets-no-answer">A registered plugin command that gets no answer</a></li>
 <li><a href="#a-line-no-registered-command-takes">A line no registered command takes</a></li>
 </ol></li>
 <li><a href="#quiesce-barrier-test-synchronization">Quiesce Barrier (test synchronization)</a></li>
@@ -195,7 +196,10 @@
 </ol></li>
 <li><a href="#per-command-declarations-what-a-command-says-about-itself">Per-command declarations: what a command says about itself</a>
 <ol>
-<li><a href="#two-packages-one-path-empty-is-a-floor-and-a-disagreement-is-a-defect">Two packages, one path: empty is a floor and a disagreement is a defect</a></li>
+<li><a href="#two-packages-one-path-empty-is-a-floor-and-a-disagreement-is-a-defect">Two packages, one path: empty is a floor and a disagreement is a defect</a>
+<ol>
+<li><a href="#two-servers-in-one-process">Two servers in one process</a></li>
+</ol></li>
 <li><a href="#the-declared-shape-refuses-an-operator-before-the-command-runs">The declared shape refuses an operator before the command runs</a></li>
 </ol></li>
 <li><a href="#select-hide-and-fill-the-operators-own-answer">| select, | hide, and | fill: the operator&#39;s own answer</a></li>
@@ -680,6 +684,12 @@ operations on <code>show bgp peer</code> (<code>| limit family &lt;afi/safi&gt;<
 in command-model order after the last path keyword. The CLI takes bare values
 in those positions. REST, gRPC, MCP and web forms write their named fields
 into the same positions through <code>WriteInvocation</code>.</p>
+<p>A command with one required leaf needs no such mark. <code>request config archive</code>
+declares a mandatory <code>name</code>, the archive block that receives the copy, and takes
+<code>request config archive offsite</code> and <code>request config archive name offsite</code>
+alike. Its handler reads the leaf with <code>Value</code>, which answers both spellings. A
+leaf the handler reads and the model does not declare is refused by the
+dispatcher as a leftover word, before the handler runs.</p>
 <p>The client-side lookup carries the same rule, and the two are separate because they
 read different registries. Neither is derived from the other.</p>
 <h3 id="a-command-that-starts-work-outliving-its-request">A command that starts work outliving its request</h3>
@@ -1349,7 +1359,7 @@ registered itself. The two routes call one producer, so they cannot drift:</p>
 <td><code>show interface</code></td>
 <td><code>iface.ShowInterfaceQuery</code>: <code>NewShowInterfaceQuery</code> judges the pipe operations (<code>| limit name</code>, <code>| limit type</code>, the views <code>| summary</code>, <code>| status</code>, <code>| errors</code>, <code>| counters</code>, and <code>| extensive</code> or <code>| recursive</code>) and <code>Answer</code> reads <code>iface.ListInterfaces</code> or <code>iface.GetInterface</code> and projects the view</td>
 <td><code>showInterfaceLocal</code> takes the name from <code>| limit name</code> and the view from its pipe, as the judgment hands them for a word typed after the command (<code>ze show interface eth0</code>, <code>ze show interface errors</code>); it answers the payload as data (<code>command.MustRegisterLocalAnswer</code>), which the route renders through the chain typed after the command (<code>ze show interface '|' json</code>, or <code>ze show interface json</code>) and otherwise through <code>command.RenderLocalAnswer</code>. A flag the command does not declare is refused by name by the local route before the handler runs (<code>command.RefuseUndeclaredFlags</code>), with the command's help as the fix</td>
-<td><code>handleShowInterface</code> answers the same payload as data</td>
+<td><code>handleShowInterface</code> answers the same payload as data, and first loads the default interface backend when none is loaded, whatever the config says (<code>ensureShowBackend</code>), so both routes read the host</td>
 </tr>
 <tr>
 <td><code>show version</code></td>
@@ -1840,7 +1850,7 @@ address; neither zero nor an address lookup substitutes a different peer.</p>
 <tr>
 <td><code>ze-iface:show-interface-type</code> (args: <code>&lt;type&gt;</code>)</td>
 <td><code>handleShowInterfaceType</code> in. <span class="ev-src"><span class="ev-ref"><code>internal/component/iface/cmd/show_interface.go</code></span></span></td>
-<td><code>{"interfaces": [InterfaceInfo]}</code> for that type. An unmatched type is refused, and the refusal lists the types the running set has</td>
+<td><code>{"interfaces": [InterfaceInfo]}</code> for that type. A type Ze knows that no interface has answers an empty list; a word that is neither a known type nor the link type of a listed interface is refused, and the refusal lists both sets</td>
 </tr>
 <tr>
 <td><code>ze-iface:show-interface-errors</code></td>
@@ -2068,7 +2078,8 @@ filter. Return a non-nil empty slice when empty.</p>
 </tbody>
 </table>
 <p>The <code>doctor-bgp-session-dropped</code> producer is suppressed when a NOTIFICATION was sent
-or received during the same session lifecycle: the operator already sees
+or received during the same session lifecycle, or when Ze refused the session on
+its entry to Established, which raised an event of its own: the operator already sees
 that event in <code>show errors</code> so a duplicate session-dropped would be noise.
 Tracking is via <code>Peer.notificationExchanged atomic.Bool</code>, reset at the
 start of each <code>runOnce</code> iteration. It is suppressed the same way when the
@@ -2465,7 +2476,7 @@ denied detail request.</p>
 </tr>
 <tr>
 <td>SSH interactive and the <code>ze cli</code> TUI</td>
-<td>The model opens a registered live view first (the dashboard for the bare <code>monitor bgp</code> only, <code>isDashboardCommand</code> in <code>monitor ping</code> and <code>monitor traceroute</code> views). The typed line is admitted before the view starts (<code>openTypedView</code>), through the session's live-view admission (<code>sshLiveViewAdmission</code>), which is <code>admitSSHStream</code> over the line read as a client that presents it (<code>StreamRenderingClientPresentation</code>, because the view presents its own chain, <code>| save</code> included): accounted and authorized as read under the session's identity, and looked up. A refused line shows the refusal and opens no view, so a profile that denies <code>monitor bgp</code> but allows <code>show bgp</code> gets no dashboard and no poll. The accounting interval stays open while the view runs and closes when it ends, whichever path ends it: the view holds the interval (<code>viewAccounting</code>, embedded in every live view), <code>Model.Update</code> closes it once a message takes the view off the screen, <code>openTypedView</code> closes the interval of a view it replaces, and the session's end closes any left open. The attached console (<code>ze start --cli</code>) authenticates nobody and installs no admission. Any other streaming line, a <code>monitor bgp</code> line with a pipe operation or a word after it included, goes whole, chain included, to the session's monitor factory (<code>sshMonitorSessionFactory</code>). The factory admits it as the SSH exec executor does (<code>admitSSHStream</code>: read with the dispatcher's resolver, accounted and authorized as read under the session's identity, looked up once) and runs the handler registered for the typed command, so <code>monitor bgp | limit direction received</code> runs the BGP monitor narrowed to received events and <code>monitor system netlink</code> the netlink monitor. The session states the terminal rendering, as SSH exec does, and each line the handler writes is one line of the scrollback. A command that registers a <code>MonitorProvider</code> (<code>monitor traffic stat</code>) is drawn full-screen by its provider after the same admission, with the declared operations on its context. <span class="ev-src"><span class="ev-ref"><code>internal/component/cli/model_dashboard.go</code></span><span class="ev-ref"><code>internal/component/cli/view_admission.go</code></span><span class="ev-ref"><code>cmd/ze/hub/ssh_monitor_session.go</code></span><span class="ev-ref"><code>cmd/ze/hub/ssh_monitor_session.go</code></span></span></td>
+<td>The model opens a registered live view first (the dashboard for the bare <code>monitor bgp</code> only, <code>isDashboardCommand</code> in <code>monitor ping</code> and <code>monitor traceroute</code> views). The typed line is admitted before the view starts (<code>openTypedView</code>), through the session's live-view admission (<code>sshLiveViewAdmission</code>), which is <code>admitSSHStream</code> over the line read as a client that presents it (<code>StreamRenderingClientPresentation</code>, because the view presents its own chain, <code>| save</code> included): accounted and authorized as read under the session's identity, and looked up. A refused line shows the refusal and opens no view, so a profile that denies <code>monitor bgp</code> but allows <code>show bgp</code> gets no dashboard and no poll. The accounting interval stays open while the view runs and closes when it ends, whichever path ends it: the view holds the interval (<code>viewAccounting</code>, embedded in every live view), <code>Model.Update</code> closes it once a message takes the view off the screen, <code>openTypedView</code> closes the interval of a view it replaces, and the session's end closes any left open. The attached console (<code>ze start --cli</code>) authenticates nobody and installs no admission. Any other streaming line, a <code>monitor bgp</code> line with a pipe operation or a word after it included, goes whole, chain included, to the session's monitor factory (<code>sshMonitorSessionFactory</code>). The factory admits it as the SSH exec executor does (<code>admitSSHStream</code>: read with the dispatcher's resolver, accounted and authorized as read under the session's identity, looked up once) and runs the handler registered for the typed command, so <code>monitor bgp | limit direction received</code> runs the BGP monitor narrowed to received events and <code>monitor system netlink</code> the kernel event monitor. The session states the terminal rendering, as SSH exec does, and each line the handler writes is one line of the scrollback. A command that registers a <code>MonitorProvider</code> (<code>monitor traffic stat</code>) is drawn full-screen by its provider after the same admission, with the declared operations on its context. <span class="ev-src"><span class="ev-ref"><code>internal/component/cli/model_dashboard.go</code></span><span class="ev-ref"><code>internal/component/cli/view_admission.go</code></span><span class="ev-ref"><code>cmd/ze/hub/ssh_monitor_session.go</code></span><span class="ev-ref"><code>cmd/ze/hub/ssh_monitor_session.go</code></span></span></td>
 </tr>
 <tr>
 <td><code>ze monitor ...</code></td>
@@ -3180,6 +3191,11 @@ secrets. Live-only plugin queries authorize directly against the active
 delivery graph; configured-only static peers authorize through a request-local
 read-only preview guarded by the non-blocking <code>appliedGen</code> counter without
 acquiring <code>txLock</code>.</p>
+<p>A plugin query made while the applied bus grants can still change is refused
+with <code>peer inspection refused for now: &lt;activity&gt;</code>. <code>Server.ConfigUnsettled</code>
+names the activity: a config transaction, the restart or retirement of a named
+plugin, a removal recovery, a peer rebuild, or a filter restore. The refusal is
+<code>ErrReloadInProgress</code> to a caller that retries.</p>
 <p><code>show bgp peer | history</code> (narrowed with <code>| limit peer &lt;selector&gt;</code>) reads retained
 FSM transitions through the registered BGP adapter, read for each selected peer
 by its address and port, so two sessions on one address each answer their own
@@ -3560,6 +3576,12 @@ completion status without interpreting diagnostic-looking result bytes.</p>
 The replay command then uses the same plugin process and connection.
 Both operations share the command deadline. A failed event, stopped owner or
 changed connection refuses the replay before the command is sent.</p>
+<p>When bgp-rib has stopped and the reactor resent the routes of the peers with <code>rib from disable</code>, the answer is the reactor's counts and a warning that bgp-rib did
+not resend its routes, with the restart that repairs it. The warning is the same
+whether or not ze has released the commands of the stopped bgp-rib. When the
+reactor failed too, the refusal names both failures and that restart. A daemon
+whose configuration runs no bgp-rib gets the reactor's answer alone.</p>
+<!-- test: internal/component/bgp/plugins/cmd/rib/clear_out_both_failed_test.go TestClearRibOutWarnsOfAStoppedRIB, TestClearRibOutWarnsOnceTheCommandsAreReleased -->
 <p>RIB route filters such as <code>received</code>, <code>advertised</code>, <code>peer</code>, <code>family</code>, <code>prefix</code>, <code>path</code>, and <code>community</code> are command-specific filters registered by the RIB command and handed to its handler as declared pipe operations (<code>ValidatedArgs.PipeOperations</code>), which it applies in the RIB iterator before route output is generated.</p>
 <p>Inject attributes: <code>origin &lt;igp|egp|incomplete&gt;</code>, <code>nhop|nexthop &lt;ip&gt;</code>, <code>aspath &lt;asn,asn,...&gt;</code>, <code>localpref &lt;n&gt;</code>, <code>med &lt;n&gt;</code>. Peer address is a label (valid IP, no session required). Only simple prefix families (IPv4/IPv6 unicast/multicast). IPv4-mapped IPv6 next-hops accepted.</p>
 <h4 id="inter-plugin-rib-commands-grllgr">Inter-Plugin RIB Commands (GR/LLGR)</h4>
@@ -3571,6 +3593,15 @@ request bgp rib purge-stale &lt;peer&gt; [family]             # Purge stale rout
 request bgp rib attach-community &lt;peer&gt; &lt;family&gt; &lt;hex&gt;  # Attach community to stale routes in family
 request bgp rib delete-with-community &lt;peer&gt; &lt;family&gt; &lt;hex&gt;  # Delete routes carrying community in family
 </code></pre>
+<p>To mark one connection for Long-Lived Graceful Restart, <code>bgp-gr</code> sends
+<code>request bgp rib source mark-stale owner &lt;owner&gt; connection &lt;connection&gt; restart-time 0 stale-level 2 long-lived-deadline &lt;expiry&gt; family &lt;family&gt;</code>.
+The expiry is the original deadline of that family in Unix nanoseconds. The
+command accepts 1 through 9223372036854775807, the positive values that fit
+the RIB's signed 64-bit timestamp.</p>
+<p>The engine asks <code>bgp-rib</code> what these commands left with the hidden
+<code>request bgp rib query-retained &lt;peer&gt;</code>. It changes nothing and answers
+<code>{"stale-routes": N}</code>, the number of stale routes at that address. An empty
+restart cycle retains no route and does not keep a dynamic member.</p>
 <p><code>retain-routes</code> without <code>on-down</code> withdraws advertisements for families removed
 by an explicit family list, even while the source remains established. GR uses
 <code>on-down</code> during its actual session-DOWN transaction: RIB silently prunes the
@@ -4315,8 +4346,193 @@ no word after the command, so <code>request peer edge1 pause extra</code> is ref
 <code>extra</code>, and the fix of that refusal starts with the command as typed,
 selector included (<code>request peer edge1 pause</code>); for a plugin or
 subsystem command, and on every reader that holds no dispatcher, the leaves
-are the ones the model declares for the path (<code>command.RegisterArgDefSource</code>).
-The stream route reads with the
+are the ones the model declares for the path (<code>command.RegisterArgDefSource</code>).</p>
+<p>The reader writes the words that name the command as Ze spells them
+(<code>spellCommandWords</code>), because the resolver matches them without regard to case:
+<code>REQUEST peer Edge1 PAUSE</code> is read as <code>request peer Edge1 pause</code>. A value typed
+among them keeps its letters, and so does every word after the command. A word
+typed in quotes with a space inside is never two words of a path, so <code>show "test kiosk" detail</code> does not name <code>show test kiosk detail</code> (<code>pathWordCount</code>).
+Accounting, authorization and audit then see one command whatever letters were
+typed, on the one-shot route and on the stream route. The routes that take a
+command name without reading a line, typed dispatch between plugins and argument
+completion, ask <code>Dispatcher.commandSpelling</code> before they authorize. The words
+after a plugin's or a subsystem's command are counted off by word
+(<code>wordsAfterCommand</code>), never by the byte length of its name.</p>
+<!-- test: internal/component/command/command_spelling_test.go TestSpellCommandWords -->
+<!-- test: internal/component/plugin/server/command_spelling_test.go TestAuthorizerReadsTheCommandAsSpelled -->
+<p>A mandatory <code>selector</code> leaf has one place on the line, the one its usage shows,
+and the binder takes its value in three other spellings. <code>Dispatch</code> moves the
+value to its place once the line is read, before accounting and authorization
+(<code>placeSelector</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Spelling</th>
+<th>Typed</th>
+<th>Read as</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>After its keyword</td>
+<td><code>clear bgp rib in selector *</code></td>
+<td><code>clear bgp rib in *</code></td>
+</tr>
+<tr>
+<td>After its keyword, for a leaf anchored in the path</td>
+<td><code>request peer teardown 2 selector edge1</code></td>
+<td><code>request peer edge1 teardown 2</code></td>
+</tr>
+<tr>
+<td>Bare, after another pair</td>
+<td><code>clear bgp rib out family ipv4/unicast edge1</code></td>
+<td><code>clear bgp rib out edge1 family ipv4/unicast</code></td>
+</tr>
+<tr>
+<td>Bare, after a command it is anchored in</td>
+<td><code>request peer pause edge1</code></td>
+<td><code>request peer edge1 pause</code></td>
+</tr>
+<tr>
+<td>Between two other words of the path</td>
+<td><code>clear edge1 bgp rib in</code></td>
+<td><code>clear bgp rib in edge1</code></td>
+</tr>
+</tbody>
+</table>
+<p>An authorization entry is compared with the text of the line, so an entry that
+names a peer, or the words in front of the selector, covers every spelling. An
+entry on the command's words alone covers none of them where the selector stands
+among those words: the line reads <code>request peer edge1 pause</code> however it was
+typed, and an entry <code>request peer pause</code> never matches it. The
+leaf decides and not <code>RequiresSelector</code>: <code>request bgp rib release-routes</code> is
+registered with no selector guard and its selector is placed too. The handler
+reads the same arguments for a selector moved there as for one typed inside the
+path.</p>
+<p>One line is refused instead, before authorization, and accounted as typed:</p>
+<table>
+<thead>
+<tr>
+<th>Refused</th>
+<th>Typed</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The selector given twice after the command (<code>refuseSelectorTwice</code>)</td>
+<td><code>clear bgp rib in selector edge1 selector edge2</code>, <code>request peer disable selector edge1 selector edge2</code></td>
+<td>Ze does not choose between two peers. A free text (<code>ze:rest-of-line</code>) that starts with the keyword counts as the second one when the first value was typed after the command too</td>
+</tr>
+</tbody>
+</table>
+<p>With the selector in its own place, every word of a free text is text, as the
+leaf's description says: <code>request peer edge1 disable selector edge2</code> disables
+edge1 with the message <code>selector edge2</code>. Behind the text's own keyword the same
+holds for every spelling (<code>disable selector edge1 message selector edge2</code>).</p>
+<p>The line stays as typed when its words give no selector: the keyword with no
+value, a value the leaf refuses, or several bare words. Nothing runs: the
+selector guard refuses such a line before authorization, the binder after it. A word a modifier group
+claims is the group's, so <code>send bgp unicast 192.0.2.0/24 tag selector edge1</code>
+gives a tag and no selector. An empty value is refused wherever it is typed, on
+a command that requires a selector and on every <code>zt:peer-selector</code> leaf (length
+1 to 1024), because an empty peer reads as every peer. On a command that requires
+a selector, a peer the caller gave out of band (<code>CommandContext.Peer</code>) is not
+replaced by one typed after the command. One typed inside the command replaces it
+(<code>applyExtractedSelectors</code>).</p>
+<p>The selector is the only leaf a line may fill between two words of the path
+without saying which leaf it is (<code>command.ImplicitInvocationArg</code>), because it is
+the only one whose place the dispatcher finds wherever it is typed. Three kinds of
+value are read there:</p>
+<table>
+<thead>
+<tr>
+<th>Value typed between two words of the path</th>
+<th>Example</th>
+<th>Read as</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The mandatory <code>selector</code> leaf, at any place</td>
+<td><code>clear edge1 bgp rib in</code></td>
+<td>Moved to its place</td>
+</tr>
+<tr>
+<td>A leaf the model anchors to the word in front of it</td>
+<td><code>create interface eth0 address 10.0.0.1/24</code></td>
+<td>The leaf, where its usage shows it</td>
+</tr>
+<tr>
+<td>A leaf the word in front of it names</td>
+<td><code>create interface dummy name lo1 unit 100</code></td>
+<td>The leaf, where its usage shows it</td>
+</tr>
+<tr>
+<td>Any other value</td>
+<td><code>request bgp-rib plugin restart</code>, <code>request edge1 peer ipv4/unicast refresh</code></td>
+<td class="cell-no">✕</td>
+</tr>
+</tbody>
+</table>
+<p>A line of the last row names no command, so it gets the refusal any unknown
+command gets, before authorization, and is accounted as typed. Bound by guess, it
+would run <code>request plugin restart</code> under a text that an entry on that command does
+not match. The <code>ze &lt;verb&gt;</code> client splits a value out of a command's words by the same
+three cases (<code>inlineLeaf</code>).</p>
+<p>The longest path that matches is the command, with one exception. A longer path that
+matches only because a word of a shorter command is read as a value, and the leaf
+refuses that word, loses to the shorter command (<code>command.TakesPathWord</code>). <code>request config artifact save review &lt;id&gt;</code> holds the words of <code>request config artifact &lt;artifact&gt; review</code>, and <code>save</code> is no artifact, so the line runs <code>request config artifact save</code>. A refused value that no command spells stays a value, and the refusal names it.
+The API engine picks the command the same way (<code>invocationCommandMeta</code>).</p>
+<!-- test: internal/component/plugin/server/path_word_value_test.go TestACommandWordIsNotReadAsAValueItsLeafRefuses -->
+<p>A mandatory leaf of the second and third rows can also be typed after the command.
+<code>Dispatch</code> moves its value to its place then, as it moves the selector's, before
+accounting and authorization (<code>placePathValues</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Typed</th>
+<th>Read as</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>update fleet divergence name adopt edge-01 version &lt;v&gt;</code></td>
+<td><code>update fleet divergence name edge-01 adopt version &lt;v&gt;</code></td>
+</tr>
+<tr>
+<td><code>request config artifact set artifact &lt;id&gt; name &lt;n&gt; text &lt;t&gt;</code></td>
+<td><code>request config artifact &lt;id&gt; set name &lt;n&gt; text &lt;t&gt;</code></td>
+</tr>
+<tr>
+<td><code>create interface address name eth0 prefix 10.0.0.1/24</code></td>
+<td><code>create interface eth0 address prefix 10.0.0.1/24</code></td>
+</tr>
+<tr>
+<td><code>delete container volume name instance web data</code></td>
+<td><code>delete container volume name data instance web</code></td>
+</tr>
+</tbody>
+</table>
+<p>An entry that names the value then covers every spelling, and an entry on the
+command's words alone covers none of them, as for a selector that stands among those
+words. The handler reads the value as it reads one typed in place.</p>
+<p>Two lines stay as typed. One gives no one value for the leaf: <code>create interface address eth0 10.0.0.1/24</code> holds two bare words, so the handler finds no name in the
+place it reads and refuses it. The other fills an optional leaf: <code>delete agent skill agent all</code> and <code>delete agent all skill</code> are two texts, and an entry on one does not
+match the other. The optional leaves named by a word inside their command are the
+<code>agent</code> of <code>create</code>, <code>show</code> and <code>delete agent skill</code>, the <code>artifact</code> of <code>show config artifact check</code> and the <code>session</code> of <code>request peer &lt;selector&gt; plugin session ready</code>.</p>
+<!-- test: internal/component/plugin/server/path_value_place_test.go TestDenyEntryCoversAPathValueWhereverItIsTyped -->
+<!-- test: internal/component/plugin/server/path_value_place_test.go TestAnOptionalPathValueStaysWhereItIsTyped -->
+<!-- test: internal/component/config/infra/authz_match_value_test.go TestUnknownMatchEntriesReadsAValueInItsPlace -->
+<!-- test: cmd/ze/internal/cmdutil/cmdutil_test.go TestOnlyAValueTheDaemonReadsInsideACommandIsSplit -->
+<!-- test: internal/component/plugin/server/path_value_authz_test.go TestDenyEntryIsNotPassedByAValueInsideTheCommand -->
+<!-- test: internal/component/plugin/server/path_value_authz_test.go TestOnlyTheSelectorIsGuessedInsideACommand -->
+<!-- test: internal/component/iface/cmd/manage_named_values_test.go TestCreateInterfaceNameIsReadInItsPlace -->
+<!-- test: internal/component/plugin/server/selector_spellings_test.go TestSelectorSpellingsGetOneVerdict -->
+<!-- test: internal/component/plugin/server/selector_spellings_test.go TestEmptySelectorSpellingsAreRefused -->
+<!-- test: internal/component/plugin/server/selector_refusals_test.go TestPathValueOfAnotherLeafIsRefused -->
+<!-- test: internal/component/plugin/server/selector_refusals_test.go TestSelectorGivenTwiceIsRefused -->
+<p>The stream route reads with the
 same resolver (<code>Dispatcher.ReadStreamLine</code>), and so do the daemon's SSH
 formatters: the hub hands the SSH server the dispatcher's resolver
 (<code>Dispatcher.LineResolver</code>, <code>zessh.Server.SetLineResolver</code>), the exec
@@ -4607,14 +4823,15 @@ fix. A lone missing cause supplies its explanation and complete correction
 without a count of faults. A refused value (<code>*command.ValueArgumentError</code>) reads as the config value
 refusal does: the command path and the argument, the quoted value and its kind
 (<code>is not an accepted value</code>, with <code> (did you mean X?)</code> when one value is close,
-<code>is outside the accepted range</code>, <code>is outside the accepted length (N characters)</code>, <code>is not in the accepted format</code>), then its why: every accepted
+<code>is not an unsigned integer</code>, <code>is outside the accepted range</code>, <code>is outside the accepted length (N characters)</code>, <code>is not in the accepted format</code>), then its why: every accepted
 value on a line of its own with its <code>ze:help</code>, in the model's order, through the
 same renderer as the config refusal (<code>suggest.ValueLines</code>), the enum members of
 a union then its other member types named, the declared bounds, the format in
 words from the nearest typedef (never the regular expression), or the
 <code>error-message</code> the restriction declares. In a list it is its problem with its
-why indented under it, and never a fix line of its own. A number that is not a
-number keeps its type refusal (<code>invalid value "x", expected unsigned integer</code>).
+why indented under it, and never a fix line of its own. An unsigned integer leaf
+that declares no range names the bounds of its width (<code>0..4294967295</code>), both for
+a word that is no number and for a number too large for it.
 The dispatcher asks for an <code>*command.ArgumentFaults</code> first. A list that
 holds only missing arguments binds a positional selector as a lone missing
 argument does, because each of them carries the same binding; a list with any
@@ -4963,7 +5180,7 @@ bypass, and the ruleguard rule <code>commandtestInTestsOnly</code> refuses a cal
 in any position, and no value follows it. <code>ValidateArgs</code> consumes it in
 the keyword phase, and it is never an open definition, so a bare <code>force</code> never
 fills a value leaf beside it (<code>request data backup path &lt;abs&gt; force</code> once
-answered <code>invalid value "force", expected unsigned integer</code> against <code>spare</code>).
+was refused as a bad number for <code>spare</code>).
 Usage renders it <code>[force]</code>, the completer offers the keyword, and help and the
 catalog name its kind <code>flag</code>.</p>
 <p>A leaf that carries <code>ze:keyword-only</code> is given by its keyword and never by
@@ -5169,7 +5386,10 @@ selector leaf). The dispatcher binds the bare token after the anchor
 keyword to the leaf anchored there (<code>anchoredDef</code>, <code>plugin/server/command.go</code>),
 and a surface that builds a command from a name-to-value map writes the value
 at that same place through <code>command.WriteInvocation</code> (<code>arguments.go</code>), which
-the web admin form and the MCP tool call share. It reads only a name, an
+the web admin form, the MCP tool call and the engine under REST and gRPC share.
+A leaf the command itself declares has no anchor, so its value follows the
+command after its keyword: the selector of <code>clear bgp rib in</code> is written
+<code>selector *</code>, and the dispatcher moves it to its place. <code>WriteInvocation</code> reads only a name, an
 anchor and whether the argument is a flag (<code>command.InvocationArg</code>): the web
 form projects the node's definitions with <code>command.InvocationArgs</code>, and the MCP
 server builds the input from its lister, which carries no type. A positional token after the
@@ -5236,7 +5456,84 @@ cannot look up the endpoint, so the fix uses the implementation name in
 <p>For an external plugin, a line no registered command reaches but that reaches a node
 of the plugin's module answers the same refusal with the restart of that
 plugin (<code>externalCommandRefusal</code>). A command no single compiled-in plugin
-serves names <code>ze show plugin list</code>.</p>
+serves names <code>ze show system subsystem list</code>, which says which plugins run.
+<code>ze show plugin list</code> does not: it lists the plugins compiled into the binary.</p>
+<p>When ze knows that the configuration runs the plugin, the refusal wraps
+<code>ErrConfiguredPluginNotRunning</code>, which itself wraps <code>ErrUnknownCommand</code>. A caller
+that does less without the plugin reads it to tell a plugin that is down from a
+daemon that runs no such plugin (<code>clear bgp rib out</code> warns on the first alone).</p>
+<!-- test: internal/component/plugin/server/plugin_command_absence_test.go TestForwardToUnregisteredPluginNamesThePluginAndTheFix -->
+<h4 id="a-registered-plugin-command-that-gets-no-answer">A registered plugin command that gets no answer</h4>
+<p>A plugin can register a command and then not answer it. The route to the plugin
+(<code>routeToProcessWithEvents</code>) answers each failure with an operator error that
+names the command, the plugin and one fix:</p>
+<table>
+<thead>
+<tr>
+<th>What happened</th>
+<th>The caller gets</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The plugin's process does not run</td>
+<td>an error that wraps <code>ErrPluginProcessNotRunning</code></td>
+<td><code>ze request plugin restart &lt;endpoint&gt;</code>, or <code>ze show system subsystem list</code> when the registration names no process</td>
+</tr>
+<tr>
+<td>Ze holds no connection to the plugin</td>
+<td>an error that wraps <code>ErrPluginConnectionClosed</code></td>
+<td><code>ze request plugin restart &lt;endpoint&gt;</code></td>
+</tr>
+<tr>
+<td>The call failed before the answer opened: the connection ended, or the plugin's callback loop failed</td>
+<td>an error answer</td>
+<td><code>ze request plugin restart &lt;endpoint&gt;</code></td>
+</tr>
+<tr>
+<td>The command's deadline passed or its caller left</td>
+<td>an error answer</td>
+<td><code>ze show system subsystem list</code>: the plugin may still be running the command, so it is not restarted</td>
+</tr>
+<tr>
+<td>The events queued for the plugin were not applied, so the command was not sent</td>
+<td>an error that wraps the cause. A plugin that stopped or lost its connection meanwhile gets the row above that says so</td>
+<td><code>ze show errors</code></td>
+</tr>
+<tr>
+<td>The plugin registered the command and set no handler for commands (<code>rpc.CodeNoHandler</code>)</td>
+<td>an error answer</td>
+<td>the maintainer of the plugin: a restart changes nothing</td>
+</tr>
+<tr>
+<td>The answer breaks the format every plugin answers in</td>
+<td>an error answer, or an error when the break is in the answer's counts; the cause is raised as <code>doctor-plugin-answer-undelivered</code></td>
+<td><code>ze show errors</code></td>
+</tr>
+</tbody>
+</table>
+<pre><code>the command "show bmp" was not run: plugin "bgp-bmp" serves it and is not running
+only the running plugin answers a command it registered: plugin process not running
+fix: ze request plugin restart bgp-bmp
+</code></pre>
+<p>The restart is a fix only for a plugin the configuration starts. A plugin session
+that connected by itself (<code>HandleAdHocPluginSession</code>, named <code>cli-debug-&lt;hex&gt;</code>) is
+not one, so <code>ze request plugin restart</code> refuses its name and <code>ze show system subsystem list</code> does not list it. For such a session the fix in place of the
+restart is to start its program again, and the fix in place of the list is
+<code>ze cli -c "system command list verbose"</code> (<code>startedByConfiguration</code>,
+<code>pluginRepair</code>).</p>
+<p>A refusal the plugin's own handler returned is none of these. Its text is the
+answer, byte for byte, whether the plugin runs in this process or is forked
+(<code>pluginOwnRefusal</code>). A forked plugin's refusal arrives as an error line. In this
+process the SDK marks the handler's error (<code>rpc.CommandHandlerError</code>), because a
+handler whose own call into ze failed returns the same Go error a failed bridge
+answers, and only the mark tells the two apart.</p>
+<p>A handler that puts its own words over such an error keeps the error's fix and
+prints no second one: the Adj-RIB-In views (<code>forwardToAdjRIBIn</code>), <code>clear bgp rib out</code> when the reactor fails as well (<code>clearOutBothFailed</code>), <code>show system ntp</code> (<code>ntpCommandReadRefusal</code>) and the purge of a peer's retained paths
+(<code>retainedPurgeRefusal</code>).</p>
+<!-- test: internal/component/plugin/server/plugin_command_failure_test.go TestPluginCommandNotSentNamesTheFix, TestPluginOwnRefusalPassesThrough, TestPluginCallFailureNamesTheFix, TestPluginCommandFailureOfAnOwnSessionNamesNoRestart, TestPluginWithNoCommandHandlerNamesTheMaintainer, TestUndrainedPluginCommandNamesTheFix, TestUnreadablePluginAnswerNamesTheFix -->
+<!-- test: pkg/plugin/sdk/command_handler_error_test.go TestBridgedCommandHandlerErrorIsMarked, TestCommandWithNoHandlerAnswersItsCode -->
 <h4 id="a-line-no-registered-command-takes">A line no registered command takes</h4>
 <p>A line that matches no registered command, is no strict prefix of a visible
 command (<code>IncompleteCommandError</code>) and reaches no external plugin's node is
@@ -5377,8 +5674,11 @@ pending, and the quiesce then fails when its drain ends with an answer that
 names the peer, what it owes, and the process a replay waits for:</p>
 <pre><code>quiesce failed for: bgp-peer-sync
 a subsystem still had work pending when its drain ended, so stopping the daemon or reading the result now would miss that work: bgp-peer-sync: peer 192.0.2.1: a peer-up replay to it has not reported done (waiting for bgp-rs): context deadline exceeded
-fix: request quiesce
+fix: ze request quiesce
 </code></pre>
+<p>The answer has one fix. When a subsystem refuses with an operator error of its
+own, its problem and its reason stay in the answer, and its fix lines are left out.</p>
+<!-- test: internal/component/plugin/server/quiesce_test.go TestQuiesceAnswerHoldsOneFix -->
 <p><strong>What the barrier does NOT cover.</strong> A peer with no session, and a peer whose
 TCP connect has not completed, are both reported settled: neither has a
 counterparty, and a peer nobody is listening for waits in that state for the life
@@ -5981,8 +6281,26 @@ so the value another plugin declared since stays, whichever of the two stops
 first, and <code>ownerOf</code> names the owner of what the path holds now. A value equal to
 the one a compiled-in package declared is the plugin restating its own <code>init()</code>,
 so it is accepted and recorded under no plugin. A value equal to the one ANOTHER
-plugin declared is refused like a different one, with the path, the value and
+plugin of the same server declared is refused like a different one, with the path, the value and
 that plugin in the message: the second plugin restates nothing of its own.</p>
+<h5 id="two-servers-in-one-process">Two servers in one process</h5>
+<p>The registries are process-wide, and a process can run more than one plugin
+server: <code>le chaos fuzz --workers 2</code> runs a whole daemon for each worker. So an
+owner is a plugin OF A SERVER. <code>NewServer</code> takes a <code>command.DeclarationScope</code>,
+and <code>Server.declarationOwner</code> answers the owner that every write and every
+withdrawal of a declaration names. Two rules follow, for the declaration
+registries, the aliases, the protocol providers and the command paths:</p>
+<ul>
+<li>Inside one server, a second plugin on one path is refused, as above.</li>
+<li>Across servers, an EQUAL declaration is recorded beside the first, and each
+server takes back its own. A DIFFERENT one is refused.</li>
+</ul>
+<p>The readers (the line reader, completion, help, the renderers) ask by command
+path and name no server. They answer the union of what the servers of the
+process declare, which is why two different declarations of one path are
+refused. A plugin that runs in one server alone is therefore read by the other
+too. Shipped <code>ze</code> runs one server, so it meets neither case.</p>
+<!-- test: internal/component/plugin/server/two_servers_declarations_test.go -- TestTwoServersHoldTheSamePluginDeclarations -->
 <p>The ALIAS registry keeps <code>register</code>.
 <code>RegisterPluginAliases</code> stores <code>mergedAliases(path, ...)</code>, which differs from
 what the path holds each time it runs, so the rule would fire on the ordinary
@@ -6519,7 +6837,7 @@ refuses the whole list, recording nothing, on any of these:</p>
 <td>the operation and the global alias</td>
 </tr>
 <tr>
-<td>a command path that already holds a non-empty operation set, in-tree or another plugin's, except a set equal to the one a compiled-in declaration holds on the path, which is the plugin's restatement of what its <code>init()</code> recorded and is accepted with no record under its name (see "The pipe operations and the default selector are declared the same way")</td>
+<td>a command path that already holds a non-empty operation set, in-tree or another plugin's, except a set equal to the one a compiled-in declaration holds on the path, which is the plugin's restatement of what its <code>init()</code> recorded and is accepted with no record under its name (see "The pipe operations and the default selector are declared the same way"), and except the equal set a plugin of another server in the process holds (see "Two servers in one process")</td>
 <td>the path, its operations and their owner</td>
 </tr>
 <tr>
@@ -6900,11 +7218,14 @@ and optional trailing <code>family &lt;afi/safi&gt;</code> on route-page forms
 validating <code>&lt;afi/safi&gt;</code> through <code>family.LookupFamily</code> and returning
 <code>(MsgID, store sequence)</code>-ordered pages with an echoed <code>family</code> and separate
 <code>last-cursor</code> tuple. The hidden RIB commands <code>recovery</code>, <code>reconcile-export-local</code>,
-<code>refeed-local</code> and <code>refresh-selected</code> and the hidden Adj-RIB-In commands
+<code>refeed-local</code>, <code>refresh-selected</code> and <code>query-retained</code>, the RIB commands <code>inject</code>,
+<code>withdraw peer</code>, <code>mark-stale</code>, <code>purge-stale</code>, <code>attach-community</code> and
+<code>delete-with-community</code>, and the hidden Adj-RIB-In commands
 <code>replay routes</code> and <code>replay path</code> retain the interface zone of a link-local
 IPv6 peer, such as <code>fe80::2%sp</code>. This also applies to the source peer in
 <code>replay path</code>. The zone distinguishes peers with the same address on different links.
-<!-- test: internal/component/bgp/plugins/cmd/rib/scoped_replay_test.go TestReplayPreservesScopedPeers, TestReplayPeerAddressForms, TestReplayRejectsInvalidScopedPeers -->
+<!-- test: internal/component/bgp/plugins/cmd/rib/scoped_replay_test.go TestReplayPreservesScopedPeers, TestRIBCommandsTakeAScopedPeer, TestReplayPeerAddressForms, TestReplayRejectsInvalidScopedPeers -->
+<!-- test: internal/component/bgp/plugins/rib/rib_scoped_peer_test.go TestStaleCommandsActOnOneZone, TestInjectedRouteIsFiledUnderItsZone -->
 <code>request bgp rib refeed-local</code> and
 <code>request bgp rib refresh-selected</code> are each hidden by <code>ze:hidden</code> on their
 nodes in the <code>bgp-rib</code> command module, and each declare <code>Shape: shapeMap</code>
@@ -7488,7 +7809,7 @@ unconditionally, and the <code>ui://</code> asset it points at is readable by ev
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 15:02 UTC</span>
                 </div>
             </div>
         </footer>

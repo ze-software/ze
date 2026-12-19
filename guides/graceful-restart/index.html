@@ -67,6 +67,7 @@
 <li><a href="#plugin-bindings">Plugin Bindings</a>
 <ol>
 <li><a href="#running-bgp-gr-in-a-child-process">Running bgp-gr in a child process</a></li>
+<li><a href="#when-the-engine-ends-a-retention">When the engine ends a retention</a></li>
 </ol></li>
 <li><a href="#cli">CLI</a></li>
 <li><a href="#long-lived-graceful-restart-rfc-9494">Long-Lived Graceful Restart (RFC 9494)</a>
@@ -88,19 +89,27 @@
 <li><a href="#design-decisions">Design decisions</a></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="configuration">Configuration</h2>
-<pre><code>bus {
+<pre><code class="language-ze">bus {
     endpoint gr  { internal bgp-gr; }
     endpoint rib { internal bgp-rib; }
 }
 
 bgp {
+    router-id 10.0.0.2;
     peer upstream1 {
-        remote { ip 10.0.0.1; as 65001; }
-        ...
-        capability {
-            graceful-restart {
-                short-lived {
-                    restart-time 120;
+        connection {
+            remote { ip 10.0.0.1; }
+            local { ip 10.0.0.2; }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            family {
+                ipv4/unicast { prefix { maximum 1000000; } }
+                ipv6/unicast { prefix { maximum 200000; } }
+            }
+            capability {
+                graceful-restart {
+                    short-lived { restart-time 120; }
                 }
             }
         }
@@ -159,7 +168,9 @@ removes nothing from a stock build. A family an external plugin registers at
 runtime with no splitter is left out, and Ze logs a warning naming the peer and
 the family. When no family is left, Ze still sends the capability, with no
 tuple.</p>
-<p>The <code>graceful-restart short-lived family</code> list narrows code 64 alone:</p>
+<p>The <code>graceful-restart short-lived family</code> list narrows code 64 alone.
+To advertise only IPv6 in code 64, replace the <code>capability</code> block inside
+the peer's <code>session</code> above with this one.</p>
 <pre><code>capability {
     graceful-restart {
         short-lived {
@@ -184,8 +195,8 @@ cannot store is left out with the same warning, never added.</p>
 <code>family</code> list does not carry is refused, because RFC 4724 Section 3 and RFC
 9494 Section 3.1 scope a tuple to routes "advertised with the same AFI and
 SAFI" and the session carries none of them. Ze names the family in the error.
-The refusal runs at offline <code>ze config validate</code>, at <code>config commit</code>, and at
-startup rather than leaving the daemon running without Graceful Restart.</p>
+Ze checks the family list when you run <code>ze config validate &lt;file&gt;</code>, when
+you commit in the configuration editor and when the daemon starts.</p>
 <p>The families the peer carries include the ones it inherits from its group, and
 exclude any entry written <code>mode disable</code>. Both are what the session really
 negotiates.</p>
@@ -245,7 +256,7 @@ reservation succeeds, repeat the original restart, reboot or restore command.</p
 <li><strong>Peer goes down</strong> -- unless the session ended by a NOTIFICATION, sent or received. RFC 4724 Section 4 says "the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message", so that down (reason <code>notification</code>) retains nothing. Ze never advertises the RFC 8538 N bit, so no NOTIFICATION is graceful. A session whose received UPDATEs Ze could not publish to its plugins retains nothing either: Ze ends it with a Cease (Out of Resources), and when that Cease did not reach the peer, or the session had already ended, the down carries reason <code>adj-rib-in-invalid</code>, because the routes it holds are known to be incomplete or already withdrawn. For any other down (<code>tcp-failure</code>, <code>local-close</code>) the GR plugin sends <code>retain-routes</code> with the received GR families plus exchanged LLGR families whose received LLST is nonzero</li>
 <li><strong>RIB marks routes as stale</strong> -- routes kept in forwarding but flagged</li>
 <li><strong>Restart timer starts</strong> -- countdown from <code>restart-time</code> seconds</li>
-<li><strong>Peer reconnects</strong> -- new session established, fresh routes received. A family whose Forwarding State bit is clear in the new OPEN, a family the new capability omits, and every family when the new OPEN carries no Graceful Restart Capability at all, are purged with <code>purge-stale</code> at once (RFC 4724 Section 4.2). When re-establishment purges every remaining retained family, the GR plugin also dispatches <code>release-routes</code> so <code>bgp-rib</code> clears its <code>gr-state</code>, safety timer, and <code>retainedPeers</code> entry immediately</li>
+<li><strong>Peer reconnects</strong> -- new session established, fresh routes received. A family whose Forwarding State bit is clear in the new OPEN, a family the new capability omits, and every family when the new OPEN carries no Graceful Restart Capability at all, are purged with <code>purge-stale</code> at once (RFC 4724 Section 4.2). When re-establishment purges every remaining retained family, the GR plugin also dispatches <code>release-routes</code> so <code>bgp-rib</code> clears its <code>gr-state</code>, safety timer, and <code>retainedPeers</code> entry immediately. When the address belongs to a dynamic group member and connects with another AS, it is another peer: the BGP engine ends the retention of the previous one before the session is established ("When the engine ends a retention" below), and closes the session if that fails</li>
 <li><strong>Fresh routes replace stale</strong> -- each new route implicitly clears its stale flag</li>
 <li><strong>End-of-RIB received</strong> -- GR plugin sends <code>purge-stale</code> to RIB for that family</li>
 <li><strong>Remaining stale routes removed</strong> -- any route not refreshed is withdrawn; once the final retained family completes End-of-RIB, the GR plugin dispatches <code>release-routes</code> across the retained original connections so <code>bgp-rib</code> clears its <code>gr-state</code>, safety timer, and <code>retainedPeers</code> entry immediately</li>
@@ -299,16 +310,29 @@ A zero Restart Time therefore releases routes before the DOWN handler returns,
 rather than leaving an observable GR retention window.</p>
 <h3 id="fail-safe">Fail-Safe</h3>
 <p>For a nonzero Restart Time, the RIB also starts a safety timer at
-<code>restart-time + 5s</code>. This margin belongs to the safety timer, not the GR
-plugin's restart deadline. A zero Restart Time arms no RIB safety timer:
-the GR plugin releases routes immediately or enters the negotiated LLGR period.</p>
+<code>restart-time + 5s</code>. This margin leaves the GR plugin time to finish its work.
+With a zero Restart Time the GR plugin releases routes immediately or enters
+the negotiated LLGR period. If it stops partway through, the RIB drops any
+routes the plugin left fresh on the lost connection as it processes DOWN.
+Routes marked stale with zero Restart Time and still awaiting an LLGR
+deadline expire five seconds after that mark.</p>
+<p>When a family enters its LLGR period, the GR plugin gives the RIB the original
+expiry time for that family. If the plugin stops, the RIB still removes the
+family's stale routes at that time, including those of earlier connections.
+A second restart leaves this deadline unchanged, even if the plugin stops
+between retaining the new connection and marking its routes. A blocked
+withdrawal cannot extend another family's deadline. Other families still in
+conventional Graceful Restart keep their own safety timers. The five seconds
+after the last deadline allow the plugin to finish releasing the cycle.</p>
 <h2 id="plugin-bindings">Plugin Bindings</h2>
-<p>The GR plugin requires:</p>
-<ul>
-<li><code>receive [ open state eor ]</code> -- needs both received and sent OPENs, up/down events, and End-of-RIB markers. LLGR compares the peer's declaration with the families in Ze's own sent OPEN; receiving only <code>open-received</code> cannot establish that both speakers enabled the procedure.</li>
-<li>The RIB plugin must also be loaded with <code>receive [ update state refresh ]</code> and <code>send [ update ]</code></li>
-</ul>
-<p>The GR plugin depends on <code>bgp-rib</code> (declared in its registration). The engine ensures bgp-rib starts first.</p>
+<p>Keep the registered bus defaults for <code>bgp-gr</code> and its dependency <code>bgp-rib</code>.
+LLGR compares the families in the OPEN Ze sent with those in the OPEN it received.
+A filter that passes only received OPENs prevents that comparison.
+GR also uses peer state changes, End-of-RIB markers and <code>bgp-gr:retention-ended</code>.</p>
+<p>The RIB starts before GR. It tracks sent and received UPDATEs, peer state,
+negotiated capabilities and End-of-RIB markers. It also receives ROUTE-REFRESH
+messages from peers and can send UPDATEs and ROUTE-REFRESH messages.
+An explicit <code>allow</code> list can block other messages, including requests to replay routes.</p>
 <p>GR and LLGR capability values in normalized JSON OPEN events contain only the
 payload bytes, encoded as lowercase hex. The capability code and length are
 not part of <code>value</code>. JSON and structured OPEN events give the GR plugin the
@@ -368,10 +392,53 @@ routes are deleted and the reflector's other peers are sent their withdrawal,
 under the Path Identifier each was sent. The verdict comes from GR's existing
 family state; no second route inventory is kept. The event crosses a process
 boundary, so <code>bgp-gr</code>, <code>bgp-rs</code> and <code>bgp-rr</code> may each run in a child process
-(<code>run "ze plugin bgp-rr"</code>), in any mix. An edge another plugin declares on
-<code>bgp-rr</code> or <code>bgp-rs</code> reaches it forked as well, under the implementation its
-<code>run</code> line names, so <code>bgp-gr</code>'s verdict still precedes their DOWN. Use internal
-<code>bgp-rib</code> for the coordinated lifecycle described here.</p>
+in any combination. For example, <code>bus { endpoint rr { internal bgp-rr; process separate; } }</code>
+keeps the reflector's registered identity and grants, so Ze can order its DOWN
+handler after GR's. An <code>external { run ...; }</code> endpoint starts a separate program
+with its own identity and inherits no compiled plugin grants. Keep <code>bgp-rib</code>
+in the daemon for this procedure.</p>
+<p>Only a session that came up has routes to retain. When a connection exchanged its
+OPENs and ended before that, the engine marks its DOWN <code>negotiated-only</code>, and
+<code>bgp-gr</code> retains nothing for it. Routes retained from the session before stay retained under
+their own timers, because the session is not re-established.</p>
+<h3 id="when-the-engine-ends-a-retention">When the engine ends a retention</h3>
+<p>Two changes end a retention before End-of-RIB or a timer does: a peer of another
+AS connects from the address of a dynamic group member, or a commit removes the
+last import policy that accepts the peer's routes while the peer is down. Both
+run the same steps, in this order:</p>
+<ol>
+<li>The engine emits <code>bgp-gr/retention-ended</code>, which carries the original
+<code>peer-owner</code> (a decimal string) and the <code>peer-address</code>, and waits until every
+subscriber has applied it. With no subscriber it goes on at once.</li>
+<li><code>bgp-gr</code> stops the timers of that peer's cycle and drops it, so a later
+End-of-RIB finds nothing to purge. It sends <code>validation-cleanup</code> for each
+connection the cycle retained, which removes the routes from
+<code>bgp-adj-rib-in</code>, <code>bgp-rs</code>, <code>bgp-rr</code> and <code>bgp-rpki</code>. It sends <code>bgp-rib</code> no
+command. The capabilities of the connection that has just sent its OPEN stay.</li>
+<li>The engine runs <code>request bgp rib purge-stale</code> for the address.</li>
+</ol>
+<p>When a plugin does not complete its cleanup, step 3 still runs, because <code>bgp-gr</code>
+has stopped the timers that would remove the paths later. The change is then
+refused, because that plugin can still advertise its copies. A refusal of <code>bgp-gr</code>
+names the peers whose copies can remain. They can be other peers than the one you
+changed. The refusal also says when <code>bgp-rib</code> did not complete its purge, and it
+ends with one fix. A peer whose timer is still removing routes does not hold up the
+others: <code>bgp-gr</code> completes the peers with no such timer first. It keeps the cleanups
+that are still owed and sends them again at the next attempt, or when you run
+<code>ze request quiesce</code>. When <code>bgp-gr</code> failed to
+apply an earlier event, the refusal names <code>ze request plugin restart</code> with its
+endpoint name, because only a restart clears that failure. A <code>bus</code> filter that
+stops the <code>bgp-gr</code> endpoint from receiving this event leaves the copies of those
+other plugins in place until End-of-RIB or the restart timer.</p>
+<p>The idle time of a dynamic group member, its group's <code>connect-retry</code>, does not end a
+retention. Ze removes a member whose neighbor does not come back, and the removal
+drops its paths, so Ze asks <code>bgp-rib</code> first. A member whose paths are still retained
+stays, and Ze asks again after the next idle time. It is removed at the first one
+that ends after the Restart Time, and the Long-Lived Stale Time when the neighbor
+negotiated one, are over. Until then the member keeps its place under <code>max-peers</code>:
+leave room for neighbors that restart. When <code>bgp-rib</code> does not answer, the member
+stays too, and <code>show errors</code> has <code>doctor-bgp-retention-unanswered</code> with the command to
+run.</p>
 <h2 id="cli">CLI</h2>
 <pre><code>$ ze cli -c "show rib bgp | received"
 # Shows routes with stale flag when applicable
@@ -392,7 +459,9 @@ using the Adj-RIB-Out stale level on <code>| advertised</code> rows). Fresh rout
 <h2 id="long-lived-graceful-restart-rfc-9494">Long-Lived Graceful Restart (RFC 9494)</h2>
 <p>LLGR extends standard GR with a second, much longer stale period. When the GR restart-time expires without the peer reconnecting, instead of purging all stale routes, LLGR keeps them for up to ~194 days with reduced priority. Both the stale time Ze advertises and the stale time a peer advertises are configured and tracked per address family.</p>
 <h3 id="configuration_1">Configuration</h3>
-<p>Add <code>long-lived</code> with per-family stale times under the <code>graceful-restart</code> block:</p>
+<p>For a peer carrying both IPv4 and IPv6 unicast, use this <code>capability</code> block
+inside the peer's <code>session</code>. Each <code>long-lived</code> entry sets the stale time
+for one of those families.</p>
 <pre><code>capability {
     graceful-restart {
         short-lived {
@@ -487,9 +556,9 @@ the distinct EOR-release marker. The receiver then acknowledges the
 unrefreshed route's withdrawal before the scenario can finish. Its ACK routes
 are not reflected to the strict source: that source grants RIB marker replay,
 but no route-server or Adj-RIB-In replay output.</p>
-<p>The NO_LLGR decision uses the imported route, so a <code>modify</code> import policy that
-adds <code>65535:7</code> also excludes that route from LLGR retention. A route without the
-community remains eligible for the LLGR period.</p>
+<p>Ze checks NO_LLGR after import policy runs. If a rule in an import statement
+adds <code>65535:7</code> with <code>set { community-add [ 65535:7 ]; }</code>, Ze excludes the route
+from LLGR retention. A route without the community remains eligible.</p>
 <p>A fresh UPDATE replaces the locally decorated attributes as well as clearing the
 stale level. In particular, re-sending the original route without LLGR_STALE
 removes the community Ze attached during retention; an original-wire cache hit
@@ -723,7 +792,7 @@ the received LLGR_STALE fact its own way:</p>
 </tr>
 </tbody>
 </table>
-<p>The state lives in the plugin's own process, beside the filter that reads it, so <code>run "ze plugin bgp-gr"</code> behaves the same way. See <a href="#running-bgp-gr-in-a-child-process">Running bgp-gr in a child process</a>.</p>
+<p>The filter and its state stay together when you run <code>bus { endpoint gr { internal bgp-gr; process separate; } }</code>. See <a href="#running-bgp-gr-in-a-child-process">Running bgp-gr in a child process</a>.</p>
 <h3 id="original-source-ownership">Original source ownership</h3>
 <p>Automatic GR actions use the original engine peer owner and physical
 connection carried by the event. The address is for display. Two peers at the
@@ -848,7 +917,8 @@ A family omitted from GR with zero or unexchanged LLST is not retained.</p>
 <p>Automatic GR requests use <code>request bgp rib source &lt;operation&gt; owner &lt;id&gt; connection &lt;id&gt;</code>. The connection remains the original physical source even
 after reconnect. Retention appends <code>on-down families &lt;afi/safi&gt; ...</code>; the
 family list comes last. Stale marking appends <code>restart-time &lt;seconds&gt;</code> and,
-for LLGR, <code>stale-level 2 family &lt;afi/safi&gt;</code>. Family purges append
+for LLGR, <code>stale-level 2 long-lived-deadline &lt;Unix nanoseconds&gt; family &lt;afi/safi&gt;</code>.
+Family purges append
 <code>family &lt;afi/safi&gt;</code>, and community operations append <code>family &lt;afi/safi&gt; community &lt;eight hex digits&gt;</code>. Release has no operation arguments.</p>
 <p>The GR plugin sends these arguments through the internal command dispatcher.
 The operator commands outside <code>source</code> use peer selectors. The captured owner
@@ -863,6 +933,9 @@ accepts retained-route revalidation without permitting an absent source to
 recreate early decisions. <code>retention.Ledger.Active</code> reads only an admitted
 current lifetime and creates no record.</p>
 <h2 id="design-decisions">Design decisions</h2>
+<p>The older decisions below use <code>send-community</code> for the current <code>session &gt; community &gt; send</code> setting.
+To suppress all community types, use <code>session { community { send [ none ]; } }</code>.
+The LLGR exceptions below still apply.</p>
 <table>
 <thead>
 <tr>
@@ -880,7 +953,7 @@ current lifetime and creates no record.</p>
 <td>2026-11-22</td>
 </tr>
 <tr>
-<td>Preserve LLGR_STALE on every further advertisement of a route whose received COMMUNITIES carries it, whatever <code>send-community</code>, <code>community-remove</code>, a <code>filter_community</code> <code>community { strip }</code>, a policy Set/Suppress or a raw-override policy response says: yes, unconditional on presence. A <code>send-community none</code> destination then receives COMMUNITIES holding LLGR_STALE alone. No config refusal for <code>community-remove ffff0006</code>: the runtime exemption makes it inert. Thomas accepted this recommendation (voice-transcribed: "LDP, BFD, GR, Prefix-SID, accept").</td>
+<td>Preserve LLGR_STALE on every further advertisement of a route whose received COMMUNITIES carries it, whatever <code>send-community</code>, <code>community-remove</code>, a <code>filter_community</code> <code>community { strip }</code>, a policy Set/Suppress or a raw-override policy response says: yes, unconditional on presence. A destination with community transmission disabled then receives COMMUNITIES holding LLGR_STALE alone. No config refusal for <code>community-remove ffff0006</code>: the runtime exemption makes it inert. Thomas accepted this recommendation (voice-transcribed: "LDP, BFD, GR, Prefix-SID, accept").</td>
 <td>Removing LLGR_STALE from a further-advertised route whose received COMMUNITIES carries it, through <code>send-community</code>, <code>community-remove</code>, a <code>community { strip }</code>, a policy Set or Suppress, or a raw-override policy response; preserving it only for routes Ze holds as LLGR-stale; refusing <code>community-remove ffff0006</code> at config load</td>
 <td>plan/records/ruling-llgr-stale-preserved-unconditionally.md, 3a51a0d55e</td>
 <td>2026-10-14</td>
@@ -942,7 +1015,7 @@ current lifetime and creates no record.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 15:02 UTC</span>
                 </div>
             </div>
         </footer>

@@ -68,14 +68,17 @@ ze cli -c "request peer transit-a clear soft"
 <p>Enhanced Route Refresh adds Begin-of-RR and End-of-RR markers so stale routes can be removed after the replacement stream completes. Verify the negotiated capability with <code>show bgp peer | limit peer transit-a | capabilities</code> before relying on it.</p>
 <h2 id="graceful-restart">Graceful Restart</h2>
 <p>Graceful Restart requires the <code>bgp-gr</code> and <code>bgp-rib</code> plugins. The restarting speaker advertises the capability, while the receiving speaker retains stale routes until End-of-RIB or timer expiry.</p>
-<pre><code class="language-text">bus {
+<pre><code class="language-ze">bus {
     endpoint rib { internal bgp-rib; }
     endpoint gr  { internal bgp-gr; }
 }
 
 bgp {
+    router-id 192.0.2.1
     peer upstream1 {
+        connection { local { ip 192.0.2.1; } remote { ip 192.0.2.2; } }
         session {
+            asn { local 64500; remote 64501; }
             capability {
                 graceful-restart {
                     short-lived {
@@ -205,7 +208,7 @@ attempts finished, not that every historical route was delivered.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

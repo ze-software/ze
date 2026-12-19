@@ -73,7 +73,7 @@
 </ol></details></nav><div class="doc-body">
 <h2 id="configuration">Configuration</h2>
 <p>Add the <code>looking-glass</code> block under <code>environment</code> in your Ze config and declare an explicit <code>auth-mode</code> (<code>open</code>, <code>secret</code>, or <code>user</code> — there is no default when enabled):</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     looking-glass {
         enabled true
         auth-mode open
@@ -144,7 +144,7 @@
 <p>Environment variable overrides: <code>ze.looking-glass.listen=ip:port</code>, <code>ze.looking-glass.enabled=true</code>, <code>ze.looking-glass.auth-mode=open|secret|user</code>, <code>ze.looking-glass.secret=&lt;secret&gt;</code>, <code>ze.looking-glass.certificate=&lt;name&gt;</code>. No environment variable chooses HTTP or HTTPS: write <code>tls</code> in the <code>server</code> entry.</p>
 <h3 id="http-and-https">HTTP and HTTPS</h3>
 <p>In <code>auth-mode open</code>, you can choose for each endpoint whether it serves HTTPS or plain HTTP, and one looking glass serves both at the same time:</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     looking-glass {
         enabled true
         auth-mode open
@@ -376,7 +376,7 @@ dropped, which the page says only when the engine said it.</p>
 <p>A next hop is an address, and an address does not say whether it belongs to an
 exchange LAN or to a transit link. Name the ranges once in the config, and the
 looking glass shows the name beside each next hop inside them:</p>
-<pre><code>policy {
+<pre><code class="language-ze">policy {
     address-group ix {
         cidr [ 192.0.2.0/24 2001:db8:ff::/64 ];
     }
@@ -950,7 +950,7 @@ without rebinding. See <a href="https://github.com/ze-software/ze/blob/main/docs
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

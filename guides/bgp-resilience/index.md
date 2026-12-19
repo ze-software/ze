@@ -17,15 +17,18 @@ Enhanced Route Refresh adds Begin-of-RR and End-of-RR markers so stale routes ca
 
 Graceful Restart requires the `bgp-gr` and `bgp-rib` plugins. The restarting speaker advertises the capability, while the receiving speaker retains stale routes until End-of-RIB or timer expiry.
 
-```text
+```ze
 bus {
     endpoint rib { internal bgp-rib; }
     endpoint gr  { internal bgp-gr; }
 }
 
 bgp {
+    router-id 192.0.2.1
     peer upstream1 {
+        connection { local { ip 192.0.2.1; } remote { ip 192.0.2.2; } }
         session {
+            asn { local 64500; remote 64501; }
             capability {
                 graceful-restart {
                     short-lived {

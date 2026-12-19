@@ -372,9 +372,17 @@ stopped. Use `--dry-run` to print the unit file without root or systemd,
 `--config <dir>` to override its config directory, `--force` to overwrite an
 existing unit, and `--start` to start the service after enabling it.
 
-The systemd unit sets `XDG_RUNTIME_DIR=/run/ze`, so the daemon socket is
-`/run/ze/ze.socket`. For local operator CLI access, configure
-`daemon { socket "/run/ze/ze.socket"; }` or export `XDG_RUNTIME_DIR=/run/ze`.
+The unit sets `XDG_RUNTIME_DIR=/run/ze`. Systemd creates that directory for
+the `ze` account. Keep write access with the service account. To use stored
+credentials for the local SSH connection, run the CLI as `ze` with the same
+directories. This example assumes that the store is in `/etc/ze`.
+
+```bash
+sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
+```
+<!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
+<!-- source: internal/component/cli/sshclient/client.go -- readCredentials -->
+<!-- source: internal/component/cli/client/main.go -- runInteractiveSession -->
 
 ## Upgrading
 

@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 236 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 236 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 236 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>582</strong><b>582 of 756 tests linked to requirements, 0 without a fault test and 2 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>584</strong><b>584 of 756 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -1329,9 +1329,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>2.1 - Retransmission timers</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7296-2.1-5">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L147" title="internal/component/ike/engine/rfc7296_retransmit_test.go" target="_blank" rel="noopener"><code>TestRtxEachSideRemembersWhatItSent</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L432" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinDeleteIsRememberedUntilAnswered</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L434" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinDeleteIsRememberedUntilAnswered</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L150" title="internal/component/ike/engine/rfc7296_retransmit_test.go" target="_blank" rel="noopener"><code>TestRtxEachSideRemembersWhatItSent</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L437" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinDeleteIsRememberedUntilAnswered</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L439" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinDeleteIsRememberedUntilAnswered</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7296-2.1-6">RFC7296-2.1-6</code></td><td colspan="3"><span class="rfc-subject">If the responder receives a retransmitted request for which it has already forgotten the response, it MUST ignore the request (and not, for example, attempt constructing a new response) (§2.1)</span></td></tr>
@@ -1350,10 +1350,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7296-2.1-7">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L331" title="internal/component/ike/engine/rfc7296_retransmit_test.go" target="_blank" rel="noopener"><code>TestRtxInitiatorResendsUnansweredRekeyRequest</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L395" title="internal/component/ike/engine/rfc7296_retransmit_test.go" target="_blank" rel="noopener"><code>TestRtxInitiatorResendsUnansweredSAInit</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L339" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinUnansweredRequestFailsTheSA</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L341" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinUnansweredRequestFailsTheSA</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L334" title="internal/component/ike/engine/rfc7296_retransmit_test.go" target="_blank" rel="noopener"><code>TestRtxInitiatorResendsUnansweredRekeyRequest</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L398" title="internal/component/ike/engine/rfc7296_retransmit_test.go" target="_blank" rel="noopener"><code>TestRtxInitiatorResendsUnansweredSAInit</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L344" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinUnansweredRequestFailsTheSA</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L346" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinUnansweredRequestFailsTheSA</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7296-2.1-8">RFC7296-2.1-8</code></td><td colspan="3"><span class="rfc-subject">A retransmission from the initiator MUST be bitwise identical to the original request (§2.1)</span></td></tr>
@@ -1404,10 +1404,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>2.3 - Window size for overlapping requests</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7296-2.3-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L84" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinOneRequestPerTick</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L544" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinTeardownDoesNotHang</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L546" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinTeardownDoesNotHang</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dpd_liveness_test.go#L106" title="internal/component/ike/engine/rfc7296_dpd_liveness_test.go" target="_blank" rel="noopener"><code>TestDPDNoTransportTakesNoWindow</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L89" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinOneRequestPerTick</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L550" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinTeardownDoesNotHang</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L552" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinTeardownDoesNotHang</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7296-2.3-4">RFC7296-2.3-4</code></td><td colspan="3"><span class="rfc-subject">An IKE endpoint MUST NOT exceed the peer&#39;s stated window size for transmitted IKE requests (§2.3)</span></td></tr>
@@ -1415,8 +1415,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>2.3 - Window size for overlapping requests</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7296-2.3-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L178" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinResponseReleasesSlot</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L184" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinResponseReleasesSlot</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L180" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinResponseReleasesSlot</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L186" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinResponseReleasesSlot</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7296-2.3-5">RFC7296-2.3-5</code></td><td colspan="3"><span class="rfc-subject">This Notify message MUST NOT be sent in a response; the invalid request MUST NOT be acknowledged (§2.3)</span></td></tr>
@@ -5238,7 +5238,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L437" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinDeleteIsRememberedUntilAnswered</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L439" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinDeleteIsRememberedUntilAnswered</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -5248,7 +5248,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L432" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinDeleteIsRememberedUntilAnswered</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L434" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinDeleteIsRememberedUntilAnswered</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -5293,7 +5293,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L344" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinUnansweredRequestFailsTheSA</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L346" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinUnansweredRequestFailsTheSA</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -5308,7 +5308,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L339" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinUnansweredRequestFailsTheSA</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L341" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinUnansweredRequestFailsTheSA</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -5440,20 +5440,20 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L89" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinOneRequestPerTick</code></a></td>
 <td>unit/verify</td>
-<td>revert, unit-changed (the tagged unit&#39;s behavior changed since the red was observed)</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L550" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinTeardownDoesNotHang</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L552" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinTeardownDoesNotHang</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L84" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinOneRequestPerTick</code></a></td>
 <td>unit/verify</td>
-<td>revert, unit-changed (the tagged unit&#39;s behavior changed since the red was observed)</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L544" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinTeardownDoesNotHang</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L546" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinTeardownDoesNotHang</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -5468,12 +5468,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L184" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinResponseReleasesSlot</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L186" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinResponseReleasesSlot</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L178" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinResponseReleasesSlot</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L180" title="internal/component/ike/engine/rfc7296_window_test.go" target="_blank" rel="noopener"><code>TestWinResponseReleasesSlot</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -9944,7 +9944,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 12:38 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

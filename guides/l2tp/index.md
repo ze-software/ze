@@ -20,28 +20,28 @@ out to BGP.
 The `l2tp {}` container carries protocol settings; listener endpoints
 live under `environment { l2tp { server ... } }`:
 
-```
+```ze
 l2tp {
     enabled true;
-    shared-secret <secret>;     // CHAP-MD5 tunnel auth (RFC 2661 S4.2)
-    auth-method chap-md5;        // PPP Auth-Protocol first advertised
-    allow-no-auth false;         // explicit opt-in required for no-auth
-    proxy-lcp accept;            // LNS: accept the LAC's proxy LCP, or renegotiate
-    mru 1500;                   // Information-field octets; 68..1500, IPv6 needs 1280
+    shared-secret <secret>;     # CHAP-MD5 tunnel auth (RFC 2661 S4.2)
+    auth-method chap-md5;        # PPP Auth-Protocol first advertised
+    allow-no-auth false;         # explicit opt-in required for no-auth
+    proxy-lcp accept;            # LNS: accept the LAC's proxy LCP, or renegotiate
+    mru 1500;                   # Information-field octets; 68..1500, IPv6 needs 1280
     lcp {
-        restart-timer 3000;      // milliseconds, 100..60000
-        max-terminate 2;         // transmissions, including the first
-        max-configure 10;        // transmissions without a valid reply
-        max-failure 5;           // Naks before rejecting unacceptable options
+        restart-timer 3000;      # milliseconds, 100..60000
+        max-terminate 2;         # transmissions, including the first
+        max-configure 10;        # transmissions without a valid reply
+        max-failure 5;           # Naks before rejecting unacceptable options
     }
     authentication {
-        allow [ chap-md5 ];     // ordered permitted methods; optional
+        allow [ chap-md5 ];     # ordered permitted methods; optional
     }
-    hello-interval 60;           // seconds of peer silence before HELLO
-    hello-retries 2;             // unanswered HELLO intervals before dead-peer teardown (0 disables)
-    max-retransmit 5;            // retransmissions of an unacknowledged message before the tunnel is cleared
-    max-tunnels 1024;            // 0 explicitly means unbounded
-    max-sessions 1024;           // per-tunnel, 0 explicitly means unbounded
+    hello-interval 60;           # seconds of peer silence before HELLO
+    hello-retries 2;             # unanswered HELLO intervals before dead-peer teardown (0 disables)
+    max-retransmit 5;            # retransmissions of an unacknowledged message before the tunnel is cleared
+    max-tunnels 1024;            # 0 explicitly means unbounded
+    max-sessions 1024;           # per-tunnel, 0 explicitly means unbounded
 }
 
 environment {
@@ -140,17 +140,17 @@ configured remote. A `remote` list under `l2tp {}` declares dial targets;
 declaring one grants no dial by itself. An operator action (RPC) or a PPPoE
 relay binding drives the dial.
 
-```
+```ze
 l2tp {
     enabled true;
     remote lns-retail {
-        address 203.0.113.10;   // control-plane IP to dial (SCCRQ destination)
-        port 1701;              // remote UDP port (default 1701)
-        shared-secret <secret>; // per-remote CHAP-MD5 (empty = no Challenge)
-        outgoing-calls true;    // permit `request l2tp outgoing-call` to this remote
+        address 203.0.113.10;   # control-plane IP to dial (SCCRQ destination)
+        port 1701;              # remote UDP port (default 1701)
+        shared-secret <secret>; # per-remote CHAP-MD5 (empty = no Challenge)
+        outgoing-calls true;    # permit `request l2tp outgoing-call` to this remote
     }
-    relay <service-name> {      // PPPoE Service-Name -> L2TP incoming call (LAC)
-        remote lns-retail;      // must reference an l2tp/remote above
+    relay <service-name> {      # PPPoE Service-Name -> L2TP incoming call (LAC)
+        remote lns-retail;      # must reference an l2tp/remote above
     }
 }
 ```
@@ -212,10 +212,10 @@ proven against xl2tpd in `test/interop-l2tp/scenarios/03-ze-lac-xl2tpd-lns`.
 A `relay-realm` binding selects the LNS from the realm of the PPP username,
 the way a wholesale access network does:
 
-```
+```ze-relay
 l2tp {
-    relay-realm example.net {   // username realm -> L2TP incoming call
-        remote lns-retail;      // must reference an l2tp/remote above
+    relay-realm example.net {   # username realm -> L2TP incoming call
+        remote lns-retail;      # must reference an l2tp/remote above
     }
 }
 ```
@@ -771,7 +771,7 @@ what happened in the `proxy-lcp` key: `accepted`, `renegotiated`, `none` (the
 ICCN carried no proxy LCP), or null before LCP first opens. The leaf is global
 to the LNS, not set per LAC.
 
-```
+```ze
 l2tp {
     proxy-lcp renegotiate;
 }
@@ -782,7 +782,7 @@ l2tp {
 
 NCP enablement is controlled via the `ncp` container under `l2tp`:
 
-```
+```ze
 l2tp {
     ncp {
         enable-ipcp true
@@ -934,7 +934,7 @@ that local fallback.
 Built-in static user list with PAP and CHAP-MD5 support.
 Configured under the `l2tp` config tree:
 
-```
+```ze
 l2tp {
     auth {
         local {
@@ -949,6 +949,14 @@ l2tp {
 PAP and CHAP-MD5 require a configured user. Without one, the local handler
 rejects authentication. Explicit no-auth sessions need no user entry;
 `allow-no-auth true` must permit them.
+
+`l2tp-auth-local` runs inside the daemon only: the L2TP and PPPoE servers check
+a login against the users the daemon holds, and a process of its own would load
+them where no server reads them. A commit refuses `process separate;` for it,
+`ze doctor` reports an `external` block that runs it, and
+`ze plugin l2tp-auth-local` says why it stops. Each gives the endpoint to write:
+`bus { endpoint l2tp-auth-local { internal l2tp-auth-local; } }`.
+<!-- source: internal/component/l2tp/plugins/authlocal/register.go -- init -->
 
 ### l2tp-auth-radius
 
@@ -967,9 +975,13 @@ RADIUS client plugin providing:
 <!-- source: internal/component/l2tp/plugins/authradius/yang/ze-l2tp-auth-radius-conf.yang -- uses policy:source-access -->
 <!-- source: internal/component/l2tp/plugins/authradius/metrics.go -- coaSourceRefused -->
 
-Configure `l2tp-auth-radius` as an internal plugin. It refuses external startup
-because authentication and accounting require the engine's process-local state.
-<!-- source: internal/component/l2tp/plugins/authradius/register.go -- runPlugin -->
+`l2tp-auth-radius` runs inside the daemon only: the L2TP and PPPoE servers call
+the login handler it registers with them, and a process of its own cannot reach
+them. A commit refuses `process separate;` for it, `ze doctor` reports an
+`external` block that runs it, and `ze plugin l2tp-auth-radius` says why it
+stops. Each gives the endpoint to write:
+`bus { endpoint l2tp-auth-radius { internal l2tp-auth-radius; } }`.
+<!-- source: internal/component/l2tp/plugins/authradius/register.go -- init, RunsInProcessOnly -->
 
 The RADIUS handler accepts explicit no-auth sessions without an Access-Request.
 RADIUS remains available for accounting.
@@ -1239,7 +1251,7 @@ Delegated-IPv6-Prefix.
 
 Configured under the `l2tp` config tree:
 
-```
+```ze
 l2tp {
     auth {
         radius {
@@ -1518,7 +1530,7 @@ two is refused.
 
 Authentication timing is controlled via the `authentication` container under `l2tp`:
 
-```
+```ze
 l2tp {
     authentication {
         timeout 30
@@ -1551,7 +1563,7 @@ as `doctor-plugin-external-unsupported` and names the internal replacement.
 
 Configured under the `l2tp` config tree:
 
-```
+```ze
 l2tp {
     pool {
         ipv4 {
@@ -1601,9 +1613,9 @@ L2TP subscribers are IPv4-only.
 The IPCP DNS offered follows the pool's `dns-source` list. With none written,
 an Access-Accept's MS-Primary-DNS-Server and MS-Secondary-DNS-Server (RFC 2548,
 vendor 311 types 28 and 29) come first, then the pool's `dns-primary` and
-`dns-secondary`, then the resolvers Ze learned on its WAN:
-`source radius configured received mode first-usable`. Write
-`dns-source { source configured; }` to offer only the pool's own servers, as
+`dns-secondary`, then the resolvers Ze learned on its WAN. The default is
+`dns-source { source [ radius configured received ]; mode first-usable; }`. Write
+`dns-source { source [ configured ]; }` to offer only the pool's own servers, as
 before this list existed. accel-ppp replaces each IPCP DNS option on its own,
 so a RADIUS reply naming only the primary keeps its configured secondary;
 under `first-usable` Ze offers the RADIUS primary alone, and under `merge` the
@@ -1691,6 +1703,13 @@ The `l2tp-shaper` plugin applies TC (traffic control) rules on `pppN`
 interfaces. Session establishment uses the configured default rate.
 RADIUS CoA can update the rate dynamically after the session is up.
 
+`l2tp-shaper` runs inside the daemon only, because it programs the interfaces
+through the traffic backend the daemon loaded. A commit refuses
+`process separate;` for it, `ze doctor` reports an `external` block that runs it,
+and `ze plugin l2tp-shaper` says why it stops. Each gives the endpoint to write:
+`bus { endpoint l2tp-shaper { internal l2tp-shaper; } }`.
+<!-- source: internal/component/l2tp/plugins/shaper/register.go -- init -->
+
 A subscriber session is shaped in both directions, and each direction uses a
 different mechanism.
 
@@ -1737,12 +1756,12 @@ through the shaper's `l2tp-shaper-apply` check.
 
 Configured under the `l2tp` config tree:
 
-```
+```ze
 l2tp {
     shaper {
-        qdisc-type tbf;            // tbf or htb
-        default-rate 10mbit;       // download rate for new sessions
-        upload-rate 2mbit;         // upload rate (defaults to default-rate)
+        qdisc-type tbf;            # tbf or htb
+        default-rate 10mbit;       # download rate for new sessions
+        upload-rate 2mbit;         # upload rate (defaults to default-rate)
     }
 }
 ```
@@ -2074,8 +2093,10 @@ whose interface identifier is `0200:0000:0000:0002` installs:
 ```
 
 Ze accepts at most 64 framed routes, IPv4 and IPv6 counted together, from
-one Access-Accept. A profile with more takes the session down before any
-route is installed. A route the data plane refuses takes the session down
+one Access-Accept. A profile with more takes the session down before the
+subscriber's address is published and before any route is installed, and
+`ze doctor` reports it under `doctor-l2tp-framed-route-limit`
+([Redistribute](#redistribute)). A route the data plane refuses takes the session down
 too, with the reason `RADIUS Framed-Route installation:` or `RADIUS
 Framed-IPv6-Route installation:`. A subscriber is never served only some of
 the routes Ze accepted. A Framed-Route text Ze cannot parse is skipped and
@@ -2131,10 +2152,11 @@ from the original actor's captured authorization profile.
 <!-- source: internal/component/l2tp/route_observer.go -- records, assign, withdraw, reemitAll -->
 <!-- source: internal/component/l2tp/reactor_kernel.go -- handleSessionIPAssigned -->
 
-One route update accepts at most 64 RADIUS framed routes. An oversized update
-is refused before any route, contribution token or counter changes, including
-when that Birth already has accepted routes. The earlier record and other
-Births remain available for replay. Ze refuses the whole update.
+A subscriber whose RADIUS profile holds more than 64 framed routes gets no
+service: PPP refuses the profile when IPCP or IPv6CP opens, and Ze ends the
+session with a CDN before the session is up. None of its routes is redistributed, and the routes of
+other subscribers stay available for replay.
+<!-- source: internal/component/l2tp/ppp/ncp.go -- onNCPOpened -->
 <!-- source: internal/component/l2tp/route_observer.go -- assign -->
 <!-- source: internal/component/l2tp/events/events.go -- FramedRoutesMax -->
 
@@ -2145,7 +2167,8 @@ Correct the affected subscriber's RADIUS profile to fit the limit. Before
 reconnecting that subscriber, inspect its current session and listener.
 The next command, `ze show l2tp session`, lists current numeric coordinates.
 It does not edit the RADIUS profile. Later updates do not erase the event.
-<!-- source: internal/component/l2tp/route_source.go -- reportFramedRouteRefusal -->
+<!-- source: internal/component/l2tp/route_source.go -- ReportFramedRouteRefusal -->
+<!-- source: internal/component/l2tp/teardown.go -- notifySessionDowns -->
 <!-- source: internal/component/doctor/checks_recent_events.go -- checkRecentEvents -->
 
 Each record also retains a separate native redistribution contribution token.

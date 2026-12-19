@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>7</strong><b>of 6 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>7</strong><b>of 6 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 2 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -653,7 +653,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2918-4-2"><code>RFC2918-4-2</code></a></h3>
 <p>If a BGP speaker receives from its peer a ROUTE-REFRESH message with the &lt;AFI, SAFI&gt; that the speaker didn&#39;t advertise to the peer at the session establishment time via capability advertisement, the speaker shall ignore such a message. (S4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 2918 Section 4 (standards/rfc/full/rfc2918.txt: &#39;If a BGP speaker receives from its peer a ROUTE-REFRESH message with the &lt;AFI, SAFI&gt; that the speaker didn&#39;t advertise to the peer at the session establishment time via capability advertisement, the speaker shall ignore such a message.&#39;) after commit 2389f7a306 changed Session.handleRouteRefresh&#39;s subtype gate to &#39;rr.Subtype != RouteRefreshNormal&#39; with no capability test, and processValidatedMessage (session_read.go) began calling normalizeReceivedRouteRefresh and applyReceivedRefreshMarker. Re-read Session.handleRouteRefresh, Session.screenRouteRefresh, Session.routeRefreshFamilyUnadvertised and processValidatedMessage: screenRouteRefresh still runs first on the read path and returns ignore for an unnegotiated family before normalization, the received-set marker, delivery to onMessageReceived and handleRouteRefresh; handleRouteRefresh screens again before its rib-from-disable answer. All four tagged entries are byte-identical: TestRFC2918RouteRefreshForAnUnadvertisedFamilyIsIgnored drives ReadAndProcess over net.Pipe on an IPv4-only session and asserts zero deliveries, no reply bytes before a 200 ms deadline and Established for IPv6/unicast (positive), and exactly one byte-identical delivery for advertised IPv4/unicast (negative); TestHandleRouteRefresh_NonNegotiatedFamily is a supplementary no-error check; TestRouteRefreshValidLengthDelivered corroborates the advertised-family delivery. The gate change sits downstream of the family screen, so the proof is unchanged. Verdict remains enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/session_test.go::TestRouteRefreshValidLengthDelivered moved. Independent re-judgment against RFC 2918 Section 4 (standards/rfc/full/rfc2918.txt: &#39;If a BGP speaker receives from its peer a ROUTE-REFRESH message with the &lt;AFI, SAFI&gt; that the speaker didn&#39;t advertise to the peer at the session establishment time via capability advertisement, the speaker shall ignore such a message.&#39;) after commit 2389f7a306 changed Session.handleRouteRefresh&#39;s subtype gate to &#39;rr.Subtype != RouteRefreshNormal&#39; with no capability test, and processValidatedMessage (session_read.go) began calling normalizeReceivedRouteRefresh and applyReceivedRefreshMarker. Re-read Session.handleRouteRefresh, Session.screenRouteRefresh, Session.routeRefreshFamilyUnadvertised and processValidatedMessage: screenRouteRefresh still runs first on the read path and returns ignore for an unnegotiated family before normalization, the received-set marker, delivery to onMessageReceived and handleRouteRefresh; handleRouteRefresh screens again before its rib-from-disable answer. All four tagged entries are byte-identical: TestRFC2918RouteRefreshForAnUnadvertisedFamilyIsIgnored drives ReadAndProcess over net.Pipe on an IPv4-only session and asserts zero deliveries, no reply bytes before a 200 ms deadline and Established for IPv6/unicast (positive), and exactly one byte-identical delivery for advertised IPv4/unicast (negative); TestHandleRouteRefresh_NonNegotiatedFamily is a supplementary no-error check; TestRouteRefreshValidLengthDelivered corroborates the advertised-family delivery. The gate change sits downstream of the family screen, so the proof is unchanged. Verdict remains enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -936,7 +936,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

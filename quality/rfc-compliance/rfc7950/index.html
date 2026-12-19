@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>4</strong><b>of 91 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>50</strong><b>of 91 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>40</strong><b>of 91 mandatory requirements reviewed</b><p>13 weak, wrong or unimplemented, 2 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>40</strong><b>of 91 mandatory requirements reviewed</b><p>13 weak, wrong or unimplemented, 5 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -2243,7 +2243,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC7950-7.21.5-1, so there is no linked test.</p>
 <h3><a href="#rfc7950-8.1-1"><code>RFC7950-8.1-1</code></a></h3>
 <p>These constraints are enforced in different ways, depending on what type of data the statement defines. o If the constraint is defined on configuration data, it MUST be true in a valid configuration data tree. o If the constraint is defined on state data, it MUST be true in a valid state data tree. o If the constraint is defined on notification content, it MUST be true in any notification data tree. o If the constraint is defined on RPC or action input parameters, it MUST be true in an invocation of the RPC or action operation. o If the constraint is defined on RPC or action output parameters, it MUST be true in the RPC or action reply. (§8.1)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. RFC 7950 Section 8.1 requires valid data trees to satisfy the constraints applicable to them. The compiled walk uses DataChild and checks values, keys, mandatory children and cardinality. A whole-config walk also checks instance references. The walk does not evaluate when, unique or choice exclusivity, so config validation cannot ensure every applicable constraint holds. The missing coverage and behavior remain with spec-config-yang-when-unique-choice.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), stale-unit: internal/component/config/yang/validator.go::walkTree moved. RFC 7950 Section 8.1 requires valid data trees to satisfy the constraints applicable to them. The compiled walk uses DataChild and checks values, keys, mandatory children and cardinality. A whole-config walk also checks instance references. The walk does not evaluate when, unique or choice exclusivity, so config validation cannot ensure every applicable constraint holds. The missing coverage and behavior remain with spec-config-yang-when-unique-choice.</p>
 <p>No test carries RFC7950-8.1-1, so there is no linked test.</p>
 <h3><a href="#rfc7950-8.1-3"><code>RFC7950-8.1-3</code></a></h3>
 <p>All leaf data values MUST match the type constraints for the leaf, including those defined in the type&#39;s &#34;range&#34;, &#34;length&#34;, and &#34;pattern&#34; properties. (§8.1)</p>
@@ -2292,7 +2292,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7950-8.1-4"><code>RFC7950-8.1-4</code></a></h3>
 <p>All key leafs MUST be present for all list entries. o Nodes MUST be present for at most one case branch in all choices. o There MUST be no nodes tagged with &#34;if-feature&#34; present if the &#34;if-feature&#34; expression evaluates to &#34;false&#34; in the server. o There MUST be no nodes tagged with &#34;when&#34; present if the &#34;when&#34; condition evaluates to &#34;false&#34; in the data tree. The following properties are true in a valid data tree: o All &#34;must&#34; constraints MUST evaluate to &#34;true&#34;. o All referential integrity constraints defined via the &#34;path&#34; statement MUST be satisfied. o All &#34;unique&#34; constraints on lists MUST be satisfied. o The &#34;mandatory&#34; constraint is enforced for leafs and choices, unless the node or any of its ancestors has a &#34;when&#34; condition or &#34;if-feature&#34; expression that evaluates to &#34;false&#34;. (§8.1)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. RFC 7950 Section 8.1 permits data nodes from at most one branch of a choice. The compiled validator traverses every provided data key and checks mandatory children of each populated case without counting populated cases or refusing the second case. CaseInEffect suppresses defaults with multiple populated cases but does not return a validation error. Link-time rejection of duplicate schema children checks ownership of the schema and does not reject distinct data nodes belonging to two cases of one choice. The behavior remains with spec-config-yang-when-unique-choice.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), stale-unit: internal/component/config/yang/validator.go::walkTree moved. RFC 7950 Section 8.1 permits data nodes from at most one branch of a choice. The compiled validator traverses every provided data key and checks mandatory children of each populated case without counting populated cases or refusing the second case. CaseInEffect suppresses defaults with multiple populated cases but does not return a validation error. Link-time rejection of duplicate schema children checks ownership of the schema and does not reject distinct data nodes belonging to two cases of one choice. The behavior remains with spec-config-yang-when-unique-choice.</p>
 <p>No test carries RFC7950-8.1-4, so there is no linked test.</p>
 <h3><a href="#rfc7950-8.1-2"><code>RFC7950-8.1-2</code></a></h3>
 <p>The running configuration datastore MUST always be valid. (Section 8.1)</p>
@@ -2910,7 +2910,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7950-7.21.5-2"><code>RFC7950-7.21.5-2</code></a></h3>
 <p>If the XPath expression references any node that also has associated &#34;when&#34; statements, those &#34;when&#34; expressions MUST be evaluated first. There MUST NOT be any circular dependencies among &#34;when&#34; expressions. (§7.21.5)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. RFC 7950 Section 7.21.5 requires evaluating a referenced node&#39;s when expression first and forbids circular when dependencies. The compiled node representation can retain when argument strings, but the validator&#39;s walkTree consumes neither a when dependency ordering nor a when expression evaluator. The build-time compiler migration did not supply this behavior. The gap remains with spec-config-yang-when-unique-choice.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), stale-unit: internal/component/config/yang/validator.go::walkTree moved. RFC 7950 Section 7.21.5 requires evaluating a referenced node&#39;s when expression first and forbids circular when dependencies. The compiled node representation can retain when argument strings, but the validator&#39;s walkTree consumes neither a when dependency ordering nor a when expression evaluator. The build-time compiler migration did not supply this behavior. The gap remains with spec-config-yang-when-unique-choice.</p>
 <p>No test carries RFC7950-7.21.5-2, so there is no linked test.</p>
 <h3><a href="#rfc7950-9.1-2"><code>RFC7950-9.1-2</code></a></h3>
 <p>If the data type does not have a canonical form, the format of the value MUST match the data type&#39;s lexical representation, but the exact format is implementation dependent. (§9.1)</p>
@@ -5161,7 +5161,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

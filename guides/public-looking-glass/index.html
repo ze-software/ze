@@ -288,7 +288,7 @@ Sections 7.2 and 7.3.</p>
 </tbody>
 </table>
 <p>Ze terminates TLS itself on every server entry that does not set <code>tls false</code>. In <code>auth-mode secret</code> or <code>auth-mode user</code>, non-loopback entries require TLS (both <code>tls false</code> and storeless HTTP fallback are refused off loopback). The self-signed certificate needs the <code>database/</code> store to hold it, so create one first with <code>ze init</code> (see <a href="../ubuntu-build-install/">Build and install Ze on Ubuntu</a>). Without a store, an explicit <code>tls true</code> fails with <code>looking glass TLS requires persistent storage (run ze init first)</code>, while in <code>auth-mode open</code> an omitted <code>tls</code> leaf falls back to plaintext and prints a warning naming the same remedy. Set <code>certificate &lt;name&gt;</code> to serve a certificate from the <code>pki {}</code> container instead: that material needs no store, and the listener sends the full chain (see <a href="../looking-glass/">Looking Glass</a>).</p>
-<pre><code class="language-text">environment {
+<pre><code class="language-ze">environment {
     looking-glass {
         enabled true
         auth-mode open
@@ -356,7 +356,7 @@ journalctl -u ze.service -n 100 --no-pager
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

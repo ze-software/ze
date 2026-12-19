@@ -61,7 +61,7 @@
                             <ul>
 <li>BGP: an eBGP peer without an import or export policy no longer takes or sends routes (RFC 8212 Section 3), iBGP is not affected. Should you want the old behaviour, add <code>filter { import { final accept; } export { final accept; } }</code>. Both <code>ze config validate</code> and the session warn, giving the command to run.</li>
 <li>Policy: <code>bgp { policy { ... } }</code> moved to a top-level <code>policy { ... }</code>, used by BGP, IS-IS, OSPF, static, connected and the RIB. The old form is refused and should be moved by hand.</li>
-<li>Policy: a chain can no longer name a <code>prefix-list</code> (or any other list) directly. The list goes in a <code>match</code> instance, <code>policy { match customers { prefix-list CUSTOMERS; } }</code>, which the chain then uses with <code>filters [ customers ]</code>.</li>
+<li>Policy chains stopped accepting list names directly. The <code>match</code> block introduced here has since become a named statement. To accept only prefixes in an existing <code>CUSTOMERS</code> list, the current definition is <code>policy { statement customers { rule allow { when { prefix-list CUSTOMERS; } action accept; } default deny; } }</code>. The chain refers to the statement with <code>filters [ customers ];</code>.</li>
 <li>Redistribution: the <code>family</code> and <code>tag</code> leaves of a redistribute import, as well as OSPF's redistribute <code>metric</code>, <code>metric-type</code> and <code>tag</code>, are replaced by filters, and the old leaves are refused.</li>
 <li>ADD-PATH <code>limit N;</code> is now <code>limit { receive N; }</code>.</li>
 </ul>
@@ -164,7 +164,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

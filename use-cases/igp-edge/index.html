@@ -71,7 +71,7 @@
 </code></pre>
 <h2 id="ze-configuration-ospfv2-with-bfd">Ze configuration: OSPFv2 with BFD</h2>
 <p>Both the top-level <code>bfd { enabled true; }</code> container and the per-interface <code>bfd</code> block under <code>ospf</code> are required so the BFD plugin starts and registers sessions (based on <code>test/interop/scenarios/ospf-bfd-frr/ze.conf</code>):</p>
-<pre><code class="language-text">bfd {
+<pre><code class="language-ze">bfd {
     enabled true;
 }
 
@@ -106,7 +106,7 @@ ospf {
 <p>Note the unit difference: inline <code>ospf ... bfd { min-tx; min-rx; }</code> timers are in <strong>milliseconds</strong>, while named profiles under <code>bfd { profile &lt;name&gt; { desired-min-tx-us; required-min-rx-us; } }</code> are in <strong>microseconds</strong>.</p>
 <h2 id="ze-configuration-dual-stack-is-is-alternative">Ze configuration: dual-stack IS-IS alternative</h2>
 <p>For IS-IS networks carrying IPv4 and IPv6 together on point-to-point links (based on <code>test/interop/scenarios/isis-dualstack-frr/ze.conf</code>):</p>
-<pre><code class="language-text">isis {
+<pre><code class="language-ze">isis {
     net 49.0001.0000.0000.0000.0002.00;
     level l1-l2;
     hostname ze-ds;
@@ -128,7 +128,7 @@ ospf {
 </code></pre>
 <h2 id="ze-configuration-vrrpv3-with-uplink-tracking">Ze configuration: VRRPv3 with uplink tracking</h2>
 <p>VRRPv3 runs on the access-facing interface and decrements priority by <code>150</code> if uplink <code>eth1</code> goes down, triggering deterministic failover to the standby router (based on <code>test/interop/scenarios/vrrp-mastership-keepalived/ze.conf</code> and <code>docs/guide/vrrp.md</code>):</p>
-<pre><code class="language-text">interface {
+<pre><code class="language-ze">interface {
     backend kernel;
     ethernet eth0 {
         unit 0 {
@@ -277,7 +277,7 @@ show vrrp | statistics
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

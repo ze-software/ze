@@ -4,7 +4,7 @@ Design notes, deep dives, and engineering essays on how Ze is built. For week-by
 
 ## Latest article
 
-- [Putting Ze on my home router hardware](testing-ze-on-my-home-router/index.md) (2026-12-07): Taking a VyOS home router configuration onto an Intel N100 appliance, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze's testing catches upstream.
+- [A year of building Ze with AI](a-year-of-building-ze-with-ai/index.md) (2026-12-19): In one year I went from supervising one coding agent to running several at once. Keeping control of the design is now the hardest part.
 
 ## Architecture and performance
 
@@ -29,7 +29,7 @@ How Ze establishes protocol compliance, chaos resilience, and reproducible failu
 
 How Ze is built with AI: repository conventions, development rules, and generated documentation.
 
-- [How better models and repository rules accelerated Ze](a-year-of-building-ze-with-ai/index.md) (2026-11-27): Eleven months of Ze's Git history show two curves moving together: more capable AI models, and months spent building repository rules and the le tooling that now let agents handle high-level work unsupervised.
+- [A year of building Ze with AI](a-year-of-building-ze-with-ai/index.md) (2026-12-19): In one year I went from supervising one coding agent to running several at once. Keeping control of the design is now the hardest part.
 - [Keeping documentation in step with the code](reference-from-the-system/index.md) (2026-08-22): Ze generates public reference from its code and records, with links to the decisions behind them. Operators and future AI sessions can use the same maintained account of the system.
 - [AI coding has not had its Rails moment](ai-coding-has-not-had-its-rails-moment/index.md) (2026-08-10): AI coding needs shared conventions for connecting requirements and design decisions to their implementation, and for keeping those relationships current.
 - [The repository is half the AI harness](the-repository-is-the-ai-harness/index.md) (2026-08-09): Ze's development rules define what an AI agent must achieve and how to check the result, including the qualities a working demonstration can leave untested.

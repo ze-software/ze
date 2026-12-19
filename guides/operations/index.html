@@ -591,7 +591,7 @@ from negotiation needs attention on the remote peer or removal from the local
 peer's configuration.</p>
 <p>A plugin-readiness error names the missing process. A peer listed alongside
 it sent End-of-RIB while that process was unavailable. Inspect the process
-with <code>ze show plugin list</code>. A recovery-owner error concerns the source of a
+with <code>ze show system subsystem list</code>. A recovery-owner error concerns the source of a
 withdrawn route. Commit the editor commands in that row to install the RIB
 provider or grant it the source's UPDATEs.</p>
 <p>Read-buffer and cache findings can occur together. <code>ze show cache</code> lists the
@@ -666,8 +666,9 @@ carries the rest.</p>
 <p>A configuration that does not use the subsystem is never probed and never
 reported. An empty <code>vpn { ipsec { } }</code> block installs no Security Association, so
 it is not IPsec in use.</p>
-<p>A reload is refused the same way, and a refused reload leaves the running
-configuration serving. The operator sees the refusal through <code>ze config commit</code>.</p>
+<p>The daemon also checks the kernel before it applies a reload. If a required
+feature is missing, the daemon keeps the running configuration. In the
+configuration editor, <code>commit now</code> reports the refusal.</p>
 <p><code>ze config validate</code> answers about the host running the command. A config written
 for another machine and validated on a workstation is judged against the
 workstation.</p>
@@ -889,8 +890,9 @@ maintenance runs as <code>ze</code>.</p>
 <p>When <code>/etc/systemd/system/ze.service</code> exists, doctor checks that the unit's
 <code>ExecStart</code> binary exists and is executable, and that the configured <code>User</code> and
 <code>Group</code> exist on the host.</p>
-<p>The service runs with <code>XDG_RUNTIME_DIR=/run/ze</code>, so the daemon socket is
-<code>/run/ze/ze.socket</code>. Local commands using stored credentials run as its owner:</p>
+<p>The systemd unit creates <code>/run/ze</code> for the service account. To use the
+credentials in the service's store, run the CLI as <code>ze</code> with the same
+configuration and runtime directories. The CLI connects to the daemon over SSH.</p>
 <pre><code class="language-bash">sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
 </code></pre>
 <p>Other users can supply <code>--user</code>, <code>ze.ssh.password</code>, and an explicit remote
@@ -966,7 +968,8 @@ monitor bgp
 <ul>
 <li>Firewall blocking TCP 179</li>
 <li>Peer not configured for your address</li>
-<li>AS number mismatch (check <code>local { as }</code> and <code>remote { as }</code>)</li>
+<li>AS number mismatch. Check both AS numbers in the peer's session, for example
+<code>session { asn { local 64500; remote 64501; } }</code>.</li>
 <li>Hold time rejected (must be 0 or &gt;= 3)</li>
 </ul>
 </li>
@@ -1182,7 +1185,7 @@ ze signal quit                 # goroutine dump (kills daemon!)
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

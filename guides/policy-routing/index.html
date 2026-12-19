@@ -64,6 +64,7 @@ engineering scenarios where destination-based routing is insufficient.</p>
 </ol></li>
 <li><a href="#rule-ordering">Rule ordering</a></li>
 <li><a href="#reserved-ranges">Reserved ranges</a></li>
+<li><a href="#standalone-routing-rules-routing-rule">Standalone routing rules (routing rule)</a></li>
 <li><a href="#cli">CLI</a></li>
 <li><a href="#nftables-internals">nftables internals</a></li>
 <li><a href="#dependencies">Dependencies</a></li>
@@ -83,9 +84,9 @@ at <code>ze config validate</code>, commit, reload, and daemon start (and report
 <a href="../dataplane-features/">Features by Data Plane</a>.</p>
 <h2 id="configuration">Configuration</h2>
 <p>Policy routing lives in the <code>route</code> list of the top-level <code>policy</code> block.
-That block is shared: route filters (<code>prefix-list</code>, <code>modify</code> and the other
-filter types) are defined beside it, and the two never mix. A filter chain
-cannot name a <code>policy route</code> entry, and a <code>policy route</code> entry is not a filter.
+The same <code>policy</code> block holds named <code>statement</code> entries and the data they
+match, such as a <code>prefix-list</code>. A filter chain can name a statement.
+It cannot name a prefix list or a <code>policy route</code> entry directly.
 See <a href="../bgp-policy/">BGP Policy</a> for the filters.</p>
 <p>An address or port match can reference a policy group with <code>@name</code> (see
 <a href="../firewall/#policy-groups-and-generated-kernel-sets">Firewall Guide</a> for group
@@ -124,7 +125,7 @@ scalar port leaf references an empty port group, or when a group's families do
 not match the rule's other address match or <code>next-hop</code> target family. Policy
 route leaves are commit-only: groups populated from external runtime sources
 are refused at commit.</p>
-<pre><code>policy {
+<pre><code class="language-ze">policy {
     address-group bypass {
         cidr [ 192.0.2.10 192.0.2.20 ];
     }
@@ -192,19 +193,16 @@ are refused at commit.</p>
     }
 }
 </code></pre>
-<p>Table 100 must be populated separately via static routes. Static routes
-reference tables by name, so define a named routing table mapping to kernel
-table ID 100 and add the route under it:</p>
-<pre><code>routing-table {
+<p>Table 100 must be populated separately via static routes. Define a named
+routing table mapping to kernel table ID 100 and add the route inside its
+nested <code>static</code> block:</p>
+<pre><code class="language-ze">routing {
     table pbr {
         id 100
-    }
-}
-
-static {
-    table pbr {
-        route 0.0.0.0/0 {
-            next { interface tun100 { } }
+        static {
+            route 0.0.0.0/0 {
+                next { interface tun100 { } }
+            }
         }
     }
 }
@@ -355,7 +353,9 @@ the kernel routing table. Ze allocates a table from range 2000-2999,
 adds a default route via the specified next-hop, and creates the fwmark
 and ip rule. Multiple rules targeting the same next-hop share a single
 auto-allocated table. The table and routes are cleaned up on config
-reload or shutdown.</p>
+reload or shutdown. With <code>firewall { flush-on-shutdown false; }</code> a shutdown
+leaves them, with the nftables table and the ip rules, and the next start
+reconciles them (<a href="../firewall/#clean-shutdown-teardown">Clean-shutdown teardown</a>).</p>
 <h2 id="rule-ordering">Rule ordering</h2>
 <p>Rules are evaluated in <code>order</code> value order (lower first). Rules with
 equal order are sorted alphabetically by name. If <code>order</code> is omitted,
@@ -396,9 +396,19 @@ rule third  { order 30; ... }
 <td>Auto-allocated next-hop tables</td>
 </tr>
 <tr>
-<td>Tables 3000 and above</td>
+<td>Tables 3000-3999</td>
+<td>ze IPsec</td>
+<td>IPv6 tunnel-source guard tables</td>
+</tr>
+<tr>
+<td>Tables 4000 and above</td>
 <td>user</td>
 <td>Explicit table IDs in config</td>
+</tr>
+<tr>
+<td>Priority 30000</td>
+<td>ze IPsec</td>
+<td>IPsec source-guard <code>ip rule</code> (<code>IPsecSourceGuardPriority</code>)</td>
 </tr>
 <tr>
 <td>fwmarks 0x50000-0x5FFFF</td>
@@ -414,6 +424,74 @@ build cannot program an ID above 2147483647 (the netlink library bindings carry 
 table ID in a machine int), and rejects it at config validation rather than
 installing a rule that would silently select no table. Ze's released targets
 are 64-bit, where the whole range is available.</p>
+<h2 id="standalone-routing-rules-routing-rule">Standalone routing rules (<code>routing rule</code>)</h2>
+<p>When packets are already marked by firewall rules (for example, transparent
+proxy interception with <code>tproxy</code>) and you only need kernel <code>ip rule</code> entries
+steering those marks into a named routing table, configure <code>rule</code> entries
+directly inside the top-level <code>routing</code> block. Standalone routing rules are
+owned by the <code>routing-table</code> plugin and require neither <code>policy route</code> nor
+<code>firewall</code>:</p>
+<pre><code class="language-ze">routing {
+    table tproxy {
+        id 100
+        static {
+            route 0.0.0.0/0 {
+                local { interface lo }
+            }
+            route ::/0 {
+                local { interface lo }
+            }
+        }
+    }
+    rule tproxy-v4 {
+        priority 100
+        family ipv4
+        mark 0x1
+        mark-mask 0x1
+        table tproxy
+    }
+    rule tproxy-v6 {
+        priority 100
+        family ipv6
+        mark 0x1
+        mark-mask 0x1
+        table tproxy
+    }
+}
+</code></pre>
+<ul>
+<li><code>priority</code>: integer <code>1..32765</code> (after kernel local table <code>0</code> and before kernel
+main table <code>32766</code>). Priority <code>30000</code> is reserved for the IPsec source-guard
+rule and refused. Priorities must be unique within the same address family
+(the same priority may be used once in <code>ipv4</code> and once in <code>ipv6</code>).</li>
+<li><code>family</code>: <code>ipv4</code> or <code>ipv6</code>.</li>
+<li><code>mark</code>: non-zero 32-bit packet mark in hexadecimal (<code>0x1</code>) or decimal (<code>1</code>).
+Marks overlapping the <code>policy route</code> reserved range <code>0x50000..0x5FFFF</code> are
+refused.</li>
+<li><code>mark-mask</code>: optional non-zero 32-bit bitmask (hex or decimal); defaults to
+<code>0xffffffff</code> when omitted. <code>mark</code> and <code>mark-mask</code> must share at least one set
+bit (<code>(mark &amp; mark-mask) != 0</code>), because Linux <code>fib_rule_match</code> evaluates
+<code>(mark ^ flowi_mark) &amp; mark_mask == 0</code> and disjoint bits would match unmarked
+packets (<code>0x0</code>).</li>
+<li><code>input-interface</code>: optional Linux ingress device name (<code>iif</code>, 1 to 15
+characters, no whitespace or slashes).</li>
+<li><code>table</code>: name of a configured <code>routing { table &lt;name&gt; }</code> entry. Deleting a
+routing table still referenced by a <code>routing { rule &lt;name&gt; }</code> entry is refused.</li>
+<li>Data plane: <code>routing { rule ... }</code> programs Linux kernel <code>ip rule</code> entries only and is
+refused under <code>interface { backend vpp; }</code> (while <code>routing { table ... }</code>-only VPP
+configs remain accepted).</li>
+</ul>
+<p>Inspect active standalone rules with <code>show routing rule</code>:</p>
+<pre><code>ze&gt; show routing rule
+ze&gt; show routing rule | limit family ipv6
+ze&gt; show routing rule | limit table tproxy
+ze&gt; show routing rule tproxy-v4
+</code></pre>
+<p>A rule name or a table name Ze does not hold is refused, and the refusal lists
+the names it holds. A family with no rule, or a configured table that no rule
+selects, answers an empty list.</p>
+<p>Output columns use lowercase kebab-case keys: <code>name</code>, <code>priority</code>, <code>family</code>,
+<code>mark</code>, <code>mark-mask</code>, <code>input-interface</code>, <code>table</code>, and <code>table-id</code>.</p>
 <h2 id="cli">CLI</h2>
 <pre><code>ze&gt; show policy routes
 </code></pre>
@@ -436,7 +514,9 @@ neither policy routing nor the firewall.</p>
 <p>The policy-routes plugin depends on the firewall plugin. Both must be
 available for policy routing to function. The kernel firewall backend is
 loaded by the firewall plugin; policy routing registers its tables with
-the shared firewall table registry.</p>
+the shared firewall table registry. The daemon holds that registry, so
+policy-routes runs inside the daemon only: a commit refuses
+<code>process separate;</code> for it.</p>
 <p>Auto-managed routes use protocol <code>ze-policy-route</code> (RTPROT 252).</p>
 </div>
 </div>
@@ -487,7 +567,7 @@ the shared firewall table registry.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

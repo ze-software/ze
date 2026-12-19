@@ -134,7 +134,6 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 4 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 4 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>11</strong><b>11 of 11 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
-<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>4</strong><b>of 4 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -202,7 +201,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td><span class="rfc-swatch rfc-warn"></span> warn</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -537,7 +536,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8893-3-1"><code>RFC8893-3-1</code></a></h3>
 <p>BGP implementations supporting RPKI-based origin validation MUST provide the same policy configuration primitives for decisions based on the validation state available for use in ingress, redistribution, and egress policies. (§3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 8893 Section 3 (&#39;BGP implementations supporting RPKI-based origin validation MUST provide the same policy configuration primitives for decisions based on the validation state available for use in ingress, redistribution, and egress policies&#39;) after unified policy statements replaced MatchFilterType with StatementFilterType across BGP import, redistribute import, and BGP export. compileBGPRPKIValidationState removed its dead Withdraw branch (statements only evaluate announced prefixes), while ParseRPKIValidationStates, compileRouteRPKIValidationState, SetLocalOriginAS, applyBatchOriginAS, and redistRoute remain unchanged. All four tagged tests (TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress, TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator, TestRFC8893RedistributePolicyFiltersByRPKIValidationState, TestRFC8893RedistributeInactiveValidatorRefusesValidMatch) compile the identical rpki-validation-state statement config across bgp import, route/redistribute import (including handleBatch for BGP and static sources), and bgp export, proving Valid/NotFound acceptance, Invalid rejection, unknown/empty state refusal, and fail-closed rejection with no active validator.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/policy/match_route.go::ParseRPKIValidationStates moved. Independent re-audit against RFC 8893 Section 3 (&#39;BGP implementations supporting RPKI-based origin validation MUST provide the same policy configuration primitives for decisions based on the validation state available for use in ingress, redistribution, and egress policies&#39;) after unified policy statements replaced MatchFilterType with StatementFilterType across BGP import, redistribute import, and BGP export. compileBGPRPKIValidationState removed its dead Withdraw branch (statements only evaluate announced prefixes), while ParseRPKIValidationStates, compileRouteRPKIValidationState, SetLocalOriginAS, applyBatchOriginAS, and redistRoute remain unchanged. All four tagged tests (TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress, TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator, TestRFC8893RedistributePolicyFiltersByRPKIValidationState, TestRFC8893RedistributeInactiveValidatorRefusesValidMatch) compile the identical rpki-validation-state statement config across bgp import, route/redistribute import (including handleBatch for BGP and static sources), and bgp export, proving Valid/NotFound acceptance, Invalid rejection, unknown/empty state refusal, and fail-closed rejection with no active validator.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -734,7 +733,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

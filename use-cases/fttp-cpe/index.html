@@ -70,7 +70,7 @@
 </code></pre>
 <h2 id="ze-configuration">Ze configuration</h2>
 <p>WAN PPPoE client with IPv6CP, DHCPv6-PD, and LAN delegated-prefix Router Advertisements (based on <code>test/interop-topology/scenarios/pppoe-dhcpv6-pd-ze-client/ze-cpe.conf</code>):</p>
-<pre><code class="language-text">interface {
+<pre><code class="language-ze">interface {
     ethernet eth1 {
     }
     ethernet lan0 {
@@ -113,7 +113,7 @@
 }
 </code></pre>
 <p>Default IPv4 route, nftables TCP MSS clamping (avoiding PMTUD blackholes across the 1492-byte PPPoE MTU), IPv4 NAT masquerade, LAN DHCPv4 server, and LAN caching DNS resolver forwarding to PPPoE-learned upstream resolvers with a static fallback (based on <code>test/interop-topology/cpe/ze-cpe.conf</code> and <code>test/pppoe/dns-resolver-forward-ppp-lease.ci</code>):</p>
-<pre><code class="language-text">static {
+<pre><code class="language-ze">static {
     table default {
         route 0.0.0.0/0 {
             distance 10;
@@ -315,7 +315,7 @@ ze doctor
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

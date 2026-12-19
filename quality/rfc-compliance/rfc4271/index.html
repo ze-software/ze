@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>2</strong><b>of 133 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 133 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 133 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>446</strong><b>446 of 569 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>452</strong><b>452 of 573 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -250,16 +250,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>569</td>
+<td>573</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>569</td>
+<td>573</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>118</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>446</td>
+<td>452</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc4271.md</code></td>
@@ -964,7 +964,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>8.2.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-8.2.2-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_wedge_test.go#L188" title="internal/component/bgp/reactor/session_wedge_test.go" target="_blank" rel="noopener"><code>TestHoldExpiryClosesBehindStuckWriter</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_wedge_test.go#L280" title="internal/component/bgp/reactor/session_wedge_test.go" target="_blank" rel="noopener"><code>TestHoldExpiryClosesBehindStuckWriter</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L237" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1174" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271HoldExpiryRunsTheEvent10ActionList</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L262" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires</code></a></span></div>
@@ -1023,7 +1023,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-8.2.2-8">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L108" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterZeroedOnManualStop</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L54" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentManualStopReleasesTheConnection</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L175" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L176" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L130" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterNotZeroedByIdleManualStop</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L198" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentWellFormedOpenKeepsTheConnection</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/reload/signal-stop-cease.ci#L3" title="test/reload/signal-stop-cease.ci" target="_blank" rel="noopener"><code>signal-stop-cease.ci</code></a></span></div>
@@ -1128,7 +1128,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>8.2.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-8.2.2-22">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L29" title="internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenConfirmManualStopReleasesTheConnection</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L183" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L184" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L52" title="internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenConfirmWithoutManualStopKeepsTheConnection</code></a></span></div>
 </div></td>
 </tr>
@@ -1138,7 +1138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>8.2.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-8.2.2-23">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L83" title="internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedManualStopReleasesTheConnection</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L184" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L185" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L126" title="internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedWithoutManualStopKeepsTheConnection</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/reload/signal-stop-cease.ci#L8" title="test/reload/signal-stop-cease.ci" target="_blank" rel="noopener"><code>signal-stop-cease.ci</code></a></span></div>
 </div></td>
@@ -1288,10 +1288,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHOULD NOT</td>
 <td>9.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-9.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L125" title="internal/component/bgp/reactor/rfc4271_received_duplicate_test.go" target="_blank" rel="noopener"><code>TestPolicyReloadRelaySendsOnlyChangedRoutes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go#L52" title="internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedOriginDuplicateIPv4FlowSpec</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go#L20" title="internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedOriginDuplicateIPv4Unicast</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L50" title="internal/component/bgp/reactor/rfc4271_received_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedReceivedDuplicateIPv4Unicast</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L126" title="internal/component/bgp/reactor/rfc4271_received_duplicate_test.go" target="_blank" rel="noopener"><code>TestPolicyReloadRelaySendsOnlyChangedRoutes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go#L53" title="internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedOriginDuplicateIPv4FlowSpec</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go#L21" title="internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedOriginDuplicateIPv4Unicast</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L51" title="internal/component/bgp/reactor/rfc4271_received_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedReceivedDuplicateIPv4Unicast</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-9.2.1.1-1">RFC4271-9.2.1.1-1</code></td><td colspan="3"><span class="rfc-subject">Since fast convergence is needed within an autonomous system, either (a) the MinRouteAdvertisementIntervalTimer used for internal peers SHOULD be shorter than the MinRouteAdvertisementIntervalTimer used for external peers, or (b) the procedure describe in this section SHOULD NOT apply to routes sent to internal peers. (§9.2.1.1)</span></td></tr>
@@ -1786,7 +1790,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_test.go#L2278" title="internal/component/bgp/reactor/reactor_test.go" target="_blank" rel="noopener"><code>TestMD5PeersForListener</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2385_test.go#L44" title="internal/component/bgp/reactor/rfc2385_test.go" target="_blank" rel="noopener"><code>TestRFC2385ConfiguredKeyReachesBothSockets</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L86" title="internal/core/network/md5_rfc2385_linux_test.go" target="_blank" rel="noopener"><code>TestRFC2385MatchingKeysCarryASignedSession</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_test.go#L2281" title="internal/component/bgp/reactor/reactor_test.go" target="_blank" rel="noopener"><code>TestMD5PeersForListener</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_test.go#L2280" title="internal/component/bgp/reactor/reactor_test.go" target="_blank" rel="noopener"><code>TestMD5PeersForListener</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L180" title="internal/core/network/md5_rfc2385_linux_test.go" target="_blank" rel="noopener"><code>TestRFC2385KeyOnOneEndOnlyCarriesNoSession</code></a></span></div>
 </div></td>
 </tr>
@@ -2013,8 +2017,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-6.2-5">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L64" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L66" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L54" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L56" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-6.2-6">RFC4271-6.2-6</code></td><td colspan="3"><span class="rfc-subject">If the Autonomous System field of the OPEN message is unacceptable, then the Error Subcode MUST be set to Bad Peer AS (§6.2)</span></td></tr>
@@ -2022,8 +2026,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-6.2-6">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L67" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L69" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L57" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L59" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-6.2-7">RFC4271-6.2-7</code></td><td colspan="3"><span class="rfc-subject">If the Hold Time field of the OPEN message is unacceptable, then the Error Subcode MUST be set to Unacceptable Hold Time (§6.2)</span></td></tr>
@@ -2031,8 +2035,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-6.2-7">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L71" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L73" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L61" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L63" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-6.2-8">RFC4271-6.2-8</code></td><td colspan="3"><span class="rfc-subject">If the BGP Identifier field of the OPEN message is syntactically incorrect, then the Error Subcode MUST be set to Bad BGP Identifier (§6.2)</span></td></tr>
@@ -2040,8 +2044,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-6.2-8">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L74" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L76" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L64" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L66" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-6.2-9">RFC4271-6.2-9</code></td><td colspan="3"><span class="rfc-subject">If one of the Optional Parameters in the OPEN message is not recognized, then the Error Subcode MUST be set to Unsupported Optional Parameters (§6.2)</span></td></tr>
@@ -2470,7 +2474,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc4271-4.4-1"><code>RFC4271-4.4-1</code></a></h3>
 <p>KEEPALIVE messages MUST NOT be sent more frequently than one per second (§4.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/peer_settings.go::NewPeerSettings moved. Re-audited against RFC 4271 Section 4.4 (&#34;KEEPALIVE messages MUST NOT be sent more frequently than one per second.&#34;) after reactor session/settings updates in cited code units (NewSession context/forwardCondition fields and sendKeepalive comment, Session.publishNegotiation unchanged on hold/keepalive clamping). Timers.StartKeepaliveTimer still enforces max(time.Second, jitter(keepaliveInterval, t.random)) on both initial arm and periodic re-arm, and publishNegotiation clamps negotiated hold of 1-2s to 3s and keepalive &gt;= negotiatedHold to hold/3. TestRFC4271KeepaliveNotFasterThanOnePerSecond (positive) and TestRFC4271KeepaliveIntervalNeverSubSecond (negative) are unchanged and prove the 1s floor at hold 3s/30s/90s and zero periodic keepalives at hold 0.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/peer_settings.go::NewPeerSettings, internal/component/bgp/reactor/session.go::NewSession, internal/component/bgp/reactor/session_negotiate.go::Session.publishNegotiation, internal/component/bgp/reactor/session_write.go::Session.writeMessageHeld moved. Re-audited against RFC 4271 Section 4.4 (&#34;KEEPALIVE messages MUST NOT be sent more frequently than one per second.&#34;) after reactor session/settings updates in cited code units (NewSession context/forwardCondition fields and sendKeepalive comment, Session.publishNegotiation unchanged on hold/keepalive clamping). Timers.StartKeepaliveTimer still enforces max(time.Second, jitter(keepaliveInterval, t.random)) on both initial arm and periodic re-arm, and publishNegotiation clamps negotiated hold of 1-2s to 3s and keepalive &gt;= negotiatedHold to hold/3. TestRFC4271KeepaliveNotFasterThanOnePerSecond (positive) and TestRFC4271KeepaliveIntervalNeverSubSecond (negative) are unchanged and prove the 1s floor at hold 3s/30s/90s and zero periodic keepalives at hold 0.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2690,7 +2694,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-5-3"><code>RFC4271-5-3</code></a></h3>
 <p>If a path with an unrecognized transitive optional attribute is accepted and passed to other BGP peers, then the unrecognized transitive optional attribute of that path MUST be passed, along with the path, to other BGP peers with the Partial bit in the Attribute Flags octet set to 1. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment on 2026-11-25 against RFC 4271 Section 5 (&#39;If a path with an unrecognized transitive optional attribute is accepted and passed to other BGP peers, then the unrecognized transitive optional attribute of that path MUST be passed, along with the path, to other BGP peers with the Partial bit in the Attribute Flags octet set to 1.&#39;). Reviewed all diffs since the prior verdict: in reactor/rfc4271_test.go only sibling tests changed (tagged Partial-bit unit bodies are unchanged); in test/plugin/rfc4271-partial-unknown-transitive.ci, the daemon config migrated to bus/bgp-rib with static 1.1.1.1/32 -&gt; lo, option=needs-linux, receiver-peer local 127.0.0.12, and 1f82b2727d reworded one comment. Source action (attr 250 with flags C0 and value DEADBEEF plus eBGP LOCAL_PREF exercising the rebuild branch) and receiver expectation (E0FA04DEADBEEF, Partial=1) are unchanged, and all 7 other positive/negative Go units are unchanged. Enforcement is unchanged.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/rfc4271-partial-unknown-transitive.ci moved. Independent re-judgment on 2026-11-25 against RFC 4271 Section 5 (&#39;If a path with an unrecognized transitive optional attribute is accepted and passed to other BGP peers, then the unrecognized transitive optional attribute of that path MUST be passed, along with the path, to other BGP peers with the Partial bit in the Attribute Flags octet set to 1.&#39;). Reviewed all diffs since the prior verdict: in reactor/rfc4271_test.go only sibling tests changed (tagged Partial-bit unit bodies are unchanged); in test/plugin/rfc4271-partial-unknown-transitive.ci, the daemon config migrated to bus/bgp-rib with static 1.1.1.1/32 -&gt; lo, option=needs-linux, receiver-peer local 127.0.0.12, and 1f82b2727d reworded one comment. Source action (attr 250 with flags C0 and value DEADBEEF plus eBGP LOCAL_PREF exercising the rebuild branch) and receiver expectation (E0FA04DEADBEEF, Partial=1) are unchanged, and all 7 other positive/negative Go units are unchanged. Enforcement is unchanged.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3045,7 +3049,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-5.1.4-1"><code>RFC4271-5.1.4-1</code></a></h3>
 <p>The MULTI_EXIT_DISC attribute received from a neighboring AS MUST NOT be propagated to other neighboring ASes. (§5.1.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/le/interoplab/bgp/check_rfc.go::checkMEDAcrossAS, internal/le/interoplab/bgp/check_rfc.go::checkMEDAcrossAS#2 moved. Independent re-judgment on 2026-11-25 against RFC 4271 Section 5.1.4 (&#39;The MULTI_EXIT_DISC attribute received from a neighboring AS MUST NOT be propagated to other neighboring ASes.&#39;). Reviewed all diffs since the prior verdict across med-locally-set-reaches-peer.ci (bus endpoint migration; exact API announce and wire hex with MED 80040400000064 unchanged) and med-not-propagated-across-as.ci (bus migration routing rs-client-receiver via bgp-rs and plain-ebgp-receiver via bgp-rib with local 127.0.0.13, option=needs-linux, and comment wording in 1f82b2727d). Verified conn=3&#39;s exact expected wire hex byte-for-byte: 51 octets carrying ORIGIN(IGP), AS_PATH([65000,65001]), NEXT_HOP(127.0.0.13), NLRI(10.0.0.0/24), and NO attribute 4 (MED), while conn=2 (rs-client true) still expects the exact source frame carrying MED 100. All Go unit tests and checkMEDAcrossAS are unchanged. Enforcement is unchanged.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/med-not-propagated-across-as.ci, test/plugin/med-not-propagated-across-as.ci#2 moved. Independent re-judgment on 2026-11-25 against RFC 4271 Section 5.1.4 (&#39;The MULTI_EXIT_DISC attribute received from a neighboring AS MUST NOT be propagated to other neighboring ASes.&#39;). Reviewed all diffs since the prior verdict across med-locally-set-reaches-peer.ci (bus endpoint migration; exact API announce and wire hex with MED 80040400000064 unchanged) and med-not-propagated-across-as.ci (bus migration routing rs-client-receiver via bgp-rs and plain-ebgp-receiver via bgp-rib with local 127.0.0.13, option=needs-linux, and comment wording in 1f82b2727d). Verified conn=3&#39;s exact expected wire hex byte-for-byte: 51 octets carrying ORIGIN(IGP), AS_PATH([65000,65001]), NEXT_HOP(127.0.0.13), NLRI(10.0.0.0/24), and NO attribute 4 (MED), while conn=2 (rs-client true) still expects the exact source frame carrying MED 100. All Go unit tests and checkMEDAcrossAS are unchanged. Enforcement is unchanged.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3155,7 +3159,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-5.1.4-2"><code>RFC4271-5.1.4-2</code></a></h3>
 <p>If a BGP speaker is configured to remove the MULTI_EXIT_DISC attribute from a route, then this removal MUST be done prior to determining the degree of preference of the route and prior to performing route selection (Decision Process phases 1 and 2). (§5.1.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 4271 Section 5.1.4 (&#34;If a BGP speaker is configured to remove the MULTI_EXIT_DISC attribute from a route, then this removal MUST be done prior to determining the degree of preference of the route and prior to performing route selection (Decision Process phases 1 and 2).&#34;) after commit ce33b20113 retired bgp-filter-modify and migrated configured MED removal to policy statements. TestStatementMEDRemoveIsImportOnly (policychain/rfc4271_statement_modify_test.go) proves both polarities: import chains with del { med; } compile and emit AttrMED AttrModSuppress (alone or paired with local-preference), while export chains refuse del { med; } at compile time citing RFC 4271 Section 5.1.4. test/plugin/med-removal-before-decision.ci verifies MED is removed in Adj-RIB-In (input to Phase 1/2) while ORIGIN, AS_PATH, and COMMUNITIES survive; test/plugin/med-removal-configured.ci verifies byte-exact MED removal on a route-server client exempt from automatic MED strip; test/plugin/med-removal-export-refused.ci verifies startup refusal (exit 1) when del { med; } is attached to an export chain.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/med-removal-configured.ci, test/plugin/med-removal-export-refused.ci moved. Re-audited against RFC 4271 Section 5.1.4 (&#34;If a BGP speaker is configured to remove the MULTI_EXIT_DISC attribute from a route, then this removal MUST be done prior to determining the degree of preference of the route and prior to performing route selection (Decision Process phases 1 and 2).&#34;) after commit ce33b20113 retired bgp-filter-modify and migrated configured MED removal to policy statements. TestStatementMEDRemoveIsImportOnly (policychain/rfc4271_statement_modify_test.go) proves both polarities: import chains with del { med; } compile and emit AttrMED AttrModSuppress (alone or paired with local-preference), while export chains refuse del { med; } at compile time citing RFC 4271 Section 5.1.4. test/plugin/med-removal-before-decision.ci verifies MED is removed in Adj-RIB-In (input to Phase 1/2) while ORIGIN, AS_PATH, and COMMUNITIES survive; test/plugin/med-removal-configured.ci verifies byte-exact MED removal on a route-server client exempt from automatic MED strip; test/plugin/med-removal-export-refused.ci verifies startup refusal (exit 1) when del { med; } is attached to an export chain.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3787,7 +3791,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 </div>
 <h3><a href="#rfc4271-8.2.2-4"><code>RFC4271-8.2.2-4</code></a></h3>
 <p>If the HoldTimer_Expires event occurs (Event 10), the local system: - sends a NOTIFICATION message with the Error Code Hold Timer Expired, - sets the ConnectRetryTimer to zero, - releases all BGP resources, - drops the TCP connection (§8.2.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-14 by an independent auditor who authored none of 178cffd97d, 1c6795e9e4, 43cfa9af6e, after session_wedge_test.go::TestHoldExpiryClosesBehindStuckWriter joined the row as a third positive. RFC 4271 Section 8.2.2 (Established) read at rfc/full/rfc4271.txt:3988-4006: &#34;If the HoldTimer_Expires event occurs (Event 10), the local system: - sends a NOTIFICATION message with the Error Code Hold Timer Expired, - sets the ConnectRetryTimer to zero, - releases all BGP resources, - drops the TCP connection,&#34;. The new unit drives a real Session to Established over net.Pipe with Run executing (wedgeEstablished), stops the keepalive timer so the hold expiry is the only callback the fake-clock advance runs, takes writeMu as a writer blocked in a socket write holds it, fires the production hold expiry, and requires the peer end to read io.EOF (errors.Is, a timeout is t.Fatal) within holdExpiryNotifyDeadline (1s) plus 2s slack; after the release Run must return ErrHoldTimerExpired and the FSM be Idle. Q1: it asserts the RFC clause &#34;drops the TCP connection&#34; as the peer observes it, not an internal flag. Q2: a close that waits for the write path leaves the pipe open and the select times out; rfc/discrimination/rfc4271/RFC4271-8.2.2-4.json records the red under a disabled dropConn (session_connection.go). Q3: EOF can only come from ze closing its end (the fixture&#39;s own close yields io.ErrClosedPipe, which the assertion refuses), and ErrHoldTimerExpired pins the hold expiry as the cause. Q4: the unit proves the drop clause alone, in the one state where the NOTIFICATION cannot be written; its claim says exactly that (EOF within the bound, write path held) and claims neither the NOTIFICATION, the timer nor the release. Those clauses stay with the four earlier units, whose fingerprints did not move: HoldExpiryRunsTheEvent10ActionList and EstablishedHoldTimerExpiryRunsTheEvent10List pin code 4 read from the connection before closure, the timer stops, session release and EOF; NoHoldExpiryLeavesTheSessionIntact and EstablishedHoldTimerFedByKeepalivesNeverExpires are the negatives. Whole requirement enforced across the five. Observation, not a finding against the row: with the write path held no NOTIFICATION reaches the wire, which RFC 4271 cannot require of a socket that accepts no write; the connection drop is what remains owed and is what the unit proves. Native commands were not run by the auditor.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/session_wedge_test.go::TestHoldExpiryClosesBehindStuckWriter moved. Re-judged 2026-11-14 by an independent auditor who authored none of 178cffd97d, 1c6795e9e4, 43cfa9af6e, after session_wedge_test.go::TestHoldExpiryClosesBehindStuckWriter joined the row as a third positive. RFC 4271 Section 8.2.2 (Established) read at rfc/full/rfc4271.txt:3988-4006: &#34;If the HoldTimer_Expires event occurs (Event 10), the local system: - sends a NOTIFICATION message with the Error Code Hold Timer Expired, - sets the ConnectRetryTimer to zero, - releases all BGP resources, - drops the TCP connection,&#34;. The new unit drives a real Session to Established over net.Pipe with Run executing (wedgeEstablished), stops the keepalive timer so the hold expiry is the only callback the fake-clock advance runs, takes writeMu as a writer blocked in a socket write holds it, fires the production hold expiry, and requires the peer end to read io.EOF (errors.Is, a timeout is t.Fatal) within holdExpiryNotifyDeadline (1s) plus 2s slack; after the release Run must return ErrHoldTimerExpired and the FSM be Idle. Q1: it asserts the RFC clause &#34;drops the TCP connection&#34; as the peer observes it, not an internal flag. Q2: a close that waits for the write path leaves the pipe open and the select times out; rfc/discrimination/rfc4271/RFC4271-8.2.2-4.json records the red under a disabled dropConn (session_connection.go). Q3: EOF can only come from ze closing its end (the fixture&#39;s own close yields io.ErrClosedPipe, which the assertion refuses), and ErrHoldTimerExpired pins the hold expiry as the cause. Q4: the unit proves the drop clause alone, in the one state where the NOTIFICATION cannot be written; its claim says exactly that (EOF within the bound, write path held) and claims neither the NOTIFICATION, the timer nor the release. Those clauses stay with the four earlier units, whose fingerprints did not move: HoldExpiryRunsTheEvent10ActionList and EstablishedHoldTimerExpiryRunsTheEvent10List pin code 4 read from the connection before closure, the timer stops, session release and EOF; NoHoldExpiryLeavesTheSessionIntact and EstablishedHoldTimerFedByKeepalivesNeverExpires are the negatives. Whole requirement enforced across the five. Observation, not a finding against the row: with the write path held no NOTIFICATION reaches the wire, which RFC 4271 cannot require of a socket that accepts no write; the connection drop is what remains owed and is what the unit proves. Native commands were not run by the auditor.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3813,7 +3817,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_wedge_test.go#L188" title="internal/component/bgp/reactor/session_wedge_test.go" target="_blank" rel="noopener"><code>TestHoldExpiryClosesBehindStuckWriter</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_wedge_test.go#L280" title="internal/component/bgp/reactor/session_wedge_test.go" target="_blank" rel="noopener"><code>TestHoldExpiryClosesBehindStuckWriter</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -3927,7 +3931,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 </div>
 <h3><a href="#rfc4271-8.2.2-8"><code>RFC4271-8.2.2-8</code></a></h3>
 <p>If a ManualStop event (Event 2) is issued in the OpenSent state, the local system: - sends the NOTIFICATION with a Cease, - sets the ConnectRetryTimer to zero, - releases all BGP resources, - drops the TCP connection, - sets the ConnectRetryCounter to zero (§8.2.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Absorbs retired RFC4271-8.2.2-18 (its first four items). Peer level: shutdownNotify on a running Peer in OpenSent at counter 3 writes exactly one 6/2, EOF, HoldTimer/KeepaliveTimer/ConnectRetryTimer stopped, session dropped, counter 0; the shared OpenSent negative (well-formed OPEN, no stop) keeps the connection, session and counter 3. teardown / handleOpenSent breaks observed red. Moved positives: TestShutdownNotifySendsCeaseFromEveryConnectedState drives OpenSent among OpenConfirm and Established and asserts the exact 6/2 bytes (shutdownNotify break observed red); test/reload/signal-stop-cease.ci is Established-only, so it proves the Established ManualStop sentence, now row RFC4271-8.2.2-23, and is supplementary here, not evidence for the OpenSent sentence. The ConnectRetryTimer clause holds by construction: fsm Timers.StartConnectRetryTimer has no non-test caller, so the peer-level &#39;not running&#39; assertion guards a future arming, and the HEAD rfc4271_test.go unit arms it and proves StopAll stops it. 2026-10-01 re-judge (BGP c9 judge, wrote none of these units): stale only because TestShutdownNotifySendsCeaseFromEveryConnectedState gained two tag comment lines (8.2.2-22/-23) and signal-stop-cease.ci gained an 8.2.2-23 tag paragraph; no executable or expect line moved. Verdict unchanged.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go::TestShutdownNotifySendsCeaseFromEveryConnectedState moved. Absorbs retired RFC4271-8.2.2-18 (its first four items). Peer level: shutdownNotify on a running Peer in OpenSent at counter 3 writes exactly one 6/2, EOF, HoldTimer/KeepaliveTimer/ConnectRetryTimer stopped, session dropped, counter 0; the shared OpenSent negative (well-formed OPEN, no stop) keeps the connection, session and counter 3. teardown / handleOpenSent breaks observed red. Moved positives: TestShutdownNotifySendsCeaseFromEveryConnectedState drives OpenSent among OpenConfirm and Established and asserts the exact 6/2 bytes (shutdownNotify break observed red); test/reload/signal-stop-cease.ci is Established-only, so it proves the Established ManualStop sentence, now row RFC4271-8.2.2-23, and is supplementary here, not evidence for the OpenSent sentence. The ConnectRetryTimer clause holds by construction: fsm Timers.StartConnectRetryTimer has no non-test caller, so the peer-level &#39;not running&#39; assertion guards a future arming, and the HEAD rfc4271_test.go unit arms it and proves StopAll stops it. 2026-10-01 re-judge (BGP c9 judge, wrote none of these units): stale only because TestShutdownNotifySendsCeaseFromEveryConnectedState gained two tag comment lines (8.2.2-22/-23) and signal-stop-cease.ci gained an 8.2.2-23 tag paragraph; no executable or expect line moved. Verdict unchanged.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3953,7 +3957,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L175" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L176" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -4232,7 +4236,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 </div>
 <h3><a href="#rfc4271-8.2.2-22"><code>RFC4271-8.2.2-22</code></a></h3>
 <p>In response to a ManualStop event (Event 2) initiated by the operator, the local system: - sends the NOTIFICATION message with a Cease, - releases all BGP resources, - drops the TCP connection, - sets the ConnectRetryCounter to zero, - sets the ConnectRetryTimer to zero (§8.2.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. OpenConfirm ManualStop list (verbatim span). Peer level: running Peer in OpenConfirm at counter 3, shutdownNotify -&gt; exactly one NOTIFICATION 6/2 on the wire, EOF, HoldTimer/KeepaliveTimer/ConnectRetryTimer stopped, Peer drops the session, Idle, counter 0 (every clause). Supplementary: TestShutdownNotifySendsCeaseFromEveryConnectedState pins the exact 6/2 octets from OpenConfirm. Negative: same harness at counter 3, a KEEPALIVE and no ManualStop -&gt; no NOTIFICATION in 500 ms, connection and session kept, Established, counter 3. Records observed red: shutdownNotify (both positives), handleOpenConfirm (negative). ConnectRetryTimer clause holds by construction (no non-test caller arms it).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go::TestShutdownNotifySendsCeaseFromEveryConnectedState moved. OpenConfirm ManualStop list (verbatim span). Peer level: running Peer in OpenConfirm at counter 3, shutdownNotify -&gt; exactly one NOTIFICATION 6/2 on the wire, EOF, HoldTimer/KeepaliveTimer/ConnectRetryTimer stopped, Peer drops the session, Idle, counter 0 (every clause). Supplementary: TestShutdownNotifySendsCeaseFromEveryConnectedState pins the exact 6/2 octets from OpenConfirm. Negative: same harness at counter 3, a KEEPALIVE and no ManualStop -&gt; no NOTIFICATION in 500 ms, connection and session kept, Established, counter 3. Records observed red: shutdownNotify (both positives), handleOpenConfirm (negative). ConnectRetryTimer clause holds by construction (no non-test caller arms it).</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -4248,7 +4252,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L183" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L184" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -4257,7 +4261,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 </div>
 <h3><a href="#rfc4271-8.2.2-23"><code>RFC4271-8.2.2-23</code></a></h3>
 <p>In response to a ManualStop event (initiated by an operator) (Event 2), the local system: - sends the NOTIFICATION message with a Cease, - sets the ConnectRetryTimer to zero, - deletes all routes associated with this connection, - releases BGP resources, - drops the TCP connection, - sets the ConnectRetryCounter to zero (§8.2.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Established ManualStop list (verbatim span). Peer level: startMPLinkNeighbor at counter 3, shutdownNotify -&gt; peer-down for that neighbor (the event on which the RIB deletes the connection&#39;s routes; same RIB caveat as 8.2.2-12/-14: the dispatcher translation is not end to end), exactly one 6/2 then EOF, session dropped, three timers stopped, counter 0. Whole daemon: test/reload/signal-stop-cease.ci, SIGTERM on an Established session, seq=3 expect line is the exact Cease 6/2 (functional record with citation observed red on shutdownNotify). Every-state unit pins 6/2 from Established. Negative: KEEPALIVE with no ManualStop at counter 3 -&gt; no peer-down, no EOF in 300 ms, Established, same session, Hold/Keepalive timers running, counter 3 (handleKeepalive break observed red). The negative does not assert the absence of a NOTIFICATION without EOF, a residual the positive&#39;s &#39;exactly one then EOF&#39; bounds.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go::TestShutdownNotifySendsCeaseFromEveryConnectedState moved. Established ManualStop list (verbatim span). Peer level: startMPLinkNeighbor at counter 3, shutdownNotify -&gt; peer-down for that neighbor (the event on which the RIB deletes the connection&#39;s routes; same RIB caveat as 8.2.2-12/-14: the dispatcher translation is not end to end), exactly one 6/2 then EOF, session dropped, three timers stopped, counter 0. Whole daemon: test/reload/signal-stop-cease.ci, SIGTERM on an Established session, seq=3 expect line is the exact Cease 6/2 (functional record with citation observed red on shutdownNotify). Every-state unit pins 6/2 from Established. Negative: KEEPALIVE with no ManualStop at counter 3 -&gt; no peer-down, no EOF in 300 ms, Established, same session, Hold/Keepalive timers running, counter 3 (handleKeepalive break observed red). The negative does not assert the absence of a NOTIFICATION without EOF, a residual the positive&#39;s &#39;exactly one then EOF&#39; bounds.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -4273,7 +4277,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L184" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L185" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -4563,6 +4567,16 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L126" title="internal/component/bgp/reactor/rfc4271_received_duplicate_test.go" target="_blank" rel="noopener"><code>TestPolicyReloadRelaySendsOnlyChangedRoutes</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L51" title="internal/component/bgp/reactor/rfc4271_received_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedReceivedDuplicateIPv4Unicast</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go#L53" title="internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedOriginDuplicateIPv4FlowSpec</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
@@ -4571,6 +4585,16 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go#L21" title="internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedOriginDuplicateIPv4Unicast</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L125" title="internal/component/bgp/reactor/rfc4271_received_duplicate_test.go" target="_blank" rel="noopener"><code>TestPolicyReloadRelaySendsOnlyChangedRoutes</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L50" title="internal/component/bgp/reactor/rfc4271_received_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedReceivedDuplicateIPv4Unicast</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go#L52" title="internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedOriginDuplicateIPv4FlowSpec</code></a></td>
@@ -5686,15 +5710,15 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 </div>
 <h3><a href="#rfc4271-security-1"><code>RFC4271-Security-1</code></a></h3>
 <p>An implementation MUST support the TCP MD5 option [RFC2385]. (§E)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Collateral source re-judgment 2026-10-02 after unrelated MD5 requirement tags were removed from TestRFC2385MatchingKeysCarryASignedSession&#39;s enclosing doc comment. RFC4271 AppendixE states: An implementation MUST support the TCP MD5 option [RFC2385]. Its Security Considerations also require per-peer activation support. Every currently tagged unit was reread: TestRFC2385ConfiguredKeyReachesBothSockets drives an operator password through parsePeerFromTree and NewSession and asserts the exact key and peer address in RealDialer and md5PeersForListener; TestMD5PeersForListener and its second polarity assert two keyed default-port peers, MD5IP override, exclusion of an unkeyed peer and differently bound listener, the separate keyed custom-port peer, and an empty unrelated port. TestRFC2385MatchingKeysCarryASignedSession exercises actual RealDialer/RealListenerFactory sockets with matching keys and requires256KiB received; TestRFC2385KeyOnOneEndOnlyCarriesNoSession requires timeout for an unsigned dial into the keyed listener and fails on a successful connection, discriminating a no-op option installer. Source trace reaches reactor.newListenerFactory, which installs the collected keys in RealListenerFactory, and both socket Control callbacks reach md5_linux.go::setTCPMD5Sig before bind/connect with errors propagated. Configuration-only tests are supplementary, not a substitute for the real sockets. This preserves the Linux support verdict and does not claim macOS MD5 support, exact wire digest composition from the old loopback unit, or any new native execution. Unsupported-kernel skips are not positive evidence; the separately reviewed configured runtime and stock kernel emitted configs now establish TCP_MD5SIG availability. Existing executable assertions and this row&#39;s tag claims are unchanged; Main must stamp fresh enclosing-unit hashes with mode rejudge, not treat changed doc comments as mere shifted-file reseals.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Judged again on 2026-12-19, because TestMD5PeersForListener changed in 7b3fe901fb: the leaf connection md5 ip is gone, and a password is bound to the address of the peer that has it. Appendix E: An implementation MUST support the TCP MD5 option [RFC2385]. Security Considerations: A BGP implementation MUST support the authentication mechanism specified in RFC 2385, which could be done on a per-peer basis. All five tags were read against that text. TestMD5PeersForListener asserts the key set for each listen port: exactly two keys on 179, each at its own peer&#39;s address, the peer with no password absent, only key-four on 1179, and nothing on an unused port. It checks the address of key-four nowhere, so the address half of its positive claim rests on the two peers of port 179. The change takes nothing from the proof, because RFC 2385 Section 2.0 digests the addresses of the connection and a key at another address signs nothing. TestRFC2385ConfiguredKeyReachesBothSockets takes an operator&#39;s password from the configuration tree to the dialer of NewSession and to the listener&#39;s key set, with the key and the address exact at both. TestRFC2385KeyOnOneEndOnlyCarriesNoSession opens real sockets and fails if an unsigned dial reaches a listener that has the key, so it is red when the listener installs nothing. TestRFC2385MatchingKeysCarryASignedSession needs 256 KiB to arrive between two sockets with one key, so it is red when the dialer alone installs nothing; with no key at either end it would pass, and the one-end test covers that case. Between them no one of the installed key, the configured key or the per-peer selection can be lost with every tag green. Limits: the two socket tests run on Linux only and skip on a kernel with no TCP_MD5SIG, and a skip is no evidence. No tagged test checks that newListenerFactory hands the key set to the listener it builds. TestListenerRebuiltForMD5PeerAddedBeforeBarrier does, with no tag. This verdict was made by reading, and no test was run for it.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_test.go#L2281" title="internal/component/bgp/reactor/reactor_test.go" target="_blank" rel="noopener"><code>TestMD5PeersForListener</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_test.go#L2280" title="internal/component/bgp/reactor/reactor_test.go" target="_blank" rel="noopener"><code>TestMD5PeersForListener</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L180" title="internal/core/network/md5_rfc2385_linux_test.go" target="_blank" rel="noopener"><code>TestRFC2385KeyOnOneEndOnlyCarriesNoSession</code></a></td>
@@ -5704,7 +5728,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_test.go#L2278" title="internal/component/bgp/reactor/reactor_test.go" target="_blank" rel="noopener"><code>TestMD5PeersForListener</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2385_test.go#L44" title="internal/component/bgp/reactor/rfc2385_test.go" target="_blank" rel="noopener"><code>TestRFC2385ConfiguredKeyReachesBothSockets</code></a></td>
@@ -5946,12 +5970,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L66" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L56" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L64" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L54" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -5966,12 +5990,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L69" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L59" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L67" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L57" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -5986,12 +6010,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L73" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L63" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L71" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L61" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -6006,12 +6030,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L76" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L66" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L74" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L64" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -7151,7 +7175,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

@@ -1088,7 +1088,7 @@ that existed is ignored, as above.</p>
 <h3 id="unnumbered-ipv4-units">Unnumbered IPv4 units</h3>
 <p>A unit can borrow the IPv4 address of another interface instead of holding a
 subnet of its own (Cisco <code>ip unnumbered</code>, Junos <code>unnumbered-address</code>):</p>
-<pre><code>interface {
+<pre><code class="language-ze">interface {
 	loopback { unit 0 { ipv4 { address [ 192.0.2.1/32 ]; } } }
 	ethernet eth0 { unit 0 { ipv4 { unnumbered loopback; } } }
 }
@@ -1316,7 +1316,7 @@ metric recovery and missing configured IPv6 addresses.</li>
 connect and owned-address change reconciles each enabled unit: it adds the addresses
 the config and the owned-address registry name, and removes the other addresses on the
 unit, such as one an operator added by hand or one a dropped config line left behind.
-Three kinds stay in place. A DHCPv4 lease stays because its client registers it as
+Four kinds stay in place. A DHCPv4 lease stays because its client registers it as
 leased while it holds it, finite or infinite: an infinite lease (RFC 2131 lease time
 0xffffffff) is installed with the kernel's infinite lifetime, which makes it permanent like
 a static address, so only the registration tells the two apart. The reconcile never
@@ -1326,7 +1326,9 @@ address, finite or infinite, and installs it with exactly the lifetimes the leas
 carries. An address with a finite valid lifetime stays: a SLAAC address. Its owner renews
 it and the kernel expires it. An IPv6 link-local address the replaced config did not name stays, because the
 kernel generates one on every IPv6 link (RFC 4291 Section 2.1). A link-local the operator
-configured and then dropped is removed.</li>
+configured and then dropped is removed. The kernel's own 127.0.0.1/8 and ::1/128 on the
+loopback device always stay, because every service on localhost binds them: a plugin
+that puts an address on <code>lo</code>, as AS112 does, makes it an interface the reconcile visits.</li>
 </ul>
 <p>The DHCPv6 client follows RFC 9915. It acquires a lease with Solicit, Advertise,
 Request and Reply, or with a Rapid Commit Reply. It extends the lease with Renew to
@@ -1480,7 +1482,7 @@ mirror, delete the interface from the configuration while ze runs, or clear the
 mirror leaves first.</li>
 </ul>
 <h2 id="tunnel-configuration">Tunnel Configuration</h2>
-<pre><code>interface {
+<pre><code class="language-ze">interface {
     tunnel gre0 {
         encapsulation {
             gre {
@@ -2089,7 +2091,7 @@ prefix advertises something the operator did not write.</p>
 <h3 id="example">Example</h3>
 <p>A LAN unit that advertises one prefix, two resolvers, and itself as the default
 router:</p>
-<pre><code>interface {
+<pre><code class="language-ze">interface {
     backend kernel;
     ethernet eth0 {
         unit 0 {
@@ -3049,7 +3051,7 @@ available through ordinary interface discovery without gaining this lease.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

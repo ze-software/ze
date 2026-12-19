@@ -75,9 +75,40 @@ The projects are under active development, so check their current documentation 
 
 ## Cross-Protocol Redistribute
 
-Ze advertises locally-originated routes from non-BGP protocols (connected, static, L2TP, IS-IS, OSPF) into BGP via the `redistribute-orchestrator` plugin. Operators enable it per-destination and per-source via `redistribute { destination <proto> { import <source> { family [...]; } } }`. The same config block also drives the intra-BGP `IngressFilter` ACL when the source is `ibgp` / `ebgp`. Per-peer NEXT_HOP substitution (`nhop self`) is automatic; explicit producer-supplied NEXT_HOP is passed through verbatim.
+Ze can import connected, static, L2TP, IS-IS and OSPF routes into BGP. An import names a source under its destination protocol. To select one address family, match it in a policy statement and apply that statement to the import. For example, this configuration imports only IPv4 unicast static routes into BGP.
 
-The block is the whole configuration, which is the behavior FRR and BIRD have. `import bgp` names ze's own Loc-RIB and derives the peer-to-plugin delivery it depends on, so no second binding is written by hand. A consumer that registers after a producer emitted is replayed that producer's current set, so the outcome does not depend on which protocol started first.
+```
+bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+policy {
+    statement V4 {
+        rule v4 {
+            when {
+                family [ ipv4/unicast ]
+            }
+            action accept
+        }
+    }
+}
+redistribute {
+    destination bgp {
+        import static {
+            filters [ V4 ]
+            final deny
+        }
+    }
+}
+```
+
+In the other direction, `import ibgp` and `import ebgp` select best paths learned from internal or external peers. Use a BGP import policy to filter routes when a peer announces them.
+
+`import bgp` names Ze's own Loc-RIB and derives the peer-to-plugin delivery it depends on, so no second binding is written by hand. A consumer that registers after a producer emitted is replayed that producer's current set, so the outcome does not depend on which protocol started first.
 
 IS-IS meshes with BGP in **both** directions, matching the vendor IGP-BGP mutual-redistribution operators expect. IPv6 rides the same single-topology SPF tree -- matching one other implementation's single-topology IS-IS default (that implementation also offers RFC 5120 Multi-Topology, which Ze does not yet implement).
 
@@ -87,8 +118,16 @@ OSPFv2 meshes with BGP in both directions like IS-IS, exports OSPF routes into B
 
 Ze uses composable in-process `policy { statement <name> }` blocks, alongside built-in `next-hop:*` steps and optional external `<plugin>:<filter>` plugins, to filter and modify routes in ordered import and export chains across BGP, Loc-RIB, IGP export, and `redistribute`. Each direction lists chain members under `filters` and requires `final accept;` or `final deny;`.
 
+This import policy accepts only `203.0.113.0/24` with the single ASN 65001 in its path and sets the local preference to 200.
+
 ```
 policy {
+    prefix-list X {
+        entry customer { prefix 203.0.113.0/24; }
+    }
+    as-path-list Y {
+        entry "^65001$";
+    }
     statement ALLOW-X-AND-Y {
         rule match-xy {
             when {
@@ -102,15 +141,19 @@ policy {
         }
     }
 }
-filter {
-    import {
-        filters [ ALLOW-X-AND-Y ];
-        final deny;
+bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
+    filter {
+        import {
+            filters [ ALLOW-X-AND-Y ];
+            final deny;
+        }
     }
 }
 ```
 
-Each `statement` holds ordered `rule <name>` entries with optional `when` conditions (inline `prefix <cidr> { ge; le; }` alongside `prefix-list`, `as-path-list`, `community-match`, `reject-asn`, `as-path-length`, inline communities, RPKI validation state, and route-source fields), optional `set`/`del`/`increment`/`decrement` edits, and one of four actions: `accept`, `deny`, `next`, or `continue`. Because `default` defaults to `continue`, global `deny` guards, group taggers, and peer allow statements compose cleanly in ordered chains, with multi-prefix UPDATE splitting when prefixes in one UPDATE match rules with different attribute edits. External `<plugin>:<filter>` members speak the versioned, batched `filter-update` RPC contract.
+Each `statement` holds ordered `rule <name>` entries with optional `when` conditions (inline `prefix <cidr> { ge; le; }` alongside `prefix-list`, `as-path` (a reference to an `as-path-list`), `community-match`, `reject-asn`, `as-path-length`, inline communities, RPKI validation state, and route-source fields), optional `set`/`del`/`increment`/`decrement` edits, and one of four actions: `accept`, `deny`, `next`, or `continue`. Because `default` defaults to `continue`, global `deny` guards, group taggers, and peer allow statements compose cleanly in ordered chains, with multi-prefix UPDATE splitting when prefixes in one UPDATE match rules with different attribute edits. External `<plugin>:<filter>` members speak the versioned, batched `filter-update` RPC contract.
 
 | Feature | Ze | BIRD 3 | BIRD 2 | FRR | OpenBGPd | GoBGP | bio-rd | ExaBGP | RustyBGP | rustbgpd | freeRtr |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -322,7 +365,7 @@ It is also pre-release, with a first release planned for 2026. It sits beside im
 
 **Ze is pre-release. Why trust it yet?**
 
-Do not take that on faith: it is backed by 59,400 Go test functions, 3,800+ end-to-end tests, 120+ fuzz targets, and 14 test images in the main shared suite’s recorded set. That set covers routing and network services; other labs and tools use additional images, including pmacct. That evidence can be checked. It is not a promise. Ze does not have operational mileage yet: real deployments over real time, on real networks. Use it in labs first.
+Do not take that on faith: it is backed by 60,400+ Go test functions, 3,800+ end-to-end tests, 120+ fuzz targets, and 14 test images in the main shared suite’s recorded set. That set covers routing and network services; other labs and tools use additional images, including pmacct. That evidence can be checked. It is not a promise. Ze does not have operational mileage yet: real deployments over real time, on real networks. Use it in labs first.
 
 **Why no BGP confederations yet?**
 

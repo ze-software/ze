@@ -67,7 +67,7 @@
 </code></pre>
 <h2 id="ze-configuration-route-based-ipsec-ikev2">Ze configuration: route-based IPsec IKEv2</h2>
 <p>Route-based IPsec binds an IKEv2 peer to an <code>xfrm</code> interface (<code>if-id 42</code>) and routes remote subnets into that interface (based on <code>demos/terminal/topics/ipsec/</code> and <code>test/interop-ipsec/scenarios/psk-site-to-site/ze.conf</code>):</p>
-<pre><code class="language-text">interface {
+<pre><code class="language-ze">interface {
     xfrm vpn-xfrm {
         if-id 42;
         mtu 1400;
@@ -132,8 +132,12 @@ vpn {
 </code></pre>
 <p>X.509 certificate authentication uses <code>pki { ca ...; certificate ...; }</code> with <code>authentication { mode x509; ca-certificate ...; certificate ...; }</code> (see <code>test/interop-topology/cpe/ze-cpe.conf</code>).</p>
 <h2 id="ze-configuration-wireguard-site-to-site">Ze configuration: WireGuard site-to-site</h2>
-<p>For lightweight peer-to-peer tunnels, declare a <code>wireguard</code> interface and point a static route at <code>wg0</code> (generate keys with <code>request wireguard keypair</code>; based on <code>test/reload/tx-iface-wireguard-apply.ci</code>):</p>
-<pre><code class="language-text">interface {
+<p>This template routes traffic for the remote LAN through <code>wg0</code>. Before validation,
+generate a separate key pair on each router with <code>request wireguard keypair</code>.
+Replace the placeholders with the local private key and the remote public key.
+If you use a preshared key, configure the same one on both ends of this tunnel.
+Otherwise remove the <code>preshared-key</code> line.</p>
+<pre><code class="language-ze-wireguard">interface {
     wireguard wg0 {
         listen-port 51820;
         fwmark 0;
@@ -257,7 +261,7 @@ show rib static
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

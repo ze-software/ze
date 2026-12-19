@@ -798,15 +798,42 @@ until the BFD session to that neighbor is Up, so a session never forms across
 a link BFD cannot cross. FRR carries it as <code>neighbor &lt;peer&gt; bfd strict</code>. The
 other daemons here were not checked for it.</p>
 <h2 id="cross-protocol-redistribute">Cross-Protocol Redistribute</h2>
-<p>Ze advertises locally-originated routes from non-BGP protocols (connected,
-static, L2TP, IS-IS, OSPF) into BGP via the <code>redistribute-orchestrator</code>
-plugin. Operators enable it per-destination and per-source via
-<code>redistribute { destination &lt;proto&gt; { import &lt;source&gt; { family [...]; } } }</code>.
-The same config block also drives the intra-BGP <code>IngressFilter</code> ACL when the
-source is <code>ibgp</code> / <code>ebgp</code>. Per-peer NEXT_HOP substitution (<code>nhop self</code>) is
-automatic; explicit producer-supplied NEXT_HOP is passed through verbatim.</p>
-<p>The block is the whole configuration, which is the behavior FRR and BIRD have.
-<code>import bgp</code> names ze's own Loc-RIB and derives the peer-to-plugin delivery it
+<p>Ze can import connected, static, L2TP, IS-IS and OSPF routes into BGP.
+An import names a source under its destination protocol. To select one
+address family, match it in a policy statement and apply that statement
+to the import. For example, this configuration imports only IPv4 unicast
+static routes into BGP.</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+policy {
+    statement V4 {
+        rule v4 {
+            when {
+                family [ ipv4/unicast ]
+            }
+            action accept
+        }
+    }
+}
+redistribute {
+    destination bgp {
+        import static {
+            filters [ V4 ]
+            final deny
+        }
+    }
+}
+</code></pre>
+<p>In the other direction, <code>import ibgp</code> and <code>import ebgp</code> select best paths
+learned from internal or external peers. Use a BGP import policy to
+filter routes when a peer announces them.</p>
+<p><code>import bgp</code> names Ze's own Loc-RIB and derives the peer-to-plugin delivery it
 depends on, so no second binding is written by hand. A consumer that registers
 after a producer emitted is replayed that producer's current set, so the outcome
 does not depend on which protocol started first.</p>
@@ -833,7 +860,15 @@ built-in <code>next-hop:*</code> steps and optional external <code>&lt;plugin&gt
 to filter and modify routes in ordered import and export chains across BGP,
 Loc-RIB, IGP export, and <code>redistribute</code>. Each direction lists chain members
 under <code>filters</code> and requires <code>final accept;</code> or <code>final deny;</code>.</p>
-<pre><code class="language-text">policy {
+<p>This import policy accepts only <code>203.0.113.0/24</code> with the single ASN 65001
+in its path and sets the local preference to 200.</p>
+<pre><code class="language-ze">policy {
+    prefix-list X {
+        entry customer { prefix 203.0.113.0/24; }
+    }
+    as-path-list Y {
+        entry "^65001$";
+    }
     statement ALLOW-X-AND-Y {
         rule match-xy {
             when {
@@ -847,16 +882,20 @@ under <code>filters</code> and requires <code>final accept;</code> or <code>fina
         }
     }
 }
-filter {
-    import {
-        filters [ ALLOW-X-AND-Y ];
-        final deny;
+bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
+    filter {
+        import {
+            filters [ ALLOW-X-AND-Y ];
+            final deny;
+        }
     }
 }
 </code></pre>
 <p>Each <code>statement</code> holds ordered <code>rule &lt;name&gt;</code> entries with optional <code>when</code>
 conditions (inline <code>prefix &lt;cidr&gt; { ge; le; }</code> alongside <code>prefix-list</code>,
-<code>as-path-list</code>, <code>community-match</code>, <code>reject-asn</code>, <code>as-path-length</code>, inline
+<code>as-path</code> (a reference to an <code>as-path-list</code>), <code>community-match</code>, <code>reject-asn</code>, <code>as-path-length</code>, inline
 communities, RPKI validation state, and route-source fields), optional
 <code>set</code>/<code>del</code>/<code>increment</code>/<code>decrement</code> edits, and one of four actions: <code>accept</code>,
 <code>deny</code>, <code>next</code>, or <code>continue</code>. Because <code>default</code> defaults to <code>continue</code>,
@@ -2436,7 +2475,7 @@ has been actively developed since 2012 with 4000+ functional test cases. It
 has no programmatic API, YANG model, or structured logging.</p>
 <h2 id="faq">FAQ</h2>
 <p><strong>Ze is pre-release. Why trust it yet?</strong></p>
-<p>Do not take that on faith: it is backed by <span data-ze-stat="tests.unit_display">59,400</span> Go test functions,
+<p>Do not take that on faith: it is backed by <span data-ze-stat="tests.unit_display">60,400+</span> Go test functions,
 <span data-ze-stat="tests.e2e_display">3,800+</span> end-to-end tests, <span data-ze-stat="tests.fuzz_display">120+</span> fuzz targets, and
 <span data-ze-stat="interop.target_display">14</span> test images in the main shared suite’s recorded set.
 That set covers routing and network services; other labs and tools use additional
@@ -2551,7 +2590,7 @@ embeddable library mode. The full-router comparison belongs on the
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

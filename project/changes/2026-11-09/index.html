@@ -60,9 +60,9 @@
                             <h2>⚠️ Changes to check: BGP</h2>
                             <ul>
 <li>RPKI: an Invalid route is no longer dropped unless asked for (RFC 6811 Section 2). For the old behaviour, add <code>bgp { rpki { action { invalid reject; } } }</code>.</li>
-<li><code>next-hop auto</code>, the default, now sets Ze as next hop on routes sent to an eBGP peer (RFC 4271 Section 5.1.3). Route server clients and iBGP keep the received next hop, as does <code>next-hop unchanged;</code>.</li>
+<li>Ze became the default next hop for routes sent to eBGP peers (RFC 4271 Section 5.1.3). Route server clients and iBGP keep the received next hop. The <a href="/project/changes/2026-11-23/">23 November update</a> moved this choice from the session to export filters. <code>next-hop:auto</code> applies the default and <code>next-hop:unchanged</code> preserves the received next hop.</li>
 <li>A route whose next hop can not be resolved is no longer selected (RFC 4271 Section 9.1.2). <code>show rib bgp</code> marks it <code>next-hop-unresolvable</code>.</li>
-<li>Graceful restart is now written <code>graceful-restart { short-lived { restart-time; family ...; } long-lived { family ... { stale-time; } } }</code>, and the old leaves are refused. A bare <code>graceful-restart { }</code> now only helps restarting peers (RFC 4724 Section 3), <code>short-lived { }</code> restores the 120 second restart.</li>
+<li>Graceful Restart replaced the old settings with separate <code>short-lived</code> and <code>long-lived</code> blocks under <code>session capability graceful-restart</code>. A bare <code>graceful-restart { }</code> only helps restarting peers (RFC 4724 Section 3). <code>short-lived { restart-time 120; }</code> restores the 120-second restart time, while <code>long-lived</code> sets a <code>stale-time</code> for each family.</li>
 <li>The Origin Validation State community is removed from routes received over eBGP (RFC 8097 Section 2), unless the peer sets <code>session { accept-origin-validation-state true; }</code>.</li>
 </ul>
                         </div>
@@ -167,7 +167,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

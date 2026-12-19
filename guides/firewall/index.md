@@ -10,7 +10,7 @@ commands. Keep the conditions and the `then` block intact. Ze rejects the old
 keyword. Removing the conditions would create a catch-all within the same scope.
 
 <!-- source: internal/component/firewall/model.go -- Match and Action type definitions -->
-<!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseThenBlock -->
+<!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseThenBlockForTable -->
 <!-- source: internal/component/firewall/engine.go -- runEngine, OnConfigure, OnConfigApply -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- nftables expression lowering -->
 
@@ -21,7 +21,7 @@ keyword. Removing the conditions would create a catch-all within the same scope.
 | `kernel` | Linux | yes | google/nftables netlink library |
 | `vpp` | Linux with VPP: works, not supported in the first release | no | GoVPP ACL classify pipeline and NAT44-ED <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
 
-```
+```ze
 firewall {
     backend kernel;
 }
@@ -54,7 +54,7 @@ WireGuard interface configures `allow-from`/`deny-from`) is active:
 
 A VPP firewall configuration pairs matching selectors:
 
-```
+```ze
 interface {
     backend vpp;
 }
@@ -82,7 +82,7 @@ Set it to `false` to use `ze` as a **one-shot provisioner**: apply the firewall
 in the kernel -- the way `nft -f` programs a ruleset and returns. Nothing is torn
 down when `ze` quits.
 
-```
+```ze
 firewall {
     backend kernel;
     flush-on-shutdown false;   # one-shot: program the rules, exit, leave them running
@@ -90,11 +90,28 @@ firewall {
 ```
 
 A crash (SIGKILL, panic, power loss) never runs the shutdown path, so ze-owned
-tables **always** persist across a crash regardless of this setting. The option
-governs every ze table producer that shares the backend -- the firewall
-component, `control-plane-protection`, `policy-routes`, and `ddos-local` -- and
-the firewall component performs the teardown as a single ordered actor so
-plugin table removal never races the backend close.
+tables **always** persist across a crash regardless of this setting. The firewall
+component performs the teardown of every table as a single ordered actor, so
+table removal never races the backend close.
+
+What `flush-on-shutdown false` keeps:
+
+| Producer | After an orderly stop | At the next start |
+|----------|-----------------------|-------------------|
+| firewall tables, `control-plane-protection` | The tables stay | Each table the configuration still names is replaced; one it no longer names stays |
+| `policy-routes` | The `ze_pr` table, its ip rules and the routes of its next-hop tables stay | Ze moves from them to what the configuration says, and removes the rules it no longer asks for |
+| `ddos-local` | No promise: its drop rule can stay or go | It is cleared, because an attack response does not outlive the process that installed it |
+
+The last one is on purpose, so do not use one-shot mode to keep a DDoS drop; see
+[DDoS mitigation](../ddos-mitigation/index.md). Deleting a producer's configuration and
+reloading always removes what it installed, whatever this option says.
+
+A producer whose configuration you delete while ze is stopped does not start, so
+nothing clears what its last run left. Start ze with that configuration, delete
+it, and reload.
+<!-- source: internal/plugins/policyroute/register.go -- withdrawOnStop -->
+<!-- source: internal/plugins/policyroute/rules_linux.go -- linuxRuleManager.leftBehind -->
+<!-- source: internal/plugins/ddos/local/register.go -- stopResponder, clearStaleDropRule -->
 
 ### The reconcile deadline
 
@@ -159,7 +176,7 @@ filters the traffic and ze does not, which is what the counter reports.
 Ze owns all tables whose kernel name starts with `ze_`. A table contains one or
 more chains; a base chain has a type, hook, priority, and default policy.
 
-```
+```ze
 firewall {
     backend kernel;
     table wan {
@@ -290,13 +307,82 @@ reserves nothing. The reserved names are listed in
 Rule 2.
 <!-- source: internal/component/firewall/reservation.go -- refuseReservedTableNames -->
 
-### Chain Types
+### Chains, Hooks, and the Packet Path
 
-`filter`, `nat`, `route`.
+A chain groups ordered `term` rules inside a table. The name you give a chain (for example `chain prerouting` or `chain wan-in`) is arbitrary and is only used to identify it in configuration, in `jump` or `goto` targets, and in `show firewall` output. What attaches a chain to the Linux kernel is its `hook`.
 
-### Hooks
+Ze supports two kinds of chains, mirroring Linux `nftables`:
 
-`input`, `output`, `forward`, `prerouting`, `postrouting`, `ingress`, `egress`.
+- **Base chains** declare `type`, `hook`, `policy` (`accept` or `drop`), and an optional `priority` (defaults to `0`). The kernel registers a base chain directly at the named Netfilter hook, so packets enter it automatically as they traverse the network stack. If a packet reaches the end of a base chain without matching a terminal verdict, the chain's `policy` decides its fate.
+- **Regular chains** omit `type`, `hook`, `priority`, and `policy`. The kernel never delivers packets to a regular chain on its own. Another chain in the same table must invoke it with `jump` (if no term decides the packet, evaluation returns to the next term in the caller) or `goto` (evaluation does not return to the caller).
+
+#### Netfilter hooks
+
+Netfilter hooks are fixed interception points built into the Linux networking stack. Every packet passing through the kernel triggers the hooks along its path in order, and at each hook the kernel runs every attached base chain for the packet's protocol family.
+
+```text
+                                 local process
+                                   ^       |
+                                   |       v
+                               [input]  [output]
+                                   ^       |
+                                   |       v (routing decision)
+wire --> [ingress] --> [prerouting] --> (routing decision) --> [forward] --> [postrouting] --> [egress] --> wire
+                                                                                 ^
+                                                      (from [output]) -----------+
+```
+
+| Hook | Position in the Linux packet path | Table families | Typical router use |
+|------|-----------------------------------|----------------|--------------------|
+| `ingress` | Immediately after the NIC driver passes a frame to the kernel, before IP routing and before `prerouting` | `netdev`, `inet` (also used by `flowtable` blocks with an explicit `device` list) | Very early packet drops and `flowtable` fast-path offload |
+| `prerouting` | Every incoming packet after basic L3 header validation and before the kernel's routing decision | `ip`, `ip6`, `inet`, `bridge` | Destination NAT (`dnat`, `redirect`), `tproxy` transparent interception, policy-routing packet marks (`mark-set`) that influence the routing lookup |
+| `input` | Incoming packets whose routing decision chose the local router itself | `ip`, `ip6`, `inet`, `bridge`, `arp` | Control-plane protection (SSH, BGP, OSPF, management access to the router) |
+| `forward` | Incoming packets whose routing decision sends them out another interface (transit traffic) | `ip`, `ip6`, `inet`, `bridge` | Transit filtering between interfaces and zones, TCP MSS clamping on forwarded flows, `flow-offload` into a flowtable |
+| `output` | Packets originated by processes running on the router itself, right before or alongside the local routing decision | `ip`, `ip6`, `inet`, `bridge`, `arp` | Filtering or marking locally generated traffic, local destination NAT |
+| `postrouting` | Every outgoing packet (both forwarded and locally originated) after the routing decision, right before transmission | `ip`, `ip6`, `inet`, `bridge` | Source NAT (`snat`, `masquerade`), egress DSCP marking, TCP MSS clamping |
+| `egress` | Immediately before the packet is handed to the NIC driver for transmission | `netdev` | Late per-interface egress filtering at the link layer |
+
+In family `arp`, Linux defines only the `input` and `output` hooks; Ze refuses any other hook on an `arp` table. In `netdev` and `inet`, `ingress` and `egress` base chains are per-device hooks in the kernel (for flowtables, list the interfaces under `flowtable <name> { hook ingress; device [ ... ]; }`).
+
+#### Chain types
+
+Every base chain declares a `type` that tells Linux what kind of work the chain performs at its hook:
+
+| Type | What the kernel does | Hooks and families |
+|------|----------------------|--------------------|
+| `filter` | Evaluates matches and applies verdicts (`accept`, `drop`, `reject`, `jump`, `goto`, `return`) or packet actions (`mark-set`, `dscp-set`, `tcp-mss-clamp`, `tproxy`, `flow-offload`) on every packet that reaches the hook. | Every hook supported by the table family. |
+| `nat` | Runs address and port translation (`dnat`, `snat`, `masquerade`, `redirect`) on the first packet of each connection tracked by conntrack; subsequent packets in the same flow reuse the stored translation automatically. | `ip`, `ip6`, and `inet` tables at `prerouting`, `input`, `output`, and `postrouting`, with `priority` greater than `-200` so connection tracking runs first. See [NAT rule placement in nftables](#nat-rule-placement-in-nftables). |
+| `route` | Re-runs the kernel routing lookup after the chain finishes whenever a term modified a routing-relevant field (such as a packet mark or destination address) on a locally originated packet. | `output` hook in `ip`, `ip6`, and `inet` tables. |
+
+#### Priority and evaluation order
+
+When more than one base chain attaches to the same hook (either in your own tables or alongside Ze's built-in feature tables such as `ze_conntrack_helpers` at `-5` or `ze_pr` at `-150`), the kernel runs them in ascending numeric `priority` order: lower numbers run first. Ze accepts integer priorities from `-400` to `400` and defaults an omitted priority to `0`.
+
+| Standard nftables landmark | Priority | Typical role |
+|----------------------------|----------|--------------|
+| `raw` | `-300` | Pre-conntrack filtering and mark assignment |
+| `conntrack` (kernel) | `-200` | Linux connection-tracking registration (NAT chains must use a priority above `-200`) |
+| `mangle` | `-150` | Packet marking, DSCP, and `tproxy` before NAT and routing |
+| `dstnat` | `-100` | Destination NAT (`dnat`, `redirect`) at `prerouting` or `output` |
+| `filter` | `0` | Standard packet filtering |
+| `security` | `50` | Mandatory access-control packet labelling |
+| `srcnat` | `100` | Source NAT (`snat`, `masquerade`) at `postrouting` or `input` |
+
+A `drop` or `reject` verdict terminates packet processing immediately. An `accept` verdict ends evaluation of the current base chain and passes the packet on to the next base chain registered at the same hook (if one exists with a higher priority) or to the next stage of the Linux packet path. Because multiple tables share the same hooks, dropping a packet in an earlier base chain prevents later chains from seeing it, while accepting a packet in one base chain still lets a later base chain at the same hook drop it.
+
+#### Linux documentation references
+
+Ze's `kernel` backend programs native Linux `nf_tables` chains directly over netlink, so the kernel's own hook and chain semantics govern packet behaviour:
+
+- [Netfilter hooks (nftables wiki)](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks) for the full Linux hook traversal diagram, family hook matrices, and standard priority definitions.
+- [Configuring chains (nftables wiki)](https://wiki.nftables.org/wiki-nftables/index.php/Configuring_chains) for base chains, regular chains, chain types, and policy rules.
+- [Transparent proxy support (Linux kernel documentation)](https://docs.kernel.org/networking/tproxy.html) for how `prerouting`, `socket`, `tproxy`, and local policy routing interact in Linux.
+- [Netfilter's flowtable infrastructure (Linux kernel documentation)](https://docs.kernel.org/networking/nf_flowtable.html) for how `ingress` flowtables offload established forwarded flows past the `forward` hook.
+
+<!-- source: internal/component/firewall/model.go -- Chain.Validate, parseChainHook, parseChainType -->
+<!-- source: internal/component/firewall/config.go -- parseChainWithDatasets -->
+<!-- source: internal/component/firewall/validate_nft_nat.go -- validateNftNATBaseChain -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerHook, lowerARPHook, lowerChainType -->
 
 ## Match Types (when block)
 
@@ -304,6 +390,7 @@ Rule 2.
 |------------|-------|---------|
 | `source-address` | IP prefixes, hosts, `@address-group`, or `none` (a leaf-list) | `source-address 10.0.0.0/8;` or `source-address [ @noc 192.0.2.1 ];` |
 | `destination-address` | IP prefixes, hosts, `@address-group`, or `none` (a leaf-list) | `destination-address 192.168.1.0/24;` or `destination-address @servers;` |
+| `source-destination-address` | Correlated `(source, destination)` pairs from `@address-pair-group` (a leaf-list, `kernel` backend only) | `source-destination-address @intercept-pairs;` |
 | `source-port` | Port, range, comma-list, or `@port-group` | `source-port 1024-65535;` or `source-port @ephemeral;` |
 | `destination-port` | Port, range, comma-list, or `@port-group` | `destination-port 22;` or `destination-port 80,443;` or `destination-port @web;` |
 | `protocol` | L4 protocol name (see below) | `protocol tcp;` |
@@ -316,8 +403,10 @@ Rule 2.
 | `connection-mark` | Mark value/mask | `connection-mark 0x10/0xff;` |
 | `mark` | Packet mark value/mask | `mark 0x10/0xff;` |
 | `dscp` | DSCP value (name or number) | `dscp ef;` |
-| `tcp-flags` | TCP header flags | `tcp-flags syn;` |
-| `destination-local` | The destination is an address this router holds (no value) | `destination-local;` |
+| `tcp-flags` | TCP header flags (`<flags>`, `<flags>/<mask>`, or `none/<mask>`) | `tcp-flags syn;` or `tcp-flags syn/syn,rst;` or `tcp-flags none/syn,rst;` |
+| `destination-local` | The destination is an address this router holds (no value, `kernel` backend only) | `destination-local;` |
+| `fib` | Kernel FIB route-type lookup on source or destination address (`kernel` backend only) | `fib { lookup source-address; type [ local unicast ]; }` |
+| `socket-transparent` | Packet belongs to an existing local transparent socket (`IP_TRANSPARENT`, `kernel` backend only) | `socket-transparent;` |
 
 <!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseNonAddressWhenBlock -->
 <!-- source: internal/component/firewall/policy_group.go -- ResolveAddressLeaf, ResolvePortMatch, ResolveInterfaceMatch -->
@@ -330,7 +419,7 @@ learns, matches with no commit. A packet the router forwards to another host
 does not match. A destination translation that carries it publishes a port of
 the router without capturing transit traffic to the same port:
 
-```
+```ze
 firewall {
     backend kernel;
     table publish {
@@ -355,15 +444,113 @@ firewall {
 }
 ```
 
-The kernel firewall backend lowers it to `fib daddr type local`. It is valid in a table of
-family `ip` or `ip6`, and verify refuses it in `inet`, `arp`, `bridge` and
-`netdev`. The kernel provides the lookup per family, and Ze's kernel is built
-with the `ip` and `ip6` ones, so a dual-stack port is published by one term in
-an `ip` table and one in an `ip6` table. The `vpp` backend refuses it at commit, because a VPP ACL has no
-lookup of the router's own addresses.
-<!-- source: internal/component/firewall/config.go -- parseWhenBlock -->
-<!-- source: internal/component/firewall/validate.go -- validateMatch -->
-<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerDestinationLocalMatch -->
+The `kernel` firewall backend lowers `destination-local` to `fib daddr type local`.
+It is valid in tables of family `ip`, `ip6`, and dual-stack `inet`, and verify
+refuses it in `arp`, `bridge`, and `netdev`. `destination-local` carries
+`ze:backend "kernel"`, so `ze config validate`, commit, reload, daemon start,
+and the VPP verifier all refuse it under `firewall backend vpp` because a VPP
+ACL has no lookup of the router's own addresses. In `family inet`, `ze doctor`
+and daemon startup check kernel support through the enrolled `firewall-fib-inet`
+capability (`CONFIG_NFT_FIB_INET`, modules `nft_fib_ipv4`, `nft_fib_ipv6`, and
+`nft_fib_inet`, diagnostic codes `doctor-firewall-fib-inet-unavailable` and
+`doctor-firewall-fib-inet-unknown`).
+
+For general kernel FIB route-type matching on either packet address, use
+`when { fib { ... } }`:
+
+```
+firewall {
+    backend kernel;
+    table intercept {
+        family inet;
+        chain prerouting {
+            type filter;
+            hook prerouting;
+            priority -150;
+            policy accept;
+            term skip-local-dst {
+                when { destination-local; }
+                then { accept; }
+            }
+            term allow-local-or-unicast-src {
+                when {
+                    fib {
+                        lookup source-address;
+                        type [ local unicast ];
+                    }
+                }
+                then { accept; }
+            }
+            term allow-non-local-dst {
+                when {
+                    fib {
+                        lookup destination-address;
+                        type [ local broadcast multicast ];
+                        invert true;
+                    }
+                }
+                then { accept; }
+            }
+            term drop-v6-discard-src {
+                when {
+                    source-address 2001:db8::/32;
+                    fib {
+                        lookup source-address;
+                        type [ blackhole unreachable prohibit ];
+                    }
+                }
+                then { drop; }
+            }
+        }
+    }
+    table filter6 {
+        family ip6;
+        chain prerouting {
+            type filter;
+            hook prerouting;
+            priority -150;
+            policy accept;
+            term drop-discard-src {
+                when {
+                    fib {
+                        lookup source-address;
+                        type [ blackhole unreachable prohibit ];
+                    }
+                }
+                then { drop; }
+            }
+        }
+    }
+}
+```
+
+| Leaf | Values | Description |
+|------|--------|-------------|
+| `lookup` | `source-address`, `destination-address` (mandatory) | Packet address looked up in the kernel FIB (`fib saddr type` or `fib daddr type`) |
+| `type` | `local`, `unicast`, `broadcast`, `multicast`, `anycast`, `blackhole`, `unreachable`, `prohibit` (min 1) | Kernel FIB route types to match (`RTN_*`) |
+| `invert` | `true`, `false` (default `false`) | Negates the lookup (`!=`) to match addresses whose route type is none of the listed types |
+
+Route-type family scope follows Linux kernel behavior under exact-or-reject:
+
+- **`local`, `unicast`, `broadcast`, `multicast`, and `anycast`** work in `ip`,
+  `ip6`, and dual-stack `inet` tables.
+- **`blackhole`, `unreachable`, and `prohibit`** are IPv6-only on the `kernel`
+  backend: they are accepted in `family ip6` tables and in IPv6-only terms of a
+  `family inet` table (for example a term constrained by an IPv6 address,
+  `icmpv6-type`, or `hop-limit` match). Verify refuses them on any IPv4-capable
+  term (`family ip` or an unrestricted `family inet` term) because Linux IPv4
+  `nft_fib` address-type lookup (`inet_dev_addr_type`) queries only
+  `RT_TABLE_LOCAL` and never reports `blackhole`, `unreachable`, or `prohibit`.
+  On IPv6, `unreachable` also matches addresses with no route.
+- Like `destination-local`, `fib` is valid only in `ip`, `ip6`, and `inet`
+  tables, carries `ze:backend "kernel"` (refused under `firewall backend vpp`),
+  and triggers the `firewall-fib-inet` kernel capability check when used in a
+  `family inet` table.
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- leaf destination-local, container fib -->
+<!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseFIBMatch -->
+<!-- source: internal/component/firewall/validate.go -- validateMatch, validateFIBType, termIsIPv6Only -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerDestinationLocalMatch, lowerFIBTypeMatch -->
+<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallKernelCapabilities, firewallFIBInetInUse, firewallFIBInetProbe -->
 <!-- source: internal/plugins/firewall/vpp/verify.go -- verifyMatch -->
 
 Literal source and destination prefixes must use the network address. For
@@ -496,18 +683,32 @@ Numeric values (0-255) are also accepted.
 
 ### TCP Flags
 
-`tcp-flags` accepts a comma-separated list of flag names from `fin`, `syn`,
-`rst`, `psh`, `ack`, and `urg`, for example `tcp-flags syn;` or
-`tcp-flags syn,ack;`. Ze builds the bitmask from the listed flags, so flags
-omitted from the leaf are not checked.
+`tcp-flags` matches TCP header flag bits from `fin`, `syn`, `rst`, `psh`, `ack`,
+and `urg` in three forms:
 
-On the `kernel` backend, Ze prepends a `meta l4proto tcp` guard before it checks
-TCP flags, so terms without `protocol tcp;` match TCP only. On the `vpp`
-backend, Ze lowers `tcp-flags` to TCP ACL flag masks. The
-leaf is valid in `ip`, `ip6`, and `inet` tables, and verify refuses it in
-`arp` tables.
+- **`<flags>`** (for example `tcp-flags syn;` or `tcp-flags syn,ack;`): Ze sets
+  the mask equal to the listed flags, so unlisted flags are ignored.
+- **`<flags>/<mask>`** (for example `tcp-flags syn/syn,rst;`): Ze tests the bits
+  in `<mask>` and matches when exactly the `<flags>` bits are set (all bits in
+  `<flags>` must appear in `<mask>`).
+- **`none/<mask>`** (for example `tcp-flags none/syn,rst;`): Ze matches TCP
+  packets where none of the flags in `<mask>` are set (such as established ACK
+  segments without SYN or RST).
+
+Both the `kernel` backend and the `vpp` backend support all three forms (`leaf
+tcp-flags` carries no `ze:backend` restriction). On the `kernel` backend, Ze
+prepends a `meta l4proto tcp` guard before checking TCP flags, so terms without
+`protocol tcp;` match TCP only. On the `vpp` backend, Ze lowers `tcp-flags` to
+TCP ACL flag masks. The leaf is valid in `ip`, `ip6`, and `inet` tables, and
+verify refuses it in `arp` tables. CLI text formatting (`show firewall ruleset`)
+renders masked flag matches with named flags and masks (such as `tcp flags
+syn/syn,rst` and `tcp flags none/syn,rst`), while the web UI renders hexadecimal
+flag/mask summaries (such as `tcp flags 0x2/0x6` and `tcp flags 0x0/0x6`).
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- typedef tcp-flags, leaf tcp-flags -->
 <!-- source: internal/component/firewall/config.go -- ParseTCPFlags, parseWhenBlock -->
+<!-- source: internal/component/firewall/validate.go -- validateTCPFlags -->
+<!-- source: internal/component/firewall/cmd/show.go -- formatTCPFlagsMatch -->
+<!-- source: internal/component/web/page_firewall.go -- matchSummary -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerTCPFlagsMatch -->
 <!-- source: internal/plugins/firewall/vpp/translate.go -- applyMatch -->
 
@@ -541,6 +742,7 @@ client.
 | `dnat` | Destination NAT | `dnat { to "10.1.1.1:8080"; }` |
 | `masquerade` | Masquerade | `masquerade;` or `masquerade { port-range "1024-65535"; }` or `masquerade { random; }` |
 | `redirect` | Redirect to port | `redirect { to 8080; }` |
+| `tproxy` | Deliver TCP/UDP packet to a local `IP_TRANSPARENT` socket without rewriting headers (prerouting filter chains, `kernel` backend only) | `tproxy { to-port 12345; }` or `tproxy { to-address 127.0.0.1; to-port 12345; }` |
 | `notrack` | Disable conntrack | `notrack;` |
 | `flow-offload` | Hardware offload | `flow-offload { flowtable ft0; }` |
 | `mark-set` | Set packet mark | `mark-set { value 0x10; }` |
@@ -580,13 +782,15 @@ chain that a chain of another hook reaches through `jump` or `goto`, naming
 the table, the chain, the term and the hook it found. The table family must be
 `ip`, `ip6` or `inet`. The `vpp` backend refuses both actions.
 
-A home CPE behind PPPoE clamps every SYN it forwards onto the PPPoE session.
-The term matches TCP without a flags condition: only a SYN carries the MSS
-option, and a segment without the option passes unchanged. With the session
-MTU at 1492, a SYN offering 1460 leaves with 1452 over IPv4 and 1432 over
-IPv6:
+A home CPE behind PPPoE clamps every SYN it forwards onto the PPPoE session in
+a single dual-stack `family inet` chain. Both `tcp-mss-clamp-to-pmtu` and
+`tcp-mss-set` clamp IPv4 and IPv6 TCP SYN packets in one `family inet` rule,
+either matching `protocol tcp;` alone (since only a SYN carries the MSS option
+and segments without it pass unchanged) or narrowing explicitly with masked
+`tcp-flags` such as `tcp-flags syn/syn,rst;`. With the session MTU at 1492, a
+SYN offering 1460 leaves with 1452 over IPv4 and 1432 over IPv6:
 
-```
+```ze
 firewall {
     backend kernel;
     table cpe {
@@ -600,6 +804,7 @@ firewall {
                 when {
                     output-interface "pppoe*";
                     protocol tcp;
+                    tcp-flags syn/syn,rst;
                 }
                 then { tcp-mss-clamp-to-pmtu; }
             }
@@ -610,6 +815,105 @@ firewall {
 
 <!-- source: internal/component/firewall/validate.go -- validateClampTCPMSSToPMTU -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerClampTCPMSSToPMTU -->
+
+### Transparent Proxy Interception (`tproxy` and `socket-transparent`)
+
+Unlike `redirect`, which performs destination NAT and rewrites the packet's
+destination address and port, `tproxy` hands a matched TCP or UDP packet to a
+local `IP_TRANSPARENT` socket while leaving its IP and transport headers
+unchanged. `socket-transparent` matches packets that already belong to an
+established local transparent socket so returning or subsequent segments bypass
+re-interception and still receive the policy-routing mark.
+
+Both primitives are kernel-only (`ze:backend "kernel"`): `ze config validate`,
+commit, reload, and `vpp.Verify` refuse them under `firewall backend vpp`. On
+Linux, `ze doctor` and daemon start check kernel support through the enrolled
+`firewall-tproxy` (`CONFIG_NFT_TPROXY`, `nf_tproxy_ipv4`, `nf_tproxy_ipv6`,
+`nft_tproxy`) and `firewall-socket` (`CONFIG_NFT_SOCKET`, `nf_socket_ipv4`,
+`nf_socket_ipv6`, `nft_socket`) capabilities.
+
+Verify enforces the kernel's placement and match requirements before apply:
+
+- **Table family:** `socket-transparent` and `tproxy` are valid in `ip`, `ip6`,
+  and `inet` tables, and refused in `arp`, `bridge`, and `netdev`.
+- **Chain placement:** `tproxy` is allowed only in a `type filter` base chain at
+  `hook prerouting`, or in a regular chain reachable only from `prerouting`
+  filter base chains. It is refused on `input`, `forward`, `output`, and
+  `postrouting` hooks and on `type nat` or `type route` chains.
+  `socket-transparent` is allowed only on `prerouting`, `input`, and `output`
+  hooks (including regular chains reachable only from those hooks), and is
+  refused on `forward`, `postrouting`, `ingress`, and `egress` hooks (matching
+  Linux `nft_socket_validate`).
+- **Protocol and NAT conflicts:** `tproxy` requires an explicit `protocol tcp`
+  or `protocol udp` match in the same term and cannot be combined with `dnat`,
+  `snat`, `masquerade`, or `redirect`.
+- **Target port and address:** `to-port` is mandatory (`1..65535`). `to-address`
+  is optional; when set, it must match `ip` or `ip6` table families, and in an
+  `inet` table it narrows the term (and any dual-family `@address-group`
+  reference in that term) to that single family. An address-less `tproxy` in an
+  `inet` table lowers to one IPv4 rule and one IPv6 rule.
+
+When a term includes `tproxy`, the kernel backend always emits expressions in
+canonical order regardless of statement order in the `then` block:
+
+1. Observability and rate actions (`counter`, `log`, `limit-rate`)
+2. `tproxy`
+3. Packet-marking and DSCP mutations (`mark-set`, `connection-mark-set`, `dscp-set`)
+4. Terminal verdict (`accept`, `drop`, `jump`, `goto`, `return`)
+
+Because `tproxy` runs before `mark-set`, a packet that finds no listening
+`IP_TRANSPARENT` socket stops rule evaluation (`NFT_BREAK`) before the mark is
+applied, preventing routing loops into the local policy-routing table.
+
+```
+firewall {
+    backend kernel;
+    table intercept {
+        family inet;
+        chain prerouting {
+            type filter;
+            hook prerouting;
+            priority -150;
+            policy accept;
+            term existing {
+                when {
+                    protocol tcp;
+                    socket-transparent;
+                }
+                then {
+                    mark-set { value 0x1; }
+                    accept;
+                }
+            }
+            term redirect-http {
+                when {
+                    protocol tcp;
+                    destination-port 80;
+                }
+                then {
+                    tproxy { to-port 12345; }
+                    mark-set { value 0x1; }
+                    accept;
+                }
+            }
+        }
+    }
+}
+```
+
+Pair the firewall table with a `routing { table ...; rule ...; }` configuration
+that installs a local default route (`local { interface lo; }`) in a non-main
+table and matches mark `0x1` with a standalone routing rule (see
+[Policy Routing](../policy-routing/index.md) and the Linux kernel
+[Transparent proxy support](https://docs.kernel.org/networking/tproxy.html)
+documentation).
+
+<!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseTProxyAction -->
+<!-- source: internal/component/firewall/validate.go -- validateMatch, validateSocketTransparent, validateTProxy -->
+<!-- source: internal/component/firewall/policy_group.go -- TermFamilyConstraint -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSocketTransparentMatch, lowerTProxy, orderTProxyActions -->
+<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallKernelCapabilities -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- verifyMatch, verifyAction -->
 
 ### NAT rule placement in nftables
 
@@ -640,7 +944,7 @@ In a NAT chain, `exclude` emits a Return verdict so matched traffic skips
 the NAT translation. This replaces the VyOS `nat destination rule N exclude`
 pattern.
 
-```
+```ze
 firewall {
     backend kernel;
     table nat-rules {
@@ -688,7 +992,7 @@ being duplicated inside each firewall table. Firewall terms reference them by
 `@name`, and the firewall builds the required table-local nftables sets
 automatically:
 
-```
+```ze
 policy {
     address-group trusted-nets {
         cidr [ 192.0.2.0/24 198.51.100.1 2001:db8:100::/48 ];
@@ -763,6 +1067,8 @@ and no `timeout`, `dynamic`, or `constant` flag:
 |---|---|---|
 | `policy address-group <name>` (IPv4) | `pg4_<name>` | `ipv4_addr`, `flags interval` |
 | `policy address-group <name>` (IPv6) | `pg6_<name>` | `ipv6_addr`, `flags interval` |
+| `policy address-pair-group <name>` (IPv4) | `pg2v4_<name>` | `ipv4_addr . ipv4_addr`, `flags interval` (PIPAPO concatenated interval set) |
+| `policy address-pair-group <name>` (IPv6) | `pg2v6_<name>` | `ipv6_addr . ipv6_addr`, `flags interval` (PIPAPO concatenated interval set) |
 | `policy port-group <name>` | `pgp_<name>` | `inet_service`, `flags interval` when any entry is a range |
 | `policy interface-group <name>` | `pgi_<name>` | `ifname` (exact interface names, no `*` wildcard) |
 | Any group whose prefixed name exceeds 255 bytes | `pgh_<sha256-hex>` | Same type and flags; collisions between distinct origins are refused at verify |
@@ -779,7 +1085,7 @@ that has zero members in that family — even beside usable literals or another
 compatible group. Two address leaves whose surviving families do not intersect
 are refused naming both leaves.
 <!-- source: internal/component/firewall/policy_group.go -- GroupSetName, EmptyAddressSet, BuildAddressGroupSet, BuildPortGroupSet, BuildInterfaceGroupSet, ResolveTermAddressFamilies, LowerAddressLeafForFamily -->
-<!-- source: internal/component/firewall/config.go -- parseTermForTableWithDatasets, buildAddressTerm -->
+<!-- source: internal/component/firewall/config.go -- parseTermForTableWithDatasets -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet, lowerAddressIntervalElements, portRangeSetElements -->
 
 ### Empty placeholders, explicit `none`, and mixed lists
@@ -909,6 +1215,8 @@ before you enforce it. Neither setting admits an unknown source. Without the
 `control-plane-protection bgp` container Ze builds no access list. The chain
 policy stays `accept`, so SSH, ICMP and every port the table does not name stay
 reachable. `ze doctor` names any part of `ze_copp` the kernel does not hold.
+The `copp` plugin runs inside the daemon only, because it writes to the daemon's
+firewall table registry: a commit refuses `process separate;` for it.
 Design: [CoPP for BGP](https://github.com/ze-software/ze/blob/main/docs/architecture/traffic/cp-survival-2-copp-port179.md).
 
 Changed from earlier builds, for a configuration you carry forward:
@@ -934,7 +1242,7 @@ global-options (three-layer priority: config > transient > default).
 <!-- source: internal/component/firewall/config.go -- ExtractGlobalOptions, globalOptionDefs -->
 <!-- source: internal/component/firewall/engine.go -- emitGlobalOptionsSysctlDefaults -->
 
-```
+```ze
 firewall {
     backend kernel;
     global-options {
@@ -970,7 +1278,9 @@ lists. The `firewall-irr` plugin fetches nothing. The `irr` plugin fetches,
 schedules and stores every list a consumer enforces, under the settings of
 `system irr` (`docs/guide/irr-filtering.md`); `firewall-irr` tells it which
 lists the firewall rules name, reads what it stored, and populates nftables
-interval sets. BGP and the firewall naming the same AS-SET share one stored
+interval sets. `firewall-irr` runs inside the daemon only, because its sets join
+the tables the daemon holds: a commit refuses `process separate;` for it. BGP
+and the firewall naming the same AS-SET share one stored
 copy, and the stored copy survives a restart: the firewall programs it at start
 without asking the IRR server again.
 
@@ -980,7 +1290,7 @@ without asking the IRR server again.
 2. Inspect what is stored: `show irr`, and what the firewall enforces: `show firewall irr`
 3. Commit a term whose when-block names the ASN:
 
-```
+```ze
 firewall {
     backend kernel;
     table wan {
@@ -1037,11 +1347,11 @@ referenced list at its first start, and refreshes each one every
 The IRR server, the source address and the refresh period are the `irr`
 plugin's, set once for BGP and the firewall:
 
-```
+```ze
 system {
     irr {
         server whois.radb.net;
-        refresh-interval 3600;  /* 0 = manual only; 60-86400 = seconds */
+        refresh-interval 3600;  # 0 = manual only, 60-86400 = seconds
     }
 }
 ```
@@ -1110,7 +1420,7 @@ Bind an AS-SET to a customer-facing interface. Packets arriving on that
 interface with source addresses not in the AS-SET's IRR-resolved prefixes
 are dropped (ingress source validation, BCP 38).
 
-```
+```ze
 firewall {
     irr {
         interface eth1 {
@@ -1206,7 +1516,7 @@ empty or unavailable source never produces a universal match.
    only when you override a registry's default published HTTPS URL with a mirror
    or a local air-gapped file:
 
-```
+```ze
 system {
     address-group {
         refresh-interval 3600;
@@ -1505,7 +1815,7 @@ A firewall filter term can learn a matched packet's source or destination
 address into a bounded, timed `policy address-group`. Other terms and chains in
 the same firewall table then match that `@<name>` group immediately.
 
-```
+```ze
 policy {
     address-group scanners {
         dynamic {
@@ -1658,6 +1968,142 @@ hidden from `show firewall ruleset` and drift audits.
 <!-- source: internal/plugins/firewall/nft/readback_linux.go -- backend.ReadDynamicSetElements, raiseTableChains, raiseKernelSet -->
 <!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallGroup, handleShowFirewallRuleset -->
 
+## Correlated Address-Pair Groups and External Sets
+
+Two Linux `kernel`-backend set capabilities extend `policy` groups for
+correlated flow matching and external control-plane feeds:
+
+### Correlated `(source, destination)` Pair Matching (`source-destination-address`)
+
+Writing `source-address @a` alongside `destination-address @b` matches their
+Cartesian product (`A x B`). To match only explicitly paired `(source,
+destination)` host addresses or CIDR prefixes, declare a `policy
+address-pair-group` and reference it with `when { source-destination-address
+@<name>; }`:
+
+```ze
+policy {
+    address-pair-group intercept-pairs {
+        pair p1 {
+            source 192.0.2.0/24;
+            destination 198.51.100.0/24;
+        }
+        pair p2 {
+            source 2001:db8:1::/48;
+            destination 2001:db8:2::/48;
+        }
+    }
+}
+firewall {
+    backend kernel;
+    table intercept {
+        family inet;
+        chain prerouting {
+            type filter;
+            hook prerouting;
+            priority -150;
+            policy accept;
+            term match-pairs {
+                when {
+                    source-destination-address @intercept-pairs;
+                }
+                then {
+                    accept;
+                }
+            }
+        }
+    }
+}
+```
+
+- **PIPAPO lowering and naming:** On Linux, Ze lowers each family to a
+  concatenated interval (`PIPAPO`) nftables set named `pg2v4_<name>` (IPv4,
+  `ipv4_addr . ipv4_addr`) and `pg2v6_<name>` (IPv6, `ipv6_addr . ipv6_addr`),
+  keeping port groups on `pgp_<name>` free of collisions. Bare host addresses
+  normalize to `/32` or `/128`, and mixed IPv4/IPv6 inside a single `pair` is
+  refused. Nested or duplicate pairs — where one pair's source and destination
+  are both contained within another pair in the same `address-pair-group` — are
+  refused at verify because Linux kernel concatenated interval sets reject
+  nested pairs (`ENOTEMPTY`). In `family inet`, a dual-stack pair group emits
+  adjacent IPv4 and IPv6 rules (`<term>` and `<term>_v6`).
+- **Inversion and empty placeholders:** Non-empty static pair groups accept
+  `invert yes` to match packets outside the listed pairs. Empty static pair
+  groups refuse `invert yes` and refuse standing alone in a term (including
+  blocking rules), while serving as placeholders beside a populated pair group.
+- **Kernel readiness and backend support:** `source-destination-address` is
+  kernel-only (`ze:backend "kernel"`), valid in `ip`, `ip6`, and `inet` tables,
+  and refused in `arp`, `bridge`, `netdev`, and under `firewall backend vpp`.
+  On Linux, `ze doctor` and daemon startup verify PIPAPO support through the
+  behavioral `firewall-concat-interval` capability check
+  (`doctor-firewall-concat-interval-unavailable`,
+  `doctor-firewall-concat-interval-unknown`).
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list address-pair-group, typedef address-pair-member -->
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- leaf-list source-destination-address -->
+<!-- source: internal/component/firewall/policy_group.go -- GroupSetPrefixIPv4Pair, GroupSetPrefixIPv6Pair, GroupSetName -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet, lowerPairSetLookup, lowerPairSetElements -->
+<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallConcatIntervalInUse, firewallConcatIntervalProbe -->
+
+### Externally Populated Sets (`external`)
+
+An external daemon or control-plane feed can populate a Ze-owned nftables set
+directly over netlink by declaring `external` on a `policy address-group`
+(unary `pg4_<name>` / `pg6_<name>`) or `policy address-pair-group`
+(`pg2v4_<name>` / `pg2v6_<name>`):
+
+```
+policy {
+    address-group bypass-targets {
+        external {
+            family ipv4;
+            interval true;
+            size 65536;
+        }
+    }
+    address-pair-group ext-pairs {
+        external {
+            family ipv4;
+            interval true;
+            size 65536;
+            timeout 300;
+        }
+    }
+}
+```
+
+| Leaf | Type | Description |
+|------|------|-------------|
+| `external family` | `ipv4` or `ipv6` (mandatory) | Single address family for the kernel set |
+| `external interval` | boolean (default `true`) | Enables `flags interval` (CIDR prefix / PIPAPO range elements) when `true`, or exact host/pair matching when `false` |
+| `external size` | uint32 (optional) | Optional maximum element count enforced by the kernel |
+| `external timeout` | uint32, seconds (optional) | Optional default element expiry timeout in seconds |
+
+- **Single-table scoping:** Each `external` group may be referenced by at most
+  one firewall table so the external writer targets one deterministic kernel
+  set in `ze_<table>`. Referencing the same `external` group from two firewall
+  tables is refused at `ze config validate`, commit, reload, and startup.
+- **`invert yes` and consumer limits:** `external` sets start empty, so Ze
+  refuses `invert yes` at commit (because `NFT_LOOKUP_F_INV` on an empty set
+  matches every packet). Service ACLs (`allow-from`/`deny-from`), BGP prefix
+  lists, policy routes, `add-to-group`, and `firewall backend vpp` refuse
+  `external` groups.
+- **In-place reload and rollback preservation:** Unrelated firewall reloads and
+  restore rollbacks update the table in place (`FlushChain`), keeping surviving
+  `external` sets and their live elements populated over netlink intact. Changing the
+  group's own `family`, `interval`, `size`, or `timeout` in config recreates
+  the set cleanly. If an out-of-band kernel set already exists under the same
+  name with incompatible attributes, Ze refuses apply instead of silently wiping
+  its elements.
+- **Live inspection and drift:** `show firewall group`,
+  `show firewall group | limit name <name>`, and `show firewall ruleset` query
+  the live kernel set (`readLiveSetFromKernel`), reporting `external`, `kernel-set`,
+  `interval`, `count`, and live unary or `(source, destination)` pair elements.
+  Live externally populated elements do not trigger firewall drift.
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container external, grouping external-set-leaves -->
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- findSurvivingStatefulSets, statefulSetCompatible, incompatibleExternalSetError, applyTableInPlace -->
+<!-- source: internal/plugins/firewall/nft/restore_linux.go -- PrepareTableRestore, stageNftRestoreBatchInPlace -->
+<!-- source: internal/plugins/firewall/nft/readback_linux.go -- readLiveSetFromKernel, raiseKernelSet, raisePairIntervalElements, raiseAddressIntervalElements -->
+<!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallGroup, handleShowFirewallRuleset -->
+
 ## VPP Backend: Compatibility and Limits
 
 VPP works, but it is not supported in the first release, which supports only
@@ -1680,8 +2126,8 @@ term.
 | `limit-rate` | Yes | Yes | IPv4 addresses and exact ports only; cannot combine with `mark-set` in one term. |
 | `snat`, `masquerade` | Yes | IPv4 only | Source-address match is refused at commit naming the table, chain, and term because VPP NAT44 applies to the whole inside interface (fix: delete the source-address match or `set firewall backend kernel`). No destination or protocol match, no port mapping, and no flags on `masquerade`. |
 | `dnat` | Yes | IPv4 only | Requires both a `protocol` match and a `destination-port` match. |
-| `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`) | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
-| `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `input-interface`, `output-interface`, `destination-local`, `dscp`, `dscp-set`, `tcp-mss-set` | Yes | Refused | Refused by the VPP verifier. |
+| `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`), `tproxy`, `socket-transparent`, `destination-local`, `fib`, `source-destination-address`, `external` groups | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
+| `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `input-interface`, `output-interface`, `dscp`, `dscp-set`, `tcp-mss-set` | Yes | Refused | Refused by the VPP verifier. |
 | `control-plane-protection`, `firewall irr interface` bindings | Yes | Refused | Verified ahead of plugin start by the `firewall-producer-tables` tree validator at commit, validate, reload, and start. |
 
 <!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATSourceMatches, verifyConnState, verifyClassifyConstraints, verifyOnePrefix -->
@@ -1691,8 +2137,8 @@ term.
 
 | Command | Description |
 |---------|-------------|
-| `show firewall ruleset \| limit name <name>` | Display the live firewall ruleset, per-term counters, and sets (with live occupancy and `expires` for `dynamic` sets) for a table (`kernel` backend) |
-| `show firewall group` | List applied named sets with live `count` for `dynamic` sets. `\| limit name <name>` shows static or live kernel elements with remaining `expires` (`kernel` backend) |
+| `show firewall ruleset \| limit name <name>` | Display the live firewall ruleset, per-term counters, and sets (with live occupancy and elements for `dynamic` and `external` sets) for a table (`kernel` backend) |
+| `show firewall group` | List applied named sets with live `count` and `kernel-set` for `dynamic` and `external` sets. `\| limit name <name>` shows static or live kernel elements (including `(source, destination)` pairs and remaining `expires`) (`kernel` backend) |
 | `show firewall trace table <name> ...` | Evaluate a synthetic packet read-only against applied firewall rules (`kernel` and `vpp` backends) |
 | `show system conntrack` | Show the kernel connection tracking table (`kernel` backend) |
 | `show firewall irr` | Show the IRR list the firewall enforces for each reference |
@@ -1718,7 +2164,7 @@ loads the selected backend, and calls `Apply([]Table)`. On failure,
 On a **clean** shutdown the component removes every ze-owned table (unless
 `flush-on-shutdown false`; see [Clean-shutdown teardown](#clean-shutdown-teardown)),
 then closes the backend. Because the firewall component owns the shared backend,
-it is the single actor that performs this teardown -- plugins that register
-tables (`control-plane-protection`, `policy-routes`, `ddos-local`) do not run
-their own shutdown withdrawal, so table removal never races the backend close.
-A crash bypasses this path entirely, leaving tables in place.
+it removes every table itself, so table removal never depends on the order the
+plugins stop in. `policy-routes` also withdraws its own table, with the ip rules
+and routes only it knows, unless `flush-on-shutdown` is `false`. `ddos-local`
+tries to withdraw its drop rule whatever the option says. A crash bypasses this path entirely, leaving tables in place.

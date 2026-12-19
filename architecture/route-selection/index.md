@@ -80,10 +80,11 @@ interface address events. It performs no kernel lookup per UPDATE.
 
 A semantic failure withdraws the legacy announcements while preserving explicit
 withdrawals and MP routes in the same UPDATE. It sends no NOTIFICATION and does
-not reset the session. Each failure writes one WARN record from the session
+not reset the session. A failure writes a WARN record from the session
 logger, `route ignored: semantically incorrect NEXT_HOP`, naming the peer and the
-NEXT_HOP, so the default log level (WARN) shows it. Ze has no log rate limiter, so a
-peer that keeps sending such routes produces one record per UPDATE. The RFC 7606
+NEXT_HOP, so the default log level (WARN) shows it. A peer that keeps sending such
+routes produces one record per minute, and each record counts the UPDATEs the
+minute before it swallowed. The RFC 7606
 diagnostics line with the update's hex dump (`event=invalid-next-hop`) is written
 only at Debug. iBGP and multihop eBGP still reject the speaker's own addresses,
 but do not apply the one-hop common-subnet condition. A sender at a loopback
@@ -92,6 +93,102 @@ IP hops away, so the common-subnet condition does not apply to it either.
 
 <!-- source: internal/component/bgp/reactor/session_next_hop.go -- invalidReceiveNextHop, logIgnoredNextHopRoute, withdrawLegacyAnnouncements -->
 <!-- source: internal/component/bgp/reactor/reactor_iface.go -- refreshPeerLinkScopes -->
+
+### Received Link-Local next hop
+
+A Link-Local address names a host on one link. When the sender is more than one
+IP hop away, Ze shares no link with it, so a route whose only next hop is
+Link-Local cannot be resolved. draft-ietf-idr-linklocal-capability Section 4
+says such a route "SHOULD be considered unusable for forwarding", and RFC 4271
+Section 9.1.2 excludes a route with an unresolvable next hop from selection.
+
+Ze judges the route after the peer's import policy ran, because an import filter
+can set a next hop Ze resolves, and before the UPDATE is cached or delivered. A
+refused route takes the path of an import denial: it is withdrawn from the RIBs,
+the route server and every recipient, and a route-server client's refused route
+is also kept in the Adj-RIB-In marked as filtered (RFC 7947 Section 2.1), under
+the step name `link-local-next-hop`.
+
+- Ze reads the kernel's route to the sender when no connected subnet holds its
+  address and the session's TTL settings allow more than one hop (neither `ttl set
+  1` nor GTSM at 255). The peer of a point-to-point link with /32 addresses, and a
+  peer behind an on-link route to an unnumbered interface, are in no subnet and
+  one hop away. The lookup names the session's own source address, because a
+  policy rule can send that source through another table. It reads every path of
+  the route, and one path with no other router makes the sender attached. A kernel
+  can leave the interface of a path out (a route with a nexthop object while
+  `net.ipv4.nexthop_compat_mode` is 0). Ze then asks for the one path the kernel
+  picks and judges the sender on that path.
+
+  | Route to the sender | Link-Local next hop of its route |
+  |---------------------|----------------------------------|
+  | On a link, or through the sender itself | Kept |
+  | Through another router | Refused |
+  | Through a Link-Local gateway (`2001:db8::2 via fe80::2`) | Kept when it is that gateway, or when the neighbor table binds it on the gateway's device. Refused otherwise |
+  | Through a gateway of the other address family that is not Link-Local | Kept: that gateway can be the sender, and nothing tells |
+  | No route lookup on this platform | Kept |
+
+- The third row compares two snapshots and asks the kernel nothing for an UPDATE.
+  An attached peer is its own gateway, so its own address matches. A third router
+  on the same link is refused until the neighbor table resolves its address
+  (draft Section 6). Ze sends nothing to resolve it. A sender further away that sends the gateway's own address,
+  or the address of a neighbor on that link, is believed.
+- A lookup that fails changes nothing. The route to a multihop sender can be
+  missing for a moment while its session stays up, so Ze keeps its last answer
+  and repeats the lookup once per second until it answers. Until a first lookup of
+  the session answers, the route is kept. An interface table or a neighbor table
+  Ze cannot read leaves the last answer in place as well. A failed lookup is logged
+  once for the peer until a lookup succeeds.
+- The rule covers external and internal peers, with or without the Link-Local
+  Next Hop capability.
+- A 32-octet field that holds `::` or a second Link-Local in place of the Global
+  counts as Link-Local only. A field that holds a Global passes, and the RIB
+  resolves that Global.
+- Only the routes of that MP_REACH_NLRI are refused. IPv4 routes and explicit
+  withdrawals in the same UPDATE are delivered as received. An MP_UNREACH_NLRI
+  that names a family and no prefix is dropped with the refused routes: alone in
+  an UPDATE it would read as an End-of-RIB marker the peer did not send.
+- A refusal writes a WARN record, `route ignored: its only next hop is link-local,
+  on no link Ze shares with this peer`, at most once per minute for a peer, with the
+  number of UPDATEs refused since the last one. The routes are counted on the peer,
+  and `show doctor` reports the count, the reason and the last time under
+  `doctor-bgp-received-route-refused`. They are not counted as a malformed UPDATE.
+- FRR differs: it refuses such a route only when it knows no interface for the
+  peer, and it takes that interface from the session's local address
+  (`bgp_mp_reach_parse`, `bgp_zebra_nexthop_set`), so it keeps the route of an
+  ordinary multihop session. The text of the draft and of RFC 4271 decides here.
+
+Ze sends a ROUTE-REFRESH when what it knows about the link changes the answer:
+
+- A refused next hop is usable now. Ze keeps no usable copy of a refused route, so
+  it asks for each family that route was of. It remembers at most 64 distinct
+  refused next hops for a family.
+- The route to the sender became stricter. Ze judges the routes it had accepted as
+  the peer sends them again, because RFC 4271 Section 9.1.2 excludes a next hop
+  that became unresolvable too. When the gateway changed, Ze asks for the families
+  in which it kept a route with a Link-Local next hop alone, so a peer whose routes
+  all have a Global is asked for nothing. When nothing judged the sender before
+  (it left the connected subnet, or the first answer arrived late), Ze looked at no
+  next hop and asks for every family that can carry an IPv6 one.
+
+A peer without the Route Refresh capability cannot be asked: a WARN record names
+the families and the command that restarts the session. A request that cannot be
+written ends the session, and the peer sends its whole table on the next one.
+
+Ze looks up the route to the sender again after an interface address change, after
+a neighbor table change while routes of the peer are refused, after each refusal,
+and after a failed lookup. The lookup runs on the peer's worker, at most once per
+second, and never on the UPDATE path. A route that changes with none of these events
+is not seen until the next one or the next session. A route Ze accepted is not
+judged again when its neighbor entry goes away, because the kernel drops idle
+entries.
+
+<!-- source: internal/component/bgp/reactor/session_next_hop.go -- newReceiveNextHopScope, readSenderDistance, lookupAttachment, refusesMore, linkLocalUsable, keepLinkLocalRoute, oweKeptLinkLocalFamilies, takeOffLinkRefresh, offLinkLinkLocalNextHop, refuseOffLinkRoutes, splitOffLinkRoutes, logOffLinkNextHopRoute -->
+<!-- source: internal/component/bgp/reactor/reactor_notify.go -- notifyOneMessage, enqueueFilteredIngress -->
+<!-- source: internal/component/bgp/reactor/reactor_readvertise.go -- senderRecheck, wakeSenderRecheck, recheckSender, sendOwedRouteRefresh -->
+<!-- source: internal/component/bgp/reactor/doctor_refusals.go -- recordOffLinkRefusal -->
+<!-- source: internal/core/network/attachment.go -- ReadAttachment -->
+<!-- test: internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go TestLinkLocalOnlyNextHopFromMultihopPeerIsUnusable, TestLinkLocalOnlyNextHopFromADirectlyAttachedPeerIsKept, TestLinkLocalOnlyNextHopIsJudgedAfterImportPolicy, TestLinkLocalOnlyNextHopKeepsTheOtherRoutesOfTheUpdate, TestRefusedOffLinkRoutesAreCountedOnThePeer, TestUnreadableRouteKeepsTheSenderDistance, TestRefusalRepeatsTheRouteLookup, TestRefusedOffLinkRoutesAreAskedForAgain, TestEndedSessionOwesNoRouteRefresh, TestUnsentRouteRefreshIsReportedOnALiveSessionAlone, TestLinkLocalGatewayIsComparedWithTheNextHop, TestResolvedNeighborBringsRefusedRoutesBack, TestStricterRouteJudgesAcceptedRoutesAgain, TestChangedGatewayAsksForKeptLinkLocalRoutesAlone, TestKeptRouteIsJudgedAgainOnceRecorded, TestFailedLookupIsRepeatedWithNoEvent, TestNextHopRecordsAreBoundedPerPeer -->
 
 ### RPKI Validation
 

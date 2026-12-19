@@ -86,7 +86,7 @@
                             <h2>🛰️ BGP</h2>
                             <p>Fixed:</p>
 <ul>
-<li>Graceful Restart was doing nothing, quietly. The capability named <code>ipv4/unicast</code> whatever families were configured. It also told every peer that forwarding state survived for none of them, and RFC 4724 Section 4.2 makes that an instruction to drop Ze's routes the moment the session comes back. The families Ze preserves are now <code>capability graceful-restart family</code> under the peer, and absent means every family the session carries.</li>
+<li>Ze advertised Graceful Restart only for <code>ipv4/unicast</code> and told peers that no forwarding state had survived. Peers therefore dropped Ze's routes as soon as the session came back (RFC 4724 Section 4.2). The fix let operators select the families to advertise, now under <code>session capability graceful-restart short-lived family</code>. With <code>short-lived</code> enabled, Ze includes every session family the RIB can store unless <code>family</code> narrows the list.</li>
 <li><code>validation-enabled</code> in <code>show bgp rpki status</code> was hardcoded true, so an operator whose cache server was unreachable was told origin validation was protecting them while every route resolved Not-Found. <code>preference</code> on a cache server now orders connection and failover, which it never did.</li>
 <li>Ze advertised the capability that offers an IPv6 link-local forwarding address and had no code able to send one. In the other direction it read the 32-octet next hop of RFC 8950 Section 3 as malformed and reset the session. A conformant peer carrying IPv4 routes over an IPv6 next hop was dropped.</li>
 </ul>
@@ -160,7 +160,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

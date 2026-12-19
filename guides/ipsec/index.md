@@ -140,6 +140,19 @@ The IPsec stack is split across several packages:
 | `internal/component/ike/dataplane` | XFRM policy and state programming through netlink |
 | `internal/component/pki` | X.509 certificate and private-key store |
 
+The IPsec engine is the `ike` plugin, and it runs inside the daemon only. The
+`show vpn ipsec` and `clear vpn ipsec sa` commands, the `ipsec` health check and
+the redistribution of tunnel routes work on what the engine holds in the
+daemon's memory, so an engine in a process of its own would install live tunnels
+that none of them sees. A configuration with `vpn { ipsec { } }` starts the
+engine, and no `bus` block is needed. A commit refuses `process separate;` for
+it, `ze doctor` reports an `external` block that runs it, and `ze plugin ike`
+says why it stops. Each gives the `internal` endpoint to write, as in
+`bus { endpoint ike { internal ike; } }`.
+
+<!-- source: internal/component/ike/engine/register.go -- init, RunsInProcessOnly with no CLIHandler -->
+<!-- test: test/ipsec/ipsec-engine-own-process-refused.ci -->
+
 ## Configuration
 
 IPsec is configured under `vpn { ipsec { } }`. Named `ike-group` and `esp-group` blocks hold the IKE and ESP proposals and lifetimes. Each `site-to-site` peer references a group pair, sets its authentication, and binds to an XFRM interface for route-based forwarding. A peer's and `remote-access`'s `ike-group` and `esp-group` are leafrefs: commit, a SIGHUP reload and `ze config validate` refuse a name no group declares, naming the groups that exist, and the editor completes the names.
@@ -930,25 +943,28 @@ Run `ze doctor` to detect an unvalidated startup config that lacks an EAP-TLS id
 A site-to-site peer can authenticate twice in each direction: for example a
 device certificate first, then a pre-shared key that belongs to a user or to a
 third party behind the gateway. The first round is the `authentication` block
-you already have. `second-round` adds one more round for each direction:
+you already have. This excerpt adds `second-round` to an existing peer. Keep its
+IKE and ESP groups, name your configured certificates and replace both secrets.
 
-```
-vpn ipsec site-to-site peer branch-1 authentication {
-    mode x509
-    local-id ze-device.example.com
-    remote-id 192.0.2.1
-    certificate ze-device
-    ca-certificate site-ca
-    second-round {
-        local {
-            mode pre-shared-secret
-            pre-shared-secret <secret>
-            id ze-user.example.com
-        }
-        remote {
-            mode pre-shared-secret
-            pre-shared-secret <secret>
-            id gateway-user.example.com
+```ze-second-round
+vpn ipsec site-to-site peer branch-1 {
+    authentication {
+        mode x509
+        local-id ze-device.example.com
+        remote-id 192.0.2.1
+        certificate ze-device
+        ca-certificate site-ca
+        second-round {
+            local {
+                mode pre-shared-secret
+                pre-shared-secret <secret>
+                id ze-user.example.com
+            }
+            remote {
+                mode pre-shared-secret
+                pre-shared-secret <secret>
+                id gateway-user.example.com
+            }
         }
     }
 }
@@ -1194,10 +1210,12 @@ certificate once that time passes. Replace the value before it does, the same di
 RFC 9190 Section 5.4 puts a MUST on a peer that uses Certificate Status Requests to check a
 chain: "it MUST treat a CertificateEntry (but not the trust anchor) without a valid
 CertificateStatus extension as invalid and abort the handshake with an appropriate alert". The
-`certificate-status-request` leaf makes Ze such a peer, and it is `false` by default:
+`certificate-status-request` leaf defaults to `false`. To require a stapled response,
+add the following setting to the existing EAP-TLS peer. Keep its IKE and ESP groups,
+certificate references and server identity.
 
-```text
-ipsec {
+```ze-staple
+vpn ipsec site-to-site {
     peer headquarters {
         authentication {
             mode eap-tls;
@@ -1293,7 +1311,7 @@ peer's source address would otherwise deny it service, and one datagram every 30
 would deny it indefinitely. Raise the value to tolerate that many half-open handshakes
 before challenging.
 
-```text
+```ze
 vpn {
     ipsec {
         cookie-threshold 0;
@@ -1570,7 +1588,7 @@ MTU of the first-hop link, and the next large packet finds the path MTU again
 kernel's route PMTU expiry, 600 seconds by default, one value per address
 family of the tunnel endpoints, set like any other kernel tunable:
 
-```
+```ze
 sysctl {
     setting net.ipv4.route.mtu_expires {
         value 300;
@@ -1606,7 +1624,7 @@ entries, because a protect entry names an ESP transform and a peer to negotiate
 keys with. The other two name neither, so no negotiation can produce them and
 they are written directly:
 
-```
+```ze
 set vpn ipsec policy drop-guest action discard
 set vpn ipsec policy drop-guest local prefix 10.0.0.0/24
 set vpn ipsec policy drop-guest remote prefix 192.168.99.0/24
@@ -1669,7 +1687,7 @@ commit refuses a bypass with a port, unless its `local prefix` is one address of
 this host (a /32 or /128 that an interface holds), because forwarded traffic on
 that port would meet the next entry instead:
 
-```
+```ze
 set vpn ipsec policy ssh-ze action bypass
 set vpn ipsec policy ssh-ze protocol 6
 set vpn ipsec policy ssh-ze local prefix 192.0.2.1/32
@@ -1813,7 +1831,7 @@ one type arriving at Ze, and with `bypass` accepts it. The Linux kernel checks
 every ICMP message delivered to Ze against the inbound policies before it
 processes it (`icmp_rcv`, `net/ipv4/icmp.c`, and its IPv6 counterpart):
 
-```
+```ze
 set vpn ipsec policy no-redirect action discard
 set vpn ipsec policy no-redirect direction in
 set vpn ipsec policy no-redirect protocol 1
@@ -1906,7 +1924,7 @@ priority the kernel holds, so every entry above is searched first. Forwarding
 uses the namespace's XFRM default disposition, after ordinary policies and the
 ICMP quoted-header lookup. Its disposition is one leaf:
 
-```
+```ze
 set vpn ipsec unmatched discard
 ```
 
@@ -1937,7 +1955,7 @@ your `policy` entries stay open. So write a `bypass`
 entry under `policy` for every flow that must still cross in the clear, for
 example a BGP neighbor:
 
-```
+```ze
 set vpn ipsec policy frr-bgp action bypass
 set vpn ipsec policy frr-bgp local prefix 172.28.0.2/32
 set vpn ipsec policy frr-bgp remote prefix 172.28.0.4/32
@@ -1946,7 +1964,7 @@ set vpn ipsec policy frr-bgp remote prefix 172.28.0.4/32
 and ICMP for both address families, which keeps ping, traceroute, `show mtu`,
 path-MTU errors and IPv6 neighbor discovery working:
 
-```
+```ze
 set vpn ipsec policy icmp4 action bypass
 set vpn ipsec policy icmp4 protocol 1
 set vpn ipsec policy icmp4 order 3000
@@ -2210,7 +2228,7 @@ ALLOW socket policy takes that socket past every entry, the discard catch-all
 included. Linux asks only for `CAP_NET_ADMIN`, and a Ze appliance gives that to
 every external plugin it starts. One leaf decides:
 
-```
+```ze
 set vpn ipsec application-override deny
 ```
 
@@ -2552,14 +2570,12 @@ the monitor keeps failing, usually a missing `CAP_NET_ADMIN`.
 Ze's own firewall commits hold the fast path off while they land: the IKE
 engine registers a firewall commit observer that takes the hold before the
 nftables backend applies a reconcile and releases it once the apply returns.
-With the IKE engine run as a forked plugin, the daemon's commits take no hold,
-and Ze learns of them from the nftables monitor alone.
 
 <!-- source: internal/component/ike/engine/doctor_esp_form_fast_path.go -- checkIPsecESPFormFastPath, espFormFastPathUnavailable, espFormLinkRefused, espFormLinkFix, espFormFastPathUnread, espFormFirewallBlocked, espFormFirewallUnread -->
 <!-- source: internal/component/ike/engine/register_firewall_observer.go -- holdESPFormFastPathForCommit -->
 <!-- source: internal/component/firewall/commit_observer.go -- CommitObserver, RegisterCommitObserver, applyObserved -->
 
-The check reads the state the IKE engine's own process holds, so it is a runtime
+The check reads the state the running IKE engine holds, so it is a runtime
 check the engine answers: `show doctor` runs it, and so does `ze doctor` when the
 running daemon answers it. A `ze doctor` no daemon answered reports
 `doctor-runtime-not-checked` instead.
@@ -2857,9 +2873,6 @@ same fix applies to it: match UDP to port 4500 from the peer as well as ESP.
   checked against the Child SA's selectors: what it misses is the rule. If that
   window matters, commit the rule that drops ESP through Ze's firewall, whose
   commits hold the fast path off while they land.
-- An IKE engine run as an external plugin takes no hold across Ze's own
-  firewall reloads, so those reloads have the same monitor window. Where the
-  window matters, run the IKE engine inside the daemon, as Ze does by default.
 - The hold Ze's own firewall commit takes stops the fast path from rewriting
   from the moment it begins. A datagram the fast path rewrote just before that
   is still on its way to the firewall hooks as UDP to port 4500, and if the
@@ -2884,7 +2897,7 @@ same fix applies to it: match UDP to port 4500 from the peer as well as ESP.
 <!-- source: internal/component/ike/dataplane/espform_firewall_kernel_linux.go -- openESPFormNFTReader, startESPFormNFTWatch -->
 <!-- source: internal/component/ike/dataplane/espform_fastpath_linux.go -- linkAdded, serve -->
 <!-- source: internal/component/ike/dataplane/espform_program_linux.go -- espFormFastPathNext -->
-<!-- source: internal/component/ike/engine/register_firewall_observer.go -- holdESPFormFastPathForCommit, the forked-engine limit -->
+<!-- source: internal/component/ike/engine/register_firewall_observer.go -- holdESPFormFastPathForCommit -->
 
 A peer that encapsulates ESP itself (strongSwan `encap = yes`) never uses either
 path.
@@ -2997,8 +3010,9 @@ does with one local and two remote selectors. A packet is either IPv4 or IPv6, s
 selector is never combined with an IPv6 one: a dual-stack peer with one IPv4 entry and one
 IPv6 entry already names every combination. A list such as local 10.1.0.0/16 with remote
 10.2.0.0/16, then local 10.3.0.0/16 with remote 10.4.0.0/16, would be offered as
-10.1.0.0/16 with 10.4.0.0/16 as well, so `ze config verify` refuses it and names the
-missing combination. Add the missing entries, or remove the entry that brings in the
+10.1.0.0/16 with 10.4.0.0/16 as well. Run `ze config validate <file>` to check
+the list offline. The IKE validator rejects the list and names a missing
+combination. Add the missing entries, or remove the entry that brings in the
 extra prefix.
 
 <!-- source: internal/component/ike/engine/config.go -- validateSelectorCombinations -->
@@ -3174,11 +3188,18 @@ address in TSi and in TSr, so every prefix must be a single host, and a `vti` bi
 refused because an XFRM interface carries tunnel encapsulation. A transport-mode Child SA
 also carries exactly one selector pair: the kernel's transport-mode SA holds one selector
 ([LL-XFRM-STATE-ONE-SELECTOR](https://github.com/ze-software/ze/blob/main/docs/architecture/linux-limitations.md#ll-xfrm-state-one-selector)),
-and one wide enough for several pairs would admit traffic that no pair negotiated. So
-`ze config verify` and `ze config commit` refuse a transport-mode peer that configures more
-than one `traffic-selector` entry, or a single entry whose `@group` expansion yields more
-than one host pair or any non-host subnet: keep one host pair in one entry, or set `mode tunnel`. The far end can
-still propose several pairs. As responder Ze answers such a proposal with the first one. As
+and one wide enough for several pairs would admit traffic that no pair negotiated.
+<!-- source: internal/component/ike/engine/config.go -- validateTransportOnePair -->
+
+Check a file offline with `ze config validate <file>`. When you run `commit now`
+in the configuration editor, the IKE plugin checks the selectors before the
+daemon applies the change. Both checks reject multiple `traffic-selector`
+entries or an `@group` that expands to several host pairs or a non-host subnet.
+Keep one host pair in one entry, or set `mode tunnel`.
+<!-- source: internal/component/ike/engine/config.go -- validateIPsecSections, validateIPsecConfigTree -->
+<!-- source: internal/component/ike/engine/config_verify_commit.go -- verifyIPsecCommit -->
+
+The far end can still propose several pairs. As responder Ze answers such a proposal with the first one. As
 initiator it refuses an answer of several pairs and deletes the SA, so configure one selector
 on the far end too.
 

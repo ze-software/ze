@@ -9,7 +9,7 @@ Policy has two parts:
 1. Named policy objects under the top-level `policy { ... }` root (`statement` blocks, pure-data `prefix-list`/`as-path-list`/`community-match` sets, `loop-detection`, `reject-asn`, `as-path-length`, `family-filter`, and external plugin filters).
 2. Direction policies under `filter`, each with ordered `filters` and a required `final accept` or `final deny`.
 
-```text
+```ze
 policy {
     loop-detection no-self-as {
         allow-own-as 0
@@ -175,17 +175,76 @@ direction must allow the attachment: an import-only filter cannot run on
 export, an export-only filter cannot run on import, and `both` allows either.
 The fields the filter declares it reads and sets must be ones the attachment
 carries and lets a filter set. Ze checks the direction of a plugin's declared
-auto-insertions too. When the check fails, the config is not applied:
+auto-insertions too.
 
-- **At startup, ze does not start.** The plugin is refused at its first stage,
-  whatever its failure policy, and ze exits with the reason and the fix.
+A plugin compiled into Ze can also be named alone. `filters [ acme ]` runs the
+filter that plugin declares under the exact name `default`, the same filter as
+`filters [ acme:default ]`, and the config keeps the name you wrote. Three rules
+apply:
+
+- A policy statement, or any other filter instance under `policy`, that has the
+  plugin's name wins. The chain runs the instance. To run the plugin in that
+  case, write `acme:default`. Ze uses that spelling in its suggested fix too.
+- A plugin that declares no filter named `default` cannot be named alone. A
+  name pattern that happens to match the word does not count.
+- A plugin that is not compiled into Ze is always written `<plugin>:<filter>`,
+  because it declares its filters only when it starts, after the config is
+  checked.
+
+Tab on a BGP chain offers the plugins that can be named alone in that direction.
+
+```text
+peer upstream import filters: chain names plugin "acme" alone, and that plugin has no filter named "default"
+a plugin named alone runs its filter named "default", so this entry would run nothing; remove the entry, or write it as acme:<filter> with a filter the plugin declares: scrub
+fix: ze config edit
+```
+<!-- source: internal/component/bgp/config/external_filters.go -- defaultFilterRef, defaultFilterPlugins, refusePluginAlone -->
+<!-- source: internal/component/bgp/config/redistribution.go -- canonicalizeFilterRefs -->
+
+Ze checks a reference to a compiled-in plugin when it reads the config, so
+`ze config validate` and a commit refuse a wrong one with no daemon running. A
+reference to any other plugin is checked when that plugin declares its filters.
+When the check fails, the config is not applied:
+
+- **At startup, with a plugin compiled into Ze,** the peer or group whose chain
+  holds the reference is not started. Ze reports it with the fix, in the log and
+  in `ze doctor`, and runs the others. When the chain of the `bgp` block itself
+  holds it, ze does not start.
+- **At startup, with any other plugin,** ze does not start. The plugin is refused
+  at its first stage, whatever its failure policy, and ze exits with the reason
+  and the fix.
 - **On a reload, the reload is refused and the running config stays in
   force.** Nothing of the new config is applied.
 
-The message names the chain and what the plugin declares:
+For a plugin compiled into Ze, the message names the chain, the forms the plugin
+takes, and the commands that replace the entry:
 
 ```text
-peer upstream import filters: chain names "acme:clean", and plugin "acme" declares no filter of that name; it declares filter scrub
+bgp peer upstream filter import filters: chain names "bgp-filter-irr:65001", and plugin "bgp-filter-irr" declares no filter of that name
+the entry would run nothing: remove it, or replace it with bgp-filter-irr alone, which runs its filter named "default", or with bgp-filter-irr:<name>, where <name> is an AS-SET name, such as AS-TEST or AS64500:AS-CUSTOMERS; also remove the old entry, with `delete bgp peer upstream filter import filters bgp-filter-irr:65001`
+fix: set bgp peer upstream filter import filters bgp-filter-irr
+```
+
+A name holding a variable, such as `bgp-filter-irr:$remote_as` in a dynamic
+group, gets the same forms and commands when the plugin's filter names take none.
+Its first line then ends with `takes no configuration variable in a filter name`.
+
+The message offers only the filters that run in that chain. When every filter of
+the plugin runs in the other direction, no name is right there, so the fix deletes
+the entry:
+
+```text
+bgp peer upstream filter export filters: chain names "bgp-filter-irr:65001", and every filter of plugin "bgp-filter-irr" declares direction import, so it runs on import only and cannot run at this attachment
+the entry would run nothing: remove it from this chain, and name the filter you want in an import chain
+fix: delete bgp peer upstream filter export filters bgp-filter-irr:65001
+```
+<!-- source: internal/component/bgp/config/external_filters.go -- undeclaredFilterError, wrongDirectionError, nameChainPath, chainForm, judgeExternalChainTemplate -->
+<!-- source: internal/component/bgp/filterapi/name_form.go -- MustRegisterFilterNameForm, FilterNameForm, MustRegisterFilterNamesTakeNoVariable -->
+
+For any other plugin, it names the chain and what the plugin declares for it:
+
+```text
+peer upstream import filters: chain names "acme:clean", and plugin "acme" declares no filter of that name; it declares scrub for bgp import
 ```
 
 or the field the attachment refuses:
@@ -195,10 +254,10 @@ peer upstream import filters: bgp import filter "acme:clean" reads <field>, whic
 peer upstream import filters: bgp import filter "acme:clean" sets <field>, which a filter at bgp import may not set; remove it from this chain
 ```
 
-At startup, ze adds `; ze does not start with a config whose filter chain
-names a filter its plugin refuses: correct the chain reference in the config,
-or the plugin's filter declaration, then start ze again`. On a reload that
-starts the plugin, it adds `; the reload is refused and the running config
+When the refusal comes at the plugin's first stage, ze adds more. At startup, it
+adds `; ze does not start with a config whose filter chain names a filter its
+plugin refuses: correct the chain reference in the config, or the plugin's
+filter declaration, then start ze again`. On a reload that starts the plugin, it adds `; the reload is refused and the running config
 stays in force: correct the chain reference in the config, or the plugin's
 filter declaration, then reload again`. Fix the chain reference, or the
 plugin's declaration, and start or reload again.
@@ -211,8 +270,10 @@ plugin's declaration, and start or reload again.
 <!-- source: internal/component/bgp/config/library_chains.go -- compileLibraryChain -->
 
 A dynamic group may name an external filter through `$remote_as`, `$local_as`
-or `$remote_ip`, for example `bgp-filter-irr:$remote_as`. At config load and
-Stage 1, Ze requires a declaration whose direction, reads and sets fit the
+or `$remote_ip`, for example `acme:asn-$remote_as`. A member that announces
+AS 65010 then runs `acme:asn-65010`. `bgp-filter-irr` takes no variable: named
+alone, it already filters each member by its own AS
+([listen ranges](../irr-filtering/index.md#listen-ranges)). At config load and Stage 1, Ze requires a declaration whose direction, reads and sets fit the
 attachment. An exactly declared name must match the template; a declared name
 pattern is checked against the concrete name after the peer's variables are
 resolved. Ze does not compare the literal `$remote_as` token with an ASN pattern.
@@ -247,7 +308,7 @@ optional `set`/`del`/`increment`/`decrement` edits and a mandatory `action`:
 An omitted `default` defaults to `continue`, so global safety guards, group
 taggers, and peer allow statements compose without boilerplate:
 
-```text
+```ze
 policy {
     prefix-list BOGONS {
         entry rfc1918-10 { prefix 10.0.0.0/8; le 32; }
@@ -386,7 +447,7 @@ statement rejects still withdraws every route it names.
 <!-- source: internal/component/bgp/policychain/statement_group.go -- collectAnnouncedCIDREntries, buildWithdrawalOnlyGroup -->
 <!-- test: internal/component/bgp/policychain/statement_withdrawn_test.go TestStatementJudgesNoWithdrawnPrefix, TestRunGroupedAndRunAgreeBesideWithdrawals -->
 
-```text
+```ze
 policy {
     address-group customers {
         cidr [ 203.0.113.0/24 2001:d00::/24 ];
@@ -412,7 +473,13 @@ policy {
     }
 }
 bgp {
+    router-id 192.0.2.1;
     peer p1 {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session { asn { local 65000; remote 65001; } }
         filter {
             import {
                 filters [ customers-only ];
@@ -540,7 +607,7 @@ a peer, and states WHERE in the AS_PATH each one is unacceptable. A peer that
 leaks its transit sends paths that run through its upstream, and this list drops
 those routes while the session stays up.
 
-```text
+```ze
 policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ];
@@ -561,6 +628,11 @@ bgp {
         }
     }
     peer ix-member {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session { asn { remote 65001; } }
         role   { import peer; }
         filter {
             import { filters [ reject-asn-NO-TRANSIT ]; final accept; }
@@ -615,15 +687,24 @@ All BGP egress next-hop rewriting lives in the export filter chain (`session { n
 
 1. **Built-in peer-wide references** (`next-hop:self`, `next-hop:unchanged`, `next-hop:auto`) written directly in an export `filters` list with no `statement` wrapper block and zero RPC overhead:
 
-```text
+```ze
 bgp {
-    peer 198.51.100.2 {
+    router-id 198.51.100.1;
+    peer internal-b {
+        connection {
+            local { ip 198.51.100.1; }
+            remote { ip 198.51.100.2; }
+        }
         session { asn { local 65000; remote 65000; } }
         filter {
             export { filters [ next-hop:self ]; final accept; }
         }
     }
-    peer 203.0.113.2 {
+    peer external-b {
+        connection {
+            local { ip 203.0.113.1; }
+            remote { ip 203.0.113.2; }
+        }
         session { asn { local 65000; remote 65002; } }
         filter {
             export { filters [ next-hop:unchanged ]; final accept; }
@@ -634,7 +715,7 @@ bgp {
 
 2. **Conditional or explicit `policy { statement }` rules**, accepting `self`, `unchanged`, `auto`, an IPv4 address, or a global IPv6 address (validated via `attribute.ValidateGlobalNextHop`):
 
-```text
+```ze
 policy {
     statement rtbh-v4 {
         rule set-nh {
@@ -724,7 +805,7 @@ agreement check; it runs whether or not the operator names any member.
 | `scrub-keep-function` | leaf-list (uint32) | empty | Function numbers a peer is allowed to send with the local AS as the Global Administrator. |
 | `blackhole-propagation` | enum | `none` | Add `no-export` or `no-advertise` to a route that carries BLACKHOLE. RFC 7999 Section 3.2. |
 
-```text
+```ze
 bgp {
     router-id 192.0.2.1;
     session {
@@ -845,7 +926,7 @@ are refused at validation and commit.
 leave on a session. The list takes `standard`, `large`, `extended`, `all`, or
 `none`. Unset is `all`.
 
-```text
+```ze
 bgp {
     router-id 192.0.2.1
     session {
@@ -854,7 +935,14 @@ bgp {
         }
     }
     peer transit-a {
-        session { community { send [ standard ]; } }
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session {
+            asn { remote 65001; }
+            community { send [ standard ]; }
+        }
     }
 }
 ```
@@ -1036,7 +1124,7 @@ Use the same route at each boundary:
 ```console
 ze cli -c "show rib bgp | limit peer transit-a"
 ze cli -c "show rib bgp | best"
-ze cli -c "show bgp irr check peer transit-a prefix 192.0.2.0/24"
+ze cli -c "show bgp irr check transit-a 192.0.2.0/24"
 ze cli -c "show rib bgp | limit peer transit-b"
 ```
 

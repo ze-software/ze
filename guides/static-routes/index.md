@@ -14,7 +14,7 @@ table has only one writer and nothing to rank.
 All routes live under a named table. Use `default` for the main
 routing table:
 
-```
+```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -26,20 +26,17 @@ static {
 
 ### Named routing tables
 
-Define named tables via the `routing-table` config block, then
-reference them in `static`:
+Define a named table inside the top-level `routing` block (`routing { table <name> { ... } }`) and place its
+static routes inside its nested `static` container:
 
-```
-routing-table {
+```ze
+routing {
     table lns {
         id 100
-    }
-}
-
-static {
-    table lns {
-        route 0.0.0.0/0 {
-            next interface tun100
+        static {
+            route 0.0.0.0/0 {
+                next interface tun100
+            }
         }
     }
 }
@@ -69,7 +66,7 @@ Ze's released targets are 64-bit, where the full uint32 range is available.
 For point-to-point links (PPPoE, GRE tunnels) where the next-hop is
 the interface itself:
 
-```
+```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -84,7 +81,7 @@ config` and the web config view display for a route through one interface.
 `ze config fmt`, `show | compare`, the editor's change view and a saved file
 in the hierarchical form never use the short form. They print the full block form:
 
-```
+```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -121,7 +118,7 @@ retried on the next commit.
 Interface-only next-hops do not support BFD profiles (BFD requires a
 peer address). Weight is supported for ECMP:
 
-```
+```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -138,7 +135,7 @@ static {
 
 Gateway and interface-only next-hops can coexist in the same route:
 
-```
+```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -160,7 +157,7 @@ again. The route is never withdrawn while one member is active.
 
 All next-hops are installed simultaneously as a multipath route:
 
-```
+```ze
 static {
     table default {
         route 10.0.0.0/8 {
@@ -179,7 +176,7 @@ static {
 The `weight` field controls traffic distribution. Higher weight means
 more traffic. Default is 1 (equal distribution).
 
-```
+```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -205,7 +202,7 @@ down, that next-hop is removed from the ECMP group and the route is
 reprogrammed with the remaining active next-hops. When the session
 recovers, the next-hop is re-added.
 
-```
+```ze
 bfd {
     profile wan-fast {
         detect-multiplier 3
@@ -252,7 +249,7 @@ names the route and the next-hop.
 Blackhole silently discards matching packets. Reject discards and sends
 an ICMP unreachable reply.
 
-```
+```ze
 static {
     table default {
         route 192.0.2.0/24 {
@@ -265,12 +262,57 @@ static {
 }
 ```
 
+### Local delivery routes (named tables, kernel-only)
+
+Inside a named routing table (`routing { table <name> { static { ... } } }`), a
+route may use the `local { interface <if>; }` action to program a Linux
+`RTN_LOCAL` route (`proto 251`, `SCOPE_HOST` on IPv4) on that interface. This is
+commonly paired with standalone `routing { rule <name> { ... } }` entries for transparent proxy
+(TPROXY) interception so marked packets are delivered to local listening
+sockets:
+
+```ze
+routing {
+    table tproxy {
+        id 100
+        static {
+            route 0.0.0.0/0 {
+                local {
+                    interface lo
+                }
+            }
+            route ::/0 {
+                local {
+                    interface lo
+                }
+            }
+        }
+    }
+}
+```
+
+- `local` is accepted only inside `routing { table <name> { static { ... } } }`;
+  writing `local` under top-level `static { table default { ... } }` is refused
+  by the schema.
+- Named-table `local` routes bypass the Loc-RIB and are never redistributed to
+  BGP or IGPs.
+- Configuring `routing { table <name> { static { ... } } }` automatically loads the
+  `static` plugin even when no top-level `static { }` block is written, and
+  `show config running | implied` lists it.
+- `local` programs Linux kernel netlink routes only (`ze:backend "kernel"`):
+  configuring it under `interface { backend vpp; }` is refused at
+  `ze config validate`, commit, reload, and daemon start.
+
+<!-- source: internal/plugins/static/yang/ze-static-conf.yang -- augment /rt:routing/rt:table, case local -->
+<!-- source: internal/plugins/static/backend_linux.go -- buildLocalNetlinkRoute, removeLocalRoute -->
+<!-- source: internal/plugins/routingtable/register.go -- ConfigNeeds auto-load for nested static -->
+
 ### IPv6
 
 IPv6 routes work the same way. For link-local next-hops, specify the
 outgoing interface:
 
-```
+```ze
 static {
     table default {
         route 2001:db8::/32 {
@@ -289,7 +331,7 @@ static {
 
 ### Route attributes
 
-```
+```ze
 static {
     table default {
         route 172.16.0.0/12 {
@@ -338,7 +380,9 @@ ze> show rib static | limit table lns
 
 `show rib static` lists every configured static route, in the main table and in
 named tables, the routes Ze skipped included, as rows of `show rib`: one row per
-next hop, and one for a blackhole or reject route. A row is `selected` when
+next hop, and one for a blackhole, reject, or local route (a `local` route sets
+`attributes.forwarding-action` to `"local"` and top-level `interface` to its
+configured interface). A row is `selected` when
 static installed that next hop. `table` is `default` for the main table and the
 routing-table name otherwise. The static fields sit under `attributes`: the
 `forwarding-action`, the next hop's `weight`, `bfd-profile` and `active` flag,
@@ -396,7 +440,7 @@ reported: its plugin is the writer.
 static route and a dynamic protocol both offer one prefix. Lower wins. The default
 is 10, which beats eBGP at 20 and every IGP.
 
-```
+```ze
 rib {
     distance {
         static 250
@@ -416,7 +460,7 @@ ranked against.
 One route can carry its own distance, which wins over `static N` for that route
 alone:
 
-```
+```ze
 static {
     table default {
         route 10.0.0.0/8 {

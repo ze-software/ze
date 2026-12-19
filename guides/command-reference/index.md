@@ -1193,6 +1193,14 @@ the plugin and runs its startup handshake again, which delivers the running
 configuration, and answers `plugin <name> started again`, or `plugin <name> was
 running: stopped and started again` (the `was-running` field says which).
 
+BGP sessions stay up. A restarted plugin that receives a peer's state is told
+which sessions are up. When it also receives the peer's UPDATEs, Ze sends the
+peer a ROUTE-REFRESH for each negotiated family, so the plugin learns the routes
+again. A peer that does not support Route Refresh is asked for nothing: the
+plugin holds its routes again after that peer's next session, which `ze request
+peer <address> teardown 4` starts.
+<!-- source: internal/component/bgp/reactor/register_process_replacement.go -- attachReplacedProcess -->
+
 | Refusal | When |
 |---------|------|
 | `required argument missing: name` | no name was given. The daemon refuses the line against the command's schema, explains why it needs the name, and gives the full corrected command on its `fix:` line, before the command runs |
@@ -1200,6 +1208,8 @@ running: stopped and started again` (the `was-running` field says which).
 | `plugin <name> is not a configured plugin` | neither the configuration nor its auto-load started a plugin of that name. The name is refused, never guessed |
 | `plugin <name> cannot restart itself` | the plugin sent the command for its own name. The restart waits until the plugin's calls into ze have ended, and this request is one of them, so it is refused before anything stops; type the command at the CLI |
 | `plugin <name> was not restarted: a config transaction is in flight` | a reload or commit is running, whichever plugins it talks to; run the command again once it has answered |
+| `plugin <name> was not restarted: the restart of plugin <other> is still in progress` | ze changes one plugin at a time; run the command again once that restart has answered |
+| `plugin <name> was not restarted: ze is still <work>` | ze itself is busy with a plugin and no reload or commit is running: it is cleaning up after a plugin that exited, starting one again, finishing a removal, or rebuilding the peers. The message names the work, which ends without your help; run the command again after it |
 | `plugin <name> was not restarted: its removal is still pending` | a reload removed the plugin and the removal has not settled: the plugin has not acknowledged it, or putting it back failed. `ze request reload` retries the removal's recovery |
 | `plugin <name> cannot be restarted: no plugin server runs here` | the process that answered holds no plugin server; the fix is `ze start` |
 | `plugin <name> cannot be restarted: plugin startup has not begun` | the daemon has not handed its plugins to a process manager yet |
@@ -1887,9 +1897,20 @@ with the pipe operation to type.
 <!-- source: internal/component/command/tail_judgment.go -- judgeTailWords, isViewOf, operationWordRefusal -->
 <!-- source: internal/component/iface/cli/show_interface_local.go -- showInterfaceLocal, refuseShowInterfaceTokens -->
 
-**`show interface | limit type <type>`** is case-insensitive; unknown types reject
-with the sorted list of types actually present on the system. Empty-Type
-interfaces are hidden from both the response and the valid-types list.
+**`show interface | limit type <type>`** is case-insensitive and takes two kinds
+of word: a type Ze knows (`ethernet`, `loopback`, `tunnel` and the other types
+the configuration names, each tunnel encapsulation such as `gre` or `vxlan`,
+`vlan` for a VLAN unit, `ppp` for a PPP session such as a PPPoE client's, and
+`macvlan`), and the link type an interface of the host has now, which is what the
+`type` field shows. On Linux a physical port and `lo` both have the link type
+`device`: `| limit type loopback` lists `lo`, and `| limit type device` lists
+both. `| limit type ethernet` lists the physical ports, and any other link that
+has a MAC address and a link type Ze does not know, such as a bond. It lists no
+VLAN and no macvlan. A known type the host has no interface of answers an empty
+list; any other word is refused with the sorted list of accepted types. An
+interface with no type is never matched by a link type.
+<!-- source: internal/component/iface/discover.go -- KnownInterfaceTypes, HasInterfaceType -->
+<!-- source: internal/component/iface/cmd/register_value_kinds.go -- checkInterfaceType, interfaceTypes -->
 
 **`show interface | errors`** skips interfaces without stats and interfaces
 whose `RxErrors`, `RxDropped`, `TxErrors`, `TxDropped` counters are all
@@ -2913,8 +2934,9 @@ Every answer carries `removed`, the entries removed in total, and `owners`, one
 row per owner with its `owner` name and its `removed` count. A keyed form also
 answers `found`, true when any owner held the key. An owner that does not answer
 makes the command an error that names it, says how many entries the others
-removed, and points at `show plugin list`. The prefix lists the `irr` plugin
-stores are not a cache and stay: `clear irr as-set` removes one.
+removed, and points at `ze show system subsystem list`, which says whether the
+plugin runs. The prefix lists the `irr` plugin stores are not a cache and stay:
+`clear irr as-set` removes one.
 
 ```
 clear irr cache all | json
@@ -3865,9 +3887,16 @@ guard and traffic-usage).
 <!-- source: internal/plugins/systemd/cmd_install.go -- cmdInstall, chownConfig -->
 <!-- source: internal/component/config/storage/ownership.go -- TransferOwnership -->
 
-The daemon socket is `/run/ze/ze.socket` under this unit. Configure
-`daemon { socket "/run/ze/ze.socket"; }` or run operator commands with
-`XDG_RUNTIME_DIR=/run/ze` so local CLI commands connect to the same socket.
+The service account `ze` owns the runtime directory. To use its stored
+credentials, run the CLI as that account with the unit's environment.
+For a store in `/etc/ze`, the following command opens an SSH session.
+
+```bash
+sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
+```
+<!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
+<!-- source: internal/component/cli/sshclient/client.go -- readCredentials -->
+<!-- source: internal/component/cli/client/main.go -- runInteractiveSession -->
 
 #### ze install remote
 
@@ -4442,7 +4471,12 @@ copy is then repaired as `ze data repair` repairs it. It answers `path`,
 finding, and a warning when an entry did not read or a history key was dropped.
 Each history row retains its `severity` and its `action` (`reported` or
 `dropped`). Unresolved history errors fail the command while retaining the
-salvage result and the command that checks it. The local repair shares that
+salvage result and the command that checks it. `ze cli -c` and a plain
+`ssh <host> <command>` print the result on stdout and the warnings and the error
+on stderr. REST, gRPC, the web terminal and an interactive `ze cli` or SSH
+session show all three. The operational mode of `ze config edit` shows the
+result and the error without the warnings. An MCP tool and the web admin card
+show the warnings and the error without the result. The local repair shares that
 verdict and exits 1 for unresolved errors. It also
 answers `vanished` and one `vanished-keys` row per key removed during the walk,
 which the held writes keep at zero on the daemon. A relative
@@ -4585,7 +4619,11 @@ Plugin management.
 ze plugin <name> [args]          # Run plugin CLI handler
 ze plugin test                   # Test plugin schema/config
 ```
-<!-- source: internal/component/plugin/cli/main.go -- Run -->
+
+A plugin that works only inside the daemon has no CLI handler. `ze plugin <name>`
+refuses it with exit code 1, says why, and prints the `bus` endpoint that runs
+it as an internal plugin.
+<!-- source: internal/component/plugin/cli/main.go -- Run, inProcessOnlyError -->
 
 ### ze completion
 
@@ -5179,10 +5217,11 @@ outside the system RIB and do not appear in `show fib dummy`.
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show bgp irr` | read-only | Per-ASN IRR filter status: AS-SET, prefix count, and the stored copy enforced (server, generation, checked-at, refreshed-at); `show irr` gives the refresh schedule |
+| `show bgp irr` | read-only | One row for each AS number, filter, AS-SET and way it was chosen: `asn`, `filter`, `as-set`, `selected-by` (`peer`, `group`, `peeringdb`, `as-number`, `unconfirmed` or `filter`), `status` (`ok`, `pending`, `error` or `opted-out`), `reason` when no route is filtered by the row, prefix counts, the stored copy (`server`, `generation`, `checked-at`, `refreshed-at`) and `peers`: the configured peers, and the [listen-range members](../irr-filtering/index.md#listen-ranges) the filter remembers. [What each value means](../irr-filtering/index.md#verify-before-carrying-traffic). `show irr` gives the refresh schedule |
+| `show bgp irr \| status` | read-only | The rows, and their counts: `total-asns`, `total-policies`, `ok`, `pending`, `error`, `opted-out` and the prefix totals. `\| summary` gives the counts alone |
 | `show bgp irr \| prefixes \| limit peer <peer>` | read-only | List all IRR-resolved prefixes for a peer (also `\| get prefixes` and `\| limit asn <asn>`) |
-| `show bgp irr check <peer> <prefix>` | read-only | Test whether a prefix would be accepted by the IRR filter. The IRR fetch commands are the `irr` plugin's (`update irr ...`, "show, update and clear irr") <!-- source: internal/component/bgp/plugins/filter_irr/command.go -- handleCommandWithPipes, showIRRWithPipes, renderIRRPrefixes, showIRRCheck --> |
-| `update bgp peer <sel> prefix` | write | Refresh max-prefix limits from PeeringDB (saves to draft; run `config commit` to apply) <!-- source: internal/component/bgp/plugins/cmd/peer/prefix_update.go -- handleBgpPeerPrefixUpdate --> |
+| `show bgp irr check <peer> <prefix>` | read-only | Test whether that peer's IRR filters accept a prefix: `accepted`, `filter`, `as-set`, `selected-by`, the `matched-entry`, and a `reason` on a refusal (`not-in-list`, `no-list-yet` or `list-unreadable`). An opted-out peer answers `accepted: true` with the reason `opted-out`. The IRR fetch commands are the `irr` plugin's (`update irr ...`, "show, update and clear irr") <!-- source: internal/component/bgp/plugins/filter_irr/command.go -- handleCommandWithPipes, showIRRWithPipes --> <!-- source: internal/component/bgp/plugins/filter_irr/rows.go -- appendIRREntries, renderIRRStatus, renderIRRPrefixes, showIRRCheck --> |
+| `update bgp peer <sel> prefix` | write | Refresh maximum prefix limits from PeeringDB. Review the saved draft in the configuration editor and run `commit now` to apply it. <!-- source: internal/component/bgp/plugins/cmd/peer/prefix_update.go -- handleBgpPeerPrefixUpdate --> |
 | `update bgp config` | write | Write the running peer set to the configuration file: a peer `create bgp peer` built is added, and a peer `delete bgp peer` removed is taken out. Takes no selector <!-- source: internal/component/bgp/plugins/cmd/peer/save.go -- handleBgpPeerSave --> |
 
 ### Reject-ASN Filter Commands
@@ -5258,19 +5297,37 @@ Batch operations: `send bgp <selector> cached <id1>,<id2>`.
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show rib static` | read-only | Every configured static route, main table, named tables and skipped routes, as `show rib` rows: one row per next hop and one for a blackhole or reject route, `selected` on each member static installed, `table` `default` or the routing-table name, and the static fields (`forwarding-action`, `weight`, `bfd-profile`, `active`, `tag`, `description`, `table-id`, `skip-reason`) under `attributes` |
+| `show rib static` | read-only | Every configured static route, main table, named tables and skipped routes, as `show rib` rows: one row per next hop and one for a blackhole, reject, or `local` route (a `local` route sets top-level `interface` and `attributes.forwarding-action` `"local"`), `selected` on each member static installed, `table` `default` or the routing-table name, and the static fields (`forwarding-action`, `weight`, `bfd-profile`, `active`, `tag`, `description`, `table-id`, `skip-reason`) under `attributes` |
 | `show rib static \| skipped` | read-only | Only the routes static could not program, each with its `skip-reason` |
 | `show rib static \| limit table <name>` | read-only | The static routes of one routing table (`default` for the main table) |
 
-A main-table static route reaches the FIB through the Loc-RIB, and a named-table route is programmed directly to the kernel (netlink route multipath) or VPP. Skipped and named-table routes are not in the Loc-RIB, so bare `show rib` does not list them: `show rib static` answers them from the static plugin. The plugin auto-loads when the config contains a `static { }` section. See [Static Routes Guide](../static-routes/index.md).
+A main-table static route reaches the FIB through the Loc-RIB, and a named-table route (configured inside `routing { table <name> { static { ... } } }`) is programmed directly to the kernel (netlink route multipath, or `RTN_LOCAL` for `local { interface <name>; }`) or VPP. Skipped and named-table routes are not in the Loc-RIB, so bare `show rib` does not list them: `show rib static` answers them from the static plugin. The plugin auto-loads when the config contains a top-level `static { }` section or any `routing { table <name> { static { ... } } }` block. See [Static Routes Guide](../static-routes/index.md).
 
 ```
 ze show rib static                          # every static route, one row per next hop
 ze show rib static | skipped                # the routes static could not program, with their reason
 ze show rib static | limit table lns        # the routes of routing table lns
 ```
-<!-- source: internal/plugins/static/show_rib_provider.go -- ribProvider, routeManager.showRIBProvider -->
+<!-- source: internal/plugins/static/show_rib_provider.go -- ribProvider, routeManager.showRIBProvider, ribRoute.appendRows -->
 <!-- source: internal/plugins/static/cmd_show.go -- forwardShowRIBProvider -->
+
+### Routing Rules
+
+| Command | Access | Purpose |
+|---------|--------|---------|
+| `show routing rule` | read-only | List active standalone kernel fwmark routing rules (`name`, `priority`, `family`, `mark`, `mark-mask`, `input-interface`, `table`, `table-id`), sorted by address family, priority, and name |
+| `show routing rule \| limit name <name>` | read-only | Show a single standalone routing rule by name (default selector: `show routing rule <name>`) |
+| `show routing rule \| limit family <ipv4\|ipv6>` | read-only | Show IPv4 or IPv6 standalone routing rules only |
+| `show routing rule \| limit table <name>` | read-only | Show standalone routing rules targeting a named routing table |
+
+```
+ze show routing rule                        # all active standalone fwmark routing rules
+ze show routing rule tproxy-v4              # default selector (same as | limit name tproxy-v4)
+ze show routing rule | limit family ipv6    # IPv6 routing rules only
+ze show routing rule | limit table tproxy   # rules targeting routing table tproxy
+```
+<!-- source: internal/plugins/routingtable/yang/ze-routing-table-cmd.yang -- show routing rule command schema -->
+<!-- source: internal/plugins/routingtable/cmd_show.go -- commandDecls, pipeDecls, handleCommand -->
 
 ### Connected Routes
 

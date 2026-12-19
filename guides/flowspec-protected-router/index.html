@@ -99,7 +99,12 @@
 </table>
 <h2 id="2-update-the-active-stored-config">2. Update the active stored config</h2>
 <p>Keep the active configuration in the <code>database/</code> store. The commands below read the current active config, normalize it to set format, append the FlowSpec protection settings, render the import file, validate the result, import it back into the store, and reload the daemon. They do not create <code>/etc/ze/edge-01.conf</code>.</p>
-<pre><code class="language-bash">set -euo pipefail
+<p>Before importing, replace the MD5 password and set each prefix limit for the
+routes you expect. This lab limits each family to 1,000 prefixes. The example
+also exempts two destination ranges from automatic mitigation across all DDoS
+responders. Replace these with your intended exemptions or omit the four
+<code>ddos detect policy</code> lines.</p>
+<pre><code class="language-ze-shell">set -euo pipefail
 
 umask 077
 CONFIG_SET="$(mktemp)"
@@ -130,7 +135,10 @@ set ddos flowspec announce-rate-limit 10
 set ddos flowspec max-mitigation-duration 3600
 set ddos flowspec backoff-cap 3600
 set ddos flowspec blackhole-fallback disable
-set ddos flowspec allowlist [ 192.0.2.0/24 2001:db8::/32 ]
+set ddos detect policy rule 192.0.2.0/24 match destination
+set ddos detect policy rule 192.0.2.0/24 action allow
+set ddos detect policy rule 2001:db8::/32 match destination
+set ddos detect policy rule 2001:db8::/32 action allow
 
 set bgp router-id 192.0.2.10
 set bgp session asn local 65010
@@ -145,6 +153,7 @@ set bgp peer flowspec-rr session asn remote 65010
 set bgp peer flowspec-rr session family ipv4/flow mode enable
 set bgp peer flowspec-rr session family ipv4/flow prefix maximum 1000
 set bgp peer flowspec-rr session family ipv4/unicast mode enable
+set bgp peer flowspec-rr session family ipv4/unicast prefix maximum 1000
 EOF
 
 /usr/local/bin/ze config migrate -o "$CONFIG_IMPORT" format hierarchical "$CONFIG_SET"
@@ -165,7 +174,7 @@ sudo systemctl reload ze.service
 </thead>
 <tbody>
 <tr>
-<td><code>plugin internal flowspec-firewall</code></td>
+<td><code>bus endpoint flowspec-firewall internal flowspec-firewall</code></td>
 <td>Starts the bridge and subscribes to validated BGP RIB best-path changes.</td>
 </tr>
 <tr>
@@ -420,13 +429,11 @@ sudo nft delete table inet flowspec
 <td><code>300</code></td>
 <td>Wait before first leak probe.</td>
 </tr>
-<tr>
-<td><code>allowlist</code></td>
-<td>owned prefixes</td>
-<td>Prefixes never announced for mitigation.</td>
-</tr>
 </tbody>
 </table>
+<p>Under <code>ddos detect policy</code>, an <code>allow</code> rule with <code>match destination</code> applies
+to attacks against the named prefix. The default scope, <code>mitigation</code>, keeps
+incident reporting active while suppressing automatic mitigation.</p>
 <p>If you only want inbound FlowSpec-to-nftables filtering, keep the <code>flowspec-firewall</code> and BGP blocks and remove <code>ddos flowspec</code>.</p>
 <h2 id="7-common-rollback">7. Common rollback</h2>
 <pre><code class="language-bash">sudo /usr/local/bin/ze config history edge-01.conf
@@ -434,7 +441,7 @@ sudo /usr/local/bin/ze config rollback 1 edge-01.conf
 sudo systemctl reload ze.service
 </code></pre>
 <p>Use the revision number from <code>ze config history</code>. To stop filtering while keeping
-the BGP session, remove the <code>plugin internal flowspec-firewall</code> line, validate
+the BGP session, remove the <code>bus endpoint flowspec-firewall</code> entry, validate
 the configuration, import it, and reload.</p>
 </div>
 </div>
@@ -485,7 +492,7 @@ the configuration, import it, and reload.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

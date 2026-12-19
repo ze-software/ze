@@ -10,11 +10,11 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tested both ways | 0 | of 22 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
-| One polarity plus reason | 0 | of 22 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
+| Tested both ways | 9 | of 22 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
+| One polarity plus reason | 4 | of 22 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 22 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 22 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 0 | 0 of 0 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 22 | 22 of 22 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -22,7 +22,7 @@ what Ze owes
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Declared gap or no test | 22 | of 22 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
+| Declared gap or no test | 7 | of 22 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 
 ### Neutral
 
@@ -32,7 +32,7 @@ measures that are neither good news nor bad
 |---|---:|---|---|
 | Out of scope | 0 | of 22 mandatory requirements | an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page |
 | Not applicable | 0 | of 22 mandatory requirements | a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
-| Met below Ze | 0 | of 22 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer's behavior on the state Ze installs, with a recorded break, and an OS testing gap until then |
+| Met below Ze | 2 | of 22 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS verified once a tagged test checks that layer's behavior on the state Ze installs, with a recorded break, and an OS testing gap until then |
 | Optional feature declined | 0 | of 22 mandatory requirements | a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
 | Linux cannot do this | 0 | of 22 mandatory requirements | Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze's code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit |
 
@@ -75,27 +75,27 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Not applicable, so out of scope | 0 |
 | Declared gaps | 7 |
 | Declared gaps a test demonstrates | 0 |
-| Mandatory requirements with no test and no annotation | 15 |
+| Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 0 |
-| Tests linked to requirements | 0 |
+| Test tags | 22 |
+| Tests linked to requirements | 22 |
 | Recorded audit verdicts | 0 |
-| Fault test records | 0 |
+| Fault test records | 22 |
 | Summary | `standards/rfc/short/rfc6891.md` |
 | Requirement table | `standards/rfc/requirements/rfc6891.md` |
 | RFC text | `standards/rfc/full/rfc6891.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: Ze speaks EDNS(0) as an authoritative responder (geodns and as112 through internal/core/dnsserver Authoritative), as a recursive responder (the dnsresolver caching forwarder through dnsserver Recursive), and as a requestor (dnsresolver's upstream queries and the router's stub resolver). Every MUST-level site of the text is walked in standards/rfc/extraction/rfc6891.json. The authoritative responder's divergences (no OPT in its replies, no FORMERR for a second OPT, no BADVERS, no OPT in an OPT-processing FORMERR or a truncated reply) are {gap} rows owned by plan/release/fixes/spec-network-services-one-off-defects.md, AC-8. The rows that carry no annotation are behaviour no test yet proves either way; the same spec's AC-9 owes each one tagged tests or the classification its producer supports, and until then ./le rfc check reports them untested.
+Included in automatic checks: Ze speaks EDNS(0) as an authoritative responder (geodns and as112 through internal/core/dnsserver Authoritative), as a recursive responder (the dnsresolver caching forwarder through dnsserver Recursive), and as a requestor (dnsresolver's upstream queries and the router's stub resolver). Every MUST-level site of the text is walked in standards/rfc/extraction/rfc6891.json. The authoritative responder's divergences (no OPT in its replies, no FORMERR for a second OPT, no BADVERS, no OPT in an OPT-processing FORMERR or a truncated reply) are {gap} rows owned by plan/release/fixes/spec-network-services-one-off-defects.md, AC-8. The other rows are tested on the recursive responder and its forwarder, or name the library that performs them; the same spec's AC-8 owes RFC6891-6.1.1-3 and RFC6891-7-1 tests on the authoritative path too.
 
 ## Published support status
 
 **Area:** EDNS(0)
 
-**Test verification:** 0 of 22 MUST proven
+**Test verification:** 13 of 22 MUST proven
 
-**Evidence:** -
+**Evidence:** unit 13
 
 **Unmet:** RFC6891-6.1.1-1, RFC6891-6.1.1-4, RFC6891-6.1.3-1, RFC6891-7-3, RFC6891-7-5, RFC6891-7-6, RFC6891-7-7
 
@@ -104,23 +104,23 @@ Included in automatic checks: Ze speaks EDNS(0) as an authoritative responder (g
 
 | Bucket | Count | What it counts |
 |---|---|---|
-| Positive and negative tests | 0 | one part of the mandatory requirements |
-| Annotated (including scoped evidence) | 7 | one part of the mandatory requirements |
+| Positive and negative tests | 9 | one part of the mandatory requirements |
+| Annotated (including scoped evidence) | 13 | one part of the mandatory requirements |
 | Only a positive or negative test | 0 | one part of the mandatory requirements |
-| No test and no annotation | 15 | one part of the mandatory requirements |
+| No test and no annotation | 0 | one part of the mandatory requirements |
 | Partial test coverage (subset of annotated; zero whole-requirement credit) | 0 | also counted in one of the groups above |
 | Evidence that runs nightly only | 0 | also counted in one of the groups above |
 | Derived from other rows | 0 | excluded from the total: each summarizes the status of other requirements, which are already counted above |
 | **Mandatory requirements (MUST level)** | **22** | every mandatory requirement appears in exactly one group above |
 
-**Annotated (including scoped evidence) (7):** [`RFC6891-6.1.1-1`](#rfc6891-6.1.1-1), [`RFC6891-6.1.1-4`](#rfc6891-6.1.1-4), [`RFC6891-6.1.3-1`](#rfc6891-6.1.3-1), [`RFC6891-7-3`](#rfc6891-7-3), [`RFC6891-7-5`](#rfc6891-7-5), [`RFC6891-7-6`](#rfc6891-7-6), [`RFC6891-7-7`](#rfc6891-7-7)
+**Positive and negative tests (9):** [`RFC6891-6.1.1-2`](#rfc6891-6.1.1-2), [`RFC6891-6.1.1-3`](#rfc6891-6.1.1-3), [`RFC6891-6.2.3-1`](#rfc6891-6.2.3-1), [`RFC6891-6.2.3-2`](#rfc6891-6.2.3-2), [`RFC6891-6.2.6-1`](#rfc6891-6.2.6-1), [`RFC6891-6.2.6-2`](#rfc6891-6.2.6-2), [`RFC6891-6.2.6-3`](#rfc6891-6.2.6-3), [`RFC6891-7-1`](#rfc6891-7-1), [`RFC6891-7-4`](#rfc6891-7-4)
 
-**No test and no annotation (15):** [`RFC6891-5-1`](#rfc6891-5-1), [`RFC6891-6.1.1-2`](#rfc6891-6.1.1-2), [`RFC6891-6.1.1-3`](#rfc6891-6.1.1-3), [`RFC6891-6.1.2-1`](#rfc6891-6.1.2-1), [`RFC6891-6.1.2-2`](#rfc6891-6.1.2-2), [`RFC6891-6.1.2-3`](#rfc6891-6.1.2-3), [`RFC6891-6.1.3-2`](#rfc6891-6.1.3-2), [`RFC6891-6.2.3-1`](#rfc6891-6.2.3-1), [`RFC6891-6.2.3-2`](#rfc6891-6.2.3-2), [`RFC6891-6.2.6-1`](#rfc6891-6.2.6-1), [`RFC6891-6.2.6-2`](#rfc6891-6.2.6-2), [`RFC6891-6.2.6-3`](#rfc6891-6.2.6-3), [`RFC6891-7-1`](#rfc6891-7-1), [`RFC6891-7-2`](#rfc6891-7-2), [`RFC6891-7-4`](#rfc6891-7-4)
+**Annotated (including scoped evidence) (13):** [`RFC6891-5-1`](#rfc6891-5-1), [`RFC6891-6.1.1-1`](#rfc6891-6.1.1-1), [`RFC6891-6.1.1-4`](#rfc6891-6.1.1-4), [`RFC6891-6.1.2-1`](#rfc6891-6.1.2-1), [`RFC6891-6.1.2-2`](#rfc6891-6.1.2-2), [`RFC6891-6.1.2-3`](#rfc6891-6.1.2-3), [`RFC6891-6.1.3-1`](#rfc6891-6.1.3-1), [`RFC6891-6.1.3-2`](#rfc6891-6.1.3-2), [`RFC6891-7-2`](#rfc6891-7-2), [`RFC6891-7-3`](#rfc6891-7-3), [`RFC6891-7-5`](#rfc6891-7-5), [`RFC6891-7-6`](#rfc6891-7-6), [`RFC6891-7-7`](#rfc6891-7-7)
 
 ## Figures
 
-- **MUST bar**: Not assessed 15, Not built 7
-- **Overview bar**: Not assessed 35, Not built 7
+- **MUST bar**: Ze verified 13, OS testing gap 2, Not built 7
+- **Overview bar**: Ze MUST verified 13, OS testing gap 2, Not assessed 20, Not built 7
 
 | Figure | Rows |
 |---|---|
@@ -129,12 +129,12 @@ Included in automatic checks: Ze speaks EDNS(0) as an authoritative responder (g
 | Mandatory requirements complete | not complete |
 | MUST rows | 22 |
 | MUST rows kept (the MUST bar) | 22 |
-| Ze verified | 0 |
+| Ze verified | 13 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
-| OS testing gap | 0 |
+| OS testing gap | 2 |
 | Exclusion unchecked | 0 |
-| Not assessed | 15 |
+| Not assessed | 0 |
 | Not built | 7 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
@@ -161,25 +161,25 @@ Source: [data/rfc/rfc6891.json](../../../data/rfc/rfc6891.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC6891-5-1` | Finally, implementations MUST NOT generate or pass Binary Labels in their communications, as they are now deprecated. (§5) | MUST NOT | 5 | **positive:** no positive test. **negative:** no negative test |
+| `RFC6891-5-1` | Finally, implementations MUST NOT generate or pass Binary Labels in their communications, as they are now deprecated. (§5) | MUST NOT | 5 | **positive:** no positive test. **negative:** no negative test. **{lower-layer}:** vendored miekg/dns message codec, vendor/github.com/miekg/dns; internal/plugins/dnsresolver/forward.go::exchangeWire unpacks every upstream reply through the library's Msg.Unpack, whose UnpackDomainName (vendor/github.com/miekg/dns/msg.go) refuses the 0x40 label type that carries a binary label, and Ze builds every query and reply as names Msg.Pack writes with ordinary labels |
 | `RFC6891-6.1.1-1` | If an OPT record is present in a received request, compliant responders MUST include an OPT record in their respective responses. (§6.1.1) | MUST | 6.1.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the authoritative responder omits it: internal/core/dnsserver/handler.go::Authoritative never reads the request's OPT and adds none, internal/plugins/as112 adds none, and internal/plugins/geodns adds one only through internal/core/dnsserver/client.go::EchoSubnet when the query carried a well-formed client-subnet option; the recursive responder meets it through internal/core/dnsserver/recursive.go::setReplyOPT; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
-| `RFC6891-6.1.1-2` | OPT RRs MUST NOT be cached, forwarded, or stored in or loaded from master files. (§6.1.1) | MUST NOT | 6.1.1 | **positive:** no positive test. **negative:** no negative test |
-| `RFC6891-6.1.1-3` | When an OPT RR is included within any DNS message, it MUST be the only OPT RR in that message. (§6.1.1) | MUST | 6.1.1 | **positive:** no positive test. **negative:** no negative test |
+| `RFC6891-6.1.1-2` | OPT RRs MUST NOT be cached, forwarded, or stored in or loaded from master files. (§6.1.1) | MUST NOT | 6.1.1 | **positive:** `unit/verify` [`TestRFC6891_OPTIsNeitherForwardedNorCached`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc6891_resolver_test.go#L69). **negative:** `unit/verify` [`TestRFC6891_OPTIsNeitherForwardedNorCached`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc6891_resolver_test.go#L89) |
+| `RFC6891-6.1.1-3` | When an OPT RR is included within any DNS message, it MUST be the only OPT RR in that message. (§6.1.1) | MUST | 6.1.1 | **positive:** `unit/verify` [`TestRFC6891_ReplyCarriesOneRootOPTOrNone`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L80). **negative:** `unit/verify` [`TestRFC6891_TwoOPTQueryIsNotAnswered`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L120) |
 | `RFC6891-6.1.1-4` | If a query message with more than one OPT RR is received, a FORMERR (RCODE=1) MUST be returned. (§6.1.1) | MUST | 6.1.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/core/dnsserver/handler.go::Authoritative never counts OPT RRs and answers such a query as any other, so geodns and as112 return no FORMERR; internal/core/dnsserver/recursive.go::Recursive returns it; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
-| `RFC6891-6.1.2-1` | NAME \| domain name \| MUST be 0 (root domain) (§6.1.2) | MUST | 6.1.2 | **positive:** no positive test. **negative:** no negative test |
-| `RFC6891-6.1.2-2` | Each option MUST be treated as a bit field. (§6.1.2) | MUST | 6.1.2 | **positive:** no positive test. **negative:** no negative test |
-| `RFC6891-6.1.2-3` | Any OPTION-CODE values not understood by a responder or requestor MUST be ignored. (§6.1.2) | MUST | 6.1.2 | **positive:** no positive test. **negative:** no negative test |
+| `RFC6891-6.1.2-1` | NAME \| domain name \| MUST be 0 (root domain) (§6.1.2) | MUST | 6.1.2 | **positive:** `unit/verify` [`TestRFC6891_ReplyCarriesOneRootOPTOrNone`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L89). **negative:** no negative test. **{single-polarity}:** the obligation is on the OPT RR Ze writes, whose owner is always the root, so no input exists for which another owner is correct |
+| `RFC6891-6.1.2-2` | Each option MUST be treated as a bit field. (§6.1.2) | MUST | 6.1.2 | **positive:** no positive test. **negative:** no negative test. **{lower-layer}:** vendored miekg/dns option codec, vendor/github.com/miekg/dns; internal/core/dnsserver/client.go::querySubnet reads the client-subnet option and no other, and the library's EDNS0_LOCAL (vendor/github.com/miekg/dns/edns.go) keeps the data of an option code it does not know as the octets received |
+| `RFC6891-6.1.2-3` | Any OPTION-CODE values not understood by a responder or requestor MUST be ignored. (§6.1.2) | MUST | 6.1.2 | **positive:** `unit/verify` [`TestRFC6891_UnknownOptionIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L140). **negative:** no negative test. **{single-polarity}:** every unknown option code is ignored, so no unknown code exists that a conformant responder acts on |
 | `RFC6891-6.1.3-1` | If a responder does not implement the VERSION level of the request, then it MUST respond with RCODE=BADVERS. (§6.1.3) | MUST | 6.1.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/core/dnsserver/handler.go::Authoritative never reads the OPT VERSION, so geodns and as112 answer a version 1 query as a version 0 one; internal/core/dnsserver/recursive.go::Recursive returns BADVERS; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
-| `RFC6891-6.1.3-2` | All responses MUST be limited in format to the VERSION level of the request (§6.1.3) | MUST | 6.1.3 | **positive:** no positive test. **negative:** no negative test |
-| `RFC6891-6.2.3-1` | Values lower than 512 MUST be treated as equal to 512. (§6.2.3) | MUST | 6.2.3 | **positive:** no positive test. **negative:** no negative test |
-| `RFC6891-6.2.3-2` | It MUST NOT be cached for use beyond the transaction in which it is advertised. (§6.2.3) | MUST NOT | 6.2.3 | **positive:** no positive test. **negative:** no negative test |
-| `RFC6891-6.2.6-1` | Conformant middleboxes MUST NOT limit DNS messages over UDP to 512 bytes. (§6.2.6) | MUST NOT | 6.2.6 | **positive:** no positive test. **negative:** no negative test |
-| `RFC6891-6.2.6-2` | Middleboxes that simply forward requests to a recursive resolver MUST NOT modify and MUST NOT delete the OPT record contents in either direction. (§6.2.6) | MUST NOT | 6.2.6 | **positive:** no positive test. **negative:** no negative test |
-| `RFC6891-6.2.6-3` | These middleboxes MUST consider the incoming request and any outgoing requests as separate transactions if the characteristics of the messages are different. (§6.2.6) | MUST | 6.2.6 | **positive:** no positive test. **negative:** no negative test |
-| `RFC6891-7-1` | Lack of presence of an OPT record in a request MUST be taken as an indication that the requestor does not implement any part of this specification and that the responder MUST NOT include an OPT record in its response. (§7) | MUST NOT | 7 | **positive:** no positive test. **negative:** no negative test |
-| `RFC6891-7-2` | Extended agents MUST be prepared for handling interactions with unextended clients in the face of new protocol elements and fall back gracefully to unextended DNS when needed. (§7) | MUST | 7 | **positive:** no positive test. **negative:** no negative test |
+| `RFC6891-6.1.3-2` | All responses MUST be limited in format to the VERSION level of the request (§6.1.3) | MUST | 6.1.3 | **positive:** `unit/verify` [`TestRFC6891_ReplyStaysWithinTheQuerysVersion`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L167). **negative:** no negative test. **{single-polarity}:** Ze implements version 0 alone, the lowest there is, so no request exists that a reply in its format exceeds |
+| `RFC6891-6.2.3-1` | Values lower than 512 MUST be treated as equal to 512. (§6.2.3) | MUST | 6.2.3 | **positive:** `unit/verify` [`TestRFC6891_OfferBelow512IsReadAs512`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L191). **negative:** `unit/verify` [`TestRFC6891_OfferBelow512IsReadAs512`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L205) |
+| `RFC6891-6.2.3-2` | It MUST NOT be cached for use beyond the transaction in which it is advertised. (§6.2.3) | MUST NOT | 6.2.3 | **positive:** `unit/verify` [`TestRFC6891_OfferLastsOneTransaction`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L241). **negative:** `unit/verify` [`TestRFC6891_OfferLastsOneTransaction`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L231) |
+| `RFC6891-6.2.6-1` | Conformant middleboxes MUST NOT limit DNS messages over UDP to 512 bytes. (§6.2.6) | MUST NOT | 6.2.6 | **positive:** `unit/verify` [`TestRFC6891_OfferLastsOneTransaction`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L230). **negative:** `unit/verify` [`TestRFC6891_OfferLastsOneTransaction`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L242) |
+| `RFC6891-6.2.6-2` | Middleboxes that simply forward requests to a recursive resolver MUST NOT modify and MUST NOT delete the OPT record contents in either direction. (§6.2.6) | MUST NOT | 6.2.6 | **positive:** `unit/verify` [`TestRFC6891_PassedThroughOPTIsUnchanged`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc6891_resolver_test.go#L130). **negative:** `unit/verify` [`TestRFC6891_OPTIsNeitherForwardedNorCached`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc6891_resolver_test.go#L76) |
+| `RFC6891-6.2.6-3` | These middleboxes MUST consider the incoming request and any outgoing requests as separate transactions if the characteristics of the messages are different. (§6.2.6) | MUST | 6.2.6 | **positive:** `unit/verify` [`TestRFC6891_OPTIsNeitherForwardedNorCached`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc6891_resolver_test.go#L70). **negative:** `unit/verify` [`TestRFC6891_PassedThroughOPTIsUnchanged`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc6891_resolver_test.go#L131) |
+| `RFC6891-7-1` | Lack of presence of an OPT record in a request MUST be taken as an indication that the requestor does not implement any part of this specification and that the responder MUST NOT include an OPT record in its response. (§7) | MUST NOT | 7 | **positive:** `unit/verify` [`TestRFC6891_ReplyCarriesOneRootOPTOrNone`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L98). **negative:** `unit/verify` [`TestRFC6891_ReplyCarriesOneRootOPTOrNone`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L81) |
+| `RFC6891-7-2` | Extended agents MUST be prepared for handling interactions with unextended clients in the face of new protocol elements and fall back gracefully to unextended DNS when needed. (§7) | MUST | 7 | **positive:** `unit/verify` [`TestRFC6891_UnextendedClientGetsPlainDNS`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L257). **negative:** no negative test. **{single-polarity}:** the obligation is to serve a client that sends no OPT, so no unextended client exists that a conformant agent refuses for it |
 | `RFC6891-7-3` | Responders that choose not to implement the protocol extensions defined in this document MUST respond with a return code (RCODE) of FORMERR to messages containing an OPT record in the additional section and MUST NOT include an OPT record in the response. (§7) | MUST | 7 | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/core/dnsserver/handler.go::Authoritative implements no part of EDNS for as112 and none but the client-subnet echo for geodns, yet answers a query carrying an OPT normally rather than with FORMERR; AC-8 makes Authoritative implement EDNS, which takes every Ze responder out of this sentence's condition; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
-| `RFC6891-7-4` | If there is a problem with processing the OPT record itself, such as an option value that is badly formatted or that includes out-of-range values, a FORMERR MUST be returned. (§7) | MUST | 7 | **positive:** no positive test. **negative:** no negative test |
+| `RFC6891-7-4` | If there is a problem with processing the OPT record itself, such as an option value that is badly formatted or that includes out-of-range values, a FORMERR MUST be returned. (§7) | MUST | 7 | **positive:** `unit/verify` [`TestRFC6891_MalformedOPTDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L301). **negative:** `unit/verify` [`TestRFC6891_MalformedOPTDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L305) |
 | `RFC6891-7-5` | If this occurs, the response MUST include an OPT record. (§7) | MUST | 7 | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/plugins/geodns/server.go::answerQuery answers a malformed client-subnet option with FORMERR and adds no OPT, and internal/core/dnsserver/handler.go::Authoritative adds none after it; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
 | `RFC6891-7-6` | The minimal response MUST be the DNS header, question section, and an OPT record. (§7) | MUST | 7 | **positive:** no positive test. **negative:** no negative test. **{gap}:** a reply of internal/core/dnsserver/handler.go::Authoritative to a query that carried an OPT has no OPT unless geodns echoed a client subnet, so as112's minimal reply is the header and question alone; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
 | `RFC6891-7-7` | This MUST also occur when a truncated response (using the DNS header's TC bit) is returned. (§7) | MUST | 7 | **positive:** no positive test. **negative:** no negative test. **{gap}:** internal/core/dnsserver/handler.go::send truncates the authoritative datagram reply, which carries no OPT to keep unless geodns echoed a client subnet; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
@@ -208,25 +208,12 @@ Source: [data/rfc/rfc6891.json](../../../data/rfc/rfc6891.json).
 
 | Requirement | State | Reason |
 |---|---|---|
-| [`RFC6891-5-1`](#rfc6891-5-1) Finally, implementations MUST NOT generate or pass Binary Labels in their communications, as they are now deprecated. (§5) | no test | no test carries this requirement id |
+| [`RFC6891-5-1`](#rfc6891-5-1) Finally, implementations MUST NOT generate or pass Binary Labels in their communications, as they are now deprecated. (§5) | no test | no test carries this requirement id; annotated {lower-layer}: vendored miekg/dns message codec, vendor/github.com/miekg/dns; internal/plugins/dnsresolver/forward.go::exchangeWire unpacks every upstream reply through the library's Msg.Unpack, whose UnpackDomainName (vendor/github.com/miekg/dns/msg.go) refuses the 0x40 label type that carries a binary label, and Ze builds every query and reply as names Msg.Pack writes with ordinary labels |
 | [`RFC6891-6.1.1-1`](#rfc6891-6.1.1-1) If an OPT record is present in a received request, compliant responders MUST include an OPT record in their respective responses. (§6.1.1) | {gap}, no test | the authoritative responder omits it: internal/core/dnsserver/handler.go::Authoritative never reads the request's OPT and adds none, internal/plugins/as112 adds none, and internal/plugins/geodns adds one only through internal/core/dnsserver/client.go::EchoSubnet when the query carried a well-formed client-subnet option; the recursive responder meets it through internal/core/dnsserver/recursive.go::setReplyOPT; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
-| [`RFC6891-6.1.1-2`](#rfc6891-6.1.1-2) OPT RRs MUST NOT be cached, forwarded, or stored in or loaded from master files. (§6.1.1) | no test | no test carries this requirement id |
-| [`RFC6891-6.1.1-3`](#rfc6891-6.1.1-3) When an OPT RR is included within any DNS message, it MUST be the only OPT RR in that message. (§6.1.1) | no test | no test carries this requirement id |
 | [`RFC6891-6.1.1-4`](#rfc6891-6.1.1-4) If a query message with more than one OPT RR is received, a FORMERR (RCODE=1) MUST be returned. (§6.1.1) | {gap}, no test | internal/core/dnsserver/handler.go::Authoritative never counts OPT RRs and answers such a query as any other, so geodns and as112 return no FORMERR; internal/core/dnsserver/recursive.go::Recursive returns it; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
-| [`RFC6891-6.1.2-1`](#rfc6891-6.1.2-1) NAME \| domain name \| MUST be 0 (root domain) (§6.1.2) | no test | no test carries this requirement id |
-| [`RFC6891-6.1.2-2`](#rfc6891-6.1.2-2) Each option MUST be treated as a bit field. (§6.1.2) | no test | no test carries this requirement id |
-| [`RFC6891-6.1.2-3`](#rfc6891-6.1.2-3) Any OPTION-CODE values not understood by a responder or requestor MUST be ignored. (§6.1.2) | no test | no test carries this requirement id |
+| [`RFC6891-6.1.2-2`](#rfc6891-6.1.2-2) Each option MUST be treated as a bit field. (§6.1.2) | no test | no test carries this requirement id; annotated {lower-layer}: vendored miekg/dns option codec, vendor/github.com/miekg/dns; internal/core/dnsserver/client.go::querySubnet reads the client-subnet option and no other, and the library's EDNS0_LOCAL (vendor/github.com/miekg/dns/edns.go) keeps the data of an option code it does not know as the octets received |
 | [`RFC6891-6.1.3-1`](#rfc6891-6.1.3-1) If a responder does not implement the VERSION level of the request, then it MUST respond with RCODE=BADVERS. (§6.1.3) | {gap}, no test | internal/core/dnsserver/handler.go::Authoritative never reads the OPT VERSION, so geodns and as112 answer a version 1 query as a version 0 one; internal/core/dnsserver/recursive.go::Recursive returns BADVERS; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
-| [`RFC6891-6.1.3-2`](#rfc6891-6.1.3-2) All responses MUST be limited in format to the VERSION level of the request (§6.1.3) | no test | no test carries this requirement id |
-| [`RFC6891-6.2.3-1`](#rfc6891-6.2.3-1) Values lower than 512 MUST be treated as equal to 512. (§6.2.3) | no test | no test carries this requirement id |
-| [`RFC6891-6.2.3-2`](#rfc6891-6.2.3-2) It MUST NOT be cached for use beyond the transaction in which it is advertised. (§6.2.3) | no test | no test carries this requirement id |
-| [`RFC6891-6.2.6-1`](#rfc6891-6.2.6-1) Conformant middleboxes MUST NOT limit DNS messages over UDP to 512 bytes. (§6.2.6) | no test | no test carries this requirement id |
-| [`RFC6891-6.2.6-2`](#rfc6891-6.2.6-2) Middleboxes that simply forward requests to a recursive resolver MUST NOT modify and MUST NOT delete the OPT record contents in either direction. (§6.2.6) | no test | no test carries this requirement id |
-| [`RFC6891-6.2.6-3`](#rfc6891-6.2.6-3) These middleboxes MUST consider the incoming request and any outgoing requests as separate transactions if the characteristics of the messages are different. (§6.2.6) | no test | no test carries this requirement id |
-| [`RFC6891-7-1`](#rfc6891-7-1) Lack of presence of an OPT record in a request MUST be taken as an indication that the requestor does not implement any part of this specification and that the responder MUST NOT include an OPT record in its response. (§7) | no test | no test carries this requirement id |
-| [`RFC6891-7-2`](#rfc6891-7-2) Extended agents MUST be prepared for handling interactions with unextended clients in the face of new protocol elements and fall back gracefully to unextended DNS when needed. (§7) | no test | no test carries this requirement id |
 | [`RFC6891-7-3`](#rfc6891-7-3) Responders that choose not to implement the protocol extensions defined in this document MUST respond with a return code (RCODE) of FORMERR to messages containing an OPT record in the additional section and MUST NOT include an OPT record in the response. (§7) | {gap}, no test | internal/core/dnsserver/handler.go::Authoritative implements no part of EDNS for as112 and none but the client-subnet echo for geodns, yet answers a query carrying an OPT normally rather than with FORMERR; AC-8 makes Authoritative implement EDNS, which takes every Ze responder out of this sentence's condition; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
-| [`RFC6891-7-4`](#rfc6891-7-4) If there is a problem with processing the OPT record itself, such as an option value that is badly formatted or that includes out-of-range values, a FORMERR MUST be returned. (§7) | no test | no test carries this requirement id |
 | [`RFC6891-7-5`](#rfc6891-7-5) If this occurs, the response MUST include an OPT record. (§7) | {gap}, no test | internal/plugins/geodns/server.go::answerQuery answers a malformed client-subnet option with FORMERR and adds no OPT, and internal/core/dnsserver/handler.go::Authoritative adds none after it; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
 | [`RFC6891-7-6`](#rfc6891-7-6) The minimal response MUST be the DNS header, question section, and an OPT record. (§7) | {gap}, no test | a reply of internal/core/dnsserver/handler.go::Authoritative to a query that carried an OPT has no OPT unless geodns echoed a client subnet, so as112's minimal reply is the header and question alone; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
 | [`RFC6891-7-7`](#rfc6891-7-7) This MUST also occur when a truncated response (using the DNS header's TC bit) is returned. (§7) | {gap}, no test | internal/core/dnsserver/handler.go::send truncates the authoritative datagram reply, which carries no OPT to keep unless geodns echoed a client subnet; plan/release/fixes/spec-network-services-one-off-defects.md AC-8 |
@@ -257,7 +244,10 @@ OPT RRs MUST NOT be cached, forwarded, or stored in or loaded from master files.
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6891-6.1.1-2, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC6891_OPTIsNeitherForwardedNorCached`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc6891_resolver_test.go#L89) | unit/verify | revert, verified |
+| positive | [`TestRFC6891_OPTIsNeitherForwardedNorCached`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc6891_resolver_test.go#L69) | unit/verify | revert, verified |
 
 ### [`RFC6891-6.1.1-3`](#rfc6891-6.1.1-3)
 
@@ -265,7 +255,10 @@ When an OPT RR is included within any DNS message, it MUST be the only OPT RR in
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6891-6.1.1-3, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC6891_TwoOPTQueryIsNotAnswered`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L120) | unit/verify | revert, verified |
+| positive | [`TestRFC6891_ReplyCarriesOneRootOPTOrNone`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L80) | unit/verify | revert, verified |
 
 ### [`RFC6891-6.1.1-4`](#rfc6891-6.1.1-4)
 
@@ -281,7 +274,9 @@ NAME | domain name | MUST be 0 (root domain) (§6.1.2)
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6891-6.1.2-1, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`TestRFC6891_ReplyCarriesOneRootOPTOrNone`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L89) | unit/verify | revert, verified |
 
 ### [`RFC6891-6.1.2-2`](#rfc6891-6.1.2-2)
 
@@ -297,7 +292,9 @@ Any OPTION-CODE values not understood by a responder or requestor MUST be ignore
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6891-6.1.2-3, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`TestRFC6891_UnknownOptionIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L140) | unit/verify | revert, verified |
 
 ### [`RFC6891-6.1.3-1`](#rfc6891-6.1.3-1)
 
@@ -313,7 +310,9 @@ All responses MUST be limited in format to the VERSION level of the request (§6
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6891-6.1.3-2, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`TestRFC6891_ReplyStaysWithinTheQuerysVersion`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L167) | unit/verify | revert, verified |
 
 ### [`RFC6891-6.2.3-1`](#rfc6891-6.2.3-1)
 
@@ -321,7 +320,10 @@ Values lower than 512 MUST be treated as equal to 512. (§6.2.3)
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6891-6.2.3-1, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC6891_OfferBelow512IsReadAs512`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L205) | unit/verify | revert, verified |
+| positive | [`TestRFC6891_OfferBelow512IsReadAs512`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L191) | unit/verify | revert, verified |
 
 ### [`RFC6891-6.2.3-2`](#rfc6891-6.2.3-2)
 
@@ -329,7 +331,10 @@ It MUST NOT be cached for use beyond the transaction in which it is advertised. 
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6891-6.2.3-2, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC6891_OfferLastsOneTransaction`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L231) | unit/verify | revert, verified |
+| positive | [`TestRFC6891_OfferLastsOneTransaction`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L241) | unit/verify | revert, verified |
 
 ### [`RFC6891-6.2.6-1`](#rfc6891-6.2.6-1)
 
@@ -337,7 +342,10 @@ Conformant middleboxes MUST NOT limit DNS messages over UDP to 512 bytes. (§6.2
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6891-6.2.6-1, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC6891_OfferLastsOneTransaction`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L242) | unit/verify | revert, verified |
+| positive | [`TestRFC6891_OfferLastsOneTransaction`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L230) | unit/verify | revert, verified |
 
 ### [`RFC6891-6.2.6-2`](#rfc6891-6.2.6-2)
 
@@ -345,7 +353,10 @@ Middleboxes that simply forward requests to a recursive resolver MUST NOT modify
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6891-6.2.6-2, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC6891_OPTIsNeitherForwardedNorCached`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc6891_resolver_test.go#L76) | unit/verify | revert, verified |
+| positive | [`TestRFC6891_PassedThroughOPTIsUnchanged`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc6891_resolver_test.go#L130) | unit/verify | revert, verified |
 
 ### [`RFC6891-6.2.6-3`](#rfc6891-6.2.6-3)
 
@@ -353,7 +364,10 @@ These middleboxes MUST consider the incoming request and any outgoing requests a
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6891-6.2.6-3, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC6891_PassedThroughOPTIsUnchanged`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc6891_resolver_test.go#L131) | unit/verify | revert, verified |
+| positive | [`TestRFC6891_OPTIsNeitherForwardedNorCached`](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc6891_resolver_test.go#L70) | unit/verify | revert, verified |
 
 ### [`RFC6891-7-1`](#rfc6891-7-1)
 
@@ -361,7 +375,10 @@ Lack of presence of an OPT record in a request MUST be taken as an indication th
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6891-7-1, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC6891_ReplyCarriesOneRootOPTOrNone`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L81) | unit/verify | revert, verified |
+| positive | [`TestRFC6891_ReplyCarriesOneRootOPTOrNone`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L98) | unit/verify | revert, verified |
 
 ### [`RFC6891-7-2`](#rfc6891-7-2)
 
@@ -369,7 +386,9 @@ Extended agents MUST be prepared for handling interactions with unextended clien
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6891-7-2, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| positive | [`TestRFC6891_UnextendedClientGetsPlainDNS`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L257) | unit/verify | revert, verified |
 
 ### [`RFC6891-7-3`](#rfc6891-7-3)
 
@@ -385,7 +404,10 @@ If there is a problem with processing the OPT record itself, such as an option v
 
 Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
 
-No test carries RFC6891-7-4, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC6891_MalformedOPTDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L305) | unit/verify | revert, verified |
+| positive | [`TestRFC6891_MalformedOPTDrawsFormErr`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc6891_recursive_test.go#L301) | unit/verify | revert, verified |
 
 ### [`RFC6891-7-5`](#rfc6891-7-5)
 

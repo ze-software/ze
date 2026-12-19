@@ -118,7 +118,7 @@ any combination: detector alone (monitoring only), detector + local (on-host
 protection), detector + flowspec (upstream mitigation), or all four.</p>
 <h2 id="quick-start">Quick Start</h2>
 <h3 id="alert-only-mode-monitoring-no-mitigation">Alert-only mode (monitoring, no mitigation)</h3>
-<pre><code>ddos {
+<pre><code class="language-ze">ddos {
     detect {
         enabled true
     }
@@ -131,7 +131,7 @@ protection), detector + flowspec (upstream mitigation), or all four.</p>
 what it would do but installs no rules. Check the logs for
 <code>ddos-local: alert mode, would mitigate</code>.</p>
 <h3 id="local-mitigation-mode">Local mitigation mode</h3>
-<pre><code>ddos {
+<pre><code class="language-ze">ddos {
     detect {
         enabled true
         policy {
@@ -223,7 +223,7 @@ when the detector triggers, from the highest rate seen above the threshold up to
 that moment. It is not revised while the attack continues: the <code>AttackOngoing</code>
 events that follow carry the current rates and no severity.</p>
 <h3 id="upstream-flowspec-mitigation">Upstream FlowSpec mitigation</h3>
-<pre><code>ddos {
+<pre><code class="language-ze">ddos {
     detect {
         enabled true
         policy {
@@ -327,7 +327,7 @@ characterization re-derives direction from the narrowed victim: a /24 that looke
 remote can narrow to a box-owned /32 after the blackhole fallback is already
 announced.</p>
 <h3 id="flowtriq-cloud-reporting">Flowtriq cloud reporting</h3>
-<pre><code>ddos {
+<pre><code class="language-ze">ddos {
     flowtriq {
         enabled true
         api-key YOUR_API_KEY
@@ -747,7 +747,7 @@ characterized decision is authoritative and withdraws a fast-path drop if it fli
 exempt.</p>
 <p>Example: defend everything, exempt partner blocks through an address group, keep
 a standby group ready for future drops, and never flag a trusted scanner source:</p>
-<pre><code class="language-text">policy {
+<pre><code class="language-ze">policy {
     address-group partners {
         cidr [ 198.51.100.0/24 ];
     }
@@ -1158,7 +1158,7 @@ when traffic returns. The warning names which case it saw:</p>
 <tbody>
 <tr>
 <td>ddos-detect runs as an external endpoint</td>
-<td>Remove the <code>bus { endpoint ddos-detect { external { ... } } }</code> block (or <code>process separate;</code>). The feed is a same-process subscription, so an out-of-process ddos-detect never receives it. Today an external ddos-detect never arms: it fails startup with <code>ddos-detect: event bus not configured</code> in the log, because a forked plugin is handed no event bus. Once that is fixed, this case is reported as soon as the detector is armed, with no window</td>
+<td>Remove the <code>bus { endpoint ddos-detect { external { ... } } }</code> block. (<code>process separate;</code> never gets this far: the commit refuses it for ddos-detect.) The feed is a same-process subscription, so an out-of-process ddos-detect never receives it. Today an external ddos-detect never arms. <code>ze plugin ddos-detect</code> refuses to start: it exits 1, and the daemon log says that the plugin works only inside the daemon and which <code>internal</code> endpoint to write. <code>ze doctor</code> reports that block as <code>doctor-plugin-external-unsupported</code></td>
 </tr>
 <tr>
 <td class="cell-no">✕</td>
@@ -1231,7 +1231,7 @@ silences it, because a disabled detector subscribes to no feed.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

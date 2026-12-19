@@ -287,6 +287,14 @@ act only on packets punted to Linux, not on packets forwarded by VPP.</p>
 <td>policy routing programs Linux kernel ip rule entries and nftables marks</td>
 </tr>
 <tr>
+<td><code>routing-table</code></td>
+<td><code>routing rule</code></td>
+<td><code>kernel</code></td>
+<td class="cell-no">✕</td>
+<td>predicate matches config</td>
+<td>standalone routing rules program Linux kernel ip rule entries</td>
+</tr>
+<tr>
 <td><code>sysctl</code></td>
 <td><code>sysctl</code></td>
 <td><code>kernel</code></td>
@@ -332,12 +340,32 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
+<td><code>/firewall/table/chain/term/then/tproxy</code></td>
+<td><code>firewall backend</code></td>
+<td><code>kernel</code></td>
+</tr>
+<tr>
 <td><code>/firewall/table/chain/term/when/connection-mark</code></td>
 <td><code>firewall backend</code></td>
 <td><code>kernel</code></td>
 </tr>
 <tr>
+<td><code>/firewall/table/chain/term/when/destination-local</code></td>
+<td><code>firewall backend</code></td>
+<td><code>kernel</code></td>
+</tr>
+<tr>
+<td><code>/firewall/table/chain/term/when/fib</code></td>
+<td><code>firewall backend</code></td>
+<td><code>kernel</code></td>
+</tr>
+<tr>
 <td><code>/firewall/table/chain/term/when/hop-limit</code></td>
+<td><code>firewall backend</code></td>
+<td><code>kernel</code></td>
+</tr>
+<tr>
+<td><code>/firewall/table/chain/term/when/socket-transparent</code></td>
 <td><code>firewall backend</code></td>
 <td><code>kernel</code></td>
 </tr>
@@ -787,6 +815,21 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code>, <code>vpp</code></td>
 </tr>
 <tr>
+<td><code>/policy/address-group/external</code></td>
+<td><code>interface backend</code></td>
+<td><code>kernel</code></td>
+</tr>
+<tr>
+<td><code>/policy/address-pair-group/external</code></td>
+<td><code>interface backend</code></td>
+<td><code>kernel</code></td>
+</tr>
+<tr>
+<td><code>/routing/table/static/route/local</code></td>
+<td><code>interface backend</code></td>
+<td><code>kernel</code></td>
+</tr>
+<tr>
 <td><code>/traffic/control/interface/qdisc/rate</code></td>
 <td><code>traffic control backend</code></td>
 <td><code>kernel</code></td>
@@ -850,7 +893,7 @@ backend verifier and stay hand-written beside their source anchors:</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

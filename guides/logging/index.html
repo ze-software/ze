@@ -104,7 +104,7 @@
 </table>
 <h2 id="configuration">Configuration</h2>
 <h3 id="config-file">Config File</h3>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     log {
         level warn              # base level for all subsystems
         backend stderr          # output destination
@@ -202,7 +202,7 @@ ze show log recent | limit level warn | limit plugin &lt;name&gt; | limit operat
 </tbody>
 </table>
 <p>Syslog example:</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     log {
         level info
         backend syslog
@@ -226,7 +226,7 @@ and <code>local0</code> to <code>local7</code>.</p>
 <p>The level of a facility is the level of the subsystems it carries. To send
 everything at <code>info</code> on <code>daemon</code>, and the BGP subsystems at <code>debug</code> on
 <code>local7</code>:</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     log {
         level info
         bgp debug
@@ -239,7 +239,7 @@ everything at <code>info</code> on <code>daemon</code>, and the BGP subsystems a
 }
 </code></pre>
 <p>To send everything on one facility, set only the leaf:</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     log {
         level info
         backend syslog
@@ -471,7 +471,7 @@ ze cli -c "show log levels"    # show runtime log levels
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

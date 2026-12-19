@@ -79,8 +79,8 @@
 <li><a href="#facts">Facts</a></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="configuration">Configuration</h2>
-<p>Archive destinations are named blocks under <code>system { archive { } }</code>. Each block defines one destination with its own trigger, filename format, and timeout.</p>
-<pre><code>system {
+<p>Under <code>system</code>, define one <code>archive &lt;name&gt;</code> block per destination. Each destination has its own trigger, filename format and timeout.</p>
+<pre><code class="language-ze">system {
     host router1;
     domain dc1.example.com;
 
@@ -336,13 +336,13 @@ that could not be removed. The next scheduled run tries again.</p>
 <p>The <code>.conf</code> extension is always appended. With the default format <code>{name}-{host}-{date}-{time}</code>, a file named <code>router.conf</code> on host <code>router1</code> produces <code>router-router1-20260329-143045.conf</code>.</p>
 <h2 id="system-identity">System Identity</h2>
 <p>The <code>system</code> block provides hostname and domain values used in archive filenames and elsewhere.</p>
-<pre><code>system {
+<pre><code class="language-ze">system {
     host router1;
     domain dc1.example.com;
 }
 </code></pre>
 <p>Both <code>host</code> and <code>domain</code> support <code>$ENV</code> variable expansion. If the value starts with <code>$</code>, the remainder is looked up as an OS environment variable:</p>
-<pre><code>system {
+<pre><code class="language-ze">system {
     host $HOSTNAME;
     domain $DOMAIN;
 }
@@ -352,8 +352,8 @@ that could not be removed. The next scheduled run tries again.</p>
 <p>Trigger a manual archive on the running daemon by destination name:</p>
 <pre><code class="language-bash">ze config archive &lt;name&gt;
 </code></pre>
-<p>The <code>&lt;name&gt;</code> must match a named block under <code>system { archive { } }</code> in the
-daemon's active configuration. The CLI sends <code>request config archive &lt;name&gt;</code> to
+<p>Use the name of an <code>archive</code> block in the daemon's active <code>system</code>
+configuration, such as <code>local-backup</code> in the example above. The CLI sends <code>request config archive &lt;name&gt;</code> to
 the running daemon over SSH; the daemon selects the backup source itself:</p>
 <ul>
 <li><strong>Stored configuration start:</strong> reads the active stored configuration version.</li>
@@ -402,7 +402,7 @@ was excluded at startup, the command reports its redacted validation error.</p>
 <h2 id="pruning-old-archives">Pruning Old Archives</h2>
 <p><code>commit-revisions</code> caps the number of archive files a <code>file://</code> location keeps.
 It is a <code>system</code> leaf, so one value applies to every archive block.</p>
-<pre><code>system {
+<pre><code class="language-ze">system {
     host router1;
     commit-revisions 20;
     archive local {
@@ -456,7 +456,7 @@ file you name in the same shape, such as <code>20260101.conf</code> beside the f
 <p>The tracker resets on daemon restart since hashes are in-memory only.</p>
 <h2 id="examples">Examples</h2>
 <h3 id="local-backup-on-every-commit">Local backup on every commit</h3>
-<pre><code>system {
+<pre><code class="language-ze">system {
     host $HOSTNAME;
     archive local {
         location file:///var/backups/ze;
@@ -466,7 +466,7 @@ file you name in the same shape, such as <code>20260101.conf</code> beside the f
 </code></pre>
 <p>Every editor <code>commit</code> writes a timestamped copy to <code>/var/backups/ze/</code>.</p>
 <h3 id="daily-offsite-with-change-detection">Daily offsite with change detection</h3>
-<pre><code>system {
+<pre><code class="language-ze">system {
     host router1;
     domain dc1.example.com;
     archive offsite {
@@ -480,7 +480,7 @@ file you name in the same shape, such as <code>20260101.conf</code> beside the f
 </code></pre>
 <p>On daemon boot, archives immediately. Every 24 hours, archives again only if the config has changed. Filename: <code>router1-dc1.example.com-20260329.conf</code>.</p>
 <h3 id="authenticated-https-archive">Authenticated HTTPS archive</h3>
-<pre><code>system {
+<pre><code class="language-ze">system {
     host router1;
     archive offsite {
         location "https://archive.example.com/configs";
@@ -498,7 +498,7 @@ bodies. When uploading to <code>https://archive.example.com/configs</code>, Ze s
 decoded credentials in the <code>Authorization: Basic</code> header without following any
 redirect.</p>
 <h3 id="multiple-destinations">Multiple destinations</h3>
-<pre><code>system {
+<pre><code class="language-ze">system {
     host edge-01;
     archive local {
         location file:///var/backups/ze;
@@ -630,7 +630,7 @@ do, read at the versions named.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:27 UTC</span>
                 </div>
             </div>
         </footer>

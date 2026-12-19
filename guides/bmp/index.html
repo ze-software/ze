@@ -100,7 +100,7 @@ web, looking glass). Sender config lives under <code>bgp { bmp { ... } }</code>.
 <h3 id="receiver">Receiver</h3>
 <p>The receiver listens for TCP connections from BMP-enabled routers.
 Configured under <code>environment</code> to follow ze's service listener pattern.</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     bmp {
         enabled true;
         server default {
@@ -153,7 +153,7 @@ Configured under <code>environment</code> to follow ze's service listener patter
 </tbody>
 </table>
 <p>Multiple listeners are supported (same pattern as SSH/web):</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     bmp {
         enabled true;
         server ipv4 {
@@ -195,7 +195,7 @@ needed; BMP configuration does not itself configure IPsec.</p>
 <h3 id="sender">Sender</h3>
 <p>The sender connects to one or more external BMP collectors and streams
 ze's own BGP peer state changes and route updates.</p>
-<pre><code>bgp {
+<pre><code class="language-ze">bgp {
     router-id 192.0.2.1;
     session {
         asn {
@@ -868,7 +868,7 @@ selected peer, next hop and metrics remain the same.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

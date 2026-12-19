@@ -270,7 +270,7 @@ permanent infrastructure where you already run WireGuard between sites.</p>
 <p>When tunnelling is impractical (many clients, unattended fleets, OAuth-managed
 identities), bind MCP directly to a non-loopback address with TLS and
 authentication:</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     mcp {
         enabled true;
         bind-remote true;
@@ -304,13 +304,13 @@ outbound requirements. See <a href="../overview/#checking-oauth-over-http">Check
 for an authenticated request and rejection checks.</p>
 <p>Alternatively for smaller deployments, use <code>auth-mode secret-list</code> with
 per-identity secrets:</p>
-<pre><code>environment {
+<pre><code class="language-ze">environment {
     mcp {
         enabled true;
         bind-remote true;
         auth-mode secret-list;
-        identity alice { secret &lt;long-random-string&gt;; scope [ mcp.read mcp.write ]; }
-        identity bob   { secret &lt;long-random-string&gt;; scope [ mcp.read ]; }
+        identity alice { secret &lt;alice-random-secret&gt;; scope [ mcp.read mcp.write ]; }
+        identity bob   { secret &lt;bob-random-secret&gt;; scope [ mcp.read ]; }
         tls {
             cert /etc/ze/mcp.pem;
             key  /etc/ze/mcp.key;
@@ -457,7 +457,7 @@ and TLS and never replace them. See
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
                 </div>
             </div>
         </footer>

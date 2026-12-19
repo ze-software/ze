@@ -133,8 +133,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 67 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 67 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 67 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>202</strong><b>202 of 218 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
-<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>69</strong><b>of 67 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>203</strong><b>203 of 219 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -202,7 +201,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td><span class="rfc-swatch rfc-warn"></span> warn</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -247,16 +246,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>220</td>
+<td>221</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>218</td>
+<td>219</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>69</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>202</td>
+<td>203</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc2328.md</code></td>
@@ -865,6 +864,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>9.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2328-9.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L388" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328DROriginatesNetworkLSA</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_network_lsa_adjacency_test.go#L51" title="internal/plugins/ospf/lsdb/rfc2328_network_lsa_adjacency_test.go" target="_blank" rel="noopener"><code>TestRFC2328DRNeedsAFullNeighborForTheNetworkLSA</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L408" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328NonDROriginatesNoNetworkLSA</code></a></span></div>
 </div></td>
 </tr>
@@ -2370,13 +2370,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2328-9.1-1"><code>RFC2328-9.1-1</code></a></h3>
 <p>The router must also originate a network-LSA for the network node. (§9.1, §12.4.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 2328 Section 9.1 (&#34;DR: ... The router must also originate a network-LSA for the network node.&#34;). Re-read standards/rfc/full/rfc2328.txt Section 9.1 and internal/plugins/ospf/lsdb/rfc2328_flooding_test.go (TestRFC2328DROriginatesNetworkLSA and TestRFC2328NonDROriginatesNoNetworkLSA). The only change in both units since the prior verdict is passing maxMetricStub=false as the new third argument to db.OriginateFromTopology(rid(&#34;1.1.1.1&#34;), false, false). Positive still verifies that DR 1.1.1.1 originates a Type-2 network-LSA for eth1 (10.0.1.1) listing attached routers [1.1.1.1 3.3.3.3]; negative still verifies that Backup on eth0 originates no network-LSA. Both polarities remain isolated and exact. Verdict unchanged: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/plugins/ospf/lsdb/rfc2328_network_lsa_adjacency_test.go::TestRFC2328DRNeedsAFullNeighborForTheNetworkLSA moved. Independent re-judgment against RFC 2328 Section 9.1 (&#34;DR: ... The router must also originate a network-LSA for the network node.&#34;). Re-read standards/rfc/full/rfc2328.txt Section 9.1 and internal/plugins/ospf/lsdb/rfc2328_flooding_test.go (TestRFC2328DROriginatesNetworkLSA and TestRFC2328NonDROriginatesNoNetworkLSA). The only change in both units since the prior verdict is passing maxMetricStub=false as the new third argument to db.OriginateFromTopology(rid(&#34;1.1.1.1&#34;), false, false). Positive still verifies that DR 1.1.1.1 originates a Type-2 network-LSA for eth1 (10.0.1.1) listing attached routers [1.1.1.1 3.3.3.3]; negative still verifies that Backup on eth0 originates no network-LSA. Both polarities remain isolated and exact. Verdict unchanged: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L408" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328NonDROriginatesNoNetworkLSA</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_network_lsa_adjacency_test.go#L51" title="internal/plugins/ospf/lsdb/rfc2328_network_lsa_adjacency_test.go" target="_blank" rel="noopener"><code>TestRFC2328DRNeedsAFullNeighborForTheNetworkLSA</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -3572,7 +3577,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
                 </div>
             </div>
         </footer>

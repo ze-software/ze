@@ -1,6 +1,6 @@
 # Command Equivalents
 
-540 live Ze commands. 41 have vendor CLI today. 81 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
+541 live Ze commands. 41 have vendor CLI today. 81 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
 
 ## Commands with vendor CLI
 
@@ -562,6 +562,7 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show rib rpf` | Read-only | - | - | - | - | [details](show-rib-rpf/) |
 | `show route` | Read-only | `show route` | - | - | `show ip route` | [details](show-route/) |
 | `show route lookup` | Read-only | `show route <prefix>` | - | - | `show ip route <prefix>` | [details](show-route-lookup/) |
+| `show routing rule` | Read-only | - | - | - | - | [details](show-routing-rule/) |
 | `show rr` | Read-only | - | - | - | - | [details](show-rr/) |
 | `show rr peers` | Read-only | - | - | - | - | [details](show-rr-peers/) |
 | `show rsvp-te fast-reroute` | Read-only | - | - | - | - | [details](show-rsvp-te-fast-reroute/) |

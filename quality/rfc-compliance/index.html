@@ -179,44 +179,44 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-overview" id="rfc-enrolled-sections">
 <h3>Status of the RFC requirements included in automatic checks</h3>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="enrolled:must">Ze verified 3,098, OS verified 3, Tests awaiting verification 8, OS testing gap 231, Exclusion unchecked 28, Not assessed 15, Not built 1,299</div>
+<div data-ze-rfc-bar="enrolled:must">Ze verified 3,112, OS verified 3, Tests awaiting verification 8, OS testing gap 233, Exclusion unchecked 28, Not built 1,298</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="enrolled:overview">Ze MUST verified 3,098, OS verified 3, SHOULD verified 161, Not owed 80, Tests awaiting verification 17, OS testing gap 232, Exclusion unchecked 30, Not assessed 1,816, Not built 1,336</div>
+<div data-ze-rfc-bar="enrolled:overview">Ze MUST verified 3,112, OS verified 3, SHOULD verified 162, Not owed 80, Tests awaiting verification 17, OS testing gap 234, Exclusion unchecked 30, Not assessed 1,800, Not built 1,335</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Total</th><th>Ze verified</th><th>OS verified</th><th>Tests awaiting verification</th><th>OS testing gap</th><th>Exclusion unchecked</th><th>Not assessed</th><th>Not built</th><th>Not owed</th><th>MUST rows</th></tr></thead>
 <tbody>
 <tr><td>Total</td>
-<td><span data-ze-rfc="enrolled:must.ze-proven">3,098</span></td>
+<td><span data-ze-rfc="enrolled:must.ze-proven">3,112</span></td>
 <td><span data-ze-rfc="enrolled:must.os-verified">3</span></td>
 <td><span data-ze-rfc="enrolled:must.proof-pending">8</span></td>
-<td><span data-ze-rfc="enrolled:must.os-gap">231</span></td>
+<td><span data-ze-rfc="enrolled:must.os-gap">233</span></td>
 <td><span data-ze-rfc="enrolled:must.exclusion-unchecked">28</span></td>
-<td><span data-ze-rfc="enrolled:must.not-assessed">15</span></td>
-<td><span data-ze-rfc="enrolled:must.not-built">1,299</span></td>
+<td><span data-ze-rfc="enrolled:must.not-assessed">0</span></td>
+<td><span data-ze-rfc="enrolled:must.not-built">1,298</span></td>
 <td><span data-ze-rfc="enrolled:must.not-owed">78</span></td>
 <td><span data-ze-rfc="enrolled:must.total">4,760</span></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p id="rfc-enrolled-check">Check: <span data-ze-rfc="enrolled:must.ze-proven">3,098</span> + <span data-ze-rfc="enrolled:must.os-verified">3</span> + <span data-ze-rfc="enrolled:must.proof-pending">8</span> + <span data-ze-rfc="enrolled:must.os-gap">231</span> + <span data-ze-rfc="enrolled:must.exclusion-unchecked">28</span> + <span data-ze-rfc="enrolled:must.not-assessed">15</span> + <span data-ze-rfc="enrolled:must.not-built">1,299</span> + <span data-ze-rfc="enrolled:must.not-owed">78</span> = <span data-ze-rfc="enrolled:must.total">4,760</span> mandatory requirements: the MUST bar&#39;s sections and the requirements that do not apply add up to all mandatory requirements in the RFCs whose requirement lists have been reviewed.</p>
+<p id="rfc-enrolled-check">Check: <span data-ze-rfc="enrolled:must.ze-proven">3,112</span> + <span data-ze-rfc="enrolled:must.os-verified">3</span> + <span data-ze-rfc="enrolled:must.proof-pending">8</span> + <span data-ze-rfc="enrolled:must.os-gap">233</span> + <span data-ze-rfc="enrolled:must.exclusion-unchecked">28</span> + <span data-ze-rfc="enrolled:must.not-assessed">0</span> + <span data-ze-rfc="enrolled:must.not-built">1,298</span> + <span data-ze-rfc="enrolled:must.not-owed">78</span> = <span data-ze-rfc="enrolled:must.total">4,760</span> mandatory requirements: the MUST bar&#39;s sections and the requirements that do not apply add up to all mandatory requirements in the RFCs whose requirement lists have been reviewed.</p>
 <p id="rfc-enrolled-scope">Of the <span data-ze-rfc="enrolled:rfcs">203</span> RFCs included in automatic checks, <span data-ze-rfc="enrolled:not-walked">0</span> have not had their requirement lists reviewed, so their requirements are excluded from the figures above. Ze implements <span data-ze-rfc="enrolled:implemented">196</span> of these RFCs, each with a public support entry. The standards/rfc/short/ directory holds <span data-ze-rfc="all:rfcs">251</span> summary files, including RFCs excluded from automatic checks and summaries that list no requirements. They list <span data-ze-rfc="all:requirements">8,289</span> requirements across all levels. These totals describe the requirement inventory. Until 2026-10-31 this page led with a count of mandatory requirements, including requirements with explanatory annotations, and showed the percentage of that total verified by tests. The sections above replace those figures by classifying each mandatory requirement of a reviewed RFC included in automatic checks in exactly one section.</p>
 </div>
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>8,549</strong><b>8,549 of 10,159 tests linked to requirements in RFCs included in automatic checks, 18 without a fault test and 2 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>8,592</strong><b>8,592 of 10,196 tests linked to requirements in RFCs included in automatic checks, 18 without a fault test and 2 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-bad"><span>Compliance check result</span><strong>Failed</strong><b>205 unresolved check findings</b><p>whether ./le rfc check passes over this tree</p></article>
+<article class="rfc-card rfc-bad"><span>Compliance check result</span><strong>Failed</strong><b>260 unresolved check findings</b><p>whether ./le rfc check passes over this tree</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-neutral"><span>Current test reviews</span><strong>2,239</strong><b>93 shifted, 78 stale, 2,496 missing</b><p>requirements a reader has judged and whose judgement is still current. A missing verdict is not claimed, and the shifted and stale ones are named on their own RFC&#39;s page</p></article>
+<article class="rfc-card rfc-neutral"><span>Current test reviews</span><strong>2,174</strong><b>127 shifted, 109 stale, 2,496 missing</b><p>requirements a reader has judged and whose judgement is still current. A missing verdict is not claimed, and the shifted and stale ones are named on their own RFC&#39;s page</p></article>
 </div>
 <p>No card above is a part of a population, so there is nothing to add up.</p>
 <details class="rfc-fold"><summary>How to read the colors</summary>
@@ -243,8 +243,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </details>
 <div class="rfc-verdict rfc-bad">
 <p><span>Compliance check result</span><strong>Failed</strong></p>
-<p>205 unresolved check findings. Check results below lists them, up to the 25 shown on this page.</p>
-<p>Contributors reproduce it with <code>./le rfc check</code>. The check's original output reads <code>rfc-requirements: 205 violation(s)</code>.</p>
+<p>260 unresolved check findings. Check results below lists them, up to the 25 shown on this page.</p>
+<p>Contributors reproduce it with <code>./le rfc check</code>. The check's original output reads <code>rfc-requirements: 260 violation(s)</code>.</p>
 </div>
 <section><h2>Coverage by profile</h2>
 <p class="rfc-lead">A profile groups the RFCs one kind of deployment needs. If you are evaluating Ze for one role, its profile page gives the figures for that role alone.</p>
@@ -290,7 +290,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Declared gaps</th><th>Count</th></tr></thead>
 <tbody>
 <tr><td>Requirements declared as gaps</td>
-<td><strong>1,303</strong></td>
+<td><strong>1,302</strong></td>
 </tr>
 <tr><td>RFCs declaring a gap</td>
 <td><strong>113</strong></td>
@@ -427,14 +427,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>How this is checked</h2>
 <p class="rfc-lead">Where the figures come from: the files that hold the requirements and the tests, and the command that reproduces the verdict. You do not need this section to read the results.</p>
-<p>This compliance check runs during verification: ./le rfc check is 1 stage of the 61 that ./le verify current runs.</p>
+<p>This compliance check runs during verification: ./le rfc check is 1 stage of the 62 that ./le verify current runs.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Input</th><th>Producer</th><th>What it answered here</th></tr></thead>
 <tbody>
 <tr><td>Reproduce it</td>
 <td><code>./le rfc check</code></td>
-<td>1 of 61 full-mode verify stages run it</td>
+<td>1 of 62 full-mode verify stages run it</td>
 </tr>
 <tr><td>Requirement source</td>
 <td><code>standards/rfc/short/*.md</code></td>
@@ -446,7 +446,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td>Test tags</td>
 <td><code>internal/</code>, <code>pkg/</code>, <code>test/</code></td>
-<td>10,491 resolved tags</td>
+<td>10,528 resolved tags</td>
 </tr>
 <tr><td>Public ledger</td>
 <td><code>standards/rfc/short/*.md</code>, the <code>| Support |</code> Meta row</td>
@@ -454,11 +454,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td>Semantic audits</td>
 <td><code>standards/rfc/audit/*/*.json</code></td>
-<td>2,239 fresh, 93 shifted, 78 stale, 2,496 missing</td>
+<td>2,174 fresh, 127 shifted, 109 stale, 2,496 missing</td>
 </tr>
 <tr><td>Pre-commit verification</td>
 <td><code>internal/le/verify/engine/stages.go</code></td>
-<td>./le rfc check, 1 of 61 full-mode stages</td>
+<td>./le rfc check, 1 of 62 full-mode stages</td>
 </tr>
 <tr><td>Published artifacts</td>
 <td><code>data/rfc-compliance.json</code>, <code>data/rfc-requirements.json</code></td>
@@ -472,10 +472,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p class="rfc-lead">Compliance is checked in several groups. Each line below says what one group verifies and whether it passed, and for a group that failed, what that means for the figures. The raw findings, written for Ze&#39;s contributors, are in the collapsed block after the list.</p>
 <ul class="rfc-check-groups">
 <li class="rfc-ok"><strong>Requirement lists:</strong> Passed. Each RFC&#39;s requirement list is readable and consistent: requirement identifiers are not reused or lost, each requirement quotes the RFC text it cites, and the links it declares between RFCs and profiles agree with the RFC texts.</li>
-<li class="rfc-bad"><strong>Test evidence:</strong> Failed, 19 problems. Every gated MUST-level requirement has its tests, or an annotation that says why not, test evidence already recorded is not lost, and every test that claims a requirement compiles and is named for what it covers. What this means: The test evidence for a requirement is missing, lost, or not where it is claimed to be.</li>
+<li class="rfc-bad"><strong>Test evidence:</strong> Failed, 2 problems. Every gated MUST-level requirement has its tests, or an annotation that says why not, test evidence already recorded is not lost, and every test that claims a requirement compiles and is named for what it covers. What this means: The test evidence for a requirement is missing, lost, or not where it is claimed to be.</li>
 <li class="rfc-ok"><strong>Requirement annotations:</strong> Passed. Every annotation that excuses a requirement from Ze&#39;s own tests still names code that exists, quotes the RFC sentence it relies on, or names a verified blocking kernel entry in the Linux limitations register with evidence for that exact requirement at the shipped kernel version.</li>
 <li class="rfc-ok"><strong>Published ledger rows:</strong> Passed. Every enrolled RFC with an unmet requirement renders a public row that discloses it, a public row never disappears while its summary remains, and each summary&#39;s enrolment disposition gives a reason a reviewer can check.</li>
-<li class="rfc-bad"><strong>Reviewer verdicts:</strong> Failed, 186 problems. Each reviewer verdict recorded on a requirement is well formed and still describes the code and tests it judged. What this means: A reviewer verdict is malformed or out of date, and that requirement must be reviewed again before the verdict counts.</li>
+<li class="rfc-bad"><strong>Reviewer verdicts:</strong> Failed, 258 problems. Each reviewer verdict recorded on a requirement is well formed and still describes the code and tests it judged. What this means: A reviewer verdict is malformed or out of date, and that requirement must be reviewed again before the verdict counts.</li>
 <li class="rfc-ok"><strong>Recorded breaks:</strong> Passed. Each recorded break still matches the test, the claim and the code it was recorded against, and no recorded proof is lost.</li>
 <li class="rfc-ok"><strong>Reviews of RFC text:</strong> Passed. Each sign-off of a sentence-by-sentence review of an RFC&#39;s text is valid and current.</li>
 </ul>
@@ -484,96 +484,6 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <table class="rfc-table">
 <thead><tr><th>RFC</th><th>Requirement</th><th>Level</th><th>What is wrong</th><th>The requirement</th></tr></thead>
 <tbody>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-5-1"><code>RFC6891-5-1</code></a></td>
-<td>MUST NOT</td>
-<td>has no test and no annotation</td>
-<td>Finally, implementations MUST NOT generate or pass Binary Labels in their communications, as they are now deprecated. (§5)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-6.1.1-2"><code>RFC6891-6.1.1-2</code></a></td>
-<td>MUST NOT</td>
-<td>has no test and no annotation</td>
-<td>OPT RRs MUST NOT be cached, forwarded, or stored in or loaded from master files. (§6.1.1)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-6.1.1-3"><code>RFC6891-6.1.1-3</code></a></td>
-<td>MUST</td>
-<td>has no test and no annotation</td>
-<td>When an OPT RR is included within any DNS message, it MUST be the only OPT RR in that message. (§6.1.1)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-6.1.2-1"><code>RFC6891-6.1.2-1</code></a></td>
-<td>MUST</td>
-<td>has no test and no annotation</td>
-<td>NAME | domain name | MUST be 0 (root domain) (§6.1.2)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-6.1.2-2"><code>RFC6891-6.1.2-2</code></a></td>
-<td>MUST</td>
-<td>has no test and no annotation</td>
-<td>Each option MUST be treated as a bit field. (§6.1.2)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-6.1.2-3"><code>RFC6891-6.1.2-3</code></a></td>
-<td>MUST</td>
-<td>has no test and no annotation</td>
-<td>Any OPTION-CODE values not understood by a responder or requestor MUST be ignored. (§6.1.2)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-6.1.3-2"><code>RFC6891-6.1.3-2</code></a></td>
-<td>MUST</td>
-<td>has no test and no annotation</td>
-<td>All responses MUST be limited in format to the VERSION level of the request (§6.1.3)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-6.2.3-1"><code>RFC6891-6.2.3-1</code></a></td>
-<td>MUST</td>
-<td>has no test and no annotation</td>
-<td>Values lower than 512 MUST be treated as equal to 512. (§6.2.3)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-6.2.3-2"><code>RFC6891-6.2.3-2</code></a></td>
-<td>MUST NOT</td>
-<td>has no test and no annotation</td>
-<td>It MUST NOT be cached for use beyond the transaction in which it is advertised. (§6.2.3)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-6.2.6-1"><code>RFC6891-6.2.6-1</code></a></td>
-<td>MUST NOT</td>
-<td>has no test and no annotation</td>
-<td>Conformant middleboxes MUST NOT limit DNS messages over UDP to 512 bytes. (§6.2.6)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-6.2.6-2"><code>RFC6891-6.2.6-2</code></a></td>
-<td>MUST NOT</td>
-<td>has no test and no annotation</td>
-<td>Middleboxes that simply forward requests to a recursive resolver MUST NOT modify and MUST NOT delete the OPT record contents in either direction. (§6.2.6)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-6.2.6-3"><code>RFC6891-6.2.6-3</code></a></td>
-<td>MUST</td>
-<td>has no test and no annotation</td>
-<td>These middleboxes MUST consider the incoming request and any outgoing requests as separate transactions if the characteristics of the messages are different. (§6.2.6)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-7-1"><code>RFC6891-7-1</code></a></td>
-<td>MUST NOT</td>
-<td>has no test and no annotation</td>
-<td>Lack of presence of an OPT record in a request MUST be taken as an indication that the requestor does not implement any part of this specification and that the responder MUST NOT include an OPT record in its response. (§7)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-7-2"><code>RFC6891-7-2</code></a></td>
-<td>MUST</td>
-<td>has no test and no annotation</td>
-<td>Extended agents MUST be prepared for handling interactions with unextended clients in the face of new protocol elements and fall back gracefully to unextended DNS when needed. (§7)</td>
-</tr>
-<tr><td>RFC 6891</td>
-<td><a href="rfc6891/#rfc6891-7-4"><code>RFC6891-7-4</code></a></td>
-<td>MUST</td>
-<td>has no test and no annotation</td>
-<td>If there is a problem with processing the OPT record itself, such as an option value that is badly formatted or that includes out-of-range values, a FORMERR MUST be returned. (§7)</td>
-</tr>
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
@@ -583,19 +493,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
-<td>cmd/ze/hub: `go vet` cannot type-check this package, so the 5 RFC requirement(s) tagged in it are not evidence: no test here can run. Tagged here: RFC7950-8.1-2, RFC7950-8.3-1, RFC8907-8.3-4, RFC9728-7.1-1, .... go vet said: cmd/ze/hub/archive_generation_test.go:189:34: undefined: archiveNameArgs. Fix the package so `./le verify deps unit-cached` compiles it, then re-run `./le rfc check`</td>
+<td>internal/plugins/ospf/spf/parallel_links_test.go: test file name: every tag in it cites rfc5286, so it is named for that RFC: ./le rfc move from internal/plugins/ospf/spf/parallel_links_test.go to internal/plugins/ospf/spf/rfc5286_parallel_links_test.go</td>
 <td>-</td>
 </tr>
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
-<td>internal/component/firewall: `go vet` cannot type-check this package, and a package holding RFC requirement tags depends on it, so those tests cannot run either. go vet said: internal/component/firewall/register.go:154:35: undefined: policygroup.RegisterExtraConfigReader / internal/component/firewall/register.go:154:35: undefined: policygroup.RegisterExtraConfigReader. Fix the package so `./le verify deps unit-cached` compiles it, then re-run `./le rfc check`</td>
+<td>standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md:81: DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/bgp/reactor/config_test.go::TestParsePeerCapabilityPathsLimitSingleInstance), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem draft-abraitis-idr-addpath-paths-limit</td>
 <td>-</td>
 </tr>
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
-<td>internal/plugins/addressgroup: `go vet` cannot type-check this package, and a package holding RFC requirement tags depends on it, so those tests cannot run either. go vet said: internal/plugins/addressgroup/register.go:76:25: policygroup.RegisterExtraConfigRead(configPathSystemRIR) (no value) used as value / internal/plugins/addressgroup/register.go:76:25: policygroup.RegisterExtraConfigRead(configPathSystemRIR) (no value) used as value. Fix the package so `./le verify deps unit-cached` compiles it, then re-run `./le rfc check`</td>
+<td>standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md:87: DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-7 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/bgp/reactor/config_test.go::TestParsePeerCapabilityPathsLimit), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem draft-abraitis-idr-addpath-paths-limit</td>
 <td>-</td>
 </tr>
 <tr><td>-</td>
@@ -613,6 +523,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
+<td>standards/rfc/short/rfc2328.md:896: RFC2328-9.1-1 has a STALE audit verdict -- what it judged changed: internal/plugins/ospf/lsdb/rfc2328_network_lsa_adjacency_test.go::TestRFC2328DRNeedsAFullNeighborForTheNetworkLSA (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2328 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
 <td>standards/rfc/short/rfc2545.md:203: RFC2545-3-1 has a STALE audit verdict -- what it judged changed: test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2545 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
 <td>-</td>
 </tr>
@@ -625,19 +541,103 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
-<td>standards/rfc/short/rfc2545.md:205: RFC2545-3-3 has a STALE audit verdict -- what it judged changed: internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2545 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
+<td>standards/rfc/short/rfc2545.md:205: RFC2545-3-3 has a STALE audit verdict -- what it judged changed: internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip (func-scoped), test/plugin/rfc2545-joint-subnet.ci (file-scoped), test/plugin/rfc2545-joint-subnet.ci#2 (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2545 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
 <td>-</td>
 </tr>
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
-<td>standards/rfc/short/rfc2545.md:207: RFC2545-3-4 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc2545</td>
+<td>standards/rfc/short/rfc2545.md:207: RFC2545-3-4 has a STALE audit verdict -- what it judged changed: test/plugin/rfc2545-joint-subnet.ci (file-scoped), test/plugin/rfc2545-joint-subnet.ci#2 (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2545 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc2661.md:592: RFC2661-5.8-8 has a STALE audit verdict -- what it judged changed: internal/component/l2tp/config.go::ExtractParameters (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2661 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc2918.md:197: RFC2918-4-2 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/bgp/reactor/session_test.go::TestRouteRefreshValidLengthDelivered), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc2918</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc2918.md:198: RFC2918-4-3 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_InternalState, internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_PeerNotUp), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc2918</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc2966.md:184: RFC2966-2-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/plugins/isis/lsdb_wiring_test.go::TestISISEngineLeakOrigination, internal/plugins/isis/lsdb_wiring_test.go::TestISISEngineLeakOrigination#2), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc2966</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc2966.md:187: RFC2966-2-4 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/plugins/isis/lsdb_wiring_test.go::TestISISEngineLeakOrigination), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc2966</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc3101.md:349: RFC3101-2.4-5 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/bgp/check_rfc.go::checkNSSADefault), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3101</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc3101.md:362: RFC3101-3.2-1 has a STALE audit verdict -- what it judged changed: internal/plugins/ospf/rfc3101_translation_test.go::TestRFC3101TranslatedType5FollowsSourceFields (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc3101 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc3623.md:261: RFC3623-5-3 has a STALE audit verdict -- what it judged changed: internal/plugins/ospf/lsdb/link_scope.go::floodLink (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc3623 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc3948.md:216: RFC3948-3.1.2-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum, internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3948</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc3948.md:217: RFC3948-3.1.2-2 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum, internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3948</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc3948.md:219: RFC3948-4-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/ike/transport/rfc3948_keepalive_test.go::TestNATKeepalive), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3948</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc3948.md:221: RFC3948-2.3-2 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/ike/transport/rfc3948_keepalive_test.go::TestNATKeepalive), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3948</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc4271.md:792: RFC4271-4.4-1 has a STALE audit verdict -- what it judged changed: internal/component/bgp/reactor/peer_settings.go::NewPeerSettings (func-scoped), internal/component/bgp/reactor/session.go::NewSession (func-scoped), internal/component/bgp/reactor/session_negotiate.go::Session.publishNegotiation (func-scoped), internal/component/bgp/reactor/session_write.go::Session.writeMessageHeld (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4271 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc4271.md:801: RFC4271-5-3 has a STALE audit verdict -- what it judged changed: test/plugin/rfc4271-partial-unknown-transitive.ci (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4271 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
 <td>-</td>
 </tr>
 </tbody>
 </table>
 </div>
-<p>180 further findings not shown here. The whole list is in data/rfc-compliance.json, and each one is on its own RFC&#39;s page under the requirement it names.</p>
+<p>235 further findings not shown here. The whole list is in data/rfc-compliance.json, and each one is on its own RFC&#39;s page under the requirement it names.</p>
 </details>
 </section>
 <section id="rfc-list"><h2>RFCs included in automatic checks</h2>
@@ -645,28 +645,28 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-overview" id="rfc-overview">
 <h3 id="rfc-overview-title">Every RFC listed</h3>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="all:must">Ze verified 3,269, OS verified 3, Tests awaiting verification 12, OS testing gap 232, Exclusion unchecked 28, Not assessed 189, Not built 1,452</div>
+<div data-ze-rfc-bar="all:must">Ze verified 3,283, OS verified 3, Tests awaiting verification 12, OS testing gap 234, Exclusion unchecked 28, Not assessed 174, Not built 1,451</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="all:overview">Ze MUST verified 3,269, OS verified 3, SHOULD verified 173, Not owed 81, Tests awaiting verification 21, OS testing gap 233, Exclusion unchecked 30, Not assessed 2,396, Not built 1,489</div>
+<div data-ze-rfc-bar="all:overview">Ze MUST verified 3,283, OS verified 3, SHOULD verified 175, Not owed 81, Tests awaiting verification 21, OS testing gap 235, Exclusion unchecked 30, Not assessed 2,379, Not built 1,488</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Total</th><th>Ze verified</th><th>OS verified</th><th>Tests awaiting verification</th><th>OS testing gap</th><th>Exclusion unchecked</th><th>Not assessed</th><th>Not built</th><th>Not owed</th><th>MUST rows</th></tr></thead>
 <tbody>
 <tr><td>Total</td>
-<td><span data-ze-rfc="all:must.ze-proven">3,269</span></td>
+<td><span data-ze-rfc="all:must.ze-proven">3,283</span></td>
 <td><span data-ze-rfc="all:must.os-verified">3</span></td>
 <td><span data-ze-rfc="all:must.proof-pending">12</span></td>
-<td><span data-ze-rfc="all:must.os-gap">232</span></td>
+<td><span data-ze-rfc="all:must.os-gap">234</span></td>
 <td><span data-ze-rfc="all:must.exclusion-unchecked">28</span></td>
-<td><span data-ze-rfc="all:must.not-assessed">189</span></td>
-<td><span data-ze-rfc="all:must.not-built">1,452</span></td>
+<td><span data-ze-rfc="all:must.not-assessed">174</span></td>
+<td><span data-ze-rfc="all:must.not-built">1,451</span></td>
 <td><span data-ze-rfc="all:must.not-owed">79</span></td>
 <td><span data-ze-rfc="all:must.total">5,264</span></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p id="rfc-overview-check">Check: <span data-ze-rfc="all:must.ze-proven">3,269</span> + <span data-ze-rfc="all:must.os-verified">3</span> + <span data-ze-rfc="all:must.proof-pending">12</span> + <span data-ze-rfc="all:must.os-gap">232</span> + <span data-ze-rfc="all:must.exclusion-unchecked">28</span> + <span data-ze-rfc="all:must.not-assessed">189</span> + <span data-ze-rfc="all:must.not-built">1,452</span> + <span data-ze-rfc="all:must.not-owed">79</span> = <span data-ze-rfc="all:must.total">5,264</span> mandatory requirements: the MUST bar&#39;s sections and the requirements that do not apply add up to all mandatory requirements in the RFCs whose requirement lists have been reviewed.</p>
+<p id="rfc-overview-check">Check: <span data-ze-rfc="all:must.ze-proven">3,283</span> + <span data-ze-rfc="all:must.os-verified">3</span> + <span data-ze-rfc="all:must.proof-pending">12</span> + <span data-ze-rfc="all:must.os-gap">234</span> + <span data-ze-rfc="all:must.exclusion-unchecked">28</span> + <span data-ze-rfc="all:must.not-assessed">174</span> + <span data-ze-rfc="all:must.not-built">1,451</span> + <span data-ze-rfc="all:must.not-owed">79</span> = <span data-ze-rfc="all:must.total">5,264</span> mandatory requirements: the MUST bar&#39;s sections and the requirements that do not apply add up to all mandatory requirements in the RFCs whose requirement lists have been reviewed.</p>
 <p id="rfc-overview-scope"><span data-ze-rfc="all:rfcs">251</span> RFCs, of which <span data-ze-rfc="all:not-walked">14</span> have not had their requirement lists reviewed and are excluded from the figures.</p>
 </div>
 <div class="rfc-filter" id="rfc-filter" hidden>
@@ -726,7 +726,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr data-rfc="draft-ietf-idr-linklocal-capability"><td><a href="draft-ietf-idr-linklocal-capability/"><code>DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY</code></a> Link-Local Next Hop Capability for BGP</td>
 <td>Link-local next-hop capability code 77</td>
 <td><div data-ze-rfc-bar="draft-ietf-idr-linklocal-capability:must">Ze verified 13, Not built 2</div></td>
-<td><div data-ze-rfc-bar="draft-ietf-idr-linklocal-capability:overview">Ze MUST verified 13, Not assessed 12, Not built 2</div></td>
+<td><div data-ze-rfc-bar="draft-ietf-idr-linklocal-capability:overview">Ze MUST verified 13, SHOULD verified 1, Not assessed 11, Not built 2</div></td>
 <td>15</td>
 <td>2</td>
 <td>0</td>
@@ -1121,10 +1121,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr data-rfc="rfc3623"><td><a href="rfc3623/"><code>RFC 3623</code></a> Graceful OSPF Restart</td>
 <td>OSPFv2 Graceful Restart</td>
-<td><div data-ze-rfc-bar="rfc3623:must">Ze verified 9, Not built 3</div></td>
-<td><div data-ze-rfc-bar="rfc3623:overview">Ze MUST verified 9, SHOULD verified 1, Not owed 1, Not assessed 12, Not built 3</div></td>
+<td><div data-ze-rfc-bar="rfc3623:must">Ze verified 10, Not built 2</div></td>
+<td><div data-ze-rfc-bar="rfc3623:overview">Ze MUST verified 10, SHOULD verified 2, Not owed 1, Not assessed 11, Not built 2</div></td>
 <td>13</td>
-<td>3</td>
+<td>2</td>
 <td>0</td>
 <td>0</td>
 </tr>
@@ -1868,12 +1868,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr data-rfc="rfc6891"><td><a href="rfc6891/"><code>RFC 6891</code></a> Extension Mechanisms for DNS (EDNS(0))</td>
 <td>EDNS(0)</td>
-<td><div data-ze-rfc-bar="rfc6891:must">Not assessed 15, Not built 7</div></td>
-<td><div data-ze-rfc-bar="rfc6891:overview">Not assessed 35, Not built 7</div></td>
+<td><div data-ze-rfc-bar="rfc6891:must">Ze verified 13, OS testing gap 2, Not built 7</div></td>
+<td><div data-ze-rfc-bar="rfc6891:overview">Ze MUST verified 13, OS testing gap 2, Not assessed 20, Not built 7</div></td>
 <td>22</td>
 <td>7</td>
 <td>0</td>
-<td>15</td>
+<td>0</td>
 </tr>
 <tr data-rfc="rfc6996"><td><a href="rfc6996/"><code>RFC 6996</code></a> Autonomous System (AS) Reservation for Private Use</td>
 <td>No public row declared</td>
@@ -2971,7 +2971,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 12:38 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 15:02 UTC</span>
                 </div>
             </div>
         </footer>

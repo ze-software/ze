@@ -443,7 +443,7 @@ boot.
 <!-- source: deploy/appliance/ze/ze.conf -- seed template -->
 <!-- source: internal/appliance/cmd_assemble.go -- resolveSeedConfig -->
 
-```bash
+```ze
 set environment log level info
 set environment web enabled true
 set environment web server default ip 0.0.0.0

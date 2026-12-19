@@ -18,7 +18,7 @@ Route policy library: the policy root, named filter instances and the route fiel
 ## Dependencies
 
 - Required: None
-- Optional: None
+- Optional: [`address-group`](../address-group/index.md)
 
 ## Used by
 

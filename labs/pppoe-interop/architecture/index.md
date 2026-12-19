@@ -363,6 +363,12 @@ their numeric prefixes. A scenario added since carries none:
 its directory name, and a number is a reservation a later scenario can take, or
 a hole nothing tells apart from one (`ai/rules/interop-and-goal-validation.md`).
 
+A run with no selector leaves out `ipv6cp-zero-identifier` and
+`ipv6cp-missing-option`, and prints one `LEFT OUT` line for each that names the
+spec it waits for. They prove subscriber IPv6, which Ze does not have yet, so
+they can only fail. Selecting one by name still runs it.
+<!-- source: internal/le/interoplab/pppoe/awaiting.go -- awaitingSpec, withoutAwaiting -->
+
 `NO_BUILD` skips image builds, `SESSION_TIMEOUT` changes the default 90-second
 scenario bound, and `ZE_PPPOE_INTEROP_SUFFIX` provides parallel-run isolation.
 

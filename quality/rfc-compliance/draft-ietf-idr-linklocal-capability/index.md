@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 0 | of 15 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 15 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 15 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 57 | 57 of 57 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 59 | 59 of 59 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 
 ### Negative
 
@@ -78,10 +78,10 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 57 |
-| Tests linked to requirements | 57 |
+| Test tags | 59 |
+| Tests linked to requirements | 59 |
 | Recorded audit verdicts | 15 |
-| Fault test records | 57 |
+| Fault test records | 59 |
 | Summary | `standards/rfc/short/draft-ietf-idr-linklocal-capability.md` |
 | Requirement table | `standards/rfc/requirements/draft-ietf-idr-linklocal-capability.md` |
 | RFC text | `standards/rfc/drafts/draft-ietf-idr-linklocal-capability.txt` |
@@ -121,7 +121,7 @@ Included in automatic checks: Link-Local Next Hop capability for BGP (code 77): 
 ## Figures
 
 - **MUST bar**: Ze verified 13, Not built 2
-- **Overview bar**: Ze MUST verified 13, Not assessed 12, Not built 2
+- **Overview bar**: Ze MUST verified 13, SHOULD verified 1, Not assessed 11, Not built 2
 
 | Figure | Rows |
 |---|---|
@@ -142,7 +142,7 @@ Included in automatic checks: Link-Local Next Hop capability for BGP (code 77): 
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
 | SHOULD / MAY rows | 12 |
-| SHOULD verified | 0 |
+| SHOULD verified | 1 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
@@ -151,7 +151,7 @@ Included in automatic checks: Link-Local Next Hop capability for BGP (code 77): 
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 12 |
+| SHOULD not assessed | 11 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -179,7 +179,7 @@ Source: [data/rfc/draft-ietf-idr-linklocal-capability.json](../../../data/rfc/dr
 | `DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-10` | When sending a message to an internal peer, if the route is not locally-originated, the BGP speaker SHOULD NOT modify the Global IPv6 next hop, if one is present, unless it has been explicitly configured to announce its own IP address as the next hop. (§4) | SHOULD NOT | 4 | **positive:** no positive test. **negative:** no negative test |
 | `DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-11` | To aid troubleshooting in such deployments, implementations SHOULD log this suppression, or otherwise expose it through operator notification (e.g., via BMP or YANG telemetry), so that unexpected reachability gaps can be detected. (§4) | SHOULD | 4 | **positive:** no positive test. **negative:** no negative test |
 | `DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-12` | If the external peer is one IP hop away, the announcing BGP speaker SHOULD include a Link-Local IPv6 next hop. (§4) | SHOULD | 4 | **positive:** no positive test. **negative:** no negative test |
-| `DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-13` | If a BGP speaker receives a route with a link-local-only next hop, the route SHOULD be considered unusable for forwarding, consistent with the next-hop resolvability requirements described in [RFC4271]. (§4) | SHOULD | 4 | **positive:** no positive test. **negative:** no negative test |
+| `DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-13` | If a BGP speaker receives a route with a link-local-only next hop, the route SHOULD be considered unusable for forwarding, consistent with the next-hop resolvability requirements described in [RFC4271]. (§4) | SHOULD | 4 | **positive:** `unit/verify` [`TestLinkLocalOnlyNextHopFromMultihopPeerIsUnusable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go#L360). **negative:** `unit/verify` [`TestLinkLocalOnlyNextHopFromMultihopPeerIsUnusable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go#L361) |
 | `DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-14` | By default, the BGP speaker SHOULD use the Global IPv6 address of the interface that the speaker uses in the next hop to establish the BGP connection to peer X. (§4) | SHOULD | 4 | **positive:** no positive test. **negative:** no negative test |
 | `DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-15` | if the interface address of the router through which the announced network is reachable for the speaker is the internal peer's address, the next hop MUST include its own Link- Local IPv6 address. (§4) | MUST | 4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** gap in proof: internal/component/bgp/reactor/forward_next_hop.go::originatedNextHopIsPeerOwn and egressNextHopIsPeerOwn meet it, since ze withholds on every rail a route whose next hop is the internal peer's own address (RFC 4271 Section 5.1.3 forbids sending it), so the antecedent never reaches the wire; no test asserts it under this requirement (the untagged TestLinkLocalSecondConditionNeverReachesTheWire, internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_announce_test.go, shows the route withheld), and the directly-connected condition of the same sentence stays under DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-3 |
 | `DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-5-1` | When this combination has not been negotiated, a sender MUST follow the rules in Section 3 of [RFC8950] and encode the Next Hop as 32 octets. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestIPv4NLRINextHopIsThirtyTwoOctetsWithoutTheCombination`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_send_test.go#L141). **negative:** `unit/verify` [`TestIPv4NLRILinkLocalOnlyNextHopNeedsTheCombination`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_send_test.go#L173) |
@@ -355,6 +355,17 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | positive | [`TestLinkLocalRouteWithNoGlobalNextHopIsNotAdvertisedToAMultihopExternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_advertise_test.go#L137) | unit/verify | revert, verified |
 | positive | [`TestLinkLocalOnlyRouteServerWithdrawnFromMultihopClient`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go#L125) | unit/verify | revert, verified |
 | positive | [`TestLinkLocalOnlyRouteWithdrawnFromMultihopPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go#L89) | unit/verify | revert, verified |
+
+### [`DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-13`](#draft-ietf-idr-linklocal-capability-4-13)
+
+If a BGP speaker receives a route with a link-local-only next hop, the route SHOULD be considered unusable for forwarding, consistent with the next-hop resolvability requirements described in [RFC4271]. (§4)
+
+Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestLinkLocalOnlyNextHopFromMultihopPeerIsUnusable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go#L361) | unit/verify | revert, verified |
+| positive | [`TestLinkLocalOnlyNextHopFromMultihopPeerIsUnusable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go#L360) | unit/verify | revert, verified |
 
 ### [`DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-15`](#draft-ietf-idr-linklocal-capability-4-15)
 
