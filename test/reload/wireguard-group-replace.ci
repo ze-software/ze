@@ -115,143 +115,51 @@ wait Session committed:
 kill
 EOF_STANDBY
 
-tmpfs=check-wg.sh:terminator=EOF_CHECK
-set -eu
-phase="$1"
-out=$(ze interface scan --managed --config)
-printf '%s\n' "$out"
-
-# Extract the allowed-ips tokens (space-separated, or empty) for one peer by public key.
-peer_ips() {
-	want_key="$1"
-	printf '%s\n' "$out" | awk -v key="$want_key" '
-		/wireguard wggrp0 \{/ { in_wg = 1; next }
-		in_wg && /^    \}/ { in_wg = 0; next }
-		in_wg && /peer / { in_peer = 1; cur_key = ""; cur_ips = ""; next }
-		in_peer && /public-key/ {
-			gsub(/.*public-key "|";.*/, "", $0)
-			cur_key = $0
-			next
-		}
-		in_peer && /allowed-ips \[/ {
-			gsub(/.*allowed-ips \[ *| *\];.*/, "", $0)
-			cur_ips = $0
-			next
-		}
-		in_peer && /^        \}/ {
-			if (cur_key == key) {
-				found = 1
-				print cur_ips
-			}
-			in_peer = 0
-		}
-		END {
-			if (!found) {
-				printf "MISSING_PEER:%s\n", key > "/dev/stderr"
-				exit 2
-			}
-		}
-	'
-}
-
-P1_KEY="AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="
-P2_KEY="AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM="
-
-p1_ips=$(peer_ips "$P1_KEY")
-p2_ips=$(peer_ips "$P2_KEY")
-printf 'READBACK %s: p1=[%s] p2=[%s]\n' "$phase" "$p1_ips" "$p2_ips"
-
-assert_has() {
-	haystack="$1"
-	needle="$2"
-	label="$3"
-	case " $haystack " in
-		*" $needle "*) ;;
-		*) echo "FAIL $phase: $label missing $needle (got: [$haystack])" >&2; exit 1 ;;
-	esac
-}
-
-assert_empty() {
-	val="$1"
-	label="$2"
-	if [ -n "$val" ]; then
-		echo "FAIL $phase: $label expected empty allowed-ips, got [$val]" >&2
-		exit 1
-	fi
-}
-
-case "$phase" in
-phase1)
-	assert_has "$p1_ips" "10.1.0.0/24" "p1"
-	assert_has "$p1_ips" "10.9.0.0/24" "p1"
-	assert_has "$p1_ips" "2001:db8:1::/48" "p1"
-	if [ "$p2_ips" != "10.20.0.0/24" ]; then
-		echo "FAIL $phase: p2 expected exactly [10.20.0.0/24], got [$p2_ips]" >&2
-		exit 1
-	fi
-	echo "PHASE1_OK"
-	;;
-phase2)
-	assert_empty "$p1_ips" "p1 after @quarantine"
-	assert_has "$p2_ips" "10.20.0.0/24" "p2"
-	echo "PHASE2_OK"
-	;;
-phase3a)
-	assert_has "$p1_ips" "10.1.0.0/24" "p1 restored"
-	assert_has "$p1_ips" "2001:db8:1::/48" "p1 restored"
-	assert_has "$p2_ips" "10.20.0.0/24" "p2"
-	echo "PHASE3A_OK"
-	;;
-phase3b)
-	assert_empty "$p1_ips" "p1 after @empty-comp"
-	assert_has "$p2_ips" "10.20.0.0/24" "p2"
-	echo "PHASE3B_OK"
-	;;
-phase4)
-	assert_empty "$p1_ips" "p1 after standby edit"
-	assert_has "$p2_ips" "10.20.0.0/24" "p2"
-	assert_has "$p2_ips" "10.21.0.0/24" "p2"
-	echo "PHASE4_OK"
-	;;
-*)
-	echo "unknown phase: $phase" >&2
-	exit 2
-	;;
-esac
-EOF_CHECK
-
 cmd=foreground:seq=1:exec=ip link set lo up:exit=0
 cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:name=daemon:exec=ze start edit.conf:ready=Ze running.
 expect=stderr:contains=interface config applied
 reject=stderr:pattern=panic
 
+# Each phase reads the kernel twice, once for each peer: AgIC... is p1 and
+# AwMD... is p2.
+
 # Phase 1: initial dual-family @branch + literal on p1, @standby + literal on p2.
-cmd=foreground:seq=4:exec=sh check-wg.sh phase1:exit=0
-expect=stdout:contains=PHASE1_OK
+cmd=foreground:seq=4:exec=le test fixture iface/wireguard-peer-ips wggrp0 AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI= exact 10.1.0.0/24 10.9.0.0/24 2001:db8:1::/48:exit=0
+expect=stdout:contains=OK: wggrp0 peer AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI= holds
+cmd=foreground:seq=5:exec=le test fixture iface/wireguard-peer-ips wggrp0 AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM= exact 10.20.0.0/24:exit=0
+expect=stdout:contains=OK: wggrp0 peer AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM= holds
 
 # Phase 2: replace p1 allowed-ips with @quarantine (cidr [ none ]) -> kernel readback empty.
-cmd=foreground:seq=5:exec=le test fixture plugin/session-editor $PORT3 edit.conf to-quarantine.script:exit=0
+cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT3 edit.conf to-quarantine.script:exit=0
 expect=stderr:contains=OK: session editor script completed
-cmd=foreground:seq=6:exec=sh check-wg.sh phase2:exit=0
-expect=stdout:contains=PHASE2_OK
+cmd=foreground:seq=7:exec=le test fixture iface/wireguard-peer-ips wggrp0 AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI= empty:exit=0
+expect=stdout:contains=OK: wggrp0 peer AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI= holds [ ]
+cmd=foreground:seq=8:exec=le test fixture iface/wireguard-peer-ips wggrp0 AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM= exact 10.20.0.0/24:exit=0
+expect=stdout:contains=OK: wggrp0 peer AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM= holds
 
 # Phase 3a: restore @branch on p1 -> both families present again before testing @empty-comp.
-cmd=foreground:seq=7:exec=le test fixture plugin/session-editor $PORT3 edit.conf to-branch.script:exit=0
+cmd=foreground:seq=9:exec=le test fixture plugin/session-editor $PORT3 edit.conf to-branch.script:exit=0
 expect=stderr:contains=OK: session editor script completed
-cmd=foreground:seq=8:exec=sh check-wg.sh phase3a:exit=0
-expect=stdout:contains=PHASE3A_OK
+cmd=foreground:seq=10:exec=le test fixture iface/wireguard-peer-ips wggrp0 AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI= exact 10.1.0.0/24 2001:db8:1::/48:exit=0
+expect=stdout:contains=OK: wggrp0 peer AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI= holds
+cmd=foreground:seq=11:exec=le test fixture iface/wireguard-peer-ips wggrp0 AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM= exact 10.20.0.0/24:exit=0
+expect=stdout:contains=OK: wggrp0 peer AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM= holds
 
 # Phase 3b: replace p1 allowed-ips with @empty-comp (invert yes of 0.0.0.0/0) -> kernel readback empty.
-cmd=foreground:seq=9:exec=le test fixture plugin/session-editor $PORT3 edit.conf to-empty-comp.script:exit=0
+cmd=foreground:seq=12:exec=le test fixture plugin/session-editor $PORT3 edit.conf to-empty-comp.script:exit=0
 expect=stderr:contains=OK: session editor script completed
-cmd=foreground:seq=10:exec=sh check-wg.sh phase3b:exit=0
-expect=stdout:contains=PHASE3B_OK
+cmd=foreground:seq=13:exec=le test fixture iface/wireguard-peer-ips wggrp0 AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI= empty:exit=0
+expect=stdout:contains=OK: wggrp0 peer AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI= holds [ ]
+cmd=foreground:seq=14:exec=le test fixture iface/wireguard-peer-ips wggrp0 AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM= exact 10.20.0.0/24:exit=0
+expect=stdout:contains=OK: wggrp0 peer AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM= holds
 
 # Phase 4: policy-only commit adds 10.21.0.0/24 to standby without editing interface -> p2 gains it.
-cmd=foreground:seq=11:exec=le test fixture plugin/session-editor $PORT3 edit.conf populate-standby.script:exit=0
+cmd=foreground:seq=15:exec=le test fixture plugin/session-editor $PORT3 edit.conf populate-standby.script:exit=0
 expect=stderr:contains=OK: session editor script completed
-cmd=foreground:seq=12:exec=sh check-wg.sh phase4:exit=0
-expect=stdout:contains=PHASE4_OK
+cmd=foreground:seq=16:exec=le test fixture iface/wireguard-peer-ips wggrp0 AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI= empty:exit=0
+expect=stdout:contains=OK: wggrp0 peer AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI= holds [ ]
+cmd=foreground:seq=17:exec=le test fixture iface/wireguard-peer-ips wggrp0 AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM= exact 10.20.0.0/24 10.21.0.0/24:exit=0
+expect=stdout:contains=OK: wggrp0 peer AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM= holds
 
-cmd=stop:seq=13:name=daemon:signal=term
+cmd=stop:seq=18:name=daemon:signal=term

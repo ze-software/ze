@@ -120,146 +120,48 @@ wait Session committed:
 kill
 EOF_POPULATE
 
-tmpfs=check-phase1.sh:terminator=EOF_CHECK1
-set -eu
-out=$(nft -n list table inet ze_ag_sets)
-printf '%s\n' "$out"
-
-check_set_block() {
-	set_name="$1"
-	printf '%s\n' "$out" | awk -v name="$set_name" '
-		$1 == "set" && $2 == name && $3 == "{" { inside = 1; found = 1; next }
-		inside && $1 == "}" { inside = 0 }
-		inside { print }
-		END { if (!found) { printf "FAIL: set %s not found\n", name > "/dev/stderr"; exit 1 } }
-	'
-}
-
-must_grep() {
-	label="$1"
-	haystack="$2"
-	needle="$3"
-	if ! printf '%s\n' "$haystack" | grep -qF "$needle"; then
-		printf 'FAIL: %s missing %s\n--- block ---\n%s\n' "$label" "$needle" "$haystack" >&2
-		exit 1
-	fi
-}
-
-pg4_noc=$(check_set_block pg4_noc)
-must_grep pg4_noc "$pg4_noc" "flags interval"
-if printf '%s\n' "$pg4_noc" | grep -Eq "timeout|dynamic|constant"; then
-	echo "FAIL: pg4_noc carried forbidden flag" >&2
-	exit 1
-fi
-must_grep pg4_noc "$pg4_noc" "198.51.100.0/24"
-must_grep pg4_noc "$pg4_noc" "192.0.2.7"
-
-pg6_noc=$(check_set_block pg6_noc)
-must_grep pg6_noc "$pg6_noc" "flags interval"
-if printf '%s\n' "$pg6_noc" | grep -Eq "timeout|dynamic|constant"; then
-	echo "FAIL: pg6_noc carried forbidden flag" >&2
-	exit 1
-fi
-must_grep pg6_noc "$pg6_noc" "2001:db8:100::/48"
-
-pgp_web=$(check_set_block pgp_web)
-must_grep pgp_web "$pgp_web" "flags interval"
-must_grep pgp_web "$pgp_web" "80"
-must_grep pgp_web "$pgp_web" "443"
-must_grep pgp_web "$pgp_web" "8080-8090"
-
-pgi_uplinks=$(check_set_block pgi_uplinks)
-must_grep pgi_uplinks "$pgi_uplinks" '"eth0"'
-must_grep pgi_uplinks "$pgi_uplinks" '"eth1"'
-
-pg4_empty=$(check_set_block pg4__empty)
-must_grep pg4__empty "$pg4_empty" "flags interval"
-if printf '%s\n' "$pg4_empty" | grep -q "elements ="; then
-	echo "FAIL: pg4__empty is not empty" >&2
-	exit 1
-fi
-
-pg6_empty=$(check_set_block pg6__empty)
-must_grep pg6__empty "$pg6_empty" "flags interval"
-if printf '%s\n' "$pg6_empty" | grep -q "elements ="; then
-	echo "FAIL: pg6__empty is not empty" >&2
-	exit 1
-fi
-
-must_grep rules "$out" "ip saddr @pg4_noc"
-must_grep rules "$out" "ip6 saddr @pg6_noc"
-must_grep rules "$out" "dport @pgp_web"
-must_grep rules "$out" "iifname @pgi_uplinks"
-
-# Both drop-quarantine and drop-literal-none use pg4__empty and pg6__empty,
-# and every empty-set drop rule must have 0 packet hits after both probes.
-printf '%s\n' "$out" | awk '
-	/@pg4__empty/ && /drop/ {
-		v4++
-		for (i = 1; i < NF; i++) if ($i == "packets" && $(i+1) + 0 != 0) bad = 1
-	}
-	/@pg6__empty/ && /drop/ {
-		v6++
-		for (i = 1; i < NF; i++) if ($i == "packets" && $(i+1) + 0 != 0) bad = 1
-	}
-	END {
-		if (bad || v4 < 2 || v6 < 2) {
-			printf "FAIL: expected >=2 zero-counter drop rules per family, got v4=%d v6=%d bad=%d\n", v4, v6, bad > "/dev/stderr"
-			exit 1
-		}
-	}
-'
-echo "PHASE1_OK"
+tmpfs=phase1.checks:terminator=EOF_CHECK1
+set pg4_noc has flags interval
+set pg4_noc lacks timeout
+set pg4_noc lacks dynamic
+set pg4_noc lacks constant
+set pg4_noc has 198.51.100.0/24
+set pg4_noc has 192.0.2.7
+set pg6_noc has flags interval
+set pg6_noc lacks timeout
+set pg6_noc lacks dynamic
+set pg6_noc lacks constant
+set pg6_noc has 2001:db8:100::/48
+set pgp_web has flags interval
+set pgp_web has 80
+set pgp_web has 443
+set pgp_web has 8080-8090
+set pgi_uplinks has "eth0"
+set pgi_uplinks has "eth1"
+set pg4__empty has flags interval
+set pg4__empty empty
+set pg6__empty has flags interval
+set pg6__empty empty
+chain input has ip saddr @pg4_noc && accept
+chain input has ip6 saddr @pg6_noc && accept
+chain input has dport @pgp_web && accept
+chain input has iifname @pgi_uplinks && accept
+# drop-quarantine and drop-literal-none both read pg4__empty and pg6__empty,
+# and neither counted a packet of the two probes.
+rule @pg4__empty && drop at-least 2
+rule @pg4__empty && drop packets zero
+rule @pg6__empty && drop at-least 2
+rule @pg6__empty && drop packets zero
 EOF_CHECK1
 
-tmpfs=check-phase2.sh:terminator=EOF_CHECK2
-set -eu
-out=$(nft -n list table inet ze_ag_sets)
-printf '%s\n' "$out"
-
-check_set_block() {
-	set_name="$1"
-	printf '%s\n' "$out" | awk -v name="$set_name" '
-		$1 == "set" && $2 == name && $3 == "{" { inside = 1; found = 1; next }
-		inside && $1 == "}" { inside = 0 }
-		inside { print }
-		END { if (!found) exit 1 }
-	'
-}
-
-pg4_q=$(check_set_block pg4_quarantine)
-printf '%s\n' "$pg4_q" | grep -q "127.0.0.2"
-
-pg6_q=$(check_set_block pg6_quarantine)
-printf '%s\n' "$pg6_q" | grep -q "::1"
-
-printf '%s\n' "$out" | awk '
-	/@pg4_quarantine/ && /drop/ {
-		for (i = 1; i < NF; i++) if ($i == "packets") v4 = $(i+1) + 0
-	}
-	/@pg6_quarantine/ && /drop/ {
-		for (i = 1; i < NF; i++) if ($i == "packets") v6 = $(i+1) + 0
-	}
-	/@pg4__empty/ && /drop/ {
-		empty_v4++
-		for (i = 1; i < NF; i++) if ($i == "packets" && $(i+1) + 0 != 0) empty_bad = 1
-	}
-	/@pg6__empty/ && /drop/ {
-		empty_v6++
-		for (i = 1; i < NF; i++) if ($i == "packets" && $(i+1) + 0 != 0) empty_bad = 1
-	}
-	END {
-		if (v4 < 1 || v6 < 1) {
-			printf "FAIL: expected nonzero quarantine drop counters in both families, got v4=%d v6=%d\n", v4, v6 > "/dev/stderr"
-			exit 1
-		}
-		if (empty_bad || empty_v4 < 1 || empty_v6 < 1) {
-			printf "FAIL: expected drop-literal-none empty-set counters at 0, got v4=%d v6=%d bad=%d\n", empty_v4, empty_v6, empty_bad > "/dev/stderr"
-			exit 1
-		}
-		printf "PHASE2_OK: v4_drops=%d v6_drops=%d\n", v4, v6
-	}
-'
+tmpfs=phase2.checks:terminator=EOF_CHECK2
+set pg4_quarantine has 127.0.0.2
+set pg6_quarantine has ::1
+rule @pg4_quarantine && drop packets nonzero
+rule @pg6_quarantine && drop packets nonzero
+# drop-literal-none still reads the empty sets and counted nothing.
+rule @pg4__empty && drop packets zero
+rule @pg6__empty && drop packets zero
 EOF_CHECK2
 
 cmd=foreground:seq=1:exec=ip link set lo up:exit=0
@@ -277,8 +179,8 @@ cmd=foreground:seq=7:exec=le dns query --server [::1]:$PORT2 --source ::1 --name
 expect=stdout:contains=rcode NOERROR
 
 # Verify sets, flags, zero drop counters on empty sets, and IPv6 twin terms.
-cmd=foreground:seq=8:exec=sh check-phase1.sh:exit=0
-expect=stdout:contains=PHASE1_OK
+cmd=foreground:seq=8:exec=le test fixture netfilter/nft-check ze_ag_sets phase1.checks:exit=0
+expect=stdout:contains=OK: 29 checks of phase1.checks
 cmd=foreground:seq=9:exec=ze cli -c "show firewall ruleset | limit name ag_sets | json":exit=0
 expect=stdout:contains=allow-noc
 expect=stdout:contains=allow-noc_v6
@@ -300,8 +202,8 @@ cmd=foreground:seq=13:exec=le dns query --server [::1]:$PORT2 --source ::1 --nam
 expect=stderr:contains=no reply from
 
 # Verify populated sets and nonzero drop counters in both families.
-cmd=foreground:seq=14:exec=sh check-phase2.sh:exit=0
-expect=stdout:contains=PHASE2_OK
+cmd=foreground:seq=14:exec=le test fixture netfilter/nft-check ze_ag_sets phase2.checks:exit=0
+expect=stdout:contains=OK: 6 checks of phase2.checks
 
 cmd=stop:seq=15:name=daemon:signal=term
 cmd=stop:seq=16:name=dns4:signal=term

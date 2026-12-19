@@ -83,101 +83,40 @@ policy {
 }
 EOF_CONF
 
-tmpfs=check-mixed.sh:terminator=EOF_CHECK
-set -eu
-mode="$1"
-out=$(nft -n list table inet ze_pr)
+tmpfs=structure.checks:terminator=EOF_STRUCTURE
+# Mixed lists must lower to anonymous sets / single compares, not named group sets.
+table lacks set pg4_noc
+table lacks set pg6_noc
+table lacks set pg4_lo_group
+table lacks set pg6_lo_group
+# mixed-noc-plus-host: anonymous IPv4 set holding both 192.0.2.7 and 198.51.100.0/24.
+rule iifname "eth0" && ip saddr { && 192.0.2.7 && 198.51.100.0/24 && meta mark set count 1
+# mixed-noc-plus-host_v6: single IPv6 compare (no anonymous set braces).
+# nftables 1.1.1 may render a masked IPv6 prefix either cooked (`ip6 saddr 2001:db8:100::/48`)
+# or raw (`meta nfproto ipv6 @nh,64,128 & ... == 0x20010db80100...`). The two any-of
+# clauses together accept the cooked form, or the raw form with both of its parts.
+rule iifname "eth0" && any-of ip6 saddr 2001:db8:100::/48 || meta nfproto ipv6 && any-of ip6 saddr 2001:db8:100::/48 || 0x20010db80100 && not ip6 saddr { && meta mark set count 1
+rule iifname "lo" && 127.0.0.2 && 127.0.0.3 && meta mark set packets zero
+rule iifname "lo" && ip6 saddr ::1 && meta mark set packets zero
+EOF_STRUCTURE
 
-count_lo_v4() {
-	printf '%s\n' "$out" | awk '
-		/iifname "lo"/ && /127\.0\.0\.2/ && /127\.0\.0\.3/ && /meta mark set/ {
-			for (i = 1; i < NF; i++) if ($i == "packets") { print $(i+1) + 0; exit }
-		}
-	'
-}
+tmpfs=after-group.checks:terminator=EOF_AFTER_GROUP
+rule iifname "lo" && 127.0.0.2 && 127.0.0.3 && meta mark set packets nonzero
+rule iifname "lo" && 127.0.0.2 && 127.0.0.3 && meta mark set packets save count-v4
+EOF_AFTER_GROUP
 
-count_lo_v6() {
-	printf '%s\n' "$out" | awk '
-		/iifname "lo"/ && /ip6 saddr ::1/ && /meta mark set/ {
-			for (i = 1; i < NF; i++) if ($i == "packets") { print $(i+1) + 0; exit }
-		}
-	'
-}
+tmpfs=after-literal.checks:terminator=EOF_AFTER_LITERAL
+rule iifname "lo" && 127.0.0.2 && 127.0.0.3 && meta mark set packets above count-v4
+rule iifname "lo" && 127.0.0.2 && 127.0.0.3 && meta mark set packets save count-v4
+EOF_AFTER_LITERAL
 
-case "$mode" in
-structure)
-	printf '%s\n' "$out"
-	# Mixed lists must lower to anonymous sets / single compares, not named group sets.
-	if printf '%s\n' "$out" | grep -Eq "set pg4_noc|set pg6_noc|set pg4_lo_group|set pg6_lo_group"; then
-		echo "FAIL: mixed list unexpectedly created a named policy-group set" >&2
-		exit 1
-	fi
-	# mixed-noc-plus-host: anonymous IPv4 set holding both 192.0.2.7 and 198.51.100.0/24.
-	printf '%s\n' "$out" | awk '
-		/iifname "eth0"/ && /ip saddr \{/ && /192\.0\.2\.7/ && /198\.51\.100\.0\/24/ && /meta mark set/ { ok = 1 }
-		END { if (!ok) { print "FAIL: missing anonymous IPv4 set for mixed-noc-plus-host" > "/dev/stderr"; exit 1 } }
-	'
-	# mixed-noc-plus-host_v6: single IPv6 compare (no anonymous set braces).
-	# nftables 1.1.1 may render a masked IPv6 prefix either cooked (`ip6 saddr 2001:db8:100::/48`)
-	# or raw (`meta nfproto ipv6 @nh,64,128 & ... == 0x20010db80100...`).
-	printf '%s\n' "$out" | awk '
-		/iifname "eth0"/ && (/ip6 saddr 2001:db8:100::\/48/ || (/meta nfproto ipv6/ && /0x20010db80100/)) && !/ip6 saddr \{/ && /meta mark set/ { ok = 1 }
-		END { if (!ok) { print "FAIL: missing single IPv6 compare for mixed-noc-plus-host_v6" > "/dev/stderr"; exit 1 } }
-	'
-	v4=$(count_lo_v4)
-	v6=$(count_lo_v6)
-	if [ -z "$v4" ] || [ -z "$v6" ]; then
-		echo "FAIL: missing lo-mixed rules in ze_pr" >&2
-		exit 1
-	fi
-	if [ "$v4" -ne 0 ] || [ "$v6" -ne 0 ]; then
-		printf 'FAIL: expected initial lo-mixed counters at 0, got v4=%s v6=%s\n' "$v4" "$v6" >&2
-		exit 1
-	fi
-	echo "STRUCTURE_OK"
-	;;
-after-group)
-	v4=$(count_lo_v4)
-	if [ -z "$v4" ] || [ "$v4" -lt 1 ]; then
-		printf 'FAIL: group source 127.0.0.2 did not hit lo-mixed rule (v4=%s)\n' "$v4" >&2
-		exit 1
-	fi
-	printf '%s\n' "$v4" > count_v4.txt
-	printf 'GROUP_HIT_OK: v4=%s\n' "$v4"
-	;;
-after-literal)
-	prev=$(cat count_v4.txt)
-	v4=$(count_lo_v4)
-	if [ -z "$v4" ] || [ "$v4" -le "$prev" ]; then
-		printf 'FAIL: literal source 127.0.0.3 did not increment lo-mixed counter (prev=%s now=%s)\n' "$prev" "$v4" >&2
-		exit 1
-	fi
-	printf '%s\n' "$v4" > count_v4.txt
-	printf 'LITERAL_HIT_OK: prev=%s now=%s\n' "$prev" "$v4"
-	;;
-after-control)
-	prev=$(cat count_v4.txt)
-	v4=$(count_lo_v4)
-	if [ -z "$v4" ] || [ "$v4" -ne "$prev" ]; then
-		printf 'FAIL: unmatched source 127.0.0.4 changed lo-mixed counter (prev=%s now=%s)\n' "$prev" "$v4" >&2
-		exit 1
-	fi
-	printf 'CONTROL_OK: v4=%s\n' "$v4"
-	;;
-after-v6)
-	v6=$(count_lo_v6)
-	if [ -z "$v6" ] || [ "$v6" -lt 1 ]; then
-		printf 'FAIL: IPv6 group source ::1 did not hit lo-mixed_v6 rule (v6=%s)\n' "$v6" >&2
-		exit 1
-	fi
-	printf 'V6_HIT_OK: v6=%s\n' "$v6"
-	;;
-*)
-	echo "unknown mode: $mode" >&2
-	exit 2
-	;;
-esac
-EOF_CHECK
+tmpfs=after-control.checks:terminator=EOF_AFTER_CONTROL
+rule iifname "lo" && 127.0.0.2 && 127.0.0.3 && meta mark set packets equals count-v4
+EOF_AFTER_CONTROL
+
+tmpfs=after-v6.checks:terminator=EOF_AFTER_V6
+rule iifname "lo" && ip6 saddr ::1 && meta mark set packets nonzero
+EOF_AFTER_V6
 
 cmd=foreground:seq=1:exec=ip link set lo up:exit=0
 cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
@@ -193,32 +132,32 @@ expect=stdout:contains=mixed-noc-plus-host_v6
 expect=stdout:contains=lo-mixed-both-sources
 expect=stdout:contains=lo-mixed-both-sources_v6
 
-cmd=foreground:seq=7:exec=sh check-mixed.sh structure:exit=0
-expect=stdout:contains=STRUCTURE_OK
+cmd=foreground:seq=7:exec=le test fixture netfilter/nft-check ze_pr structure.checks:exit=0
+expect=stdout:contains=OK: 8 checks of structure.checks
 
 # Group member 127.0.0.2 hits the mixed prerouting rule.
 cmd=foreground:seq=8:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.2 --name web.example.test --type A --wait 5s:exit=0
 expect=stdout:contains=rcode NOERROR
-cmd=foreground:seq=9:exec=sh check-mixed.sh after-group:exit=0
-expect=stdout:contains=GROUP_HIT_OK
+cmd=foreground:seq=9:exec=le test fixture netfilter/nft-check ze_pr after-group.checks:exit=0
+expect=stdout:contains=OK: 2 checks of after-group.checks
 
 # Literal member 127.0.0.3 also hits the same mixed prerouting rule.
 cmd=foreground:seq=10:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.3 --name web.example.test --type A:exit=0
 expect=stdout:contains=rcode NOERROR
-cmd=foreground:seq=11:exec=sh check-mixed.sh after-literal:exit=0
-expect=stdout:contains=LITERAL_HIT_OK
+cmd=foreground:seq=11:exec=le test fixture netfilter/nft-check ze_pr after-literal.checks:exit=0
+expect=stdout:contains=OK: 2 checks of after-literal.checks
 
 # Unmatched source 127.0.0.4 does not increment the rule counter.
 cmd=foreground:seq=12:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.4 --name web.example.test --type A:exit=0
 expect=stdout:contains=rcode NOERROR
-cmd=foreground:seq=13:exec=sh check-mixed.sh after-control:exit=0
-expect=stdout:contains=CONTROL_OK
+cmd=foreground:seq=13:exec=le test fixture netfilter/nft-check ze_pr after-control.checks:exit=0
+expect=stdout:contains=OK: 1 checks of after-control.checks
 
 # IPv6 group member ::1 hits the single-compare IPv6 twin rule.
 cmd=foreground:seq=14:exec=le dns query --server [::1]:$PORT2 --source ::1 --name web.example.test --type AAAA --wait 5s:exit=0
 expect=stdout:contains=rcode NOERROR
-cmd=foreground:seq=15:exec=sh check-mixed.sh after-v6:exit=0
-expect=stdout:contains=V6_HIT_OK
+cmd=foreground:seq=15:exec=le test fixture netfilter/nft-check ze_pr after-v6.checks:exit=0
+expect=stdout:contains=OK: 1 checks of after-v6.checks
 
 cmd=stop:seq=16:name=daemon:signal=term
 cmd=stop:seq=17:name=dns4:signal=term

@@ -97,66 +97,25 @@ wait has host bits set
 kill
 EOF_INVALID
 
-tmpfs=check-state.sh:terminator=EOF_CHECK
-set -eu
-phase="$1"
-out=$(nft -n list table inet ze_ag_edit)
-printf '%s\n' "$out"
+tmpfs=phase1.checks:terminator=EOF_PHASE1
+# Single masked prefix 10.0.0.0/8 may render cooked or raw on nftables 1.1.1.
+rule any-of 10.0.0.0/8 || 0xff000000 == 0x0a000000 && drop count 1
+table lacks 192.0.2.7
+rule 127.0.0.2 && drop count 1
+table lacks 127.0.0.3
+EOF_PHASE1
 
-case "$phase" in
-phase1)
-	# Single masked prefix 10.0.0.0/8 may render cooked or raw on nftables 1.1.1.
-	if ! printf '%s\n' "$out" | grep -Eq "10\.0\.0\.0/8|0xff000000 == 0x0a000000"; then
-		echo "FAIL phase1: missing 10.0.0.0/8 drop match" >&2
-		exit 1
-	fi
-	if printf '%s\n' "$out" | grep -q "192.0.2.7"; then
-		echo "FAIL phase1: 192.0.2.7 present before group edit" >&2
-		exit 1
-	fi
-	printf '%s\n' "$out" | grep -q "127.0.0.2"
-	if printf '%s\n' "$out" | grep -q "127.0.0.3"; then
-		echo "FAIL phase1: 127.0.0.3 present before group edit" >&2
-		exit 1
-	fi
-	echo "PHASE1_OK"
-	;;
-phase2)
-	printf '%s\n' "$out" | awk '
-		/ip saddr \{/ && /10\.0\.0\.0\/8/ && /192\.0\.2\.7/ && /drop/ { s1 = 1 }
-		/ip saddr \{/ && /127\.0\.0\.2/ && /127\.0\.0\.3/ && /drop/ { s2 = 1 }
-		END {
-			if (!s1 || !s2) {
-				printf "FAIL phase2: expected updated anonymous sets (standby=%d lo=%d)\n", s1, s2 > "/dev/stderr"
-				exit 1
-			}
-		}
-	'
-	echo "PHASE2_OK"
-	;;
-phase3)
-	printf '%s\n' "$out" | awk '
-		/ip saddr \{/ && /10\.0\.0\.0\/8/ && /192\.0\.2\.7/ && /drop/ { s1 = 1 }
-		/ip saddr \{/ && /127\.0\.0\.2/ && /127\.0\.0\.3/ && /drop/ { s2 = 1 }
-		END {
-			if (!s1 || !s2) {
-				printf "FAIL phase3: invalid reload lost installed kernel state (standby=%d lo=%d)\n", s1, s2 > "/dev/stderr"
-				exit 1
-			}
-		}
-	'
-	if printf '%s\n' "$out" | grep -q "198.51.100"; then
-		echo "FAIL phase3: refused prefix 198.51.100 leaked into kernel" >&2
-		exit 1
-	fi
-	echo "PHASE3_OK"
-	;;
-*)
-	echo "unknown phase: $phase" >&2
-	exit 2
-	;;
-esac
-EOF_CHECK
+tmpfs=phase2.checks:terminator=EOF_PHASE2
+rule ip saddr { && 10.0.0.0/8 && 192.0.2.7 && drop count 1
+rule ip saddr { && 127.0.0.2 && 127.0.0.3 && drop count 1
+EOF_PHASE2
+
+tmpfs=phase3.checks:terminator=EOF_PHASE3
+# The refused commit left the installed sets, and nothing of its own.
+rule ip saddr { && 10.0.0.0/8 && 192.0.2.7 && drop count 1
+rule ip saddr { && 127.0.0.2 && 127.0.0.3 && drop count 1
+table lacks 198.51.100
+EOF_PHASE3
 
 cmd=foreground:seq=1:exec=ip link set lo up:exit=0
 cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
@@ -166,8 +125,8 @@ expect=stderr:contains=firewall config applied
 reject=stderr:pattern=panic
 
 # Phase 1: initially only 10.0.0.0/8 and 127.0.0.2 are dropped; 127.0.0.3 passes.
-cmd=foreground:seq=5:exec=sh check-state.sh phase1:exit=0
-expect=stdout:contains=PHASE1_OK
+cmd=foreground:seq=5:exec=le test fixture netfilter/nft-check ze_ag_edit phase1.checks:exit=0
+expect=stdout:contains=OK: 4 checks of phase1.checks
 cmd=foreground:seq=6:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.2 --name web.example.test --type A:exit=1
 expect=stderr:contains=no reply from
 cmd=foreground:seq=7:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.3 --name web.example.test --type A --wait 5s:exit=0
@@ -176,8 +135,8 @@ expect=stdout:contains=rcode NOERROR
 # Phase 2: group-only commit adds 192.0.2.7 and 127.0.0.3 without editing firewall terms.
 cmd=foreground:seq=8:exec=le test fixture plugin/session-editor $PORT3 edit.conf populate-standby.script:exit=0
 expect=stderr:contains=OK: session editor script completed
-cmd=foreground:seq=9:exec=sh check-state.sh phase2:exit=0
-expect=stdout:contains=PHASE2_OK
+cmd=foreground:seq=9:exec=le test fixture netfilter/nft-check ze_ag_edit phase2.checks:exit=0
+expect=stdout:contains=OK: 2 checks of phase2.checks
 cmd=foreground:seq=10:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.3 --name web.example.test --type A:exit=1
 expect=stderr:contains=no reply from
 cmd=foreground:seq=11:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.2 --name web.example.test --type A:exit=1
@@ -188,8 +147,8 @@ expect=stdout:contains=rcode NOERROR
 # Phase 3: invalid group-only commit is refused and retains last installed kernel state.
 cmd=foreground:seq=13:exec=le test fixture plugin/session-editor $PORT3 edit.conf invalid-edit.script:exit=0
 expect=stderr:contains=OK: session editor script completed
-cmd=foreground:seq=14:exec=sh check-state.sh phase3:exit=0
-expect=stdout:contains=PHASE3_OK
+cmd=foreground:seq=14:exec=le test fixture netfilter/nft-check ze_ag_edit phase3.checks:exit=0
+expect=stdout:contains=OK: 3 checks of phase3.checks
 cmd=foreground:seq=15:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.3 --name web.example.test --type A:exit=1
 expect=stderr:contains=no reply from
 cmd=foreground:seq=16:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.1 --name web.example.test --type A:exit=0

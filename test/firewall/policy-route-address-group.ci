@@ -92,146 +92,36 @@ policy {
 }
 EOF_CONF
 
-tmpfs=check-pbr.sh:terminator=EOF_CHECK
-set -eu
-mode="$1"
+# The mark each family's rule sets is the fwmark of that family's ip rule to
+# table 100, and the loopback rules counted nothing before the first probe.
+tmpfs=structure.checks:terminator=EOF_STRUCTURE
+set pg4_noc has flags interval
+set pg4_noc has 198.51.100.0/24
+set pg4_noc has 192.0.2.7
+set pg6_noc has flags interval
+set pg6_noc has 2001:db8:100::/48
+set pgp_web has flags interval
+set pgp_web has 80
+set pgp_web has 443
+set pgp_web has 8080-8090
+ip-rule 4 lookup 100 mark-of ip saddr @pg4_noc && dport @pgp_web && meta mark set
+ip-rule 6 lookup 100 mark-of ip6 saddr @pg6_noc && dport @pgp_web && meta mark set
+rule iifname "lo" && ip saddr @pg4_lo-noc && dport @pgp_lo-port && meta mark set packets zero
+rule iifname "lo" && ip6 saddr @pg6_lo-noc && dport @pgp_lo-port && meta mark set packets zero
+EOF_STRUCTURE
 
-out=$(nft -n list table inet ze_pr)
+tmpfs=after-v4.checks:terminator=EOF_AFTER_V4
+rule iifname "lo" && ip saddr @pg4_lo-noc && dport @pgp_lo-port && meta mark set packets nonzero
+rule iifname "lo" && ip saddr @pg4_lo-noc && dport @pgp_lo-port && meta mark set packets save count-v4
+EOF_AFTER_V4
 
-check_set_block() {
-	set_name="$1"
-	printf '%s\n' "$out" | awk -v name="$set_name" '
-		$1 == "set" && $2 == name && $3 == "{" { inside = 1; found = 1; next }
-		inside && $1 == "}" { inside = 0 }
-		inside { print }
-		END { if (!found) { printf "FAIL: set %s not found\n", name > "/dev/stderr"; exit 1 } }
-	'
-}
+tmpfs=after-control.checks:terminator=EOF_AFTER_CONTROL
+rule iifname "lo" && ip saddr @pg4_lo-noc && dport @pgp_lo-port && meta mark set packets equals count-v4
+EOF_AFTER_CONTROL
 
-count_lo_v4() {
-	printf '%s\n' "$out" | awk '
-		/iifname "lo"/ && /ip saddr @pg4_lo-noc/ && /dport @pgp_lo-port/ && /meta mark set/ {
-			for (i = 1; i < NF; i++) if ($i == "packets") { print $(i+1); exit }
-		}
-	'
-}
-
-count_lo_v6() {
-	printf '%s\n' "$out" | awk '
-		/iifname "lo"/ && /ip6 saddr @pg6_lo-noc/ && /dport @pgp_lo-port/ && /meta mark set/ {
-			for (i = 1; i < NF; i++) if ($i == "packets") { print $(i+1); exit }
-		}
-	'
-}
-
-normalize_hex() {
-	printf '%x\n' "$(( $1 ))"
-}
-
-case "$mode" in
-structure)
-	printf '%s\n' "$out"
-
-	pg4_noc=$(check_set_block pg4_noc)
-	printf '%s\n' "$pg4_noc" | grep -q "flags interval"
-	printf '%s\n' "$pg4_noc" | grep -q "198.51.100.0/24"
-	printf '%s\n' "$pg4_noc" | grep -q "192.0.2.7"
-
-	pg6_noc=$(check_set_block pg6_noc)
-	printf '%s\n' "$pg6_noc" | grep -q "flags interval"
-	printf '%s\n' "$pg6_noc" | grep -q "2001:db8:100::/48"
-
-	pgp_web=$(check_set_block pgp_web)
-	printf '%s\n' "$pgp_web" | grep -q "flags interval"
-	printf '%s\n' "$pgp_web" | grep -q "80"
-	printf '%s\n' "$pgp_web" | grep -q "443"
-	printf '%s\n' "$pgp_web" | grep -q "8080-8090"
-
-	# Extract fwmark programmed in ze_pr rules and verify both IPv4 and IPv6 rules exist.
-	nft_mark4=$(printf '%s\n' "$out" | awk '
-		/ip saddr @pg4_noc/ && /dport @pgp_web/ && /meta mark set/ {
-			for (i = 1; i < NF; i++) if ($i == "set") { print $(i+1); exit }
-		}
-	')
-	nft_mark6=$(printf '%s\n' "$out" | awk '
-		/ip6 saddr @pg6_noc/ && /dport @pgp_web/ && /meta mark set/ {
-			for (i = 1; i < NF; i++) if ($i == "set") { print $(i+1); exit }
-		}
-	')
-	if [ -z "$nft_mark4" ] || [ -z "$nft_mark6" ]; then
-		printf 'FAIL: missing expected ze_pr mark rule (v4=%s v6=%s)\n' "$nft_mark4" "$nft_mark6" >&2
-		exit 1
-	fi
-
-	has_rule_mark() {
-		want_hex=$(normalize_hex "$1")
-		awk -v want="$want_hex" '
-			/fwmark/ && /lookup 100/ {
-				for (i = 1; i < NF; i++) {
-					if ($i == "fwmark") {
-						split($(i+1), a, "/")
-						got = a[1]
-						sub(/^0[xX]0*/, "", got)
-						if (tolower(got) == tolower(want)) { found = 1; exit }
-					}
-				}
-			}
-			END { exit(found ? 0 : 1) }
-		'
-	}
-
-	rules4=$(ip rule show)
-	if ! printf '%s\n' "$rules4" | has_rule_mark "$nft_mark4"; then
-		printf 'FAIL: IPv4 ip rule missing fwmark %s lookup 100\n%s\n' "$nft_mark4" "$rules4" >&2
-		exit 1
-	fi
-
-	rules6=$(ip -6 rule show)
-	if ! printf '%s\n' "$rules6" | has_rule_mark "$nft_mark6"; then
-		printf 'FAIL: IPv6 ip -6 rule missing fwmark %s lookup 100\n%s\n' "$nft_mark6" "$rules6" >&2
-		exit 1
-	fi
-
-	v4=$(count_lo_v4)
-	v6=$(count_lo_v6)
-	if [ "$v4" != "0" ] || [ "$v6" != "0" ]; then
-		printf 'FAIL: expected initial lo-steer counters 0, got v4=%s v6=%s\n' "$v4" "$v6" >&2
-		exit 1
-	fi
-	echo "PBR_STRUCTURE_OK"
-	;;
-after-v4)
-	v4=$(count_lo_v4)
-	if [ -z "$v4" ] || [ "$v4" -lt 1 ]; then
-		printf 'FAIL: IPv4 group packet did not hit lo-steer rule (v4=%s)\n' "$v4" >&2
-		exit 1
-	fi
-	printf '%s\n' "$v4" > count_v4.txt
-	printf 'PBR_V4_HIT_OK: v4=%s\n' "$v4"
-	;;
-after-control)
-	prev=$(cat count_v4.txt)
-	v4=$(count_lo_v4)
-	if [ "$v4" != "$prev" ]; then
-		printf 'FAIL: unmatched control packet incremented lo-steer counter (prev=%s now=%s)\n' "$prev" "$v4" >&2
-		exit 1
-	fi
-	echo "PBR_CONTROL_OK"
-	;;
-after-v6)
-	v6=$(count_lo_v6)
-	if [ -z "$v6" ] || [ "$v6" -lt 1 ]; then
-		printf 'FAIL: IPv6 group packet did not hit lo-steer_v6 rule (v6=%s)\n' "$v6" >&2
-		exit 1
-	fi
-	printf 'PBR_V6_HIT_OK: v6=%s\n' "$v6"
-	;;
-*)
-	echo "unknown mode: $mode" >&2
-	exit 2
-	;;
-esac
-EOF_CHECK
+tmpfs=after-v6.checks:terminator=EOF_AFTER_V6
+rule iifname "lo" && ip6 saddr @pg6_lo-noc && dport @pgp_lo-port && meta mark set packets nonzero
+EOF_AFTER_V6
 
 cmd=foreground:seq=1:exec=ip link set lo up:exit=0
 cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
@@ -245,23 +135,23 @@ cmd=foreground:seq=6:exec=ze cli -c "show firewall ruleset | limit name pr | jso
 expect=stdout:contains=steer-noc-web
 expect=stdout:contains=steer-noc-web_v6
 
-cmd=foreground:seq=7:exec=sh check-pbr.sh structure:exit=0
-expect=stdout:contains=PBR_STRUCTURE_OK
+cmd=foreground:seq=7:exec=le test fixture netfilter/nft-check ze_pr structure.checks:exit=0
+expect=stdout:contains=OK: 13 checks of structure.checks
 
 cmd=foreground:seq=8:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.2 --name web.example.test --type A --wait 5s:exit=0
 expect=stdout:contains=rcode NOERROR
-cmd=foreground:seq=9:exec=sh check-pbr.sh after-v4:exit=0
-expect=stdout:contains=PBR_V4_HIT_OK
+cmd=foreground:seq=9:exec=le test fixture netfilter/nft-check ze_pr after-v4.checks:exit=0
+expect=stdout:contains=OK: 2 checks of after-v4.checks
 
 cmd=foreground:seq=10:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.4 --name web.example.test --type A --wait 5s:exit=0
 expect=stdout:contains=rcode NOERROR
-cmd=foreground:seq=11:exec=sh check-pbr.sh after-control:exit=0
-expect=stdout:contains=PBR_CONTROL_OK
+cmd=foreground:seq=11:exec=le test fixture netfilter/nft-check ze_pr after-control.checks:exit=0
+expect=stdout:contains=OK: 1 checks of after-control.checks
 
 cmd=foreground:seq=12:exec=le dns query --server [::1]:$PORT2 --source ::1 --name web.example.test --type AAAA --wait 5s:exit=0
 expect=stdout:contains=rcode NOERROR
-cmd=foreground:seq=13:exec=sh check-pbr.sh after-v6:exit=0
-expect=stdout:contains=PBR_V6_HIT_OK
+cmd=foreground:seq=13:exec=le test fixture netfilter/nft-check ze_pr after-v6.checks:exit=0
+expect=stdout:contains=OK: 1 checks of after-v6.checks
 
 cmd=stop:seq=14:name=daemon:signal=term
 cmd=stop:seq=15:name=dns6:signal=term

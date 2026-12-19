@@ -81,24 +81,13 @@ policy {
 }
 EOF_CONF
 
-tmpfs=check-ze-pr.sh:terminator=EOF_CHECK
-set -eu
-out=$(nft -n list table inet ze_pr)
-printf '%s\n' "$out"
-printf '%s\n' "$out" | grep -q "set pg4_good_net"
-printf '%s\n' "$out" | grep -q "198.51.100.0/24"
-printf '%s\n' "$out" | grep -q "ip saddr @pg4_good_net"
-if printf '%s\n' "$out" | grep -q "broken_net"; then
-	echo "FAIL: excluded policy route bad leaked broken_net into ze_pr" >&2
-	exit 1
-fi
-rules=$(ip rule show)
-printf '%s\n' "$rules" | grep -q "lookup 100"
-if printf '%s\n' "$rules" | grep -q "lookup 101"; then
-	echo "FAIL: excluded policy route bad installed ip rule for table 101" >&2
-	exit 1
-fi
-echo "START_ISOLATION_OK"
+tmpfs=start.checks:terminator=EOF_CHECK
+set pg4_good_net has 198.51.100.0/24
+ip-rule 4 lookup 100 mark-of ip saddr @pg4_good_net && meta mark set
+# The excluded policy route left nothing in the table and no ip rule.
+table lacks broken_net
+ip-rule 4 lookup 101 absent
+ip-rule 6 lookup 101 absent
 EOF_CHECK
 
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
@@ -128,8 +117,8 @@ cmd=foreground:seq=4:exec=ze cli -c "show policy routes | json":exit=0
 expect=stdout:contains="name": "good"
 reject=stdout:contains="name": "bad"
 
-cmd=foreground:seq=5:exec=sh check-ze-pr.sh:exit=0
-expect=stdout:contains=START_ISOLATION_OK
+cmd=foreground:seq=5:exec=le test fixture netfilter/nft-check ze_pr start.checks:exit=0
+expect=stdout:contains=OK: 5 checks of start.checks
 
 cmd=stop:seq=6:name=daemon:signal=term
 

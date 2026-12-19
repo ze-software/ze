@@ -71,83 +71,28 @@ control-plane-protection {
 }
 EOF_CONF
 
-tmpfs=check-copp.sh:mode=755:terminator=EOF_CHECK
-set -eu
-out=$(nft -n list table inet ze_copp)
-printf '%s\n' "$out"
-
-check_set_block() {
-	set_name="$1"
-	printf '%s\n' "$out" | awk -v name="$set_name" '
-		$1 == "set" && $2 == name && $3 == "{" { inside = 1; found = 1; next }
-		inside && $1 == "}" { inside = 0 }
-		inside { print }
-		END { if (!found) { printf "FAIL: set %s not found\n", name > "/dev/stderr"; exit 1 } }
-	'
-}
-
-must_grep() {
-	label="$1"
-	haystack="$2"
-	needle="$3"
-	if ! printf '%s\n' "$haystack" | grep -qF "$needle"; then
-		printf 'FAIL: %s missing %s\n--- block ---\n%s\n' "$label" "$needle" "$haystack" >&2
-		exit 1
-	fi
-}
-
-v4_set=$(check_set_block bgp-neighbor-ipv4)
-must_grep bgp-neighbor-ipv4 "$v4_set" "flags interval"
-must_grep bgp-neighbor-ipv4 "$v4_set" "10.20.0.0/16"
-
-v6_set=$(check_set_block bgp-neighbor-ipv6)
-must_grep bgp-neighbor-ipv6 "$v6_set" "flags interval"
-must_grep bgp-neighbor-ipv6 "$v6_set" "2001:db8:20::/48"
-
-# Verify input chain ordering: trusted accepts before neighbor jumps, and
-# unknown-source drop after neighbor jumps.
-printf '%s\n' "$out" | awk '
-	$1 == "chain" && $2 == "input" && $3 == "{" { in_input = 1; next }
-	in_input && $1 == "}" { in_input = 0; next }
-	in_input {
-		idx++
-		if ($0 ~ /ip saddr 192\.0\.2\.0\/24/ && $0 ~ /accept/) t4 = idx
-		if ($0 ~ /ip6 saddr 2001:db8:c0::\/48/ && $0 ~ /accept/) t6 = idx
-		if ($0 ~ /@bgp-neighbor-ipv4/ && $0 ~ /jump bgp-neighbor/) j4 = idx
-		if ($0 ~ /@bgp-neighbor-ipv6/ && $0 ~ /jump bgp-neighbor/) j6 = idx
-		if ($0 ~ /drop/) drop_idx = idx
-	}
-	$1 == "chain" && $2 == "bgp-neighbor" && $3 == "{" { in_nb = 1; next }
-	in_nb && $1 == "}" { in_nb = 0; next }
-	in_nb {
-		if ($0 ~ /limit rate/) has_limit = 1
-	}
-	END {
-		if (!t4) { print "FAIL: missing IPv4 trusted-source 192.0.2.0/24 accept" > "/dev/stderr"; exit 1 }
-		if (!t6) { print "FAIL: missing IPv6 trusted-source 2001:db8:c0::/48 accept" > "/dev/stderr"; exit 1 }
-		if (!j4) { print "FAIL: missing jump bgp-neighbor for @bgp-neighbor-ipv4" > "/dev/stderr"; exit 1 }
-		if (!j6) { print "FAIL: missing jump bgp-neighbor for @bgp-neighbor-ipv6" > "/dev/stderr"; exit 1 }
-		if (!drop_idx) { print "FAIL: missing unknown-source-drop rule" > "/dev/stderr"; exit 1 }
-		if (t4 >= j4 || t6 >= j4 || t4 >= j6 || t6 >= j6) {
-			printf "FAIL: trusted accepts (t4=%d, t6=%d) must precede neighbor jumps (j4=%d, j6=%d)\n", t4, t6, j4, j6 > "/dev/stderr"
-			exit 1
-		}
-		if (drop_idx <= j4 || drop_idx <= j6) {
-			printf "FAIL: drop (%d) must follow neighbor jumps (j4=%d, j6=%d)\n", drop_idx, j4, j6 > "/dev/stderr"
-			exit 1
-		}
-		if (!has_limit) { print "FAIL: bgp-neighbor chain holds no limit rate" > "/dev/stderr"; exit 1 }
-	}
-'
-echo "COPP_ADDRESS_GROUP_OK"
+tmpfs=copp.checks:terminator=EOF_CHECK
+set bgp-neighbor-ipv4 has flags interval
+set bgp-neighbor-ipv4 has 10.20.0.0/16
+set bgp-neighbor-ipv6 has flags interval
+set bgp-neighbor-ipv6 has 2001:db8:20::/48
+# Each trusted accept stands before each neighbor jump, and the unknown-source
+# drop after both jumps.
+chain input order ip saddr 192.0.2.0/24 && accept < @bgp-neighbor-ipv4 && jump bgp-neighbor
+chain input order ip saddr 192.0.2.0/24 && accept < @bgp-neighbor-ipv6 && jump bgp-neighbor
+chain input order ip6 saddr 2001:db8:c0::/48 && accept < @bgp-neighbor-ipv4 && jump bgp-neighbor
+chain input order ip6 saddr 2001:db8:c0::/48 && accept < @bgp-neighbor-ipv6 && jump bgp-neighbor
+chain input order @bgp-neighbor-ipv4 && jump bgp-neighbor < drop
+chain input order @bgp-neighbor-ipv6 && jump bgp-neighbor < drop
+chain bgp-neighbor has limit rate
 EOF_CHECK
 
 cmd=background:seq=1:name=daemon:exec=ze -:stdin=ze-bgp:ready=copp table applied
 expect=stderr:contains=copp table applied
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=2:exec=sh check-copp.sh:exit=0
-expect=stdout:contains=COPP_ADDRESS_GROUP_OK
+cmd=foreground:seq=2:exec=le test fixture netfilter/nft-check ze_copp copp.checks:exit=0
+expect=stdout:contains=OK: 11 checks of copp.checks
 expect=stdout:contains=ip saddr 192.0.2.0/24
 expect=stdout:contains=ip6 saddr 2001:db8:c0::/48
 expect=stdout:contains=10.20.0.0/16
