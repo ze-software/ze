@@ -149,6 +149,11 @@ rule: it goes in the spec or commit it applies to.
   always use the latest format: a change to the YANG always converts them, in
   the same work, before the first stable release and after it. The ExaBGP
   migration is separate and stays.
+- Before the first release, a configuration form that is replaced is removed in
+  the same work, and every use of it in the repository is converted. It is not
+  kept beside the new form, it gets no deprecation warning, and no later change
+  is planned to remove it. The old form gets the refusal any unknown value
+  gets. Whether to keep it is never put to Thomas.
 - A change to what Ze does (a default, an enforcement, a refusal, an output
   format) converts or re-validates, in the same work, every user of it the
   repository carries: configs, `.ci` bodies, fixtures, benchmarks, interop
