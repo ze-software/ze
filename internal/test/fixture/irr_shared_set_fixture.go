@@ -218,8 +218,8 @@ func irrRestartTwoSetsOneAS(ctx context.Context, p *sdk.Plugin) error {
 		return err
 	}
 	policies := []irrPolicy{
-		{peers: []string{"as-test"}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK},
-		{peers: []string{"as-v4only"}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK},
+		{peers: []string{irrPeerASTest}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK},
+		{peers: []string{irrPeerASV4Only}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK},
 	}
 	if err := irrReleaseOnPolicies(ctx, p, policies); err != nil {
 		return err

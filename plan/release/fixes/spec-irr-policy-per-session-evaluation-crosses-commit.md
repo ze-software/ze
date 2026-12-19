@@ -8,7 +8,7 @@
 | Subsystem | bgp |
 | Release reason | Plugin import filters ship in the first release. A commit that changes two parts of an import policy can let in a route that neither the old nor the new configuration accepts, and the route stays. |
 | RFC gaps | - |
-| Depends | plan/release/fixes/spec-irr-policy-per-session.md |
+| Depends | - |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-19 |
@@ -50,8 +50,8 @@ rejects it through `NO-TEST-NETS`. The route stays until the peer sends it
 again, because an ordinary import policy change does not judge accepted routes
 again.
 
-**Source.** `plan/release/fixes/spec-irr-policy-per-session.md` accepts this gap
-as risk R-6 and choice C-2, and promises this spec. Option (a) of C-2 reads:
+**Source.** The earlier `spec-irr-policy-per-session` identified this gap
+as risk R-6. Option (a) of choice C-2 reads:
 "accept it here, document it, and fix it for all those filters in a spec of its
 own, written before this one closes". Thomas, 2026-12-19: "approved, number form
 removed now, C-2 option a". That places the work here. It chooses no design.
@@ -149,7 +149,7 @@ the chain BGP took.
 | Restore import hold | `internal/component/bgp/reactor/restore_admission.go` `HoldRestoreImports` | Selects the affected peers by the plugins their chains name, and drains them during a restore | extends: its selection and its drain of evaluations are what an ordinary commit lacks. This gap does not need its wait for subscribers and writers |
 | Import invalidation | `internal/component/bgp/reactor/source_policy_reload.go` `prepareImportInvalidation`, `CheckSourcePolicyTx` | Pauses one session in an ordinary commit, and refuses the commit when the budget is spent | extends: the precedent for a bounded wait inside a commit |
 | Restore cutover | `internal/component/plugin/server/restore_reload.go` `restoreCutover`, `RestoreBGPAdmission` | Lets the server take a BGP hold after every apply and release it when the outcome is known | extends: a place for the wait that does not depend on the BGP plugin being in the transaction |
-| Configurations in play | `plan/release/fixes/spec-irr-policy-per-session.md`, "While a commit applies" | The IRR filter is to ask every configuration in play until `config-complete`. Designed there, and not in the code read on 2026-12-19 | extends: the other half of the fix. A filter without it keeps the gap whatever BGP waits for |
+| Configurations in play | `docs/architecture/bgp/filter-irr.md`, "The decisions", and `internal/component/bgp/plugins/filter_irr/snapshot.go` `rulingOf` | The IRR filter requires each applicable configuration to accept the route until `config-complete` | extends the protection to evaluations that already took a copy of the old chain |
 | Completion receipt | `internal/component/plugin/server/reload_tx.go` `sendTransactionReceipt` | Tells each declared participant the final decision | extends: the wait must end before the first receipt leaves |
 | Export reconciliation | `docs/architecture/api/process-protocol.md`, "Export filter definition change" | Judges the sent routes again after the commit | does not apply: it works on routes Ze sent, and this gap is in what Ze accepts |
 | Re-admission | `internal/component/bgp/plugins/filter_irr/readmit.go` | Asks a peer again for prefixes the IRR filter rejected | does not apply as it is: it recovers routes that were refused, and this gap accepts them |

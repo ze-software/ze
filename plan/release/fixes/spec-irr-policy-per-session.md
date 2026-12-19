@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | in-progress |
+| Status | blocked |
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | bgp |
 | Release reason | IRR import filtering ships in the first release, and it enforces the wrong AS-SET on a session whenever two sessions of one AS name different sets. The filter then accepts prefixes the operator's configuration refuses. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | documentation and demonstration |
+| Phase | closure |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
@@ -200,6 +200,8 @@ engine to accept its startup reply while a state read is still in flight (AC-20)
 | `docs/architecture/api/commands.md` | Design decisions | the filter's commands | "When BGP graceful restart is enabled, reserve storage for its restart marker" | agrees | The work changes when Ze stops keeping the paths of a neighbor. The marker of Ze's own restart is untouched |
 | `docs/architecture/api/commands.md` | Design decisions | the filter's commands | "Interface admin state (`up`/`down`), MTU, MAC address" | agrees | No interface command is touched |
 | `docs/architecture/api/commands.md` | Design decisions | the filter's commands | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay" | agrees | No interface command is touched |
+| `docs/architecture/api/commands.md` | Design decisions | the filter's commands | "On `show bgp peer`, the default key is `name`." | agrees | Re-admission and doctor already use `show bgp peer \| limit name <peer>`. `show bgp irr` keeps its `limit peer` key, which is not the peer list |
+| `docs/architecture/api/commands.md` | Design decisions | the filter's commands | "filter per the destination ip (ip)" | agrees | No `show bgp peer` limit key is changed by this work |
 | `docs/architecture/api/process-protocol.md` | Design decisions | BGP config and the filter | "Every engine operation names the message it carries" | agrees | No engine operation is added, and the filter's declared messages do not change. `bgp-gr` declares that it receives `bgp-gr/retention-ended` |
 | `docs/architecture/api/process-protocol.md` | Design decisions | BGP config and the filter | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | The queues are untouched. The engine waits until each subscriber applied `bgp-gr/retention-ended`, and a failure to apply is a refusal, never a dropped event |
 | `docs/architecture/api/process-protocol.md` | Design decisions | BGP config and the filter | "At boot, a plugin that only an optional dependency edge loads" | agrees | The filter's dependencies do not change |
@@ -479,8 +481,8 @@ another expiry.
 | Boundary | How | Verified |
 |----------|-----|----------|
 | Engine → Plugin | The applied event `bgp-gr/retention-ended`, and the member `negotiated-only` of a down | Yes: `TestRetainedPurgeAnnouncesTheEndFirst`, `TestStructuredStateCarriesNegotiatedOnly`, `TestStateCarriesNegotiatedOnly` |
-| Engine → `bgp-rib` | The commands `request bgp rib purge-stale` and `request bgp rib query-retained <peer>`, through the dispatcher, so `bgp-rib` can run in its own process | No: the tests of the second command are written and not run yet |
-| `bgp-gr` → `bgp-rib` | The LLGR mark gives the RIB each family's deadline through `request bgp rib source mark-stale` | Pending the tests of AC-66 to AC-68 |
+| Engine → `bgp-rib` | The commands `request bgp rib purge-stale` and `request bgp rib query-retained <peer>`, through the dispatcher, so `bgp-rib` can run in its own process | Yes, TestQueryRetainedAnswersWhatAnAddressRetains and TestQueryRetainedIsInternal |
+| `bgp-gr` → `bgp-rib` | The LLGR mark gives the RIB each family's deadline through `request bgp rib source mark-stale` | Yes, TestLLGRExpiryWithoutGR, TestLLGRRetainKeepsOriginalDeadline and TestLLGRExpiryBeforeOutputJoin |
 | Engine ↔ Plugin | `filter-update` fields `prefix`, `withdrawn`, `peer-name`, `peer-group`, and the header's peer address and AS number, all existing | No |
 | Plugin ↔ store | Interest, pointer and dataset keys unchanged; the binding value gains one optional member | No |
 | Socket plugin ↔ engine | `runtime-ready` and the nested state request keep their existing messages and IDs. Only the wait for the storage operation changes | `TestStartupReceiptDuringStateRead` exercises the socket protocol with an in-memory connection. Separate-process validation is distinct |
@@ -502,12 +504,12 @@ another expiry.
 | Event `bgp-gr/retention-ended` | reader | `internal/component/bgp/plugins/gr/retention_ended.go` `onRetentionEnded`, through `retention.DecodeEnded` | `bgp-gr` registers the message it receives | the only subscriber. An event that names no owner or no address is refused |
 | Command `request bgp rib query-retained <peer>` | writer of the question, reader of the answer | `internal/component/bgp/reactor/dynamic_peer_retained.go` `retainsPaths` | `removeIdleDynamicPeer` calls it at the end of an idle time | a new hidden command. An answer with no `stale-routes` is no usable answer |
 | Command `request bgp rib query-retained <peer>` | reader of the question, writer of the answer | `internal/component/bgp/plugins/rib/rib_query_retained.go` `queryRetainedCommand` | the command table of `bgp-rib`; the node in `ze-rib-cmd.yang`, whose wire method `ze-bgp:rib-query-retained` adds one line to the snapshot of wire methods | always writes the count. An address it does not know answers 0, and a stopping RIB refuses |
-| Command `request bgp rib source mark-stale` | writer | `internal/component/bgp/plugins/gr/gr_consecutive.go` `markLLGRStale` and `gr.go` | Sent at entry to LLGR and again on consecutive restarts | LLGR adds `long-lived-deadline`, the original expiry of that family in Unix nanoseconds. The conventional GR mark still sends `restart-time` alone for its timer |
-| Command `request bgp rib source mark-stale` | reader | `internal/component/bgp/plugins/rib/rib_source_commands.go` `markPhysicalSourceCommand` | `plugins/cmd/rib` forwards the arguments declared in `ze-rib-cmd.yang` | The absolute deadline keeps dispatch time from extending a family's LLGR period. Conventional GR keeps the existing Restart Time timer |
+| Command `request bgp rib source mark-stale` | writer | `internal/component/bgp/plugins/gr/gr_consecutive.go` `markLLGRStale` and `gr.go` | Sent at entry to LLGR and again on consecutive restarts | LLGR adds `long-lived-remaining`, the remaining monotonic duration of that family in nanoseconds. The conventional GR mark still sends `restart-time` alone for its timer |
+| Command `request bgp rib source mark-stale` | reader | `internal/component/bgp/plugins/rib/rib_source_commands.go` `markPhysicalSourceCommand` | `plugins/cmd/rib` forwards the arguments declared in `ze-rib-cmd.yang` | The monotonic remaining duration keeps wall-clock jumps from shortening or extending a family's LLGR period. Conventional GR keeps the existing Restart Time timer |
 | Startup callback `runtime-ready` | writer | `internal/component/plugin/ipc/runtime_ready.go` `SendRuntimeReadyServing` | The engine calls `MethodRuntimeReady` | The callback can now complete while a state reply is pending |
 | Startup callback `runtime-ready` | reader | `pkg/plugin/sdk/sdk_callbacks.go` `MethodRuntimeReady` | The SDK handles the callback in its existing queue | The method, payload and request ID stay unchanged |
 | Nested state requests | writer | `pkg/plugin/sdk/sdk_state.go` `stateCall` | The SDK sends `MethodStateGet` and `MethodStatePut` during initialization | Same methods, payloads and IDs |
-| Nested state requests | reader | `internal/component/plugin/server/startup_wire.go` `joinStartupInitialization` | The server handles reads and writes through the existing `opStateGet` and `opStatePut` registrations | Grants stay unchanged. `PluginConn.ReadRequest` waits for the pending reply before accepting the next request |
+| Nested state requests | reader | `internal/component/plugin/server/startup_wire.go` `joinStartupInitialization` | The server handles all five state operations through the existing engine-op registrations | Grants stay unchanged. Connection-scoped startup request and worker tracking (`startupRequestTracker`) lets `runtime-ready` and concurrent RPCs proceed without head-of-line blocking, with bounded queueing (`startupStateQueueMax = 16`) and receive-order write admission |
 
 ### Integration Points
 - Config load's chain validation and canonicalization - accept and rewrite a plugin named alone, from the plugin's own registration.
@@ -529,11 +531,11 @@ another expiry.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | `peer-name` reaches the filter on every import rail, internal and forked | `policyview/session.go` `ImportSession`; the protocol page says it is never left out once the peer is known | A session would not be found, and its routes rejected | `filter-irr-two-sets-one-as.ci` and its `-forked` twin, where a missing name cannot give the right list | validated by those two tests |
-| A-2 | Peer names and remote addresses are unique across the `bgp` block, and `dyn-` starts no configured name | `bgp/config/resolve.go` refusals | Two sessions would share a policy | existing config tests | validated by source |
-| A-3 | The AS number of a `filter-update` is the one the judged session runs with | `reactor/filter_ordered.go` reads it from the peer's settings, which a dynamic member's OPEN fills | A member would be judged by another AS's set | `filter-irr-dynamic-member.ci`, reconnect case | validated by that test, green ten times on 2026-12-19 |
-| A-5 | A commit applies the filter's section before BGP adds or modifies a peer, and a rollback undoes BGP first. BGP removes peers earlier, which runs no new chain | `internal/component/config/transaction/solver.go` `placeZone3Nodes`, `sectionNodePosition`; `transaction-protocol.md`, "Rollback" | The new chain would be judged by the old policy alone before the filter applies | `irr-opt-out-commit-window.ci`. The apply order: `TestTopologicalSortOrdersThePhasesTheEdgesLeaveFree`, the last case of `TestTopologicalSortPlacesSectionNodeBetweenAddressingAndBinders`, and `TestSolverPhase5aAnd5bRoutingDistanceOrder`. The rollback order: `TestOperationRollbackRestoresInfrastructureBeforeService`, commit case, and `TestOperationRollbackRestoresSectionsAfterUndo` | validated by source |
-| A-4 | A registration's filter declarations are readable at config load, offline included | `registry.Registration.Filters`, used by `servesNoFilter` | `ze config validate` would refuse the bare form | `TestPluginNamedAloneIsItsDefaultFilter`, and `filter-irr-reference-refused.ci` offline | validated by those two tests |
+| A-1 | `peer-name` reaches the filter on every import rail, internal and forked | `policyview/session.go` `ImportSession`; the protocol page says it is never left out once the peer is known | A session would not be found, and its routes rejected | `filter-irr-two-sets-one-as.ci` and its `-forked` twin, where a missing name cannot give the right list | confirmed by those two tests |
+| A-2 | Peer names and remote addresses are unique across the `bgp` block, and `dyn-` starts no configured name | `bgp/config/resolve.go` refusals | Two sessions would share a policy | existing config tests | confirmed by source |
+| A-3 | The AS number of a `filter-update` is the one the judged session runs with | `reactor/filter_ordered.go` reads it from the peer's settings, which a dynamic member's OPEN fills | A member would be judged by another AS's set | `filter-irr-dynamic-member.ci`, reconnect case | confirmed by that test, green ten times on 2026-12-19 |
+| A-5 | A commit applies the filter's section before BGP adds or modifies a peer, and a rollback undoes BGP first. BGP removes peers earlier, which runs no new chain | `internal/component/config/transaction/solver.go` `placeZone3Nodes`, `sectionNodePosition`; `transaction-protocol.md`, "Rollback" | The new chain would be judged by the old policy alone before the filter applies | `irr-opt-out-commit-window.ci`. The apply order: `TestTopologicalSortOrdersThePhasesTheEdgesLeaveFree`, the last case of `TestTopologicalSortPlacesSectionNodeBetweenAddressingAndBinders`, and `TestSolverPhase5aAnd5bRoutingDistanceOrder`. The rollback order: `TestOperationRollbackRestoresInfrastructureBeforeService`, commit case, and `TestOperationRollbackRestoresSectionsAfterUndo` | confirmed by source |
+| A-4 | A registration's filter declarations are readable at config load, offline included | `registry.Registration.Filters`, used by `servesNoFilter` | `ze config validate` would refuse the bare form | `TestPluginNamedAloneIsItsDefaultFilter`, and `filter-irr-reference-refused.ci` offline | confirmed by those two tests |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -660,8 +662,8 @@ another expiry.
 |------|-----------|--------|
 | `TestSessionsOfOneASNEnforceTheirOwnSets` | AC-1. Two configured peers, the fake store holding both sets, eight configures, each session judged on each set's prefix | green; seen red on 2026-12-19: 16 wrong verdicts of 32 |
 | `TestPolicySelectionOrder`, `TestOptedOutSessionPassesUnjudged` | AC-3 to AC-7, AC-10, AC-11, AC-14, each row of the resolution table | green |
-| `TestReferenceNameForms` | AC-13, each form of "Names a reference takes", and the declared pattern agreeing with the canonical name functions. The plugin's suggested session filter uses the qualified default | Pending recheck of the revised refusal |
-| `TestUndeclaredFilterRefusalAvoidsShadowedName` | AC-13, AC-27. Applying the suggested replacement reaches the plugin with or without a policy statement of that name | Pending validation |
+| `TestReferenceNameForms` | AC-13, each form of "Names a reference takes", and the declared pattern agreeing with the canonical name functions. The plugin's suggested session filter uses the qualified default | green with the revised refusal |
+| `TestUndeclaredFilterRefusalAvoidsShadowedName` | AC-13, AC-27. Applying the suggested replacement reaches the plugin with or without a policy statement of that name | green on 2026-12-19 |
 | `TestUnmatchedSessionRejects`, `TestCommitWindowFollowsARemoteASChange` | AC-33: each AS number judged by the configuration that states it, any other rejected; and a configured peer missing from the snapshot never served by its group | green |
 | `TestAsSetAloneKeepsTheDryRun` | AC-30 | green |
 | `TestCommitWindowAcceptsNeitherHalf`, `TestOverlappingCommitsCompleteSeparately`, `TestRefusedCommitLeavesOneConfiguration` | AC-36, AC-37, AC-40: every pair of policies in the resolution table, with each chain calling the filter during the window, accepted and refused; overlapping transactions in each order of completion; an unknown and a repeated transaction id | green; seen red |
@@ -676,21 +678,21 @@ another expiry.
 | `TestPluginNamedAloneIsItsDefaultFilter` | AC-26, AC-27, AC-29 and the refusal of a plugin with no default filter, at load, commit check and dynamic template | green |
 | `TestFilterReferenceDoctorAcceptsPluginFilters` | AC-25 | green |
 | `BenchmarkEvaluate` | AC-28 | 1531 ns against 1483 ns with 1 session and 1513 ns against 1478 ns with 1000, medians of ten runs; 18 allocations against 21 |
-| `TestUnconfirmedBindingIsShownUntilPeeringDBAnswers` | AC-8, filter side: `show bgp irr` and the check say `unconfirmed` until PeeringDB answers | written; not run yet |
+| `TestUnconfirmedBindingIsShownUntilPeeringDBAnswers` | AC-8, filter side: `show bgp irr` and the check say `unconfirmed` until PeeringDB answers | green on 2026-12-19 |
 | The tests that AC-41 to AC-63 name, apart from those listed separately below | Each the row that names it | green; each behavior has one seen red |
-| `TestRetainedMemberOutlivesItsIdleTime`, `TestRetentionThatRanOutLetsTheMemberGo`, `TestIdleTimeAsksTheRIBAboutTheMember`, `TestUnansweredRetentionKeepsTheMember`, `TestIdleMemberLeavesWithNoRIB`, `TestSessionDuringTheRetentionQuestionKeepsTheMember` | AC-42, AC-52 | written; not run yet |
-| `TestRefusedPurgeRaisesOneEvent`, `TestTeardownWaitsForTheWriterWithNoSessionLock`, `TestImportRemovalAnnouncesTheEndBeforeThePurge` | AC-41, AC-51, AC-57 | written; not run yet |
-| `TestQueryRetainedAnswersWhatAnAddressRetains`, `TestQueryRetainedRefusesWhatItCannotAnswer`, `TestQueryRetainedIsInternal` | AC-42, in `bgp-rib`: the stale route count over every owner at an address, the refusals, and the refusal of an operator who types the command | written; not run yet |
-| `TestPluginTakingNoVariableRefusesEveryVariable`, `TestUndeclaredFilterRefusalOffersTheDirection`, `TestIRRReferenceOnExportLeavesTheChain` | AC-13 and AC-29. A refused reference names a fix that the chain accepts | Pending validation |
-| `TestIRRStartupWaitsForStoredLists`, `TestIRRStartupBoundsBlockedRead`, `TestIRRStartupSkipsPrivateRestore` | AC-20. Startup waits for publication and can finish if the store blocks. Private restore never starts an ordinary read | Pending validation |
-| `TestStartupReceiptDuringStateRead` | AC-20. Readiness arrives before storage unblocks, the state reply carries the requested value, then the next request runs | Pending validation |
-| `TestLLGRExpiryLetsTheMemberGo`, `TestNotificationDuringLLGRLetsTheMemberGo`, `TestPurgeStaleEndsEmptyCycle` | AC-42. Expiry or a non-retaining down frees the member. A full purge ends an empty cycle even without an Adj-RIB-In | Pending validation |
-| `TestLLGRExpiryWithoutGR`, `TestLLGRMarkKeepsOriginalDeadline` | AC-66. Stale routes expire independently of the GR plugin, at the original deadline | Pending validation |
-| `TestLLGRDeadlineRefusals` | AC-66. An invalid deadline is refused before the previous timer or stale level changes | Pending validation |
-| `TestLLGRRetainKeepsOriginalDeadline`, `TestLLGRIncompleteFirstMark`, `TestLLGRDoesNotExtendConventionalSafetyTimer` | AC-67. An interrupted mark or mixed restart periods preserve independent deadlines | Pending validation |
-| `TestLLGRExpiryBeforeOutputJoin` | AC-68. A delayed withdrawal cannot hold stale input past expiry | Pending validation |
-| `TestDepartedASPublishesTheGraphOnlyWhenItHeldIt` | AC-41: the delivery graph is published again only when the member's node holds facts of the departed AS | written; not run yet |
-| `TestRetentionCommandsNameALinkLocalPeerWithItsZone`, `TestStaleCommandsActOnOneZone`, `TestRIBCommandsTakeAScopedPeer`, `TestInjectedRouteIsFiledUnderItsZone` | AC-41 at an IPv6 link-local address: the reactor names the zone, the six commands take it, and each acts on the peer of that zone alone | written; not run yet |
+| `TestRetainedMemberOutlivesItsIdleTime`, `TestRetentionThatRanOutLetsTheMemberGo`, `TestIdleTimeAsksTheRIBAboutTheMember`, `TestUnansweredRetentionKeepsTheMember`, `TestIdleMemberLeavesWithNoRIB`, `TestSessionDuringTheRetentionQuestionKeepsTheMember` | AC-42, AC-52 | green on 2026-12-19 |
+| `TestRefusedPurgeRaisesOneEvent`, `TestTeardownWaitsForTheWriterWithNoSessionLock`, `TestImportRemovalAnnouncesTheEndBeforeThePurge` | AC-41, AC-51, AC-57 | green on 2026-12-19 |
+| `TestQueryRetainedAnswersWhatAnAddressRetains`, `TestQueryRetainedRefusesWhatItCannotAnswer`, `TestQueryRetainedIsInternal` | AC-42, in `bgp-rib`: the stale route count over every owner at an address, the refusals, and the refusal of an operator who types the command | green on 2026-12-19 |
+| `TestPluginTakingNoVariableRefusesEveryVariable`, `TestUndeclaredFilterRefusalOffersTheDirection`, `TestIRRReferenceOnExportLeavesTheChain` | AC-13 and AC-29. A refused reference names a fix that the chain accepts | green on 2026-12-19 |
+| `TestIRRStartupWaitsForStoredLists`, `TestIRRStartupBoundsBlockedRead`, `TestIRRStartupSkipsPrivateRestore` | AC-20. Startup waits for publication and can finish if the store blocks. Private restore never starts an ordinary read | green on 2026-12-19 |
+| `TestStartupReceiptDuringStateRead` | AC-20. Readiness arrives before storage unblocks, the state reply carries the requested value, then the next request runs | green on 2026-12-19 |
+| `TestLLGRExpiryLetsTheMemberGo`, `TestNotificationDuringLLGRLetsTheMemberGo`, `TestPurgeStaleEndsEmptyCycle` | AC-42. Expiry or a non-retaining down frees the member. A full purge ends an empty cycle even without an Adj-RIB-In | green on 2026-12-19 |
+| `TestLLGRExpiryWithoutGR`, `TestLLGRMarkKeepsOriginalDeadline` | AC-66. Stale routes expire independently of the GR plugin, at the original deadline | green on 2026-12-19 |
+| `TestLLGRDeadlineRefusals` | AC-66. An invalid deadline is refused before the previous timer or stale level changes | green on 2026-12-19 |
+| `TestLLGRRetainKeepsOriginalDeadline`, `TestLLGRIncompleteFirstMark`, `TestLLGRDoesNotExtendConventionalSafetyTimer` | AC-67. An interrupted mark or mixed restart periods preserve independent deadlines | green on 2026-12-19 |
+| `TestLLGRExpiryBeforeOutputJoin` | AC-68. A delayed withdrawal cannot hold stale input past expiry | green on 2026-12-19 |
+| `TestDepartedASPublishesTheGraphOnlyWhenItHeldIt` | AC-41: the delivery graph is published again only when the member's node holds facts of the departed AS | green on 2026-12-19 |
+| `TestRetentionCommandsNameALinkLocalPeerWithItsZone`, `TestStaleCommandsActOnOneZone`, `TestRIBCommandsTakeAScopedPeer`, `TestInjectedRouteIsFiledUnderItsZone` | AC-41 at an IPv6 link-local address: the reactor names the zone, the six commands take it, and each acts on the peer of that zone alone | green on 2026-12-19 |
 | `TestQuiesceAnswerHoldsOneFix`, `TestPanicInTheLeaveArmReleasesTheDown`, `TestCallbackPanicStillRunsTheQueuedTransition` | AC-64, AC-65 | green; each seen red |
 
 ### Boundary Tests (numeric inputs)
@@ -698,9 +700,9 @@ another expiry.
 |-------|-------|------------|---------------|---------------|
 | AS number in a set name (`AS65001`) | 1-4294967295 | `AS4294967295` | `AS0` | `AS4294967296` |
 | Learned dynamic members | 0-4096 | 4096 | N/A | 4097th stays rejected, one warning |
-| First read wait | Half of a positive stage timeout | 800 ms gives 400 ms | 0 and −1 s each give 2.5 s | No extra upper limit |
+| First read wait | Half of a positive stage timeout, clamped to [1 ms, 30 s] | 800 ms gives 400 ms; 1 ms gives 1 ms; 60 s gives 30 s | 0 and −1 s each give 2.5 s; sub-2 ms clamps to 1 ms | Above 60 s clamps to 30 s |
 | LLGR expiry | Per family | One nanosecond before expiry the stale route remains | N/A | From expiry the stale route is gone. A later family's deadline stays in force |
-| `long-lived-deadline` | Positive signed 64-bit Unix nanoseconds | 9223372036854775807 | 0 is refused | 9223372036854775808 is out of range |
+| `long-lived-remaining` | Positive signed 64-bit nanoseconds | 9223372036854775807 | 0 and −1 are refused | 9223372036854775808 is out of range |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
@@ -713,15 +715,15 @@ another expiry.
 | `filter-irr-dynamic-member` | `test/plugin/` | A listen-range member filtered by the AS in its OPEN, then a session of another AS from the same address | exists; green ten times |
 | `gr-dynamic-member-as-change` | `test/plugin/` | A peer of another AS takes the address of a member whose paths Graceful Restart retained: those paths are gone when its session is up (AC-41, AC-57) | exists; green ten times, seen red |
 | `gr-dynamic-member-as-change-late-peer` | `test/plugin/` | A third peer that comes up after that is not sent the paths of the departed AS (AC-57) | exists; green ten times, seen red |
-| `filter-irr-reference-refused` | `test/parse/` | `ze config validate` refuses an AS number, a variable and a malformed name, each with its level and its fix (AC-13) | exists; green before it asserted the levels and the fixes, not run since |
+| `filter-irr-reference-refused` | `test/parse/` | `ze config validate` refuses an AS number, a variable and a malformed name, each with its level and its fix (AC-13) | green including levels and fixes |
 | `filter-irr-export-refused` | `test/parse/` | `ze config validate` refuses the filter in an export chain, in both forms, and says it runs on import (AC-29) | exists; green |
 | `filter-wire-irr-name-refused` | `test/plugin/` | A started ze leaves out the peer whose chain names an AS number, reports it, and runs the other peer (AC-13) | exists; green ten times |
-| `filter-wire-irr-variable-refused` | `test/plugin/` | A started ze leaves out the dynamic group whose chain names the filter through a variable, reports it, and runs the configured peer (AC-13, group) | written, as a draft; not run yet |
-| `filter-wire-irr-root-refused` | `test/plugin/` | Ze does not start when the chain of the `bgp` root names something the filter does not serve, and says which chain, value and fix (AC-13, `bgp` root) | written, as a draft; not run yet |
-| `filter-irr-shared-set-commands` | `test/plugin/` | `update irr` and `clear irr as-set` on a set two sessions share act on both, and leave a session on another set alone (AC-34) | written, as a draft; not run yet |
-| `irr-restart-two-sets-one-as` | `test/plugin/` | After a restart with no IRR server, two sessions of one AS each enforce the stored list of their own set (AC-20) | written, as a draft; not run yet |
-| `value-bgp-filter-plugin` | `test/editor/completion/` | Tab on an import chain offers `bgp-filter-irr` beside the policy statements, and on an export chain it does not (AC-26) | written, as a draft; not run yet |
-| `gr-dynamic-member-idle` | `test/plugin/` | A member with `connect-retry 1` and a Restart Time of 120 seconds keeps its routes at a third peer past two idle times, and is removed once the retention ended (AC-42) | written, as a draft; not run yet |
+| `filter-wire-irr-variable-refused` | `test/plugin/` | A started ze leaves out the dynamic group whose chain names the filter through a variable, reports it, and runs the configured peer (AC-13, group) | green, 80 stress runs without a failure, promoted in cb8d908e9c |
+| `filter-wire-irr-root-refused` | `test/plugin/` | Ze does not start when the chain of the `bgp` root names something the filter does not serve, and says which chain, value and fix (AC-13, `bgp` root) | green, 80 stress runs without a failure, promoted in cb8d908e9c |
+| `filter-irr-shared-set-commands` | `test/plugin/` | `update irr` and `clear irr as-set` on a set two sessions share act on both, and leave a session on another set alone (AC-34) | green, 80 stress runs without a failure, promoted in cb8d908e9c |
+| `irr-restart-two-sets-one-as` | `test/plugin/` | After a restart with no IRR server, two sessions of one AS each enforce the stored list of their own set (AC-20) | green, 80 stress runs without a failure, promoted in cb8d908e9c |
+| `value-bgp-filter-plugin` | `test/editor/completion/` | Tab on an import chain offers `bgp-filter-irr` beside the policy statements, and on an export chain it does not (AC-26) | green, 80 stress runs without a failure, promoted in cb8d908e9c |
+| `gr-dynamic-member-idle` | `test/plugin/` | A member with `connect-retry 1` and a Restart Time of 120 seconds keeps its routes at a third peer past two idle times, and is removed once the retention ended (AC-42) | green, 80 stress runs without a failure, promoted in cb8d908e9c |
 | `doctor-plugin-filter-reference` | `test/parse/` | `ze doctor` names only the undefined reference (AC-25) | exists; green |
 | `irr-one-session-changes-set` | `test/reload/` | One session's set changes live while the other keeps passing routes | exists; green ten times |
 | `irr-policy-rollback` | `test/reload/` | A failed commit leaves both policies in force | exists; green ten times |
@@ -779,7 +781,7 @@ kept, and the `.ci` sessions carry real UPDATEs.
 | YANG validation constraints | Yes | The type `scoped-peer-address` takes a peer address, with its interface zone when it is IPv6 link-local. The argument of the hidden command has it, and the `peer` leaf of six commands under `request bgp rib` now has it in place of the type with no zone: `inject`, `withdraw peer`, `mark-stale`, `purge-stale`, `attach-community` and `delete-with-community` |
 | YANG custom validators | Yes | Chain references are checked by the plugin's config verifier |
 | CLI commands/flags | Yes | One hidden command, which `bgp-rib` answers (`internal/component/bgp/plugins/rib`) and whose name and answer are in `internal/core/bgp/ribevents`. An operator who types it is refused, with `show rib bgp` and its received paths as the fix |
-| CLI grammar (keyword before value) | Yes | The hidden command `request bgp rib source mark-stale` takes `long-lived-deadline` before the expiry time in Unix nanoseconds. Operator grammar stays the same |
+| CLI grammar (keyword before value) | Yes | The hidden command `request bgp rib source mark-stale` takes `long-lived-remaining` before the remaining duration in nanoseconds. Operator grammar stays the same |
 | Editor autocomplete | Yes | The chain offers a plugin's default filter |
 | Functional test for new RPC/API | Yes | Functional Tests above |
 | Pipe completeness | Yes | `show bgp irr` pipes answer per policy |
@@ -808,7 +810,7 @@ kept, and the `.ci` sessions carry real UPDATEs.
 | 13 | Route metadata keys added/changed? | No | |
 | 14 | Prometheus counters added/changed? | No | |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | the filter's declared filters, with its bus messages unchanged; `bgp-gr` receives `bgp-gr/retention-ended` (`docs/architecture/plugin/plugin-relationships.md`); the hidden command of `bgp-rib`; the event codes `doctor-bgp-departed-paths-kept` and `doctor-bgp-retention-unanswered` (`docs/architecture/doctor-and-health-checks.md`) |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived at implementation |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | see Documentation Verified for the changed claims and their producers |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | every `bgp-filter-irr:65001` example in `docs/` and the IRR demonstration |
 
 ## Design presentation
@@ -1001,31 +1003,481 @@ R-6 says what its research found beyond the one UPDATE of C-2.
 | Operator errors and doctor codes | Every refusal names the peer, the value and the fixing command |
 | Rule: fail closed | A missing session, group, member or list rejects; only the opt-out passes |
 
+### Deliverables Checklist
+
+| Deliverable | Verification method |
+|-------------|---------------------|
+| Import refusals suggest the plugin even when a statement uses its name | `./le test unit pkg path ./internal/component/bgp/config/ run TestUndeclaredFilterRefusalAvoidsShadowedName` applies the fix and checks which filter runs |
+| Sessions of one AS enforce separate lists and explain their verdicts | `./le --name session test bgp plugin --pattern filter-irr-two-sets-one-as` checks received routes, show and check with the filter internal and forked |
+| Changes to a shared list reach only its users | `./le --name session test bgp plugin --pattern filter-irr-shared-set-commands` exercises update and clear |
+| Stored lists survive a restart without an IRR server | `./le --name session test bgp plugin --pattern irr-restart-two-sets-one-as` checks both sessions after restart |
+| A slow state read leaves startup responsive | `./le test unit pkg path ./internal/component/plugin/server/ run TestStartupReceiptDuringStateRead` checks the startup receipt and the order of state replies |
+| Listen-range members use the current session's AS | `./le --name session test bgp plugin --pattern filter-irr-dynamic-member` replaces the neighbor at the same address |
+| The idle timer preserves retained routes and releases the member after retention | `./le --name session test bgp plugin --pattern gr-dynamic-member-idle` checks the route at a third peer and the eventual removal |
+| LLGR routes expire by family even if the helper stops or a withdrawal blocks | `./le test unit pkg path ./internal/component/bgp/plugins/gr/ run TestLLGRExpiryWithoutGR` and `./le test unit pkg path ./internal/component/bgp/plugins/rib/ run TestLLGRExpiryBeforeOutputJoin` check both deadlines |
+| A replacement AS cannot inherit the previous AS's routes | `env INTEROP_SCENARIO=bgp-gr-dynamic-member-as-change-frr ./le test integration interop` uses FRR as the neighbor and BIRD as the observer |
+| The guide and recorded lesson show session and named-set references | `rg -n 'bgp-filter-irr' docs/guide/irr-filtering.md demos/terminal/topics/irr` checks the examples. `node --test --test-name-pattern irr-filter website/tools/lab-player.test.mjs` checks the recorded chapters and output order |
+
+### Security Review Checklist
+
+| Check | What to look for |
+|-------|-----------------|
+| Input validation | `TestReferenceNameForms` checks the declared and accepted AS-SET spellings. Numeric suffixes, variables and invalid components must be refused before they select a stored key. A fix must preserve import direction and avoid selecting a same-named statement |
+| Session isolation | `TestUnmatchedSessionRejects` and `TestCommitWindowAcceptsNeitherHalf` check that an unknown session cannot borrow another peer's list and that every applicable policy must accept during a commit. Check the separate in-flight evaluation case in R-6 |
+| Missing data | `TestIRRStartupBoundsBlockedRead` checks rejection until publication. Withdrawals still pass. `TestUnconfirmedBindingIsShownUntilPeeringDBAnswers` checks that a failed lookup cannot appear as confirmed registration |
+| Resource limits | `TestMemberCapRejectsAndHoldsNothing` checks that excess members add no held prefixes. Confirm that repeated idle queries count stale paths without building route rows and that warnings are limited per member |
+| Authorization and disclosure | `TestQueryRetainedIsInternal` checks that operators cannot call the hidden query. The socket startup worker must use the existing state grants and return each answer only to the request that owns its ID |
+| Retained path ownership | `TestStaleCommandsActOnOneZone` checks isolation across links. `TestLLGRDeadlineRefusals` checks that malformed deadlines cannot replace the existing timer or change a route. A failed purge must close the new session before it can advertise the departed AS's paths |
+
 ## Checklist
 
 ### Goal Gates (MUST pass)
-- [ ] Every AC in the table demonstrated
-- [ ] Every user story has a working path and a passing test
-- [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] The targeted tests pass in the main checkout: `./le test unit pkg path ./internal/component/bgp/plugins/filter_irr/`, `./le test unit pkg path ./internal/component/bgp/config/`, `./le test unit pkg path ./internal/plugins/irr/`, `./le test unit pkg path ./internal/component/resolve/irr/...`, `./le test unit pkg path ./internal/le/site/terminaldemo/`, and the named IRR files of `./le test functional plugin` and `./le test functional reload`
-- [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
-- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
-- [ ] Architectural Verification table filled, including registration over hardcoding
-- [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied
-- [ ] Every A-N confirmed or broken, none `unvalidated`
-- [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
+- [x] Every AC in the table demonstrated
+- [x] Every user story has a working path and a passing test
+- [x] Wiring Test table complete: every row a concrete test name, none deferred
+- [x] The targeted tests pass in the main checkout: `./le test unit pkg path ./internal/component/bgp/plugins/filter_irr/`, `./le test unit pkg path ./internal/component/bgp/config/`, `./le test unit pkg path ./internal/plugins/irr/`, `./le test unit pkg path ./internal/component/resolve/irr/...`, `./le test unit pkg path ./internal/le/site/terminaldemo/`, and the named IRR files of `./le test functional plugin` and `./le test functional reload`
+- [x] Feature code integrated (`internal/*`, `cmd/*`), not library-only
+- [x] Integration and Documentation checklists answered Yes/No/N-A with evidence
+- [x] Architectural Verification table filled, including registration over hardcoding
+- [x] Critical Review passes, and `ai/rules/quality.md` is satisfied
+- [x] Every A-N confirmed or broken, none `unvalidated`
+- [x] Every item this spec did not do is a spec of its own, named here, in its own bucket
 
 ### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features: the scenario `bgp-gr-dynamic-member-as-change-frr`
+- [x] Tests written
+- [x] Tests FAIL (paste output)
+- [x] Tests PASS (paste output)
+- [x] Boundary tests for all numeric inputs
+- [x] Functional `.ci` tests for end-to-end behavior
+- [x] Interop tests for protocol features: the scenario `bgp-gr-dynamic-member-as-change-frr`
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
-- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
+- [x] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/fixes/spec-irr-policy-per-session.md` only, in the same `./le commit create` script
+
+## Implementation Summary
+
+### What Was Implemented
+
+The evaluator selects policy by the session's name and remote AS. A named
+reference fixes the set for that reference. The owner shares stored data by
+set, tracks when PeeringDB could not confirm a binding and keeps a previously
+bound set on failure. Commands, doctor, refresh, restoration and rollback
+follow the same interests. The socket reader can acknowledge startup while
+the first state request waits.
+
+A listen-range member keeps its place while it has retained paths. A new AS
+at its address waits for the old retention to end and the purge to succeed.
+The RIB owns each family's original expiry even after the helper stops.
+
+**Risks & observations.** R-1 and R-2 cap the number of members and keep
+them on a failed sweep. R-5 still allows an unnecessary fetch when a policy
+statement shadows the plugin name. R-6 has a separate owner below. A retained
+member occupies a slot, and each idle check counts that address's stale
+paths under a read lock (R-7, R-8). A blocked store leaves announcements
+that require missing data rejected (R-9). The family timers cover R-10
+and R-11, though a blocked writer can still delay withdrawal on the wire.
+
+### Bugs Found/Fixed
+
+- The original evaluator gave 16 wrong verdicts in 32 in
+  `TestSessionsOfOneASNEnforceTheirOwnSets`. Session lookup now distinguishes
+  both lists on every configure.
+- `TestUndeclaredFilterRefusalAvoidsShadowedName` applies the suggested fix
+  even with a same-named policy statement. `TestStartupReceiptDuringStateRead`
+  covers readiness while a state reply waits.
+- An idle member used to lose retained paths. The idle and AS replacement
+  scenarios exercise opposite decisions. `TestLLGRExpiryBeforeOutputJoin`
+  checks that a blocked withdrawal cannot keep stale input.
+- `rows.go sessionSelected` and `config.go parseIRRConfig` were hardened in `a68c5630c8` (code-1 and code-2) to preserve all configured peer names and match exact enrolled names, exact configured names, exact IP addresses, then unambiguous case-folded names, verified by `TestIRRPeerSelectorUsesTheExactSession` and `test/plugin/filter-irr-peer-case.ci`.
+
+### Documentation Updates
+
+The verification table below maps the Documentation Update Checklist to
+the source functions and commits. The approved changes to the six decisions
+in `docs/architecture/bgp/filter-irr.md` are in the policy, lifecycle and
+startup edits. No additional file, network service, privilege or binary
+is required by the daemon. The existing store and resolver checks still apply.
+
+### Deviations from Plan
+
+Thomas chose C-2(a) for an evaluation spanning an entire commit. The
+separate spec below owns that change. The widening to startup, dynamic peers
+and family expiry is included in the acceptance criteria.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|-----------------------|----------------|--------|
+| Coverage | The planned deliverables and security checks were missing from the document | The work spans both policy and retention | Checklist review | Added both tables and checked their rows below |
+| Lookup | A command matched the first peer ignoring case | The resolver permits peers distinct only in case | Review code-1 | Exercise check and limit with conflicting names |
+
+## Implementation Audit
+
+### Requirements from Task
+
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Session reference and inheritance | Done | `policy.go policies` | AC-3 to AC-9 |
+| Named reference | Done | `policy.go referenceOf` | AC-10 to AC-12 |
+| Independent enforcement and shared data | Done | `snapshot.go rulingOf`, `stored.go read` | AC-1, AC-2 |
+| Keep failed discovery distinct | Done | `owner.go discoverASN` | AC-7 to AC-9 |
+| Remove numeric suffixes | Done | `filter_irr.go filterDecls` | AC-13, AC-15 |
+| Startup and session lifetime | Done | `startup_wire.go joinStartupInitialization`, `dynamic_peer_as.go dropDepartedAS`, `rib_source_mutation.go expirePhysicalFamily` | AC-20, AC-41 to AC-68 |
+
+### Acceptance Criteria
+
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `snapshot.go rulingOf` | Separate lists per AS session |
+| AC-2 | Done | `stored.go read` | Reuse a stored list |
+| AC-3 | Done | `config.go parsePeerIRR` | Peer selects list |
+| AC-4 | Done | `policy.go policies` | Group inheritance |
+| AC-5 | Done | `policy.go importReferences` | Shared import chain |
+| AC-6 | Done | `owner.go discoverASN` | PeeringDB registration |
+| AC-7 | Done | `resolver.go discover` | No registration |
+| AC-8 | Done | `datasets.go writeBinding` | Unanswered lookup |
+| AC-9 | Done | `owner.go discoverASN` | Keep prior binding |
+| AC-10 | Done | `policy.go referenceOf` | Explicit AS-SET |
+| AC-11 | Done | `policy.go policies` | Named overrides disable |
+| AC-12 | Done | `pointer.go ReferenceASSet` | Hierarchical spelling |
+| AC-13 | Done | `external_filters.go judgeKnownChainRef` | Refuse obsolete forms |
+| AC-14 | Done | `snapshot.go rulingOf` | Session opt-out |
+| AC-15 | Done | `filter_irr.go filterDecls` | Convert users |
+| AC-17 | Done | `state.go followLocked` | Replace one policy |
+| AC-18 | Done | `state.go interest` | Drop unused interest |
+| AC-19 | Done | `config_tx.go rollback` | Restore after rollback |
+| AC-20 | Done | `stored.go start and startup_wire.go joinStartupInitialization` | Bound first publication |
+| AC-21 | Done | `live_restore.go prepareRestore` | Restore both lists |
+| AC-22 | Done | `members.go meetSession` | Follow dynamic AS |
+| AC-23 | Done | `rows.go renderIRRStatus` | Count distinct policies |
+| AC-24 | Done | `rows.go showIRRCheck` | Explain the peer's answer (`a68c5630c8`) |
+| AC-25 | Done | `filter_reference_doctor.go checkServedMember` | Check served references |
+| AC-26 | Done | `reference_source.go filterReference` | Import completion |
+| AC-27 | Done | `external_filters.go defaultFilterRef` | Policy wins collisions |
+| AC-28 | Done | `filter_irr.go evaluate` | Accepted UPDATE cost |
+| AC-29 | Done | `external_filters.go runsAt` | Reject export |
+| AC-30 | Done | `policy.go policies` | Unenforced list |
+| AC-32 | Done | `members.go promote` | Address reused |
+| AC-33 | Done | `snapshot.go policies` | AS changes at commit |
+| AC-34 | Done | `stored.go read` | Refresh and clear |
+| AC-35 | Done | `scenarios_routing.go requireIRRNamedSet` | Recorded examples |
+| AC-36 | Done | `snapshot.go rulingOf` | Opt-out during commit |
+| AC-37 | Done | `window.go complete` | Rejected commit |
+| AC-38 | Done | `readmit.go retain` | Keep holds on edit |
+| AC-39 | Done | `members.go room` | Cap new members |
+| AC-40 | Done | `window.go complete` | Overlapping transactions |
+| AC-41 | Done | `dynamic_peer_as.go dropDepartedAS` | Purge before new AS |
+| AC-42 | Done | `dynamic_peer_idle.go removeIdleDynamicPeer` | Remove only after expiry |
+| AC-43 | Done | `reactor_dynamic.go publishDynamicResolution` | Publish learned AS |
+| AC-44 | Done | `members.go meetSession` | Member visibility |
+| AC-45 | Done | `window.go refuseFullWindow` | Bound kept configs |
+| AC-46 | Done | `members.go dropEnded` | Reconnect during sweep |
+| AC-47 | Done | `members.go sweep` | Release member slot |
+| AC-48 | Done | `readmit.go keepLocked` | Release orphan holds |
+| AC-49 | Done | `readmission.go readmissionOf` | Session refresh remedy |
+| AC-50 | Done | `stored.go writeInterest` | No store wait at completion |
+| AC-51 | Done | `session_connection.go connectionEstablished` | Release lock before write wait |
+| AC-52 | Done | `dynamic_peer_idle.go stopIdleTime` | Stop idle check during session |
+| AC-53 | Done | `peer_session_end.go endNegotiatedSession` | Unannounced refusal |
+| AC-54 | Done | `dynamic_peer_idle.go holdsConnection` | Keep pending socket |
+| AC-55 | Done | `reactor_dynamic.go removeRefusedMembersLocked` | Undo rejected groups |
+| AC-56 | Done | `reactor_peers.go releasePeerForwardingLocked` | Release forwarding |
+| AC-57 | Done | `source_policy_reload.go runRetainedPurge` | End retention first |
+| AC-58 | Done | `source_policy_reload.go runRetainedPurge` | Purge despite refusal |
+| AC-59 | Done | `gr.go handleNegotiatedOnlyDown` | Negotiated only |
+| AC-60 | Done | `source_policy_reload.go retainedPurgeError` | One actionable fix |
+| AC-61 | Done | `dispatch_registry.go carriedCallError` | Preserve nested cause |
+| AC-62 | Done | `session_facts.go peerInspectionPreviewError` | Inspection remedy |
+| AC-63 | Done | `forward_pool.go overflowItemFollows` | Replay ordering |
+| AC-64 | Done | `quiesce.go quiesceAll` | Quiesce remedy |
+| AC-65 | Done | `fsm.go drainPending` | Drain after panic |
+| AC-66 | Done | `rib_source_mutation.go armPhysicalExpiryLocked` | Family-specific deadlines |
+| AC-67 | Done | `rib_source_mutation.go retainPhysicalStateLocked` | Transfer earlier deadlines |
+| AC-68 | Done | `rib_source_mutation.go expirePhysicalFamily` | Expire before joining writers |
+
+### Tests from TDD Plan
+
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Policy, commands, config and storage | Green | Unit Tests above, `plugins/filter_irr`, `bgp/config`, `plugins/irr`, `resolve/irr` | Includes offline loads, unconfirmed bindings and stored replies |
+| Session, expiry, command errors and wire events | Green | Unit Tests above, `bgp/reactor`, `plugins/gr`, `plugins/rib`, `plugins/cmd/rib`, `plugin/server`, `plugin/ipc` and `ribevents` | Scoped runs under the race detector |
+| Functional Tests above | Green | `test/parse`, `test/editor/completion`, `test/plugin`, `test/reload` | Seven promoted cases including `filter-irr-peer-case.ci` each passed 80 stress-repro invocations with any failure fatal |
+| FRR and BIRD | Green | `test/interop/scenarios/bgp-gr-dynamic-member-as-change-frr` | Positive rerun at cb8d908e9c in 1m45 |
+| BenchmarkEvaluate | Meets AC-28 | Filter benchmark | Ten runs each, one prefix, medians of 1483 to 1531 ns and 1477.5 to 1513 ns for 1 and 1000 sessions. Allocations fell from 21 to 18 in both cases |
+
+On 2026-12-19 the main session saw all 33 unit and nine functional negative
+controls fail. Examples include `--- FAIL: TestLLGRDeadlineRefusals` with
+`An error is expected but got nil.` when the family default was admitted,
+and the editor failing step 6 without `bgp-filter-irr` on import. Disabling
+`runRetainedPurge` in `dropDepartedAS` failed interop assertion 11. BIRD
+kept 10.89.1.0/24 beside 10.89.2.0/24. The scenario passed with the purge.
+
+The additional whole reactor package run had two failures outside these
+scenarios. `TestStopEndsTheWaitOfAnInboundConnection` passed 12 repeats.
+`TestRFC2545SelectedRefreshOnFlip` reproduced the next-hop signature
+mismatch four times. The same failure predates this work in
+`plan/handover/2026-12-09-reachability-audit-fixes.md`.
+
+### Files from Plan
+
+| File | Status | Notes |
+|------|--------|-------|
+| BGP config, filter, owner, resolve, editor | Present | Files Exist and AC rows give the new files and the existing functions changed |
+| Reactor, GR, RIB, plugin server and IPC | Present | Covers retained paths, startup, ordering and errors |
+| Guides, design pages, tests, fixtures and demonstration | Present | Documentation Verified, Files Exist and Goal Validation |
+
+### Audit Summary
+
+- **Total items:** 66 acceptance criteria in the approved table
+- **Done:** 66
+- **Open:** 0
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0 after approval
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Bare reference | Functional | `filter-irr-group-policy` and `filter-irr-dynamic-member` select inherited and discovered sets |
+| Named reference | Functional | `filter-irr-named-set` and `filter-irr-hierarchical-set` enforce the stated set |
+| Isolate sessions and share data | Functional | `filter-irr-two-sets-one-as`, its forked twin, and `filter-irr-peer-case` check accepted/rejected prefixes and exact case-sensitive peer selectors. `filter-irr-shared-set-commands` checks the impact of update and clear |
+| Handle failed discovery | Unit | `TestSilentPeeringDBKeepsBoundSet` keeps the previous set. `TestUnconfirmedBindingIsShownUntilPeeringDBAnswers` checks the visible reason |
+| Remove numeric references | Parser and editor | `filter-irr-reference-refused` rejects the former spelling. `value-bgp-filter-plugin` offers the import reference |
+| Recover across restart and a blocked read | Functional and unit | `irr-restart-two-sets-one-as` uses both lists offline. `TestStartupReceiptDuringStateRead` checks non-blocking `runtime-ready`, concurrent state RPC admission, and ordered worker drain |
+| Keep retained routes only for their owner | Interop and unit | FRR changed AS at one address. BIRD kept only the new route. `TestLLGRExpiryWithoutGR` and `TestLLGRExpiryBeforeOutputJoin` cover monotonic `long-lived-remaining` expiry without the helper and under a blocked writer |
+| Teach both forms | Recorded demonstration | 12-card `irr-filter` recording (`dbb7b55ee0` in `../gh-pages`) rendered at 96 by 26, 1638 events over 415.1 seconds (`irr-filter:named` chapter 10 before `Review`). `node --test website/tools/lab-player.test.mjs` passed 26/26. `TestIRRWalkthrough` validates all 12 cards and zero visible commands after `Review` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Keep a running evaluation on its original policy across a full commit | Owner decision C-2(a), R-6 | `plan/release/fixes/spec-irr-policy-per-session-evaluation-crosses-commit.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/irr-policy-per-session-541c144b-ebf6-4d07-a4e4-e797f89ea842.md` |
+| `./le spec review check` | CLEAN |
+| Rounds | 3 |
+| Reviewer lenses used | Logic, security, lifecycle and ordering, style, wiring, scope and documentation |
+
+### Run 1
+
+Scope was the changes for this spec from 6349e09b1b through the lint
+corrections. The evaluator and reporting paths were traced separately.
+The style pass included changed Go files and the socket reachability of
+panic sites. The new invariant checks guard internal construction. No
+peer input path to a new panic was identified. The decision pages match
+the approved departures.
+
+The security checks covered the reference grammar, missing lists, session
+isolation, runtime grants and retention. `members.go room` bounds members
+at 4096. `window.go refuseFullWindow` bounds configurations at 16.
+`rulingOf` rejects an unknown session and missing required data, with the
+separate R-6 limit above. Startup keeps the existing grants, request IDs
+and ordered replies. `queryRetainedCommand` is internal and
+`retainedAtAddress` counts paths without constructing route rows. Deadline
+validation and link-local zones are exercised by `TestLLGRDeadlineRefusals`
+and `TestStaleCommandsActOnOneZone`. No additional command execution,
+file handling, credential, cryptography or privilege surface was found.
+
+- ISSUE code-1. With two configured names `EDGE` and `edge`,
+  `rows.go sessionSelected` used the first case-insensitive match even
+  when the operator supplied an exact spelling. `show bgp irr check`
+  and `limit peer` could report another session's policy. Restricting
+  peer configuration to avoid these names would reject valid sessions.
+  The selector must respect the names the configuration permits.
+
+The global prechecks reported unrelated fixture allowance counts in
+`netfilter_nft_check_fixture.go` and `privilege_drop_process.go` and
+a changed `test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci`.
+`./le doc check all` reported stale discovery indexes in
+`ai/DOCS-TO-CODE.md` and `ai/CODE-TO-DOCS.md`. The source, command,
+drift and digest checks passed. Refresh the generated indexes with
+`./le doc index update` after the guide edit and rerun the check.
+
+### Fixes applied
+
+The first selector change prefers enrolled exact names, then addresses
+and an unambiguous folded match. `TestIRRPeerSelectorUsesTheExactSession`
+exercises the command handlers. The new guide text explains the selector.
+
+### Run 2
+
+Independent review of the selector change found two remaining issues.
+
+- ISSUE code-1 remains open. With enrolled `EDGE` and `edge`, and
+  unenrolled `Edge`, `sessionSelected` can report ambiguity before seeing
+  the exact unenrolled name. `config.go parseIRRConfig` also drops a
+  configured peer with no remote AS during partial startup, which can let
+  `EDGE` answer for an incomplete `edge`. Preserve configured spellings
+  independently of enrollment. Check exact names before folded candidates.
+- ISSUE code-2. `irr_session_policy_fixture.go` checks peers by address.
+  Add a daemon regression for check, limit peer and status using names
+  that differ only in case. Exercise both unenrolled cases in the unit test.
+
+### Run 3
+
+Independent closing review over `ca3e002955`, `13947723a6`, `1bdd5c38fb`, `a68c5630c8`, and the complete `spec-irr-policy-per-session` change set (plus uncommitted `irrPeerASTest`/`irrPeerASV4Only` constant cleanups in `irr_live_policy_fixture.go` and `irr_shared_set_fixture.go`): **CLEAN (0 BLOCKER, 0 ISSUE, 0 NOTE)**.
+
+- `code-1` **resolved** in `a68c5630c8`: `parseIRRConfig` (`internal/component/bgp/plugins/filter_irr/config.go`) preserves all configured peer names (including incomplete peers without `remote-as`) sorted in `irrConfig.PeerNames`. `sessionSelected` (`internal/component/bgp/plugins/filter_irr/rows.go`) returns sentinel `errIRRPeerNotFound` and resolves strictly in order: exact enrolled name -> exact configured peer name (`slices.BinarySearch`, refusing as not found rather than borrowing another peer or reporting false ambiguity) -> exact IP address -> unambiguous case-folded match across enrolled sessions and all configured `PeerNames`. Verified across `showIRRCheck`, `checkExample`, `unenrolledPeerRefusal`, and `matchedRowsLocked`.
+- `code-2` **resolved** in `a68c5630c8`: `TestIRRPeerSelectorUsesTheExactSession` (`rows_test.go`) exercises enrolled `EDGE`/`edge`, unenrolled `Edge`, incomplete `south` (no `remote-as`), unenrolled `north`, unique `West`/`west` + IPv6 canonicalization, `showIRRCheck`, `| limit peer`, `| status`, and folded ambiguity `eDgE`/`North`/`South`. Promoted `test/plugin/filter-irr-peer-case.ci` + `irrPeerCase` (`internal/test/fixture/irr_session_policy_fixture.go`) exercises the live daemon path (80/80 stress-repro pass).
+- `ca3e002955`, `13947723a6`, and `1bdd5c38fb` verified at source: monotonic `long-lived-remaining` in GR/RIB/YANG, omitted-GR immediate-LLGR split and `maxFamilyExpiry`, `physicalRemovalEffect` enum and `stopGRExpiryLocked` re-arm guard, `retainsPaths` `ErrConfiguredPluginNotRunning` distinction and `r.ctx` cancel, `signalStop` idle timer stop, `acceptConnection`/`tryCreateDynamicPeerEligible` handoff guards, `DeliveryGraph.HoldsNode` nil guards, connection-scoped `startupRequestTracker` with bounded `startupStateQueueMax = 16` and receive-order `admitStartupStateWrite`, `storeReader.start` `[1ms, 30s]` clamp with `plug.issues` alert and `doctor.go` overdue finding, `filter_reference_doctor.go` dynamic flag and exact chain-scoped fixes, staged `pendingExternalCollector`, and 12-card `irr-filter` demo (`dbb7b55ee0` in `../gh-pages`, `lab-player.test.mjs` 26/26).
+- Style pass (`docs/contributing/ze-go-style.md`): `./le go style check` passed on all 37 changed Go files; `gopls check` passed with zero diagnostics; 0 new `panic()` calls introduced across the four commits and no peer-socket path reaches any `BUG:` panic.
+- Pre-checks: `./le repo check` (4 unrelated pre-existing findings, 0 in spec scope), `./le test weakened check base origin/main` (1 unrelated dirty `.ci` file, 0 unexplained findings in spec scope), `./le spec citation` (0 citers of `spec-irr-policy-per-session.md` outside the spec itself; `spec-irr-policy-per-session-evaluation-crosses-commit.md` updated in working tree), `website/changes/fragments/irr-policy-per-session.md` matches `website/changes/fragments/README.md`, and `## Design documents` passes `./le spec design check` after adding the two 2026-12-19 `show bgp peer` `docs/architecture/api/commands.md` decision rows.
+
+### Findings fixed
+
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | ISSUE | Wrong session in operator output | `config.go parseIRRConfig`, `rows.go sessionSelected` | Resolved in `a68c5630c8`; verified in Run 3 |
+| code-2 | ISSUE | Command coverage misses name collisions | `rows_test.go TestIRRPeerSelectorUsesTheExactSession`, `irr_session_policy_fixture.go irrPeerCase`, `test/plugin/filter-irr-peer-case.ci` | Resolved in `a68c5630c8`; verified in Run 3 |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+
+The additions and changed functional cases below were present in the main
+checkout. The directories group the names returned by `ls -1`.
+
+| File | Exists | Evidence |
+|------|--------|----------|
+| `demos/terminal/topics/irr/` | Yes | `5-named-set.conf` |
+| `internal/component/bgp/config/` | Yes | `plugin_alone_test.go` |
+| `internal/component/bgp/filterapi/` | Yes | `name_form.go` |
+| `internal/component/bgp/plugins/filter_irr/` | Yes | `dataset.go`, `departed_test.go`, `evaluate_bench_test.go`, `members.go`, `members_test.go`, `policy.go`, `readmission.go`, `readmit_retry_test.go`, `reference.go`, `rows.go`, `rows_test.go`, `session_policy_test.go`, `sessions_test.go`, `snapshot.go`, `startup_test.go`, `state.go`, `window.go`, `window_test.go` |
+| `internal/component/bgp/plugins/filter_irr/testdata/` | Yes | `smoke.ci` |
+| `internal/component/bgp/plugins/gr/` | Yes | `gr_llgr_deadline_test.go`, `negotiated_only_test.go`, `retention_ended.go`, `retention_ended_test.go` |
+| `internal/component/bgp/plugins/rib/` | Yes | `rib_query_retained.go`, `rib_query_retained_test.go`, `rib_scoped_peer_test.go` |
+| `internal/component/bgp/reactor/` | Yes | `dynamic_peer_as.go`, `dynamic_peer_as_test.go`, `dynamic_peer_idle.go`, `dynamic_peer_idle_test.go`, `dynamic_peer_retained.go`, `dynamic_peer_retained_test.go`, `dynamic_refused_groups_test.go`, `retained_purge_announce_test.go`, `session_lock_order_test.go` |
+| `internal/component/bgp/retention/` | Yes | `ended.go`, `ended_test.go` |
+| `internal/component/plugin/server/` | Yes | `emit_engine_event_applied_test.go`, `startup_state_test.go` |
+| `internal/component/resolve/irr/store/` | Yes | `binding_test.go`, `reference_test.go` |
+| `internal/le/interoplab/bgp/` | Yes | `check_gr_member_as_change_frr.go`, `check_gr_member_as_change_frr_predicate.go`, `check_gr_member_as_change_frr_test.go`, `prepare_gr_member_as_change_frr.go`, `register_gr_member_as_change_frr.go` |
+| `internal/plugins/irr/` | Yes | `unconfirmed_test.go` |
+| `internal/test/fixture/` | Yes | `gr_member_as_change_fixture.go`, `gr_member_as_change_late_fixture.go`, `gr_member_idle_fixture.go`, `irr_commit_gate_fixture.go`, `irr_live_policy_fixture.go`, `irr_session_policy_fixture.go`, `irr_shared_set_fixture.go`, `register_gr_member_as_change.go`, `register_irr_live_policy.go`, `register_irr_session_policy.go` |
+| `test/editor/completion/` | Yes | `value-bgp-filter-plugin.et` |
+| `test/interop/scenarios/bgp-gr-dynamic-member-as-change-frr/` | Yes | `bird.conf`, `frr-after.conf`, `frr.conf`, `ze.conf` |
+| `test/parse/` | Yes | `doctor-plugin-filter-reference.ci`, `filter-irr-export-refused.ci`, `filter-irr-reference-refused.ci` |
+| `test/plugin/` | Yes | `bgp-subsubjects-structured-tree.ci`, `clear-irr-cache-external.ci`, `clear-irr-cache.ci`, `filter-irr-dynamic-member.ci`, `filter-irr-fail.ci`, `filter-irr-group-policy.ci`, `filter-irr-hierarchical-set.ci`, `filter-irr-modify-mp.ci`, `filter-irr-named-set.ci`, `filter-irr-peer-case.ci`, `filter-irr-readmit.ci`, `filter-irr-shared-set-commands.ci`, `filter-irr-two-sets-one-as-forked.ci`, `filter-irr-two-sets-one-as.ci`, `filter-irr-update.ci`, `filter-irr.ci`, `filter-wire-irr-name-refused.ci`, `filter-wire-irr-root-refused.ci`, `filter-wire-irr-two-transports.ci`, `filter-wire-irr-unresolved.ci`, `filter-wire-irr-variable-refused.ci`, `gr-dynamic-member-as-change-late-peer.ci`, `gr-dynamic-member-as-change.ci`, `gr-dynamic-member-idle.ci`, `irr-as-set-completion.ci`, `irr-cold-start-stores.ci`, `irr-restart-keeps-bgp-list.ci`, `irr-restart-two-sets-one-as.ci`, `irr-shared-dataset.ci` |
+| `test/reload/` | Yes | `bgp-filter-irr-added-live.ci`, `bgp-filter-irr-first-add-live.ci`, `bgp-filter-irr-loaded-over-ssh.ci`, `irr-bgp-commit-new-set.ci`, `irr-one-session-changes-set.ci`, `irr-opt-out-commit-window.ci`, `irr-policy-rollback.ci`, `irr-reference-change-readmits.ci` |
+
+### AC Verified (grep/test)
+
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Separate lists per AS session | `TestSessionsOfOneASNEnforceTheirOwnSets` |
+| AC-2 | Reuse a stored list | `TestNamedSetSpellingsShareOneDataset` |
+| AC-3 | Peer selects list | `TestPolicySelectionOrder` |
+| AC-4 | Group inheritance | `filter-irr-group-policy` |
+| AC-5 | Shared import chain | `filter-irr-two-sets-one-as` |
+| AC-6 | PeeringDB registration | `filter-irr-dynamic-member` |
+| AC-7 | No registration | `TestStoreResolverDiscoverUnregistered` |
+| AC-8 | Unanswered lookup | `TestLaterAnswerReplacesUnconfirmedBinding` |
+| AC-9 | Keep prior binding | `TestSilentPeeringDBKeepsBoundSet` |
+| AC-10 | Explicit AS-SET | `filter-irr-named-set` |
+| AC-11 | Named overrides disable | `TestPolicySelectionOrder` |
+| AC-12 | Hierarchical spelling | `filter-irr-hierarchical-set` |
+| AC-13 | Refuse obsolete forms | `TestUndeclaredFilterRefusalAvoidsShadowedName` |
+| AC-14 | Session opt-out | `TestOptedOutSessionPassesUnjudged` |
+| AC-15 | Convert users | `filter-wire-irr-name-refused` |
+| AC-17 | Replace one policy | `irr-one-session-changes-set` |
+| AC-18 | Drop unused interest | `TestOneSessionChangesSetOthersUntouched` |
+| AC-19 | Restore after rollback | `irr-policy-rollback` |
+| AC-20 | Bound first publication | `TestStartupReceiptDuringStateRead` |
+| AC-21 | Restore both lists | `TestRestoreCapturesEverySetOfOneASN` |
+| AC-22 | Follow dynamic AS | `filter-irr-dynamic-member` |
+| AC-23 | Count distinct policies | `TestShowRowsPerPolicy` |
+| AC-24 | Explain the peer's answer | `TestCheckAnswersThePeersPolicy`, `TestIRRPeerSelectorUsesTheExactSession`, `filter-irr-peer-case.ci` |
+| AC-25 | Check served references | `doctor-plugin-filter-reference` |
+| AC-26 | Import completion | `value-bgp-filter-plugin` |
+| AC-27 | Policy wins collisions | `TestPluginNamedAloneIsItsDefaultFilter` |
+| AC-28 | Accepted UPDATE cost | `BenchmarkEvaluate` |
+| AC-29 | Reject export | `filter-irr-export-refused` |
+| AC-30 | Unenforced list | `TestAsSetAloneKeepsTheDryRun` |
+| AC-32 | Address reused | `TestDynamicMemberLearnedAndForgotten` |
+| AC-33 | AS changes at commit | `TestCommitWindowFollowsARemoteASChange` |
+| AC-34 | Refresh and clear | `filter-irr-shared-set-commands` |
+| AC-35 | Recorded examples | `TestIRRWalkthrough` |
+| AC-36 | Opt-out during commit | `irr-opt-out-commit-window` |
+| AC-37 | Rejected commit | `TestRefusedCommitLeavesOneConfiguration` |
+| AC-38 | Keep holds on edit | `irr-reference-change-readmits` |
+| AC-39 | Cap new members | `TestMemberCapRejectsAndHoldsNothing` |
+| AC-40 | Overlapping transactions | `TestOverlappingCommitsCompleteSeparately` |
+| AC-41 | Purge before new AS | `TestDepartedPathsPurgedBeforeAnotherASEstablishes` |
+| AC-42 | Remove only after expiry | `TestRetentionThatRanOutLetsTheMemberGo` |
+| AC-43 | Publish learned AS | `TestMemberASIsKnownWhenEstablishedIsPublished` |
+| AC-44 | Member visibility | `TestEveryFilteredMemberIsFollowed` |
+| AC-45 | Bound kept configs | `TestAFullWindowRefusesTheCommit` |
+| AC-46 | Reconnect during sweep | `TestAMemberThatCameBackDuringTheSweepStays` |
+| AC-47 | Release member slot | `TestATickReleasesAMemberThatLeft` |
+| AC-48 | Release orphan holds | `TestATickDropsAHoldTheCompletionMissed` |
+| AC-49 | Session refresh remedy | `TestRefreshWarningsNameTheSessionsOwnCommand` |
+| AC-50 | No store wait at completion | `TestAnInterestWriteHoldsNoCompletion` |
+| AC-51 | Release lock before write wait | `TestWaitForTheWritePathHoldsNoSessionLock` |
+| AC-52 | Stop idle check during session | `TestSessionDuringTheRetentionQuestionKeepsTheMember` |
+| AC-53 | Unannounced refusal | `TestRefusedSessionIsNotAnnouncedDown` |
+| AC-54 | Keep pending socket | `TestUndecidedConnectionKeepsTheMember` |
+| AC-55 | Undo rejected groups | `TestRolledBackLoadRemovesTheMembersItBuilt` |
+| AC-56 | Release forwarding | `TestReloadReleasesTheForwardingOfADroppedPeer` |
+| AC-57 | End retention first | `TestRetainedPurgeAnnouncesTheEndFirst` |
+| AC-58 | Purge despite refusal | `TestRetainedPurgeAfterARefusedEndLeavesNoLLGRPath` |
+| AC-59 | Negotiated only | `TestNegotiatedOnlyDownKeepsTheRetainedCycle` |
+| AC-60 | One actionable fix | `TestRetainedPurgeRefusalCarriesOneFix` |
+| AC-61 | Preserve nested cause | `TestOperatorErrorKeepsItsFixOverAnRPCCause` |
+| AC-62 | Inspection remedy | `TestInspectionRefusalsNameTheDeliveryCommand` |
+| AC-63 | Replay ordering | `TestHoldThatEndsDuringTheScanKeepsTheOrder` |
+| AC-64 | Quiesce remedy | `TestQuiesceAnswerHoldsOneFix` |
+| AC-65 | Drain after panic | `TestCallbackPanicStillRunsTheQueuedTransition` |
+| AC-66 | Family-specific deadlines | `TestLLGRExpiryWithoutGR` |
+| AC-67 | Transfer earlier deadlines | `TestLLGRRetainKeepsOriginalDeadline` |
+| AC-68 | Expire before joining writers | `TestLLGRExpiryBeforeOutputJoin` |
+
+### Wiring Verified (end-to-end)
+
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Session on both transports | `filter-irr-two-sets-one-as.ci` and `filter-irr-two-sets-one-as-forked.ci` | Yes, each peer's own routes and explanation |
+| Named set | `filter-irr-named-set.ci` | Yes, independent of the session setting |
+| Listen range | `filter-irr-dynamic-member.ci` | Yes, new AS at the same address |
+| Editor | `value-bgp-filter-plugin.et` | Yes, import offer only |
+| Change one session | `irr-one-session-changes-set.ci` | Yes, the other keeps its list |
+| End old retention | `gr-dynamic-member-as-change.ci` and `gr-dynamic-member-as-change-late-peer.ci` | Yes, old path absent at the observer |
+| Idle member | `gr-dynamic-member-idle.ci` | Yes, path retained through idle checks and member released after expiry |
+| Startup | `irr-restart-two-sets-one-as.ci` | Yes, both lists restored. The separate socket test `TestStartupReceiptDuringStateRead` blocks the read |
+
+### Assumptions Resolved
+
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `session.go ImportSession` and the two transports in Wiring Verified |
+| A-2 | confirmed | `bgp/config/resolve.go` refuses duplicate names, duplicate addresses and reserved dynamic names. Name uniqueness is case sensitive |
+| A-3 | confirmed | `filter-irr-dynamic-member.ci` reconnects as another AS. `publishDynamicResolution` runs before establishment |
+| A-4 | confirmed | `external_filters.go defaultFilterRef` consults the registration during offline validation. `filter-irr-reference-refused.ci` checks the error and fix |
+| A-5 | confirmed | `solver.go placeZone3Nodes` and `sectionNodePosition` order the section and peer changes. `irr-opt-out-commit-window.ci` and `irr-policy-rollback.ci` cover applying and undoing them |
+
+### Documentation Verified
+
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| 1. IRR import scope and evidence | `features/irr-bgp-import-filtering.md`, dfcd57de0d and e8197a85b5, session filter and dynamic member fixtures | Yes, complete for the declared scope with stub-backed tests |
+| 2. Import references and inheritance | `docs/guide/configuration.md`, `docs/guide/bgp-policy.md`, `docs/architecture/config/syntax.md` in f044d06c60, dfcd57de0d and 6ddb1265a2 match `defaultFilterRef` and `judgeKnownChainRef` | Yes, parse refusals include level and remedy |
+| 3. Status and check by peer | `docs/guide/command-reference.md`, `docs/guide/command-catalogue.md`, `docs/architecture/bgp/filter-irr.md`, `docs/guide/irr-filtering.md`, dfcd57de0d, 25988b98cd, and a68c5630c8, `renderIRRStatus`, `sessionSelected`, and `showIRRCheck` | Yes |
+| 4. RPC and internal stale path count | `docs/architecture/api/commands.md`, e8e85f18ff and 486126b899, `queryRetainedCommand` and `retainedAtAddress` | Yes, glue check passed |
+| 5 and 6. Plugin and operator guides | `docs/guide/plugins.md` and `docs/guide/irr-filtering.md`, dfcd57de0d, 7c20df2ba9 and 6ddb1265a2, `policies` and `rulingOf` | Yes |
+| 7. BGP wire format | The filter receives decoded fields, retention acts on existing paths. No changed codec, family, capability or attribute | No format change |
+| 8. IPC and registration | `docs/architecture/api/process-protocol.md`, `ipc_protocol.md` and `json-format.md`, f044d06c60, e8e85f18ff, 6ddb1265a2 and cb8d908e9c, `filterDecls`, `joinStartupInitialization`, `onRetentionEnded` | Yes |
+| 9. GR and LLGR | `docs/guide/graceful-restart.md` and `docs/guide/bgp-peering.md`, 486126b899, `removeIdleDynamicPeer` and `expirePhysicalFamily` | Yes, records for RFC9494-4.2-1 and RFC9494-4.2-2 passed and failed under their controls |
+| 10. Interop | `docs/architecture/testing/interop.md`, 46be40ac91 and a5117901c1, `dropDepartedAS` | Yes, FRR 10.7.1 and BIRD 3.4.0 |
+| 11. Comparison | Policy selection and retention lifetime change within existing capabilities | No new comparison claim |
+| 12. Policy, lifecycle, forwarding and storage | `docs/architecture/bgp/filter-irr.md`, `irr-owner.md`, `behavior/peer-lifecycle.md`, `behavior/fsm.md`, `forward-congestion-pool.md` and `plugin/rib-storage-design.md`, e1bb8f9d77, dfcd57de0d, e8e85f18ff, cbbea57dd3, 0580ca5a0a and 486126b899 | Yes, `discoverASN`, `rulingOf`, `drainPending`, `overflowItemFollows` and `expirePhysicalFamily` |
+| 13 and 14. Metadata and counters | Session fields already registered. The owner refreshes by AS-SET as before | No new key or metric |
+| 15. Inventory | `docs/architecture/plugin/plugin-relationships.md` and `docs/architecture/doctor-and-health-checks.md`, e8e85f18ff, dfcd57de0d and 486126b899, `onRetentionEnded` and `removeIdleDynamicPeer` | Yes, handler validation covered all 576 commands |
+| 16. Source anchors | `./le doc check all` checked 7218 paths and 1000 packages | All references valid |
+| 17. Working examples | `docs/guide/irr-filtering.md` and `demos/terminal/topics/irr/5-named-set.conf` in 6ddb1265a2 and 71da9e846f match `referenceOf` | Yes, real recording and player test |

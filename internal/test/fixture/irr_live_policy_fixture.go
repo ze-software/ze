@@ -117,8 +117,8 @@ func irrOneSessionChangesSet(ctx context.Context, p *sdk.Plugin) error {
 // in the Adj-RIB-In was judged by what the rollback left.
 func irrPolicyRollback(ctx context.Context, p *sdk.Plugin) error {
 	earlier := []irrPolicy{
-		{peers: []string{"as-test"}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK},
-		{peers: []string{"as-v4only"}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK},
+		{peers: []string{irrPeerASTest}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrTestASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK},
+		{peers: []string{irrPeerASV4Only}, asn: irrPolicyASN, filter: irrFilterBare, asSet: irrV4OnlyASSet, selectedBy: irrSelectedByPeer, status: irrPolicyOK},
 	}
 	if err := irrAwaitPolicies(ctx, p, earlier); err != nil {
 		return err
