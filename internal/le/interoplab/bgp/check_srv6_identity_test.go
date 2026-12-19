@@ -406,8 +406,8 @@ func srv6IdentityOracleFrame(t *testing.T, kind byte, body []byte) string {
 // PREVENTS: absent counters or another peer's EOR satisfying the proof.
 func TestSRv6IdentityIngress(t *testing.T) {
 	const source = "172.30.0.9"
-	const initial = `{"data":[{"address":"172.30.0.9","updates-received":0,"eor-received":0}],"pipe":[{"op":"limit","arg":"peer 172.30.0.9"}]}`
-	const final = `{"data":[{"address":"172.30.0.9","updates-received":4,"eor-received":1}],"pipe":[{"op":"limit","arg":"peer 172.30.0.9"}]}`
+	const initial = `{"data":[{"address":"172.30.0.9","updates-received":0,"eor-received":0}],"pipe":[{"op":"limit","arg":"name 172.30.0.9"}]}`
+	const final = `{"data":[{"address":"172.30.0.9","updates-received":4,"eor-received":1}],"pipe":[{"op":"limit","arg":"name 172.30.0.9"}]}`
 	if err := requireSRv6IdentityIngress(initial, source, 0, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +417,7 @@ func TestSRv6IdentityIngress(t *testing.T) {
 	if err := requireSRv6IdentityIngress(final, source, 0, 0); err == nil {
 		t.Fatal("accepted preexisting counts")
 	}
-	if err := requireSRv6IdentityIngress(`{"data":[{"address":"172.30.0.9"}],"pipe":[{"op":"limit","arg":"peer 172.30.0.9"}]}`, source, 0, 0); err == nil {
+	if err := requireSRv6IdentityIngress(`{"data":[{"address":"172.30.0.9"}],"pipe":[{"op":"limit","arg":"name 172.30.0.9"}]}`, source, 0, 0); err == nil {
 		t.Fatal("absent counters passed as zero")
 	}
 	if err := requireSRv6IdentityIngress(strings.Replace(final, `{"data":`, `{"peers":`, 1), source, 4, 1); err == nil {

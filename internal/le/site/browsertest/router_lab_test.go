@@ -157,7 +157,7 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, tab := range []struct{ name, content string }{
-			{"network", "127.0.0.1:2200"}, {"peers", "show bgp peer | limit peer 127.0.0.2"},
+			{"network", "127.0.0.1:2200"}, {"peers", "show bgp peer | limit ip 127.0.0.2"},
 			{"routes", "show rib bgp | advertised"}, {"access", "127.0.0.1:2222"}, {"host", "vm.connect(2200)"},
 		} {
 			if _, err := chromedp.Run(ctx, chromedp.Click(chromedp.CSS("#lab-tab-"+tab.name))); err != nil {

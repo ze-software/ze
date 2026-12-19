@@ -369,3 +369,17 @@ and:
 The reading taken, the main session's and not his words: remove `RegisterTableColumnLabels`, `TableCell.Label`, and `bgpPeerColumnLabels` so `| text` and `| table` always display the exact lowercase kebab-case JSON keys directly without a display-only override layer, and lowercase every offline and custom CLI table header across `ze` (`show debug profile`, `ze interface routes`, `ze interface neighbors`, `ze interface show`, `ze sysctl`, `ze env`, and the RFC 8522 BGP text summary header) to match.
 
 The decision is the 2026-12-17 row, on lowercase kebab-case keys and table headings, in the `## Design decisions` table of `docs/architecture/api/commands.md`.
+
+## 2026-12-19 — Select BGP peers by name or destination IP
+
+Thomas clarified the key for the peer list (voice-transcribed).
+
+> When you have a list of peers you index them by peer name not peer peer the word peer is not a key it's a type
+
+He also requested a separate address filter (voice-transcribed).
+
+> we also want to be able to filter per the destination ip (ip)
+
+The main session reads the destination as the remote address of the BGP
+session. The two decisions for this date in `docs/architecture/api/commands.md`
+describe the keys and how they combine.

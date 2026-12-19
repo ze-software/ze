@@ -11,8 +11,8 @@ Display commands mixed subject names, item selectors, and output-detail keywords
 
 Operational display commands stop at their subject and narrow server-side through one keyed pipe operator, `| limit <key> <value>`, with optional `| extensive` for full detail:
 
-- `show bgp peer` returns lightweight rows for all configured peers; add `| limit peer <selector>` to narrow server-side and `| extensive`, `| capabilities`, `| statistics`, or `| session-facts` for detailed peer views.
-- `show bgp peer history`, `show bgp peer rib`, `show rib bgp` (including `best` and `protocol`), `show policy chain`, and `show policy test` narrow peers through `| limit peer <selector>`.
+- `show bgp peer` returns a detailed row for each configured peer. Use `| limit name <selector>` to narrow the list before `| history`, `| capabilities`, `| statistics`, or `| session-facts`.
+- `show rib bgp`, `show policy chain`, and `show policy test` use `| limit peer <selector>` to select peers.
 - Single-item display commands (`show interface`, `show interface counters`, `show bfd profile`, `show l2tp tunnel`, `show l2tp session`, `show l2tp session history`, `show l2tp session traffic`, `show l2tp observer`, `show pppoe session`, `show subscriber`, `show pki certificate` and its `pem`, `bundle pem confirm`, and `fingerprint` forms, `show bgp reject-asn`, `show config cat`, `show data cat`, `show dns cache record`, `show env get`, `show firewall irr prefix`, `show firewall ruleset`, `show metrics`, `show vpn ipsec peer`, `show fleet device`, `show fleet device inventory`, `show fleet device health`, `show fleet divergence`, `show fleet alarm history`, `show skill`, and `show vrrp interface`) narrow through `| limit <key> <value>` (and `| extensive` on `show interface` and `show subscriber`).
 - Fleet alarm page sizing on `show fleet alarm` and `show fleet alarm history` now uses `| first <N>`.
 - Pressing Tab after `| limit ` autocompletes each command's registered YANG key names across CLI, SSH, and web, and `show command help` / `ze help command '|' json` publish the same keys.

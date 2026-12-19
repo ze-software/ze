@@ -11,7 +11,7 @@ Ze provides an interactive CLI and single-command execution for runtime queries 
 ```bash
 ze cli                                                          # Interactive CLI with tab completion
 ze cli -c "show bgp peer"                                       # Execute single command and exit
-ze cli -c "show bgp peer | limit peer upstream1"    # Read-only query (safe for scripts)
+ze cli -c "show bgp peer | limit name upstream1"    # Read-only query (safe for scripts)
 ze cli -c "request peer upstream1 teardown 2"                   # One-shot command (full access)
 ze start --cli                                                  # Start the daemon and attach a console
 ```
@@ -121,7 +121,7 @@ pipe form to type, and any other word the command does not take is refused
 with its problem, why and fix.
 <!-- source: internal/component/command/tail_judgment.go -- judgeTailWords, isViewOf, operationWordRefusal -->
 
-A record that carries totals beside a list (such as `show bgp peer`) prints the
+A record that carries totals beside a list (such as `show bgp`) prints the
 totals as key-value rows first, and each list full-width below under its
 `<key>:` heading. A list that holds one object renders as key-value rows, and
 a list of several renders as a table. Rendering stops at a bounded depth
@@ -130,6 +130,7 @@ summary for each deeper object or list, such as `roas: 482100 entries`,
 rather than a table inside a cell.
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.renderRecord, tableStyle.renderList -->
 <!-- source: internal/component/command/pipe_table_layout.go -- summarizeMap, summarizeSlice -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- buildBgpOverviewResponse -->
 
 ### Pipe syntax
 
@@ -165,7 +166,7 @@ show host | get cpu        # the CPU section of the host tree
 show host | cpu            # the same, through the alias
 show host | nics           # also memory, storage, thermal, dmi, kernel, platform
 show ddos | incidents      # the recent incident ring, newest first
-show bgp peer | get peers | count
+show bgp | get peers | count
 ```
 
 A heavy branch is collected only when you ask for it: the bare `show host`
@@ -241,7 +242,7 @@ it drops. `| where` works on any command's rows with no code in the command.
 ```
 show bgp peer | where state == established
 show bgp peer | where uptime > 1h
-show bgp peer | get peers | where peer-state == established | sort uptime desc
+show bgp peer | where peer-state == established | sort uptime desc
 show bgp peer | match established
 show bgp peer | exclude idle | count
 show rib bgp | last 10
@@ -341,8 +342,8 @@ An alias is a short name for a chain, fixed when the command registers it.
   format carry it.
 
 `| summary` and `| status` are catalog operators that a command may override
-in its handler. `show bgp peer`, `show rib bgp`, `show bgp rpki`, `show bgp rs`,
-`show bgp irr` and `show bgp healthcheck` override `| summary`. On `show bgp peer`
+in its handler. `show bgp`, `show rib bgp`, `show bgp rpki`, `show bgp rs`,
+`show bgp irr` and `show bgp healthcheck` override `| summary`. On `show bgp`
 the override answers the router and table aggregates plus a compact peer
 session table; on `show bgp rpki` it answers the seven validation counters
 and skips the cache server rows:
@@ -383,19 +384,32 @@ most N rows), so a script reads the same shape either way.
 | `show bgp` | The whole BGP data: router figures, peer counts, RIB figures and every configured peer's row |
 | `show bgp \| summary` | BGP summary: the speaker header above a compact table of every configured peer |
 | `show bgp \| status` | Health check: peer counts (administratively down peers apart) and one row per peer |
-| `show bgp peer` | The peer rows with full detail, a list, each with its route counts `routes-received` (before import policy), `routes-accepted` (after it) and `routes-sent` (narrow with `\| limit peer <sel>` or `\| limit family <afi/safi>`; `show bgp peer <sel>` is short for `\| limit peer <sel>`) |
+| `show bgp peer` | One row per peer with full details, including `routes-received` (before import policy), `routes-accepted` (after it) and `routes-sent`. Narrow with `\| limit name <sel>`, `\| limit ip <addr>` or `\| limit family <afi/safi>`. |
 | `request peer <sel> teardown <code>` | Graceful session closure with NOTIFICATION |
 | `delete bgp peer <name>` | Remove peer |
 | `update bgp config` | Write the running peer set to the configuration file |
 | `request peer <sel> pause` | Pause reading from peer (flow control) |
 | `request peer <sel> resume` | Resume reading from peer |
-| `show bgp peer \| limit peer <sel> \| capabilities` | Show negotiated capabilities, short for `\| select name address state capabilities` (omit `\| limit peer` for all peers) |
-| `show bgp peer \| limit peer <sel> \| statistics` | Show per-peer update statistics with rates, short for `\| select name address remote-as state up-down statistics` (omit `\| limit peer` for all peers) |
-| `show bgp peer \| limit peer <sel> \| history` | Show FSM state transitions of the selected peers |
+| `show bgp peer \| limit name <sel> \| capabilities` | Show negotiated capabilities, short for `\| select name address state capabilities` (omit `\| limit name` for all peers) |
+| `show bgp peer \| limit name <sel> \| statistics` | Show per-peer update statistics with rates, short for `\| select name address remote-as state up-down statistics` (omit `\| limit name` for all peers) |
+| `show bgp peer \| limit name <sel> \| history` | Show FSM state transitions of the selected peers |
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
-**Peer selector:** `*` (all), exact IP, glob patterns (`192.168.*.*`), exclusion (`!addr`), or peer name.
+Use `show bgp peer | limit name edge1` or its shorthand `show bgp peer edge1`
+to see the peer named `edge1`.
+The `name` key also accepts an IP address, a comma-separated list of addresses,
+an IPv4 glob (`192.0.2.*`), an AS (`as65001`), or `*` for all peers.
+Prefix a selector with `!` to exclude its matches.
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectSessionFactPeers, peerMatchesSelector, appliedPeerMatchesSelector -->
+
+Use `show bgp peer | limit ip 127.0.0.2` to select peers by their remote
+address. The `ip` key takes one IPv4 or IPv6 address. Combine limits to
+require both conditions. For example, `show bgp peer | limit ip 127.0.0.2 | limit family ipv4/unicast`
+shows peers at that address configured for IPv4 unicast.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries -->
 
 ## Route Commands
 

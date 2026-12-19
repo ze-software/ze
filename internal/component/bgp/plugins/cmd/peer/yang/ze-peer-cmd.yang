@@ -9,6 +9,7 @@ module ze-peer-cmd {
     // and request peer command surface. Its subtrees container-merge onto the
     // show, create, delete, update, clear, and request verb roots.
     description "BGP peer operations: create, show, delete, and control peer sessions.";
+    revision 2026-12-19 { description "Use name as the default limit key of show bgp peer. Its value remains a peer selector. The ip key matches one remote address."; }
     revision 2026-12-14 { description "The BGP peers are their own subject, show bgp peer (ze-bgp:peers), answering the peer rows as a list with the configured name under name: one word after it selects peers, | limit peer and | limit family narrow, | history and | session-facts are its views, and | capabilities and | statistics are short names for a | select. show bgp (ze-bgp:overview) answers the whole BGP data, with | summary and | status as its views. | peers and | extensive go."; }
     revision 2026-12-11 { description "The Shutdown Communication of request peer teardown is the message leaf, and the message of request peer disable carries ze:rest-of-line. Both take every word after their grammar, so the dispatcher's refusal of a word left over after a command's declared grammar never refuses a word of the text."; }
     revision 2026-12-08 {description "Unify speaker overview, peer detail, peer history, family scoping, and speaker health onto show bgp via declared pipes (| limit peer, | limit family, | status, | summary, | capabilities, | statistics, | history, | session-facts, | extensive, | get, | depth, | recursive); retire show bgp family, show bgp peer, show bgp peer history, show bgp peer rib, and show bgp health."; }
@@ -82,20 +83,19 @@ every configured peer, or '| status' for the health check; '| depth <n>' or
             container peer {
                 config false;
                 ze:command "ze-bgp:peers";
-                description "Lists the BGP peers as rows, a JSON array, one row for every configured peer,
-each holding address and the configured name under name beside the session
-state, counters and nested timers, messages, capabilities, statistics, and
-last-notification branches; a configured peer with no running session is a row
-in state idle with the reason it is not running. One word typed after the
-command selects peers: 'show bgp peer edge1' runs as
-'show bgp peer | limit peer edge1'. Pipe to '| limit peer <selector>' or
-'| limit family <afi/safi>' to narrow on the server; '| select', '| where' and
-the other row operators act on the rows; '| capabilities' is short for
-'| select name address state capabilities' and '| statistics' for
-'| select name address remote-as state up-down statistics'; '| history' and
-'| session-facts' work out the FSM transitions and the session facts of the
-selected peers; '| depth <n>' or '| recursive' expand the lazy history and
-session-facts branches.";
+                description "Lists one row for each configured BGP peer in a JSON array. Each row shows
+the address, configured name if present, session state, counters, timers,
+messages, capabilities, statistics and last notification. A peer without a
+running session shows idle and the reason.
+'show bgp peer edge1' runs as 'show bgp peer | limit name edge1'.
+The name key accepts a peer selector, including a configured name, an IP address
+or an AS pattern such as as65001. Use '| limit ip 127.0.0.2' to select a remote
+IPv4 or IPv6 address and '| limit family <afi/safi>' to narrow by address family.
+The server selects the rows before '| select' or '| where'.
+'| capabilities' is short for '| select name address state capabilities' and
+'| statistics' for '| select name address remote-as state up-down statistics'.
+'| history' and '| session-facts' show FSM transitions and session facts for
+the selected peers. Use '| depth <n>' or '| recursive' to expand these branches.";
                 ze:help "Show the BGP peers and their sessions.";
             }
 

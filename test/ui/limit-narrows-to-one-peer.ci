@@ -1,11 +1,10 @@
-# Test: `show bgp peer | limit peer <sel> | raw` narrows server-side to one peer.
+# Test: `show bgp peer | limit name <sel> | raw` narrows server-side to one peer.
 #
-# The one question: when an operator runs `show bgp peer | limit peer edge1 | raw`
-# against a live daemon with three configured peers, does the raw wire payload
-# emitted by the daemon contain only `edge1` and exclude the other peers? Unit
-# tests prove handler filtering; only a live daemon over SSH proves server-side
-# narrowing before serialization across the command partition boundary.
+# The daemon must send only the selected peer over SSH, whether the operator
+# supplies a name, address or AS. Shorthand uses the same key. The old key
+# must fail before dispatch.
 #
+# Design: docs/architecture/api/commands.md
 # VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-3, User Story 2.
 # PREVENTS: client-side-only filtering that still serializes unselected peers
 #   into the daemon response payload.
@@ -78,7 +77,7 @@ cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start peers.conf:name=daemon:ready=Ze running.
 
 # Server-side narrowing by peer name: raw daemon payload holds only edge1.
-cmd=foreground:seq=3:exec=ze cli -c "show bgp peer | limit peer edge1 | raw":exit=0
+cmd=foreground:seq=3:exec=ze cli -c "show bgp peer | limit name edge1 | raw":exit=0
 expect=stdout:contains=192.0.2.1
 expect=stdout:contains=edge1
 reject=stdout:contains="192.0.2.2"
@@ -87,7 +86,7 @@ reject=stdout:contains=192.0.2.3
 reject=stdout:contains=transit3
 
 # Server-side narrowing by AS selector: raw payload holds only core2 (as65002).
-cmd=foreground:seq=4:exec=ze cli -c "show bgp peer | limit peer as65002 | raw":exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show bgp peer | limit name as65002 | raw":exit=0
 expect=stdout:contains=192.0.2.2
 expect=stdout:contains=core2
 reject=stdout:contains=192.0.2.1
@@ -95,4 +94,40 @@ reject=stdout:contains=edge1
 reject=stdout:contains=192.0.2.3
 reject=stdout:contains=transit3
 
-cmd=stop:seq=5:name=daemon:signal=term
+# An address selects the same row by either spelling.
+cmd=foreground:seq=5:exec=ze cli -c "show bgp peer | limit name 192.0.2.3 | raw":exit=0
+expect=stdout:contains=192.0.2.3
+expect=stdout:contains=transit3
+reject=stdout:contains=192.0.2.1
+reject=stdout:contains=edge1
+reject=stdout:contains="192.0.2.2"
+reject=stdout:contains=core2
+
+cmd=foreground:seq=6:exec=ze cli -c "show bgp peer 192.0.2.3 | raw":exit=0
+expect=stdout:contains=192.0.2.3
+expect=stdout:contains=transit3
+reject=stdout:contains=192.0.2.1
+reject=stdout:contains=edge1
+reject=stdout:contains="192.0.2.2"
+reject=stdout:contains=core2
+
+cmd=foreground:seq=7:exec=ze cli -c "show bgp peer | limit peer 192.0.2.3 | raw":exit=1
+expect=stderr:contains=does not accept key "peer"
+expect=stderr:contains=valid keys: name, ip, family
+reject=stdout:contains=transit3
+
+# Match the remote address alone. All three peers share the local IP.
+cmd=foreground:seq=8:exec=ze cli -c "show bgp peer | limit ip 192.0.2.3 | raw":exit=0
+expect=stdout:contains="192.0.2.3"
+expect=stdout:contains=transit3
+reject=stdout:contains=192.0.2.1
+reject=stdout:contains=edge1
+reject=stdout:contains="192.0.2.2"
+reject=stdout:contains=core2
+
+cmd=foreground:seq=9:exec=ze cli -c "show bgp peer | limit ip edge1 | raw":exit=1
+expect=stderr:contains=error: invalid IP address in | limit ip
+expect=stderr:contains=fix: show bgp peer | limit ip 192.0.2.1
+reject=stdout:contains="address":
+
+cmd=stop:seq=10:name=daemon:signal=term

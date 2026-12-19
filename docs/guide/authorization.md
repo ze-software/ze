@@ -129,7 +129,7 @@ Examples:
 
 | Pattern | Matches | Does not match |
 |---------|---------|----------------|
-| `"^show bgp (peer\|rpki)( \|$)"` | `show bgp peer`, `show bgp rpki`, `show bgp peer \| limit peer 10.0.0.1` | `show bgp rs`, `show bgp irr` |
+| `"^show bgp (peer\|rpki)( \|$)"` | `show bgp peer`, `show bgp rpki`, `show bgp peer \| limit ip 10.0.0.1` | `show bgp rs`, `show bgp irr` |
 | `"peer .* show"` | `peer 10.0.0.1 show`, `peer myrouter show` | `peer 10.0.0.1 list` |
 | `"^restart$"` | `restart` | `restart now` |
 | `"^clear (bgp\|counters)"` | `clear bgp peer1`, `clear counters all` | `clear l2tp session` |
@@ -872,7 +872,7 @@ fix: set system authorization profile test run entry 10 match "<a regular expres
 
 | Attempt | Why it fails | Use this instead |
 |---------|-------------|------------------|
-| Matching on IP addresses with prefix mode | Prefix matches the command stem, not individual tokens in the middle | Use `regex true` with a pattern like `"^show bgp peer [\|] limit peer 10\\.0\\.0\\.1$"` |
+| Matching on IP addresses with prefix mode | Prefix matches the command stem, not individual tokens in the middle | Use `regex true` with a pattern like `"^show bgp peer [\|] limit ip 10\\.0\\.0\\.1$"` |
 | Using `match "show"` to allow all show commands and denying specific ones with higher entry numbers | The first match wins; entry 10 `allow "show"` matches before entry 20 `deny "show bgp secret"` | Put the more specific `deny` entry at a lower number than the broader `allow` |
 | Expecting regex to be anchored by default | Go regex `MatchString` matches anywhere in the string; `"restart"` matches `"show restart status"` | Anchor explicitly: `"^restart( \|$)"` |
 | Referencing a profile name that does not exist | Commit and `ze config validate` refuse it with `no profile "<name>" is configured: name one of "<names>"` (`default-profile` for RADIUS), listing the defined profiles and the built-in `admin` and `read-only`, which are always accepted. A user's `profile`, a `tacacs-profile`'s `profile` and the RADIUS `default-profile` declare the `authz-profile` reference source | Define the profile in the same commit, or name one that exists |

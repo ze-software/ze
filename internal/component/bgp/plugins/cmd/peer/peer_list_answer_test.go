@@ -73,13 +73,13 @@ func TestShowBgpPeerAnswersTheRowList(t *testing.T) {
 	assert.ElementsMatch(t, []any{"up1", "failed1", "shut1"}, names)
 }
 
-// VALIDATES: `show bgp peer edge1` (the default selector's rewrite to
-// `| limit peer`) answers the list holding that one peer's row.
+// VALIDATES: `show bgp peer failed1` (the default selector's rewrite to
+// `| limit name`) answers the list holding that one peer's row.
 // PREVENTS: the selection answering the whole list, or a record.
 func TestShowBgpPeerSelectionAnswersOneRow(t *testing.T) {
 	reactor := &mockReactor{peers: threePeerStates()}
 	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{{
-		Name: pipeOpLimit, Args: []string{limitKeyPeer, "failed1"},
+		Name: pipeOpLimit, Args: []string{limitKeyName, "failed1"},
 	}})
 	resp, err := handleBgpPeers(newTestContext(reactor), args)
 	require.NoError(t, err)

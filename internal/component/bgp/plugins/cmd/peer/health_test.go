@@ -42,12 +42,12 @@ func TestBgpHealthRowNamesKnownASOnly(t *testing.T) {
 	assert.False(t, named, "a peer whose AS is not yet known carries no remote-as, never AS 0 or {}")
 	assert.NotContains(t, rows[0], "as", "retired key 'as' must not reappear")
 
-	// In `show bgp peer health` the word `health` is the default peer key's
-	// value, which no peer holds, so it gets the refusal of `| limit peer health`.
+	// In `show bgp peer health` the word `health` is the default name key's
+	// value, which no peer holds, so it gets the refusal of `| limit name health`.
 	ctx := newDispatchContext(reactor)
 	formerResp, formerErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer health")
 	require.Error(t, formerErr)
-	assertUnmatchedPeer(t, formerErr, "health", "show bgp peer | limit peer 192.0.2.1")
+	assertUnmatchedPeer(t, formerErr, "health", "show bgp peer | limit name 192.0.2.1")
 	require.NotNil(t, formerResp)
-	assert.Contains(t, formerResp.Error, "fix: show bgp peer | limit peer 192.0.2.1")
+	assert.Contains(t, formerResp.Error, "fix: show bgp peer | limit name 192.0.2.1")
 }

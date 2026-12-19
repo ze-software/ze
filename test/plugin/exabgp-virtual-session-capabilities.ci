@@ -6,7 +6,7 @@
 # when removed from ExaBGP config); does starting the migrated config unedited succeed with
 # both endpoints declaring route-refresh (code 2) at Stage 3 without conflict, deduplicating
 # code 2 on the OPEN sent to `edge1`, and reporting `"route-refresh": true` in
-# `show bgp peer | limit peer edge1 | json`; and in the negative case, do two endpoints declaring
+# `show bgp peer | limit name edge1 | json`; and in the negative case, do two endpoints declaring
 # conflicting ADD-PATH modes (`--add-path send` vs `--add-path receive`) toward `edge1`
 # fail startup naming both endpoints, capability code 69, both values, and the fix?
 # A unit test cannot decide this because the path spans `ze exabgp migrate`, unedited daemon
@@ -202,7 +202,7 @@ expect=stdout:contains=OK: marker file edge1-unedited.up appeared
 cmd=stop:seq=9:name=daemon1:signal=term
 cmd=stop:seq=10:name=peer1
 
-# Step 3: inspect `show bgp peer | limit peer edge1 | json` confirming route-refresh negotiated.
+# Step 3: inspect `show bgp peer | limit name edge1 | json` confirming route-refresh negotiated.
 cmd=foreground:seq=11:exec=ze init:stdin=init-answers:exit=0
 cmd=foreground:seq=12:exec=le test fixture plugin/bus-assert-implied merge-config migrated.conf ssh-snippet.conf migrated-ssh.conf:exit=0
 expect=stdout:contains=OK: merged migrated.conf + ssh-snippet.conf -> migrated-ssh.conf
@@ -214,7 +214,7 @@ reject=stderr:pattern=panic
 cmd=foreground:seq=15:exec=le test fixture plugin/bus-wait-file edge1-cli.up:exit=0
 expect=stdout:contains=OK: marker file edge1-cli.up appeared
 
-cmd=foreground:seq=16:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge1 | json" '"route-refresh": true':exit=0
+cmd=foreground:seq=16:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name edge1 | json" '"route-refresh": true':exit=0
 expect=stdout:contains=OK:
 
 cmd=stop:seq=17:name=daemon2:signal=term

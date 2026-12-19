@@ -311,7 +311,7 @@ func plugin16HasEOR(value any) bool {
 }
 
 func plugin16SystemKernelLog(ctx context.Context, p *sdk.Plugin) error {
-	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit peer peer1", 60) {
+	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit name peer1", 60) {
 		return fmt.Errorf("peer1 never sent its initial-sync End-of-RIB")
 	}
 	// One word after `show system kernel-log` is the value of its default
@@ -678,7 +678,7 @@ func plugin16PipeFirstLast(ctx context.Context, p *sdk.Plugin) error {
 		fmt.Fprintf(os.Stderr, "OK: %s = %d\n", check.label, count)
 	}
 	fmt.Fprintln(os.Stderr, "OK: all pipe first/last tests passed")
-	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit peer peer1", 40) {
+	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit name peer1", 40) {
 		return fmt.Errorf("ze never sent EOR to the peer")
 	}
 	fmt.Fprintln(os.Stderr, "OK: ze sent its EOR")
@@ -686,7 +686,7 @@ func plugin16PipeFirstLast(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func plugin16PeerRealUpdates(ctx context.Context, p *sdk.Plugin, peer string) (int64, bool) {
-	r := plugin16Dispatch(ctx, p, "show bgp peer | limit peer "+peer)
+	r := plugin16Dispatch(ctx, p, "show bgp peer | limit name "+peer)
 	if r.status != statusDone {
 		return 0, false
 	}

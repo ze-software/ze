@@ -1,4 +1,4 @@
-// Design: docs/architecture/api/commands.md — show bgp peer | limit peer selection
+// Design: docs/architecture/api/commands.md — show bgp peer | limit name selection
 // Overview: summary.go — handleBgpOverview, which refuses an unmatched peer selector
 // Related: session_facts.go — the session-facts view, which refuses one the same way
 
@@ -31,7 +31,7 @@ type knownPeer struct {
 // selects no peer the caller may see, and whether there is one. selects
 // reports whether one selector selects at least one such peer.
 //
-// The peer key's value kind (checkPeerSelection) judges the selector's form
+// The name and ip keys' value kinds judge each selector's form
 // before the handler runs; whether it names a peer is runtime state the kind
 // cannot read, so it is judged here, against the peers the caller may see.
 //
@@ -125,7 +125,7 @@ func unmatchedSelectorResponse(selector string, known []knownPeer) (*plugin.Resp
 	}
 
 	var fix textbuf.Buffer
-	fix.Str(cmdBgpPeer).Str(" | limit peer ").Str(knownPeerSelector(known[0]))
+	fix.Str(cmdBgpPeer).Str(" | limit ").Str(limitKeyName).Byte(' ').Str(knownPeerSelector(known[0]))
 
 	fault := opererr.New(problem.String(), why.String(), fix.String())
 	return plugin.OperatorErrorResponse(fault), fault

@@ -9,7 +9,7 @@ import (
 
 // TestPeerSubcommandKeywordsDisplayChildrenNotColliding proves that once a
 // display `show bgp peer` container drops its path `selector` leaf (narrowing
-// through `| limit peer <sel>` instead), its children (`history`, `rib`) stay
+// through `| limit name <sel>` instead), its children (`history`, `rib`) stay
 // in Declared and are not marked Colliding, while action `peer` containers that
 // accept a peer selector immediately after `peer` remain protected.
 //

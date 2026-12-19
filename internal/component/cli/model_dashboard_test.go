@@ -816,7 +816,7 @@ func TestDashboardRatesUseMeasuredElapsedTime(t *testing.T) {
 }
 
 // TestDashboardParsePeerDetailAndRenderExtended verifies parsePeerDetail reads
-// the list of peer rows `show bgp peer | limit peer <addr>` answers, and
+// the list of peer rows `show bgp peer | limit name <addr>` answers, and
 // renderDashboardDetail displays its `timers` and `name` fields.
 //
 // VALIDATES: Stage 3 AC-1/AC-2/AC-K1 TUI dashboard detail decoding and rendering.

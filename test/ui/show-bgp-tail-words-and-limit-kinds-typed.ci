@@ -96,13 +96,13 @@ cmd=background:seq=2:exec=ze start tail.conf:name=daemon:ready=Ze running.
 cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show rib bgp | received | count | json compact" '"count":0':timeout=30s:exit=0
 expect=stdout:contains=OK:
 
-# 2026-12-13, 2026-12-14: one word is the value of the default key `peer`, so
-# the short form `ipv4` runs as `show bgp peer | limit peer ipv4`, and no peer
+# 2026-12-13, 2026-12-14: one word is the value of the default key `name`, so
+# the short form `ipv4` runs as `show bgp peer | limit name ipv4`, and no peer
 # is named ipv4.
 cmd=foreground:seq=4:exec=ze cli -c "show bgp peer ipv4":exit=1
 expect=stderr:contains=no BGP peer matches "ipv4"
 expect=stderr:contains=The peers you may see are peer1 (127.0.0.2)
-expect=stderr:contains=fix: show bgp peer | limit peer peer1
+expect=stderr:contains=fix: show bgp peer | limit name peer1
 reject=stderr:contains=limit family
 reject=stderr:contains=retired
 
@@ -151,7 +151,7 @@ reject=stderr:contains=retired
 # and no `| limit family` fix is made up.
 cmd=foreground:seq=11:exec=ze cli -c "show bgp peer foo bar":exit=1
 expect=stderr:contains="show bgp peer foo bar" holds the words foo bar, which show bgp peer does not take
-expect=stderr:contains=fix: show bgp peer | limit peer 192.0.2.1
+expect=stderr:contains=fix: show bgp peer | limit name 192.0.2.1
 reject=stderr:contains=limit family
 reject=stderr:contains=is a retired spelling
 
@@ -160,7 +160,7 @@ reject=stderr:contains=is a retired spelling
 # no `| limit family` fix.
 cmd=foreground:seq=12:exec=ze cli -c "show bgp peer family ipv6 multicast":exit=1
 expect=stderr:contains="show bgp peer family ipv6 multicast" holds the words family ipv6 multicast, which show bgp peer does not take
-expect=stderr:contains=fix: show bgp peer | limit peer 192.0.2.1
+expect=stderr:contains=fix: show bgp peer | limit name 192.0.2.1
 reject=stderr:contains=limit family
 reject=stderr:contains=retired
 
@@ -170,7 +170,7 @@ reject=stderr:contains=retired
 # form of a view the line did not type alone.
 cmd=foreground:seq=13:exec=ze cli -c "show bgp peer 192.0.2.1 history":exit=1
 expect=stderr:contains="show bgp peer 192.0.2.1 history" holds the words 192.0.2.1 history, which show bgp peer does not take
-expect=stderr:contains=fix: show bgp peer | limit peer 192.0.2.1
+expect=stderr:contains=fix: show bgp peer | limit name 192.0.2.1
 reject=stderr:contains=fix: show bgp peer | history
 reject=stderr:contains=retired
 
@@ -182,21 +182,21 @@ expect=stderr:contains="show bgp peer status foo" holds the words status foo, wh
 reject=stderr:contains=is a retired spelling
 reject=stderr:contains=fix: show bgp | status
 
-# The tail is judged before the pipe chain: `ipv4` is the default peer key's
-# value, refused as `show bgp peer | limit peer ipv4 | capabilities` is, never a
+# The tail is judged before the pipe chain: `ipv4` is the default name key's
+# value, refused as `show bgp peer | limit name ipv4 | capabilities` is, never a
 # refusal of the pipe.
 cmd=foreground:seq=15:exec=ze cli -c "show bgp peer ipv4 | capabilities":exit=1
 expect=stderr:contains=no BGP peer matches "ipv4"
-expect=stderr:contains=fix: show bgp peer | limit peer peer1
+expect=stderr:contains=fix: show bgp peer | limit name peer1
 reject=stderr:contains=limit family
 reject=stderr:contains=retired
 
 # 2026-12-13: a word spelled like a family is a peer selector after
 # `show bgp peer`, never a family: `ipv4/unicast` runs as
-# `show bgp peer | limit peer ipv4/unicast`.
+# `show bgp peer | limit name ipv4/unicast`.
 cmd=foreground:seq=16:exec=ze cli -c "show bgp peer ipv4/unicast":exit=1
 expect=stderr:contains=no BGP peer matches "ipv4/unicast"
-expect=stderr:contains=fix: show bgp peer | limit peer peer1
+expect=stderr:contains=fix: show bgp peer | limit name peer1
 reject=stderr:contains=limit family
 reject=stderr:contains=retired
 

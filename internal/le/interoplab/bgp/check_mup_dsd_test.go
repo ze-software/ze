@@ -87,11 +87,11 @@ func TestMUPDSDUnresolvedLog(t *testing.T) {
 
 func TestMUPDSDSessionStable(t *testing.T) {
 	t.Parallel()
-	good := `{"data":[{"address":"172.30.0.5","state":"established","peer-state":"established","connections-established":1,"connections-dropped":0}],"pipe":[{"op":"limit","arg":"peer 172.30.0.5"}]}`
+	good := `{"data":[{"address":"172.30.0.5","state":"established","peer-state":"established","connections-established":1,"connections-dropped":0}],"pipe":[{"op":"limit","arg":"name 172.30.0.5"}]}`
 	if err := requireMUPDSDSessionStable(good); err != nil {
 		t.Fatalf("stable session detail rejected: %v", err)
 	}
-	dropped := `{"data":[{"address":"172.30.0.5","state":"established","peer-state":"established","connections-established":2,"connections-dropped":1}],"pipe":[{"op":"limit","arg":"peer 172.30.0.5"}]}`
+	dropped := `{"data":[{"address":"172.30.0.5","state":"established","peer-state":"established","connections-established":2,"connections-dropped":1}],"pipe":[{"op":"limit","arg":"name 172.30.0.5"}]}`
 	if err := requireMUPDSDSessionStable(dropped); err == nil {
 		t.Fatal("dropped session detail unexpectedly accepted")
 	}

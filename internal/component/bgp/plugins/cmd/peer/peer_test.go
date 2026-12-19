@@ -65,7 +65,7 @@ func TestPeerAnswersCarryStateKeys(t *testing.T) {
 	// `| statistics` aliases select named columns, not the state keys.
 	for _, path := range []string{
 		"show bgp peer",
-		"show bgp peer | limit peer " + address,
+		"show bgp peer | limit name " + address,
 		"show bgp peer | limit family ipv4/unicast",
 	} {
 		t.Run(path, func(t *testing.T) {
@@ -102,7 +102,8 @@ func TestBgpHandlerRPCs(t *testing.T) {
 	}
 
 	// Peer ops (teardown/notify/disable/enable/pause/resume/flush/clear-advertised/create/delete/prefix-update/save/update-delay) + overview + session-peer-ready.
-	// Retired: ze-bgp:peer-list, ze-bgp:peer-history, ze-bgp:show-health, ze-bgp:overview-family (unified into ze-bgp:overview `show bgp peer` with pipe views).
+	// The former list, history, health and family commands now use the
+	// views of ze-bgp:overview (show bgp) and ze-bgp:peers (show bgp peer).
 	assert.GreaterOrEqual(t, bgpCount, 10, "expected at least 10 BGP handler RPCs from peer package")
 }
 
@@ -143,24 +144,23 @@ func TestHandlerPeerListNilReactor(t *testing.T) {
 	require.Error(t, err)
 }
 
-// peerLimitArgs returns ValidatedArgs carrying one `| limit peer <selector>` pipe operation.
+// peerLimitArgs returns ValidatedArgs carrying one `| limit name <selector>` pipe operation.
 func peerLimitArgs(selector string) command.ValidatedArgs {
 	return commandtest.Args().WithPipeOperations([]command.PipeOperation{{
 		Name: pipeOpLimit,
-		Args: []string{limitKeyPeer, selector},
+		Args: []string{limitKeyName, selector},
 	}})
 }
 
 // TestBarePeerAnswersEveryPeerLightweight verifies that `show bgp peer`
 // answers every peer's row without eagerly serializing lazy branches,
 // `show bgp | summary` keeps the compact peer row without detail-only blocks,
-// and the former `show bgp peer` gets the actionable refusal of a peer no one
-// holds.
+// and `show bgp peer peer` looks for a peer named `peer`.
 //
 // VALIDATES: `show bgp peer` rows, compact `show bgp | summary` omission of
-// detail-only blocks, and the ordinary refusal of the former `show bgp peer`.
+// detail-only blocks, and the ordinary refusal of an unknown peer name.
 // PREVENTS: lazy branches leaking on bare `show bgp peer`, `| summary` expanding to
-// detail blocks, or the former `show bgp peer` succeeding silently.
+// detail blocks, or a missing peer succeeding silently.
 func TestBarePeerAnswersEveryPeerLightweight(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -226,18 +226,18 @@ func TestBarePeerAnswersEveryPeerLightweight(t *testing.T) {
 		assert.NotContains(t, sumRow, detailOnly, "show bgp | summary must omit detail-only field %q", detailOnly)
 	}
 
-	// The former `show bgp peer` is the default peer key's value `peer`, which
-	// no peer holds, so it gets the actionable refusal of `| limit peer peer`.
+	// In `show bgp peer peer`, the second `peer` is a name, which
+	// no peer holds, so it gets the actionable refusal of `| limit name peer`.
 	formerResp, formerErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer peer")
 	require.Error(t, formerErr)
-	assertUnmatchedPeer(t, formerErr, "peer", "show bgp peer | limit peer edge-1")
+	assertUnmatchedPeer(t, formerErr, "peer", "show bgp peer | limit name edge-1")
 	require.NotNil(t, formerResp)
 	assert.Equal(t, plugin.StatusError, formerResp.Status)
-	assert.Contains(t, formerResp.Error, "fix: show bgp peer | limit peer edge-1")
+	assert.Contains(t, formerResp.Error, "fix: show bgp peer | limit name edge-1")
 }
 
 // TestPeerExtensiveReturnsDetailFields verifies that every `show bgp peer` row
-// (bare and narrowed with `| limit peer`) carries the full per-peer detail
+// (bare and narrowed with `| limit name`) carries the full per-peer detail
 // blocks the deleted `| extensive` view used to add.
 //
 // VALIDATES: the row carries `messages`, `timers`, `connect-retry-counter`,
@@ -280,7 +280,7 @@ func TestPeerExtensiveReturnsDetailFields(t *testing.T) {
 	barePeers := dispatchedPeerRows(t, bareResp)
 	require.Len(t, barePeers, 2)
 
-	narrowResp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit peer 192.0.2.1")
+	narrowResp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit name 192.0.2.1")
 	require.NoError(t, err)
 	narrowPeers := dispatchedPeerRows(t, narrowResp)
 	require.Len(t, narrowPeers, 1)
@@ -292,7 +292,7 @@ func TestPeerExtensiveReturnsDetailFields(t *testing.T) {
 	}
 }
 
-// TestLimitPartitionsAndNarrowsPeerHandler exercises `| limit peer <sel>` across
+// TestLimitPartitionsAndNarrowsPeerHandler exercises `| limit name <sel>` across
 // every peer selector form (IP, name, ASN, glob, comma list, exclusion, wildcard,
 // chained limit) and every view (`bare`, `capabilities`, `statistics`,
 // `session-facts`, and `| history` as a flat transition array under Choice C-2(a)),
@@ -351,14 +351,14 @@ func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
 		cmd       string
 		wantAddrs []string
 	}{
-		{"ip", "show bgp peer | limit peer 192.0.2.1", []string{"192.0.2.1"}},
-		{"name", "show bgp peer | limit peer core-3", []string{"198.51.100.3"}},
-		{"asn", "show bgp peer | limit peer as65001", []string{"192.0.2.1", "192.0.2.2"}},
-		{"glob", "show bgp peer | limit peer 192.0.2.*", []string{"192.0.2.1", "192.0.2.2"}},
-		{"comma", "show bgp peer | limit peer 192.0.2.1,198.51.100.3", []string{"192.0.2.1", "198.51.100.3"}},
-		{"exclusion", "show bgp peer | limit peer !edge-1", []string{"192.0.2.2", "198.51.100.3"}},
-		{"wildcard", "show bgp peer | limit peer *", []string{"192.0.2.1", "192.0.2.2", "198.51.100.3"}},
-		{"chained_intersection", "show bgp peer | limit peer as65001 | limit peer !edge-1", []string{"192.0.2.2"}},
+		{"ip", "show bgp peer | limit name 192.0.2.1", []string{"192.0.2.1"}},
+		{"name", "show bgp peer | limit name core-3", []string{"198.51.100.3"}},
+		{"asn", "show bgp peer | limit name as65001", []string{"192.0.2.1", "192.0.2.2"}},
+		{"glob", "show bgp peer | limit name 192.0.2.*", []string{"192.0.2.1", "192.0.2.2"}},
+		{"comma", "show bgp peer | limit name 192.0.2.1,198.51.100.3", []string{"192.0.2.1", "198.51.100.3"}},
+		{"exclusion", "show bgp peer | limit name !edge-1", []string{"192.0.2.2", "198.51.100.3"}},
+		{"wildcard", "show bgp peer | limit name *", []string{"192.0.2.1", "192.0.2.2", "198.51.100.3"}},
+		{"chained_intersection", "show bgp peer | limit name as65001 | limit name !edge-1", []string{"192.0.2.2"}},
 	}
 
 	for _, tc := range narrowCases {
@@ -377,10 +377,10 @@ func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
 		})
 	}
 
-	// Verify views honor `| limit peer` as well.
+	// Verify views honor `| limit name` as well.
 	for _, view := range []string{"capabilities", "statistics", "session-facts"} {
 		t.Run("view_"+view, func(t *testing.T) {
-			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit peer edge-2 | "+view)
+			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit name edge-2 | "+view)
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -395,7 +395,7 @@ func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
 	// Under Choice C-2(a), `show bgp peer | history` returns a flat transition array
 	// across single, multi-peer, and bare queries.
 	t.Run("history_single_peer", func(t *testing.T) {
-		resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit peer edge-1 | history")
+		resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit name edge-1 | history")
 		require.NoError(t, err)
 		data := dispatchedDataMap(t, resp)
 		assert.Equal(t, float64(1), data[fieldCount])
@@ -423,7 +423,7 @@ func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
 		assert.Equal(t, "192.0.2.2", row1[fieldAddress])
 	})
 	t.Run("history_multiple_peers", func(t *testing.T) {
-		resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit peer as65001 | history")
+		resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit name as65001 | history")
 		require.NoError(t, err)
 		data := dispatchedDataMap(t, resp)
 		assert.Equal(t, float64(2), data[fieldCount])
@@ -439,12 +439,12 @@ func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
 	})
 
 	// The former `show bgp peer*` path forms get the ordinary answer of the
-	// words they hold: one word is the default peer key's value, which no peer
+	// words they hold: one word is the default name key's value, which no peer
 	// holds, and two or more words are never that value.
 	t.Run("former_show bgp peer", func(t *testing.T) {
 		_, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer peer")
 		require.Error(t, err)
-		assertUnmatchedPeer(t, err, "peer", "show bgp peer | limit peer core-3")
+		assertUnmatchedPeer(t, err, "peer", "show bgp peer | limit name core-3")
 	})
 	for _, former := range []string{
 		"show bgp peer peer list",

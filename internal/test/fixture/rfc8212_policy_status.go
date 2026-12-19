@@ -127,7 +127,7 @@ func rfc8212PolicyStatusDirection(ctx context.Context, plugin *sdk.Plugin, peer,
 		Import  *rfc8212PolicyProjection `json:"import-policy"`
 		Export  *rfc8212PolicyProjection `json:"export-policy"`
 	}
-	// `show bgp peer` answers its rows as a list, and `| limit peer` wraps
+	// `show bgp peer` answers its rows as a list, and `| limit name` wraps
 	// that list with its pipe metadata (bgpPeerRowsAnswer reads both).
 	var detail json.RawMessage
 	status, err := Dispatch(ctx, plugin, bgpPeerRowsCommand(peer), &detail)

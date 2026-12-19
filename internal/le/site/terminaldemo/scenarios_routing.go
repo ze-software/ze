@@ -151,7 +151,7 @@ func policyTransitConnections() (uint32, error) {
 	// `show bgp peer` answers the peer rows as a list. `| raw` prints that
 	// list unchanged, where `| json` after `| limit` wraps it with the pipe
 	// chain as {"data":[...],"pipe":[...]} (docs/architecture/api/json-format.md).
-	document, err := showcaseCLI("show bgp peer | limit peer transit | raw | no-more")
+	document, err := showcaseCLI("show bgp peer | limit name transit | raw | no-more")
 	if err != nil {
 		return 0, err
 	}

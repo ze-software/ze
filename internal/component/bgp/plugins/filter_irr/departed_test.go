@@ -60,7 +60,7 @@ func (e *engineRows) answer(command string) (string, error) {
 	if strings.HasPrefix(command, "request peer ") {
 		return "{}", e.refusal
 	}
-	const limit, recursive = "show bgp peer | limit peer ", " | recursive"
+	const limit, recursive = "show bgp peer | limit name ", " | recursive"
 	address := strings.TrimSuffix(strings.TrimPrefix(command, limit), recursive)
 	if command != limit+address+recursive {
 		return "", errors.New("the worker sent a command this engine does not know: " + command)
@@ -69,7 +69,7 @@ func (e *engineRows) answer(command string) (string, error) {
 	if !known {
 		return "", errors.New(`no BGP peer matches "` + address + `": no configured BGP peer that you may see matches it, so the answer would hold no rows`)
 	}
-	return `{"data":[` + row + `],"pipe":[{"op":"limit","arg":"peer ` + address + `"}]}`, nil
+	return `{"data":[` + row + `],"pipe":[{"op":"limit","arg":"name ` + address + `"}]}`, nil
 }
 
 func memberRow(address, number string) string {

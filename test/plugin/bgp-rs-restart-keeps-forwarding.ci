@@ -104,7 +104,8 @@ bgp {
 			asn { local 65000; remote 65001; }
 			rs-client true;
 			family { ipv4/unicast { prefix { maximum 10000; } } }
-			capability { graceful-restart disable; }
+			# The source mirrors this capability before it can answer the refresh.
+			capability { route-refresh enable; graceful-restart disable; }
 		}
 		behavior { group-updates disable; }
 	}
@@ -145,14 +146,14 @@ cmd=background:seq=5:name=daemon:exec=ze start running.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
 # Both clients hold the first route, so both sessions were up before the restart.
-cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer client-a | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
-cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer client-b | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name client-a | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name client-b | json" '"updates-sent": 2' '"eor-sent": 1':exit=0
 
 cmd=foreground:seq=8:exec=ze cli -c "request plugin restart bgp-rs":exit=0
 expect=stdout:contains=started again
 
-cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer client-a | json" '"updates-sent": 3':exit=0
-cmd=foreground:seq=10:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer client-b | json" '"updates-sent": 3':exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name client-a | json" '"updates-sent": 3':exit=0
+cmd=foreground:seq=10:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name client-b | json" '"updates-sent": 3':exit=0
 
 cmd=stop:seq=11:name=daemon:signal=term
 cmd=stop:seq=12:name=peer-source

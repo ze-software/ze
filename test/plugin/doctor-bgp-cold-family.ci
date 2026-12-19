@@ -66,7 +66,7 @@ expect=stdout:contains=delete bgp peer edge session family ipv4/doctor-private
 cmd=foreground:seq=5:exec=le test fixture plugin/session-editor $PORT2 ze-bgp.conf correct.script:exit=0
 # The wait names the key and its value: the bare word also occurs in every row's
 # "connections-established" key, so it was met before the session came up.
-cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge | json compact" '"state":"established"' '"eor-sent":1':exit=0
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name edge | json compact" '"state":"established"' '"eor-sent":1':exit=0
 cmd=foreground:seq=7:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="diagnostics"
 reject=stdout:contains=doctor-bgp-peers-not-started

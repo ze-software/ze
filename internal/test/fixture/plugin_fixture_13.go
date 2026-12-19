@@ -167,7 +167,7 @@ func peerCounter13(result commandResult13, field string) int {
 const eorSentExpected13 = 1
 
 func waitEORSent13(ctx context.Context, plugin *sdk.Plugin, selector string) error {
-	result := pollCommand13(ctx, plugin, "show bgp peer | limit peer "+selector, 40, 250*time.Millisecond, func(result commandResult13) bool {
+	result := pollCommand13(ctx, plugin, "show bgp peer | limit name "+selector, 40, 250*time.Millisecond, func(result commandResult13) bool {
 		count := 0
 		for _, value := range peerRows13(result) {
 			if row, ok := value.(map[string]any); ok && number13(row["eor-sent"]) >= 1 {
@@ -374,7 +374,7 @@ func forwardedPrivateAS13(name, peer, adjective string) Driver {
 			if err := waitEORSent13(ctx, plugin, "source-peer"); err != nil {
 				return err
 			}
-			result := pollCommand13(ctx, plugin, "show bgp peer | limit peer "+peer, 150, 100*time.Millisecond, func(result commandResult13) bool {
+			result := pollCommand13(ctx, plugin, "show bgp peer | limit name "+peer, 150, 100*time.Millisecond, func(result commandResult13) bool {
 				return peerCounter13(result, "updates-sent")-peerCounter13(result, "eor-sent") >= 1
 			})
 			if peerCounter13(result, "updates-sent")-peerCounter13(result, "eor-sent") < 1 {
@@ -536,14 +536,14 @@ func rfc7606Withdraw13(ctx context.Context, args []string) error {
 	return runPlugin13WithRegistration(ctx, "rfc7606-test", reg, func(plugin *sdk.Plugin) {
 		plugin.SetEventFormat("parsed")
 	}, func(ctx context.Context, plugin *sdk.Plugin) error {
-		pollCommand13(ctx, plugin, "show bgp peer | limit peer peer1", 20, 250*time.Millisecond, func(result commandResult13) bool {
+		pollCommand13(ctx, plugin, "show bgp peer | limit name peer1", 20, 250*time.Millisecond, func(result commandResult13) bool {
 			state, _ := peerField13(result, fieldPeerState)
 			return state == stateEstablished
 		})
 		if _, _, err := plugin.UpdateRoute(ctx, "*", "update text nhop 10.0.0.1 nlri add 10.0.0.0/24"); err != nil {
 			return err
 		}
-		result := pollCommand13(ctx, plugin, "show bgp peer | limit peer peer1", 100, 100*time.Millisecond, func(result commandResult13) bool {
+		result := pollCommand13(ctx, plugin, "show bgp peer | limit name peer1", 100, 100*time.Millisecond, func(result commandResult13) bool {
 			return peerCounter13(result, "updates-received") >= 1
 		})
 		if peerCounter13(result, "updates-received") < 1 {
@@ -575,7 +575,7 @@ func opaqueWithdraw13(ctx context.Context, args []string) error {
 			return up
 		}
 		receiverUpdates := func() int {
-			result := command13(ctx, plugin, "show bgp peer | limit peer "+receiver)
+			result := command13(ctx, plugin, "show bgp peer | limit name "+receiver)
 			return peerCounter13(result, "updates-sent") - peerCounter13(result, "eor-sent")
 		}
 		both := false

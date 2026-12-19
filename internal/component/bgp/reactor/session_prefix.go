@@ -35,7 +35,7 @@ const reportSourceBGP = "bgp"
 // peerShowFix gives the operator the command to inspect the affected peer.
 func peerShowFix(peerAddr string) string {
 	var b textbuf.Buffer
-	return b.Str(exampleShowBGPPeer).Str(" | limit peer ").Str(peerAddr).String()
+	return b.Str(exampleShowBGPPeer).Str(" | limit name ").Str(peerAddr).String()
 }
 
 // prefixMaximumFix is the command that raises one family's prefix maximum,

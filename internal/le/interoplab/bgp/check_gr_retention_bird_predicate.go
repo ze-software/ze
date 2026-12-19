@@ -83,7 +83,7 @@ type grRetentionPeerDetail struct {
 	grRestartTime         uint16
 }
 
-// decodeGRRetentionPeerDetail decodes Ze's `show bgp peer | limit peer <address>`
+// decodeGRRetentionPeerDetail decodes Ze's `show bgp peer | limit name <address>`
 // JSON answer and refuses any missing peer entry or omitted counter.
 func decodeGRRetentionPeerDetail(output, address string) (grRetentionPeerDetail, error) {
 	rows, err := decodeZePeerRows[zeGRRetentionPeerDetail](output)

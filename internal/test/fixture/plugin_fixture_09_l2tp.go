@@ -263,7 +263,7 @@ func pollCommand09(ctx context.Context, p *sdk.Plugin, command string, attempts 
 
 func waitL2TPBGPEOR09(ctx context.Context, p *sdk.Plugin) error {
 	if !Poll(ctx, 60, 250*time.Millisecond, func() bool {
-		return bgpEORSent09(dispatch09(ctx, p, "show bgp peer | limit peer peer1"), 1)
+		return bgpEORSent09(dispatch09(ctx, p, "show bgp peer | limit name peer1"), 1)
 	}) {
 		return fmt.Errorf("peer1 never sent its initial-sync End-of-Rib")
 	}
@@ -480,7 +480,7 @@ func l2tpTunnelDetailShow09(ctx context.Context, _ []string) error {
 func l2tpSessionsShow09(ctx context.Context, _ []string) error {
 	return observe09(ctx, "l2tp-sessions-show-test", func(ctx context.Context, p *sdk.Plugin) error {
 		if !Poll(ctx, 60, 250*time.Millisecond, func() bool {
-			return bgpEORSent09(dispatch09(ctx, p, "show bgp peer | limit peer peer1"), 1)
+			return bgpEORSent09(dispatch09(ctx, p, "show bgp peer | limit name peer1"), 1)
 		}) {
 			return fmt.Errorf("peer1 never sent its initial-sync End-of-Rib")
 		}
@@ -552,7 +552,7 @@ func l2tpStatisticsShow09(ctx context.Context, _ []string) error {
 func l2tpHistoryShow09(ctx context.Context, _ []string) error {
 	return observe09(ctx, "l2tp-history-test", func(ctx context.Context, p *sdk.Plugin) error {
 		if !Poll(ctx, 60, 250*time.Millisecond, func() bool {
-			return bgpEORSent09(dispatch09(ctx, p, "show bgp peer | limit peer peer1"), 1)
+			return bgpEORSent09(dispatch09(ctx, p, "show bgp peer | limit name peer1"), 1)
 		}) {
 			return fmt.Errorf("peer1 never sent its initial-sync End-of-Rib")
 		}

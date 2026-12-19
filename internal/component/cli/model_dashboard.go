@@ -501,7 +501,7 @@ func (m *Model) fetchPeerDetail(addr string) {
 		return
 	}
 	var tb textbuf.Buffer
-	data, err := m.commandExecutor(tb.Str("show bgp peer | limit peer ").Str(addr).String())
+	data, err := m.commandExecutor(tb.Str("show bgp peer | limit name ").Str(addr).String())
 	if data.TransportComplete != nil {
 		defer data.TransportComplete()
 	}

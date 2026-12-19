@@ -51,7 +51,7 @@ const (
 	// id, so the status endpoint and the RFC 8522 summary could not read it.
 	cmdBGPOverview = "show bgp"
 	// cmdBGPPeer answers the peer rows, a list; one peer is
-	// `show bgp peer | limit peer <address>`.
+	// `show bgp peer | limit ip <address>`.
 	cmdBGPPeer = "show bgp peer"
 	// cmdShowVersion answers the running version and build date.
 	cmdShowVersion = "show version"

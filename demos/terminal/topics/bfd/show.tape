@@ -14,7 +14,7 @@ Sleep 2s
 Type "ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'"
 Enter
 Sleep 2s
-Type "ze cli -c 'show bgp peer | limit peer 172.29.0.2 | no-more'"
+Type "ze cli -c 'show bgp peer | limit ip 172.29.0.2 | no-more'"
 Enter
 Sleep 2s
 Type "ip netns exec showcase-frr vtysh -c 'show bgp neighbor 172.29.0.1 json'"
@@ -35,10 +35,10 @@ Show
 Type "ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'"
 Enter
 Sleep 1500ms
-Type "ze cli -c 'show bgp peer | limit peer 172.29.0.2 | no-more'"
+Type "ze cli -c 'show bgp peer | limit ip 172.29.0.2 | no-more'"
 Enter
 Sleep 2s
-Type "ze cli -c 'show bgp peer | limit peer 172.29.0.2 | history | no-more'"
+Type "ze cli -c 'show bgp peer | limit ip 172.29.0.2 | history | no-more'"
 Enter
 Sleep 2s
 Type "ze-demo card topic-bfd fix"
@@ -66,7 +66,7 @@ Show
 Type "ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'"
 Enter
 Sleep 2s
-Type "ze cli -c 'show bgp peer | limit peer 172.29.0.2 | no-more'"
+Type "ze cli -c 'show bgp peer | limit ip 172.29.0.2 | no-more'"
 Enter
 Sleep 2s
 Type "cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid"

@@ -34,7 +34,7 @@ const (
 	fixShowErrors        = "ze show errors"
 	fixShowBGPRIB        = "ze show rib bgp"
 	fixShowBGPPeers      = "ze show bgp peer"
-	fixShowBGPPeerPrefix = "ze show bgp peer | limit peer "
+	fixShowBGPPeerPrefix = "ze show bgp peer | limit name "
 
 	maxTrackedSplitFailurePeers = 4096
 	maxTrackedSessionReadyPeers = 4096

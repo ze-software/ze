@@ -7,19 +7,27 @@ Commands sent through `ze cli`, `ze cli -c`, `ze show`, or process stdin.
 | Command | Description |
 |---------|-------------|
 | `show bgp` | The whole BGP data: the speaker figures and every configured peer's row under `peers`; `\| summary` for the BGP summary, `\| status` for the health check |
-| `show bgp peer` | The peer rows as a list, each with `name`, `address`, and every detail field, the route counts `routes-received` (before import policy), `routes-accepted` (after it) and `routes-sent` included (narrow with `\| limit peer <sel>` or `\| limit family <afi/safi>`) |
+| `show bgp peer` | One row per peer with `name`, `address` and full details, including `routes-received` (before import policy), `routes-accepted` (after it) and `routes-sent`. Narrow with `\| limit name <sel>`, `\| limit ip <addr>` or `\| limit family <afi/safi>`. |
 | `request peer <addr> teardown <code>` | Graceful session closure with NOTIFICATION |
 | `create bgp peer <addr> asn <asn>` | Add a peer to the running daemon |
 | `delete bgp peer <name>` | Remove peer |
 | `update bgp config` | Write the running peer set to the configuration file |
 | `request peer <addr> pause` | Pause reading from peer (flow control) |
 | `request peer <addr> resume` | Resume reading from peer |
-| `show bgp peer \| limit peer <addr> \| capabilities` | Show negotiated capabilities (omit `\| limit peer` for all peers) |
-| `show bgp peer \| limit peer <addr> \| statistics` | Show per-peer update statistics with rates (omit `\| limit peer` for all peers) |
+| `show bgp peer \| limit name <sel> \| capabilities` | Show negotiated capabilities for matching peers |
+| `show bgp peer \| limit ip <addr> \| statistics` | Show update statistics and rates for peers at this remote address |
 | `show bgp \| status` | Speaker health rollups and non-established peer count |
 | `show bgp \| summary` | Compact BGP summary table with statistics |
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
-Read commands can select peers by IP, name, ASN (`as65001`), glob (`192.168.*.*`), exclusion (`!addr`, `!as65001`), or `*` for all peers. Teardown, pause, resume and deletion take one peer. They refuse `*`, exclusions and selectors that match multiple peers. Tab completion for peer selectors is available in `ze show` and `ze cli` when the daemon is running.
+On `show bgp peer`, `ip` takes one remote IPv4 or IPv6 address. The default
+key `name` takes a peer selector such as an IP address, name, ASN (`as65001`),
+glob (`192.168.*.*`), exclusion (`!addr`, `!as65001`) or `*` for all peers.
+Each row must match every limit. Omit all limits to see every peer.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, filterSessionFactPeers -->
+
+Teardown, pause, resume and deletion take one peer. They refuse `*`, exclusions and selectors that match multiple peers. Tab completion for peer selectors is available in `ze show` and `ze cli` when the daemon is running.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- peer management RPC handlers -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- request peer and delete bgp peer selectors -->
 

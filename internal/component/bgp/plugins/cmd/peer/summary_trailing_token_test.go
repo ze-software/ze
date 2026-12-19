@@ -61,15 +61,15 @@ func dispatchRefused(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginserver
 }
 
 // leftoverFix is the fix of the leftover-word refusal of `show bgp peer`: the
-// `| limit peer` form with the peer-selection kind's example value
+// `| limit name` form with the peer-selection kind's example value
 // (command.writeLimitUsage).
-const leftoverFix = "show bgp peer | limit peer 192.0.2.1"
+const leftoverFix = "show bgp peer | limit name 192.0.2.1"
 
 // assertUnmatchedPeer fails the test unless err is the refusal `show bgp peer`
 // gives a peer selector that selects no peer the caller may see
 // (unmatchedSelectorResponse), for word, with fix as its fix. One word typed
 // after `show bgp peer`, a former spelling included, is the value of the default
-// key `peer` and gets the refusal its pipe form `| limit peer <word>` gets.
+// key `name` and gets the refusal its pipe form `| limit name <word>` gets.
 func assertUnmatchedPeer(t *testing.T, err error, word, fix string) {
 	t.Helper()
 	refusal, ok := errors.AsType[*opererr.Error](err)
@@ -121,9 +121,9 @@ func overviewPeerCount(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginserv
 // VALIDATES: a former spelling of `show bgp peer` gets the ordinary answer of the
 // words it holds (no backwards compatibility,
 // docs/architecture/api/commands.md, Design decisions, 2026-12-13): one word
-// is the default `peer` key's value and is refused as its pipe form is when no
+// is the default `name` key's value and is refused as its pipe form is when no
 // visible peer holds it, and two or more words get the leftover-word refusal,
-// with no `| limit family` fix made up; a word the default `peer` key's kind
+// with no `| limit family` fix made up; a word the default `name` key's kind
 // refuses gets the leftover-word refusal; a name no visible peer holds is
 // refused, as its pipe form is; a lone view word runs as its view; and a
 // `| limit family` value is judged by the address-family kind.
@@ -135,24 +135,24 @@ func TestShowBgpTailIsJudgedByTheDispatcher(t *testing.T) {
 	d, ctx := showBgpDispatcher(t)
 
 	t.Run("a former spelling gets the ordinary answer", func(t *testing.T) {
-		// One word is the default peer key's value: the line runs as its pipe
+		// One word is the default name key's value: the line runs as its pipe
 		// form and gets its refusal, so the error is the pipe form's, word for
 		// word. The tail is judged before the pipe chain, so a view after it
 		// changes nothing.
 		for _, tc := range []struct{ line, word, piped string }{
-			{"show bgp peer ipv4", "ipv4", "show bgp peer | limit peer ipv4"},
-			{"show bgp peer IPv6", "IPv6", "show bgp peer | limit peer IPv6"},
-			{"show bgp peer l2vpn", "l2vpn", "show bgp peer | limit peer l2vpn"},
-			{"show bgp peer ipv4/unicast", "ipv4/unicast", "show bgp peer | limit peer ipv4/unicast"},
-			{"show bgp peer family", "family", "show bgp peer | limit peer family"},
-			{"show bgp peer peer", "peer", "show bgp peer | limit peer peer"},
-			{"show bgp peer health", "health", "show bgp peer | limit peer health"},
-			{"show bgp peer adj-rib-in", "adj-rib-in", "show bgp peer | limit peer adj-rib-in"},
-			{"show bgp peer ipv4 | capabilities", "ipv4", "show bgp peer | limit peer ipv4 | capabilities"},
-			{"show bgp peer ipv4 | summary", "ipv4", "show bgp peer | limit peer ipv4 | summary"},
+			{"show bgp peer ipv4", "ipv4", "show bgp peer | limit name ipv4"},
+			{"show bgp peer IPv6", "IPv6", "show bgp peer | limit name IPv6"},
+			{"show bgp peer l2vpn", "l2vpn", "show bgp peer | limit name l2vpn"},
+			{"show bgp peer ipv4/unicast", "ipv4/unicast", "show bgp peer | limit name ipv4/unicast"},
+			{"show bgp peer family", "family", "show bgp peer | limit name family"},
+			{"show bgp peer peer", "peer", "show bgp peer | limit name peer"},
+			{"show bgp peer health", "health", "show bgp peer | limit name health"},
+			{"show bgp peer adj-rib-in", "adj-rib-in", "show bgp peer | limit name adj-rib-in"},
+			{"show bgp peer ipv4 | capabilities", "ipv4", "show bgp peer | limit name ipv4 | capabilities"},
+			{"show bgp peer ipv4 | summary", "ipv4", "show bgp peer | limit name ipv4 | summary"},
 		} {
 			short := dispatchRefused(t, d, ctx, tc.line)
-			assertUnmatchedPeer(t, short, tc.word, "show bgp peer | limit peer 192.0.2.1")
+			assertUnmatchedPeer(t, short, tc.word, "show bgp peer | limit name 192.0.2.1")
 			piped := dispatchRefused(t, d, ctx, tc.piped)
 			assert.Equal(t, piped.Error(), short.Error(), "%q is refused as its pipe form %q", tc.line, tc.piped)
 		}
@@ -209,26 +209,26 @@ func TestShowBgpTailIsJudgedByTheDispatcher(t *testing.T) {
 		assert.Contains(t, refusal.Why(), "A peer selector is")
 	})
 
-	t.Run("one word is the default peer key's value", func(t *testing.T) {
+	t.Run("one word is the default name key's value", func(t *testing.T) {
 		for _, tc := range []struct{ line, canonical string }{
-			{"show bgp peer edge1", "show bgp peer | limit peer edge1"},
-			{"show bgp peer 192.0.2.1", "show bgp peer | limit peer 192.0.2.1"},
-			{"show bgp peer nonsense", "show bgp peer | limit peer nonsense"},
+			{"show bgp peer edge1", "show bgp peer | limit name edge1"},
+			{"show bgp peer 192.0.2.1", "show bgp peer | limit name 192.0.2.1"},
+			{"show bgp peer nonsense", "show bgp peer | limit name nonsense"},
 		} {
 			canonical, err := command.CanonicalLine(tc.line)
 			require.NoError(t, err, "%q", tc.line)
 			assert.Equal(t, tc.canonical, canonical, "%q", tc.line)
 		}
-		assert.Equal(t, overviewPeerCount(t, d, ctx, "show bgp peer | limit peer 192.0.2.1"), overviewPeerCount(t, d, ctx, "show bgp peer 192.0.2.1"),
+		assert.Equal(t, overviewPeerCount(t, d, ctx, "show bgp peer | limit name 192.0.2.1"), overviewPeerCount(t, d, ctx, "show bgp peer 192.0.2.1"),
 			"a selected peer answers as its pipe form")
 		assert.Equal(t, 1, overviewPeerCount(t, d, ctx, "show bgp peer 192.0.2.1"))
 		for _, word := range []string{"nonsense", "edge1"} {
 			short := dispatchRefused(t, d, ctx, "show bgp peer "+word)
-			piped := dispatchRefused(t, d, ctx, "show bgp peer | limit peer "+word)
+			piped := dispatchRefused(t, d, ctx, "show bgp peer | limit name "+word)
 			assert.Equal(t, piped.Error(), short.Error(), "%q is refused as its pipe form", word)
 			assert.Equal(t, "no BGP peer matches "+strconv.Quote(word), short.Problem())
 			assert.Contains(t, short.Why(), "The peers you may see are 192.0.2.1")
-			assert.Equal(t, "show bgp peer | limit peer 192.0.2.1", short.Fix())
+			assert.Equal(t, "show bgp peer | limit name 192.0.2.1", short.Fix())
 		}
 	})
 
@@ -236,8 +236,8 @@ func TestShowBgpTailIsJudgedByTheDispatcher(t *testing.T) {
 		for _, tc := range []struct{ line, canonical string }{
 			// `| summary` is declared on `show bgp`, not `show bgp peer`
 			// (docs/architecture/api/commands.md, Design decisions, the
-			// third 2026-12-14 row), so its word is the peer key's value.
-			{"show bgp peer summary", "show bgp peer | limit peer summary"},
+			// third 2026-12-14 row), so its word is the name key's value.
+			{"show bgp peer summary", "show bgp peer | limit name summary"},
 			{"show bgp peer history", "show bgp peer | history"},
 			{"show bgp peer capabilities", "show bgp peer | capabilities"},
 		} {
@@ -250,11 +250,11 @@ func TestShowBgpTailIsJudgedByTheDispatcher(t *testing.T) {
 	t.Run("peers is no view of the peer subject", func(t *testing.T) {
 		// The subject is the peer list, so `| peers` went with no former
 		// spelling kept (docs/architecture/api/commands.md, Design decisions,
-		// 2026-12-14): the lone word is the default peer key's value, as any
+		// 2026-12-14): the lone word is the default name key's value, as any
 		// word that names no view is.
 		canonical, err := command.CanonicalLine("show bgp peer peers")
 		require.NoError(t, err)
-		assert.Equal(t, "show bgp peer | limit peer peers", canonical)
+		assert.Equal(t, "show bgp peer | limit name peers", canonical)
 		short := dispatchRefused(t, d, ctx, "show bgp peer peers")
 		assert.Equal(t, "no BGP peer matches "+strconv.Quote("peers"), short.Problem())
 		resp, err := d.Dispatch(ctx, "show bgp peer | peers")
@@ -295,7 +295,7 @@ func TestShowBgpTailIsJudgedByTheDispatcher(t *testing.T) {
 // as its pipe form; a word typed directly after `show bgp` is never read as a
 // peer: it names no child subject and `show bgp` takes no word, so the
 // dispatcher refuses it as the leftover word of a command, with no
-// `| limit peer` rewrite and no handler run; and `show bgp` typed alone answers the whole BGP data, every
+// `| limit name` rewrite and no handler run; and `show bgp` typed alone answers the whole BGP data, every
 // configured peer's row under `peers` (the second 2026-12-14 row: bare
 // `show bgp` never refuses, nor lists its children in place of its data).
 // PREVENTS: a peer selected by a word typed directly after `show bgp`, and a
@@ -306,22 +306,22 @@ func TestShowBgpIsABranchAndShowBgpPeerTakesThePeer(t *testing.T) {
 	t.Run("show bgp peer edge1 selects the peer", func(t *testing.T) {
 		canonical, err := command.CanonicalLine("show bgp peer edge1")
 		require.NoError(t, err)
-		assert.Equal(t, "show bgp peer | limit peer edge1", canonical)
+		assert.Equal(t, "show bgp peer | limit name edge1", canonical)
 		assert.Equal(t, 1, overviewPeerCount(t, d, ctx, "show bgp peer 192.0.2.1"))
-		assert.Equal(t, overviewPeerCount(t, d, ctx, "show bgp peer | limit peer 192.0.2.1"),
+		assert.Equal(t, overviewPeerCount(t, d, ctx, "show bgp peer | limit name 192.0.2.1"),
 			overviewPeerCount(t, d, ctx, "show bgp peer 192.0.2.1"), "the shorthand answers as its pipe form")
 	})
 
 	t.Run("show bgp edge1 is refused, never read as a peer", func(t *testing.T) {
 		// The canonical reading refuses the word as the dispatcher does:
 		// CanonicalLine answers a refused word with the operator error and no
-		// line, so no default selector rewrites it into `| limit peer`.
+		// line, so no default selector rewrites it into `| limit name`.
 		canonical, err := command.CanonicalLine("show bgp edge1")
 		canonRefusal, ok := errors.AsType[*opererr.Error](err)
 		require.True(t, ok, "show bgp edge1: the canonical reading wants an operator refusal, got %v", err)
 		assert.Empty(t, canonical, "a refused line answers no canonical line")
 		assert.Equal(t, `"show bgp edge1" holds the word edge1, which show bgp does not take`, canonRefusal.Problem())
-		assert.NotContains(t, canonRefusal.Error(), "limit peer", "no default selector rewrites a word typed after show bgp")
+		assert.NotContains(t, canonRefusal.Error(), "limit ", "no default selector rewrites a word typed after show bgp")
 		// Bare `show bgp` answers data, so the word is the ordinary leftover
 		// word of a command, refused by the dispatcher before any handler runs,
 		// and its fix never selects a peer.
@@ -332,7 +332,7 @@ func TestShowBgpIsABranchAndShowBgpPeerTakesThePeer(t *testing.T) {
 			require.True(t, ok, "%q: want an operator refusal, got %v", line, err)
 			assert.Equal(t, strconv.Quote(line)+" holds the word "+word+", which "+cmdBgp+" does not take", refusal.Problem())
 			assert.True(t, strings.HasPrefix(refusal.Fix(), cmdBgp+" | "), "%q: the fix is a pipe form of show bgp, got %q", line, refusal.Fix())
-			assert.NotContains(t, refusal.Error(), "limit peer", "%q: a word after show bgp is never read as a peer", line)
+			assert.NotContains(t, refusal.Error(), "limit ", "%q: a word after show bgp is never read as a peer", line)
 			if resp != nil {
 				assert.Nil(t, resp.Data, "%q: a refused line answers no data", line)
 			}

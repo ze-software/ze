@@ -142,7 +142,7 @@ func TestConnectRetryCounterAccumulatesAcrossSessions(t *testing.T) {
 		"the ConnectRetryCounter must accumulate across reconnect cycles")
 
 	// The same number reaches the operator through Stats, which is what
-	// `show bgp peer | limit peer <ip>` and the Prometheus gauge both read.
+	// `show bgp peer | limit ip <ip>` and the Prometheus gauge both read.
 	require.Equal(t, peer.ConnectRetryCounter(), peer.Stats().ConnectRetryCounter,
 		"Stats must report the live counter")
 }

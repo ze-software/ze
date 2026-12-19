@@ -77,7 +77,7 @@ func TestPeerPathsLimitOutputAbsence(t *testing.T) {
 				t.Run(surface.name, func(t *testing.T) {
 					for _, format := range []string{"json", "text"} {
 						_, render, refusal := command.ProcessPipesDefaultFormatChecked(
-							"show bgp peer | limit peer "+p.Settings().Address.String()+surface.pipes+" | "+format,
+							"show bgp peer | limit name "+p.Settings().Address.String()+surface.pipes+" | "+format,
 							"",
 						)
 						require.Empty(t, refusal)

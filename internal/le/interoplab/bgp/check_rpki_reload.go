@@ -134,9 +134,9 @@ func queryRPKIReloadJSON(ctx context.Context, lab interoplab.CheckerLab, command
 	return nil
 }
 
-// queryRPKIReloadPeerRows reads the rows of `show bgp peer | limit peer <address>`.
+// queryRPKIReloadPeerRows reads the rows of `show bgp peer | limit name <address>`.
 func queryRPKIReloadPeerRows(ctx context.Context, lab interoplab.CheckerLab, address string) ([]map[string]any, error) {
-	command := "show bgp peer | limit peer " + address
+	command := "show bgp peer | limit name " + address
 	argv := zeCommand(command)
 	output, err := lab.Query(ctx, "ze", argv, queryEnvironment("ze", argv))
 	if err != nil {

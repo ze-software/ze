@@ -110,7 +110,7 @@ func rpkiUnversionedAfterWithdraw(ctx context.Context, plugin *sdk.Plugin) error
 }
 
 func awaitPeerUpdatesReceived(ctx context.Context, plugin *sdk.Plugin, selector string, want int) error {
-	result := pollCommand13(ctx, plugin, "show bgp peer | limit peer "+selector, rpkiUnversionedAttempts, rpkiUnversionedDelay,
+	result := pollCommand13(ctx, plugin, "show bgp peer | limit name "+selector, rpkiUnversionedAttempts, rpkiUnversionedDelay,
 		func(r commandResult13) bool {
 			return peerCounter13(r, "updates-received") >= want
 		})

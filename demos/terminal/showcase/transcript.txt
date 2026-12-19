@@ -98,7 +98,7 @@ ze# show | compare
 ze# commit now
 $ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
 $ ze-demo run showcase-lab control frr down
-$ ze cli -c 'show bgp peer | limit peer 172.29.0.2 | history | no-more'
+$ ze cli -c 'show bgp peer | limit ip 172.29.0.2 | history | no-more'
 $ ze-demo run showcase-lab control frr up
 $ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
 

@@ -1,7 +1,7 @@
 // Design: docs/guide/command-reference.md -- operator display of peer FQDN
 // (draft-walton-bgp-hostname-capability, code 73).
 //
-// VALIDATES: show bgp, show bgp peer | limit peer, and show bgp peer | capabilities
+// VALIDATES: show bgp, show bgp peer | limit name, and show bgp peer | capabilities
 //            display a peer's advertised hostname and domain name when present and
 //            omit those keys when absent.
 // PREVENTS:  received code 73 FQDN values being dropped before operator display,
@@ -105,21 +105,21 @@ func TestPeerShowCommandsDisplayFQDN(t *testing.T) {
 			require.True(t, ok)
 			assertCapFQDN(t, "show bgp capabilities", sumCaps, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
 
-			// 2. show bgp peer | limit peer <sel>
+			// 2. show bgp peer | limit name <sel>
 			listResp, err := handleBgpPeers(ctx, peerLimitArgs("192.0.2.1"))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, listResp.Status)
 			listRow := firstPeerRow(t, listResp)
-			assertRowFQDN(t, "show bgp peer | limit peer", listRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
+			assertRowFQDN(t, "show bgp peer | limit name", listRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
 
 			// 3. The peer row's capabilities: the detail the deleted `| extensive`
 			// view added, which every row now carries.
 			listCaps := peerBranch(t, listRow, fieldCapabilities)
-			assertCapFQDN(t, "show bgp peer | limit peer capabilities", listCaps, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
+			assertCapFQDN(t, "show bgp peer | limit name capabilities", listCaps, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
 
-			// 4. show bgp peer | limit peer <sel> | capabilities: the registered
+			// 4. show bgp peer | limit name <sel> | capabilities: the registered
 			// alias expansion applied to that answer.
-			capsLine := cmdBgpPeer + " | limit peer 192.0.2.1 | capabilities | json compact"
+			capsLine := cmdBgpPeer + " | limit name 192.0.2.1 | capabilities | json compact"
 			capsCommand, capsFormat, errMsg := command.ProcessPipesDefaultFormatChecked(capsLine, "")
 			require.Empty(t, errMsg, "pipe chain %q must be accepted", capsLine)
 			require.Equal(t, cmdBgpPeer, capsCommand)

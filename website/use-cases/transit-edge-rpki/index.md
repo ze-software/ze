@@ -209,7 +209,7 @@ A transit failure and an RPKI cache failure are different events. Monitor them s
 
 ```console
 ze cli -c "show bgp peer"
-ze cli -c "show bgp peer | limit peer transit-a | capabilities"
+ze cli -c "show bgp peer | limit name transit-a | capabilities"
 ze cli -c "show bgp rpki | status"
 ze cli -c "show bgp rpki | cache"
 ze cli -c "show bgp rpki | summary"

@@ -82,10 +82,10 @@ func rfc8522MockDispatch(recorded *[]string) CommandDispatcher {
 		case cmd == "show route lookup 198.51.100.9":
 			out := `{"error":"no route to host"}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
-		case cmd == "show bgp peer | limit peer 10.0.0.1":
+		case cmd == "show bgp peer | limit ip 10.0.0.1":
 			out := `[{"address":"10.0.0.1","remote-as":65001,"peer-type":"external","router-id":"10.0.0.1","state":"established","uptime":"1h0m0s"}]`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
-		case cmd == "show bgp peer | limit peer 192.0.2.99":
+		case cmd == "show bgp peer | limit ip 192.0.2.99":
 			out := `[]`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
 		default:

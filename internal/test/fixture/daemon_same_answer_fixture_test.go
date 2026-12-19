@@ -28,11 +28,11 @@ func TestDaemonSameAnswer(t *testing.T) {
 		argv := installAwaitAnswerZe(t, `echo '[{"name":"edge1"}]'`)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		require.NoError(t, daemonSameAnswer(ctx, []string{`"name":"edge1"`, "show bgp peer | limit peer edge1", "show bgp peer edge1"}))
+		require.NoError(t, daemonSameAnswer(ctx, []string{`"name":"edge1"`, "show bgp peer | limit name edge1", "show bgp peer edge1"}))
 		assert.Equal(t, []string{
-			"cli -c show bgp peer | limit peer edge1",
+			"cli -c show bgp peer | limit name edge1",
 			"cli -c show bgp peer edge1",
-			"cli -c show bgp peer | limit peer edge1",
+			"cli -c show bgp peer | limit name edge1",
 		}, awaitAnswerCalls(t, argv), "one bracket: pipe form, shorthand, pipe form")
 	})
 	t.Run("shorthand answers other bytes", func(t *testing.T) {
@@ -40,7 +40,7 @@ func TestDaemonSameAnswer(t *testing.T) {
 echo '[{"name":"edge1"}]'`)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		err := daemonSameAnswer(ctx, []string{`"name":"edge1"`, "show bgp peer | limit peer edge1", "show bgp peer edge1"})
+		err := daemonSameAnswer(ctx, []string{`"name":"edge1"`, "show bgp peer | limit name edge1", "show bgp peer edge1"})
 		require.Error(t, err, "a shorthand that answered other bytes passed")
 		assert.Contains(t, err.Error(), "answered other bytes")
 	})
@@ -49,7 +49,7 @@ echo '[{"name":"edge1"}]'`)
 echo '[{"name":"edge1"}]'`)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		err := daemonSameAnswer(ctx, []string{`"name":"edge1"`, "show bgp peer | limit peer edge1", "show bgp peer edge1"})
+		err := daemonSameAnswer(ctx, []string{`"name":"edge1"`, "show bgp peer | limit name edge1", "show bgp peer edge1"})
 		require.Error(t, err, "a refused shorthand passed")
 		assert.Contains(t, err.Error(), "exited 1")
 	})
@@ -57,14 +57,14 @@ echo '[{"name":"edge1"}]'`)
 		argv := installAwaitAnswerZe(t, `echo "[{\"name\":\"edge1\",\"tick\":$(( count < 4 ? count : 4 ))}]"`)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		require.NoError(t, daemonSameAnswer(ctx, []string{`"name":"edge1"`, "show bgp peer | limit peer edge1", "show bgp peer edge1"}))
+		require.NoError(t, daemonSameAnswer(ctx, []string{`"name":"edge1"`, "show bgp peer | limit name edge1", "show bgp peer edge1"}))
 		assert.Len(t, awaitAnswerCalls(t, argv), 6, "the first bracket moved, the second held still")
 	})
 	t.Run("needle never appears", func(t *testing.T) {
 		installAwaitAnswerZe(t, `echo '[]'`)
 		ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 		defer cancel()
-		err := daemonSameAnswer(ctx, []string{`"name":"edge1"`, "show bgp peer | limit peer edge1", "show bgp peer edge1"})
+		err := daemonSameAnswer(ctx, []string{`"name":"edge1"`, "show bgp peer | limit name edge1", "show bgp peer edge1"})
 		require.Error(t, err, "an answer without the needle passed")
 		assert.Contains(t, err.Error(), "never held still")
 	})

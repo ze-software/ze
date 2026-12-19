@@ -264,9 +264,9 @@ func serveObserverQuiesce(
 				if err := json.Unmarshal(req.Params, &input); err != nil {
 					return err
 				}
-				// fixture10PeerRows sends `show bgp peer | limit peer <selector>`
+				// fixture10PeerRows sends `show bgp peer | limit name <selector>`
 				// and reads the peer rows themselves, a list.
-				if input.Command != "show bgp peer | limit peer peer1" {
+				if input.Command != "show bgp peer | limit name peer1" {
 					return fmt.Errorf("peer counter command = %q", input.Command)
 				}
 				document := json.RawMessage(`[{"address":"127.0.0.1","name":"peer1","updates-sent":3,"eor-sent":1}]`)

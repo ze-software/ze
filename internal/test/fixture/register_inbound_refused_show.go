@@ -23,7 +23,7 @@ const inboundRefusedShowFixture = "plugin/inbound-refused-show"
 const (
 	inboundRefusedCode   = "doctor-bgp-inbound-refused"
 	inboundRefusedReason = "the connection arrived on another local address or port than the one configured for this peer"
-	inboundRefusedFix    = "ze show bgp peer | limit peer " + addrLoopback
+	inboundRefusedFix    = "ze show bgp peer | limit name " + addrLoopback
 )
 
 func init() {

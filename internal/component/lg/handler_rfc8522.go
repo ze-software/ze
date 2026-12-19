@@ -1241,7 +1241,7 @@ func (s *LGServer) handleRFC8522ShowBGPNeighbors(w http.ResponseWriter, r *http.
 	}
 
 	var tb textbuf.Buffer
-	tb.Str(cmdBGPPeer).Str(pipePeer).Str(addr.String())
+	tb.Str(cmdBGPPeer).Str(" | limit ip ").Str(addr.String())
 
 	ctx, cancel := rfc8522DispatchCtx(r.Context(), q)
 	defer cancel()

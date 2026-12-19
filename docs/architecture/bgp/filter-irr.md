@@ -428,9 +428,9 @@ one, beside a prefix the list admits.
 Replaying from Adj-RIB-In was the alternative that puts nothing on the wire, and
 it does not exist: the import chain runs before `bgp-adj-rib-in`, which stores
 only the routes the chain accepted, so the rejected route is held by nobody.
-ROUTE-REFRESH is the only path. The worker first reads `show bgp peer | limit peer
+ROUTE-REFRESH is the only path. The worker first reads `show bgp peer | limit name
 <peer> | recursive`, which answers the peer rows as a list, wrapped as
-`{"data": [...], "pipe": [...]}` because `| limit peer` records pipe metadata
+`{"data": [...], "pipe": [...]}` because `| limit name` records pipe metadata
 (`command.injectPipeMeta`): a peer that is not established has the prefixes it held
 before the read dropped, because a session that comes back sends everything again.
 So does an absent one. The engine never answers no rows for an address that no peer

@@ -32,7 +32,7 @@ var selectionPeers = []plugin.PeerInfo{
 
 // VALIDATES: `monitor bgp | limit peer <sel>` and `monitor event | limit peer
 // <sel>` stream the events of exactly the peers the selector matches, read
-// with the selector semantics `show bgp peer | limit peer` uses: an address list,
+// with the selector semantics `show bgp peer | limit name` uses: an address list,
 // an IPv4 glob, `as<N>` against the peer's AS, and `!` before an address, an
 // AS or a name.
 // PREVENTS: a stream filter that compares the typed value with the peer's

@@ -202,7 +202,7 @@ func waitEOR07(ctx context.Context, p *sdk.Plugin, expected int) error {
 }
 
 func peerRow07(ctx context.Context, p *sdk.Plugin, address string) (map[string]any, error) {
-	result := command07(ctx, p, "show bgp peer | limit peer "+address)
+	result := command07(ctx, p, "show bgp peer | limit name "+address)
 	if result.status != statusDone {
 		if result.err != nil {
 			return nil, fmt.Errorf("show peer %s: status=%s error=%w", address, result.status, result.err)

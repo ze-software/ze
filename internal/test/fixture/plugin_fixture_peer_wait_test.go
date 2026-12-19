@@ -36,9 +36,9 @@ import (
 // used. A function named but not called (`_ = waitPeerEOR08`), and a table no
 // registration ranges over, wait for nothing. A helper names its peer by a
 // string argument (a literal, a package constant or a bound parameter), by a
-// fixed name or address, by a `show bgp peer | limit peer <selector>` command, or by a
+// fixed name or address, by a `show bgp peer | limit name <selector>` command, or by a
 // count of distinct peers. A poll counts as a wait on the peer its predicate
-// reads: the `show bgp peer | limit peer <selector>` command a call in the predicate sends,
+// reads: the `show bgp peer | limit name <selector>` command a call in the predicate sends,
 // or the selector a poll-read helper is given. The "*" selector names a peer
 // only when the .ci scripts one, because a sum over several peers can reach
 // its minimum from one of them.
@@ -1467,11 +1467,11 @@ func (walk *observerWalk) body(body *ast.BlockStmt, bound map[string]string) {
 	})
 }
 
-// showPeerLimitCommand reads the selector of `show bgp peer | ... | limit peer <selector>`.
+// showPeerLimitCommand reads the selector of `show bgp peer | ... | limit name <selector>`.
 // Anchoring immediately after `show bgp peer` with `\s*\|` ensures sibling child
 // subjects (`show bgp rpki`, `show bgp rs`, `show bgp irr`,
 // `show bgp healthcheck`, `show bgp update-delay`) never match.
-var showPeerLimitCommand = regexp.MustCompile(`^show bgp peer\s*\|(?:[^|]*\|)*\s*limit\s+peer\s+(\S+)`)
+var showPeerLimitCommand = regexp.MustCompile(`^show bgp peer\s*\|(?:[^|]*\|)*\s*limit\s+name\s+(\S+)`)
 
 // showPeerAllCommand matches an unfiltered `show bgp peer` query targeting every peer.
 // Anchoring to end-of-string or a pipe boundary ensures sibling child subjects
@@ -1480,7 +1480,7 @@ var showPeerLimitCommand = regexp.MustCompile(`^show bgp peer\s*\|(?:[^|]*\|)*\s
 var showPeerAllCommand = regexp.MustCompile(`^show bgp peer(?:\s*\|.*)?$`)
 
 // showPeerSelector reads the selector targeted by a bare `show bgp peer` command:
-// the named selector after `| limit peer`, or anyPeer ("*") when unfiltered.
+// the named selector after `| limit name`, or anyPeer ("*") when unfiltered.
 func showPeerSelector(command string) (string, bool) {
 	if match := showPeerLimitCommand.FindStringSubmatch(command); match != nil {
 		return match[1], true

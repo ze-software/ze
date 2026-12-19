@@ -196,7 +196,7 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 	assert.Equal(t, "/bgp/peer/edge-a", rows[0]["canonical-path"])
 
 	// Exact shared-IP query returns ONLY authorized edge-a, excluding edge-b.
-	rows, _, err = dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | limit peer 192.0.2.1 | session-facts")
+	rows, _, err = dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | limit name 192.0.2.1 | session-facts")
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "/bgp/peer/edge-a", rows[0]["canonical-path"])
@@ -386,7 +386,7 @@ func TestPeerInspectionPreservesConfiguredOnlyRows(t *testing.T) {
 	}
 
 	// Ordinary live-only query (matching only p1) MUST NOT compile a preview graph (R-7).
-	liveRows, liveRaw, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | limit peer 192.0.2.1 | session-facts")
+	liveRows, liveRaw, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | limit name 192.0.2.1 | session-facts")
 	require.NoError(t, err)
 	require.Len(t, liveRows, 1)
 	assert.Equal(t, true, liveRows[0]["live"])
@@ -613,9 +613,9 @@ func TestPeerInspectionRejectsStagedBusGrants(t *testing.T) {
 	// The alias sees no peer, so a hidden p1 or p2 is refused exactly like a peer
 	// that does not exist: no data, neither name nor their shared address revealed.
 	d := aliasCtx.Server.Dispatcher()
-	missing := dispatchRefused(t, d, aliasCtx, "show bgp peer | limit peer ghost | session-facts")
+	missing := dispatchRefused(t, d, aliasCtx, "show bgp peer | limit name ghost | session-facts")
 	for _, tc := range []struct{ name, other string }{{"p1", "p2"}, {"p2", "p1"}} {
-		hidden := dispatchRefused(t, d, aliasCtx, "show bgp peer | limit peer "+tc.name+" | session-facts")
+		hidden := dispatchRefused(t, d, aliasCtx, "show bgp peer | limit name "+tc.name+" | session-facts")
 		assert.Equal(t, "no BGP peer matches "+strconv.Quote(tc.name), hidden.Problem())
 		assert.Equal(t, missing.Why(), hidden.Why(), "%s: a hidden peer reads as a missing one", tc.name)
 		assert.Equal(t, "show bgp peer", hidden.Fix(), "%s: the alias may see no peer", tc.name)

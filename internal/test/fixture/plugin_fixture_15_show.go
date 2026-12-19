@@ -34,7 +34,7 @@ func plugin15EORSent(r plugin15Result) bool {
 }
 
 func plugin15WaitEOR(ctx context.Context, p *sdk.Plugin, selector string) error {
-	r := plugin15PollCommand(ctx, p, "show bgp peer | limit peer "+selector, 40, 250*time.Millisecond, plugin15EORSent)
+	r := plugin15PollCommand(ctx, p, "show bgp peer | limit name "+selector, 40, 250*time.Millisecond, plugin15EORSent)
 	if !plugin15EORSent(r) {
 		return fmt.Errorf("ze never sent its End-of-RIB to %s", selector)
 	}
@@ -48,7 +48,7 @@ func plugin15RRBasic(ctx context.Context, p *sdk.Plugin) error {
 	if err := bestNextHopCover.install(ctx, p); err != nil {
 		return err
 	}
-	detail := plugin15Dispatch(ctx, p, "show bgp peer | limit peer peer-src")
+	detail := plugin15Dispatch(ctx, p, "show bgp peer | limit name peer-src")
 	if !plugin15Done(detail) {
 		return fmt.Errorf("peer detail failed: status=%s data=%s", detail.status, detail.text())
 	}
@@ -96,7 +96,7 @@ func plugin15RRIPv6(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin15WaitEOR(ctx, p, "peer-src"); err != nil {
 		return err
 	}
-	detail := plugin15Dispatch(ctx, p, "show bgp peer | limit peer peer-src")
+	detail := plugin15Dispatch(ctx, p, "show bgp peer | limit name peer-src")
 	if !plugin15Done(detail) {
 		return fmt.Errorf("peer detail failed: status=%s data=%s", detail.status, detail.text())
 	}
@@ -242,7 +242,7 @@ func plugin15SendCommunity(ctx context.Context, p *sdk.Plugin) error {
 // plugin15SendCommunityPeer names the destination whose forwarded route the
 // scenario needs on the wire, without requiring an EOR sent to a closing peer.
 func plugin15SendCommunityPeer(ctx context.Context, p *sdk.Plugin, name string) error {
-	r := plugin15PollCommand(ctx, p, "show bgp peer | limit peer "+name, 24, 250*time.Millisecond, plugin15PeerGotRoute)
+	r := plugin15PollCommand(ctx, p, "show bgp peer | limit name "+name, 24, 250*time.Millisecond, plugin15PeerGotRoute)
 	if !plugin15PeerGotRoute(r) {
 		return fmt.Errorf("%s was never sent the forwarded route: %s", name, r.text())
 	}
@@ -274,7 +274,7 @@ func plugin15ShowBGPBare(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("show bgp must carry the row of its one configured peer under %s: %v", fieldPeers, data[fieldPeers])
 	}
 	// One word after `show bgp peer` that names no view is the value of its
-	// default key, `peer`: the line runs as `show bgp peer | limit peer
+	// default key, `peer`: the line runs as `show bgp peer | limit name
 	// nonsense`, which no configured peer matches, so it is refused naming the
 	// peers there are, and it answers what the pipe form answers. It is never
 	// the summary and never a family typo.
@@ -286,19 +286,19 @@ func plugin15ShowBGPBare(ctx context.Context, p *sdk.Plugin) error {
 	if !strings.Contains(message, `no BGP peer matches "nonsense"`) {
 		return fmt.Errorf("show bgp peer nonsense must be refused as an unmatched peer; status=%s data=%q", unmatched.status, message)
 	}
-	if !strings.Contains(message, "fix: show bgp peer | limit peer peer1") {
+	if !strings.Contains(message, "fix: show bgp peer | limit name peer1") {
 		return fmt.Errorf("show bgp peer nonsense must name the configured peer in its fix; got %q", message)
 	}
 	if strings.Contains(message, "invalid family") || strings.Contains(message, "afi/safi") {
 		return fmt.Errorf("an unmatched peer word is not a family typo; got %q", message)
 	}
-	piped := plugin15Dispatch(ctx, p, "show bgp peer | limit peer nonsense")
+	piped := plugin15Dispatch(ctx, p, "show bgp peer | limit name nonsense")
 	if piped.status != unmatched.status {
-		return fmt.Errorf("show bgp peer nonsense answered status %s, show bgp peer | limit peer nonsense answered %s",
+		return fmt.Errorf("show bgp peer nonsense answered status %s, show bgp peer | limit name nonsense answered %s",
 			unmatched.status, piped.status)
 	}
 	if piped.text() != message {
-		return fmt.Errorf("show bgp peer nonsense answered differently from show bgp peer | limit peer nonsense: %q against %q",
+		return fmt.Errorf("show bgp peer nonsense answered differently from show bgp peer | limit name nonsense: %q against %q",
 			message, piped.text())
 	}
 	var tb textbuf.Buffer
@@ -409,7 +409,7 @@ func plugin15ShowBGPFamily(ctx context.Context, p *sdk.Plugin) error {
 	// A family typed as the one word after `show bgp peer` gets no special
 	// case (docs/architecture/api/commands.md, the 2026-12-13 row): it is the
 	// value of the default key, `peer`, so the line runs as
-	// `show bgp peer | limit peer <word>`, which no configured peer matches. It is
+	// `show bgp peer | limit name <word>`, which no configured peer matches. It is
 	// refused naming the configured peer, never read as a family.
 	for _, check := range []struct{ command, word string }{
 		{"show bgp peer ipv4", "ipv4"},
@@ -423,7 +423,7 @@ func plugin15ShowBGPFamily(ctx context.Context, p *sdk.Plugin) error {
 		if !strings.Contains(message, `no BGP peer matches "`+check.word+`"`) {
 			return fmt.Errorf("%s must be refused as an unmatched peer: status=%s data=%q", check.command, former.status, message)
 		}
-		if !strings.Contains(message, "fix: show bgp peer | limit peer peer1") {
+		if !strings.Contains(message, "fix: show bgp peer | limit name peer1") {
 			return fmt.Errorf("%s must name the configured peer in its fix: status=%s data=%q", check.command, former.status, message)
 		}
 		if strings.Contains(message, "limit family") {
@@ -517,9 +517,9 @@ func plugin15ShowBGPSummaryGone(ctx context.Context, p *sdk.Plugin) error {
 		{"show bgp summary ipv4", `"show bgp summary ipv4" holds the words summary ipv4, which show bgp does not take`, "fix: show bgp | summary"},
 		// `show bgp peer` declares no `| summary` of BGP's own (the third
 		// 2026-12-14 row), so one word after it is the value of its default
-		// selector: the line runs as `show bgp peer | limit peer summary`,
+		// selector: the line runs as `show bgp peer | limit name summary`,
 		// which no configured peer matches (selector_refusal.go).
-		{"show bgp peer summary", `no BGP peer matches "summary"`, "fix: show bgp peer | limit peer peer1"},
+		{"show bgp peer summary", `no BGP peer matches "summary"`, "fix: show bgp peer | limit name peer1"},
 	} {
 		r := plugin15Dispatch(ctx, p, check.command)
 		message := r.text()

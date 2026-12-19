@@ -1703,7 +1703,7 @@ func TestValidatePeerName(t *testing.T) {
 		// declared and no longer does, so the loader must accept it again.
 		// `update` and `raw` left the grammar on 2026-09-05 for `send bgp
 		// <selector> <form>`; `list` and `detail` left on 2026-12-06 when
-		// `show bgp peer` retired its path selector in favor of `| limit peer`
+		// `show bgp peer` retired its path selector in favor of `| limit name`
 		// and `| extensive`.
 		{"formerly_reserved_list", "list", false},
 		{"formerly_reserved_detail", "detail", false},

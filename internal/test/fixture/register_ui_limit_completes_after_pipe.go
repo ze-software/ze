@@ -163,12 +163,15 @@ system {
 		return fmt.Errorf("tab after `show bgp peer | ` offered the retired %q view:\n%s", pipeExtensive, afterPipe)
 	}
 
-	afterPeerLimit, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | limit ", fieldPeer)
+	peerKeys := []string{fieldName, "ip", fieldFamily}
+	afterPeerLimit, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | limit ", peerKeys...)
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(afterPeerLimit, fieldPeer) {
-		return fmt.Errorf("tab after `show bgp peer | limit ` did not offer %q:\n%s", fieldPeer, afterPeerLimit)
+	for _, key := range peerKeys {
+		if !strings.Contains(afterPeerLimit, key) {
+			return fmt.Errorf("tab after `show bgp peer | limit ` did not offer %q:\n%s", key, afterPeerLimit)
+		}
 	}
 
 	afterRIBLimit, err := displayFillTabAfter(ctx, cliEnv, "show rib bgp | limit ", fieldPeer)

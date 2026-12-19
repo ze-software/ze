@@ -6,7 +6,7 @@
 # emit the speaker figures and `peers` as a JSON array of rows (carrying
 # `address` and `name`) beside `peers-not-established`, serve `| status` and
 # `| summary`, does `show bgp peer` answer the peer rows themselves as a JSON
-# array and serve `| limit peer`, `| limit family`, `| capabilities`,
+# array and serve `| limit name`, `| limit family`, `| capabilities`,
 # `| statistics` and `| history` (also as the one view word
 # `show bgp peer history`), and is a word after `show bgp` that names no child
 # or view refused as a leftover word `show bgp` does not take, never read as a peer?
@@ -20,7 +20,7 @@
 #   rows moved the peer rows to `show bgp peer` and left the whole data on
 #   bare `show bgp`.
 # PREVENTS: identity-keyed `peers` maps surviving, missing `peers-not-established`,
-#   eager serialization of lazy `history`, broken `| limit peer` / `| limit family`
+#   eager serialization of lazy `history`, broken `| limit name` / `| limit family`
 #   or view pipes, a word after `show bgp` read as a peer, or bare `show bgp`
 #   refusing instead of answering its data.
 
@@ -150,29 +150,29 @@ expect=stdout:contains="name":"edge1"
 expect=stdout:contains="name":"core2"
 reject=stdout:contains="peers-configured"
 
-# AC-2: `show bgp peer | limit peer edge1 | capabilities | json`.
+# AC-2: `show bgp peer | limit name edge1 | capabilities | json`.
 # A `| limit` before `| json` wraps the bare peer row list in `{"data":[...],"pipe":[...]}`.
-cmd=foreground:seq=9:exec=ze cli -c "show bgp peer | limit peer edge1 | capabilities | json compact":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show bgp peer | limit name edge1 | capabilities | json compact":exit=0
 expect=stdout:pattern=^\{"data":\[
-expect=stdout:contains="pipe":[{"arg":"peer edge1","op":"limit"}]
+expect=stdout:contains="pipe":[{"arg":"name edge1","op":"limit"}]
 expect=stdout:contains="address":"127.0.0.1"
 expect=stdout:contains="name":"edge1"
 expect=stdout:contains="negotiation-complete":true
 reject=stdout:contains="core2"
 reject=stdout:contains="192.0.2.2"
 
-# AC-2: `show bgp peer | limit peer edge1 | statistics | json`.
-cmd=foreground:seq=10:exec=ze cli -c "show bgp peer | limit peer edge1 | statistics | json compact":exit=0
+# AC-2: `show bgp peer | limit name edge1 | statistics | json`.
+cmd=foreground:seq=10:exec=ze cli -c "show bgp peer | limit name edge1 | statistics | json compact":exit=0
 expect=stdout:pattern=^\{"data":\[
-expect=stdout:contains="pipe":[{"arg":"peer edge1","op":"limit"}]
+expect=stdout:contains="pipe":[{"arg":"name edge1","op":"limit"}]
 expect=stdout:contains="address":"127.0.0.1"
 expect=stdout:contains="name":"edge1"
 expect=stdout:contains="rate-updates-received"
 reject=stdout:contains="core2"
 reject=stdout:contains="192.0.2.2"
 
-# AC-2: `show bgp peer | limit peer edge1 | history | json`.
-cmd=foreground:seq=11:exec=ze cli -c "show bgp peer | limit peer edge1 | history | json compact":exit=0
+# AC-2: `show bgp peer | limit name edge1 | history | json`.
+cmd=foreground:seq=11:exec=ze cli -c "show bgp peer | limit name edge1 | history | json compact":exit=0
 expect=stdout:contains="transitions":[
 expect=stdout:contains="address":"127.0.0.1"
 expect=stdout:contains="name":"edge1"
@@ -213,7 +213,7 @@ expect=stdout:contains="ESTABLISHED"
 # `show bgp peer`, and no peer is named rib.
 cmd=foreground:seq=16:exec=ze cli -c "show bgp peer rib":exit=1
 expect=stderr:contains=no BGP peer matches "rib"
-expect=stderr:contains=fix: show bgp peer | limit peer core2
+expect=stderr:contains=fix: show bgp peer | limit name core2
 reject=stderr:contains=show rib bgp | limit peer
 reject=stdout:contains="routes":[
 
@@ -232,7 +232,7 @@ reject=stdout:contains="healthy"
 # its fix the `| limit` form with no family made up from the words typed.
 cmd=foreground:seq=18:exec=ze cli -c "show bgp peer family ipv4 unicast":exit=1
 expect=stderr:contains="show bgp peer family ipv4 unicast" holds the words family ipv4 unicast, which show bgp peer does not take
-expect=stderr:contains=fix: show bgp peer | limit peer 192.0.2.1
+expect=stderr:contains=fix: show bgp peer | limit name 192.0.2.1
 reject=stderr:contains=limit family ipv4/unicast
 reject=stdout:contains="peers-in-family"
 

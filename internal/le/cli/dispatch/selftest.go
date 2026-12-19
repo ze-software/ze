@@ -24,7 +24,7 @@ const surfaceFloor = 100
 // liveCommands must all resolve. Each is a spelling the verb-first tree
 // declares today.
 var liveCommands = []string{
-	"show bgp", "show bgp peer", "show bgp peer | limit peer 10.0.0.1", "show bgp | status",
+	"show bgp", "show bgp peer", "show bgp peer | limit name 10.0.0.1", "show bgp | status",
 	"request reload", "show status", "request halt",
 	"monitor bgp", "show rib bgp", "show runtime memory",
 }
@@ -43,7 +43,7 @@ var fixtureSource = strings.Join([]string{
 	"    response, err := client.SendCommand(\"bgp health\")",
 	"    response, err := client.SendCommand(\"show bgp\")",
 	"    response, err := client.SendCommand(command)",
-	"    response, err := client.SendCommand(\"show bgp peer | limit peer \" + address)",
+	"    response, err := client.SendCommand(\"show bgp peer | limit name \" + address)",
 	"    response, err := client.SendCommand(\"bgp health for \" + address)",
 	"    response, err := client.SendCommand(buildCommand(kind))",
 	"    // le-ci-dispatch: dynamic -- table driven, each entry checked below",

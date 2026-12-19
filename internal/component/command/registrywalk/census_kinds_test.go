@@ -165,10 +165,17 @@ func censusTable() []censusRow {
 			// selector.Parse refuses into a peer name no configured peer
 			// carries (no rows); the census defines peer-selection as what
 			// selector.Parse accepts.
-			command: "show bgp peer", key: "peer", kind: "peer-selection",
-			handler:    "bgp/plugins/cmd/peer peer.go selectPeersBySelector (selector.ParseDefault)",
+			command: "show bgp peer", key: "name", kind: "peer-selection",
+			handler:    "bgp/plugins/cmd/peer session_facts.go selectSessionFactPeers (selector.ParseDefault)",
 			accepts:    []string{"*", "192.0.2.1", "edge1", "!192.0.2.1", "as65001", "192.0.2.*", "192.0.2.1,192.0.2.2"},
 			nowRefused: []string{"!*", "!", "192.0.2.1,,192.0.2.2", "192.0.2.1,edge1", "!192.0.2.1,192.0.2.2"},
+		},
+		{
+			command: "show bgp peer", key: "ip", kind: command.ValueKindIPAddress,
+			handler:   "bgp/plugins/cmd/peer session_facts.go selectSessionFactPeers + selectAppliedStaticPeers",
+			accepts:   []string{"192.0.2.1", "2001:DB8::1", "fe80::1%eth0"},
+			canonical: map[string]string{"2001:DB8::1": "2001:db8::1"},
+			refuses:   []string{"edge1", "*", "192.0.2.1:179", "as65001", "192.0.2.0/24"},
 		},
 		// BGP: the bgp provider of show rib (bgp/plugins/cmd/rib
 		// show_rib_provider.go ribProviderKeys), each key under the provider

@@ -106,14 +106,14 @@ expect=output:json=1.reason-detail=planned maintenance
 expect=output:absent="next-retry"
 command=show bgp | summary | json
 expect=output:matches="address"\s*:\s*"127\.0\.0\.1"[^{}]*"peer-state"\s*:\s*"idle-hold"
-command=show bgp peer | limit peer peer1 | json
+command=show bgp peer | limit name peer1 | json
 expect=output:matches="address"\s*:\s*"127\.0\.0\.1"
 expect=output:matches="state"\s*:\s*"idle"
 expect=output:matches="peer-state"\s*:\s*"idle-hold"
 expect=output:matches="state-reason"\s*:\s*"operator-shutdown"
 expect=output:absent="reason-detail"
 expect=output:absent="next-retry"
-command=show bgp peer | limit peer peer2 | json
+command=show bgp peer | limit name peer2 | json
 expect=output:matches="address"\s*:\s*"127\.0\.0\.2"
 expect=output:matches="state"\s*:\s*"idle"
 expect=output:matches="peer-state"\s*:\s*"idle-hold"
@@ -130,7 +130,7 @@ expect=output:json=0.state-reason=none
 expect=output:absent="next-retry"
 command=show bgp | summary | json
 expect=output:matches="address"\s*:\s*"127\.0\.0\.1"[^{}]*"peer-state"\s*:\s*"established"
-command=show bgp peer | limit peer peer1 | json
+command=show bgp peer | limit name peer1 | json
 expect=output:matches="address"\s*:\s*"127\.0\.0\.1"
 expect=output:matches="peer-state"\s*:\s*"established"
 expect=output:absent="reason-detail"
@@ -145,7 +145,7 @@ expect=output:json=0.reason-detail=back soon
 expect=output:absent="next-retry"
 command=show bgp | summary | json
 expect=output:matches="address"\s*:\s*"127\.0\.0\.1"[^{}]*"peer-state"\s*:\s*"idle-hold"
-command=show bgp peer | limit peer peer1 | json
+command=show bgp peer | limit name peer1 | json
 expect=output:matches="address"\s*:\s*"127\.0\.0\.1"
 expect=output:matches="state"\s*:\s*"idle"
 expect=output:matches="peer-state"\s*:\s*"idle-hold"

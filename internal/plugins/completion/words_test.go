@@ -85,7 +85,7 @@ func TestWordsDeepPath(t *testing.T) {
 	}
 
 	// The word after `show bgp peer` is its peer selector (`show bgp peer edge1`
-	// runs as `show bgp peer | limit peer edge1`), a name only the running
+	// runs as `show bgp peer | limit name edge1`), a name only the running
 	// daemon knows. The subject declares no child command, leaf or value hint,
 	// so offline shell completion offers nothing after it.
 	buf.Reset()

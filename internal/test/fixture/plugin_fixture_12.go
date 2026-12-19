@@ -264,7 +264,7 @@ func p12PeerRows(ctx context.Context, plugin *sdk.Plugin, selector string) map[s
 	// `show bgp peer` answers the peer rows themselves, a list, which the
 	// piped form carries in its data/pipe envelope, and every row carries the
 	// detail fields.
-	status, value, err := dispatchValue(ctx, plugin, "show bgp peer | limit peer "+selector)
+	status, value, err := dispatchValue(ctx, plugin, "show bgp peer | limit name "+selector)
 	if err != nil || status != statusDone {
 		return nil
 	}

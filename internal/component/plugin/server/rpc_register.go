@@ -160,7 +160,7 @@ type PeerKeywords struct {
 // immediately after `peer`:
 //   - If a `peer` container accepts no peer selector immediately after `peer`
 //     (a display container such as bare `show bgp peer`, which narrows through
-//     `| limit peer <sel>` instead of a path selector), no peer name can ever
+//     `| limit name <sel>` instead of a path selector), no peer name can ever
 //     stand in that slot, so its subcommands (`history`, `rib`) cannot collide.
 //   - If a `peer` container accepts a mandatory peer selector immediately after
 //     `peer` (action containers such as `request peer <sel> teardown` or

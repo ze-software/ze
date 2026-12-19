@@ -461,7 +461,7 @@ shell leaves the pipe for Ze.
 
 ```bash
 ze show bgp peer
-ze cli -c "show bgp peer | limit peer upstream1"
+ze cli -c "show bgp peer | limit name upstream1"
 ze show rib bgp
 ```
 <!-- source: internal/component/cli/client/main.go -- runBGP, newCLIClient, runOne -->

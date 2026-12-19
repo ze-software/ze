@@ -228,7 +228,7 @@ func fixture10PeerRows(ctx context.Context, plugin *sdk.Plugin, selector string)
 	// `show bgp peer` answers the peer rows themselves, a list, which the
 	// piped form carries in its data/pipe envelope, and every row carries the
 	// detail fields.
-	reply := fixture10Call(ctx, plugin, "show bgp peer | limit peer "+selector)
+	reply := fixture10Call(ctx, plugin, "show bgp peer | limit name "+selector)
 	if err := reply.requireDone("peer detail"); err != nil {
 		return nil, false
 	}
@@ -608,7 +608,7 @@ func fixture10NextHopSelfIPv6(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := fixture10WaitEOR(ctx, plugin, "peer-src", 40); err != nil {
 		return err
 	}
-	reply := fixture10Call(ctx, plugin, "show bgp peer | limit peer peer-src")
+	reply := fixture10Call(ctx, plugin, "show bgp peer | limit name peer-src")
 	if err := reply.requireDone("peer detail"); err != nil {
 		return err
 	}
@@ -626,7 +626,7 @@ func fixture10NextHopMode(ctx context.Context, plugin *sdk.Plugin, mode string) 
 	if err := bestNextHopCover.install(ctx, plugin); err != nil {
 		return err
 	}
-	reply := fixture10Call(ctx, plugin, "show bgp peer | limit peer peer1")
+	reply := fixture10Call(ctx, plugin, "show bgp peer | limit name peer1")
 	if err := reply.requireDone("peer detail"); err != nil {
 		return err
 	}

@@ -320,12 +320,12 @@ func mergeRibRouteCounts(row map[string]any, key string, counts map[string]ribRo
 // decisions, the second and third 2026-12-14 rows). It serves the two views
 // that work out data of their own for the selected peers, `| history` and
 // `| session-facts`, the lazy branches `| get`, `| depth` and `| recursive`
-// expand, and the server-side narrowing `| limit peer` and `| limit family`.
+// expand, and the server-side filters `| limit name`, `| limit ip` and `| limit family`.
 // `| capabilities` and `| statistics` are pipe aliases of a `| select` over the
 // rows, expanded before the chain reaches this handler (peer.go).
 // It reads pipes only: the dispatcher judges every word typed after
-// `show bgp peer` (a view word, the default `peer` key, or a refusal) and
-// every `| limit` value before this runs. A `| limit peer` selector that
+// `show bgp peer` (a view word, the default `name` key, or a refusal) and
+// every `| limit` value before this runs. A name or IP selector that
 // selects no peer the caller may see is refused here, on every view, because
 // only the handler holds the peers (selector_refusal.go).
 func handleBgpPeers(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {

@@ -209,9 +209,9 @@ reject=stdout:contains="peers-configured"
 reject=stdout:contains="data":
 
 # A `| limit` before `| json` answers the data and pipe wrap around edge1's row.
-cmd=foreground:seq=7:exec=ze cli -c "show bgp peer | limit peer edge1 | json compact":exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show bgp peer | limit name edge1 | json compact":exit=0
 expect=stdout:contains="data":[
-expect=stdout:contains="pipe":[{"arg":"peer edge1","op":"limit"}]
+expect=stdout:contains="pipe":[{"arg":"name edge1","op":"limit"}]
 expect=stdout:contains="name":"edge1"
 reject=stdout:contains="name":"rib"
 reject=stdout:contains="name":"maint3"
@@ -221,9 +221,9 @@ reject=stdout:contains="name":"maint3"
 # `statistics` rates, recomputed on every read, so its two pipe-form runs never
 # hold still and daemon/same-answer never judges the shorthand: both spellings
 # project the same stable fields, the JSON one keeping the `pipe` meta.
-cmd=foreground:seq=8:exec=le test fixture daemon/same-answer '"name":"edge1"' "show bgp peer | limit peer edge1 | select name address remote-as state routes-received routes-accepted | json compact" "show bgp peer edge1 | select name address remote-as state routes-received routes-accepted | json compact":exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/same-answer '"name":"edge1"' "show bgp peer | limit name edge1 | select name address remote-as state routes-received routes-accepted | json compact" "show bgp peer edge1 | select name address remote-as state routes-received routes-accepted | json compact":exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=9:exec=le test fixture daemon/same-answer edge1 "show bgp peer | limit peer edge1 | select name address remote-as state" "show bgp peer edge1 | select name address remote-as state":exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/same-answer edge1 "show bgp peer | limit name edge1 | select name address remote-as state" "show bgp peer edge1 | select name address remote-as state":exit=0
 expect=stdout:contains=OK:
 
 # Pipes act on the rows: `| select` keeps the named fields of every row.
@@ -263,7 +263,7 @@ expect=stdout:contains="family-negotiated":true
 # ---------------------------------------------------------------------------
 
 # `| history` runs for the selected peer, and the view word answers as the pipe.
-cmd=foreground:seq=15:exec=ze cli -c "show bgp peer | limit peer edge1 | history | json compact":exit=0
+cmd=foreground:seq=15:exec=ze cli -c "show bgp peer | limit name edge1 | history | json compact":exit=0
 expect=stdout:contains="transitions":[
 expect=stdout:contains="name":"edge1"
 expect=stdout:contains=ESTABLISHED
@@ -499,6 +499,7 @@ expect=stderr:contains=holds the word edge1, which show bgp does not take
 expect=stderr:contains=show bgp declares no argument or view that takes them
 expect=stderr:contains=fix:
 reject=stderr:contains=limit peer edge1
+reject=stderr:contains=limit name edge1
 reject=stderr:contains=show bgp peer edge1
 reject=stderr:contains=fix: show bgp peer
 reject=stdout:contains="name":"edge1"
@@ -521,6 +522,7 @@ expect=stderr:contains=unknown pipe filter for show bgp: limit
 expect=stderr:contains=show bgp declares no pipe operation named limit, and no generic pipe operation has that name
 expect=stderr:contains=fix: show command help "show bgp"
 reject=stderr:contains=show bgp peer | limit peer edge1
+reject=stderr:contains=show bgp peer | limit name edge1
 
 cmd=foreground:seq=53:exec=ze cli -c "show bgp peer | peers":exit=1
 expect=stderr:contains=unknown pipe filter for show bgp peer: peers

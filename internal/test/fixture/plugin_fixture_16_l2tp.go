@@ -386,7 +386,7 @@ func plugin16TeardownTunnel(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin16L2TPWriteExit(); err != nil {
 		return err
 	}
-	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit peer peer1", 60) {
+	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit name peer1", 60) {
 		return fmt.Errorf("ze did not send its initial-sync end-of-rib before shutdown")
 	}
 	return nil
@@ -417,14 +417,14 @@ func plugin16TeardownTunnelAll(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin16L2TPWriteExit(); err != nil {
 		return err
 	}
-	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit peer peer1", 60) {
+	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit name peer1", 60) {
 		return fmt.Errorf("peer1 initial-sync EOR never reached the wire")
 	}
 	return nil
 }
 
 func plugin16TeardownSession(ctx context.Context, p *sdk.Plugin) error {
-	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit peer peer1", 60) {
+	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit name peer1", 60) {
 		return fmt.Errorf("peer1 never sent its initial-sync End-of-RIB")
 	}
 	var sessions []map[string]any
@@ -474,7 +474,7 @@ func plugin16TeardownSession(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func plugin16TeardownSessionAll(ctx context.Context, p *sdk.Plugin) error {
-	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit peer peer1", 60) {
+	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit name peer1", 60) {
 		return fmt.Errorf("peer1 never sent its initial-sync End-of-RIB")
 	}
 	var sessions []map[string]any

@@ -142,7 +142,7 @@ func TestWebViewBindingRetainsCallerForPollAndDetail(t *testing.T) {
 		return false
 	})
 	assert.Equal(t, "show bgp", <-inputs)
-	assert.Equal(t, "show bgp peer | limit peer 10.0.0.9", <-inputs)
+	assert.Equal(t, "show bgp peer | limit name 10.0.0.9", <-inputs)
 	actions <- cli.BrowserViewAction{ID: "stop"}
 	select {
 	case err := <-done:

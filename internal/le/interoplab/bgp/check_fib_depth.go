@@ -603,7 +603,7 @@ func waitBIRDRouteWinner(ctx context.Context, lab interoplab.CheckerLab, prefix,
 }
 
 func queryZePeerSession(ctx context.Context, lab interoplab.CheckerLab, peer string) (zePeerSessionCounters, error) {
-	argv := zeCommand("show bgp peer | limit peer " + peer)
+	argv := zeCommand("show bgp peer | limit name " + peer)
 	output, err := lab.Query(ctx, "ze", argv, queryEnvironment("ze", argv))
 	if err != nil {
 		return zePeerSessionCounters{}, err
@@ -1132,7 +1132,7 @@ func requireBIRDRouteWinner(output, prefix, wantProtocol string, wantProtocols [
 }
 
 // parseZePeerSession extracts established/dropped counters from Ze's
-// `show bgp peer | limit peer <peer>` JSON answer, requiring peer-state "established".
+// `show bgp peer | limit name <peer>` JSON answer, requiring peer-state "established".
 func parseZePeerSession(output, peer string) (zePeerSessionCounters, error) {
 	rows, err := decodeZePeerRows[map[string]any](output)
 	if err != nil {

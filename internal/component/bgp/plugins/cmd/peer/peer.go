@@ -43,7 +43,8 @@ const (
 	pipeOpGet          = "get"
 	pipeOpDepth        = "depth"
 	pipeOpRecursive    = "recursive"
-	limitKeyPeer       = "peer"
+	limitKeyName       = "name"
+	limitKeyIP         = "ip"
 	limitKeyFamily     = "family"
 )
 
@@ -179,7 +180,7 @@ func init() {
 	// off any command another owner registers below it (`show bgp rpki`,
 	// ...), without a second inventory of commands owned by
 	// other packages. No word keeps the metadata: the dispatcher judges every
-	// word typed after either command (a child, a view, the default `peer` key
+	// word typed after either command (a child, a view, the default `name` key
 	// of `show bgp peer`, or a refusal) before the pipe chain, so no tail
 	// reaches a handler.
 	command.RegisterChildBoundary(cmdBgp)
@@ -256,15 +257,16 @@ func registerBgpPipes() {
 // `| status` or `| extensive` of BGP's own: the catalog's generic `| summary`
 // and `| status` still answer over the rows, as over any command's rows.
 func registerBgpPeerPipes() {
-	command.RegisterDefaultSelector([]string{cmdBgpPeer}, command.SelectByKey(limitKeyPeer))
+	command.RegisterDefaultSelector([]string{cmdBgpPeer}, command.SelectByKey(limitKeyName))
 	command.RegisterPipeFilters([]string{cmdBgpPeer},
 		command.PipeFilter{
 			Name:        pipeOpLimit,
-			Description: "Narrow peers by selector or address family",
+			Description: "Narrow peers by name, remote IP address or address family",
 			Argument:    command.ArgText,
-			Keys:        []string{limitKeyPeer, limitKeyFamily},
+			Keys:        []string{limitKeyName, limitKeyIP, limitKeyFamily},
 			KeyKinds: map[string]string{
-				limitKeyPeer:   valueKindPeerSelection,
+				limitKeyName:   valueKindPeerSelection,
+				limitKeyIP:     command.ValueKindIPAddress,
 				limitKeyFamily: valueKindAddressFamily,
 			},
 		},
@@ -398,7 +400,11 @@ func registerShapes() {
 }
 
 func peerLimitSelectors(validated command.ValidatedArgs) []string {
-	return command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyPeer)
+	// The dispatcher has already checked each ip as one remote address.
+	// Address selectors match the same field on live and configured peers.
+	ops := validated.PipeOperations()
+	selectors := command.PipeKeyValues(ops, pipeOpLimit, limitKeyName)
+	return append(selectors, command.PipeKeyValues(ops, pipeOpLimit, limitKeyIP)...)
 }
 
 func filterPeersBySelectorValue(ctx *pluginserver.CommandContext, selectorStr string) ([]plugin.PeerInfo, *plugin.Response, error) {

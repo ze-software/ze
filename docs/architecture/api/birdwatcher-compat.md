@@ -321,7 +321,7 @@ clients differ in which they read.
 If the selected NOTIFICATION could not be written, its text ends with
 ` (not sent)`. RFC 9384 Section 4 recommends reporting the BFD Down reason in
 operational state even when Ze could not send the Cease. The command
-`show bgp peer | limit peer <address>` also reports `last-notification.direction`.
+`show bgp peer | limit ip <address>` also reports `last-notification.direction`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- lastErrorString, closedWithoutNotification -->
 <!-- source: internal/component/lg/handler_api.go -- transformProtocols, transformProtocolsShort, bgpProtocolInfo -->
 

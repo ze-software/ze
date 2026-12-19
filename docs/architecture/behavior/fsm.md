@@ -363,7 +363,7 @@ in each arm:
 
 ### Reading it
 
-`show bgp peer | limit peer <address>` carries it as `connect-retry-counter`, and
+`show bgp peer | limit ip <address>` carries it as `connect-retry-counter`, and
 Prometheus publishes it as the `ze_bgp_connect_retry_counter` gauge
 (`docs/guide/monitoring.md`). It is a gauge rather than a counter because the
 zeroing clauses make the value go down, which a Prometheus counter may not do.

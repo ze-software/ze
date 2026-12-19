@@ -1107,7 +1107,7 @@ func TestCompletionOffersLimitKeysAfterLimit(t *testing.T) {
 		ifacePath = "show interface"
 	)
 	RegisterPipeFilters([]string{peerPath},
-		PipeFilter{Name: "limit", Description: "Narrow peers by selector", Argument: ArgText, Keys: []string{"peer"}},
+		PipeFilter{Name: "limit", Description: "Narrow peers by name, remote IP address or address family", Argument: ArgText, Keys: []string{"name", "ip", "family"}},
 		PipeFilter{Name: "extensive", Description: "Include full peer detail", Argument: ArgNone},
 	)
 	RegisterPipeFilters([]string{ifacePath},
@@ -1125,11 +1125,13 @@ func TestCompletionOffersLimitKeysAfterLimit(t *testing.T) {
 	}
 
 	peerKeys := cc.Complete(peerPath + " | limit ")
-	if got := suggestionTexts(peerKeys); !slices.Equal(got, []string{"peer"}) {
-		t.Errorf("Complete(%q) = %v, want [peer]", peerPath+" | limit ", got)
+	if got := suggestionTexts(peerKeys); !slices.Equal(got, []string{"name", "ip", "family"}) {
+		t.Errorf("Complete(%q) = %v, want [name ip family]", peerPath+" | limit ", got)
 	}
-	if len(peerKeys) == 1 && peerKeys[0].Type != SuggestionValue {
-		t.Errorf("key suggestion type = %q, want %q", peerKeys[0].Type, SuggestionValue)
+	for _, key := range peerKeys {
+		if key.Type != SuggestionValue {
+			t.Errorf("key %q suggestion type = %q, want %q", key.Text, key.Type, SuggestionValue)
+		}
 	}
 
 	ifaceKeys := suggestionTexts(cc.Complete(ifacePath + " | limit "))
@@ -1153,7 +1155,9 @@ func TestCompletionOffersLimitKeysAfterLimit(t *testing.T) {
 	// Once a key is complete, the cursor is in the <val> position and keys MUST
 	// NOT be offered again.
 	for _, valuePos := range []string{
-		peerPath + " | limit peer ",
+		peerPath + " | limit name ",
+		peerPath + " | limit ip ",
+		peerPath + " | limit family ",
 		ifacePath + " | limit name ",
 		ifacePath + " | limit name t",
 		peerPath + " | extensive ",

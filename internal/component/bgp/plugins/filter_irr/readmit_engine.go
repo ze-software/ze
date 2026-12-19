@@ -47,7 +47,7 @@ const (
 	// TestUnsettledTextIsTheEnginesOwn compares the two.
 	peersUnsettledText = "peer inspection refused for now: "
 
-	// peerAbsentText opens the engine's refusal of a `| limit peer` that selects no
+	// peerAbsentText opens the engine's refusal of a `| limit name` that selects no
 	// peer the caller may see: the command never answers it with no rows. It is the
 	// problem of unmatchedSelectorResponse in bgp/plugins/cmd/peer/selector_refusal.go.
 	// TestAbsentTextIsTheEnginesOwn compares the two.
@@ -95,7 +95,7 @@ type peerDetailRow struct {
 
 func (e dispatchEngine) session(ctx context.Context, peer netip.Addr) (peerSession, error) {
 	var tb textbuf.Buffer
-	command := tb.Str("show bgp peer | limit peer ").Str(peer.String()).Str(" | recursive").String()
+	command := tb.Str("show bgp peer | limit name ").Str(peer.String()).Str(" | recursive").String()
 	data, err := e.show(ctx, command)
 	if err != nil {
 		return peerSession{}, absentOr(err)
@@ -184,7 +184,7 @@ func membersFromPeerAnswer(data json.RawMessage) (map[session]netip.Addr, error)
 }
 
 // sessionFromPeerAnswer reads peer's session from the answer of `show bgp
-// peer | limit peer <peer> | recursive`. It answers errReadmitPeerAbsent only
+// peer | limit name <peer> | recursive`. It answers errReadmitPeerAbsent only
 // when the answer is a well-formed list of rows none of which is peer; an
 // answer of any other shape, or a row it cannot read, is an error, so the
 // worker never drops what a peer holds on a read that failed.
@@ -232,7 +232,7 @@ func sessionOfRow(row *peerDetailRow) (peerSession, error) {
 // peerRowsOf reads the rows of a `show bgp peer` answer. The command answers
 // a JSON list of rows (docs/architecture/api/commands.md, Design decisions,
 // the second 2026-12-14 row), and a piped line whose chain records pipe
-// metadata, as `| limit peer` does, answers that list wrapped as
+// metadata, as `| limit name` does, answers that list wrapped as
 // {"data": [...], "pipe": [...]}, because a list has no member to carry the
 // metadata (command.injectPipeMeta). Any other shape is refused.
 func peerRowsOf(data json.RawMessage) ([]peerDetailRow, error) {

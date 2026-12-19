@@ -172,7 +172,7 @@ in place of its `nlri` list (`docs/architecture/api/json-format.md`, "Operation
 Format"). Neither ExaBGP encoding has a member for that, so both encoders leave
 the operation out, and the bridge logs a warning on the `exabgp-bridge` logger
 naming the peer, the family, the action, the reason, what to check next
-(the family and ADD-PATH negotiation, through `show bgp peer | limit peer <peer> |
+(the family and ADD-PATH negotiation, through `show bgp peer | limit name <peer> |
 capabilities`) and the field's bytes. The bytes stop at 256 hex characters,
 with `raw-octets` giving the whole length, because a peer can repeat the field
 in every UPDATE. The JSON encoder creates an `announce` family only with its
@@ -575,7 +575,7 @@ route-sending scope.
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, ShowNeighborCommand, ParseShowNeighborPeers, filterShowNeighborPeers -->
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor_render.go -- ShowNeighborReply, renderShowNeighborSummary, renderShowNeighborExtensive, renderShowNeighborConfiguration, renderShowNeighborJSON -->
 
-The bus endpoint wrapper queries `show bgp peer | limit peer <sel> | session-facts`
+The bus endpoint wrapper queries `show bgp peer | limit name <sel> | session-facts`
 (narrowing `<sel>` only for a single exact IP; using `show bgp peer | session-facts` otherwise and
 evaluating API 6 single/bracket conjunction qualifiers and `family-allowed
 in-open` in the wrapper). An explicit API 6 narrowing selector with no

@@ -636,7 +636,7 @@ func checkDuplicateRemoteIPs(peerMap map[string]any) error {
 //
 // `show bgp peer` (the peer rows) declares no child command: one word after it
 // is the peer selector (`show bgp peer edge1` runs as
-// `show bgp peer | limit peer edge1`) and its views are pipes, so no BGP `peer`
+// `show bgp peer | limit name edge1`) and its views are pipes, so no BGP `peer`
 // subcommand currently collides with a peer name slot. The remaining names are
 // reserved more widely than strict ambiguity: a peer named after a peer
 // subcommand still reads as one even where the mandatory selector keeps the

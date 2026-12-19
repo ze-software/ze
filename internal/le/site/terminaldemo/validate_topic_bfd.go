@@ -40,7 +40,7 @@ func networkFRRPeer() (networkBGPPeer, error) {
 	// (docs/architecture/api/json-format.md).
 	answer, err := networkJSON[struct {
 		Data []networkBGPPeer `json:"data"`
-	}]("show bgp peer | limit peer 172.29.0.2")
+	}]("show bgp peer | limit ip 172.29.0.2")
 	if err != nil {
 		return networkBGPPeer{}, err
 	}
@@ -239,7 +239,7 @@ func checkTopicBFD() error {
 	if elapsed := time.Since(cut); elapsed >= time.Duration(before.NegotiatedHoldTime)*time.Second {
 		return fmt.Errorf("BFD failure took %s, outside negotiated BGP hold time %ds", elapsed, before.NegotiatedHoldTime)
 	}
-	history, err := networkJSON[networkBGPHistory]("show bgp peer | limit peer 172.29.0.2 | history")
+	history, err := networkJSON[networkBGPHistory]("show bgp peer | limit ip 172.29.0.2 | history")
 	if err != nil {
 		return err
 	}

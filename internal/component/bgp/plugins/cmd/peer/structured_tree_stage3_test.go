@@ -235,21 +235,21 @@ func TestShowBGPOverviewStructuredTreeWiring(t *testing.T) {
 }
 
 // VALIDATES: spec-show-bgp-structured-tree AC-2, Choices C-2(a) & C-3(a) —
-// server-side `| limit peer`, `| limit family`, the `| capabilities` and
+// server-side `| limit name`, `| limit family`, the `| capabilities` and
 // `| statistics` aliases answering exactly their `| select` expansions,
 // `| history` (flat array across matched peers, the same transitions each
 // row's lazy branch holds), `| session-facts` (the same facts each row's lazy
 // branch holds), `show bgp | status`, `show bgp | summary`, `show bgp | select
 // peers`, and `| recursive`/`| depth 2` lazy expansion.
 // PREVENTS: an alias answering anything but its expansion, a view diverging
-// from the branch it projects, broken family/peer limits, or missing lazy
+// from the branch it projects, broken family or name limits, or missing lazy
 // branch expansion.
 func TestShowBGPPeerLimitAndViewsWiring(t *testing.T) {
 	reactor := newStage3OverviewReactor()
 	d, ctx := newStage3OverviewDispatcher(t, reactor)
 
-	t.Run("limit peer narrows the peer rows", func(t *testing.T) {
-		rows := dispatchStage3Rows(t, d, ctx, "show bgp peer | limit peer edge1 | json")
+	t.Run("limit name narrows the peer rows", func(t *testing.T) {
+		rows := dispatchStage3Rows(t, d, ctx, "show bgp peer | limit name edge1 | json")
 		require.Len(t, rows, 1)
 		assert.Equal(t, "192.0.2.1", rows[0][fieldAddress])
 		assert.Equal(t, "edge1", rows[0][fieldName])
@@ -271,8 +271,8 @@ func TestShowBGPPeerLimitAndViewsWiring(t *testing.T) {
 	})
 
 	t.Run("capabilities is its select expansion", func(t *testing.T) {
-		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit peer edge1 | capabilities | json")
-		selectRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit peer edge1 | "+aliasCapabilitiesExpansion+" | json")
+		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit name edge1 | capabilities | json")
+		selectRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit name edge1 | "+aliasCapabilitiesExpansion+" | json")
 		assert.JSONEq(t, string(selectRaw), string(shortRaw))
 
 		rows := pipeAnswerRows(t, shortRaw)
@@ -286,8 +286,8 @@ func TestShowBGPPeerLimitAndViewsWiring(t *testing.T) {
 	})
 
 	t.Run("statistics is its select expansion", func(t *testing.T) {
-		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit peer edge1 | statistics | json")
-		selectRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit peer edge1 | "+aliasStatisticsExpansion+" | json")
+		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit name edge1 | statistics | json")
+		selectRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit name edge1 | "+aliasStatisticsExpansion+" | json")
 		assert.JSONEq(t, string(selectRaw), string(shortRaw))
 
 		rows := pipeAnswerRows(t, shortRaw)
@@ -345,14 +345,14 @@ func TestShowBGPPeerLimitAndViewsWiring(t *testing.T) {
 			assert.Equal(t, row[fieldAddress], flat[fieldAddress])
 		}
 
-		narrowRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit peer edge1 | history | json")
+		narrowRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit name edge1 | history | json")
 		var narrowDoc map[string]any
 		require.NoError(t, json.Unmarshal(narrowRaw, &narrowDoc))
 		assert.EqualValues(t, 1, narrowDoc[fieldCount])
 	})
 
 	t.Run("session-facts is each row's session-facts branch", func(t *testing.T) {
-		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit peer edge1 | session-facts | json")
+		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit name edge1 | session-facts | json")
 
 		var doc map[string]any
 		require.NoError(t, json.Unmarshal(shortRaw, &doc))
@@ -365,7 +365,7 @@ func TestShowBGPPeerLimitAndViewsWiring(t *testing.T) {
 		assert.Equal(t, "edge1", row[fieldName])
 		assert.NotContains(t, row, fieldPeer)
 
-		expanded := dispatchStage3Rows(t, d, ctx, "show bgp peer | limit peer edge1 | recursive | json")
+		expanded := dispatchStage3Rows(t, d, ctx, "show bgp peer | limit name edge1 | recursive | json")
 		require.Len(t, expanded, 1)
 		assert.Equal(t, row, expanded[0][fieldSessionFacts], "the view's row is the row's session-facts branch")
 	})
@@ -580,12 +580,11 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 	}
 }
 
-// VALIDATES: spec-show-bgp-structured-tree AC-3 — all five retired paths
-// (`show bgp peer`, `show bgp peer history`, `show bgp peer rib`,
-// `show bgp health`, `show bgp family`) are unregistered and return actionable
-// `opererr` refusals with exact fixes. Since the owner decision of 2026-12-13
+// VALIDATES: the retired RPCs stay unregistered and extra words after
+// `show bgp peer` get ordinary refusals with exact fixes.
+// Since the owner decision of 2026-12-13
 // (docs/architecture/api/commands.md, Design decisions) no former spelling is
-// recognized: one word is the default `peer` key's value, so the handler runs
+// recognized: one word is the default `name` key's value, so the handler runs
 // and refuses a peer no one holds, naming a visible peer in its fix, and two or
 // more words get the leftover-word refusal before resolution, so the handler
 // never runs for them.
@@ -615,8 +614,8 @@ func TestShowBGPRetiredPathsRefuseWithFixes(t *testing.T) {
 	require.NoError(t, d.Register(cmdBgpUpdateDelay, handleBgpUpdateDelay, "BGP startup update-delay hold"))
 	ctx := newTestContext(newStage3OverviewReactor())
 
-	// word is the default peer key's value one word after `show bgp peer` is; it is
-	// "" for two or more words, which are never that value.
+	// A single word after `show bgp peer` supplies the name key's value.
+	// Two or more words never supply a selector.
 	cases := []struct {
 		input string
 		word  string
@@ -649,8 +648,8 @@ func TestShowBGPRetiredPathsRefuseWithFixes(t *testing.T) {
 					"two or more words are refused before resolution, so the show bgp handler must not run for %q", tc.input)
 				return
 			}
-			assertUnmatchedPeer(t, err, tc.word, "show bgp peer | limit peer edge1")
-			assert.Contains(t, resp.Error, "fix: show bgp peer | limit peer edge1")
+			assertUnmatchedPeer(t, err, tc.word, "show bgp peer | limit name edge1")
+			assert.Contains(t, resp.Error, "fix: show bgp peer | limit name edge1")
 			assert.Equal(t, before+1, overviewCalls,
 				"one word runs as its pipe form, which the show bgp handler refuses: %q", tc.input)
 		})

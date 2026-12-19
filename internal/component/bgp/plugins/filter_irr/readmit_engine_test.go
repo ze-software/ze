@@ -14,8 +14,8 @@ import (
 var readmitPeer = netip.MustParseAddr("192.0.2.1")
 
 // TestSessionFromPeerAnswerPipedEnvelope feeds the answer the worker's own line,
-// `show bgp peer | limit peer <peer> | recursive`, comes back as: the list of
-// rows wrapped with the pipe metadata `| limit peer` records
+// `show bgp peer | limit name <peer> | recursive`, comes back as: the list of
+// rows wrapped with the pipe metadata `| limit name` records
 // (command.injectPipeMeta).
 //
 // VALIDATES: the worker reads the established peer and its negotiated Route
@@ -27,7 +27,7 @@ func TestSessionFromPeerAnswerPipedEnvelope(t *testing.T) {
 	answer := json.RawMessage(`{"data":[` +
 		`{"address":"192.0.2.9","name":"other","state":"idle"},` +
 		`{"address":"192.0.2.1","name":"edge","state":"established","capabilities":{"negotiation-complete":true,"route-refresh":true}}` +
-		`],"pipe":[{"op":"limit","arg":"peer 192.0.2.1"}]}`)
+		`],"pipe":[{"op":"limit","arg":"name 192.0.2.1"}]}`)
 	sess, err := sessionFromPeerAnswer(answer, readmitPeer)
 	if err != nil {
 		t.Fatalf("sessionFromPeerAnswer(piped envelope): %v", err)
@@ -62,12 +62,12 @@ func TestSessionFromPeerAnswerStates(t *testing.T) {
 		},
 		{
 			name:   "established without route refresh",
-			answer: `{"data":[{"address":"192.0.2.1","state":"established","capabilities":{"route-refresh":false}}],"pipe":[{"op":"limit","arg":"peer 192.0.2.1"}]}`,
+			answer: `{"data":[{"address":"192.0.2.1","state":"established","capabilities":{"route-refresh":false}}],"pipe":[{"op":"limit","arg":"name 192.0.2.1"}]}`,
 			want:   peerSession{established: true, routeRefresh: false},
 		},
 		{
 			name:    "no row for the peer",
-			answer:  `{"data":[],"pipe":[{"op":"limit","arg":"peer 192.0.2.1"}]}`,
+			answer:  `{"data":[],"pipe":[{"op":"limit","arg":"name 192.0.2.1"}]}`,
 			wantErr: errReadmitPeerAbsent,
 		},
 		{

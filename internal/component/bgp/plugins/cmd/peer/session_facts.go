@@ -167,7 +167,7 @@ func peerInspectionPreviewError(cause error) (*plugin.Response, error) {
 // applied inputs without acquiring txLock, compile one request-local read
 // preview, and verify the applied snapshot before serializing.
 //
-// A `| limit peer` selector that selects no peer the caller may see is refused
+// A `| limit name` selector that selects no peer the caller may see is refused
 // rather than answered with no rows (selector_refusal.go). It is judged on the
 // peers collected with no selector and no family, so a peer the caller's grant
 // hides is neither matched nor listed, and a known peer that lacks a selected

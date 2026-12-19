@@ -126,7 +126,7 @@ reject=stdout:pattern="routes"
 cmd=foreground:seq=8:exec=ze cli -c "show bgp peer peer1 rib":exit=1
 expect=stderr:contains="show bgp peer peer1 rib" holds the words peer1 rib, which show bgp peer does not take
 expect=stderr:contains=show bgp peer declares no argument or view that takes them; one word after it is the value of its default selector, never two or more
-expect=stderr:contains=fix: show bgp peer | limit peer 192.0.2.1
+expect=stderr:contains=fix: show bgp peer | limit name 192.0.2.1
 reject=stderr:contains=retired
 reject=stderr:contains=show rib bgp
 reject=stdout:pattern="routes"

@@ -419,7 +419,7 @@ When the hold timer expires, Ze runs the full RFC 4271 Section 8.2.2 Event 10 ac
 
 Ze granted one reprieve on a hold expiry until 2026-08-03. That grace is removed. Event 10 does not permit it, and worst-case dead-peer detection falls from two hold times to one. A daemon whose CPU is saturated now drops sessions that the grace used to keep.
 
-ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Read it as `connect-retry-counter` in `show bgp peer | limit peer <name>`, or as the `ze_bgp_connect_retry_counter` gauge. It is a gauge and not a counter, because the RFC resets it to zero on an operator start and on an operator stop.
+ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Read it as `connect-retry-counter` in `show bgp peer | limit name <name>`, or as the `ze_bgp_connect_retry_counter` gauge. It is a gauge and not a counter, because the RFC resets it to zero on an operator start and on an operator stop.
 
 ### A second OPEN is refused
 
@@ -442,11 +442,18 @@ The AS-wide uniqueness claim of Section 2.1 reads the same value. A 4-byte-AS sp
 ```console
 ze cli -c "show bgp peer"
 ze cli -c "show bgp | summary"
-ze cli -c "show bgp peer | limit peer transit-a"
-ze cli -c "show bgp peer | limit peer transit-a | capabilities"
+ze cli -c "show bgp peer | limit name transit-a"
+ze cli -c "show bgp peer | limit ip 192.0.2.1"
+ze cli -c "show bgp peer | limit name transit-a | capabilities"
 ze cli -c "show rib bgp | status"
 ze cli -c "show rib bgp | limit peer transit-a | pre-policy"
 ```
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
+
+If you know the remote address, use `| limit ip` with one IPv4 or IPv6 address.
+If two sessions share that address, both appear. Add `| limit name transit-a`
+to keep only the session named `transit-a`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectSessionFactPeers, filterSessionFactPeers -->
 
 Use `show bgp peer | limit family <afi/safi>` to inspect all peers configured for one address family, including down sessions. To reset sessions in bulk, use `request bgp reset all`, `request bgp reset external <afi> <safi>`, or `request bgp reset peer-group hard|soft in|out|both <group> <afi> <safi>`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, parseLimitFamilies -->
@@ -461,7 +468,7 @@ Check that:
 4. Capabilities such as ADD-PATH, Graceful Restart, and BGP Role were negotiated rather than merely configured locally.
 5. `show warnings` and `show errors` are clean.
 
-If the session is down, run `show bgp peer | limit peer transit-a | json` and read
+If the session is down, run `show bgp peer | limit name transit-a | json` and read
 `state-reason`. For example, `connect-refused` includes the socket error and
 the deadline while Ze waits to retry. `operator-shutdown` includes the
 message supplied when the hold began, when one was supplied.

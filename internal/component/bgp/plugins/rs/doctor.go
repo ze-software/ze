@@ -174,7 +174,7 @@ func fitReportText(s string, maxBytes int) string {
 func peerDetailFix(peer string) string {
 	if _, err := netip.ParseAddr(peer); err == nil {
 		var tb textbuf.Buffer
-		return tb.Str("ze show bgp peer | limit peer ").Str(peer).Str(" | recursive").String()
+		return tb.Str("ze show bgp peer | limit name ").Str(peer).Str(" | recursive").String()
 	}
 	return fixShowBGPPeers
 }

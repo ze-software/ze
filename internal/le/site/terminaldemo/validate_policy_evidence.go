@@ -184,7 +184,7 @@ func requireIRRRoutes(document string, accepted bool) error {
 func requireIRRCustomerCleared() error {
 	// `show bgp peer` answers the peer rows as a list, which `| raw` prints
 	// unchanged (docs/architecture/api/json-format.md).
-	document, err := showcaseCLI("show bgp peer | limit peer customer | raw | no-more")
+	document, err := showcaseCLI("show bgp peer | limit name customer | raw | no-more")
 	if err != nil {
 		return err
 	}

@@ -99,7 +99,7 @@ func localPrefStrip09(ctx context.Context, _ []string) error {
 		// The destination closes after the forwarded UPDATE, so its delivery,
 		// not a later initial-sync EOR, is the shutdown barrier.
 		if !Poll(ctx, 24, 250*time.Millisecond, func() bool {
-			r := dispatch09(ctx, p, "show bgp peer | limit peer dest-ebgp-peer")
+			r := dispatch09(ctx, p, "show bgp peer | limit name dest-ebgp-peer")
 			for _, row := range peerRows09(r) {
 				if number09(row["updates-sent"])-number09(row["eor-sent"]) >= 1 {
 					return true
@@ -128,7 +128,7 @@ func rpkiOVBoundary09(ctx context.Context, _ []string) error {
 			{peer: "ebgp-send-dst", want: 3},
 		}
 		for _, target := range targets {
-			command := "show bgp peer | limit peer " + target.peer
+			command := "show bgp peer | limit name " + target.peer
 			if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
 				r := dispatch09(ctx, p, command)
 				for _, row := range peerRows09(r) {

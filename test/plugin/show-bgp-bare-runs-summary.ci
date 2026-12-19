@@ -5,8 +5,8 @@
 #            ze:command "ze-bgp:overview": bare `show bgp` answers the router
 #            figures, the peer counts and the row of each configured peer
 #            (docs/architecture/api/commands.md, the 2026-12-14 rows). One word
-#            after `show bgp peer` is the value of its default key `peer`:
-#            `show bgp peer nonsense` runs as `show bgp peer | limit peer
+#            after `show bgp peer` is the value of its default key `name`:
+#            `show bgp peer nonsense` runs as `show bgp peer | limit name
 #            nonsense`, is refused because no configured peer matches, names
 #            the configured peer in its fix, and answers what that pipe form
 #            answers.

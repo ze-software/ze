@@ -860,7 +860,7 @@ func TestLimitKeyedValidationAndPartition(t *testing.T) {
 }
 
 // TestLimitAndExtensivePartitionWithResidualFormat proves chained declared
-// operations (`| limit peer edge1 | extensive`) arrive in order in declared
+// operations (`| limit name edge1 | extensive`) arrive in order in declared
 // while trailing formatting (`| json`) stays in residual with the command
 // string never rewritten.
 //
@@ -873,17 +873,17 @@ func TestLimitAndExtensivePartitionWithResidualFormat(t *testing.T) {
 
 	const path = "show bgp peer"
 	RegisterPipeFilters([]string{path},
-		PipeFilter{Name: "limit", Description: "Narrow peers by selector", Argument: ArgText, Keys: []string{"peer"}},
+		PipeFilter{Name: "limit", Description: "Narrow peers by selector", Argument: ArgText, Keys: []string{"name"}},
 		PipeFilter{Name: "extensive", Description: "Include full peer detail", Argument: ArgNone},
 	)
 
-	input := path + " | limit peer edge1 | extensive | json"
+	input := path + " | limit name edge1 | extensive | json"
 	part := partitionOf(input)
 	if part.command != path {
 		t.Errorf("command = %q, want %q unchanged", part.command, path)
 	}
 	wantDeclared := []PipeOperation{
-		{Name: "limit", Args: []string{"peer", "edge1"}},
+		{Name: "limit", Args: []string{"name", "edge1"}},
 		{Name: "extensive"},
 	}
 	if !samePipeOperations(part.declared, wantDeclared) {

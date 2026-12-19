@@ -5,8 +5,8 @@
 # does the real daemon propagate the peer's hostname and domain name across the
 # OPEN parser, negotiation, reactor peer snapshot, and SSH CLI dispatch so that
 # bare `show bgp` (the whole BGP data, its peer rows included), the `show bgp peer`
-# rows themselves, `show bgp peer | limit peer <sel>`, and
-# `show bgp peer | limit peer <sel> | capabilities` all display them? Unit tests
+# rows themselves, `show bgp peer | limit name <sel>`, and
+# `show bgp peer | limit name <sel> | capabilities` all display them? Unit tests
 # cover each stage separately; only a live daemon proves wire OPEN bytes reach
 # every CLI command.
 #
@@ -26,8 +26,8 @@
 #
 # RFC requirement: DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1 positive -- a peer's
 # advertised code 73 FQDN ("spine-01" / "dc1.example") is displayed by show bgp,
-# on the show bgp peer rows, by show bgp peer | limit peer, and in the capabilities
-# branch of show bgp peer | limit peer | capabilities, without affecting session
+# on the show bgp peer rows, by show bgp peer | limit name, and in the capabilities
+# branch of show bgp peer | limit name | capabilities, without affecting session
 # establishment.
 
 option=timeout:value=90s
@@ -117,7 +117,7 @@ reject=stdout:contains="fqdn"
 
 # One selected peer's full row: the row fields and the capabilities branch's
 # "fqdn" object both.
-cmd=foreground:seq=7:exec=ze cli -c "show bgp peer | limit peer peer1 | json":exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show bgp peer | limit name peer1 | json":exit=0
 expect=stdout:pattern="hostname": ?"spine-01"
 expect=stdout:pattern="domain": ?"dc1\.example"
 expect=stdout:contains="fqdn"
@@ -126,7 +126,7 @@ expect=stdout:contains="fqdn"
 # hostname and domain are not selected, so these matches come from the
 # capabilities branch's "fqdn" object, which buildPeerCapabilitiesBranch writes
 # only once negotiation is complete.
-cmd=foreground:seq=8:exec=ze cli -c "show bgp peer | limit peer peer1 | capabilities | json":exit=0
+cmd=foreground:seq=8:exec=ze cli -c "show bgp peer | limit name peer1 | capabilities | json":exit=0
 expect=stdout:pattern="negotiation-complete": ?true
 expect=stdout:contains="fqdn"
 expect=stdout:pattern="hostname": ?"spine-01"

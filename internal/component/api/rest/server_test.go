@@ -544,7 +544,7 @@ func TestRESTPeersConvenience(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(peerResp.Body), &peerResult))
 	assert.Equal(t, "done", peerResult.Status)
-	assert.Equal(t, "show bgp peer | limit peer edge1", peerResult.Data.Message)
+	assert.Equal(t, "show bgp peer | limit name edge1", peerResult.Data.Message)
 }
 
 // VALIDATES: AC-5 -- Config session create + set + commit.

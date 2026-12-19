@@ -81,7 +81,7 @@ reject=stdout:contains=65001
 
 # 2. `edge1 detail` is two words, which `show bgp peer` does not take.
 cmd=foreground:seq=4:exec=ze cli -c "show bgp peer edge1 detail":exit=1
-expect=stderr:contains=| limit peer
+expect=stderr:contains=| limit name
 reject=stdout:contains=65001
 
 # 3. `edge1 history` is two words, which `show bgp peer` does not take: the
@@ -89,7 +89,7 @@ reject=stdout:contains=65001
 cmd=foreground:seq=5:exec=ze cli -c "show bgp peer edge1 history":exit=1
 expect=stderr:contains="show bgp peer edge1 history" holds the words edge1 history, which show bgp peer does not take
 expect=stderr:contains=show bgp peer declares no argument or view that takes them
-expect=stderr:contains=fix: show bgp peer | limit peer 192.0.2.1
+expect=stderr:contains=fix: show bgp peer | limit name 192.0.2.1
 reject=stderr:contains=show bgp | history
 reject=stdout:contains=65001
 

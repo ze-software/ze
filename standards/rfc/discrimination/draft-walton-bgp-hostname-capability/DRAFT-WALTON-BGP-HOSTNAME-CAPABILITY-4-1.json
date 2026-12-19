@@ -3,7 +3,7 @@
     "rid": "DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/cmd/peer/draft_walton_bgp_hostname_capability_fqdn_test.go::TestPeerShowCommandsDisplayFQDN",
-    "unit-sha": "1c48230ab3567757",
+    "unit-sha": "b4b188924d146234",
     "claim-sha": "ba5f76abcf9951cb",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/cmd/peer/fields.go::addPeerFQDNRowFields",
@@ -20,5 +20,17 @@
     "producer": "internal/component/bgp/reactor/reactor_api.go::reactorAPIAdapter.peerSnapshots",
     "producer-sha": "1e1f8d1c02848225",
     "break": "body of reactorAPIAdapter.peerSnapshots replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1",
+    "polarity": "positive",
+    "unit": "test/plugin/bgp-peer-fqdn-display.ci",
+    "unit-sha": "91fa5eebfd63c3d8",
+    "claim-sha": "6179a8c4ebf0bb3d",
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/cmd/peer/fields.go::addPeerFQDNRowFields",
+    "producer-sha": "8158e97f5202809c",
+    "break": "body of addPeerFQDNRowFields replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "citation": "expect=stdout:pattern=\"hostname\": ?\"spine-01\""
   }
 ]

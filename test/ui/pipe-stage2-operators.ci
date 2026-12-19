@@ -195,7 +195,7 @@ expect=stdout:contains=3 items
 reject=stdout:contains=alpha
 
 # AC-5: `| recursive` expands deeply nested objects under the `show bgp peer` row.
-cmd=foreground:seq=20:exec=ze cli -c "show bgp peer | limit peer alpha | recursive | text":exit=0
+cmd=foreground:seq=20:exec=ze cli -c "show bgp peer | limit name alpha | recursive | text":exit=0
 expect=stdout:contains=192.0.2.1
 expect=stdout:contains=receive-hold-time
 expect=stdout:contains=route-refresh

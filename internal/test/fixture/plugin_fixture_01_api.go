@@ -417,7 +417,7 @@ func plugin01APIPeerCapabilities(ctx context.Context, plugin *sdk.Plugin) error 
 	if !plugin01WaitPeers(ctx, plugin, 1, 40) {
 		return errors.New("no peer reached established")
 	}
-	const command = "show bgp peer | limit peer peer1 | capabilities"
+	const command = "show bgp peer | limit name peer1 | capabilities"
 	status, value, err := dispatchJSON(ctx, plugin, command)
 	if err != nil {
 		return fmt.Errorf("%s: %w", command, err)

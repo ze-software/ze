@@ -7,9 +7,7 @@
 #            and answers what the pipe form answers
 #            (spec-cli-command-rationalization-families AC-9, Choice B), while
 #            `show bgp summary ipv4`, two words, gets the ordinary refusal of
-#            words `show bgp` does not take, whose fix is the default
-#            selector's `| limit peer` form (docs/architecture/api/commands.md,
-#            the 2026-12-13 row).
+#            words that bare `show bgp` does not take.
 # PREVENTS:  R-3. The operator who types `show bgp summary` being told that
 #            `summary` is an invalid address family, which is the wrong
 #            diagnosis, and a registration of a `summary` child command

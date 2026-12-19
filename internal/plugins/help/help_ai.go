@@ -686,7 +686,7 @@ func printRecipes(rw *helpfmt.RenderWriter) {
 	rw.Line("  Check peer state:")
 	rw.Line("    ze cli -c \"show bgp\"")
 	rw.Line("    ze cli -c \"show bgp peer\"")
-	rw.Line("    ze cli -c \"show bgp peer | limit peer test-peer\"")
+	rw.Line("    ze cli -c \"show bgp peer | limit name test-peer\"")
 	rw.Line("")
 	rw.Line("  Show RIB:")
 	rw.Line("    ze cli -c \"show rib bgp | limit family ipv4/unicast | received\"")

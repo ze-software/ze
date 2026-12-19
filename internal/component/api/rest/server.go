@@ -574,7 +574,7 @@ func (s *RESTServer) handlePeerByName(w http.ResponseWriter, r *http.Request) {
 	// detail fields, so the selected peer's row is answered as the list holds
 	// it, its configured name under "name".
 	var tb textbuf.Buffer
-	tb.Str("show bgp peer | limit peer ")
+	tb.Str("show bgp peer | limit name ")
 	command.WriteInvocationValue(&tb, name)
 	result, execErr := s.engine.Execute(r.Context(), &api.ExecuteRequest{Caller: s.callerIdentity(r), Command: tb.String()})
 	if errors.Is(execErr, api.ErrUnauthorized) {

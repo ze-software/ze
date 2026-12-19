@@ -614,7 +614,7 @@ const homeTemplate = `        <div class="site-home">
                                     <div id="lab-guide-peers" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-peers">
                                         <ol><li><strong>Open Ze1’s CLI</strong>At the <code>ze&gt;</code> prompt, run <code>show bgp</code>.</li>
                                         <li><strong>Check the session</strong>Find <code>Ze2</code>. Once the peers connect, the state reads <code>established</code>.</li>
-                                        <li><strong>Inspect timers and messages</strong>Run <code>show bgp peer | limit peer 127.0.0.2</code> on Ze1.</li></ol>
+                                        <li><strong>Inspect timers and messages</strong>Run <code>show bgp peer | limit ip 127.0.0.2</code> on Ze1.</li></ol>
                                     </div>
                                     <div id="lab-guide-routes" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-routes" hidden>
                                         <ol><li><strong>Received by Ze1</strong>Run <code>show rib bgp | received</code>. Look for <code>198.51.100.0/24</code> from Ze2.</li>

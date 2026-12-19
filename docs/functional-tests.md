@@ -786,7 +786,7 @@ its later steps assert the doctor row and the health row.
 ### Comparing two spellings of one command
 
 A shorthand such as `show bgp peer edge1` must answer exactly what its pipe form
-`show bgp peer | limit peer edge1` answers. `le test fixture daemon/same-answer
+`show bgp peer | limit name edge1` answers. `le test fixture daemon/same-answer
 <needle> <pipe-form> <shorthand>` runs `ze cli -c <pipe-form>`, then
 `ze cli -c <shorthand>`, then the pipe form again. The shorthand sits between
 the two pipe-form runs so a state that moves while the test runs (an uptime, a
@@ -806,7 +806,7 @@ daemon's address and credentials from the environment, as
 holding double quotes is single-quoted:
 
 ```
-cmd=foreground:seq=5:exec=le test fixture daemon/same-answer '"peer":"edge1"' "show bgp peer | limit peer edge1 | json compact" "show bgp peer edge1 | json compact":exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/same-answer '"name":"edge1"' "show bgp peer | limit name edge1 | select name address | json compact" "show bgp peer edge1 | select name address | json compact":exit=0
 ```
 
 <!-- source: internal/test/fixture/daemon_same_answer_fixture.go -- daemonSameAnswer, judgeSameAnswer, sameAnswerMismatch -->
@@ -5014,9 +5014,9 @@ Six UI functional tests cover operational display narrowing through `| limit <ke
 | Scenario | What it proves |
 |----------|----------------|
 | `test/ui/limit-bare-peer-answers-all.ci` | Bare `show bgp peer` returns peer rows for every configured peer and keeps lazy branches summarized |
-| `test/ui/limit-narrows-to-one-peer.ci` | `show bgp peer \| limit peer <sel> \| raw` narrows server-side before serialization so the wire payload contains only matched peers |
-| `test/ui/limit-then-shape-chains.ci` | Chained `\| limit peer <sel>` composes with `\| extensive`, `\| capabilities`, `\| statistics`, and residual `\| json`, and refuses declared pipes placed after residual formatting |
-| `test/ui/limit-completes-after-pipe.ci` | Interactive Tab completion over SSH offers `limit`/`extensive`/view pipes after `\|` and registered YANG key names after `\| limit ` (`peer`/`family` on BGP, `name`/`type` on `show interface`) |
+| `test/ui/limit-narrows-to-one-peer.ci` | `show bgp peer` narrows the raw response by `name` or remote `ip` before serialization. The daemon refuses a name under `ip` and the retired `peer` key. |
+| `test/ui/limit-then-shape-chains.ci` | `show bgp peer \| limit name <sel>` works with `\| capabilities`, `\| statistics` and `\| json`. Ze refuses a limit after the format. |
+| `test/ui/limit-completes-after-pipe.ci` | Interactive Tab completion over SSH offers the peer views after `show bgp peer \|` and the registered keys after `\| limit `, including `name`, `ip` and `family` on `show bgp peer` and `peer` on `show rib bgp`. |
 | `test/ui/limit-class-k-and-rib.ci` | `show rib bgp \| limit peer <sel>` across the `bgp-rib` bus and Class K commands (`show bfd profile`, `show env get`, `show skill`, `show interface`) narrow by registered key and refuse unknown keys |
 | `test/ui/limit-old-form-is-refused.ci` | Retired display spellings (`show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> history`, `show rib bgp \| peer <sel>`, `show policy chain peer <sel>`, `show interface name <n> detail`) fail without compatibility aliases |
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, validateKeyedDeclaredArgument -->

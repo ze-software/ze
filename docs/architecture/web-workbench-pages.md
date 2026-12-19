@@ -80,7 +80,7 @@ default page, rather than one flat switch in the workbench handler.
 - Row actions post `tool_id` and `context_path` to `/tools/related/run`. The
   server resolves the command from the YANG `ze:related` annotation, so the
   browser never builds a command string. A peer with a remote address gets
-  two such tools: Detail runs `peer-detail` (`show bgp peer | limit peer <ip>`,
+  two such tools: Detail runs `peer-detail` (`show bgp peer | limit name <ip>`,
   the peer's full row) and Teardown runs `peer-teardown`, whose annotation makes the
   server ask for confirmation before it runs. The answer opens in the tool
   overlays, as a Finder list row's tools do.
