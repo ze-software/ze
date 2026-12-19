@@ -9,6 +9,7 @@ import (
 	"math"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -101,168 +102,178 @@ func byteBatchPeer(ctx context.Context, peer *PluginConn, inputs []rpc.FilterUpd
 // deterministically admits 64 valid large routes behind it, then releases it.
 // Actual IPC framing must split those routes without loss, reordering, payload
 // changes or verdict-index contamination; a route-count cap alone fails them.
+//
+// The bubble's clock moves only while every goroutine waits, so encoding and
+// decoding a frame costs no time on it, however slow the machine is.
 func TestFilterBatchSplitsAtActualFrameLimit(t *testing.T) {
-	engine, peer := newTestPluginConn(t)
-	t.Cleanup(func() {
-		if err := engine.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
-	first := make(chan filterReply, 1)
-	go func() {
-		out, err := engine.SendFilterUpdate(ctx, &rpc.FilterUpdateInput{Filter: "blocker"})
-		first <- filterReply{out: out, err: err}
-	}()
-	request, err := peer.ReadRequest(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inputs := make([]rpc.FilterUpdateInput, rpc.FilterUpdateBatchMax)
-	requests := make([]filterRequest, len(inputs))
-	large := largeFilterRoute()
-	if len(large.Raw)+19 > 65535 {
-		t.Fatal("fixture exceeds BGP's extended message limit")
-	}
-	for i := range inputs {
-		inputs[i] = large
-		inputs[i].PeerAS = uint32(i + 1)
-		requests[i] = filterRequest{input: &inputs[i], reply: make(chan filterReply, 1)}
-		if err := engine.filters.admit(ctx, &requests[i]); err != nil {
+	synctest.Test(t, func(t *testing.T) {
+		engine, peer := newTestPluginConn(t)
+		t.Cleanup(func() {
+			if err := engine.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		first := make(chan filterReply, 1)
+		go func() {
+			out, err := engine.SendFilterUpdate(ctx, &rpc.FilterUpdateInput{Filter: "blocker"})
+			first <- filterReply{out: out, err: err}
+		}()
+		request, err := peer.ReadRequest(ctx)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	encoded, err := json.Marshal(&rpc.FilterUpdateBatchInput{Routes: inputs})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rpc.AppendRequest(nil, request.ID+1, methodFilterUpdate, encoded)) <= rpc.MaxMessageSize {
-		t.Fatal("fixture's 64 routes do not exceed the actual request frame limit")
-	}
-	if len(engine.filters.queue) != len(inputs) {
-		t.Fatalf("queued routes=%d, want the fenced group of %d", len(engine.filters.queue), len(inputs))
-	}
-	peerResult := make(chan error, 1)
-	go byteBatchPeer(ctx, peer, inputs, peerResult)
-	if err := peer.SendResult(ctx, request.ID, rpc.FilterUpdateBatchOutput{Verdicts: []rpc.FilterUpdateOutput{{Action: rpc.FilterAccept}}}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case got := <-first:
-		if got.err != nil || got.out == nil || got.out.Action != rpc.FilterAccept {
-			t.Fatalf("blocker verdict=%+v error=%v", got.out, got.err)
+		inputs := make([]rpc.FilterUpdateInput, rpc.FilterUpdateBatchMax)
+		requests := make([]filterRequest, len(inputs))
+		large := largeFilterRoute()
+		if len(large.Raw)+19 > 65535 {
+			t.Fatal("fixture exceeds BGP's extended message limit")
 		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	for i := range requests {
-		select {
-		case got := <-requests[i].reply:
-			if got.err != nil {
-				t.Fatalf("individually valid route %d failed instead of splitting the batch: %v", i, got.err)
+		for i := range inputs {
+			inputs[i] = large
+			inputs[i].PeerAS = uint32(i + 1)
+			requests[i] = filterRequest{input: &inputs[i], reply: make(chan filterReply, 1)}
+			if err := engine.filters.admit(ctx, &requests[i]); err != nil {
+				t.Fatal(err)
 			}
-			if got.out == nil || got.out.Action != rpc.FilterModify || len(got.out.Sets) != 1 || string(got.out.Sets[0].Value) != strconv.Itoa(i+1) {
-				t.Fatalf("route %d got another route's verdict: %+v", i, got.out)
+		}
+		encoded, err := json.Marshal(&rpc.FilterUpdateBatchInput{Routes: inputs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rpc.AppendRequest(nil, request.ID+1, methodFilterUpdate, encoded)) <= rpc.MaxMessageSize {
+			t.Fatal("fixture's 64 routes do not exceed the actual request frame limit")
+		}
+		if len(engine.filters.queue) != len(inputs) {
+			t.Fatalf("queued routes=%d, want the fenced group of %d", len(engine.filters.queue), len(inputs))
+		}
+		peerResult := make(chan error, 1)
+		go byteBatchPeer(ctx, peer, inputs, peerResult)
+		if err := peer.SendResult(ctx, request.ID, rpc.FilterUpdateBatchOutput{Verdicts: []rpc.FilterUpdateOutput{{Action: rpc.FilterAccept}}}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-first:
+			if got.err != nil || got.out == nil || got.out.Action != rpc.FilterAccept {
+				t.Fatalf("blocker verdict=%+v error=%v", got.out, got.err)
 			}
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-	}
-	select {
-	case err := <-peerResult:
-		if err != nil {
-			t.Fatal(err)
+		for i := range requests {
+			select {
+			case got := <-requests[i].reply:
+				if got.err != nil {
+					t.Fatalf("individually valid route %d failed instead of splitting the batch: %v", i, got.err)
+				}
+				if got.out == nil || got.out.Action != rpc.FilterModify || len(got.out.Sets) != 1 || string(got.out.Sets[0].Value) != strconv.Itoa(i+1) {
+					t.Fatalf("route %d got another route's verdict: %+v", i, got.out)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
 		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+		select {
+		case err := <-peerResult:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	})
 }
 
 // TestFilterBatchOversizedRouteDoesNotFailNeighbor queues an individually
 // unencodable input beside a small valid input. Only the oversized route may
 // fail: its neighbor must still cross the actual transport and receive its own
 // verdict, rather than inherit the frame refusal of the combined batch.
+//
+// The bubble's clock moves only while every goroutine waits, so encoding and
+// decoding a frame costs no time on it, however slow the machine is.
 func TestFilterBatchOversizedRouteDoesNotFailNeighbor(t *testing.T) {
-	engine, peer := newTestPluginConn(t)
-	t.Cleanup(func() {
-		if err := engine.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
-	first := make(chan filterReply, 1)
-	go func() {
-		out, err := engine.SendFilterUpdate(ctx, &rpc.FilterUpdateInput{Filter: "blocker"})
-		first <- filterReply{out: out, err: err}
-	}()
-	request, err := peer.ReadRequest(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inputs := []rpc.FilterUpdateInput{
-		{Filter: "oversized", Raw: make([]byte, rpc.MaxMessageSize)},
-		{Filter: "small", PeerAS: 7, Fields: json.RawMessage(`{"med":20}`), Raw: []byte{0, 0, 0, 0}},
-	}
-	requests := make([]filterRequest, len(inputs))
-	for i := range inputs {
-		requests[i] = filterRequest{input: &inputs[i], reply: make(chan filterReply, 1)}
-		if err := engine.filters.admit(ctx, &requests[i]); err != nil {
+	synctest.Test(t, func(t *testing.T) {
+		engine, peer := newTestPluginConn(t)
+		t.Cleanup(func() {
+			if err := engine.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		first := make(chan filterReply, 1)
+		go func() {
+			out, err := engine.SendFilterUpdate(ctx, &rpc.FilterUpdateInput{Filter: "blocker"})
+			first <- filterReply{out: out, err: err}
+		}()
+		request, err := peer.ReadRequest(ctx)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	peerResult := make(chan error, 1)
-	go func() {
-		next, err := peer.ReadRequest(ctx)
-		if err != nil {
-			peerResult <- err
-			return
+		inputs := []rpc.FilterUpdateInput{
+			{Filter: "oversized", Raw: make([]byte, rpc.MaxMessageSize)},
+			{Filter: "small", PeerAS: 7, Fields: json.RawMessage(`{"med":20}`), Raw: []byte{0, 0, 0, 0}},
 		}
-		var batch rpc.FilterUpdateBatchInput
-		if err := json.Unmarshal(next.Params, &batch); err != nil {
-			peerResult <- err
-			return
+		requests := make([]filterRequest, len(inputs))
+		for i := range inputs {
+			requests[i] = filterRequest{input: &inputs[i], reply: make(chan filterReply, 1)}
+			if err := engine.filters.admit(ctx, &requests[i]); err != nil {
+				t.Fatal(err)
+			}
 		}
-		if len(batch.Routes) != 1 || batch.Routes[0].Filter != "small" || !bytes.Equal(batch.Routes[0].Fields, inputs[1].Fields) || !bytes.Equal(batch.Routes[0].Raw, inputs[1].Raw) {
-			peerResult <- fmt.Errorf("oversized route contaminated its neighbor's exchange: %+v", batch.Routes)
-			return
+		peerResult := make(chan error, 1)
+		go func() {
+			next, err := peer.ReadRequest(ctx)
+			if err != nil {
+				peerResult <- err
+				return
+			}
+			var batch rpc.FilterUpdateBatchInput
+			if err := json.Unmarshal(next.Params, &batch); err != nil {
+				peerResult <- err
+				return
+			}
+			if len(batch.Routes) != 1 || batch.Routes[0].Filter != "small" || !bytes.Equal(batch.Routes[0].Fields, inputs[1].Fields) || !bytes.Equal(batch.Routes[0].Raw, inputs[1].Raw) {
+				peerResult <- fmt.Errorf("oversized route contaminated its neighbor's exchange: %+v", batch.Routes)
+				return
+			}
+			peerResult <- peer.SendResult(ctx, next.ID, rpc.FilterUpdateBatchOutput{Verdicts: []rpc.FilterUpdateOutput{{Action: rpc.FilterReject}}})
+		}()
+		if err := peer.SendResult(ctx, request.ID, rpc.FilterUpdateBatchOutput{Verdicts: []rpc.FilterUpdateOutput{{Action: rpc.FilterAccept}}}); err != nil {
+			t.Fatal(err)
 		}
-		peerResult <- peer.SendResult(ctx, next.ID, rpc.FilterUpdateBatchOutput{Verdicts: []rpc.FilterUpdateOutput{{Action: rpc.FilterReject}}})
-	}()
-	if err := peer.SendResult(ctx, request.ID, rpc.FilterUpdateBatchOutput{Verdicts: []rpc.FilterUpdateOutput{{Action: rpc.FilterAccept}}}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case got := <-first:
-		if got.err != nil || got.out == nil || got.out.Action != rpc.FilterAccept {
-			t.Fatalf("blocker verdict=%+v error=%v", got.out, got.err)
-		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	for i := range requests {
 		select {
-		case got := <-requests[i].reply:
-			if i == 0 {
-				if got.err == nil || got.out != nil {
-					t.Fatalf("oversized route verdict=%+v error=%v, want its own refusal", got.out, got.err)
-				}
-			} else if got.err != nil || got.out == nil || got.out.Action != rpc.FilterReject {
-				t.Fatalf("small neighbor verdict=%+v error=%v, want its own policy reject", got.out, got.err)
+		case got := <-first:
+			if got.err != nil || got.out == nil || got.out.Action != rpc.FilterAccept {
+				t.Fatalf("blocker verdict=%+v error=%v", got.out, got.err)
 			}
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-	}
-	select {
-	case err := <-peerResult:
-		if err != nil {
-			t.Fatal(err)
+		for i := range requests {
+			select {
+			case got := <-requests[i].reply:
+				if i == 0 {
+					if got.err == nil || got.out != nil {
+						t.Fatalf("oversized route verdict=%+v error=%v, want its own refusal", got.out, got.err)
+					}
+				} else if got.err != nil || got.out == nil || got.out.Action != rpc.FilterReject {
+					t.Fatalf("small neighbor verdict=%+v error=%v, want its own policy reject", got.out, got.err)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
 		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+		select {
+		case err := <-peerResult:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	})
 }
 
 // TestFilterBatchBudgetMatchesCanonicalFrame compares the measured fixed
@@ -304,6 +315,9 @@ func TestFilterBatchBudgetMatchesCanonicalFrame(t *testing.T) {
 // one byte beyond the conservative maximum-ID budget but within the actual
 // first request's frame. Both serial and muxed transports must deliver it
 // unchanged, return its verdict and remain usable for the next small route.
+//
+// The bubble's clock moves only while every goroutine waits, so encoding and
+// decoding a frame costs no time on it, however slow the machine is.
 func TestFilterBatchSingletonUsesActualRequestID(t *testing.T) {
 	input := rpc.FilterUpdateInput{Filter: "boundary", Fields: json.RawMessage(`{"peer-name":""}`)}
 	encoded, err := json.Marshal(&input)
@@ -332,65 +346,67 @@ func TestFilterBatchSingletonUsesActualRequestID(t *testing.T) {
 			name = "mux"
 		}
 		t.Run(name, func(t *testing.T) {
-			engine, peer := newTestPluginConn(t)
-			if muxed {
-				engine = NewMuxPluginConn(rpc.NewMuxConn(engine.Conn))
-			}
-			t.Cleanup(func() {
-				if err := engine.Close(); err != nil {
-					t.Error(err)
+			synctest.Test(t, func(t *testing.T) {
+				engine, peer := newTestPluginConn(t)
+				if muxed {
+					engine = NewMuxPluginConn(rpc.NewMuxConn(engine.Conn))
 				}
-			})
-			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-			defer cancel()
-			peerResult := make(chan error, 1)
-			go func() {
-				for index := range 2 {
-					request, err := peer.ReadRequest(ctx)
-					if err != nil {
-						peerResult <- err
-						return
+				t.Cleanup(func() {
+					if err := engine.Close(); err != nil {
+						t.Error(err)
 					}
-					var batch rpc.FilterUpdateBatchInput
-					if err := json.Unmarshal(request.Params, &batch); err != nil {
-						peerResult <- err
-						return
-					}
-					if len(batch.Routes) != 1 {
-						peerResult <- fmt.Errorf("boundary exchange carries %d routes", len(batch.Routes))
-						return
-					}
-					if index == 0 {
-						if request.ID != 1 || !bytes.Equal(batch.Routes[0].Fields, input.Fields) {
-							peerResult <- fmt.Errorf("first-ID boundary route changed: id=%d fields=%d", request.ID, len(batch.Routes[0].Fields))
+				})
+				ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+				defer cancel()
+				peerResult := make(chan error, 1)
+				go func() {
+					for index := range 2 {
+						request, err := peer.ReadRequest(ctx)
+						if err != nil {
+							peerResult <- err
 							return
 						}
-					} else if batch.Routes[0].Filter != "following" {
-						peerResult <- fmt.Errorf("following route changed: %q", batch.Routes[0].Filter)
-						return
+						var batch rpc.FilterUpdateBatchInput
+						if err := json.Unmarshal(request.Params, &batch); err != nil {
+							peerResult <- err
+							return
+						}
+						if len(batch.Routes) != 1 {
+							peerResult <- fmt.Errorf("boundary exchange carries %d routes", len(batch.Routes))
+							return
+						}
+						if index == 0 {
+							if request.ID != 1 || !bytes.Equal(batch.Routes[0].Fields, input.Fields) {
+								peerResult <- fmt.Errorf("first-ID boundary route changed: id=%d fields=%d", request.ID, len(batch.Routes[0].Fields))
+								return
+							}
+						} else if batch.Routes[0].Filter != "following" {
+							peerResult <- fmt.Errorf("following route changed: %q", batch.Routes[0].Filter)
+							return
+						}
+						err = peer.SendResult(ctx, request.ID, rpc.FilterUpdateBatchOutput{Verdicts: []rpc.FilterUpdateOutput{{Action: rpc.FilterReject}}})
+						if err != nil {
+							peerResult <- err
+							return
+						}
 					}
-					err = peer.SendResult(ctx, request.ID, rpc.FilterUpdateBatchOutput{Verdicts: []rpc.FilterUpdateOutput{{Action: rpc.FilterReject}}})
+					peerResult <- nil
+				}()
+				for _, route := range []*rpc.FilterUpdateInput{&input, {Filter: "following"}} {
+					out, err := engine.SendFilterUpdate(ctx, route)
+					if err != nil || out == nil || out.Action != rpc.FilterReject {
+						t.Fatalf("fitting singleton %q verdict=%+v error=%v, want its policy reject", route.Filter, out, err)
+					}
+				}
+				select {
+				case err := <-peerResult:
 					if err != nil {
-						peerResult <- err
-						return
+						t.Fatal(err)
 					}
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
 				}
-				peerResult <- nil
-			}()
-			for _, route := range []*rpc.FilterUpdateInput{&input, {Filter: "following"}} {
-				out, err := engine.SendFilterUpdate(ctx, route)
-				if err != nil || out == nil || out.Action != rpc.FilterReject {
-					t.Fatalf("fitting singleton %q verdict=%+v error=%v, want its policy reject", route.Filter, out, err)
-				}
-			}
-			select {
-			case err := <-peerResult:
-				if err != nil {
-					t.Fatal(err)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
+			})
 		})
 	}
 }

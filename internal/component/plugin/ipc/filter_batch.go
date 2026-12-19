@@ -41,6 +41,10 @@ type filterBatcher struct {
 	// routes and requests are the worker's per-exchange scratch.
 	routes   []rpc.FilterUpdateInput
 	requests []*filterRequest
+	// free keeps requests no longer in use, answered or never queued, for this
+	// connection's later routes. It is per connection, so a reply channel never
+	// serves two connections.
+	free sync.Pool
 }
 
 // filterRequest is one route waiting for its verdict. reply is buffered, so
@@ -54,10 +58,6 @@ type filterReply struct {
 	out *rpc.FilterUpdateOutput
 	err error
 }
-
-var filterRequests = sync.Pool{New: func() any {
-	return &filterRequest{reply: make(chan filterReply, 1)}
-}}
 
 // SendFilterUpdate sends input to the plugin in its next filter-update
 // exchange and answers the route's verdict. ctx bounds only the wait for a
@@ -82,20 +82,20 @@ func (pc *PluginConn) SendFilterUpdate(ctx context.Context, input *rpc.FilterUpd
 		go b.run(pc)
 	})
 
-	req, ok := filterRequests.Get().(*filterRequest)
-	if !ok {
-		return nil, errors.New("BUG: filter-update: the request pool holds another type")
+	req, reused := b.free.Get().(*filterRequest)
+	if !reused {
+		req = &filterRequest{reply: make(chan filterReply, 1)}
 	}
 	req.input = input
 	if err := b.admit(ctx, req); err != nil {
 		req.input = nil
-		filterRequests.Put(req)
+		b.free.Put(req)
 		return nil, err
 	}
 
 	reply := <-req.reply
 	req.input = nil
-	filterRequests.Put(req)
+	b.free.Put(req)
 	return reply.out, reply.err
 }
 
