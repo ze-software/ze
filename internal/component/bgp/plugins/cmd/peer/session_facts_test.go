@@ -8,15 +8,19 @@ package peer
 
 import (
 	"encoding/json"
+	"errors"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -98,4 +102,24 @@ func TestSessionFactsPipeDispatchesOrderedAndPreservesSameIPPeers(t *testing.T) 
 	assert.Equal(t, `no BGP peer matches "198.51.100.1"`, refusal.Problem())
 	assert.Equal(t, "no configured BGP peer that you may see matches it, so the answer would hold no rows. The peers you may see are edge-a (192.0.2.2), edge-b (192.0.2.2), ten (192.0.2.10)", refusal.Why())
 	assert.Equal(t, "show bgp peer | limit peer edge-a", refusal.Fix())
+}
+
+// VALIDATES: the three refusals about the bus delivery graph name the registered
+// command that shows it, with no argument left out.
+// PREVENTS: a fix that ze answers with an unknown command.
+func TestInspectionRefusalsNameTheDeliveryCommand(t *testing.T) {
+	schema, err := yang.DefaultLoader()
+	require.NoError(t, err)
+	paths := yang.WireMethodToPaths(schema)["ze-cmd:show-event-delivery"]
+	args := yang.PathToArgDefs(schema)
+	_, noContext := peerInspectionMissingBusContextError()
+	_, noMessage := peerInspectionBusMessageError("cli:show bgp peer")
+	_, noPreview := peerInspectionPreviewError(errors.New("the graph did not compile"))
+	for name, refused := range map[string]error{"context": noContext, "message": noMessage, "preview": noPreview} {
+		refusal, operator := errors.AsType[*opererr.Error](refused)
+		require.True(t, operator, name)
+		path := strings.TrimPrefix(refusal.Fix(), "ze ")
+		assert.Contains(t, paths, path, name)
+		assert.Empty(t, args[path], name)
+	}
 }

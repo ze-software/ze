@@ -61,7 +61,8 @@ func (s *Server) directCallError(proc *process.Process, err error) error {
 }
 
 // engineOpCallError gives native and JSON-shaped Direct calls the same refusal
-// detail, while preserving cancellation and an already normalized RPC error.
+// detail, while preserving cancellation and an already normalized RPC error
+// (carriedCallError).
 func engineOpCallError(err error) error {
 	if errors.Is(err, context.Canceled) {
 		return err
@@ -69,7 +70,7 @@ func engineOpCallError(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-	if callErr, ok := errors.AsType[*rpc.RPCCallError](err); ok {
+	if callErr, ok := carriedCallError(err); ok {
 		return callErr
 	}
 	return &rpc.RPCCallError{Message: err.Error()}

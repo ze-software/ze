@@ -26,6 +26,7 @@ import (
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -470,11 +471,20 @@ func (s *Server) serveEngineOpDirect(ctx context.Context, proc *process.Process,
 // prepend "rpc error: ", which the plugin adds again on receipt); for any other
 // error it returns Error() verbatim.
 func rpcErrMessage(err error) string {
-	var callErr *rpc.RPCCallError
-	if errors.As(err, &callErr) && callErr.Message != "" {
+	if callErr, ok := carriedCallError(err); ok && callErr.Message != "" {
 		return callErr.Message
 	}
 	return err.Error()
+}
+
+// carriedCallError answers the RPC error whose bare detail stands for err. An
+// operator error answers none, also when its cause is an RPC error: that detail is
+// the cause alone, and the plugin would lose the problem, the why and the fix.
+func carriedCallError(err error) (*rpc.RPCCallError, bool) {
+	if _, operator := errors.AsType[*opererr.Error](err); operator {
+		return nil, false
+	}
+	return errors.AsType[*rpc.RPCCallError](err)
 }
 
 // opUpdateRoute is the JSON-decoded handler for update-route (socket and JSON

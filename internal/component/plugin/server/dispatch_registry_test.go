@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -35,6 +37,33 @@ func TestPluginRPCUnknownMethodRefused(t *testing.T) {
 	var callErr *rpc.RPCCallError
 	require.ErrorAs(t, err, &callErr)
 	require.Nil(t, result)
+}
+
+// VALIDATES: an operator error whose cause is a plugin's RPC error reaches the
+// calling plugin whole, over the socket and over the Direct path. Any other error
+// that carries an RPC error still sends its bare detail.
+// PREVENTS: a refusal that arrives as its cause alone, with no fix.
+func TestOperatorErrorKeepsItsFixOverAnRPCCause(t *testing.T) {
+	t.Parallel()
+	call := &rpc.RPCCallError{Message: "the event was not applied"}
+	refusal := opererr.Wrap(call, "Applied event did not finish", "its handler refused", "ze request quiesce")
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"operator", refusal, refusal.Error()},
+		{"wrapped operator", fmt.Errorf("adapter: %w", refusal), "adapter: " + refusal.Error()},
+		{"wrapped call", fmt.Errorf("adapter: %w", call), call.Message},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, rpcErrMessage(tc.err))
+			direct, ok := errors.AsType[*rpc.RPCCallError](engineOpCallError(tc.err))
+			require.True(t, ok)
+			require.Equal(t, tc.want, direct.Message)
+		})
+	}
 }
 
 // TestEngineOpJSONAndDirectMatch asserts the JSON socket path and the in-process

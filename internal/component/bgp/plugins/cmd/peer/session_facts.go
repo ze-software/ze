@@ -100,7 +100,7 @@ func peerInspectionMissingBusContextError() (*plugin.Response, error) {
 	fault := opererr.New(
 		"peer inspection refused for plugin caller without bus authorization context",
 		"the server delivery graph is missing, so the peers the caller's grant admits cannot be known",
-		"show bus delivery",
+		"ze show event delivery",
 	)
 	return plugin.OperatorErrorResponse(fault), fault
 }
@@ -112,7 +112,7 @@ func peerInspectionBusMessageError(commandMessage string) (*plugin.Response, err
 	fault := opererr.New(
 		"peer inspection refused for plugin caller without bus authorization context",
 		"the request carries no bus message at or below "+commandMessage+", the message this command's peer visibility is granted on",
-		"show bus delivery",
+		"ze show event delivery",
 	)
 	return plugin.OperatorErrorResponse(fault), fault
 }
@@ -144,7 +144,7 @@ func peerInspectionPreviewError(cause error) (*plugin.Response, error) {
 		cause,
 		"cannot authorize configured BGP peers for inspection",
 		"compiling the read-only delivery graph preview failed, so unscoped configuration cannot be returned",
-		"show bus delivery",
+		"ze show event delivery",
 	)
 	return plugin.OperatorErrorResponse(fault), fault
 }
