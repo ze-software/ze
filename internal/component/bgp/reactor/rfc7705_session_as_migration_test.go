@@ -70,6 +70,7 @@ func migrationSession(t *testing.T, localAS, peerAS, migrationAS uint32) (*Sessi
 
 	require.NoError(t, session.Accept(server))
 	require.Equal(t, fsm.StateOpenSent, session.State())
+	ownWritten(t, session, written)
 
 	return session, written
 }

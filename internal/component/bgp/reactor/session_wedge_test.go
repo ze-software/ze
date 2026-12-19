@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,12 +22,13 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/test/sim"
 )
 
 // wedgeHold is the hold time every session below negotiates. It is short so
 // the control-message budget (Session.controlWriteDeadline) sits at its
-// ten-second floor, which is the bound the operator teardown test waits out.
+// ten-second floor, which is the bound the operator teardown test expires.
 const wedgeHold = 9 * time.Second
 
 // wedgeSendHold is the SendHoldTime of the Send Hold Timer test. It runs on the
@@ -48,15 +50,91 @@ const wedgeSlack = 2 * time.Second
 // writes nothing after the handshake.
 type wedgePeer struct {
 	session *Session
-	// timerClock drives the FSM timers (hold, keepalive) and nothing else. The
-	// session's own clock stays the real one, so a bounded wait for the write
-	// path elapses in real time whichever clock primitive it is built on.
+	// timerClock drives the FSM timers (hold, keepalive) and nothing else.
 	timerClock *sim.FakeClock
-	runResult  <-chan error
+	// waitClock is the session's own clock: the real one, so a bounded wait for
+	// the write path elapses in real time, except for a wait of a length the
+	// test holds (heldWaitClock.hold) and then expires itself.
+	waitClock *heldWaitClock
+	runResult <-chan error
 	// peerEnded carries the error that ended the peer end's reads: io.EOF once
 	// ze closed its end of the connection.
 	peerEnded <-chan error
 }
+
+// heldWaitClock is the real clock, except that a timer of a length the test
+// holds fires only when the test expires it. Safe for concurrent use.
+type heldWaitClock struct {
+	clock.RealClock
+	mu      sync.Mutex
+	lengths []time.Duration
+	waits   []*heldWait
+}
+
+// heldWait is one held timer.
+type heldWait struct {
+	owner   *heldWaitClock
+	length  time.Duration
+	fires   chan time.Time
+	pending bool // Guarded by owner.mu.
+}
+
+// hold makes every later timer of one of these lengths a held one. The test
+// MUST call it before it starts the wait it means to expire.
+func (c *heldWaitClock) hold(lengths ...time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.lengths = append(c.lengths, lengths...)
+}
+
+// NewTimer holds a timer of a held length and starts a real one otherwise.
+func (c *heldWaitClock) NewTimer(length time.Duration) clock.Timer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !slices.Contains(c.lengths, length) {
+		return c.RealClock.NewTimer(length)
+	}
+	wait := &heldWait{owner: c, length: length, fires: make(chan time.Time, 1), pending: true}
+	c.waits = append(c.waits, wait)
+	return wait
+}
+
+// expire waits until the session waits for exactly length, then ends that wait.
+// A session that waits for another time, or without a bound, fails here.
+func (c *heldWaitClock) expire(t *testing.T, length time.Duration) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		expired := false
+		for _, wait := range c.waits {
+			if !wait.pending {
+				continue
+			}
+			if wait.length == length {
+				wait.pending = false
+				wait.fires <- time.Now()
+				expired = true
+			}
+		}
+		return expired
+	}, runExitDeadline, time.Millisecond, "the session never started a wait of %s", length)
+}
+
+// C answers the channel the wait fires on.
+func (w *heldWait) C() <-chan time.Time { return w.fires }
+
+// Stop ends the wait without firing it, and reports whether it was pending.
+func (w *heldWait) Stop() bool {
+	w.owner.mu.Lock()
+	defer w.owner.mu.Unlock()
+	pending := w.pending
+	w.pending = false
+	return pending
+}
+
+// Reset is no part of a bounded wait, which starts a new timer each time.
+func (w *heldWait) Reset(time.Duration) bool { panic("BUG: a held wait was reset") }
 
 // wedgeEstablished drives a real Session to Established over a net.Pipe with
 // Run executing, the way rfc9687Established does, with two differences the
@@ -78,6 +156,8 @@ func wedgeEstablished(t *testing.T, sendHold time.Duration) *wedgePeer {
 	session := NewSession(settings)
 	timerClock := sim.NewFakeClock(time.Now())
 	session.timers.SetClock(timerClock)
+	waitClock := &heldWaitClock{}
+	session.clock = waitClock
 	require.NoError(t, session.Start())
 
 	server, client := net.Pipe()
@@ -98,7 +178,8 @@ func wedgeEstablished(t *testing.T, sendHold time.Duration) *wedgePeer {
 		runExitDeadline, 5*time.Millisecond,
 		"precondition: the session never reached Established, so there is nothing to close")
 
-	return &wedgePeer{session: session, timerClock: timerClock, runResult: runResult, peerEnded: peerEnded}
+	return &wedgePeer{session: session, timerClock: timerClock, waitClock: waitClock,
+		runResult: runResult, peerEnded: peerEnded}
 }
 
 // wedgeReadPeerEnd reads the peer end of the pipe until the pipe dies and
@@ -127,6 +208,17 @@ func holdWritePath(session *Session) (release func()) {
 	session.writeMu.Lock()
 	var once sync.Once
 	return func() { once.Do(session.writeMu.Unlock) }
+}
+
+// requireSlackLeft answers what is left of wedgeSlack, counted from since, and
+// fails the test when nothing is left. A select on a timer that has already
+// fired picks at random when the awaited event is ready too, so a caller MUST
+// take its remaining slack from here.
+func requireSlackLeft(t *testing.T, since time.Time, event string) time.Duration {
+	t.Helper()
+	left := wedgeSlack - time.Since(since)
+	require.Positive(t, left, "nothing is left of the slack of %s: %s", wedgeSlack, event)
+	return left
 }
 
 // requirePeerSawClose asserts the peer end read ze's close of the connection
@@ -263,8 +355,8 @@ func TestSendHoldExpiryClosesBehindStuckWriter(t *testing.T) {
 
 // TestTeardownClosesBehindStuckWriter proves an operator teardown closes the
 // connection and returns while another writer holds the session's write path.
-// The wait it is allowed is the control-message budget, ten seconds here, so
-// this test takes that long when the teardown behaves.
+// The wait it is allowed is the control-message budget, ten seconds here: the
+// test sees the teardown start a wait of exactly that length and expires it.
 //
 // VALIDATES: AC-4, operator teardown -- the peer end sees the close within the
 // control budget, and Session.Teardown returns once the writer lets go.
@@ -278,15 +370,23 @@ func TestTeardownClosesBehindStuckWriter(t *testing.T) {
 	release := holdWritePath(p.session)
 	defer release()
 
+	budget := p.session.controlWriteDeadline()
+	p.waitClock.hold(budget)
+
 	returned := make(chan struct{})
 	var teardownErr error
+	started := time.Now()
 	go func() {
 		defer close(returned)
 		teardownErr = p.session.Teardown(message.NotifyCeaseAdminShutdown, "")
 	}()
 	joinOnCleanup(t, returned, "Session.Teardown")
 
-	requirePeerSawClose(t, p, p.session.controlWriteDeadline()+wedgeSlack, "the operator teardown started")
+	p.waitClock.expire(t, budget)
+	// The slack counts from the start of the teardown, so a wait before the
+	// budget wait uses it up.
+	left := requireSlackLeft(t, started, "the operator teardown waited before its control budget")
+	requirePeerSawClose(t, p, left, "the operator teardown spent its control budget")
 
 	release()
 	select {

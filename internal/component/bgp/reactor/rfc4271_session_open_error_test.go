@@ -8,7 +8,6 @@ package reactor
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,26 +30,17 @@ func rfc4271OpenBody(version uint8, peerAS, holdTime uint16, bgpID uint32) []byt
 }
 
 // rfc4271NotificationFrom scans what ze wrote for a NOTIFICATION and returns its code,
-// subcode and Data field. notificationFrom (session_open_validation_test.go) drops the
-// Data, and two of the subcodes below echo a value in it.
+// subcode and Data field. notificationFrom (rfc6286_session_open_validation_test.go)
+// drops the Data, and two of the subcodes below echo a value in it.
 func rfc4271NotificationFrom(t *testing.T, written chan []byte) (code, subcode uint8, data []byte, found bool) {
 	t.Helper()
 
-	deadline := time.After(2 * time.Second)
-	for {
-		select {
-		case msg, ok := <-written:
-			if !ok {
-				return 0, 0, nil, false
-			}
-			// Header: 16 marker + 2 length + 1 type, then code, subcode, data.
-			if len(msg) >= 21 && msg[18] == 3 {
-				return msg[19], msg[20], msg[21:], true
-			}
-		case <-deadline:
-			return 0, 0, nil, false
-		}
+	// Header: 16 marker + 2 length + 1 type, then code, subcode, data.
+	msg, found := notificationMessage(t, written)
+	if !found {
+		return 0, 0, nil, false
 	}
+	return msg[19], msg[20], msg[21:], true
 }
 
 // TestRFC4271OpenErrorSubcodes drives handleOpen, the rail every non-colliding

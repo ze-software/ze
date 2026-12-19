@@ -326,6 +326,7 @@ func openSentSessionASN4WithIdentity(t *testing.T, peerAS uint32, advertise bool
 		client.Close() //nolint:errcheck // test cleanup
 		server.Close() //nolint:errcheck // test cleanup
 	})
+	ownWritten(t, session, written)
 
 	return session, written
 }

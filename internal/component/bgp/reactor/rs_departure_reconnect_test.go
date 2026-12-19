@@ -36,8 +36,13 @@ func lowLiveReconnect(t *testing.T, departed *lowLivePeer, identifier uint32) *l
 // ordinary callers use lowLiveConnect or lowLiveReconnect for full settlement.
 func lowLiveHandshake(t *testing.T, p *Peer, identifier uint32) *lowLivePeer {
 	t.Helper()
-	lowEventually(t, func() bool { return p.currentSession() != nil && p.SessionState() == fsm.StateActive },
-		"the departed source is Active again")
+	lowEventually(t, func() bool {
+		if p.currentSession() != nil && p.SessionState() == fsm.StateActive {
+			return true
+		}
+		lowLiveWakeReconnect(p)
+		return false
+	}, "the departed source is Active again")
 	server, remote := net.Pipe()
 	v := &lowLivePeer{peer: p, remote: remote, stopped: make(chan struct{})}
 	v.startCapture(t)
@@ -57,6 +62,21 @@ func lowLiveHandshake(t *testing.T, p *Peer, identifier uint32) *lowLivePeer {
 	lowEventually(t, func() bool { return p.SessionState() == fsm.StateOpenConfirm }, "reconnect OPEN accepted")
 	v.send(t, message.PackTo(message.NewKeepalive(), nil))
 	return v
+}
+
+// lowLiveWakeReconnect ends the reconnect backoff p waits in, through the
+// wakeup storeInboundLocked raises when the neighbor connects again during that
+// wait. It does nothing while p is not in a backoff.
+func lowLiveWakeReconnect(p *Peer) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.retryWait.deadline.IsZero() {
+		return
+	}
+	select {
+	case p.inboundNotify <- struct{}{}:
+	default: // A wakeup is already pending.
+	}
 }
 
 // lowLiveConnect brings p up on its first session through lowLiveReconnect,

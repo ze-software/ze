@@ -42,7 +42,8 @@ func testAllBGPEventNames() []string {
 }
 
 func testAllBGPMessages() []string {
-	if reg := registry.Lookup(bgpevents.Namespace); reg != nil && len(reg.Sends) > 0 {
+	// Only the sends are read, so the compiled YANG is not copied.
+	if reg := registry.LookupWithoutYANG(bgpevents.Namespace); reg != nil && len(reg.Sends) > 0 {
 		out := make([]string, 0, len(reg.Sends))
 		for _, s := range reg.Sends {
 			out = append(out, s.Message)
@@ -435,7 +436,7 @@ func buildTestEndpointInputsForPeers(
 	for _, name := range discovered {
 		input := testBusEndpointAll(name)
 		// Preserve explicit compiled-in declarations if registered with non-empty sends/receives.
-		if reg := registry.Lookup(name); reg != nil && (len(reg.Sends) > 0 || len(reg.Receives) > 0) {
+		if reg := registry.LookupWithoutYANG(name); reg != nil && (len(reg.Sends) > 0 || len(reg.Receives) > 0) {
 			// Still keep all BGP sends/receives for test fixtures if needed; merge.
 			mergeTestEndpointDecls(&input, reg.Sends, reg.Receives)
 		}

@@ -3,6 +3,7 @@ package reactor
 import (
 	"net"
 	"net/netip"
+	"sync"
 	"testing"
 	"time"
 
@@ -63,8 +64,67 @@ func openSentSessionASPair(t *testing.T, localAS, peerAS, localID uint32) (*Sess
 		client.Close() //nolint:errcheck // test cleanup
 		server.Close() //nolint:errcheck // test cleanup
 	})
+	ownWritten(t, session, written)
 
 	return session, written
+}
+
+// openSentWriters maps the written channel of a fixture that called ownWritten
+// to the *Session that writes to it, so notificationMessage can fence that session.
+var openSentWriters sync.Map
+
+// ownWritten records until the test ends that session writes what written
+// receives. The fixture MUST read the session's net.Pipe into written one
+// message at a time, and MUST run no read loop and no other writer:
+// fenceWritten and notificationMessage rest on both.
+func ownWritten(t *testing.T, session *Session, written chan []byte) {
+	t.Helper()
+	openSentWriters.Store(written, session)
+	t.Cleanup(func() { openSentWriters.Delete(written) })
+}
+
+// fenceWritten returns a channel that closes once written holds every message
+// the session behind it wrote before this call. It returns nil, which never
+// closes, for a channel that no fixture gave to ownWritten and for a session
+// with no connection.
+//
+// The session's own writer sends two KEEPALIVEs. net.Pipe hands a write over
+// only to a Read, and the fixture's reader queues one message before it reads
+// the next, so the end of the second write proves that the first KEEPALIVE, and
+// everything written before it, is queued. A write that fails leaves the
+// channel open, and notificationMessage then waits its whole deadline.
+func fenceWritten(written chan []byte) <-chan struct{} {
+	owner, found := openSentWriters.Load(written)
+	if !found {
+		return nil
+	}
+	session, isSession := owner.(*Session)
+	if !isSession {
+		return nil
+	}
+	conn := session.Conn()
+	if conn == nil {
+		return nil
+	}
+	fenced := make(chan struct{})
+	go func() {
+		for range 2 {
+			if err := session.sendKeepalive(conn); err != nil {
+				return
+			}
+		}
+		close(fenced)
+	}()
+	return fenced
+}
+
+// wroteNotification reports whether msg is a NOTIFICATION with its code and
+// subcode. Header: 16 marker + 2 length + 1 type, then code + subcode.
+func wroteNotification(msg []byte) bool {
+	if len(msg) < 21 {
+		return false
+	}
+	return msg[18] == 3
 }
 
 // openBodyWithIdentifier builds a minimal valid OPEN body carrying the given identifier.
@@ -79,22 +139,52 @@ func openBodyWithIdentifier(peerAS uint16, bgpID uint32) []byte {
 }
 
 // notificationFrom scans messages ze wrote for a NOTIFICATION and returns its code/subcode.
+// notificationMessage states what the caller MUST have done first.
 func notificationFrom(t *testing.T, written chan []byte) (code, subcode uint8, found bool) {
 	t.Helper()
 
+	msg, found := notificationMessage(t, written)
+	if !found {
+		return 0, 0, false
+	}
+	return msg[19], msg[20], true
+}
+
+// notificationMessage scans messages ze wrote for a NOTIFICATION and returns it whole.
+// The session call it judges MUST have returned: that call writes its
+// NOTIFICATION before it returns, and a fixture that called ownWritten runs no
+// read loop or other writer, so found is false once the messages queued before
+// the fence hold none. Any other channel is watched for two seconds.
+func notificationMessage(t *testing.T, written chan []byte) (msg []byte, found bool) {
+	t.Helper()
+
 	deadline := time.After(2 * time.Second)
+	fenced := fenceWritten(written)
 	for {
 		select {
 		case msg, ok := <-written:
 			if !ok {
-				return 0, 0, false
+				return nil, false
 			}
-			// header: 16 marker + 2 length + 1 type, then code + subcode.
-			if len(msg) >= 21 && msg[18] == 3 {
-				return msg[19], msg[20], true
+			if wroteNotification(msg) {
+				return msg, true
+			}
+		case <-fenced:
+			for {
+				select {
+				case msg, ok := <-written:
+					if !ok {
+						return nil, false
+					}
+					if wroteNotification(msg) {
+						return msg, true
+					}
+				default: // Every message written before the fence was read.
+					return nil, false
+				}
 			}
 		case <-deadline:
-			return 0, 0, false
+			return nil, false
 		}
 	}
 }

@@ -327,8 +327,8 @@ func TestInitialSyncOutlastsBudget(t *testing.T) {
 // not park behind a writer that keeps the write path. The session is
 // Established, the test holds writeMu the way a stuck writer does, and the
 // production OnKeepaliveTimerExpires callback is fired through the timers'
-// clock. The wait it is allowed is the control budget, ten seconds here, so
-// this test takes that long.
+// clock. The wait it is allowed is the control budget, ten seconds here: the
+// test sees the callback start a wait of exactly that length and expires it.
 //
 // VALIDATES: R-8 -- the callback returns within the control budget with the
 // path still held, logs that the KEEPALIVE was not sent, and leaves the session
@@ -349,19 +349,26 @@ func TestKeepaliveGivesUpOnBusyWritePath(t *testing.T) {
 	release := holdWritePath(p.session)
 	defer release()
 
+	budget := p.session.controlWriteDeadline()
+	p.waitClock.hold(budget)
+
 	fired := make(chan struct{})
+	started := time.Now()
 	go func() {
 		defer close(fired)
 		p.timerClock.Add(next.Sub(p.timerClock.Now()))
 	}()
 	joinOnCleanup(t, fired, "the keepalive timer callback")
 
-	budget := p.session.controlWriteDeadline()
+	p.waitClock.expire(t, budget)
+	// The slack counts from the start of the callback, so a wait before the
+	// budget wait uses it up.
+	left := requireSlackLeft(t, started, "the keepalive callback waited before its control budget")
 	select {
 	case <-fired:
-	case <-time.After(budget + wedgeSlack):
-		t.Fatal("the keepalive callback was still parked " + (budget + wedgeSlack).String() +
-			" after it fired: it waits on the write path without a bound")
+	case <-time.After(left):
+		t.Fatal("the keepalive callback was still parked " + wedgeSlack.String() +
+			" after its budget ran out: it waits on the write path without a bound")
 	}
 
 	require.Contains(t, logs.String(), "keepalive send failed",

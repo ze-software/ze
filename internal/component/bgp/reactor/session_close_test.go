@@ -348,8 +348,9 @@ func TestCloseDeliversNotificationWhenPathFree(t *testing.T) {
 // that send a Cease close the connection and return while another writer holds
 // the session's write path: the removal of a peer by a reload
 // (Peer.stopWithCease) and the daemon stop (Peer.shutdownNotify). Each waits
-// the control budget for its Cease, ten seconds here, so each sub-test takes
-// that long when the stop behaves.
+// the control budget for its Cease, ten seconds here, then closeClearWait for
+// the writer: each sub-test sees the stop start a wait of exactly each length
+// and expires it.
 //
 // VALIDATES: AC-4, reload removal and daemon stop -- the peer end sees the
 // close within the control budget, the call returns while the writer still
@@ -373,22 +374,34 @@ func TestPeerRemovalAndStopCloseBehindStuckWriter(t *testing.T) {
 			release := holdWritePath(p.session)
 			defer release()
 
+			budget := p.session.controlWriteDeadline()
+			p.waitClock.hold(budget, closeClearWait)
+
 			returned := make(chan struct{})
+			started := time.Now()
 			go func() {
 				defer close(returned)
 				tc.stop(peer)
 			}()
 			joinOnCleanup(t, returned, "the "+tc.name)
 
-			requirePeerSawClose(t, p, p.session.controlWriteDeadline()+wedgeSlack, "the "+tc.name+" started")
+			p.waitClock.expire(t, budget)
+			// The slack counts from the start of the stop, so a wait before
+			// the budget wait uses it up.
+			left := requireSlackLeft(t, started, "the "+tc.name+" waited before its control budget")
+			requirePeerSawClose(t, p, left, "the "+tc.name+" spent its control budget")
+			closed := time.Now()
 
 			// The writer still holds the path: the stop gives it closeClearWait
-			// to let go, then returns without it.
+			// to let go, then returns without it. A second slack counts from
+			// the close.
+			p.waitClock.expire(t, closeClearWait)
+			left = requireSlackLeft(t, closed, "the "+tc.name+" waited between the close and closeClearWait")
 			select {
 			case <-returned:
-			case <-time.After(closeClearWait + wedgeSlack):
-				t.Fatal("the " + tc.name + " had not returned " + (closeClearWait + wedgeSlack).String() +
-					" after the socket closed: it is waiting for the writer that still holds the write path")
+			case <-time.After(left):
+				t.Fatal("the " + tc.name + " had not returned " + wedgeSlack.String() +
+					" after closeClearWait ran out: it is waiting for the writer that still holds the write path")
 			}
 
 			release()
