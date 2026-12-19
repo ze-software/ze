@@ -3516,11 +3516,10 @@ registered with no selector guard and its selector is placed too. The handler
 reads the same arguments for a selector moved there as for one typed inside the
 path.
 
-Two lines are refused instead, before authorization, and accounted as typed:
+One line is refused instead, before authorization, and accounted as typed:
 
 | Refused | Typed | Why |
 |---------|-------|-----|
-| A second value between two words of the path, for a leaf that no word of the path names and the model anchors to none (`refuseStrayPathValue`) | `request edge1 peer ipv4/unicast refresh`, `send bgp edge1 withdraw junk tag *` | The matcher fills the leaf by guess (`command.ImplicitInvocationArg`), and an entry on `request peer edge1 refresh` does not match the text. The value is not moved: a handler that reads the words after the command would act on other words than the line shows. The fix types it after the command, behind its keyword |
 | The selector given twice after the command (`refuseSelectorTwice`) | `clear bgp rib in selector edge1 selector edge2`, `request peer disable selector edge1 selector edge2` | Ze does not choose between two peers. A free text (`ze:rest-of-line`) that starts with the keyword counts as the second one when the first value was typed after the command too |
 
 With the selector in its own place, every word of a free text is text, as the
@@ -3539,14 +3538,69 @@ a selector, a peer the caller gave out of band (`CommandContext.Peer`) is not
 replaced by one typed after the command. One typed inside the command replaces it
 (`applyExtractedSelectors`).
 
-A command that declares no `selector` leaf is neither moved nor refused.
-`command.ImplicitInvocationArg` binds its lone
-mandatory string leaf between two path words as well, and that line is
-authorized as typed: `request bgp-rib plugin restart` runs `request plugin
-restart` on bgp-rib, and an entry that denies `request plugin restart` does not
-match it. The model does not say where such a value belongs, because the same
-binding is the documented form of `create interface <name> address <prefix>`.
-<!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector, placeInlineSelector, selectorWordIndex, pathValues, refuseStrayPathValue, refuseSelectorTwice -->
+The selector is the only leaf a line may fill between two words of the path
+without saying which leaf it is (`command.ImplicitInvocationArg`), because it is
+the only one whose place the dispatcher finds wherever it is typed. Three kinds of
+value are read there:
+
+| Value typed between two words of the path | Example | Read as |
+|--------------------------------------------|---------|---------|
+| The mandatory `selector` leaf, at any place | `clear edge1 bgp rib in` | Moved to its place |
+| A leaf the model anchors to the word in front of it | `create interface eth0 address 10.0.0.1/24` | The leaf, where its usage shows it |
+| A leaf the word in front of it names | `create interface dummy name lo1 unit 100` | The leaf, where its usage shows it |
+| Any other value | `request bgp-rib plugin restart`, `request edge1 peer ipv4/unicast refresh` | No command |
+
+A line of the last row names no command, so it gets the refusal any unknown
+command gets, before authorization, and is accounted as typed. Bound by guess, it
+would run `request plugin restart` under a text that an entry on that command does
+not match. The `ze <verb>` client splits a value out of a command's words by the same
+three cases (`inlineLeaf`).
+
+The longest path that matches is the command, with one exception. A longer path that
+matches only because a word of a shorter command is read as a value, and the leaf
+refuses that word, loses to the shorter command (`command.TakesPathWord`). `request
+config artifact save review <id>` holds the words of `request config artifact
+<artifact> review`, and `save` is no artifact, so the line runs `request config artifact
+save`. A refused value that no command spells stays a value, and the refusal names it.
+The API engine picks the command the same way (`invocationCommandMeta`).
+<!-- source: internal/component/command/invocation_match.go -- TakesPathWord -->
+<!-- source: internal/component/plugin/server/command.go -- matchBuiltinTokens, takesPathWord -->
+<!-- source: internal/component/api/invocation.go -- invocationCommandMeta -->
+<!-- test: internal/component/plugin/server/path_word_value_test.go TestACommandWordIsNotReadAsAValueItsLeafRefuses -->
+
+A mandatory leaf of the second and third rows can also be typed after the command.
+`Dispatch` moves its value to its place then, as it moves the selector's, before
+accounting and authorization (`placePathValues`):
+
+| Typed | Read as |
+|-------|---------|
+| `update fleet divergence name adopt edge-01 version <v>` | `update fleet divergence name edge-01 adopt version <v>` |
+| `request config artifact set artifact <id> name <n> text <t>` | `request config artifact <id> set name <n> text <t>` |
+| `create interface address name eth0 prefix 10.0.0.1/24` | `create interface eth0 address prefix 10.0.0.1/24` |
+| `delete container volume name instance web data` | `delete container volume name data instance web` |
+
+An entry that names the value then covers every spelling, and an entry on the
+command's words alone covers none of them, as for a selector that stands among those
+words. The handler reads the value as it reads one typed in place.
+
+Two lines stay as typed. One gives no one value for the leaf: `create interface
+address eth0 10.0.0.1/24` holds two bare words, so the handler finds no name in the
+place it reads and refuses it. The other fills an optional leaf: `delete agent skill
+agent all` and `delete agent all skill` are two texts, and an entry on one does not
+match the other. The optional leaves named by a word inside their command are the
+`agent` of `create`, `show` and `delete agent skill`, the `artifact` of `show config
+artifact check` and the `session` of `request peer <selector> plugin session ready`.
+<!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector, placeInlineSelector, placePathValues, placeLeafValue, pathValueKey, selectorPathIndex, selectorWordIndex, refuseSelectorTwice -->
+<!-- source: internal/component/iface/cmd/manage.go -- usageRefusal, handleAddrAdd, handleUnitAdd -->
+<!-- source: internal/component/config/infra/authz_match.go -- commandForm, entryReaches -->
+<!-- source: cmd/ze/internal/cmdutil/cmdutil.go -- inlineLeaf, Resolution.keepsInlineSlot -->
+<!-- test: internal/component/plugin/server/path_value_place_test.go TestDenyEntryCoversAPathValueWhereverItIsTyped -->
+<!-- test: internal/component/plugin/server/path_value_place_test.go TestAnOptionalPathValueStaysWhereItIsTyped -->
+<!-- test: internal/component/config/infra/authz_match_value_test.go TestUnknownMatchEntriesReadsAValueInItsPlace -->
+<!-- test: cmd/ze/internal/cmdutil/cmdutil_test.go TestOnlyAValueTheDaemonReadsInsideACommandIsSplit -->
+<!-- test: internal/component/plugin/server/path_value_authz_test.go TestDenyEntryIsNotPassedByAValueInsideTheCommand -->
+<!-- test: internal/component/plugin/server/path_value_authz_test.go TestOnlyTheSelectorIsGuessedInsideACommand -->
+<!-- test: internal/component/iface/cmd/manage_named_values_test.go TestCreateInterfaceNameIsReadInItsPlace -->
 <!-- source: internal/component/command/argbind.go -- TakeLeafValue -->
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- peer-selector -->
 <!-- source: internal/component/command/dispatch_line.go -- DispatchLine.WithCommandWords -->

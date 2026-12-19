@@ -781,7 +781,8 @@ type Command struct {
 // TakesInlineSelector reports whether Dispatch would consume an INLINE selector
 // token for this command -- the `show bgp peer <selector> detail` shape, where
 // the value sits between the resource token and a later action token rather
-// than trailing the whole path.
+// than trailing the whole path. The selector is the leaf named `selector`; a
+// command whose only mandatory string is another leaf answers false.
 //
 // It answers with the dispatcher's OWN predicate (implicitSelectorDef over the
 // command's key tokens and ArgDefs) rather than a second hardcoded list, so a
@@ -1021,6 +1022,11 @@ func (d *Dispatcher) updateSortedKeys(key string, cmd *Command) {
 // which is how `show bgp ipv4` reaches its handler with the family. The
 // test is a registered PATH, never the presence of leftover tokens: leftovers
 // are how every argument-taking command works.
+//
+// A command that matches only by reading a word of a shorter command as a value
+// its leaf refuses is passed over (takesPathWord): `request config artifact save
+// review <id>` runs `request config artifact save`, never `request config artifact
+// review` on an artifact named save.
 func (d *Dispatcher) matchBuiltinTokens(tokens []string) (*Command, []string, map[string]string, bool) {
 	if len(tokens) == 0 {
 		return nil, nil, nil, false
@@ -1050,6 +1056,9 @@ func (d *Dispatcher) matchBuiltinTokens(tokens []string) (*Command, []string, ma
 			if !ok {
 				continue
 			}
+			if takesPathWord(tokens, entry, selectors, bucket[i+1:]) {
+				continue
+			}
 		}
 		if d.longerCommandPath(tokens, len(tokens)-len(args)) {
 			return nil, nil, nil, false
@@ -1057,6 +1066,24 @@ func (d *Dispatcher) matchBuiltinTokens(tokens []string) (*Command, []string, ma
 		return entry.cmd, args, selectors, true
 	}
 	return nil, nil, nil, false
+}
+
+// takesPathWord reports whether entry, which matched tokens with the values in
+// selectors, took a word of one of the commands in shorter for a value its own
+// leaf refuses (command.TakesPathWord). The line names the shorter command then.
+func takesPathWord(tokens []string, entry *builtinCommandEntry, selectors map[string]string, shorter []builtinCommandEntry) bool {
+	if len(selectors) == 0 {
+		return false
+	}
+	for i := range shorter {
+		if shorter[i].cmd == nil {
+			continue
+		}
+		if command.TakesPathWord(tokens, entry.keyTokens, entry.cmd.ArgDefs, selectors, shorter[i].keyTokens) {
+			return true
+		}
+	}
+	return false
 }
 
 // matchLiteralKeyTokens reports whether the prefix of tokens equals keyTokens
@@ -1212,9 +1239,9 @@ func (d *Dispatcher) isCommandPath(lowerPath []byte, depth int) bool {
 // and rewrites a view word or a default-selector value into its pipe stage. It
 // writes the words that name a builtin as the builtin's path spells them, and
 // keeps their count and each value typed among them, so consumed still counts
-// them on the line as read. placeSelector alone changes which words they are:
-// it moves the selector among them, or adds it, and then updates selectors and
-// consumed with the line.
+// them on the line as read. Only placeSelector and placePathValues change which
+// words they are: they move a value among them, or add it, and then update
+// selectors and consumed with the line.
 type lineMatch struct {
 	cmd       *Command
 	selectors map[string]string
@@ -1367,21 +1394,6 @@ func typedCommandHead(tokens, args []string) string {
 	return tb.String()
 }
 
-// implicitSelectorDef returns the one leaf a bare token sitting between two key
-// tokens fills, or nil when the model does not say which.
-//
-// A leaf that states a PATTERN is not a candidate while a pattern-less one is
-// available. The inline slot holds a free-form identifier -- an interface name,
-// a peer selector -- and a leaf carrying a pattern states a typed value the
-// operator reaches by position or by that leaf's own keyword. Without the
-// preference, `request interface <name> mac <address>` offers two mandatory
-// string leaves, answers nil, and matchCommandTokens then fails the whole match:
-// declaring the MAC value its description used to spell in prose would have
-// turned a working command into an unknown one.
-//
-// Ambiguity is still refused. Two pattern-less candidates, or two patterned ones
-// with no pattern-less leaf, answer nil as before, so this preference can only
-// resolve a case that used to resolve to nothing.
 // anchoredDef answers the leaf the model ANCHORED to this key token. It answers
 // nil when no leaf names the token, and nil when two do.
 //
@@ -1404,6 +1416,16 @@ func anchoredDef(keyTok string, defs []command.ArgDef, matched map[string]string
 	return command.AnchoredInvocationArg(keyTok, defs, matched)
 }
 
+// implicitSelectorDef returns the leaf a bare token sitting between two key tokens
+// fills when the model anchors none there: the one named `selector`, or nil.
+//
+// A leaf that states a PATTERN is not a candidate while a pattern-less one is
+// available: it is a typed value, which the operator reaches by position or by
+// that leaf's own keyword.
+//
+// Ambiguity is refused. Two pattern-less candidates, or two patterned ones with no
+// pattern-less leaf, answer nil, and so does a lone candidate that is not the
+// selector (command.ImplicitInvocationArg).
 func implicitSelectorDef(keyTokens []string, defs []command.ArgDef) *command.ArgDef {
 	return command.ImplicitInvocationArg(keyTokens, defs, nil)
 }
@@ -1597,9 +1619,10 @@ func (d *Dispatcher) isAuthorizedCommandArgs(ctx *CommandContext, command string
 // The line is accounted and authorized as read: with the words that name the
 // command as Ze spells them, whatever letters were typed, in its pipe form when
 // a word after the command was rewritten into a pipe stage
-// (command.ReadDispatchLineWith), and with the command's mandatory selector in
-// the place its usage shows when it was typed elsewhere (placeSelector). A line
-// either step refuses is accounted as typed. The operations the command
+// (command.ReadDispatchLineWith), and with the command's mandatory selector, and
+// each mandatory value a word of the command names, in the place its usage shows
+// when it was typed elsewhere (placeSelector, placePathValues). A line any of
+// these steps refuses is accounted as typed. The operations the command
 // declares reach its handler as a list (CommandContext.PipeOperations and
 // command.ValidatedArgs.PipeOperations). The residual chain runs over the
 // answer, through the same ApplyPipes the operator surfaces run, unless the
@@ -1641,9 +1664,13 @@ func (d *Dispatcher) Dispatch(ctx *CommandContext, input string) (*plugin.Respon
 		err = placeSelector(ctx, &line, &match)
 	}
 	if err == nil {
+		// So does every other value the usage shows between the command's words.
+		err = placePathValues(&line, &match)
+	}
+	if err == nil {
 		// Accounting, authorization, audit and every refusal below name the
 		// line that runs: the command as Ze spells it, the rewritten pipe form
-		// and the moved selector.
+		// and the moved values.
 		input = line.Text()
 	}
 	// RFC 8907 Section 8.3: "TACACS+ client devices MUST be configured to
@@ -2159,10 +2186,9 @@ func argFaultOutsideSelector(argErr error) bool {
 
 // selectorLeaf is the YANG leaf name every peer-scoped command uses for its
 // selector (e.g. the peer container of ze-peer-cmd.yang). It is the one leaf the
-// dispatcher bridges onto CommandContext.Peer, so both the bridge in
-// applyExtractedSelectors and the guard in Dispatch name it from here rather
-// than spelling the literal twice.
-const selectorLeaf = "selector"
+// dispatcher bridges onto CommandContext.Peer, and the one the matcher binds
+// between two path words with nothing naming it (command.ImplicitInvocationArg).
+const selectorLeaf = command.SelectorLeaf
 
 // flagRefusal is the answer to a flag that reached the daemon: an operator
 // error naming the flag, why the daemon does not read it, and the command that

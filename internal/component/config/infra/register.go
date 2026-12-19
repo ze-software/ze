@@ -1,9 +1,13 @@
 // Design: docs/architecture/config/yang-config-design.md -- original-tree validators and closed blocks
 // Related: authz.go -- the checks registered here, and the extraction that keeps a refused profile
+// Detail: authz_match_doctor.go -- the doctor check registered here
 
 package infra
 
-import "github.com/ze-software/ze/internal/component/config"
+import (
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+)
 
 // authorizationProfilePath is each authorization profile the operator defines.
 const authorizationProfilePath = "system/authorization/profile[*]"
@@ -21,5 +25,11 @@ func init() {
 	if err := config.RegisterClosedBlock(authorizationProfilePath, "authorization profile",
 		"a deny entry of the profile that cannot be compared denies every command that reaches it, and such an allow entry grants nothing"); err != nil {
 		panic("BUG: config/infra: authorization profile block registration failed: " + err.Error())
+	}
+	if err := diagnostic.Register(authzMatchCode); err != nil {
+		panic("BUG: config/infra: doctor code registration failed: " + err.Error())
+	}
+	if err := diagnostic.RegisterDoctorCheck(authzMatchDoctorCheck); err != nil {
+		panic("BUG: config/infra: doctor check registration failed: " + err.Error())
 	}
 }

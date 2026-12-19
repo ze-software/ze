@@ -124,27 +124,55 @@ func appendPipeList(built string, words []string, pipe []command.PipeListElement
 
 // invocationCommandMeta uses the dispatcher's own token matcher and original
 // declarations. It does not derive a second grammar from metadata spelling.
-// Longest matching path wins; equally long distinct matches are refused.
+// Longest matching path wins. A match that reads a word of another command, no
+// longer than itself, as a value its leaf refuses loses to that command, as it does
+// in the dispatcher (command.TakesPathWord): to the longest one among the commands
+// the line spells word for word. Two other distinct matches of one length are
+// refused.
 func invocationCommandMeta(words []string, all []CommandMeta) (*CommandMeta, error) {
 	var selected *CommandMeta
+	var selectors map[string]string
 	for i := range all {
 		meta := &all[i]
 		if selected != nil && len(meta.Name) < len(selected.Name) {
 			continue
 		}
-		if _, _, matched := command.MatchInvocationPath(words, meta.Name, meta.ArgDefs); !matched {
+		_, bound, matched := command.MatchInvocationPath(words, meta.Name, meta.ArgDefs)
+		if !matched {
 			continue
 		}
 		if selected != nil && len(meta.Name) == len(selected.Name) && !strings.EqualFold(meta.Name, selected.Name) {
-			var problem, fix textbuf.Buffer
-			problem.Str("Cannot choose a command for ").Quoted(strings.Join(words, " ")).
-				Str(": both ").Quoted(selected.Name).Str(" and ").Quoted(meta.Name).Str(" match")
-			fix.Str("ze help command ")
-			command.WriteInvocationValue(&fix, meta.Name)
-			return nil, opererr.New(problem.String(),
-				"No command ran. Supply the complete unambiguous path and arguments shown by command help.", fix.String())
+			if command.TakesPathWord(words, strings.Fields(meta.Name), meta.ArgDefs, bound, strings.Fields(selected.Name)) {
+				continue
+			}
+			if !command.TakesPathWord(words, strings.Fields(selected.Name), selected.ArgDefs, selectors, strings.Fields(meta.Name)) {
+				var problem, fix textbuf.Buffer
+				problem.Str("Cannot choose a command for ").Quoted(strings.Join(words, " ")).
+					Str(": both ").Quoted(selected.Name).Str(" and ").Quoted(meta.Name).Str(" match")
+				fix.Str("ze help command ")
+				command.WriteInvocationValue(&fix, meta.Name)
+				return nil, opererr.New(problem.String(),
+					"No command ran. Supply the complete unambiguous path and arguments shown by command help.", fix.String())
+			}
 		}
-		selected = meta
+		selected, selectors = meta, bound
+	}
+	if len(selectors) == 0 {
+		return selected, nil
+	}
+	path := strings.Fields(selected.Name)
+	var named *CommandMeta
+	for i := range all {
+		meta := &all[i]
+		if named != nil && len(meta.Name) < len(named.Name) {
+			continue
+		}
+		if command.TakesPathWord(words, path, selected.ArgDefs, selectors, strings.Fields(meta.Name)) {
+			named = meta
+		}
+	}
+	if named != nil {
+		return named, nil
 	}
 	return selected, nil
 }

@@ -14,26 +14,39 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 )
 
-// TestImplicitSelectorPrefersThePatternlessLeaf covers the shape every
-// `request interface <name> mac <address>` style command has: an inline
-// identifier slot beside a typed trailing value.
+// TestImplicitSelectorPrefersThePatternlessLeaf covers the shape of `request peer
+// <selector> refresh <family>`: an inline selector beside a typed trailing value.
 //
-// VALIDATES: a leaf that states a pattern is a typed value, not the inline
-// identifier slot, so declaring one leaves the identifier unambiguous.
-// PREVENTS: the shipped rule, which counted both leaves as candidates, answered
-// nil, and made matchCommandTokens fail the whole match. Declaring the MAC value
-// the description spelled in prose would have turned `request interface zetest0
-// mac 02:de:ad:be:ef:01` into an unknown command.
+// VALIDATES: a leaf that states a pattern is a typed value, not the inline slot, so
+// declaring one leaves the selector unambiguous.
+// PREVENTS: counting both leaves as candidates, which answers nil and makes
+// matchCommandTokens fail the whole match.
 func TestImplicitSelectorPrefersThePatternlessLeaf(t *testing.T) {
-	mac := regexp.MustCompile(`^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$`)
+	family := regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9-]+$`)
 	defs := []command.ArgDef{
-		commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true})),
-		commandtest.Must(command.NewStringArg("address", nil, []*regexp.Regexp{mac}, command.ArgOptions{Mandatory: true})),
+		commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true})),
+		commandtest.Must(command.NewStringArg("family", nil, []*regexp.Regexp{family}, command.ArgOptions{Mandatory: true})),
 	}
 
-	def := implicitSelectorDef([]string{"request", "interface", "mac"}, defs)
-	require.NotNil(t, def, "the pattern-less leaf is the inline identifier")
-	assert.Equal(t, "name", def.Name())
+	def := implicitSelectorDef([]string{"request", "peer", "refresh"}, defs)
+	require.NotNil(t, def, "the pattern-less leaf is the inline selector")
+	assert.Equal(t, "selector", def.Name())
+}
+
+// TestImplicitSelectorIsNoOtherLeaf pins that a lone mandatory string is guessed
+// only when it is the selector, whether or not it states a pattern.
+//
+// VALIDATES: the leaf of `request plugin restart <name>`, and a family left alone,
+// fill no inline slot.
+// PREVENTS: `request bgp-rib plugin restart` running a command its text does not
+// begin with, past an authorization entry on that command.
+// MUTATION: drop the SelectorLeaf check of command.ImplicitInvocationArg.
+func TestImplicitSelectorIsNoOtherLeaf(t *testing.T) {
+	name := commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true}))
+	family := commandtest.Must(command.NewStringArg("family", nil, []*regexp.Regexp{regexp.MustCompile(`^\S+$`)}, command.ArgOptions{Mandatory: true}))
+
+	assert.Nil(t, implicitSelectorDef([]string{"request", "plugin", "restart"}, []command.ArgDef{name}))
+	assert.Nil(t, implicitSelectorDef([]string{"request", "peer", "refresh"}, []command.ArgDef{family}))
 }
 
 // TestImplicitSelectorRefusesTwoPatternlessLeaves keeps the widening narrow.

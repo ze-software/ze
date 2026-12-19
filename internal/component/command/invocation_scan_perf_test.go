@@ -305,7 +305,7 @@ func TestReadDispatchLinePipedReusesScannedWords(t *testing.T) {
 func TestMatchInvocationPathFieldsZeroAllocs(t *testing.T) {
 	peerDef := mustArgDef(NewStringArg("peer", nil, nil, ArgOptions{Mandatory: true}))
 	anchorDef := mustArgDef(NewStringArg("selector", nil, nil, ArgOptions{Mandatory: true, Anchor: "sel"}))
-	implicitDef := mustArgDef(NewStringArg("target", nil, nil, ArgOptions{Mandatory: true}))
+	implicitDef := mustArgDef(NewStringArg(SelectorLeaf, nil, nil, ArgOptions{Mandatory: true}))
 
 	cases := []struct {
 		name   string

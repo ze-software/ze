@@ -12,14 +12,37 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// The leaves of ze-iface-cmd.yang whose value follows the command. A client that
+// names its parameters sends the leaf's name in front of the value, so a handler
+// reads both forms through CommandContext.ArgsOrSelector.
+const (
+	leafPrefix = "prefix"
+	leafVID    = "vid"
+	leafPeer   = "peer"
+)
+
+// usageRefusal refuses a line that reached its handler with no interface name in
+// the place the command reads it, or with no value for it. form is the command as
+// its usage shows it.
+//
+// A handler reads the name from that place alone (CommandContext.Selector). An
+// authorization entry such as `create interface eth0` is compared with the text of
+// the line, so a name read from another place would pass it.
+func usageRefusal(form string) (*plugin.Response, error) {
+	var problem textbuf.Buffer
+	return plugin.OperatorErrorResponse(opererr.New(problem.Str("usage: ").Str(form).String(),
+		"The line does not give every value of this command in its place, so nothing was changed", form)), nil
+}
 
 func handleCreateTyped(ctx *pluginserver.CommandContext, ifType string, create func(string) error) (*plugin.Response, error) {
 	name := ctx.Selector("name")
 	if name == "" {
 		var tb textbuf.Buffer
-		return errResp(tb.Str("usage: create interface ").Str(ifType).Str(" <name>").String())
+		return usageRefusal(tb.Str("create interface ").Str(ifType).Str(" name <name>").String())
 	}
 	var tb textbuf.Buffer
 	if info, _ := iface.GetLink(name); info != nil {
@@ -59,9 +82,9 @@ const ifTypeVeth = "veth"
 // because handleCreateTyped owns the exists/type-conflict/report shape and only
 // varies by the name-keyed constructor.
 func handleCreateVeth(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := ctx.ArgsOrSelector(validated.Tokens(), leafPeer)
 	if ctx.Selector("name") == "" || len(args) == 0 {
-		return errResp("usage: create interface veth name <name> <peer>")
+		return usageRefusal("create interface veth name <name> <peer>")
 	}
 	peer := args[0]
 	return handleCreateTyped(ctx, ifTypeVeth, func(name string) error {
@@ -76,7 +99,7 @@ func handleCreateBridge(ctx *pluginserver.CommandContext, args command.Validated
 func handleDelete(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	name := ctx.Selector("name")
 	if name == "" {
-		return errResp("usage: delete interface <name>")
+		return usageRefusal("delete interface name <name>")
 	}
 	if err := iface.DeleteInterface(name); err != nil {
 		return errResp(err.Error())
@@ -89,10 +112,10 @@ func handleDelete(ctx *pluginserver.CommandContext, args command.ValidatedArgs) 
 }
 
 func handleAddrAdd(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := ctx.ArgsOrSelector(validated.Tokens(), leafPrefix)
 	name := ctx.Selector("name")
 	if name == "" || len(args) == 0 {
-		return errResp("usage: create interface <name> address <prefix>")
+		return usageRefusal("create interface <name> address <prefix>")
 	}
 	prefix := args[0]
 	if err := iface.AddAddress(name, prefix); err != nil {
@@ -106,10 +129,10 @@ func handleAddrAdd(ctx *pluginserver.CommandContext, validated command.Validated
 }
 
 func handleAddrDel(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := ctx.ArgsOrSelector(validated.Tokens(), leafPrefix)
 	name := ctx.Selector("name")
 	if name == "" || len(args) == 0 {
-		return errResp("usage: delete interface <name> address <prefix>")
+		return usageRefusal("delete interface name <name> address <prefix>")
 	}
 	prefix := args[0]
 	if err := iface.RemoveAddress(name, prefix); err != nil {
@@ -123,7 +146,7 @@ func handleAddrDel(ctx *pluginserver.CommandContext, validated command.Validated
 }
 
 // parseVID reads the VLAN ID token of `create interface <name> unit <vid>` and
-// `delete interface <name> unit <vid>`.
+// `delete interface name <name> unit <vid>`.
 //
 // The bound, 1 to 4094, is stated ONCE, by the `vid` leaf of ze-iface-cmd.yang
 // and of the two rpcs in ze-iface-api.yang, and the dispatcher refuses a value
@@ -141,10 +164,10 @@ func parseVID(token string) (int, error) {
 }
 
 func handleUnitAdd(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := ctx.ArgsOrSelector(validated.Tokens(), leafVID)
 	name := ctx.Selector("name")
 	if name == "" || len(args) == 0 {
-		return errResp("usage: create interface <name> unit <vid>")
+		return usageRefusal("create interface <name> unit <vid>")
 	}
 	vid, parseErr := parseVID(args[0])
 	if parseErr != nil {
@@ -161,10 +184,10 @@ func handleUnitAdd(ctx *pluginserver.CommandContext, validated command.Validated
 }
 
 func handleUnitDel(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := ctx.ArgsOrSelector(validated.Tokens(), leafVID)
 	name := ctx.Selector("name")
 	if name == "" || len(args) == 0 {
-		return errResp("usage: delete interface <name> unit <vid>")
+		return usageRefusal("delete interface name <name> unit <vid>")
 	}
 	vid, parseErr := parseVID(args[0])
 	if parseErr != nil {

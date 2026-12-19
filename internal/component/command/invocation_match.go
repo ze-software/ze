@@ -4,11 +4,18 @@ package command
 
 import "strings"
 
+// SelectorLeaf is the YANG leaf name a command gives the one value that selects
+// what it acts on, such as the peer of `request peer <selector> pause`. It is the
+// only leaf a line may fill between two words of the command without naming it
+// (ImplicitInvocationArg), because it is the only one the dispatcher moves to its
+// own place before it authorizes the line.
+const SelectorLeaf = "selector"
+
 // MatchInvocationPath matches decoded words against a registered path and its
 // original typed definitions. It returns the unconsumed arguments and bound
 // inline selectors, without invoking a handler. Explicit and anchored slots
-// are bound here and judged by ValidateArgs at execution; the existing implicit
-// selector fallback validates its guess before accepting it. No definitions
+// are bound here and judged by ValidateArgs at execution; the selector typed at
+// another place in the path is validated before it is accepted. No definitions
 // means literal path matching, as for a plugin with no CLI declaration.
 // Definitions MUST be the immutable registered values, never reconstructed
 // unrestricted placeholders. Input words and the declaration bound all loops.
@@ -86,6 +93,49 @@ func MatchInvocationPathFields(tokens, pathFields []string, defs []ArgDef) ([]st
 	return tokens[inIdx:], selectors, true
 }
 
+// TakesPathWord reports whether the command at path took, for a value its leaf
+// refuses, a word that tokens type as a word of the command at other. defs and
+// bound are the definitions of the command at path and the values
+// MatchInvocationPathFields bound from tokens.
+//
+// Such a line names the command at other. `request config artifact save review
+// <id>` matches `request config artifact review` with `save` in the place of the
+// artifact, and that leaf takes 64 hexadecimal digits, so the line can only mean
+// `request config artifact save`. A caller that picks the longest matching path
+// asks this of each shorter command before it keeps its choice. A value the leaf
+// accepts stays a value, and so does a refused one that no command spells, so
+// ValidateArgs still names it.
+func TakesPathWord(tokens, path []string, defs []ArgDef, bound map[string]string, other []string) bool {
+	if len(bound) == 0 {
+		return false
+	}
+	if !invocationMatchesPathPrefixFold(tokens, other) {
+		return false
+	}
+	// The first word of tokens that path does not spell is the first value the
+	// matcher took. tokens begins with the words of other.
+	at := 0
+	for at < len(path) && at < len(other) && strings.EqualFold(path[at], other[at]) {
+		at++
+	}
+	if at >= len(other) {
+		return false
+	}
+	for i := range defs {
+		value, held := bound[defs[i].Name()]
+		if !held {
+			continue
+		}
+		if value != tokens[at] {
+			continue
+		}
+		if ValidateArgString(value, &defs[i]) != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // findDefByNameFold returns the last definition in defs whose name matches
 // name case-insensitively, or nil when none does.
 func findDefByNameFold(defs []ArgDef, name string) *ArgDef {
@@ -121,11 +171,22 @@ func AnchoredInvocationArg(keyTok string, defs []ArgDef, matched map[string]stri
 	return found
 }
 
-// ImplicitInvocationArg retains the dispatcher's fallback for an unmatched
-// mandatory string leaf between path words. One pattern-less candidate wins
-// over patterned candidates; otherwise exactly one patterned candidate wins.
-// Keyword-only leaves and leaves named in the path are never candidates.
-// It borrows the immutable definitions supplied to MatchInvocationPath.
+// ImplicitInvocationArg answers the leaf that takes a value typed between two path
+// words, where neither the word in front nor an anchor names a leaf: the
+// command's selector (SelectorLeaf), or nil.
+//
+// Every other leaf answers nil, so the line names no command. An authorization
+// entry is compared with the text of the line, and only the selector is moved to
+// its place before that. `request bgp-rib plugin restart` would otherwise run
+// `request plugin restart`, and an entry that denies that command would not match
+// it.
+//
+// The candidates are the unmatched mandatory string leaves. One pattern-less
+// candidate wins over patterned candidates; otherwise exactly one patterned
+// candidate wins. Two candidates of one shape are ambiguous and answer nil, a
+// selector among them. Keyword-only leaves and leaves named in the path are never
+// candidates. It borrows the immutable definitions supplied to
+// MatchInvocationPath.
 func ImplicitInvocationArg(keyTokens []string, defs []ArgDef, matched map[string]string) *ArgDef {
 	var loose, patterned *ArgDef
 	looseCount, patternedCount := 0, 0
@@ -155,13 +216,21 @@ func ImplicitInvocationArg(keyTokens []string, defs []ArgDef, matched map[string
 		}
 		loose, looseCount = def, looseCount+1
 	}
+	var candidate *ArgDef
 	if looseCount == 1 {
-		return loose
+		candidate = loose
 	}
 	if looseCount == 0 && patternedCount == 1 {
-		return patterned
+		candidate = patterned
 	}
-	return nil
+	// refuse-by-default: guards MatchInvocationPathFields -- no one leaf can take the value, so the line does not match this command.
+	if candidate == nil {
+		return nil
+	}
+	if candidate.Name() != SelectorLeaf {
+		return nil
+	}
+	return candidate
 }
 
 func invocationKeyTokenPresent(keyTokens []string, name string) bool {

@@ -1299,9 +1299,10 @@ func TestToolDescriptor_NoUIMetaWithoutResource(t *testing.T) {
 // a generated tool offers the `peer` argument exactly when its dispatch path
 // can place a value in the command.
 //
-// VALIDATES: `peer` is advertised for a command with an inline selector AND a
-// `peer` keyword, and withheld both when there is no inline selector and when
-// the inline selector is not a peer (`clear dns cache record <name>`).
+// VALIDATES: `peer` is advertised for a command with a `peer` keyword whose value
+// is the inline selector or a leaf named `peer`, and withheld when the command has
+// no such value (`clear vpn ipsec sa peer`, whose leaf is `name`) or no such
+// keyword (`clear bgp rib in <selector>`, `create interface veth name`).
 // PREVENTS: re-advertising `peer` on every generated tool (the original bug,
 // which produced `peer <sel> show bgp peer detail`), and the subtler variant of
 // offering it on a selector-taking command with no `peer` keyword to anchor the
@@ -1314,7 +1315,10 @@ func TestPeerPropertyOnlyWhereUsable(t *testing.T) {
 	}{
 		{"peer keyword and inline selector", action{name: "peer detail", full: "show bgp peer detail", takesSelector: true}, true},
 		{"peer keyword, selector last", action{name: "peer", full: "delete bgp peer", takesSelector: true}, true},
-		{"inline selector but no peer keyword", action{name: "cache record", full: "clear dns cache record", takesSelector: true}, false},
+		{"inline selector but no peer keyword", action{name: "in", full: "clear bgp rib in", takesSelector: true}, false},
+		{"peer keyword and a leaf it names", action{name: "peer", full: "request bgp rib withdraw peer", params: []ParamInfo{{Name: "prefix"}, {Name: "peer"}}}, true},
+		{"peer keyword and another leaf", action{name: "peer", full: "clear vpn ipsec sa peer", params: []ParamInfo{{Name: "name"}}}, false},
+		{"leaf named peer but no peer keyword", action{name: "name", full: "create interface veth name", params: []ParamInfo{{Name: "name"}, {Name: "peer"}}}, false},
 		{"peer keyword but no inline selector", action{name: "peer list", full: "show bgp peer list", takesSelector: false}, false},
 		{"neither", action{name: "dump", full: "show config dump", takesSelector: false}, false},
 	}

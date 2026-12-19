@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/commands.md -- every spelling of a command's selector is read as the one its usage shows
-// Related: command.go -- Dispatch, which calls placeSelector on the line it read
+// Related: command.go -- Dispatch, which calls placeSelector and placePathValues on the line it read
 // Related: incomplete.go -- writeSelectedPath, the same place written into a refusal's fix
 
 package server
@@ -42,10 +42,12 @@ import (
 // spelling above. An optional selector leaf is left alone, because the usage
 // shows it after its keyword, in any order beside the other options.
 //
-// Two lines are refused here, because no place is right for what they give. One
-// types another leaf's value between two words of the path, with nothing to say
-// which leaf it fills (refuseStrayPathValue): no entry on the command's own form
-// would match its text. The other gives the selector twice (refuseSelectorTwice).
+// A line that gives the selector twice is refused here (refuseSelectorTwice),
+// because no place is right for what it gives. Another leaf's value typed between
+// two words of the path never comes here unless the line says which leaf it fills:
+// command.ImplicitInvocationArg binds the selector alone, so any other such line
+// names no command. The value of a leaf that a word of the path names or anchors is
+// placed by placePathValues.
 //
 // The line is left as typed when its selector is already in place, and when the
 // line names no selector, which dispatchLine refuses. A command with the
@@ -61,6 +63,9 @@ func placeSelector(ctx *CommandContext, line *command.DispatchLine, match *lineM
 	if leaf == nil {
 		return nil
 	}
+	if !leaf.Mandatory() {
+		return nil
+	}
 	// A selector in its place needs the words that name the command alone. The
 	// words after them are copied only for a line that is moved or refused.
 	head, held := line.LeadingWords(match.consumed)
@@ -68,17 +73,8 @@ func placeSelector(ctx *CommandContext, line *command.DispatchLine, match *lineM
 	if !held {
 		return nil
 	}
-	values := pathValues(head, match.cmd)
-	for i := range values {
-		if values[i].stray() {
-			return refuseStrayPathValue(match.cmd, leaf, head, line.Words()[len(head):], values)
-		}
-	}
-	if !leaf.Mandatory() {
-		return nil
-	}
 	if _, bound := match.selectors[selectorLeaf]; bound {
-		return placeInlineSelector(line, match.cmd, leaf, head, values)
+		return placeInlineSelector(line, match.cmd, leaf, head)
 	}
 	if match.cmd.RequiresSelector && !selectorAwaited(match.cmd, match.selectors, ctx) {
 		return nil
@@ -93,10 +89,109 @@ func placeSelector(ctx *CommandContext, line *command.DispatchLine, match *lineM
 	if typed.Repeated {
 		return refuseSelectorTwice(match.cmd, head, at, typed.Rest)
 	}
+	return placeLeafValue(line, match, leaf, head, tail, typed, at)
+}
+
+// placePathValues rewrites line, whose builtin match names, so the value of each
+// mandatory leaf that a word of the path names, or that the model anchors to one,
+// stands behind that word, as the command's usage shows it: `update fleet
+// divergence name adopt edge-01 version V` and `... adopt name edge-01 version V`
+// are both read as `update fleet divergence name edge-01 adopt version V`.
+//
+// Dispatch calls it for the reason it calls placeSelector: an authorization entry
+// is compared with the text of the line, and an entry that names the value would
+// pass a line that gives it after the command. The handler reads the value as
+// matchCommandTokens binds it from that place.
+//
+// The leaf named by the last word of the path is one of them. Its value stands
+// there unless a keyword-only pair was typed first: `delete container volume name
+// instance web data` is read as `delete container volume name data instance web`.
+//
+// The selector is placeSelector's. An optional leaf is left where it is typed, as an
+// optional selector is. A line that gives no one value for the leaf, or one the
+// leaf refuses, is left as typed too: ValidateCommandArgs refuses it, or the
+// handler does, which finds no value in the place it reads.
+func placePathValues(line *command.DispatchLine, match *lineMatch) error {
+	if !match.builtin {
+		return nil
+	}
+	var keyTokens []string
+	for i := range match.cmd.ArgDefs {
+		leaf := &match.cmd.ArgDefs[i]
+		if leaf.Name() == selectorLeaf {
+			continue
+		}
+		if !leaf.Mandatory() {
+			continue
+		}
+		if _, bound := match.selectors[leaf.Name()]; bound {
+			continue
+		}
+		if keyTokens == nil {
+			keyTokens = strings.Fields(match.cmd.Name)
+		}
+		if err := placePathValue(line, match, leaf, keyTokens); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// placePathValue is placePathValues for leaf, which the line has not bound yet.
+// keyTokens is the words of the command's path.
+func placePathValue(line *command.DispatchLine, match *lineMatch, leaf *command.ArgDef, keyTokens []string) error {
+	key := pathValueKey(keyTokens, match.cmd.ArgDefs, leaf)
+	if key < 0 {
+		return nil
+	}
+	head, held := line.LeadingWords(match.consumed)
+	// refuse-by-default: guards Dispatch -- dispatchLine reports a match longer than its line as the defect it is, and runs nothing.
+	if !held {
+		return nil
+	}
+	tail := line.Words()[len(head):]
+	typed, found := command.TakeLeafValue(match.cmd.Name, tail, match.cmd.ArgDefs, match.selectors, leaf.Name())
+	// refuse-by-default: guards Dispatch -- the line gives the leaf no one value, so ValidateCommandArgs refuses it or its handler finds none.
+	if !found {
+		return nil
+	}
+	// A free text would take the second keyword as its first word, and the line would
+	// run. No command declares one beside such a leaf, which
+	// TestDenyEntryCoversAPathValueWhereverItIsTyped asserts of every builtin that
+	// needs no explicit grant (Command.RequireExplicitAuthz).
+	// refuse-by-default: guards Dispatch -- ValidateCommandArgs refuses the second keyword as a duplicate, so the line never runs.
+	if typed.Repeated {
+		return nil
+	}
+	return placeLeafValue(line, match, leaf, head, tail, typed, pathWordIndex(head, keyTokens, key))
+}
+
+// pathValueKey answers the index of the word of keyTokens that the value of leaf is
+// typed behind, -1 when leaf takes its value after the command. It looks in the
+// order the matcher does: the leaf a word names, then the one anchored to it. No
+// value is bound by an anchor behind the last word.
+func pathValueKey(keyTokens []string, defs []command.ArgDef, leaf *command.ArgDef) int {
+	for i, token := range keyTokens {
+		named := leafNamedBy(token, defs)
+		if named == nil && i+1 < len(keyTokens) {
+			named = anchoredDef(token, defs, nil)
+		}
+		if named == leaf {
+			return i
+		}
+	}
+	return -1
+}
+
+// placeLeafValue rewrites line so typed, the value leaf takes from tail, stands at
+// index at of head, the words that name the command, and binds it in match as one
+// typed there. A value the leaf refuses, and a bare word that fills another leaf,
+// stay as typed.
+func placeLeafValue(line *command.DispatchLine, match *lineMatch, leaf *command.ArgDef, head, tail []string, typed command.LeafWord, at int) error {
 	if typed.Keyed {
 		// A value the leaf refuses stays as typed, so ValidateArgs names it.
 		if command.ValidateArgString(typed.Value, leaf) != nil {
-			return nil
+			return nil //nolint:nilerr // dispatchLine validates the same value and answers this refusal after authorization
 		}
 	} else {
 		if at == len(head) && typed.At == 0 {
@@ -108,8 +203,8 @@ func placeSelector(ctx *CommandContext, line *command.DispatchLine, match *lineM
 		if err != nil {
 			return nil //nolint:nilerr // dispatchLine validates the same words and answers this refusal after authorization
 		}
-		// refuse-by-default: guards Dispatch -- the bare word fills another leaf, so the line gives no selector and dispatchLine refuses it.
-		if _, adopted := validated.Positional(selectorLeaf); !adopted {
+		// refuse-by-default: guards Dispatch -- the bare word fills another leaf, so the line gives this one no value.
+		if _, adopted := validated.Positional(leaf.Name()); !adopted {
 			return nil
 		}
 	}
@@ -121,7 +216,7 @@ func placeSelector(ctx *CommandContext, line *command.DispatchLine, match *lineM
 	if selectors == nil {
 		selectors = make(map[string]string, 1)
 	}
-	selectors[selectorLeaf] = typed.Value
+	selectors[leaf.Name()] = typed.Value
 	*line = placed
 	match.selectors = selectors
 	match.consumed++
@@ -129,13 +224,13 @@ func placeSelector(ctx *CommandContext, line *command.DispatchLine, match *lineM
 }
 
 // placeInlineSelector rewrites line when the selector matchCommandTokens bound
-// from head, one of values, stands between two path words other than the ones its
-// usage shows. The words that name the command keep their count and the bindings
-// stand, so match needs no change. A selector that is not among values is a Ze
-// defect and is answered as one, because the line would be authorized under a
-// text that hides its selector.
-func placeInlineSelector(line *command.DispatchLine, cmd *Command, leaf *command.ArgDef, head []string, values []pathValue) error {
-	from := selectorPathIndex(values)
+// from head stands between two path words other than the ones its usage shows. The
+// words that name the command keep their count and the bindings stand, so match
+// needs no change. A selector that is not among the words of head is a Ze defect
+// and is answered as one, because the line would be authorized under a text that
+// hides its selector.
+func placeInlineSelector(line *command.DispatchLine, cmd *Command, leaf *command.ArgDef, head []string) error {
+	from := selectorPathIndex(head, cmd)
 	if from < 0 {
 		return errors.New("BUG: the selector bound inside the command is not one of the words that name it")
 	}
@@ -152,62 +247,39 @@ func placeInlineSelector(line *command.DispatchLine, cmd *Command, leaf *command
 	return nil
 }
 
-// pathValue is a value typed between two words of a command's path.
-type pathValue struct {
-	// at is its index in the words that name the command.
-	at int
-	// leaf is the leaf matchCommandTokens bound it to.
-	leaf *command.ArgDef
-	// named is true when the path word in front of the value names leaf, or the
-	// model anchors leaf to that word. Otherwise leaf is only the one mandatory
-	// string the line had not given yet (command.ImplicitInvocationArg).
-	named bool
-}
-
-// stray reports whether the value fills a leaf other than the selector and the
-// line does not say which.
-func (v pathValue) stray() bool {
-	if v.named {
-		return false
-	}
-	return v.leaf.Name() != selectorLeaf
-}
-
-// pathValues answers the values head holds, in the order typed. head is the words
-// that name cmd on a line matchCommandTokens matched, so a word that is not the
-// next key token is a value, and the leaf it fills is found in the order the
-// matcher looks for it: the leaf the key token in front of it names, the one
-// anchored to that token, the implicit one.
-func pathValues(head []string, cmd *Command) []pathValue {
+// selectorPathIndex answers the index in head of the value the selector leaf of cmd
+// took, -1 when head holds none. head is the words that name cmd on a line
+// matchCommandTokens matched, so a word that is not the next key token is a value.
+// The leaf it fills is found in the order the matcher looks for it: the leaf the
+// key token in front of it names, the one anchored to that token, the selector.
+func selectorPathIndex(head []string, cmd *Command) int {
 	keyTokens := strings.Fields(cmd.Name)
-	if len(head) <= len(keyTokens) {
-		return nil
-	}
-	values := make([]pathValue, 0, len(head)-len(keyTokens))
-	bound := make(map[string]string, len(head)-len(keyTokens))
+	bound := make(map[string]string, 1)
 	last := 0
 	for i := 1; i < len(head); i++ {
 		if last+1 < len(keyTokens) && strings.EqualFold(head[i], keyTokens[last+1]) {
 			last++
 			continue
 		}
-		value := pathValue{at: i, leaf: leafNamedBy(keyTokens[last], cmd.ArgDefs), named: true}
-		if value.leaf == nil {
-			value.leaf = anchoredDef(keyTokens[last], cmd.ArgDefs, bound)
+		leaf := leafNamedBy(keyTokens[last], cmd.ArgDefs)
+		if leaf == nil {
+			leaf = anchoredDef(keyTokens[last], cmd.ArgDefs, bound)
 		}
-		if value.leaf == nil {
-			value.leaf, value.named = command.ImplicitInvocationArg(keyTokens, cmd.ArgDefs, bound), false
+		if leaf == nil {
+			leaf = command.ImplicitInvocationArg(keyTokens, cmd.ArgDefs, bound)
 		}
 		// The matcher binds every value to a leaf, so a value with none is not
 		// on a line it matched. placeInlineSelector reports a selector that is
-		// missing from the answer.
-		if value.leaf == nil {
+		// missing.
+		if leaf == nil {
 			continue
 		}
-		bound[value.leaf.Name()] = head[i]
-		values = append(values, value)
+		if leaf.Name() == selectorLeaf {
+			return i
+		}
+		bound[leaf.Name()] = head[i]
 	}
-	return values
+	return -1
 }
 
 // leafNamedBy answers the leaf of defs whose value follows keyToken because the
@@ -226,65 +298,6 @@ func leafNamedBy(keyToken string, defs []command.ArgDef) *command.ArgDef {
 		}
 	}
 	return nil
-}
-
-// selectorPathIndex answers the index of the selector among the words that name
-// the command, -1 when values does not hold it.
-func selectorPathIndex(values []pathValue) int {
-	for i := range values {
-		if values[i].leaf.Name() == selectorLeaf {
-			return values[i].at
-		}
-	}
-	return -1
-}
-
-// refuseStrayPathValue refuses a line that names cmd with a stray value among
-// values, such as `request edge1 peer ipv4/unicast refresh`. The matcher binds
-// the family there, so the command would run on edge1, while an entry on
-// `request peer edge1 refresh` does not match the line. The value is not moved: a
-// handler that reads the words after the command would then act on other words
-// than the line shows.
-//
-// The fix is the same command with the selector in its place and each stray value
-// after the command, behind its keyword.
-func refuseStrayPathValue(cmd *Command, leaf *command.ArgDef, head, tail []string, values []pathValue) *opererr.Error {
-	var problem, why, fix textbuf.Buffer
-	path := make([]string, 0, len(head))
-	var pairs []string
-	from := 0
-	selector := selectorPathIndex(values)
-	for i := range values {
-		value := &values[i]
-		if value.at == selector {
-			path = append(path, head[from:value.at]...)
-			from = value.at + 1
-			continue
-		}
-		if !value.stray() {
-			continue
-		}
-		path = append(path, head[from:value.at]...)
-		from = value.at + 1
-		name := value.leaf.Name()
-		if len(pairs) == 0 {
-			typed := head[value.at]
-			if redact.IsCredentialKeyword(name) {
-				typed = redact.Placeholder
-			}
-			problem.Quoted(typed).Str(" is typed between the words of ").Str(cmd.Name).Str(", where only its selector can stand")
-			why.Str("Nothing on the line says that this value is the ").Str(name).
-				Str(", and an authorization entry for the command would not match the line. Type ").
-				Str(name).Str(" and its value after the command")
-		}
-		pairs = append(pairs, name, head[value.at])
-	}
-	path = append(path, head[from:]...)
-	if selector >= 0 {
-		path = slices.Insert(path, selectorWordIndex(path, cmd, leaf), head[selector])
-	}
-	writeFixWords(&fix, slices.Concat(path, pairs, tail))
-	return opererr.New(problem.String(), why.String(), redact.Command(fix.String()))
 }
 
 // refuseSelectorTwice refuses a line that gives cmd's selector two values. The fix
@@ -319,25 +332,31 @@ func writeFixWords(tb *textbuf.Buffer, words []string) {
 
 // selectorWordIndex answers where in head, the words that name cmd, the value of
 // its selector leaf is typed: after the key token the leaf is anchored to
-// (selectorAnchorIndex), or after all of them. head also holds the values
-// matchCommandTokens bound inside the path, so the key tokens are found in order
-// among them. The matcher never takes a word equal to the next key token as a
-// value, so the first such word is that token.
+// (selectorAnchorIndex), or after all of them.
 func selectorWordIndex(head []string, cmd *Command, leaf *command.ArgDef) int {
 	keyTokens := strings.Fields(cmd.Name)
-	anchor := selectorAnchorIndex(keyTokens, cmd.ArgDefs, leaf)
-	if anchor == len(keyTokens)-1 {
+	return pathWordIndex(head, keyTokens, selectorAnchorIndex(keyTokens, cmd.ArgDefs, leaf))
+}
+
+// pathWordIndex answers where in head, the words that name a command, a value
+// typed behind key token number key stands: after that token, or after all the
+// words when it is the last one. head also holds the values matchCommandTokens
+// bound inside the path, so the key tokens are found in order among them. The
+// matcher never takes a word equal to the next key token as a value, so the first
+// such word is that token.
+func pathWordIndex(head, keyTokens []string, key int) int {
+	if key == len(keyTokens)-1 {
 		return len(head)
 	}
-	key := 0
+	next := 0
 	for i, word := range head {
-		if !strings.EqualFold(word, keyTokens[key]) {
+		if !strings.EqualFold(word, keyTokens[next]) {
 			continue
 		}
-		if key == anchor {
+		if next == key {
 			return i + 1
 		}
-		key++
+		next++
 	}
 	return len(head)
 }

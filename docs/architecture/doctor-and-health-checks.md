@@ -2706,6 +2706,20 @@ rather than `<prefix>/lib/ze/` and package-managed installs refuse self-update.
 <!-- test: internal/component/config/system/doctor_test.go TestDoctorReportsUnwritableHome -->
 <!-- test: internal/component/config/system/doctor_test.go TestDoctorReportsOlderLauncher -->
 
+## Authorization entries that decide nothing
+
+`internal/component/config/infra` registers one `post-config` check, `authz-match`. It
+answers one warning under `doctor-authz-match-unknown-command` for each authorization
+entry whose `match` begins no command line: a deny entry that refuses nothing, or an
+allow entry that grants nothing. One function writes the finding and the warning logged
+when the profiles load, so both say the same thing. The fix is the expression that
+covers the command with its value in place, or the command that lists the known ones.
+The configuration alone causes the problem, so the code is raised on no report bus. An
+entry with `regex true` is not judged (`docs/guide/authorization.md`).
+<!-- source: internal/component/config/infra/authz_match_doctor.go -- authzMatchDoctorCheck, checkAuthzMatch -->
+<!-- source: internal/component/config/infra/authz_match.go -- unknownMatchEntry.refusal -->
+<!-- test: internal/component/config/infra/authz_match_refusal_test.go TestAuthzMatchDoctorCheck -->
+
 ## Where each owner registers its check
 
 <!-- source: internal/core/diagnostic -- RegisterDoctorCheck -->

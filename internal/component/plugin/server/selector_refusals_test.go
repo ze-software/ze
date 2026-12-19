@@ -35,58 +35,73 @@ func dispatchRefused(t *testing.T, line string) *opererr.Error {
 	return refusal
 }
 
+// dispatchUnknown dispatches line with no authorizer and requires the refusal of a
+// line that names no command: an operator error that wraps ErrUnknownCommand,
+// with no response beside it (TestDispatcherUnknownCommand), no handler run, and
+// the line accounted as typed.
+func dispatchUnknown(t *testing.T, line string) {
+	t.Helper()
+	d, calls := keywordDispatcher(t)
+	accountant := &fakeAccountant{}
+	d.SetAccountingHook(accountant)
+	resp, err := d.Dispatch(&CommandContext{}, line)
+	require.ErrorIs(t, err, ErrUnknownCommand)
+	_, isOperatorError := errors.AsType[*opererr.Error](err)
+	assert.True(t, isOperatorError, "the refusal must be an operator error: %v", err)
+	assert.Nil(t, resp)
+	assert.Empty(t, *calls, "no handler may run")
+	assert.Equal(t, []string{line}, accountant.starts)
+}
+
 // TestPathValueOfAnotherLeafIsRefused asks whether a line that types a second
 // value between the words of a command, for a leaf no path word names, is refused
 // instead of run.
 //
 // Method: one command whose other mandatory leaf has a pattern, as `request peer
 // refresh` has, and one whose other mandatory leaf has none, as `send bgp
-// withdraw tag` has. The matcher binds both values by guess. Each line is
-// dispatched alone, then under a deny entry on the peer, and its fix is
+// withdraw tag` has. Each line is dispatched alone, then under a deny entry on
+// the peer. The same value typed after the command, behind its leaf's name, is
 // dispatched with and without that entry.
 //
-// VALIDATES: the line runs nothing; the refusal names the value and the command;
-// the fix runs the command on the same peer, and the deny entry covers it.
+// VALIDATES: the line runs nothing and is refused as one that names no command;
+// with the value after the command it runs on the same peer, and the deny entry
+// covers it.
 // PREVENTS: `request 192.0.2.9 peer ipv4/unicast refresh` running under a text
 // that `deny request peer 192.0.2.9 refresh` does not match.
-// MUTATION: drop the stray check of placeSelector; every row runs its handler.
+// MUTATION: drop the SelectorLeaf check of command.ImplicitInvocationArg; every
+// row runs its handler.
 func TestPathValueOfAnotherLeafIsRefused(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		line  string
 		path  string
-		value string
-		leaf  string
 		entry string
-		fix   string
+		after string
 	}{
 		{"leaf with a pattern", "request 192.0.2.9 demo ipv4/unicast refresh",
-			keywordPatterned, "ipv4/unicast", "family", "request demo 192.0.2.9",
+			keywordPatterned, "request demo 192.0.2.9",
 			"request demo 192.0.2.9 refresh family ipv4/unicast"},
 		{"leaf with a pattern, quoted, with a chain", `request "192.0.2.9" DEMO "ipv4/unicast" refresh | json`,
-			keywordPatterned, "ipv4/unicast", "family", "request demo 192.0.2.9",
+			keywordPatterned, "request demo 192.0.2.9",
 			"request DEMO 192.0.2.9 refresh family ipv4/unicast"},
 		{"leaf with no pattern", "send demo 192.0.2.9 withdraw junk tag *",
-			keywordLoose, "junk", "key", "send demo 192.0.2.9 withdraw tag",
+			keywordLoose, "send demo 192.0.2.9 withdraw tag",
 			"send demo 192.0.2.9 withdraw tag key junk *"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			refusal := dispatchRefused(t, test.line)
-			assert.Equal(t, `"`+test.value+`" is typed between the words of `+test.path+", where only its selector can stand", refusal.Problem())
-			assert.Contains(t, refusal.Why(), "this value is the "+test.leaf)
-			assert.Equal(t, test.fix, refusal.Fix())
+			dispatchUnknown(t, test.line)
 
 			calls, err := dispatchScoped(t, denyEntry(test.entry), test.line)
-			require.Error(t, err)
+			require.ErrorIs(t, err, ErrUnknownCommand)
 			assert.Empty(t, calls, "the deny entry must not be passed")
 
-			calls, err = dispatchScoped(t, denyEntry(test.entry), test.fix)
+			calls, err = dispatchScoped(t, denyEntry(test.entry), test.after)
 			require.ErrorIs(t, err, ErrUnauthorized)
 			assert.Empty(t, calls)
 
 			d, ran := keywordDispatcher(t)
-			_, err = d.Dispatch(&CommandContext{}, test.fix)
-			require.NoError(t, err, "the fix must run")
+			_, err = d.Dispatch(&CommandContext{}, test.after)
+			require.NoError(t, err, "the value typed after the command must run")
 			require.Len(t, *ran, 1)
 			assert.Equal(t, test.path, (*ran)[0].path)
 			assert.Equal(t, spellingDenied, (*ran)[0].value)

@@ -131,7 +131,7 @@ type action struct {
 	params        []ParamInfo      // typed parameters from YANG (nil = generic arguments only)
 	taskSupport   TaskSupportLevel // from YANG ze:task-support
 	uiResource    *UIResourceInfo  // from YANG ze:ui-resource
-	takesSelector bool             // dispatcher consumes an inline peer selector for `full`
+	takesSelector bool             // dispatcher consumes an inline selector for `full`
 }
 
 // newAction builds the group action for one command under one prefix.
@@ -597,20 +597,31 @@ const peerKeyword = "peer"
 // actionAcceptsPeer reports whether a `peer` argument is BOTH read by the
 // dispatcher for this command and placeable in it. Both halves are required:
 //
-//   - takesSelector says the dispatcher consumes an inline selector, but it is
-//     true for non-peer inline selectors too (`clear dns cache record <name>`,
-//     `create interface bridge name <n>`);
-//   - a `peer` token is what anchors the value's position (spliceSelector).
+//   - a `peer` token is what anchors the value's position (spliceSelector);
+//   - the dispatcher reads the value there, as the command's inline selector
+//     (takesSelector) or as a leaf the `peer` token names (`request bgp rib
+//     withdraw peer <peer>`), which command.MatchInvocationPath binds by that
+//     keyword. `peer` is reserved (reservedParams), so such a leaf is given by
+//     this argument and by no other.
 //
 // Advertising the argument on exactly the set that can use it keeps the tool
 // schema honest: every tool that offers `peer` accepts one, and no tool offers
 // an argument whose only possible outcome is an error.
 func actionAcceptsPeer(a action) bool {
-	if !a.takesSelector {
-		return false
-	}
+	hasKeyword := false
 	for tok := range strings.FieldsSeq(a.full) {
 		if strings.EqualFold(tok, peerKeyword) {
+			hasKeyword = true
+		}
+	}
+	if !hasKeyword {
+		return false
+	}
+	if a.takesSelector {
+		return true
+	}
+	for i := range a.params {
+		if strings.EqualFold(a.params[i].Name, peerKeyword) {
 			return true
 		}
 	}
@@ -619,7 +630,7 @@ func actionAcceptsPeer(a action) bool {
 
 // groupTakesSelector reports whether any command in the group accepts a peer
 // selector, i.e. whether the `peer` tool argument is meaningful for this tool
-// at all. Derived from the dispatcher-supplied flag, never from the name.
+// at all. Derived from the dispatcher-supplied flag and the declared leaves.
 func groupTakesSelector(actions []action) bool {
 	return slices.ContainsFunc(actions, actionAcceptsPeer)
 }

@@ -246,6 +246,86 @@ func TestInlineSelectorAndATailBothResolve(t *testing.T) {
 	}
 }
 
+// TestOnlyAValueTheDaemonReadsInsideACommandIsSplit asks whether the client takes a
+// word out of the command's words where the daemon reads it there, and nowhere
+// else.
+//
+// VALIDATES: a value the model anchors to the word in front of it, and one that word
+// names, keep the place they were typed in, a lone one included; a plugin name
+// typed inside `request plugin restart` names no command, while the same name after
+// it does.
+// PREVENTS: the client splitting a line the daemon then refuses as unknown, and
+// refusing one the daemon runs, such as `ze clear interface name eth0 counters`.
+// MUTATION: skip the leaf the keyword names in inlineLeaf, and the `clear interface`,
+// `outgoing-call` and `fleet divergence` rows stop resolving (the `delete interface`
+// row still does, because `delete interface name` is a command of its own); answer
+// false from keepsInlineSlot for a lone value, and the `clear interface` row sends
+// the name after `counters`; answer any mandatory string leaf from inlineLeaf, and
+// `request bgp-rib plugin restart` resolves.
+func TestOnlyAValueTheDaemonReadsInsideACommandIsSplit(t *testing.T) {
+	for _, line := range []string{
+		"create interface eth0 address 10.0.0.1/24",
+		"clear interface name eth0 counters",
+		"delete interface name eth0 address 10.0.0.1/24",
+		"request l2tp outgoing-call remote lns1 called 5551234",
+		"update fleet divergence name edge-01 adopt version 3f9c2a7e1b0d4c58",
+		"request plugin restart bgp-rib",
+	} {
+		argv := strings.Fields(line)
+		res, ok := resolveForTest(t, argv, argv[0])
+		if !ok || !res.Valid || !res.Declared {
+			t.Errorf("`ze %s` does not resolve (ok=%v valid=%v declared=%v)", line, ok, res.Valid, res.Declared)
+			continue
+		}
+		if got := res.dispatchString(); got != line {
+			t.Errorf("dispatch = %q, want %q", got, line)
+		}
+	}
+
+	res, ok := resolveForTest(t, []string{"request", "bgp-rib", "plugin", "restart"}, "request")
+	if ok && res.Valid && res.Declared {
+		t.Errorf("`ze request bgp-rib plugin restart` resolves to %q, which the daemon does not read", res.dispatchString())
+	}
+}
+
+// TestValueInsideALocalCommandReachesItsHandler asks whether `ze` still finds the
+// handler a command registers in this process when its value is typed between the
+// command's words.
+//
+// Method: the handlers the binary registers at startup, and the path and the words
+// the client looks a handler up with.
+//
+// VALIDATES: the two fleet divergence commands, typed as docs/guide/command-reference.md
+// shows them, lead to their own registration with the client's name as a value.
+// PREVENTS: `unknown command` in place of the refusal that names `ze start`, when the
+// hub is stopped.
+// MUTATION: skip the leaf the keyword names in inlineLeaf; the words keep the name
+// inside the path, which no handler is registered at.
+func TestValueInsideALocalCommandReachesItsHandler(t *testing.T) {
+	for _, test := range []struct{ line, path string }{
+		{"update fleet divergence name edge-01 adopt version 3f9c2a7e1b0d4c58",
+			"update fleet divergence name adopt"},
+		{"request fleet divergence name edge-01 revert version 3f9c2a7e1b0d4c58 hub-version 8a1d0c6e2f4b9a73",
+			"request fleet divergence name revert"},
+	} {
+		if !slices.ContainsFunc(localAtStartup, func(entry cmd.LocalCommandEntry) bool { return entry.Path == test.path }) {
+			t.Fatalf("no local handler is registered at %q, so this test proves nothing", test.path)
+		}
+		argv := strings.Fields(test.line)
+		res, ok := resolveForTest(t, argv, argv[0])
+		if !ok {
+			t.Errorf("`ze %s` does not resolve", test.line)
+			continue
+		}
+		if !strings.HasPrefix(strings.Join(res.Local, " "), test.path+" version ") {
+			t.Errorf("`ze %s` looks a handler up at %q, want %q and its options", test.line, strings.Join(res.Local, " "), test.path)
+		}
+		if !slices.Equal(res.LocalValues, []string{"edge-01"}) {
+			t.Errorf("`ze %s` lifts %q, want the client's name", test.line, res.LocalValues)
+		}
+	}
+}
+
 // valueCommandFloor is the smallest sample this test accepts.
 //
 // The model held 95 such commands and 104 verb forms over them when this floor

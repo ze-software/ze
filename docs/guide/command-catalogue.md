@@ -16,7 +16,7 @@
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (287)
+- [show](#show) (288)
 - [system](#system) (7)
 - [thanks](#thanks) (2)
 - [update](#update) (21)
@@ -753,13 +753,13 @@ Answer shape: `doc`
 The interface must already exist.
 
 Mode: daemon | Wire: `ze-iface:interface-addr-add`
-Usage: `create interface address <name> <prefix>`
+Usage: `create interface <name> address <prefix>`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface that receives the address. This form creates no interface, so the name must be present in the kernel before the command runs. |
+| `name` | `string` | yes |  | Interface name | The interface that receives the unit or the address. The forms without a type keyword create no parent interface, so the name must be present in the kernel before the command runs. |
 | `prefix` | `union` | yes |  | Address in CIDR form | An IPv4 or IPv6 address with its prefix length, for example 10.0.0.1/24. Ze passes the string to the kernel backend. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -889,13 +889,13 @@ Usage: `create interface dummy name <name> unit <vid>`
 The parent interface must already exist.
 
 Mode: daemon | Wire: `ze-iface:interface-unit-add`
-Usage: `create interface unit <name> <vid>`
+Usage: `create interface <name> unit <vid>`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Parent interface name | The parent interface. This form creates no interface, so the name must be present in the kernel before the command runs. |
+| `name` | `string` | yes |  | Interface name | The interface that receives the unit or the address. The forms without a type keyword create no parent interface, so the name must be present in the kernel before the command runs. |
 | `vid` | `uint` | yes |  | VLAN ID | The 802.1Q tag of the unit. The new device is named \<name\>.\<vid\>, and a tag outside 1 to 4094 is refused before the backend is called. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -4373,6 +4373,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show rib rpf` | read-only | Reverse-path forwarding lookup in the Loc-RIB. |
 | `show route` | read-only | Show the kernel routing table. |
 | `show route lookup` | read-only | Look up which route the kernel would use for a given IP. |
+| `show routing-rule` | read-only | Show active standalone fwmark routing rules. |
 | `show rr` | read-only | Route reflector status and client peers. |
 | `show rr peers` | read-only | Show route reflector client peers. |
 | `show rsvp-te fast-reroute` | read-only | Show RSVP-TE Fast Reroute (RFC 4090) protection state. |
@@ -5301,9 +5302,6 @@ Answer shape: `blob`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-Command-specific:
-- `implied` -- Include registered defaults and implied configuration beside written config
-
 ### `show config artifact transfer read`
 
 Read one bounded immutable snapshot chunk. The private owner checks the authenticated account, cancellation and resource allowance.
@@ -5812,9 +5810,6 @@ Answer shape: `blob`
 | `path` | `string` |  |  | Configuration path, such as bgp peer edge. | A quoted sequence of configuration path words, including quoted list keys where needed. It selects a subtree and never names a file. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-Command-specific:
-- `implied` -- Include registered defaults and implied configuration beside written config
 
 ### `show config supplied validation`
 
@@ -8408,6 +8403,31 @@ Column orders: `destination`, `prefix`, `next-hop`, `interface`, `protocol`, `me
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
+### `show routing-rule`
+
+Lists active standalone fwmark policy routing rules managed by Ze,
+sorted by address family, priority, and rule name. Each row shows
+the rule name, priority, family, hexadecimal mark and mark-mask,
+optional input-interface, target routing table name, and kernel
+table-id. Narrow results with '\| limit name \<name\>',
+'\| limit family \<ipv4\|ipv6\>', or '\| limit table \<table-name\>'.
+
+Mode: read-only | Wire: `ze-routingtable:show-routing-rule`
+Usage: `show routing-rule`
+Answer shape: `tab`
+Column orders: `name`, `priority`, `family`, `mark`, `mark-mask`, `input-interface`, `table`, `table-id`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `<name|family|table>` `<value>` -- Narrow routing rules by name, family, or target routing table
+
+**Examples:**
+- `show routing-rule` -- Show all active standalone routing rules
+- `show routing-rule | limit name tproxy-v4` -- Show a single routing rule by name
+- `show routing-rule | limit family ipv4` -- Show IPv4 routing rules only
+- `show routing-rule | limit table tproxy` -- Show routing rules targeting table tproxy
+
 ### `show rr`
 
 A client is a peer this router reflects for, which is a configured relationship
@@ -9976,7 +9996,7 @@ Usage: `update system firmware rollback`
 
 ---
 
-*540 commands total.*
+*541 commands total.*
 
 ## Hidden commands
 

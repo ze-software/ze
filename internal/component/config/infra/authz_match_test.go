@@ -45,7 +45,8 @@ func TestUnknownMatchEntriesKnowsConfigPermissions(t *testing.T) {
 // TestUnknownMatchEntriesReportsUnknownEntry proves an entry that reaches
 // neither a command nor a config permission string is still reported. Method:
 // a misspelled verb and an unknown config action are checked, and each must
-// come back with its profile, section and match as written.
+// come back with its profile, section, number, action and match as written, and
+// with the command that lists what an entry can name.
 func TestUnknownMatchEntriesReportsUnknownEntry(t *testing.T) {
 	store := storeWithEditMatches(t, "confg set", "config frobnicate")
 
@@ -53,8 +54,8 @@ func TestUnknownMatchEntriesReportsUnknownEntry(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []unknownMatchEntry{
-		{profile: "operator", section: "edit", match: "confg set"},
-		{profile: "operator", section: "edit", match: "config frobnicate"},
+		{profile: "operator", section: "edit", number: 10, action: authz.Allow, match: "confg set", fix: "ze show command catalog"},
+		{profile: "operator", section: "edit", number: 20, action: authz.Allow, match: "config frobnicate", fix: "ze show command catalog"},
 	}, unknown)
 }
 
@@ -69,6 +70,6 @@ func TestUnknownMatchEntriesNeedsWordBoundary(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []unknownMatchEntry{
-		{profile: "operator", section: "edit", match: "config commits"},
+		{profile: "operator", section: "edit", number: 10, action: authz.Allow, match: "config commits", fix: "ze show command catalog"},
 	}, unknown)
 }

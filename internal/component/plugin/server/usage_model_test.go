@@ -79,12 +79,12 @@ func TestUsageRendersTheDeclaredValues(t *testing.T) {
 		want      string
 		limitKeys []string
 	}{
-		{path: "create interface address", want: "create interface address <name> <prefix>"},
+		{path: "create interface address", want: "create interface <name> address <prefix>"},
 		{path: "create interface bridge name address", want: "create interface bridge name <name> address <prefix>"},
 		{path: "create interface bridge name unit", want: "create interface bridge name <name> unit <vid>"},
 		{path: "create interface dummy name address", want: "create interface dummy name <name> address <prefix>"},
 		{path: "create interface dummy name unit", want: "create interface dummy name <name> unit <vid>"},
-		{path: "create interface unit", want: "create interface unit <name> <vid>"},
+		{path: "create interface unit", want: "create interface <name> unit <vid>"},
 		{path: "create interface veth name", want: "create interface veth name <name> <peer>"},
 		{path: "delete interface name address", want: "delete interface name <name> address <prefix>"},
 		{path: "resolve cymru asn-name", want: "resolve cymru asn-name <asn>"},

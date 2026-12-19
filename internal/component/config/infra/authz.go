@@ -6,8 +6,10 @@ package infra
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp/syntax"
 	"slices"
 	"strconv"
@@ -353,24 +355,7 @@ func extractAuthzConfig(tree *config.Tree) (*authz.Store, error) {
 		return nil, nil //nolint:nilnil // no profile defined or named: no authz store, and nothing failed
 	}
 
-	store := authz.NewStore()
-
-	for name, profileTree := range profiles {
-		p := authz.Profile{Name: name}
-
-		if runContainer := profileTree.GetContainer("run"); runContainer != nil {
-			p.Run = extractAuthzSection(runContainer)
-		}
-
-		if editContainer := profileTree.GetContainer("edit"); editContainer != nil {
-			p.Edit = extractAuthzSection(editContainer)
-		}
-
-		// validateAuthorizationProfile refuses an entry nothing can be compared
-		// with everywhere but at start, where the profile is kept and the entry
-		// refuses by its action.
-		store.AddProfile(p)
-	}
+	store := operatorProfiles(profiles)
 
 	// Extract user → profile assignments from authentication block
 	if auth := sys.GetContainer("authentication"); auth != nil {
@@ -392,6 +377,29 @@ func extractAuthzConfig(tree *config.Tree) (*authz.Store, error) {
 
 	store.InstallBuiltinProfiles()
 	return store, nil
+}
+
+// operatorProfiles answers a store of the profiles the configuration defines, with no
+// built-in profile and no user.
+func operatorProfiles(profiles map[string]*config.Tree) *authz.Store {
+	store := authz.NewStore()
+	for name, profileTree := range profiles {
+		p := authz.Profile{Name: name}
+
+		if runContainer := profileTree.GetContainer("run"); runContainer != nil {
+			p.Run = extractAuthzSection(runContainer)
+		}
+
+		if editContainer := profileTree.GetContainer("edit"); editContainer != nil {
+			p.Edit = extractAuthzSection(editContainer)
+		}
+
+		// validateAuthorizationProfile refuses an entry nothing can be compared
+		// with everywhere but at start, where the profile is kept and the entry
+		// refuses by its action.
+		store.AddProfile(p)
+	}
+	return store
 }
 
 // namedProfiles answers every authorization profile name the configuration
@@ -417,26 +425,28 @@ func validateMatchEntries(store *authz.Store) error {
 	if err != nil {
 		return err
 	}
-	for _, u := range unknown {
-		infraLogger().Warn("authz match entry does not match any known command",
-			"profile", u.profile, "section", u.section, "match", u.match)
+	for i := range unknown {
+		// An entry no line is written as decides by its action (authz.Entry.matches):
+		// a deny one denies every command that reaches it. The start reports it with
+		// its profile (validateAuthorizationProfile).
+		if !writtenAsLine(unknown[i].match) {
+			continue
+		}
+		refusal := unknown[i].refusal()
+		infraLogger().LogAttrs(context.Background(), slog.LevelWarn, refusal.Problem(), refusal.LogAttrs(
+			slog.String("code", codeDoctorAuthzMatchUnknownCommand),
+			slog.String("profile", unknown[i].profile),
+			slog.String("section", unknown[i].section),
+			slog.String("match", unknown[i].match))...)
 	}
 	return nil
 }
 
-// unknownMatchEntry is one profile match entry that matches nothing Ze is
-// known to authorize.
-type unknownMatchEntry struct {
-	profile string
-	section string
-	match   string
-}
-
 // unknownMatchEntries returns the prefix entries of the store that match
-// neither a line of a builtin command nor a config permission string, in walk
-// order. An entry is compared with the line the dispatcher authorizes, a
-// mandatory selector in its place (commandForms), so `request peer 192.0.2.9
-// pause` is known and `request peer pause` is returned.
+// neither a line of a builtin command nor a config permission string, ordered by
+// profile, section and number. An entry is compared with the line the dispatcher
+// authorizes, each mandatory value in its place (commandForms), so `request peer
+// 192.0.2.9 pause` is known and `request peer pause` is returned.
 // Regex entries are never returned: they cannot be prefix-checked.
 func unknownMatchEntries(store *authz.Store) ([]unknownMatchEntry, error) {
 	schema, err := yang.DefaultLoader()
@@ -460,7 +470,10 @@ func unknownMatchEntries(store *authz.Store) ([]unknownMatchEntry, error) {
 		if matchesConfigPermission(match) {
 			return
 		}
-		unknown = append(unknown, unknownMatchEntry{profile: profileName, section: section, match: e.Match})
+		unknown = append(unknown, newUnknownMatchEntry(profileName, section, &e, forms))
+	})
+	slices.SortStableFunc(unknown, func(a, b unknownMatchEntry) int {
+		return cmp.Or(cmp.Compare(a.profile, b.profile), cmp.Compare(a.section, b.section), cmp.Compare(a.number, b.number))
 	})
 	return unknown, nil
 }

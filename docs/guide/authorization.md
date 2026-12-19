@@ -170,7 +170,7 @@ structure requires non-prefix patterns.
 ## What string gets matched
 
 The authorization check receives the **line as the dispatcher reads it**:
-the words typed, every argument and pipe operation included, with three
+the words typed, every argument and pipe operation included, with four
 rewrites. On a command whose usage shows a mandatory `<selector>`, the selector
 is written in that place, however it was typed:
 
@@ -180,6 +180,9 @@ is written in that place, however it was typed:
 | `clear bgp rib out family ipv4/unicast 192.0.2.9` | `clear bgp rib out 192.0.2.9 family ipv4/unicast` |
 | `clear 192.0.2.9 bgp rib in` | `clear bgp rib in 192.0.2.9` |
 | `request peer pause 192.0.2.9` | `request peer 192.0.2.9 pause` |
+
+Any other mandatory value that a command shows between its words is written in its
+place too, as described below the next table.
 
 A word that a command's default selector takes is written in its
 pipe form, so `show l2tp session 7` is matched as `show l2tp session | limit
@@ -216,9 +219,36 @@ form matches no quote, so it leaves every quoted selector to the default action.
 The deny form also refuses another command whose text holds the word, such as
 `request peer edge1 disable will pause soon`.
 
-A line that types another value between the words of the command (`request
-192.0.2.9 peer ipv4/unicast refresh`), or the selector twice, is refused before
-authorization.
+A line that types any other value between the words of a command names no command,
+and is refused before authorization: `request bgp-rib plugin restart` does not run
+`request plugin restart`. The same holds for a second value typed there beside the
+selector (`request 192.0.2.9 peer ipv4/unicast refresh`). A line that gives the
+selector twice is refused before authorization too.
+
+Some commands show a value between their words that is not a selector, and an entry
+is written with the value in that place. `create interface <name> address <prefix>`
+is covered by `match "create interface eth0"` for one interface. The `dummy name`,
+`bridge name` and `veth name` forms are other commands, with entries of their own,
+such as `match "create interface dummy name eth0"`.
+
+Such a value can also be typed after the command, and Ze writes a mandatory one in its
+place before it compares an entry: `update fleet divergence name adopt edge-01
+version <v>` is matched as `update fleet divergence name edge-01 adopt version <v>`.
+An entry that names the value therefore covers both lines, and an entry that leaves it
+out, such as `create interface address` or `update fleet divergence name adopt`, never
+applies. To cover every value, write a regular expression with `regex true`, as for the
+peer above: `match "^request config artifact .+ set( |$)"` for a deny entry, `match
+"^request config artifact [^ \"]+ set( |$)"` for an allow entry. An entry that ends in
+front of the value, such as `match "request config artifact"`, covers every command
+that begins with those words.
+
+An optional value is compared where it is typed: `delete agent skill agent all` and
+`delete agent all skill` need an entry each.
+
+A value that follows the command is compared as typed: `request plugin restart
+bgp-rib` and `request plugin restart name bgp-rib` run the same command, and MCP, REST,
+gRPC and the web admin form send the second. Cover both with `regex true`, `match
+"^request plugin restart (name )?bgp-rib( |$)"`.
 
 **An entry compares the text of the selector and never works out which peers it
 names.** An entry that denies `clear bgp rib out 192.0.2.9` does not match the
@@ -238,7 +268,7 @@ as a `| limit` value of the wrong type, is refused before authorization.
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, DispatchLine.TypedTokens -->
 <!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, hiddenProviderRefusal -->
 <!-- source: internal/component/plugin/server/command.go -- Dispatch -->
-<!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector -->
+<!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector, placePathValues -->
 
 For peer-scoped commands dispatched through the typed command system,
 the canonical authorization string prepends `"peer"` to the command
@@ -290,17 +320,34 @@ Navigation and display (`edit`, `up`, `top`, `show` and `show sessions`,
 configuration. `run <command>` is authorized as the operational command it runs. `top <command>`
 is judged as the command it runs, so `top set ...` needs `config set`.
 
-When the profiles load, Ze logs the warning `authz match entry does not match
-any known command` for each prefix entry that matches neither a command nor
-one of these permission strings, such as a misspelled `confg set`. The check
-covers the words of the command and a selector between them, so `request peer
-192.0.2.9 pause` is known, and `request peer pause`, which leaves out the
-selector, is reported. It does not judge the words after the command, so an
-entry `show rib bgp` logs nothing although no line begins with it. An entry
-`config`, `config commit` or `config commit client-edge.conf` is known and logs
-nothing.
+When the profiles load, Ze logs a warning for each prefix entry that matches neither a
+command nor one of these permission strings, and `ze doctor` reports the same entry
+under `doctor-authz-match-unknown-command`. Both say what the entry does not do, why,
+and what to write:
+
+```
+authorization entry 10 of profile ops refuses nothing: no command line begins with "request config artifact set"
+the command is written request config artifact <artifact> set, and Ze compares an entry with the value in that place
+fix: match "^request config artifact .+ set( |$)" with regex true, or one entry for each value
+```
+
+An allow entry `grants nothing` in place of `refuses nothing`. For an entry that names
+no command, such as a misspelled `confg set`, the reason is `Ze knows no command that
+begins with these words`, and the fix is the command that lists the ones it knows.
+An entry that is empty or not written as a command line is gets no such warning: the
+start reports it with its profile, as described under "Regex matching".
+
+The check covers the words of the command and a value between them, so `request peer
+192.0.2.9 pause` is known, and `request peer pause` and `create interface address`,
+which leave out the value, are reported. It does not judge the words after the
+command, so an entry `show rib bgp` is not reported although no line begins with it.
+Neither is `delete container volume name instance web`, which matches no line because Ze
+writes the volume behind `name`, in front of the instance. An entry `config`, `config
+commit` or `config commit client-edge.conf` is known.
 <!-- source: internal/component/config/infra/authz.go -- unknownMatchEntries, matchesConfigPermission -->
-<!-- source: internal/component/config/infra/authz_match.go -- commandForms, entryReaches -->
+<!-- source: internal/component/config/infra/authz_match.go -- commandForms, entryReaches, unknownMatchEntry.refusal, matchFix -->
+<!-- source: internal/component/config/infra/authz_match_doctor.go -- checkAuthzMatch -->
+<!-- test: internal/component/config/infra/authz_match_refusal_test.go TestUnknownMatchEntrySaysWhatToWrite -->
 
 An SSH session that edits another stored configuration than the daemon's own,
 such as a hub editing a client's configuration with `ze config edit

@@ -38,8 +38,9 @@ func TestMatchBuiltinTokensFirstWordIndexParity(t *testing.T) {
 	}))
 	prefixArg := commandtest.Must(command.NewStringArg("prefix", nil, nil, command.ArgOptions{Mandatory: true}))
 	peerKeywordArg := commandtest.Must(command.NewStringArg("peer", nil, nil, command.ArgOptions{Mandatory: true}))
+	implicitSelector := commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true}))
 	macPattern := regexp.MustCompile(`^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$`)
-	ifaceNameArg := commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true}))
+	ifaceNameArg := commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true, Anchor: "interface"}))
 	macArg := commandtest.Must(command.NewStringArg("address", nil, []*regexp.Regexp{macPattern}, command.ArgOptions{Mandatory: true}))
 
 	require.NoError(t, d.Register("show bgp", noop, "show bgp summary"))
@@ -59,6 +60,9 @@ func TestMatchBuiltinTokensFirstWordIndexParity(t *testing.T) {
 		ArgDefs: []command.ArgDef{ifaceNameArg, macArg},
 	}))
 	require.NoError(t, d.Register("clear bgp neighbor", noop, "clear bgp neighbor"))
+	require.NoError(t, d.RegisterWithOptions("clear bgp rib in", noop, "clear bgp rib in", RegisterOptions{
+		ArgDefs: []command.ArgDef{implicitSelector},
+	}))
 
 	// Register a deeper plugin command under "show bgp" to exercise longerCommandPath.
 	proc := process.NewProcess(plugin.PluginConfig{Name: "rpki-test"})
@@ -79,6 +83,8 @@ func TestMatchBuiltinTokensFirstWordIndexParity(t *testing.T) {
 		{"request", "interface", "eth0", "mac", "02:de:ad:be:ef:01"},
 		{"clear", "bgp", "neighbor", "192.0.2.1"},
 		{"clear", "bgp"},
+		{"clear", "edge1", "bgp", "rib", "in"},
+		{"CLEAR", "bgp", "edge1", "rib", "in"},
 	}
 
 	linearMatch := func(tokens []string) (*Command, []string, map[string]string, bool) {
@@ -107,6 +113,12 @@ func TestMatchBuiltinTokensFirstWordIndexParity(t *testing.T) {
 		require.Equal(t, wantArgs, gotArgs, "tokens=%v", tokens)
 		require.Equal(t, wantSel, gotSel, "tokens=%v", tokens)
 	}
+
+	// The two readings agree on a refusal as well, so the selector typed between two
+	// words is asserted to be read.
+	_, _, selectors, matched := d.matchBuiltinTokens([]string{"clear", "edge1", "bgp", "rib", "in"})
+	require.True(t, matched)
+	require.Equal(t, map[string]string{"selector": "edge1"}, selectors)
 }
 
 // TestMatchBuiltinTokensLiteralFastPathZeroAlloc verifies that matching a

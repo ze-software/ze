@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/authz"
 )
 
 // The commands below are the BGP ones, so the file carries the ze_bgp tag. The
@@ -32,23 +34,32 @@ func TestUnknownMatchEntriesReadsTheSelectorInItsPlace(t *testing.T) {
 	for _, test := range []struct {
 		match string
 		known bool
+		// form is the line the operator is shown for an entry that leaves the
+		// selector out, and fix what to write or run.
+		form string
+		fix  string
 	}{
-		{"request peer", true},
-		{"request peer 192.0.2.9", true},
-		{"request peer 192.0.2.9 pause", true},
-		{"REQUEST peer Edge1 PAUSE", true},
-		{"request peer * pause", true},
-		{`request peer " 192.0.2.9" pause`, true},
-		{"request peer edge1 disable maintenance", true},
-		{"request peer pause", false},
-		{"request peer teardown", false},
-		{"REQUEST peer PAUSE", false},
-		{"request peer 192.0.2.9 pausee", false},
-		{"request peer 192.0.2.9  pause", false},
-		{"send bgp 192.0.2.9 withdraw", true},
-		{"send bgp withdraw", false},
-		{"update bgp peer edge1 prefix", true},
-		{"update bgp peer prefix", false},
+		{"request peer", true, "", ""},
+		{"request peer 192.0.2.9", true, "", ""},
+		{"request peer 192.0.2.9 pause", true, "", ""},
+		{"REQUEST peer Edge1 PAUSE", true, "", ""},
+		{"request peer * pause", true, "", ""},
+		{`request peer " 192.0.2.9" pause`, true, "", ""},
+		{"request peer edge1 disable maintenance", true, "", ""},
+		{"request peer pause", false, "request peer <selector> pause",
+			`match "^request peer [^ \"]+ pause( |$)" with regex true, or one entry for each value`},
+		{"request peer teardown", false, "request peer <selector> teardown",
+			`match "^request peer [^ \"]+ teardown( |$)" with regex true, or one entry for each value`},
+		{"REQUEST peer PAUSE", false, "request peer <selector> pause",
+			`match "^request peer [^ \"]+ pause( |$)" with regex true, or one entry for each value`},
+		{"request peer 192.0.2.9 pausee", false, "", `ze show command help "request"`},
+		{"request peer 192.0.2.9  pause", false, "", `ze show command help "request"`},
+		{"send bgp 192.0.2.9 withdraw", true, "", ""},
+		{"send bgp withdraw", false, "send bgp <selector> withdraw",
+			`match "^send bgp [^ \"]+ withdraw( |$)" with regex true, or one entry for each value`},
+		{"update bgp peer edge1 prefix", true, "", ""},
+		{"update bgp peer prefix", false, "update bgp peer <selector> prefix",
+			`match "^update bgp peer [^ \"]+ prefix( |$)" with regex true, or one entry for each value`},
 	} {
 		t.Run(test.match, func(t *testing.T) {
 			unknown, err := unknownMatchEntries(storeWithEditMatches(t, test.match))
@@ -58,7 +69,8 @@ func TestUnknownMatchEntriesReadsTheSelectorInItsPlace(t *testing.T) {
 				assert.Empty(t, unknown)
 				return
 			}
-			assert.Equal(t, []unknownMatchEntry{{profile: "operator", section: "edit", match: test.match}}, unknown)
+			assert.Equal(t, []unknownMatchEntry{{profile: "operator", section: "edit", number: 10, action: authz.Allow,
+				match: test.match, form: test.form, fix: test.fix}}, unknown)
 		})
 	}
 }

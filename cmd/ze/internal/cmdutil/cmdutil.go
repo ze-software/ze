@@ -253,22 +253,17 @@ func resolveCommand(args []string, cmdName string) (Resolution, bool, error) {
 // test that rebuilt the string itself would assert against its own copy.
 //
 // The two extraction shapes end differently here, on purpose. A trailing value
-// (`show pki certificate name web`) comes back in the position it was typed. An
+// (`show pki certificate name web`) comes back in the position it was typed. A lone
 // inline selector (`update bgp peer edge1 prefix`) is REORDERED to sit after the
-// action word, which is the form the daemon is keyed on.
+// action word, which is the form the daemon is keyed on. Every other inline value
+// keeps its slot (keepsInlineSlot).
 func (r Resolution) dispatchString() string {
 	var tb textbuf.Buffer
 
-	// An inline selector followed by a TAIL keeps the slot it was typed in.
-	// The daemon adopts a trailing selector only when it is the lone spare
-	// token (validateCommandArgs, internal/component/plugin/server/command.go),
-	// so moving this one behind the tail would leave the command with no
-	// destination and the dispatcher would refuse it. Typed where it was, it
-	// fills the interior slot matchCommandTokens binds.
-	if r.InlineAt >= 0 && len(r.Values) > 1 {
-		// Path carries the verb in front of Relative, so the selector sits one
-		// word further along than the index the walk recorded.
-		split := r.InlineAt + 1
+	if r.keepsInlineSlot() {
+		// Path carries the verb in front of Relative, so the value sits that
+		// many words further along than the index the walk recorded.
+		split := r.InlineAt + len(r.Path) - len(r.Relative)
 		tb.Join(r.Path[:split], " ")
 		tb.Byte(' ').Str(r.Values[0])
 		for _, word := range r.Path[split:] {
@@ -285,6 +280,87 @@ func (r Resolution) dispatchString() string {
 		tb.Byte(' ').Str(value)
 	}
 	return tb.String()
+}
+
+// keepsInlineSlot reports whether the daemon is sent the inline value in the slot it
+// was typed in, between two words of the command.
+//
+// An inline selector followed by a TAIL keeps it. The daemon adopts a trailing
+// selector only when it is the lone spare token (validateCommandArgs,
+// internal/component/plugin/server/command.go), so moving this one behind the tail
+// would leave the command with no destination and the dispatcher would refuse it.
+// Typed where it was, it fills the interior slot matchCommandTokens binds.
+//
+// The value of any other leaf keeps it too. The word in front of the value is what
+// names that leaf, as in `clear interface name eth0 counters`, so the line the
+// daemon binds is the one typed.
+func (r Resolution) keepsInlineSlot() bool {
+	if r.InlineAt < 0 {
+		return false
+	}
+	if len(r.Values) > 1 {
+		return true
+	}
+	node := FindNode(r.Relative, r.Tree)
+	if node == nil {
+		return true
+	}
+	keyword := ""
+	if r.InlineAt > 0 {
+		keyword = r.Relative[r.InlineAt-1]
+	}
+	return inlineLeaf(node, keyword) != cmd.SelectorLeaf
+}
+
+// inlineLeaf answers the leaf of node the daemon fills with a value typed between two
+// words of node's path, behind the word keyword, "" when it reads none there. It is
+// the daemon's rule (command.MatchInvocationPathFields), in its three cases:
+//
+//   - the leaf keyword names, as in `clear interface name eth0 counters`;
+//   - the leaf the model anchors to keyword, as in `create interface eth0 address`;
+//   - the command's selector, between any two words (command.ImplicitInvocationArg).
+//
+// Any other leaf takes its value after the command. A line that types it earlier
+// names no command there, so it is not split here.
+func inlineLeaf(node *cli.Command, keyword string) string {
+	for i := range node.ArgDefs {
+		def := node.ArgDefs[i]
+		if def.Kind() == cmd.ArgFlag {
+			continue
+		}
+		if def.PositionalOnly() {
+			continue
+		}
+		if strings.EqualFold(def.Name(), keyword) {
+			return def.Name()
+		}
+		if def.Anchor() == "" {
+			continue
+		}
+		if strings.EqualFold(def.Anchor(), keyword) {
+			return def.Name()
+		}
+	}
+	for i := range node.ArgDefs {
+		def := node.ArgDefs[i]
+		if def.Name() != cmd.SelectorLeaf {
+			continue
+		}
+		if def.Kind() != cmd.ArgString {
+			continue
+		}
+		if !def.Mandatory() {
+			continue
+		}
+		// The dispatcher never reads a keyword-only leaf from a bare token
+		// (implicitSelectorDef, internal/component/plugin/server), so it is
+		// no selector here either.
+		if def.KeywordOnly() {
+			continue
+		}
+		return def.Name()
+	}
+	return ""
 }
 
 // RunCommand resolves argv against the verb's command tree and delegates
@@ -619,6 +695,8 @@ func shouldExtractSelector(current *cli.Command, words []string, idx int) bool {
 	return pathExpectsImplicitSelector(current, words[idx+1:])
 }
 
+// pathExpectsImplicitSelector reports whether a value typed behind current fills a
+// leaf of a command the remaining words lead to (inlineLeaf).
 func pathExpectsImplicitSelector(current *cli.Command, remaining []string) bool {
 	node := current
 	for _, word := range remaining {
@@ -630,29 +708,7 @@ func pathExpectsImplicitSelector(current *cli.Command, remaining []string) bool 
 			return false
 		}
 		node = child
-		if hasImplicitSelectorArg(node) {
-			return true
-		}
-	}
-	return false
-}
-
-func hasImplicitSelectorArg(node *cli.Command) bool {
-	for i := range node.ArgDefs {
-		def := node.ArgDefs[i]
-		if def.Kind() != cmd.ArgString {
-			continue
-		}
-		if !def.Mandatory() {
-			continue
-		}
-		// The dispatcher never reads a keyword-only leaf from a bare token
-		// (implicitSelectorDef, internal/component/plugin/server), so it is
-		// no selector here either.
-		if def.KeywordOnly() {
-			continue
-		}
-		if !strings.EqualFold(def.Name(), node.Name) {
+		if inlineLeaf(node, current.Name) != "" {
 			return true
 		}
 	}

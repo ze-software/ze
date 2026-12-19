@@ -123,11 +123,11 @@ func TestAnnounceReadsANamedPrefix(t *testing.T) {
 // PREVENTS: `withdraw junk tag *` withdrawing every tag under a text that a deny
 // entry on `withdraw tag` does not match; and `tag selector X for 300s` announced
 // to a peer named X with the tag for=300s and no lifetime.
-// MUTATION: drop the stray check of placeSelector (plugin/server) for the first
-// row, or the modifier group case of command.TakeLeafValue for the second.
+// MUTATION: drop the SelectorLeaf check of command.ImplicitInvocationArg for the
+// first row, or the modifier group case of command.TakeLeafValue for the second.
 func TestSendLinesThatNameNoOnePeerAreRefused(t *testing.T) {
 	for _, test := range []struct{ line, want string }{
-		{"send bgp " + namedPeer + " withdraw junk tag *", `"junk" is typed between the words of send bgp withdraw tag`},
+		{"send bgp " + namedPeer + " withdraw junk tag *", `unknown command "send bgp ` + namedPeer + ` withdraw junk tag *"`},
 		{"send bgp unicast 198.51.100.0/24 tag selector agreed for 300s", "send bgp unicast requires a selector"},
 	} {
 		t.Run(test.line, func(t *testing.T) {

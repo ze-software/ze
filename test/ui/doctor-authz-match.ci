@@ -1,0 +1,42 @@
+# Test: ze doctor | json reports an authorization entry that covers no command line
+# QUESTION: does `ze doctor`, the operator's entry point, run the post-config
+# authz-match check on a saved configuration and print its finding?
+# WHY NOT A UNIT TEST: TestAuthzMatchDoctorCheck calls checkAuthzMatch directly. Only
+# the real binary proves that the check is linked into the runner `ze doctor` drives.
+# VALIDATES: an operator whose deny entry leaves out a value reads, from ze doctor, that
+# the entry refuses nothing. The entry that names the interface is not reported.
+# PREVENTS: a deny entry that denies nothing found only in the log of the last start.
+#
+# NTP is enabled so the exit code is not set by doctor-clock-no-sync, an ERROR
+# on Ze's own system (clockNoSyncSeverity, internal/plugins/ntp/doctor.go).
+
+tmpfs=authz-match.conf:terminator=EOF_CONF
+system {
+    authorization {
+        profile ops {
+            edit {
+                default-action allow
+                entry 10 {
+                    action deny
+                    match "create interface address"
+                }
+                entry 20 {
+                    action deny
+                    match "create interface eth0 address"
+                }
+            }
+        }
+    }
+}
+environment {
+    ntp {
+        enabled true
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze doctor config authz-match.conf | json
+expect=exit:code=0
+expect=stdout:contains=doctor-authz-match-unknown-command
+expect=stdout:contains=authorization entry 10 of profile ops refuses nothing
+reject=stdout:contains=authorization entry 20

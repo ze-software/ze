@@ -521,9 +521,13 @@ for a schema field of another type added later.
 Every group is built through one action constructor (`newAction`), so a field
 the group carries reaches each of the three grouping arms. One of those fields
 decides the `peer` argument: a tool advertises `peer` only when a command in its
-group declares that the dispatcher reads an inline selector for it. The flag
-comes from the command registration, never from the spelling of the command
-name.
+group has the word `peer` in its path and the dispatcher reads the word after it,
+as the command's inline selector (`request peer <selector> pause`) or as a leaf
+named `peer` (`request bgp rib withdraw peer <peer>`). Both facts come from the
+command registration. `clear vpn ipsec sa peer` takes its value as `name`, so it
+offers no `peer`.
+<!-- source: internal/component/mcp/tools.go -- actionAcceptsPeer -->
+<!-- test: internal/component/mcp/tools_test.go TestPeerPropertyOnlyWhereUsable -->
 
 Tools are derived at every `tools/list` call, so newly registered commands <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 become available without any MCP code changes (rule: `derive-not-hardcode`).
