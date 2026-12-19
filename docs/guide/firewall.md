@@ -307,13 +307,82 @@ reserves nothing. The reserved names are listed in
 Rule 2.
 <!-- source: internal/component/firewall/reservation.go -- refuseReservedTableNames -->
 
-### Chain Types
+### Chains, Hooks, and the Packet Path
 
-`filter`, `nat`, `route`.
+A chain groups ordered `term` rules inside a table. The name you give a chain (for example `chain prerouting` or `chain wan-in`) is arbitrary and is only used to identify it in configuration, in `jump` or `goto` targets, and in `show firewall` output. What attaches a chain to the Linux kernel is its `hook`.
 
-### Hooks
+Ze supports two kinds of chains, mirroring Linux `nftables`:
 
-`input`, `output`, `forward`, `prerouting`, `postrouting`, `ingress`, `egress`.
+- **Base chains** declare `type`, `hook`, `policy` (`accept` or `drop`), and an optional `priority` (defaults to `0`). The kernel registers a base chain directly at the named Netfilter hook, so packets enter it automatically as they traverse the network stack. If a packet reaches the end of a base chain without matching a terminal verdict, the chain's `policy` decides its fate.
+- **Regular chains** omit `type`, `hook`, `priority`, and `policy`. The kernel never delivers packets to a regular chain on its own. Another chain in the same table must invoke it with `jump` (if no term decides the packet, evaluation returns to the next term in the caller) or `goto` (evaluation does not return to the caller).
+
+#### Netfilter hooks
+
+Netfilter hooks are fixed interception points built into the Linux networking stack. Every packet passing through the kernel triggers the hooks along its path in order, and at each hook the kernel runs every attached base chain for the packet's protocol family.
+
+```text
+                                 local process
+                                   ^       |
+                                   |       v
+                               [input]  [output]
+                                   ^       |
+                                   |       v (routing decision)
+wire --> [ingress] --> [prerouting] --> (routing decision) --> [forward] --> [postrouting] --> [egress] --> wire
+                                                                                 ^
+                                                      (from [output]) -----------+
+```
+
+| Hook | Position in the Linux packet path | Table families | Typical router use |
+|------|-----------------------------------|----------------|--------------------|
+| `ingress` | Immediately after the NIC driver passes a frame to the kernel, before IP routing and before `prerouting` | `netdev`, `inet` (also used by `flowtable` blocks with an explicit `device` list) | Very early packet drops and `flowtable` fast-path offload |
+| `prerouting` | Every incoming packet after basic L3 header validation and before the kernel's routing decision | `ip`, `ip6`, `inet`, `bridge` | Destination NAT (`dnat`, `redirect`), `tproxy` transparent interception, policy-routing packet marks (`mark-set`) that influence the routing lookup |
+| `input` | Incoming packets whose routing decision chose the local router itself | `ip`, `ip6`, `inet`, `bridge`, `arp` | Control-plane protection (SSH, BGP, OSPF, management access to the router) |
+| `forward` | Incoming packets whose routing decision sends them out another interface (transit traffic) | `ip`, `ip6`, `inet`, `bridge` | Transit filtering between interfaces and zones, TCP MSS clamping on forwarded flows, `flow-offload` into a flowtable |
+| `output` | Packets originated by processes running on the router itself, right before or alongside the local routing decision | `ip`, `ip6`, `inet`, `bridge`, `arp` | Filtering or marking locally generated traffic, local destination NAT |
+| `postrouting` | Every outgoing packet (both forwarded and locally originated) after the routing decision, right before transmission | `ip`, `ip6`, `inet`, `bridge` | Source NAT (`snat`, `masquerade`), egress DSCP marking, TCP MSS clamping |
+| `egress` | Immediately before the packet is handed to the NIC driver for transmission | `netdev` | Late per-interface egress filtering at the link layer |
+
+In family `arp`, Linux defines only the `input` and `output` hooks; Ze refuses any other hook on an `arp` table. In `netdev` and `inet`, `ingress` and `egress` base chains are per-device hooks in the kernel (for flowtables, list the interfaces under `flowtable <name> { hook ingress; device [ ... ]; }`).
+
+#### Chain types
+
+Every base chain declares a `type` that tells Linux what kind of work the chain performs at its hook:
+
+| Type | What the kernel does | Hooks and families |
+|------|----------------------|--------------------|
+| `filter` | Evaluates matches and applies verdicts (`accept`, `drop`, `reject`, `jump`, `goto`, `return`) or packet actions (`mark-set`, `dscp-set`, `tcp-mss-clamp`, `tproxy`, `flow-offload`) on every packet that reaches the hook. | Every hook supported by the table family. |
+| `nat` | Runs address and port translation (`dnat`, `snat`, `masquerade`, `redirect`) on the first packet of each connection tracked by conntrack; subsequent packets in the same flow reuse the stored translation automatically. | `ip`, `ip6`, and `inet` tables at `prerouting`, `input`, `output`, and `postrouting`, with `priority` greater than `-200` so connection tracking runs first. See [NAT rule placement in nftables](#nat-rule-placement-in-nftables). |
+| `route` | Re-runs the kernel routing lookup after the chain finishes whenever a term modified a routing-relevant field (such as a packet mark or destination address) on a locally originated packet. | `output` hook in `ip`, `ip6`, and `inet` tables. |
+
+#### Priority and evaluation order
+
+When more than one base chain attaches to the same hook (either in your own tables or alongside Ze's built-in feature tables such as `ze_conntrack_helpers` at `-5` or `ze_pr` at `-150`), the kernel runs them in ascending numeric `priority` order: lower numbers run first. Ze accepts integer priorities from `-400` to `400` and defaults an omitted priority to `0`.
+
+| Standard nftables landmark | Priority | Typical role |
+|----------------------------|----------|--------------|
+| `raw` | `-300` | Pre-conntrack filtering and mark assignment |
+| `conntrack` (kernel) | `-200` | Linux connection-tracking registration (NAT chains must use a priority above `-200`) |
+| `mangle` | `-150` | Packet marking, DSCP, and `tproxy` before NAT and routing |
+| `dstnat` | `-100` | Destination NAT (`dnat`, `redirect`) at `prerouting` or `output` |
+| `filter` | `0` | Standard packet filtering |
+| `security` | `50` | Mandatory access-control packet labelling |
+| `srcnat` | `100` | Source NAT (`snat`, `masquerade`) at `postrouting` or `input` |
+
+A `drop` or `reject` verdict terminates packet processing immediately. An `accept` verdict ends evaluation of the current base chain and passes the packet on to the next base chain registered at the same hook (if one exists with a higher priority) or to the next stage of the Linux packet path. Because multiple tables share the same hooks, dropping a packet in an earlier base chain prevents later chains from seeing it, while accepting a packet in one base chain still lets a later base chain at the same hook drop it.
+
+#### Linux documentation references
+
+Ze's `kernel` backend programs native Linux `nf_tables` chains directly over netlink, so the kernel's own hook and chain semantics govern packet behaviour:
+
+- [Netfilter hooks (nftables wiki)](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks) for the full Linux hook traversal diagram, family hook matrices, and standard priority definitions.
+- [Configuring chains (nftables wiki)](https://wiki.nftables.org/wiki-nftables/index.php/Configuring_chains) for base chains, regular chains, chain types, and policy rules.
+- [Transparent proxy support (Linux kernel documentation)](https://docs.kernel.org/networking/tproxy.html) for how `prerouting`, `socket`, `tproxy`, and local policy routing interact in Linux.
+- [Netfilter's flowtable infrastructure (Linux kernel documentation)](https://docs.kernel.org/networking/nf_flowtable.html) for how `ingress` flowtables offload established forwarded flows past the `forward` hook.
+
+<!-- source: internal/component/firewall/model.go -- Chain.Validate, parseChainHook, parseChainType -->
+<!-- source: internal/component/firewall/config.go -- parseChainWithDatasets -->
+<!-- source: internal/component/firewall/validate_nft_nat.go -- validateNftNATBaseChain -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerHook, lowerARPHook, lowerChainType -->
 
 ## Match Types (when block)
 
@@ -832,10 +901,12 @@ firewall {
 }
 ```
 
-Pair the firewall table with policy routing that delivers packets carrying mark
-`0x1` to the local stack (`ip rule add fwmark 0x1 lookup 100` and
-`ip route add local 0.0.0.0/0 dev lo table 100`, and the IPv6 equivalents for
-dual-stack interception).
+Pair the firewall table with a `routing { table ...; rule ...; }` configuration
+that installs a local default route (`local { interface lo; }`) in a non-main
+table and matches mark `0x1` with a standalone routing rule (see
+[Policy Routing](policy-routing.md) and the Linux kernel
+[Transparent proxy support](https://docs.kernel.org/networking/tproxy.html)
+documentation).
 
 <!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseTProxyAction -->
 <!-- source: internal/component/firewall/validate.go -- validateMatch, validateSocketTransparent, validateTProxy -->
