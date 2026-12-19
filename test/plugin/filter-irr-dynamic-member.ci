@@ -27,8 +27,8 @@
 # set of AS 65003, 10.0.0.0/24 would be accepted then, never sent again, and still
 # be in the Adj-RIB-In at the end, which must hold 203.0.113.0/24 alone.
 #
-# NOT CHECKED HERE: AC-32 also drops the first member's record within two worker
-# passes, which are a minute apart. TestDynamicMemberLearnedAndForgotten has it.
+# NOT CHECKED HERE: AC-32 also drops the first member's record at the next minute
+# sweep. TestDynamicMemberLearnedAndForgotten has it.
 
 option=timeout:value=60s
 

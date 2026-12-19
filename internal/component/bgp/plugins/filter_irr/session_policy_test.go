@@ -222,17 +222,20 @@ func TestReferenceNameForms(t *testing.T) {
 		assert.True(t, ok, "%s is not declared", accepted.name)
 	}
 	const asPeer = "set bgp group transit peer one filter import filters "
+	// The verifier sees only the BGP subtree. The explicit spelling of the
+	// default must work even with a statement named after the plugin.
+	const sessionFilter = "bgp-filter-irr:default"
 	for _, refused := range []struct{ name, fix string }{
-		{"65001", pluginName},
-		{"0", pluginName},
-		{"1", pluginName},
-		{"4294967294", pluginName},
-		{"4294967295", pluginName},
-		{"4294967296", pluginName},
+		{"65001", sessionFilter},
+		{"0", sessionFilter},
+		{"1", sessionFilter},
+		{"4294967294", sessionFilter},
+		{"4294967295", sessionFilter},
+		{"4294967296", sessionFilter},
 		{"abc", pluginName + ":<as-set>"},
-		{"$remote_as", pluginName},
-		{"AS-$remote_as", pluginName},
-		{"", pluginName},
+		{"$remote_as", sessionFilter},
+		{"AS-$remote_as", sessionFilter},
+		{"", sessionFilter},
 		{"CUSTOMERS", pluginName + ":<as-set>"},
 		{"AS0", pluginName + ":<as-set>"},
 		{"AS4294967296", pluginName + ":<as-set>"},
@@ -247,7 +250,7 @@ func TestReferenceNameForms(t *testing.T) {
 			"peer": map[string]any{"one": testPeer(addressOne, "65001", "", entry)},
 		}}})
 		require.Error(t, err, entry)
-		for _, want := range []string{"peer one", `"` + entry + `"`, pluginName + ":AS-SET-NAME"} {
+		for _, want := range []string{"peer one", `"` + entry + `"`, pluginName + ":AS-SET-NAME", "write " + sessionFilter} {
 			assert.Contains(t, err.Error(), want)
 		}
 		assert.True(t, strings.HasSuffix(err.Error(), asPeer+refused.fix), "%q does not end with the fix", err.Error())

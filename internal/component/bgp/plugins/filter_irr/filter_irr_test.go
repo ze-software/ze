@@ -316,7 +316,7 @@ func TestPrefixListFromIRREmpty(t *testing.T) {
 // VALIDATES: AC-13 at the evaluator -- no AS number is read from a filter name:
 // the number form rejects a prefix the list of that AS holds, like every other
 // name the filter does not declare, and the declared name accepts it.
-func TestExtractASNFromFilter(t *testing.T) {
+func TestUndeclaredFilterNamesReject(t *testing.T) {
 	plug := enforcing(map[uint32]enrolledASN{65001: {
 		asSet: "AS-TEST",
 		list: &irrPrefixList{entries: mustPrefixListFromIRR(t, irr.PrefixList{
@@ -461,7 +461,7 @@ func TestFilterAnswersWithoutWaiting(t *testing.T) {
 // VALIDATES: ASN boundary handling in a filter reference that names the set of
 // an AS, AS<asn>. Range 1..4294967295 (uint32); below (0) and above
 // (>0xFFFFFFFF) is refused, which want "" states.
-func TestExtractASNFromFilterBoundaries(t *testing.T) {
+func TestReferenceToASNumberBoundaries(t *testing.T) {
 	tests := []struct {
 		filter string
 		want   string

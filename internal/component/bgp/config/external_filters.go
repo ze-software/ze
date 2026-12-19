@@ -81,16 +81,6 @@ func declaresDefaultFilter(plugin *registry.Registration) bool {
 	return false
 }
 
-// namedAlone reports whether a chain may name the plugin called name alone: it is
-// compiled in, so config load can read that it declares the filter.
-func namedAlone(name string) bool {
-	plugin := registry.LookupWithoutYANG(name)
-	if plugin == nil {
-		return false
-	}
-	return declaresDefaultFilter(plugin)
-}
-
 // defaultFilterPlugins answers, sorted, the compiled-in plugins a chain may
 // name alone, for completion. The chain's own check then drops the ones whose
 // declaration does not fit its direction. Safe for concurrent use.
@@ -129,7 +119,7 @@ func refusePluginAlone(name, context string) error {
 	} else {
 		why.Str("remove the entry, or write it as ").Str(name).Str(":<filter> with a filter the plugin declares: ").Join(offers, ", ")
 	}
-	return opererr.New(problem.String(), why.String(), "ze config edit")
+	return opererr.New(problem.String(), why.String(), fixEditConfig)
 }
 
 // checkExternalChainRef judges a chain member that names a plugin's filter by
@@ -137,14 +127,14 @@ func refusePluginAlone(name, context string) error {
 // has not declared yet is judged again at its Stage 1, the only judgment a
 // plugin that is not compiled in gets. reference is the dispatch form, and
 // written the member as the config spells it, which a refusal names.
-func checkExternalChainRef(reference, written, attachment, context string) error {
+func checkExternalChainRef(reg *policy.Registry, reference, written, attachment, context string) error {
 	pluginName, filter, qualified := strings.Cut(reference, ":")
 	if !qualified {
 		// refuse-by-default: guards validateChainNames -- Registry.ValidateName refused an unqualified unknown name
 		return nil
 	}
 	ref := externalChainRef{attachment: attachment, context: context, reference: written, filter: filter}
-	if _, err := judgeKnownChainRef(pluginName, ref); err != nil {
+	if _, err := judgeKnownChainRef(reg, pluginName, ref); err != nil {
 		return err
 	}
 	if _, running := registry.RuntimeFilterDeclarations(pluginName); running {
@@ -170,11 +160,21 @@ func checkExternalChainRef(reference, written, attachment, context string) error
 // instances. It records nothing, so a check that loads no config may ask.
 //
 // Load, commit and the doctor show its refusals as they are, so a name the
-// plugin does not declare is worded whole here (operatorError).
-func judgeKnownChainRef(pluginName string, ref externalChainRef) (known bool, err error) {
+// plugin does not declare, and a direction its filter does not run in, are
+// worded whole here (chainRefusal).
+func judgeKnownChainRef(reg *policy.Registry, pluginName string, ref externalChainRef) (known bool, err error) {
 	known, err = judgeKnownDeclarations(pluginName, ref)
-	if undeclared, ok := errors.AsType[*undeclaredFilterError](err); ok {
-		return known, undeclared.operatorError("")
+	if refused, ok := errors.AsType[chainRefusal](err); ok {
+		if name, ok := refused.(*undeclaredFilterError); ok {
+			// A policy instance wins over a bare plugin name. In that case
+			// only the qualified spelling runs the filter we are offering.
+			if _, alone := defaultFilterRef(reg, pluginName); alone {
+				name.defaultEntry = pluginName
+			} else {
+				name.defaultEntry, _ = defaultFilterRef(nil, pluginName)
+			}
+		}
+		return known, wordRefusal(refused, "")
 	}
 	return known, err
 }
@@ -238,7 +238,7 @@ func judgeExternalChainRef(pluginName string, declared []registry.DeclaredFilter
 	}
 	d, ok := registry.FindDeclaredFilter(declared, ref.filter)
 	if !ok {
-		return &undeclaredFilterError{plugin: pluginName, declared: declared, ref: ref}
+		return refuseUndeclared(undeclaredFilterError{plugin: pluginName, declared: declared, ref: ref})
 	}
 	return judgeExternalChainDeclaration(d, ref)
 }
@@ -246,8 +246,13 @@ func judgeExternalChainRef(pluginName string, declared []registry.DeclaredFilter
 // judgeExternalChainTemplate requires a declaration whose fields and direction
 // fit the attachment. Exact names must fit the existing template pattern;
 // declared patterns are judged by FindDeclaredFilter once the peer resolves
-// the name, not by comparing a variable token with an ASN or guessing one.
+// the name, not by comparing a variable token with an ASN or guessing one. A
+// plugin that registered that its names take no variable is refused here, so a
+// start leaves out the group that holds the name, and not every peer.
 func judgeExternalChainTemplate(pluginName string, declared []registry.DeclaredFilter, ref externalChainRef) error {
+	if filterapi.FilterNamesTakeNoVariable(pluginName) {
+		return refuseUndeclared(undeclaredFilterError{plugin: pluginName, declared: declared, ref: ref, noVariable: true})
+	}
 	pattern, err := templatedPattern(ref.filter)
 	if err != nil {
 		return errors.New(ref.context + ": " + err.Error())
@@ -271,24 +276,89 @@ func judgeExternalChainTemplate(pluginName string, declared []registry.DeclaredF
 	if refusal != nil {
 		return refusal
 	}
-	return &undeclaredFilterError{plugin: pluginName, declared: declared, ref: ref}
+	return refuseUndeclared(undeclaredFilterError{plugin: pluginName, declared: declared, ref: ref})
+}
+
+// chainRefusal is a refusal of a chain reference that the operator corrects in
+// the config. Error is one line, because a refusal at the plugin's Stage 1 gets
+// the fix for a start or a reload added behind it (plugin/server
+// refuseStartupOnLoadedChain, reloadChainRefusal). A refusal made while the
+// config is read gets nothing added: it is operatorError.
+type chainRefusal interface {
+	error
+	// operatorError words the refusal, with its fix, for the operator who wrote
+	// the reference. path is the config path of the chain's filters leaf. It is
+	// empty at load, where a peer's chain is also its group's and the bgp root's
+	// and any of the three may hold the entry: the fix then opens the config
+	// rather than name a path that may be wrong.
+	operatorError(path string) *opererr.Error
+}
+
+// wordedRefusal is a chainRefusal worded for the operator. It keeps the refusal
+// it words, so a caller that knows the config path of the chain can have it
+// worded again with the commands for that path (nameChainPath).
+type wordedRefusal struct {
+	worded  *opererr.Error
+	refused chainRefusal
+}
+
+func wordRefusal(refused chainRefusal, path string) error {
+	return &wordedRefusal{worded: refused.operatorError(path), refused: refused}
+}
+
+func (r *wordedRefusal) Error() string { return r.worded.Error() }
+
+// Unwrap answers the operator error, so every surface renders it as one.
+func (r *wordedRefusal) Unwrap() error { return r.worded }
+
+// nameChainPath gives a chainRefusal the commands of the chain at path, the
+// config path of its filters leaf. Any other err is answered unchanged.
+func nameChainPath(err error, path string) error {
+	if refusal, ok := errors.AsType[*wordedRefusal](err); ok {
+		return wordRefusal(refusal.refused, path)
+	}
+	return err
+}
+
+// refuseUndeclared refuses a reference that none of the plugin's declarations
+// serves. It offers only the filters that run at the attachment. When none does,
+// every other name would be refused next, so the entry has to leave the chain,
+// whatever its name is.
+func refuseUndeclared(refused undeclaredFilterError) error {
+	declared := refused.declared
+	refused.declared = runningAt(declared, refused.ref.attachment)
+	if len(refused.declared) > 0 {
+		return &refused
+	}
+	if len(declared) == 0 {
+		return &refused
+	}
+	// Each of them refuses this attachment, so all declare the other direction.
+	return &wrongDirectionError{plugin: refused.plugin, runsOn: declared[0].Direction, ref: refused.ref}
 }
 
 // undeclaredFilterError refuses a reference to a filter its plugin does not
-// declare. Error is one line, because a refusal at the plugin's Stage 1 gets the
-// fix for a start or a reload added behind it (plugin/server
-// refuseStartupOnLoadedChain, reloadChainRefusal). A refusal made while the
-// config is read gets nothing added: it is operatorError.
+// declare. declared holds what the plugin declares for the reference's
+// attachment (refuseUndeclared).
 type undeclaredFilterError struct {
 	plugin   string
 	declared []registry.DeclaredFilter
 	ref      externalChainRef
+	// noVariable: the name holds a config variable, and the plugin registered
+	// that its filter names take none.
+	noVariable bool
+	// defaultEntry names the compiled-in plugin's default in this config.
+	// Empty when the plugin declares no such filter at config load.
+	defaultEntry string
 }
 
 func (e *undeclaredFilterError) problem() string {
 	var tb textbuf.Buffer
-	return tb.Str(e.ref.context).Str(": chain names ").Quoted(e.ref.reference).Str(", and plugin ").Quoted(e.plugin).
-		Str(" declares no filter of that name").String()
+	tb.Str(e.ref.context).Str(": chain names ").Quoted(e.ref.reference).Str(", and plugin ").Quoted(e.plugin)
+	if e.noVariable {
+		return tb.Str(" takes no configuration variable in a filter name").String()
+	}
+	return tb.Str(" declares no filter of that name").String()
 }
 
 func (e *undeclaredFilterError) Error() string {
@@ -296,45 +366,24 @@ func (e *undeclaredFilterError) Error() string {
 	if offers == "" {
 		offers = "no filter"
 	}
-	return e.problem() + "; it declares " + offers
+	return e.problem() + "; it declares " + offers + " for " + e.ref.attachment
 }
 
-// chainNameRefusal is an undeclaredFilterError worded for the operator. It keeps
-// the refusal it words, so a caller that knows the config path of the chain can
-// have it worded again with the commands for that path (nameChainPath).
-type chainNameRefusal struct {
-	worded     *opererr.Error
-	undeclared *undeclaredFilterError
-}
-
-func (r *chainNameRefusal) Error() string { return r.worded.Error() }
-
-// Unwrap answers the operator error, so every surface renders it as one.
-func (r *chainNameRefusal) Unwrap() error { return r.worded }
-
-// nameChainPath gives the refusal of an undeclared filter name the set and
-// delete commands of the chain at path, the config path of its filters leaf. Any
-// other err is answered unchanged.
-func nameChainPath(err error, path string) error {
-	if refusal, ok := errors.AsType[*chainNameRefusal](err); ok {
-		return refusal.undeclared.operatorError(path)
-	}
-	return err
-}
-
-// operatorError words the refusal for the operator who wrote the reference: the
-// forms the plugin takes, as a chain spells them, and the fix. path is the config
-// path of the chain's filters leaf. It is empty at load, where a peer's chain is
-// also its group's and the bgp root's and any of the three may hold the entry:
-// the fix then opens the config rather than name a path that may be wrong.
+// operatorError names the forms the plugin takes in this chain, as a chain
+// spells them.
 //
 // A set adds to the ordered chain and leaves the refused entry in it, so the
 // commands are two. The fix is the set: the delete alone would be accepted too,
-// and would leave the session with one filter less.
-func (e *undeclaredFilterError) operatorError(path string) error {
+// and would leave the session with one filter less. The set names the default
+// filter only when it runs in this chain.
+func (e *undeclaredFilterError) operatorError(path string) *opererr.Error {
 	forms := make([]string, len(e.declared))
+	replacement := ""
 	for i := range e.declared {
-		forms[i] = chainForm(e.plugin, &e.declared[i])
+		if e.declared[i].Name == defaultFilterName {
+			replacement = e.defaultEntry
+		}
+		forms[i] = chainForm(e.plugin, &e.declared[i], e.defaultEntry == e.plugin)
 	}
 	var why textbuf.Buffer
 	if len(forms) == 0 {
@@ -342,18 +391,29 @@ func (e *undeclaredFilterError) operatorError(path string) error {
 	} else {
 		why.Str("the entry would run nothing: remove it, or replace it with ").Join(forms, ", or with ")
 	}
-	fix := "ze config edit"
-	if path != "" && namedAlone(e.plugin) {
+	fix := fixEditConfig
+	if path != "" && replacement != "" {
 		var command textbuf.Buffer
-		fix = command.Str("set ").Str(path).Byte(' ').Str(e.plugin).String()
-		why.Str("; also remove the old entry, with `delete ").Str(path).Byte(' ').Str(e.ref.reference).Byte('`')
+		fix = command.Str("set ").Str(path).Byte(' ').Str(replacement).String()
+		why.Str("; also remove the old entry, with `").Str(deleteEntry(path, e.ref.reference)).Byte('`')
 	}
-	return &chainNameRefusal{worded: opererr.New(e.problem(), why.String(), fix), undeclared: e}
+	return opererr.New(e.problem(), why.String(), fix)
+}
+
+// fixEditConfig is the fix of a refusal that cannot name the one command: it does
+// not know which level of the config holds the entry, or which of the plugin's
+// filters the operator wants.
+const fixEditConfig = "ze config edit"
+
+// deleteEntry is the command that removes reference from the chain at path.
+func deleteEntry(path, reference string) string {
+	var tb textbuf.Buffer
+	return tb.Str("delete ").Str(path).Byte(' ').Str(reference).String()
 }
 
 // chainForm is how a chain names the filter d declares: the plugin alone where
 // defaultFilterRef resolves it, else the plugin and the filter's name.
-func chainForm(plugin string, d *registry.DeclaredFilter) string {
+func chainForm(plugin string, d *registry.DeclaredFilter, alone bool) string {
 	var tb textbuf.Buffer
 	if d.Pattern != nil {
 		tb.Str(plugin).Str(":<name>, where <name> is ")
@@ -362,22 +422,39 @@ func chainForm(plugin string, d *registry.DeclaredFilter) string {
 		}
 		return tb.Str("a name of the ").Str(d.Label()).String()
 	}
-	if d.Name == defaultFilterName && namedAlone(plugin) {
+	if alone && d.Name == defaultFilterName {
 		return tb.Str(plugin).Str(" alone, which runs its filter named ").Quoted(defaultFilterName).String()
 	}
 	return tb.Str(plugin).Byte(':').Str(d.Name).String()
 }
 
-func judgeExternalChainDeclaration(d *registry.DeclaredFilter, ref externalChainRef) error {
-	if ref.attachment == attachmentImportBGP {
-		if !d.AllowsDirection(rpc.FilterImport) {
-			return refuseExternalChainDirection(d, ref)
+// runsAt reports whether the direction d declares lets it run at attachment. Only
+// the two BGP chains have a direction: any other attachment takes every filter
+// here, and judges it by its fields (policy.CheckDeclaredFilter).
+func runsAt(d *registry.DeclaredFilter, attachment string) bool {
+	if attachment == attachmentImportBGP {
+		return d.AllowsDirection(rpc.FilterImport)
+	}
+	if attachment == attachmentExport {
+		return d.AllowsDirection(rpc.FilterExport)
+	}
+	return true
+}
+
+// runningAt answers the declarations that may run at attachment.
+func runningAt(declared []registry.DeclaredFilter, attachment string) []registry.DeclaredFilter {
+	var running []registry.DeclaredFilter
+	for i := range declared {
+		if runsAt(&declared[i], attachment) {
+			running = append(running, declared[i])
 		}
 	}
-	if ref.attachment == attachmentExport {
-		if !d.AllowsDirection(rpc.FilterExport) {
-			return refuseExternalChainDirection(d, ref)
-		}
+	return running
+}
+
+func judgeExternalChainDeclaration(d *registry.DeclaredFilter, ref externalChainRef) error {
+	if !runsAt(d, ref.attachment) {
+		return &wrongDirectionError{runsOn: d.Direction, ref: ref}
 	}
 	if err := policy.CheckDeclaredFilter(ref.attachment, ref.reference, fieldReads(d.Reads), d.Sets); err != nil {
 		return errors.New(ref.context + ": " + err.Error())
@@ -385,12 +462,41 @@ func judgeExternalChainDeclaration(d *registry.DeclaredFilter, ref externalChain
 	return nil
 }
 
-func refuseExternalChainDirection(d *registry.DeclaredFilter, ref externalChainRef) error {
+// wrongDirectionError refuses a reference in a chain of the direction that its
+// filter, or every filter of its plugin, does not run in.
+type wrongDirectionError struct {
+	// plugin is set when no filter of the plugin runs in this chain, so the
+	// refusal is about all of them. Empty, reference names one declared filter.
+	plugin string
+	runsOn rpc.FilterDirection
+	ref    externalChainRef
+}
+
+func (e *wrongDirectionError) problem() string {
 	var tb textbuf.Buffer
-	return errors.New(tb.Str(ref.context).Str(": ").Str(ref.attachment).Str(" filter ").Quoted(ref.reference).
-		Str(" declares direction ").Str(d.Direction.String()).Str(", so it runs on ").Str(d.Direction.String()).
-		Str(" only and cannot run at this attachment; ").
-		Str("remove it from this chain, use its declared direction, or declare the filter for both").String())
+	tb.Str(e.ref.context).Str(": ")
+	if e.plugin == "" {
+		tb.Str(e.ref.attachment).Str(" filter ").Quoted(e.ref.reference)
+	} else {
+		tb.Str("chain names ").Quoted(e.ref.reference).Str(", and every filter of plugin ").Quoted(e.plugin)
+	}
+	return tb.Str(" declares direction ").Str(e.runsOn.String()).Str(", so it runs on ").Str(e.runsOn.String()).
+		Str(" only and cannot run at this attachment").String()
+}
+
+func (e *wrongDirectionError) Error() string {
+	return e.problem() + "; remove it from this chain, use its declared direction, or declare the filter for both"
+}
+
+func (e *wrongDirectionError) operatorError(path string) *opererr.Error {
+	var why textbuf.Buffer
+	why.Str("the entry would run nothing: remove it from this chain, and name the filter you want in an ").
+		Str(e.runsOn.String()).Str(" chain")
+	fix := fixEditConfig
+	if path != "" {
+		fix = deleteEntry(path, e.ref.reference)
+	}
+	return opererr.New(e.problem(), why.String(), fix)
 }
 
 // checkFilterDeclarations is the Stage 1 judge BGP installs

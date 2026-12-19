@@ -5,13 +5,14 @@ package filterapi
 
 import "sync"
 
-// filterNameForms holds what MustRegisterFilterNameForm was told, by plugin
-// name. It is bounded by the compiled-in plugins.
+// filterNameForms holds what plugins registered about their filter names, by
+// plugin name. It is bounded by the compiled-in plugins.
 //
 //nolint:gochecknoglobals // Registry filled from init(), as the attribute handlers are.
 var filterNameForms struct {
-	mu       sync.RWMutex
-	byPlugin map[string]string
+	mu         sync.RWMutex
+	byPlugin   map[string]string
+	noVariable map[string]struct{}
 }
 
 // MustRegisterFilterNameForm says in plain words which names the filter name
@@ -45,4 +46,34 @@ func FilterNameForm(plugin string) (string, bool) {
 	defer filterNameForms.mu.RUnlock()
 	form, registered := filterNameForms.byPlugin[plugin]
 	return form, registered
+}
+
+// MustRegisterFilterNamesTakeNoVariable says that no filter name of plugin may
+// hold a config variable, such as $remote_as. Config load then refuses such a
+// reference itself, at the peer group that holds it. Without it, the reference
+// loads when a declared filter could fit, and is judged again for each peer. A
+// plugin calls it once, from its init(). An empty argument or a second call for
+// one plugin is a defect in Ze.
+func MustRegisterFilterNamesTakeNoVariable(plugin string) {
+	if plugin == "" {
+		panic("BUG: filterapi: filter names that take no variable registered for no plugin")
+	}
+	filterNameForms.mu.Lock()
+	defer filterNameForms.mu.Unlock()
+	if _, registered := filterNameForms.noVariable[plugin]; registered {
+		panic("BUG: filterapi: plugin " + plugin + " registered twice that its filter names take no variable")
+	}
+	if filterNameForms.noVariable == nil {
+		filterNameForms.noVariable = make(map[string]struct{})
+	}
+	filterNameForms.noVariable[plugin] = struct{}{}
+}
+
+// FilterNamesTakeNoVariable reports whether plugin registered that none of its
+// filter names may hold a config variable. Safe for concurrent use.
+func FilterNamesTakeNoVariable(plugin string) bool {
+	filterNameForms.mu.RLock()
+	defer filterNameForms.mu.RUnlock()
+	_, registered := filterNameForms.noVariable[plugin]
+	return registered
 }

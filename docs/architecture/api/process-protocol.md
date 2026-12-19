@@ -367,6 +367,15 @@ Socket initialization may still call the engine while the receipt is pending:
 the startup reader serves those calls through the normal engine-operation
 registry. Internal initialization uses the same engine operations through its
 bridge. Neither route waits for the later runtime supervisor to begin reading.
+When a socket initializer leaves a state read or put running in the background,
+the engine accepts its `runtime-ready` receipt while storage is busy. A single
+worker serves those requests for the connection. Its outstanding reply keeps
+the request ID until sent. The first runtime read waits for that reply before
+admitting another request. Server shutdown joins the worker.
+<!-- source: internal/component/plugin/ipc/runtime_ready.go -- SendRuntimeReadyServing -->
+<!-- source: internal/component/plugin/server/startup_wire.go -- joinStartupInitialization, startStateWorker -->
+<!-- test: internal/component/plugin/server/startup_state_test.go TestStartupReceiptDuringStateRead -->
+
 In tiered startup, the accepted apply allowance bounds initialization and
 configure work separately. Ordinary wire stages retain the configured stage bound.
 Unbarriered startup retains its caller's handshake scope as its only bound.
@@ -1022,7 +1031,9 @@ direction, reads and sets are judged as for any other reference. This works for
 a plugin compiled into ze, whose `Registration.Filters` config load can read. A
 third-party plugin may declare a filter named `default`, and a chain still
 writes it `<plugin>:default`, because the config is judged before that plugin
-starts. A policy instance with the plugin's name wins over the plugin.
+starts. A policy instance with the plugin's name wins over the plugin. In that
+case the config check offers `<plugin>:default` in the fix so the replacement
+still runs the plugin.
 <!-- source: internal/component/bgp/config/external_filters.go -- defaultFilterRef, declaresDefaultFilter -->
 
 The `<plugin>` of a reference names the plugin's registration identity, never
@@ -1166,8 +1177,9 @@ is no apply: an operator's live `subscribe` stays.
 
 The declared reads and sets are what config load judges. A chain at `bgp
 import` or `bgp export` naming `<plugin>:<filter>` fails when no declared name
-or pattern covers the filter (the refusal lists what the plugin declares), when
-the filter reads a field that attachment does not carry, or when it sets one
+or pattern covers the filter (the refusal lists what the plugin declares for that
+chain, or says that its filters run in the other direction only), when its
+declared direction is the other one, when the filter reads a field that attachment does not carry, or when it sets one
 that attachment does not allow: the same check a named policy instance gets.
 The same name, direction, read and set guards apply when a plugin inserts the
 reference instead of the operator naming it. A dynamic template is checked
@@ -1196,11 +1208,18 @@ the plugin and the `statement` rule that reaches its lists. A compiled-in
 plugin that declares filters carries its Stage 1 declaration in
 `Registration.Filters`, and config load judges a reference against it at once
 too: the name, the direction, the reads and the sets. The reference is judged
-again at that plugin's Stage 1, against what the process declares.
+again at that plugin's Stage 1, against what the process declares. A name that a
+dynamic group builds from a config variable is judged by the declarations that
+could fit it. A compiled-in plugin whose names take no variable says so with
+`filterapi.MustRegisterFilterNamesTakeNoVariable`, and config load then refuses
+such a reference, whatever the variable is and on a static peer too, so a start
+leaves out the group or peer that holds it alone.
+<!-- source: internal/component/bgp/filterapi/name_form.go -- MustRegisterFilterNamesTakeNoVariable, FilterNamesTakeNoVariable -->
 <!-- source: internal/component/plugin/registry/filter_declaration.go -- CompileFilterDeclarations, CheckFilterDeclarations, ErrLoadedChainRefused -->
 <!-- source: internal/component/plugin/server/startup.go -- refuseStartupOnLoadedChain -->
 <!-- source: internal/component/plugin/server/startup_autoload.go -- reloadChainRefusal -->
-<!-- source: internal/component/bgp/config/external_filters.go -- checkExternalChainRef, judgeKnownChainRef, servesNoFilter, refuseFilterlessPlugin, checkFilterDeclarations -->
+<!-- source: internal/component/bgp/config/external_filters.go -- checkExternalChainRef, judgeKnownChainRef, refuseUndeclared, wrongDirectionError, servesNoFilter, refuseFilterlessPlugin, checkFilterDeclarations -->
+<!-- source: internal/component/bgp/config/templated_chain.go -- checkTemplatedMember -->
 <!-- source: internal/component/policy/declared_fields.go -- CheckDeclaredFilter -->
 
 Config references filters as named instances or `<plugin>:<filter>` in nested direction policies:

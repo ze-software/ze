@@ -1,14 +1,15 @@
 # Test: the IRR filter named in an export chain is refused
 # QUESTION: does `ze config validate` refuse bgp-filter-irr in an export chain,
-#   in both forms an import chain takes, and say the filter runs on import? A
-#   unit test cannot decide it: the answer is what the operator's command prints
-#   and its exit code.
-# VALIDATES: spec-irr-policy-per-session AC-29
+#   whatever name follows it, say the filter runs on import, and give the command
+#   that takes the entry out? A unit test cannot decide it: the answer is what the
+#   operator's command prints and its exit code.
+# VALIDATES: spec-irr-policy-per-session AC-13, AC-29
 # PREVENTS: an export chain that loads and then withholds every route, because
-#   its filter never judges an export
+#   its filter never judges an export, and a refusal whose fix names a filter that
+#   is refused next
 #
-# The forms themselves are valid: filter-irr-reference-refused.ci accepts both on
-# import.
+# The first two forms are valid on import: filter-irr-reference-refused.ci accepts
+# them there, and refuses the last two there for their name.
 
 stdin=bare:terminator=EOF_BARE
 bgp {
@@ -38,12 +39,62 @@ bgp {
 }
 EOF_NAMED
 
+stdin=as-number:terminator=EOF_AS_NUMBER
+bgp {
+	router-id 203.0.113.253
+	peer transit-a {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; } }
+		session { asn { local 65000; remote 65001; } }
+		filter {
+			import { final accept; }
+			export { filters [ bgp-filter-irr:65001 ]; final accept; }
+		}
+	}
+}
+EOF_AS_NUMBER
+
+stdin=variable:terminator=EOF_VARIABLE
+bgp {
+	router-id 203.0.113.253
+	group ix {
+		connection {
+			remote { ip dynamic; connect false; range 127.0.0.0/8; }
+			local { ip 127.0.0.1; accept true; }
+		}
+		session {
+			asn { local 65000; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			import { final accept; }
+			export { filters [ bgp-filter-irr:$remote_as ]; final accept; }
+		}
+	}
+}
+EOF_VARIABLE
+
 cmd=foreground:seq=1:exec=ze config validate -:stdin=bare
 expect=exit:code=1
 expect=stdout:contains=bgp-filter-irr
 expect=stdout:contains=import
+expect=stdout:contains=filter "bgp-filter-irr" declares direction import, so it runs on import only and cannot run at this attachment
+expect=stdout:contains=fix: delete bgp peer transit-a filter export filters bgp-filter-irr
 
 cmd=foreground:seq=2:exec=ze config validate -:stdin=named
 expect=exit:code=1
 expect=stdout:contains=bgp-filter-irr:AS-TEST
 expect=stdout:contains=import
+expect=stdout:contains=filter "bgp-filter-irr:AS-TEST" declares direction import, so it runs on import only and cannot run at this attachment
+expect=stdout:contains=fix: delete bgp peer transit-a filter export filters bgp-filter-irr:AS-TEST
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=as-number
+expect=exit:code=1
+expect=stdout:contains=bgp peer transit-a filter export filters: chain names "bgp-filter-irr:65001", and every filter of plugin "bgp-filter-irr" declares direction import, so it runs on import only and cannot run at this attachment
+expect=stdout:contains=fix: delete bgp peer transit-a filter export filters bgp-filter-irr:65001
+reject=stdout:contains=replace it with
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=variable
+expect=exit:code=1
+expect=stdout:contains=bgp group ix filter export filters: chain names "bgp-filter-irr:$remote_as", and every filter of plugin "bgp-filter-irr" declares direction import, so it runs on import only and cannot run at this attachment
+expect=stdout:contains=fix: delete bgp group ix filter export filters bgp-filter-irr:$remote_as
+reject=stdout:contains=replace it with

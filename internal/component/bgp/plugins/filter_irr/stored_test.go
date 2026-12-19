@@ -149,7 +149,20 @@ const boundASN uint32 = 65001
 // PeeringDB answers.
 func (s *fakeConsumerState) bind(t *testing.T, asSet string) {
 	t.Helper()
-	encoded, err := store.EncodeBinding(store.Binding{ASSet: asSet, PeeringDBURL: "https://www.peeringdb.com", DiscoveredAt: time.Unix(1_700_000_000, 0)})
+	s.storeBinding(t, store.Binding{ASSet: asSet})
+}
+
+// bindUnconfirmed stores the binding the irr plugin falls back to while
+// PeeringDB does not answer: boundASN to the prefixes registered to itself.
+func (s *fakeConsumerState) bindUnconfirmed(t *testing.T) {
+	t.Helper()
+	s.storeBinding(t, store.Binding{ASSet: asNumberName(boundASN), Unconfirmed: true})
+}
+
+func (s *fakeConsumerState) storeBinding(t *testing.T, binding store.Binding) {
+	t.Helper()
+	binding.PeeringDBURL, binding.DiscoveredAt = "https://www.peeringdb.com", time.Unix(1_700_000_000, 0)
+	encoded, err := store.EncodeBinding(binding)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -27,9 +27,11 @@ const (
 	pluginNoDefault = "alone-pattern"
 	// pluginPerPeer has the name `alone-$remote_as` takes for AS 65010.
 	pluginPerPeer = "alone-65010"
+	// pluginBothWays serves `default` on import and `out` on export.
+	pluginBothWays = "alone-both-ways"
 )
 
-// registerAlonePlugins registers the three test plugins for one test.
+// registerAlonePlugins registers the test plugins for one test.
 func registerAlonePlugins(t *testing.T) {
 	t.Helper()
 	clearPending(t)
@@ -43,6 +45,10 @@ func registerAlonePlugins(t *testing.T) {
 		},
 		pluginNoDefault: {{NamePattern: ".+", Direction: rpc.FilterImport, Reads: reads}},
 		pluginPerPeer:   {{Name: "default", Direction: rpc.FilterImport, Reads: reads}},
+		pluginBothWays: {
+			{Name: "default", Direction: rpc.FilterImport, Reads: reads},
+			{Name: "out", Direction: rpc.FilterExport, Reads: reads},
+		},
 	} {
 		require.NoError(t, registry.Register(registry.Registration{
 			Name:        name,
@@ -281,6 +287,81 @@ func TestUndeclaredFilterRefusalNamesTheFix(t *testing.T) {
 	assert.Contains(t, worded, "not-compiled-in:default")
 	assert.NotContains(t, worded, "not-compiled-in alone")
 	assert.True(t, strings.HasSuffix(worded, "\nfix: ze config edit"), worded)
+}
+
+// VALIDATES: AC-13 and AC-27. Apply the suggested replacement and check which
+// filter the chain dispatches to, with and without a statement of that name.
+// PREVENTS: a fix that silently runs a policy statement in place of the plugin.
+func TestUndeclaredFilterRefusalAvoidsShadowedName(t *testing.T) {
+	registerAlonePlugins(t)
+	resolved, err := configyang.DefaultLoader()
+	require.NoError(t, err)
+	const fix = "\nfix: set bgp peer static1 filter import filters "
+	for _, tc := range []struct{ plugin, invalid, statement, want string }{
+		{pluginAlone, ":65001", "KEEP", pluginAlone},
+		{pluginAlone, ":65001", pluginAlone, pluginAlone + ":default"},
+		{"bgp-filter-irr", ":$remote_as", "bgp-filter-irr", "bgp-filter-irr:default"},
+	} {
+		t.Run(tc.plugin+"_"+tc.statement, func(t *testing.T) {
+			chains := aloneChains{statement: tc.statement, imports: tc.plugin + tc.invalid}
+			refused := configyang.NewValidator(resolved).ValidateReferences(chains.tree(t).ToPluginMap())
+			require.Len(t, refused, 1)
+			message := refused[0].Error()
+			_, replacement, found := strings.Cut(message, fix)
+			require.True(t, found, message)
+			assert.Equal(t, tc.want, replacement)
+			if tc.statement == tc.plugin {
+				assert.NotContains(t, message, tc.plugin+" alone")
+				_, _, err := chains.load(t)
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.want)
+				assert.NotContains(t, err.Error(), tc.plugin+" alone")
+			}
+			chains.imports = replacement
+			peer, _, err := chains.load(t)
+			require.NoError(t, err)
+			assert.Contains(t, peer.ImportPolicy.Filters(), policy.Ref{Name: tc.plugin + ":default"})
+		})
+	}
+}
+
+// TestUndeclaredFilterRefusalOffersTheDirection proves that the refusal of an
+// undeclared name offers the filters that run in that chain and no other. Method:
+// one plugin serves `default` on import and `out` on export, and each chain names
+// a filter it does not declare.
+//
+// VALIDATES: AC-13 -- the forms and the fix are ones the chain accepts, in the
+// commit check and in the line a plugin's Stage 1 answers.
+// PREVENTS: an export chain told to name the plugin alone when its `default` runs
+// on import.
+func TestUndeclaredFilterRefusalOffersTheDirection(t *testing.T) {
+	registerAlonePlugins(t)
+	const typo = pluginBothWays + ":typo"
+	resolved, err := configyang.DefaultLoader()
+	require.NoError(t, err)
+	committed := func(chains aloneChains) string {
+		refused := configyang.NewValidator(resolved).ValidateReferences(chains.tree(t).ToPluginMap())
+		require.Len(t, refused, 1)
+		return refused[0].Error()
+	}
+
+	exported := committed(aloneChains{exports: typo})
+	assert.Contains(t, exported, "replace it with "+pluginBothWays+":out")
+	assert.NotContains(t, exported, pluginBothWays+" alone")
+	assert.Contains(t, exported, "\nfix: ze config edit")
+
+	imported := committed(aloneChains{imports: typo})
+	assert.Contains(t, imported, "replace it with "+pluginBothWays+" alone")
+	assert.NotContains(t, imported, pluginBothWays+":out")
+	assert.Contains(t, imported, "\nfix: set bgp peer static1 filter import filters "+pluginBothWays)
+
+	declared, err := registry.CompileFilterDeclarations(pluginBothWays, registry.LookupWithoutYANG(pluginBothWays).Filters)
+	require.NoError(t, err)
+	line := judgeExternalChainRef(pluginBothWays, declared,
+		externalChainRef{attachment: attachmentExport, context: "peer static1 export filters", reference: typo, filter: "typo"})
+	require.Error(t, line)
+	assert.True(t, strings.HasSuffix(line.Error(), "; it declares out for bgp export"), "the line is: %v", line)
+	assert.NotContains(t, line.Error(), "\n", "a Stage 1 refusal gets its fix added behind one line")
 }
 
 // TestFilterReferenceDoctorAcceptsPluginFilters proves that the doctor check

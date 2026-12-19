@@ -1,5 +1,6 @@
 // Design: docs/architecture/testing/ci-format.md -- compiled plugin observers.
 // Related: irr_session_policy_fixture.go -- the observers registered here.
+// Related: irr_shared_set_fixture.go -- the observers of update and clear, and of a restart.
 
 package fixture
 
@@ -16,6 +17,8 @@ func init() {
 		"plugin/filter-irr-named-set":              irrNamedSet,
 		"plugin/filter-irr-hierarchical-set":       irrHierarchicalSet,
 		"plugin/filter-irr-group-policy":           irrGroupPolicy,
+		"plugin/filter-irr-shared-set-commands":    irrSharedSetCommands,
+		"plugin/irr-restart-two-sets-one-as":       irrRestartTwoSetsOneAS,
 	}
 	for name, scenario := range observers {
 		n, s := name, scenario

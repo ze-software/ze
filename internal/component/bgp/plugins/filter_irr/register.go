@@ -32,6 +32,7 @@ func filterIRRBusReceives() []rpc.MessageReceiveDecl {
 
 func init() {
 	filterapi.MustRegisterFilterNameForm(pluginName, "an AS-SET name, such as AS-TEST or AS64500:AS-CUSTOMERS")
+	filterapi.MustRegisterFilterNamesTakeNoVariable(pluginName)
 	if err := transaction.RegisterFilterRestoreParticipant(pluginName, transaction.FilterRestoreParticipant{
 		Root: configRootBGP, EnrollOnRootChange: true, HoldBGPImports: true,
 	}); err != nil {

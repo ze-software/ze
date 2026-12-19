@@ -183,8 +183,8 @@ filter that plugin declares under the exact name `default`, the same filter as
 apply:
 
 - A policy statement, or any other filter instance under `policy`, that has the
-  plugin's name wins: the chain runs the instance. Do not give a statement a
-  plugin's name.
+  plugin's name wins. The chain runs the instance. To run the plugin in that
+  case, write `acme:default`. Ze uses that spelling in its suggested fix too.
 - A plugin that declares no filter named `default` cannot be named alone. A
   name pattern that happens to match the word does not count.
 - A plugin that is not compiled into Ze is always written `<plugin>:<filter>`,
@@ -224,13 +224,27 @@ bgp peer upstream filter import filters: chain names "bgp-filter-irr:65001", and
 the entry would run nothing: remove it, or replace it with bgp-filter-irr alone, which runs its filter named "default", or with bgp-filter-irr:<name>, where <name> is an AS-SET name, such as AS-TEST or AS64500:AS-CUSTOMERS; also remove the old entry, with `delete bgp peer upstream filter import filters bgp-filter-irr:65001`
 fix: set bgp peer upstream filter import filters bgp-filter-irr
 ```
-<!-- source: internal/component/bgp/config/external_filters.go -- undeclaredFilterError, nameChainPath, chainForm -->
-<!-- source: internal/component/bgp/filterapi/name_form.go -- MustRegisterFilterNameForm, FilterNameForm -->
 
-For any other plugin, it names the chain and what the plugin declares:
+A name holding a variable, such as `bgp-filter-irr:$remote_as` in a dynamic
+group, gets the same forms and commands when the plugin's filter names take none.
+Its first line then ends with `takes no configuration variable in a filter name`.
+
+The message offers only the filters that run in that chain. When every filter of
+the plugin runs in the other direction, no name is right there, so the fix deletes
+the entry:
 
 ```text
-peer upstream import filters: chain names "acme:clean", and plugin "acme" declares no filter of that name; it declares filter scrub
+bgp peer upstream filter export filters: chain names "bgp-filter-irr:65001", and every filter of plugin "bgp-filter-irr" declares direction import, so it runs on import only and cannot run at this attachment
+the entry would run nothing: remove it from this chain, and name the filter you want in an import chain
+fix: delete bgp peer upstream filter export filters bgp-filter-irr:65001
+```
+<!-- source: internal/component/bgp/config/external_filters.go -- undeclaredFilterError, wrongDirectionError, nameChainPath, chainForm, judgeExternalChainTemplate -->
+<!-- source: internal/component/bgp/filterapi/name_form.go -- MustRegisterFilterNameForm, FilterNameForm, MustRegisterFilterNamesTakeNoVariable -->
+
+For any other plugin, it names the chain and what the plugin declares for it:
+
+```text
+peer upstream import filters: chain names "acme:clean", and plugin "acme" declares no filter of that name; it declares scrub for bgp import
 ```
 
 or the field the attachment refuses:

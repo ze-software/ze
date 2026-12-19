@@ -101,13 +101,22 @@ func isTokenByte(c byte) bool {
 // pattern: an unqualified name no instance can match is refused, as an
 // unknown plain name is (policy.Registry.ValidateName). A qualified name no
 // instance of that qualifier's type matches is a plugin's filter: pluginFilter
-// is true, and the caller judges it as one (judgeKnownChainRef). Which
+// is true, and the caller judges it as one (judgeKnownChainRef). So is every
+// name of a plugin that registered that its names take no variable, before the
+// variable or the chain's owner is judged: naming a variable Ze resolves, or a
+// dynamic group, would only bring the operator to that refusal. Which
 // concrete filter a peer names, and whether the attachment admits it, is
 // judged when the peer resolves the chain (templatedChain.CompileResolved).
 func checkTemplatedMember(reg *policy.Registry, name string, dynamic bool, context string) (pluginFilter bool, err error) {
 	if strings.HasPrefix(name, policychain.BuiltinNextHopPrefix+":") {
 		return false, fmt.Errorf("%s: unknown built-in next-hop reference %q; valid built-in next-hop references are %s, %s, and %s",
 			context, name, policychain.BuiltinNextHopSelf, policychain.BuiltinNextHopUnchanged, policychain.BuiltinNextHopAuto)
+	}
+	prefix, _, qualified := strings.Cut(name, ":")
+	if qualified {
+		if filterapi.FilterNamesTakeNoVariable(prefix) {
+			return true, nil
+		}
 	}
 	if !dynamic {
 		return false, fmt.Errorf("%s: %q names a filter through a config variable, which only a dynamic group resolves (from the peer's OPEN); "+
@@ -117,7 +126,6 @@ func checkTemplatedMember(reg *policy.Registry, name string, dynamic bool, conte
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", context, err)
 	}
-	prefix, _, qualified := strings.Cut(name, ":")
 	typesMap := registry.FilterTypesMap()
 	for _, candidate := range reg.Names() {
 		if !pattern.MatchString(candidate) {

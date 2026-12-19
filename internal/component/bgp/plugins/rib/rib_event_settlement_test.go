@@ -229,8 +229,8 @@ func quiesceRIBStartup(t *testing.T, ctx context.Context, connection *ipc.Plugin
 	// The final OK precedes SDK bridge activation and OnStarted. Join the
 	// actual runtime-ready receipt before a test can publish selected work;
 	// otherwise a first batch can use the startup mux just as the SDK retires it.
-	require.NoError(t, connection.SendRuntimeReadyServing(ctx, func(request *rpc.Request) error {
-		return quiesceRIBAnswerRequest(ctx, connection, request)
+	require.NoError(t, connection.SendRuntimeReadyServing(ctx, func(request *rpc.Request) (<-chan error, error) {
+		return nil, quiesceRIBAnswerRequest(ctx, connection, request)
 	}))
 	return declaration
 }

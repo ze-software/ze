@@ -70,18 +70,19 @@ func refuseBadReferences(bgpCfg map[string]any) error {
 
 func badReferenceError(level chainLevel, entry string, reason error) error {
 	_, filter, _ := strings.Cut(entry, ":")
-	// An AS number, or a variable that stands for one, asked for the list of the
-	// session's own AS, which is what the plugin named alone enforces.
-	wanted := pluginName
+	// The verifier receives only the BGP subtree. A policy statement might
+	// own the bare name, so spell out the session filter in the fix.
+	const sessionFilter = pluginName + ":" + filterDefault
+	wanted := sessionFilter
 	if !namesSessionAS(filter) {
-		wanted += ":<as-set>"
+		wanted = pluginName + ":<as-set>"
 	}
 	var what, why, fix textbuf.Buffer
 	what.Str("bgp-filter-irr: the import filters of ").Str(level.what).Str(" hold ").Quoted(entry).
 		Str(", which names no IRR filter")
 	// The chain is an ordered list: a set adds to it, so the old entry has to be
 	// deleted as well.
-	why.Str("write ").Str(pluginName).Str(" to enforce the AS-SET of each session, or ").Str(pluginName).
+	why.Str("write ").Str(sessionFilter).Str(" to enforce the AS-SET of each session, or ").Str(pluginName).
 		Str(":AS-SET-NAME to enforce one AS-SET by name (").Err(reason).
 		Str("); also remove the old entry, with `delete ").Str(level.path).Str(" filter import filters ").Str(entry).Byte('`')
 	fix.Str("set ").Str(level.path).Str(" filter import filters ").Str(wanted)

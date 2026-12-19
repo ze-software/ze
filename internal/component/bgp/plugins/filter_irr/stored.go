@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
+	"github.com/ze-software/ze/internal/core/env"
 )
 
 // noticeGenerationsMax bounds the notice generations queued between two
@@ -64,6 +65,9 @@ type storeReader struct {
 	seen atomic.Uint32
 	// written is the interest value last stored; worker only.
 	written []byte
+	// firstRead is set before run starts. Only the worker closes and clears
+	// it, once it has published a full read.
+	firstRead chan struct{}
 }
 
 func newStoreReader(plug *irrPlugin, state consumerState) *storeReader {
@@ -75,8 +79,42 @@ func newStoreReader(plug *irrPlugin, state consumerState) *storeReader {
 	}
 }
 
+// start lets the first UPDATE use the stored lists. Queue the full pass before
+// the worker can take a notice. A private restore supplies its own lists.
+func (r *storeReader) start(ctx context.Context, workers *sync.WaitGroup) {
+	var published chan struct{}
+	if _, available := r.plug.restore.Generation(); available {
+		published = make(chan struct{})
+		r.firstRead = published
+		r.readAll()
+	}
+	workers.Go(func() { r.run(ctx) })
+	if published == nil {
+		return
+	}
+
+	// Leave half the stage for the SDK to answer runtime-ready. The wait
+	// ends at publication, before the interest write. A slow read continues.
+	const defaultStage = 5 * time.Second
+	stage := env.GetDuration("ze.plugin.stage.timeout", defaultStage)
+	if stage <= 0 {
+		// Disabling the engine deadline still leaves the reader a finite wait.
+		stage = defaultStage
+	}
+	wait := stage / 2
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-published:
+	case <-ctx.Done():
+	case <-timer.C:
+		logger().Warn("irr: the first read of stored IRR lists is still running. Startup continues and announcements without a list are rejected until it arrives",
+			"wait", wait, "code", codeIRRListMissing, "fix", fixShowBGPIRR)
+	}
+}
+
 // readAll asks for every enforced list to be read again and the interest key to
-// be written: after the start and after every configure.
+// be written at startup and after every configure.
 func (r *storeReader) readAll() {
 	r.mu.Lock()
 	r.all, r.interest = true, true
@@ -215,7 +253,11 @@ func (r *storeReader) readEvery(ctx context.Context) {
 	} else {
 		r.seen.Store(max(r.seen.Load(), generation))
 	}
-	r.read(ctx, func(datasetRef) bool { return true })
+	published := r.read(ctx, func(datasetRef) bool { return true })
+	if published && r.firstRead != nil {
+		close(r.firstRead)
+		r.firstRead = nil
+	}
 }
 
 // readNamed reads the lists of the sets the notices named, and every list whose
@@ -243,10 +285,11 @@ type readOutcome struct {
 
 // read reads every list wanted selects and applies what it found. One set is
 // read once per pass, and compiled once for as long as any session enforces it.
-func (r *storeReader) read(ctx context.Context, wanted func(datasetRef) bool) {
+// It reports whether the restore gate admitted publication.
+func (r *storeReader) read(ctx context.Context, wanted func(datasetRef) bool) bool {
 	epoch, available := r.plug.restore.Generation()
 	if !available {
-		return
+		return false
 	}
 	targets, copies := r.plug.readTargets(wanted)
 	outcomes := make(map[datasetRef]readOutcome, len(targets))
@@ -269,7 +312,7 @@ func (r *storeReader) read(ctx context.Context, wanted func(datasetRef) bool) {
 		outcome.unconfirmed = unconfirmed
 		outcomes[ref] = outcome
 	}
-	r.plug.restore.Publish(epoch, func() {
+	return r.plug.restore.Publish(epoch, func() {
 		if r.plug.apply(outcomes) {
 			r.plug.readmitAfterPublish()
 		}
@@ -324,6 +367,7 @@ func (r *storeReader) writeInterest(ctx context.Context, interest store.Interest
 	if err == nil {
 		err = store.PublishInterest(ctx, r.state, pluginName, interest)
 	}
+	// refuse-by-default: guards run -- false records the failure and arms the worker's retry timer
 	if err != nil {
 		r.plug.interestErr.Store(&interestFailure{err: err.Error(), since: time.Now()})
 		logger().Warn("irr: the AS-SETs this filter enforces were not saved, so the irr plugin may not fetch a newly configured one; retried in a minute",

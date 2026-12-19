@@ -150,7 +150,7 @@ func checkServedMember(defined *policy.Registry, ref policy.Ref, attachment, loc
 		if err := defined.ValidateName(reference, location); err != nil {
 			return err
 		}
-		known, err := judgeKnownChainRef(pluginName,
+		known, err := judgeKnownChainRef(defined, pluginName,
 			externalChainRef{attachment: attachment, context: location, reference: ref.Name, filter: filter})
 		if known {
 			return err

@@ -171,10 +171,7 @@ func runFilterIRR(conn net.Conn) int {
 		// Both workers live as long as the plugin, across every configure
 		// cycle: the readmitter stops with stop, the reader with ctx.
 		workers.Go(func() { plug.readmit.run(stop) })
-		workers.Go(func() { plug.reader.run(ctx) })
-		if _, available := plug.restore.Generation(); available {
-			plug.reader.readAll()
-		}
+		plug.reader.start(ctx, &workers)
 		return nil
 	})
 

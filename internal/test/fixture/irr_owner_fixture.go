@@ -62,10 +62,12 @@ func init() {
 	})
 }
 
-// irrFirstRun is what the first run of a restart test leaves for the second.
+// irrFirstRun is what the first run of a restart test leaves for the second: the
+// number of queries the IRR server had logged, and when each stored copy the test
+// watches was refreshed, by AS-SET.
 type irrFirstRun struct {
-	Queries     int    `json:"queries"`
-	RefreshedAt string `json:"refreshed-at"`
+	Queries     int               `json:"queries"`
+	RefreshedAt map[string]string `json:"refreshed-at"`
 }
 
 // irrRestartScenario is the observer of a test that runs one daemon block
@@ -180,11 +182,11 @@ func irrFirstRunScenario(ctx context.Context, p *sdk.Plugin, consumerShow string
 	if refreshedAt == "" {
 		return fmt.Errorf("stored %s has no refreshed-at: %s", irrTestASSet, text07(row))
 	}
-	encoded, err := json.Marshal(irrFirstRun{Queries: queries, RefreshedAt: refreshedAt})
+	encoded, err := json.Marshal(irrFirstRun{Queries: queries, RefreshedAt: map[string]string{irrTestASSet: refreshedAt}})
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(irrFirstRunMarker, encoded, 0o600); err != nil {
+	if err := writeAtomicFile(irrFirstRunMarker, encoded, 0o600); err != nil {
 		return err
 	}
 	_ = textbuf.New().Str("OK: first run stored ").Str(irrTestASSet).Str(" after ").Int(int64(queries)).Str(" queries\n").StdErr()
@@ -196,8 +198,8 @@ func irrSecondRunScenario(ctx context.Context, p *sdk.Plugin, consumerShow strin
 	if err != nil {
 		return fmt.Errorf("restart: %w", err)
 	}
-	if row["refreshed-at"] != first.RefreshedAt {
-		return fmt.Errorf("restart changed %s: refreshed-at %v, before the restart %s", irrTestASSet, row["refreshed-at"], first.RefreshedAt)
+	if row["refreshed-at"] != first.RefreshedAt[irrTestASSet] {
+		return fmt.Errorf("restart changed %s: refreshed-at %v, before the restart %s", irrTestASSet, row["refreshed-at"], first.RefreshedAt[irrTestASSet])
 	}
 	if err := irrConsumerNames(ctx, p, consumerShow, irrTestASSet); err != nil {
 		return fmt.Errorf("restart: %w", err)
@@ -262,7 +264,7 @@ func irrUpdateThenFirewallCommit(ctx context.Context, p *sdk.Plugin) error {
 	if data := object07(result.data); number07(data["ipv4-count"]) != irrTestIPv4 {
 		return fmt.Errorf("update irr as-set %s answered %s, want ipv4-count %d", irrTestASSet, text07(data), irrTestIPv4)
 	}
-	if err := os.WriteFile("observer.updated", []byte("ok"), 0o600); err != nil {
+	if err := writeAtomicFile("observer.updated", []byte("ok"), 0o600); err != nil {
 		return err
 	}
 	if !Poll(ctx, 200, 100*time.Millisecond, func() bool { _, err := os.Stat("reload.done"); return err == nil }) {

@@ -194,7 +194,7 @@ func insertForPeer(ps *reactor.PeerSettings, resolved map[string]any,
 				}
 				continue
 			}
-			if err := validateChainNames(reg, refs, ps.IsDynamic, attachmentImportBGP, "peer "+ps.Name+" import filters"); err != nil {
+			if err := validateChainNames(reg, refs, ps.IsDynamic, attachmentImportBGP, peerOrGroupLabel(ps)+" import filters"); err != nil {
 				return members, err
 			}
 			ps.ImportPolicy = ps.ImportPolicy.Prepend(ref, inProcess).PrependImplied(filterapi.ImpliedFilter{
@@ -216,7 +216,7 @@ func insertForPeer(ps *reactor.PeerSettings, resolved map[string]any,
 			}
 			continue
 		}
-		if err := validateChainNames(reg, refs, ps.IsDynamic, attachmentExport, "peer "+ps.Name+" export filters"); err != nil {
+		if err := validateChainNames(reg, refs, ps.IsDynamic, attachmentExport, peerOrGroupLabel(ps)+" export filters"); err != nil {
 			return members, err
 		}
 		ps.ExportPolicy = ps.ExportPolicy.Prepend(ref, inProcess).PrependImplied(filterapi.ImpliedFilter{

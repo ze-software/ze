@@ -21,7 +21,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"time"
 
@@ -283,7 +282,7 @@ func irrReleaseOnPolicies(ctx context.Context, p *sdk.Plugin, want []irrPolicy) 
 	if err := irrAwaitPolicies(ctx, p, want); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filterIRRListedMarker, []byte("ok"), 0o600); err != nil {
+	if err := writeAtomicFile(filterIRRListedMarker, []byte("ok"), 0o600); err != nil {
 		return fmt.Errorf("write %s: %w", filterIRRListedMarker, err)
 	}
 	return nil

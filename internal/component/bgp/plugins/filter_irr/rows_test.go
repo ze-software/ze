@@ -197,6 +197,45 @@ func TestCheckAnswersThePeersPolicy(t *testing.T) {
 	assert.Equal(t, shownCheck{ASN: 65001, Filter: pluginName, Accepted: true, Reason: checkOptedOut}, checked(t, plug, "out", prefixOne))
 }
 
+// requireSelection requires the one row of `show bgp irr` and the check of
+// testPeerName to name asSet, the way it was selected, and to enforce it.
+func requireSelection(t *testing.T, plug *irrPlugin, asSet, by string) {
+	t.Helper()
+	assert.Equal(t, []shownRow{{
+		ASN: boundASN, Filter: pluginName, ASSet: asSet, SelectedBy: by, Status: "ok", Peers: []string{testPeerName},
+	}}, shownRows(t, plug))
+	answer := checked(t, plug, testPeerName, prefixOne)
+	assert.Equal(t, asSet, answer.ASSet)
+	assert.Equal(t, by, answer.SelectedBy)
+	assert.True(t, answer.Accepted)
+}
+
+// VALIDATES: AC-8 -- while PeeringDB has not answered, the set of the AS number
+// itself is enforced and both `show bgp irr` and the check say selected-by
+// unconfirmed. The answer that comes later replaces it, whether it names another
+// set or confirms that the AS registers none.
+// PREVENTS: an operator reading a fallback as PeeringDB's answer, and the word
+// staying after PeeringDB answered with the same list.
+func TestUnconfirmedBindingIsShownUntilPeeringDBAnswers(t *testing.T) {
+	for _, tc := range []struct{ name, asSet, by string }{
+		{"another set", "AS-TEST", "peeringdb"},
+		{"no registered set", "AS65001", "as-number"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := newFakeConsumerState()
+			state.bindUnconfirmed(t)
+			state.storeList(t, "AS65001", prefixOne)
+			plug := storedPlugin(state, map[uint32]string{boundASN: ""})
+			readStored(plug)
+			requireSelection(t, plug, "AS65001", "unconfirmed")
+
+			state.bind(t, tc.asSet)
+			deliver(plug, state.storeList(t, tc.asSet, prefixOne))
+			requireSelection(t, plug, tc.asSet, tc.by)
+		})
+	}
+}
+
 // rangedPlugin follows one member of each of two listen ranges, beside a
 // configured peer of AS 65001. Range "open" names no set, so a member's AS number
 // chooses it; range "customers" names AS-TWO. PeeringDB bound AS 65001 to AS-ONE.

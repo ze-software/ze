@@ -261,7 +261,14 @@ after, as an operator sees it:
 `OnStarted`, does every store read and write, never the configure path and
 never under `plug.mu`:
 
-1. `OnStarted` asks it for a full pass. The pass reads the generation counter
+1. `OnStarted` queues a full pass before the worker can take a notice. It waits
+   for publication so the first UPDATE can use the stored lists. The wait ends
+   after half of `ze.plugin.stage.timeout` (2.5 seconds by default or when
+   the engine deadline is disabled). If the read
+   takes longer, the filter logs `doctor-bgp-irr-list-missing` and startup
+   continues. The worker finishes the read in the background. A private restore
+   supplies its own lists and skips this wait.
+   The pass reads the generation counter
    (`meta/irr-generation`), then for each list the policies enforce
    (`datasetRef`: an AS-SET, or an AS number whose set PeeringDB chooses) the
    binding (an AS number only), the pointer (`meta/irr-set/{as-set}`) and, when
@@ -353,10 +360,19 @@ like any other name: the plugin named alone already follows each session's AS.
 The BGP judge of chain references speaks before that verifier at load and at
 commit, and it names no plugin, so the filter registers what its pattern takes in
 plain words (`filterapi.MustRegisterFilterNameForm`): the refusal shows them in
-place of the expression, with the plugin alone as the fix. A name holding a
-variable passes that judge and is refused by the verifier.
-<!-- source: internal/component/bgp/filterapi/name_form.go -- MustRegisterFilterNameForm, FilterNameForm -->
-<!-- source: internal/component/bgp/config/external_filters.go -- undeclaredFilterError, nameChainPath -->
+place of the expression. It offers the plugin alone unless a policy instance has
+that name. Then it offers `bgp-filter-irr:default`. The plugin's own verifier sees
+only the BGP subtree, so it always spells out `bgp-filter-irr:default` when it
+suggests the session filter. The plugin also registers that
+its names take no variable (`filterapi.MustRegisterFilterNamesTakeNoVariable`), so
+that judge refuses `bgp-filter-irr:$remote_as` too, at the group that holds it, and
+any other variable the same way. A start then leaves out that group alone. Both
+filters run on import, so on export every name gets one refusal: it says so, and its
+fix deletes the entry. Until 2026-12-19 the name passed the judge,
+the filter refused it at its Stage 2, and ze did not start. The verifier stays as a
+second check.
+<!-- source: internal/component/bgp/filterapi/name_form.go -- MustRegisterFilterNameForm, FilterNameForm, MustRegisterFilterNamesTakeNoVariable -->
+<!-- source: internal/component/bgp/config/external_filters.go -- undeclaredFilterError, wrongDirectionError, nameChainPath, judgeExternalChainTemplate -->
 <!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- evaluate, handleFilterUpdate, filterDecls -->
 <!-- source: internal/component/bgp/plugins/filter_irr/snapshot.go -- irrSnapshot, newSession, policies, policyNamed -->
 <!-- source: internal/component/bgp/plugins/filter_irr/state.go -- publishLocked -->

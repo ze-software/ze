@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/config"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -16,10 +17,10 @@ import (
 // TestExternalIRRTemplateStage1AndResolution uses the real IRR registration. The
 // filter named alone loads in a dynamic group's chain, passes the plugin's Stage
 // 1, and is the filter `default` for each member. A name built from the member's
-// AS number is refused by the plugin's own config verifier, and an AS number, in
-// 32 bits or not, by config load.
+// AS number is refused by config load and by the plugin's own config verifier,
+// and an AS number, in 32 bits or not, by config load.
 //
-// VALIDATES: AC-13, AC-22 -- one name serves every member, and both refusals name
+// VALIDATES: AC-13, AC-22 -- one name serves every member, and each refusal names
 // the entry, the forms the filter takes and the fix.
 // PREVENTS: `bgp-filter-irr:$remote_as` loading and then rejecting every route of
 // every member, and a refusal that shows the operator a regular expression.
@@ -55,6 +56,12 @@ func TestExternalIRRTemplateStage1AndResolution(t *testing.T) {
 	requireRefusal(t, errors.Join(config.VerifyPluginConfig(tree)...), "group ix", `"bgp-filter-irr:$remote_as"`,
 		"bgp-filter-irr:AS-SET-NAME", "set bgp group ix filter import filters bgp-filter-irr")
 
+	for _, name := range []string{"bgp-filter-irr:$remote_as", "bgp-filter-irr:AS$remote_as"} {
+		_, err = loadTemplated(t, name, "")
+		requireRefusal(t, err, "group ix", `"`+name+`"`, "takes no configuration variable in a filter name",
+			"bgp-filter-irr alone", "an AS-SET name, such as AS-TEST", "\nfix: ze config edit")
+	}
+
 	for _, number := range []string{"65010", "4294967296"} {
 		_, err = loadTemplated(t, "bgp-filter-irr:"+number, "")
 		requireRefusal(t, err, "bgp-filter-irr:"+number, "declares no filter of that name",
@@ -65,6 +72,79 @@ func TestExternalIRRTemplateStage1AndResolution(t *testing.T) {
 	}
 	if _, err := loadTemplated(t, "bgp-filter-irr:$remote_asn", ""); err == nil {
 		t.Fatal("an unknown variable was accepted")
+	}
+}
+
+// TestIRRReferenceOnExportLeavesTheChain uses the real IRR registration, whose
+// filters all run on import. Method: the export chain of a dynamic group names
+// the plugin alone, an AS-SET, and names the plugin does not take. The commit
+// check, which knows the path of the chain, and load must refuse each one for its
+// direction.
+//
+// VALIDATES: AC-13, AC-29 -- the refusal says the plugin runs on import only, and
+// its fix takes the entry out of the chain.
+// PREVENTS: `bgp-filter-irr:$remote_as` or `bgp-filter-irr:65001` on export being
+// answered with `set ... bgp-filter-irr`, which Ze refuses next.
+func TestIRRReferenceOnExportLeavesTheChain(t *testing.T) {
+	const path = "bgp group ix filter export filters"
+	resolved, err := configyang.DefaultLoader()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exportChain := strings.ReplaceAll(templatedChainConfig, "import { filters [ %CHAIN% ]; final accept; }",
+		"import { final accept; } export { filters [ %CHAIN% ]; final accept; }")
+	exportChain = strings.ReplaceAll(exportChain, "%PEER%", "")
+	for _, name := range []string{
+		"bgp-filter-irr", "bgp-filter-irr:AS-TEST", "bgp-filter-irr:65001",
+		"bgp-filter-irr:$remote_as", "bgp-filter-irr:$remote_asn",
+	} {
+		t.Run(name, func(t *testing.T) {
+			clearPending(t)
+			tree, err := config.ParseTreeWithYANG(strings.ReplaceAll(exportChain, "%CHAIN%", name), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			refused := configyang.NewValidator(resolved).ValidateReferences(tree.ToPluginMap())
+			if len(refused) != 1 {
+				t.Fatalf("the commit check answered %d refusals, want one: %v", len(refused), refused)
+			}
+			committed := error(&refused[0])
+			requireRefusal(t, committed, path, `"`+name+`"`,
+				"declares direction import, so it runs on import only and cannot run at this attachment",
+				"remove it from this chain", "\nfix: delete "+path+" "+name)
+			_, _, loaded := peersAndDynamicGroups(tree)
+			requireRefusal(t, loaded, "group ix", `"`+name+`"`, "runs on import only", "\nfix: ze config edit")
+			for _, refusal := range []error{committed, loaded} {
+				if refusal != nil && strings.Contains(refusal.Error(), "replace it with") {
+					t.Errorf("the refusal offers a filter this chain cannot run: %v", refusal)
+				}
+			}
+		})
+	}
+}
+
+// TestPluginTakingNoVariableRefusesEveryVariable proves that a name of a plugin
+// whose names take no variable is refused for that alone.
+//
+// VALIDATES: AC-13 -- a variable Ze does not resolve, and a static peer, whose
+// chain resolves none, get the refusal `bgp-filter-irr:$remote_as` gets in a
+// dynamic group.
+// PREVENTS: an operator told to use another variable, or to move the chain to a
+// dynamic group, and refused again after doing so.
+func TestPluginTakingNoVariableRefusesEveryVariable(t *testing.T) {
+	clearPending(t)
+	want := []string{"takes no configuration variable in a filter name", "bgp-filter-irr alone"}
+
+	_, dynamic := loadTemplated(t, "bgp-filter-irr:$remote_asn", "")
+	requireRefusal(t, dynamic, append([]string{"group ix", `"bgp-filter-irr:$remote_asn"`}, want...)...)
+	if dynamic != nil && strings.Contains(dynamic.Error(), "the variables are") {
+		t.Errorf("the refusal names variables the plugin does not take: %v", dynamic)
+	}
+
+	_, _, static := aloneChains{imports: "bgp-filter-irr:$remote_as"}.load(t)
+	requireRefusal(t, static, append([]string{"peer static1", `"bgp-filter-irr:$remote_as"`}, want...)...)
+	if static != nil && strings.Contains(static.Error(), "dynamic group") {
+		t.Errorf("the refusal sends the operator to a dynamic group: %v", static)
 	}
 }
 

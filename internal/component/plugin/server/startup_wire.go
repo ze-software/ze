@@ -225,13 +225,48 @@ func (hs *hubStartupSink) serveInitializingRPC(ctx context.Context, connection *
 	return connection.SendError(ctx, request.ID, "method "+request.Method+" is unavailable from this subsystem host")
 }
 
+// A socket plugin can leave its store worker running after OnStarted returns.
+// The engine owns one worker for that connection's initialization. A state
+// reply can outlive the receipt, so it uses the server's lifetime. The startup
+// reader MUST close the queue on every exit and wait for each reply before
+// submitting another request. Server shutdown joins the worker.
+type startupStateServer interface {
+	startStateWorker(*pluginipc.PluginConn, <-chan *rpc.Request, chan<- error)
+}
+
+func (e *engineStartupSink) startStateWorker(connection *pluginipc.PluginConn, calls <-chan *rpc.Request, replies chan<- error) {
+	e.s.wg.Go(func() {
+		for request := range calls {
+			replies <- e.serveInitializingRPC(e.s.Context(), connection, request)
+		}
+	})
+}
+
 func joinStartupInitialization(ctx context.Context, sink startupSink, connection *pluginipc.PluginConn, allowance int) error {
 	return runStartupWire(ctx, sink, plugin.StageRunning, allowance, func(startup context.Context) error {
-		return connection.SendRuntimeReadyServing(startup, func(request *rpc.Request) error {
-			if owner, ok := sink.(startupWireOwner); ok {
-				return owner.serveInitializingRPC(startup, connection, request)
+		var calls chan *rpc.Request
+		var replies chan error
+		defer func() {
+			if calls != nil {
+				close(calls)
 			}
-			return refuseStartupHostRPC(startup, connection, request)
+		}()
+		return connection.SendRuntimeReadyServing(startup, func(request *rpc.Request) (<-chan error, error) {
+			if request.Method == rpc.MethodStateGet || request.Method == rpc.MethodStatePut {
+				if host, ok := sink.(startupStateServer); ok {
+					if calls == nil {
+						calls = make(chan *rpc.Request, 1)
+						replies = make(chan error, 1)
+						host.startStateWorker(connection, calls, replies)
+					}
+					calls <- request
+					return replies, nil
+				}
+			}
+			if owner, ok := sink.(startupWireOwner); ok {
+				return nil, owner.serveInitializingRPC(startup, connection, request)
+			}
+			return nil, refuseStartupHostRPC(startup, connection, request)
 		})
 	})
 }

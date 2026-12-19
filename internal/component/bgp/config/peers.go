@@ -319,14 +319,12 @@ func buildPeerPopulationsWithResolved(tree *config.Tree) ([]*reactor.PeerSetting
 	// external plugin filters validated at runtime (plugins register at stage 1).
 	// A dynamic group's name holding a variable is judged per peer once the
 	// peer resolves it (checkTemplatedMember, templatedChain).
-	var tb textbuf.Buffer
 	for _, ps := range settings {
-		tb.Reset()
-		if err := validateChainNames(filterReg, ps.ImportPolicy.Filters(), ps.IsDynamic, "bgp import", tb.Str("peer ").Str(ps.Name).Str(" import filters").String()); err != nil {
+		target := peerOrGroupLabel(ps)
+		if err := validateChainNames(filterReg, ps.ImportPolicy.Filters(), ps.IsDynamic, attachmentImportBGP, target+" import filters"); err != nil {
 			return nil, nil, nil, err
 		}
-		tb.Reset()
-		if err := validateChainNames(filterReg, ps.ExportPolicy.Filters(), ps.IsDynamic, attachmentExport, tb.Str("peer ").Str(ps.Name).Str(" export filters").String()); err != nil {
+		if err := validateChainNames(filterReg, ps.ExportPolicy.Filters(), ps.IsDynamic, attachmentExport, target+" export filters"); err != nil {
 			return nil, nil, nil, err
 		}
 	}
@@ -460,13 +458,13 @@ func validateChainNames(reg *policy.Registry, refs []policy.Ref, dynamic bool, a
 			if !pluginFilter {
 				continue
 			}
-			if err := checkExternalChainRef(ref.Name, ref.Name, attachment, context); err != nil {
+			if err := checkExternalChainRef(reg, ref.Name, ref.Name, attachment, context); err != nil {
 				return err
 			}
 			continue
 		}
 		if alone, ok := defaultFilterRef(reg, ref.Name); ok {
-			if err := checkExternalChainRef(alone, ref.Name, attachment, context); err != nil {
+			if err := checkExternalChainRef(reg, alone, ref.Name, attachment, context); err != nil {
 				return err
 			}
 			continue
@@ -481,7 +479,7 @@ func validateChainNames(reg *policy.Registry, refs []policy.Ref, dynamic bool, a
 		if !ok {
 			// A plugin's filter: judged against what the plugin declares, now
 			// and, when its process has not declared yet, at its Stage 1 (D-10).
-			if err := checkExternalChainRef(ref.Name, ref.Name, attachment, context); err != nil {
+			if err := checkExternalChainRef(reg, ref.Name, ref.Name, attachment, context); err != nil {
 				return err
 			}
 			continue

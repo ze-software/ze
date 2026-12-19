@@ -77,16 +77,22 @@ cmd=foreground:seq=1:exec=ze config validate -:stdin=as-number
 expect=exit:code=1
 expect=stdout:contains=bgp-filter-irr:65001
 expect=stdout:contains=AS-SET
+expect=stdout:contains=bgp peer transit-a filter import filters: chain names "bgp-filter-irr:65001"
+expect=stdout:contains=fix: set bgp peer transit-a filter import filters bgp-filter-irr
 
 cmd=foreground:seq=2:exec=ze config validate -:stdin=variable
 expect=exit:code=1
 expect=stdout:contains=bgp-filter-irr:$remote_as
 expect=stdout:contains=AS-SET
+expect=stdout:contains=bgp group ix filter import filters: chain names "bgp-filter-irr:$remote_as"
+expect=stdout:contains=fix: set bgp group ix filter import filters bgp-filter-irr
 
 cmd=foreground:seq=3:exec=ze config validate -:stdin=not-a-set
 expect=exit:code=1
 expect=stdout:contains=bgp-filter-irr:CUSTOMERS
 expect=stdout:contains=AS-SET
+expect=stdout:contains=bgp peer transit-a filter import filters: chain names "bgp-filter-irr:CUSTOMERS"
+expect=stdout:contains=fix: set bgp peer transit-a filter import filters bgp-filter-irr
 
 cmd=foreground:seq=4:exec=ze config validate -:stdin=served
 expect=exit:code=0
