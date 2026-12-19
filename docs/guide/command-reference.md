@@ -3849,9 +3849,16 @@ guard and traffic-usage).
 <!-- source: internal/plugins/systemd/cmd_install.go -- cmdInstall, chownConfig -->
 <!-- source: internal/component/config/storage/ownership.go -- TransferOwnership -->
 
-The daemon socket is `/run/ze/ze.socket` under this unit. Configure
-`daemon { socket "/run/ze/ze.socket"; }` or run operator commands with
-`XDG_RUNTIME_DIR=/run/ze` so local CLI commands connect to the same socket.
+The service account `ze` owns the runtime directory. To use its stored
+credentials, run the CLI as that account with the unit's environment.
+For a store in `/etc/ze`, the following command opens an SSH session.
+
+```bash
+sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
+```
+<!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
+<!-- source: internal/component/cli/sshclient/client.go -- readCredentials -->
+<!-- source: internal/component/cli/client/main.go -- runInteractiveSession -->
 
 #### ze install remote
 
@@ -5176,7 +5183,7 @@ outside the system RIB and do not appear in `show fib dummy`.
 | `show bgp irr \| status` | read-only | The rows, and their counts: `total-asns`, `total-policies`, `ok`, `pending`, `error`, `opted-out` and the prefix totals. `\| summary` gives the counts alone |
 | `show bgp irr \| prefixes \| limit peer <peer>` | read-only | List all IRR-resolved prefixes for a peer (also `\| get prefixes` and `\| limit asn <asn>`) |
 | `show bgp irr check <peer> <prefix>` | read-only | Test whether that peer's IRR filters accept a prefix: `accepted`, `filter`, `as-set`, `selected-by`, the `matched-entry`, and a `reason` on a refusal (`not-in-list`, `no-list-yet` or `list-unreadable`). An opted-out peer answers `accepted: true` with the reason `opted-out`. The IRR fetch commands are the `irr` plugin's (`update irr ...`, "show, update and clear irr") <!-- source: internal/component/bgp/plugins/filter_irr/command.go -- handleCommandWithPipes, showIRRWithPipes --> <!-- source: internal/component/bgp/plugins/filter_irr/rows.go -- appendIRREntries, renderIRRStatus, renderIRRPrefixes, showIRRCheck --> |
-| `update bgp peer <sel> prefix` | write | Refresh max-prefix limits from PeeringDB (saves to draft; run `config commit` to apply) <!-- source: internal/component/bgp/plugins/cmd/peer/prefix_update.go -- handleBgpPeerPrefixUpdate --> |
+| `update bgp peer <sel> prefix` | write | Refresh maximum prefix limits from PeeringDB. Review the saved draft in the configuration editor and run `commit now` to apply it. <!-- source: internal/component/bgp/plugins/cmd/peer/prefix_update.go -- handleBgpPeerPrefixUpdate --> |
 | `update bgp config` | write | Write the running peer set to the configuration file: a peer `create bgp peer` built is added, and a peer `delete bgp peer` removed is taken out. Takes no selector <!-- source: internal/component/bgp/plugins/cmd/peer/save.go -- handleBgpPeerSave --> |
 
 ### Reject-ASN Filter Commands

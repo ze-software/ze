@@ -147,8 +147,7 @@ does not depend on which protocol started first.
 
 IS-IS meshes with BGP in **both** directions, matching the vendor IGP<->BGP
 mutual-redistribution operators expect: `import isis` exports IS-IS SPF routes
-into BGP (single source `isis`, both levels), and `destination isis { import
-connected/static/bgp }` injects those prefixes into the IS-IS link-state database
+into BGP (single source `isis`, both levels), and `destination isis { import connected; import static; import bgp; }` injects those prefixes into the IS-IS link-state database
 as Extended IP Reachability (TLV 135). TLV 135 has no external bit;
 the up/down bit (RFC 2966) is set only on a down-level leak. IS-IS is dual-stack
 (RFC 5308): IPv6 rides the same single-topology SPF tree (TLV 232 / 236, NLPID
@@ -215,7 +214,7 @@ under `filters` and requires `final accept;` or `final deny;`.
 
 Each `statement` holds ordered `rule <name>` entries with optional `when`
 conditions (including inline `prefix <cidr> { ge; le; }` alongside pure-data
-`prefix-list`, `as-path-list`, `community-match`, `reject-asn`, `as-path-length`,
+`prefix-list`, `as-path` (a reference to an `as-path-list`), `community-match`, `reject-asn`, `as-path-length`,
 inline communities, RPKI validation state, and route-source fields), optional
 `set`/`del`/`increment`/`decrement` edits (local-preference, MED, origin,
 next-hop, AS-path prepend, communities, AIGP, Loc-RIB distance/tag, IGP

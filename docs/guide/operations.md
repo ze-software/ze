@@ -492,8 +492,11 @@ A configuration that does not use the subsystem is never probed and never
 reported. An empty `vpn { ipsec { } }` block installs no Security Association, so
 it is not IPsec in use.
 
-A reload is refused the same way, and a refused reload leaves the running
-configuration serving. The operator sees the refusal through `ze config commit`.
+The daemon also checks the kernel before it applies a reload. If a required
+feature is missing, the daemon keeps the running configuration. In the
+configuration editor, `commit now` reports the refusal.
+<!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
+<!-- source: internal/component/cli/contract/commit.go -- commitSubcommands -->
 
 `ze config validate` answers about the host running the command. A config written
 for another machine and validated on a workstation is judged against the
@@ -720,12 +723,16 @@ When `/etc/systemd/system/ze.service` exists, doctor checks that the unit's
 `ExecStart` binary exists and is executable, and that the configured `User` and
 `Group` exist on the host.
 
-The service runs with `XDG_RUNTIME_DIR=/run/ze`, so the daemon socket is
-`/run/ze/ze.socket`. Local commands using stored credentials run as its owner:
+The systemd unit creates `/run/ze` for the service account. To use the
+credentials in the service's store, run the CLI as `ze` with the same
+configuration and runtime directories. The CLI connects to the daemon over SSH.
 
 ```bash
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
 ```
+<!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
+<!-- source: internal/component/cli/sshclient/client.go -- readCredentials -->
+<!-- source: internal/component/cli/client/main.go -- runInteractiveSession -->
 
 Other users can supply `--user`, `ze.ssh.password`, and an explicit remote
 address instead of reading the service account's credentials. Offline
@@ -814,7 +821,9 @@ Symptom: peer stays in Connect/Active state
 4. **Common causes:**
    - Firewall blocking TCP 179
    - Peer not configured for your address
-   - AS number mismatch (check `local { as }` and `remote { as }`)
+   - AS number mismatch. Check both AS numbers in the peer's session, for example
+     `session { asn { local 64500; remote 64501; } }`.
+     <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- session asn -->
    - Hold time rejected (must be 0 or >= 3)
 
 ### Peer Drops After OPEN

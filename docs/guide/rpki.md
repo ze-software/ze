@@ -645,7 +645,7 @@ bus {
         external { run "/usr/local/bin/my-consumer"; }
         encoding json;
         receive {
-            allow [ rpki:update-rpki ];
+            allow [ bgp:update-rpki ];
         }
     }
 }

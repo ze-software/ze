@@ -35,7 +35,7 @@ Follow [Build and install Ze on Ubuntu](ubuntu-build-install.md) through `databa
 | Config directory | `/etc/ze` |
 | Instance name | `edge-01` |
 | Active config | `edge-01.conf` |
-| Runtime socket | `/run/ze/ze.socket` |
+| SSH listener | `127.0.0.1:2222` |
 
 If your instance name is different, change every `edge-01.conf` command to match it.
 

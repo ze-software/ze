@@ -99,8 +99,8 @@ A family under `short-lived family` or `long-lived family` that the peer's own
 `family` list does not carry is refused, because RFC 4724 Section 3 and RFC
 9494 Section 3.1 scope a tuple to routes "advertised with the same AFI and
 SAFI" and the session carries none of them. Ze names the family in the error.
-The refusal runs at offline `ze config validate`, at `config commit`, and at
-startup rather than leaving the daemon running without Graceful Restart.
+Ze checks the family list when you run `ze config validate <file>`, when
+you commit in the configuration editor and when the daemon starts.
 
 The families the peer carries include the ones it inherits from its group, and
 exclude any entry written `mode disable`. Both are what the session really
@@ -353,10 +353,12 @@ routes are deleted and the reflector's other peers are sent their withdrawal,
 under the Path Identifier each was sent. The verdict comes from GR's existing
 family state; no second route inventory is kept. The event crosses a process
 boundary, so `bgp-gr`, `bgp-rs` and `bgp-rr` may each run in a child process
-(`run "ze plugin bgp-rr"`), in any mix. An edge another plugin declares on
-`bgp-rr` or `bgp-rs` reaches it forked as well, under the implementation its
-`run` line names, so `bgp-gr`'s verdict still precedes their DOWN. Use internal
-`bgp-rib` for the coordinated lifecycle described here.
+in any combination. For example, `bus { endpoint rr { internal bgp-rr; process separate; } }`
+keeps the reflector's registered identity and grants, so Ze can order its DOWN
+handler after GR's. An `external { run ...; }` endpoint starts a separate program
+with its own identity and inherits no compiled plugin grants. Keep `bgp-rib`
+in the daemon for this procedure.
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- bus endpoint internal, process, external -->
 <!-- source: internal/component/bgp/retention/retention.go -- Event, Verdict, Ledger -->
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- emitRetention -->
 <!-- source: internal/component/plugin/process/delivery.go -- deliverMixedBatch -->
@@ -564,9 +566,10 @@ are not reflected to the strict source: that source grants RIB marker replay,
 but no route-server or Adj-RIB-In replay output.
 <!-- source: internal/test/fixture/plugin_fixture_llgr_lifecycle.go -- llgrLifecycle eor scenario -->
 
-The NO_LLGR decision uses the imported route, so a `modify` import policy that
-adds `65535:7` also excludes that route from LLGR retention. A route without the
-community remains eligible for the LLGR period.
+Ze checks NO_LLGR after import policy runs. If a rule in an import statement
+adds `65535:7` with `set { community-add [ 65535:7 ]; }`, Ze excludes the route
+from LLGR retention. A route without the community remains eligible.
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- statement rule set community-add -->
 
 A fresh UPDATE replaces the locally decorated attributes as well as clearing the
 stale level. In particular, re-sending the original route without LLGR_STALE
@@ -792,7 +795,7 @@ the received LLGR_STALE fact its own way:
 <!-- source: internal/component/bgp/plugins/rib/storage/routeentry.go -- AdvertisedStaleLevel -->
 <!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- buildRelayUpdate, resolveRelaySource -->
 
-The state lives in the plugin's own process, beside the filter that reads it, so `run "ze plugin bgp-gr"` behaves the same way. See [Running bgp-gr in a child process](#running-bgp-gr-in-a-child-process).
+The filter and its state stay together when you run `bus { endpoint gr { internal bgp-gr; process separate; } }`. See [Running bgp-gr in a child process](#running-bgp-gr-in-a-child-process).
 
 ### Original source ownership
 
@@ -937,6 +940,11 @@ current lifetime and creates no record.
 <!-- source: internal/component/bgp/retention/retention.go -- Ledger, Active -->
 
 ## Design decisions
+
+The older decisions below use `send-community` for the current `session > community > send` setting.
+To suppress all community types, use `session { community { send [ none ]; } }`.
+The LLGR exceptions below still apply.
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- session community send -->
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|

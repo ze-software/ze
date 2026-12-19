@@ -152,9 +152,10 @@ list. An empty leaf-list accepts any valid token.";
             }
 
             container tls {
-                description "This container is required when auth-mode is secret, secret-list,
-or oauth and a listen endpoint is not a loopback address. ze config verify rejects a config
-that leaves cert or key empty in that case, and one that sets cert without key.";
+                description "An MCP listener outside loopback requires authentication and TLS.
+Set both cert and key. For a loopback listener, omit both to use HTTP.
+Use 'ze config validate <file>' to check the settings. Ze loads the certificate
+and private key when the server starts.";
                 ze:help "TLS certificate that serves the MCP endpoint over HTTPS.";
 
                 leaf cert {

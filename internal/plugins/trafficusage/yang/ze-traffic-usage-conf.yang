@@ -50,8 +50,9 @@ module ze-traffic-usage-conf {
                             length "1..255";
                             pattern '[A-Za-z0-9][A-Za-z0-9._@-]*';
                         }
-                        description "Ze resolves the name to its kernel device before the accounting attaches to that device. The
-                            resolution honors the os-name selector and the mac-match selector.";
+                        description "Ze resolves the interface name to a kernel device before it
+                            attaches the accounting programs. For Ethernet, Ze uses os-name or the
+                            match leaf under mac to select the device.";
                         ze:help "Ze interface name that this accounting entry counts bytes for.";
                     }
                     leaf enabled {

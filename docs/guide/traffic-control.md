@@ -195,10 +195,11 @@ VPP works, but it is not supported in the first release, which supports only
 the `kernel` backend. This section and the next describe the VPP backend for
 those who try it.
 
-The VPP backend rejects qdisc and filter types that cannot be represented
-faithfully in VPP. Rejection fires at `ze config commit` (daemon config-verify)
-with a message of the form `<type>: not supported by backend vpp`, so operators
-learn about incompatibilities before the config lands rather than after Apply.
+When you run `commit now` in the configuration editor, the traffic plugin
+checks the candidate before the daemon applies it. The VPP backend rejects
+unsupported qdiscs and filters and names the incompatible setting.
+<!-- source: internal/component/traffic/register.go -- parseAndVerifyTrafficSections -->
+<!-- source: internal/plugins/traffic/vpp/verify.go -- Verify, verifyQdiscType, verifyFilter -->
 
 | qdisc type | vpp | Notes |
 |-----------|-----|-------|

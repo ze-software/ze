@@ -92,16 +92,46 @@ other daemons here were not checked for it.
 
 ## Cross-Protocol Redistribute
 
-Ze advertises locally-originated routes from non-BGP protocols (connected,
-static, L2TP, IS-IS, OSPF) into BGP via the `redistribute-orchestrator`
-plugin. Operators enable it per-destination and per-source via
-`redistribute { destination <proto> { import <source> { family [...]; } } }`.
-The same config block also drives the intra-BGP `IngressFilter` ACL when the
-source is `ibgp` / `ebgp`. Per-peer NEXT_HOP substitution (`nhop self`) is
-automatic; explicit producer-supplied NEXT_HOP is passed through verbatim.
+Ze can import connected, static, L2TP, IS-IS and OSPF routes into BGP.
+An import names a source under its destination protocol. To select one
+address family, match it in a policy statement and apply that statement
+to the import. For example, this configuration imports only IPv4 unicast
+static routes into BGP.
 
-The block is the whole configuration, which is the behavior FRR and BIRD have.
-`import bgp` names ze's own Loc-RIB and derives the peer-to-plugin delivery it
+```ze
+bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+policy {
+    statement V4 {
+        rule v4 {
+            when {
+                family [ ipv4/unicast ]
+            }
+            action accept
+        }
+    }
+}
+redistribute {
+    destination bgp {
+        import static {
+            filters [ V4 ]
+            final deny
+        }
+    }
+}
+```
+
+In the other direction, `import ibgp` and `import ebgp` select best paths
+learned from internal or external peers. Use a BGP import policy to
+filter routes when a peer announces them.
+
+`import bgp` names Ze's own Loc-RIB and derives the peer-to-plugin delivery it
 depends on, so no second binding is written by hand. A consumer that registers
 after a producer emitted is replayed that producer's current set, so the outcome
 does not depend on which protocol started first.
@@ -171,7 +201,7 @@ bgp {
 
 Each `statement` holds ordered `rule <name>` entries with optional `when`
 conditions (inline `prefix <cidr> { ge; le; }` alongside `prefix-list`,
-`as-path-list`, `community-match`, `reject-asn`, `as-path-length`, inline
+`as-path` (a reference to an `as-path-list`), `community-match`, `reject-asn`, `as-path-length`, inline
 communities, RPKI validation state, and route-source fields), optional
 `set`/`del`/`increment`/`decrement` edits, and one of four actions: `accept`,
 `deny`, `next`, or `continue`. Because `default` defaults to `continue`,

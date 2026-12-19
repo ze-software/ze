@@ -22,13 +22,28 @@ clients):
 
 ## Ze MCP Injection
 
-To inject an MCP server into the Ze daemon started by `./le chaos run`:
+The `--ze-mcp` option starts a separate MCP listener in the Ze daemon.
+For example, this run exposes Ze commands on the loopback address at port 9718.
 
 ```bash
-./le chaos run --ze-mcp 9718 ...
+./le chaos run --ze-mcp 9718
 ```
+<!-- source: internal/chaos/orchestrator/cli.go -- ze-mcp -->
 
-This adds `environment { mcp { port 9718; } }` to the generated Ze config.
+The scenario generator adds this listener to the Ze configuration.
+
+```ze
+environment {
+    mcp {
+        enabled true;
+        server main {
+            ip 127.0.0.1;
+            port 9718;
+        }
+    }
+}
+```
+<!-- source: internal/chaos/scenario/config.go -- GenerateConfig -->
 
 ## Tools
 

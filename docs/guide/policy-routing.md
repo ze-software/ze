@@ -25,9 +25,9 @@ at `ze config validate`, commit, reload, and daemon start (and reported by
 ## Configuration
 
 Policy routing lives in the `route` list of the top-level `policy` block.
-That block is shared: route filters (`prefix-list`, `modify` and the other
-filter types) are defined beside it, and the two never mix. A filter chain
-cannot name a `policy route` entry, and a `policy route` entry is not a filter.
+The same `policy` block holds named `statement` entries and the data they
+match, such as a `prefix-list`. A filter chain can name a statement.
+It cannot name a prefix list or a `policy route` entry directly.
 See [BGP Policy](bgp-policy.md) for the filters.
 <!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- augment /policy:policy -->
 <!-- source: internal/component/policy/registry.go -- BuildRegistry, ValidateName -->

@@ -9,8 +9,8 @@ user-facing behaviour; the wire format is documented in
 <!-- This page is the shared IS-IS user guide. Each child spec adds its section;
      keep sections in feature order. -->
 
-> **Interface names are logical.** `interface <name>` in an `isis { }` block refers to
-> the Ze *logical* interface name, not necessarily the kernel device name. By default
+> **Interface names are logical.** In `isis { interfaces { interface uplink { } } }`,
+> `uplink` names the logical interface in Ze. By default
 > the logical name equals the kernel device, but an interface configured with an
 > `os-name` selector binds a logical name to a different kernel device; IS-IS resolves
 > the name to its kernel device through the shared iface resolver. See
@@ -449,10 +449,12 @@ Redistribution feeds the redistribute orchestrator only; the kernel FIB install 
 IS-IS SPF routes is the separate Loc-RIB path, ranked at the declared IS-IS
 distance (default 115). Each installed path carries the level it was computed
 at, so an `isis filter import` chain can match `level [ 1 ]` or `level [ 2 ]`,
-and a `modify` there can set the distance. IS-IS paths carry no tag, because Ze
+and a rule in the same statement can set the distance with `set { distance 110; }`. IS-IS paths carry no tag, because Ze
 does not implement RFC 5130, so a filter that reads a tag is refused on IS-IS
 ([Route Policy at the Loc-RIB](route-policy.md)). IPv6
 redistribution (TLV 236) works the same way (see below).
+
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- statement rule, set distance -->
 
 ## Dual-stack IPv6
 
@@ -496,12 +498,14 @@ advertised with a metric greater than `MAX_V6_PATH_METRIC` (`0xFE000000`) is
 decoded but excluded from normal SPF (RFC 5308 sec 2), so it never enters the
 IPv6 routing table.
 
-**IPv6 redistribution** works in both directions exactly like IPv4, under the same
-single `isis` source/consumer: `redistribute { destination bgp { import isis } }`
-exports IS-IS IPv6 routes to BGP IPv6 unicast, and `redistribute { destination
-isis { import connected/static/bgp } }` imports IPv6 prefixes as TLV 236 entries
-(with the external bit set, RFC 5308 sec 2). The redistribution counters carry an
-`afi=ipv6` label.
+**IPv6 redistribution** uses the same sources as IPv4.
+`redistribute { destination bgp { import isis; } }` exports IS-IS IPv6 routes
+to BGP IPv6 unicast. In the other direction,
+`redistribute { destination isis { import connected; import static; import bgp; } }`
+imports IPv6 prefixes as TLV 236 entries with the external bit set
+(RFC 5308 Section 2). The redistribution counters carry an `afi=ipv6` label.
+<!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- destination and import -->
+<!-- source: internal/plugins/isis/redistribute/consumer.go -- IS-IS redistribution -->
 
 **Single-topology caveat.** Because IPv6 rides the IPv4 SPF tree, Ze assumes the
 IPv4 and IPv6 topologies are **congruent** when every link that carries IPv4 also

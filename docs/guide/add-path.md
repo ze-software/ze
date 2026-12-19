@@ -167,7 +167,8 @@ Arrival order fills the slots first, but it does not decide what the peer keeps.
 
 Withdrawals always go before the announcements that replace them, so the peer never holds more paths than its limit, not even for one UPDATE.
 
-The election needs `bgp-rib` loaded and attached to every source peer with `receive [ update-received ]`, which a route server or route reflector configuration already has. Without a RIB that can rank the paths, the first paths to arrive keep their slots, each contested prefix increments `ze_bgp_paths_limit_election_failed_total{peer,family}`, and the session logs one warning per family naming the fix.
+For the election, `bgp-rib` must see the UPDATEs Ze receives from every source peer. The registered bus defaults provide this delivery. If you restrict the bus, keep `bgp:update` with direction `received` from each source. Without a RIB that can rank the paths, the first paths to arrive keep their slots, each contested prefix increments `ze_bgp_paths_limit_election_failed_total{peer,family}`, and the session logs one warning per family naming the fix.
+<!-- source: internal/component/bgp/plugins/rib/register.go -- ribBusReceives -->
 <!-- source: internal/component/bgp/reactor/session_paths_limit_elect.go -- owePathsLimitElections, planPathsLimitElection, queuePathsLimitElection, pathsLimitElectionFailed -->
 <!-- source: internal/component/bgp/reactor/recovery_owed.go -- decide -->
 

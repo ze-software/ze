@@ -33,9 +33,10 @@ it; the LSDB is never filtered. Each installed path carries its OSPF path type
 `nssa-2` for a route from a Type-7 LSA) and, for an external route, its tag.
 An OSPFv2 external route always carries the External Route Tag of its LSA. An
 OSPFv3 one carries a tag only when its LSA sets the T bit (RFC 5340 Appendix
-A.4.7). A `match` on `route-type` or `tag`, or a `modify` that sets the
-distance, then applies; [Route Policy at the Loc-RIB](route-policy.md) covers
-the chains.
+A.4.7). A rule in an import statement can match `route-type` or `tag` in
+its `when` block and set the distance in its `set` block. See
+[Route Policy at the Loc-RIB](route-policy.md).
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- statement rule, when and set -->
 <!-- source: internal/plugins/ospf/spf/install.go -- ribRouteType -->
 <!-- source: internal/plugins/ospf/spf/external.go -- ExternalRecord -->
 
@@ -275,7 +276,12 @@ A router becomes an AS Boundary Router (ASBR) when it originates external LSAs, 
 <!-- source: internal/plugins/ospf/origination_v6_external.go -- v6InjectExternal, v6OriginateExternalLSA -->
 <!-- source: internal/plugins/ospf/origination_v6_nssa.go -- v6OriginateNSSALSA -->
 
-Redistribution uses the shared `redistribute` orchestrator. `redistribute { destination ospf { import connected static bgp } }` injects each accepted route as an external LSA in the configured address family; `redistribute { destination bgp { import ospf } }` exports OSPF-selected routes back out. OSPF self-import is a runtime no-op (loop prevention: the import source `ospf` equals the importing protocol). 
+Write one `import` per source. For example,
+`redistribute { destination ospf { import connected; import static; import bgp; } }`
+injects each accepted route as an external LSA in the configured address family.
+To export OSPF routes into BGP, use `redistribute { destination bgp { import ospf; } }`.
+OSPF ignores imports from itself to prevent loops.
+<!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- destination and import -->
 
 The `ospf filter export` chain judges every redistributed route before Ze originates its LSA. A route the chain rejects is not originated, and one it originated before is withdrawn. A `statement` rule on the chain sets the metric (`set metric`, 0 to 16777215), the metric type (`set metric-type type-1` for E1, `type-2` for E2) and the External Route Tag (`set tag`) of the Type 5 (or Type 7) LSA. A route the export chain sets nothing for keeps what the redistribute import chain gave it: that chain's `set metric`, else metric 20, type-2, and its tag, which is the import chain's `set tag`, else its own, zero when it carries none. A metric above 16777215 originates as 16777215, LSInfinity (RFC 2328 Appendix B), the way FRR clamps it. RFC 2328 Appendix A.4.5 defines the tag field and states that OSPF itself does not read it.
 

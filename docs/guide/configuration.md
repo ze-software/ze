@@ -817,18 +817,30 @@ ospf {
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- key-chains, authentication, extended-sequence -->
 <!-- source: internal/plugins/ospf/auth_keystore.go -- configure, decodeSecret -->
 
-Redistribution and default-route origination make the router an ASBR. The `ospf`
-container configures `default-information originate`, and its `filter export`
-chain judges every redistributed route: a `modify` instance there sets the
-external metric, the metric-type (`type-1`/`type-2`) and the route tag, and a
-route no filter sets takes metric 20, `type-2` and its own tag. The shared
-top-level `redistribute` block enrols the actual route flow: `destination ospf`
-imports routes as OSPFv2 Type 5 LSAs for IPv4, OSPFv3 AS-External-LSAs for
-normal IPv6 areas, or OSPFv3 NSSA-LSAs for attached IPv6 NSSA areas.
-`destination bgp { import ospf }` exports OSPF routes. `import ospf` into OSPF
-itself is a runtime no-op (loop prevention).
+Redistribution and default route origination make the router an ASBR.
+Under `ospf`, `default-information` controls the default route. The export
+chain runs before OSPF originates each external LSA. A rule in a policy
+statement can set the metric, metric type and tag. If neither the import
+nor the export chain changes them, OSPF uses metric 20, `type-2` and the
+route's original tag.
 
-```
+Under `redistribute`, `destination ospf` selects the sources. OSPF advertises
+accepted routes in OSPFv2 Type 5 LSAs for IPv4, OSPFv3 AS-External-LSAs for
+normal IPv6 areas and OSPFv3 NSSA-LSAs for attached IPv6 NSSA areas.
+The reverse rule, `destination bgp { import ospf; }`, exports OSPF routes
+to BGP. OSPF ignores imports from itself to prevent loops.
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- default-information, redistribute and filter export -->
+
+```ze
+bgp {
+    router-id 10.0.0.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+
 policy {
     statement ospf-export-connected {
         rule tag-connected {
@@ -862,13 +874,6 @@ ospf {
         }
     }
 
-    redistribute {
-        connected {
-        }
-        static {
-        }
-    }
-
     areas {
         area 0.0.0.0 {
         }
@@ -892,11 +897,13 @@ redistribute {
 }
 ```
 
-With `default-information originate` and `always false`, the Type 5 default
-(`0.0.0.0/0`) is advertised only while a non-OSPF default route exists in the
-RIB; `always true` advertises it unconditionally. The `redistribute` source list
-accepts `connected`, `static`, `kernel`, `bgp`, and `isis`; the
-`default-information` and per-source `metric` are bound to `0..16777215`.
+With `default-information originate` and `always false`, Ze advertises the
+Type 5 default (`0.0.0.0/0`) only while the RIB contains a non-OSPF default
+route. Set `always true` to advertise it unconditionally. The default route
+metric ranges from 0 to 16777215. Use the export policy to set the metric
+for redistributed routes. The per-source setting under `ospf redistribute`
+is `nssa-propagate`, which controls Type 7 propagation.
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- default-information, list redistribute and nssa-propagate -->
 
 `ospf { drain-on-shutdown <seconds>; }` (default `0`, replacing the removed
 `max-metric router-lsa on-shutdown` leaf) enables OSPF's pre-stop drain across
@@ -963,7 +970,7 @@ Peers are keyed by name (`peer <name> { }`) where the name must start with a let
 | `connection { ttl { set; } }` | TTL for outgoing packets | No |
 | `behavior { group-updates true; }` | Enable/disable UPDATE grouping | No (default: enable) |
 | `behavior { manual-eor; }` | `true` withholds every automatic End-of-RIB marker from this peer: the one its initial sync sends after Ze's own table, and the one a plugin's replay (the route server's, the route reflector's) sends when it ends. A marker a process or the operator asks for (`update text nlri eor`, `mp <family> eor`, or an ExaBGP script's `announce eor`) is always written, during the initial sync too, after the routes already queued for the peer. Set it when a process that originates every route decides when the table is complete. RFC 4724 Section 4 still owes the peer the marker once the initial routing update completes, so that process must ask for it | No (default: `false`) |
-| `behavior { rs-fast-path; }` | Enable reactor-native RS forwarding, which bypasses plugin dispatch for UPDATE forwarding. The fast path runs each destination's active export filters itself, not a bypass. Destinations with an effective export reject, including absent EBGP export policy, or whose export filters could not run, or whose export filters refused an UPDATE that must be withdrawn one address family at a time, return on the skipped list, and `bgp-rs` applies policy to them on the cached path. Both peers must admit `bgp-rs` on the bus: the source delivers `bgp:update-received` to the route server, and the destination accepts `bgp:update` from it. Both directions are allowed by default unless narrowed in a peer's `bus { ... }` block ([Route Reflection, Plugin Bindings](route-reflection.md#plugin-bindings)) | No (default: `false`) |
+| `behavior { rs-fast-path; }` | Enable reactor-native RS forwarding, which bypasses plugin dispatch for UPDATE forwarding. The fast path runs each destination's active export filters itself, not a bypass. Destinations with an effective export reject, including absent EBGP export policy, or whose export filters could not run, or whose export filters refused an UPDATE that must be withdrawn one address family at a time, return on the skipped list, and `bgp-rs` applies policy to them on the cached path. Both peers must admit `bgp-rs` on the bus: the source delivers `bgp:update` with direction `received` to the route server, and the destination accepts `bgp:update` from it. Both directions are allowed by default unless narrowed in a peer's `bus { ... }` block ([Route Reflection, Plugin Bindings](route-reflection.md#plugin-bindings)) | No (default: `false`) |
 | `blackhole { }` | Honor RFC 7999's BLACKHOLE community from this peer. See [Blackhole Honoring](#blackhole-honoring-rfc-7999) | No (default: off) |
 | `flowspec-redirect-check { enabled }` | The draft-simpson-idr-flowspec-redirect-02 Section 3 check on a FlowSpec rule from an EBGP peer that carries a redirect-to-IP action (0x0800) to next hop X. Ze finds the longest unicast match for X in the rule's own domain (a flow-vpn rule's Route Distinguisher); when its origin AS is not the peer's AS, Ze keeps the rule but drops the action: it installs the rule without 0x0800 and forwards it without 0x0800 and with a zero next-hop length. `false` turns the check off for the session. Also settable at the bgp and group levels; the peer's value beats the group's, and the group's beats the bgp level's | No (default: the check runs) |
 | `srv6-sid-resolvability { ignore; family <name> { ignore; } }` | Local policy for RFC 9252 Sections 5 and 6 SRv6 Service SID resolvability before BGP best-path selection. When omitted everywhere, Ze enforces strict resolvability and excludes any path whose reconstructed Service SID has no covering route in the Loc-RIB (retaining it in Adj-RIB-In for automatic recovery when locator reachability changes). Setting `ignore true` (or `family <name> { ignore true; }` for a registered address family such as `ipv4/mpls-vpn`, `ipv6/mpls-vpn`, `ipv4/unicast`, `ipv6/unicast`, or `l2vpn/evpn`) bypasses the BGP pre-selection reachability check at that scope so paths can win best-path and be propagated (for example on a route reflector or when an alternate steering mechanism reaches the egress PE); `sysrib` keeps its single-SID FIB guard as defense-in-depth, and neither RFC 9252 Section 7 SID validity nor RFC 4271 `NEXT_HOP` resolvability is bypassed. Settable at `bgp`, `group`, `peer`, and `group/peer` scopes; most-specific wins (`peer family` > `peer` > `group family` > `group` > `bgp family` > `bgp` > strict default `false`). Reload and rollback re-evaluate retained routes immediately | No (default: strict resolvability enforced) |
@@ -1086,8 +1093,8 @@ covered eBGP, originated, and eBGP-to-iBGP paths with `65535:0` (and sets
 waits up to the configured seconds (bounded by the 60 s daemon drain ceiling;
 values above the BGP drain budget are refused at commit). Reflected paths
 (RFC 4456 Section 10) and learned paths sent to route-server clients (RFC 7947
-Section 2.2.4) stay untagged, and per-peer `send-community` suppression is
-honoured. On `request restart`, `request reboot`, or SSH `restart`/`reboot`,
+Section 2.2.4) stay untagged, and Ze honors the peer's `session community send` setting.
+For example, `session { community { send [ none ]; } }` suppresses all communities. On `request restart`, `request reboot`, or SSH `restart`/`reboot`,
 BGP stays silent to preserve RFC 4724 graceful restart.
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- leaf drain-on-shutdown -->
 <!-- source: internal/component/bgp/plugin/drain.go -- handleBGPDrain, verifyBGPDrainOnShutdown -->
@@ -1587,9 +1594,13 @@ Configure capabilities under `session { capability { } }` on a peer or group.
 | Graceful Restart | `graceful-restart { short-lived { restart-time 120; } }` | See [Graceful Restart guide](graceful-restart.md) |
 | ADD-PATH | `add-path { direction send/receive; limit { receive 10; } }` | See [ADD-PATH guide](add-path.md) |
 | Extended Next Hop | `nexthop { ipv4/unicast ipv6; }` | Per-family NH mapping |
-| BGP Role | `role provider` | provider, customer, rs, rs-client, peer |
 | Software Version | `software-version { encoding legacy; }` | presence; `mode`, and `encoding` `draft` (default) or `legacy` |
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- capability definitions -->
+
+Set the local BGP role directly on the peer or group, outside `session`.
+For example, `role { import provider; }` advertises the provider role.
+The other roles are `customer`, `rs`, `rs-client` and `peer`.
+<!-- source: internal/component/bgp/plugins/role/yang/ze-role.yang -- role-config, peer and group augments -->
 
 ### Software Version toward FRR and ExaBGP
 
@@ -2092,8 +2103,10 @@ peer transit-a {
 
 `send > to` replaces the registered destination set whole (there is no add
 form); writing `none` sends to nobody. `receive > from` defaults to everybody;
-writing `none` accepts from nobody. Per-message `message <name> { to|from ...;
-tag <t> [ ... ]; }` entries override the block-level list for that message.
+writing `none` accepts from nobody. A `message` entry can override the destination or sender for one message.
+To receive only the UPDATEs a peer sent, add
+`message bgp:update { tag direction { value [ received ]; } }` under `receive`.
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- receive and send message tag filters -->
 
 On a route-server client, a `send > to` list that names `bgp-rs` has to name
 `bgp-adj-rib-in` too, under the name its endpoint has in your config. The same
@@ -2107,14 +2120,15 @@ set bgp peer transit-a bus send to /bus/endpoint/bgp-adj-rib-in
 ```
 <!-- source: internal/component/bgp/config/bus_requirement_replay.go -- checkReplayStoreRequirements -->
 
-Base BGP messages include `bgp:update` (`bgp:update-received`,
-`bgp:update-sent`), `bgp:update-filtered`, `bgp:open`, `bgp:notification`,
+The `direction` tag on `bgp:update` distinguishes `received` and `sent` UPDATEs.
+Other BGP messages include `bgp:update-filtered`, `bgp:open`, `bgp:notification`,
 `bgp:keepalive`, `bgp:refresh`, `bgp:state`, `bgp:negotiated`, `bgp:eor`,
 `bgp:raw`, and `bgp:rpki`. `bgp:update-filtered` carries ingress-denied UPDATEs
 for route-server clients (`rs-client true`) so `bgp-adj-rib-in` retains the
 pre-policy population (RFC 7947 Section 2.1). Plugins may register more (for
-example `rpki:update-rpki` from `bgp-rpki-decorator`). Command messages use the
+example `bgp:update-rpki` from `bgp-rpki-decorator`). Command messages use the
 `cli:<command path>` namespace.
+<!-- source: internal/component/bgp/plugins/rpki_decorator/register.go -- rpkiDecoratorSends -->
 
 Write a `bus` block on a group and every peer of that group inherits it item by
 item, dynamic members included. A member that writes a field replaces only that
@@ -2259,44 +2273,59 @@ See [Route Filters](redistribution.md) for details.
 
 ## Cross-Protocol Redistribute
 
-The `redistribute` block nests import rules under a destination protocol.
-Each destination protocol registers a `RedistConsumer`; the orchestrator
-dispatches accepted routes to the matching consumer.
+Each `destination` names the protocol that receives the routes. Write an
+`import` for each source. To restrict a source to one address family, match
+`family` in a policy statement and name it in that import's `filters` list.
 
-| Consumer | Purpose |
-|----------|---------|
-| BGP `IngressFilter` | Ingress ACL: when the source is `ibgp` or `ebgp`, gates received UPDATEs from intra-BGP sources. |
-| `redistribute-orchestrator` plugin | Dispatches non-BGP route-change events to registered consumers (BGP, IS-IS). |
+Here BGP imports IPv4 unicast routes from connected interfaces and all routes
+from L2TP and IS-IS. IS-IS imports connected, static and BGP routes. The
+`final deny` on the connected import into BGP applies only to that import.
+<!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- destination, import, filters and final -->
 
-```text
-policy {
-    statement redistribute-bgp-ebgp {
-        rule allow-families {
-            when { family [ ipv4/unicast ipv4/vpn ]; }
-            action accept;
+```ze
+bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
         }
     }
-    statement redistribute-bgp-connected {
+}
+isis {
+    net 49.0001.0000.0000.0001.00
+}
+policy {
+    statement connected-v4 {
         rule allow-v4 {
-            when { family [ ipv4/unicast ]; }
-            action accept;
+            when {
+                family [ ipv4/unicast ]
+            }
+            action accept
         }
     }
 }
 redistribute {
     destination bgp {
-        import ebgp { filters [ redistribute-bgp-ebgp ]; final deny; }         # intra-BGP ACL
-        import l2tp;                                                         # egress, all families
-        import connected { filters [ redistribute-bgp-connected ]; final deny; }  # egress, IPv4 unicast only
-        import isis;                                                         # IS-IS SPF routes into BGP
+        import l2tp
+        import connected {
+            filters [ connected-v4 ]
+            final deny
+        }
+        import isis
     }
     destination isis {
-        import connected;                                    # connected/static/BGP into
-        import static;                                       # IS-IS LSPs as TLV 135
-        import bgp;                                          # Extended IP Reachability
+        import connected
+        import static
+        import bgp
     }
 }
 ```
+
+To select both IPv4 unicast and VPNv4 routes in a policy, use
+`when { family [ ipv4/unicast ipv4/mpls-vpn ]; }`. The source must supply
+the families the policy selects.
+<!-- source: internal/component/bgp/plugins/nlri/vpn/types.go -- IPv4VPN -->
+<!-- source: internal/component/policy/match_route.go -- compileRouteFamily -->
 
 `import isis` pulls IS-IS SPF routes (both levels, single source `isis`) into BGP.
 `destination isis` injects connected/static/BGP prefixes into the IS-IS link-state
@@ -2304,18 +2333,10 @@ database as Extended IP Reachability (TLV 135); `destination isis { import isis 
 is accepted by the schema but is a runtime no-op (loop prevention rejects
 redistributing IS-IS into itself).
 
-Both consumers read the same `redistribute.Global()` evaluator, so a single
-config block governs both behaviors. The producer side (per-protocol route-
-change events) lives in each protocol component; the orchestrator
-(`redistribute-orchestrator`) enumerates non-consumer producers at startup and subscribes.
-
-The orchestrator auto-loads when `redistribute {}` is present in the
-config (it claims `ConfigRoots: ["redistribute"]`). No `bus { endpoint
-redistribute-orchestrator { ... } }` block is required. No ingress filter reads
-the `redistribute` block: a rule states which routes move BETWEEN protocols, and
-gating BGP's own Adj-RIB-In on one dropped every received route, so the
-`bgp-redistribute` ingress plugin was removed.
-
+Ze loads `redistribute-orchestrator` automatically. The `bgp` source selects
+best paths from the Loc-RIB. Use `ibgp` or `ebgp` to select only the paths
+learned from that class of peer. To filter UPDATEs as they arrive, use a BGP
+import policy. Redistribution applies after route selection.
 <!-- source: internal/component/config/redistribute/evaluator.go -- shared Global evaluator -->
 <!-- source: internal/component/config/redistribute/consumer.go -- consumer registry -->
 <!-- source: internal/component/plugin/all/ingress_redistribution_test.go -- no registered ingress filter drops an UPDATE for the redistribute block -->
@@ -3202,7 +3223,6 @@ vpn {
             pfs disable
             proposal 10 {
                 encryption aes128gcm
-                hash sha256
             }
         }
 
@@ -3232,10 +3252,8 @@ vpn {
                     mode x509
                     local-id EXAFO000000400
                     remote-id management-bridge
-                    x509 {
-                        ca-certificate exa-vpn-ca
-                        certificate EXAFO000000400
-                    }
+                    ca-certificate exa-vpn-ca
+                    certificate EXAFO000000400
                 }
                 vti {
                     bind vti0
@@ -3246,7 +3264,10 @@ vpn {
 }
 ```
 
-Encryption algorithms: `aes128`, `aes256`, `aes128gcm`, `aes256gcm`, and the AES CCM set
+<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- site-to-site authentication -->
+<!-- source: internal/component/ike/ipsec/config.go -- parseESPProposal -->
+
+IKE and ESP accept `aes128`, `aes256`, `aes128gcm` and `aes256gcm`. IKE also accepts
 `aes128ccm8`, `aes256ccm8`, `aes128ccm12`, `aes256ccm12`, `aes128ccm16` and `aes256ccm16`.
 The number after `ccm` is the ICV size in octets, which RFC 5282 Section 7.2 gives its own
 Transform ID. Section 7.2 recommends the 16 octet ICV for IKE.
@@ -3271,11 +3292,11 @@ needs `hash`, because RFC 4303 Section 3.2 forbids ESP with neither confidential
 integrity. An `ike-group` proposal that names `null` is refused at commit, because RFC 7296
 Section 5 forbids ENCR_NULL for the IKE SA.
 
-The schema also names `chacha20poly1305` and `3des`, and no build carries a transform for
-either. A proposal that names one is refused at commit, and the refusal lists the
-implemented set.
-Hash algorithms: `sha256`, `sha384`, `sha512`. The schema also names `sha1`, and no build
-carries a transform for it, so the same refusal applies.
+ESP also accepts `chacha20poly1305` and `3des`. Both IKE and ESP accept
+`sha256`, `sha384` and `sha512`. Only ESP accepts `sha1` for integrity.
+Check that your data plane can install the ESP transforms you select.
+<!-- source: internal/component/ike/crypto/transform.go -- espOnlyEncryptionRegistry, espOnlyIntegrityRegistry, prfRegistry -->
+<!-- source: internal/component/ike/ipsec/algorithm_support.go -- EncryptionImplementedESP, HashImplementedESP -->
 
 An IKE proposal requires `hash` beside every cipher, because it names the PRF that
 RFC 7296 Section 3.3.3 makes mandatory. An ESP proposal requires `hash` beside a non-AEAD
@@ -3346,7 +3367,7 @@ Every subsystem that takes an interface (IS-IS, routing, and others) refers to t
 logical name. A shared resolver in the `iface` component maps the logical name to its
 kernel device via the `os-name` selector (defaulting to the name itself) and serves the
 ifindex, MAC, MTU, and addresses, so operator-facing names are decoupled from kernel
-device names. IS-IS, for example, resolves `isis { interface uplink { } }` to kernel
+device names. IS-IS, for example, resolves `isis { interfaces { interface uplink { } } }` to kernel
 device `eth0` through this resolver. The device can also be selected by its hardware MAC
 instead of by name (see [Binding by Hardware MAC](#binding-by-hardware-mac-macmatch)).
 
@@ -5752,10 +5773,9 @@ A named pool's `configured` source is its own `dns-primary` and
 With no `dns-source`, a subscriber gets the MS-Primary-DNS-Server and
 MS-Secondary-DNS-Server of its Access-Accept when RADIUS sends either, the
 pool's `dns-primary` and `dns-secondary` otherwise, and the IPv4 resolvers Ze
-learned (DHCPv4, IPCP) when the pool names none:
-`source radius configured received mode first-usable`. Before this default a
-pool offered only its own two leaves; `dns-source { source configured; }`
-keeps that. `self` offers the pool's `gateway`. The selection fills the
+learned through DHCPv4 or IPCP when the pool names none. The default is
+`dns-source { source [ radius configured received ]; mode first-usable; }`.
+Use `dns-source { source [ configured ]; }` to offer only the pool's servers. `self` offers the pool's `gateway`. The selection fills the
 primary slot, then the secondary, so a pool naming only `dns-secondary`
 offers it as the primary. A loopback address is never offered, and each one
 dropped is logged.

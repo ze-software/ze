@@ -2919,8 +2919,9 @@ does with one local and two remote selectors. A packet is either IPv4 or IPv6, s
 selector is never combined with an IPv6 one: a dual-stack peer with one IPv4 entry and one
 IPv6 entry already names every combination. A list such as local 10.1.0.0/16 with remote
 10.2.0.0/16, then local 10.3.0.0/16 with remote 10.4.0.0/16, would be offered as
-10.1.0.0/16 with 10.4.0.0/16 as well, so `ze config verify` refuses it and names the
-missing combination. Add the missing entries, or remove the entry that brings in the
+10.1.0.0/16 with 10.4.0.0/16 as well. Run `ze config validate <file>` to check
+the list offline. The IKE validator rejects the list and names a missing
+combination. Add the missing entries, or remove the entry that brings in the
 extra prefix.
 
 <!-- source: internal/component/ike/engine/config.go -- validateSelectorCombinations -->
@@ -3096,11 +3097,18 @@ address in TSi and in TSr, so every prefix must be a single host, and a `vti` bi
 refused because an XFRM interface carries tunnel encapsulation. A transport-mode Child SA
 also carries exactly one selector pair: the kernel's transport-mode SA holds one selector
 ([LL-XFRM-STATE-ONE-SELECTOR](../architecture/linux-limitations.md#ll-xfrm-state-one-selector)),
-and one wide enough for several pairs would admit traffic that no pair negotiated. So
-`ze config verify` and `ze config commit` refuse a transport-mode peer that configures more
-than one `traffic-selector` entry, or a single entry whose `@group` expansion yields more
-than one host pair or any non-host subnet: keep one host pair in one entry, or set `mode tunnel`. The far end can
-still propose several pairs. As responder Ze answers such a proposal with the first one. As
+and one wide enough for several pairs would admit traffic that no pair negotiated.
+<!-- source: internal/component/ike/engine/config.go -- validateTransportOnePair -->
+
+Check a file offline with `ze config validate <file>`. When you run `commit now`
+in the configuration editor, the IKE plugin checks the selectors before the
+daemon applies the change. Both checks reject multiple `traffic-selector`
+entries or an `@group` that expands to several host pairs or a non-host subnet.
+Keep one host pair in one entry, or set `mode tunnel`.
+<!-- source: internal/component/ike/engine/config.go -- validateIPsecSections, validateIPsecConfigTree -->
+<!-- source: internal/component/ike/engine/config_verify_commit.go -- verifyIPsecCommit -->
+
+The far end can still propose several pairs. As responder Ze answers such a proposal with the first one. As
 initiator it refuses an answer of several pairs and deletes the SA, so configure one selector
 on the far end too.
 

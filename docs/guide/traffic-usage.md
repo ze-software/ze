@@ -78,11 +78,12 @@ traffic {
 }
 ```
 
-Interfaces are listed under `interfaces { }`, keyed by name, mirroring the OSPF
-and IS-IS interface blocks. Each name is a ze interface name (the logical name
-configured under `interface { }`); it is resolved to its OS/kernel device
-(honoring the `os-name` / `mac-match` selectors) before the eBPF programs are
-attached.
+Each entry under `interfaces` names a logical interface from the `interface`
+block. Ze resolves that name to a kernel device before it attaches the eBPF
+programs. To select an Ethernet device, set `os-name` or specify its hardware
+address under the Ethernet interface, for example `mac { match 00:11:22:33:44:55; }`.
+<!-- source: internal/plugins/trafficusage/monitor.go -- resolveBinding -->
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- interface-l2 mac match -->
 
 `track-ip`, `stale-timeout`, and `max-entries` are global defaults that each
 interface inherits unless it sets its own value, so you can (for example) track

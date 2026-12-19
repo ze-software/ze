@@ -646,13 +646,13 @@ Match `passive` in lifecycle transition queries that used to match `active`.
 A non-zero `ze_bgp_open_in_established_total` names a peer that tried to
 re-negotiate mid-session. Ze answers it with a Cease and closes the connection.
 
-A non-zero `ze_bgp_open_rejected_bad_peer_as_total` names a peer whose OPEN
-carried an AS Ze does not accept for it: AS 0 (RFC 7607 Section 2), or an AS
-that is neither the configured `remote { as }` nor, on a session configured
-with `session { asn { migration } }`, the other AS of the migration pair
-(RFC 7705 Section 4.2). The usual cause is a mistyped `remote { as }` on one
-side. Ze refuses the OPEN and
-closes the connection, so the session never establishes and the peer retries.
+A nonzero `ze_bgp_open_rejected_bad_peer_as_total` means Ze refused the AS in a peer's OPEN.
+Check the remote AS on both routers. For example, with
+`session { asn { local 64500; remote 64501; } }`, Ze expects the peer to announce AS 64501.
+During an iBGP migration, `session > asn > migration` lets the peer use either AS in the migration pair
+(RFC 7705 Section 4.2). Ze always rejects AS 0 (RFC 7607 Section 2).
+After a refusal, Ze closes the connection and the peer retries.
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- session asn -->
 <!-- source: internal/component/bgp/reactor/session_open_as.go -- rejectOpenPeerAS -->
 
 `ze_bgp_connect_retry_counter` is RFC 4271 Section 8.1.1 mandatory session

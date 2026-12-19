@@ -97,11 +97,12 @@ What matters:
 
 | Config | Why |
 | --- | --- |
-| `bus { endpoint bgp-rr { internal bgp-rr; } }` | Starts the in-process route reflector plugin. It receives `bgp:update-received`, `bgp:state`, and `bgp:open-received` and sends `bgp:update` across BGP peers automatically by default, with no per-peer attachment needed. |
+| `bus { endpoint bgp-rr { internal bgp-rr; } }` | Starts the reflector in the daemon. Its registered defaults let it see incoming UPDATEs and OPENs, track peer state and send UPDATEs. Keep those defaults so the reflector also receives FlowSpec validation and GR retention events. |
 | `family ipv4/flow` | Negotiates FlowSpec NLRI with the peer. |
 | `route-reflector-client enable` on edge clients | Routes from clients are reflected to all clients and non-clients. |
 | `filter { export { filters [ next-hop:unchanged ]; final accept; } }` | Keeps the mitigation next-hop unchanged in the export filter chain. Change this only when your design requires a next-hop rewrite (for example `next-hop:self`). |
 | `cluster-id 10.0.0.1` | Uses a stable route reflector cluster ID. |
+<!-- source: internal/component/bgp/plugins/rr/register.go -- rrBusReceives, rrBusSends -->
 
 The plugin dependency `bgp-adj-rib-in` is added by the plugin dependency resolver. There is no separate route-reflector config root.
 

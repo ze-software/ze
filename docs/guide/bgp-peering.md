@@ -374,7 +374,8 @@ bgp {
 
 `send > to` replaces the registered destination set whole (there is no add form); `none` sends to nobody. `receive > from` defaults to everybody; `none` accepts from nobody. On a group, each field is inherited item by item, and any field a member peer writes replaces that field from its group whole.
 
-The peer uses `bgp:update` in both directions. The `send` and `receive` blocks select the direction. The BGP namespace also registers `bgp:open`, `bgp:notification`, `bgp:keepalive`, `bgp:refresh`, `bgp:state`, `bgp:negotiated`, `bgp:eor`, `bgp:raw`, `bgp:congested`, `bgp:resumed`, `bgp:rpki`, `bgp:listener-ready`, `bgp:update-notification`, `bgp:connected`, `bgp:fsm`, and `bgp:signal`. Plugins register additional messages in their own namespaces, such as `rpki:update-rpki`.
+The peer uses `bgp:update` in both directions. The `send` and `receive` blocks select the direction. The BGP namespace also registers `bgp:open`, `bgp:notification`, `bgp:keepalive`, `bgp:refresh`, `bgp:state`, `bgp:negotiated`, `bgp:eor`, `bgp:raw`, `bgp:congested`, `bgp:resumed`, `bgp:rpki`, `bgp:listener-ready`, `bgp:update-notification`, `bgp:connected`, `bgp:fsm`, and `bgp:signal`. Plugins can register additional messages. For example, `bgp-rpki-decorator` sends `bgp:update-rpki`.
+<!-- source: internal/component/bgp/plugins/rpki_decorator/register.go -- rpkiDecoratorSends -->
 
 An operator command is not gated by a peer's `bus` block. The bus filter governs plugin and participant messages, while AAA checks the operator.
 

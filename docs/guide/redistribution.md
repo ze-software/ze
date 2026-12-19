@@ -617,7 +617,7 @@ cover both paths automatically, and each applies only when a rule uses it.
 
 | You write | Effective bus delivery | Because |
 |-----------|------------------------|---------|
-| `import bgp` (or `ibgp`, `ebgp`) | peers deliver `bgp:update`, `bgp:state`, and `bgp:refresh` to `bgp-rib` | the source is the daemon's own Loc-RIB, fed by peers on the bus |
+| `import bgp` (or `ibgp`, `ebgp`) | `bgp-rib` sees sent and received UPDATEs, peer state changes and received ROUTE-REFRESH messages | the source is the daemon's own Loc-RIB, fed by peers on the bus |
 | `destination bgp` | `redistribute-orchestrator` receives `bgp:state` and sends `bgp:update` to peers | that plugin puts the redistributed route on the peer's wire |
 
 Two things follow, and both are deliberate:
@@ -629,6 +629,7 @@ Two things follow, and both are deliberate:
   requires no BGP participants at all.
 
 <!-- source: internal/component/bgp/config/bus_requirements.go -- checkRedistributionRequirements, requirePeerFeedsEndpoint -->
+<!-- source: internal/component/bgp/plugins/rib/register.go -- ribBusReceives -->
 <!-- source: internal/component/bgp/reactor/send_permission.go -- Peer.maySend -->
 
 ### Startup Order Does Not Decide the Outcome
@@ -707,9 +708,10 @@ ze doctor
 If BGP cannot announce or withdraw a redistributed route, the log and the
 orchestrator's report bus record `doctor-bgp-redistribution`. `ze show errors`
 and the recent-events doctor check retain the failed operation, exact route,
-peer selector and original cause. Run `ze show bgp peer`, restore the named
-session, negotiated family or `send [ update ]` grant, then retry the source
-change or its replay. These are bounded incident records; later success does
+peer selector and original cause. Run `ze show bgp peer` to check the session and negotiated family.
+If bus filters block delivery, restore permission for `redistribute-orchestrator`
+to send `bgp:update` to the peer and for the peer to receive it.
+After you correct the failure, retry the source change or its replay. These are bounded incident records; later success does
 not rewrite an earlier failed operation. When an announcement reaches no peer
 and BGP retains no candidate, the incident includes the warnings BGP returned.
 An accepted retained loser with zero

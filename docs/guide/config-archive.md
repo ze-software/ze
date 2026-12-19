@@ -6,7 +6,7 @@ Ze archives configuration files to local or remote destinations. Archives can be
 
 ## Configuration
 
-Archive destinations are named blocks under `system { archive { } }`. Each block defines one destination with its own trigger, filename format, and timeout.
+Under `system`, define one `archive <name>` block per destination. Each destination has its own trigger, filename format and timeout.
 
 ```ze
 system {
@@ -180,8 +180,8 @@ Trigger a manual archive on the running daemon by destination name:
 ze config archive <name>
 ```
 
-The `<name>` must match a named block under `system { archive { } }` in the
-daemon's active configuration. The CLI sends `request config archive <name>` to
+Use the name of an `archive` block in the daemon's active `system`
+configuration, such as `local-backup` in the example above. The CLI sends `request config archive <name>` to
 the running daemon over SSH; the daemon selects the backup source itself:
 
 - **Stored configuration start:** reads the active stored configuration version.
