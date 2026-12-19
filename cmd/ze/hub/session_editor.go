@@ -1,5 +1,6 @@
 // Design: docs/architecture/hub-architecture.md -- edit session identity
 // Related: session_factory.go -- the SSH session model factory (//go:build ze_ssh)
+// Related: view_factory.go -- cliExecutor, the SSH and web session executor
 // Related: main.go -- attachedConsoleEditor, the `ze start --cli` console
 //
 // Untagged on purpose: `ze start --cli` reaches config mode in a build with SSH
@@ -9,7 +10,11 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/cli"
@@ -54,14 +59,58 @@ func attachedCLIExecutor(dispatch plugin.CommandDispatcher) func(string) (cli.Co
 		rendered, err := dispatch.JSON(context.Background(), plugin.CallerIdentity{
 			Username: "root", RemoteAddr: "local", RendersResidualChain: true,
 		}, command)
-		if rendered == nil {
-			return cli.CommandOutput{}, err
-		}
-		return cli.CommandOutput{
-			Text:              rendered.Output,
-			TransportComplete: rendered.TransportComplete,
-		}, err
+		return sessionOutput(rendered, err), err
 	}
+}
+
+// sessionOutput is what a session model is given of one dispatched command:
+// its warnings, its answer, and the action that follows the write. err is the
+// failure of that command, and nil when it succeeded.
+func sessionOutput(rendered *plugin.RenderedResponse, err error) cli.CommandOutput {
+	if rendered == nil {
+		return cli.CommandOutput{}
+	}
+	output := cli.CommandOutput{
+		Text:              rendered.Output,
+		Warning:           rendered.Response.WarningText(),
+		TransportComplete: rendered.TransportComplete,
+	}
+	if err == nil {
+		return output
+	}
+	text, encodeErr := failedAnswerText(rendered, err)
+	if encodeErr != nil {
+		lines := append(slices.Clone(rendered.Response.Warnings), encodeErr.Error())
+		output.Warning = strings.Join(lines, "\n")
+	}
+	output.Text = text
+	return output
+}
+
+// failedAnswerText is the answer a failed command completed, as JSON for the
+// model to render, and empty when it completed none. Other data beside a
+// failure is a detail for another surface, such as the HTTP status of a refused
+// artifact operation (plugin.Response.KeepAnswerBesideError). An answer that
+// cannot be encoded is an error, so the session says that one is missing.
+func failedAnswerText(rendered *plugin.RenderedResponse, err error) (string, error) {
+	if _, completed := rendered.Response.RecordAnswerMetadata(); completed {
+		return rendered.Output, nil
+	}
+	if !rendered.Response.AnswersBesideError(err) {
+		return "", nil
+	}
+	if _, generated := plugin.RecordRows(rendered.Response); generated {
+		// A refused command wrote no rows, and a generator is walked once.
+		return "", nil
+	}
+	if rendered.Response.Data == nil {
+		return "", nil
+	}
+	encoded, encodeErr := json.Marshal(rendered.Response.Data)
+	if encodeErr != nil {
+		return "", fmt.Errorf("the answer of the failed command could not be encoded: %w", encodeErr)
+	}
+	return string(encoded), nil
 }
 
 // attachedConsoleEditor builds the edit session for the `ze start --cli`

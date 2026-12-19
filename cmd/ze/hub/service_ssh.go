@@ -294,7 +294,16 @@ func wireSSHServer(sshSrv *zessh.Server, apiServer *pluginserver.Server, callbac
 // "..."` invocation over SSH always exited 0 regardless of Status -- silently
 // breaking any script (a BGP healthcheck probe, in particular) that relies on
 // the process exit code to detect an operational failure.
+//
+// A plugin's completed answer states its own outcome, so its error is the one
+// the console and the web read (plugin.ResponseJSON), for an answer that
+// stopped or refused rows beside good ones too. formatted is never that error:
+// a session shows the answer above it.
 func responseExecErr(resp *plugin.Response, formatted string) error {
+	if _, completed := resp.RecordAnswerMetadata(); completed {
+		_, failure := plugin.ResponseJSON(resp, nil)
+		return failure
+	}
 	if resp.Status != plugin.StatusError {
 		return nil
 	}

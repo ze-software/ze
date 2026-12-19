@@ -156,6 +156,7 @@ func repairAnswerWithFix(output, fix string, report *zefs.RepairReport, findings
 			fix))
 		failure.Data = response.Data
 		failure.Warnings = response.Warnings
+		failure.KeepAnswerBesideError()
 		response = failure
 	}
 	encoded, err := json.Marshal(response)
@@ -226,5 +227,6 @@ func repairReportRefusalWithFix(output, fix string, verdict repairVerdict, cause
 		"history-findings": len(verdict.findings), "history-dropped": verdict.dropped,
 		"history-errors": verdict.unresolved, "salvage-written": true, "details-omitted": true,
 	}
+	response.KeepAnswerBesideError()
 	return response
 }

@@ -88,6 +88,10 @@ func artifactCheck(ctx *pluginserver.CommandContext, owner *artifact.Owner, args
 		response = plugin.OperatorErrorResponse(opererr.New("The private source failed its native integrity check.",
 			answer.Diagnostic, "ze show config artifact check help"))
 		response.Data = plugin.RawJSON(encoded)
+		// A source the checker could not read has no findings to show.
+		if answer.Payload != nil {
+			response.KeepAnswerBesideError()
+		}
 	}
 	return response, nil
 }

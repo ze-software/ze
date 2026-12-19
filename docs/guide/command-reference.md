@@ -4418,7 +4418,12 @@ copy is then repaired as `ze data repair` repairs it. It answers `path`,
 finding, and a warning when an entry did not read or a history key was dropped.
 Each history row retains its `severity` and its `action` (`reported` or
 `dropped`). Unresolved history errors fail the command while retaining the
-salvage result and the command that checks it. The local repair shares that
+salvage result and the command that checks it. `ze cli -c` and a plain
+`ssh <host> <command>` print the result on stdout and the warnings and the error
+on stderr. REST, gRPC, the web terminal and an interactive `ze cli` or SSH
+session show all three. The operational mode of `ze config edit` shows the
+result and the error without the warnings. An MCP tool and the web admin card
+show the warnings and the error without the result. The local repair shares that
 verdict and exits 1 for unresolved errors. It also
 answers `vanished` and one `vanished-keys` row per key removed during the walk,
 which the held writes keep at zero on the daemon. A relative

@@ -921,10 +921,19 @@ A failed command keeps its completed data on stdout and exits with status 1.
 
 A command that answers an error without a record outcome still has its warnings
 written. They go to stderr, one line each, above the error line, and never to
-stdout. Its data is written only when the command wrote its refusal whole
-(`RefusalError`). A caller the daemon denied the command reads the refusal and
-no warning.
+stdout. Its data is written on stdout in two cases: the command wrote its refusal
+whole (`RefusalError`), or it said that the data is an answer to read beside the
+error (`Response.KeepAnswerBesideError`), as `request data repair` does with the
+report of a salvage whose history stays broken, and `show config artifact check`
+with the findings of a source that failed its check. Only a handler in the daemon
+can say it: the mark is not on the plugin wire, where a plugin's failed answer
+keeps its data through its record outcome. A caller the daemon denied the command
+reads the refusal and no warning.
 <!-- source: internal/component/ssh/answer.go -- writeExecFailure, execFailureWarnings, writeExecRefusedAnswer -->
+<!-- source: internal/component/plugin/types.go -- Response.KeepAnswerBesideError, Response.AnswersBesideError -->
+<!-- source: internal/component/config/storage/cli/data_rpc_repair.go -- repairAnswerWithFix, repairReportRefusalWithFix -->
+<!-- source: internal/component/config/cli/artifact_raw.go -- artifactCheck -->
+<!-- test: internal/component/ssh/answer_kept_test.go TestARepairWithBrokenHistoryKeepsItsReportOverTheExecChannel -->
 <!-- test: internal/component/ssh/answer_failure_test.go TestAFailedCommandKeepsItsWarningsOverTheExecChannel, TestADeniedCommandShowsNoWarningOverTheExecChannel -->
 
 The envelope scalars of a streamed answer travel in the rendering on stdout,

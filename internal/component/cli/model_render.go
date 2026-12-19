@@ -471,17 +471,30 @@ func (m *Model) setViewportText(content string) {
 	m.err = nil
 }
 
-// setError is the one place a failure reaches m.err. An error of several
+// setError shows a failure that came with nothing beside it (setErrorBeneath).
+func (m *Model) setError(err error) {
+	m.setErrorBeneath("", err)
+}
+
+// setErrorBeneath is the one place a failure reaches m.err. An error of several
 // lines (an operator error: problem, why, fix) is shown whole in the
 // viewport, as the conflicts refusal is, because the feedback row holds one
 // line and a longer error pushed the prompt off the frame; the row then shows
 // its first line (feedbackLine), unless a lifecycle question waiting for its
 // answer holds the row. A nil err clears the row.
-func (m *Model) setError(err error) {
+//
+// beside is what the failed command said besides its error, its warnings
+// first. It goes in the viewport above the error, because the row has no room
+// for it. Empty leaves the viewport to the error alone.
+func (m *Model) setErrorBeneath(beside string, err error) {
+	text := strings.TrimRight(beside, "\n")
 	if err != nil {
-		if text := err.Error(); strings.Contains(text, "\n") {
-			m.setViewportText(text)
+		if failure := err.Error(); strings.Contains(failure, "\n") {
+			text = withWarning(text, failure)
 		}
+	}
+	if text != "" {
+		m.setViewportText(text)
 	}
 	m.err = err
 }

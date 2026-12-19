@@ -412,6 +412,7 @@ const (
 // This allows commands to run in a tea.Cmd closure without losing state changes.
 type commandResult struct {
 	output            string        // Text to display in viewport (non-config content)
+	besideError       string        // What a failed operational command said besides its error, shown above it
 	recoverable       bool          // Text or filtered config output carries the authorized credentials.
 	clearViewport     bool          // Clear editor viewport when output is intentionally empty
 	configView        *viewportData // Config content to display with line mapping
@@ -757,7 +758,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // CommandOutput carries rendered text and its transport completion action into
 // the Bubble Tea update loop. Warning is what the command warned about an
 // answer it still gave (plugin.Response.WarningText); the session shows it
-// above the answer, where `ze <command>` prints it first on stderr.
+// above the answer, where `ze <command>` prints it first on stderr, and above
+// the error of a command that failed (besideError).
 type CommandOutput struct {
 	Text              string
 	Warning           string
@@ -787,7 +789,7 @@ func (m Model) handleCommandResult(msg commandResultMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if msg.err != nil {
-		m.setError(msg.err)
+		m.setErrorBeneath(msg.result.besideError, msg.err)
 		m.statusMessage = "" // Clear status on error
 		return m, complete
 	}

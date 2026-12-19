@@ -386,7 +386,39 @@ type Response struct {
 	// its document. Only CompleteRecordAnswer publishes an owned snapshot.
 	recordAnswer *rpc.ExecuteCommandRecordAnswer
 
+	// answersBesideError is set by KeepAnswerBesideError.
+	answersBesideError bool
+
 	transportComplete func()
+}
+
+// KeepAnswerBesideError states that Data is an answer the command completed
+// and means to be read beside Error: the document of a salvage whose history
+// stays broken. The SSH exec channel then writes it on stdout, as it writes
+// the payload beside a RefusalError. Without it that channel writes the error
+// alone, because the data of a failure can also be a detail for one surface,
+// such as the HTTP status of a refused artifact operation. An interactive
+// session reads the mark the same way.
+//
+// Only a handler that runs in the daemon can set it: the mark is not a field of
+// the process protocol. A command a plugin process answers needs none, because
+// its answer keeps its data through its record outcome (CompleteRecordAnswer).
+func (r *Response) KeepAnswerBesideError() {
+	r.answersBesideError = true
+}
+
+// AnswersBesideError reports whether Data is an answer to read beside err, the
+// failure of the same command: the command called KeepAnswerBesideError, or err
+// is a refusal it wrote whole (RefusalLine). It is false for a nil response.
+func (r *Response) AnswersBesideError(err error) bool {
+	if r == nil {
+		return false
+	}
+	if r.answersBesideError {
+		return true
+	}
+	_, refused := RefusalLine(err)
+	return refused
 }
 
 // WarningText is the warnings of r as the text the local route prints: one

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -87,6 +88,7 @@ func TestArtifactRepairUsesAnIndependentSource(t *testing.T) {
 	checked := artifactOperationCall(t, fixture, "show config artifact check transfer "+input)
 	require.Equal(t, plugin.StatusError, checked.Status)
 	require.NotNil(t, checked.Data, "a failed check must retain its findings")
+	require.True(t, checked.AnswersBesideError(errors.New(checked.Error)), "the SSH exec channel would print the error without the findings")
 	repaired := artifactOperationCall(t, fixture, "request config artifact repair transfer "+input)
 	require.Equal(t, plugin.StatusWarning, repaired.Status, repaired.Error)
 	data, ok := repaired.Data.(plugin.Map)

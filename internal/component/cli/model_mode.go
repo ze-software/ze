@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/ze-software/ze/internal/component/command"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -245,15 +246,32 @@ func (m Model) executeOperationalCommand(input string) tea.Cmd {
 			return commandResultMsg{err: errors.New(tb2.Str("pipe error: ").Str(pipeErr).String())}
 		}
 		output, err := executor(input)
-		result := commandResult{
+		if err != nil {
+			return commandResultMsg{err: err, result: commandResult{
+				besideError:       besideError(output, formatFn, err),
+				transportComplete: output.TransportComplete,
+			}}
+		}
+		return commandResultMsg{result: commandResult{
 			output:            withWarning(output.Warning, formatFn(output.Text)),
 			transportComplete: output.TransportComplete,
-		}
-		if err != nil {
-			return commandResultMsg{result: result, err: err}
-		}
-		return commandResultMsg{result: result}
+		}}
 	}
+}
+
+// besideError answers what a failed command said besides err: its warnings,
+// then the answer it completed, when it has one. A failure with no answer is
+// not rendered, because a chain such as `| count` would count nothing as a
+// result. A caller the daemon denied the command is shown the refusal alone, as
+// on the SSH exec channel: a warning can describe what that caller may not read.
+func besideError(output CommandOutput, formatFn func(string) string, err error) string {
+	if errors.Is(err, pluginserver.ErrUnauthorized) {
+		return ""
+	}
+	if output.Text == "" {
+		return output.Warning
+	}
+	return withWarning(output.Warning, formatFn(output.Text))
 }
 
 // withWarning puts the warning a command stated above its rendered answer, as

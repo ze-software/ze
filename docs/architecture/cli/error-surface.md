@@ -305,7 +305,20 @@ line (`CommitRefusal`). If the daemon refuses the reload with a multiline
 error, `reloadFailure` puts the first line on row 1 and the entire refusal
 in the wrapping viewport so the cause and fix remain readable.
 
-<!-- source: internal/component/cli/model_render.go -- setError, feedbackLine -->
+An operational command can fail and still say something besides its error: the
+warnings it stated, and the answer it completed. An answer is data the command
+kept (`Response.KeepAnswerBesideError`), data beside a refusal it wrote whole, or
+the record outcome of a plugin command; other data beside a failure is not
+shown. The session shows both in the viewport, the warnings first, above the
+text of an error of several lines, and row 1 carries the problem line. An error
+of one line stays on row 1 alone. A caller the daemon denied the command sees
+the refusal and nothing else.
+
+<!-- source: internal/component/cli/model_render.go -- setError, setErrorBeneath, feedbackLine -->
+<!-- source: internal/component/cli/model_mode.go -- executeOperationalCommand, besideError -->
+<!-- source: cmd/ze/hub/session_editor.go -- sessionOutput, failedAnswerText -->
+<!-- test: internal/component/cli/command_failure_warning_test.go TestAFailedCommandShowsItsWarningsAboveTheError -->
+<!-- test: cmd/ze/hub/session_output_test.go TestAFailedCommandGivesTheSessionItsWarningsAndItsAnswer -->
 <!-- source: internal/component/cli/model_commands_commit.go -- CommitRefusal, commitValidationRefusal, reloadFailure -->
 
 A config-mode verb the session's profile denies is refused the same way, by

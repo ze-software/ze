@@ -473,17 +473,16 @@ func execFailureWarnings(result *plugin.RenderedResponse, err error) []string {
 // stderr. Without it the refusal says the diagnostics in the answer explain
 // it, and the channel sent no answer.
 //
-// Only a refusal a command wrote whole (plugin.RefusalLine) carries such a
-// payload. Every other failure writes nothing here: its data, if any, is not
-// an answer the command chose to give beside an error.
+// Two failures carry such a payload (plugin.Response.AnswersBesideError): a
+// refusal a command wrote whole, and one whose command said it keeps its
+// answer, such as `request data repair` when the history of the salvage stays
+// broken. Every other failure writes nothing here: its data, if any, is not an
+// answer the command chose to give beside an error.
 func writeExecRefusedAnswer(sess ssh.Session, formatOutput func(string) string, result *plugin.RenderedResponse, err error) uint64 {
-	if _, refused := plugin.RefusalLine(err); !refused {
-		return 0
-	}
 	if result == nil {
 		return 0
 	}
-	if result.Response == nil {
+	if !result.Response.AnswersBesideError(err) {
 		return 0
 	}
 	if result.Response.Data == nil {

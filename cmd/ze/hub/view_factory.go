@@ -2,6 +2,7 @@
 
 // Design: docs/architecture/command-ownership.md -- shared registered live-view factories.
 // Related: session_factory.go, view_web.go -- authenticated surface bindings.
+// Related: session_editor.go -- sessionOutput, what a session model is given.
 
 package hub
 
@@ -16,14 +17,33 @@ import (
 func cliExecutor(executor func(string) (*plugin.RenderedResponse, error)) cli.CommandExecutor {
 	return func(input string) (cli.CommandOutput, error) {
 		rendered, err := executor(input)
-		if rendered == nil {
-			return cli.CommandOutput{}, err
+		if err == nil {
+			err = flattenRecordRows(rendered)
 		}
-		return cli.CommandOutput{
-			Text: rendered.Output, Warning: rendered.Response.WarningText(),
-			TransportComplete: rendered.TransportComplete,
-		}, err
+		return sessionOutput(rendered, err), err
 	}
+}
+
+// flattenRecordRows gives rendered the document of an answer its executor left
+// as a row generator, and answers the failure the walk ended on. The SSH
+// executor leaves one because the exec channel writes the rows as it walks
+// them; a session shows a whole document. The web executor has walked its rows
+// already (plugin.CommandDispatcher.JSON), so an Output is kept as it is: a
+// generator is walked once. The caller MUST read the warnings after this call,
+// because a plugin states them at the end of its rows.
+func flattenRecordRows(rendered *plugin.RenderedResponse) error {
+	if rendered == nil {
+		return nil
+	}
+	if rendered.Output != "" {
+		return nil
+	}
+	if _, generated := plugin.RecordRows(rendered.Response); generated {
+		document, failure := plugin.ResponseJSON(rendered.Response, nil)
+		rendered.Output = document
+		return failure
+	}
+	return nil
 }
 
 // injectViewFactories binds every registered view at this composition root.
