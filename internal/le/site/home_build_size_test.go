@@ -34,30 +34,30 @@ func TestHomepageBuildSizePanelStaysWithTrialChoices(t *testing.T) {
 		}
 		paragraphs = append(paragraphs, strings.TrimSpace(metricNodeText(node)))
 	}
-	topics := []string{"Ze runs BGP", "For network services,", "For route policy,", "Build Ze to fit your needs."}
+	topics := []string{"Routing", "Network services", "Route policy", "Build Ze to fit your needs."}
 	if len(paragraphs) != len(topics) {
 		t.Fatalf("trial panel has %d paragraphs, want %d", len(paragraphs), len(topics))
 	}
 	for i, topic := range topics {
-		if !strings.HasPrefix(paragraphs[i], topic) {
+		if !strings.HasPrefix(paragraphs[i], topic) || (i < 3 && !strings.Contains(panel, "<p><strong>"+topic+"</strong> ")) {
 			t.Errorf("paragraph %d begins %q, want %q", i+1, paragraphs[i], topic)
 		}
 	}
-	const build = `<strong id="build-size-title">Build Ze to fit your needs.</strong> Choose which optional subsystems to include at compile time, from a focused service to a full network OS. Subsystems you leave out are excluded from the binary.`
+	const build = `<strong id="build-size-title">Build Ze to fit your needs.</strong> Choose the services you need at compile time. The rest stay out of the binary.`
 	if !strings.Contains(panel, "<p>"+build+"</p>") || strings.Contains(homeTemplate, "How Ze is different") {
 		t.Error("trial panel must end with its build guidance and omit the retired heading")
 	}
 	management := sliceBetween(t, homeTemplate, `<section id="why-ze"`, "</section>")
 	const introduction = "On Linux, routing, filtering and management usually come from separate tools. " +
 		"Ze brings them together in one program with one configuration."
-	const heading = `<h2 id="management-title">Manage Ze the way you manage a router.</h2>`
+	const heading = `<h2 id="management-title">One configuration across the CLI, web UI and APIs.</h2>`
 	if !strings.Contains(strings.Join(strings.Fields(management), " "), heading+" <p>"+introduction+"</p>") ||
 		strings.Count(homeTemplate, introduction) != 1 {
 		t.Error("the integration paragraph must appear once, directly under the management heading")
 	}
 	demo := sliceBetween(t, management, `<div class="why-demo">`, "</article>")
 	walkthrough := sliceBetween(t, demo, `<figure class="screen product-screen" id="ssh-walkthrough" data-product-panel>`, "</figure>")
-	if !strings.Contains(management, `<h2 id="management-title">Manage Ze the way you manage a router.</h2>`) ||
+	if !strings.Contains(management, heading) ||
 		!strings.Contains(walkthrough, "{management_demo}") || !strings.Contains(homeTemplate, `href="#why-ze">Watch the configuration demo</a>`) {
 		t.Error("the configuration demo link must lead to the management heading and walkthrough player")
 	}

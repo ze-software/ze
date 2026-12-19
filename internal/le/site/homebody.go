@@ -85,32 +85,351 @@ const routerLabSizeTemplate = `<details class="router-lab-sizes" open data-termi
 // and because shell.go already holds themeBootstrap and structuredData the same
 // way.
 const homeTemplate = `        <div class="site-home">
-            <section class="hero" aria-labelledby="hero-title">
+            <header class="home-opening">
+                <div class="opening-sky" aria-hidden="true">
+                    <svg viewBox="0 0 1600 540" preserveAspectRatio="none" focusable="false">
+                        <defs>
+                            <linearGradient id="ze-spectrum" x1="0" x2="1" y1="0" y2="0">
+                                <stop stop-color="#4272ff"/>
+                                <stop offset=".28" stop-color="#4abfff"/>
+                                <stop offset=".55" stop-color="#b9f7ff"/>
+                                <stop offset=".8" stop-color="#42e9d6"/>
+                                <stop offset="1" stop-color="#1588fa"/>
+                            </linearGradient>
+                            <linearGradient id="ze-depth" x1="0" x2="0" y1="0" y2="1">
+                                <stop stop-color="#399ef9" stop-opacity=".55"/>
+                                <stop offset=".17" stop-color="#276fd6" stop-opacity=".25"/>
+                                <stop offset=".65" stop-color="#133372" stop-opacity=".05"/>
+                                <stop offset="1" stop-color="#10275c" stop-opacity="0"/>
+                            </linearGradient>
+                            <radialGradient id="ze-beacon">
+                                <stop stop-color="#fff"/>
+                                <stop offset=".12" stop-color="#a2faff" stop-opacity=".95"/>
+                                <stop offset=".34" stop-color="#43cdff" stop-opacity=".46"/>
+                                <stop offset="1" stop-color="#1094ff" stop-opacity="0"/>
+                            </radialGradient>
+                            <pattern id="ze-mesh" width="9" height="9" patternUnits="userSpaceOnUse">
+                                <circle cx="2" cy="2" r="1.2" fill="#8fd9ff"/>
+                            </pattern>
+                            <path id="ze-horizon" d="M-20 512Q800 74 1620 512"/>
+                            <clipPath id="ze-world"><path d="M-20 512Q800 74 1620 512V540H-20Z"/></clipPath>
+                            <g id="ze-node">
+                                <circle r="29" fill="url(#ze-beacon)"/>
+                                <circle r="8" fill="none" stroke="#81e9ff" opacity=".65"/>
+                                <circle r="3.6" fill="#fff"/>
+                            </g>
+                            <g id="ze-meridians" fill="none">
+                                <path d="M764 283Q752 412 731 552M715 285Q672 439 624 552M646 286Q566 413 484 552M561 305Q437 422 336 552M461 316Q296 408 180 552M338 350Q159 419 17 552M215 395Q91 440-10 495"/>
+                            </g>
+                            <g id="ze-paths" fill="none" stroke-linecap="round">
+                                <path pathLength="100" d="M-60 160Q100 106 374 378"/>
+                                <path pathLength="100" d="M106 479Q304 115 625 321"/>
+                                <path pathLength="100" d="M374 378Q740 170 1182 357"/>
+                                <path pathLength="100" d="M625 321Q1074 227 1490 471"/>
+                                <path pathLength="100" d="M1027 326Q1340 40 1490 471"/>
+                                <path pathLength="100" d="M1182 357Q1433 64 1670 99"/>
+                            </g>
+                            <g id="ze-orbits" fill="none" stroke-linecap="round">
+                                <path pathLength="100" d="M106 479Q-24 305 62 84T388-186Q726-278 1027 326"/>
+                                <path pathLength="100" d="M-32 254Q175-76 388-186T1028-342Q1367-298 1546-68T1490 471"/>
+                                <path pathLength="100" d="M-45-242Q50-168 62 84T374 378"/>
+                                <path pathLength="100" d="M625 321Q816-209 1280-149Q1445-125 1546-68L1675 32"/>
+                                <path pathLength="100" d="M1280-149Q1580 41 1542 268Q1484 393 1182 357"/>
+                                <path pathLength="100" d="M1542 268Q1488 22 1690-129"/>
+                            </g>
+                        </defs>
+                        <g class="sky-orbits">
+                            <use href="#ze-orbits" stroke="url(#ze-spectrum)" stroke-width="1.45" opacity=".7"/>
+                            <use href="#ze-orbits" class="opening-pulse" stroke="url(#ze-spectrum)" stroke-width="3" stroke-dasharray="1.8 98.2"/>
+                            <use href="#ze-node" x="62" y="84"/>
+                            <use href="#ze-node" x="388" y="-186"/>
+                            <use href="#ze-node" x="1028" y="-342"/>
+                            <use href="#ze-node" x="1280" y="-149"/>
+                            <use href="#ze-node" x="1546" y="-68"/>
+                            <use href="#ze-node" x="1542" y="268"/>
+                        </g>
+                        <g clip-path="url(#ze-world)">
+                            <rect x="0" y="293" width="1600" height="250" fill="url(#ze-depth)"/>
+                            <rect width="1600" height="540" fill="url(#ze-mesh)" opacity=".28"/>
+                            <g stroke="url(#ze-spectrum)" opacity=".34" stroke-width="1.2">
+                                <use href="#ze-meridians"/>
+                                <use href="#ze-meridians" transform="translate(1600 0) scale(-1 1)"/>
+                                <path fill="none" d="M-20 518Q800 99 1620 518M-20 531Q800 139 1620 531M-20 547Q800 201 1620 547M-20 566Q800 291 1620 566M-20 599Q800 419 1620 599"/>
+                            </g>
+                        </g>
+                        <g fill="none" stroke="url(#ze-spectrum)">
+                            <use href="#ze-horizon" class="opening-aura" stroke-width="24"/>
+                            <use href="#ze-horizon" stroke-width="2.5"/>
+                            <use href="#ze-horizon" transform="translate(0 -6)" opacity=".35"/>
+                            <use href="#ze-paths" stroke-width="1.6" opacity=".65"/>
+                            <use href="#ze-paths" class="opening-pulse" stroke-width="3.4" stroke-dasharray="3 97"/>
+                        </g>
+                        <use href="#ze-node" x="106" y="479"/>
+                        <use href="#ze-node" x="374" y="378"/>
+                        <use href="#ze-node" x="625" y="321"/>
+                        <use href="#ze-node" x="1027" y="326"/>
+                        <use href="#ze-node" x="1182" y="357"/>
+                        <use href="#ze-node" x="1490" y="471"/>
+                    </svg>
+                </div>
+                <div class="opening-message">
+                    <a class="anniversary-link" href="#one-year"><span aria-hidden="true">✦</span> Celebrating one year of Ze <span aria-hidden="true">↓</span></a>
+                    <h1 id="hero-title" class="hero-start-title">A network OS you can<br /> <em>program in any language.</em></h1>
+                    <p class="home-lead">Ze brings BGP, OSPF, IS-IS, firewalling and network services into one binary. Manage them all through the same configuration and CLI.</p>
+                    <p class="hero-start-points" aria-label="Key capabilities">
+                        <span>Self-contained</span>
+                        <span>YANG-defined configuration</span>
+                        <span>Built-in SSH</span>
+                        <span>Extend with plugins</span>
+                        <span>Appliance option</span>
+                        <span>ExaBGP compatible</span>
+                        <span>AI-friendly</span>
+                        <span><a href="features/">And more <b aria-hidden="true">↗</b></a></span>
+                    </p>
+                </div>
+                <a class="opening-explore" href="#browser-lab">Try Ze in your browser <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14m-6-6 6 6 6-6"/></svg></a>
+            </header>
+
+            <section id="features-summary" class="home-section-panel-map protocol-box" aria-labelledby="core-title">
+                <div class="protocol-tour" role="region" aria-roledescription="carousel" aria-label="What Ze can do">
+                    <div class="protocol-picker" role="group" aria-label="Choose a protocol group" hidden></div>
+                    <div class="protocol-slides">
+                        <article class="protocol-slide" id="protocol-routing">
+                            <div class="protocol-copy">
+                                <span class="protocol-name">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2M12 12V8M9 2h6v6H9zM3 16h6v6H3zM15 16h6v6h-6z" /></svg>
+                                    <strong>Routing</strong><span>BGP · OSPF · IS-IS</span>
+                                </span>
+                                <h2>One IRR prefix list keeps eBGP and firewall filters in sync.</h2>
+                                <div class="protocol-answer">
+                                    <p>Give Ze a customer’s ASN. Ze can look up the AS-SET in PeeringDB and refresh its prefixes from the Internet Routing Registry.</p>
+                                    <p>Apply that AS-SET to the <a href="guides/irr-filtering/">eBGP import filter</a> and the <a href="guides/firewall/#per-interface-source-validation">customer interface</a>. Ze rejects unlisted routes and drops packets with unlisted source addresses.</p>
+                                </div>
+                                <div class="protocol-links"><a href="guides/bgp-peering/">BGP peering <span aria-hidden="true">↗</span></a><a href="guides/ospf/">OSPF <span aria-hidden="true">↗</span></a><a href="guides/isis/">IS-IS <span aria-hidden="true">↗</span></a></div>
+                            </div>
+                            <div class="irr-example" id="filter-story">
+                                <div class="irr-source">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6M4 14a8 8 0 0 0 14 4l3-3m0 6v-6h-6"/></svg>
+                                    <span>Customer’s IRR list</span>
+                                    <code>10.0.0.0/24</code>
+                                </div>
+                                <svg class="irr-branches" viewBox="0 0 400 48" preserveAspectRatio="none" aria-hidden="true">
+                                    <path d="M200 0V8Q200 23 183 23H116Q98 23 98 40V48M200 0V8Q200 23 217 23H284Q302 23 302 40V48"/>
+                                </svg>
+                                <div class="irr-sample" role="group" aria-label="Choose an example to see both filter decisions">
+                                    <input type="radio" id="irr-listed" name="irr-example" checked /><label for="irr-listed">Listed prefix</label>
+                                    <input type="radio" id="irr-unlisted" name="irr-example" /><label for="irr-unlisted">Unlisted prefix</label>
+                                    <div class="irr-results" aria-live="polite" aria-atomic="true">
+                                        <div><strong>eBGP route</strong>
+                                            <span class="listed"><code>10.0.0.0/24</code><b>Accepted</b></span>
+                                            <span class="unlisted"><code>192.168.0.0/24</code><b>Rejected</b></span>
+                                        </div>
+                                        <div><strong>Packet source</strong>
+                                            <span class="listed"><code>10.0.0.42</code><b>Passes source check</b></span>
+                                            <span class="unlisted"><code>192.168.0.42</code><b>Dropped</b></span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <a href="demos/terminal/#live-irr-filtering-and-as-set-diagnosis">Watch the BGP filter demo →</a>
+                            </div>
+                        </article>
+                        <article class="protocol-slide" id="protocol-failover">
+                            <div class="protocol-copy">
+                                <span class="protocol-name">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5" /></svg>
+                                    <strong>Failover</strong><span>BFD · VRRP</span>
+                                </span>
+                                <h2>A backup router takes over the gateway address.</h2>
+                                <div class="protocol-answer">
+                                    <p>With <a href="guides/vrrp/">VRRP</a>, two routers share a virtual IP address. If the primary fails, clients keep using the same gateway.</p>
+                                    <p>Use <a href="guides/bfd/">BFD</a> to detect a lost forwarding path, even when the physical link stays up.</p>
+                                </div>
+                                <div class="protocol-links"><a href="guides/vrrp/">Configure VRRP <span aria-hidden="true">↗</span></a><a href="guides/bfd/">Set BFD timers <span aria-hidden="true">↗</span></a></div>
+                            </div>
+                            <svg class="protocol-art" viewBox="0 0 420 180" aria-hidden="true">
+                                <path d="M56 90H120Q138 90 138 72V54Q138 36 156 36H326" stroke-dasharray="5 8"/>
+                                <path class="signal" d="M56 90H120Q138 90 138 108V126Q138 144 156 144H326"/>
+                                <rect x="14" y="63" width="86" height="54" rx="12"/><text x="57" y="96">LAN</text>
+                                <rect x="268" y="9" width="136" height="54" rx="12"/><text x="336" y="42">Primary</text>
+                                <rect class="end" x="268" y="117" width="136" height="54" rx="12"/><text x="336" y="150">Backup</text>
+                                <path class="down" d="M195 24L219 48M219 24L195 48"/><text x="206" y="96">VRRP</text>
+                            </svg>
+                        </article>
+                        <article class="protocol-slide" id="protocol-transport">
+                            <div class="protocol-copy">
+                                <span class="protocol-name">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" /></svg>
+                                    <strong>Transport</strong><span>MPLS · LDP · RSVP-TE</span>
+                                </span>
+                                <h2>You choose the path through your MPLS network.</h2>
+                                <div class="protocol-answer">
+                                    <p>Ze exchanges labels with LDP. For traffic that needs a specific path, use RSVP-TE to specify the hops through your network.</p>
+                                    <p>Inspect the labels installed in the Linux forwarding table directly from Ze with <code>show mpls forwarding</code>.</p>
+                                </div>
+                                <div class="protocol-links"><a href="guides/mpls/">Set up MPLS <span aria-hidden="true">↗</span></a></div>
+                            </div>
+                            <svg class="protocol-art" viewBox="0 0 420 180" aria-hidden="true">
+                                <path d="M47 90L155 148H268L373 90M155 44V148M268 44V148" stroke-dasharray="5 7"/>
+                                <circle cx="155" cy="148" r="14"/><circle cx="268" cy="148" r="14"/>
+                                <path class="signal" d="M47 90L155 44H268L373 90"/>
+                                <circle cx="47" cy="90" r="25"/><circle cx="155" cy="44" r="18"/><circle cx="268" cy="44" r="18"/><circle class="end" cx="373" cy="90" r="25"/>
+                                <text x="210" y="101">RSVP-TE</text><text x="49" y="143">Ingress</text><text x="374" y="143">Egress</text>
+                            </svg>
+                        </article>
+                        <article class="protocol-slide" id="protocol-vpn">
+                            <div class="protocol-copy">
+                                <span class="protocol-name">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 4v6q0 6-9 10-9-4-9-10V6zM8 12l3 3 5-6" /></svg>
+                                    <strong>VPNs</strong><span>WireGuard · IPsec · IKEv2</span>
+                                </span>
+                                <h2>Run WireGuard and IPsec on the same router.</h2>
+                                <div class="protocol-answer">
+                                    <p>Connect sites with <strong>WireGuard</strong>. Set each peer’s public key, endpoint, allowed IP ranges and keepalive interval.</p>
+                                    <p>Ze’s native <strong>IKEv2</strong> engine negotiates IPsec tunnels, handles NAT traversal and renews keys before they expire.</p>
+                                    <p>Authenticate IPsec peers with shared keys, X.509 certificates or EAP. Assign virtual IP addresses to configured remote peers.</p>
+                                </div>
+                                <div class="protocol-links"><a href="features/interfaces/#wireguard-configuration">WireGuard setup <span aria-hidden="true">↗</span></a><a href="guides/ipsec/">IPsec guide <span aria-hidden="true">↗</span></a><a href="use-cases/site-to-site-vpn/">Site-to-site examples <span aria-hidden="true">↗</span></a></div>
+                            </div>
+                            <svg class="protocol-art" viewBox="0 0 420 224" aria-hidden="true">
+                                <path class="signal" d="M54 112H92Q114 112 114 90V72Q114 50 136 50H326"/>
+                                <path class="signal" d="M92 112Q114 112 114 134V152Q114 174 136 174H326"/>
+                                <rect class="zone" x="8" y="70" width="84" height="84" rx="22"/>
+                                <circle cx="50" cy="112" r="32"/><text x="50" y="118">Ze</text>
+                                <rect class="end" x="139" y="28" width="152" height="44" rx="22"/><text x="215" y="56">WireGuard</text>
+                                <rect class="end" x="139" y="152" width="152" height="44" rx="22"/><text x="215" y="180">IPsec · IKEv2</text>
+                                <rect x="326" y="18" width="78" height="64" rx="12"/>
+                                <path d="M343 68H387M350 68V33H380V68M359 44H371M359 54H371"/>
+                                <text x="365" y="106">Branch</text>
+                                <rect x="329" y="144" width="72" height="46" rx="7"/>
+                                <path d="M320 198H410M370 162V159a5 5 0 0 0-10 0v3M357 162h16v13h-16z"/>
+                                <text x="365" y="221">Peer</text>
+                            </svg>
+                        </article>
+                        <article class="protocol-slide" id="protocol-access">
+                            <div class="protocol-copy">
+                                <span class="protocol-name">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a4 4 0 0 1 0 7M18 15q4 1 4 6" /></svg>
+                                    <strong>Access</strong><span>PPPoE · L2TP · RADIUS</span>
+                                </span>
+                                <h2>Ze authenticates broadband subscribers with RADIUS.</h2>
+                                <div class="protocol-answer">
+                                    <p>Terminate PPPoE sessions on the access network or receive subscriber sessions over L2TP.</p>
+                                    <p>Ze checks subscriber credentials against your RADIUS server and sends accounting records as sessions start and stop.</p>
+                                </div>
+                                <div class="protocol-links"><a href="guides/pppoe/">PPPoE access <span aria-hidden="true">↗</span></a><a href="guides/l2tp/">L2TP sessions <span aria-hidden="true">↗</span></a></div>
+                            </div>
+                            <svg class="protocol-art" viewBox="0 0 420 180" aria-hidden="true">
+                                <path d="M42 28H78C120 28 100 90 152 90M42 152H78C120 152 100 90 152 90M42 90H152"/>
+                                <path class="signal" d="M180 90H334"/>
+                                <rect x="11" y="13" width="54" height="30" rx="7"/><rect x="11" y="75" width="54" height="30" rx="7"/><rect x="11" y="137" width="54" height="30" rx="7"/>
+                                <circle cx="180" cy="90" r="34"/><text x="180" y="97">Ze</text>
+                                <rect class="end" x="292" y="59" width="116" height="62" rx="12"/><text x="350" y="96">RADIUS</text>
+                                <text x="178" y="31">PPPoE</text><text x="178" y="160">L2TP</text>
+                            </svg>
+                        </article>
+                        <article class="protocol-slide" id="protocol-services">
+                            <div class="protocol-copy">
+                                <span class="protocol-name">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v7H3zM3 14h18v7H3zM6 6.5h2M6 17.5h2M16 6.5h2M16 17.5h2" /></svg>
+                                    <strong>Services</strong><span>DHCP · DNS · NTP</span>
+                                </span>
+                                <h2>Address assignment, DNS and timekeeping run inside Ze.</h2>
+                                <div class="protocol-answer">
+                                    <p>Allocate addresses from named DHCP pools. Ze can use separate ranges for different groups on the same subnet.</p>
+                                    <p>Ze caches DNS answers for its components and synchronises the router’s clock with your NTP servers.</p>
+                                </div>
+                                <div class="protocol-links"><a href="reference/plugins/dhcpserver/">DHCP <span aria-hidden="true">↗</span></a><a href="features/dns-resolver/">DNS <span aria-hidden="true">↗</span></a><a href="reference/plugins/ntp/">NTP <span aria-hidden="true">↗</span></a></div>
+                            </div>
+                            <svg class="protocol-art" viewBox="0 0 420 180" aria-hidden="true">
+                                <path d="M70 90H142Q162 90 162 70V52Q162 32 182 32H265M142 90Q162 90 162 110V128Q162 148 182 148H265"/>
+                                <path class="signal" d="M70 90H265"/>
+                                <circle cx="65" cy="90" r="46"/><text x="65" y="96">DHCP</text>
+                                <rect x="232" y="10" width="168" height="44" rx="10"/><rect class="end" x="232" y="68" width="168" height="44" rx="10"/><rect x="232" y="126" width="168" height="44" rx="10"/>
+                                <text x="316" y="38">192.0.2.10</text><text x="316" y="96">192.0.2.11</text><text x="316" y="154">192.0.2.12</text>
+                            </svg>
+                        </article>
+                    </div>
+                    <div class="protocol-foot">
+                        <p>Pre-release · <a href="reference/feature-status/">Check feature status and limits →</a></p>
+                        <div class="protocol-controls" hidden>
+                            <button type="button" data-rotate aria-label="Pause carousel">Pause</button>
+                            <button type="button" data-prev aria-label="Previous protocol group">←</button>
+                            <button type="button" data-next aria-label="Next protocol group">→</button>
+                        </div>
+                    </div>
+                </div>
+                <details class="protocol-directory">
+                    <summary>
+                        <span id="core-title">Capabilities and current limitations.</span>
+                        <span class="directory-action">
+                            <span class="when-closed">Show details</span><span class="when-open">Hide details</span>
+                            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 7 6 6 6-6"/></svg>
+                        </span>
+                    </summary>
+                    <div class="directory-body">
+                        <p class="reference-intro">Browse features by category or check the <a href="reference/feature-status/">maturity record</a> for known gaps and the evidence behind each feature.</p>
+                        <div class="reference-grid">
+                            <a class="card reference-card cat-platform" href="reference/configuration/">
+                                <span class="cat">Configuration</span>
+                                <strong class="reference-card-title">The YANG tree</strong>
+                                <span class="reference-card-description">Settings for the documented build, including plugins →</span>
+                            </a>
+                            <a class="card reference-card cat-operate" href="reference/cli/">
+                                <span class="cat">Commands</span>
+                                <strong class="reference-card-title">{{ze:cli_commands}} CLI commands</strong>
+                                <span class="reference-card-description">Syntax, arguments and pipe operators →</span>
+                            </a>
+                            <a class="card reference-card cat-automate" href="reference/plugins/">
+                                <span class="cat">Plugins</span>
+                                <strong class="reference-card-title">{{ze:plugin_registrations}} registered plugins</strong>
+                                <span class="reference-card-description">Purpose, dependencies, configuration roots and source →</span>
+                            </a>
+                        </div>
+                        <p class="reference-generation-note">The configuration and command references come from the definitions used by Ze itself. When those definitions change, the next website build updates the reference, including settings supplied by plugins.</p>
+                        <h3 class="feature-directory-title">Explore features by category</h3>
+                        <div class="legend" role="group" aria-label="Browse features by category">
+        {category_links}
+                        </div>
+                        <div class="capability-grid">
+        {feature_overview}
+                            <aside class="capability capability-guide">
+                                <div class="capability-guide-card">
+                                    <span class="cat">Find the right page</span>
+                                    <h3>Keep the reference close.</h3>
+                                    <p>The documentation index groups guides by the job you want to do. The feature catalog includes maturity filters.</p>
+                                    <a href="docs/">Open documentation →</a>
+                                    <a href="features/">Browse the feature catalog →</a>
+                                </div>
+                            </aside>
+                        </div>
+                    </div>
+                </details>
+            </section>
+
+            <section class="hero" aria-labelledby="lab-title">
                 <div>
                     <aside class="hero-start-panel" aria-label="Start with Ze">
-                        <div class="hero-start-intro hero-grid">
+                        <div class="hero-start-intro hero-grid" id="browser-lab">
                             <div class="hero-start-copy hero-copy">
-                                <p class="eyebrow">Ze, an OpenNOS</p>
-                                <h1 id="hero-title" class="hero-start-title">A network OS.<br /><em>A platform for immutable services.</em></h1>
-                                <p class="hero-start-points" aria-label="Key capabilities">
-                                    <span>Self-contained</span>
-                                    <span>Extend with plugins</span>
-                                    <span>Appliance option</span>
-                                    <span>ExaBGP compatible</span>
-                                </p>
-                                <p><strong>A next-generation NOS. Fully scriptable and extensible.</strong></p>
-                                <p>Your business support system (BSS) can use Ze’s APIs to configure network services and check their operational state. An AI assistant can use the Model Context Protocol (MCP) to inspect the same configuration and check whether a peer is up. You can add features with plugins written in any language and manage them through Ze’s configuration and CLI.</p>
-                                <p class="hero-intro">Ze is built on a <a href="architecture/">configuration and plugin engine</a>, with <a href="reference/plugins/">pre-installed plugins</a> for <a href="guides/bgp-peering/">BGP</a>, <a href="guides/ospf/">OSPF</a>, <a href="guides/isis/">IS-IS</a>, <a href="guides/ipsec/">VPNs</a>, <a href="features/interfaces/">interfaces</a>, <a href="features/dns-resolver/">DNS</a>, <a href="reference/plugins/dhcpserver/">DHCP</a> and <a href="features/">other network functions</a>. Its single <a href="reference/configuration/">YANG-defined configuration</a> can be managed through Ze’s own <a href="features/cli-commands/">SSH server, CLI</a>, <a href="features/web-interface/">web interface</a>, <a href="features/mcp-integration/">MCP</a> and <a href="features/api-commands/">APIs</a>. You can <a href="developers/plugins/">develop your own plugins in any programming language</a> and run Ze as a <a href="guides/ubuntu-build-install/">Linux daemon</a> or an <a href="guides/appliance/">immutable OS</a>.</p>
-                                <p class="hero-project-intro"><a href="project/why-ze/">Why Ze exists →</a> · Ask questions and follow development on <a href="https://discord.gg/T8s7CjPDne" target="_blank" rel="noopener">Discord</a>.</p>
+                                <h2 id="lab-title">Try Ze without installing it.</h2>
+                                <p>Start two routers in your browser. Inspect their BGP session and see which routes each one learns.</p>
                                 <div class="hero-actions">
-                                    <a class="button primary" href="guides/quickstart/">Try the BGP quickstart <span aria-hidden="true">→</span></a>
-                                    <a class="button ghost" href="demos/terminal/">Watch the demos <span aria-hidden="true">→</span></a>
+                                    <a href="demos/terminal/#live-bgp-dashboard">Watch the BGP dashboard ↗</a>
+                                    <a href="guides/quickstart/">Linux quickstart ↗</a>
+                                    <a href="demos/terminal/">All demos ↗</a>
                                 </div>
-                                <p class="hero-status">Linux service or immutable appliance. <span>No stable release yet.</span> <a href="{nightly_builds_url}">Download nightly builds →</a></p>
+                                <p class="hero-status"><span>No stable release yet.</span> <a href="{nightly_builds_url}">Download it for Linux →</a></p>
+                                <details class="home-background">
+                                    <summary>How Ze works</summary>
+                                    <p>Ze is a self-contained, scriptable OpenNOS and a platform for immutable services.</p>
+                                    <p>Your business support system (BSS) can use Ze’s APIs to configure network services and check their operational state. An AI assistant can use the Model Context Protocol (MCP) to inspect the same configuration and check whether a peer is up. You can add features with plugins written in any language and manage them through Ze’s configuration and CLI.</p>
+                                    <p class="hero-intro">Ze is built on a <a href="architecture/">configuration and plugin engine</a>, with <a href="reference/plugins/">pre-installed plugins</a> for <a href="guides/bgp-peering/">BGP</a>, <a href="guides/ospf/">OSPF</a>, <a href="guides/isis/">IS-IS</a>, <a href="guides/ipsec/">VPNs</a>, <a href="features/interfaces/">interfaces</a>, <a href="features/dns-resolver/">DNS</a>, <a href="reference/plugins/dhcpserver/">DHCP</a> and <a href="features/">other network functions</a>. Its single <a href="reference/configuration/">YANG-defined configuration</a> can be managed through Ze’s own <a href="features/cli-commands/">SSH server, CLI</a>, <a href="features/web-interface/">web interface</a>, <a href="features/mcp-integration/">MCP</a> and <a href="features/api-commands/">APIs</a>. You can <a href="developers/plugins/">develop your own plugins in any programming language</a> and run Ze as a <a href="guides/ubuntu-build-install/">Linux daemon</a> or an <a href="guides/appliance/">immutable OS</a>.</p>
+                                    <p class="hero-project-intro"><a href="project/why-ze/">Why Ze exists →</a> · Ask questions and follow development on <a href="https://discord.gg/T8s7CjPDne" target="_blank" rel="noopener">Discord</a>.</p>
+                                </details>
                             </div>
                             <div class="hero-lab-preface">
-                                <h2 id="hero-lab-title">Run Ze in your browser</h2>
-                                <p id="hero-lab-preface">Start lab runs Ze1 and Ze2 as separate processes in one VM and opens Ze1’s CLI. Choose Linux shell to use the guest during startup, or follow the commands in Startup log.</p>
+                                <h3 id="hero-lab-title" class="sr-only">Browser lab</h3>
+                                <p id="hero-lab-preface">The lab runs Ze1 and Ze2 as separate processes in one VM and opens Ze1’s CLI.</p>
                             </div>
                             <div class="hero-demo" aria-labelledby="hero-lab-title" aria-describedby="hero-lab-preface" role="region">
                                 <div class="router-lab-intro">
@@ -148,48 +467,44 @@ const homeTemplate = `        <div class="site-home">
                                         <p id="router-lab-status" role="status"></p>
                                     </div>
                                 </div>
-                                <script type="module" src="assets/router-lab.js?v=21"></script>
+                                <script type="module" src="assets/router-lab.js?v=22"></script>
                             </div>
                             <div class="hero-lab-explanation">
                                 <div id="hero-lab-explanation">
                                     <div class="lab-guide-tabs" role="tablist" aria-label="What to explore in the router lab">
-                                        <button type="button" role="tab" id="lab-tab-network" aria-controls="lab-guide-network" aria-selected="true">IPs &amp; ports</button>
-                                        <button type="button" role="tab" id="lab-tab-peers" aria-controls="lab-guide-peers" aria-selected="false" tabindex="-1">BGP session</button>
+                                        <button type="button" role="tab" id="lab-tab-peers" aria-controls="lab-guide-peers" aria-selected="true">BGP session</button>
                                         <button type="button" role="tab" id="lab-tab-routes" aria-controls="lab-guide-routes" aria-selected="false" tabindex="-1">Routes</button>
+                                        <button type="button" role="tab" id="lab-tab-network" aria-controls="lab-guide-network" aria-selected="false" tabindex="-1">IPs &amp; ports</button>
                                         <button type="button" role="tab" id="lab-tab-access" aria-controls="lab-guide-access" aria-selected="false" tabindex="-1">Switch instance</button>
                                         <button type="button" role="tab" id="lab-tab-host" aria-controls="lab-guide-host" aria-selected="false" tabindex="-1">Host ports</button>
                                     </div>
-                                    <div id="lab-guide-network" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-network">
-                                        <p>Ze1 and Ze2 are independent Ze processes with their own configurations and routing tables. They share one Linux kernel and its loopback interface. Ze1 listens for BGP at <code>127.0.0.1:1179</code>. When Ze2 starts, it connects from <code>127.0.0.2</code>. Both are in AS 65001.</p>
-                                        <table aria-label="Ze instance addresses inside the guest"><thead><tr><th scope="col">Inside the guest</th><th scope="col">Ze1</th><th scope="col">Ze2</th></tr></thead>
+                                    <div id="lab-guide-network" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-network" hidden>
+                                        <p>Ze1 and Ze2 share a Linux kernel and loopback interface. Each has its own configuration and routing table. Both belong to AS 65001. Ze2 connects from <code>127.0.0.2</code> to <code>127.0.0.1:1179</code>.</p>
+                                        <table class="lab-addresses" data-column-controls="off" aria-label="Ze instance addresses inside the guest"><thead><tr><th scope="col">In the VM</th><th scope="col">Ze1</th><th scope="col">Ze2</th></tr></thead>
                                         <tbody><tr><th scope="row">BGP IP</th><td>127.0.0.1</td><td>127.0.0.2</td></tr>
                                         <tr><th scope="row">Router ID</th><td>192.0.2.1</td><td>192.0.2.2</td></tr>
                                         <tr><th scope="row">SSH</th><td>127.0.0.1:2200</td><td>127.0.0.1:2222</td></tr>
-                                        <tr><th scope="row">HTTPS</th><td>127.0.0.1:8443</td><td>Off</td></tr></tbody></table>
+                                        <tr><th scope="row">HTTPS</th><td>127.0.0.1:8443</td><td><span class="lab-off">Off</span></td></tr></tbody></table>
                                     </div>
-                                    <div id="lab-guide-peers" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-peers" hidden>
-                                        <ol><li>At Ze1’s <code>ze&gt;</code> prompt, enter <code>show bgp</code>.</li>
-                                        <li>Find <code>Ze2</code>. The <code>state</code> field reads <code>established</code> once the two peers have negotiated the session. The uptime shows how long it has been up.</li>
-                                        <li>Run <code>show bgp peer | limit peer 127.0.0.2</code> to inspect the session timers and BGP messages exchanged with Ze2.</li></ol>
+                                    <div id="lab-guide-peers" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-peers">
+                                        <ol><li><strong>Open Ze1’s CLI</strong>At the <code>ze&gt;</code> prompt, run <code>show bgp</code>.</li>
+                                        <li><strong>Check the session</strong>Find <code>Ze2</code>. Once the peers connect, the state reads <code>established</code>.</li>
+                                        <li><strong>Inspect timers and messages</strong>Run <code>show bgp peer | limit peer 127.0.0.2</code> on Ze1.</li></ol>
                                     </div>
                                     <div id="lab-guide-routes" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-routes" hidden>
-                                        <ol><li>On Ze1, run <code>show rib bgp | received</code>. Find <code>198.51.100.0/24</code> from peer <code>127.0.0.2</code>.</li>
-                                        <li>Run <code>show rib bgp | advertised</code> to look in the other direction. Ze1 announces <code>192.0.2.0/24</code> to Ze2.</li>
-                                        <li>To verify delivery, select Ze2 CLI. Run <code>show rib bgp | received</code> there and find <code>192.0.2.0/24</code>.</li></ol>
+                                        <ol><li><strong>Received by Ze1</strong>Run <code>show rib bgp | received</code>. Look for <code>198.51.100.0/24</code> from Ze2.</li>
+                                        <li><strong>Advertised by Ze1</strong>Run <code>show rib bgp | advertised</code>. Ze1 announces <code>192.0.2.0/24</code>.</li>
+                                        <li><strong>Received by Ze2</strong>Switch to Ze2 CLI and run <code>show rib bgp | received</code> to confirm the route arrived.</li></ol>
                                     </div>
                                     <div id="lab-guide-access" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-access" hidden>
-                                        <ol><li>Choose Ze1 CLI or Ze2 CLI above the terminal to switch routers. Each keeps its session and scrollback. Choose Linux shell for guest commands.</li>
-                                        <li>You can also open Ze2 from the Linux shell with this command.
-                                            <pre><code>ZE_SSH_PASSWORD=lab ze cli --remote 127.0.0.1:2222 --user lab</code></pre>
-                                        </li>
-                                        <li>From that SSH session, type <code>exit</code> to return to the Linux shell. Exiting a CLI opened from the selector closes that session. Select it again to reconnect.</li></ol>
+                                        <ol><li><strong>Switch routers</strong>Choose Ze1 CLI or Ze2 CLI above the terminal. Each keeps its own session and scrollback.</li>
+                                        <li><strong>Connect from Linux shell</strong>To open Ze2, run <code>ZE_SSH_PASSWORD=lab ze cli --remote 127.0.0.1:2222 --user lab</code>.</li>
+                                        <li><strong>End a session</strong>Type <code>exit</code> in SSH to return to the Linux shell. If you close a CLI tab’s session, select it again to reconnect.</li></ol>
                                     </div>
                                     <div id="lab-guide-host" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-host" hidden>
-                                        <p>The host is the computer running your browser. Its <code>127.0.0.1</code> and the VM’s <code>127.0.0.1</code> belong to separate TCP stacks. The in-page terminal runs inside the VM and works without a helper.</p>
-                                        <ol><li>After startup, pair the Python helper below. Choose the two SSH ports it will open on your computer’s loopback interface. The defaults are <code>2200</code> for Ze1 and <code>2222</code> for Ze2.</li>
-                                        <li>With the defaults, run <code>ssh -p 2200 lab@127.0.0.1</code> on your computer. Your SSH client connects to Python on the host. Python tells the paired browser tab which port you opened.</li>
-                                        <li>The homepage calls <code>vm.connect(2200)</code>. Unkernel opens a second TCP connection inside Linux, to Ze1 on guest port <code>2200</code>. The helper and browser pass bytes both ways. Ze1 handles the SSH login.</li></ol>
-                                        <p>The second SSH port reaches Ze2 the same way. Port <code>8443</code> carries HTTPS to Ze1. The pairing helper uses port <code>8921</code>. All four host listeners stay on your computer; the website server only supplies the demo files.</p>
+                                        <ol><li><strong>Connect your computer</strong>The browser terminal works on its own. For local SSH, start the lab and pair the Python helper below.</li>
+                                        <li><strong>Sign in to Ze1</strong>Run <code>ssh -p 2200 lab@127.0.0.1</code> on your computer. The browser calls <code>vm.connect(2200)</code> inside the guest.</li>
+                                        <li><strong>Local ports</strong>SSH defaults to 2200 for Ze1 and 2222 for Ze2. Ze1 uses 8443 for HTTPS. The helper listens on 8921. All four ports stay on loopback.</li></ol>
                                         <details id="router-lab-ports" hidden>
                                             <summary>Pair the local ports</summary>
                                             <p>On the computer running this browser, <a href="assets/ze-lab-ports.py" download>download the Python 3 helper</a> and run this command in its download directory.</p>
@@ -216,53 +531,84 @@ const homeTemplate = `        <div class="site-home">
                                 </div>
                             </div>
                         </div>
-                        <div class="hero-action-row">
-                            <div class="hero-release-callout">
-                                <div class="hero-release-details">
-                                    <a
-                                        class="hero-release-speaker"
-                                        href="zeledon/"
-                                        aria-label="Meet Zeledon, the Ze mascot"
-                                    >
-                                        <img
-                                            class="hero-mascot"
-                                            src="assets/zeledon.svg"
-                                            alt="Zeledon, the Ze bird mascot"
-                                            width="134"
-                                            height="134"
-                                        />
+                        <section id="nightly" aria-labelledby="nightly-title">
+                            <div>
+                                <h2 id="nightly-title">Run the nightly build on Linux.</h2>
+                                <p>Try the latest changes in your own lab without compiling Ze. We build both Linux binaries from <code>main</code> every night.</p>
+                                <div class="nightly-downloads">
+                                    <a class="button primary" href="{nightly_builds_url}#download-amd64">Linux x86-64 <span aria-hidden="true">↗</span></a>
+                                    <a class="button primary" href="{nightly_builds_url}#download-arm64">Linux ARM64 <span aria-hidden="true">↗</span></a>
+                                </div>
+                                <small>Unsigned development builds. <a href="{nightly_builds_url}ze/#verify-and-install">Verify and install Ze →</a></small>
+                            </div>
+                            <svg class="nightly-sky" viewBox="0 0 480 270" aria-hidden="true" fill="none">
+                                <g stroke="currentColor">
+                                    <circle cx="240" cy="137" r="126" opacity=".12"/>
+                                    <circle cx="240" cy="137" r="107" opacity=".38" stroke-dasharray="2 7"/>
+                                    <ellipse cx="240" cy="137" rx="230" ry="55" transform="rotate(-17 240 137)" opacity=".42"/>
+                                    <ellipse cx="240" cy="137" rx="196" ry="42" transform="rotate(14 240 137)" opacity=".24"/>
+                                </g>
+                                <path fill="currentColor" d="M240 55a82 82 0 1 0 82 99A73 73 0 0 1 240 55Z"/>
+                                <g fill="var(--mint)">
+                                    <path d="M303 49q2 29 29 31-27 3-29 31-3-28-30-31 27-2 30-31M361 107q1 13 14 14-13 1-14 14-1-13-14-14 13-1 14-14M109 102q1 17 18 18-17 1-18 18-2-17-18-18 16-1 18-18"/>
+                                    <circle cx="66" cy="225" r="5"/><circle cx="420" cy="58" r="5"/><circle cx="352" cy="193" r="4"/>
+                                </g>
+                            </svg>
+                        </section>
+                        <section class="home-project" id="one-year" aria-labelledby="anniversary-title">
+                            <div class="hero-action-row">
+                                <div class="project-heading">
+                                    <div>
+                                        <h2 id="anniversary-title">One year in development.</h2>
+                                        <p>Ze began as a reimplementation of ExaBGP in Go and YANG. A year later, it’s a programmable network OS.</p>
+                                        <div class="anniversary-links">
+                                            <a href="project/activity/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M8 16v-4m5 4V5m5 11V9"/></svg>Explore the activity charts</a>
+                                            <a href="https://github.com/ze-software/ze/commits/main/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5m10 0h5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0"/></svg>Commit history</a>
+                                            <a href="blog/a-year-of-building-ze-with-ai/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>How we built Ze with AI</a>
+                                        </div>
+                                    </div>
+                                    <a class="anniversary-mascot" href="zeledon/" aria-label="Meet Zeledon, the Ze mascot">
+                                        <svg viewBox="0 0 320 224" fill="none" aria-hidden="true">
+                                            <g stroke="currentColor">
+                                                <circle cx="160" cy="112" r="104" opacity=".28" stroke-dasharray="2 7"/>
+                                                <circle cx="160" cy="112" r="88" opacity=".2"/>
+                                                <path d="M28 72l-8-9m84-36-4-12m121 2 6-11m61 88 16-5M48 172l-14 7m212 12 8 10" stroke-width="6"/>
+                                            </g>
+                                            <g fill="var(--mint)">
+                                                <path d="M61 26q2 23 23 25-21 2-23 25-2-23-24-25 22-2 24-25M267 113q2 28 29 30-27 2-29 30-2-28-30-30 28-2 30-30M99 174q1 14 15 15-14 1-15 15-1-14-15-15 14-1 15-15"/>
+                                                <circle cx="274" cy="44" r="5"/><circle cx="41" cy="126" r="4"/><circle cx="195" cy="211" r="4"/>
+                                            </g>
+                                        </svg>
+                                        <img class="hero-mascot" src="assets/zeledon.svg" alt="" width="134" height="134" />
                                     </a>
-                                    <p>
-                                        <strong class="hero-release-title">Planned release</strong>
-                                        <span>Initial version</span><br /><span>December 2026</span>
-                                    </p>
+                                </div>
+                                <h3 id="figures-title">Ze by the numbers.</h3>
+                                <div class="hero-project-metrics" aria-label="Project size and scope">
+                                    <div class="hero-metrics-grid">
+                                        <a class="hero-project-metric" href="project/activity/">
+                                            <strong>{{ze:repo.go_source_lines_display}}</strong>
+                                            <span>lines of Go source code</span>
+                                        </a>
+                                        <a class="hero-project-metric" href="project/activity/">
+                                            <strong>{{ze:repo.go_test_lines_display}}</strong>
+                                            <span>lines of Go test code</span>
+                                        </a>
+                                        <a class="hero-project-metric" href="project/activity/">
+                                            <strong>{{ze:repo.go_vendor_lines_display}}</strong>
+                                            <span>lines of third-party Go code</span>
+                                        </a>
+                                    </div>
                                 </div>
                             </div>
-                            <div class="hero-project-metrics" aria-label="Project size and scope">
-                                <div class="hero-metrics-grid">
-                                    <a class="hero-project-metric" href="project/activity/">
-                                        <strong>{{ze:repo.go_source_lines_display}}</strong>
-                                        <span>lines of Go source code</span>
-                                    </a>
-                                    <a class="hero-project-metric" href="project/activity/">
-                                        <strong>{{ze:repo.go_test_lines_display}}</strong>
-                                        <span>lines of Go test code</span>
-                                    </a>
-                                    <a class="hero-project-metric" href="project/activity/">
-                                        <strong>{{ze:repo.go_vendor_lines_display}}</strong>
-                                        <span>lines of third-party Go code</span>
-                                    </a>
-                                </div>
+                            <div class="hero-outcome-links" aria-label="Ze product map">
+                                <a href="architecture/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l10 5v10l-10 5-10-5V7zM2 7l10 5 10-5M12 12v10"/></svg>Core shared by all protocols</a>
+                                <a href="reference/configuration/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h6v5H4zM7 8v11h5M7 12h5m1-2h7v4h-7zM13 17h7v4h-7z"/></svg>Configuration models in YANG</a>
+                                <a href="features/#routing"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2M12 12V8M9 2h6v6H9zM3 16h6v6H3zM15 16h6v6h-6z"/></svg>BGP, interfaces, FIB</a>
+                                <a href="features/cli-commands/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h20v16H2zM6 9l3 3-3 3m6 0h5"/></svg>CLI, SSH, web, API, MCP</a>
+                                <a href="reference/plugins/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5m6-5v5M5 8h14M6 8v3a6 6 0 0 0 12 0V8M12 17v4"/></svg>Compiled or external plugins</a>
+                                <a href="license/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l4 4v16H6zM14 2v5h5M10 12h5m-5 4h5"/></svg>AGPLv3 source</a>
                             </div>
-                        </div>
-                        <div class="hero-outcome-links" aria-label="Ze product map">
-                            <a href="architecture/">Core shared by all protocols</a>
-                            <a href="reference/configuration/">Configuration models in YANG</a>
-                            <a href="features/#routing">BGP, interfaces, FIB</a>
-                            <a href="features/cli-commands/">CLI, SSH, web, API, MCP</a>
-                            <a href="reference/plugins/">Compiled or external plugins</a>
-                            <a href="license/">AGPLv3 source</a>
-                        </div>
+                        </section>
                     </aside>
                 </div>
             </section>
@@ -313,7 +659,6 @@ const homeTemplate = `        <div class="site-home">
                 </article>
             </section>
 
-            {release_progress}
             <section id="try" class="home-section-panel home-section-panel-try" aria-labelledby="try-title">
                 <div class="section-head reveal cat-meta">
                     <h2 id="try-title">Getting started with Ze.</h2>
@@ -390,10 +735,10 @@ Keep the logs if a check fails.</code></pre>
                     </p>
                 </div>
                 <div class="build-size">
-                    <p>Ze runs BGP with BMP, OSPF (v2 and v3), IS-IS, MPLS with LDP and RSVP-TE, BFD and VRRP. It manages the Linux interfaces and the forwarding table.</p>
-                    <p>For network services, Ze provides DHCP, DNS and NTP. It also handles IPsec with IKEv2 and subscriber access over L2TP and PPPoE with RADIUS.</p>
-                    <p>For route policy, you can build IRR filters from PeeringDB or write a program in any language to decide what happens to a route.</p>
-                    <p><strong id="build-size-title">Build Ze to fit your needs.</strong> Choose which optional subsystems to include at compile time, from a focused service to a full network OS. Subsystems you leave out are excluded from the binary.</p>
+                    <p><strong>Routing</strong> Exchange routes with BGP, OSPF or IS-IS and install them in the Linux forwarding table.</p>
+                    <p><strong>Network services</strong> Combine DHCP and DNS caching with VPNs and subscriber access.</p>
+                    <p><strong>Route policy</strong> Give Ze a peer’s ASN to build IRR filters, or write your own policy in any language.</p>
+                    <p><strong id="build-size-title">Build Ze to fit your needs.</strong> Choose the services you need at compile time. The rest stay out of the binary.</p>
                 </div>
                 <div class="index4-choice-grid reveal">
 {run_cards}
@@ -403,20 +748,19 @@ Keep the logs if a check fails.</code></pre>
                     <a href="{nightly_builds_url}">Download nightly builds</a>
                     <a href="guides/quickstart/">Two-peer quickstart</a>
                     <a href="guides/netlab/">netlab and containerlab</a>
-                    <a href="labs/netlab/">Explore a supplied topology</a>
                     <a href="labs/bgp-interop/">BGP interoperability labs</a>
                     <a href="guides/ai-agent/">Test with an AI agent</a>
                     <a href="reference/cli/">Explore the CLI</a>
                     <a href="guides/public-looking-glass/">Publish a looking glass</a>
                     <a href="guides/ze-install/#choose-a-deployment-path">Compare all deployment paths →</a>
                 </div>
-                <p class="index4-try-note">The quickstart builds from source and needs Go and Git. It checks the BGP control plane; receiving routes does not establish forwarding connectivity. For a live topology that also checks kernel routes and traffic, use the netlab guide.</p>
+                <p class="index4-try-note">The two-peer quickstart checks BGP sessions and routes. The netlab example also checks packet forwarding.</p>
             </section>
 
             <section id="why-ze" class="home-section-panel home-section-panel-management" aria-labelledby="management-title">
                 <article class="why-lead">
                     <div class="why-lead-copy">
-                        <h2 id="management-title">Manage Ze the way you manage a router.</h2>
+                        <h2 id="management-title">One configuration across the CLI, web UI and APIs.</h2>
                         <p>On Linux, routing, filtering and management usually come from separate tools. Ze brings them together in one program with one configuration.</p>
                         <p>
                             Ze runs its own SSH server, with its own CLI and configuration
@@ -433,7 +777,9 @@ Keep the logs if a check fails.</code></pre>
                             <strong>YANG-modeled configuration</strong>
                             <small>Routing · Interfaces · Network services</small>
                         </div>
-                        <nav class="why-lead-links" aria-label="Management guides and demos">
+                        <details class="home-background">
+                            <summary>Management guides, demos and transcripts</summary>
+                            <nav class="why-lead-links" aria-label="Management guides and demos">
                             <a href="features/web-interface/">See the browser workflow →</a>
                             <a href="features/cli-commands/">Explore CLI interaction →</a>
                             <a href="labs/looking-glass-graph/">Try the looking glass replay →</a>
@@ -445,7 +791,8 @@ Keep the logs if a check fails.</code></pre>
                             <a href="{management_demo_transcript}">SSH walkthrough transcript →</a>
                             <a href="{management_demo_guide}">SSH recording and quickstart →</a>
                             <a href="demos/terminal/">Watch the other demos →</a>
-                        </nav>
+                            </nav>
+                        </details>
                     </div>
                     <div class="why-demo">
                         <h3 id="connection-to-configuration">From connection to configuration</h3>
@@ -644,49 +991,7 @@ Keep the logs if a check fails.</code></pre>
                 </div>
             </section>
 
-            <section id="features-summary" class="home-section-panel home-section-panel-map" aria-labelledby="core-title">
-                <div class="section-head reveal">
-                    <h2 id="core-title">Capabilities and current limitations.</h2>
-                    <div class="reference-intro">
-                        <p>Feature pages explain behavior and limits. The <a href="reference/feature-status/">maturity record</a> separates available code from the evidence still needed before a feature can be recommended for production.</p>
-                    </div>
-                </div>
-                <div class="reference-grid reveal">
-                    <a class="card reference-card cat-platform" href="reference/configuration/">
-                        <span class="cat">Configuration</span>
-                        <strong class="reference-card-title">The YANG tree</strong>
-                        <span class="reference-card-description">Settings for the documented build, including plugins →</span>
-                    </a>
-                    <a class="card reference-card cat-operate" href="reference/cli/">
-                        <span class="cat">Commands</span>
-                        <strong class="reference-card-title">{{ze:cli_commands}} CLI commands</strong>
-                        <span class="reference-card-description">Syntax, arguments and pipe operators →</span>
-                    </a>
-                    <a class="card reference-card cat-automate" href="reference/plugins/">
-                        <span class="cat">Plugins</span>
-                        <strong class="reference-card-title">{{ze:plugin_registrations}} registered plugins</strong>
-                        <span class="reference-card-description">Purpose, dependencies, configuration roots and source →</span>
-                    </a>
-                </div>
-                <p class="reference-generation-note">The configuration and command references come from the definitions used by Ze itself. When those definitions change, the next website build updates the reference, including settings supplied by plugins.</p>
-                <h3 class="feature-directory-title">Explore features by category</h3>
-                <div class="legend reveal" role="group" aria-label="Browse features by category">
-{category_links}
-                </div>
-                <div class="capability-grid">
-{feature_overview}
-                    <aside class="capability capability-guide">
-                        <div class="capability-guide-card">
-                            <span class="cat">Find the right page</span>
-                            <h3>Keep the reference close.</h3>
-                            <p>The documentation index groups guides by the job you want to do. The feature catalog includes maturity filters.</p>
-                            <a href="docs/">Open documentation →</a>
-                            <a href="features/">Browse the feature catalog →</a>
-                        </div>
-                    </aside>
-                </div>
-            </section>
-
+            {release_progress}
             <section class="home-section-panel home-section-panel-momentum" aria-labelledby="blog-teaser-title">
                 <div class="section-head reveal">
                     <h2 id="blog-teaser-title">Recent development updates.</h2>

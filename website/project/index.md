@@ -1,6 +1,6 @@
 # Project overview
 
-Follow Ze from its ExaBGP roots to a network operating system: what works today, what is changing, and what remains before the first release.
+Ze began as a reimplementation of ExaBGP in Go and YANG. It has grown into a network operating system. Follow the work towards the first release.
 
 <div class="project-overview">
 <section class="project-state" aria-labelledby="project-state-title">

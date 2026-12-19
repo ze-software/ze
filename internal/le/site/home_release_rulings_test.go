@@ -22,7 +22,7 @@ import (
 func homeReleaseSection(t *testing.T) string {
 	t.Helper()
 	page, _ := renderHomeFixture(t)
-	return historyPlain(t, sliceBetween(t, page, `<section id="release-progress"`, `<section id="try"`))
+	return historyPlain(t, sliceBetween(t, page, `<section id="release-progress"`, `<section class="home-section-panel home-section-panel-momentum"`))
 }
 
 // checkoutReleaseComponents reads this checkout's website/data/release-components.json.
@@ -43,33 +43,33 @@ func checkoutReleaseComponents(t *testing.T) releaseComponents {
 	return catalog
 }
 
-// TestHomepageCountdownPrecedesGettingStarted pins the owner ruling that the
+// TestHomepageCountdownPrecedesUpdates pins the owner ruling that the
 // homepage has a "Road to the first release." section directly before
-// "Getting started with Ze." (website/AI.md, "Owner rulings").
+// "Recent development updates." (website/AI.md, "Owner rulings").
 //
 // Method: it renders the homepage from the fixture and requires the section
-// after the hero and no other section between it and Getting started.
+// after the hero and no other section between it and recent updates.
 // MUTATION: moving {release_progress} in homeTemplate, or dropping it, turns it red.
-func TestHomepageCountdownPrecedesGettingStarted(t *testing.T) {
+func TestHomepageCountdownPrecedesUpdates(t *testing.T) {
 	page, mirror := renderHomeFixture(t)
-	countdownText, gettingStarted := strings.Index(mirror, "Road to the first release."), strings.Index(mirror, "Getting started with Ze.")
-	if countdownText < 0 || gettingStarted < countdownText {
-		t.Error("the homepage mirror does not carry the countdown before Getting started")
+	countdownText, updates := strings.Index(mirror, "Road to the first release."), strings.Index(mirror, "Recent development updates.")
+	if countdownText < 0 || updates < countdownText {
+		t.Error("the homepage mirror does not carry the countdown before recent updates")
 	}
 	hero := strings.Index(page, `<section class="hero"`)
 	countdown := strings.Index(page, `<section id="release-progress"`)
 	if hero < 0 || countdown < hero {
 		t.Fatalf("the countdown (at %d) does not follow the hero (at %d)", countdown, hero)
 	}
-	between := sliceBetween(t, page, `<section id="release-progress"`, `<section id="try"`)
+	between := sliceBetween(t, page, `<section id="release-progress"`, `<section class="home-section-panel home-section-panel-momentum"`)
 	if got := strings.Count(between, "<section"); got != 1 {
-		t.Errorf("%d sections run from the countdown to Getting started, want the countdown alone", got)
+		t.Errorf("%d sections run from the countdown to recent updates, want the countdown alone", got)
 	}
 	if !strings.Contains(between, `<h2 id="release-title" class="release-title reveal">Road to the first release.</h2>`) {
-		t.Error("the section before Getting started is not headed \"Road to the first release.\"")
+		t.Error("the section before recent updates is not headed \"Road to the first release.\"")
 	}
-	if !strings.Contains(sliceBetween(t, page, `<section id="try"`, "</h2>"), "Getting started with Ze.") {
-		t.Error("the section after the countdown is not \"Getting started with Ze.\"")
+	if !strings.Contains(sliceBetween(t, page, `<section class="home-section-panel home-section-panel-momentum"`, "</h2>"), "Recent development updates.") {
+		t.Error("the section after the countdown is not \"Recent development updates.\"")
 	}
 }
 
@@ -77,7 +77,7 @@ func TestHomepageCountdownPrecedesGettingStarted(t *testing.T) {
 // the quarter-wide graph, its caption and hover text from both formats.
 func TestHomepageCountdownCountsTheSpecsLeft(t *testing.T) {
 	page, mirror := renderHomeFixture(t)
-	section := historyPlain(t, sliceBetween(t, page, `<section id="release-progress"`, `<section id="try"`))
+	section := historyPlain(t, sliceBetween(t, page, `<section id="release-progress"`, `<section class="home-section-panel home-section-panel-momentum"`))
 	for _, want := range []string{
 		`<p class="release-eyebrow">Specs to the first release · counting down</p>`,
 		`<p class="release-big">2</p>`,

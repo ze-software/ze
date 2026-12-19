@@ -69,7 +69,10 @@ func TestHomepageSectionSpacing(t *testing.T) {
 func TestHeroKeyPointsUseApprovedTicks(t *testing.T) {
 	row := sliceBetween(t, homeTemplate, `<p class="hero-start-points"`, "</p>")
 	points := regexp.MustCompile(`<span>([^<]*)</span>`).FindAllStringSubmatch(row, -1)
-	want := []string{"Self-contained", "Extend with plugins", "Appliance option", "ExaBGP compatible"}
+	want := []string{"Self-contained", "YANG-defined configuration", "Built-in SSH", "Extend with plugins", "Appliance option", "ExaBGP compatible", "AI-friendly"}
+	if strings.Count(row, "<span>") != 8 || !strings.HasSuffix(strings.TrimSpace(row), `<span><a href="features/">And more <b aria-hidden="true">↗</b></a></span>`) {
+		t.Error("the eighth point must link to the feature catalogue")
+	}
 	var got []string
 	for _, point := range points {
 		got = append(got, point[1])

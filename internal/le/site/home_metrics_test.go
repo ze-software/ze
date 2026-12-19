@@ -264,56 +264,37 @@ func TestHomeIntroMergesLinkedRouting(t *testing.T) {
 	}
 }
 
-// TestHomeReleaseNamesInitialVersion checks the release title and linked bird
-// beside the two lines that name the initial version and its quarter.
-func TestHomeReleaseNamesInitialVersion(t *testing.T) {
-	paths := metricHomeFixture(t)
-	if _, err := renderHome(paths); err != nil {
-		t.Fatal(err)
-	}
-	root, err := xhtml.Parse(strings.NewReader(readArtifact(t, paths.Output, homeDest)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	callout := metricNodeWithClass(root, "hero-release-callout")
-	if callout == nil {
-		t.Fatal("homepage has no release callout")
-	}
-	title := metricNodeWithClass(callout, "hero-release-title")
-	if title == nil || strings.TrimSpace(metricNodeText(title)) != "Planned release" {
-		t.Fatal("release callout lacks its Planned release title")
-	}
-	details := metricNodeWithClass(callout, "hero-release-details")
-	if details == nil {
-		t.Fatal("release callout lacks the bird and version row")
-	}
-	var tags []string
-	var lines []string
-	breaks := 0
-	for child := details.FirstChild; child != nil; child = child.NextSibling {
-		if child.Type != xhtml.ElementNode {
-			continue
-		}
-		tags = append(tags, child.Data)
-		if child.Data == "p" {
-			for line := child.FirstChild; line != nil; line = line.NextSibling {
-				if line.Type == xhtml.ElementNode && line.Data == "br" {
-					breaks++
-				}
-				if line.Type == xhtml.ElementNode && line.Data == "span" {
-					lines = append(lines, strings.TrimSpace(metricNodeText(line)))
-				}
-			}
+// TestHomeMilestoneAndNightly keeps the trial paths and first-year evidence
+// separate from the roadmap. The diagram icons supplement visible link text.
+func TestHomeMilestoneAndNightly(t *testing.T) {
+	page, mirror := renderHomeFixture(t)
+	nightly := sliceBetween(t, page, `<section id="nightly"`, "</section>")
+	for _, target := range []string{"#download-amd64", "#download-arm64", "ze/#verify-and-install"} {
+		if !strings.Contains(nightly, `href="`+nightlyBaseURL+target+`"`) {
+			t.Errorf("missing nightly destination %s", target)
 		}
 	}
-	if got := strings.Join(tags, ","); got != "a,p" {
-		t.Errorf("release details order = %s, want linked bird before version text", got)
+	if !strings.Contains(nightly, "Unsigned development builds") {
+		t.Error("nightly downloads need their development status")
 	}
-	if metricNodeWithClass(details, "hero-mascot") == nil || metricNodeWithClass(details, "hero-release-speaker") == nil {
-		t.Error("release details lost the linked bird")
+	project := sliceBetween(t, page, `<section class="home-project"`, "</section>")
+	for _, want := range []string{
+		"One year in development.", `href="zeledon/"`, `class="hero-mascot"`,
+		`href="https://github.com/ze-software/ze/commits/main/"`,
+		`href="project/activity/"`, `href="blog/a-year-of-building-ze-with-ai/"`,
+	} {
+		if !strings.Contains(project, want) {
+			t.Errorf("missing anniversary content %q", want)
+		}
 	}
-	if got := strings.Join(lines, ","); got != "Initial version,December 2026" || breaks != 1 {
-		t.Errorf("release lines = %q with %d breaks, want Initial version then December 2026", got, breaks)
+	if strings.Contains(page, "Planned release") || strings.Contains(mirror, "Planned release") {
+		t.Error("the anniversary must not promise a release date")
+	}
+	for _, group := range []string{"anniversary-links", "hero-outcome-links"} {
+		links := sliceBetween(t, project, `<div class="`+group+`"`, "</div>")
+		if n := strings.Count(links, "<a "); n == 0 || n != strings.Count(links, `class="point-icon" viewBox="0 0 24 24" aria-hidden="true"`) {
+			t.Errorf("%s needs a decorative icon for each labelled link", group)
+		}
 	}
 }
 

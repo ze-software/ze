@@ -164,7 +164,7 @@ func TestHomepageGuideKeepsItsBox(t *testing.T) {
 }
 
 // TestHomepageOmitsRetiredSafetySection checks the bottom trial reminder is
-// removed while the hero still carries its release state and planned date.
+// removed while the hero still carries its release state and nightly builds.
 func TestHomepageOmitsRetiredSafetySection(t *testing.T) {
 	page, _ := renderHomeFixture(t)
 	for _, retired := range []string{`id="try-safely"`, "home-section-panel-safe", "Try Ze before the first release."} {
@@ -172,7 +172,7 @@ func TestHomepageOmitsRetiredSafetySection(t *testing.T) {
 			t.Errorf("homepage retains removed safety section %q", retired)
 		}
 	}
-	for _, retained := range []string{"No stable release yet.", "Planned release", "December 2026"} {
+	for _, retained := range []string{"No stable release yet.", "Run the nightly build on Linux.", "One year in development."} {
 		if !strings.Contains(page, retained) {
 			t.Errorf("homepage lost hero release information %q", retained)
 		}

@@ -284,3 +284,39 @@
     --reference-surface-end: #eef4fb;
     --badge-accent-share: 24%;
 }
+
+/* One sky, card surface and action palette for every site page. */
+:root {
+    --sky-start: #061122;
+    --sky-mid: #081733;
+    --sky-flare: #1567f855;
+    --sky-tide: #00d6aa3d;
+    --surface: #15181deb;
+    --surface-edge: #e0e8f430;
+    --surface-shadow: 0 1.5rem 3rem -1.5rem #0009, inset 0 1px 0 #ffffff13;
+    --etch: #d8e2ee1c;
+}
+main#top {
+    --blue: #83caff;
+    --muted: #bfcfe2;
+    --dim: #a4b8d1;
+    --mint: #65edc3;
+    --aqua: #78e4ef;
+}
+:root[data-theme="light"] {
+    --sky-start: #f6fbff;
+    --sky-mid: #e9f3ff;
+    --sky-flare: #427afa38;
+    --sky-tide: #0ab6a52b;
+    --surface: #fffffff0;
+    --surface-edge: #1823332b;
+    --surface-shadow: 0 1.5rem 3rem -1.5rem #1723322e, inset 0 1px 0 white;
+    --etch: #17233117;
+}
+:root[data-theme="light"] main#top {
+    --blue: #075da5;
+    --muted: #384f69;
+    --dim: #465f76;
+    --mint: #00684c;
+    --aqua: #006575;
+}

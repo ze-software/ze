@@ -645,7 +645,9 @@ async function boot(resuming = false) {
     pause.hidden = true;
     pause.disabled = false;
     showRouterStatus(current);
-    stop.focus();
+    setExpanded(true);
+    stop.focus({preventScroll: true});
+    panel.scrollIntoView({block: "center", behavior: "instant"});
     try {
         // The lab build is read again: a deployment since page load replaces
         // the build directory, and only the one it names now is served.

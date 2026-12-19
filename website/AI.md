@@ -643,18 +643,10 @@ Thomas requested this layout refinement on 2026-11-12:
 > The zeledon card you can change it to have "Planned release" as title and then "Initial version" "Q4 2026" as two lines
 > with the bird before the two lines
 
-Each metric keeps its number and written unit on one line. The metric cards
-take their width from their content and wrap as whole cards when space runs out.
-The release group comes first, with no leading divider. Its larger bird fills
-the height of a counter card and sits beside the title and two release lines,
-with no divider between bird and text. On desktop the release group and the
-three metrics share one row that fills the hero, flush at both ends and never
-packed to the left. The spacing is a constraint, never a written value: every
-item grows by the same share of the free width, a metric sits in the middle of
-its share, and the two end items take half a share on their inner side, so each
-separator is as far from the content before it as from the number after it.
-Thomas asked for both on 2026-11-14: the row spread across the full width, and
-the separator spacing produced by the layout rule instead of a hardcoded gap.
+The project figures stay visible in both themes, with each value and unit on
+one line. The 19 December 2026 direction supersedes the release placement
+quoted above. Celebrate a year of development with Zeledon, the commit log,
+activity charts and first-year article. Keep the roadmap separate and undated.
 The introduction names the pre-installed routing and network functions. It
 explains that one YANG-defined configuration can be managed through Ze’s own
 SSH server, CLI, web interface, MCP and APIs. Custom plugins can use any
@@ -667,14 +659,8 @@ on hover; keyboard focus remains outlined. This is an owner ruling
 ("Owner rulings" below).
 <!-- source: website/assets/css/30-components.css -- .site-home .hero a -->
 <!-- source: internal/le/site/owner_rulings_test.go -- TestHeroLinksAreNeverUnderlined -->
-The release text has a Planned release title above two lines: Initial version
-and December 2026 (Thomas replaced Q4 2026 with December 2026 on 2026-11-23). The separator between release and counters is vertical on desktop
-and horizontal when the counters stack below release at tablet widths and below.
 <!-- source: internal/le/site/homebody.go -- homeTemplate -->
-<!-- source: website/assets/css/30-components.css -- .site-home .hero-metrics-grid -->
-<!-- source: website/assets/css/30-components.css -- .site-home .hero-project-metric strong -->
-<!-- source: website/assets/css/30-components.css -- .site-home .hero-release-details -->
-<!-- source: website/assets/css/60-responsive.css -- .site-home .hero-release-callout -->
+<!-- source: website/assets/css/30-components.css -- .site-home .hero-metrics-grid, .anniversary-mascot -->
 
 The line labels read as a phrase after the quantity. Thomas requested this
 wording improvement on 2026-11-11:
@@ -685,18 +671,10 @@ Use "source code" because this count includes the development tools as well as
 the application.
 <!-- source: internal/le/site/homebody.go -- homeTemplate -->
 
-The release date appears on its own line, with larger release text. Thomas
-requested these changes on 2026-11-11:
-
-> can you add a new line after expected release: so the date is on its own line
->
-> and increase the font size
-<!-- source: internal/le/site/homebody.go -- homeTemplate -->
-<!-- source: website/assets/css/30-components.css -- .site-home .hero-release-callout p -->
-
-Getting started follows the hero, then the deployment choices, the management
-walkthrough and evidence. The
-evidence section keeps RFC populations and counting history in the RFC card,
+The browser lab leads to the unsigned nightly builds for Linux, then the
+anniversary and project figures. Getting started precedes the deployment
+choices, management walkthrough and evidence. The evidence section keeps
+RFC populations and counting history in the RFC card,
 the scenario inventory and peer links in the scenario card, and the three
 other test layers, each over a graph of its count per day of the quarter.
 Every figure comes from the facts snapshot or
@@ -796,6 +774,21 @@ Before adding or restyling a page or component, read the
 That section is the canonical record of the owner's approved website design
 rules. Apply it to proposals and implementation.
 
+Read the [icon language](style-guide/index.html#sg-icon-language),
+[homepage review](style-guide/index.html#sg-homepage-review) and
+[site review](style-guide/index.html#sg-page-review) with the page.
+Shared colors and surfaces live in `website/assets/css/00-tokens.css`.
+Use `40-pages.css` for the interior page layout and compact title treatment.
+Keep the full-height opening on the homepage. Review the public page types
+linked in the guide before adding page-specific overrides. The homepage
+producer refreshes the common stylesheet for the whole review checkout.
+Update the guide in the same change as the design. Show each new symbol with
+its meaning and reuse an existing symbol for the same purpose. Ze is the NOS.
+A router combines the NOS with hardware. Ze began as a reimplementation of ExaBGP in Go and YANG. Phrase headings as concrete capabilities.
+Check the generated HTML, Markdown and actual link destinations. Review both
+themes at desktop and phone widths. Report which views and interactions you
+actually checked. The style guide belongs to the `authored` producer.
+
 #### Owner rulings
 
 An owner ruling is a change Thomas told an agent to make to how the site looks
@@ -819,21 +812,22 @@ website edit.
 
 | Ruling | Scope | Rule that applies it | Test that pins it |
 |--------|-------|----------------------|-------------------|
-| Before a visitor chooses Start lab, show the estimated total download for the first launch. Show the download components in a horizontal stacked bar with a legend below. Group the kernel and compressed filesystem under the VM image subtotal. Show download sizes to two decimal places in MB and add the displayed amounts to calculate the subtotal and total. Center the start controls and resource information vertically within the hero frame. Opening the breakdown keeps the Start lab button and resource labels in place. Use a faint capture of the Ze CLI dashboard behind the start controls. Fit the full capture inside the frame with space on all four sides. Include the published browser SDK and terminal assets in the estimate. Start lab starts Ze1 and Ze2 in one Linux VM and opens Ze1’s interactive CLI in the 16:10 homepage hero. The terminal toolbar uses a red cross for Stop lab and a four-corner icon to expand the same session across the full hero card. The corners turn inward to restore its compact size. Page instructions and startup status belong in a labeled status bar below the guest terminal, separated by a border and the toolbar background. Introduce the live demo above its frame. Below it, explain how to inspect the peer and received route and reach the Linux shell. Each recording also keeps its preface above the player and its explanation underneath. | Homepage hero and management recordings | Homepage producer, `homeTemplate`, `website/assets/js/router-lab.js` and homepage showcase styles | `TestHomeRouterLabDownloadSize`, `TestRouterLabDownloadSizeFromNightly`, `TestHomepageRouterLabStartsOnClick`, `TestHomeHeroDerivesFromTheManifest`, `TestHomeManagementWalkthrough` |
+| Before a visitor chooses Start lab, show the estimated total download for the first launch. Show the download components in a horizontal stacked bar with a legend below. Group the kernel and compressed filesystem under the VM image subtotal. Show download sizes to two decimal places in MB and add the displayed amounts to calculate the subtotal and total. Center the start controls and resource information vertically within the hero frame. Opening the breakdown keeps the Start lab button and resource labels in place. Use a faint capture of the Ze CLI dashboard behind the start controls. Fit the full capture inside the frame with space on all four sides. Include the published browser SDK and terminal assets in the estimate. Start lab starts Ze1 and Ze2 in one Linux VM and opens Ze1’s interactive CLI. Expand across the full card as soon as the lab starts or resumes. The toolbar uses a red cross for Stop lab. Inward corners restore the compact 16:10 view and outward corners expand the same session again. Page instructions and startup status belong in a labeled status bar below the guest terminal, separated by a border and the toolbar background. Introduce the live demo above its frame. Below it, explain how to inspect the peer and received route and reach the Linux shell. Each recording also keeps its preface above the player and its explanation underneath. | Homepage hero and management recordings | Homepage producer, `homeTemplate`, `website/assets/js/router-lab.js` and homepage showcase styles | `TestHomeRouterLabDownloadSize`, `TestRouterLabDownloadSizeFromNightly`, `TestHomepageRouterLabStartsOnClick`, `TestHomeHeroDerivesFromTheManifest`, `TestHomeManagementWalkthrough` |
 | "Choose how to try Ze." immediately follows "Getting started with Ze.". Its four choices are Linux, Docker, Appliance and Containerlab, in that order. Linux can run a router, and Linux and Docker also offer an ExaBGP migration path; those uses are not exclusive. Appliance offers a dedicated router system and Containerlab offers a test network | Homepage deployment choices | `homeTemplate` in `internal/le/site/homebody.go` and Run entries in `website/data/audience.json` | `TestHomepageTrialChoicesFollowGettingStarted`, `TestHomepageDeploymentChoicesUseApprovedPaths` |
 | Connected RFC boxes use a left-to-right gradient matching the recorded mandatory test results bar's colors and proportions | RFC dependency map graph | Shared `proofSegments` in `website/assets/js/rfc-map.js` and proof color variables in `website/assets/rfc-map.css` | `TestRFCMapNodeGradientsMatchRecordedProof` |
 | The approved Lust-inspired design applies across the site: navy foundations, blue primary actions, restrained green accents, neutral rounded panels, floating pill navigation, larger homepage type and ambient blue/green light. Preserve all content and functionality. Open in dark mode unless the reader saved a light preference; keep the theme toggle | All regular website pages; frozen talk decks retain their own design | Shared tokens, base, component and responsive CSS in `website/assets/css/`; `themeBootstrap` in `internal/le/site/shell.go`; theme controls in `website/assets/js/site.js` | `TestApprovedStyleIsTheSharedStylesheet`, `TestApprovedStyleStartsDarkAndKeepsTheSavedChoice` |
 | Links are never underlined, in any state. A text link stands out from the text around it by color and turns white on hover. Keyboard focus keeps its outline | Homepage hero | `.site-home .hero a` and `.site-home .hero :where(p, figcaption) a` in `website/assets/css/30-components.css` | `TestHeroLinksAreNeverUnderlined` |
 | The README plays a short dashboard animation inside GitHub. Website regeneration updates its SVG from the site's verified terminal recording | README demo and website build | `internal/le/site/readme_demo.go` registered producer and `buildProducers` integration | `TestReadmeDemoRegisteredForEveryBuild`, `TestReadmeDemoRefreshesDuringOtherProducerBuild` |
-| The front page says Ze is self-contained: "Self-contained" is the fourth hero key point, placed first in the row beside "Extend with plugins", "Appliance option" and "ExaBGP compatible". Thomas chose the wording on 2026-11-14, after rejecting "Fully integrated" as not the right expression. It means the shipped `ze` binary needs no other routing daemon or runtime library; Linux or VPP still forwards the packets, so it claims nothing about the forwarding plane | Homepage hero | The `hero-start-points` row in `homeTemplate`, `internal/le/site/homebody.go` | `TestHeroSaysZeIsSelfContained` |
-| Each existing hero key point has the blue tick (#87d5fa) from the index2 preview, since removed. The wording and order remain Self-contained, Extend with plugins, Appliance option, ExaBGP compatible; each tick stays with its label when the row wraps | Homepage hero | `.site-home .hero-start-points span::before` and its span rule in `website/assets/css/30-components.css` | `TestHeroKeyPointsUseApprovedTicks` |
+| The front page says Ze is self-contained: "Self-contained" leads the eight key points. Thomas chose the wording on 2026-11-14, after rejecting "Fully integrated" as not the right expression. It means the shipped `ze` binary needs no other routing daemon or runtime library; Linux or VPP still forwards the packets, so it claims nothing about the forwarding plane | Homepage hero | The `hero-start-points` row in `homeTemplate`, `internal/le/site/homebody.go` | `TestHeroSaysZeIsSelfContained` |
+| Keep eight blue-ticked points with the feature catalogue link last. Use four columns on desktop and two on narrow screens. | Homepage opening | `.hero-start-points` | `TestHeroKeyPointsUseApprovedTicks` |
+| Promote unsigned nightlies after the lab. Celebrate one year of development above the visible figures, link to activity and commits, and omit a planned release date. Use labelled icons for these links and the product map. | Homepage | `#nightly`, `#one-year` and `.point-icon` in the homepage and style guide | `TestHomeMilestoneAndNightly`, `TestHomepageOmitsRetiredSafetySection` |
 | The current homepage adopts the Capabilities and current limitations presentation of the index2 preview, since removed: maturity introduction, compact configuration/command/plugin reference cards, then the complete generated feature directory in flat category groups. Counts and destinations remain generated; the documentation explanation stays beneath the reference cards | Homepage capability section | `homeTemplate` in `internal/le/site/homebody.go`, `.home-section-panel-map` reference and capability rules in `website/assets/css/30-components.css`, responsive rules in `website/assets/css/60-responsive.css` | `TestHomepageCapabilitiesRetainGeneratedDestinations` |
-| Under "Choose how to try Ze.", a compact panel without a heading gives a paragraph each to routing, network services, route policy and "Build Ze to fit your needs." The paragraph about one program and one configuration opens "Manage Ze the way you manage a router." The build point explains how optional subsystems can be excluded from the binary at compile time. The panel precedes the four deployment cards, whose titles highlight Linux, Docker, Linux A/B appliance and Containerlab. | Homepage deployment-choice section | The `build-size` panel in `homeTemplate`, `internal/le/site/homebody.go`, and its rules in `website/assets/css/30-components.css` | `TestHomepageBuildSizePanelStaysWithTrialChoices` |
+| Under "Choose how to try Ze.", a compact panel without a heading gives a paragraph each to routing, network services, route policy and "Build Ze to fit your needs." The paragraph about one program and one configuration opens "One configuration across the CLI, web UI and APIs." The build point explains how optional subsystems can be excluded from the binary at compile time. The panel precedes the four deployment cards, whose titles highlight Linux, Docker, Linux A/B appliance and Containerlab. | Homepage deployment-choice section | The `build-size` panel in `homeTemplate`, `internal/le/site/homebody.go`, and its rules in `website/assets/css/30-components.css` | `TestHomepageBuildSizePanelStaysWithTrialChoices` |
 | The Why Ze reason cards in one desktop row directly below the hero make four arguments, in this order: ExaBGP on steroids (a controller like ExaBGP, with a far richer native API), Made for operators (human friendliness, illustrated by integrated tools and CLI guidance), Run it the way you want (Linux daemon, appliance, Docker, containerlab) and Made for AI assistants (AI friendliness through MCP). Thomas approved them on 2026-11-15, replacing four cards that described the architecture instead of giving a reason to choose Ze, then changed the second and fourth titles to emphasize friendliness to people and AI assistants. Card 1 must keep the controller reassurance before the native API, so a reader who only wants a route injector does not read Ze as unsuitable | Homepage Why Ze cards | The `usp-grid` row in `homeTemplate`, `internal/le/site/homebody.go` | `TestWhyZeCardsCarryApprovedArguments` |
 | The main homepage sections use compact vertical spacing without divider lines. | Homepage section boundaries | The direct-child `home-section-panel` rule in `website/assets/css/30-components.css` | `TestHomepageSectionSpacing` |
 | The homepage compares verified mandatory RFC requirements for the features Ze ships with all mandatory RFC requirements that apply to Ze. Each heading names its population. Each figure shows a percentage to one decimal place and the verified count over that population. The introduction explains MUST in the RFC itself. The scope note says Ze will test the remaining requirements when it implements those features. | Homepage RFC panel | `homeTemplate` in `internal/le/site/homebody.go` and the RFC section of the site facts | `TestHomeRFCPanelStatesBothSharesAndWhatEachCounts`, `TestTheHomeCardStatesProvenOverWhatZeBuilds` |
 | The blog page features the latest article at the top: a "Latest article" band under the page title and above the topic links shows the newest dated article with its illustration, date and topic. The article also keeps its card in its topic section. Thomas asked for it and approved the page on 2026-12-08 | Blog index | `blogLatestArticle` and `blogIndexFeatured` in `internal/le/site/blog.go`, `.blog-featured` rules in `website/assets/css/30-components.css` and `website/assets/css/60-responsive.css` | `TestBlogIndexFeaturesTheLatestArticle` |
-| The homepage has a "Road to the first release." section after the four reason cards and directly before "Getting started with Ze."; "Choose how to try Ze." still directly follows Getting started (first row). Thomas approved the section on 2026-11-28 ("I like it, it can become the main page"). His words here and in the rows below are voice-transcribed | Homepage countdown to the first release | The `{release_progress}` slot in `homeTemplate`, `internal/le/site/homebody.go`, filled by `homeReleaseProgress` in `internal/le/site/home_release.go` | `TestHomepageCountdownPrecedesGettingStarted`, `TestHomepageTrialChoicesFollowGettingStarted` |
+| Place “Road to the first release.” immediately before “Recent development updates.” Keep the deployment choices directly after Getting started. | Homepage countdown to the first release | The `{release_progress}` slot in `homeTemplate`, `internal/le/site/homebody.go`, filled by `homeReleaseProgress` in `internal/le/site/home_release.go` | `TestHomepageCountdownPrecedesUpdates`, `TestHomepageTrialChoicesFollowGettingStarted` |
 | The headline counts the specs left to the first release. The quarter's totals and closed-spec log accompany that count. Only individual components have progress graphs. The homepage build skips the release-wide graph calculation and its caption. | Homepage countdown to the first release | `releaseViewOf`, `releaseViewCells` and `releaseMarkup` in `internal/le/site/home_release_view.go` | `TestHomepageCountdownCountsTheSpecsLeft`, `TestHomepageCountdownShowsEachComponentAsOneCell` |
 | Progress is measured from the start of the quarter that `quarter` in `website/data/release-components.json` names. The headline card shows the release specs open that day, and the specs added, closed and moved after the release since then, because specs are written about as fast as they close | Homepage countdown to the first release | `collectReleaseHistory` in `internal/le/site/home_release_history.go`, and the flow tiles of `releaseMarkup` in `internal/le/site/home_release_view.go` | `TestHomepageCountdownMeasuresFromTheQuarter`, `TestTheReleaseHistoryClassifiesEachChange` |
 | Each component is one compact cell with its percentage of the work closed since the quarter began and a sparkline of that share, and no list of specs ("The list of all sections and the progress takes way too much space ... use percentage presentation"). The cells run from the fewest specs left to the most. Each cell is colored on one scale from far (orange, pink) through violet to near completion (blue, green), in both themes ("we should have something with green and blue as well in the spectrum of colour from far to near for completion") | Homepage countdown to the first release | `releaseViewCells`, `releaseCellMarkup` and `releaseCompletionColor` in `internal/le/site/home_release_view.go`; the `--release-*` scale in the countdown block of `website/assets/css/30-components.css` | `TestHomepageCountdownShowsEachComponentAsOneCell`, `TestTheCompletionScaleRunsFromFarToNearThroughBlueAndGreen` |
@@ -860,7 +854,7 @@ website edit.
 | Pages that compare Ze with other implementations say near the top that AI generated the comparison, apologise for inaccuracies, and link to the Ze issue tracker for corrections. The project welcomes reports and corrects confirmed errors. Thomas requested this on 2026-12-03. | Compare landing page and detail pages | `website/compare/` and the canonical BGP comparison in `docs/comparison.md` | `TestComparisonPagesExplainAIGeneratedClaims` |
 | Switching tabs in the homepage router lab guide ("BGP session" and sibling tabs) or management walkthrough must never change panel height or make the page jump | Homepage tabbed panels | Grid-stacked `#hero-lab-explanation [role="tabpanel"]` and visibility-hidden `.product-screen[aria-hidden="true"]` subgrid rules in `website/assets/css/30-components.css` | `TestHomepageRouterLabStartsOnClick` |
 | AI-assisted contributions are welcome, and recent, capable models are recommended. The preference is optional, and every contribution follows the same specification, testing, documentation and independent review requirements. Thomas approved the wording on 2026-11-15. `CONTRIBUTING.md` owns the exact wording and current model examples; website contribution pages link that policy and keep the examples there | Contribution policy and both website contribution pages | `CONTRIBUTING.md`, `website/contribute/contribute.md`, `website/contribute/guide.md` | `TestContributionAIPolicyPreservesOwnerApproval`, `TestContributionPagesPointToCanonicalAIPolicy` |
-| Each homepage countdown cell opens a hover/focus/click overlay showing concrete implemented capabilities, known limits, indexed feature/test/interop coverage from `features/*.md`, remaining release spec bucket counts (never spec titles), and links to `/reference/feature-status/` and `#terminology`. On desktop, `.release-stats` is capped so the eyebrow "Specs to the first release · counting down" stays on one line without wrapping at "down". Thomas, 2026-12-17: asked for an overlay showing concrete implemented features so readers can decide if Ze does what they need, and to fix "down" wrapping. | Homepage countdown to the first release | `collectReleaseFeatures` in `internal/le/site/home_release.go`, `releaseViewCells` in `internal/le/site/home_release_view.go`, `initReleaseCellOverlays` in `website/assets/js/site.js`, `.release-cell-popover` and `.release-stats` in `website/assets/css/30-components.css` | `TestReleaseCellsCarryOverlayDataThroughHistoryMarkers`, `TestReleaseEyebrowDoesNotWrapAtDesktopWidth`, `TestReleaseCellOverlayOpensOnInteraction` |
+| An idle countdown panel explains how to read the figures. Hovering, focusing or selecting a cell shows its details in that reserved space. Include implemented capabilities, known limits, indexed feature/test/interop coverage from `features/*.md`, remaining release spec bucket counts (never spec titles), and links to `/reference/feature-status/` and `#terminology`. On desktop, `.release-stats` is capped so the eyebrow "Specs to the first release · counting down" stays on one line without wrapping at "down". Thomas, 2026-12-17: asked for an overlay showing concrete implemented features so readers can decide if Ze does what they need, and to fix "down" wrapping. | Homepage countdown to the first release | `collectReleaseFeatures` in `internal/le/site/home_release.go`, `releaseViewCells` in `internal/le/site/home_release_view.go`, `initReleaseCellOverlays` in `website/assets/js/site.js`, `.release-cell-popover` and `.release-stats` in `website/assets/css/30-components.css` | `TestReleaseCellsCarryOverlayDataThroughHistoryMarkers`, `TestReleaseEyebrowDoesNotWrapAtDesktopWidth`, `TestReleaseCellOverlayOpensOnInteraction` |
 | Feature maturity uses two separate linked bubbles (`Complete` / `Partial` for scope; `Supported` / `Experimental` / `Stub-backed` for evidence level), each linking to its own definition in `/reference/feature-status/#terminology`. `/features/` groups cards into `core` (first-release ready: complete + Supported or Stub-backed), `complete` (feature-complete pre-release), and `partial` (implemented with named gaps), with stacked `.feature-results .section-head` headings. `/reference/feature-status/` is a dedicated filterable, subsystem-grouped collapsible page with formatted multi-paragraph descriptions instead of a flat pipe-table wall of text. Thomas, 2026-12-17: chose Option A for `/reference/feature-status/`, asked for two separate bubbles with terminology links, fixed narrow `/features/` lead wrapping, and relaxed first-release scope to complete + Supported or Stub-backed. | `/features/` and `/reference/feature-status/` | `CardMaturity` in `internal/le/feature/render.go`, `renderFeatures` in `internal/le/site/datapages.go`, `renderFeatureStatus` in `internal/le/site/featurestatus.go`, `initFeatureStatusFilters` in `website/assets/js/site.js` | `TestCardMaturityDerivesAllFourStates`, `TestFeatureStatusPageRendersTerminologyAndFormattedGroups` |
 <!-- source: internal/le/site/owner_rulings_test.go -- TestHeroLinksAreNeverUnderlined, TestHeroSaysZeIsSelfContained, TestHomeRFCPanelStatesBothSharesAndWhatEachCounts -->
 <!-- source: internal/le/site/facts.go -- factsFromRFCLedger -->
@@ -869,7 +863,7 @@ website edit.
 <!-- source: internal/le/site/home_build_size_test.go -- TestHomepageBuildSizePanelStaysWithTrialChoices -->
 <!-- source: internal/le/site/contribution_policy_test.go -- TestContributionAIPolicyPreservesOwnerApproval, TestContributionPagesPointToCanonicalAIPolicy -->
 <!-- source: internal/le/site/approved_style_test.go -- TestApprovedStyleIsTheSharedStylesheet, TestApprovedStyleStartsDarkAndKeepsTheSavedChoice -->
-<!-- source: internal/le/site/home_release_rulings_test.go -- TestHomepageCountdownPrecedesGettingStarted, TestHomepageCountdownCountsTheSpecsLeft, TestHomepageCountdownMeasuresFromTheQuarter, TestHomepageCountdownShowsEachComponentAsOneCell, TestTheCompletionScaleRunsFromFarToNearThroughBlueAndGreen, TestHomepageCountdownKeepsAComponentAtZero, TestReleaseComponentsKeepBMPApartFromBGP, TestTheClosedSpecsOpenAsAPopover, TestVPPIsShownAfterTheRelease, TestADelayedComponentSaysPostRelease, TestReleaseCellsCarryOverlayDataThroughHistoryMarkers, TestReleaseEyebrowDoesNotWrapAtDesktopWidth -->
+<!-- source: internal/le/site/home_release_rulings_test.go -- TestHomepageCountdownPrecedesUpdates, TestHomepageCountdownCountsTheSpecsLeft, TestHomepageCountdownMeasuresFromTheQuarter, TestHomepageCountdownShowsEachComponentAsOneCell, TestTheCompletionScaleRunsFromFarToNearThroughBlueAndGreen, TestHomepageCountdownKeepsAComponentAtZero, TestReleaseComponentsKeepBMPApartFromBGP, TestTheClosedSpecsOpenAsAPopover, TestVPPIsShownAfterTheRelease, TestADelayedComponentSaysPostRelease, TestReleaseCellsCarryOverlayDataThroughHistoryMarkers, TestReleaseEyebrowDoesNotWrapAtDesktopWidth -->
 <!-- source: internal/le/site/home_release_test.go -- TestTheReleaseHistoryClassifiesEachChange, TestAPostReleaseRowChangesNoCountdownFigure -->
 <!-- source: internal/le/site/historyview_test.go -- TestNoCountdownDigitStandsOutsideAMarker, TestTheCountdownFallbackIsThePublishedFilesValue, TestAStrayHistoryMarkerIsRefused, TestNoSecondFigureMarkerFamilyExists -->
 <!-- source: internal/le/site/browsertest/history_test.go -- TestTheBrowserFillsAHistoryViewFromItsFile, TestReleaseCellOverlayOpensOnInteraction -->
@@ -922,9 +916,8 @@ He also specified:
 > space is missing before Capabilities and current limitations.
 
 The guide keeps its boxed inner card and the category separator above it.
-Getting started follows the hero, after the countdown to the first release
-("Owner rulings" above), and comes before Why Ze. Both named trial-reminder
-sections are removed; the hero retains its release notice and planned date.
+Getting started precedes the deployment choices. Keep the pre-release notice
+and the two nightly download paths. The old release date has been withdrawn.
 
 The approved wording is:
 
@@ -994,10 +987,13 @@ The homepage preserves its useful content and data slots. Its opening keeps
 the network OS and immutable-services identity, followed by a short explanation
 of the configuration and plugin engine, its pre-installed network functions and
 shared configuration through SSH, CLI, web, MCP and APIs.
-"Try the BGP quickstart" is the first, primary action and links directly to
-`guides/quickstart/`; the demo gallery is secondary. The introduction, actions and
-pre-release notice sit below the headline; the pre-release notice and "Other ways
-to evaluate" link the published nightly builds page (`nightlyBaseURL`). The hero holds the live router lab
+“Try Ze in your browser” links directly to the lab start card. Keep the
+download and memory requirements visible before the visitor starts the VM.
+Start, restart and resume open the expanded terminal. The toolbar lets the
+visitor restore the compact layout without interrupting the session.
+The browser lab links to the Linux quickstart, demos and nightly site.
+The nightly card names each Linux architecture and links to its download
+card on the published site (`nightlyBaseURL`). The hero holds the live lab
 in a 16:10 frame beside the copy on desktop and below it on narrow screens.
 The start card measures the terminal assets when the site is built. When the
 page loads, it reads the lab image's kernel and compressed filesystem sizes,
@@ -1037,7 +1033,7 @@ message. Keep command traces and wait updates neutral.
 The local ports control pairs the running lab with a loopback Python helper
 for native SSH to Ze1 (2200) and Ze2 (2222) and Ze1’s HTTPS web UI (8443).
 The existing recordings and product screenshots share the management panel.
-The project metrics, release callout and product map follow the opening row.
+The nightly card follows the lab. The anniversary, project figures and product map follow it.
 The primary introduction links the management surfaces and custom-plugin guide.
 The former secondary configuration paragraph is removed.
 The homepage hero sits on the page's ambient background. Its inner panel stays

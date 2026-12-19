@@ -12,108 +12,11 @@ package site
 const activityStyle = `        <style>
 
         .activity-page {
-            position: relative;
+            min-width: 0;
             display: grid;
             gap: clamp(0.8rem, 1.8vw, 1.2rem);
         }
-        .activity-page::before {
-            content: "";
-            position: absolute;
-            inset: -2rem -1rem auto auto;
-            z-index: -1;
-            width: min(34rem, 70vw);
-            height: min(34rem, 70vw);
-            border-radius: 999px;
-            background:
-                radial-gradient(circle at 45% 40%, rgba(34, 255, 155, 0.24), transparent 48%),
-                radial-gradient(circle at 75% 72%, rgba(96, 165, 250, 0.22), transparent 52%);
-            filter: blur(8px);
-        }
-        .activity-hero {
-            position: relative;
-            overflow: hidden;
-            border: 2px solid var(--line-strong);
-            border-radius: clamp(1.1rem, 2.5vw, 1.55rem);
-            padding: clamp(1.15rem, 2.4vw, 1.65rem);
-            background:
-                radial-gradient(circle at 86% 38%, rgba(0, 141, 211, 0.18), transparent 14rem),
-                radial-gradient(circle at 20% 18%, rgba(26, 188, 156, 0.14), transparent 16rem),
-                var(--panel);
-            box-shadow: var(--clay), 0 1.7rem 4rem -2.2rem var(--shadow);
-            color: var(--text);
-            margin-bottom: 0;
-        }
-        .activity-hero::before {
-            content: "";
-            position: absolute;
-            inset: 0;
-            background:
-                linear-gradient(rgba(0, 141, 211, 0.08) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(0, 141, 211, 0.08) 1px, transparent 1px);
-            background-size: 22px 22px;
-            mask-image: linear-gradient(115deg, #000, transparent 72%);
-            pointer-events: none;
-        }
-        .activity-hero::after {
-            content: "";
-            position: absolute;
-            right: clamp(0.8rem, 2vw, 1.2rem);
-            bottom: clamp(0.8rem, 2vw, 1.2rem);
-            width: min(12rem, 28vw);
-            height: min(12rem, 28vw);
-            border: 1px solid rgba(0, 141, 211, 0.24);
-            border-radius: 999px;
-            background:
-                radial-gradient(circle, transparent 55%, rgba(0, 141, 211, 0.16) 56%, transparent 57%),
-                radial-gradient(circle, rgba(0, 159, 227, 0.12), transparent 68%);
-            transform: translate(20%, 24%);
-            pointer-events: none;
-        }
-        .activity-eyebrow {
-            position: absolute;
-            top: clamp(1rem, 2vw, 1.25rem);
-            right: clamp(1rem, 2.4vw, 1.5rem);
-            z-index: 1;
-            display: inline-flex;
-            align-items: center;
-            gap: 0.45rem;
-            margin-bottom: 0;
-            color: var(--sky-deep);
-            font-size: 0.7rem;
-            font-weight: 900;
-            letter-spacing: 0.16em;
-            text-transform: uppercase;
-        }
-        .activity-eyebrow::before {
-            content: "";
-            width: 0.5rem;
-            height: 0.5rem;
-            border-radius: 999px;
-            background: var(--mint-base);
-            box-shadow: 0 0 1.1rem var(--mint-glow);
-        }
-        .activity-hero h1 {
-            position: relative;
-            max-width: 18ch;
-            padding-right: 0;
-            margin: 0;
-            color: var(--text);
-            background: linear-gradient(90deg, var(--sky-deep), var(--sky-deep) 54%, var(--teal-deep));
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            font-size: clamp(2.25rem, 4.8vw, 4.15rem);
-            line-height: 0.92;
-            letter-spacing: -0.065em;
-        }
-        .activity-hero p {
-            position: relative;
-            max-width: 45rem;
-            margin: 0.65rem 0 0;
-            color: var(--muted);
-            font-size: clamp(0.94rem, 1.4vw, 1.08rem);
-            line-height: 1.5;
-        }
+        .activity-page .journey-hero { margin-bottom: 0; }
         .activity-widget {
             --activity-ink: var(--text);
             --activity-card: var(--panel);
@@ -144,19 +47,11 @@ const activityStyle = `        <style>
         .activity-widget .stat {
             position: relative;
             overflow: hidden;
-            border: 2px solid var(--activity-border);
+            border: 1px solid var(--line);
             border-radius: 1.05rem;
             padding: 0.85rem;
             background: var(--activity-card);
             box-shadow: var(--clay);
-        }
-        .activity-widget .stat::after {
-            content: "";
-            position: absolute;
-            inset: auto 0 0;
-            height: 0.22rem;
-            background: linear-gradient(90deg, var(--sky-base), var(--sky-deep));
-            opacity: 0.75;
         }
         .activity-widget .stat span {
             display: block;
@@ -193,7 +88,7 @@ const activityStyle = `        <style>
             flex-direction: column;
             gap: 0.3rem;
             padding: 0.32rem;
-            border: 2px solid var(--activity-border);
+            border: 1px solid var(--line);
             border-radius: var(--radius-md);
             background: var(--activity-card-strong);
             box-shadow: var(--clay);
@@ -213,9 +108,8 @@ const activityStyle = `        <style>
         }
         .activity-widget .metric-switch button[aria-pressed="true"],
         .activity-widget .activity-tabs button[aria-selected="true"] {
-            color: #07111d;
-            background: linear-gradient(135deg, #9fffd0, #7dd3fc);
-            box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.14);
+            color: var(--accent-solid-foreground);
+            background: var(--blue);
         }
         .activity-widget .pill {
             width: fit-content;
@@ -234,16 +128,16 @@ const activityStyle = `        <style>
             gap: 1rem;
         }
         .activity-widget .panel {
-            border: 2px solid var(--activity-border);
-            border-radius: 1.45rem;
-            padding: clamp(1rem, 2vw, 1.25rem);
-            background: var(--activity-card-strong);
-            box-shadow: var(--clay);
+            border: 1px solid var(--surface-edge);
+            border-radius: var(--radius-xl);
+            padding: var(--page-inset);
+            background: var(--surface);
+            box-shadow: var(--surface-shadow);
         }
         .activity-widget .chart-scroll {
             overflow-x: auto;
             padding: clamp(0.8rem, 1.4vw, 1rem);
-            border: 2px solid var(--activity-border);
+            border: 1px solid var(--line);
             border-radius: 1.15rem;
             background: var(--activity-card);
             box-shadow: var(--clay);
@@ -465,16 +359,6 @@ const activityStyle = `        <style>
             .activity-widget .go-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         @media (max-width: 620px) {
-            .activity-eyebrow {
-                position: relative;
-                top: auto;
-                right: auto;
-                margin-bottom: 0.5rem;
-            }
-            .activity-hero h1 {
-                padding-right: 0;
-                font-size: clamp(2rem, 12vw, 3.2rem);
-            }
             .activity-widget .stats,
             .activity-widget .go-breakdown { grid-template-columns: 1fr; }
             .activity-widget .metric-control { justify-items: stretch; }

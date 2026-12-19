@@ -12,7 +12,7 @@ image-dark: assets/blog/a-year-of-building-ze-with-ai-dark.svg
 image-alt: Two charts from Ze's Git history showing first-party Go lines growing from 98,000 to 4.58 million between December 2025 and November 2026 alongside the share of commits touching AI rules and le tooling peaking at 47.5 per cent in July before autumn commit volume rose past 5,100 per month.
 ---
 
-Ze's first commit was recorded on 19 December 2025. Over the eleven months since then, the repository has grown from an early BGP prototype into a multi-protocol network operating system, and the pace of development has risen sharply since the summer.
+Ze began as a reimplementation of ExaBGP in Go and YANG. In the eleven months since its first commit on 19 December 2025, Ze has grown into a multi-protocol network operating system. The pace of development has risen sharply since the summer.
 
 Stronger AI models explain part of that change, while the Git history points to a second cause: months spent building repository rules and development tooling instead of shipping features reduced how much supervision each session needed, which let me run multiple AIs in parallel and put far more tokens to work at once.
 

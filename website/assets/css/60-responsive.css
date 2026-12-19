@@ -83,7 +83,6 @@
     main.has-page-sidebar:has(> .blog-reading-layout) > .page-sidebar { grid-column: 2; grid-row: 2; margin: 0; }
 }
 @media (min-width: 1181px) and (max-height: 800px) {
-    .site-home .hero-start-intro.hero-grid { align-items: start; padding-top: 1rem; }
     .site-home .hero-copy p { line-height: 1.5; }
     .site-home #hero-title { font-size: clamp(2.5rem, 3.8vw, 3.25rem); margin-bottom: 1rem; }
     .site-home .hero-actions { margin-top: 1rem; }
@@ -92,27 +91,18 @@
     .doc-layout, .blog-reading-layout { grid-template-columns: 10rem minmax(0, 1fr); gap: 1.75rem; }
     .feature-catalog[data-enhanced="true"] { grid-template-columns: 11rem minmax(0, 1fr); gap: 1.5rem; }
     .feature-results .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .site-home .hero-release-callout { max-width: none; }
     .site-home .capability-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 1180px) {
-    .site-home .hero-start-intro.hero-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "copy" "lab-heading" "preview" "lab-explanation"; gap: 0.55rem; }
-    .site-home .hero-lab-preface { margin-top: 1.2rem; }
     .site-home .hero-copy { max-width: 52rem; }
     .site-home .showcase { max-width: none; width: 100%; }
     .site-home #hero-title { max-width: 25ch; }
     .site-home .usp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .site-home .hero-project-metrics { border-color: var(--line); }
 }
 @media (max-width: 1080px) {
     main, main.site-main-wide, main.has-page-sidebar { width: min(var(--max), calc(100% - 4rem)); padding: 0 0 3rem; }
     main.has-page-sidebar > .page-sidebar { width: 100%; max-height: none; margin: 1.5rem 0; }
     main.has-page-sidebar > .page-sidebar .page-sidebar-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
-    .site-home .hero-start-intro.hero-grid { grid-template-rows: auto auto; }
-    .site-home .hero-action-row { grid-template-columns: minmax(0, 1fr); }
-    .site-home .hero-release-callout { width: 100%; }
-    .site-home .hero-project-metrics { border-top: 1px solid var(--line); padding-top: 1rem; }
-    .site-home .hero-project-metric:first-child { border-inline-start: 0; padding-inline-start: 0; }
     .site-home .showcase { justify-self: center; }
     .site-home .hero-outcome-links { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .site-home .blog-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -162,7 +152,6 @@
 }
 @media (max-width: 640px) {
     main, main.site-main-wide, main.has-page-sidebar { width: calc(100% - 2rem); }
-    .site-home .hero-start-intro.hero-grid { padding: 1rem 0; gap: 0.25rem; }
     .site-home .hero .eyebrow { margin-bottom: 0.25rem; }
     .site-home #hero-title { font-size: clamp(2.35rem, 9vw, 3.3rem); margin-bottom: 0.25rem; }
     .site-home .hero-intro { font-size: 0.96rem; line-height: 1.45; margin: 0 0 0.5rem; }
@@ -173,8 +162,6 @@
     .site-home .hero-status { margin-top: 0.25rem; }
     .site-home .screen-description { padding: 1rem; }
     .site-home .hero-outcome-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .site-home .hero-action-row { gap: 1rem; }
-    .site-home .hero-project-metric strong { font-size: 1.3rem; }
     .site-home .section-head, .site-home .home-section-panel-map .section-head { grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
     .site-home .usp-grid, .site-home .home-section-panel-map .reference-grid, .site-home .home-section-panel-map .capability-grid { grid-template-columns: minmax(0, 1fr); }
     .site-home .terminal-body pre { font-size: 0.72rem; }
