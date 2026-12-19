@@ -36,9 +36,9 @@ func forwardShowFIBDummy(ctx *pluginserver.CommandContext, _ command.ValidatedAr
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
-			"show fib dummy cannot run without an active command dispatcher",
-			"The request cannot be forwarded to the running fib-dummy plugin.",
-			"ze show plugin list",
+			cmdShowRoutes+" cannot run without an active command dispatcher",
+			"The request carries no connection to the ze daemon, so it cannot be forwarded to the running fib-dummy plugin.",
+			"ze "+cmdShowRoutes,
 		)), nil
 	}
 	return d.ForwardToPlugin(ctx, cmdShowRoutes, nil, ctx.PeerSelector())

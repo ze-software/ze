@@ -251,9 +251,9 @@ func forwardCleanupCommand(ctx *pluginserver.CommandContext, _ command.Validated
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
-			"class-of-service cleanup cannot run without an active command dispatcher",
-			"The request cannot be forwarded to the running class-of-service plugin.",
-			"ze show plugin list")), nil
+			cleanupCommand+" cannot run without an active command dispatcher",
+			"The request carries no connection to the ze daemon, so it cannot be forwarded to the running class-of-service plugin.",
+			"ze "+cleanupCommand)), nil
 	}
 	return d.ForwardToPlugin(ctx, cleanupCommand, nil, ctx.PeerSelector())
 }

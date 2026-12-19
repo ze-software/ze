@@ -109,7 +109,7 @@ func clearEveryOwner(ctx context.Context, owners cacheOwners, request clearReque
 func answerClear(ctx *pluginserver.CommandContext, command string, request clearRequest, keyLeaf string, keyValue any) *plugin.Response {
 	owners, err := ownersOf(ctx)
 	if err != nil {
-		return clearRefusal(command+": "+err.Error()+".", "start the daemon, then run "+command+" again")
+		return clearRefusal(command+": "+err.Error()+".", "start the daemon, then run ze "+command+" again")
 	}
 	return clearAnswer(ctx.Context(), owners, command, request, keyLeaf, keyValue)
 }
@@ -162,7 +162,7 @@ func clearFailed(command string, removed int, rows []plugin.Map, failures []owne
 		tb.Str("plugin ").Str(failure.owner).Str(" did not answer (").Err(failure.err).Str(")")
 	}
 	tb.Str(", so its cache may still hold entries.")
-	resp := clearRefusal(tb.String(), "check the plugin is running with show plugin list, then run "+command+" again")
+	resp := clearRefusal(tb.String(), "check the plugin is running with ze show system subsystem list, then run ze "+command+" again")
 	resp.Data = plugin.Map{keyRemoved: removed, keyOwners: rows}
 	return resp
 }

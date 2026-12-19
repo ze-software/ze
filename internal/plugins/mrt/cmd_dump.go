@@ -39,8 +39,8 @@ func forwardDumpRIB(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
 			cmdDumpRIB+" cannot run without an active command dispatcher",
-			"The request cannot be forwarded to the running mrt plugin.",
-			"ze show plugin list",
+			"The request carries no connection to the ze daemon, so it cannot be forwarded to the running mrt plugin.",
+			"ze "+cmdDumpRIB,
 		)), nil
 	}
 	return d.ForwardToPlugin(ctx, cmdDumpRIB, nil, ctx.PeerSelector())

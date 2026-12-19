@@ -2888,8 +2888,9 @@ Every answer carries `removed`, the entries removed in total, and `owners`, one
 row per owner with its `owner` name and its `removed` count. A keyed form also
 answers `found`, true when any owner held the key. An owner that does not answer
 makes the command an error that names it, says how many entries the others
-removed, and points at `show plugin list`. The prefix lists the `irr` plugin
-stores are not a cache and stay: `clear irr as-set` removes one.
+removed, and points at `ze show system subsystem list`, which says whether the
+plugin runs. The prefix lists the `irr` plugin stores are not a cache and stay:
+`clear irr as-set` removes one.
 
 ```
 clear irr cache all | json

@@ -40,8 +40,8 @@ func forwardShowCommand(ctx *pluginserver.CommandContext, _ command.ValidatedArg
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
 			showCommand+" cannot run without an active command dispatcher",
-			"The request cannot be forwarded to the running "+Name+" plugin.",
-			"ze show plugin list",
+			"The request carries no connection to the ze daemon, so it cannot be forwarded to the running "+Name+" plugin.",
+			"ze "+showCommand,
 		)), nil
 	}
 	return d.ForwardToPlugin(ctx, showCommand, nil, ctx.PeerSelector())

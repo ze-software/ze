@@ -38,8 +38,8 @@ func forwardShowBGPRS(ctx *pluginserver.CommandContext, _ command.ValidatedArgs)
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
 			cmdShowBGPRS+" cannot run without an active command dispatcher",
-			"The request cannot be forwarded to the running "+rsPluginName+" plugin.",
-			"ze show plugin list",
+			"The request carries no connection to the ze daemon, so it cannot be forwarded to the running "+rsPluginName+" plugin.",
+			"ze "+cmdShowBGPRS,
 		)), nil
 	}
 	return d.ForwardToPlugin(ctx, cmdShowBGPRS, nil, ctx.PeerSelector())

@@ -42,8 +42,8 @@ func forwardSessionCommand(ctx *pluginserver.CommandContext, validated command.V
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
 			sessionCommand+" cannot run without an active command dispatcher",
-			"The request cannot be forwarded to the running class-of-service plugin.",
-			"ze show plugin list")), nil
+			"The request carries no connection to the ze daemon, so it cannot be forwarded to the running class-of-service plugin.",
+			"ze "+sessionCommand+" transaction <json>")), nil
 	}
 	transaction, found := validated.Keyed(leafTransaction)
 	if !found {

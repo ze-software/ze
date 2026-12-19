@@ -9,6 +9,8 @@
 package sysrib
 
 import (
+	"strings"
+
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -74,8 +76,8 @@ func forwardShowWords(ctx *pluginserver.CommandContext, name string, words []str
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
 			name+" cannot run without an active command dispatcher",
-			"The request cannot be forwarded to the running system RIB plugin.",
-			"ze show plugin list",
+			"The request carries no connection to the ze daemon, so it cannot be forwarded to the running system RIB plugin.",
+			"ze "+strings.Join(append([]string{name}, words...), " "),
 		)), nil
 	}
 	return d.ForwardToPlugin(ctx, name, words, ctx.PeerSelector())

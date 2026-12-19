@@ -39,7 +39,7 @@ func commandRPCs() []pluginserver.RPCRegistration {
 func forwardShowShaper(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
-		return noDispatcherResponse(cmdShowShaper), nil
+		return noDispatcherResponse(cmdShowShaper, cmdShowShaper), nil
 	}
 	return d.ForwardToPlugin(ctx, cmdShowShaper, nil, ctx.PeerSelector())
 }
@@ -50,7 +50,7 @@ func forwardShowShaper(ctx *pluginserver.CommandContext, _ command.ValidatedArgs
 func forwardRateCommand(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
-		return noDispatcherResponse(rateCommand), nil
+		return noDispatcherResponse(rateCommand, rateCommand+" transaction <json>"), nil
 	}
 	transaction, found := validated.Keyed(leafTransaction)
 	if !found {
@@ -65,11 +65,12 @@ func forwardRateCommand(ctx *pluginserver.CommandContext, validated command.Vali
 }
 
 // noDispatcherResponse answers a proxy that has no dispatcher to forward
-// through, so the command reaches no plugin.
-func noDispatcherResponse(name string) *plugin.Response {
+// through, so the command name reaches no plugin. line is the whole command an
+// operator types in its place, which the ze CLI sends to the daemon.
+func noDispatcherResponse(name, line string) *plugin.Response {
 	return plugin.OperatorErrorResponse(opererr.New(
 		name+" cannot run without an active command dispatcher",
-		"The request cannot be forwarded to the running "+Name+" plugin.",
-		"ze show plugin list",
+		"The request carries no connection to the ze daemon, so it cannot be forwarded to the running "+Name+" plugin.",
+		"ze "+line,
 	))
 }

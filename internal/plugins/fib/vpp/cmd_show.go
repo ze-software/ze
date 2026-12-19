@@ -39,8 +39,8 @@ func forwardShowVPP(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
 			cmdShowVPP+" cannot run without an active command dispatcher",
-			"The request cannot be forwarded to the running fib-vpp plugin.",
-			"ze show plugin list",
+			"The request carries no connection to the ze daemon, so it cannot be forwarded to the running fib-vpp plugin.",
+			"ze "+cmdShowVPP,
 		)), nil
 	}
 	return d.ForwardToPlugin(ctx, cmdShowVPP, nil, ctx.PeerSelector())

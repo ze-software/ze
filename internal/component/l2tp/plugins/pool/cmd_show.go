@@ -39,8 +39,8 @@ func forwardShowPool(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) 
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
 			cmdShowPool+" cannot run without an active command dispatcher",
-			"The request cannot be forwarded to the running "+Name+" plugin.",
-			"ze show plugin list",
+			"The request carries no connection to the ze daemon, so it cannot be forwarded to the running "+Name+" plugin.",
+			"ze "+cmdShowPool,
 		)), nil
 	}
 	return d.ForwardToPlugin(ctx, cmdShowPool, nil, ctx.PeerSelector())

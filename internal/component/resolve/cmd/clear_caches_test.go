@@ -135,7 +135,7 @@ func TestClearAnswer_FailedOwnerIsAnError(t *testing.T) {
 	if resp.Status != plugin.StatusError {
 		t.Fatalf("status = %s, want error", resp.Status)
 	}
-	for _, want := range []string{"cleared 2 entries", "plugin firewall-irr did not answer", "connection closed", "show plugin list", "clear irr cache all"} {
+	for _, want := range []string{"cleared 2 entries", "plugin firewall-irr did not answer", "connection closed", "check the plugin is running with ze show system subsystem list, then run ze clear irr cache all again"} {
 		if !strings.Contains(resp.Error, want) {
 			t.Errorf("error %q does not hold %q", resp.Error, want)
 		}

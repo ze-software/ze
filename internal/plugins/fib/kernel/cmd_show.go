@@ -39,8 +39,8 @@ func forwardShowKernel(ctx *pluginserver.CommandContext, _ command.ValidatedArgs
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
 			cmdShowKernel+" cannot run without an active command dispatcher",
-			"The request cannot be forwarded to the running fib-kernel plugin.",
-			"ze show plugin list",
+			"The request carries no connection to the ze daemon, so it cannot be forwarded to the running fib-kernel plugin.",
+			"ze "+cmdShowKernel,
 		)), nil
 	}
 	return d.ForwardToPlugin(ctx, cmdShowKernel, nil, ctx.PeerSelector())

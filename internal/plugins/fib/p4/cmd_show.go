@@ -39,8 +39,8 @@ func forwardShowP4(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
 			cmdShowP4+" cannot run without an active command dispatcher",
-			"The request cannot be forwarded to the running fib-p4 plugin.",
-			"ze show plugin list",
+			"The request carries no connection to the ze daemon, so it cannot be forwarded to the running fib-p4 plugin.",
+			"ze "+cmdShowP4,
 		)), nil
 	}
 	return d.ForwardToPlugin(ctx, cmdShowP4, nil, ctx.PeerSelector())
