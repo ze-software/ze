@@ -111,6 +111,11 @@ func writeOwnerRecord(ctx context) *verdict {
 // matching any name, does not stand for `tmp` when it ends, before its slash,
 // in a byte no reader turns into `p` (segmentEndsElsewhere): `x = []` before
 // `"a/b"`, or `a\` in `"s/$x/a\/b\/c/"`.
+//
+// A body in which nothing may stand for `spec-design` is left out of every
+// reading (ownerRecordNamelessBodies), so a brace the hook cannot place names
+// the directory only in a body that may hold that name.
+//
 // The words of a body's expansions and the
 // delimiter are read like any other word. The word walks and the token
 // readings of one line share a work budget, past which the line names the
@@ -260,12 +265,14 @@ func directoryChange(call *syntax.CallExpr) (string, bool) {
 // correction to HEAD's reading is a `{` that closes in neither the
 // quote-blind nor the quote-aware reading of a word, with no expansion of the
 // word after it, which is a literal there as it is to bash
-// (ownerRecordWordNamed). Three more corrections answer "names nothing" only
+// (ownerRecordWordNamed). Four more corrections answer "names nothing" only
 // where no reading can name the directory: a word with no `/` read from starts
 // that stand outside `tmp/` (ownerRecordSlashless), a word with more brace
 // readings than braceAlternativesMax, whose readings are walked instead of
-// listed (ownerRecordUnlistedNamed), and an unreadable segment before a slash
-// that cannot end the name it stands for (segmentEndsElsewhere). The words are
+// listed (ownerRecordUnlistedNamed), an unreadable segment before a slash
+// that cannot end the name it stands for (segmentEndsElsewhere), and a
+// here-document body in which nothing may stand for the directory's last name
+// (ownerRecordNamelessBodies), which neither reading judges. The words are
 // read before any body token, and the word walks and the token readings of
 // the line share one budget (ownerRecordWork).
 func ownerRecordNamed(command string, parse commandParse, starts []string, placed, dataLine bool) bool {
@@ -280,13 +287,14 @@ func ownerRecordNamed(command string, parse commandParse, starts []string, place
 		return true
 	}
 	exempt := ownerRecordExemptBodies(parse.file, dataLine)
-	if ownerRecordWordsNamed(parse.file, starts, exempt, &work) {
+	nameless := ownerRecordNamelessBodies(parse.file, starts)
+	if ownerRecordWordsNamed(parse.file, starts, exempt, nameless, &work) {
 		return true
 	}
 	if ownerRecordForcedTargetsNamed(parse.file, starts, &work) {
 		return true
 	}
-	return ownerRecordBodiesNamed(parse.file, starts, exempt, &work)
+	return ownerRecordBodiesNamed(parse.file, starts, exempt, nameless, &work)
 }
 
 // ownerRecordForcedTargetsNamed reports whether the target of a forced
@@ -364,8 +372,9 @@ func (work *ownerRecordWork) spend(octets, times int) bool {
 // ownerRecordWordsNamed is HEAD's reading of a line's tree: whether a word
 // under node names the records directory (ownerRecordWordNamed), a
 // here-document body read as one word included, apart from each body exempt
-// holds, whose own words of expansion are still read.
-func ownerRecordWordsNamed(node syntax.Node, starts []string, exempt map[*syntax.Word]bool, work *ownerRecordWork) bool {
+// holds, whose own words of expansion are still read, and from each body
+// nameless holds, which has none (ownerRecordNamelessBodies).
+func ownerRecordWordsNamed(node syntax.Node, starts []string, exempt, nameless map[*syntax.Word]bool, work *ownerRecordWork) bool {
 	named := false
 	syntax.Walk(node, func(node syntax.Node) bool {
 		if named {
@@ -378,6 +387,9 @@ func ownerRecordWordsNamed(node syntax.Node, starts []string, exempt map[*syntax
 		if exempt[word] {
 			return true
 		}
+		if nameless[word] {
+			return true
+		}
 		named = ownerRecordWordNamed(word, starts, work)
 		return !named
 	})
@@ -387,8 +399,9 @@ func ownerRecordWordsNamed(node syntax.Node, starts []string, exempt map[*syntax
 // ownerRecordBodiesNamed reports whether the text of a here-document body
 // under node names the records directory, read token by token
 // (ownerRecordBodyNamed): as data for a body exempt holds, and as a script a
-// shell runs for every other.
-func ownerRecordBodiesNamed(node syntax.Node, starts []string, exempt map[*syntax.Word]bool, work *ownerRecordWork) bool {
+// shell runs for every other. A body nameless holds names nothing and is not
+// read (ownerRecordNamelessBodies).
+func ownerRecordBodiesNamed(node syntax.Node, starts []string, exempt, nameless map[*syntax.Word]bool, work *ownerRecordWork) bool {
 	named := false
 	syntax.Walk(node, func(node syntax.Node) bool {
 		if named {
@@ -400,6 +413,9 @@ func ownerRecordBodiesNamed(node syntax.Node, starts []string, exempt map[*synta
 		}
 		body := hereDocumentBody(redirect)
 		if body == nil {
+			return true
+		}
+		if nameless[body] {
 			return true
 		}
 		named = ownerRecordBodyNamed(body, starts, exempt[body], work)

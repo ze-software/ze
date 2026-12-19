@@ -563,8 +563,9 @@ read as naming it.
 <!-- source: internal/le/hookruntime/ownerrecord.go -- ownerRecordNamed, ownerRecordExemptBodies, ownerRecordDataLine, ownerRecordBodyNamed, ownerRecordGuardedGlob -->
 Every word of the line is read as above, and so is every here-document body,
 read as one word with its quoting removed and every brace expanded, a quoted
-one included, since a later shell may parse the text again. An unbalanced
-brace group names the directory, except a `{`
+one included, since a later shell may parse the text again. A body in which
+nothing may stand for `spec-design` is left out of every reading (below). An
+unbalanced brace group names the directory, except a `{`
 that closes in neither the quote-blind nor the quote-aware reading of a word,
 with no expansion of the word after it, which is the literal bash keeps
 (below). A word with more brace alternatives than the hook lists (64) is
@@ -600,7 +601,8 @@ so a `python3` body with a `*/*` glob is refused beside the path it names.
 
 <!-- source: internal/le/hookruntime/ownerrecordbrace.go -- ownerRecordSlashless, ownerRecordUnlistedNamed, braceWalk -->
 <!-- source: internal/le/hookruntime/ownerrecordtext.go -- segmentMatches, segmentEndsElsewhere -->
-Code is judged by what it holds. Three answers say "names nothing" only where
+<!-- source: internal/le/hookruntime/ownerrecordnameless.go -- ownerRecordNamelessBodies, recordsNameMayStand, nameReading -->
+Code is judged by what it holds. Four answers say "names nothing" only where
 no reading a shell makes of a word can name the directory. What a program
 builds from the text at run time (a string joined from parts, a decoded
 escape, a percent-decoded path) is not a reading, and stays the run-time path
@@ -610,13 +612,19 @@ the hook does not see:
 |----------------|------------------------------------|
 | It holds no `/` and no character range that covers `/`, and the line starts outside `tmp/` (`ownerRecordSlashless`) | Brace expansion and quote removal only drop bytes the word typed or write a `*` for a group, except a character range: `{c..d}` writes every byte between its ends, so zsh prints `x/y` for `x{...0}y`. Such a range is read as `*`, `/` and `.` wherever braces are read (`braceRangeWrites`), and a word that holds one is expanded like any other. Without one no reading holds a `/`, and a single relative segment names the directory only from `tmp/`. The word is not expanded, so the number of its brace groups and a `{` that never closes do not matter: `uname "func X() {$HOME"` and a `python3` body of Go code with no `/` pass |
 | It holds more brace alternatives than the hook lists, and every `{` closes (`ownerRecordUnlistedNamed`) | The hook walks the word once for all alternatives together: it follows the spelling of `tmp/spec-design`, and calls the word named once a segment that may stand for `spec-design` follows one that may stand for `tmp`. A segment may stand for a name when each of its bytes is a letter of the name, `*` or `?`, or when it holds a `[` or a backslash. So a Go test function with a doc comment and a `"/"` string passes, and `tmp/spec-{design,x}`, `./t?p/spec-desig?` or `./tmp/x y/../spec-design/` beside any number of groups is still refused. A `{` that does not close, a word nested deeper than 64 groups and a line past its work budget name the directory |
+| It is a here-document body in which nothing may stand for `spec-design` (`ownerRecordNamelessBodies`) | A path into the directory holds a segment that stands for `spec-design`, unless it is read from inside the directory, and a line that starts there clears no body. The hook looks for that one name and for no path, so a quoted parent, a `..`, an alternation or a `cd` in the body hides nothing. The name may begin at any letter, quotes and backslashes drop, the name goes on past any stretch a brace group, a `(a\|b)` or an empty backquote substitution could drop, `?` and a bracket expression stand for one character, and `*` for any. What the hook does not follow keeps the body in the readings above: an expansion the outer shell makes, a `$`, an escape that may write any character (`\163`, `\x73`), zsh's `^`, a `#` that repeats what stands before it, a globbing flag, and an extended glob. So a `python3` body that edits Go code passes whatever its braces, and `cd tmp && rm -rf spec-design` or `./*/*/judged` beside the same code is refused |
 | A segment `path.Match` cannot read stands before a slash and ends in a byte that cannot end `tmp` (`segmentEndsElsewhere`) | The byte before the slash is the segment's last byte for every reader, so a segment that ends, past its closing quotes and backslashes, in a letter or digit other than `p` or `P`, `_`, `.`, `:`, `(`, `=`, `,` or a blank is not `tmp`. An unreadable segment used to match any name, so `x = []` before `"a/b"` and `a\` in `"s/$x/a\/b\/c/"` named the directory. The segment is still read as matching when it holds `$`, `^` or `~`, an expansion, or a backslash within ten bytes of its end, and an unreadable segment in the place of `spec-design` always is. A word or token read as a glob that holds `(#` before a letter, zsh's globbing flag, names the directory whenever it holds a `/` (`ownerRecordFlaggedNamed`), and so does a word in which the bash parser read the flag as an extended glob (`*(#a2)tmx`): under `(#a1)` a segment matches a name it does not spell. A character range's ends are characters, so `{-..é}` covers `/` as `{...0}` does |
 
-A body of code is still refused when it holds an unreadable segment that may
-end in `p` before another unreadable one (`len(x)/2` between two `[]` in an
-interpreter's body: the segment ends in `)`), or more alternatives than the
-hook lists beside a `{` that never closes and a `/`. Write such a file with
-the Write or Edit tool.
+A body of code is still refused, falsely, when it holds both something that
+may stand for `spec-design` and a brace or bracket the readings above cannot
+judge. A `*` at the start of a word may stand for it, so `30 * time.Second`
+in Go code, a regular expression such as `\s*(` and a Markdown `**` each
+keep a body in those readings, beside an unbalanced brace group or an
+unreadable segment that may end in `p` before another unreadable one. Write
+such a file with the Write or Edit tool. Two bare stars in a row outside a
+body (`ls plan/*/*/x`) name the directory whatever `plan/` holds: the hook
+never looks at the disk for them, because the line can change what is there
+before its own glob expands.
 
 A `{` that closes in neither the
 quote-blind nor the quote-aware reading of a word, a quoted body included,
