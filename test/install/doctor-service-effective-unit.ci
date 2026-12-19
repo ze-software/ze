@@ -58,12 +58,6 @@ RestartForceExitStatus=75
 RestartPreventExitStatus=
 EOF_QUERY
 
-tmpfs=make-overcap.sh:mode=0755:terminator=EOF_OVERCAP
-#!/bin/sh
-set -eu
-awk 'BEGIN { for (i = 0; i < 65537; i++) printf "x" }' > service-query.txt
-EOF_OVERCAP
-
 tmpfs=doctor.conf:terminator=EOF_CONF
 system {
     dns {
@@ -92,7 +86,8 @@ expect=stdout:contains=systemctl show
 expect=stdout:contains=ze.service
 
 # Step 3: output exceeding 64 KiB (65537 bytes) emits doctor-service-query naming the 65536-byte cap.
-cmd=foreground:seq=3:exec=sh make-overcap.sh:exit=0
+cmd=foreground:seq=3:exec=le test fixture runner/fill-file service-query.txt 65537:exit=0
+expect=stdout:contains=OK: wrote 65537 octets
 cmd=foreground:seq=4:exec=ze doctor config doctor.conf | json:exit=0
 expect=stdout:contains=doctor-service-query
 expect=stdout:contains=65536

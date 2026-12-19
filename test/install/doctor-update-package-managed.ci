@@ -39,16 +39,6 @@ system {
 }
 EOF_NOAUTO
 
-tmpfs=check-no-auto-apply.sh:mode=0755:terminator=EOF_CHECK
-#!/bin/sh
-set -eu
-out=$(./usr/local/bin/ze doctor config no-auto-apply.conf '|' json)
-if printf '%s\n' "$out" | grep -q "doctor-update-package-managed"; then
-  printf 'unexpected doctor-update-package-managed in:\n%s\n' "$out" >&2
-  exit 1
-fi
-EOF_CHECK
-
 cmd=foreground:seq=1:exec=le test fixture ui/install-launcher setup-real . 26.49.71:exit=0
 
 cmd=foreground:seq=2:exec=./usr/local/bin/ze doctor config auto-apply.conf | json:exit=0
@@ -62,8 +52,14 @@ expect=stdout:contains=[doctor-update-package-managed]
 expect=stdout:contains=sudo apt install ./ze_<version>_<arch>.deb
 expect=stdout:contains=fix: delete system update-check auto-apply
 
-cmd=foreground:seq=4:exec=sh check-no-auto-apply.sh:exit=0
-
-cmd=foreground:seq=5:exec=./usr/local/bin/ze show diagnostic doctor-update-package-managed:exit=0
+cmd=foreground:seq=4:exec=./usr/local/bin/ze show diagnostic doctor-update-package-managed:exit=0
 expect=stdout:contains=doctor-update-package-managed
 expect=stdout:contains=delete system update-check auto-apply
+
+# Auto-apply off: doctor answers, and names neither the finding nor its fix. This
+# step is last because a reject under an earlier helper reads to the end of the
+# run, and the diagnostic step above prints both texts.
+cmd=foreground:seq=5:exec=./usr/local/bin/ze doctor config no-auto-apply.conf | json:exit=0
+expect=stdout:contains="ready": true
+reject=stdout:contains=doctor-update-package-managed
+reject=stdout:contains=delete system update-check auto-apply

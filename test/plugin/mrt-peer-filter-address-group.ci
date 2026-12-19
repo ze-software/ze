@@ -199,91 +199,6 @@ bgp {
 }
 EOF_NONE
 
-# RFC 6396 BGP4MP MRT binary verifier for both phases.
-tmpfs=check-mrt.py:mode=755:terminator=EOF_CHECK_MRT
-#!/usr/bin/env python3
-import ipaddress
-import os
-import struct
-import sys
-
-STATE_SUBTYPES = {0, 5}
-MSG_SUBTYPES = {1, 4, 6, 7, 8, 9, 10, 11}
-AS4_SUBTYPES = {4, 5, 7, 9, 11}
-
-def parse_mrt(path):
-    records = []
-    with open(path, "rb") as f:
-        data = f.read()
-    off = 0
-    while off < len(data):
-        if off + 12 > len(data):
-            raise SystemExit(f"{path}: truncated MRT header at offset {off}")
-        ts, mtype, subtype, length = struct.unpack("!IHHI", data[off:off + 12])
-        off += 12
-        if off + length > len(data):
-            raise SystemExit(f"{path}: truncated MRT body at offset {off}")
-        body = data[off:off + length]
-        off += length
-        if mtype == 17:  # BGP4MP_ET carries 4-byte microseconds prefix
-            body = body[4:]
-        if mtype not in (16, 17):
-            continue
-        if subtype in AS4_SUBTYPES:
-            peer_as, local_as, iface, afi = struct.unpack("!IIHH", body[:12])
-            ip_off = 12
-        else:
-            peer_as, local_as, iface, afi = struct.unpack("!HHHH", body[:8])
-            ip_off = 8
-        if afi == 1:
-            peer_ip = str(ipaddress.IPv4Address(body[ip_off:ip_off + 4]))
-        elif afi == 2:
-            peer_ip = str(ipaddress.IPv6Address(body[ip_off:ip_off + 16]))
-        else:
-            raise SystemExit(f"{path}: unexpected AFI {afi}")
-        records.append((subtype, peer_ip))
-    return records
-
-phase = sys.argv[1]
-if phase == "covered":
-    upd = parse_mrt("mrt-updates.dump")
-    upd_msgs = [(st, ip) for st, ip in upd if st in MSG_SUBTYPES]
-    covered_rx = [st for st, ip in upd_msgs if ip == "127.0.0.2" and st in (1, 4, 8, 9)]
-    covered_tx = [st for st, ip in upd_msgs if ip == "127.0.0.2" and st in (6, 7, 10, 11)]
-    uncovered_upd = [st for st, ip in upd_msgs if ip == "127.0.0.4"]
-    if not covered_rx or not covered_tx:
-        raise SystemExit(f"mrt-updates.dump missing rx/tx messages for 127.0.0.2: {upd_msgs}")
-    if uncovered_upd:
-        raise SystemExit(f"mrt-updates.dump leaked uncovered peer 127.0.0.4: {uncovered_upd}")
-
-    all_recs = parse_mrt("mrt-all.dump")
-    all_msgs = [(st, ip) for st, ip in all_recs if st in MSG_SUBTYPES]
-    all_states = [(st, ip) for st, ip in all_recs if st in STATE_SUBTYPES]
-    if not any(ip == "127.0.0.2" for _, ip in all_msgs):
-        raise SystemExit(f"mrt-all.dump missing messages for covered peer 127.0.0.2: {all_msgs}")
-    if any(ip == "127.0.0.4" for _, ip in all_msgs):
-        raise SystemExit(f"mrt-all.dump leaked messages for uncovered peer 127.0.0.4: {all_msgs}")
-    state_peers = {ip for _, ip in all_states}
-    if not {"127.0.0.2", "127.0.0.4"}.issubset(state_peers):
-        raise SystemExit(f"mrt-all.dump missing state changes for both peers: {all_states}")
-    print("OK: MRT covered phase recorded 127.0.0.2 only and preserved state changes")
-elif phase == "none":
-    if os.path.exists("mrt-none-updates.dump"):
-        recs = parse_mrt("mrt-none-updates.dump")
-        if recs:
-            raise SystemExit(f"mrt-none-updates.dump must have zero records under cidr [ none ], got {recs}")
-    all_recs = parse_mrt("mrt-none-all.dump")
-    all_msgs = [(st, ip) for st, ip in all_recs if st in MSG_SUBTYPES]
-    all_states = [(st, ip) for st, ip in all_recs if st in STATE_SUBTYPES]
-    if all_msgs:
-        raise SystemExit(f"mrt-none-all.dump leaked messages under cidr [ none ]: {all_msgs}")
-    state_peers = {ip for _, ip in all_states}
-    if not {"127.0.0.2", "127.0.0.4"}.issubset(state_peers):
-        raise SystemExit(f"mrt-none-all.dump missing state changes under cidr [ none ]: {all_states}")
-    print("OK: MRT none phase recorded zero peer messages and preserved state changes")
-else:
-    raise SystemExit(f"unknown phase: {phase}")
-EOF_CHECK_MRT
 
 cmd=background:seq=1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer-covered:name=peer1
 cmd=background:seq=2:exec=le test peer --bind 127.0.0.4 --port $PORT:stdin=peer-uncovered:name=peer2
@@ -297,7 +212,7 @@ cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bgp 
 expect=stdout:contains=OK:
 cmd=stop:seq=5:name=daemon1:signal=term
 
-cmd=foreground:seq=6:exec=python3 check-mrt.py covered:exit=0
+cmd=foreground:seq=6:exec=le test fixture plugin/mrt-peer-filter-dump covered:exit=0
 expect=stdout:contains=OK: MRT covered phase recorded 127.0.0.2 only and preserved state changes
 
 # Phase 2: @upstreams set to cidr [ none ] records zero peer messages while preserving state changes.
@@ -309,7 +224,7 @@ cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show rib bgp 
 expect=stdout:contains=OK:
 cmd=stop:seq=9:name=daemon2:signal=term
 
-cmd=foreground:seq=10:exec=python3 check-mrt.py none:exit=0
+cmd=foreground:seq=10:exec=le test fixture plugin/mrt-peer-filter-dump none:exit=0
 expect=stdout:contains=OK: MRT none phase recorded zero peer messages and preserved state changes
 
 cmd=stop:seq=11:name=peer1:signal=term

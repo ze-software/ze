@@ -1,5 +1,6 @@
 // Design: docs/architecture/api/architecture.md -- Phase 7 implied display, delivery origin, and lifecycle reception functional test fixtures.
 // Overview: register_bus_implied_fixtures.go -- driver registrations for Phase 7 bus display tests.
+// Detail: bus_implied_wiring.go -- the delivery-edge, same-wiring and endpoint modes.
 // Related: bus_send_fixtures.go -- busRunPlugin, busPollFile, busWriteAtomicFile, busSIGHUPReloadDriver.
 // Related: internal/component/config/implied.go -- ImpliedEnvelope, ImpliedReport, ImpliedFilterMember.
 
@@ -50,6 +51,7 @@ const (
 	impliedFlagSourceContains = "--source-contains"
 	impliedFlagReplaced       = "--replaced"
 	impliedFlagAllowed        = "--allowed"
+	impliedFlagDormant        = "--dormant"
 
 	impliedPeerEdge1 = "/bgp/peer/edge1"
 	impliedPeerLab   = "/bgp/peer/lab"
@@ -110,6 +112,9 @@ type impliedRuleQuery struct {
 	wantReplaced    []string
 	checkAllowed    bool
 	wantAllowed     bool
+	// wantDormant requires the dormant flag and the reason beside it. Without
+	// it the query does not read either one.
+	wantDormant bool
 }
 
 // busImpliedProbeDriver implements an external endpoint used by AC-24 offline
@@ -249,6 +254,12 @@ func busAssertImpliedDriver(ctx context.Context, args []string) error {
 		return busSnapshotImpliedJSON(ctx, rest)
 	case impliedModeCompareIgnoreOrigin:
 		return busCompareImpliedIgnoreOrigin(rest)
+	case impliedModeDeliveryEdge:
+		return busAssertDeliveryEdge(ctx, rest)
+	case impliedModeSameWiring:
+		return busAssertSameWiring(rest)
+	case impliedModeEndpoint:
+		return busAssertImpliedEndpoint(ctx, rest)
 	default:
 		return fmt.Errorf("unknown bus-assert-implied mode %q", mode)
 	}
@@ -1241,7 +1252,7 @@ func busMergeConfigFiles(args []string) error {
 
 func parseImpliedRuleQuery(args []string) (impliedRuleQuery, error) {
 	if len(args) < 4 {
-		return impliedRuleQuery{}, errors.New("usage: plugin/bus-assert-implied rule <participant> <send|receive> <message> <origin> [<target>...] [--source-contains <s>] [--replaced <p>] [--allowed <true|false>]")
+		return impliedRuleQuery{}, errors.New("usage: plugin/bus-assert-implied rule <participant> <send|receive> <message> <origin> [<target>...] [--source-contains <s>] [--replaced <p>] [--allowed <true|false>] [--dormant]")
 	}
 	dir := args[1]
 	if dir != impliedDirSend {
@@ -1285,6 +1296,9 @@ func parseImpliedRuleQuery(args []string) (impliedRuleQuery, error) {
 				return impliedRuleQuery{}, fmt.Errorf("rule flag %s value %q must be true or false", impliedFlagAllowed, args[i+1])
 			}
 			i += 2
+		case impliedFlagDormant:
+			q.wantDormant = true
+			i++
 		default:
 			if strings.HasPrefix(tok, "--") {
 				return impliedRuleQuery{}, fmt.Errorf("unknown rule flag %q", tok)
@@ -1360,26 +1374,42 @@ func findImpliedDirectionRule(p *config.ImpliedParticipant, dir, message string)
 	return nil, fmt.Errorf("participant %s %s rule %q not found (have: %v)", p.Path, dir, message, seen)
 }
 
+// readRunningImplied asks the running daemon for its implied report once, and
+// answers the report with the JSON text it came in.
+func readRunningImplied(ctx context.Context) (config.ImpliedReport, string, error) {
+	code, jsonOut, stderr, err := runZeCLICaptured(ctx, cliCmdShowRunningImpliedJSON)
+	if err != nil {
+		return config.ImpliedReport{}, "", fmt.Errorf("run %s: %w", cliCmdShowRunningImpliedJSON, err)
+	}
+	if code != 0 {
+		return config.ImpliedReport{}, "", fmt.Errorf("%s exited %d: %s", cliCmdShowRunningImpliedJSON, code, strings.TrimSpace(stderr))
+	}
+	if err := assertNoHumanNotice(cliCmdShowRunningImpliedJSON, jsonOut); err != nil {
+		return config.ImpliedReport{}, "", err
+	}
+	var envPayload config.ImpliedEnvelope
+	if err := json.Unmarshal([]byte(jsonOut), &envPayload); err != nil {
+		return config.ImpliedReport{}, "", fmt.Errorf("decode ImpliedEnvelope JSON: %w\n%s", err, jsonOut)
+	}
+	return envPayload.Implied, jsonOut, nil
+}
+
 func busAssertImpliedRule(ctx context.Context, args []string) error {
 	q, err := parseImpliedRuleQuery(args)
 	if err != nil {
 		return err
 	}
-	code, jsonOut, stderr, err := runZeCLICaptured(ctx, cliCmdShowRunningImpliedJSON)
+	report, _, err := readRunningImplied(ctx)
 	if err != nil {
-		return fmt.Errorf("run %s: %w", cliCmdShowRunningImpliedJSON, err)
-	}
-	if code != 0 {
-		return fmt.Errorf("%s exited %d: %s", cliCmdShowRunningImpliedJSON, code, strings.TrimSpace(stderr))
-	}
-	if err := assertNoHumanNotice(cliCmdShowRunningImpliedJSON, jsonOut); err != nil {
 		return err
 	}
-	var envPayload config.ImpliedEnvelope
-	if err := json.Unmarshal([]byte(jsonOut), &envPayload); err != nil {
-		return fmt.Errorf("decode ImpliedEnvelope JSON: %w\n%s", err, jsonOut)
-	}
-	participant, err := findImpliedParticipant(envPayload.Implied.Participants, q.participantPath)
+	return judgeImpliedRule(report.Participants, q)
+}
+
+// judgeImpliedRule prints the rule it accepts, or answers the first condition
+// of the query that the report does not meet.
+func judgeImpliedRule(participants []config.ImpliedParticipant, q impliedRuleQuery) error {
+	participant, err := findImpliedParticipant(participants, q.participantPath)
 	if err != nil {
 		return err
 	}
@@ -1395,6 +1425,14 @@ func busAssertImpliedRule(ctx context.Context, args []string) error {
 	if q.checkAllowed {
 		if rule.Allowed != q.wantAllowed {
 			return fmt.Errorf("%s allowed = %t, want %t (rule=%+v)", label, rule.Allowed, q.wantAllowed, *rule)
+		}
+	}
+	if q.wantDormant {
+		if !rule.Dormant {
+			return fmt.Errorf("%s is not dormant (rule=%+v)", label, *rule)
+		}
+		if rule.DormantReason == "" {
+			return fmt.Errorf("%s is dormant and gives no reason (rule=%+v)", label, *rule)
 		}
 	}
 	if err := assertImpliedRuleTargets(label, rule.Targets, q.wantTargets); err != nil {
@@ -1419,19 +1457,9 @@ func busSnapshotImpliedJSON(ctx context.Context, args []string) error {
 		return errors.New("usage: plugin/bus-assert-implied snapshot-implied <out-json-file>")
 	}
 	outFile := args[0]
-	code, jsonOut, stderr, err := runZeCLICaptured(ctx, cliCmdShowRunningImpliedJSON)
+	_, jsonOut, err := readRunningImplied(ctx)
 	if err != nil {
-		return fmt.Errorf("run %s: %w", cliCmdShowRunningImpliedJSON, err)
-	}
-	if code != 0 {
-		return fmt.Errorf("%s exited %d: %s", cliCmdShowRunningImpliedJSON, code, strings.TrimSpace(stderr))
-	}
-	if err := assertNoHumanNotice(cliCmdShowRunningImpliedJSON, jsonOut); err != nil {
 		return err
-	}
-	var envPayload config.ImpliedEnvelope
-	if err := json.Unmarshal([]byte(jsonOut), &envPayload); err != nil {
-		return fmt.Errorf("decode ImpliedEnvelope JSON: %w\n%s", err, jsonOut)
 	}
 	if err := busWriteAtomicFile(outFile, jsonOut); err != nil {
 		return err
@@ -1485,18 +1513,28 @@ func normalizeRulesIgnoreOrigin(src []config.ImpliedDirectionRule) []config.Impl
 	return out
 }
 
-func loadNormalizedParticipantSnapshot(filePath, participantPath string) (string, error) {
+// loadParticipantSnapshot reads one participant from a file `snapshot-implied`
+// wrote.
+func loadParticipantSnapshot(filePath, participantPath string) (*config.ImpliedParticipant, error) {
 	raw, err := os.ReadFile(filePath) //nolint:gosec // test scratch file in runner workdir
 	if err != nil {
-		return "", fmt.Errorf("read snapshot %s: %w", filePath, err)
+		return nil, fmt.Errorf("read snapshot %s: %w", filePath, err)
 	}
 	var envPayload config.ImpliedEnvelope
 	if err := json.Unmarshal(raw, &envPayload); err != nil {
-		return "", fmt.Errorf("decode snapshot %s: %w", filePath, err)
+		return nil, fmt.Errorf("decode snapshot %s: %w", filePath, err)
 	}
 	participant, err := findImpliedParticipant(envPayload.Implied.Participants, participantPath)
 	if err != nil {
-		return "", fmt.Errorf("snapshot %s: %w", filePath, err)
+		return nil, fmt.Errorf("snapshot %s: %w", filePath, err)
+	}
+	return participant, nil
+}
+
+func loadNormalizedParticipantSnapshot(filePath, participantPath string) (string, error) {
+	participant, err := loadParticipantSnapshot(filePath, participantPath)
+	if err != nil {
+		return "", err
 	}
 	normalized := normalizeParticipantIgnoreOrigin(participant)
 	encoded, err := json.Marshal(normalized)

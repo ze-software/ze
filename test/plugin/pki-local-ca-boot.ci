@@ -16,11 +16,10 @@ testpass
 $PORT3
 EOF_INIT
 
-tmpfs=boot-config.sh:terminator=EOF_SETUP
-set -eu
-base=$(pwd -P)
-cat > boot.conf <<EOF
-pki { local-ca { type location; location "$base/issuer"; } }
+# runner/expand-workdir writes boot.conf from this: the CA location is absolute,
+# and the work directory exists only once the test runs.
+tmpfs=boot.template:terminator=EOF_SETUP
+pki { local-ca { type location; location "@WORKDIR@/issuer"; } }
 bus {
     hub {
         server local { ip 127.0.0.1; port $PORT; secret "synthetic-plugin-hub-secret-for-tests"; }
@@ -35,11 +34,10 @@ bus {
     }
 }
 acme-monitor { target probe-ca; interval 3; }
-EOF
 EOF_SETUP
 
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
-cmd=foreground:seq=2:exec=sh boot-config.sh:exit=0
+cmd=foreground:seq=2:exec=le test fixture runner/expand-workdir boot.template boot.conf:exit=0
 cmd=background:seq=3:exec=ze --plugin "le test fixture plugin/external-yang valid" start boot.conf:name=first:ready=Ze running.
 expect=stderr:contains=FIXTURE: external-yang configure root=acme-monitor leaves=[acme-monitor/interval=3 acme-monitor/target=probe-ca]
 reject=stderr:pattern=ZE-OBSERVER-FAIL

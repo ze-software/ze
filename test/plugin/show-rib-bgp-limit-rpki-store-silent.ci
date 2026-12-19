@@ -116,58 +116,6 @@ bgp {
 }
 EOF_CONF
 
-tmpfs=probe-silent-store.py:mode=755:terminator=EOF_PROBE
-#!/usr/bin/env python3
-import json
-import os
-import signal
-import subprocess
-import time
-
-
-def run_cli(cmd, timeout=25):
-    return subprocess.run(["ze", "cli", "-c", cmd], capture_output=True, text=True, timeout=timeout)
-
-
-subs_proc = run_cli("show system subsystem list | json compact")
-if subs_proc.returncode != 0:
-    raise AssertionError(f"subsystem list failed: {subs_proc.stderr!r}")
-subs = json.loads(subs_proc.stdout).get("subsystems", [])
-adj = next((s for s in subs if s.get("name") == "adj-rib-in"), None)
-if adj is None or adj.get("process-mode") != "external" or not isinstance(adj.get("pid"), int) or adj["pid"] <= 0:
-    raise AssertionError(f"expected forked adj-rib-in with live pid, got: {adj!r}")
-pid = adj["pid"]
-
-# Freeze the forked receive store with SIGSTOP so its connection stays open
-# (no FailureFatal daemon shutdown) while it cannot answer eligibility queries.
-os.kill(pid, signal.SIGSTOP)
-try:
-    t0 = time.monotonic()
-    res = run_cli("show rib bgp | limit rpki invalid", timeout=25)
-    elapsed = time.monotonic() - t0
-    if res.returncode == 0:
-        raise AssertionError(f"expected refusal while adj-rib-in is silent, got rc=0 stdout={res.stdout!r}")
-    if '"routes"' in res.stdout:
-        raise AssertionError(f"refusal must emit no routes list, got stdout={res.stdout!r}")
-    if "the RFC 6811 validation state could not be read" not in res.stderr:
-        raise AssertionError(f"missing problem text in stderr={res.stderr!r}")
-    if "request bgp adj-rib-in eligibility" not in res.stderr:
-        raise AssertionError(f"missing eligibility command in stderr={res.stderr!r}")
-    if "ze doctor" not in res.stderr:
-        raise AssertionError(f"missing ze doctor fix in stderr={res.stderr!r}")
-    if elapsed > 20.0:
-        raise AssertionError(f"refusal took {elapsed:.2f}s, exceeding bounded GateLookupTimeout")
-finally:
-    os.kill(pid, signal.SIGCONT)
-
-# Confirm recovery once adj-rib-in resumes answering eligibility queries.
-rec = run_cli("show rib bgp | limit rpki invalid | json compact")
-if rec.returncode != 0 or '"prefix":"10.0.3.0/24"' not in rec.stdout:
-    raise AssertionError(f"expected recovery after SIGCONT, rc={rec.returncode} out={rec.stdout!r} err={rec.stderr!r}")
-
-print(f"OK: silent forked adj-rib-in refused within {elapsed:.2f}s and recovered after SIGCONT")
-EOF_PROBE
-
 cmd=background:seq=1:name=rtr:exec=le mock rtr --port $PORT3 --vrp 10.0.0.0/8,24,65001 --refresh 1 --retry 1:ready=le mock rtr: listening on
 cmd=background:seq=2:name=peer:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
@@ -177,14 +125,14 @@ cmd=background:seq=4:exec=ze start rpki-store-silent.conf:name=daemon:ready=Ze r
 # wait until both routes are RPKI-validated across forked adj-rib-in.
 cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rpki | json compact" '"synced":true' '"vrp-count":1':timeout=40s:exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=6:exec=python3 -c 'open("peer.go", "w").close()':exit=0
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-touch-file peer.go:exit=0
 cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show rib bgp | limit rpki valid | json compact" 10.0.1.0/24:timeout=40s:exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show rib bgp | limit rpki invalid | json compact" 10.0.3.0/24:timeout=40s:exit=0
 expect=stdout:contains=OK:
 
 # AC-15 (a): freeze forked adj-rib-in, assert bounded whole-answer refusal, then resume and confirm recovery.
-cmd=foreground:seq=9:exec=python3 probe-silent-store.py:exit=0
+cmd=foreground:seq=9:exec=le test fixture plugin/show-rib-silent-store:exit=0
 expect=stdout:contains=OK: silent forked adj-rib-in refused within
 
 reject=stderr:pattern=panic

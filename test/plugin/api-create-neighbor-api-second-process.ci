@@ -43,17 +43,17 @@ EOF_SSH
 
 tmpfs=exabgp-second-proc.conf:terminator=EOF_EXABGP
 process creator {
-	run ./creator.py;
+	run le test fixture exabgp/script creator.steps;
 	encoder text;
 }
 
 process writer {
-	run ./writer.py;
+	run le test fixture exabgp/script writer.steps;
 	encoder text;
 }
 
 process other {
-	run ./other.py;
+	run le test fixture exabgp/script other.steps;
 	encoder text;
 }
 
@@ -75,205 +75,10 @@ neighbor 127.0.0.2 {
 }
 EOF_EXABGP
 
-tmpfs=creator.py:mode=755:terminator=EOF_CREATOR
-#!/usr/bin/env python3
-import subprocess
-import sys
 
 
-def send_and_read(cmd: str) -> list[str]:
-    sys.stdout.write(cmd + "\n")
-    sys.stdout.flush()
-    lines: list[str] = []
-    while True:
-        raw = sys.stdin.readline()
-        if not raw:
-            raise SystemExit(f"creator stdin closed waiting for ack of {cmd!r}")
-        s = raw.strip()
-        lines.append(s)
-        if s in ("done", "error"):
-            return lines
 
 
-def main() -> None:
-    subprocess.check_call(
-        ["le", "test", "fixture", "plugin/bus-wait-file", "static.up"],
-        stdout=subprocess.DEVNULL,
-    )
-    # 1. Unknown api process name MUST be refused and create no peer.
-    bad = send_and_read(
-        "create neighbor 127.0.0.4 local-address 127.0.0.1 "
-        "local-as 65001 peer-as 65001 router-id 192.0.2.254 api nosuch"
-    )
-    if bad[-1] != "error":
-        raise SystemExit(f"unmapped api process expected error, got: {bad!r}")
-    with open("creator.bad-api", "w", encoding="utf-8") as fh:
-        fh.write("\n".join(bad) + "\n")
-
-    # 2. Valid create naming second process `writer`.
-    good = send_and_read(
-        "create neighbor 127.0.0.3 local-address 127.0.0.1 "
-        "local-as 65001 peer-as 65001 router-id 192.0.2.254 group-updates false api writer"
-    )
-    if good != ["done"]:
-        raise SystemExit(f"create neighbor api writer expected ['done'], got: {good!r}")
-
-    subprocess.check_call(
-        ["le", "test", "fixture", "plugin/bus-touch-file", "creator.created"],
-        stdout=subprocess.DEVNULL,
-    )
-    for _ in sys.stdin:
-        pass
-
-
-if __name__ == "__main__":
-    main()
-EOF_CREATOR
-
-tmpfs=other.py:mode=755:terminator=EOF_OTHER
-#!/usr/bin/env python3
-import subprocess
-import sys
-
-
-def main() -> None:
-    subprocess.check_call(
-        ["le", "test", "fixture", "plugin/bus-wait-file", "creator.created"],
-        stdout=subprocess.DEVNULL,
-    )
-    subprocess.check_call(
-        ["le", "test", "fixture", "plugin/bus-wait-file", "created.up"],
-        stdout=subprocess.DEVNULL,
-    )
-    # `other` was NOT named by `create neighbor ... api writer` and its static send > to
-    # names only static-peer, so announcing to 127.0.0.3 MUST be refused.
-    sys.stdout.write("neighbor 127.0.0.3 announce route 198.51.100.0/24 next-hop 10.0.0.9\n")
-    sys.stdout.flush()
-    lines: list[str] = []
-    while True:
-        raw = sys.stdin.readline()
-        if not raw:
-            raise SystemExit("other stdin closed waiting for refusal")
-        s = raw.strip()
-        lines.append(s)
-        if s in ("done", "error"):
-            break
-    if lines[-1] != "error":
-        raise SystemExit(f"ungranted endpoint `other` expected error, got: {lines!r}")
-    with open("other.answer", "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines) + "\n")
-    subprocess.check_call(
-        ["le", "test", "fixture", "plugin/bus-touch-file", "other.refused"],
-        stdout=subprocess.DEVNULL,
-    )
-    for _ in sys.stdin:
-        pass
-
-
-if __name__ == "__main__":
-    main()
-EOF_OTHER
-
-tmpfs=writer.py:mode=755:terminator=EOF_WRITER
-#!/usr/bin/env python3
-import subprocess
-import sys
-
-
-def main() -> None:
-    # Run AFTER `other` was refused so any leaked announcement from `other` would hit wire first.
-    subprocess.check_call(
-        ["le", "test", "fixture", "plugin/bus-wait-file", "other.refused"],
-        stdout=subprocess.DEVNULL,
-    )
-    sys.stdout.write("neighbor 127.0.0.3 announce route 203.0.113.0/24 next-hop 10.0.0.2\n")
-    sys.stdout.flush()
-    lines: list[str] = []
-    while True:
-        raw = sys.stdin.readline()
-        if not raw:
-            raise SystemExit("writer stdin closed waiting for ack")
-        s = raw.strip()
-        lines.append(s)
-        if s in ("done", "error"):
-            break
-    if lines != ["done"]:
-        raise SystemExit(f"granted endpoint `writer` expected ['done'], got: {lines!r}")
-    subprocess.check_call(
-        ["le", "test", "fixture", "plugin/bus-touch-file", "writer.done"],
-        stdout=subprocess.DEVNULL,
-    )
-    for _ in sys.stdin:
-        pass
-
-
-if __name__ == "__main__":
-    main()
-EOF_WRITER
-
-tmpfs=verify-migrate.py:mode=755:terminator=EOF_MIGRATE
-#!/usr/bin/env python3
-import subprocess
-
-out = subprocess.check_output(["ze", "exabgp", "migrate", "exabgp-second-proc.conf"], text=True)
-with open("migrated.conf", "w", encoding="utf-8") as fh:
-    fh.write(out)
-
-for required in (
-    "endpoint creator {",
-    "endpoint writer {",
-    "endpoint other {",
-    "--api-endpoint creator=creator --api-endpoint other=other --api-endpoint writer=writer",
-    "to [ /bgp/group/default/peer/static-peer ]",
-):
-    if required not in out:
-        raise SystemExit(f"migrated.conf missing {required!r}:\n{out}")
-
-subprocess.check_call(["ze", "config", "validate", "migrated.conf"])
-print("OK: migrated.conf has --api-endpoint map and scoped send > to on all three endpoints")
-EOF_MIGRATE
-
-tmpfs=verify-implied.py:mode=755:terminator=EOF_IMPLIED
-#!/usr/bin/env python3
-import json
-import subprocess
-
-imp = json.loads(subprocess.check_output(["ze", "cli", "-c", "show config running | implied | json"], text=True))
-participants = {p.get("path"): p for p in imp.get("implied", {}).get("participants", [])}
-
-
-def has_created_target(ep_path: str) -> tuple[bool, list[dict]]:
-    part = participants.get(ep_path)
-    if not part:
-        raise SystemExit(f"{ep_path} missing from implied.participants: {list(participants)}")
-    matches = []
-    for r in part.get("send", []):
-        if r.get("message") == "bgp:update":
-            targets = r.get("targets") or []
-            if any("127.0.0.3" in t for t in targets):
-                matches.append(r)
-    return bool(matches), matches
-
-
-for ep in ("/bus/endpoint/creator", "/bus/endpoint/writer"):
-    found, rules = has_created_target(ep)
-    if not found:
-        raise SystemExit(f"{ep} missing created peer 127.0.0.3 in implied send rules: {participants[ep]}")
-    if not any("peer creation of" in (r.get("source") or "") for r in rules):
-        raise SystemExit(f"{ep} created-peer send rule missing peer-creation origin: {rules}")
-
-other_found, other_rules = has_created_target("/bus/endpoint/other")
-if other_found:
-    raise SystemExit(f"ungranted /bus/endpoint/other unexpectedly carries 127.0.0.3 grant: {other_rules}")
-
-peers = subprocess.check_output(["ze", "cli", "-c", "show bgp peer"], text=True)
-if "127.0.0.3" not in peers:
-    raise SystemExit(f"created peer 127.0.0.3 missing from show bgp peer:\n{peers}")
-if "127.0.0.4" in peers:
-    raise SystemExit(f"refused unknown api creation left peer 127.0.0.4 behind:\n{peers}")
-
-print("OK: implied bus shows 127.0.0.3 creation grant on creator and writer only, and no 127.0.0.4 peer")
-EOF_IMPLIED
 
 # Static peer (127.0.0.2, iBGP AS 65001): scopes every endpoint's static send > to list.
 stdin=static-peer:terminator=EOF_STATIC
@@ -301,28 +106,75 @@ action=rewrite:conn=1:seq=2:source=marker.txt:dest=created.done
 reject=bgp:conn=1:scope=announced:pattern=18C63364
 EOF_CREATED
 
-cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
-cmd=foreground:seq=2:exec=python3 verify-migrate.py:exit=0
-expect=stdout:contains=OK: migrated.conf has --api-endpoint map and scoped send > to on all three endpoints
+tmpfs=creator.steps:terminator=EOF_CREATOR
+wait-file static.up
+# 1. An unknown api process name MUST be refused and create no peer.
+send create neighbor 127.0.0.4 local-address 127.0.0.1 local-as 65001 peer-as 65001 router-id 192.0.2.254 api nosuch
+answer error into creator.bad-api
+# 2. A valid create names the second process, `writer`.
+send create neighbor 127.0.0.3 local-address 127.0.0.1 local-as 65001 peer-as 65001 router-id 192.0.2.254 group-updates false api writer
+answer done alone
+touch-file creator.created
+drain
+EOF_CREATOR
 
-cmd=foreground:seq=3:exec=le test fixture plugin/bus-assert-implied merge-config migrated.conf ssh-snippet.conf migrated-ssh.conf:exit=0
+tmpfs=other.steps:terminator=EOF_OTHER
+wait-file creator.created
+wait-file created.up
+# `other` was NOT named by `create neighbor ... api writer` and its static send > to
+# names only static-peer, so announcing to 127.0.0.3 MUST be refused.
+send neighbor 127.0.0.3 announce route 198.51.100.0/24 next-hop 10.0.0.9
+answer error into other.answer
+touch-file other.refused
+drain
+EOF_OTHER
+
+tmpfs=writer.steps:terminator=EOF_WRITER
+# Run AFTER `other` was refused so any leaked announcement from `other` would hit wire first.
+wait-file other.refused
+send neighbor 127.0.0.3 announce route 203.0.113.0/24 next-hop 10.0.0.2
+answer done alone
+touch-file writer.done
+drain
+EOF_WRITER
+
+tmpfs=migrated.checks:terminator=EOF_CHECKS
+has endpoint creator {
+has endpoint writer {
+has endpoint other {
+has --api-endpoint creator=creator --api-endpoint other=other --api-endpoint writer=writer
+has to [ /bgp/group/default/peer/static-peer ]
+EOF_CHECKS
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=le test fixture runner/run-to-file stdout migrated.conf run ze exabgp migrate exabgp-second-proc.conf:exit=0
+cmd=foreground:seq=3:exec=le test fixture exabgp/check-migrated migrated.conf migrated.checks:exit=0
+expect=stdout:contains=OK: migrated.conf holds 5 checks
+cmd=foreground:seq=4:exec=ze config validate migrated.conf:exit=0
+
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-assert-implied merge-config migrated.conf ssh-snippet.conf migrated-ssh.conf:exit=0
 expect=stdout:contains=OK: merged migrated.conf + ssh-snippet.conf -> migrated-ssh.conf
 
-cmd=background:seq=4:name=static-peer:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=static-peer
-cmd=background:seq=5:name=created-peer:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=created-peer
-cmd=background:seq=6:name=daemon:exec=ze start migrated-ssh.conf:ready=Ze running.
+cmd=background:seq=6:name=static-peer:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=static-peer
+cmd=background:seq=7:name=created-peer:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=created-peer
+cmd=background:seq=8:name=daemon:exec=ze start migrated-ssh.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file other.refused:exit=0
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-wait-file other.refused:exit=0
 expect=stdout:contains=OK: marker file other.refused appeared
-cmd=foreground:seq=8:exec=le test fixture plugin/bus-wait-file writer.done:exit=0
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-wait-file writer.done:exit=0
 expect=stdout:contains=OK: marker file writer.done appeared
-cmd=foreground:seq=9:exec=le test fixture plugin/bus-wait-file created.done:exit=0
+cmd=foreground:seq=11:exec=le test fixture plugin/bus-wait-file created.done:exit=0
 expect=stdout:contains=OK: marker file created.done appeared
 
-cmd=foreground:seq=10:exec=python3 verify-implied.py:exit=0
-expect=stdout:contains=OK: implied bus shows 127.0.0.3 creation grant on creator and writer only, and no 127.0.0.4 peer
+# The creation grant is on creator and writer, with its origin, and not on other.
+cmd=foreground:seq=12:exec=le test fixture exabgp/created-peer-grants 127.0.0.3 granted creator writer refused other:exit=0
+expect=stdout:contains=OK: created peer 127.0.0.3 is granted to creator writer and not to other
+# The refused creation left no peer behind.
+cmd=foreground:seq=13:exec=ze cli -c "show bgp peer":exit=0
+expect=stdout:contains=127.0.0.3
+reject=stdout:contains=127.0.0.4
 
-cmd=stop:seq=11:name=daemon:signal=term
-cmd=stop:seq=12:name=static-peer
-cmd=stop:seq=13:name=created-peer
+cmd=stop:seq=14:name=daemon:signal=term
+cmd=stop:seq=15:name=static-peer
+cmd=stop:seq=16:name=created-peer

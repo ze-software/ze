@@ -49,8 +49,9 @@
 #      established. The first barrier waits for the running plugin's own check
 #      to report the record: the plugin runs, and holds no live rule.
 #   5. The plugin's process is KILLED, with the PID the daemon reports for it
-#      (`show runtime memory | limit plugin ddos-flowspec`, as
-#      test/plugin/plugin-runtime-inspect.ci reads it). A killed process
+#      (daemon/signal-plugin, from `show system subsystem list`). The step before
+#      it requires that `show runtime memory | limit plugin ddos-flowspec` also
+#      answers for a process of its own. A killed process
 #      withdraws nothing and removes no record. ddos-flowspec declares no
 #      failure policy, so the daemon does not start it again: it retires the
 #      ended process and records the plugin stopped (server/failure_policy.go
@@ -108,35 +109,6 @@ option=env:var=ze.ssh.port:value=$PORT2
 tmpfs=record.json:terminator=EOF_RECORD
 {"victim":"203.0.113.9/32"}
 EOF_RECORD
-
-# Ends the forked plugin's process. The daemon names the PID, and the script
-# refuses a plugin the daemon runs in its own process, whose PID is the daemon's.
-tmpfs=kill-plugin.py:mode=755:terminator=EOF_KILL
-#!/usr/bin/env python3
-import json
-import os
-import signal
-import subprocess
-
-
-def cli_json(cmd):
-    out = subprocess.check_output(["ze", "cli", "-c", cmd + " | json"], text=True)
-    return json.loads(out)
-
-
-def must(cond, msg):
-    if not cond:
-        raise SystemExit("FAIL: " + msg)
-
-
-mem = cli_json("show runtime memory | limit plugin ddos-flowspec")
-must(mem.get("plugin") == "ddos-flowspec", f"plugin field: {mem}")
-must(mem.get("process-mode") == "external", f"ddos-flowspec does not run as its own process: {mem}")
-pid = mem.get("pid", 0)
-must(isinstance(pid, int) and pid > 1, f"ddos-flowspec pid invalid: {mem}")
-os.kill(pid, signal.SIGKILL)
-print(f"KILLED ddos-flowspec pid={pid}")
-EOF_KILL
 
 tmpfs=running.conf:terminator=EOF_CONF
 system {
@@ -215,13 +187,20 @@ cmd=background:seq=5:exec=ze start running.conf:name=daemon:ready=Ze running.
 # live rule. Only the running plugin's own check writes this sentence.
 cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-ddos-flowspec-orphan-announcement 'no running responder holds that rule as its live announcement':exit=0
 
-cmd=foreground:seq=7:exec=python3 kill-plugin.py:exit=0
-expect=stdout:contains=KILLED ddos-flowspec pid=
+# The plugin runs as its own process. One that ran inside the daemon would have
+# the daemon's PID, and signal-plugin refuses it too.
+cmd=foreground:seq=7:exec=ze cli -c "show runtime memory | limit plugin ddos-flowspec | json":exit=0
+expect=stdout:contains="plugin": "ddos-flowspec"
+expect=stdout:contains="process-mode": "external"
+expect=stdout:pattern="pid": ([2-9]|[1-9][0-9])
+
+cmd=foreground:seq=8:exec=le test fixture daemon/signal-plugin ddos-flowspec KILL:exit=0
+expect=stdout:contains=signalled ddos-flowspec KILL pid=
 
 # Barrier: the daemon recorded the plugin stopped.
-cmd=foreground:seq=8:exec=le test fixture daemon/await-answer doctor-plugin-stopped "show warnings | json":exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer doctor-plugin-stopped "show warnings | json":exit=0
 
-cmd=foreground:seq=9:exec=ze cli -c "show doctor | json":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="code": "doctor-ddos-flowspec-orphan-announcement"
 expect=stdout:contains=ddos-flowspec holds the record of a FlowSpec rule it announced for 203.0.113.9/32, and no running plugin holds that rule: configured plugin ddos-flowspec is not running: it exited and its failure policy does not start it again
 expect=stdout:contains="fix": "ze request plugin restart ddos-flowspec"
@@ -232,4 +211,4 @@ reject=stdout:contains=the ddos flowspec section is not configured
 reject=stdout:contains=cannot tell yet whether the plugin runs
 reject=stdout:contains=ze refuses that restart
 
-cmd=stop:seq=10:name=daemon:signal=term
+cmd=stop:seq=11:name=daemon:signal=term

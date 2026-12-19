@@ -41,123 +41,6 @@ action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER
 
-tmpfs=fake-store.py:mode=755:terminator=EOF_STORE
-#!/usr/bin/env python3
-import json
-import os
-import socket
-import ssl
-import sys
-import time
-
-DECL = {
-    "protocol-version": 1,
-    "failure-policy": "ignore",
-    "start-after": ["bgp-rib"],
-    "sends": [{"message": "bgp-rib:validation-gate"}],
-}
-
-if os.environ.get("ZE_PLUGIN_MODE") == "declare":
-    sys.stdout.write("#1 ze-plugin-engine:declare-registration " + json.dumps(DECL, separators=(",", ":")) + "\n")
-    sys.stdout.flush()
-    sys.exit(0)
-
-host = os.environ["ZE_PLUGIN_HUB_HOST"]
-port = int(os.environ["ZE_PLUGIN_HUB_PORT"])
-token = os.environ["ZE_PLUGIN_HUB_TOKEN"]
-name = os.environ["ZE_PLUGIN_NAME"]
-ca_pem = os.environ["ZE_PLUGIN_CA_PEM"]
-
-ctx = ssl.create_default_context(cadata=ca_pem)
-raw_sock = socket.create_connection((host, port), timeout=15)
-tls_sock = ctx.wrap_socket(raw_sock, server_hostname=host)
-tls_sock.settimeout(None)
-rfile = tls_sock.makefile("r", encoding="utf-8", newline="\n")
-wfile = tls_sock.makefile("w", encoding="utf-8", newline="\n")
-
-
-def send_line(line):
-    wfile.write(line + "\n")
-    wfile.flush()
-
-
-def parse_line(line):
-    line = line.rstrip("\r\n")
-    parts = line.split(" ", 2)
-    return parts[0], (parts[1] if len(parts) > 1 else ""), (parts[2] if len(parts) > 2 else "")
-
-
-def wait_for_ok(expected_id):
-    while True:
-        line = rfile.readline()
-        if not line:
-            raise SystemExit("unexpected EOF waiting for " + expected_id)
-        req_id, verb, _ = parse_line(line)
-        if req_id == expected_id:
-            if verb != "ok":
-                raise SystemExit("expected ok for " + expected_id + ", got: " + line.strip())
-            return
-        if verb.startswith("ze-plugin-callback:"):
-            send_line(f"{req_id} ok")
-
-
-def wait_for_callback(expected_verb):
-    while True:
-        line = rfile.readline()
-        if not line:
-            raise SystemExit("unexpected EOF waiting for " + expected_verb)
-        req_id, verb, _ = parse_line(line)
-        if verb == expected_verb:
-            send_line(f"{req_id} ok")
-            return
-        if verb.startswith("ze-plugin-callback:"):
-            send_line(f"{req_id} ok")
-
-
-# Auth + 5-stage startup handshake.
-send_line("#0 auth " + json.dumps({"token": token, "name": name}))
-wait_for_ok("#0")
-send_line("#1 ze-plugin-engine:declare-registration " + json.dumps(DECL, separators=(",", ":")))
-wait_for_ok("#1")
-wait_for_callback("ze-plugin-callback:configure")
-send_line("#2 ze-plugin-engine:declare-capabilities {}")
-wait_for_ok("#2")
-wait_for_callback("ze-plugin-callback:share-registry")
-send_line("#3 ze-plugin-engine:ready {}")
-wait_for_ok("#3")
-wait_for_callback("ze-plugin-callback:post-startup")
-
-# Wait on a Unix socket until the test confirms bgp-rib is up and holding
-# routes (so its bgp-rib:validation-gate subscription is active), then announce
-# the gate with await-applied so bgp-rib records remoteValidation before exit.
-trigger_sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-trigger_sock.bind("emit-gate.sock")
-trigger_sock.listen(1)
-with open("store-ready", "w", encoding="utf-8") as fh:
-    fh.write("ready\n")
-conn, _ = trigger_sock.accept()
-conn.close()
-trigger_sock.close()
-
-gate_payload = json.dumps({"enabled": True, "command": "request bgp adj-rib-in eligibility"}, separators=(",", ":"))
-emit = {
-    "await-applied": True,
-    "deadline-ms": int((time.time() + 15) * 1000),
-    "namespace": "bgp-rib",
-    "event-type": "validation-gate",
-    "direction": "",
-    "peer-address": "",
-    "event": gate_payload,
-}
-send_line("#4 ze-plugin-engine:emit-event " + json.dumps(emit, separators=(",", ":")))
-wait_for_ok("#4")
-
-with open("gate-announced.ready", "w", encoding="utf-8") as fh:
-    fh.write("ready\n")
-tls_sock.close()
-sys.exit(0)
-EOF_STORE
-
 tmpfs=rpki-store-stopped.conf:terminator=EOF_CONF
 system {
 	authentication {
@@ -182,7 +65,7 @@ bus {
 	}
 	endpoint fake-store {
 		external {
-			run "python3 fake-store.py";
+			run "le test fixture plugin/validation-gate-store emit-gate.go store-ready gate-announced.ready";
 			respawn false;
 		}
 		encoding json;
@@ -226,34 +109,38 @@ cmd=background:seq=3:exec=ze start rpki-store-stopped.conf:name=daemon:ready=Ze 
 
 # State barriers: wait until peer1's route reached bgp-rib (proving bgp-rib is
 # fully started and subscribed to bgp-rib:validation-gate) and fake-store is
-# listening on emit-gate.sock, then trigger gate announcement and wait for exit.
+# waiting for emit-gate.go, then trigger the gate announcement.
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bgp | json compact" 10.0.1.0/24:timeout=40s:exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file store-ready:exit=0
 expect=stdout:contains=OK: marker file store-ready appeared
-cmd=foreground:seq=6:exec=python3 -c 'import socket; s=socket.socket(socket.AF_UNIX); s.connect("emit-gate.sock"); s.close()':exit=0
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-touch-file emit-gate.go:exit=0
 cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file gate-announced.ready:exit=0
 expect=stdout:contains=OK: marker file gate-announced.ready appeared
 
+# fake-store closes its connection and exits 0 after the announcement. Wait until
+# the daemon recorded that stop, so every query below meets a stopped store.
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer doctor-plugin-stopped "show warnings | json":exit=0
+
 # AC-15 (b): every | limit rpki form refuses the whole answer with no routes or count list.
-cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | limit rpki invalid":exit=1
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | limit rpki invalid":exit=1
 expect=stderr:contains=the RFC 6811 validation state could not be read
 expect=stderr:contains=request bgp adj-rib-in eligibility
 expect=stderr:contains=ze doctor
 reject=stdout:contains="routes"
 
-cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | limit rpki valid":exit=1
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | limit rpki valid":exit=1
 expect=stderr:contains=the RFC 6811 validation state could not be read
 expect=stderr:contains=request bgp adj-rib-in eligibility
 expect=stderr:contains=ze doctor
 reject=stdout:contains="routes"
 
-cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | limit rpki invalid | best":exit=1
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp | limit rpki invalid | best":exit=1
 expect=stderr:contains=the RFC 6811 validation state could not be read
 expect=stderr:contains=request bgp adj-rib-in eligibility
 reject=stdout:contains="routes"
 
-cmd=foreground:seq=11:exec=ze cli -c "show rib bgp | limit rpki invalid | count":exit=1
+cmd=foreground:seq=12:exec=ze cli -c "show rib bgp | limit rpki invalid | count":exit=1
 expect=stderr:contains=the RFC 6811 validation state could not be read
 expect=stderr:contains=request bgp adj-rib-in eligibility
 reject=stdout:contains="count"
@@ -261,5 +148,5 @@ reject=stdout:contains="count"
 reject=stderr:pattern=panic
 reject=stderr:pattern=fatal error
 
-cmd=stop:seq=12:name=daemon:signal=term
-cmd=stop:seq=13:name=peer
+cmd=stop:seq=13:name=daemon:signal=term
+cmd=stop:seq=14:name=peer

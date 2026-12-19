@@ -15,7 +15,7 @@ EOF_MARKER
 
 tmpfs=exabgp-direct.conf:terminator=EOF_EXABGP
 process announce-routes {
-	run ./helper.py;
+	run le test fixture exabgp/script helper.steps;
 	encoder json;
 }
 
@@ -42,122 +42,7 @@ neighbor 127.0.0.2 {
 }
 EOF_EXABGP
 
-tmpfs=helper.py:mode=755:terminator=EOF_HELPER
-#!/usr/bin/env python3
-import subprocess
-import sys
 
-
-def send_expect_done(cmd: str) -> None:
-    sys.stdout.write(cmd + "\n")
-    sys.stdout.flush()
-    while True:
-        line = sys.stdin.readline()
-        if not line:
-            raise SystemExit(f"stdin closed waiting for ack of {cmd!r}")
-        s = line.strip()
-        if s == "done":
-            return
-        if s == "error":
-            raise SystemExit(f"command answered error: {cmd!r}")
-
-
-def main() -> None:
-    # Wait until conv has received both EoRs AND rib-feeder's 198.51.100.0/24,
-    # proving bgp-rib is conv's active ordinary owner before the script writes.
-    subprocess.check_call(
-        ["le", "test", "fixture", "plugin/bus-wait-file", "conv-rib-proven.ready"],
-        stdout=subprocess.DEVNULL,
-    )
-    send_expect_done(
-        "announce ipv6 mup mup-isd 2001::/64 rd 100:100 next-hop 2001::2 "
-        "extended-community [target:10:10] "
-        "bgp-prefix-sid-srv6 ( l3-service 2001:db8:1:1:: 0x47 [64,24,16,0,0,0] )"
-    )
-    send_expect_done(
-        "group attributes origin igp local-preference 100 "
-        "extended-community [target:10:10] "
-        "bgp-prefix-sid-srv6 ( l3-service 2001:db8:1:1:: 0x47 [64,24,16,0,0,0] ) ; "
-        "withdraw ipv6 mup mup-isd 2001::/64 rd 100:100 next-hop 0.0.0.0"
-    )
-    send_expect_done(
-        "group announce route 1.1.1.1/32 next-hop 11.11.11.11 ; "
-        "announce route 2.2.2.2/32 next-hop 11.11.11.11"
-    )
-    subprocess.check_call(
-        ["le", "test", "fixture", "plugin/bus-touch-file", "helper.done"],
-        stdout=subprocess.DEVNULL,
-    )
-    for _ in sys.stdin:
-        pass
-
-
-if __name__ == "__main__":
-    main()
-EOF_HELPER
-
-tmpfs=prepare.py:mode=755:terminator=EOF_PREPARE
-#!/usr/bin/env python3
-import subprocess
-
-out = subprocess.check_output(["ze", "exabgp", "migrate", "exabgp-direct.conf"], text=True)
-for required in (
-    "endpoint bgp-rib {",
-    "endpoint announce-routes {",
-    "participant /bgp/group/default/peer/conv {",
-    "to disable",
-    "from enable",
-):
-    if required not in out:
-        raise SystemExit(f"migrated config missing {required!r}:\n{out}")
-
-# Seed a portable terminal static /32 cover for 192.0.2.1 in locrib.Default() during
-# OnStarted (before BGP peers dial) so bgp-rib resolves rib-feeder's NEXT_HOP under
-# RFC 4271 Section 9.1.2 without needing Linux loopback netlink addresses.
-cover_endpoint = (
-    "\tendpoint predicate-cover {\n"
-    "\t\texternal {\n"
-    '\t\t\trun "le test fixture plugin/engine-steps-predicate-cover";\n'
-    "\t\t}\n"
-    "\t\tencoding json;\n"
-    "\t}\n"
-)
-if "bus {\n" not in out:
-    raise SystemExit(f"migrated config missing bus block:\n{out}")
-with_cover = out.replace("bus {\n", "bus {\n" + cover_endpoint, 1)
-
-# Append one hand-written eBGP peer with NO rib block inside bgp { ... } so bgp-rib
-# gains a source and becomes conv's ordinary owner.
-rib_feeder = """
-\tpeer rib-feeder {
-\t\tconnection {
-\t\t\tremote { ip 127.0.0.3; }
-\t\t\tlocal { ip 127.0.0.1; accept false; }
-\t\t}
-\t\tsession {
-\t\t\tasn { local 65000; remote 65002; }
-\t\t\trouter-id 10.0.0.1;
-\t\t\tfamily { ipv4/unicast { prefix { maximum 10000; } } }
-\t\t\tcapability { graceful-restart disable; }
-\t\t}
-\t\tbehavior { group-updates disable; }
-\t\tfilter {
-\t\t\timport { final accept; }
-\t\t\texport { final accept; }
-\t\t}
-\t}
-}
-"""
-idx = with_cover.rfind("\n}\n")
-if idx < 0:
-    raise SystemExit(f"cannot locate closing bgp brace:\n{with_cover}")
-combined = with_cover[:idx] + "\n" + rib_feeder + with_cover[idx + 3 :]
-with open("combined.conf", "w", encoding="utf-8") as fh:
-    fh.write(combined)
-
-subprocess.check_call(["ze", "config", "validate", "combined.conf"])
-print("OK: prepared combined.conf (migrated config + hand-written rib-feeder)")
-EOF_PREPARE
 
 # Hand-written eBGP peer (127.0.0.3, AS 65002) announces 198.51.100.0/24 into bgp-rib.
 stdin=feeder:terminator=EOF_FEEDER
@@ -192,19 +77,85 @@ expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00360200000015400101
 action=rewrite:conn=1:seq=4:source=marker.txt:dest=conv.done
 EOF_CONV
 
-cmd=foreground:seq=1:exec=python3 prepare.py:exit=0
-expect=stdout:contains=OK: prepared combined.conf (migrated config + hand-written rib-feeder)
+tmpfs=helper.steps:terminator=EOF_HELPER
+# Wait until conv has received both EoRs AND rib-feeder's 198.51.100.0/24,
+# proving bgp-rib is conv's active ordinary owner before the script writes.
+wait-file conv-rib-proven.ready
+send announce ipv6 mup mup-isd 2001::/64 rd 100:100 next-hop 2001::2 extended-community [target:10:10] bgp-prefix-sid-srv6 ( l3-service 2001:db8:1:1:: 0x47 [64,24,16,0,0,0] )
+answer done
+send group attributes origin igp local-preference 100 extended-community [target:10:10] bgp-prefix-sid-srv6 ( l3-service 2001:db8:1:1:: 0x47 [64,24,16,0,0,0] ) ; withdraw ipv6 mup mup-isd 2001::/64 rd 100:100 next-hop 0.0.0.0
+answer done
+send group announce route 1.1.1.1/32 next-hop 11.11.11.11 ; announce route 2.2.2.2/32 next-hop 11.11.11.11
+answer done
+touch-file helper.done
+drain
+EOF_HELPER
 
-cmd=background:seq=2:name=conv:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=conv
-cmd=background:seq=3:name=feeder:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=feeder
-cmd=background:seq=4:name=daemon:exec=ze start combined.conf:ready=Ze running.
+tmpfs=migrated.checks:terminator=EOF_CHECKS
+has endpoint bgp-rib {
+has endpoint announce-routes {
+has participant /bgp/group/default/peer/conv {
+has to disable
+has from enable
+EOF_CHECKS
+
+# Added to the migrated config as a second `bus` and a second `bgp` block, which
+# merge into the first ones (docs/architecture/config/syntax.md).
+#
+# predicate-cover seeds a portable terminal static /32 cover for 192.0.2.1 in
+# locrib.Default() during OnStarted (before BGP peers dial) so bgp-rib resolves
+# rib-feeder's NEXT_HOP under RFC 4271 Section 9.1.2 without needing Linux loopback
+# netlink addresses.
+#
+# rib-feeder is one hand-written eBGP peer with NO rib block, so bgp-rib gains a
+# source and becomes conv's ordinary owner.
+tmpfs=rib-feeder.snippet:terminator=EOF_SNIPPET
+bus {
+	endpoint predicate-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover";
+		}
+		encoding json;
+	}
+}
+bgp {
+	peer rib-feeder {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 10.0.0.1;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_SNIPPET
+
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stdout migrated.conf run ze exabgp migrate exabgp-direct.conf:exit=0
+cmd=foreground:seq=2:exec=le test fixture exabgp/check-migrated migrated.conf migrated.checks:exit=0
+expect=stdout:contains=OK: migrated.conf holds 5 checks
+cmd=foreground:seq=3:exec=le test fixture plugin/bus-assert-implied merge-config migrated.conf rib-feeder.snippet combined.conf:exit=0
+expect=stdout:contains=OK: merged migrated.conf + rib-feeder.snippet -> combined.conf
+cmd=foreground:seq=4:exec=ze config validate combined.conf:exit=0
+
+cmd=background:seq=5:name=conv:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=conv
+cmd=background:seq=6:name=feeder:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=feeder
+cmd=background:seq=7:name=daemon:exec=ze start combined.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file helper.done:exit=0
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-wait-file helper.done:exit=0
 expect=stdout:contains=OK: marker file helper.done appeared
-cmd=foreground:seq=6:exec=le test fixture plugin/bus-wait-file conv.done:exit=0
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-wait-file conv.done:exit=0
 expect=stdout:contains=OK: marker file conv.done appeared
 
-cmd=stop:seq=7:name=daemon:signal=term
-cmd=stop:seq=8:name=conv
-cmd=stop:seq=9:name=feeder
+cmd=stop:seq=10:name=daemon:signal=term
+cmd=stop:seq=11:name=conv
+cmd=stop:seq=12:name=feeder

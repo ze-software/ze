@@ -30,26 +30,14 @@ testpass
 $PORT2
 EOF_INIT
 
-tmpfs=s1.sh:mode=755:terminator=EOF_S1
-#!/bin/sh
-while IFS= read -r _; do
-	:
-done
-EOF_S1
 
-tmpfs=s2.sh:mode=755:terminator=EOF_S2
-#!/bin/sh
-while IFS= read -r _; do
-	:
-done
-EOF_S2
 
 tmpfs=exabgp-s40.conf:terminator=EOF_EXA40
 process s1 {
-	run ./s1.sh;
+	run le test fixture exabgp/script s1.steps;
 }
 process s2 {
-	run ./s2.sh;
+	run le test fixture exabgp/script s2.steps;
 }
 neighbor 127.0.0.2 {
 	description "edge1";
@@ -72,10 +60,10 @@ EOF_EXA40
 
 tmpfs=exabgp-s40-no-rr.conf:terminator=EOF_EXA40_NORR
 process s1 {
-	run ./s1.sh;
+	run le test fixture exabgp/script s1.steps;
 }
 process s2 {
-	run ./s2.sh;
+	run le test fixture exabgp/script s2.steps;
 }
 neighbor 127.0.0.2 {
 	description "edge1";
@@ -116,7 +104,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint s1 {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast --add-path send ./s1.sh";
+			run "ze exabgp plugin --family ipv4/unicast --add-path send le test fixture exabgp/script s1.steps";
 		}
 		encoding json;
 		receive { from none; }
@@ -124,7 +112,7 @@ bus {
 	}
 	endpoint s2 {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast --add-path receive ./s2.sh";
+			run "ze exabgp plugin --family ipv4/unicast --add-path receive le test fixture exabgp/script s2.steps";
 		}
 		encoding json;
 		receive { from none; }
@@ -151,29 +139,6 @@ bgp {
 }
 EOF_CONFLICT
 
-tmpfs=verify-migrate-s40.py:mode=755:terminator=EOF_MIG40
-#!/usr/bin/env python3
-import subprocess
-
-out = subprocess.check_output(["ze", "exabgp", "migrate", "exabgp-s40.conf"], text=True)
-with open("migrated.conf", "w", encoding="utf-8") as fh:
-    fh.write(out)
-
-for expected in (
-    'run "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --route-refresh --api-endpoint s1=s1 --api-endpoint s2=s2 ./s1.sh"',
-    'run "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --route-refresh --api-endpoint s1=s1 --api-endpoint s2=s2 ./s2.sh"',
-):
-    if expected not in out:
-        raise SystemExit(f"migrated.conf missing {expected!r}:\n{out}")
-
-subprocess.check_call(["ze", "config", "validate", "migrated.conf"])
-
-no_rr = subprocess.check_output(["ze", "exabgp", "migrate", "exabgp-s40-no-rr.conf"], text=True)
-if "--route-refresh" in no_rr:
-    raise SystemExit(f"migrated config without route-refresh must omit --route-refresh:\n{no_rr}")
-
-print("OK: migrate emitted --family and --route-refresh on both s1 and s2, and omitted --route-refresh without capability")
-EOF_MIG40
 
 # Peer edge1 offering route-refresh (code 2) and ipv4/unicast + ipv6/unicast.
 stdin=edge1-unedited:terminator=EOF_PEER1
@@ -196,41 +161,67 @@ option=established-file:path=edge1-cli.up
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER2
 
+# Two files, so the run line of each endpoint names its own script.
+tmpfs=s1.steps:terminator=EOF_S1
+drain
+EOF_S1
+
+tmpfs=s2.steps:terminator=EOF_S2
+drain
+EOF_S2
+
+# The whole run line of each endpoint, so every flag is asserted in its order.
+tmpfs=migrated.checks:terminator=EOF_CHECKS
+has run "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --route-refresh --api-endpoint s1=s1 --api-endpoint s2=s2 le test fixture exabgp/script s1.steps"
+has run "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --route-refresh --api-endpoint s1=s1 --api-endpoint s2=s2 le test fixture exabgp/script s2.steps"
+EOF_CHECKS
+
+tmpfs=no-route-refresh.checks:terminator=EOF_NORR
+has endpoint s1 {
+has endpoint s2 {
+lacks --route-refresh
+EOF_NORR
+
 # Step 1: migrate and verify exact flags (positive + negative no-route-refresh control).
-cmd=foreground:seq=1:exec=python3 verify-migrate-s40.py:exit=0
-expect=stdout:contains=OK: migrate emitted --family and --route-refresh on both s1 and s2, and omitted --route-refresh without capability
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stdout migrated.conf run ze exabgp migrate exabgp-s40.conf:exit=0
+cmd=foreground:seq=2:exec=le test fixture exabgp/check-migrated migrated.conf migrated.checks:exit=0
+expect=stdout:contains=OK: migrated.conf holds 2 checks
+cmd=foreground:seq=3:exec=ze config validate migrated.conf:exit=0
+cmd=foreground:seq=4:exec=le test fixture runner/run-to-file stdout no-route-refresh.conf run ze exabgp migrate exabgp-s40-no-rr.conf:exit=0
+cmd=foreground:seq=5:exec=le test fixture exabgp/check-migrated no-route-refresh.conf no-route-refresh.checks:exit=0
+expect=stdout:contains=OK: no-route-refresh.conf holds 3 checks
 
 # Step 2: run migrated.conf UNEDITED; both s1 and s2 declare route-refresh at Stage 3 without conflict.
-cmd=background:seq=2:name=peer1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=edge1-unedited
-cmd=background:seq=3:name=daemon1:exec=ze start migrated.conf:ready=Ze running.
+cmd=background:seq=6:name=peer1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=edge1-unedited
+cmd=background:seq=7:name=daemon1:exec=ze start migrated.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=4:exec=le test fixture plugin/bus-wait-file edge1-unedited.up:exit=0
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-wait-file edge1-unedited.up:exit=0
 expect=stdout:contains=OK: marker file edge1-unedited.up appeared
 
-cmd=stop:seq=5:name=daemon1:signal=term
-cmd=stop:seq=6:name=peer1
+cmd=stop:seq=9:name=daemon1:signal=term
+cmd=stop:seq=10:name=peer1
 
 # Step 3: inspect `show bgp peer | limit peer edge1 | json` confirming route-refresh negotiated.
-cmd=foreground:seq=7:exec=ze init:stdin=init-answers:exit=0
-cmd=foreground:seq=8:exec=le test fixture plugin/bus-assert-implied merge-config migrated.conf ssh-snippet.conf migrated-ssh.conf:exit=0
+cmd=foreground:seq=11:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=12:exec=le test fixture plugin/bus-assert-implied merge-config migrated.conf ssh-snippet.conf migrated-ssh.conf:exit=0
 expect=stdout:contains=OK: merged migrated.conf + ssh-snippet.conf -> migrated-ssh.conf
 
-cmd=background:seq=9:name=peer2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=edge1-cli
-cmd=background:seq=10:name=daemon2:exec=ze start migrated-ssh.conf:ready=Ze running.
+cmd=background:seq=13:name=peer2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=edge1-cli
+cmd=background:seq=14:name=daemon2:exec=ze start migrated-ssh.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=11:exec=le test fixture plugin/bus-wait-file edge1-cli.up:exit=0
+cmd=foreground:seq=15:exec=le test fixture plugin/bus-wait-file edge1-cli.up:exit=0
 expect=stdout:contains=OK: marker file edge1-cli.up appeared
 
-cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge1 | json" '"route-refresh": true':exit=0
+cmd=foreground:seq=16:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge1 | json" '"route-refresh": true':exit=0
 expect=stdout:contains=OK:
 
-cmd=stop:seq=13:name=daemon2:signal=term
-cmd=stop:seq=14:name=peer2
+cmd=stop:seq=17:name=daemon2:signal=term
+cmd=stop:seq=18:name=peer2
 
 # Step 4 (negative case): conflicting ADD-PATH modes (send=00010102 vs receive=00010101) toward edge1 refused at start.
-cmd=foreground:seq=15:exec=ze start conflict-addpath.conf:timeout=20s
+cmd=foreground:seq=19:exec=ze start conflict-addpath.conf:timeout=20s
 expect=exit:code=1
 expect=stderr:contains=capability conflict: code 69
 expect=stderr:contains=s1

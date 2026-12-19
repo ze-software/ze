@@ -131,19 +131,13 @@ interface {
 }
 EOF_V3
 
-tmpfs=swap-config.sh:mode=755:terminator=EOF_SWAP
-#!/bin/sh
-set -eu
-cp "$1" running.conf
-EOF_SWAP
-
 cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
 cmd=foreground:seq=2:exec=le test fixture daemon/await-answer plugins "show health | json":exit=0
 
 # Commit v2 (adds deferred batch-size leaf) then restart fib-vpp so Stage 2
 # OnConfigure fails and rollbackReplacement leaves fib-vpp configured with no
 # process and doctor-plugin-stopped raised.
-cmd=foreground:seq=3:exec=sh swap-config.sh v2-broken.conf:exit=0
+cmd=foreground:seq=3:exec=cp v2-broken.conf running.conf:exit=0
 cmd=foreground:seq=4:exec=ze cli -c "request reload":exit=0
 cmd=foreground:seq=5:exec=ze cli -c "request plugin restart fib-vpp":exit=1
 expect=stderr:contains=plugin fib-vpp did not start again
@@ -157,7 +151,7 @@ expect=stdout:contains=doctor-plugin-stopped
 expect=stdout:contains=fib-vpp
 
 # Commit v3 removing fib vpp while fib-vpp holds no process.
-cmd=foreground:seq=8:exec=sh swap-config.sh v3-removed.conf:exit=0
+cmd=foreground:seq=8:exec=cp v3-removed.conf running.conf:exit=0
 cmd=foreground:seq=9:exec=ze cli -c "request reload":exit=0
 
 # AC-1: doctor, warnings, and health show no stopped row for fib-vpp, and

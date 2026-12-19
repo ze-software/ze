@@ -164,7 +164,14 @@ func coppDial(ctx context.Context, source, target string, timeout time.Duration)
 // `nft list table` rendering, or an error when the listing holds no such
 // chain or never closes it.
 func nftChainLines(out, chain string) ([]string, error) {
-	header := "chain " + chain + " {"
+	return nftBlockLines(out, nftChain, chain)
+}
+
+// nftBlockLines answers the trimmed lines between the braces of one named
+// block, a chain or a set, in an `nft list table` rendering, or an error when
+// the listing holds no such block or never closes it.
+func nftBlockLines(out, kind, name string) ([]string, error) {
+	header := kind + " " + name + " {"
 	var lines []string
 	inside := false
 	for line := range strings.SplitSeq(out, "\n") {
@@ -178,7 +185,7 @@ func nftChainLines(out, chain string) ([]string, error) {
 		}
 		lines = append(lines, trimmed)
 	}
-	return nil, fmt.Errorf("nftables listing holds no complete chain %q", chain)
+	return nil, fmt.Errorf("nftables listing holds no complete %s %q", kind, name)
 }
 
 // nftLineIndex answers the index of the first line holding every part, or -1.
@@ -446,7 +453,12 @@ func firewallReload(ctx context.Context, _ []string) error {
 	return signalProcess(pid, syscall.SIGTERM)
 }
 
+// lineTCPDport answers the port a rule matches, and whether the rule matches a
+// TCP destination port at all. A range, a set or a second port match is such a
+// rule with no single port: it answers port 0, which stands at no place of a
+// ruleset, so the rule counts and breaks the order.
 func lineTCPDport(line string, fields []string) (int, bool) {
+	port, matches := 0, 0
 	for i := 1; i+1 < len(fields); i++ {
 		if fields[i] != "dport" {
 			continue
@@ -456,15 +468,22 @@ func lineTCPDport(line string, fields []string) (int, bool) {
 		if !isTCP && !isGenericTCP {
 			continue
 		}
-		port, err := strconv.Atoi(fields[i+1])
-		if err != nil {
-			return 0, false
+		matches++
+		if matches > 1 {
+			return 0, true
 		}
-		return port, true
+		number, err := strconv.Atoi(fields[i+1])
+		if err != nil {
+			return 0, true
+		}
+		port = number
 	}
-	return 0, false
+	return port, matches == 1
 }
 
+// orderedTCPDportCount counts the TCP accept rules of the listing, up to the
+// first one out of place, and reports whether they are exactly want rules whose
+// ports count up from basePort + 1.
 func orderedTCPDportCount(listing string, basePort, want int) (int, bool) {
 	count := 0
 	for line := range strings.SplitSeq(listing, "\n") {

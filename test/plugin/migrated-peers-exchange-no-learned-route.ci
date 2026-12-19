@@ -15,7 +15,7 @@ EOF_MARKER
 
 tmpfs=exabgp-two-neighbors.conf:terminator=EOF_EXABGP
 process helper {
-	run ./helper.py;
+	run le test fixture exabgp/script helper.steps;
 	encoder json;
 }
 
@@ -69,108 +69,8 @@ neighbor 127.0.0.3 {
 }
 EOF_EXABGP
 
-tmpfs=helper.py:mode=755:terminator=EOF_HELPER
-#!/usr/bin/env python3
-import json
-import subprocess
-import sys
 
 
-def main() -> None:
-    subprocess.check_call(
-        ["le", "test", "fixture", "plugin/bus-wait-file", "peerB.up"],
-        stdout=subprocess.DEVNULL,
-    )
-    # Wait for peerA's learned route 198.51.100.0/24 on stdin, proving Ze accepted it.
-    seen = False
-    for raw in sys.stdin:
-        s = raw.strip()
-        if not s or not s.startswith("{"):
-            continue
-        ev = json.loads(s)
-        if ev.get("type") == "update" and "198.51.100.0/24" in s:
-            with open("helper.learned", "w", encoding="utf-8") as fh:
-                fh.write(s + "\n")
-            seen = True
-            break
-    if not seen:
-        raise SystemExit("stdin closed before helper received 198.51.100.0/24 from peerA")
-
-    # Announce peerB's own script route as positive control and causal fence after peerA's UPDATE.
-    sys.stdout.write("neighbor 127.0.0.3 announce route 203.0.113.0/24 next-hop 192.0.2.20\n")
-    sys.stdout.flush()
-    for raw in sys.stdin:
-        s = raw.strip()
-        if s == "done":
-            with open("helper.ack", "w", encoding="utf-8") as fh:
-                fh.write("done\n")
-            break
-        if s == "error":
-            raise SystemExit("announce to peerB answered error")
-
-    subprocess.check_call(
-        ["le", "test", "fixture", "plugin/bus-touch-file", "helper.done"],
-        stdout=subprocess.DEVNULL,
-    )
-    for _ in sys.stdin:
-        pass
-
-
-if __name__ == "__main__":
-    main()
-EOF_HELPER
-
-tmpfs=verify-migrate.py:mode=755:terminator=EOF_MIGRATE
-#!/usr/bin/env python3
-import subprocess
-
-proc = subprocess.run(
-    ["ze", "exabgp", "migrate", "exabgp-two-neighbors.conf"],
-    capture_output=True,
-    text=True,
-    check=True,
-)
-out = proc.stdout
-err = proc.stderr
-with open("migrated.conf", "w", encoding="utf-8") as fh:
-    fh.write(out)
-
-if "rib { to disable; from enable; }" not in err:
-    raise SystemExit(f"migration stderr missing rib opt-out warning:\n{err}")
-
-for required in (
-    "endpoint bgp-rib {",
-    "endpoint helper {",
-    "participant /bgp/group/default/peer/peerA {",
-    "participant /bgp/group/default/peer/peerB {",
-    "to disable",
-    "from enable",
-):
-    if required not in out:
-        raise SystemExit(f"migrated.conf missing {required!r}:\n{out}")
-
-bgp_idx = out.find("\nbgp {")
-if bgp_idx < 0:
-    raise SystemExit(f"migrated.conf missing bgp block:\n{out}")
-if "rib {" in out[bgp_idx:]:
-    raise SystemExit(f"migrated.conf must carry no rib block inside bgp:\n{out[bgp_idx:]}")
-
-subprocess.check_call(["ze", "config", "validate", "migrated.conf"])
-print("OK: migrated.conf has rib opt-out on endpoint and both peers, no bgp rib block, and warning")
-EOF_MIGRATE
-
-tmpfs=verify-events.py:mode=755:terminator=EOF_EVENTS
-#!/usr/bin/env python3
-with open("helper.learned", encoding="utf-8") as fh:
-    learned = fh.read()
-if "198.51.100.0/24" not in learned:
-    raise SystemExit(f"helper.learned missing 198.51.100.0/24: {learned!r}")
-with open("helper.ack", encoding="utf-8") as fh:
-    ack = fh.read().strip()
-if ack != "done":
-    raise SystemExit(f"helper.ack = {ack!r}, want 'done'")
-print("OK: helper received peerA learned route and announced peerB script route")
-EOF_EVENTS
 
 # Peer A (127.0.0.2, eBGP AS 65002): sends learned route 198.51.100.0/24 (18C63364).
 stdin=peerA:terminator=EOF_PEERA
@@ -199,22 +99,53 @@ action=rewrite:conn=1:seq=2:source=marker.txt:dest=peerB.done
 reject=bgp:conn=1:scope=announced:pattern=18C63364
 EOF_PEERB
 
-cmd=foreground:seq=1:exec=python3 verify-migrate.py:exit=0
-expect=stdout:contains=OK: migrated.conf has rib opt-out on endpoint and both peers, no bgp rib block, and warning
+tmpfs=helper.steps:terminator=EOF_HELPER
+wait-file peerB.up
+# Wait for peerA's learned route 198.51.100.0/24 on stdin, proving Ze accepted it.
+until-update 198.51.100.0/24 from 127.0.0.2 into helper.learned
+# Announce peerB's own script route as positive control and causal fence after peerA's UPDATE.
+send neighbor 127.0.0.3 announce route 203.0.113.0/24 next-hop 192.0.2.20
+answer done into helper.ack
+touch-file helper.done
+drain
+EOF_HELPER
 
-cmd=background:seq=2:name=peerA:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerA
-cmd=background:seq=3:name=peerB:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=peerB
-cmd=background:seq=4:name=daemon:exec=ze start migrated.conf:ready=Ze running.
+tmpfs=migrated.checks:terminator=EOF_CHECKS
+has endpoint bgp-rib {
+has endpoint helper {
+has participant /bgp/group/default/peer/peerA {
+has participant /bgp/group/default/peer/peerB {
+has to disable
+has from enable
+section bgp lacks rib {
+EOF_CHECKS
+
+tmpfs=warning.checks:terminator=EOF_WARNING
+has rib { to disable; from enable; }
+EOF_WARNING
+
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stdout migrated.conf stderr migrate.warnings run ze exabgp migrate exabgp-two-neighbors.conf:exit=0
+cmd=foreground:seq=2:exec=le test fixture exabgp/check-migrated migrate.warnings warning.checks:exit=0
+expect=stdout:contains=OK: migrate.warnings holds 1 checks
+cmd=foreground:seq=3:exec=le test fixture exabgp/check-migrated migrated.conf migrated.checks:exit=0
+expect=stdout:contains=OK: migrated.conf holds 7 checks
+cmd=foreground:seq=4:exec=ze config validate migrated.conf:exit=0
+
+cmd=background:seq=5:name=peerA:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerA
+cmd=background:seq=6:name=peerB:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=peerB
+cmd=background:seq=7:name=daemon:exec=ze start migrated.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file helper.done:exit=0
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-wait-file helper.done:exit=0
 expect=stdout:contains=OK: marker file helper.done appeared
-cmd=foreground:seq=6:exec=le test fixture plugin/bus-wait-file peerB.done:exit=0
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-wait-file peerB.done:exit=0
 expect=stdout:contains=OK: marker file peerB.done appeared
 
-cmd=stop:seq=7:name=daemon:signal=term
-cmd=stop:seq=8:name=peerA
-cmd=stop:seq=9:name=peerB
+cmd=stop:seq=10:name=daemon:signal=term
+cmd=stop:seq=11:name=peerA
+cmd=stop:seq=12:name=peerB
 
-cmd=foreground:seq=10:exec=python3 verify-events.py:exit=0
-expect=stdout:contains=OK: helper received peerA learned route and announced peerB script route
+cmd=foreground:seq=13:exec=le test fixture plugin/bus-assert-implied file-contains helper.learned 198.51.100.0/24:exit=0
+expect=stdout:contains=OK: file helper.learned contains 198.51.100.0/24
+cmd=foreground:seq=14:exec=le test fixture plugin/bus-assert-implied file-contains helper.ack done:exit=0
+expect=stdout:contains=OK: file helper.ack contains done

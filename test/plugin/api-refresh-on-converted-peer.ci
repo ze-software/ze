@@ -15,7 +15,7 @@ EOF_MARKER
 
 tmpfs=exabgp-refresh.conf:terminator=EOF_EXABGP
 process helper {
-	run ./helper.py;
+	run le test fixture exabgp/script helper.steps;
 	encoder json;
 }
 
@@ -45,119 +45,7 @@ neighbor 127.0.0.2 {
 }
 EOF_EXABGP
 
-tmpfs=helper.py:mode=755:terminator=EOF_HELPER
-#!/usr/bin/env python3
-import subprocess
-import sys
 
-
-def main() -> None:
-    prefix = sys.argv[1] if len(sys.argv) > 1 else "leg1"
-    subprocess.check_call(
-        ["le", "test", "fixture", "plugin/bus-wait-file", f"{prefix}-conv.up"],
-        stdout=subprocess.DEVNULL,
-    )
-    sys.stdout.write("announce route 203.0.113.0/24 next-hop 10.0.0.2\n")
-    sys.stdout.flush()
-    while True:
-        line = sys.stdin.readline()
-        if not line:
-            raise SystemExit("helper stdin closed before ack")
-        s = line.strip()
-        if s == "done":
-            break
-        if s == "error":
-            raise SystemExit("helper announce answered error")
-    subprocess.check_call(
-        ["le", "test", "fixture", "plugin/bus-touch-file", f"{prefix}-helper.announced"],
-        stdout=subprocess.DEVNULL,
-    )
-    for _ in sys.stdin:
-        pass
-
-
-if __name__ == "__main__":
-    main()
-EOF_HELPER
-
-tmpfs=prepare.py:mode=755:terminator=EOF_PREPARE
-#!/usr/bin/env python3
-import subprocess
-
-out = subprocess.check_output(["ze", "exabgp", "migrate", "exabgp-refresh.conf"], text=True)
-with open("migrated.conf", "w", encoding="utf-8") as fh:
-    fh.write(out)
-
-for required in (
-    "endpoint bgp-rib {",
-    "endpoint helper {",
-    "participant /bgp/group/default/peer/conv {",
-    "to disable",
-    "from enable",
-):
-    if required not in out:
-        raise SystemExit(f"migrated.conf missing {required!r}:\n{out}")
-
-subprocess.check_call(["ze", "config", "validate", "migrated.conf"])
-
-# Add fast reconnect timer to conv for deterministic conn=1 -> conn=2 transition.
-anchor = "\t\t\tbehavior {\n"
-if anchor not in out:
-    raise SystemExit(f"migrated.conf missing behavior block for timer splice:\n{out}")
-if "./helper.py\"" not in out:
-    raise SystemExit(f"migrated.conf missing ./helper.py run target:\n{out}")
-
-leg1 = out.replace(anchor, "\t\t\ttimer {\n\t\t\t\tconnect-retry 1;\n\t\t\t}\n" + anchor, 1)
-leg1 = leg1.replace("./helper.py\"", "./helper.py leg1\"", 1)
-with open("leg1.conf", "w", encoding="utf-8") as fh:
-    fh.write(leg1)
-
-# Leg 2 (A-10): add one hand-written eBGP peer with no rib block so bgp-rib becomes
-# conv's ordinary owner, plus predicate-cover so bgp-rib resolves rib-feeder's NEXT_HOP
-# 192.0.2.1 under RFC 4271 Section 9.1.2 without needing Linux loopback netlink addresses.
-cover_endpoint = (
-    "\tendpoint predicate-cover {\n"
-    "\t\texternal {\n"
-    '\t\t\trun "le test fixture plugin/engine-steps-predicate-cover";\n'
-    "\t\t}\n"
-    "\t\tencoding json;\n"
-    "\t}\n"
-)
-rib_feeder = """
-\tpeer rib-feeder {
-\t\tconnection {
-\t\t\tremote { ip 127.0.0.3; }
-\t\t\tlocal { ip 127.0.0.1; accept false; }
-\t\t}
-\t\tsession {
-\t\t\tasn { local 65001; remote 65002; }
-\t\t\trouter-id 192.0.2.254;
-\t\t\tfamily { ipv4/unicast { prefix { maximum 10000; } } }
-\t\t\tcapability { graceful-restart disable; }
-\t\t}
-\t\tbehavior { group-updates disable; }
-\t\tfilter {
-\t\t\timport { final accept; }
-\t\t\texport { final accept; }
-\t\t}
-\t}
-}
-"""
-leg2_base = leg1.replace("./helper.py leg1\"", "./helper.py leg2\"", 1)
-if "bus {\n" not in leg2_base:
-    raise SystemExit(f"leg1.conf missing bus block:\n{leg2_base}")
-leg2_base = leg2_base.replace("bus {\n", "bus {\n" + cover_endpoint, 1)
-idx = leg2_base.rfind("\n}\n")
-if idx < 0:
-    raise SystemExit(f"cannot locate closing bgp brace in leg1.conf:\n{leg2_base}")
-leg2 = leg2_base[:idx] + "\n" + rib_feeder + leg2_base[idx + 3 :]
-with open("leg2.conf", "w", encoding="utf-8") as fh:
-    fh.write(leg2)
-
-subprocess.check_call(["ze", "config", "validate", "leg1.conf"])
-subprocess.check_call(["ze", "config", "validate", "leg2.conf"])
-print("OK: prepared and validated leg1.conf (A-1) and leg2.conf (A-10)")
-EOF_PREPARE
 
 # --- Leg 1 (A-1): converted peer with no ordinary owner ---
 # conn=1: configured 192.0.2.0/24 (18C00002), EoR, script 203.0.113.0/24 (18CB0071), then close.
@@ -224,30 +112,99 @@ expect=bgp:conn=2:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
 action=rewrite:conn=2:seq=4:source=marker.txt:dest=leg2.refreshed
 EOF_CONV2
 
-# Step 1: migrate and build leg1.conf and leg2.conf.
-cmd=foreground:seq=1:exec=python3 prepare.py:exit=0
-expect=stdout:contains=OK: prepared and validated leg1.conf (A-1) and leg2.conf (A-10)
+# Each leg starts the script again under the same config, so each leg copies its
+# own steps over helper.steps before it starts the daemon.
+tmpfs=leg1.steps:terminator=EOF_LEG1
+wait-file leg1-conv.up
+send announce route 203.0.113.0/24 next-hop 10.0.0.2
+answer done
+touch-file leg1-helper.announced
+drain
+EOF_LEG1
+
+tmpfs=leg2.steps:terminator=EOF_LEG2
+wait-file leg2-conv.up
+send announce route 203.0.113.0/24 next-hop 10.0.0.2
+answer done
+touch-file leg2-helper.announced
+drain
+EOF_LEG2
+
+tmpfs=migrated.checks:terminator=EOF_CHECKS
+has endpoint bgp-rib {
+has endpoint helper {
+has participant /bgp/group/default/peer/conv {
+has to disable
+has from enable
+has le test fixture exabgp/script helper.steps"
+EOF_CHECKS
+
+# Leg 2 (A-10): one hand-written eBGP peer with no rib block, so bgp-rib becomes
+# conv's ordinary owner, plus predicate-cover so bgp-rib resolves rib-feeder's NEXT_HOP
+# 192.0.2.1 under RFC 4271 Section 9.1.2 without needing Linux loopback netlink addresses.
+# The second `bus` and `bgp` blocks merge into the first ones
+# (docs/architecture/config/syntax.md).
+tmpfs=rib-feeder.snippet:terminator=EOF_SNIPPET
+bus {
+	endpoint predicate-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover";
+		}
+		encoding json;
+	}
+}
+bgp {
+	peer rib-feeder {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65001; remote 65002; }
+			router-id 192.0.2.254;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_SNIPPET
+
+# Step 1: migrate. Leg 1 runs the migrated config unedited, and leg2.conf adds rib-feeder.
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stdout migrated.conf run ze exabgp migrate exabgp-refresh.conf:exit=0
+cmd=foreground:seq=2:exec=le test fixture exabgp/check-migrated migrated.conf migrated.checks:exit=0
+expect=stdout:contains=OK: migrated.conf holds 6 checks
+cmd=foreground:seq=3:exec=ze config validate migrated.conf:exit=0
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-assert-implied merge-config migrated.conf rib-feeder.snippet leg2.conf:exit=0
+expect=stdout:contains=OK: merged migrated.conf + rib-feeder.snippet -> leg2.conf
+cmd=foreground:seq=5:exec=ze config validate leg2.conf:exit=0
 
 # Step 2: Leg 1 (A-1, no ordinary owner).
-cmd=background:seq=2:name=conv1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=conv-leg1
-cmd=background:seq=3:name=daemon1:exec=ze start leg1.conf:ready=Ze running.
+cmd=foreground:seq=6:exec=cp leg1.steps helper.steps:exit=0
+cmd=background:seq=7:name=conv1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=conv-leg1
+cmd=background:seq=8:name=daemon1:exec=ze start migrated.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=4:exec=le test fixture plugin/bus-wait-file leg1.refreshed:exit=0
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-wait-file leg1.refreshed:exit=0
 expect=stdout:contains=OK: marker file leg1.refreshed appeared
 
-cmd=stop:seq=5:name=daemon1:signal=term
-cmd=stop:seq=6:name=conv1
+cmd=stop:seq=10:name=daemon1:signal=term
+cmd=stop:seq=11:name=conv1
 
 # Step 3: Leg 2 (A-10, RIB owns converted peer via rib-feeder).
-cmd=background:seq=7:name=conv2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=conv-leg2
-cmd=background:seq=8:name=feeder2:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=feeder-leg2
-cmd=background:seq=9:name=daemon2:exec=ze start leg2.conf:ready=Ze running.
+cmd=foreground:seq=12:exec=cp leg2.steps helper.steps:exit=0
+cmd=background:seq=13:name=conv2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=conv-leg2
+cmd=background:seq=14:name=feeder2:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=feeder-leg2
+cmd=background:seq=15:name=daemon2:exec=ze start leg2.conf:ready=Ze running.
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=10:exec=le test fixture plugin/bus-wait-file leg2.refreshed:exit=0
+cmd=foreground:seq=16:exec=le test fixture plugin/bus-wait-file leg2.refreshed:exit=0
 expect=stdout:contains=OK: marker file leg2.refreshed appeared
 
-cmd=stop:seq=11:name=daemon2:signal=term
-cmd=stop:seq=12:name=conv2
-cmd=stop:seq=13:name=feeder2
+cmd=stop:seq=17:name=daemon2:signal=term
+cmd=stop:seq=18:name=conv2
+cmd=stop:seq=19:name=feeder2

@@ -142,49 +142,6 @@ bgp {
 }
 EOF_CONF
 
-tmpfs=verify-selected-families.py:mode=755:terminator=EOF_VERIFY
-#!/usr/bin/env python3
-import json
-import subprocess
-
-
-def cli_json(cmd):
-    proc = subprocess.run(["ze", "cli", "-c", cmd], capture_output=True, text=True)
-    if proc.returncode != 0:
-        raise AssertionError(f"{cmd!r} failed rc={proc.returncode}: stderr={proc.stderr!r}")
-    return json.loads(proc.stdout)
-
-
-families = ["ipv4/unicast", "ipv4/mpls-vpn", "l2vpn/evpn", "ipv4/flow"]
-for fam in families:
-    for scope_pipe in ["", "| candidates"]:
-        cmd = f"show rib bgp | limit family {fam} {scope_pipe} | json compact"
-        doc = cli_json(cmd)
-        routes = doc.get("routes", [])
-        if len(routes) != 2 or doc.get("routes-total") != 2 or doc.get("routes-selected") != 1:
-            raise AssertionError(f"{cmd}: want 2 routes (1 selected), got {doc!r}")
-        by_peer = {r["attributes"]["peer"]: r for r in routes}
-        if set(by_peer.keys()) != {"127.0.0.1", "127.0.0.2"}:
-            raise AssertionError(f"{cmd}: unexpected peers {by_peer!r}")
-        win = by_peer["127.0.0.1"]
-        lose = by_peer["127.0.0.2"]
-        if win.get("selected") is not True or win["attributes"].get("best") is not True:
-            raise AssertionError(f"{cmd}: winner must have selected=true and attributes.best=true, got {win!r}")
-        if lose.get("selected") is not False or lose["attributes"].get("best") is not False:
-            raise AssertionError(f"{cmd}: loser must have selected=false and attributes.best=false, got {lose!r}")
-
-    best_cmd = f"show rib bgp | limit family {fam} | best | json compact"
-    best_doc = cli_json(best_cmd)
-    best_routes = best_doc.get("routes", [])
-    if len(best_routes) != 1 or best_doc.get("routes-total") != 1 or best_doc.get("routes-selected") != 1:
-        raise AssertionError(f"{best_cmd}: want 1 winner route, got {best_doc!r}")
-    w = best_routes[0]
-    if w["attributes"].get("peer") != "127.0.0.1" or w.get("selected") is not True or w["attributes"].get("best") is not True:
-        raise AssertionError(f"{best_cmd}: expected peer1 winner, got {w!r}")
-
-print("OK: selected and attributes.best verified across ipv4/unicast, ipv4/mpls-vpn, l2vpn/evpn, and ipv4/flow")
-EOF_VERIFY
-
 cmd=background:seq=1:name=peer1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peer1
 cmd=background:seq=2:name=peer2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer2
 cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
@@ -195,7 +152,7 @@ cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp 
 expect=stdout:contains=OK:
 
 # AC-20: verify winner/loser selected and attributes.best on received, candidates, and | best for all 4 families.
-cmd=foreground:seq=6:exec=python3 verify-selected-families.py:exit=0
+cmd=foreground:seq=6:exec=le test fixture plugin/show-rib-selected-families:exit=0
 expect=stdout:contains=OK: selected and attributes.best verified across ipv4/unicast, ipv4/mpls-vpn, l2vpn/evpn, and ipv4/flow
 
 reject=stderr:pattern=panic

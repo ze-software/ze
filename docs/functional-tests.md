@@ -812,6 +812,341 @@ cmd=foreground:seq=5:exec=le test fixture daemon/same-answer '"peer":"edge1"' "s
 <!-- source: internal/test/fixture/daemon_same_answer_fixture.go -- daemonSameAnswer, judgeSameAnswer, sameAnswerMismatch -->
 <!-- test: internal/test/fixture/daemon_same_answer_fixture_test.go TestDaemonSameAnswer, TestJudgeSameAnswer -->
 
+### Steps that replace a shell helper
+
+A `.ci` runs no shell or Python helper of its own
+(`docs/architecture/testing/ci-format.md`, "A step never runs a script of its
+own"). Five fixtures cover what most of those helpers did. Each one refuses a
+wrong argument with its usage line, and each failure of the fixture itself
+carries the `ZE-OBSERVER-FAIL` sentinel, so it fails the test whatever `exit=`
+says.
+
+**`runner/run-to-file [stdout <file>] [stderr <file>] [status <file>] run
+<argv...>`** starts a program and keeps what it wrote. Each stream reaches the
+fixture's own stream of the same name, and its file as the program writes it.
+The fixture exits with the program's status. A program that a signal ended has
+no status, so it counts as 128 plus the signal number. `status` writes the
+number by rename once the program ended. A SIGTERM, which `cmd=stop` sends with
+`signal=term`, goes to the program, and the fixture waits for its end, so a
+daemon still drains. A program that cannot start, and a capture that lost
+output, are failures of the fixture. The program inherits the step's
+environment and standard input. With a file for a stream, the step ends only once
+every process that holds the stream closed it, a grandchild included.
+
+```
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stdout abort.stdout run ze start abort.conf:exit=1
+expect=file:path=abort.stdout:not-contains=Ze running.
+```
+
+**`runner/expand-workdir <src> <dst>`** writes `<src>` to `<dst>` with each
+`@WORKDIR@` replaced by the absolute work directory, symbolic links resolved. A
+source with no `@WORKDIR@` is refused. Give the source a name that does not end
+in `.conf`: the repository config sweep validates every `.conf` block that no
+step loads, and the placeholder is not an absolute path.
+
+**`runner/fill-file <path> <octets>`** writes exactly that many `x`, with no
+newline, up to 64 MiB. Use it to pass a size limit by one octet.
+
+**`daemon/signal-plugin <name> KILL|STOP|CONT`** reads `show system subsystem
+list | json` once through `ze cli`, requires that the plugin runs as its own
+process, and signals the pid the daemon reports. It prints `signalled <name>
+<signal> pid=<n>`. After `KILL` it returns once the process ended. The daemon
+records that end a moment later, so a step that asserts on the stopped plugin
+waits for it with `daemon/await-answer doctor-plugin-stopped "show warnings |
+json"`.
+
+**`runner/after-files <file>... run <argv...>`** waits until every file exists,
+then becomes the program: it keeps the standard streams, the pid and the parent.
+Use it to hold back a program that has no way to wait, such as a script of
+another project. The wait is bounded by nine tenths of the test's budget, so it
+also serves a step that waits for a slow peer, where `plugin/bus-wait-file` gives
+up after 15 seconds.
+
+```
+cmd=foreground:seq=3:exec=le test fixture runner/after-files peer.status run cmp peer.status peer.passed:exit=0
+```
+
+<!-- source: internal/test/fixture/run_to_file_fixture.go -- parseRunToFile, runToFile, childStatus, teeStream -->
+<!-- source: internal/test/fixture/expand_workdir_fixture.go -- expandWorkdir -->
+<!-- source: internal/test/fixture/fill_file_fixture.go -- fillFile -->
+<!-- source: internal/test/fixture/signal_plugin_fixture.go -- signalPlugin, pluginProcessID, awaitProcessEnd -->
+<!-- test: internal/test/fixture/run_to_file_fixture_test.go TestParseRunToFile, TestRunToFile, TestRunToFileReportsALostCapture, TestRunToFileLetsTheChildDrain, TestRunToFileProcess -->
+<!-- test: internal/test/fixture/workdir_files_fixture_test.go TestExpandWorkdir, TestFillFile -->
+<!-- test: internal/test/fixture/signal_plugin_fixture_test.go TestPluginProcessID, TestSignalPlugin -->
+<!-- source: internal/test/fixture/after_files_fixture.go -- parseAfterFiles, awaitFiles, afterFilesDriver -->
+
+### Steps for kernel modules, dropped privileges, the local CA and first boot
+
+**`plugin/fake-modprobe append|record [missing <module>]`** writes a stand-in's absolute path to
+`proc/sys/kernel/modprobe` in the work directory. The stand-in is `le` started under another name. It
+adds its arguments to `modprobe.log`. `append` also adds the module to `proc/modules`, and a `missing`
+module exits 1 with kmod's text. `record` starts the stand-in once and removes the log it wrote, so a
+test that asserts `modprobe.log:absent=true` knows that the stand-in could have written it.
+
+**`plugin/privilege-drop-setup-daemon`** and **`-setup-store`** prepare, and **`-check-daemon`**,
+**`-check-store`**, **`-check-restarted`**, **`-check-stopped`** and **`-check-root-store`** judge, a ze
+that starts as root and drops to `sshd`. A process check reads the four uids, the four gids and the
+inheritable, permitted, effective and ambient sets of the process `cfg/daemon.pid` names and of each
+of its threads. `check-store` and `check-restarted` also judge the external plugin and its child while
+they run, so the config runs `ze exabgp plugin ... dd of=/dev/null`. A helper that runs as root before
+the daemon needs a `ZE_CRASH_DIR` of its own, or it makes the daemon's crash directory as root.
+`check-store` also requires that `sshd` owns every file under `cfg`, the crash log of the plugin included.
+
+**`runner/expand-local-ca <directory> <src> <dst>`** writes `<src>` to `<dst>` with the PEM a local CA
+directory holds. `@CA-CERTIFICATE@` is the certificate and `@CA-BUNDLE@` the certificate, then the key.
+`@CA-CERTIFICATE-QUOTED@` and `@CA-BUNDLE-QUOTED@` give one double-quoted string with `\n`. A source
+with none of them is refused. Name the source `.template`, as for `runner/expand-workdir`.
+**`plugin/pki-inline-check`**, **`plugin/pki-legacy-refused`** and **`plugin/pki-legacy-export`** serve
+the two local CA tests.
+
+**`install/init-automatic-bootstrap <dir>`** judges what `ze init --automatic` wrote,
+**`install/init-automatic-snapshot <dir> <file>`** records it for a `diff`, and
+**`install/init-automatic-safety`** requires seven refusals that change nothing.
+
+**`ipsec/certificate-http <address:port> <log> <file>...`** serves each file under its name, writes each
+GET to the log before it answers, and prints `CERT_HTTP_READY` once bound.
+
+<!-- source: internal/test/fixture/fake_modprobe_fixture.go -- fakeModprobe, runFakeModprobe -->
+<!-- source: internal/test/fixture/privilege_drop_fixture.go -- privilegeDropStep -->
+<!-- source: internal/test/fixture/privilege_drop_process.go -- judgeProcessStatus, checkForkedPlugin -->
+<!-- source: internal/test/fixture/expand_local_ca_fixture.go -- expandLocalCA -->
+<!-- source: internal/test/fixture/pki_local_ca_cases_fixture.go -- judgePKIInline, pkiLegacyRefused, pkiLegacyExport -->
+<!-- source: internal/test/fixture/init_automatic_fixture.go -- initAutomaticBootstrap, initAutomaticSnapshot, initAutomaticSafety -->
+<!-- source: internal/test/fixture/certificate_http_fixture.go -- certificateHTTPDriver -->
+
+### An ExaBGP script in a functional test
+
+A test of a migrated ExaBGP config needs a program on the other side of the
+wrapper. `le test fixture exabgp/script <steps-file>` is that program. It reads
+ExaBGP events on standard input, writes commands on standard output, and does
+what a steps file says, one step a line. Blank lines and lines that start with
+`#` are skipped. The ExaBGP config names it as it would name an operator's
+script:
+
+```
+process helper {
+	run le test fixture exabgp/script helper.steps;
+	encoder json;
+}
+```
+
+```
+tmpfs=helper.steps:terminator=EOF_HELPER
+wait-file edge1.up
+send announce route 203.0.113.0/24 next-hop 10.0.0.2
+answer done
+touch-file helper.done
+drain
+EOF_HELPER
+```
+
+| Step | What it does |
+|------|--------------|
+| `wait-file <path>` | Waits until the file exists. Every `wait-file` step of one start gives up at the same moment, 80 percent of the budget of the test after that start. A step that begins later looks once |
+| `touch-file <path>` | Writes the marker of `plugin/bus-touch-file` |
+| `send <line>` | Writes one command in one write, which the wrapper takes as one batch |
+| `answer done\|error [alone] [into <file>]` | Reads to the line `done` or `error`, and fails on the other one. `alone` refuses any line before it. `into` stores the whole answer. JSON events that arrive before the terminator are kept for a later `until` |
+| `until <text> into <file>` | Stores the first line that holds the text, kept events first. A kept event that a step took is gone, so two steps need two events |
+| `until-update <text> from <address> into <file>` | Stores the first UPDATE event that holds the text, kept events first. If that event is from another peer, the script fails |
+| `lines <count> into <file>` | Stores exactly that many lines as they arrive |
+| `record into <file> [mark <text> [then <text>] touch <path>]` | Appends every line to the file until the input ends, and writes the marker once the texts arrived in order, each on its own line |
+| `ppid into <file>` | Appends the pid of the wrapper that started the script |
+| `once <path> else <steps-file>` | The first start writes the path and goes on. A later start runs the other file instead of the steps that remain |
+| `exit <status>` | Ends at once with that status |
+| `drain` | Reads and drops every line until the wrapper closes the input. A file with no ending step drains too |
+
+`record`, `exit` and `drain` end a script, so a step after one is refused. The
+whole file is read before the first step runs, so a misspelled line fails at the
+start. A script that fails names the line of its step and what it read, with the
+`ZE-OBSERVER-FAIL` sentinel, which reaches the daemon's stderr through the
+wrapper and fails the test. The end of the input, or a SIGTERM, ends a
+draining script with status 0.
+
+**`exabgp/check-migrated <file> <checks-file>`** checks what `ze exabgp migrate`
+wrote. Keep the output with `runner/run-to-file`, check it, then validate it:
+
+```
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stdout migrated.conf run ze exabgp migrate old.conf:exit=0
+cmd=foreground:seq=2:exec=le test fixture exabgp/check-migrated migrated.conf migrated.checks:exit=0
+expect=stdout:contains=OK: migrated.conf holds 3 checks
+cmd=foreground:seq=3:exec=ze config validate migrated.conf:exit=0
+```
+
+Each line of the checks file is one check: `has <text>`, `lacks <text>`,
+`matches <regular expression>`, `endpoint <name> has|lacks <text>` inside that
+endpoint's block alone, or `section <name> has|lacks <text>` from the line that
+opens that top-level block to the end of the file. An endpoint or a section that
+is not in the file fails its check, a `lacks` included. The failure names the
+first check that does not hold and prints the file. To add a peer or an endpoint
+to the migrated config, append a second `bgp` or `bus` block with
+`plugin/bus-assert-implied merge-config`. The blocks merge, but an entry of a
+list replaces the entry that has the same key, so a fragment cannot add a leaf
+to a peer the migration wrote.
+
+**`exabgp/created-peer-grants <address> granted <endpoint>... refused
+<endpoint>...`** reads `show config running | implied | json` once, after a script
+created the peer with `create neighbor`. Each granted endpoint must hold a
+`bgp:update` send rule to the address whose source is the peer's creation. Each
+refused endpoint must be in the report and hold no such rule from any source.
+
+Six checks read what such scripts stored, or what the wrapper did. Each one reads
+its input once, after the step that waited for it, and names the file and what it
+holds when it fails.
+
+| Fixture | What it requires |
+|---------|------------------|
+| `exabgp/refusal-shape json\|text <file>` | Two lines: the reason in the form of API 6 (`{"error": "<why>"}`) or API 4 (`error: <why>`), then `error`. An empty reason fails |
+| `exabgp/wrapper-pids two-distinct\|exactly-one <file>` | The file that `ppid into` wrote holds two starts with two pids, or one start |
+| `exabgp/base64-events <json> <consolidated> <text>` | The events `test/plugin/exabgp-base64.ci` sends, in each of the three forms, every value compared whole |
+| `exabgp/show-neighbor-answers <directory>` | Each answer `test/plugin/exabgp-bridge-show-neighbor.ci` stores under its fixed name |
+| `exabgp/endpoint-events <events> <ack> <other-ack> <other-extra>` | One UPDATE with a segmented AS_PATH in the first file, `done` alone in both acks, and no peer event in the last file |
+| `exabgp/standalone-driver <want-status> <argv...>` | `ze exabgp plugin` over argv, with no hub, announces 203.0.113.0/24, takes nothing back and exits with that status while its input is still open. The driver answers the startup stages and each command |
+
+Two fixtures belong to `test/plugin/bgpls-vpn-exabgp-single.ci`, which runs a
+real ExaBGP. **`exabgp/pinned-run <port> else <argv...>`** sets ExaBGP's
+environment for the port and becomes ExaBGP. With an `exabgp` on `PATH` it runs
+the words of argv from `exabgp` on, and with none it runs argv, which fetches the
+pinned commit. With neither it fails with `SETUP ERROR`.
+**`exabgp/ls-vpn-reader <up-file>`** is the helper that ExaBGP runs. It reads
+what ExaBGP decoded, confirms the first node, and asks ExaBGP to shut down once
+it saw both announcements, the withdrawal and both control routes. ExaBGP changes
+to `/` before it starts a helper, so the config gives it an absolute path through
+`runner/expand-workdir`.
+
+<!-- source: internal/test/fixture/exabgp_script_steps.go -- loadExaBGPSteps, parseExaBGPStep -->
+<!-- source: internal/test/fixture/exabgp_script_fixture.go -- runExaBGPScript, judgeExaBGPAnswer, exabgpUpdateFrom, recordLines -->
+<!-- source: internal/test/fixture/exabgp_check_migrated_fixture.go -- parseMigratedCheck, migratedEndpoint, migratedSection -->
+<!-- source: internal/test/fixture/exabgp_created_peer_grants_fixture.go -- judgeCreatedPeerGrants -->
+<!-- test: internal/test/fixture/exabgp_script_fixture_test.go TestLoadExaBGPStepsRefuses, TestExaBGPScriptAnswer, TestExaBGPScriptUntil, TestExaBGPScriptUntilConsumes, TestExaBGPScriptWaitFileBudget, TestExaBGPScriptFiles, TestExaBGPScriptEnd -->
+<!-- test: internal/test/fixture/exabgp_check_migrated_fixture_test.go TestJudgeMigrated, TestParseMigratedChecksRefuses, TestExaBGPCheckMigratedDriver, TestJudgeCreatedPeerGrants, TestParseCreatedPeerGrants -->
+<!-- source: internal/test/fixture/exabgp_refusal_shape_fixture.go -- refusalReason -->
+<!-- source: internal/test/fixture/exabgp_wrapper_pids_fixture.go -- judgeWrapperPIDs -->
+<!-- source: internal/test/fixture/exabgp_base64_events_fixture.go -- judgeBase64Parsed, judgeBase64Consolidated, judgeBase64Text -->
+<!-- source: internal/test/fixture/exabgp_show_neighbor_answers_fixture.go -- showNeighborAnswers -->
+<!-- source: internal/test/fixture/exabgp_endpoint_events_fixture.go -- judgeEndpointEvent, judgeEndpointExtra -->
+<!-- source: internal/test/fixture/exabgp_standalone_driver_fixture.go -- runStandalone, standaloneReply, judgeStandalone -->
+<!-- source: internal/test/fixture/exabgp_pinned_run_fixture.go -- parsePinnedRun, choose, pinnedRunEnvironment -->
+<!-- source: internal/test/fixture/exabgp_ls_vpn_reader_fixture.go -- runLSVPNReader, lsVPNSeen.update -->
+<!-- test: internal/test/fixture/exabgp_answers_fixture_test.go TestJudgeBase64Events, TestShowNeighborAnswers, TestEndpointEvents, TestRefusalReason, TestWrapperPIDs -->
+<!-- test: internal/test/fixture/exabgp_standalone_driver_fixture_test.go TestStandaloneDriver, TestJudgeStandalone, TestAfterFiles -->
+<!-- test: internal/test/fixture/exabgp_ls_vpn_reader_fixture_test.go TestLSVPNReader, TestPinnedRun -->
+
+### Checking bus wiring from a functional test
+
+`le test fixture plugin/bus-assert-implied <mode> ...` checks how the running
+daemon wires its bus participants. Each mode below asks the daemon once, with no
+retry, so a check that must hold before a peer connects cannot pass later. A
+check that does not hold exits 1 and prints what the daemon reported.
+
+| Mode and arguments | Passes when |
+|--------------------|-------------|
+| `rule <participant> send\|receive <message> <origin> [<target>...] [--source-contains <text>] [--replaced <path>] [--allowed true\|false] [--dormant]` | `show config running \| implied` has that rule with that origin. Targets, when given, are the whole set. `--dormant` also needs the dormant flag and a reason |
+| `endpoint <name>` | The implied endpoints hold one of that name, or one that runs the compiled-in plugin of that name |
+| `delivery-edge <receiver> <message> <origin> [from <sender>] [only]` | `show event delivery` has that edge. `only` also refuses every edge of the message to the receiver that has another origin, whoever sends it |
+| `snapshot-implied <file>` | The implied report was read and stored as JSON |
+| `compare-implied-ignore-origin <file> <file>... <participant>` | The participant's rules are equal in every snapshot. The origins and sources are not compared |
+| `same-wiring <file-a> <path-a> <file-b> <path-b> requires-send <message>` | Two participants, one from each snapshot, send and receive the same messages with the same origins and targets, and the message is among the sends |
+
+`same-wiring` compares two names of one plugin, such as a plugin in the daemon
+and the same plugin under an alias in its own process:
+
+```
+cmd=foreground:seq=2:exec=le test fixture plugin/bus-assert-implied snapshot-implied baseline.json:exit=0
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-assert-implied snapshot-implied aliased.json:exit=0
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-assert-implied same-wiring baseline.json /bus/endpoint/ddos-flowspec aliased.json /bus/endpoint/my-ddos requires-send bgp:update:exit=0
+```
+
+The required send is there because two participants with no rule are equal too.
+
+<!-- source: internal/test/fixture/bus_implied_fixtures.go -- busAssertImpliedDriver, parseImpliedRuleQuery, judgeImpliedRule, readRunningImplied, busCompareImpliedIgnoreOrigin -->
+<!-- source: internal/test/fixture/bus_implied_wiring.go -- judgeDeliveryEdge, judgeSameWiring, judgeImpliedEndpoint -->
+<!-- test: internal/test/fixture/bus_implied_wiring_test.go TestParseDeliveryEdgeQuery, TestJudgeDeliveryEdge, TestJudgeSameWiring, TestBusAssertSameWiringFiles, TestJudgeImpliedEndpoint, TestJudgeImpliedRuleDormant -->
+
+### The show rib checks and the BMP feeder
+
+Seven tests of `show rib bgp` and `show rib bmp` judge whole JSON answers, which
+a substring match cannot do. Each check is one fixture, and the `.ci` waits for
+the state with `daemon/await-answer-all` before it starts one. A check then runs
+each `ze cli -c <command>` once and never again, so an answer that is wrong at
+that moment is the verdict. Its failure names the command and quotes the end of
+the answer. The checks take no arguments: the routes they expect are the ones
+the same `.ci` announces.
+
+| Fixture | What it requires |
+|---------|------------------|
+| `plugin/show-rib-ndjson-shape` | `show rib bgp \| ndjson` prints one route object a line, all with the same keys, then one line holding the three counters and nothing else: at zero rows, at 4, at 260 (past the 256 rows at which the answer streams), and under `\| sort prefix`. `\| first 5 \| ndjson` is one document with its `pipe` metadata. `\| ndjson \| count` and `\| ndjson \| last 1` never read the counters line |
+| `plugin/show-rib-selected-families` | For `ipv4/unicast`, `ipv4/mpls-vpn`, `l2vpn/evpn` and `ipv4/flow`, the received rows and `\| candidates` hold one route of each peer, with `selected` and `attributes.best` true on the winner and false on the loser. `\| best` holds the winner alone |
+| `plugin/show-rib-silent-store` | With the forked `adj-rib-in` stopped by SIGSTOP, `show rib bgp \| limit rpki invalid` is refused within 20 seconds, names the problem, the eligibility command and `ze doctor`, and carries no `routes`. The store is resumed before the check returns, failed or not, and the next run must answer the route |
+| `plugin/bmp-peer-keys` | Each `rib-peer` key that `show bmp \| peers` prints, the post-policy feed's included, selects exactly that peer's and feed's routes under `show rib bmp \| limit peer <key>` |
+
+**`client/bmp-feeder <port> <router-name> provider|shared`** is the monitored
+router of the three BMP tests. It connects once to the receiver on
+`127.0.0.1:<port>`, sends an Initiation that names the router, a Peer Up for
+each of two peers and their Route Monitoring messages, prints
+`BMP-FEEDER: sent` on stderr and holds the session, so the routes stay
+installed until the daemon closes it or the runner stops the step. `provider`
+carries five routes of four prefixes, with a MED, communities and one
+post-policy copy. `shared` carries the four prefixes once each, with no
+optional attribute.
+
+```
+cmd=background:seq=3:name=feeder:exec=le test fixture client/bmp-feeder $PORT3 bmp-router provider:ready=BMP-FEEDER: sent
+```
+
+**`plugin/validation-gate-store <go-file> <ready-file> <done-file>`** is an
+external receive store that enables the validation gate and then stops. A config
+runs it as an endpoint. It writes `<ready-file>` once every plugin is ready,
+waits for `<go-file>`, announces `bgp-rib:validation-gate` and waits until every
+receiver applied it, writes `<done-file>`, closes its connection and exits 0.
+It declares the failure policy `ignore`, so the daemon keeps running with a
+gate whose owner is gone. The daemon records that stop a moment later, so wait
+for it with `daemon/await-answer doctor-plugin-stopped "show warnings | json"`
+before a step that asserts on the stopped store.
+
+<!-- source: internal/test/fixture/show_rib_answer.go -- showRIBAnswer, showRIBCheck -->
+<!-- source: internal/test/fixture/show_rib_ndjson_shape_fixture.go -- showRIBNDJSONShape, judgeNDJSONRows -->
+<!-- source: internal/test/fixture/show_rib_selected_families_fixture.go -- showRIBSelectedEveryFamily, judgeBothPaths, judgeWinnerAlone -->
+<!-- source: internal/test/fixture/show_rib_silent_store_fixture.go -- showRIBSilentStore, askSilentStore, judgeSilentStoreRefusal -->
+<!-- source: internal/test/fixture/bmp_peer_keys_fixture.go -- bmpPeerKeys, requirePeerRoutes -->
+<!-- source: internal/test/fixture/bmp_feeder_fixture.go -- bmpFeeder, bmpFeederProvider, bmpFeederShared -->
+<!-- source: internal/test/fixture/validation_gate_store_fixture.go -- validationGateStore, announceValidationGate -->
+<!-- test: internal/test/fixture/show_rib_checks_fixture_test.go TestShowRIBNDJSONShape, TestJudgeNDJSONRows, TestShowRIBSelectedEveryFamily, TestJudgeSelectedPaths, TestShowRIBSilentStore, TestJudgeSilentStoreRefusal, TestBMPPeerKeys -->
+<!-- test: internal/test/fixture/bmp_feeder_fixture_test.go TestBMPFeederFrames, TestBMPFeeder, TestBMPFeederRefuses -->
+<!-- test: internal/test/fixture/validation_gate_store_fixture_test.go TestAnnounceValidationGate -->
+
+### Reading the MRT files a stopped daemon left
+
+`le test fixture plugin/mrt-peer-filter-dump covered|none` runs after the
+`cmd=stop` of the daemon, when its dump files are complete. It belongs to
+`test/plugin/mrt-peer-filter-address-group.ci` and reads the file names that
+test's two configs write. `covered` requires a received and a sent message of
+127.0.0.2 in the updates file, a message of it in the other file, and no message
+of any other peer in either. `none` requires no record in the updates file, which
+may be absent, and no message in the other. Both require the state changes of
+127.0.0.2 and 127.0.0.4, which the peer filter does not select.
+
+The fixture has its own RFC 6396 reader. The plugin writes its records with
+`internal/mrt`, so a format error there would read back as correct through the
+same package. A record the reader cannot read whole, or a BGP4MP subtype it does
+not know, fails the step.
+<!-- source: internal/test/fixture/mrt_peer_filter_dump_fixture.go -- mrtPeerFilterDump, parseMRTDump -->
+
+### Starting ze on a config with blocks it leaves out
+
+`le test fixture parse/startup-exclusions <config> peers|looking-glass` is the
+daemon half of two `test/parse` files. That suite leases no port and stops no
+daemon, so the fixture does both. It reserves free ports, replaces the literal
+ones of the config, starts ze and waits for `Ze running.`. Then it asks once for
+each thing the excluded blocks must not take with them: the looking glass help
+page, `ze doctor` with exit status 1, and for `peers` the one BGP peer that is
+left. It stops ze, and prints the daemon's stderr under `--- DAEMON STDERR ---`
+and the doctor's answer under `--- DOCTOR STDOUT ---`, where the `.ci` asserts
+which block each of them names. A ze that ends before the fixture stops it fails
+the step.
+<!-- source: internal/test/fixture/startup_exclusions_fixture.go -- startupExclusions, readStartupExclusions -->
+<!-- source: test/parse/bgp-address-group-startup.ci -- peers -->
+<!-- source: test/parse/lg-next-hop-range-address-group.ci -- looking-glass -->
+
 ### Reading a link inside another process's network namespace
 
 The host namespace cannot show the peer end of a link whose other end is in
@@ -885,6 +1220,55 @@ Five UI session fixtures start a daemon with `plugin/external-yang` and drive an
 `le test fixture plugin/show-rib-provider` is an external plugin process built on `pkg/plugin/sdk` that declares at Stage 1 a protocol provider on `show rib` for `fakeredist`, the protocol the zetest build registers and no in-tree plugin provides. Its hidden command `show provider-fixture rib` is the one command it declares, a `ze:hidden` node of the `-cmd` module it brings (`externalyang.FixtureCommands`). It answers one route whose next hop, 198.51.100.77, no other source answers, and whose `provider-pipe` names the declared operations the forwarded call carried, in order, or `none`, so a test sees what the dispatcher handed the provider. `test/plugin/show-rib-external-provider.ci` runs it.
 <!-- source: internal/test/fixture/show_rib_provider_fixture.go -- showRIBProviderRegistration, showRIBProviderAnswer, showRIBProviderPipe -->
 <!-- source: internal/test/fixture/register_show_rib_provider.go -- init -->
+
+### Plugins that fail on cue, and steps that read several daemon answers
+
+`plugin/restart-generation` answers `show restart-generation status` with the
+number of the process that answers. Two arguments act before it connects back,
+at a live start only, because a declaration query is answered first:
+
+- `exit-when <file> <code>` ends the process with that status when the file
+  exists. A step arms it with `plugin/bus-touch-file <file>`.
+- `stall-second <name>` lets the first start through and holds the second. The
+  second start writes `<name>.stalled`, which a step awaits with
+  `plugin/bus-wait-file`, and connects back once a step has written
+  `<name>.release`. With no release it fails after 28 seconds, under the 30
+  seconds the daemon waits for a connect-back.
+
+`plugin/crash-loop <deaths>` declares the `restart` failure policy. Each of its
+first `<deaths>` processes completes the startup, answers post-startup and exits
+with status 0. The next one stays and answers `show crash-loop status` with
+`crash-loop-alive`.
+
+`plugin/raw-no-inspect` is an external plugin with no SDK loop. It frames the
+five startup stages itself, writes one marker line to stderr, and refuses every
+later callback but `bye` as an unknown method. Every SDK plugin answers
+`runtime-inspect`, so only a plugin like this one reaches the host fallback.
+
+Four steps ask the daemon several commands and judge the answers together,
+because a pid or an operation ID from one answer is what the next must hold.
+Each fails when a fact does not hold, and prints the command and its answer. A
+refusal counts only when the command exits with a failure and its
+text says why.
+
+| Step | It reads |
+|------|----------|
+| `plugin/runtime-inspect-check` | `\| limit plugin <name>` for `in-hostname`, `my-ddos` and `ext-norpc` |
+| `plugin/subsystem-list-check` | the process mode and pid of `in-hostname` and `my-ddos` |
+| `plugin/diag-correlation` | the watchdog, then one applied and one refused reload by operation ID. It copies `applied.conf` and `rejected.conf` over `running.conf` |
+| `plugin/diag-drift <bgp-port> <mcp-port> <mcp-secret>` | dataplane drift, a bad BGP header it sends, the MCP triage resource and both support archive routes |
+
+<!-- source: internal/test/fixture/plugin_fixture_restart_generation_start.go -- parseRestartGeneration, restartGenerationStall -->
+<!-- source: internal/test/fixture/crash_loop_fixture.go -- crashLoopDriver -->
+<!-- source: internal/test/fixture/raw_no_inspect_fixture.go -- rawNoInspectDriver -->
+<!-- source: internal/test/fixture/live_answer_fixture.go -- liveAnswer, askLiveJSON -->
+<!-- source: internal/test/fixture/runtime_inspect_check_fixture.go -- runtimeInspectCheck -->
+<!-- source: internal/test/fixture/subsystem_list_check_fixture.go -- subsystemListCheck -->
+<!-- source: internal/test/fixture/diag_correlation_fixture.go -- diagCorrelation -->
+<!-- source: internal/test/fixture/diag_drift_fixture.go -- diagDrift -->
+<!-- test: internal/test/fixture/plugin_fixture_restart_generation_start_test.go TestParseRestartGeneration, TestRestartGenerationExitsWithItsCode, TestRestartGenerationStall -->
+<!-- test: internal/test/fixture/raw_no_inspect_fixture_test.go TestRawNoInspectWire -->
+<!-- test: internal/test/fixture/live_answer_fixture_test.go TestLiveAnswerRefused, TestJudgeSubsystemRows -->
 
 ### Final-policy wire probes
 
@@ -2326,6 +2710,67 @@ processes are stopped.
 <!-- source: internal/test/runner/runner_exec.go -- runOrchestrated -->
 <!-- source: internal/le/test/qemu/actions.go -- Actions -->
 
+#### Judging what the kernel holds
+
+Four fixtures let a kernel `.ci` read the kernel back with no shell. Each one
+reads once and never polls, so run it after a step that proves the daemon
+applied its config. It fails with the `ZE-OBSERVER-FAIL` sentinel, naming what
+did not hold.
+
+| Fixture | Arguments | Passes when |
+|---------|-----------|-------------|
+| `netfilter/nft-check` | `<table> <checks-file>` | every check of the file holds on `nft -n list table inet <table>` |
+| `firewall/large-ruleset-config` | `<table> <terms> <base> <out>` | it wrote a firewall whose term N accepts TCP to port `<base>` + N |
+| `firewall/large-ruleset-check` | `<table> <terms> <base>` | chain `input` holds exactly those rules, in order. An accept of a port range, of a set or of two ports is a rule too, and fails |
+| `iface/wireguard-peer-ips` | `<device> <public-key> exact\|has\|empty [prefix...]` | the peer holds these allowed-ips in the kernel |
+
+`nft-check` and `large-ruleset-check` take the kernel's table name, with its
+`ze_` prefix. `large-ruleset-config` takes the name the config gives the table.
+
+A checks file is a `tmpfs=` block with one check a line. Blank lines and lines
+that open with `#` are skipped:
+
+```
+table has|lacks <text>
+set <name> has|lacks <text>
+set <name> empty
+chain <name> has <match>
+chain <name> order <match> < <match>
+rule <match> count|at-least <n>
+rule <match> packets zero|nonzero
+rule <match> packets save|equals|above <file>
+ip-rule 4|6 lookup <table> mark-of <match>
+ip-rule 4|6 lookup <table> absent
+```
+
+`has` finds whole words: `set pgp_web has 80` does not pass on `8080-8090`.
+`lacks` refuses the text anywhere. A check on a set or a chain the table does
+not hold fails.
+
+A `<match>` selects rules. It is one or more clauses joined by `&&`, and each
+clause is a text the rule holds, `any-of <text> || <text>`, or `not <text>`.
+Use `any-of` where nftables can print one match in two ways.
+
+- `order` requires every rule on the left to stand before every rule on the
+  right, with at least one rule on each side.
+- `packets zero` and `packets nonzero` judge every rule the match selects.
+- `packets save` writes a counter to a file, and a later step compares with it
+  through `equals` or `above`. The match must select exactly one rule.
+- `mark-of` requires an ip rule to the table whose fwmark is the mark the
+  selected nftables rule sets.
+
+`nft-check` prints the listing, then `OK: <n> checks of <file>`. Expect that
+line in full: `TestNFTCheckFilesOfTheSuites` compares the number with the file
+on any host, so a lost or misspelled check is found without a guest.
+
+`iface/wireguard-peer-ips` runs `ze interface scan --managed --config`, which
+reads the device from the kernel. `exact` compares the whole list in any order.
+A missing device or peer fails every mode, `empty` included.
+<!-- source: internal/test/fixture/netfilter_nft_check_fixture.go -- nftCheckTable, parseNFTChecks, parseNFTMatch, nftHoldsWords -->
+<!-- source: internal/test/fixture/firewall_large_ruleset_fixture.go -- largeRulesetConfig, largeRulesetCheck -->
+<!-- source: internal/test/fixture/iface_wireguard_peer_ips_fixture.go -- wireguardPeerIPs, wireguardScanPeerIPs -->
+<!-- test: internal/test/fixture/netfilter_nft_check_fixture_test.go -- TestNFTChecksJudge, TestNFTCheckFilesOfTheSuites -->
+
 ### In-process integration tests (feeds that can't cross the plugin boundary)
 
 Some chains are driven by `internal/core/observation`, a **process-local** feed
@@ -3269,7 +3714,9 @@ asserts with `expect=stderr:contains=OK: ...`.
 The client polls because it starts beside the reload trigger and cannot know
 when the reload lands. It tries up to 75 times, 200 ms apart, so it waits at
 most 15 s, inside the 20 s daemon timeout every reload `.ci` sets; one request
-is bounded at 1 s, and one answer at 64 KiB. A daemon that keeps serving the old
+is bounded at 1 s. An HTTP body is bounded at 4 MiB, which holds the `/metrics`
+of a host with 256 CPUs and 512 interfaces, and a TFTP file at 64 KiB. A longer
+answer is an error that names the limit. A daemon that keeps serving the old
 config never matches, and the client fails with an error naming the last
 failed attempt or the last answer it read, never a success the server did not
 give.
@@ -3281,8 +3728,113 @@ expect=stderr:contains=OK: dns SOA b.example. served b.example.
 
 `test/reload/geodns-reload.ci`, `as112-reload.ci` (DNS over TLS on `[::1]`),
 `tftpserver-reload.ci` and `imageserver-reload.ci` use them.
-<!-- source: internal/test/fixture/service_client_fixture.go -- serviceClientAwait -->
+<!-- source: internal/test/fixture/service_client_fixture.go -- serviceClientAwait, httpGetBody, tftpRead -->
 <!-- source: internal/test/fixture/register_service_client.go -- init -->
+<!-- test: internal/test/fixture/service_client_fixture_test.go TestHTTPGetBodyRefusesABodyPastItsLimit -->
+
+Two more clients ask once and never poll. Their tests read what the config in
+force answers, so a second attempt would accept a wrong answer that a later one
+replaced. The `.ci` puts its own readiness step in front, and the step's
+`exit=0` is the verdict. Both print their `OK:` line on stdout.
+
+| Fixture | Arguments | What it requires |
+|---------|-----------|------------------|
+| `client/dns-client-subnet` | `<address:port> <name> <client address> <expected A address>` | one A query over UDP with the whole client address in the EDNS client subnet option (RFC 7871), /32 or /128. The answer is a response to that query, NOERROR, with exactly one A record, the expected one. `le dns query` sends no client subnet |
+| `client/lg-next-hop-name` | `<port> <prefix> <next hop> <name>`, or `none <text>` for a name | the row a `POST /lg/search` answers for the prefix and the node of `GET /lg/graph?mode=nexthop&format=text` both show the next hop under that name. With `none`, both show the address alone, and `<text>`, the name of another next hop of the test, stands nowhere in the row |
+
+```
+cmd=foreground:seq=5:exec=le test fixture client/dns-client-subnet 127.0.0.1:$PORT app.geodns.example. 192.0.2.9 10.10.0.1:exit=0
+cmd=foreground:seq=6:exec=le test fixture client/lg-next-hop-name $PORT2 10.60.1.0/24 192.0.2.7 IX:exit=0
+cmd=foreground:seq=7:exec=le test fixture client/lg-next-hop-name $PORT2 10.60.2.0/24 203.0.113.9 none IX:exit=0
+```
+
+`test/plugin/geodns-source-address-group.ci`, `address-group-consumer-reload.ci`
+and `lg-next-hop-range-address-group.ci` use them.
+<!-- source: internal/test/fixture/dns_client_subnet_fixture.go -- dnsClientSubnet, judgeDNSClientSubnet -->
+<!-- source: internal/test/fixture/lg_next_hop_name_fixture.go -- lgNextHopName, judgeLGNextHopRow, judgeLGNextHopNode -->
+
+#### Clients that connect from one source address
+
+A service with `allow-from` or `deny-from` answers some sources and closes the
+others before it sends an octet. Three fixtures let a `.ci` ask that question
+from any loopback address. Each one prints one line on stdout and exits 0, or
+fails with the `ZE-OBSERVER-FAIL` sentinel.
+
+| Fixture | Arguments | Passes when | Prints |
+|---------|-----------|-------------|--------|
+| `client/source-admitted` | `<tcp\|tls> <source> <addr:port> <request> <want>` | the answer starts with `<want>`, or is an HTTP/2 SETTINGS frame when `<want>` is `h2-settings` | `OK: <source> admitted` |
+| `client/source-refused` | `<tcp\|tls> <source> <addr:port> <request>` | the connect succeeds, then the connection ends with zero octets read, by a close or a reset | `OK: <source> refused` |
+| `client/port-closed` | `<tcp\|udp> <port>` | a TCP connect to `127.0.0.1` is refused, or a UDP bind of `0.0.0.0` succeeds | `OK: <port> closed` |
+
+`<request>` is `none` (the client says nothing), `h2-preface` (the HTTP/2 client
+preface, RFC 9113 Section 3.4) or `http-get <path>`. Over `tls` the client
+speaks TLS 1.3 and accepts any certificate: it proves who is served, never who
+serves. A refused TLS client sends its ClientHello and never gets to the
+request, so give it `none`.
+
+The connect, the TLS handshake, and the request with its answer each have 5
+seconds. All three look once, so run them after the step that proves the daemon
+serves: a listener that is not bound yet fails both source clients. A connection
+that the daemon keeps open in silence fails them too, because it is no answer and
+no refusal.
+
+Two steps from one source print the same line, and an `expect=stdout:` under an
+earlier step reads to the end of the run. Give every step its own `exit=0`.
+
+```
+cmd=foreground:seq=2:exec=le test fixture client/source-admitted tcp 127.0.0.1 127.0.0.1:$PORT http-get /mcp HTTP/1.:exit=0
+expect=stdout:contains=OK: 127.0.0.1 admitted
+cmd=foreground:seq=3:exec=le test fixture client/source-refused tcp 127.0.0.2 127.0.0.1:$PORT http-get /mcp:exit=0
+expect=stdout:contains=OK: 127.0.0.2 refused
+```
+
+The `test/plugin/source-access-*.ci` files use them.
+<!-- source: internal/test/fixture/source_access_client_fixture.go -- sourceAdmitted, sourceRefused, judgeSourceRefused, portClosed -->
+<!-- source: internal/test/fixture/register_source_access_client.go -- init -->
+<!-- test: internal/test/fixture/source_access_client_fixture_test.go TestSourceAdmittedJudgesTheAnswer, TestSourceRefusedJudgesTheClose, TestPortClosedProbes -->
+
+#### Source clients for UDP, BMP and a held connection
+
+A UDP service that refuses a source says nothing, and so does a port that nobody
+holds. Run the source that expects an answer first. Its answer proves that the
+service listens, so the silence of the next step is a refusal. Then read the
+refusal counter with `client/http-get`, which proves that the request arrived.
+
+| Fixture | Arguments | Passes when | Prints |
+|---------|-----------|-------------|--------|
+| `client/source-l2tp` | `<admitted\|silent> <source> <addr:port>` | `admitted`: an SCCRP answers the SCCRQ. `silent`: no datagram comes back for 1 second | `OK: <source> got an SCCRP`, or `got no answer` |
+| `client/source-coa` | `<nak\|silent> <source> <addr:port> <secret>` | `nak`: a Disconnect-NAK answers a signed Disconnect-Request for a session that does not exist. `silent`: no datagram comes back for 1 second | `OK: <source> got a Disconnect-NAK`, or `got no answer` |
+| `client/source-tftp` | `<source> <addr:port> <file> data <text>`, or `error <code>` | the one answer to the RRQ is DATA block 1 that holds the text, or an ERROR with that code | `OK: <source> got the file`, or `got ERROR <code>` |
+| `client/source-bmp` | `<source> <addr:port> <router>` | the collector reads an Initiation that names the router and a Termination, sends nothing, and closes without a reset | `OK: <source> ended a BMP session` |
+| `client/source-keepalive` | `<source> <addr:port> <go-file> <result-file>` | `GET /metrics` answers 200 with a body twice on one TCP connection, before and after the go file exists | `HOLDING_CONN` after the first answer |
+| `plugin/source-access-hub-dropped` | none | the running config holds `bus.hub.client.test-remote`, and no `server` and no `allow-from` beside it | `OK: bus hub holds client test-remote, no server and no allow-from` |
+
+Each UDP client sends its request once. A source that expects an answer waits 5
+seconds for it. A daemon binds these ports before it prints `Ze running.`, so a
+request without an answer is a failure of the daemon and never a reason to ask
+again. A `silent` source adds exactly 1 to the refusal counter.
+
+`client/source-keepalive` runs in the background with `ready=HOLDING_CONN`. It
+never connects again, so its second answer proves that the connection outlived
+the config change. Its result file holds `OK: <source> kept its connection` or
+`FAIL: <reason>`:
+
+```
+cmd=background:seq=3:name=holder:exec=le test fixture client/source-keepalive 127.0.0.2 127.0.0.1:$PORT2 group-edited holder.result:ready=HOLDING_CONN
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-touch-file group-edited:exit=0
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file holder.result:exit=0
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-assert-implied file-contains holder.result "OK: 127.0.0.2 kept its connection":exit=0
+```
+
+`test/reload/source-access-reload.ci` is that test.
+<!-- source: internal/test/fixture/source_datagram_client_fixture.go -- sourceL2TP, sourceCoA, sourceTFTP, sourceDatagramCall.silent, sourceDatagramCall.exchange -->
+<!-- source: internal/test/fixture/source_bmp_client_fixture.go -- sourceBMP, sourceClientCall.endBMPSession -->
+<!-- source: internal/test/fixture/source_keepalive_client_fixture.go -- sourceKeepalive, heldConnection.getMetrics -->
+<!-- source: internal/test/fixture/source_access_hub_dropped_fixture.go -- sourceAccessHubDropped, judgeSourceAccessHubDropped -->
+<!-- test: internal/test/fixture/source_datagram_client_fixture_test.go TestJudgeSourceL2TPAnswer, TestJudgeSourceCoAAnswer, TestJudgeSourceTFTPAnswer, TestSourceDatagramAskFailsOnADroppedRequest, TestSourceDatagramSilentSendsOnce -->
+<!-- test: internal/test/fixture/source_bmp_client_fixture_test.go TestSourceBMPJudgesTheClose, TestSourceBMPFailsOnAReset -->
+<!-- test: internal/test/fixture/source_keepalive_client_fixture_test.go TestSourceKeepalive, TestSourceKeepaliveWaitsForTheGoFile -->
+<!-- test: internal/test/fixture/source_access_hub_dropped_fixture_test.go TestJudgeSourceAccessHubDropped -->
 
 ### 5. VPP Tests (`test/vpp/`)
 
@@ -4675,13 +5227,19 @@ Usage: `le mock rpki --port 3323 [--valid-asn 65001] [--invalid-asn 65099]`
 
 Deterministic IRR whois server for firewall and BGP IRR functional tests. It
 answers RPSL `!i` (AS-SET expansion) and `!a4`/`!a6` (prefix lookup) queries for
-one known AS-SET, `AS-TEST`, and answers `D` (key not found) for everything else.
+three known AS-SETs, and answers `D` (key not found) for everything else. No
+prefix is in two of them, so a route says which set judged it. The names are
+matched in upper case.
 
 | Query | Reply |
 |-------|-------|
 | `!iAS-TEST` | members AS65001, AS65002, AS65003 |
 | `!a4AS-TEST` | 10.0.0.0/24, 10.0.1.0/24, 172.16.0.0/16 |
 | `!a6AS-TEST` | 2001:db8::/32 |
+| `!iAS-V4ONLY` | member AS65004 |
+| `!a4AS-V4ONLY` | 192.0.2.0/24 |
+| `!iAS64500:AS-CUSTOMERS` | member AS65001 |
+| `!a4AS64500:AS-CUSTOMERS` | 198.51.100.0/24 |
 | anything else | `D` |
 
 `--empty-after-first` answers each query once with its data and then with `D`

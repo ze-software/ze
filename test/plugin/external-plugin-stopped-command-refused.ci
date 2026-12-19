@@ -26,12 +26,10 @@
 # restarts (DeclaredModules records declaration.Plugin, the endpoint, as the
 # module's owner), not a word of the command.
 #
-# How the plugin is stopped: acme-probe.sh writes its own pid and execs the
-# fixture, so the pid it wrote is the plugin process's pid (exec keeps it, and
-# the daemon forks that process once: HoldDeclaredPlugins holds the boot
-# declaration and the tier never forks it a second time). Under a declaration
-# query it writes nothing. stop-plugin.sh sends that pid SIGKILL, which is a
-# plugin that failed: no bye, no clean close.
+# How the plugin is stopped: daemon/signal-plugin reads the pid the daemon
+# reports for acme-probe (`show system subsystem list`), requires that it runs
+# as its own process, sends that pid SIGKILL and returns once the process ended.
+# That is a plugin that failed: no bye, no clean close.
 #
 # Synchronization (no sleeps):
 #   - seq 2: daemon/await-answer runs the command until it exits zero with the
@@ -74,23 +72,6 @@ option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.ssh.port:value=$PORT
 
-tmpfs=acme-probe.sh:mode=755:terminator=EOF_PROBE
-#!/bin/sh
-set -eu
-if [ "${ZE_PLUGIN_MODE:-}" != "declare" ]; then
-	printf '%s\n' "$$" > acme-probe.pid
-fi
-exec le test fixture plugin/external-yang commands
-EOF_PROBE
-
-tmpfs=stop-plugin.sh:mode=755:terminator=EOF_STOP
-#!/bin/sh
-set -eu
-pid=$(cat acme-probe.pid)
-kill -KILL "$pid"
-printf 'killed %s\n' "$pid"
-EOF_STOP
-
 tmpfs=running.conf:terminator=EOF_CONF
 system {
 	authentication {
@@ -112,7 +93,7 @@ environment {
 bus {
 	endpoint acme-probe {
 		external {
-			run "sh acme-probe.sh";
+			run "le test fixture plugin/external-yang commands";
 		}
 		encoding json;
 	}
@@ -136,8 +117,8 @@ expect=stdout:contains=show acme-monitor status
 reject=stderr:contains=is not available
 
 # The plugin fails.
-cmd=foreground:seq=4:exec=sh stop-plugin.sh:exit=0
-expect=stdout:contains=killed
+cmd=foreground:seq=4:exec=le test fixture daemon/signal-plugin acme-probe KILL:exit=0
+expect=stdout:contains=signalled acme-probe KILL pid=
 
 # Barrier: the daemon released its registrations and recorded it down.
 cmd=foreground:seq=5:exec=le test fixture daemon/await-answer doctor-plugin-stopped "show warnings | json":exit=0

@@ -81,18 +81,12 @@ mrt {
 }
 EOF_BAD_MRT
 
-tmpfs=swap-config.sh:mode=755:terminator=EOF_SWAP
-#!/bin/sh
-set -eu
-cp "$1" running.conf
-EOF_SWAP
-
 cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
 cmd=foreground:seq=2:exec=le test fixture daemon/await-answer plugins "show health | json":exit=0
 
 # Swap in bad-mrt.conf and reload: mrt auto-loads and fails Stage 2 OnConfigure,
 # so the reload is refused.
-cmd=foreground:seq=3:exec=sh swap-config.sh bad-mrt.conf:exit=0
+cmd=foreground:seq=3:exec=cp bad-mrt.conf running.conf:exit=0
 cmd=foreground:seq=4:exec=ze cli -c "request reload":exit=1
 
 # AC-10: doctor reports doctor-config-reload-refused and NO doctor-plugin-stopped.

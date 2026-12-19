@@ -2,6 +2,7 @@
 // Related: register_restart_generation.go -- the fixture names these drivers serve
 // Related: plugin_fixture_failure_policy.go -- failurePolicyGeneration, the same marker-file count
 // Related: daemon_await_exit_fixture.go -- daemonProcessState, the exit test restartGenerationGone reuses
+// Detail: plugin_fixture_restart_generation_start.go -- what a start does before it connects back
 //
 // restart-generation is an external plugin that stays running until the daemon
 // closes its connection, and answers one command with the generation it is.
@@ -16,6 +17,11 @@
 // after the daemon closes its connection, so only a kill ends it. Later
 // generations behave, so the test still ends cleanly. The step driver
 // plugin/restart-generation-gone then asks whether that process is gone.
+//
+// Two more arguments act before the process connects back, at a live start
+// only: exit-when <file> <code> ends it with that status when the file exists,
+// and stall-second <name> holds the second start until a step releases it. A
+// declaration query is answered first, so neither can disturb one.
 
 package fixture
 
@@ -87,7 +93,7 @@ const (
 // restart that stops this process is a clean exit, not a fixture failure,
 // except for the generation ignore-first-stop tells to ignore it.
 func restartGenerationDriver(ctx context.Context, args []string) error {
-	ignoreFirstStop, err := restartGenerationMode(args)
+	call, err := parseRestartGeneration(args)
 	if err != nil {
 		return err
 	}
@@ -97,6 +103,11 @@ func restartGenerationDriver(ctx context.Context, args []string) error {
 	registration.Schemas = fixtureCommandSchemas("restart-generation", registration.Commands)
 	if declared, err := answerQuery(registration); declared {
 		return err
+	}
+	if call.beforeConnect != nil {
+		if err := call.beforeConnect(ctx); err != nil {
+			return err
+		}
 	}
 	plugin, err := newObserver("restart-generation")
 	if err != nil {
@@ -108,7 +119,7 @@ func restartGenerationDriver(ctx context.Context, args []string) error {
 	// process start: only a process that completed the handshake and serves
 	// the command counts, so a fork that never got that far (a declaration
 	// probe, a refused connect-back) cannot shift the number.
-	generation := sync.OnceValues(restartGenerationCount)
+	generation := sync.OnceValues(func() (int, error) { return countGeneration(restartGenerationMarker) })
 	// ignoring is set by the handler goroutine and read after Run returns.
 	var ignoring atomic.Bool
 	plugin.OnExecuteCommand(func(_ string, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
@@ -119,7 +130,7 @@ func restartGenerationDriver(ctx context.Context, args []string) error {
 		if countErr != nil {
 			return statusError, nil, countErr
 		}
-		if ignoreFirstStop && count == 1 && !ignoring.Load() {
+		if call.ignoreFirstStop && count == 1 && !ignoring.Load() {
 			if armErr := restartGenerationArmIgnore(); armErr != nil {
 				return statusError, nil, armErr
 			}
@@ -179,15 +190,16 @@ func restartGenerationHold() error {
 		restartGenerationHoldMax)
 }
 
-// restartGenerationCount appends one byte to the marker file and answers how
-// many generations have counted, this one included.
-func restartGenerationCount() (int, error) {
-	previous, err := os.ReadFile(restartGenerationMarker)
+// countGeneration appends one byte to the marker file and answers how many
+// generations have counted, this one included. The marker is one of this
+// package's constants, relative to the plugin's working directory.
+func countGeneration(marker string) (int, error) {
+	previous, err := os.ReadFile(marker) //nolint:gosec // the callers pass a constant of this package
 	if err != nil && !os.IsNotExist(err) {
-		return 0, fmt.Errorf("read %s: %w", restartGenerationMarker, err)
+		return 0, fmt.Errorf("read %s: %w", marker, err)
 	}
-	if err := os.WriteFile(restartGenerationMarker, append(previous, 'x'), 0o600); err != nil {
-		return 0, fmt.Errorf("write %s: %w", restartGenerationMarker, err)
+	if err := os.WriteFile(marker, append(previous, 'x'), 0o600); err != nil {
+		return 0, fmt.Errorf("write %s: %w", marker, err)
 	}
 	return len(previous) + 1, nil
 }

@@ -61,53 +61,9 @@ expect=bgp:conn=1:seq=3:announced=18C00002
 reject=bgp:conn=1:scope=withdrawn:pattern=18C63364
 EOF_PEER2
 
-tmpfs=ep-a1.sh:mode=755:terminator=EOF_A1
-#!/bin/sh
-set -eu
-le test fixture plugin/bus-wait-file edge1-r1.up >/dev/null
-printf 'peer * announce route 203.0.113.0/24 next-hop 192.0.2.10\n'
-IFS= read -r _
-printf 'peer * announce route 198.51.100.0/24 next-hop 192.0.2.10\n'
-IFS= read -r _
-le test fixture plugin/bus-touch-file a1.ready >/dev/null
-le test fixture plugin/bus-wait-file a1.exit >/dev/null
-exit 0
-EOF_A1
 
-tmpfs=ep-b1.sh:mode=755:terminator=EOF_B1
-#!/bin/sh
-set -eu
-le test fixture plugin/bus-wait-file a1.ready >/dev/null
-printf 'peer * announce route 203.0.113.0/24 next-hop 192.0.2.20\n'
-IFS= read -r _
-le test fixture plugin/bus-touch-file b1.ready >/dev/null
-while IFS= read -r _; do
-	:
-done
-EOF_B1
 
-tmpfs=ep-a2.sh:mode=755:terminator=EOF_A2
-#!/bin/sh
-set -eu
-le test fixture plugin/bus-wait-file edge1-r2.up >/dev/null
-printf 'peer * announce route 198.51.100.0/24 next-hop 192.0.2.10\n'
-IFS= read -r _
-le test fixture plugin/bus-touch-file a2.ready >/dev/null
-le test fixture plugin/bus-wait-file a2.exit >/dev/null
-exit 0
-EOF_A2
 
-tmpfs=ep-b2.sh:mode=755:terminator=EOF_B2
-#!/bin/sh
-set -eu
-le test fixture plugin/bus-wait-file b2.go >/dev/null
-printf 'peer * announce route 192.0.2.0/24 next-hop 192.0.2.20\n'
-IFS= read -r _
-le test fixture plugin/bus-touch-file b2.done >/dev/null
-while IFS= read -r _; do
-	:
-done
-EOF_B2
 
 # Run 1 config: default on-exit withdraw, respawn false on a so a stays stopped after exit.
 tmpfs=run1-withdraw.conf:terminator=EOF_CONF1
@@ -129,7 +85,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint a {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast ./ep-a1.sh";
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script ep-a1.steps";
 			respawn false;
 		}
 		encoding json;
@@ -138,7 +94,7 @@ bus {
 	}
 	endpoint b {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast ./ep-b1.sh";
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script ep-b1.steps";
 		}
 		encoding json;
 		receive { from none; }
@@ -186,7 +142,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint a {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast ./ep-a2.sh";
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script ep-a2.steps";
 			on-exit keep;
 			respawn false;
 		}
@@ -196,7 +152,7 @@ bus {
 	}
 	endpoint b2 {
 		external {
-			run "ze exabgp plugin --family ipv4/unicast ./ep-b2.sh";
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script ep-b2.steps";
 		}
 		encoding json;
 		receive { from none; }
@@ -252,55 +208,6 @@ neighbor 192.0.2.1 {
 }
 EOF_EXABGP_S38
 
-tmpfs=verify-migrate-s38.py:mode=755:terminator=EOF_MIG_S38
-#!/usr/bin/env python3
-import os
-import re
-import subprocess
-
-
-def endpoint_block(text, name):
-    m = re.search(rf"endpoint {re.escape(name)} \{{(.*?)\n\t\}}", text, re.S)
-    if not m:
-        raise SystemExit(f"endpoint {name} not found in:\n{text}")
-    return m.group(1)
-
-
-def run_migrate(extra_env=None):
-    env = dict(os.environ)
-    env.pop("exabgp_api_version", None)
-    env.pop("EXABGP_API_VERSION", None)
-    if extra_env:
-        env.update(extra_env)
-    out = subprocess.check_output(["ze", "exabgp", "migrate", "exabgp-s38.conf"], text=True, env=env)
-    for forbidden in ("--on-exit", "--respawn", "exabgp {", "attach process"):
-        if forbidden in out:
-            raise SystemExit(f"forbidden token {forbidden!r} in migrated output:\n{out}")
-    return out
-
-
-default_out = run_migrate()
-if "on-exit keep" not in endpoint_block(default_out, "k"):
-    raise SystemExit(f"default: endpoint k missing on-exit keep:\n{default_out}")
-if "on-exit withdraw" not in endpoint_block(default_out, "w"):
-    raise SystemExit(f"default: endpoint w missing explicit on-exit withdraw:\n{default_out}")
-if "on-exit" in endpoint_block(default_out, "v4"):
-    raise SystemExit(f"default: endpoint v4 should omit on-exit under default API version:\n{default_out}")
-if "respawn false" not in endpoint_block(default_out, "r"):
-    raise SystemExit(f"default: endpoint r missing respawn false:\n{default_out}")
-
-v4_out = run_migrate({"exabgp_api_version": "4"})
-if "on-exit keep" not in endpoint_block(v4_out, "k"):
-    raise SystemExit(f"v4: endpoint k missing on-exit keep:\n{v4_out}")
-if "on-exit" in endpoint_block(v4_out, "v4"):
-    raise SystemExit(f"v4: endpoint v4 should omit unset on-exit even under API v4:\n{v4_out}")
-if "on-exit withdraw" not in endpoint_block(v4_out, "w"):
-    raise SystemExit(f"v4: endpoint w missing explicit on-exit withdraw:\n{v4_out}")
-if "respawn false" not in endpoint_block(v4_out, "r"):
-    raise SystemExit(f"v4: endpoint r missing respawn false:\n{v4_out}")
-
-print("OK: ze exabgp migrate writes external { on-exit keep; } and respawn false; with no CLI flags")
-EOF_MIG_S38
 
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 
@@ -363,6 +270,61 @@ expect=stdout:contains=OK:
 cmd=stop:seq=21:name=daemon2:signal=term
 cmd=stop:seq=22:name=peer2
 
+# The four scripts of runs 1 and 2. a1 and a2 exit when the test releases them;
+# b1 and b2 keep their routes announced until the daemon stops.
+tmpfs=ep-a1.steps:terminator=EOF_A1
+wait-file edge1-r1.up
+send peer * announce route 203.0.113.0/24 next-hop 192.0.2.10
+answer done
+send peer * announce route 198.51.100.0/24 next-hop 192.0.2.10
+answer done
+touch-file a1.ready
+wait-file a1.exit
+exit 0
+EOF_A1
+
+tmpfs=ep-b1.steps:terminator=EOF_B1
+wait-file a1.ready
+send peer * announce route 203.0.113.0/24 next-hop 192.0.2.20
+answer done
+touch-file b1.ready
+drain
+EOF_B1
+
+tmpfs=ep-a2.steps:terminator=EOF_A2
+wait-file edge1-r2.up
+send peer * announce route 198.51.100.0/24 next-hop 192.0.2.10
+answer done
+touch-file a2.ready
+wait-file a2.exit
+exit 0
+EOF_A2
+
+tmpfs=ep-b2.steps:terminator=EOF_B2
+wait-file b2.go
+send peer * announce route 192.0.2.0/24 next-hop 192.0.2.20
+answer done
+touch-file b2.done
+drain
+EOF_B2
+
+# One list for both API versions: v4 declared no on-exit, so its endpoint MUST
+# omit the leaf under API 4 too.
+tmpfs=s38.checks:terminator=EOF_S38
+lacks --on-exit
+lacks --respawn
+lacks exabgp {
+lacks attach process
+endpoint k has on-exit keep
+endpoint w has on-exit withdraw
+endpoint v4 lacks on-exit
+endpoint r has respawn false
+EOF_S38
+
 # --- Step 3: ze exabgp migrate output for on-exit / respawn / API v4 ---
-cmd=foreground:seq=23:exec=python3 verify-migrate-s38.py:exit=0
-expect=stdout:contains=OK: ze exabgp migrate writes external { on-exit keep; } and respawn false; with no CLI flags
+cmd=foreground:seq=23:exec=le test fixture runner/run-to-file stdout s38-default.conf run env -u exabgp_api_version -u EXABGP_API_VERSION ze exabgp migrate exabgp-s38.conf:exit=0
+cmd=foreground:seq=24:exec=le test fixture exabgp/check-migrated s38-default.conf s38.checks:exit=0
+expect=stdout:contains=OK: s38-default.conf holds 8 checks
+cmd=foreground:seq=25:exec=le test fixture runner/run-to-file stdout s38-api4.conf run env -u EXABGP_API_VERSION exabgp_api_version=4 ze exabgp migrate exabgp-s38.conf:exit=0
+cmd=foreground:seq=26:exec=le test fixture exabgp/check-migrated s38-api4.conf s38.checks:exit=0
+expect=stdout:contains=OK: s38-api4.conf holds 8 checks

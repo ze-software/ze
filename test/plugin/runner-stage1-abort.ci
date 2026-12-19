@@ -141,10 +141,12 @@ bus {
 }
 EOF_NORMAL
 
-# Step 1: foreground helper wrapper awaits `ze start abort.conf` exit code 1
-# deterministically before Step 2 starts (steparm.go: `stepArmHelper` checks
-# exit=, whereas bare `cmd=foreground:exec=ze start` is `stepArmDaemon`).
-cmd=foreground:seq=1:exec=sh -c "exec ze start abort.conf > abort.stdout":exit=1
+# Step 1: runner/run-to-file awaits `ze start abort.conf` and exits with its
+# status before Step 2 starts (steparm.go: `stepArmHelper` checks exit=, whereas
+# bare `cmd=foreground:exec=ze start` is `stepArmDaemon`). It keeps this daemon's
+# stdout in a file of its own, so the `Ze running.` Step 2's daemon prints is not
+# read as this one's by the last line of this file.
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stdout abort.stdout run ze start abort.conf:exit=1
 expect=stderr:pattern=msg="plugin startup failed" subsystem=plugin\.server plugin=stage1-refused stage=Registration
 expect=stderr:pattern=plugin ..?stage1-refused..? declares drain-budget 61 s, above the daemon drain ceiling of 60 s
 expect=stderr:contains=explicit plugin startup failed

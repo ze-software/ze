@@ -39,9 +39,12 @@ const (
 	// block, or an HTTP round trip.
 	serviceClientExchangeTimeout = time.Second
 
-	// serviceClientBodyOctetsMax bounds what one answer may carry. The files a
-	// .ci serves are a line of text.
-	serviceClientBodyOctetsMax = 64 << 10
+	// httpGetBodyOctetsMax bounds one HTTP body. The longest is /metrics, which
+	// grows with the host: the OS collectors export up to 27 series per CPU and
+	// 23 per interface, and one series line takes about 160 octets. A host with
+	// 256 CPUs and 512 interfaces then serves 3.0 MB, and the rest is for its
+	// disks and for the families of fixed size.
+	httpGetBodyOctetsMax = 4 << 20
 )
 
 // serviceClientAwait calls fetch until its answer contains want, or the
@@ -136,7 +139,9 @@ func serviceClientHTTPGet(ctx context.Context, args []string) error {
 	})
 }
 
-// httpGetBody answers the body of a 200 answer to GET target.
+// httpGetBody answers the whole body of a 200 answer to GET target. A body past
+// httpGetBodyOctetsMax is an error: a text that is missing from the part read
+// would otherwise look like a text that the server never served.
 func httpGetBody(ctx context.Context, client *http.Client, target string) (string, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
 	if err != nil {
@@ -149,9 +154,14 @@ func httpGetBody(ctx context.Context, client *http.Client, target string) (strin
 
 	defer response.Body.Close() //nolint:errcheck // the body was read; a close failure changes no answer
 
-	body, err := io.ReadAll(io.LimitReader(response.Body, serviceClientBodyOctetsMax))
+	// The one octet past the limit tells a longer body from one that just fits.
+	body, err := io.ReadAll(io.LimitReader(response.Body, httpGetBodyOctetsMax+1))
 	if err != nil {
 		return "", fmt.Errorf("read body: %w", err)
+	}
+	if len(body) > httpGetBodyOctetsMax {
+		return "", fmt.Errorf("status %s, and the body of %s is longer than the %d octets this client reads; raise httpGetBodyOctetsMax",
+			response.Status, target, httpGetBodyOctetsMax)
 	}
 	if response.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("status %s, body %q", response.Status, body)
@@ -168,7 +178,11 @@ const (
 
 	tftpHeaderOctets = 4
 	tftpBlockOctets  = 512
-	tftpBlocksMax    = serviceClientBodyOctetsMax / tftpBlockOctets
+
+	// tftpFileOctetsMax bounds the file one transfer may carry. The files a .ci
+	// serves are a line of text.
+	tftpFileOctetsMax = 64 << 10
+	tftpBlocksMax     = tftpFileOctetsMax / tftpBlockOctets
 )
 
 // serviceClientTFTPGet runs `client/tftp-get <address:port> <file> <text>`: it

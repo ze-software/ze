@@ -92,92 +92,6 @@ bgp {
 }
 EOF_CONF
 
-tmpfs=verify-ndjson.py:mode=755:terminator=EOF_VERIFY
-#!/usr/bin/env python3
-import json
-import subprocess
-import sys
-
-
-def run_cli(cmd):
-    proc = subprocess.run(["ze", "cli", "-c", cmd], capture_output=True, text=True)
-    if proc.returncode != 0:
-        raise AssertionError(f"command {cmd!r} failed rc={proc.returncode}: stderr={proc.stderr!r} stdout={proc.stdout!r}")
-    return [line for line in proc.stdout.splitlines() if line.strip()]
-
-
-def assert_ndjson_shape(cmd, want_rows):
-    lines = run_cli(cmd)
-    if len(lines) != want_rows + 1:
-        raise AssertionError(f"{cmd!r}: got {len(lines)} lines, want {want_rows + 1} (sample: {lines[:3]!r} ... {lines[-2:]!r})")
-    objs = [json.loads(line) for line in lines]
-    row_objs = objs[:-1]
-    tail = objs[-1]
-    want_tail = {
-        "routes-total": want_rows,
-        "prefixes-total": want_rows,
-        "routes-selected": want_rows,
-    }
-    if tail != want_tail:
-        raise AssertionError(f"{cmd!r}: trailing counters={tail!r}, want {want_tail!r}")
-    row_keys = None
-    for idx, row in enumerate(row_objs):
-        if "routes" in row:
-            raise AssertionError(f"{cmd!r}: line {idx} is a wrapped envelope, not a route row: {row!r}")
-        if row.get("protocol") != "bgp" or row.get("selected") is not True or "prefix" not in row:
-            raise AssertionError(f"{cmd!r}: line {idx} malformed route row: {row!r}")
-        keys = sorted(row.keys())
-        if row_keys is None:
-            row_keys = keys
-        elif keys != row_keys:
-            raise AssertionError(f"{cmd!r}: line {idx} keys {keys!r} != {row_keys!r}")
-    return row_objs, row_keys
-
-
-# 1. Empty (0 rows): exactly 1 trailing zero-counters line.
-assert_ndjson_shape("show rib bgp | limit exact 198.51.100.0/24 | ndjson", 0)
-
-# 2. Small (4 rows <= 256, document path).
-_, small_keys = assert_ndjson_shape("show rib bgp | limit longer 10.10.0.0/22 | ndjson", 4)
-
-# 3. Large (260 rows > 256, streamed record path): exact same row schema and N+1 shape.
-_, large_keys = assert_ndjson_shape("show rib bgp | ndjson", 260)
-if small_keys != large_keys:
-    raise AssertionError(f"row keys differ between small ({small_keys}) and streamed ({large_keys})")
-
-# 4. | first 5 | ndjson carries folded display metadata ("pipe"), so per C-15
-#    (81d95f7047) it stays one compact document line with 5 routes and counters.
-first_lines = run_cli("show rib bgp | first 5 | ndjson")
-if len(first_lines) != 1:
-    raise AssertionError(f"| first 5 | ndjson: got {len(first_lines)} lines, want 1 folded document")
-first_doc = json.loads(first_lines[0])
-if "pipe" not in first_doc or len(first_doc.get("routes", [])) != 5 or first_doc.get("routes-total") != 5:
-    raise AssertionError(f"| first 5 | ndjson unexpected document: {first_doc!r}")
-
-# 5. | sort prefix | ndjson: 4 sorted route lines + 1 trailing counters line.
-sorted_rows, sorted_keys = assert_ndjson_shape("show rib bgp | limit longer 10.10.0.0/22 | sort prefix | ndjson", 4)
-prefixes = [r["prefix"] for r in sorted_rows]
-if prefixes != sorted(prefixes):
-    raise AssertionError(f"| sort prefix | ndjson prefixes not sorted: {prefixes!r}")
-if sorted_keys != small_keys:
-    raise AssertionError(f"| sort prefix | ndjson row keys {sorted_keys} != {small_keys}")
-
-# 6. Line transforms after | ndjson never read the trailing counters line.
-count_lines = run_cli("show rib bgp | ndjson | count")
-count_doc = json.loads("\n".join(count_lines))
-if count_doc.get("count") != 260:
-    raise AssertionError(f"| ndjson | count returned {count_doc!r}, want count=260")
-
-last_lines = run_cli("show rib bgp | limit longer 10.10.0.0/22 | ndjson | last 1")
-if len(last_lines) != 1:
-    raise AssertionError(f"| ndjson | last 1 returned {len(last_lines)} lines: {last_lines!r}")
-last_obj = json.loads(last_lines[0])
-if "prefix" not in last_obj or "routes-total" in last_obj:
-    raise AssertionError(f"| ndjson | last 1 returned counters instead of route row: {last_obj!r}")
-
-print("OK: show rib bgp | ndjson emitted one shape across 0, 4, 5, sorted, and 260 rows")
-EOF_VERIFY
-
 cmd=background:seq=1:name=peer:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start ndjson.conf:name=daemon:ready=Ze running.
@@ -186,7 +100,7 @@ cmd=background:seq=3:exec=ze start ndjson.conf:name=daemon:ready=Ze running.
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bgp | count | json compact" '"count":260':timeout=40s:exit=0
 expect=stdout:contains=OK:
 
-cmd=foreground:seq=5:exec=python3 verify-ndjson.py:exit=0
+cmd=foreground:seq=5:exec=le test fixture plugin/show-rib-ndjson-shape:exit=0
 expect=stdout:contains=OK: show rib bgp | ndjson emitted one shape across 0, 4, 5, sorted, and 260 rows
 
 reject=stderr:pattern=panic

@@ -70,25 +70,29 @@ environment {
 }
 EOF_CONF
 
-tmpfs=switch-disabled-unknown.sh:terminator=EOF_SWITCH1
-#!/bin/sh
-set -eu
-printf '1\n' > proc/sys/kernel/modules_disabled
-printf 'ID=customos\n' > os-release
-EOF_SWITCH1
+# What steps 2 and 3 copy over the fake kernel files above.
+tmpfs=next/modules_disabled-1:terminator=EOF_NEXT_DISABLED
+1
+EOF_NEXT_DISABLED
 
-tmpfs=switch-ze-kernel.sh:terminator=EOF_SWITCH2
-#!/bin/sh
-set -eu
-printf '7.3-ze\n' > proc/sys/kernel/osrelease
-printf '0\n' > proc/sys/kernel/modules_disabled
-cat > proc/modules <<'MODS'
+tmpfs=next/os-release-unknown:terminator=EOF_NEXT_DISTRO
+ID=customos
+EOF_NEXT_DISTRO
+
+tmpfs=next/osrelease-ze:terminator=EOF_NEXT_OSREL
+7.3-ze
+EOF_NEXT_OSREL
+
+tmpfs=next/modules_disabled-0:terminator=EOF_NEXT_ENABLED
+0
+EOF_NEXT_ENABLED
+
+tmpfs=next/modules-all-loaded:terminator=EOF_NEXT_MODULES
 act_police 16384 0 - Live 0x0
 sch_ingress 16384 0 - Live 0x0
 cls_matchall 16384 0 - Live 0x0
 sch_tbf 16384 0 - Live 0x0
-MODS
-EOF_SWITCH2
+EOF_NEXT_MODULES
 
 # Step 1: Debian vendor kernel with all four module states + missing modprobe.
 cmd=foreground:seq=1:exec=ze doctor config doctor-modules.conf | json:exit=1
@@ -108,15 +112,18 @@ expect=stdout:contains=doctor-kernel-module-loader-missing
 expect=stdout:contains=sudo apt install kmod
 
 # Step 2: modules_disabled=1 and unrecognised distribution ID.
-cmd=foreground:seq=2:exec=sh switch-disabled-unknown.sh:exit=0
-cmd=foreground:seq=3:exec=ze doctor config doctor-modules.conf | json:exit=1
+cmd=foreground:seq=2:exec=cp next/modules_disabled-1 proc/sys/kernel/modules_disabled:exit=0
+cmd=foreground:seq=3:exec=cp next/os-release-unknown os-release:exit=0
+cmd=foreground:seq=4:exec=ze doctor config doctor-modules.conf | json:exit=1
 expect=stdout:contains=doctor-kernel-modules-disabled
 expect=stdout:contains=doctor-kernel-unrecognised-distribution
 expect=stdout:contains=customos
 
 # Step 3: -ze kernel emits zero kernel-modules rows.
-cmd=foreground:seq=4:exec=sh switch-ze-kernel.sh:exit=0
-cmd=foreground:seq=5:exec=ze doctor config doctor-modules.conf | json:exit=0
+cmd=foreground:seq=5:exec=cp next/osrelease-ze proc/sys/kernel/osrelease:exit=0
+cmd=foreground:seq=6:exec=cp next/modules_disabled-0 proc/sys/kernel/modules_disabled:exit=0
+cmd=foreground:seq=7:exec=cp next/modules-all-loaded proc/modules:exit=0
+cmd=foreground:seq=8:exec=ze doctor config doctor-modules.conf | json:exit=0
 reject=stdout:contains=doctor-kernel-module-status
 reject=stdout:contains=doctor-kernel-module-not-shipped
 reject=stdout:contains=doctor-kernel-modules-disabled

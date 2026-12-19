@@ -111,98 +111,6 @@ service {
 }
 EOF_CONF
 
-tmpfs=probe-ecs.py:mode=755:terminator=EOF_PROBE
-#!/usr/bin/env python3
-import ipaddress
-import socket
-import struct
-import sys
-
-
-def encode_qname(name: str) -> bytes:
-    out = bytearray()
-    for label in name.rstrip(".").split("."):
-        b = label.encode("ascii")
-        out.append(len(b))
-        out.extend(b)
-    out.append(0)
-    return bytes(out)
-
-
-def skip_name(buf: bytes, off: int) -> int:
-    while off < len(buf):
-        length = buf[off]
-        if length == 0:
-            return off + 1
-        if (length & 0xC0) == 0xC0:
-            return off + 2
-        off += 1 + length
-    raise ValueError("truncated DNS name")
-
-
-def build_ecs_query(txid: int, qname: str, client_ip: str) -> bytes:
-    ip = ipaddress.ip_address(client_ip)
-    if ip.version == 4:
-        family, prefix_len, addr_bytes = 1, 32, ip.packed
-    else:
-        family, prefix_len, addr_bytes = 2, 128, ip.packed
-
-    header = struct.pack("!HHHHHH", txid, 0x0000, 1, 0, 0, 1)
-    question = encode_qname(qname) + struct.pack("!HH", 1, 1)
-    ecs_data = struct.pack("!HBB", family, prefix_len, 0) + addr_bytes
-    opt_rdata = struct.pack("!HH", 8, len(ecs_data)) + ecs_data
-    opt_rr = b"\x00" + struct.pack("!HHIH", 41, 4096, 0, len(opt_rdata)) + opt_rdata
-    return header + question + opt_rr
-
-
-def query_a(port: int, qname: str, client_ip: str, txid: int) -> list[str]:
-    pkt = build_ecs_query(txid, qname, client_ip)
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.settimeout(5.0)
-        sock.sendto(pkt, ("127.0.0.1", port))
-        resp, _ = sock.recvfrom(4096)
-    if len(resp) < 12:
-        raise SystemExit(f"short DNS reply ({len(resp)} bytes) for ECS {client_ip}")
-    rid, flags, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", resp[:12])
-    if rid != txid:
-        raise SystemExit(f"txid mismatch for ECS {client_ip}: got {rid}, want {txid}")
-    rcode = flags & 0x0F
-    if rcode != 0:
-        raise SystemExit(f"unexpected RCODE {rcode} for ECS {client_ip}")
-    off = 12
-    for _ in range(qdcount):
-        off = skip_name(resp, off) + 4
-    answers: list[str] = []
-    for _ in range(ancount):
-        off = skip_name(resp, off)
-        rtype, _rclass, _ttl, rdlen = struct.unpack("!HHIH", resp[off : off + 10])
-        off += 10
-        rdata = resp[off : off + rdlen]
-        off += rdlen
-        if rtype == 1 and rdlen == 4:
-            answers.append(socket.inet_ntop(socket.AF_INET, rdata))
-    return answers
-
-
-def main() -> int:
-    port = int(sys.argv[1])
-    checks = [
-        ("192.0.2.9", "10.10.0.1"),       # IPv4 inside @eu -> eu
-        ("2001:db8:e::1", "10.10.0.1"),   # IPv6 inside @eu -> eu
-        ("203.0.113.9", "10.20.0.1"),     # IPv4 outside @eu -> global
-        ("2001:db8:f::1", "10.20.0.1"),   # IPv6 outside @eu -> global
-    ]
-    for idx, (client_ip, want_ip) in enumerate(checks, start=1):
-        got = query_a(port, "app.geodns.example.", client_ip, 0x4100 + idx)
-        if got != [want_ip]:
-            raise SystemExit(f"ECS {client_ip}: got A={got}, want [{want_ip}]")
-    print("OK: geodns answered @eu IPv4/IPv6 from eu and outside IPv4/IPv6 from global")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-EOF_PROBE
 
 # Negative: conflicting host-sets on 192.0.2.0/24 refused naming both keys.
 cmd=foreground:seq=1:exec=ze config validate -:stdin=conflict:exit=1
@@ -225,7 +133,14 @@ expect=stdout:pattern="enabled":\s*true
 expect=stdout:pattern="sources":\s*4\b
 
 # AC-5: verify real UDP DNS ECS queries for IPv4/IPv6 inside @eu vs outside @eu.
-cmd=foreground:seq=5:exec=python3 probe-ecs.py $PORT:exit=0
-expect=stdout:contains=OK: geodns answered @eu IPv4/IPv6 from eu and outside IPv4/IPv6 from global
+# Each step asks once and requires exactly one A record.
+cmd=foreground:seq=5:exec=le test fixture client/dns-client-subnet 127.0.0.1:$PORT app.geodns.example. 192.0.2.9 10.10.0.1:exit=0
+expect=stdout:contains=OK: client 192.0.2.9 got A 10.10.0.1 for app.geodns.example.
+cmd=foreground:seq=6:exec=le test fixture client/dns-client-subnet 127.0.0.1:$PORT app.geodns.example. 2001:db8:e::1 10.10.0.1:exit=0
+expect=stdout:contains=OK: client 2001:db8:e::1 got A 10.10.0.1 for app.geodns.example.
+cmd=foreground:seq=7:exec=le test fixture client/dns-client-subnet 127.0.0.1:$PORT app.geodns.example. 203.0.113.9 10.20.0.1:exit=0
+expect=stdout:contains=OK: client 203.0.113.9 got A 10.20.0.1 for app.geodns.example.
+cmd=foreground:seq=8:exec=le test fixture client/dns-client-subnet 127.0.0.1:$PORT app.geodns.example. 2001:db8:f::1 10.20.0.1:exit=0
+expect=stdout:contains=OK: client 2001:db8:f::1 got A 10.20.0.1 for app.geodns.example.
 
-cmd=stop:seq=6:name=daemon:signal=term
+cmd=stop:seq=9:name=daemon:signal=term
