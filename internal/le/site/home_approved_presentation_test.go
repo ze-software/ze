@@ -10,8 +10,8 @@ import (
 	xhtml "golang.org/x/net/html"
 )
 
-// Adjacent homepage panels each contribute 10–16px of vertical padding.
-// The evidence card keeps its own frame.
+// Sections share the gap outside their frames. The management walkthrough
+// has its own frame and must not get a second inset or a divider.
 func TestHomepageSectionSpacing(t *testing.T) {
 	doc, err := xhtml.Parse(strings.NewReader(homeTemplate))
 	if err != nil {
@@ -27,40 +27,56 @@ func TestHomepageSectionSpacing(t *testing.T) {
 		}
 	}
 
+	const sections = "#top .site-home > section"
 	const panel = "#top .site-home > .home-section-panel"
-	const padding = "clamp(0.625rem, 1.5vw, 1rem) 0"
-	panelSelector := regexp.MustCompile(`(\.home-section-panel(-[a-z-]+)?|#try|#why-ze|#features-summary)$`)
-	var spacing, framedProof bool
-	for _, rule := range websiteStyleRules(t) {
-		if slices.Contains(rule.selectors, panel) && approvedStyleDeclaration(rule.body, "margin") == "0" &&
-			approvedStyleDeclaration(rule.body, "padding") == padding && approvedStyleDeclaration(rule.body, "border") == "0" {
-			spacing = true
+	const framed = panel + ":not(.home-section-panel-management)"
+	const management = "#top .site-home > :is(.home-section-panel-management, .usp-grid)"
+	const gap = "var(--section-gap) auto 0"
+	const inset = "var(--section-inset)"
+	for _, want := range []struct{ selector, property, value string }{
+		{".site-home", "--section-gap", "clamp(2.5rem, 6vw, 6rem)"},
+		{".site-home", "--section-inset", "clamp(1rem, 3vw, 2.75rem)"},
+		{sections, "margin", gap},
+		{panel, "padding", inset},
+		{framed, "border", "1px solid var(--surface-edge)"},
+		{".site-home #proof.index4-evidence", "border", "1px solid var(--line)"},
+	} {
+		if got := styleDeclared(t, want.selector)[want.property]; got != want.value {
+			t.Errorf("%s sets %s to %q, want %q", want.selector, want.property, got, want.value)
 		}
-		if slices.Contains(rule.selectors, ".site-home #proof.index4-evidence") &&
-			approvedStyleDeclaration(rule.body, "border") == "1px solid var(--line)" {
-			framedProof = true
+	}
+
+	panelSelector := regexp.MustCompile(`(\.home-section-panel(-[a-z-]+)?|#try|#why-ze|#features-summary)$`)
+	var managementFlush bool
+	for _, rule := range websiteStyleRules(t) {
+		// The rule reader also splits the comma inside :is().
+		if strings.Join(rule.selectors, ", ") == management {
+			managementFlush = approvedStyleDeclaration(rule.body, "padding") == "0"
 		}
 		for _, selector := range rule.selectors {
-			if !strings.Contains(selector, ".site-home ") || !panelSelector.MatchString(selector) {
+			if selector != sections && selector != framed && !(strings.Contains(selector, ".site-home ") && panelSelector.MatchString(selector)) {
 				continue
 			}
 			for _, decl := range cssDeclarations(rule.body) {
 				property, value := decl[0], decl[1]
 				switch {
+				case selector == sections && property == "margin" && value == gap,
+					selector == panel && property == "padding" && value == inset,
+					selector == framed && property == "border" && value == "1px solid var(--surface-edge)":
+					continue
 				case property == "margin", strings.HasPrefix(property, "margin-"),
+					property == "padding", strings.HasPrefix(property, "padding-"),
 					property == "border", property == "border-top", property == "border-bottom",
 					property == "border-block", property == "border-block-start", property == "border-block-end":
 					if value != "0" && value != "none" {
 						t.Errorf("%s: %s sets %s to %q", rule.file, selector, property, value)
 					}
-				case property == "padding" && value != padding:
-					t.Errorf("%s: %s sets padding to %q, want %q", rule.file, selector, value, padding)
 				}
 			}
 		}
 	}
-	if !spacing || !framedProof {
-		t.Errorf("homepage panel spacing present = %t, evidence card frame present = %t", spacing, framedProof)
+	if !managementFlush {
+		t.Error("management walkthrough must have no outer padding")
 	}
 }
 

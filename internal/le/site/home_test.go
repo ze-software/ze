@@ -988,7 +988,7 @@ func TestTheHomepageCarriesTheShellAndItsMirror(t *testing.T) {
 // opens the showcase as its first, selected panel with its transcript.
 func TestTheHomepageShowcaseKeepsItsImagesAndRecording(t *testing.T) {
 	page, mirror := renderHomeFixture(t)
-	for _, panel := range []string{"product-terminal", "product-routes", "product-web", "product-editor", "product-dashboard"} {
+	for _, panel := range []string{"product-terminal", "ssh-walkthrough", "product-routes", "product-web", "product-editor", "product-dashboard"} {
 		if !strings.Contains(page, `id="`+panel+`" data-product-panel>`) {
 			t.Errorf("the screenshot %s is absent or hidden before JavaScript runs", panel)
 		}
@@ -996,10 +996,19 @@ func TestTheHomepageShowcaseKeepsItsImagesAndRecording(t *testing.T) {
 			t.Errorf("the screenshot %s has no labeled selector", panel)
 		}
 	}
-	for _, target := range []string{"demos/terminal/", "guides/quickstart/"} {
-		if !strings.Contains(page, `class="button primary" href="`+target+`"`) &&
-			!strings.Contains(page, `class="button ghost" href="`+target+`"`) {
-			t.Errorf("the primary actions do not reach %s directly", target)
+	lab := sliceBetween(t, page, `id="browser-lab"`, `class="hero-lab-preface"`)
+	actions := sliceBetween(t, lab, `<div class="hero-actions">`, "</div>")
+	targets := linkTargets(actions)
+	for _, want := range []struct{ label, href string }{
+		{"Watch the BGP dashboard", "demos/terminal/#live-bgp-dashboard"},
+		{"Linux quickstart", "guides/quickstart/"},
+		{"All demos", "demos/terminal/"},
+	} {
+		if !slices.Contains(targets, want.href) {
+			t.Errorf("the browser lab actions lack a direct link to %s", want.href)
+		}
+		if !strings.Contains(mirror, "["+want.label+" ↗]("+pageCanonicalURL(want.href)+")") {
+			t.Errorf("the homepage mirror lacks the %s link to %s", want.label, want.href)
 		}
 	}
 	if !strings.Contains(page, `data-cols="137"`) || !strings.Contains(page, `data-rows="36"`) {
