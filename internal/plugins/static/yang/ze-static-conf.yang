@@ -39,7 +39,7 @@ module ze-static-conf {
 
             leaf prefix {
                 type string;
-                ze:validate "ipv4-prefix|ipv6-prefix";
+                ze:validate "ip-prefix";
                 description "Ze masks the host bits, so 10.0.0.1/24 is stored and shown as 10.0.0.0/24.
                     The prefix is the list key, so it stands after the route keyword and not inside
                     the braces. Ze names the prefix in the error when it cannot parse it.";
@@ -125,7 +125,7 @@ module ze-static-conf {
 
                             leaf address {
                                 type string;
-                                ze:validate "ipv4-address|ipv6-address";
+                                ze:validate "ip-address";
                                 description "The address is the list key, so it names the entry. Ze sets
                                     it as the rtnetlink gateway, and the kernel selects the outgoing
                                     interface unless the interface leaf names one. IPv4 and IPv6 are

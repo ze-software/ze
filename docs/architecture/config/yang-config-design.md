@@ -1502,7 +1502,13 @@ This accepts either a valid non-zero IPv4 address or the literal "self".
 
 Declaring a `ze:validate` is not sufficient to make it run. `ValidateCustomSections`
 iterates `validatedSections`, a list of top-level section names, and checks only
-inside those, so an annotation under any other section never executes.
+inside those, so an annotation under any other section never executes. A section
+is a top-level container or a top-level list. `sectionData` reads either one, and
+`ValidateTreeAllModules` checks each entry of a list section, its key included,
+as `routing-table[<name>]`.
+
+<!-- source: internal/component/config/validate_sections.go -- validatedSections, sectionData -->
+<!-- source: internal/component/config/yang/validator.go -- ValidateTreeAllModules, walkList -->
 
 The walk has three callers, so they reach one verdict on the same bytes:
 `LoadConfig` at daemon start and reload, `ze config validate`, and the SSH
@@ -1661,6 +1667,7 @@ Two tests walk the linked schema, including augments and unions. For each
 
 The mandatory check (RFC 7950 Section 7.6.5) is not bound by that list.
 `mandatoryFailures` walks every other top-level section present in the config,
+containers and lists alike (a `routing-rule` entry owes its mandatory leaves),
 the set `Validator.Sections` derives from the compiled schema, and keeps only
 the missing-mandatory errors, so no custom validator gains reach through it.
 `bgpMandatoryFailures` does the same for the whole bgp section, peer and group
@@ -2298,13 +2305,22 @@ Use the shared typedef. Do not re-express the same constraint a second way.
 | Concept | Use | Do not use |
 |---------|-----|------------|
 | IPv4, IPv6, or either address | `zt:ipv4-address`, `zt:ipv6-address`, `zt:ip-address` | raw `type string`; `type string; ze:validate "ipv4-address"` |
-| IPv4, IPv6, or either prefix | `zt:prefix-ipv4`, `zt:prefix-ipv6`, `zt:ip-prefix` | `type string; ze:validate "ipv4-prefix\|ipv6-prefix"` |
+| IPv4, IPv6, or either prefix | `zt:prefix-ipv4`, `zt:prefix-ipv6`, `zt:ip-prefix` | `type string; ze:validate "ip-prefix"` |
 | A prefix or a bare host, stored as a prefix | `zt:address` | guessing the type from the leaf name or the shape of a union |
 | An address, `none` or an address group | `policy:address-member` from `ze-policy-conf.yang` | a local copy of the union or a check tied to one plugin |
 | ASN, port | `zt:asn`, `zt:asn2`, `zt:port`, `zt:listener-port` | an inline `uint32` or `uint16` with a copied range |
 | Community, route distinguisher, address family | `zt:community`, `zt:route-distinguisher`, `zt:address-family` | a per-module pattern for the same shape |
 | MAC address | `zt:mac-address`, which `ze-types.yang` does not declare yet and which is added there | a per-plugin `ze:validate "mac-address"` |
 | Duration or other dimensioned value | an unsigned integer leaf with a `units` statement | `type string` for a duration; the unit implied only in the description |
+
+Three leaves that take either family are still strings with a `ze:validate`: the
+prefix and the next-hop address of a static route (`ip-prefix`, `ip-address`),
+and the next hop of a policy route (`ip-address`). The typedef pattern refuses a
+scoped address such as `fe80::1%eth0`, which the static parser accepts as a next
+hop, so moving them to the typedefs changes what a config may hold.
+
+<!-- source: internal/component/config/validators.go -- IPPrefixValidator, IPAddressValidator -->
+<!-- source: internal/plugins/static/config.go -- parseNextHop -->
 
 `zt:address` accepts `zt:ip-prefix` and `zt:ip-address`. The file parser and
 `set` store bare hosts as `/32` or `/128` in leaves, leaf-list members and list

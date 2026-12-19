@@ -188,15 +188,20 @@ func setCommandFor(parent string, node *model.Node) string {
 	return tb.Str(" <value>").String()
 }
 
-// Sections returns, sorted and once each, every top-level container that a
-// conf module of the validator's schema declares. A section several modules
-// contribute to, as l2tp is, appears once. The set comes from the compiled
-// schema, so a section a new module adds is in it without any edit here.
+// Sections returns, sorted and once each, every top-level container and list
+// that a conf module of the validator's schema declares. A section several
+// modules contribute to, as l2tp is, appears once. The set comes from the
+// compiled schema, so a section a new module adds is in it without any edit
+// here.
 func (v *Validator) Sections() []string {
 	seen := make(map[string]bool)
 	for _, module := range v.schema.ConfModuleNames() {
 		for child := range v.schema.ModuleRoot(module).Children() {
-			if node := child.Node(); node.Kind == model.NodeContainer {
+			node := child.Node()
+			// The other kinds hold no subtree of config to walk.
+			//exhaustive:ignore
+			switch node.Kind {
+			case model.NodeContainer, model.NodeList:
 				seen[node.Name] = true
 			}
 		}

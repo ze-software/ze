@@ -713,10 +713,12 @@ func (v *Validator) ValidateTree(path string, data map[string]any) []ValidationE
 }
 
 // ValidateTreeAllModules validates a config section against every conf module
-// that defines a top-level container matching the section name. This handles
-// sections like l2tp where multiple modules contribute children under the
-// same top-level container. Each module is validated independently; unknown
-// fields from other modules are silently skipped.
+// that defines a top-level container or list matching the section name. data
+// holds the fields of a container section, or the entries of a list section
+// (routing-table) by list key. This handles sections like l2tp where multiple
+// modules contribute children under the same top-level container. Each module
+// is validated independently; unknown fields from other modules are silently
+// skipped.
 func (v *Validator) ValidateTreeAllModules(section string, data map[string]any) []ValidationError {
 	var errs []ValidationError
 	for _, modName := range v.schema.ConfModuleNames() {
@@ -729,9 +731,35 @@ func (v *Validator) ValidateTreeAllModules(section string, data map[string]any) 
 		if !sectionEntry.Valid() {
 			continue
 		}
+		if sectionEntry.Node().IsList() {
+			v.walkList(section, sectionEntry, data, &errs)
+			continue
+		}
 		v.walkTree(section, sectionEntry, data, &errs)
 	}
 	return errs
+}
+
+// walkList validates every entry of list, its key value included, and then the
+// number of entries. entries maps each list key to that entry's fields, and
+// path is the list's own path, so an entry is reported as path[key].
+func (v *Validator) walkList(path string, list Cursor, entries map[string]any, errs *[]ValidationError) {
+	var tb textbuf.Buffer
+	for listKey, listVal := range entries {
+		entryMap, entryOK := listVal.(map[string]any)
+		if !entryOK {
+			continue
+		}
+		entryPath := tb.Reset().Str(path).Byte('[').Str(listKey).Byte(']').String()
+		// Validate the list key value itself. walkTree recurses into the
+		// entry's children, but the key is only the map key, not a child, so
+		// without this a ze:validate on a list key leaf (e.g. redistribute
+		// `import` source) never runs.
+		v.validateListKey(entryPath, list, listKey, entryMap, errs)
+		v.walkTree(entryPath, list, entryMap, errs)
+	}
+	// Check list cardinality against YANG max-elements.
+	checkCardinality(path, list.Node(), uint64(len(entries)), errs)
 }
 
 // walkTree recursively validates a container/list against its YANG entry. A
@@ -753,22 +781,7 @@ func (v *Validator) walkTree(path string, entry Cursor, data map[string]any, err
 		subMap, isMap := value.(map[string]any)
 		if isMap {
 			if child.Node().IsList() {
-				// List: each map entry is keyed by list key → sub-map.
-				for listKey, listVal := range subMap {
-					entryMap, entryOK := listVal.(map[string]any)
-					if !entryOK {
-						continue
-					}
-					entryPath := tb.Reset().Str(childPath).Byte('[').Str(listKey).Byte(']').String()
-					// Validate the list key value itself. walkTree recurses into
-					// the entry's children, but the key is only the map key — not a
-					// child — so without this a ze:validate on a list key leaf
-					// (e.g. redistribute `import` source) never runs.
-					v.validateListKey(entryPath, child, listKey, entryMap, errs)
-					v.walkTree(entryPath, child, entryMap, errs)
-				}
-				// Check list cardinality against YANG max-elements.
-				checkCardinality(childPath, child.Node(), uint64(len(subMap)), errs)
+				v.walkList(childPath, child, subMap, errs)
 			} else if child.isDirectory() {
 				// Container: recurse.
 				v.walkTree(childPath, child, subMap, errs)

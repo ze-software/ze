@@ -239,7 +239,7 @@ module ze-policyroute-conf {
 
                     leaf next-hop {
                         type string;
-                        ze:validate "ipv4-address|ipv6-address";
+                        ze:validate "ip-address";
                         description "Ze allocates a kernel routing table from range
                                      2000-2999 for this next-hop. Ze then manages the
                                      default route, the fwmark, and the ip rule in that

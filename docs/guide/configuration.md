@@ -5826,16 +5826,20 @@ this before you upgrade.
 release the rules ran in `ze config validate`, in the API commit hook and in the
 web editor, and nowhere else. A file edited by hand and loaded with `ze start`
 or `ze -` reached the protocol encoders unchecked. It no longer does: ze exits
-with status 1, prints one line for each refused value, and binds nothing, so the
-daemon does not half-start. The line names the section, the leaf and the rule:
+with status 1, prints each refused value on a line of its own below the header,
+and binds nothing, so the daemon does not half-start. That line names the
+section, the leaf and the rule. Some refusals add the reason and the fix on the
+lines below it:
 
 ```
-error: load config: config validation failed: isis: isis/hostname: "café.example" is not a valid IS-IS hostname for isis/hostname: octet 4 is 0xc3. RFC 5301 section 3 encodes the value in 7-bit ASCII, so each character must be a printable ASCII character from space (0x20) to tilde (0x7e)
+error: load config: config validation failed:
+isis: isis/hostname: "café.example" is not a valid IS-IS hostname for isis/hostname: octet 4 is 0xc3. RFC 5301 section 3 encodes the value in 7-bit ASCII, so each character must be a printable ASCII character from space (0x20) to tilde (0x7e)
 ```
 
-The rules cover `interface`, `sysctl`, `fib`, `plugin`, `telemetry`, `vpp`,
-`vpn`, `pki`, `l2tp`, `isis` and `ospf`. A BGP value is unaffected here because
-BGP has always had its own deeper check at startup.
+The rules cover `interface`, `sysctl`, `fib`, `bus`, `telemetry`, `vpp`, `vpn`,
+`pki`, `l2tp`, `isis`, `ospf`, `service`, `system`, `rib`, `rsvp-te` and
+`routing-table`. A BGP value is unaffected here because BGP has always had its
+own deeper check at startup.
 
 **A missing mandatory field stops the daemon too.** A leaf the YANG schema marks
 `mandatory true` is required whenever its closest ancestor that is not a plain
@@ -5852,7 +5856,8 @@ are built from the group and never from a member. The refusal names the leaf
 and the command that supplies it:
 
 ```
-error: load config: config validation failed: bgp: bgp/router-id: mandatory field "router-id" is missing: the YANG schema marks bgp/router-id mandatory (RFC 7950 Section 7.6.5); add it with `set bgp router-id <value>`
+error: load config: config validation failed:
+bgp: bgp/router-id: mandatory field "router-id" is missing: the YANG schema marks bgp/router-id mandatory (RFC 7950 Section 7.6.5); add it with `set bgp router-id <value>`
 ```
 
 A mandatory choice, such as a static route's action, has no name of its own
@@ -5860,7 +5865,8 @@ in the file, so the refusal lists one command for each of its cases instead,
 and any one of them satisfies it:
 
 ```
-error: load config: config validation failed: static: static/table[default]/route[10.0.0.0/8]/action: mandatory choice "action" is missing: the YANG schema requires one of its cases under static/table[default]/route[10.0.0.0/8] (RFC 7950 Section 7.9.4); add one with `set static table default route 10.0.0.0/8 blackhole`, `set static table default route 10.0.0.0/8 next ...`, `set static table default route 10.0.0.0/8 reject`
+error: load config: config validation failed:
+static: static/table[default]/route[10.0.0.0/8]/action: mandatory choice "action" is missing: the YANG schema requires one of its cases under static/table[default]/route[10.0.0.0/8] (RFC 7950 Section 7.9.4); add one with `set static table default route 10.0.0.0/8 blackhole`, `set static table default route 10.0.0.0/8 next ...`, `set static table default route 10.0.0.0/8 reject`
 ```
 
 **A reload refuses the same way, and the daemon keeps running.** Send SIGHUP
@@ -5869,15 +5875,16 @@ cleared, and the daemon keeps serving the config it already runs. The listeners
 do not rebind and open sessions are not disturbed. The refusal is on stderr:
 
 ```
-reload error: reload: config validation failed: isis: isis/net: "49.0001.00" is not a valid IS-IS NET for isis/net: length 4 octets, want 8..20
+reload error: reload: config validation failed:
+isis: isis/net: "49.0001.00" is not a valid IS-IS NET for isis/net: length 4 octets, want 8..20
 ```
 
 There is no override and no force flag. Fix the value and send SIGHUP again.
 
 **Check before you upgrade.** Run `ze config validate` over the config first.
 It runs the same walk over the same sections, so what it refuses is what the
-daemon will refuse. It reports every refusal in one run, one line each, and it
-starts nothing:
+daemon will refuse. It reports every refusal in one run, each starting on a line
+of its own, and it starts nothing:
 
 ```
 ze config validate /etc/ze/ze.conf

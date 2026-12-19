@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -638,6 +639,54 @@ func IPv6PrefixValidator() yang.CustomValidator {
 			}
 			if _, err := netip.ParsePrefix(str); err != nil {
 				return fmt.Errorf("%q is not a valid IPv6 prefix for %s: %w", str, path, err)
+			}
+			return nil
+		},
+	}
+}
+
+// IPAddressValidator returns a validator that accepts an address of either
+// family, the zone of a scoped IPv6 address included. Its refusal leaves the
+// leaf's path out, because SectionValidationError.Message writes it in front.
+func IPAddressValidator() yang.CustomValidator {
+	return yang.CustomValidator{
+		ValidateFn: func(_ string, value any) error {
+			str, ok := value.(string)
+			if !ok {
+				return fmt.Errorf("expected string, got %T", value)
+			}
+			if _, err := netip.ParseAddr(str); err != nil {
+				var problem textbuf.Buffer
+				problem.Quoted(str).Str(" is not an IPv4 or IPv6 address")
+				return opererr.New(
+					problem.String(),
+					"Ze reads this value as one address, not as a host name or a prefix",
+					"write one address, such as 192.0.2.1 or 2001:db8::1",
+				)
+			}
+			return nil
+		},
+	}
+}
+
+// IPPrefixValidator returns a validator that accepts a prefix of either family,
+// host bits included. Its refusal leaves the leaf's path out, because
+// SectionValidationError.Message writes it in front.
+func IPPrefixValidator() yang.CustomValidator {
+	return yang.CustomValidator{
+		ValidateFn: func(_ string, value any) error {
+			str, ok := value.(string)
+			if !ok {
+				return fmt.Errorf("expected string, got %T", value)
+			}
+			if _, err := netip.ParsePrefix(str); err != nil {
+				var problem textbuf.Buffer
+				problem.Quoted(str).Str(" is not an IPv4 or IPv6 prefix")
+				return opererr.New(
+					problem.String(),
+					"Ze reads this value as an address and a prefix length",
+					"write it as <address>/<length>, such as 10.0.0.0/8 or 2001:db8::/32",
+				)
 			}
 			return nil
 		},

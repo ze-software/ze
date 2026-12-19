@@ -30,6 +30,8 @@ func RegisterValidators(reg *yang.ValidatorRegistry) {
 	reg.Register("ipv6-address", IPv6AddressValidator())
 	reg.Register("ipv4-prefix", IPv4PrefixValidator())
 	reg.Register("ipv6-prefix", IPv6PrefixValidator())
+	reg.Register("ip-address", IPAddressValidator())
+	reg.Register("ip-prefix", IPPrefixValidator())
 	reg.Register("set-ref", SetRefValidator())
 	reg.Register("port-spec", PortSpecValidator())
 	reg.Register("internal-plugin-name", InternalPluginNameValidator())

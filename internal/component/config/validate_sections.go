@@ -77,16 +77,31 @@ var ErrCustomValidation = errors.New("config validation failed")
 // `policy:address-member` (checked by the reference walk and RSVP-TE's scoped
 // original-tree validator).
 //
-// `static` is the same shape and is NOT added here, because nothing has walked
-// its configs to measure what its two prefix validators would newly refuse.
+// `routing-table` was added on 2026-12-19. It is a top-level list, not a
+// container, so listing its name alone would walk nothing: sectionData reads
+// its entries, and ValidateTreeAllModules checks each one as routing-table[name].
+// The resolved model lands two ze:validate leaves there, both from the
+// `static-routes` grouping that ze-static-conf.yang also uses under `static`:
+// the route key, `ip-prefix`, and the next-hop key, `ip-address`. Both are pure
+// form checks over the value in hand, reading no registry and depending on no
+// startup order, and they call netip.ParsePrefix and netip.ParseAddr, the calls
+// the static parser makes on the same two values (parseRoute, parseNextHop in
+// internal/plugins/static).
+// The measurement `service` had: eleven .ci files, the plugin's smoke test and
+// two guide pages wrote a `routing-table <name> {` block. Every entry had an
+// `id` in its range, every route had an action, and every prefix and next hop
+// parsed, so the widening newly refused none of them.
+//
+// `static` carries the same two leaves and is NOT added here, because nothing
+// has walked its configs to measure what they would newly refuse.
 //
 // Two further properties of the list are known and recorded rather than fixed
 // here (plan/journal/gate-excludes-part-of-its-population.md):
 //
 //   - Six names -- web, ssh, dns, looking-glass, mcp, managed -- are not
 //     top-level sections. They sit under `environment`, which the list omits, so
-//     GetContainer returns nil for them and those six iterations do nothing.
-//   - Twenty-five real top-level sections of the thirty-six the schema derives
+//     sectionData finds nothing for them and those six iterations do nothing.
+//   - Most of the top-level sections the schema derives (Validator.Sections)
 //     are absent.
 //
 // Widening it is gated on AddressFamilyValidator, which reads
@@ -97,7 +112,7 @@ var validatedSections = []string{
 	sectionInterface, "sysctl", "fib", sectionBus, sectionWeb, "ssh", "dns",
 	sectionTelemetry, sectionLookingGlass, "mcp", "managed", "vpp",
 	"vpn", "pki", "l2tp", "isis", "ospf", "service", "system", "rib",
-	"rsvp-te",
+	"rsvp-te", "routing-table",
 }
 
 // SectionValidationError is one failure the walk found, paired with the
@@ -198,11 +213,11 @@ func validateCustomSectionsSchema(tree *Tree, leftOut func([]string) error) ([]S
 
 	var found []SectionValidationError
 	for _, section := range validatedSections {
-		container := tree.GetContainer(section)
-		if container == nil {
+		data, written := sectionData(tree, section)
+		if !written {
 			continue
 		}
-		for _, ve := range validator.ValidateTreeAllModules(section, container.ToMap()) {
+		for _, ve := range validator.ValidateTreeAllModules(section, data) {
 			found = append(found, SectionValidationError{Section: section, Err: ve})
 		}
 	}
@@ -236,6 +251,25 @@ func validateCustomSectionsSchema(tree *Tree, leftOut func([]string) error) ([]S
 		found[i].Sensitive = redactAll || isSensitiveLeaf(found[i].Err.Path, sensitiveKeys)
 	}
 	return found, nil
+}
+
+// sectionData lowers one top-level section to the map ValidateTreeAllModules
+// reads: the fields of a container, or the entries of a list (routing-table,
+// routing-rule) by storage key. written is false when the config does not hold
+// the section.
+func sectionData(tree *Tree, section string) (data map[string]any, written bool) {
+	if container := tree.GetContainer(section); container != nil {
+		return container.ToMap(), true
+	}
+	entries := tree.GetList(section)
+	if len(entries) == 0 {
+		return nil, false
+	}
+	data = make(map[string]any, len(entries))
+	for key, entry := range entries {
+		data[key] = entry.ToMap()
+	}
+	return data, true
 }
 
 // RFC 7950 Section 9.9.3: "If "require-instance" is "true", it means that
@@ -272,6 +306,10 @@ func referenceFailures(validator *yang.Validator, snapshot map[string]any, leftO
 // exists in the data tree." A present section is the module's top level, so a
 // mandatory leaf below it, through non-presence containers only, is required.
 //
+// A top-level list (routing-rule) is walked entry by entry: "the leaf MUST
+// exist if the ancestor node exists in the data tree", and that ancestor is
+// the list entry.
+//
 // A section absent from the config is not walked. Read literally, the first
 // bullet of Section 7.6.5 ("If no such ancestor exists in the schema tree, the
 // leaf MUST exist") requires such a leaf even then, which would refuse every
@@ -291,11 +329,11 @@ func mandatoryFailures(validator *yang.Validator, tree *Tree) []SectionValidatio
 		if walked[section] {
 			continue
 		}
-		container := tree.GetContainer(section)
-		if container == nil {
+		data, written := sectionData(tree, section)
+		if !written {
 			continue
 		}
-		for _, ve := range validator.ValidateTreeAllModules(section, container.ToMap()) {
+		for _, ve := range validator.ValidateTreeAllModules(section, data) {
 			if ve.Type != yang.ErrTypeMissing {
 				continue
 			}
