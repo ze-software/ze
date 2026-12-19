@@ -82,6 +82,8 @@ prove renewal before enabling learning.
 <!-- source: test/firewall/tproxy-and-socket-match.ci -- end-to-end TPROXY and socket-transparent functional test -->
 <!-- source: test/firewall/pair-and-external-sets.ci -- end-to-end address-pair-group and external set functional test -->
 <!-- source: test/firewall/fib-inet-and-tcp-flags.ci -- end-to-end family inet FIB, IPv6 discard types, and masked tcp-flags functional test -->
+<!-- source: test/firewall/tproxy-intercept-e2e.ci -- umbrella end-to-end dual-stack TPROXY router functional test -->
+<!-- source: internal/plugins/firewall/nft/tproxy_umbrella_integration_linux_test.go -- TestTProxyInterceptUmbrellaEndToEndNetNS -->
 
 ## Empty interval sets
 

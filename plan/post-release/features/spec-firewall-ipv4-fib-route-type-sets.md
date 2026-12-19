@@ -8,12 +8,12 @@
 | Subsystem | forwarding |
 | Release reason | Post-release feature work (Option C, requested 2026-12-18); enables exact IPv4 `blackhole`, `unreachable`, and `prohibit` FIB route-type matching on the `kernel` firewall backend via live RIB/rtnetlink-fed `nf_tables` interval sets, lifting the Linux `nft_fib4_eval_type` limitation refused by `spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity`. |
 | RFC gaps | - |
-| Depends | spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity |
+| Depends | - |
 | Phase | - |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-18 |
+| Updated | 2026-12-19 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -25,7 +25,7 @@ Provide exact IPv4 `blackhole`, `unreachable`, and `prohibit` matching in `when 
 
 Linux `net/ipv4/netfilter/nft_fib_ipv4.c` (`nft_fib4_eval_type`) resolves IPv4 route types through `inet_dev_addr_type()` and `inet_addr_type_dev_table()` (`net/ipv4/fib_frontend.c`). That helper queries only `RT_TABLE_LOCAL`, defaults to `RTN_UNICAST`, and discards non-zero `fib_table_lookup` error codes (`-EINVAL` for `RTN_BLACKHOLE`, `-ENETUNREACH` for `RTN_UNREACHABLE`, `-EACCES` for `RTN_PROHIBIT`). Native Linux `nf_tables` `fib ... type` expressions can therefore never match IPv4 `blackhole`, `unreachable`, or `prohibit` routes.
 
-Under exact-or-reject, `plan/post-release/features/spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity.md` refuses `blackhole`, `unreachable`, and `prohibit` on IPv4-capable terms (`family ip` and `family inet`), permitting them only on IPv6 (`family ip6`) where `nft_fib6_eval_type` reports all three route types natively.
+Under exact-or-reject, closed `spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity` (commit `d9fb965a5a`) refuses `blackhole`, `unreachable`, and `prohibit` on IPv4-capable terms (`family ip` and `family inet`), permitting them only on IPv6 (`family ip6`) where `nft_fib6_eval_type` reports all three route types natively.
 
 ### Proposed Direction (Skeleton -- Full Design Deferred Until Claimed)
 
@@ -65,7 +65,7 @@ Under exact-or-reject, `plan/post-release/features/spec-tproxy-intercept-4-fib-i
 ## Current Behavior (MANDATORY)
 
 **Source files read:**
-- [ ] `plan/post-release/features/spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity.md` - defines `when { fib { ... } }` and refuses IPv4 `blackhole`, `unreachable`, and `prohibit` under exact-or-reject because Linux `nft_fib4_eval_type` cannot report them.
+- [ ] closed `spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity` (commit `d9fb965a5a`) - defines `when { fib { ... } }` and refuses IPv4 `blackhole`, `unreachable`, and `prohibit` under exact-or-reject because Linux `nft_fib4_eval_type` cannot report them.
 - [ ] `internal/component/firewall/provided_sets.go` - declares `providedSetOwners` and `ProvidedSetOwner` for runtime sets supplied by another owner (`firewall-irr`).
 - [ ] `internal/component/firewall/registry.go` - implements `RegisterTables`, `ApplyAll`, `mergeSameNameTables`, and `dropTablesMissingAProvidedSet`.
 - [ ] `internal/component/firewall/validate.go` - validates firewall match terms including `MatchDestinationLocal` family restrictions.
@@ -148,7 +148,7 @@ Under exact-or-reject, `plan/post-release/features/spec-tproxy-intercept-4-fib-i
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Linux `nft_fib4_eval_type` never returns `RTN_BLACKHOLE`, `RTN_UNREACHABLE`, or `RTN_PROHIBIT` because `inet_addr_type_dev_table` queries only `RT_TABLE_LOCAL` and discards non-zero lookup errors | `spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity.md` and Linux `net/ipv4/netfilter/nft_fib_ipv4.c` / `net/ipv4/fib_frontend.c` | Native `expr.Fib` could be used directly without synthesized sets | Linux netns probe on Ze runtime kernel | unvalidated |
+| A-1 | Linux `nft_fib4_eval_type` never returns `RTN_BLACKHOLE`, `RTN_UNREACHABLE`, or `RTN_PROHIBIT` because `inet_addr_type_dev_table` queries only `RT_TABLE_LOCAL` and discards non-zero lookup errors | closed `spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity` (commit `d9fb965a5a`) and Linux `net/ipv4/netfilter/nft_fib_ipv4.c` / `net/ipv4/fib_frontend.c` | Native `expr.Fib` could be used directly without synthesized sets | Linux netns probe on Ze runtime kernel | unvalidated |
 | A-2 | `rtnetlink` (`RTM_NEWROUTE`/`RTM_DELROUTE` + initial dump) exposes every kernel IPv4 route type needed to compute exact LPM overrides (including `RT_TABLE_LOCAL` addresses and non-Ze routes) | `internal/core/routewatch/routewatch_linux.go` | Missing overriding routes (for example local interface addresses) would cause false matches inside broad discard prefixes | Linux netns integration test with local, unicast, and discard routes | unvalidated |
 
 ### Risks

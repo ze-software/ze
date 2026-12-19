@@ -1,0 +1,441 @@
+# Test: Umbrella end-to-end dual-stack IPv4+IPv6 transparent proxy (TPROXY)
+#       router configuration combining all four `spec-tproxy-intercept` child
+#       capabilities in one live daemon run: `tproxy` + `socket-transparent`,
+#       top-level `routing-table` nested `local` routes (auto-loading `static`
+#       with no top-level `static {}` block) + standalone fwmark `routing-rule`,
+#       `policy address-pair-group` + `external` address-group sets with live
+#       out-of-band netlink element survival across unrelated firewall reload,
+#       and `family inet` `destination-local` / `fib` / masked `tcp-flags` /
+#       `tcp-mss-clamp-to-pmtu`.
+# Question: When one live `ze` daemon boots and reloads a unified dual-stack
+#           IPv4+IPv6 transparent-proxy router configuration combining Children
+#           1-4, does `ze config validate` accept it offline, does the daemon
+#           auto-load `static` without a top-level `static {}` block and program
+#           all `inet` prerouting/forward firewall terms, PIPAPO pair sets,
+#           external sets, `RTN_LOCAL` `lo` routes, and IPv4/IPv6 fwmark
+#           `routing-rule` entries cleanly with zero firewall drift, and do
+#           out-of-band `nft add element` entries in `pg4_ext-bypass-v4` and
+#           `pg6_ext-bypass-v6` survive an unrelated live firewall commit/reload
+#           with `show system drift` remaining `clean`?
+# Why a unit test cannot decide it: unit tests exercise each child's parser,
+# validator, lowering, and netlink helpers in isolation; only a single live `ze`
+# daemon over real Linux `nf_tables` and `rtnetlink` proves YANG schema
+# composition, `ConfigNeed` auto-loading of `static` beside `firewall` and
+# `routing-table`, live CLI inspection (`show firewall ruleset`,
+# `show firewall group`, `show routing-rule`, `show rib static`,
+# `show system drift`), and in-place external-set survival across a real
+# session-editor commit/reload work together end to end.
+# VALIDATES: spec-tproxy-intercept-0-umbrella AC-1, AC-2 (composition of
+#            Children 1, 2, 3, and 4 through the live daemon and SSH CLI).
+# PREVENTS: cross-feature YANG or validation regressions when combining TPROXY,
+#           nested local routes, standalone fwmark rules, PIPAPO pair sets,
+#           external sets, and `family inet` FIB/TCP-flags/MSS clamping;
+#           `static` failing to auto-load from `routing-table` beside
+#           `firewall`; false firewall drift on split TPROXY/pair/external
+#           rules; or live firewall reload wiping externally populated sets.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.firewall:value=info
+option=env:var=ze.log.static:value=info
+option=env:var=ze.log.routing.table:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+# Unified dual-stack TPROXY router config (intentionally NO top-level `static {}` block).
+tmpfs=tproxy-e2e.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+routing-table tproxy {
+	id 100;
+	static {
+		route 0.0.0.0/0 {
+			local {
+				interface lo;
+			}
+		}
+		route ::/0 {
+			local {
+				interface lo;
+			}
+		}
+	}
+}
+routing-rule tproxy-v4 {
+	priority 100;
+	family ipv4;
+	mark 1;
+	table tproxy;
+}
+routing-rule tproxy-v6 {
+	priority 100;
+	family ipv6;
+	mark 1;
+	table tproxy;
+}
+policy {
+	address-pair-group intercept-pairs {
+		pair v4 {
+			source 192.0.2.0/24;
+			destination 198.51.100.0/24;
+		}
+		pair v6 {
+			source 2001:db8:1::/48;
+			destination 2001:db8:2::/48;
+		}
+	}
+	address-group ext-bypass-v4 {
+		external {
+			family ipv4;
+			interval true;
+			size 1024;
+			timeout 300;
+		}
+	}
+	address-group ext-bypass-v6 {
+		external {
+			family ipv6;
+			interval true;
+			size 1024;
+			timeout 300;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table intercept {
+		family inet;
+		chain prerouting {
+			type filter;
+			hook prerouting;
+			priority -150;
+			policy accept;
+			term bypass-local {
+				when {
+					destination-local;
+				}
+				then {
+					accept;
+				}
+			}
+			term bypass-local-src {
+				when {
+					fib {
+						lookup source-address;
+						type [ local ];
+					}
+				}
+				then {
+					accept;
+				}
+			}
+			term bypass-ext-v4 {
+				when {
+					destination-address @ext-bypass-v4;
+				}
+				then {
+					accept;
+				}
+			}
+			term bypass-ext-v6 {
+				when {
+					destination-address @ext-bypass-v6;
+				}
+				then {
+					accept;
+				}
+			}
+			term existing-transparent {
+				when {
+					socket-transparent;
+				}
+				then {
+					mark-set { value 1; }
+					accept;
+				}
+			}
+			term intercept-tcp {
+				when {
+					protocol tcp;
+					destination-port 80;
+					source-destination-address @intercept-pairs;
+				}
+				then {
+					tproxy { to-port 12345; }
+					mark-set { value 1; }
+					accept;
+				}
+			}
+			term intercept-udp {
+				when {
+					protocol udp;
+					destination-port 80;
+					source-destination-address @intercept-pairs;
+				}
+				then {
+					tproxy { to-port 12345; }
+					mark-set { value 1; }
+					accept;
+				}
+			}
+			term allow-transit-non-local {
+				when {
+					fib {
+						lookup destination-address;
+						type [ local broadcast multicast ];
+						invert true;
+					}
+				}
+				then {
+					accept;
+				}
+			}
+		}
+		chain forward {
+			type filter;
+			hook forward;
+			priority -150;
+			policy accept;
+			term clamp-mss-syn {
+				when {
+					protocol tcp;
+					tcp-flags syn/syn,rst;
+				}
+				then {
+					tcp-mss-clamp-to-pmtu;
+				}
+			}
+			term allow-tcp-non-syn {
+				when {
+					protocol tcp;
+					tcp-flags none/syn,rst;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+# Out-of-band external controller populating IPv4 and IPv6 external bypass sets
+# with prefixes overlapping intercept-pairs (198.51.100.0/24 and 2001:db8:2::/48).
+tmpfs=populate-ext.sh:terminator=EOF_POPULATE_EXT
+set -eu
+nft add element inet ze_intercept pg4_ext-bypass-v4 '{ 198.51.100.240/28 }'
+nft add element inet ze_intercept pg6_ext-bypass-v6 '{ 2001:db8:2:ffff::/64 }'
+echo "EXT_POPULATED"
+EOF_POPULATE_EXT
+
+# Direct kernel verification of table 100 RTN_LOCAL routes and IPv4/IPv6 fwmark rules.
+tmpfs=check-kernel.sh:terminator=EOF_CHECK_KERNEL
+set -eu
+r4=$(ip -4 route show table 100)
+r6=$(ip -6 route show table 100)
+rule4=$(ip -4 rule show)
+rule6=$(ip -6 rule show)
+printf '%s\n' "$r4" | grep -qE 'local (default|0\.0\.0\.0/0) dev lo.*proto 251' || { echo "missing IPv4 local route in table 100: $r4" >&2; exit 1; }
+printf '%s\n' "$r6" | grep -qE 'local (default|::/0) dev lo.*proto 251' || { echo "missing IPv6 local route in table 100: $r6" >&2; exit 1; }
+printf '%s\n' "$rule4" | grep -qE '^100:.*fwmark 0x1(/0xffffffff)?[[:space:]].*lookup 100([[:space:]]|$)' || { echo "missing IPv4 fwmark rule 100: $rule4" >&2; exit 1; }
+printf '%s\n' "$rule6" | grep -qE '^100:.*fwmark 0x1(/0xffffffff)?[[:space:]].*lookup 100([[:space:]]|$)' || { echo "missing IPv6 fwmark rule 100: $rule6" >&2; exit 1; }
+echo "KERNEL_STATE_OK"
+EOF_CHECK_KERNEL
+
+# Unrelated live firewall commit adding a forward-chain term.
+tmpfs=reload-term.script:terminator=EOF_RELOAD
+send set firewall table intercept chain forward term extra-note then accept
+send commit now
+wait Session committed:
+kill
+EOF_RELOAD
+
+# 1. Offline validation succeeds on the combined dual-stack configuration.
+cmd=foreground:seq=1:exec=ze config validate tproxy-e2e.conf:exit=0
+expect=stdout:contains=configuration valid
+
+# 2. Boot live daemon.
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:name=daemon:exec=ze start tproxy-e2e.conf:ready=Ze running.
+expect=stderr:contains=firewall config applied
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# Deterministic readiness barriers for async OnAllPluginsReady static routes and routing rules.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib static | limit table tproxy | json compact" "0.0.0.0/0" "::/0":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show routing-rule | json compact" "tproxy-v4" "tproxy-v6":exit=0
+expect=stdout:contains=OK:
+
+# 3. Verify `static` auto-loaded with no top-level `static {}` block.
+cmd=foreground:seq=6:exec=ze cli -c "show config running | implied":exit=0
+expect=stdout:contains=static
+
+# 4. Verify firewall ruleset lists all prerouting and forward terms and generated sets.
+cmd=foreground:seq=7:exec=ze cli -c "show firewall ruleset | limit name intercept | json":exit=0
+expect=stdout:contains=intercept
+expect=stdout:contains=prerouting
+expect=stdout:contains=forward
+expect=stdout:contains=bypass-local
+expect=stdout:contains=bypass-local-src
+expect=stdout:contains=bypass-ext-v4
+expect=stdout:contains=bypass-ext-v6
+expect=stdout:contains=existing-transparent
+expect=stdout:contains=intercept-tcp
+expect=stdout:contains=intercept-tcp_v6
+expect=stdout:contains=intercept-udp
+expect=stdout:contains=intercept-udp_v6
+expect=stdout:contains=allow-transit-non-local
+expect=stdout:contains=clamp-mss-syn
+expect=stdout:contains=allow-tcp-non-syn
+expect=stdout:contains=pg2v4_intercept-pairs
+expect=stdout:contains=pg2v6_intercept-pairs
+expect=stdout:contains=pg4_ext-bypass-v4
+expect=stdout:contains=pg6_ext-bypass-v6
+
+# 5. Verify PIPAPO pair group and external bypass groups via `show firewall group`.
+cmd=foreground:seq=8:exec=ze cli -c "show firewall group | limit name intercept-pairs | json":exit=0
+expect=stdout:contains=pg2v4_intercept-pairs
+expect=stdout:contains=pg2v6_intercept-pairs
+expect=stdout:contains=192.0.2.0/24
+expect=stdout:contains=198.51.100.0/24
+expect=stdout:contains=2001:db8:1::/48
+expect=stdout:contains=2001:db8:2::/48
+
+cmd=foreground:seq=9:exec=ze cli -c "show firewall group | limit name ext-bypass-v4 | json":exit=0
+expect=stdout:contains=pg4_ext-bypass-v4
+expect=stdout:pattern="external":\s*true
+expect=stdout:pattern="interval":\s*true
+expect=stdout:pattern="size":\s*1024
+expect=stdout:pattern="timeout":\s*300
+expect=stdout:pattern="count":\s*0
+
+cmd=foreground:seq=10:exec=ze cli -c "show firewall group | limit name ext-bypass-v6 | json":exit=0
+expect=stdout:contains=pg6_ext-bypass-v6
+expect=stdout:pattern="external":\s*true
+expect=stdout:pattern="interval":\s*true
+expect=stdout:pattern="size":\s*1024
+expect=stdout:pattern="timeout":\s*300
+expect=stdout:pattern="count":\s*0
+
+# 6. Verify standalone fwmark routing rules for IPv4 and IPv6.
+cmd=foreground:seq=11:exec=ze cli -c "show routing-rule | json":exit=0
+expect=stdout:pattern="name":\s*"tproxy-v4"
+expect=stdout:pattern="name":\s*"tproxy-v6"
+expect=stdout:pattern="priority":\s*100
+expect=stdout:pattern="family":\s*"ipv4"
+expect=stdout:pattern="family":\s*"ipv6"
+expect=stdout:pattern="mark":\s*"0x1"
+expect=stdout:pattern="table":\s*"tproxy"
+expect=stdout:pattern="table-id":\s*100
+
+# 7. Verify nested `local` routes in routing-table `tproxy` via `show rib static`.
+cmd=foreground:seq=12:exec=ze cli -c "show rib static | limit table tproxy | json":exit=0
+expect=stdout:pattern="prefix":\s*"0\.0\.0\.0/0"
+expect=stdout:pattern="prefix":\s*"::/0"
+expect=stdout:pattern="forwarding-action":\s*"local"
+expect=stdout:pattern="interface":\s*"lo"
+expect=stdout:pattern="table":\s*"tproxy"
+expect=stdout:pattern="table-id":\s*100
+expect=stdout:pattern="selected":\s*true
+reject=stdout:contains=skip-reason
+
+# 7b. Verify table 100 RTN_LOCAL routes and IPv4/IPv6 fwmark rules directly in the kernel.
+cmd=foreground:seq=13:exec=sh check-kernel.sh:exit=0
+expect=stdout:contains=KERNEL_STATE_OK
+
+# 8. Verify zero firewall drift before out-of-band external writes.
+cmd=foreground:seq=14:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
+expect=stdout:pattern="subsystem":\s*"firewall"
+expect=stdout:pattern="status":\s*"clean"
+expect=stdout:pattern="drifted-count":\s*0
+reject=stdout:pattern="status":\s*"drifted"
+reject=stdout:pattern="status":\s*"error"
+
+# 9. Populate IPv4 and IPv6 external bypass sets out-of-band via nft and verify live readback and zero drift.
+cmd=foreground:seq=15:exec=sh populate-ext.sh:exit=0
+expect=stdout:contains=EXT_POPULATED
+
+cmd=foreground:seq=16:exec=ze cli -c "show firewall group | limit name ext-bypass-v4 | json":exit=0
+expect=stdout:contains=pg4_ext-bypass-v4
+expect=stdout:pattern="external":\s*true
+expect=stdout:pattern="count":\s*1
+expect=stdout:contains=198.51.100.240/28
+expect=stdout:contains="expires"
+
+cmd=foreground:seq=17:exec=ze cli -c "show firewall group | limit name ext-bypass-v6 | json":exit=0
+expect=stdout:contains=pg6_ext-bypass-v6
+expect=stdout:pattern="external":\s*true
+expect=stdout:pattern="count":\s*1
+expect=stdout:contains=2001:db8:2:ffff::/64
+expect=stdout:contains="expires"
+
+cmd=foreground:seq=18:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
+expect=stdout:pattern="subsystem":\s*"firewall"
+expect=stdout:pattern="status":\s*"clean"
+expect=stdout:pattern="drifted-count":\s*0
+reject=stdout:pattern="status":\s*"drifted"
+reject=stdout:pattern="status":\s*"error"
+
+# 10. Unrelated live firewall commit/reload preserves externally populated entries and keeps drift clean.
+cmd=foreground:seq=19:exec=le test fixture plugin/session-editor $PORT3 tproxy-e2e.conf reload-term.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=foreground:seq=20:exec=ze cli -c "show firewall ruleset | limit name intercept | json":exit=0
+expect=stdout:contains=extra-note
+expect=stdout:contains=bypass-local
+expect=stdout:contains=existing-transparent
+expect=stdout:contains=intercept-tcp
+expect=stdout:contains=intercept-tcp_v6
+expect=stdout:contains=intercept-udp
+expect=stdout:contains=intercept-udp_v6
+expect=stdout:contains=clamp-mss-syn
+expect=stdout:contains=allow-tcp-non-syn
+expect=stdout:contains=pg2v4_intercept-pairs
+expect=stdout:contains=pg2v6_intercept-pairs
+expect=stdout:contains=pg4_ext-bypass-v4
+expect=stdout:contains=pg6_ext-bypass-v6
+
+cmd=foreground:seq=21:exec=ze cli -c "show firewall group | limit name ext-bypass-v4 | json":exit=0
+expect=stdout:contains=pg4_ext-bypass-v4
+expect=stdout:pattern="external":\s*true
+expect=stdout:pattern="count":\s*1
+expect=stdout:contains=198.51.100.240/28
+expect=stdout:contains="expires"
+
+cmd=foreground:seq=22:exec=ze cli -c "show firewall group | limit name ext-bypass-v6 | json":exit=0
+expect=stdout:contains=pg6_ext-bypass-v6
+expect=stdout:pattern="external":\s*true
+expect=stdout:pattern="count":\s*1
+expect=stdout:contains=2001:db8:2:ffff::/64
+expect=stdout:contains="expires"
+
+cmd=foreground:seq=23:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
+expect=stdout:pattern="subsystem":\s*"firewall"
+expect=stdout:pattern="status":\s*"clean"
+expect=stdout:pattern="drifted-count":\s*0
+reject=stdout:pattern="status":\s*"drifted"
+reject=stdout:pattern="status":\s*"error"
+
+# 11. Clean daemon stop.
+cmd=stop:seq=24:name=daemon:signal=term
