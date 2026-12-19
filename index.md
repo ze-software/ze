@@ -7,15 +7,35 @@ Ze brings BGP, OSPF, IS-IS, firewalling and network services into one binary. Ma
 
 Self-contained YANG-defined configuration Built-in SSH Extend with plugins Appliance option ExaBGP compatible AI-friendly [And more](https://ze-software.net/features/)
 
- Try Ze in your browser **Routing**BGP · OSPF · IS-IS
+ Try Ze in your browser **Routing**BGP · BMP · OSPF · IS-IS
+
+## Run BGP at the edge and OSPF or IS-IS in the core.
+
+Exchange routes with neighbors over eBGP and share them inside your network over iBGP.
+
+Use IS-IS for IPv4 and IPv6, or try Ze’s experimental OSPFv2 for IPv4 and OSPFv3 for IPv6.
+
+Send route updates and peer events to a BMP collector, or use Ze to collect them from other routers.
+
+ [BGP peering](https://ze-software.net/guides/bgp-peering/)[BMP](https://ze-software.net/guides/bmp/)[OSPF](https://ze-software.net/guides/ospf/)[IS-IS](https://ze-software.net/guides/isis/) Session up Session down Ze sends a Peer Up message to the BMP collector.Ze sends a Peer Down message to the BMP collector. **Route policy**IRR · Custom filters
 
 ## One IRR prefix list keeps eBGP and firewall filters in sync.
 
 Give Ze a customer’s ASN. Ze can look up the AS-SET in PeeringDB and refresh its prefixes from the Internet Routing Registry.
 
-Apply that AS-SET to the [eBGP import filter](https://ze-software.net/guides/irr-filtering/) and the [customer interface](https://ze-software.net/guides/firewall/#per-interface-source-validation). Ze rejects unlisted routes and drops packets with unlisted source addresses.
+Use the same list to [reject unlisted routes](https://ze-software.net/guides/irr-filtering/) and [drop packets with unlisted source addresses](https://ze-software.net/guides/firewall/#per-interface-source-validation) on the customer’s interface.
 
- [BGP peering](https://ze-software.net/guides/bgp-peering/)[OSPF](https://ze-software.net/guides/ospf/)[IS-IS](https://ze-software.net/guides/isis/) Customer’s IRR list `10.0.0.0/24` Listed prefix Unlisted prefix **eBGP route** `10.0.0.0/24`**Accepted** `192.168.0.0/24`**Rejected** **Packet source** `10.0.0.42`**Passes source check** `192.168.0.42`**Dropped** [Watch the BGP filter demo →](https://ze-software.net/demos/terminal/#live-irr-filtering-and-as-set-diagnosis) **Failover**BFD · VRRP
+Write a filter in any language to accept, reject or modify routes.
+
+ [BGP policy](https://ze-software.net/guides/bgp-policy/)[Plugin protocol](https://ze-software.net/developers/plugins/protocol/) Customer’s IRR list `10.0.0.0/24` Listed prefix Unlisted prefix **eBGP route** `10.0.0.0/24`**Accepted** `192.168.0.0/24`**Rejected** **Packet source** `10.0.0.42`**Passes source check** `192.168.0.42`**Dropped** [Watch the BGP filter demo →](https://ze-software.net/demos/terminal/#live-irr-filtering-and-as-set-diagnosis) **Interfaces**VLANs · FIB · Firewall
+
+## Ze manages Linux interfaces and the forwarding table.
+
+Split a physical port into VLANs. Give each VLAN its own IP addresses and firewall rules.
+
+Ze installs selected routes in the Linux forwarding table so the kernel can send packets through the right interface.
+
+ [Interfaces](https://ze-software.net/features/interfaces/)[Kernel FIB](https://ze-software.net/reference/plugins/fib-kernel/)[Firewall](https://ze-software.net/guides/firewall/) **Failover**BFD · VRRP
 
 ## A backup router takes over the gateway address.
 
@@ -55,7 +75,7 @@ Ze checks subscriber credentials against your RADIUS server and sends accounting
 
 Allocate addresses from named DHCP pools. Ze can use separate ranges for different groups on the same subnet.
 
-Ze caches DNS answers for its components and synchronises the router’s clock with your NTP servers.
+Ze caches DNS answers for its components and synchronizes the router’s clock with your NTP servers.
 
  [DHCP](https://ze-software.net/reference/plugins/dhcpserver/)[DNS](https://ze-software.net/features/dns-resolver/)[NTP](https://ze-software.net/reference/plugins/ntp/)
 
@@ -123,6 +143,30 @@ The documentation index groups guides by the job you want to do. The feature cat
 
  [Open documentation →](https://ze-software.net/docs/) [Browse the feature catalog →](https://ze-software.net/features/)
 
+A next-generation NOS
+
+## Fully scriptable and extensible.
+
+BGP, DNS and DHCP are plugins in Ze. You can write your own in any language.
+
+### [Integrate](https://ze-software.net/guides/api/)
+
+Your business support system (BSS) can use Ze’s API to add BGP peers, announce routes and set up VPNs.
+
+### [Automate](https://ze-software.net/features/mcp-integration/)
+
+An AI assistant can use MCP to troubleshoot network problems and, with write access, configure Ze.
+
+### [Extend](https://ze-software.net/developers/plugins/)
+
+Add a protocol or service Ze doesn’t ship. Your plugin can define its own configuration and CLI commands.
+
+ [One YANG-defined configuration](https://ze-software.net/reference/configuration/)
+
+SSH · CLI · Web UI · REST · gRPC · gNMI · MCP
+
+ [Explore the architecture](https://ze-software.net/architecture/) [Write your first plugin](https://ze-software.net/developers/plugins/)
+
 ## Try Ze without installing it.
 
 Start two routers in your browser. Inspect their BGP session and see which routes each one learns.
@@ -130,16 +174,6 @@ Start two routers in your browser. Inspect their BGP session and see which route
  [Watch the BGP dashboard ↗](https://ze-software.net/demos/terminal/#live-bgp-dashboard) [Linux quickstart ↗](https://ze-software.net/guides/quickstart/) [All demos ↗](https://ze-software.net/demos/terminal/)
 
 No stable release yet. [Download it for Linux →](https://nightly.ze-software.net/)
-
-**How Ze works**
-
-Ze is a self-contained, scriptable OpenNOS and a platform for immutable services.
-
-Your business support system (BSS) can use Ze’s APIs to configure network services and check their operational state. An AI assistant can use the Model Context Protocol (MCP) to inspect the same configuration and check whether a peer is up. You can add features with plugins written in any language and manage them through Ze’s configuration and CLI.
-
-Ze is built on a [configuration and plugin engine](https://ze-software.net/architecture/), with [pre-installed plugins](https://ze-software.net/reference/plugins/) for [BGP](https://ze-software.net/guides/bgp-peering/), [OSPF](https://ze-software.net/guides/ospf/), [IS-IS](https://ze-software.net/guides/isis/), [VPNs](https://ze-software.net/guides/ipsec/), [interfaces](https://ze-software.net/features/interfaces/), [DNS](https://ze-software.net/features/dns-resolver/), [DHCP](https://ze-software.net/reference/plugins/dhcpserver/) and [other network functions](https://ze-software.net/features/). Its single [YANG-defined configuration](https://ze-software.net/reference/configuration/) can be managed through Ze’s own [SSH server, CLI](https://ze-software.net/features/cli-commands/), [web interface](https://ze-software.net/features/web-interface/), [MCP](https://ze-software.net/features/mcp-integration/) and [APIs](https://ze-software.net/features/api-commands/). You can [develop your own plugins in any programming language](https://ze-software.net/developers/plugins/) and run Ze as a [Linux daemon](https://ze-software.net/guides/ubuntu-build-install/) or an [immutable OS](https://ze-software.net/guides/appliance/).
-
-[Why Ze exists →](https://ze-software.net/project/why-ze/) · Ask questions and follow development on [Discord](https://discord.gg/T8s7CjPDne).
 
 ### Browser lab
 
@@ -203,6 +237,14 @@ From a terminal on this computer, connect with either command.
 [Open Ze1’s web UI](https://127.0.0.1:8443/). The lab username and password are both `lab`.
 
 Each fresh lab generates its own HTTPS certificate and SSH host key. Your browser and SSH client may ask you to confirm them.
+
+### How Ze works
+
+Ze is a self-contained, scriptable OpenNOS and a platform for immutable services.
+
+Ze is built on a [configuration and plugin engine](https://ze-software.net/architecture/), with [pre-installed plugins](https://ze-software.net/reference/plugins/) for [BGP](https://ze-software.net/guides/bgp-peering/), [OSPF](https://ze-software.net/guides/ospf/), [IS-IS](https://ze-software.net/guides/isis/), [VPNs](https://ze-software.net/guides/ipsec/), [interfaces](https://ze-software.net/features/interfaces/), [DNS](https://ze-software.net/features/dns-resolver/), [DHCP](https://ze-software.net/reference/plugins/dhcpserver/) and [other network functions](https://ze-software.net/features/). Its single [YANG-defined configuration](https://ze-software.net/reference/configuration/) can be managed through Ze’s own [SSH server, CLI](https://ze-software.net/features/cli-commands/), [web interface](https://ze-software.net/features/web-interface/), [MCP](https://ze-software.net/features/mcp-integration/) and [APIs](https://ze-software.net/features/api-commands/). You can [develop your own plugins in any programming language](https://ze-software.net/developers/plugins/) and run Ze as a [Linux daemon](https://ze-software.net/guides/ubuntu-build-install/) or an [immutable OS](https://ze-software.net/guides/appliance/).
+
+[Why Ze exists →](https://ze-software.net/project/why-ze/) · Ask questions and follow development on [Discord](https://discord.gg/T8s7CjPDne).
 
 ## Run the nightly build on Linux.
 
@@ -297,12 +339,6 @@ Keep the logs if a check fails.
 
 Run Ze on Linux, in Docker or as an appliance, and use containerlab to explore a test network. Linux and Docker are also options for replacing an existing ExaBGP setup.
 
-**Routing** Exchange routes with BGP, OSPF or IS-IS and install them in the Linux forwarding table.
-
-**Network services** Combine DHCP and DNS caching with VPNs and subscriber access.
-
-**Route policy** Give Ze a peer’s ASN to build IRR filters, or write your own policy in any language.
-
 **Build Ze to fit your needs.** Choose the services you need at compile time. The rest stay out of the binary.
 
  Linux
@@ -331,7 +367,7 @@ Build a dedicated router on hardware or a VM with Ze's immutable operating syste
 
  [Build an appliance](https://ze-software.net/guides/appliance/) Containerlab
 
-### Build a Containerlab topology.
+### Test Ze in Containerlab.
 
 Use netlab with containerlab to run Ze in a test network. Start with the supplied topology to explore routing and check how Ze behaves before using it in your own network.
 
@@ -375,8 +411,8 @@ Playback starts at the SSH introduction (0:36) in the full recorded session. Use
  [Full recording and quickstart →](https://ze-software.net/guides/quickstart/#initialize) **Ze / Looking glass
 LINX talk, June 2026**[Open full size ↗](https://ze-software.net/assets/product-routes.webp) [![Ze looking glass with prefix, AS path and community filters, a route graph and route table](https://ze-software.net/assets/product-routes.webp)](https://ze-software.net/assets/product-routes.webp) **Ze / Web configuration
 Local Ze lab, after the hostname commit**[Open full size ↗](https://ze-software.net/assets/demos/web-config.webp?v=cc1c81754e) [![Ze web configuration showing the system identity form with the committed hostname edge-demo](https://ze-software.net/assets/demos/web-config.webp?v=cc1c81754e)](https://ze-software.net/assets/demos/web-config.webp?v=cc1c81754e) **Ze / CLI configuration editor
-Local Ze lab, 23 October 2026 · Pending edit**[Open full size ↗](https://ze-software.net/assets/product-editor.webp) [![Ze configuration editor showing a transit peer, a pending remote ASN edit and contextual connection completions](https://ze-software.net/assets/product-editor.webp)](https://ze-software.net/assets/product-editor.webp) **Ze / CLI dashboard
-Frame from the Ze terminal recording**[Open full size ↗](https://ze-software.net/assets/product-dashboard.webp) [![Ze terminal dashboard showing three established BGP peers, uptime and message counters](https://ze-software.net/assets/product-dashboard.webp)](https://ze-software.net/assets/product-dashboard.webp) Evidence for your decision
+SSH walkthrough · Pending configuration change**[Open full size ↗](https://ze-software.net/assets/product-editor.webp) [![Ze editor with a pending change to table output and show | compare at the prompt](https://ze-software.net/assets/product-editor.webp)](https://ze-software.net/assets/product-editor.webp) **Ze / CLI dashboard
+BGP monitor · Peer details for edge-b**[Open full size ↗](https://ze-software.net/assets/product-dashboard.webp) [![Three BGP sessions are up. The established session with edge-b shows AS 65002, update counters and hold timers.](https://ze-software.net/assets/product-dashboard.webp)](https://ze-software.net/assets/product-dashboard.webp) Evidence for your decision
 
 ## Tests that catch bugs
 

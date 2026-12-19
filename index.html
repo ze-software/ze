@@ -161,14 +161,51 @@
                             <div class="protocol-copy">
                                 <span class="protocol-name">
                                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2M12 12V8M9 2h6v6H9zM3 16h6v6H3zM15 16h6v6h-6z" /></svg>
-                                    <strong>Routing</strong><span>BGP · OSPF · IS-IS</span>
+                                    <strong>Routing</strong><span>BGP · BMP · OSPF · IS-IS</span>
+                                </span>
+                                <h2>Run BGP at the edge and OSPF or IS-IS in the core.</h2>
+                                <div class="protocol-answer">
+                                    <p>Exchange routes with neighbors over eBGP and share them inside your network over iBGP.</p>
+                                    <p>Use IS-IS for IPv4 and IPv6, or try Ze’s experimental OSPFv2 for IPv4 and OSPFv3 for IPv6.</p>
+                                    <p>Send route updates and peer events to a BMP collector, or use Ze to collect them from other routers.</p>
+                                </div>
+                                <div class="protocol-links"><a href="guides/bgp-peering/">BGP peering <span aria-hidden="true">↗</span></a><a href="guides/bmp/">BMP <span aria-hidden="true">↗</span></a><a href="guides/ospf/">OSPF <span aria-hidden="true">↗</span></a><a href="guides/isis/">IS-IS <span aria-hidden="true">↗</span></a></div>
+                            </div>
+                            <div class="bmp-example" role="group" aria-label="Example of BMP notifications when an eBGP session changes">
+                                <input type="radio" id="bmp-up" name="bmp-example" checked /><label for="bmp-up">Session up</label>
+                                <input type="radio" id="bmp-down" name="bmp-example" /><label for="bmp-down">Session down</label>
+                                <svg class="protocol-art" viewBox="0 0 420 242" aria-hidden="true">
+                                    <path class="signal session-up" d="M102 58H318m-15-8 10 8-10 8m-186-16-10 8 10 8"/>
+                                    <path class="session-down" d="M102 58H186M234 58H318" stroke-dasharray="5 7"/>
+                                    <path class="down session-down" d="M200 48l20 20m0-20-20 20"/>
+                                    <text x="210" y="32">eBGP</text>
+                                    <path class="feed" d="M355 133v41q0 17-17 17h-36m10-8-10 8 10 8"/>
+                                    <text x="387" y="150">BMP</text>
+                                    <circle cx="65" cy="58" r="37"/><circle cx="355" cy="58" r="37"/>
+                                    <path class="router-arrows" d="M43 58h44M65 36v44M43 58l7-7m-7 7 7 7m37-7-7-7m7 7-7 7M65 36l-7 7m7-7 7 7m-7 37-7-7m7 7 7-7"/>
+                                    <text class="ze-node" x="355" y="67">Ze</text>
+                                    <text class="asn" x="65" y="121">AS 64501</text><text class="asn" x="355" y="121">AS 64500</text>
+                                    <rect x="120" y="151" width="180" height="80" rx="14"/>
+                                    <text x="210" y="181">BMP collector</text>
+                                    <text class="session-up" x="210" y="212">Peer Up</text>
+                                    <text class="session-down" x="210" y="212">Peer Down</text>
+                                </svg>
+                                <span class="sr-only" aria-live="polite"><span class="session-up">Ze sends a Peer Up message to the BMP collector.</span><span class="session-down">Ze sends a Peer Down message to the BMP collector.</span></span>
+                            </div>
+                        </article>
+                        <article class="protocol-slide" id="protocol-policy">
+                            <div class="protocol-copy">
+                                <span class="protocol-name">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18M8 2v6m8 1v6m-6 1v6" /></svg>
+                                    <strong>Route policy</strong><span>IRR · Custom filters</span>
                                 </span>
                                 <h2>One IRR prefix list keeps eBGP and firewall filters in sync.</h2>
                                 <div class="protocol-answer">
                                     <p>Give Ze a customer’s ASN. Ze can look up the AS-SET in PeeringDB and refresh its prefixes from the Internet Routing Registry.</p>
-                                    <p>Apply that AS-SET to the <a href="guides/irr-filtering/">eBGP import filter</a> and the <a href="guides/firewall/#per-interface-source-validation">customer interface</a>. Ze rejects unlisted routes and drops packets with unlisted source addresses.</p>
+                                    <p>Use the same list to <a href="guides/irr-filtering/">reject unlisted routes</a> and <a href="guides/firewall/#per-interface-source-validation">drop packets with unlisted source addresses</a> on the customer’s interface.</p>
+                                    <p>Write a filter in any language to accept, reject or modify routes.</p>
                                 </div>
-                                <div class="protocol-links"><a href="guides/bgp-peering/">BGP peering <span aria-hidden="true">↗</span></a><a href="guides/ospf/">OSPF <span aria-hidden="true">↗</span></a><a href="guides/isis/">IS-IS <span aria-hidden="true">↗</span></a></div>
+                                <div class="protocol-links"><a href="guides/bgp-policy/">BGP policy <span aria-hidden="true">↗</span></a><a href="developers/plugins/protocol/">Plugin protocol <span aria-hidden="true">↗</span></a></div>
                             </div>
                             <div class="irr-example" id="filter-story">
                                 <div class="irr-source">
@@ -195,6 +232,30 @@
                                 </div>
                                 <a href="demos/terminal/#live-irr-filtering-and-as-set-diagnosis">Watch the BGP filter demo →</a>
                             </div>
+                        </article>
+                        <article class="protocol-slide" id="protocol-interfaces">
+                            <div class="protocol-copy">
+                                <span class="protocol-name">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13h-5v3H8v-3H3zM7 8v4m3-4v4m4-4v4m3-4v4" /></svg>
+                                    <strong>Interfaces</strong><span>VLANs · FIB · Firewall</span>
+                                </span>
+                                <h2>Ze manages Linux interfaces and the forwarding table.</h2>
+                                <div class="protocol-answer">
+                                    <p>Split a physical port into VLANs. Give each VLAN its own IP addresses and firewall rules.</p>
+                                    <p>Ze installs selected routes in the Linux forwarding table so the kernel can send packets through the right interface.</p>
+                                </div>
+                                <div class="protocol-links"><a href="features/interfaces/">Interfaces <span aria-hidden="true">↗</span></a><a href="reference/plugins/fib-kernel/">Kernel FIB <span aria-hidden="true">↗</span></a><a href="guides/firewall/">Firewall <span aria-hidden="true">↗</span></a></div>
+                            </div>
+                            <svg class="protocol-art port-map" viewBox="0 0 420 240" role="img" aria-label="Linux port eth0 carries two VLANs. VLAN 10 serves 192.0.2.0/24 and VLAN 20 serves 198.51.100.0/24.">
+                                <path class="feed" d="M210 96v17q0 13-13 13h-84q-13 0-13 13v15M210 113q0 13 13 13h84q13 0 13 13v15"/>
+                                <rect x="114" y="19" width="192" height="77" rx="14"/>
+                                <path class="router-arrows" d="M137 40h46v29h-12v7h-22v-7h-12zM146 48v9m9-9v9m10-9v9m9-9v9"/>
+                                <text x="242" y="52">Linux</text><text class="asn" x="242" y="76">eth0</text>
+                                <rect class="zone" x="4" y="154" width="192" height="78" rx="13"/><rect class="zone" x="224" y="154" width="192" height="78" rx="13"/>
+                                <circle class="end" cx="100" cy="154" r="5"/><circle class="end" cx="320" cy="154" r="5"/>
+                                <text x="100" y="186">VLAN 10</text><text x="320" y="186">VLAN 20</text>
+                                <text class="asn" x="100" y="213">192.0.2.0/24</text><text class="asn" x="320" y="213">198.51.100.0/24</text>
+                            </svg>
                         </article>
                         <article class="protocol-slide" id="protocol-failover">
                             <div class="protocol-copy">
@@ -299,7 +360,7 @@
                                 <h2>Address assignment, DNS and timekeeping run inside Ze.</h2>
                                 <div class="protocol-answer">
                                     <p>Allocate addresses from named DHCP pools. Ze can use separate ranges for different groups on the same subnet.</p>
-                                    <p>Ze caches DNS answers for its components and synchronises the router’s clock with your NTP servers.</p>
+                                    <p>Ze caches DNS answers for its components and synchronizes the router’s clock with your NTP servers.</p>
                                 </div>
                                 <div class="protocol-links"><a href="reference/plugins/dhcpserver/">DHCP <span aria-hidden="true">↗</span></a><a href="features/dns-resolver/">DNS <span aria-hidden="true">↗</span></a><a href="reference/plugins/ntp/">NTP <span aria-hidden="true">↗</span></a></div>
                             </div>
@@ -448,6 +509,64 @@
                 </details>
             </section>
 
+            <section class="home-section-panel" id="programmability" aria-labelledby="programmability-title">
+                <div class="program-heading">
+                    <p>A next-generation NOS</p>
+                    <h2 id="programmability-title">Fully scriptable <span>and extensible.</span></h2>
+                    <p>BGP, DNS and DHCP are plugins in Ze. You can write your own in any language.</p>
+                </div>
+                <div class="program-paths">
+                    <article>
+                        <svg viewBox="0 0 240 118" aria-hidden="true">
+                            <rect class="plate" x="38" y="12" width="118" height="88" rx="10"/>
+                            <path class="fine" d="M38 33h118M65 33v67"/>
+                            <path class="lights" d="M50 23h.1m8 0h.1m8 0h.1"/>
+                            <path d="M48 46h7m-7 10h7m-7 10h7M79 48h30"/>
+                            <path class="fine" d="M79 58h57M79 67h44M79 76h24"/>
+                            <rect class="badge" x="124" y="44" width="78" height="59" rx="10"/>
+                            <path d="M142 63h42m-42 20h42M166 58l5 5-5 5m-6 10-5 5 5 5"/>
+                            <circle class="status" cx="197" cy="45" r="13"/>
+                            <path class="status" d="M191 45l4 4 8-9"/>
+                        </svg>
+                        <h3><a href="guides/api/">Integrate <span aria-hidden="true">↗</span></a></h3>
+                        <p>Your business support system (BSS) can use Ze’s API to add BGP peers, announce routes and set up VPNs.</p>
+                    </article>
+                    <article>
+                        <svg viewBox="0 0 240 118" aria-hidden="true">
+                            <path class="plate" d="M47 14h100a10 10 0 0 1 10 10v32a10 10 0 0 1-10 10H72L51 81V66h-4a10 10 0 0 1-10-10V24a10 10 0 0 1 10-10Z"/>
+                            <path d="M54 32h72M54 44h45"/>
+                            <path class="badge" d="M98 49h95a10 10 0 0 1 10 10v26a10 10 0 0 1-10 10h-5v13l-18-13H98a10 10 0 0 1-10-10V59a10 10 0 0 1 10-10Z"/>
+                            <path d="M104 74h13l6-12 9 21 7-14 4 5h11"/>
+                            <circle class="status" cx="177" cy="72" r="12"/>
+                            <path class="status" d="m172 72 4 4 7-8"/>
+                            <path d="M181 9q0 14 14 14-14 0-14 14 0-14-14-14 14 0 14-14Z"/>
+                        </svg>
+                        <h3><a href="features/mcp-integration/">Automate <span aria-hidden="true">↗</span></a></h3>
+                        <p>An AI assistant can use <abbr title="Model Context Protocol">MCP</abbr> to troubleshoot network problems and, with write access, configure Ze.</p>
+                    </article>
+                    <article>
+                        <svg viewBox="0 0 240 118" aria-hidden="true">
+                            <rect class="plate" x="40" y="12" width="137" height="88" rx="10"/>
+                            <path class="fine" d="M40 33h137"/>
+                            <path class="lights" d="M52 23h.1m8 0h.1m8 0h.1"/>
+                            <path d="m82 55-13 11 13 11m30-22 13 11-13 11m-10-29L91 84"/>
+                            <rect class="badge" x="142" y="44" width="64" height="60" rx="12"/>
+                            <path d="M167 56v11m14-11v11m-22 0h30m-27 0v5a12 12 0 0 0 24 0v-5m-12 17v8"/>
+                        </svg>
+                        <h3><a href="developers/plugins/">Extend <span aria-hidden="true">↗</span></a></h3>
+                        <p>Add a protocol or service Ze doesn’t ship. Your plugin can define its own configuration and CLI commands.</p>
+                    </article>
+                </div>
+                <div class="program-core">
+                    <a href="reference/configuration/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h6v5H4zM7 8v11h5M7 12h5m1-2h7v4h-7zM13 17h7v4h-7z"/></svg>One YANG-defined configuration</a>
+                    <p>SSH · CLI · Web UI <span>·</span> <span>REST · gRPC · gNMI · MCP</span></p>
+                </div>
+                <div class="program-links">
+                    <a href="architecture/">Explore the architecture <span aria-hidden="true">↗</span></a>
+                    <a href="developers/plugins/">Write your first plugin <span aria-hidden="true">↗</span></a>
+                </div>
+            </section>
+
             <section class="hero" aria-labelledby="lab-title">
                 <div>
                     <aside class="hero-start-panel" aria-label="Start with Ze">
@@ -461,13 +580,6 @@
                                     <a href="demos/terminal/">All demos ↗</a>
                                 </div>
                                 <p class="hero-status"><span>No stable release yet.</span> <a href="https://nightly.ze-software.net/">Download it for Linux →</a></p>
-                                <details class="home-background">
-                                    <summary>How Ze works</summary>
-                                    <p>Ze is a self-contained, scriptable OpenNOS and a platform for immutable services.</p>
-                                    <p>Your business support system (BSS) can use Ze’s APIs to configure network services and check their operational state. An AI assistant can use the Model Context Protocol (MCP) to inspect the same configuration and check whether a peer is up. You can add features with plugins written in any language and manage them through Ze’s configuration and CLI.</p>
-                                    <p class="hero-intro">Ze is built on a <a href="architecture/">configuration and plugin engine</a>, with <a href="reference/plugins/">pre-installed plugins</a> for <a href="guides/bgp-peering/">BGP</a>, <a href="guides/ospf/">OSPF</a>, <a href="guides/isis/">IS-IS</a>, <a href="guides/ipsec/">VPNs</a>, <a href="features/interfaces/">interfaces</a>, <a href="features/dns-resolver/">DNS</a>, <a href="reference/plugins/dhcpserver/">DHCP</a> and <a href="features/">other network functions</a>. Its single <a href="reference/configuration/">YANG-defined configuration</a> can be managed through Ze’s own <a href="features/cli-commands/">SSH server, CLI</a>, <a href="features/web-interface/">web interface</a>, <a href="features/mcp-integration/">MCP</a> and <a href="features/api-commands/">APIs</a>. You can <a href="developers/plugins/">develop your own plugins in any programming language</a> and run Ze as a <a href="guides/ubuntu-build-install/">Linux daemon</a> or an <a href="guides/appliance/">immutable OS</a>.</p>
-                                    <p class="hero-project-intro"><a href="project/why-ze/">Why Ze exists →</a> · Ask questions and follow development on <a href="https://discord.gg/T8s7CjPDne" target="_blank" rel="noopener">Discord</a>.</p>
-                                </details>
                             </div>
                             <div class="hero-lab-preface">
                                 <h3 id="hero-lab-title" class="sr-only">Browser lab</h3>
@@ -607,6 +719,16 @@
                                     </div>
                                 </div>
                             </div>
+                            <section id="how-ze-works" aria-labelledby="how-ze-works-title">
+                                <div>
+                                    <h3 id="how-ze-works-title">How Ze works</h3>
+                                    <p>Ze is a self-contained, scriptable OpenNOS and a platform for immutable services.</p>
+                                </div>
+                                <div>
+                                    <p class="hero-intro">Ze is built on a <a href="architecture/">configuration and plugin engine</a>, with <a href="reference/plugins/">pre-installed plugins</a> for <a href="guides/bgp-peering/">BGP</a>, <a href="guides/ospf/">OSPF</a>, <a href="guides/isis/">IS-IS</a>, <a href="guides/ipsec/">VPNs</a>, <a href="features/interfaces/">interfaces</a>, <a href="features/dns-resolver/">DNS</a>, <a href="reference/plugins/dhcpserver/">DHCP</a> and <a href="features/">other network functions</a>. Its single <a href="reference/configuration/">YANG-defined configuration</a> can be managed through Ze’s own <a href="features/cli-commands/">SSH server, CLI</a>, <a href="features/web-interface/">web interface</a>, <a href="features/mcp-integration/">MCP</a> and <a href="features/api-commands/">APIs</a>. You can <a href="developers/plugins/">develop your own plugins in any programming language</a> and run Ze as a <a href="guides/ubuntu-build-install/">Linux daemon</a> or an <a href="guides/appliance/">immutable OS</a>.</p>
+                                    <p class="hero-project-intro"><a href="project/why-ze/">Why Ze exists →</a> · Ask questions and follow development on <a href="https://discord.gg/T8s7CjPDne" target="_blank" rel="noopener">Discord</a>.</p>
+                                </div>
+                            </section>
                         </div>
                         <section id="nightly" aria-labelledby="nightly-title">
                             <div>
@@ -812,9 +934,6 @@ Keep the logs if a check fails.</code></pre>
                     </p>
                 </div>
                 <div class="build-size">
-                    <p><strong>Routing</strong> Exchange routes with BGP, OSPF or IS-IS and install them in the Linux forwarding table.</p>
-                    <p><strong>Network services</strong> Combine DHCP and DNS caching with VPNs and subscriber access.</p>
-                    <p><strong>Route policy</strong> Give Ze a peer’s ASN to build IRR filters, or write your own policy in any language.</p>
                     <p><strong id="build-size-title">Build Ze to fit your needs.</strong> Choose the services you need at compile time. The rest stay out of the binary.</p>
                 </div>
                 <div class="index4-choice-grid reveal">
@@ -841,7 +960,7 @@ Keep the logs if a check fails.</code></pre>
                     </article>
                     <article class="index4-choice">
                         <div class="index4-choice-top"><span class="index4-choice-badge">Containerlab</span></div>
-                        <h3>Build a <span>Containerlab</span> topology.</h3>
+                        <h3>Test Ze in <span>Containerlab</span>.</h3>
                         <p>Use netlab with containerlab to run Ze in a test network. Start with the supplied topology to explore routing and check how Ze behaves before using it in your own network.</p>
                         <p class="index4-success"><strong>Success check</strong>Check BGP sessions, kernel routes and traffic between the lab nodes.</p>
                         <div class="index4-choice-links"><a href="guides/netlab/">Start a test network →</a><a href="labs/netlab/">Explore the topology →</a></div>
@@ -911,7 +1030,7 @@ Keep the logs if a check fails.</code></pre>
                                     <div class="screen-media" data-cast-poster="32"><div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="assets/demos/showcase.cast?v=36d62413cd"
+      data-cast-src="assets/demos/showcase.cast?v=cbaf3d6284"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
@@ -919,8 +1038,8 @@ Keep the logs if a check fails.</code></pre>
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="assets/demos/showcase.cast?v=36d62413cd">Download the asciicast</a> or
-      <a href="assets/demos/showcase.txt?v=3f3f4ecd66">read the transcript</a>.</p>
+      page's own player. <a href="assets/demos/showcase.cast?v=cbaf3d6284">Download the asciicast</a> or
+      <a href="assets/demos/showcase.txt?v=1530d01f1e">read the transcript</a>.</p>
     </noscript></div>
                                     <figcaption class="screen-description">
                                         <p>Watch ExaBGP migration, inspect BGP peers, then configure, diagnose and repair services without restarting Ze. The transcript includes the commands and their output.</p>
@@ -940,7 +1059,7 @@ Keep the logs if a check fails.</code></pre>
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Create ZeFS and commit over SSH"
+      aria-label="Save your first router setting"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
@@ -961,12 +1080,12 @@ Keep the logs if a check fails.</code></pre>
                                     <a href="assets/demos/web-config.webp?v=cc1c81754e" target="_blank" rel="noopener"><img src="assets/demos/web-config.webp?v=cc1c81754e" alt="Ze web configuration showing the system identity form with the committed hostname edge-demo" width="1680" height="1008" loading="lazy" /></a>
                                 </figure>
                                 <figure class="screen product-screen" id="product-editor" data-product-panel>
-                                    <div class="screen-toolbar"><strong>Ze / CLI configuration editor<br /><small>Local Ze lab, 23 October 2026 · Pending edit</small></strong><a href="assets/product-editor.webp" target="_blank" rel="noopener">Open full size ↗</a></div>
-                                    <a href="assets/product-editor.webp" target="_blank" rel="noopener"><img src="assets/product-editor.webp" alt="Ze configuration editor showing a transit peer, a pending remote ASN edit and contextual connection completions" width="1440" height="852" loading="lazy" /></a>
+                                    <div class="screen-toolbar"><strong>Ze / CLI configuration editor<br /><small>SSH walkthrough · Pending configuration change</small></strong><a href="assets/product-editor.webp" target="_blank" rel="noopener">Open full size ↗</a></div>
+                                    <a href="assets/product-editor.webp" target="_blank" rel="noopener"><img src="assets/product-editor.webp" alt="Ze editor with a pending change to table output and show | compare at the prompt" width="1640" height="957" loading="lazy" /></a>
                                 </figure>
                                 <figure class="screen product-screen" id="product-dashboard" data-product-panel>
-                                    <div class="screen-toolbar"><strong>Ze / CLI dashboard<br /><small>Frame from the Ze terminal recording</small></strong><a href="assets/product-dashboard.webp" target="_blank" rel="noopener">Open full size ↗</a></div>
-                                    <a href="assets/product-dashboard.webp" target="_blank" rel="noopener"><img src="assets/product-dashboard.webp" alt="Ze terminal dashboard showing three established BGP peers, uptime and message counters" width="1384" height="811" loading="lazy" /></a>
+                                    <div class="screen-toolbar"><strong>Ze / CLI dashboard<br /><small>BGP monitor · Peer details for edge-b</small></strong><a href="assets/product-dashboard.webp" target="_blank" rel="noopener">Open full size ↗</a></div>
+                                    <a href="assets/product-dashboard.webp" target="_blank" rel="noopener"><img src="assets/product-dashboard.webp" alt="Three BGP sessions are up. The established session with edge-b shows AS 65002, update counters and hold timers." width="1640" height="957" loading="lazy" /></a>
                                 </figure>
                             </div>
                             <div class="screen-tabs" role="group" aria-labelledby="connection-to-configuration" hidden>
@@ -1424,7 +1543,7 @@ Chaos testing with MCP inspection, watchdog anomaly detection, and MRT recording
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="license/">Ze is AGPLv3 open source.</a>
                     <a href="legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 02:51 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 10:58 UTC</span>
                 </div>
             </div>
         </footer>
