@@ -26,7 +26,7 @@ const (
 
 // checkGRMemberASChangeFRR proves that Ze ends the retention of a departed peer
 // when a router of another AS connects from its address (commit e8e85f18ff,
-// spec-irr-policy-per-session AC-32). One FRR container in a listen range is two
+// spec-irr-policy-per-session AC-41). One FRR container in a listen range is two
 // routers in turn, and BIRD is the observer.
 //
 //   - Assertions 1 to 4: BIRD holds the route of the first router, AS 65002, and

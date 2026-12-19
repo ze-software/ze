@@ -110,11 +110,12 @@ func TestIdleTimeDoesNotEndDuringTheDown(t *testing.T) {
 // sessionDroppedEvents counts the session-dropped events raised for peerAddr.
 func sessionDroppedEvents(peerAddr string) int {
 	count := 0
-	for _, issue := range report.Errors(0) {
-		if issue.Code != codeDoctorBGPSessionDropped {
+	issues := report.Errors(0)
+	for index := range issues {
+		if issues[index].Code != codeDoctorBGPSessionDropped {
 			continue
 		}
-		if issue.Subject == peerAddr {
+		if issues[index].Subject == peerAddr {
 			count++
 		}
 	}
