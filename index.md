@@ -1,13 +1,14 @@
 Celebrating one year of Ze
 
-# A network OS you can
- *program in any language.*
+# A single binary.
+ Turn any Linux server
+ *into a powerful router.*
 
 Ze brings BGP, OSPF, IS-IS, firewalling and network services into one binary. Manage them all through the same configuration and CLI.
 
 Self-contained YANG-defined configuration Built-in SSH Extend with plugins Appliance option ExaBGP compatible AI-friendly [And more](https://ze-software.net/features/)
 
- Try Ze in your browser **Routing**BGP · BMP · OSPF · IS-IS
+ Try Ze in your browser Get the nightly build **Routing**BGP · BMP · OSPF · IS-IS
 
 ## Run BGP at the edge and OSPF or IS-IS in the core.
 
@@ -206,7 +207,7 @@ Ze1 and Ze2 share a Linux kernel and loopback interface. Each has its own config
 
 1. **Open Ze1’s CLI**At the `ze>` prompt, run `show bgp`.
 2. **Check the session**Find `Ze2`. Once the peers connect, the state reads `established`.
-3. **Inspect timers and messages**Run `show bgp peer | limit peer 127.0.0.2` on Ze1.
+3. **Inspect timers and messages**Run `show bgp peer | limit ip 127.0.0.2` on Ze1.
 
 1. **Received by Ze1**Run `show rib bgp | received`. Look for `198.51.100.0/24` from Ze2.
 2. **Advertised by Ze1**Run `show rib bgp | advertised`. Ze1 announces `192.0.2.0/24`.
@@ -254,9 +255,11 @@ Try the latest changes in your own lab without compiling Ze. We build both Linux
 
 ## One year in development.
 
-Ze began as a reimplementation of ExaBGP in Go and YANG. A year later, it’s a programmable network OS.
+Ze began on 19 December 2025 as a reimplementation of ExaBGP in Go and YANG. A year later, it is a programmable network OS.
 
- [Explore the activity charts](https://ze-software.net/project/activity/) [Commit history](https://github.com/ze-software/ze/commits/main/) [How we built Ze with AI](https://ze-software.net/blog/a-year-of-building-ze-with-ai/) [![](https://ze-software.net/assets/zeledon.svg)](https://ze-software.net/zeledon/)
+We previously listed Q4 2026, and then December, as our release target on this site. We are sorry for setting dates we could not keep. As we fix known bugs, code review keeps turning up more bugs that we want to fix and test before anyone runs Ze in production. Ze’s creator, Thomas Mangin, explains [why the first release is late](https://ze-software.net/project/first-release/), and the countdown below shows the remaining release tasks.
+
+ [Explore the activity charts](https://ze-software.net/project/activity/) [Commit history](https://github.com/ze-software/ze/commits/main/) [A year of building Ze with AI](https://ze-software.net/blog/a-year-of-building-ze-with-ai/) [![](https://ze-software.net/assets/zeledon.svg)](https://ze-software.net/zeledon/)
 
 ### Ze by the numbers.
 
@@ -570,7 +573,7 @@ Protocol or test areaScenariosWhat the cases cover
 
 60,400+
 
-+26,802 since 1 October
++26,842 since 1 October
 
 Check encoded bytes and parsed values. Verify configuration, state transitions and plugins. Mutation checks with gomu examine whether tests catch code changes.
 
@@ -580,7 +583,7 @@ Check encoded bytes and parsed values. Verify configuration, state transitions a
 
 3,800+
 
-+1,739 since 1 October
++1,740 since 1 October
 
 Start sessions and exchange route updates. Run editor commands, commits and reloads. Check output, errors and saved state.
 
@@ -625,7 +628,7 @@ Work closed since 1 October, by component · Hover or select a component for wha
 9. BMP71%2 left · 5 closed
 10. APIs &amp; web62%3 left · 5 closed7 post-release
 11. Appliance50%8 left · 8 closed21 post-release
-12. Kernel forwarding51%20 left · 21 closed52 post-release
+12. Kernel forwarding51%20 left · 21 closed56 post-release
 13. Daemon &amp; plugins69%21 left · 47 closed38 post-release
 14. Config &amp; CLI50%26 left · 27 closed27 post-release
 15. BGP61%35 left · 56 closed45 post-release

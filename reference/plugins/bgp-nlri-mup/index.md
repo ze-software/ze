@@ -9,7 +9,7 @@ Mobile User Plane family plugin (draft-ietf-bess-mup-safi)
 | Registry area | BGP NLRI |
 | Kind | Runtime plugin |
 | Source path | `internal/component/bgp/plugins/nlri/mup` |
-| YANG modules | 0 |
+| YANG modules | 1 |
 
 ## Configuration
 
@@ -29,5 +29,5 @@ None
 
 Package: `internal/component/bgp/plugins/nlri/mup`
 
-YANG files: None
+YANG files: `internal/component/bgp/plugins/nlri/mup/yang/ze-mup-conf.yang`
 Metadata source: `Registration`

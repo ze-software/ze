@@ -2,7 +2,7 @@ Design system
 
 # Style guide.
 
-The palette, components, and content rules this site follows -- so new pages stay consistent without re-deriving them from scratch.
+Use the site's palette, components and content rules to keep new pages consistent. For illustrations, start with when to use a diagram.
 
 ## Design principles
 
@@ -173,6 +173,36 @@ Check the link with the icon hidden, then check the icon at its smallest size. K
 3. **Evidence.** The anniversary links to the activity charts, GitHub commits and the first-year article. Keep the three figures visible with their sources. Separate the unsigned nightly from a stable release. Check both architecture links and the verification instructions. Never infer a release date from a milestone.
 4. **Contrast and space.** Carry the sky behind neutral translucent sections. Use solid headings, blue emphasis and green accents. Alternate short explanations with a diagram, a working example or evidence. Check light and dark cards over the brightest sky. In reduced transparency mode, check the solid surfaces.
 5. **Interaction.** Check a wide desktop, a short laptop and a narrow phone. Test 200% zoom, keyboard focus, touch, reduced motion and the page without scripts. Step through the protocol panels, lab tabs and release cells. Verify the lab fits and the fixed explanation area returns to its default without moving the cards.
+
+## When to use a diagram
+
+What does a picture explain about Ze that words alone leave unclear?
+
+A familiar networking concept rarely needs an illustration of its own. If the reader needs to know what to type, show the configuration. If they need to compare settings, use a table.
+
+Ask Thomas for approval before starting work on each diagram. Name the page, the question it answers and why a picture would help. Wait for his answer before making even a rough sketch.
+
+### Show what the operator can do with Ze
+
+On the [homepage](https://ze-software.net/#features-summary), select **Route policy** and switch from **Listed prefix** to **Unlisted prefix**. The customer’s prefix list stays in place while two results change. Ze rejects the route and drops the packet. Seeing both results together explains why an operator might use the same list for [BGP imports](https://ze-software.net/guides/irr-filtering/) and [source validation](https://ze-software.net/guides/firewall/#per-interface-source-validation).
+
+### Choose the form that answers the question
+
+- Use a map to show what connects to what. Label each link so readers can distinguish a routing session from a monitoring feed.
+- Use a sequence to show who sends each message. Use a timeline when the delay between events matters.
+- To explain why two outcomes differ, line up the same steps and mark the first decision that differs. Show where processing stops.
+
+### Make the important relationship easy to follow
+
+Give one or two elements the strongest emphasis. Reuse the site's icons and color roles. Label outcomes in words so the meaning survives without color. Use arrows for direction and keep labels clear of lines.
+
+If the reader has to trace several crossing lines or zoom in to read labels, separate the overview from the detail. Keep the full reference available, as the [component map](https://ze-software.net/architecture/#component-map) does.
+
+### Review the figure in context
+
+Check every connection and outcome against its source. Write a caption that answers the opening question. Follow the documentation figure pattern and check that the text alone gives the same answer.
+
+Inspect both themes on a phone and a desktop at normal size and 200% zoom. Look for clipped labels, overlaps and arrows that end at the wrong item. For interactive examples, check keyboard focus and make sure the explanation still works without motion or scripts.
 
 ## Palette: brand, subjects and status
 

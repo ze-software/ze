@@ -8367,7 +8367,7 @@
         "tags": 5,
         "units": 5,
         "audited": 0,
-        "discrimination-records": 2,
+        "discrimination-records": 3,
         "escapes": 0,
         "stale-records": 0
       },
@@ -8441,8 +8441,16 @@
               "file": "test/plugin/bgp-peer-fqdn-display.ci",
               "line": 27,
               "carrier": "functional/verify",
-              "claim": "-- a peer's advertised code 73 FQDN (\"spine-01\" / \"dc1.example\") is displayed by show bgp, on the show bgp peer rows, by show bgp peer | limit peer, and in the capabilities branch of show bgp peer | limit peer | capabilities, without affecting session establishment.",
-              "tags": 1
+              "claim": "-- a peer's advertised code 73 FQDN (\"spine-01\" / \"dc1.example\") is displayed by show bgp, on the show bgp peer rows, by show bgp peer | limit name, and in the capabilities branch of show bgp peer | limit name | capabilities, without affecting session establishment.",
+              "tags": 1,
+              "proof": {
+                "route": "revert",
+                "state": "verified",
+                "producer": "internal/component/bgp/plugins/cmd/peer/fields.go::addPeerFQDNRowFields",
+                "break": "body of addPeerFQDNRowFields replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+                "verified": true,
+                "proves": true
+              }
             }
           ]
         }
@@ -139041,6 +139049,7 @@
             "moved": [
               "internal/component/bgp/plugins/gr/gr.go::grPlugin.releaseRoutes",
               "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.handleTimerExpired",
+              "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.startRestartTimer",
               "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.releasePhysicalSourceCommand"
             ]
           }
@@ -245134,7 +245143,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go` `TestRFC7432ESILabelRedundancyAccepted` (unit/verify), `internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go` `TestOriginPerESRedundancyModeAccepted` (unit/verify)",
           "negative-test": "`internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go` `TestRFC7432ESILabelRedundancyRefused` (unit/verify), `internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go` `TestOriginPerESRedundancyModeRefused` (unit/verify), `internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go` `TestConfiguredEVPNRefusesPerESRedundancyMismatch` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, stale-unit**",
           "nightly-only": false,
           "covers": [
             {
@@ -245227,7 +245236,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-judged 2026-10-24 (independent auditor, authored none of the change). RFC 7432 Section 8.2.1: \"If All-Active redundancy mode is desired, then the \"Single-Active\" bit in the flags of the ESI Label extended community MUST be set to 0 and the MPLS label in that Extended Community MUST be set to a valid MPLS label value.\" Two producer changes since the last judgement. a4fe1b70f3 moved generic attribute encoding out of evpn/config.go::parseConfigRoute to the central dispatcher; parseConfigRoute still merges its own and the configured extended communities and calls message.ValidateEVPNOriginationMode with params.RedundancyMode, so the ESI Label flag and label check on the config path is the same. 238bdb62e9 only renamed ParseESIString to parseESIString in encode.go::l2vpnRouteToEVPNParams, whose redundancy-mode placement guards are unchanged. The tagged carriers are byte-identical. Verdict unchanged: enforced. Earlier judgement follows. Re-judged 2026-10-18 (independent auditor, after 0411b53e91). RFC 7432 Section 8.2.1: \"If All-Active redundancy mode is desired, then the \"Single-Active\" bit in the flags of the ESI Label extended community MUST be set to 0 and the MPLS label in that Extended Community MUST be set to a valid MPLS label value.\" Stale only because 0411b53e91 replaced the redundancy-mode argument with a routeIntent struct (redundancyMode plus overlayIndex) through parseL2VPNArgs, l2vpnRouteToEVPNParams, parseConfigRoute and EncodeRoute; the new overlay-index guard refuses only a named selector on a non-ip-prefix route and never touches the Ethernet A-D path. The tagged test units did not change. Both clauses stay proven as before (flag and valid-label refusals with exact text, flag-0 bytes and labels 16/1048575 accepted). Fresh overlay mutants (tags ze_core ze_bgp): parseConfigRoute passing an intent without the mode reddens TestConfiguredEVPNRefusesPerESRedundancyMismatch; EncodeRoute passing an intent without the mode reddens TestOriginPerESRedundancyModeRefused; l2vpnRouteToEVPNParams dropping intent.redundancyMode reddens both; parseL2VPNArgs mapping single-active to all-active reddens TestOriginPerESRedundancyModeAccepted, TestOriginPerESRedundancyModeRefused and TestConfiguredEVPNRefusesPerESRedundancyMismatch. The message-package tests (TestRFC7432ESILabelRedundancyAccepted/Refused) are untouched by the change. Earlier open item unchanged: the config-path positive is only the untagged test/encode/evpn-per-es-redundancy-mode.ci, and the bgp-evpn-gobgp interop still owes its red proof.",
-            "freshness": "fresh"
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/component/bgp/plugins/nlri/evpn/encode.go::parseL2VPNArgs"
+            ]
           }
         },
         {
@@ -245289,7 +245301,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go` `TestRFC7432ESILabelRedundancyAccepted` (unit/verify), `internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go` `TestOriginPerESRedundancyModeAccepted` (unit/verify)",
           "negative-test": "`internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go` `TestRFC7432ESILabelRedundancyRefused` (unit/verify), `internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go` `TestOriginPerESRedundancyModeRefused` (unit/verify), `internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go` `TestConfiguredEVPNRefusesPerESRedundancyMismatch` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, stale-unit**",
           "nightly-only": false,
           "covers": [
             {
@@ -245382,7 +245394,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-judged 2026-10-24 (independent auditor, authored none of the change). RFC 7432 Section 8.2.1: \"If Single-Active redundancy mode is desired, then the \"Single-Active\" bit in the flags of the ESI Label extended community MUST be set to 1\" Same producer changes as RFC7432-8.2.1-4: a4fe1b70f3 moved generic attribute encoding out of parseConfigRoute, which still validates the merged extended communities against the redundancy mode, and 238bdb62e9 renamed parseESIString in l2vpnRouteToEVPNParams. Single-Active flag-1 assertions unchanged. Verdict unchanged: enforced. Earlier judgement follows. Re-judged 2026-10-18 (independent auditor, after 0411b53e91). RFC 7432 Section 8.2.1: \"If Single-Active redundancy mode is desired, then the \"Single-Active\" bit in the flags of the ESI Label extended community MUST be set to 1 and the ESI label SHOULD be set to a valid MPLS label value.\" Only the MUST is the row. Stale only because 0411b53e91 replaced the redundancy-mode argument with a routeIntent struct (redundancyMode plus overlayIndex) through parseL2VPNArgs, l2vpnRouteToEVPNParams, parseConfigRoute and EncodeRoute; the new overlay-index guard refuses only a named selector on a non-ip-prefix route and never touches the Ethernet A-D path. The tagged test units did not change. Fresh overlay mutants (tags ze_core ze_bgp): parseConfigRoute passing an intent without the mode reddens TestConfiguredEVPNRefusesPerESRedundancyMismatch; EncodeRoute passing an intent without the mode reddens TestOriginPerESRedundancyModeRefused; l2vpnRouteToEVPNParams dropping intent.redundancyMode reddens both; parseL2VPNArgs mapping single-active to all-active reddens TestOriginPerESRedundancyModeAccepted, TestOriginPerESRedundancyModeRefused and TestConfiguredEVPNRefusesPerESRedundancyMismatch. The message-package tests (TestRFC7432ESILabelRedundancyAccepted/Refused) are untouched by the change. Earlier open item unchanged: the config-path positive is only the untagged test/encode/evpn-per-es-redundancy-mode.ci, and the bgp-evpn-gobgp interop still owes its red proof.",
-            "freshness": "fresh"
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/component/bgp/plugins/nlri/evpn/encode.go::parseL2VPNArgs"
+            ]
           }
         },
         {
@@ -260409,14 +260424,14 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/config/rfc7705_peers_test.go` `TestPeersFromConfigTree_LocalASOptionsPerNeighborGroup` (unit/verify)",
           "negative-test": "`internal/component/bgp/config/rfc7705_peers_test.go` `TestPeersFromConfigTree_LocalASOptionsPerNeighborGroup` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
               "polarity": "negative",
               "unit": "internal/component/bgp/config/rfc7705_peers_test.go::TestPeersFromConfigTree_LocalASOptionsPerNeighborGroup",
               "file": "internal/component/bgp/config/rfc7705_peers_test.go",
-              "line": 728,
+              "line": 732,
               "carrier": "unit/verify",
               "claim": "-- the group's `local-options` reaches neither a peer outside the group nor a peer that states `local-options` of its own, and the peer outside the group keeps the globally configured AS number. Without this arm the positive arm would pass against code that gave every peer every option, which is configurability on no basis at all.",
               "tags": 1,
@@ -260433,7 +260448,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/config/rfc7705_peers_test.go::TestPeersFromConfigTree_LocalASOptionsPerNeighborGroup",
               "file": "internal/component/bgp/config/rfc7705_peers_test.go",
-              "line": 723,
+              "line": 727,
               "carrier": "unit/verify",
               "claim": "-- the local-as value and the local-options leaf-list are both configurable on a per-neighbor-group basis and on a per-neighbor basis: the group's `local` and `local-options` reach a peer that names neither, and a peer that names `local-options` of its own resolves with the option it named.",
               "tags": 1,
@@ -260451,7 +260466,11 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Forbidden: a Section 3.3 mechanism settable on neither a neighbor nor a neighbor group. TestPeersFromConfigTree_LocalASOptionsPerNeighborGroup drives PeersFromConfigTree: the group's local (65010) and replace-as reach the inheriting peer (assert.Equal LocalAS, assert.True LocalASReplaceAS), and no-prepend set on a peer reaches that peer (assert.True LocalASNoPrepend); each of the three mechanisms goes red if it cannot be configured on the basis the test uses. Negative: the group options do not reach the peer outside the group or override the peer's own leaf-list.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/component/bgp/config/rfc7705_peers_test.go::TestPeersFromConfigTree_LocalASOptionsPerNeighborGroup",
+              "internal/component/bgp/config/rfc7705_peers_test.go::TestPeersFromConfigTree_LocalASOptionsPerNeighborGroup#2"
+            ]
           }
         },
         {
@@ -334301,7 +334320,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go` `TestRFC9136OverlayIndexESINonZeroOnlyAsIndex` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go` `TestRFC9136OverlayIndexESIRefusedOtherwise` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, stale-unit**",
           "nightly-only": false,
           "covers": [
             {
@@ -334343,7 +334362,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-judged 2026-10-24 (independent auditor, authored none of the change). RFC 9136 Section 3.1: \"* The Ethernet Segment Identifier MUST be a non-zero 10-octet identifier if the ESI is used as an Overlay Index (see the definition of \"Overlay Index\" in Section 3.2). It MUST be all bytes zero otherwise.\" 238bdb62e9 only renamed ParseESIString to parseESIString in the cited encode.go::l2vpnRouteToEVPNParams; the overlay-index guard and the ESI handling the verdict rests on are unchanged, and the tagged carriers are byte-identical. Verdict unchanged: enforced. Earlier judgement follows. Re-judged 2026-10-19 (independent auditor, after 4283f8d2e3). Verdict stands: enforced. RFC 9136 Section 3.1: \"The Ethernet Segment Identifier MUST be a non-zero 10-octet identifier if the ESI is used as an Overlay Index (see the definition of \"Overlay Index\" in Section 3.2).  It MUST be all bytes zero otherwise.\" No producer change since 0411b53e91 (git log over internal/component/bgp/plugins/nlri/evpn and update_text_evpn.go shows only 4283f8d2e3, which touches internal/le/interoplab/bgp/check_extras.go alone). checkOverlayIndex is unchanged and still the only gate before newEVPNType5, whose two non-test callers (plugin.go buildEVPNFromParams, encode.go l2vpnRouteToEVPNParams) both call it first. Tagged units pass at HEAD (go test -run 'TestRFC9136Overlay|EVPNType5ESIGateway' over nlri/evpn and cmd/update, ok). Interop, closing the prior note's owed item: 4283f8d2e3 makes bgp-evpn-gobgp originate through update text ('... ip-prefix rd 1:1 esi 00:01:02:03:04:05:06:07:08:09 etag 0 prefix 10.77.0.0/24 overlay-index esi label 0', internal/le/interoplab/bgp/helper.go:202, path parseEVPNSection -\u003e buildEVPNFromParams -\u003e checkOverlayIndex) and wait for GoBGP's JSON NLRI to read \"esi\":\"ESI_ARBITRARY | 01:02:03:04:05:06:07:08:09\",\"etag\":0,\"prefix\":\"10.77.0.0/24\",\"gateway\":\"0.0.0.0\". bgp-evpn-frr now only asserts FRR keyed the route [5]:[0]:[24]:[10.77.0.0] (FRR 10.3.1 prints no type-5 ESI), so FRR proves acceptance, not the octets. Both scenarios reported 1 passed in the commit body; not re-run by this judge. Red recorded in the commit body: a GOFLAGS overlay passing ESI{} to newEVPNType5 in buildEVPNFromParams made bgp-evpn-gobgp fail its assertion 3 (GoBGP read esi single-homed), so the interop discriminates the non-zero-when-index clause at a second implementation. The zero-otherwise clause and every refusal remain unit-proven only (TestRFC9136OverlayIndexESIRefusedOtherwise, four mutants each red on its own subtest per the 2026-10-18 note); an interop peer cannot observe a route Ze refuses to send, so no interop negative is owed. The interop check is untagged reach/goal evidence and adds no tag; it carries no discrimination record of its own under ./le rfc discriminate-record, only the commit-body red.",
-            "freshness": "fresh"
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/component/bgp/plugins/nlri/evpn/encode.go::parseL2VPNArgs"
+            ]
           }
         },
         {
@@ -334408,7 +334430,7 @@
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go` `TestRFC9136OverlayIndexESINonZeroOnlyAsIndex` (unit/verify)",
           "negative-test": "`internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go` `TestRFC9136OverlayIndexESIRefusedOtherwise` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, stale-unit**",
           "nightly-only": false,
           "covers": [
             {
@@ -334450,7 +334472,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-judged 2026-10-24 (independent auditor, authored none of the change). RFC 9136 Section 3.1: \"The GW IP field MUST be all bytes zero if it is not used as an Overlay Index.\" 238bdb62e9 only renamed ParseESIString to parseESIString in the cited encode.go::l2vpnRouteToEVPNParams; the GW IP handling and overlay-index guard are unchanged, and the tagged carriers are byte-identical. Verdict unchanged: enforced. Earlier judgement follows. Re-judged 2026-10-19 (independent auditor, after 4283f8d2e3). Verdict stands: enforced. RFC 9136 Section 3.1: \"The GW IP Address field is a 4- or 16-octet field (IPv4 or IPv6) and will encode a valid IP address as an Overlay Index for the IP prefixes.  The GW IP field MUST be all bytes zero if it is not used as an Overlay Index.\" No producer change since 0411b53e91 (git log over internal/component/bgp/plugins/nlri/evpn and update_text_evpn.go shows only 4283f8d2e3, which touches internal/le/interoplab/bgp/check_extras.go alone). checkOverlayIndex is unchanged and still the only gate before newEVPNType5, whose two non-test callers (plugin.go buildEVPNFromParams, encode.go l2vpnRouteToEVPNParams) both call it first. Tagged units pass at HEAD (go test -run 'TestRFC9136Overlay|EVPNType5ESIGateway' over nlri/evpn and cmd/update, ok). Interop, closing the prior note's owed item: 4283f8d2e3 makes bgp-evpn-gobgp originate through update text ('... ip-prefix rd 1:1 esi 00:01:02:03:04:05:06:07:08:09 etag 0 prefix 10.77.0.0/24 overlay-index esi label 0', internal/le/interoplab/bgp/helper.go:202, path parseEVPNSection -\u003e buildEVPNFromParams -\u003e checkOverlayIndex) and wait for GoBGP's JSON NLRI to read \"esi\":\"ESI_ARBITRARY | 01:02:03:04:05:06:07:08:09\",\"etag\":0,\"prefix\":\"10.77.0.0/24\",\"gateway\":\"0.0.0.0\". bgp-evpn-frr now only asserts FRR keyed the route [5]:[0]:[24]:[10.77.0.0] (FRR 10.3.1 prints no type-5 ESI), so FRR proves acceptance, not the octets. Both scenarios reported 1 passed in the commit body; not re-run by this judge. The GoBGP needle includes \"gateway\":\"0.0.0.0\", so GoBGP reads an all-zero IPv4 GW IP under overlay-index esi: positive interop evidence for this MUST. The recorded red broke the ESI only; no red was forced on the gateway (for example passing a non-zero gateway past checkOverlayIndex), so the interop's discrimination of the GW IP clause is unproven and the needle's gateway half is a positive-only observation. That does not lower the verdict, which rests on the unit proof: TestRFC9136OverlayIndexESINonZeroOnlyAsIndex pins GW 00000000 under none and esi, TestRFC9136OverlayIndexESIRefusedOtherwise refuses gateway 10.1.2.1 under esi, none and no keyword, three mutants red on their own subtests (2026-10-18 note).",
-            "freshness": "fresh"
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/component/bgp/plugins/nlri/evpn/encode.go::parseL2VPNArgs"
+            ]
           }
         },
         {
@@ -347231,6 +347256,7 @@
             "freshness": "stale-unit",
             "moved": [
               "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks",
+              "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.attachLLGRStale",
               "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.restalePreservedLLGR",
               "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive"
             ]

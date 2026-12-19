@@ -4,13 +4,13 @@
     {
       "label": "RFC requirement ledger",
       "path": "data/rfc-requirements.json",
-      "sha256": "329b8a82789767b616d9fab9509353588a0479c4f0f5a313454899ec0b864f84"
+      "sha256": "0de2353ec7a8dd2a491e6996419530d1e046d46c5758e322ff28fd29cf178710"
     },
     {
       "label": "Committed spec roadmap",
       "path": "data/release-roadmap.json",
-      "sha256": "7895b52caebb54fc1f4cfbb6c0dc4d2dd220bc9fe4efd8ac055cb360cee120f5",
-      "revision": "706c566b4e1126162fde2b598dd3f3cd2efb9a9c"
+      "sha256": "afac5665b299e35bc35510631601b2be3fea18f2f663dd9d6f97ee8c9b3ede42",
+      "revision": "cadaeb4780ecb68667d86fdb07a1c3a6540844ce"
     },
     {
       "label": "Proposed release layers",
@@ -92736,5 +92736,5 @@
     }
   ],
   "default-layer": "base-ipv4-bgp",
-  "roadmap-revision": "706c566b4e1126162fde2b598dd3f3cd2efb9a9c"
+  "roadmap-revision": "cadaeb4780ecb68667d86fdb07a1c3a6540844ce"
 }

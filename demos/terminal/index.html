@@ -857,7 +857,7 @@ must succeed before this source is published as a recording.</code></pre>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/irr-filter.cast?v=02036d5adc"
+      data-cast-src="../../assets/demos/irr-filter.cast?v=529ebfec6b"
       data-cols="96"
       data-rows="26"
       style="--demo-aspect: 57.599999999999994 / 34.32"
@@ -865,13 +865,13 @@ must succeed before this source is published as a recording.</code></pre>
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/irr-filter.cast?v=02036d5adc">Download the asciicast</a> or
-      <a href="../../assets/demos/irr-filter.txt?v=ae1d5c0760">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/irr-filter.cast?v=529ebfec6b">Download the asciicast</a> or
+      <a href="../../assets/demos/irr-filter.txt?v=c619ce642f">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze a16790b4c3</span><span>6 minutes 11 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/irr-filter.txt?v=ae1d5c0760">Plain-text transcript</a>
+    <span>Ze dev-26.51.60</span><span>6 minutes 55 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/irr-filter.txt?v=c619ce642f">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -895,10 +895,13 @@ ze# load file absolute merge topics/irr/1-server.conf
 ze# show | compare
 
 04  Choose the customer’s AS-SET
+This session names AS-TEST. Without a name, Ze takes the AS-SET of the peer&#39;s
+group, else the one PeeringDB registers for the customer&#39;s AS number.
 ze# load file absolute merge topics/irr/2-as-set.conf
 ze# show | compare
 
 05  Apply the import filter
+bgp-filter-irr gives each session the prefix list of its own AS-SET.
 ze# load file absolute merge topics/irr/3-import.conf
 ze# show | compare
 ze# commit now
@@ -953,7 +956,26 @@ ze&gt; exit
 $ ze cli -c &#39;update irr as-set AS-TEST | yaml | no-more&#39;
 $ ze-demo run showcase-lab control customer reannounce
 $ ze cli -c &#39;show bgp irr check customer 10.0.0.0/24 | yaml | no-more&#39;
-$ ze cli -c &#39;show rib bgp | adj-rib-in | limit peer customer | no-more&#39;</code></pre>
+$ ze cli -c &#39;show rib bgp | adj-rib-in | limit peer customer | no-more&#39;
+
+10  Name an AS-SET in the filter
+The transit peer, also in AS 65001, sets no session AS-SET. Attach
+bgp-filter-irr:AS-TEST directly to its import filters, compare and commit,
+then confirm selected-by: filter on transit while the customer stays untouched.
+
+$ sshpass -e ssh ze-demo
+ze&gt; configure
+ze# load file absolute merge topics/irr/5-named-set.conf
+ze# show | compare
+ze# commit now
+ze# exit
+ze&gt; exit
+$ ze cli -c &#39;show bgp irr | limit peer transit | yaml | no-more&#39;
+
+Review
+Ze accepted 10.0.0.0/24 and kept 192.168.0.0/24 out after repairing the
+customer&#39;s session AS-SET without restarting Ze, and transit enforced
+bgp-filter-irr:AS-TEST directly from its import filter.</code></pre>
   </details>
 </figure>
 <h2 id="route-installation-from-bgp-rib-to-linux-fib">Route installation from BGP RIB to Linux FIB</h2>
@@ -1687,7 +1709,7 @@ No reporting helper creates the displayed relationships. The command filters Ze&
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 10:57 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
                 </div>
             </div>
         </footer>

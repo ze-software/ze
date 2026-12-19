@@ -247,7 +247,7 @@
           "with_rfc_tag": "0"
         },
         "2026": {
-          "packages": "858",
+          "packages": "860",
           "with_ci": "38",
           "with_fuzz": "56",
           "with_rfc_tag": "152"
@@ -259,13 +259,13 @@
     },
     "assert-nothing": {
       "inert": {
-        "denominator": "60394",
+        "denominator": "60439",
         "numerator": "107",
         "percent": "0.2"
       },
       "value": {
         "1": "107",
-        "2": "60394",
+        "2": "60439",
         "3": "106"
       }
     },
@@ -280,14 +280,14 @@
         "1": "6"
       },
       "detail": {
-        "1": "13254",
+        "1": "13263",
         "2": "124",
         "3": "175",
-        "4": "3855",
+        "4": "3856",
         "5": "246"
       },
       "value": {
-        "1": "60447"
+        "1": "60492"
       }
     },
     "known-failures": {
@@ -300,13 +300,13 @@
     },
     "negative-tests": {
       "overall": {
-        "denominator": "13254",
-        "numerator": "5647",
+        "denominator": "13263",
+        "numerator": "5653",
         "percent": "42.6"
       },
       "value": {
-        "1": "5647",
-        "2": "13254"
+        "1": "5653",
+        "2": "13263"
       },
       "worst": {
         "1": {
@@ -340,9 +340,9 @@
           "percent": "6.2"
         },
         "6": {
-          "files": "74",
+          "files": "75",
           "negative": "6",
-          "percent": "8.1"
+          "percent": "8.0"
         },
         "7": {
           "files": "10",
@@ -508,7 +508,7 @@
     "targets": 14
   },
   "plugin_registrations": 98,
-  "published_at": "2026-12-19T14:56:23Z",
+  "published_at": "2026-12-19T18:18:56Z",
   "release": null,
   "repo": {
     "design_comments": 17028,
@@ -591,13 +591,13 @@
     "summaries_display": "240"
   },
   "tests": {
-    "e2e": 3855,
+    "e2e": 3856,
     "e2e_display": "3,800+",
     "editor": 246,
     "editor_display": "240+",
     "fuzz": 124,
     "fuzz_display": "120+",
-    "unit": 60447,
+    "unit": 60492,
     "unit_display": "60,400+"
   }
 }

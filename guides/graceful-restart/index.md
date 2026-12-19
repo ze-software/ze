@@ -253,14 +253,15 @@ routes the plugin left fresh on the lost connection as it processes DOWN.
 Routes marked stale with zero Restart Time and still awaiting an LLGR
 deadline expire five seconds after that mark.
 
-When a family enters its LLGR period, the GR plugin gives the RIB the original
-expiry time for that family. If the plugin stops, the RIB still removes the
-family's stale routes at that time, including those of earlier connections.
-A second restart leaves this deadline unchanged, even if the plugin stops
-between retaining the new connection and marking its routes. A blocked
-withdrawal cannot extend another family's deadline. Other families still in
-conventional Graceful Restart keep their own safety timers. The five seconds
-after the last deadline allow the plugin to finish releasing the cycle.
+When a family enters its LLGR period, the GR plugin gives the RIB the remaining
+monotonic duration of that family's timer (`long-lived-remaining`), which the
+RIB anchors to its own monotonic clock. If the plugin stops, the RIB still
+removes the family's stale routes at that deadline, including those of earlier
+connections. A second restart leaves this deadline unchanged, even if the
+plugin stops between retaining the new connection and marking its routes. A
+blocked withdrawal cannot extend another family's deadline. Other families
+still in conventional Graceful Restart keep their own safety timers. The five
+seconds after the last deadline allow the plugin to finish releasing the cycle.
 <!-- source: internal/component/bgp/plugins/gr/gr_consecutive.go -- markLLGRStale -->
 <!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- markPhysicalSourceCommand -->
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- markStaleCommand, grTimerMargin -->
@@ -915,7 +916,7 @@ Automatic GR requests use `request bgp rib source <operation> owner <id>
 connection <id>`. The connection remains the original physical source even
 after reconnect. Retention appends `on-down families <afi/safi> ...`; the
 family list comes last. Stale marking appends `restart-time <seconds>` and,
-for LLGR, `stale-level 2 long-lived-deadline <Unix nanoseconds> family <afi/safi>`.
+for LLGR, `stale-level 2 long-lived-remaining <nanoseconds> family <afi/safi>`.
 Family purges append
 `family <afi/safi>`, and community operations append `family <afi/safi>
 community <eight hex digits>`. Release has no operation arguments.
@@ -949,5 +950,5 @@ The LLGR exceptions below still apply.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | Graceful Restart and Long-Lived Graceful Restart use symmetric `short-lived` and `long-lived` containers inside `graceful-restart`, both carrying keyed `list family` (`restart-time` inside `short-lived`; mandatory `stale-time` per family inside `long-lived`), with legacy `long-lived-stale-time`, top-level `restart-time`, and `family { name [...] }` removed | Putting `long-lived` outside `graceful-restart` (which would allow code 71 without code 64), using different `family` syntax between short-lived and long-lived, adding a `helper-only` flag when omitting `short-lived` already sends `0000`, or keeping a legacy fallback for `long-lived-stale-time` | 3c2a055fd9, plan/records/rfc-verdict-test-fix-pass-rulings.md | 2026-11-22 |
-| Preserve LLGR_STALE on every further advertisement of a route whose received COMMUNITIES carries it, whatever `send-community`, `community-remove`, a `filter_community` `community { strip }`, a policy Set/Suppress or a raw-override policy response says: yes, unconditional on presence. A destination with community transmission disabled then receives COMMUNITIES holding LLGR_STALE alone. No config refusal for `community-remove ffff0006`: the runtime exemption makes it inert. Thomas accepted this recommendation (voice-transcribed: "LDP, BFD, GR, Prefix-SID, accept"). | Removing LLGR_STALE from a further-advertised route whose received COMMUNITIES carries it, through `send-community`, `community-remove`, a `community { strip }`, a policy Set or Suppress, or a raw-override policy response; preserving it only for routes Ze holds as LLGR-stale; refusing `community-remove ffff0006` at config load | plan/records/ruling-llgr-stale-preserved-unconditionally.md, 3a51a0d55e | 2026-10-14 |
+| Preserve LLGR_STALE on every further advertisement of a route whose received COMMUNITIES carries it, whatever `send-community`, `community-remove`, a `filter_community` `community { strip }`, a policy Set/Suppress or a raw-override policy response says: yes, unconditional on presence. A `send-community none` destination then receives COMMUNITIES holding LLGR_STALE alone. No config refusal for `community-remove ffff0006`: the runtime exemption makes it inert. Thomas accepted this recommendation (voice-transcribed: "LDP, BFD, GR, Prefix-SID, accept"). | Removing LLGR_STALE from a further-advertised route whose received COMMUNITIES carries it, through `send-community`, `community-remove`, a `community { strip }`, a policy Set or Suppress, or a raw-override policy response; preserving it only for routes Ze holds as LLGR-stale; refusing `community-remove ffff0006` at config load | plan/records/ruling-llgr-stale-preserved-unconditionally.md, 3a51a0d55e | 2026-10-14 |
 | Toward an IBGP neighbour without LLGR whose `send-community` suppresses standard communities, the Section 4.6 NO_EXPORT the GR egress filter adds is not dropped by the Suppress: the fix is folded into D5 of the graceful-restart RFC defects work, as "the Section 4.6 MUST on the very routes D4 starts sending". Thomas accepted this recommendation (voice-transcribed: "LDP, BFD, GR, Prefix-SID, accept"). | Sending such a route to that neighbour without NO_EXPORT because its `send-community` suppresses standard communities; recording the defect as a journal row in place of the fix | plan/records/ruling-llgr-no-export-survives-send-community.md, 3a51a0d55e | 2026-10-14 |

@@ -243,7 +243,7 @@ matches a lower-case letter and <code>[^A-Z]</code> matches none.</p>
 <tbody>
 <tr>
 <td><code>"^show bgp (peer|rpki)( |$)"</code></td>
-<td><code>show bgp peer</code>, <code>show bgp rpki</code>, <code>show bgp peer | limit peer 10.0.0.1</code></td>
+<td><code>show bgp peer</code>, <code>show bgp rpki</code>, <code>show bgp peer | limit ip 10.0.0.1</code></td>
 <td><code>show bgp rs</code>, <code>show bgp irr</code></td>
 </tr>
 <tr>
@@ -967,7 +967,7 @@ fix: set system authorization profile test run entry 10 match "&lt;a regular exp
 <tr>
 <td>Matching on IP addresses with prefix mode</td>
 <td>Prefix matches the command stem, not individual tokens in the middle</td>
-<td>Use <code>regex true</code> with a pattern like <code>"^show bgp peer [|] limit peer 10\\.0\\.0\\.1$"</code></td>
+<td>Use <code>regex true</code> with a pattern like <code>"^show bgp peer [|] limit ip 10\\.0\\.0\\.1$"</code></td>
 </tr>
 <tr>
 <td>Using <code>match "show"</code> to allow all show commands and denying specific ones with higher entry numbers</td>
@@ -1123,7 +1123,7 @@ fix: set system authorization profile test run entry 10 match "&lt;a regular exp
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 10:57 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
                 </div>
             </div>
         </footer>

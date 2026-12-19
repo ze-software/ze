@@ -52,7 +52,7 @@ Validate and start the sender, then confirm family negotiation:
 ```console
 ze config validate flowspec-sender.conf
 ze start flowspec-sender.conf
-ze cli -c "show bgp peer | limit peer flowspec-client | capabilities"
+ze cli -c "show bgp peer | limit name flowspec-client | capabilities"
 ```
 
 In a lab, inject a discard rule for TCP destination port 443:
@@ -101,7 +101,7 @@ A controller must be able to withdraw every rule it installs. Do not rely on pro
 After injection:
 
 ```console
-ze cli -c "show bgp peer | limit peer flowspec-client | capabilities"
+ze cli -c "show bgp peer | limit name flowspec-client | capabilities"
 ze cli -c "show rib bgp | status"
 ze cli -c "show warnings"
 ze cli -c "show errors"

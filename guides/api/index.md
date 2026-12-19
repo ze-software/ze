@@ -210,7 +210,7 @@ selector value.
 | Method | Path | Maps to |
 |--------|------|---------|
 | `GET` | `/api/v1/peers` | `show bgp peer` |
-| `GET` | `/api/v1/peers/{name}` | `show bgp peer \| limit peer {name}` |
+| `GET` | `/api/v1/peers/{name}` | `show bgp peer \| limit name {name}` |
 | `DELETE` | `/api/v1/peers/{name}` | `request peer {name} teardown` |
 | `POST` | `/api/v1/peers/{name}/refresh/{family}` | `request peer {name} refresh family {family}` |
 | `GET` | `/api/v1/rib/{family}` | `show rib \| limit protocol bgp \| limit family {family} \| sent-received` |

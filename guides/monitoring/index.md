@@ -82,7 +82,7 @@ at most once:
 
 | Filter | Example | Description |
 |--------|---------|-------------|
-| `peer` | `\| limit peer upstream1` | Show events for the peers a selector matches, as `show bgp peer \| limit peer` reads it: an address, a name, a list, a glob or `as<N>`, and `!` excludes |
+| `peer` | `\| limit peer upstream1` | Show events for the peers a selector matches, as `show bgp peer \| limit name` reads it: an address, a name, a list, a glob or `as<N>`, and `!` excludes |
 | `event` | `\| limit event update,state` | Keep the listed event types (comma-separated) |
 | `event` | `\| limit event !keepalive` | Leave the listed event types out |
 | `direction` | `\| limit direction received` | Only received or sent events |
@@ -668,7 +668,7 @@ It is a GAUGE, not a counter. Those operator resets make the value go down, and
 a Prometheus counter that goes down reads as a counter reset to `rate()`. Use
 the value directly, not a rate: it already IS a count.
 
-Read the same number per peer with `show bgp peer | limit peer <address>`, field
+Read the same number per peer with `show bgp peer | limit ip <address>`, field
 `connect-retry-counter`.
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics -->
 <!-- source: internal/component/bgp/reactor/session_handlers.go -- handleOpen -->

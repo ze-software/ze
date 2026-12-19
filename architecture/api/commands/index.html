@@ -411,6 +411,18 @@
 <td>plan/records/ruling-cli-structured-tree-and-pipes.md</td>
 <td>2026-12-17</td>
 </tr>
+<tr>
+<td>On <code>show bgp peer</code>, the default key is <code>name</code>. <code>show bgp peer Check</code> means <code>show bgp peer | limit name Check</code>. The key still accepts peer selectors, including addresses such as <code>127.0.0.2</code>. This supersedes the key spelling in the two 2026-12-14 decisions about peer rows. Thomas said (voice-transcribed) “When you have a list of peers you index them by peer name not peer peer the word peer is not a key it's a type”</td>
+<td>Calling the key <code>peer</code> on the peer list, including in completion, help and suggested commands</td>
+<td>plan/records/ruling-cli-structured-tree-and-pipes.md</td>
+<td>2026-12-19</td>
+</tr>
+<tr>
+<td>Thomas said (voice-transcribed) “we also want to be able to filter per the destination ip (ip)”. The main session reads this as <code>show bgp peer | limit ip 127.0.0.2</code>, matching one remote IPv4 or IPv6 address. A peer must match every limit on the line. The default key stays <code>name</code>.</td>
+<td>Matching the local address, accepting a name or prefix under <code>ip</code>, or dropping a preceding limit</td>
+<td>plan/records/ruling-cli-structured-tree-and-pipes.md</td>
+<td>2026-12-19</td>
+</tr>
 </tbody>
 </table>
 <h2 id="facts">Facts</h2>
@@ -678,8 +690,8 @@ registered PATH, never the presence of leftover tokens, because leftovers are ho
 every argument-taking command works. <code>show rib rpf family ipv4/unicast address 192.0.2.1</code>
 reaches the registered <code>show rib rpf</code> command with its required <code>family</code> and
 <code>address</code> leaves, while BGP family narrowing and per-peer views live as pipe
-operations on <code>show bgp peer</code> (<code>| limit family &lt;afi/safi&gt;</code>, <code>| summary</code>, <code>| capabilities</code>,
-<code>| statistics</code>).</p>
+operations on <code>show bgp peer</code> (<code>| limit name &lt;sel&gt;</code>, <code>| limit ip &lt;address&gt;</code>,
+<code>| limit family &lt;afi/safi&gt;</code>, <code>| capabilities</code>, <code>| statistics</code>).</p>
 <p>A command whose required leaves carry <code>ze:positional-only</code> consumes them
 in command-model order after the last path keyword. The CLI takes bare values
 in those positions. REST, gRPC, MCP and web forms write their named fields
@@ -2394,7 +2406,7 @@ monitor bgp 192.0.2.1                                             # One word: | 
 </tr>
 </tbody>
 </table>
-<p>Each key is given at most once. The value is judged by its key's kind before the stream opens, and a refused value names the problem, why and the fix. The <code>peer</code> value is parsed once, when the stream opens, and every event's peer is matched against it with the selector semantics <code>show bgp peer | limit peer</code> uses: a list selects the listed addresses, a glob the IPv4 addresses whose fields it matches, <code>as&lt;N&gt;</code> the peers whose AS is N (a peer whose AS is not yet negotiated is in no AS), a name the peer of that name, and <code>!</code> the peers the rest of the value does not select. The default selector, the key one word after the command fills, is <code>event</code> on <code>monitor event</code> and <code>peer</code> on <code>monitor bgp</code>. Any other word typed after the command is refused as a word the command does not take.</p>
+<p>Each key is given at most once. The value is judged by its key's kind before the stream opens, and a refused value names the problem, why and the fix. The <code>peer</code> value is parsed once, when the stream opens, and every event's peer is matched against it with the selector semantics <code>show bgp peer | limit name</code> uses: a list selects the listed addresses, a glob the IPv4 addresses whose fields it matches, <code>as&lt;N&gt;</code> the peers whose AS is N (a peer whose AS is not yet negotiated is in no AS), a name the peer of that name, and <code>!</code> the peers the rest of the value does not select. The default selector, the key one word after the command fills, is <code>event</code> on <code>monitor event</code> and <code>peer</code> on <code>monitor bgp</code>. Any other word typed after the command is refused as a word the command does not take.</p>
 <p>Event types span all namespaces: BGP (update, open, notification, keepalive, refresh, state, negotiated, eor, congested, resumed, rpki) and RIB (cache, route).</p>
 <p>Wire method: <code>ze-meta:event-monitor</code>. Supports pipe operators: <code>| json</code>, <code>| table</code>, <code>| match</code>.</p>
 <p>Compact BGP event lines show <code>AS&lt;number&gt;</code> when the peer's AS is known and
@@ -3060,9 +3072,9 @@ with <code>@</code> or <code>!</code>, so neither key can be read as a setting. 
 same keys, and <code>docs/architecture/api/process-protocol.md</code> gives their full
 contract.</p>
 <pre><code class="language-json">{"@nlri":["ipv4/unicast","ipv4/unicast#1"],
- "nlri":{"ipv4/unicast":{"content":"add 10.0.0.0/24"},
+ "nlri":{"ipv4/unicast":{"operation":"add","ipv4-prefix":"10.0.0.0/24"},
          "ipv4/unicast#1":{"!list-key":["ipv4/unicast"],
-                           "content":"add 10.0.1.0/24"}}}
+                           "operation":"add","ipv4-prefix":"10.0.1.0/24"}}}
 </code></pre>
 <p><code>show config dump</code> is a different command. It is a local-data command: it parses
 the file it is given in the caller's own process, so it cannot say what a daemon
@@ -3074,12 +3086,14 @@ applied. Given no file, it refuses and names <code>show config running</code>. R
 show bgp | summary                                            # Speaker header above a compact table of every configured peer
 show bgp | status                                             # Health check over every configured peer
 show bgp peer                                                 # The peer rows with full detail, a list (also | recursive)
+show bgp peer | limit name &lt;sel&gt;                              # Same as show bgp peer &lt;sel&gt;
+show bgp peer | limit ip 127.0.0.2                            # Peers with this remote IPv4 address
+show bgp peer | limit ip 2001:db8::2 | session-facts          # Session facts for this remote IPv6 address
 show bgp peer | limit family &lt;afi/safi&gt;                       # Narrow peers to one address family
-show bgp peer | limit peer &lt;sel&gt;                              # Narrow to matching peer(s); show bgp peer &lt;sel&gt; is short for it
-show bgp peer | limit peer &lt;sel&gt; | session-facts              # Structured ordered per-session facts (live + configured-only)
-show bgp peer | limit peer &lt;sel&gt; | capabilities               # Short for | select name address state capabilities
-show bgp peer | limit peer &lt;sel&gt; | statistics                 # Short for | select name address remote-as state up-down statistics
-show bgp peer | limit peer &lt;sel&gt; | history                    # Show FSM transition history (omit | limit peer for all peers)
+show bgp peer | limit name &lt;sel&gt; | session-facts              # Structured ordered per-session facts (live + configured-only)
+show bgp peer | limit name &lt;sel&gt; | capabilities               # Short for | select name address state capabilities
+show bgp peer | limit name &lt;sel&gt; | statistics                 # Short for | select name address remote-as state up-down statistics
+show bgp peer | limit name &lt;sel&gt; | history                    # Show FSM transition history (omit | limit name for all peers)
 show rib bgp | limit peer &lt;sel&gt;                               # Show peer Adj-RIB routes
 request peer &lt;selector&gt; teardown &lt;cease-subcode&gt; [&lt;message&gt;]  # Disconnect peer with a Cease
 request peer &lt;selector&gt; disable [&lt;message&gt;]                   # Hold the peer administratively down
@@ -3090,18 +3104,29 @@ delete bgp peer &lt;name&gt;                                        # Stop a pee
 update bgp config                                             # Write the running peer set to the config file
 request peer &lt;sel&gt; flush                                      # Wait for forward pool to drain (barrier)
 </code></pre>
-<p>The <code>peer</code> key's value kind judges only the selector's form; whether it names
-a peer is runtime state, so <code>handleBgpPeers</code>, on every view of <code>show bgp peer</code>,
-judges each <code>| limit peer</code> selector, alone, against the peers the caller may see
-(a plugin caller sees only the peers its <code>cli:show bgp peer</code> grant admits). A
-selector that names peers and selects none is refused, on every view, with
-the selector in the problem, at most 16 of the peers the caller may see in
-the why (named peers first, then how many more), and a fix selecting the
-first of them, or <code>show bgp peer</code> when the caller may see none. A peer the grant
-hides is refused exactly like one that does not exist. <code>*</code>, an exclusion,
-selectors that each select a peer but none in common, and a known peer
-narrowed by a family it lacks are true answers and still answer, with no rows
-when nothing is left.</p>
+<p>On <code>show bgp peer</code>, <code>name</code> accepts a peer selector (<code>peer-selection</code>) and
+<code>ip</code> accepts one remote address (<code>ip-address</code>, <code>command.ValueKindIPAddress</code>).
+The address is the peer row's <code>address</code> field. If several sessions use that
+address on different ports, each matches. Limits intersect. For example,
+<code>show bgp peer | limit name edge1 | limit ip 192.0.2.1 | limit family ipv4/unicast</code>
+selects only rows that match all three conditions.</p>
+<p>The configuration links for peer details, capabilities and statistics
+supply the remote address when available and fall back to the configured
+name. They use <code>| limit name</code> because it accepts either value. The selected
+rows carry the same session counters as the full list.</p>
+<p>Doctor suggestions and the IRR filter also use <code>| limit name</code>. The IRR
+filter checks the session before asking the peer to send routes again.
+It handles an absent peer separately from a failed query.</p>
+<p>The dispatcher checks the form of each value. On every view of <code>show bgp peer</code>,
+<code>handleBgpPeers</code> checks each selector against the peers the caller may see.
+A plugin sees only the peers its <code>cli:show bgp peer</code> grant admits. A missing
+peer and a peer hidden by that grant give the same refusal. It identifies
+the unmatched selector and lists up to 16 visible peers, named peers first,
+followed by the number of remaining peers. The suggested command selects the
+first visible peer or runs <code>show bgp peer</code> when none are visible.
+The wildcard <code>*</code> and exclusions can return an empty list. So can selectors
+that each match a peer but have no matches in common, or a family filter
+that excludes every selected peer.</p>
 <p><code>show bgp</code>, its <code>| summary</code> and <code>| status</code> views, <code>show bgp peer</code>, and its
 <code>| capabilities</code> and <code>| statistics</code> short names report two states for each
 peer:</p>
@@ -3165,8 +3190,8 @@ what the operator configured to identify the peer, and each has one source:</p>
 peer by a configuration reload without a session restart, and the handler reads
 it from the peer snapshot on each call. Only that snapshot carries it: the peer
 object of a BGP event has <code>group</code> and no <code>description</code>.</p>
-<p><code>show bgp peer</code> (narrowed with <code>| limit peer &lt;selector&gt;</code>) reports each
-peer's effective <code>import-policy</code> and <code>export-policy</code> chains — including built-in
+<p><code>show bgp peer</code> reports each selected peer's effective <code>import-policy</code> and
+<code>export-policy</code> chains — including built-in
 <code>next-hop:auto</code>, <code>next-hop:self</code>, or <code>next-hop:unchanged</code> in <code>export-policy</code> —
 rather than a separate session <code>next-hop</code> field (<code>session { next-hop }</code> is
 removed). For plugin senders (including the ExaBGP wrapper's <code>status</code> query),
@@ -3179,8 +3204,7 @@ arrives as <code>cli:show bgp summary</code> and <code>show bgp | status</code> 
 <code>cli:show bgp | status</code>, both bare <code>show bgp</code>'s own lines (<code>admitsBusMessage</code>).
 A message that is neither is refused, naming the message the command's peers
 are granted on. Operator callers continue to see all matching peers.</p>
-<p><code>show bgp peer | session-facts</code> (optionally narrowed with <code>| limit peer &lt;selector&gt;</code>) is a command-owned pipe
-operation that returns a deterministically ordered <code>peers</code> list sorted by
+<p><code>show bgp peer | session-facts</code> returns the selected sessions in a <code>peers</code> list sorted by
 <code>(address, configured-port, canonical-path)</code> rather than an address-keyed map,
 preserving multiple peers sharing an IP on different ports and joining live
 peers with authorized configured-only static peers. Each row carries neutral
@@ -3196,12 +3220,11 @@ with <code>peer inspection refused for now: &lt;activity&gt;</code>. <code>Serve
 names the activity: a config transaction, the restart or retirement of a named
 plugin, a removal recovery, a peer rebuild, or a filter restore. The refusal is
 <code>ErrReloadInProgress</code> to a caller that retries.</p>
-<p><code>show bgp peer | history</code> (narrowed with <code>| limit peer &lt;selector&gt;</code>) reads retained
-FSM transitions through the registered BGP adapter, read for each selected peer
-by its address and port, so two sessions on one address each answer their own
-transitions. Each row carries <code>name</code> (the configured peer name, when the peer
-has one), <code>address</code>, <code>from</code>, <code>to</code>, <code>timestamp</code>, and <code>reason</code> when recorded, and
-no <code>peer</code> field.</p>
+<p><code>show bgp peer | history</code> reads retained FSM transitions through the registered
+BGP adapter. It uses the address and port of each selected peer, so sessions
+that share an address have separate histories. Each row carries <code>address</code>,
+<code>from</code>, <code>to</code> and <code>timestamp</code>, plus <code>name</code> when configured and <code>reason</code> when
+recorded. No row has a <code>peer</code> field.</p>
 <p><code>create bgp peer</code> (<code>ze-bgp:peer-create</code>) and <code>delete bgp peer</code>
 (<code>ze-bgp:peer-delete</code>) change the running peer set and never write the
 configuration file. A commit or a reload whose configuration does not declare a
@@ -3594,10 +3617,11 @@ request bgp rib attach-community &lt;peer&gt; &lt;family&gt; &lt;hex&gt;  # Atta
 request bgp rib delete-with-community &lt;peer&gt; &lt;family&gt; &lt;hex&gt;  # Delete routes carrying community in family
 </code></pre>
 <p>To mark one connection for Long-Lived Graceful Restart, <code>bgp-gr</code> sends
-<code>request bgp rib source mark-stale owner &lt;owner&gt; connection &lt;connection&gt; restart-time 0 stale-level 2 long-lived-deadline &lt;expiry&gt; family &lt;family&gt;</code>.
-The expiry is the original deadline of that family in Unix nanoseconds. The
-command accepts 1 through 9223372036854775807, the positive values that fit
-the RIB's signed 64-bit timestamp.</p>
+<code>request bgp rib source mark-stale owner &lt;owner&gt; connection &lt;connection&gt; restart-time 0 stale-level 2 long-lived-remaining &lt;nanoseconds&gt; family &lt;family&gt;</code>.
+The value is the remaining monotonic duration of that family's LLST timer in
+nanoseconds, which the RIB anchors to its own monotonic clock so wall-clock
+jumps cannot shorten or extend retention. The command accepts 1 through
+9223372036854775807, the positive values that fit a signed 64-bit duration.</p>
 <p>The engine asks <code>bgp-rib</code> what these commands left with the hidden
 <code>request bgp rib query-retained &lt;peer&gt;</code>. It changes nothing and answers
 <code>{"stale-routes": N}</code>, the number of stale routes at that address. An empty
@@ -3679,7 +3703,7 @@ show adj-rib out [&lt;afi&gt; &lt;safi&gt;]
 <p>The <code>show neighbor</code> and <code>peer show</code> forms above are ExaBGP process-API commands
 answered by the <code>ze exabgp plugin</code> bus endpoint wrapper in ExaBGP's 5.0.15 or
 6.0 format (<code>docs/architecture/exabgp-bridge.md</code>), backed by Ze's native
-<code>show bgp peer | limit peer &lt;selector&gt; | session-facts</code> (or <code>show bgp peer | session-facts</code>
+<code>show bgp peer | limit name &lt;selector&gt; | session-facts</code> (or <code>show bgp peer | session-facts</code>
 for all peers). On Ze's own CLI, <code>show neighbor</code> displays the host kernel
 neighbor (ARP/ND) table, while native BGP peer inspection uses
 <code>show bgp peer &lt;selector&gt;</code> (and <code>| session-facts</code>).</p>
@@ -4205,10 +4229,10 @@ holds the whole collection for a walk that streams. A row wider than one wire
 message is rejected and the walk continues. That row reaches the operator under
 <code>errors</code>, beside the rows that were applied.</p>
 <h3 id="show-bgp-peer-detail">Show BGP peer detail</h3>
-<p><code>GET /api/v1/peers/rs1</code> dispatches <code>show bgp peer | limit peer rs1</code> and answers
+<p><code>GET /api/v1/peers/rs1</code> dispatches <code>show bgp peer | limit name rs1</code> and answers
 its result unchanged: the list of peer rows, holding the one row of the selected
 peer, which carries every detail field, its configured name under <code>name</code>. This
-excerpt from <code>show bgp peer | limit peer rs1 | json</code> shows a peer waiting to
+excerpt from <code>show bgp peer | limit name rs1 | json</code> shows a peer waiting to
 retry after a refused TCP connection.</p>
 <pre><code class="language-json">[
   {
@@ -4240,7 +4264,7 @@ retry after a refused TCP connection.</p>
 <blockquote>
 <p><strong>Note:</strong> This tree shows the <strong>internal noun-first dispatch structure</strong>, not
 the user-facing grammar. User-facing commands are verb-first
-(<code>show</code>/<code>request</code>/<code>clear</code>/<code>update</code>/<code>monitor</code> roots, such as <code>show bgp peer | limit peer &lt;sel&gt;</code>,
+(<code>show</code>/<code>request</code>/<code>clear</code>/<code>update</code>/<code>monitor</code> roots, such as <code>show bgp peer | limit name &lt;sel&gt;</code>,
 <code>send bgp &lt;sel&gt; cached &lt;id&gt;</code>, <code>clear bgp rib in</code>); the noun-first RPCs below remain
 only for internal dispatch. Nodes such as <code>peer/&lt;selector&gt;/announce</code> and
 <code>peer/&lt;selector&gt;/withdraw</code> reflect removed verbs (see "Removed Commands").</p>
@@ -6366,10 +6390,10 @@ register their shapes at initialization with <code>command.RegisterDeclaredShape
 Stage 1 repeats the same declarations. The shapes remain available while the
 plugins are stopped. See "A plugin declares its own answer shape" below.</p>
 <p>A SELECTOR spelling on an action path declares nothing of its own. Display
-commands (<code>show bgp peer</code>, <code>show rib bgp</code>, <code>show bgp rs</code>, <code>show bgp irr</code>) carry no
-selector inside the command path and instead narrow through <code>| limit peer &lt;sel&gt;</code>,
-so their declared shape sits directly on the registered command path and applies
-before dispatch.</p>
+commands narrow through their registered keys. Use <code>| limit name &lt;sel&gt;</code> or
+<code>| limit ip &lt;address&gt;</code> on <code>show bgp peer</code> and <code>| limit peer &lt;sel&gt;</code> on <code>show rib bgp</code>, <code>show bgp rs</code> and
+<code>show bgp irr</code>. The declared shape sits directly on the registered command
+path and applies before dispatch.</p>
 <p>A column order never enters the payload. It is captured when the formatter is
 built, from the command string the wrapper already holds, and it reaches
 <code>| table</code> and <code>| text</code> only. <code>| json</code>, <code>| ndjson</code> and <code>| yaml</code> keep their
@@ -6708,7 +6732,7 @@ method <code>ze-bgp:peers</code>) answers the peer rows themselves, a JSON array
 naming the configured peer under <code>name</code> beside its <code>address</code>; a configured
 static peer with no live session is a row in state <code>idle</code> whose
 <code>reason-detail</code> says no session runs for it. It declares keyed <code>limit</code>
-(<code>peer</code>, <code>family</code>, default selector <code>peer</code>), <code>history</code>, <code>session-facts</code>, <code>get</code>,
+(<code>name</code>, <code>ip</code>, <code>family</code>, default selector <code>name</code>), <code>history</code>, <code>session-facts</code>, <code>get</code>,
 <code>depth</code> and <code>recursive</code>, and two aliases.</p>
 <table>
 <thead>
@@ -7809,7 +7833,7 @@ unconditionally, and the <code>ui://</code> asset it points at is readable by ev
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 15:02 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
                 </div>
             </div>
         </footer>

@@ -252,7 +252,9 @@ and the fix.</li>
 force.</strong> Nothing of the new config is applied.</li>
 </ul>
 <p>For a plugin compiled into Ze, the message names the chain, the forms the plugin
-takes, and the commands that replace the entry:</p>
+takes, and the commands that replace the entry. A running external plugin that
+declares <code>default</code> on import suggests <code>&lt;plugin&gt;:default</code> with the same <code>set</code> and
+<code>delete</code> commands, and <code>ze doctor</code> reports the same chain-scoped fixes:</p>
 <pre><code class="language-text">bgp peer upstream filter import filters: chain names "bgp-filter-irr:65001", and plugin "bgp-filter-irr" declares no filter of that name
 the entry would run nothing: remove it, or replace it with bgp-filter-irr alone, which runs its filter named "default", or with bgp-filter-irr:&lt;name&gt;, where &lt;name&gt; is an AS-SET name, such as AS-TEST or AS64500:AS-CUSTOMERS; also remove the old entry, with `delete bgp peer upstream filter import filters bgp-filter-irr:65001`
 fix: set bgp peer upstream filter import filters bgp-filter-irr
@@ -1129,7 +1131,7 @@ ze cli -c "show rib bgp | limit peer transit-b"
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:27 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
                 </div>
             </div>
         </footer>

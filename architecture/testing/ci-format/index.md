@@ -2714,9 +2714,9 @@ the system RIB plugin declares, from an unknown operator.
 A chain naming no format is sent with the default format stage `ze cli -c`
 renders it in appended (`command.DefaultFormatStage`: the configured
 `ze.cli.format`, text when unset, and text for a command declaring the blob
-shape), so `show bgp peer | limit peer peer1` is sent as
-`show bgp peer | limit peer peer1 | text`. Read as JSON, that answer holds keys
-such as `peers-established`, which would satisfy `matches=established` before
+shape), so `show bgp peer | limit name peer1` is sent as
+`show bgp peer | limit name peer1 | text`. A live peer's JSON row includes
+`connections-established`, which would satisfy `matches=established` before
 the session is up. A chain holding a format that prints text (`| text`,
 `| table`, `| yaml`, `| ndjson`), typed or appended, answers that text, which
 the step reads: what `ze cli -c` prints for the line. A chain naming `| json`
@@ -2724,6 +2724,7 @@ or `| raw` answers the JSON document `json=` predicates walk, and a line with
 no pipe keeps its answer byte for byte. A chain the daemon refuses fails the
 step, and `expect=command-error` can read the refusal.
 <!-- source: internal/test/cli/cmd_engine_steps.go -- pipedEngineDispatch, chainAnswerText -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- addSummarySessionFields -->
 <!-- source: internal/component/command/pipe.go -- DefaultFormatStage -->
 
 ### expect=event

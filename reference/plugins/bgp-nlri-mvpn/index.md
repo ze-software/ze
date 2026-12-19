@@ -9,7 +9,7 @@ Multicast VPN family plugin (RFC 6514)
 | Registry area | BGP NLRI |
 | Kind | Runtime plugin |
 | Source path | `internal/component/bgp/plugins/nlri/mvpn` |
-| YANG modules | 0 |
+| YANG modules | 1 |
 
 ## Configuration
 
@@ -29,5 +29,5 @@ None
 
 Package: `internal/component/bgp/plugins/nlri/mvpn`
 
-YANG files: None
+YANG files: `internal/component/bgp/plugins/nlri/mvpn/yang/ze-mvpn-conf.yang`
 Metadata source: `Registration`

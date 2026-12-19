@@ -172,7 +172,7 @@
         "nokia-sros": [],
         "vyos": []
       },
-      "notes": "Use | extensive (and | limit peer <selector>) for detailed peer state."
+      "notes": "Each peer row includes full details. Use | limit name <selector> to narrow the list."
     },
     {
       "id": "bgp-peer-capabilities",
@@ -187,7 +187,7 @@
         "nokia-sros": [],
         "vyos": []
       },
-      "notes": "Use | capabilities (and | limit peer <selector>) for negotiated BGP capabilities."
+      "notes": "Use | limit name <selector> | capabilities to see the negotiated capabilities of the selected peers."
     },
     {
       "id": "bgp-rib-in",

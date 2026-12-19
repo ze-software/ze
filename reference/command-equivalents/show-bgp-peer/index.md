@@ -18,10 +18,10 @@ Show the BGP peers and their sessions\.
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `depth <value>`: Expand nested structures and lazy peer branches up to depth N; `get <value>`: Extract a nested branch or lazy peer view and re\-root it; `history`: Show FSM state transitions across matched peers; `limit <peer|family> <value>`: Narrow peers by selector or address family; `recursive`: Expand all nested structures including lazy peer history and session facts; `session-facts`: Project per\-session peer inspection facts in deterministic order
+- Command pipes: `depth <value>`: Expand nested structures and lazy peer branches up to depth N; `get <value>`: Extract a nested branch or lazy peer view and re\-root it; `history`: Show FSM state transitions across matched peers; `limit <name|ip|family> <value>`: Narrow peers by name\, remote IP address or address family; `recursive`: Expand all nested structures including lazy peer history and session facts; `session-facts`: Project per\-session peer inspection facts in deterministic order
 - Pipe aliases: `capabilities`: Each peer\'s negotiated capabilities\: select name address state capabilities (`select name address state capabilities`); `statistics`: Each peer\'s message statistics and rates\: select name address remote\-as state up\-down statistics (`select name address remote-as state up-down statistics`)
 
-Lists the BGP peers as rows\, a JSON array\, one row for every configured peer\, each holding address and the configured name under name beside the session state\, counters and nested timers\, messages\, capabilities\, statistics\, and last\-notification branches\; a configured peer with no running session is a row in state idle with the reason it is not running\. One word typed after the command selects peers\: \'show bgp peer edge1\' runs as \'show bgp peer \| limit peer edge1\'\. Pipe to \'\| limit peer \<selector\>\' or \'\| limit family \<afi\/safi\>\' to narrow on the server\; \'\| select\'\, \'\| where\' and the other row operators act on the rows\; \'\| capabilities\' is short for \'\| select name address state capabilities\' and \'\| statistics\' for \'\| select name address remote\-as state up\-down statistics\'\; \'\| history\' and \'\| session\-facts\' work out the FSM transitions and the session facts of the selected peers\; \'\| depth \<n\>\' or \'\| recursive\' expand the lazy history and session\-facts branches\.
+Lists one row for each configured BGP peer in a JSON array\. Each row shows the address\, configured name if present\, session state\, counters\, timers\, messages\, capabilities\, statistics and last notification\. A peer without a running session shows idle and the reason\. \'show bgp peer edge1\' runs as \'show bgp peer \| limit name edge1\'\. The name key accepts a peer selector\, including a configured name\, an IP address or an AS pattern such as as65001\. Use \'\| limit ip 127\.0\.0\.2\' to select a remote IPv4 or IPv6 address and \'\| limit family \<afi\/safi\>\' to narrow by address family\. The server selects the rows before \'\| select\' or \'\| where\'\. \'\| capabilities\' is short for \'\| select name address state capabilities\' and \'\| statistics\' for \'\| select name address remote\-as state up\-down statistics\'\. \'\| history\' and \'\| session\-facts\' show FSM transitions and session facts for the selected peers\. Use \'\| depth \<n\>\' or \'\| recursive\' to expand these branches\.
 
 ## Arguments
 
@@ -41,13 +41,13 @@ Category: BGP
 
 Category: BGP
 
-Use \| extensive \(and \| limit peer \<selector\>\) for detailed peer state\.
+Each peer row includes full details\. Use \| limit name \<selector\> to narrow the list\.
 
 ### Negotiated BGP capabilities for a peer
 
 Category: BGP
 
-Use \| capabilities \(and \| limit peer \<selector\>\) for negotiated BGP capabilities\.
+Use \| limit name \<selector\> \| capabilities to see the negotiated capabilities of the selected peers\.
 
 ## Vendor equivalents
 

@@ -973,10 +973,222 @@ A peer inherits from its group defaults. A group inherits from this global level
           The format is /length. For example, /24 splits a /16 into 256 prefixes of /24.
       - **name** `string`: Optional label for this update block (display only)
         The list carries no key, so the CLI and the web UI show this label in place of one. The label reaches no BGP message.
-      - **nlri <name>** `list`: Routes this update block announces, one entry for each address family.
-        Every entry takes the attribute block of the update block. The key is the family name, and content carries the operation keyword and the prefixes. An update block that declares no nlri entry is refused at config load.
-        - **content** `string`: Operation, qualifiers, and payload
-          The form is an operation keyword, then an optional rd and label, then one or more prefixes. add, del and eor are the operation keywords, and one of them is required. A block that carries del or eor announces nothing at config load.
+      - **nlri <name>** `list`: Routes and end-of-rib markers in this update
+        Each row takes the attributes of this update. Several rows can name the same family. Write the family, the operation and the fields that describe its routes.
+        - **label** `uint32`: MPLS label for these prefixes
+          This MPLS label applies to every prefix on the row.
+        - **operation** `enumeration`: Operation for this row
+          Only add installs static announcements at load. A withdrawal names its routes. An end-of-rib marker carries no route.
+          - `add`: Announce these routes
+          - `del`: Identify routes to withdraw
+          - `eor`: Mark the end of the routing information for this family
+        - **payload** `choice`: Fields that describe the routes
+          The address family selects one route shape. Family plugins add their own cases.
+          - **evpn** `case`: EVPN route
+            The EVPN family defines the fields of this update.
+            - **evpn** `container`: EVPN route fields
+              Advertise an Ethernet VPN route. Its route type determines which addressing and forwarding fields apply.
+              - **esi** `string`: Ethernet segment identifier
+                Identify the attachment shared by provider edges for a multihomed site.
+              - **ethernet-tag** `uint32`: Ethernet tag identifier
+                Select the broadcast domain within the Ethernet VPN.
+              - **extended-community** `string[]`: Extended community
+                Attach a route-specific extended community. Repeat the field for additional communities.
+              - **gateway** `ip-address`: Gateway address
+                Supply the gateway address for a prefix route resolved through a gateway.
+              - **ip** `ip-address`: Advertised IP address
+                Supply the IP address associated with the host, or the originating router address for a multicast route.
+              - **label** `uint32`: First forwarding label
+                Specify the label or virtual network identifier for this advertisement.
+              - **label2** `uint32`: Second forwarding label
+                Supply the second label when a MAC/IP advertisement carries one.
+              - **mac** `string`: Advertised MAC address
+                Name the host address for a MAC/IP advertisement, for example 02:00:00:00:00:01.
+              - **next-hop** `ip-address`: Route next hop
+                Supply a next hop for this route when the update has none.
+              - **overlay-index** `enumeration`: Prefix route overlay index
+                Select how a receiving edge resolves the IP prefix route.
+                - `esi`: Resolve the Ethernet segment identifier
+                - `gateway-ip`: Resolve the gateway address
+                - `none`: Use the BGP next hop
+              - **prefix** `ip-prefix`: Advertised IP prefix
+                Give the network in CIDR notation for an IP prefix route.
+              - **rd** `route-distinguisher`: Route distinguisher
+                Distinguish routes with otherwise identical addresses in different Ethernet VPNs.
+              - **redundancy-mode** `enumeration`: Multihoming mode
+                Select the forwarding mode used on this Ethernet segment.
+                - `all-active`: All provider edges may forward traffic
+                - `single-active`: One provider edge forwards traffic
+              - **route-type** `enumeration`: EVPN route type
+                Select the advertisement carried by this route. The route type comes before the named fields.
+                - `ethernet-ad`: Advertise Ethernet auto-discovery
+                - `ethernet-segment`: Advertise an Ethernet segment
+                - `ip-prefix`: Advertise an IP prefix
+                - `mac-ip`: Advertise a MAC address and optional IP address
+                - `multicast`: Advertise inclusive multicast membership
+          - **flowspec** `case`: FlowSpec route
+            The FlowSpec family defines the fields of this update.
+            - **flowspec** `container`: FlowSpec route fields
+              Match traffic by address, protocol and packet fields. The extended communities on this update specify the action.
+              - **destination-ipv4** `prefix-ipv4`: Destination IPv4 prefix
+                Match packets addressed to a host in this IPv4 network.
+              - **destination-ipv6** `string`: Destination IPv6 prefix
+                Match this IPv6 destination prefix, optionally starting at a bit offset.
+              - **destination-port** `string[]`: Match the destination transport port
+                Test the destination transport port against one term or a bracketed sequence of terms in the order written.
+              - **dscp** `string[]`: Match the differentiated services code point
+                Test the differentiated services code point against one term or a bracketed sequence of terms in the order written.
+              - **flow-label** `string[]`: Match the IPv6 flow label
+                Test the IPv6 flow label against one term or a bracketed sequence of terms in the order written.
+              - **fragment** `string[]`: Match the packet fragmentation flags
+                Test the packet fragmentation flags against one term or a bracketed sequence of terms in the order written.
+              - **icmp-code** `string[]`: Match the ICMP message code
+                Test the ICMP message code against one term or a bracketed sequence of terms in the order written.
+              - **icmp-type** `string[]`: Match the ICMP message type
+                Test the ICMP message type against one term or a bracketed sequence of terms in the order written.
+              - **next-header** `string[]`: Match the IPv6 next header value
+                Test the IPv6 next header value against one term or a bracketed sequence of terms in the order written.
+              - **packet-length** `string[]`: Match the packet length in octets
+                Test the packet length in octets against one term or a bracketed sequence of terms in the order written.
+              - **port** `string[]`: Match either transport port
+                Test either transport port against one term or a bracketed sequence of terms in the order written.
+              - **protocol** `string[]`: Match the IPv4 protocol number
+                Test the IPv4 protocol number against one term or a bracketed sequence of terms in the order written.
+              - **rd** `route-distinguisher`: VPN route distinguisher
+                Identify the VPN for flow-vpn routes. Omit this field for global FlowSpec routes.
+              - **source-ipv4** `prefix-ipv4`: Source IPv4 prefix
+                Match packets sent by a host in this IPv4 network.
+              - **source-ipv6** `string`: Source IPv6 prefix
+                Match this IPv6 source prefix, optionally starting at a bit offset.
+              - **source-port** `string[]`: Match the source transport port
+                Test the source transport port against one term or a bracketed sequence of terms in the order written.
+              - **tcp-flags** `string[]`: Match the TCP flags
+                Test the TCP flags against one term or a bracketed sequence of terms in the order written.
+              - **traffic-class** `string[]`: Match the traffic class
+                Test the traffic class against one term or a bracketed sequence of terms in the order written.
+          - **ipv4** `case`: IPv4 routes
+            IPv4 routes with a common set of attributes.
+            - **ipv4-prefix** `union[]`: IPv4 prefixes or host addresses
+              Each member is an IPv4 prefix. A host address without a length means /32.
+          - **ipv6** `case`: IPv6 routes
+            IPv6 routes with a common set of attributes.
+            - **ipv6-prefix** `union[]`: IPv6 prefixes or host addresses
+              Each member is an IPv6 prefix. A host address without a length means /128.
+          - **mup** `case`: MUP route
+            The MUP family defines the fields of this update.
+            - **mup** `container`: MUP route fields
+              Advertise a mobile user plane discovery or session route. The type selects a prefix or a host address.
+              - **destination** `choice`: Destination for this route
+                Interwork and type 1 routes identify a prefix. Direct and type 2 routes identify an address.
+                - **address** `case`
+                  - **address** `ip-address`: Direct or type 2 address
+                    Give the host address immediately after mup-dsd or mup-t2st.
+                - **prefix** `case`
+                  - **prefix** `ip-prefix`: Interwork or type 1 prefix
+                    Give the network immediately after mup-isd or mup-t1st.
+              - **endpoint** `ip-address`: Tunnel endpoint address
+                Set the destination address of the user plane tunnel.
+              - **qfi** `uint8`: QoS flow identifier
+                Identify the quality of service flow for this session.
+              - **rd** `route-distinguisher`: Route distinguisher
+                Distinguish routes carrying the same address in different mobile networks.
+              - **route-type** `enumeration`: Mobile user plane route type
+                Select the discovery or session format of this advertisement.
+                - `mup-dsd`: Direct segment discovery
+                - `mup-isd`: Interwork segment discovery
+                - `mup-t1st`: Type 1 session transformed route
+                - `mup-t2st`: Type 2 session transformed route
+              - **source** `ip-address`: Source address
+                Set the optional source address of the user plane tunnel.
+              - **teid** `uint32`: Tunnel endpoint identifier
+                Supply the tunnel identifier. A type 1 session requires a nonzero value.
+              - **teid-length** `uint8`: Tunnel identifier length in bits
+                Set the optional bit length written after the slash of the tunnel identifier.
+          - **mvpn** `case`: MVPN route
+            The MVPN family defines the fields of this update.
+            - **mvpn** `container`: MVPN route fields
+              Advertise a multicast VPN source or join, identifying the multicast group and the VPN that carries it.
+              - **group** `ip-address`: Multicast group
+                Select the group address for the multicast VPN route.
+              - **rd** `route-distinguisher`: Route distinguisher
+                Identify the multicast VPN carrying this source or join.
+              - **route-type** `enumeration`: Multicast VPN route type
+                Select an active source advertisement or a join for the shared or source tree.
+                - `shared-join`: Join a shared tree
+                - `source-ad`: Advertise an active source
+                - `source-join`: Join a source tree
+              - **rp** `ip-address`: Rendezvous point
+                Name the root of the shared multicast tree.
+              - **source** `ip-address`: Multicast source
+                Identify the sender of packets addressed to the multicast group.
+              - **source-as** `asn-notated`: Source autonomous system
+                Identify the autonomous system containing the upstream multicast hop.
+          - **sr-policy** `case`: SR Policy route
+            The SR Policy family defines the fields of this update.
+            - **sr-policy** `container`: SR Policy route fields
+              Advertise a segment routing policy for a destination and color, with its candidate path and ordered segment lists.
+              - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
+                Carry this IPv6 segment identifier using the binding-sid srv6 form.
+              - **binding-label** `uint32`: MPLS binding label
+                Bind this policy to the specified nonreserved MPLS label.
+              - **binding-null** `empty`: Null binding SID
+                Mark this policy as carrying an explicit null binding SID.
+              - **candidate-path-name** `string`: Candidate path name
+                Identify this candidate path by a name on the headend.
+              - **color** `uint32`: Policy color
+                Select the steering color of traffic that uses this policy.
+              - **distinguisher** `uint32`: Policy distinguisher
+                Separate advertisements sharing the same color and endpoint.
+              - **endpoint** `ip-address`: Policy endpoint
+                Name the destination of the segment routing policy.
+              - **policy-name** `string`: Policy name
+                Give the policy a name for displaying it on the headend.
+              - **preference** `uint32`: Candidate path preference
+                Set the preference used to select between candidate paths.
+              - **priority** `uint8`: Policy priority
+                Set the priority carried in the candidate path attributes.
+              - **segment-list <index>** `list`: Ordered segment lists
+                Each list describes one path. The weight controls how traffic is divided among paths.
+                - **segment <index>** `list`: Ordered segments
+                  Forward traffic through the segments in the order written.
+                  - **argument-length** `uint8`: Argument length in bits
+                    Give the width of the argument field of the SID.
+                  - **block-length** `uint8`: Locator block length in bits
+                    Give the number of bits in the common prefix of the locator.
+                  - **destination** `choice`: Forwarding identifier for this hop
+                    Each hop uses an MPLS label or an IPv6 segment identifier.
+                    - **mpls** `case`
+                      - **mpls** `uint32`: Type A segment label
+                        Forward using the MPLS label of this segment.
+                    - **srv6** `case`
+                      - **srv6** `ipv6-address`: Type B segment address
+                        Forward using the IPv6 segment identifier.
+                  - **endpoint-behavior** `uint16`: Endpoint behavior code
+                    Specify the behavior of an SRv6 endpoint and supply the lengths of the four SID fields.
+                  - **function-length** `uint8`: Function length in bits
+                    Give the width of the function field of the SID.
+                  - **node-length** `uint8`: Locator node length in bits
+                    Give the number of bits identifying the node within its locator block.
+                - **weight** `uint32`: Relative path weight
+                  Set the share of traffic that follows this path.
+              - **srv6-binding-sid** `ipv6-address`: SRv6 binding segment identifier
+                Bind this policy to an IPv6 SID in the SRv6 binding attribute.
+          - **vpls** `case`: VPLS route
+            The VPLS family defines the fields of this update.
+            - **vpls** `container`: VPLS route fields
+              Advertise a virtual private LAN service site and its label block.
+              - **label-base** `uint32`: First label
+                Assign the first label in the block to the site at the configured offset.
+              - **rd** `route-distinguisher`: Route distinguisher
+                Identify the service whose site and label block this route advertises.
+              - **ve-block-offset** `uint16`: First site in the block
+                Identify the first remote edge served by the label block.
+              - **ve-block-size** `uint16`: Label block size
+                Give the number of consecutive site identifiers in this block.
+              - **ve-id** `uint16`: Site identifier
+                Identify the VPLS edge device advertising the block.
+        - **rd** `route-distinguisher`: Route distinguisher for a VPN prefix
+          The distinguisher separates overlapping VPN prefixes.
       - **watchdog** `container`: Watchdog-controlled route with an optional initial hold
         The bgp-watchdog plugin owns every route of the block, so the BGP engine holds none of them as a static route. The plugin sends a route that is not withdrawn when the session reaches Established.
         - **name** `string`: Watchdog group name
@@ -1323,10 +1535,222 @@ A peer inherits from its group defaults. A group inherits from this global level
         The format is /length. For example, /24 splits a /16 into 256 prefixes of /24.
     - **name** `string`: Optional label for this update block (display only)
       The list carries no key, so the CLI and the web UI show this label in place of one. The label reaches no BGP message.
-    - **nlri <name>** `list`: Routes this update block announces, one entry for each address family.
-      Every entry takes the attribute block of the update block. The key is the family name, and content carries the operation keyword and the prefixes. An update block that declares no nlri entry is refused at config load.
-      - **content** `string`: Operation, qualifiers, and payload
-        The form is an operation keyword, then an optional rd and label, then one or more prefixes. add, del and eor are the operation keywords, and one of them is required. A block that carries del or eor announces nothing at config load.
+    - **nlri <name>** `list`: Routes and end-of-rib markers in this update
+      Each row takes the attributes of this update. Several rows can name the same family. Write the family, the operation and the fields that describe its routes.
+      - **label** `uint32`: MPLS label for these prefixes
+        This MPLS label applies to every prefix on the row.
+      - **operation** `enumeration`: Operation for this row
+        Only add installs static announcements at load. A withdrawal names its routes. An end-of-rib marker carries no route.
+        - `add`: Announce these routes
+        - `del`: Identify routes to withdraw
+        - `eor`: Mark the end of the routing information for this family
+      - **payload** `choice`: Fields that describe the routes
+        The address family selects one route shape. Family plugins add their own cases.
+        - **evpn** `case`: EVPN route
+          The EVPN family defines the fields of this update.
+          - **evpn** `container`: EVPN route fields
+            Advertise an Ethernet VPN route. Its route type determines which addressing and forwarding fields apply.
+            - **esi** `string`: Ethernet segment identifier
+              Identify the attachment shared by provider edges for a multihomed site.
+            - **ethernet-tag** `uint32`: Ethernet tag identifier
+              Select the broadcast domain within the Ethernet VPN.
+            - **extended-community** `string[]`: Extended community
+              Attach a route-specific extended community. Repeat the field for additional communities.
+            - **gateway** `ip-address`: Gateway address
+              Supply the gateway address for a prefix route resolved through a gateway.
+            - **ip** `ip-address`: Advertised IP address
+              Supply the IP address associated with the host, or the originating router address for a multicast route.
+            - **label** `uint32`: First forwarding label
+              Specify the label or virtual network identifier for this advertisement.
+            - **label2** `uint32`: Second forwarding label
+              Supply the second label when a MAC/IP advertisement carries one.
+            - **mac** `string`: Advertised MAC address
+              Name the host address for a MAC/IP advertisement, for example 02:00:00:00:00:01.
+            - **next-hop** `ip-address`: Route next hop
+              Supply a next hop for this route when the update has none.
+            - **overlay-index** `enumeration`: Prefix route overlay index
+              Select how a receiving edge resolves the IP prefix route.
+              - `esi`: Resolve the Ethernet segment identifier
+              - `gateway-ip`: Resolve the gateway address
+              - `none`: Use the BGP next hop
+            - **prefix** `ip-prefix`: Advertised IP prefix
+              Give the network in CIDR notation for an IP prefix route.
+            - **rd** `route-distinguisher`: Route distinguisher
+              Distinguish routes with otherwise identical addresses in different Ethernet VPNs.
+            - **redundancy-mode** `enumeration`: Multihoming mode
+              Select the forwarding mode used on this Ethernet segment.
+              - `all-active`: All provider edges may forward traffic
+              - `single-active`: One provider edge forwards traffic
+            - **route-type** `enumeration`: EVPN route type
+              Select the advertisement carried by this route. The route type comes before the named fields.
+              - `ethernet-ad`: Advertise Ethernet auto-discovery
+              - `ethernet-segment`: Advertise an Ethernet segment
+              - `ip-prefix`: Advertise an IP prefix
+              - `mac-ip`: Advertise a MAC address and optional IP address
+              - `multicast`: Advertise inclusive multicast membership
+        - **flowspec** `case`: FlowSpec route
+          The FlowSpec family defines the fields of this update.
+          - **flowspec** `container`: FlowSpec route fields
+            Match traffic by address, protocol and packet fields. The extended communities on this update specify the action.
+            - **destination-ipv4** `prefix-ipv4`: Destination IPv4 prefix
+              Match packets addressed to a host in this IPv4 network.
+            - **destination-ipv6** `string`: Destination IPv6 prefix
+              Match this IPv6 destination prefix, optionally starting at a bit offset.
+            - **destination-port** `string[]`: Match the destination transport port
+              Test the destination transport port against one term or a bracketed sequence of terms in the order written.
+            - **dscp** `string[]`: Match the differentiated services code point
+              Test the differentiated services code point against one term or a bracketed sequence of terms in the order written.
+            - **flow-label** `string[]`: Match the IPv6 flow label
+              Test the IPv6 flow label against one term or a bracketed sequence of terms in the order written.
+            - **fragment** `string[]`: Match the packet fragmentation flags
+              Test the packet fragmentation flags against one term or a bracketed sequence of terms in the order written.
+            - **icmp-code** `string[]`: Match the ICMP message code
+              Test the ICMP message code against one term or a bracketed sequence of terms in the order written.
+            - **icmp-type** `string[]`: Match the ICMP message type
+              Test the ICMP message type against one term or a bracketed sequence of terms in the order written.
+            - **next-header** `string[]`: Match the IPv6 next header value
+              Test the IPv6 next header value against one term or a bracketed sequence of terms in the order written.
+            - **packet-length** `string[]`: Match the packet length in octets
+              Test the packet length in octets against one term or a bracketed sequence of terms in the order written.
+            - **port** `string[]`: Match either transport port
+              Test either transport port against one term or a bracketed sequence of terms in the order written.
+            - **protocol** `string[]`: Match the IPv4 protocol number
+              Test the IPv4 protocol number against one term or a bracketed sequence of terms in the order written.
+            - **rd** `route-distinguisher`: VPN route distinguisher
+              Identify the VPN for flow-vpn routes. Omit this field for global FlowSpec routes.
+            - **source-ipv4** `prefix-ipv4`: Source IPv4 prefix
+              Match packets sent by a host in this IPv4 network.
+            - **source-ipv6** `string`: Source IPv6 prefix
+              Match this IPv6 source prefix, optionally starting at a bit offset.
+            - **source-port** `string[]`: Match the source transport port
+              Test the source transport port against one term or a bracketed sequence of terms in the order written.
+            - **tcp-flags** `string[]`: Match the TCP flags
+              Test the TCP flags against one term or a bracketed sequence of terms in the order written.
+            - **traffic-class** `string[]`: Match the traffic class
+              Test the traffic class against one term or a bracketed sequence of terms in the order written.
+        - **ipv4** `case`: IPv4 routes
+          IPv4 routes with a common set of attributes.
+          - **ipv4-prefix** `union[]`: IPv4 prefixes or host addresses
+            Each member is an IPv4 prefix. A host address without a length means /32.
+        - **ipv6** `case`: IPv6 routes
+          IPv6 routes with a common set of attributes.
+          - **ipv6-prefix** `union[]`: IPv6 prefixes or host addresses
+            Each member is an IPv6 prefix. A host address without a length means /128.
+        - **mup** `case`: MUP route
+          The MUP family defines the fields of this update.
+          - **mup** `container`: MUP route fields
+            Advertise a mobile user plane discovery or session route. The type selects a prefix or a host address.
+            - **destination** `choice`: Destination for this route
+              Interwork and type 1 routes identify a prefix. Direct and type 2 routes identify an address.
+              - **address** `case`
+                - **address** `ip-address`: Direct or type 2 address
+                  Give the host address immediately after mup-dsd or mup-t2st.
+              - **prefix** `case`
+                - **prefix** `ip-prefix`: Interwork or type 1 prefix
+                  Give the network immediately after mup-isd or mup-t1st.
+            - **endpoint** `ip-address`: Tunnel endpoint address
+              Set the destination address of the user plane tunnel.
+            - **qfi** `uint8`: QoS flow identifier
+              Identify the quality of service flow for this session.
+            - **rd** `route-distinguisher`: Route distinguisher
+              Distinguish routes carrying the same address in different mobile networks.
+            - **route-type** `enumeration`: Mobile user plane route type
+              Select the discovery or session format of this advertisement.
+              - `mup-dsd`: Direct segment discovery
+              - `mup-isd`: Interwork segment discovery
+              - `mup-t1st`: Type 1 session transformed route
+              - `mup-t2st`: Type 2 session transformed route
+            - **source** `ip-address`: Source address
+              Set the optional source address of the user plane tunnel.
+            - **teid** `uint32`: Tunnel endpoint identifier
+              Supply the tunnel identifier. A type 1 session requires a nonzero value.
+            - **teid-length** `uint8`: Tunnel identifier length in bits
+              Set the optional bit length written after the slash of the tunnel identifier.
+        - **mvpn** `case`: MVPN route
+          The MVPN family defines the fields of this update.
+          - **mvpn** `container`: MVPN route fields
+            Advertise a multicast VPN source or join, identifying the multicast group and the VPN that carries it.
+            - **group** `ip-address`: Multicast group
+              Select the group address for the multicast VPN route.
+            - **rd** `route-distinguisher`: Route distinguisher
+              Identify the multicast VPN carrying this source or join.
+            - **route-type** `enumeration`: Multicast VPN route type
+              Select an active source advertisement or a join for the shared or source tree.
+              - `shared-join`: Join a shared tree
+              - `source-ad`: Advertise an active source
+              - `source-join`: Join a source tree
+            - **rp** `ip-address`: Rendezvous point
+              Name the root of the shared multicast tree.
+            - **source** `ip-address`: Multicast source
+              Identify the sender of packets addressed to the multicast group.
+            - **source-as** `asn-notated`: Source autonomous system
+              Identify the autonomous system containing the upstream multicast hop.
+        - **sr-policy** `case`: SR Policy route
+          The SR Policy family defines the fields of this update.
+          - **sr-policy** `container`: SR Policy route fields
+            Advertise a segment routing policy for a destination and color, with its candidate path and ordered segment lists.
+            - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
+              Carry this IPv6 segment identifier using the binding-sid srv6 form.
+            - **binding-label** `uint32`: MPLS binding label
+              Bind this policy to the specified nonreserved MPLS label.
+            - **binding-null** `empty`: Null binding SID
+              Mark this policy as carrying an explicit null binding SID.
+            - **candidate-path-name** `string`: Candidate path name
+              Identify this candidate path by a name on the headend.
+            - **color** `uint32`: Policy color
+              Select the steering color of traffic that uses this policy.
+            - **distinguisher** `uint32`: Policy distinguisher
+              Separate advertisements sharing the same color and endpoint.
+            - **endpoint** `ip-address`: Policy endpoint
+              Name the destination of the segment routing policy.
+            - **policy-name** `string`: Policy name
+              Give the policy a name for displaying it on the headend.
+            - **preference** `uint32`: Candidate path preference
+              Set the preference used to select between candidate paths.
+            - **priority** `uint8`: Policy priority
+              Set the priority carried in the candidate path attributes.
+            - **segment-list <index>** `list`: Ordered segment lists
+              Each list describes one path. The weight controls how traffic is divided among paths.
+              - **segment <index>** `list`: Ordered segments
+                Forward traffic through the segments in the order written.
+                - **argument-length** `uint8`: Argument length in bits
+                  Give the width of the argument field of the SID.
+                - **block-length** `uint8`: Locator block length in bits
+                  Give the number of bits in the common prefix of the locator.
+                - **destination** `choice`: Forwarding identifier for this hop
+                  Each hop uses an MPLS label or an IPv6 segment identifier.
+                  - **mpls** `case`
+                    - **mpls** `uint32`: Type A segment label
+                      Forward using the MPLS label of this segment.
+                  - **srv6** `case`
+                    - **srv6** `ipv6-address`: Type B segment address
+                      Forward using the IPv6 segment identifier.
+                - **endpoint-behavior** `uint16`: Endpoint behavior code
+                  Specify the behavior of an SRv6 endpoint and supply the lengths of the four SID fields.
+                - **function-length** `uint8`: Function length in bits
+                  Give the width of the function field of the SID.
+                - **node-length** `uint8`: Locator node length in bits
+                  Give the number of bits identifying the node within its locator block.
+              - **weight** `uint32`: Relative path weight
+                Set the share of traffic that follows this path.
+            - **srv6-binding-sid** `ipv6-address`: SRv6 binding segment identifier
+              Bind this policy to an IPv6 SID in the SRv6 binding attribute.
+        - **vpls** `case`: VPLS route
+          The VPLS family defines the fields of this update.
+          - **vpls** `container`: VPLS route fields
+            Advertise a virtual private LAN service site and its label block.
+            - **label-base** `uint32`: First label
+              Assign the first label in the block to the site at the configured offset.
+            - **rd** `route-distinguisher`: Route distinguisher
+              Identify the service whose site and label block this route advertises.
+            - **ve-block-offset** `uint16`: First site in the block
+              Identify the first remote edge served by the label block.
+            - **ve-block-size** `uint16`: Label block size
+              Give the number of consecutive site identifiers in this block.
+            - **ve-id** `uint16`: Site identifier
+              Identify the VPLS edge device advertising the block.
+      - **rd** `route-distinguisher`: Route distinguisher for a VPN prefix
+        The distinguisher separates overlapping VPN prefixes.
     - **watchdog** `container`: Watchdog-controlled route with an optional initial hold
       The bgp-watchdog plugin owns every route of the block, so the BGP engine holds none of them as a static route. The plugin sends a route that is not withdrawn when the session reaches Established.
       - **name** `string`: Watchdog group name
@@ -1912,10 +2336,222 @@ A peer inherits from its group defaults. A group inherits from this global level
         The format is /length. For example, /24 splits a /16 into 256 prefixes of /24.
     - **name** `string`: Optional label for this update block (display only)
       The list carries no key, so the CLI and the web UI show this label in place of one. The label reaches no BGP message.
-    - **nlri <name>** `list`: Routes this update block announces, one entry for each address family.
-      Every entry takes the attribute block of the update block. The key is the family name, and content carries the operation keyword and the prefixes. An update block that declares no nlri entry is refused at config load.
-      - **content** `string`: Operation, qualifiers, and payload
-        The form is an operation keyword, then an optional rd and label, then one or more prefixes. add, del and eor are the operation keywords, and one of them is required. A block that carries del or eor announces nothing at config load.
+    - **nlri <name>** `list`: Routes and end-of-rib markers in this update
+      Each row takes the attributes of this update. Several rows can name the same family. Write the family, the operation and the fields that describe its routes.
+      - **label** `uint32`: MPLS label for these prefixes
+        This MPLS label applies to every prefix on the row.
+      - **operation** `enumeration`: Operation for this row
+        Only add installs static announcements at load. A withdrawal names its routes. An end-of-rib marker carries no route.
+        - `add`: Announce these routes
+        - `del`: Identify routes to withdraw
+        - `eor`: Mark the end of the routing information for this family
+      - **payload** `choice`: Fields that describe the routes
+        The address family selects one route shape. Family plugins add their own cases.
+        - **evpn** `case`: EVPN route
+          The EVPN family defines the fields of this update.
+          - **evpn** `container`: EVPN route fields
+            Advertise an Ethernet VPN route. Its route type determines which addressing and forwarding fields apply.
+            - **esi** `string`: Ethernet segment identifier
+              Identify the attachment shared by provider edges for a multihomed site.
+            - **ethernet-tag** `uint32`: Ethernet tag identifier
+              Select the broadcast domain within the Ethernet VPN.
+            - **extended-community** `string[]`: Extended community
+              Attach a route-specific extended community. Repeat the field for additional communities.
+            - **gateway** `ip-address`: Gateway address
+              Supply the gateway address for a prefix route resolved through a gateway.
+            - **ip** `ip-address`: Advertised IP address
+              Supply the IP address associated with the host, or the originating router address for a multicast route.
+            - **label** `uint32`: First forwarding label
+              Specify the label or virtual network identifier for this advertisement.
+            - **label2** `uint32`: Second forwarding label
+              Supply the second label when a MAC/IP advertisement carries one.
+            - **mac** `string`: Advertised MAC address
+              Name the host address for a MAC/IP advertisement, for example 02:00:00:00:00:01.
+            - **next-hop** `ip-address`: Route next hop
+              Supply a next hop for this route when the update has none.
+            - **overlay-index** `enumeration`: Prefix route overlay index
+              Select how a receiving edge resolves the IP prefix route.
+              - `esi`: Resolve the Ethernet segment identifier
+              - `gateway-ip`: Resolve the gateway address
+              - `none`: Use the BGP next hop
+            - **prefix** `ip-prefix`: Advertised IP prefix
+              Give the network in CIDR notation for an IP prefix route.
+            - **rd** `route-distinguisher`: Route distinguisher
+              Distinguish routes with otherwise identical addresses in different Ethernet VPNs.
+            - **redundancy-mode** `enumeration`: Multihoming mode
+              Select the forwarding mode used on this Ethernet segment.
+              - `all-active`: All provider edges may forward traffic
+              - `single-active`: One provider edge forwards traffic
+            - **route-type** `enumeration`: EVPN route type
+              Select the advertisement carried by this route. The route type comes before the named fields.
+              - `ethernet-ad`: Advertise Ethernet auto-discovery
+              - `ethernet-segment`: Advertise an Ethernet segment
+              - `ip-prefix`: Advertise an IP prefix
+              - `mac-ip`: Advertise a MAC address and optional IP address
+              - `multicast`: Advertise inclusive multicast membership
+        - **flowspec** `case`: FlowSpec route
+          The FlowSpec family defines the fields of this update.
+          - **flowspec** `container`: FlowSpec route fields
+            Match traffic by address, protocol and packet fields. The extended communities on this update specify the action.
+            - **destination-ipv4** `prefix-ipv4`: Destination IPv4 prefix
+              Match packets addressed to a host in this IPv4 network.
+            - **destination-ipv6** `string`: Destination IPv6 prefix
+              Match this IPv6 destination prefix, optionally starting at a bit offset.
+            - **destination-port** `string[]`: Match the destination transport port
+              Test the destination transport port against one term or a bracketed sequence of terms in the order written.
+            - **dscp** `string[]`: Match the differentiated services code point
+              Test the differentiated services code point against one term or a bracketed sequence of terms in the order written.
+            - **flow-label** `string[]`: Match the IPv6 flow label
+              Test the IPv6 flow label against one term or a bracketed sequence of terms in the order written.
+            - **fragment** `string[]`: Match the packet fragmentation flags
+              Test the packet fragmentation flags against one term or a bracketed sequence of terms in the order written.
+            - **icmp-code** `string[]`: Match the ICMP message code
+              Test the ICMP message code against one term or a bracketed sequence of terms in the order written.
+            - **icmp-type** `string[]`: Match the ICMP message type
+              Test the ICMP message type against one term or a bracketed sequence of terms in the order written.
+            - **next-header** `string[]`: Match the IPv6 next header value
+              Test the IPv6 next header value against one term or a bracketed sequence of terms in the order written.
+            - **packet-length** `string[]`: Match the packet length in octets
+              Test the packet length in octets against one term or a bracketed sequence of terms in the order written.
+            - **port** `string[]`: Match either transport port
+              Test either transport port against one term or a bracketed sequence of terms in the order written.
+            - **protocol** `string[]`: Match the IPv4 protocol number
+              Test the IPv4 protocol number against one term or a bracketed sequence of terms in the order written.
+            - **rd** `route-distinguisher`: VPN route distinguisher
+              Identify the VPN for flow-vpn routes. Omit this field for global FlowSpec routes.
+            - **source-ipv4** `prefix-ipv4`: Source IPv4 prefix
+              Match packets sent by a host in this IPv4 network.
+            - **source-ipv6** `string`: Source IPv6 prefix
+              Match this IPv6 source prefix, optionally starting at a bit offset.
+            - **source-port** `string[]`: Match the source transport port
+              Test the source transport port against one term or a bracketed sequence of terms in the order written.
+            - **tcp-flags** `string[]`: Match the TCP flags
+              Test the TCP flags against one term or a bracketed sequence of terms in the order written.
+            - **traffic-class** `string[]`: Match the traffic class
+              Test the traffic class against one term or a bracketed sequence of terms in the order written.
+        - **ipv4** `case`: IPv4 routes
+          IPv4 routes with a common set of attributes.
+          - **ipv4-prefix** `union[]`: IPv4 prefixes or host addresses
+            Each member is an IPv4 prefix. A host address without a length means /32.
+        - **ipv6** `case`: IPv6 routes
+          IPv6 routes with a common set of attributes.
+          - **ipv6-prefix** `union[]`: IPv6 prefixes or host addresses
+            Each member is an IPv6 prefix. A host address without a length means /128.
+        - **mup** `case`: MUP route
+          The MUP family defines the fields of this update.
+          - **mup** `container`: MUP route fields
+            Advertise a mobile user plane discovery or session route. The type selects a prefix or a host address.
+            - **destination** `choice`: Destination for this route
+              Interwork and type 1 routes identify a prefix. Direct and type 2 routes identify an address.
+              - **address** `case`
+                - **address** `ip-address`: Direct or type 2 address
+                  Give the host address immediately after mup-dsd or mup-t2st.
+              - **prefix** `case`
+                - **prefix** `ip-prefix`: Interwork or type 1 prefix
+                  Give the network immediately after mup-isd or mup-t1st.
+            - **endpoint** `ip-address`: Tunnel endpoint address
+              Set the destination address of the user plane tunnel.
+            - **qfi** `uint8`: QoS flow identifier
+              Identify the quality of service flow for this session.
+            - **rd** `route-distinguisher`: Route distinguisher
+              Distinguish routes carrying the same address in different mobile networks.
+            - **route-type** `enumeration`: Mobile user plane route type
+              Select the discovery or session format of this advertisement.
+              - `mup-dsd`: Direct segment discovery
+              - `mup-isd`: Interwork segment discovery
+              - `mup-t1st`: Type 1 session transformed route
+              - `mup-t2st`: Type 2 session transformed route
+            - **source** `ip-address`: Source address
+              Set the optional source address of the user plane tunnel.
+            - **teid** `uint32`: Tunnel endpoint identifier
+              Supply the tunnel identifier. A type 1 session requires a nonzero value.
+            - **teid-length** `uint8`: Tunnel identifier length in bits
+              Set the optional bit length written after the slash of the tunnel identifier.
+        - **mvpn** `case`: MVPN route
+          The MVPN family defines the fields of this update.
+          - **mvpn** `container`: MVPN route fields
+            Advertise a multicast VPN source or join, identifying the multicast group and the VPN that carries it.
+            - **group** `ip-address`: Multicast group
+              Select the group address for the multicast VPN route.
+            - **rd** `route-distinguisher`: Route distinguisher
+              Identify the multicast VPN carrying this source or join.
+            - **route-type** `enumeration`: Multicast VPN route type
+              Select an active source advertisement or a join for the shared or source tree.
+              - `shared-join`: Join a shared tree
+              - `source-ad`: Advertise an active source
+              - `source-join`: Join a source tree
+            - **rp** `ip-address`: Rendezvous point
+              Name the root of the shared multicast tree.
+            - **source** `ip-address`: Multicast source
+              Identify the sender of packets addressed to the multicast group.
+            - **source-as** `asn-notated`: Source autonomous system
+              Identify the autonomous system containing the upstream multicast hop.
+        - **sr-policy** `case`: SR Policy route
+          The SR Policy family defines the fields of this update.
+          - **sr-policy** `container`: SR Policy route fields
+            Advertise a segment routing policy for a destination and color, with its candidate path and ordered segment lists.
+            - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
+              Carry this IPv6 segment identifier using the binding-sid srv6 form.
+            - **binding-label** `uint32`: MPLS binding label
+              Bind this policy to the specified nonreserved MPLS label.
+            - **binding-null** `empty`: Null binding SID
+              Mark this policy as carrying an explicit null binding SID.
+            - **candidate-path-name** `string`: Candidate path name
+              Identify this candidate path by a name on the headend.
+            - **color** `uint32`: Policy color
+              Select the steering color of traffic that uses this policy.
+            - **distinguisher** `uint32`: Policy distinguisher
+              Separate advertisements sharing the same color and endpoint.
+            - **endpoint** `ip-address`: Policy endpoint
+              Name the destination of the segment routing policy.
+            - **policy-name** `string`: Policy name
+              Give the policy a name for displaying it on the headend.
+            - **preference** `uint32`: Candidate path preference
+              Set the preference used to select between candidate paths.
+            - **priority** `uint8`: Policy priority
+              Set the priority carried in the candidate path attributes.
+            - **segment-list <index>** `list`: Ordered segment lists
+              Each list describes one path. The weight controls how traffic is divided among paths.
+              - **segment <index>** `list`: Ordered segments
+                Forward traffic through the segments in the order written.
+                - **argument-length** `uint8`: Argument length in bits
+                  Give the width of the argument field of the SID.
+                - **block-length** `uint8`: Locator block length in bits
+                  Give the number of bits in the common prefix of the locator.
+                - **destination** `choice`: Forwarding identifier for this hop
+                  Each hop uses an MPLS label or an IPv6 segment identifier.
+                  - **mpls** `case`
+                    - **mpls** `uint32`: Type A segment label
+                      Forward using the MPLS label of this segment.
+                  - **srv6** `case`
+                    - **srv6** `ipv6-address`: Type B segment address
+                      Forward using the IPv6 segment identifier.
+                - **endpoint-behavior** `uint16`: Endpoint behavior code
+                  Specify the behavior of an SRv6 endpoint and supply the lengths of the four SID fields.
+                - **function-length** `uint8`: Function length in bits
+                  Give the width of the function field of the SID.
+                - **node-length** `uint8`: Locator node length in bits
+                  Give the number of bits identifying the node within its locator block.
+              - **weight** `uint32`: Relative path weight
+                Set the share of traffic that follows this path.
+            - **srv6-binding-sid** `ipv6-address`: SRv6 binding segment identifier
+              Bind this policy to an IPv6 SID in the SRv6 binding attribute.
+        - **vpls** `case`: VPLS route
+          The VPLS family defines the fields of this update.
+          - **vpls** `container`: VPLS route fields
+            Advertise a virtual private LAN service site and its label block.
+            - **label-base** `uint32`: First label
+              Assign the first label in the block to the site at the configured offset.
+            - **rd** `route-distinguisher`: Route distinguisher
+              Identify the service whose site and label block this route advertises.
+            - **ve-block-offset** `uint16`: First site in the block
+              Identify the first remote edge served by the label block.
+            - **ve-block-size** `uint16`: Label block size
+              Give the number of consecutive site identifiers in this block.
+            - **ve-id** `uint16`: Site identifier
+              Identify the VPLS edge device advertising the block.
+      - **rd** `route-distinguisher`: Route distinguisher for a VPN prefix
+        The distinguisher separates overlapping VPN prefixes.
     - **watchdog** `container`: Watchdog-controlled route with an optional initial hold
       The bgp-watchdog plugin owns every route of the block, so the BGP engine holds none of them as a static route. The plugin sends a route that is not withdrawn when the session reaches Established.
       - **name** `string`: Watchdog group name
@@ -2103,10 +2739,222 @@ A peer inherits from its group defaults. A group inherits from this global level
       The format is /length. For example, /24 splits a /16 into 256 prefixes of /24.
   - **name** `string`: Optional label for this update block (display only)
     The list carries no key, so the CLI and the web UI show this label in place of one. The label reaches no BGP message.
-  - **nlri <name>** `list`: Routes this update block announces, one entry for each address family.
-    Every entry takes the attribute block of the update block. The key is the family name, and content carries the operation keyword and the prefixes. An update block that declares no nlri entry is refused at config load.
-    - **content** `string`: Operation, qualifiers, and payload
-      The form is an operation keyword, then an optional rd and label, then one or more prefixes. add, del and eor are the operation keywords, and one of them is required. A block that carries del or eor announces nothing at config load.
+  - **nlri <name>** `list`: Routes and end-of-rib markers in this update
+    Each row takes the attributes of this update. Several rows can name the same family. Write the family, the operation and the fields that describe its routes.
+    - **label** `uint32`: MPLS label for these prefixes
+      This MPLS label applies to every prefix on the row.
+    - **operation** `enumeration`: Operation for this row
+      Only add installs static announcements at load. A withdrawal names its routes. An end-of-rib marker carries no route.
+      - `add`: Announce these routes
+      - `del`: Identify routes to withdraw
+      - `eor`: Mark the end of the routing information for this family
+    - **payload** `choice`: Fields that describe the routes
+      The address family selects one route shape. Family plugins add their own cases.
+      - **evpn** `case`: EVPN route
+        The EVPN family defines the fields of this update.
+        - **evpn** `container`: EVPN route fields
+          Advertise an Ethernet VPN route. Its route type determines which addressing and forwarding fields apply.
+          - **esi** `string`: Ethernet segment identifier
+            Identify the attachment shared by provider edges for a multihomed site.
+          - **ethernet-tag** `uint32`: Ethernet tag identifier
+            Select the broadcast domain within the Ethernet VPN.
+          - **extended-community** `string[]`: Extended community
+            Attach a route-specific extended community. Repeat the field for additional communities.
+          - **gateway** `ip-address`: Gateway address
+            Supply the gateway address for a prefix route resolved through a gateway.
+          - **ip** `ip-address`: Advertised IP address
+            Supply the IP address associated with the host, or the originating router address for a multicast route.
+          - **label** `uint32`: First forwarding label
+            Specify the label or virtual network identifier for this advertisement.
+          - **label2** `uint32`: Second forwarding label
+            Supply the second label when a MAC/IP advertisement carries one.
+          - **mac** `string`: Advertised MAC address
+            Name the host address for a MAC/IP advertisement, for example 02:00:00:00:00:01.
+          - **next-hop** `ip-address`: Route next hop
+            Supply a next hop for this route when the update has none.
+          - **overlay-index** `enumeration`: Prefix route overlay index
+            Select how a receiving edge resolves the IP prefix route.
+            - `esi`: Resolve the Ethernet segment identifier
+            - `gateway-ip`: Resolve the gateway address
+            - `none`: Use the BGP next hop
+          - **prefix** `ip-prefix`: Advertised IP prefix
+            Give the network in CIDR notation for an IP prefix route.
+          - **rd** `route-distinguisher`: Route distinguisher
+            Distinguish routes with otherwise identical addresses in different Ethernet VPNs.
+          - **redundancy-mode** `enumeration`: Multihoming mode
+            Select the forwarding mode used on this Ethernet segment.
+            - `all-active`: All provider edges may forward traffic
+            - `single-active`: One provider edge forwards traffic
+          - **route-type** `enumeration`: EVPN route type
+            Select the advertisement carried by this route. The route type comes before the named fields.
+            - `ethernet-ad`: Advertise Ethernet auto-discovery
+            - `ethernet-segment`: Advertise an Ethernet segment
+            - `ip-prefix`: Advertise an IP prefix
+            - `mac-ip`: Advertise a MAC address and optional IP address
+            - `multicast`: Advertise inclusive multicast membership
+      - **flowspec** `case`: FlowSpec route
+        The FlowSpec family defines the fields of this update.
+        - **flowspec** `container`: FlowSpec route fields
+          Match traffic by address, protocol and packet fields. The extended communities on this update specify the action.
+          - **destination-ipv4** `prefix-ipv4`: Destination IPv4 prefix
+            Match packets addressed to a host in this IPv4 network.
+          - **destination-ipv6** `string`: Destination IPv6 prefix
+            Match this IPv6 destination prefix, optionally starting at a bit offset.
+          - **destination-port** `string[]`: Match the destination transport port
+            Test the destination transport port against one term or a bracketed sequence of terms in the order written.
+          - **dscp** `string[]`: Match the differentiated services code point
+            Test the differentiated services code point against one term or a bracketed sequence of terms in the order written.
+          - **flow-label** `string[]`: Match the IPv6 flow label
+            Test the IPv6 flow label against one term or a bracketed sequence of terms in the order written.
+          - **fragment** `string[]`: Match the packet fragmentation flags
+            Test the packet fragmentation flags against one term or a bracketed sequence of terms in the order written.
+          - **icmp-code** `string[]`: Match the ICMP message code
+            Test the ICMP message code against one term or a bracketed sequence of terms in the order written.
+          - **icmp-type** `string[]`: Match the ICMP message type
+            Test the ICMP message type against one term or a bracketed sequence of terms in the order written.
+          - **next-header** `string[]`: Match the IPv6 next header value
+            Test the IPv6 next header value against one term or a bracketed sequence of terms in the order written.
+          - **packet-length** `string[]`: Match the packet length in octets
+            Test the packet length in octets against one term or a bracketed sequence of terms in the order written.
+          - **port** `string[]`: Match either transport port
+            Test either transport port against one term or a bracketed sequence of terms in the order written.
+          - **protocol** `string[]`: Match the IPv4 protocol number
+            Test the IPv4 protocol number against one term or a bracketed sequence of terms in the order written.
+          - **rd** `route-distinguisher`: VPN route distinguisher
+            Identify the VPN for flow-vpn routes. Omit this field for global FlowSpec routes.
+          - **source-ipv4** `prefix-ipv4`: Source IPv4 prefix
+            Match packets sent by a host in this IPv4 network.
+          - **source-ipv6** `string`: Source IPv6 prefix
+            Match this IPv6 source prefix, optionally starting at a bit offset.
+          - **source-port** `string[]`: Match the source transport port
+            Test the source transport port against one term or a bracketed sequence of terms in the order written.
+          - **tcp-flags** `string[]`: Match the TCP flags
+            Test the TCP flags against one term or a bracketed sequence of terms in the order written.
+          - **traffic-class** `string[]`: Match the traffic class
+            Test the traffic class against one term or a bracketed sequence of terms in the order written.
+      - **ipv4** `case`: IPv4 routes
+        IPv4 routes with a common set of attributes.
+        - **ipv4-prefix** `union[]`: IPv4 prefixes or host addresses
+          Each member is an IPv4 prefix. A host address without a length means /32.
+      - **ipv6** `case`: IPv6 routes
+        IPv6 routes with a common set of attributes.
+        - **ipv6-prefix** `union[]`: IPv6 prefixes or host addresses
+          Each member is an IPv6 prefix. A host address without a length means /128.
+      - **mup** `case`: MUP route
+        The MUP family defines the fields of this update.
+        - **mup** `container`: MUP route fields
+          Advertise a mobile user plane discovery or session route. The type selects a prefix or a host address.
+          - **destination** `choice`: Destination for this route
+            Interwork and type 1 routes identify a prefix. Direct and type 2 routes identify an address.
+            - **address** `case`
+              - **address** `ip-address`: Direct or type 2 address
+                Give the host address immediately after mup-dsd or mup-t2st.
+            - **prefix** `case`
+              - **prefix** `ip-prefix`: Interwork or type 1 prefix
+                Give the network immediately after mup-isd or mup-t1st.
+          - **endpoint** `ip-address`: Tunnel endpoint address
+            Set the destination address of the user plane tunnel.
+          - **qfi** `uint8`: QoS flow identifier
+            Identify the quality of service flow for this session.
+          - **rd** `route-distinguisher`: Route distinguisher
+            Distinguish routes carrying the same address in different mobile networks.
+          - **route-type** `enumeration`: Mobile user plane route type
+            Select the discovery or session format of this advertisement.
+            - `mup-dsd`: Direct segment discovery
+            - `mup-isd`: Interwork segment discovery
+            - `mup-t1st`: Type 1 session transformed route
+            - `mup-t2st`: Type 2 session transformed route
+          - **source** `ip-address`: Source address
+            Set the optional source address of the user plane tunnel.
+          - **teid** `uint32`: Tunnel endpoint identifier
+            Supply the tunnel identifier. A type 1 session requires a nonzero value.
+          - **teid-length** `uint8`: Tunnel identifier length in bits
+            Set the optional bit length written after the slash of the tunnel identifier.
+      - **mvpn** `case`: MVPN route
+        The MVPN family defines the fields of this update.
+        - **mvpn** `container`: MVPN route fields
+          Advertise a multicast VPN source or join, identifying the multicast group and the VPN that carries it.
+          - **group** `ip-address`: Multicast group
+            Select the group address for the multicast VPN route.
+          - **rd** `route-distinguisher`: Route distinguisher
+            Identify the multicast VPN carrying this source or join.
+          - **route-type** `enumeration`: Multicast VPN route type
+            Select an active source advertisement or a join for the shared or source tree.
+            - `shared-join`: Join a shared tree
+            - `source-ad`: Advertise an active source
+            - `source-join`: Join a source tree
+          - **rp** `ip-address`: Rendezvous point
+            Name the root of the shared multicast tree.
+          - **source** `ip-address`: Multicast source
+            Identify the sender of packets addressed to the multicast group.
+          - **source-as** `asn-notated`: Source autonomous system
+            Identify the autonomous system containing the upstream multicast hop.
+      - **sr-policy** `case`: SR Policy route
+        The SR Policy family defines the fields of this update.
+        - **sr-policy** `container`: SR Policy route fields
+          Advertise a segment routing policy for a destination and color, with its candidate path and ordered segment lists.
+          - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
+            Carry this IPv6 segment identifier using the binding-sid srv6 form.
+          - **binding-label** `uint32`: MPLS binding label
+            Bind this policy to the specified nonreserved MPLS label.
+          - **binding-null** `empty`: Null binding SID
+            Mark this policy as carrying an explicit null binding SID.
+          - **candidate-path-name** `string`: Candidate path name
+            Identify this candidate path by a name on the headend.
+          - **color** `uint32`: Policy color
+            Select the steering color of traffic that uses this policy.
+          - **distinguisher** `uint32`: Policy distinguisher
+            Separate advertisements sharing the same color and endpoint.
+          - **endpoint** `ip-address`: Policy endpoint
+            Name the destination of the segment routing policy.
+          - **policy-name** `string`: Policy name
+            Give the policy a name for displaying it on the headend.
+          - **preference** `uint32`: Candidate path preference
+            Set the preference used to select between candidate paths.
+          - **priority** `uint8`: Policy priority
+            Set the priority carried in the candidate path attributes.
+          - **segment-list <index>** `list`: Ordered segment lists
+            Each list describes one path. The weight controls how traffic is divided among paths.
+            - **segment <index>** `list`: Ordered segments
+              Forward traffic through the segments in the order written.
+              - **argument-length** `uint8`: Argument length in bits
+                Give the width of the argument field of the SID.
+              - **block-length** `uint8`: Locator block length in bits
+                Give the number of bits in the common prefix of the locator.
+              - **destination** `choice`: Forwarding identifier for this hop
+                Each hop uses an MPLS label or an IPv6 segment identifier.
+                - **mpls** `case`
+                  - **mpls** `uint32`: Type A segment label
+                    Forward using the MPLS label of this segment.
+                - **srv6** `case`
+                  - **srv6** `ipv6-address`: Type B segment address
+                    Forward using the IPv6 segment identifier.
+              - **endpoint-behavior** `uint16`: Endpoint behavior code
+                Specify the behavior of an SRv6 endpoint and supply the lengths of the four SID fields.
+              - **function-length** `uint8`: Function length in bits
+                Give the width of the function field of the SID.
+              - **node-length** `uint8`: Locator node length in bits
+                Give the number of bits identifying the node within its locator block.
+            - **weight** `uint32`: Relative path weight
+              Set the share of traffic that follows this path.
+          - **srv6-binding-sid** `ipv6-address`: SRv6 binding segment identifier
+            Bind this policy to an IPv6 SID in the SRv6 binding attribute.
+      - **vpls** `case`: VPLS route
+        The VPLS family defines the fields of this update.
+        - **vpls** `container`: VPLS route fields
+          Advertise a virtual private LAN service site and its label block.
+          - **label-base** `uint32`: First label
+            Assign the first label in the block to the site at the configured offset.
+          - **rd** `route-distinguisher`: Route distinguisher
+            Identify the service whose site and label block this route advertises.
+          - **ve-block-offset** `uint16`: First site in the block
+            Identify the first remote edge served by the label block.
+          - **ve-block-size** `uint16`: Label block size
+            Give the number of consecutive site identifiers in this block.
+          - **ve-id** `uint16`: Site identifier
+            Identify the VPLS edge device advertising the block.
+    - **rd** `route-distinguisher`: Route distinguisher for a VPN prefix
+      The distinguisher separates overlapping VPN prefixes.
   - **watchdog** `container`: Watchdog-controlled route with an optional initial hold
     The bgp-watchdog plugin owns every route of the block, so the BGP engine holds none of them as a static route. The plugin sends a route that is not withdrawn when the session reaches Established.
     - **name** `string`: Watchdog group name

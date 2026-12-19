@@ -92,7 +92,7 @@
 <h2 id="usage">Usage</h2>
 <pre><code class="language-bash">ze cli                                                          # Interactive CLI with tab completion
 ze cli -c "show bgp peer"                                       # Execute single command and exit
-ze cli -c "show bgp peer | limit peer upstream1"    # Read-only query (safe for scripts)
+ze cli -c "show bgp peer | limit name upstream1"    # Read-only query (safe for scripts)
 ze cli -c "request peer upstream1 teardown 2"                   # One-shot command (full access)
 ze start --cli                                                  # Start the daemon and attach a console
 </code></pre>
@@ -192,7 +192,7 @@ answers what <code>show interface | summary</code> answers, and the pipe stays t
 spelling this guide uses. A view word inside a longer line is refused with the
 pipe form to type, and any other word the command does not take is refused
 with its problem, why and fix.</p>
-<p>A record that carries totals beside a list (such as <code>show bgp peer</code>) prints the
+<p>A record that carries totals beside a list (such as <code>show bgp</code>) prints the
 totals as key-value rows first, and each list full-width below under its
 <code>&lt;key&gt;:</code> heading. A list that holds one object renders as key-value rows, and
 a list of several renders as a table. Rendering stops at a bounded depth
@@ -223,7 +223,7 @@ branch with a short alias that stands for <code>get &lt;branch&gt;</code>:</p>
 show host | cpu            # the same, through the alias
 show host | nics           # also memory, storage, thermal, dmi, kernel, platform
 show ddos | incidents      # the recent incident ring, newest first
-show bgp peer | get peers | count
+show bgp | get peers | count
 </code></pre>
 <p>A heavy branch is collected only when you ask for it: the bare <code>show host</code>
 summarizes its sections, and <code>| cpu</code> reads the CPU section alone.</p>
@@ -270,7 +270,7 @@ it drops. <code>| where</code> works on any command's rows with no code in the c
 <h3 id="filter-search-sort-and-count-rows">Filter, search, sort and count rows</h3>
 <pre><code>show bgp peer | where state == established
 show bgp peer | where uptime &gt; 1h
-show bgp peer | get peers | where peer-state == established | sort uptime desc
+show bgp peer | where peer-state == established | sort uptime desc
 show bgp peer | match established
 show bgp peer | exclude idle | count
 show rib bgp | last 10
@@ -367,8 +367,8 @@ depth.</p>
 format carry it.</li>
 </ul>
 <p><code>| summary</code> and <code>| status</code> are catalog operators that a command may override
-in its handler. <code>show bgp peer</code>, <code>show rib bgp</code>, <code>show bgp rpki</code>, <code>show bgp rs</code>,
-<code>show bgp irr</code> and <code>show bgp healthcheck</code> override <code>| summary</code>. On <code>show bgp peer</code>
+in its handler. <code>show bgp</code>, <code>show rib bgp</code>, <code>show bgp rpki</code>, <code>show bgp rs</code>,
+<code>show bgp irr</code> and <code>show bgp healthcheck</code> override <code>| summary</code>. On <code>show bgp</code>
 the override answers the router and table aggregates plus a compact peer
 session table; on <code>show bgp rpki</code> it answers the seven validation counters
 and skips the cache server rows:</p>
@@ -414,7 +414,7 @@ most N rows), so a script reads the same shape either way.</p>
 </tr>
 <tr>
 <td><code>show bgp peer</code></td>
-<td>The peer rows with full detail, a list, each with its route counts <code>routes-received</code> (before import policy), <code>routes-accepted</code> (after it) and <code>routes-sent</code> (narrow with <code>| limit peer &lt;sel&gt;</code> or <code>| limit family &lt;afi/safi&gt;</code>; <code>show bgp peer &lt;sel&gt;</code> is short for <code>| limit peer &lt;sel&gt;</code>)</td>
+<td>One row per peer with full details, including <code>routes-received</code> (before import policy), <code>routes-accepted</code> (after it) and <code>routes-sent</code>. Narrow with <code>| limit name &lt;sel&gt;</code>, <code>| limit ip &lt;addr&gt;</code> or <code>| limit family &lt;afi/safi&gt;</code>.</td>
 </tr>
 <tr>
 <td><code>request peer &lt;sel&gt; teardown &lt;code&gt;</code></td>
@@ -437,20 +437,28 @@ most N rows), so a script reads the same shape either way.</p>
 <td>Resume reading from peer</td>
 </tr>
 <tr>
-<td><code>show bgp peer | limit peer &lt;sel&gt; | capabilities</code></td>
-<td>Show negotiated capabilities, short for <code>| select name address state capabilities</code> (omit <code>| limit peer</code> for all peers)</td>
+<td><code>show bgp peer | limit name &lt;sel&gt; | capabilities</code></td>
+<td>Show negotiated capabilities, short for <code>| select name address state capabilities</code> (omit <code>| limit name</code> for all peers)</td>
 </tr>
 <tr>
-<td><code>show bgp peer | limit peer &lt;sel&gt; | statistics</code></td>
-<td>Show per-peer update statistics with rates, short for <code>| select name address remote-as state up-down statistics</code> (omit <code>| limit peer</code> for all peers)</td>
+<td><code>show bgp peer | limit name &lt;sel&gt; | statistics</code></td>
+<td>Show per-peer update statistics with rates, short for <code>| select name address remote-as state up-down statistics</code> (omit <code>| limit name</code> for all peers)</td>
 </tr>
 <tr>
-<td><code>show bgp peer | limit peer &lt;sel&gt; | history</code></td>
+<td><code>show bgp peer | limit name &lt;sel&gt; | history</code></td>
 <td>Show FSM state transitions of the selected peers</td>
 </tr>
 </tbody>
 </table>
-<p><strong>Peer selector:</strong> <code>*</code> (all), exact IP, glob patterns (<code>192.168.*.*</code>), exclusion (<code>!addr</code>), or peer name.</p>
+<p>Use <code>show bgp peer | limit name edge1</code> or its shorthand <code>show bgp peer edge1</code>
+to see the peer named <code>edge1</code>.
+The <code>name</code> key also accepts an IP address, a comma-separated list of addresses,
+an IPv4 glob (<code>192.0.2.*</code>), an AS (<code>as65001</code>), or <code>*</code> for all peers.
+Prefix a selector with <code>!</code> to exclude its matches.</p>
+<p>Use <code>show bgp peer | limit ip 127.0.0.2</code> to select peers by their remote
+address. The <code>ip</code> key takes one IPv4 or IPv6 address. Combine limits to
+require both conditions. For example, <code>show bgp peer | limit ip 127.0.0.2 | limit family ipv4/unicast</code>
+shows peers at that address configured for IPv4 unicast.</p>
 <h2 id="route-commands">Route Commands</h2>
 <table>
 <thead>
@@ -1180,7 +1188,7 @@ none says so.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 10:57 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
                 </div>
             </div>
         </footer>

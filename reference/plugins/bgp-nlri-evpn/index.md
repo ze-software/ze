@@ -9,7 +9,7 @@ EVPN family plugin
 | Registry area | BGP NLRI |
 | Kind | Runtime plugin |
 | Source path | `internal/component/bgp/plugins/nlri/evpn` |
-| YANG modules | 0 |
+| YANG modules | 1 |
 
 ## Configuration
 
@@ -29,5 +29,5 @@ None
 
 Package: `internal/component/bgp/plugins/nlri/evpn`
 
-YANG files: None
+YANG files: `internal/component/bgp/plugins/nlri/evpn/yang/ze-evpn-conf.yang`
 Metadata source: `Registration`

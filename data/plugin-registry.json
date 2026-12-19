@@ -433,7 +433,9 @@
     "optional_dependencies": [],
     "start_after": [],
     "source_dir": "internal/component/bgp/plugins/nlri/evpn",
-    "yang_files": []
+    "yang_files": [
+      "internal/component/bgp/plugins/nlri/evpn/yang/ze-evpn-conf.yang"
+    ]
   },
   {
     "name": "bgp-nlri-flowspec",
@@ -444,7 +446,8 @@
     "start_after": [],
     "source_dir": "internal/component/bgp/plugins/nlri/flowspec",
     "yang_files": [
-      "internal/component/bgp/plugins/nlri/flowspec/yang/ze-flowspec-cmd.yang"
+      "internal/component/bgp/plugins/nlri/flowspec/yang/ze-flowspec-cmd.yang",
+      "internal/component/bgp/plugins/nlri/flowspec/yang/ze-flowspec-conf.yang"
     ]
   },
   {
@@ -475,7 +478,9 @@
     "optional_dependencies": [],
     "start_after": [],
     "source_dir": "internal/component/bgp/plugins/nlri/mup",
-    "yang_files": []
+    "yang_files": [
+      "internal/component/bgp/plugins/nlri/mup/yang/ze-mup-conf.yang"
+    ]
   },
   {
     "name": "bgp-nlri-mvpn",
@@ -485,7 +490,9 @@
     "optional_dependencies": [],
     "start_after": [],
     "source_dir": "internal/component/bgp/plugins/nlri/mvpn",
-    "yang_files": []
+    "yang_files": [
+      "internal/component/bgp/plugins/nlri/mvpn/yang/ze-mvpn-conf.yang"
+    ]
   },
   {
     "name": "bgp-nlri-rtc",
@@ -505,7 +512,9 @@
     "optional_dependencies": [],
     "start_after": [],
     "source_dir": "internal/component/bgp/plugins/nlri/srpolicy",
-    "yang_files": []
+    "yang_files": [
+      "internal/component/bgp/plugins/nlri/srpolicy/yang/ze-sr-policy-conf.yang"
+    ]
   },
   {
     "name": "bgp-nlri-vpls",
@@ -515,7 +524,9 @@
     "optional_dependencies": [],
     "start_after": [],
     "source_dir": "internal/component/bgp/plugins/nlri/vpls",
-    "yang_files": []
+    "yang_files": [
+      "internal/component/bgp/plugins/nlri/vpls/yang/ze-vpls-conf.yang"
+    ]
   },
   {
     "name": "bgp-nlri-vpn",

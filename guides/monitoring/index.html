@@ -155,7 +155,7 @@ at most once:</p>
 <tr>
 <td><code>peer</code></td>
 <td><code>| limit peer upstream1</code></td>
-<td>Show events for the peers a selector matches, as <code>show bgp peer | limit peer</code> reads it: an address, a name, a list, a glob or <code>as&lt;N&gt;</code>, and <code>!</code> excludes</td>
+<td>Show events for the peers a selector matches, as <code>show bgp peer | limit name</code> reads it: an address, a name, a list, a glob or <code>as&lt;N&gt;</code>, and <code>!</code> excludes</td>
 </tr>
 <tr>
 <td><code>event</code></td>
@@ -1402,7 +1402,7 @@ which is what makes the value a history rather than a flag.</p>
 <p>It is a GAUGE, not a counter. Those operator resets make the value go down, and
 a Prometheus counter that goes down reads as a counter reset to <code>rate()</code>. Use
 the value directly, not a rate: it already IS a count.</p>
-<p>Read the same number per peer with <code>show bgp peer | limit peer &lt;address&gt;</code>, field
+<p>Read the same number per peer with <code>show bgp peer | limit ip &lt;address&gt;</code>, field
 <code>connect-retry-counter</code>.</p>
 <h4 id="startup-and-connection-timing">Startup and Connection Timing</h4>
 <table>
@@ -2071,7 +2071,7 @@ runs; a stream the daemon or the connection breaks writes no file.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
                 </div>
             </div>
         </footer>

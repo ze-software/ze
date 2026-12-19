@@ -49,7 +49,7 @@
     <h1 id="plugin-catalog-title">Plugin catalog</h1>
     <p>Ze features are composed from plugins. This catalog is generated from the live registry and explains what each plugin is for, what it configures, and which other plugins it relies on. Click any plugin to open a local detail page.</p>
 </div>
-                <p class="plugin-summary">Generated from 98 registry entries: 98 runtime plugins. Among runtime plugins, 78 declare configuration roots, 59 declare dependencies, and 80 ship YANG modules.</p>
+                <p class="plugin-summary">Generated from 98 registry entries: 98 runtime plugins. Among runtime plugins, 78 declare configuration roots, 59 declare dependencies, and 85 ship YANG modules.</p>
                 <div class="plugin-console" role="search" aria-label="Search plugins">
                     <label for="plugin-search">Search by feature, protocol, config root, dependency, or source path</label>
                     <input id="plugin-search" type="search" autocomplete="off" placeholder="Try RPKI, FlowSpec, FIB, DHCP, DDoS, l2tp, bgp-filter..." />
@@ -585,24 +585,24 @@
                     <p>Generated group for registry entries mapped to the BGP NLRI area. Source area: <code>internal/component/bgp</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-evpn" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-evpn EVPN family plugin EVPN family plugin internal/component/bgp/plugins/nlri/evpn BGP NLRI       ">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-evpn" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-evpn EVPN family plugin EVPN family plugin internal/component/bgp/plugins/nlri/evpn BGP NLRI       internal/component/bgp/plugins/nlri/evpn/yang/ze-evpn-conf.yang">
                         <span class="cat">BGP NLRI</span>
                         <h3><a href="bgp-nlri-evpn/"><code>bgp-nlri-evpn</code></a></h3>
                         <p class="plugin-desc">EVPN family plugin</p>
                         <div class="chips">
-                            <span class="chip">no config</span>
+                            <span class="chip">YANG:1</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd>None</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-flowspec" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-flowspec FlowSpec NLRI encoding/decoding FlowSpec NLRI encoding/decoding internal/component/bgp/plugins/nlri/flowspec BGP NLRI       internal/component/bgp/plugins/nlri/flowspec/yang/ze-flowspec-cmd.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-flowspec" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-flowspec FlowSpec NLRI encoding/decoding FlowSpec NLRI encoding/decoding internal/component/bgp/plugins/nlri/flowspec BGP NLRI       internal/component/bgp/plugins/nlri/flowspec/yang/ze-flowspec-cmd.yang internal/component/bgp/plugins/nlri/flowspec/yang/ze-flowspec-conf.yang">
                         <span class="cat">BGP NLRI</span>
                         <h3><a href="bgp-nlri-flowspec/"><code>bgp-nlri-flowspec</code></a></h3>
                         <p class="plugin-desc">FlowSpec NLRI encoding/decoding</p>
                         <div class="chips">
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-labeled" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-labeled Labeled Unicast family plugin (RFC 8277) Labeled Unicast family plugin (RFC 8277) internal/component/bgp/plugins/nlri/labeled BGP NLRI       ">
@@ -625,24 +625,24 @@
                         <dl class="plugin-meta"><div><dt>Config</dt><dd>None</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-mup" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-mup Mobile User Plane family plugin (draft-ietf-bess-mup-safi) Mobile User Plane family plugin (draft-ietf-bess-mup-safi) internal/component/bgp/plugins/nlri/mup BGP NLRI       ">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-mup" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-mup Mobile User Plane family plugin (draft-ietf-bess-mup-safi) Mobile User Plane family plugin (draft-ietf-bess-mup-safi) internal/component/bgp/plugins/nlri/mup BGP NLRI       internal/component/bgp/plugins/nlri/mup/yang/ze-mup-conf.yang">
                         <span class="cat">BGP NLRI</span>
                         <h3><a href="bgp-nlri-mup/"><code>bgp-nlri-mup</code></a></h3>
                         <p class="plugin-desc">Mobile User Plane family plugin (draft-ietf-bess-mup-safi)</p>
                         <div class="chips">
-                            <span class="chip">no config</span>
+                            <span class="chip">YANG:1</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd>None</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-mvpn" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-mvpn Multicast VPN family plugin (RFC 6514) Multicast VPN family plugin (RFC 6514) internal/component/bgp/plugins/nlri/mvpn BGP NLRI       ">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-mvpn" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-mvpn Multicast VPN family plugin (RFC 6514) Multicast VPN family plugin (RFC 6514) internal/component/bgp/plugins/nlri/mvpn BGP NLRI       internal/component/bgp/plugins/nlri/mvpn/yang/ze-mvpn-conf.yang">
                         <span class="cat">BGP NLRI</span>
                         <h3><a href="bgp-nlri-mvpn/"><code>bgp-nlri-mvpn</code></a></h3>
                         <p class="plugin-desc">Multicast VPN family plugin (RFC 6514)</p>
                         <div class="chips">
-                            <span class="chip">no config</span>
+                            <span class="chip">YANG:1</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd>None</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-rtc" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-rtc Route Target Constraint family plugin (RFC 4684) Route Target Constraint family plugin (RFC 4684) internal/component/bgp/plugins/nlri/rtc BGP NLRI       ">
@@ -655,24 +655,24 @@
                         <dl class="plugin-meta"><div><dt>Config</dt><dd>None</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-srpolicy" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-srpolicy SR-Policy family plugin (RFC 9830, SAFI 73) SR-Policy family plugin (RFC 9830, SAFI 73) internal/component/bgp/plugins/nlri/srpolicy BGP NLRI       ">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-srpolicy" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-srpolicy SR-Policy family plugin (RFC 9830, SAFI 73) SR-Policy family plugin (RFC 9830, SAFI 73) internal/component/bgp/plugins/nlri/srpolicy BGP NLRI       internal/component/bgp/plugins/nlri/srpolicy/yang/ze-sr-policy-conf.yang">
                         <span class="cat">BGP NLRI</span>
                         <h3><a href="bgp-nlri-srpolicy/"><code>bgp-nlri-srpolicy</code></a></h3>
                         <p class="plugin-desc">SR-Policy family plugin (RFC 9830, SAFI 73)</p>
                         <div class="chips">
-                            <span class="chip">no config</span>
+                            <span class="chip">YANG:1</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd>None</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-vpls" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-vpls VPLS family plugin (RFC 4761) VPLS family plugin (RFC 4761) internal/component/bgp/plugins/nlri/vpls BGP NLRI       ">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-vpls" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-vpls VPLS family plugin (RFC 4761) VPLS family plugin (RFC 4761) internal/component/bgp/plugins/nlri/vpls BGP NLRI       internal/component/bgp/plugins/nlri/vpls/yang/ze-vpls-conf.yang">
                         <span class="cat">BGP NLRI</span>
                         <h3><a href="bgp-nlri-vpls/"><code>bgp-nlri-vpls</code></a></h3>
                         <p class="plugin-desc">VPLS family plugin (RFC 4761)</p>
                         <div class="chips">
-                            <span class="chip">no config</span>
+                            <span class="chip">YANG:1</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd>None</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-nlri-vpn" data-plugin-card data-family="bgp-nlri" data-category="routing" data-search="bgp-nlri-vpn VPN family plugin VPN family plugin internal/component/bgp/plugins/nlri/vpn BGP NLRI       ">
@@ -1754,7 +1754,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
                 </div>
             </div>
         </footer>

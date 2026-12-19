@@ -1,6 +1,6 @@
 # Plugin catalog
 
-98 runtime plugins generated from `data/plugin-registry.json`. 78 runtime plugins declare configuration roots and 80 ship YANG modules.
+98 runtime plugins generated from `data/plugin-registry.json`. 78 runtime plugins declare configuration roots and 85 ship YANG modules.
 
 The HTML page includes browser-side search across name, purpose, config roots, dependencies, YANG files, and source directories. Clicking a plugin opens its generated local detail page.
 

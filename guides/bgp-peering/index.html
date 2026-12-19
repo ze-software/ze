@@ -496,7 +496,7 @@ zero hold uses the configured BFD <code>hold-time</code> instead.</p>
 <h3 id="hold-timer-expiry">Hold timer expiry</h3>
 <p>When the hold timer expires, Ze runs the full RFC 4271 Section 8.2.2 Event 10 action list. It sends NOTIFICATION Hold Timer Expired (error 4), releases the session resources, moves the FSM to Idle, and increases the ConnectRetryCounter.</p>
 <p>Ze granted one reprieve on a hold expiry until 2026-08-03. That grace is removed. Event 10 does not permit it, and worst-case dead-peer detection falls from two hold times to one. A daemon whose CPU is saturated now drops sessions that the grace used to keep.</p>
-<p>ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Read it as <code>connect-retry-counter</code> in <code>show bgp peer | limit peer &lt;name&gt;</code>, or as the <code>ze_bgp_connect_retry_counter</code> gauge. It is a gauge and not a counter, because the RFC resets it to zero on an operator start and on an operator stop.</p>
+<p>ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Read it as <code>connect-retry-counter</code> in <code>show bgp peer | limit name &lt;name&gt;</code>, or as the <code>ze_bgp_connect_retry_counter</code> gauge. It is a gauge and not a counter, because the RFC resets it to zero on an operator start and on an operator stop.</p>
 <h3 id="a-second-open-is-refused">A second OPEN is refused</h3>
 <p>An OPEN that arrives while the connection is already in Established or OpenConfirm is refused with NOTIFICATION Cease (error 6). Ze does not process it, so a peer cannot rewrite the negotiated capability set of a live session. The <code>ze_bgp_open_in_established_total</code> counter names the peer that tried.</p>
 <h3 id="the-session-always-ends-when-the-read-loop-ends">The session always ends when the read loop ends</h3>
@@ -508,11 +508,15 @@ zero hold uses the configured BFD <code>hold-time</code> instead.</p>
 <h2 id="verify-the-session">Verify the session</h2>
 <pre><code class="language-console">ze cli -c "show bgp peer"
 ze cli -c "show bgp | summary"
-ze cli -c "show bgp peer | limit peer transit-a"
-ze cli -c "show bgp peer | limit peer transit-a | capabilities"
+ze cli -c "show bgp peer | limit name transit-a"
+ze cli -c "show bgp peer | limit ip 192.0.2.1"
+ze cli -c "show bgp peer | limit name transit-a | capabilities"
 ze cli -c "show rib bgp | status"
 ze cli -c "show rib bgp | limit peer transit-a | pre-policy"
 </code></pre>
+<p>If you know the remote address, use <code>| limit ip</code> with one IPv4 or IPv6 address.
+If two sessions share that address, both appear. Add <code>| limit name transit-a</code>
+to keep only the session named <code>transit-a</code>.</p>
 <p>Use <code>show bgp peer | limit family &lt;afi/safi&gt;</code> to inspect all peers configured for one address family, including down sessions. To reset sessions in bulk, use <code>request bgp reset all</code>, <code>request bgp reset external &lt;afi&gt; &lt;safi&gt;</code>, or <code>request bgp reset peer-group hard|soft in|out|both &lt;group&gt; &lt;afi&gt; &lt;safi&gt;</code>.</p>
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-bgp-reset-cmd.yang -- request > bgp > reset -->
 <p>Check that:</p>
@@ -523,7 +527,7 @@ ze cli -c "show rib bgp | limit peer transit-a | pre-policy"
 <li>Capabilities such as ADD-PATH, Graceful Restart, and BGP Role were negotiated rather than merely configured locally.</li>
 <li><code>show warnings</code> and <code>show errors</code> are clean.</li>
 </ol>
-<p>If the session is down, run <code>show bgp peer | limit peer transit-a | json</code> and read
+<p>If the session is down, run <code>show bgp peer | limit name transit-a | json</code> and read
 <code>state-reason</code>. For example, <code>connect-refused</code> includes the socket error and
 the deadline while Ze waits to retry. <code>operator-shutdown</code> includes the
 message supplied when the hold began, when one was supplied.</p>
@@ -588,7 +592,7 @@ cleared.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
                 </div>
             </div>
         </footer>

@@ -567,9 +567,9 @@ must succeed before this source is published as a recording.
 
 An Internet Routing Registry (IRR) lists the address blocks a network announces. We’ll use those records to build a filter, then find out why a customer route disappears when we choose the wrong group.
 
-[Download the asciicast recording](../../assets/demos/irr-filter.cast?v=02036d5adc) · [Plain-text transcript](../../assets/demos/irr-filter.txt?v=ae1d5c0760)
+[Download the asciicast recording](../../assets/demos/irr-filter.cast?v=529ebfec6b) · [Plain-text transcript](../../assets/demos/irr-filter.txt?v=c619ce642f)
 
-Recorded with Ze a16790b4c3 in a Linux namespace lab using Ze recorder. Duration: 6 minutes 11 seconds.
+Recorded with Ze dev-26.51.60 in a Linux namespace lab using Ze recorder. Duration: 6 minutes 55 seconds.
 
 ```console
 Live IRR filtering
@@ -592,10 +592,13 @@ ze# load file absolute merge topics/irr/1-server.conf
 ze# show | compare
 
 04  Choose the customer’s AS-SET
+This session names AS-TEST. Without a name, Ze takes the AS-SET of the peer's
+group, else the one PeeringDB registers for the customer's AS number.
 ze# load file absolute merge topics/irr/2-as-set.conf
 ze# show | compare
 
 05  Apply the import filter
+bgp-filter-irr gives each session the prefix list of its own AS-SET.
 ze# load file absolute merge topics/irr/3-import.conf
 ze# show | compare
 ze# commit now
@@ -651,6 +654,25 @@ $ ze cli -c 'update irr as-set AS-TEST | yaml | no-more'
 $ ze-demo run showcase-lab control customer reannounce
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
 $ ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'
+
+10  Name an AS-SET in the filter
+The transit peer, also in AS 65001, sets no session AS-SET. Attach
+bgp-filter-irr:AS-TEST directly to its import filters, compare and commit,
+then confirm selected-by: filter on transit while the customer stays untouched.
+
+$ sshpass -e ssh ze-demo
+ze> configure
+ze# load file absolute merge topics/irr/5-named-set.conf
+ze# show | compare
+ze# commit now
+ze# exit
+ze> exit
+$ ze cli -c 'show bgp irr | limit peer transit | yaml | no-more'
+
+Review
+Ze accepted 10.0.0.0/24 and kept 192.168.0.0/24 out after repairing the
+customer's session AS-SET without restarting Ze, and transit enforced
+bgp-filter-irr:AS-TEST directly from its import filter.
 ```
 
 

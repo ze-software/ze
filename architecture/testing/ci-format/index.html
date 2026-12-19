@@ -3143,9 +3143,9 @@ the system RIB plugin declares, from an unknown operator.</p>
 <p>A chain naming no format is sent with the default format stage <code>ze cli -c</code>
 renders it in appended (<code>command.DefaultFormatStage</code>: the configured
 <code>ze.cli.format</code>, text when unset, and text for a command declaring the blob
-shape), so <code>show bgp peer | limit peer peer1</code> is sent as
-<code>show bgp peer | limit peer peer1 | text</code>. Read as JSON, that answer holds keys
-such as <code>peers-established</code>, which would satisfy <code>matches=established</code> before
+shape), so <code>show bgp peer | limit name peer1</code> is sent as
+<code>show bgp peer | limit name peer1 | text</code>. A live peer's JSON row includes
+<code>connections-established</code>, which would satisfy <code>matches=established</code> before
 the session is up. A chain holding a format that prints text (<code>| text</code>,
 <code>| table</code>, <code>| yaml</code>, <code>| ndjson</code>), typed or appended, answers that text, which
 the step reads: what <code>ze cli -c</code> prints for the line. A chain naming <code>| json</code>
@@ -3926,7 +3926,7 @@ expect=completion:contains=router-id,session,peer
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
                 </div>
             </div>
         </footer>

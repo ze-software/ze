@@ -9,7 +9,7 @@ VPLS family plugin (RFC 4761)
 | Registry area | BGP NLRI |
 | Kind | Runtime plugin |
 | Source path | `internal/component/bgp/plugins/nlri/vpls` |
-| YANG modules | 0 |
+| YANG modules | 1 |
 
 ## Configuration
 
@@ -29,5 +29,5 @@ None
 
 Package: `internal/component/bgp/plugins/nlri/vpls`
 
-YANG files: None
+YANG files: `internal/component/bgp/plugins/nlri/vpls/yang/ze-vpls-conf.yang`
 Metadata source: `Registration`

@@ -316,14 +316,15 @@ the negotiated LLGR period. If it stops partway through, the RIB drops any
 routes the plugin left fresh on the lost connection as it processes DOWN.
 Routes marked stale with zero Restart Time and still awaiting an LLGR
 deadline expire five seconds after that mark.</p>
-<p>When a family enters its LLGR period, the GR plugin gives the RIB the original
-expiry time for that family. If the plugin stops, the RIB still removes the
-family's stale routes at that time, including those of earlier connections.
-A second restart leaves this deadline unchanged, even if the plugin stops
-between retaining the new connection and marking its routes. A blocked
-withdrawal cannot extend another family's deadline. Other families still in
-conventional Graceful Restart keep their own safety timers. The five seconds
-after the last deadline allow the plugin to finish releasing the cycle.</p>
+<p>When a family enters its LLGR period, the GR plugin gives the RIB the remaining
+monotonic duration of that family's timer (<code>long-lived-remaining</code>), which the
+RIB anchors to its own monotonic clock. If the plugin stops, the RIB still
+removes the family's stale routes at that deadline, including those of earlier
+connections. A second restart leaves this deadline unchanged, even if the
+plugin stops between retaining the new connection and marking its routes. A
+blocked withdrawal cannot extend another family's deadline. Other families
+still in conventional Graceful Restart keep their own safety timers. The five
+seconds after the last deadline allow the plugin to finish releasing the cycle.</p>
 <h2 id="plugin-bindings">Plugin Bindings</h2>
 <p>Keep the registered bus defaults for <code>bgp-gr</code> and its dependency <code>bgp-rib</code>.
 LLGR compares the families in the OPEN Ze sent with those in the OPEN it received.
@@ -917,7 +918,7 @@ A family omitted from GR with zero or unexchanged LLST is not retained.</p>
 <p>Automatic GR requests use <code>request bgp rib source &lt;operation&gt; owner &lt;id&gt; connection &lt;id&gt;</code>. The connection remains the original physical source even
 after reconnect. Retention appends <code>on-down families &lt;afi/safi&gt; ...</code>; the
 family list comes last. Stale marking appends <code>restart-time &lt;seconds&gt;</code> and,
-for LLGR, <code>stale-level 2 long-lived-deadline &lt;Unix nanoseconds&gt; family &lt;afi/safi&gt;</code>.
+for LLGR, <code>stale-level 2 long-lived-remaining &lt;nanoseconds&gt; family &lt;afi/safi&gt;</code>.
 Family purges append
 <code>family &lt;afi/safi&gt;</code>, and community operations append <code>family &lt;afi/safi&gt; community &lt;eight hex digits&gt;</code>. Release has no operation arguments.</p>
 <p>The GR plugin sends these arguments through the internal command dispatcher.
@@ -953,7 +954,7 @@ The LLGR exceptions below still apply.</p>
 <td>2026-11-22</td>
 </tr>
 <tr>
-<td>Preserve LLGR_STALE on every further advertisement of a route whose received COMMUNITIES carries it, whatever <code>send-community</code>, <code>community-remove</code>, a <code>filter_community</code> <code>community { strip }</code>, a policy Set/Suppress or a raw-override policy response says: yes, unconditional on presence. A destination with community transmission disabled then receives COMMUNITIES holding LLGR_STALE alone. No config refusal for <code>community-remove ffff0006</code>: the runtime exemption makes it inert. Thomas accepted this recommendation (voice-transcribed: "LDP, BFD, GR, Prefix-SID, accept").</td>
+<td>Preserve LLGR_STALE on every further advertisement of a route whose received COMMUNITIES carries it, whatever <code>send-community</code>, <code>community-remove</code>, a <code>filter_community</code> <code>community { strip }</code>, a policy Set/Suppress or a raw-override policy response says: yes, unconditional on presence. A <code>send-community none</code> destination then receives COMMUNITIES holding LLGR_STALE alone. No config refusal for <code>community-remove ffff0006</code>: the runtime exemption makes it inert. Thomas accepted this recommendation (voice-transcribed: "LDP, BFD, GR, Prefix-SID, accept").</td>
 <td>Removing LLGR_STALE from a further-advertised route whose received COMMUNITIES carries it, through <code>send-community</code>, <code>community-remove</code>, a <code>community { strip }</code>, a policy Set or Suppress, or a raw-override policy response; preserving it only for routes Ze holds as LLGR-stale; refusing <code>community-remove ffff0006</code> at config load</td>
 <td>plan/records/ruling-llgr-stale-preserved-unconditionally.md, 3a51a0d55e</td>
 <td>2026-10-14</td>
@@ -1015,7 +1016,7 @@ The LLGR exceptions below still apply.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 15:02 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
                 </div>
             </div>
         </footer>

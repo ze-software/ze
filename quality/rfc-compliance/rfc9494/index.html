@@ -1075,7 +1075,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9494-4.2-4"><code>RFC9494-4.2-4</code></a></h3>
 <p>* The helper router MUST attach the LLGR_STALE community to the stale routes being retained. (§4.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks, internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.restalePreservedLLGR, internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive moved. Independent re-audit against RFC 9494 Section 4.2 (&#39;The helper router MUST attach the LLGR_STALE community to the stale routes being retained&#39;) after attachPhysicalSourceCommunityCommand migrated sent-route iteration to r.ribOut.UpdateAll and structured partial-failure reporting via communityAttachIncomplete while still attaching communities, setting StaleLevel to DepreferenceThreshold, and calling reelectAdvertiseStale for all decorated routes. All 6 tagged tests (single restart, consecutive restart, reconnect-during-entry positive/negative, TestAttachCommunity, TestRFC9494_FreshRoutesDoNotGetLLGRStale) remain unchanged in body and assert exact 0xffff0006 presence at stale level 2 on retained routes and absence on fresh routes.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks, internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.attachLLGRStale, internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.restalePreservedLLGR, internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive moved. Independent re-audit against RFC 9494 Section 4.2 (&#39;The helper router MUST attach the LLGR_STALE community to the stale routes being retained&#39;) after attachPhysicalSourceCommunityCommand migrated sent-route iteration to r.ribOut.UpdateAll and structured partial-failure reporting via communityAttachIncomplete while still attaching communities, setting StaleLevel to DepreferenceThreshold, and calling reelectAdvertiseStale for all decorated routes. All 6 tagged tests (single restart, consecutive restart, reconnect-during-entry positive/negative, TestAttachCommunity, TestRFC9494_FreshRoutesDoNotGetLLGRStale) remain unchanged in body and assert exact 0xffff0006 presence at stale level 2 on retained routes and absence on fresh routes.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1950,7 +1950,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 15:02 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
                 </div>
             </div>
         </footer>

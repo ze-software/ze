@@ -11,7 +11,7 @@ These measures help assess whether Ze's tests would catch a regression. A growin
 | Metric | Question | Value | What to do |
 |---|---|---|---|
 | Enrolled RFCs with zero test-proven requirements | Q2 | **22 / 206** (attention) | Pick the largest and complete a pair, or accept it is a single-polarity claim. |
-| Tests with no reachable failure call | Q1 | **107 / 60394 (floor 106)** (attention) | Add a real assertion, or annotate with `// test-asserts-nothing: <why>` when the oracle is genuinely implicit (a must-not-panic smoke test). |
+| Tests with no reachable failure call | Q1 | **107 / 60439 (floor 106)** (attention) | Add a real assertion, or annotate with `// test-asserts-nothing: <why>` when the oracle is genuinely implicit (a must-not-panic smoke test). |
 | Logged known-failing tests | Q3 | **1** (attention) | Fix or delete the oldest entry; a permanently logged failure is a deleted test with extra steps. |
 
 6 further metric(s) are within threshold and are listed in full below.
@@ -22,7 +22,7 @@ These measures help assess whether Ze's tests would catch a regression. A growin
 
 ### Tests with no reachable failure call
 
-**107 / 60394 (floor 106)** (attention)
+**107 / 60439 (floor 106)** (attention)
 
 These execute code and pass unconditionally. Breaking the code under test would not turn them red.
 
@@ -84,15 +84,15 @@ Enrolled and gate-green, but no requirement is proven by BOTH polarities. Some o
 
 ### In-repo test inventory
 
-**60447 test functions** (ok)
+**60492 test functions** (ok)
 
-13254 Go test files, 124 fuzz targets, 175 benchmarks, 3855 .ci scenarios, 246 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.
+13263 Go test files, 124 fuzz targets, 175 benchmarks, 3856 .ci scenarios, 246 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.
 
 *Action if this degrades:* This is volume, not health. It is here to state the counting boundary, because a count that silently includes vendored tests inflates by ~6x.
 
 ### Test files that expect a specific error
 
-**5647 / 13254** (ok)
+**5653 / 13263** (ok)
 
 Counts files using an error-expectation token (wantErr, ErrorIs, assert.Error, ...), with comments stripped. Setup guards of the form `if err != nil { t.Fatal(err) }` are deliberately NOT counted: those assert the happy path. Blind spot: expecting *an* error is weaker than pinning the right one.
 
@@ -105,7 +105,7 @@ Counts files using an error-expectation token (wantErr, ErrorIs, assert.Error, .
 | internal/plugins/crashes | 0 | 5 | 0.0 |
 | internal/chaos/web | 1 | 17 | 5.9 |
 | internal/core/rib | 2 | 32 | 6.2 |
-| internal/le/hookruntime | 6 | 74 | 8.1 |
+| internal/le/hookruntime | 6 | 75 | 8.0 |
 | internal/plugins/completion | 1 | 10 | 10.0 |
 | internal/core/stats | 1 | 7 | 14.3 |
 | internal/plugins/help | 2 | 14 | 14.3 |
@@ -122,7 +122,7 @@ A technique adopted only forward from its introduction shows here as a step: rec
 | package first commit | packages with tests | with a fuzz target | with an RFC-tagged test | with a .ci scenario |
 |---|---|---|---|---|
 | 2025 | 1 | 0 | 0 | 0 |
-| 2026 | 858 | 56 | 152 | 38 |
+| 2026 | 860 | 56 | 152 | 38 |
 
 ## Integrity
 

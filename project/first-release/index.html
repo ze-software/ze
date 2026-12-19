@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Why Ze’s first release is late - Ze</title>
+        <meta name="description" content="An apology from Thomas Mangin on Ze’s first birthday, why the first release is late and how you can try Ze in a lab today." />
+        <meta property="og:title" content="Why Ze’s first release is late - Ze" />
+        <meta property="og:description" content="An apology from Thomas Mangin on Ze’s first birthday, why the first release is late and how you can try Ze in a lab today." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Why Ze’s first release is late - Ze" />
+        <meta name="twitter:description" content="An apology from Thomas Mangin on Ze’s first birthday, why the first release is late and how you can try Ze in a lab today." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/project/first-release/" />
+        <meta property="og:url" content="https://ze-software.net/project/first-release/" />
+        <link rel="stylesheet" href="../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../#top">Ze</a>
+                    <a href="../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../project/roadmap/">Roadmap</a>
+                    <a href="../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <article class="md-content blog-article-content" aria-labelledby="release-note-title">
+                <header class="journey-hero">
+                    <span class="journey-eyebrow">Thomas Mangin · <time datetime="2026-12-19">19 December 2026</time></span>
+                    <h1 id="release-note-title">Why Ze’s first release is late</h1>
+                    <p>This website first listed Q4 2026, and then December, as the target for Ze’s first release. I had hoped to publish that release today, on the project’s first birthday, and I am sorry for setting dates we could not keep.</p>
+                </header>
+                <p>At the start of Q4, on 1 October, we had 199 open tasks on our <a href="../roadmap/">release roadmap</a>. At the pace we were completing those tasks, I expected to clear the list before the end of the year. I underestimated how many new bugs we would find while fixing the bugs already on the list.</p>
+                <p>Since then we have completed 301 tasks, added 391 new tasks and moved 132 non-blocking tasks to later releases. That leaves 157 release tasks open on 19 December, as recorded in our <a href="https://github.com/ze-software/ze/blob/9bc0f1aadbd58a21d917b9bd3df2bf5315eb0715/data/release-history.json">release history data</a>, so after all that work the list is only 42 tasks shorter than it was on 1 October.</p>
+                <p>The <a href="../../#release-progress">progress section on the home page</a> shows which tasks we have completed and how many remain for each part of Ze, so you can see how close each part is to release.</p>
+                <h2 id="why-wait">What ExaBGP taught me</h2>
+                <p>I made my <a href="https://github.com/Exa-Networks/exabgp/commit/5490f7baf5981279e2360d88c735570bc9f72532">first commit to ExaBGP on 3 September 2009</a> and <a href="https://labs.ripe.net/author/thomas_mangin/exabgp-from-bgp-route-injector-to-bgp-engine/">released it in July 2010</a>. Nearly 15 years later, on <a href="https://github.com/Exa-Networks/exabgp/commit/a254610e2a7356da5b680eab8a22b37ce80a16bb">25 May 2025</a>, I started using AI to review the ExaBGP code. AI helped me find and fix a large number of bugs that had sat invisible in production for over a decade without a single user ever reporting them.</p>
+                <p>AI code review is finding those same hidden bugs in Ze now, before our first release. When a bug turns up, we define the expected behaviour and write a test that reproduces the fault. Once one AI agent fixes the bug, a second AI agent <a href="../ai-development/">reviews the change independently</a>. That review regularly uncovers related cases we had not tested yet, which is why fixing one task often adds new tasks to our release list.</p>
+                <p>Take a multihop BGP session where two routers peer across an intermediate router using their global IPv6 addresses. A link-local IPv6 address works only on a directly connected link. If the remote router advertises a route whose only next hop is a link-local address, Ze cannot reach that next hop across the intermediate router. Until <a href="https://github.com/ze-software/ze/commit/09926b9453c265c442474b33d46684adfa8a9b75">yesterday’s fix</a>, Ze accepted that unusable route into its routing table and passed it on to other peers instead of refusing it.</p>
+                <p>Each time we fix a bug like this, we keep the test in our suite so any later change that reintroduces the bug fails automatically. Even with only 42 fewer open tasks than on 1 October, those 301 completed tasks and their tests have made Ze far more reliable.</p>
+                <p>That figure also understates how many bugs we have fixed. We only write a specification and track it on our release list for larger problems that need a design of their own. Smaller cosmetic issues and straightforward logic bugs are fixed and reviewed as part of ongoing work without a specification of their own, so the real number of fixes since October is much higher than 301.</p>
+                <p>Looking back, I was too optimistic when I thought I could start Ze with Claude Opus 4.5 and finish a reliable network OS with that model alone. I had hoped and expected AI models to improve during the year, and that progress turned out to be essential. Without the models available today, finishing Ze would be far harder and would take much longer than a year, leaving us much further from a release than we are now. I wrote more about how those models changed over the year in <a href="../../blog/a-year-of-building-ze-with-ai/">A year of building Ze with AI</a>.</p>
+                <p>Ze already works for many use cases. I have been running Ze as a <a href="../../blog/testing-ze-on-my-home-router/">secondary router on a second line at home</a>, and it has worked a charm, so our list of open specifications can make day-to-day use look rougher than it is.</p>
+                <p>Many of the corner cases we are fixing may never happen in production at all. AI does not distinguish well between a rare corner case and a serious flaw, so it treats both the same way. On the public Internet, a peer is not supposed to send an unusable link-local or private address as a next hop, so failing to check and reject that route might never come up in normal operation. Even so, I cannot in good conscience publish a stable release while we still know of bugs like these in the code.</p>
+                <h2 id="trying-ze">If you would like to try Ze</h2>
+                <p>You can <a href="../../#browser-lab">try Ze in your browser</a> or <a href="../../#nightly">download an unsigned nightly build</a> for a Linux lab. Each nightly build replaces the previous one on the download site. We also intend to save selected builds as <a href="https://github.com/ze-software/nightly/releases">pre-releases on the nightly repository</a>, so you can download the same beta snapshot again when you repeat a test.</p>
+                <p>We can only guarantee backwards compatibility from the first stable release onwards. Until then, a configuration or script that works with one build may need to be updated for the next build, even between beta snapshots.</p>
+                <p>If you try Ze and something goes wrong, I would appreciate it if you could <a href="https://github.com/ze-software/ze/issues">tell us on GitHub</a> which build you used, what happened and what you expected Ze to do.</p>
+                <p><em>Gemini helped me revise this note from an earlier draft with OpenAI Codex.</em></p>
+            </article>
+        </main>
+
+        <script src="../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 19 December 2026 18:04 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>
