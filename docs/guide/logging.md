@@ -17,7 +17,7 @@ Ze uses hierarchical, structured logging with runtime-configurable levels per su
 
 ### Config File
 
-```
+```ze
 environment {
     log {
         level warn              # base level for all subsystems
@@ -130,7 +130,7 @@ Most specific wins, environment beats config:
 
 Syslog example:
 
-```
+```ze
 environment {
     log {
         level info
@@ -162,7 +162,7 @@ The level of a facility is the level of the subsystems it carries. To send
 everything at `info` on `daemon`, and the BGP subsystems at `debug` on
 `local7`:
 
-```
+```ze
 environment {
     log {
         level info
@@ -178,7 +178,7 @@ environment {
 
 To send everything on one facility, set only the leaf:
 
-```
+```ze
 environment {
     log {
         level info

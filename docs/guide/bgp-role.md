@@ -5,19 +5,24 @@ BGP Role enables route leak prevention by declaring the relationship between pee
 
 ## Configuration
 
-```
+```ze
 bgp {
+    router-id 10.0.0.2;
     peer upstream {
-        remote { ip 10.0.0.1; as 65001; }
-        local { ip 10.0.0.2; as 65000; }
-        router-id 10.0.0.2
-
-        role {
-            import customer
-            strict true
+        connection {
+            remote { ip 10.0.0.1; }
+            local { ip 10.0.0.2; }
         }
-
-        family { ipv4/unicast; }
+        session {
+            asn { local 65000; remote 65001; }
+            family {
+                ipv4/unicast { prefix { maximum 1000000; } }
+            }
+        }
+        role {
+            import customer;
+            strict true;
+        }
     }
 }
 ```
@@ -244,13 +249,15 @@ declaring its own `role import` overrides its group; a peer with only
 `transit-asns` or the default `strict false` still inherits the group's role.
 Transit sets named on the peer and group both contribute to the union.
 
-```
+```ze
 policy {
     asn-set far-transit {
         asn [ 64700 64701 ];
     }
 }
 bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
     group customers {
         role {
             import provider;

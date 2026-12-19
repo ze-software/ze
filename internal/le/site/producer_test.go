@@ -13,6 +13,11 @@ import (
 // restores the compiled-in registry when the test ends.
 func stubProducers(t *testing.T, chosen ...Producer) {
 	t.Helper()
+	// Synthetic producers have their own page inventory. Keep checking
+	// every marked example they render, without requiring the real guides.
+	previousExamples := requiredSiteExamples
+	t.Cleanup(func() { requiredSiteExamples = previousExamples })
+	requiredSiteExamples = nil
 	previousPages, previousDerived := registeredProducers, derivedProducers
 	t.Cleanup(func() { registeredProducers, derivedProducers = previousPages, previousDerived })
 	registeredProducers, derivedProducers = nil, nil

@@ -40,7 +40,7 @@ An OS env var is never overwritten by a config value.
 
 The same knobs can be expressed in the config file:
 
-```
+```ze
 environment {
     daemon {
         pid "/run/ze.pid"

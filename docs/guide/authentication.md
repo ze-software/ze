@@ -173,7 +173,7 @@ Three ways to set the password:
 
 Example using the plaintext form:
 
-```
+```ze
 system {
     authentication {
         user alice {

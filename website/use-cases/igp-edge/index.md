@@ -17,7 +17,7 @@ Deploy Ze as a campus or distribution router without BGP: pair OSPFv2 (with sing
 
 Both the top-level `bfd { enabled true; }` container and the per-interface `bfd` block under `ospf` are required so the BFD plugin starts and registers sessions (based on `test/interop/scenarios/ospf-bfd-frr/ze.conf`):
 
-```text
+```ze
 bfd {
     enabled true;
 }
@@ -57,7 +57,7 @@ Note the unit difference: inline `ospf ... bfd { min-tx; min-rx; }` timers are i
 
 For IS-IS networks carrying IPv4 and IPv6 together on point-to-point links (based on `test/interop/scenarios/isis-dualstack-frr/ze.conf`):
 
-```text
+```ze
 isis {
     net 49.0001.0000.0000.0000.0002.00;
     level l1-l2;
@@ -83,7 +83,7 @@ isis {
 
 VRRPv3 runs on the access-facing interface and decrements priority by `150` if uplink `eth1` goes down, triggering deterministic failover to the standby router (based on `test/interop/scenarios/vrrp-mastership-keepalived/ze.conf` and `docs/guide/vrrp.md`):
 
-```text
+```ze
 interface {
     backend kernel;
     ethernet eth0 {

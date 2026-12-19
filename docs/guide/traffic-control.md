@@ -16,7 +16,7 @@ the operator chooses one via the `backend` leaf.
 
 Selection (matching the default `interface backend kernel`):
 
-```
+```ze
 traffic {
     control {
         backend kernel;
@@ -35,7 +35,7 @@ traffic {
 
 With VPP, pair `traffic control backend vpp` with `interface backend vpp`:
 
-```
+```ze
 interface {
     backend vpp;
 }
@@ -104,7 +104,7 @@ and the kernel backend then ignored it in silence.
 TBF is classless on Linux. Its rate belongs to the root qdisc, not to an
 invented class:
 
-```
+```ze
 traffic {
     control {
         backend kernel
@@ -213,7 +213,7 @@ learn about incompatibilities before the config lands rather than after Apply.
 | `netem` | rejected | Network emulation not available in VPP |
 
 **`protocol` and `dscp` filters are supported; `mark` is rejected.** A class may
-carry `match protocol <n>` or `match dscp <n>`: the backend then builds per-family
+carry `match protocol { value 6; }` or `match dscp { value 48; }`: the backend then builds per-family
 (IPv4 + IPv6) classify tables, adds a session steering the match to the
 class policer (`ClassifyAddDelSession.HitNextIndex` = policer index), and binds
 the tables to the interface's `policer-classify` feature so only matching traffic

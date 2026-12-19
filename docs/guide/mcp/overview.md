@@ -19,7 +19,7 @@ ze --mcp 9718 config.conf
 ```
 
 **Config file:**
-```
+```ze
 environment {
     mcp {
         enabled true;
@@ -86,7 +86,7 @@ same uniform code path.
 
 ### secret (single shared secret)
 
-```
+```ze
 environment {
     mcp {
         enabled true;
@@ -104,7 +104,7 @@ The `secret` leaf is `ze:sensitive` -- masked in `show config` output. A
 
 ### secret-list (per-identity secrets)
 
-```
+```ze
 environment {
     mcp {
         enabled true;
@@ -136,7 +136,7 @@ needs `mcp.write`.
 
 ### oauth (OAuth 2.1 resource server)
 
-```
+```ze
 environment {
     mcp {
         enabled true;

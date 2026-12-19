@@ -487,7 +487,9 @@ Ze Engine Core (event bus for components and plugins)
 
 ## Example: route server
 
-```
+*Syntax updated 19 December 2026. Route server clients keep the original next hop by default.*
+
+```ze
 bus {
     endpoint rs { internal bgp-rs; }
 }
@@ -509,7 +511,6 @@ bgp {
         }
         session {
             rs-client true;
-            next-hop unchanged;
             family { ipv4/unicast { prefix { maximum 10000; } } }
         }
         behavior { rs-fast-path enable; }

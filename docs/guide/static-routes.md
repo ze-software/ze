@@ -14,7 +14,7 @@ table has only one writer and nothing to rank.
 All routes live under a named table. Use `default` for the main
 routing table:
 
-```
+```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -29,7 +29,7 @@ static {
 Define a named table as a top-level `routing-table <name>` block and place its
 static routes inside its nested `static` container:
 
-```
+```ze
 routing-table lns {
     id 100
     static {
@@ -64,7 +64,7 @@ Ze's released targets are 64-bit, where the full uint32 range is available.
 For point-to-point links (PPPoE, GRE tunnels) where the next-hop is
 the interface itself:
 
-```
+```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -79,7 +79,7 @@ config` and the web config view display for a route through one interface.
 `ze config fmt`, `show | compare`, the editor's change view and a saved file
 in the hierarchical form never use the short form. They print the full block form:
 
-```
+```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -116,7 +116,7 @@ retried on the next commit.
 Interface-only next-hops do not support BFD profiles (BFD requires a
 peer address). Weight is supported for ECMP:
 
-```
+```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -133,7 +133,7 @@ static {
 
 Gateway and interface-only next-hops can coexist in the same route:
 
-```
+```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -155,7 +155,7 @@ again. The route is never withdrawn while one member is active.
 
 All next-hops are installed simultaneously as a multipath route:
 
-```
+```ze
 static {
     table default {
         route 10.0.0.0/8 {
@@ -174,7 +174,7 @@ static {
 The `weight` field controls traffic distribution. Higher weight means
 more traffic. Default is 1 (equal distribution).
 
-```
+```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -200,7 +200,7 @@ down, that next-hop is removed from the ECMP group and the route is
 reprogrammed with the remaining active next-hops. When the session
 recovers, the next-hop is re-added.
 
-```
+```ze
 bfd {
     profile wan-fast {
         detect-multiplier 3
@@ -247,7 +247,7 @@ names the route and the next-hop.
 Blackhole silently discards matching packets. Reject discards and sends
 an ICMP unreachable reply.
 
-```
+```ze
 static {
     table default {
         route 192.0.2.0/24 {
@@ -269,7 +269,7 @@ commonly paired with standalone `routing-rule` entries for transparent proxy
 (TPROXY) interception so marked packets are delivered to local listening
 sockets:
 
-```
+```ze
 routing-table tproxy {
     id 100
     static {
@@ -308,7 +308,7 @@ routing-table tproxy {
 IPv6 routes work the same way. For link-local next-hops, specify the
 outgoing interface:
 
-```
+```ze
 static {
     table default {
         route 2001:db8::/32 {
@@ -327,7 +327,7 @@ static {
 
 ### Route attributes
 
-```
+```ze
 static {
     table default {
         route 172.16.0.0/12 {
@@ -436,7 +436,7 @@ reported: its plugin is the writer.
 static route and a dynamic protocol both offer one prefix. Lower wins. The default
 is 10, which beats eBGP at 20 and every IGP.
 
-```
+```ze
 rib {
     distance {
         static 250
@@ -456,7 +456,7 @@ ranked against.
 One route can carry its own distance, which wins over `static N` for that route
 alone:
 
-```
+```ze
 static {
     table default {
         route 10.0.0.0/8 {

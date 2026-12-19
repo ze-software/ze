@@ -299,7 +299,7 @@ There are two kinds of feature work.
 | Feature type | What you change | Example |
 | --- | --- | --- |
 | Compiled service | Explicit Go build tags | `ze_lg` compiles the looking glass server |
-| Runtime feature | Config lines and plugin declarations | `environment looking-glass`, `plugin internal bgp-rr`, `firewall backend kernel` |
+| Runtime feature | Config lines and plugin declarations | `environment looking-glass`, `bus endpoint bgp-rr internal bgp-rr`, `firewall backend kernel` |
 
 For normal installs, keep the default binary and add runtime features to the
 stored config. The example below exports the current entry, renders and validates

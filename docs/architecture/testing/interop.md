@@ -6290,13 +6290,23 @@ and `bgp:refresh` from every peer (`Server.PeerScopedProcs`,
 on the peers. If a scenario needs to narrow which peers feed the RIB, it writes
 a `bus` override on the endpoint or peer, for example:
 
-```
+```ze
 bus {
     endpoint rib {
         internal bgp-rib;
         receive {
             from [ /bgp/peer/edge1 ];
         }
+    }
+}
+bgp {
+    router-id 192.0.2.1;
+    peer edge1 {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session { asn { local 65000; remote 65001; } }
     }
 }
 ```

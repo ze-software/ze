@@ -37,9 +37,9 @@ Use the generated [plugin catalog](../../reference/plugins/) to confirm current 
 
 Save the following as `route-server.conf`. It declares three members, origin
 validation, retained inbound routes, route-server forwarding, BGP Role, and a
-loopback-only Looking Glass:
+Looking Glass that accepts unauthenticated queries on loopback only.
 
-```text
+```ze
 bus {
     endpoint rib {
         internal bgp-rib;
@@ -64,6 +64,7 @@ bus {
 environment {
     looking-glass {
         enabled true;
+        auth-mode open;
         server main {
             ip 127.0.0.1;
             port 8443;
@@ -75,8 +76,12 @@ policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ];
     }
-    match reject-asn-NO-TRANSIT {
-        reject-asn NO-TRANSIT;
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
     }
 }
 

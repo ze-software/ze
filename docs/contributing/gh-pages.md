@@ -439,6 +439,34 @@ publication receipt skip it.
 <!-- source: internal/le/site/nightlyreview.go -- keywordNightly, namedReviewNightly, reviewNightlyBase, checkNightlyBase -->
 <!-- source: internal/le/site/actions.go -- runBuild, runProducerBuild, checkSiteArtifact -->
 
+### Check configuration examples before publication
+
+Run `./le site check` after building the site. It reads the marked examples
+from the rendered pages and talk slides, checks the standalone slide download
+matches, and runs `ze config validate -` on each input. The report gives the
+number checked. A refusal names the page and the example's position on it.
+Fix the source and rebuild. Both `./le site record` and `./le site check receipt`
+repeat the check. Deployment confirmation compares the recorded bytes.
+
+The check builds the Linux distribution from this checkout. Start Docker and
+cache the runner image once with `docker pull alpine:3.24.3`. The validator
+runs without networking or host mounts. A missing image, failed build, timeout
+or incomplete batch stops publication.
+
+Use the Markdown fence label `ze` for a complete configuration, including a
+sequence of `set` commands. The check picks up new labelled blocks automatically.
+Update the per-page minimum in `requiredSiteExamples` when adding, moving or
+removing examples so that losing a label cannot silently reduce coverage.
+
+For excerpts, use a matching label from `siteExampleInput` or
+`siteCredentialInput`. For example, `ze-peer` supplies the enclosing BGP
+settings and `ze-wireguard` fills redacted keys in memory. Add a focused test
+when introducing a new label. Keep commands, output, other vendors' syntax
+and intentionally incomplete fragments outside these fences. Inline prose
+and unmarked blocks remain part of editorial review.
+<!-- source: internal/le/site/examples.go -- checkSiteExamples, requiredSiteExamples -->
+<!-- source: internal/le/site/examplevalidator.go -- validateSiteExamples, exampleContainer -->
+
 ### Record and confirm reviewed publication bytes
 
 After the owner approves the pages, complete a full `./le site build` and the

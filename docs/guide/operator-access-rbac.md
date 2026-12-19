@@ -237,7 +237,7 @@ sudo systemctl reload ze.service
 
 Local users stay useful as break-glass accounts. TACACS+ can be added under `system.authentication.tacacs` and mapped back to the same local authorization profiles. Use the same zefs update pattern as above and append these set-format lines:
 
-```text
+```ze
 set system authentication tacacs server 10.0.0.1 port 49
 set system authentication tacacs server 10.0.0.1 key SHARED_SECRET
 set system authentication tacacs timeout 5

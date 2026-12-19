@@ -25,7 +25,7 @@ preference 200 and Transit B receives 100, so Transit A wins when both paths are
 otherwise eligible. RPKI Invalid routes remain in Adj-RIB-In but cannot be selected
 or exported.
 
-```text
+```ze
 bus {
     endpoint rib {
         internal bgp-rib;
@@ -39,9 +39,6 @@ bus {
     endpoint role {
         internal bgp-role;
     }
-    endpoint modify {
-        internal bgp-filter-modify;
-    }
     endpoint transit-filter {
         internal bgp-filter-path-asn;
     }
@@ -51,17 +48,23 @@ policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ];
     }
-    match reject-asn-NO-TRANSIT {
-        reject-asn NO-TRANSIT;
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
     }
-    modify TRANSIT-A-PREF {
-        set {
-            local-preference 200;
+    statement TRANSIT-A-PREF {
+        rule pref {
+            set { local-preference 200; }
+            action continue;
         }
     }
-    modify TRANSIT-B-PREF {
-        set {
-            local-preference 100;
+    statement TRANSIT-B-PREF {
+        rule pref {
+            set { local-preference 100; }
+            action continue;
         }
     }
 }
@@ -122,7 +125,7 @@ bgp {
             }
             filter {
                 import {
-                    filters [ modify:TRANSIT-A-PREF ];
+                    filters [ TRANSIT-A-PREF ];
                     final accept;
                 }
             }
@@ -144,7 +147,7 @@ bgp {
             }
             filter {
                 import {
-                    filters [ modify:TRANSIT-B-PREF ];
+                    filters [ TRANSIT-B-PREF ];
                     final accept;
                 }
             }

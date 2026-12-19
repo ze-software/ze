@@ -42,7 +42,7 @@ func runPublicationRecord(arguments leaction.Arguments) (any, int) {
 	if err != nil {
 		return publicationFailure(err)
 	}
-	checked, err := checkSiteArtifact(paths)
+	checked, err := checkSiteArtifact(paths, true)
 	if err != nil {
 		return publicationFailure(err)
 	}

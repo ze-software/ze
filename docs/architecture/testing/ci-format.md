@@ -245,14 +245,17 @@ stdin=<name>:text=<text-value>
 ### Examples
 
 **Multi-line (config):**
-```
+```ze-ci
 stdin=ze-bgp:terminator=EOF_CONF
-peer test-peer {
-    remote {
-        ip 127.0.0.1;
-        as 65533;
+bgp {
+    router-id 10.0.0.2;
+    peer test-peer {
+        connection {
+            local { ip 127.0.0.1; accept false; }
+            remote { ip 127.0.0.1; }
+        }
+        session { asn { local 65533; remote 65533; } }
     }
-    local-as 65533;
 }
 EOF_CONF
 
@@ -510,14 +513,17 @@ both routes and compares the bytes and the execute bit that reached disk.
 
 ### Example
 
-```
+```ze-ci
 tmpfs=peer.conf:terminator=EOF_CONF
-peer test-peer {
-    remote {
-        ip 127.0.0.1;
-        as 65533;
+bgp {
+    router-id 10.0.0.2;
+    peer test-peer {
+        connection {
+            local { ip 127.0.0.1; accept false; }
+            remote { ip 127.0.0.1; }
+        }
+        session { asn { local 65533; remote 65533; } }
     }
-    local-as 65533;
 }
 EOF_CONF
 
@@ -1578,18 +1584,27 @@ expect=json:json={ "type": "update", ... }
 
 ### Example (Multi-Process)
 
-```
+```ze-ci
 stdin=peer:terminator=EOF_PEER
 option=asn:value=65000
 expect=bgp:conn=1:seq=1:hex=FFFF...
 EOF_PEER
 
 stdin=ze-bgp:terminator=EOF_CONF
-peer test-peer { remote { ip 127.0.0.1; } ... }
+bgp {
+    router-id 10.0.0.2;
+    peer test-peer {
+        connection {
+            local { ip 127.0.0.1; accept false; }
+            remote { ip 127.0.0.1; }
+        }
+        session { asn { local 65000; remote 65000; } }
+    }
+}
 EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=foreground:seq=2:exec=ze bgp server -:stdin=ze-bgp:timeout=10s
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=10s
 ```
 
 ### Example (Multi-Peer)
@@ -2767,40 +2782,62 @@ expect=output:absent=172.16.0.0/16:timeout=10
 
 ## Complete Example
 
-```
-# Embed config using Tmpfs
-tmpfs=test.conf:terminator=EOF_CONF
-peer test-peer {
-    remote {
-        ip 127.0.0.1;
-        as 65000;
-    }
-    router-id 10.0.0.2;
-    local-address 127.0.0.1;
-    local-as 65533;
-    hold-time 180;
+In `test/encode/tmpfs-ebgp.ci`, the peer's `update` block originates
+the route. The `cmd=api` lines describe the expected messages.
 
-    family {
-        ipv4/unicast;
-    }
-    announce {
-        ipv4 {
-            unicast 10.0.0.0/24 next-hop 10.0.1.254;
-        }
-    }
+```ze-ci
+# tmpfs-based encoding test - embeds config directly in .ci file
+tmpfs=tmpfs-ebgp.conf:terminator=EOF_CONF
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65533
+				remote 65000
+			}
+			router-id 10.0.0.2
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+		timer {
+			receive-hold-time 180
+		}
+
+		update {
+			attribute {
+				origin igp
+				next-hop 10.0.1.254
+				local-preference 200
+			}
+			nlri {
+				ipv4/unicast add 10.0.0.0/24
+			}
+		}
+	}
 }
 EOF_CONF
 
-# Test configuration
-option=file:path=test.conf
+option=file:path=tmpfs-ebgp.conf
 option=asn:value=65000
-
-# Expected API command and wire output
-cmd=api:conn=1:seq=1:text=update text origin igp next-hop 10.0.1.254 nlri add 10.0.0.0/24
+cmd=api:conn=1:seq=1:text=send bgp * update text origin igp as-path [65533] nhop 10.0.1.254 nlri add 10.0.0.0/24
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FFFD4003040A0001FE180A0000
-
-# EOR
-cmd=api:conn=1:seq=1:text=announce eor ipv4/unicast
+expect=json:conn=1:seq=1:json={"meta":{"version":"1.0.0","format":"ze-bgp"},"message":{"type":"update"},"as-path":[65533],"origin":"igp","ipv4/unicast":[{"action":"add","nlri":["10.0.0.0/24"],"next-hop":"10.0.1.254"}]}
+cmd=api:conn=1:seq=1:text=send bgp * update text nlri eor
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 ```
 
@@ -3182,16 +3219,17 @@ are recorded on the wait step, including its cause.
 
 ### Example
 
-```
+```ze-ci
 # Test: Edit navigation
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
   router-id 1.2.3.4;
   peer upstream1 {
-    remote {
-      ip 1.1.1.1;
-      as 65001;
+    connection {
+      local { ip auto; }
+      remote { ip 1.1.1.1; }
     }
+    session { asn { local 65000; remote 65001; } }
   }
 }
 EOF_CONF
@@ -3206,7 +3244,7 @@ expect=error:none
 
 input=type:text=set
 input=space
-expect=completion:contains=router-id,local-as,peer
+expect=completion:contains=router-id,session,peer
 ```
 
 ### Test Categories
@@ -3217,7 +3255,7 @@ expect=completion:contains=router-id,local-as,peer
 | Completion | `test/editor/completion/` | commands, YANG paths, values |
 | Commands | `test/editor/commands/` | set, delete, show, compare |
 | Lifecycle | `test/editor/lifecycle/` | commit, rollback, load, history |
-| Validation | `test/editor/validation/` | hold-time, peer-as |
+| Validation | `test/editor/validation/` | `timer receive-hold-time`, `session asn remote` |
 | Pipe | `test/editor/pipe/` | grep, head, tail |
 <!-- source: internal/component/cli/testing/parser.go -- editor test file parsing -->
 <!-- source: internal/component/cli/testing/session_test.go -- editor session tests -->

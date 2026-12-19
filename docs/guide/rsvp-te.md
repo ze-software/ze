@@ -30,7 +30,7 @@ requires `CAP_NET_RAW`.
 
 ## Configuration
 
-```
+```ze
 rsvp-te {
     router-id          10.0.0.1
     refresh-period     30
@@ -108,7 +108,7 @@ endpoint IPv4 address. Rules are evaluated in ascending numeric `index` order,
 and the first matching rule decides `permit` or `deny`. When no rule matches,
 `default-action` applies (`permit` by default).
 
-```text
+```ze
 policy {
     address-group pe {
         cidr [ 10.0.0.0/30 2001:db8::/64 ];

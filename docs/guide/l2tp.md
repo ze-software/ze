@@ -20,28 +20,28 @@ out to BGP.
 The `l2tp {}` container carries protocol settings; listener endpoints
 live under `environment { l2tp { server ... } }`:
 
-```
+```ze
 l2tp {
     enabled true;
-    shared-secret <secret>;     // CHAP-MD5 tunnel auth (RFC 2661 S4.2)
-    auth-method chap-md5;        // PPP Auth-Protocol first advertised
-    allow-no-auth false;         // explicit opt-in required for no-auth
-    proxy-lcp accept;            // LNS: accept the LAC's proxy LCP, or renegotiate
-    mru 1500;                   // Information-field octets; 68..1500, IPv6 needs 1280
+    shared-secret <secret>;     # CHAP-MD5 tunnel auth (RFC 2661 S4.2)
+    auth-method chap-md5;        # PPP Auth-Protocol first advertised
+    allow-no-auth false;         # explicit opt-in required for no-auth
+    proxy-lcp accept;            # LNS: accept the LAC's proxy LCP, or renegotiate
+    mru 1500;                   # Information-field octets; 68..1500, IPv6 needs 1280
     lcp {
-        restart-timer 3000;      // milliseconds, 100..60000
-        max-terminate 2;         // transmissions, including the first
-        max-configure 10;        // transmissions without a valid reply
-        max-failure 5;           // Naks before rejecting unacceptable options
+        restart-timer 3000;      # milliseconds, 100..60000
+        max-terminate 2;         # transmissions, including the first
+        max-configure 10;        # transmissions without a valid reply
+        max-failure 5;           # Naks before rejecting unacceptable options
     }
     authentication {
-        allow [ chap-md5 ];     // ordered permitted methods; optional
+        allow [ chap-md5 ];     # ordered permitted methods; optional
     }
-    hello-interval 60;           // seconds of peer silence before HELLO
-    hello-retries 2;             // unanswered HELLO intervals before dead-peer teardown (0 disables)
-    max-retransmit 5;            // retransmissions of an unacknowledged message before the tunnel is cleared
-    max-tunnels 1024;            // 0 explicitly means unbounded
-    max-sessions 1024;           // per-tunnel, 0 explicitly means unbounded
+    hello-interval 60;           # seconds of peer silence before HELLO
+    hello-retries 2;             # unanswered HELLO intervals before dead-peer teardown (0 disables)
+    max-retransmit 5;            # retransmissions of an unacknowledged message before the tunnel is cleared
+    max-tunnels 1024;            # 0 explicitly means unbounded
+    max-sessions 1024;           # per-tunnel, 0 explicitly means unbounded
 }
 
 environment {
@@ -140,17 +140,17 @@ configured remote. A `remote` list under `l2tp {}` declares dial targets;
 declaring one grants no dial by itself. An operator action (RPC) or a PPPoE
 relay binding drives the dial.
 
-```
+```ze
 l2tp {
     enabled true;
     remote lns-retail {
-        address 203.0.113.10;   // control-plane IP to dial (SCCRQ destination)
-        port 1701;              // remote UDP port (default 1701)
-        shared-secret <secret>; // per-remote CHAP-MD5 (empty = no Challenge)
-        outgoing-calls true;    // permit `request l2tp outgoing-call` to this remote
+        address 203.0.113.10;   # control-plane IP to dial (SCCRQ destination)
+        port 1701;              # remote UDP port (default 1701)
+        shared-secret <secret>; # per-remote CHAP-MD5 (empty = no Challenge)
+        outgoing-calls true;    # permit `request l2tp outgoing-call` to this remote
     }
-    relay <service-name> {      // PPPoE Service-Name -> L2TP incoming call (LAC)
-        remote lns-retail;      // must reference an l2tp/remote above
+    relay <service-name> {      # PPPoE Service-Name -> L2TP incoming call (LAC)
+        remote lns-retail;      # must reference an l2tp/remote above
     }
 }
 ```
@@ -212,10 +212,10 @@ proven against xl2tpd in `test/interop-l2tp/scenarios/03-ze-lac-xl2tpd-lns`.
 A `relay-realm` binding selects the LNS from the realm of the PPP username,
 the way a wholesale access network does:
 
-```
+```ze-relay
 l2tp {
-    relay-realm example.net {   // username realm -> L2TP incoming call
-        remote lns-retail;      // must reference an l2tp/remote above
+    relay-realm example.net {   # username realm -> L2TP incoming call
+        remote lns-retail;      # must reference an l2tp/remote above
     }
 }
 ```
@@ -771,7 +771,7 @@ what happened in the `proxy-lcp` key: `accepted`, `renegotiated`, `none` (the
 ICCN carried no proxy LCP), or null before LCP first opens. The leaf is global
 to the LNS, not set per LAC.
 
-```
+```ze
 l2tp {
     proxy-lcp renegotiate;
 }
@@ -782,7 +782,7 @@ l2tp {
 
 NCP enablement is controlled via the `ncp` container under `l2tp`:
 
-```
+```ze
 l2tp {
     ncp {
         enable-ipcp true
@@ -934,7 +934,7 @@ that local fallback.
 Built-in static user list with PAP and CHAP-MD5 support.
 Configured under the `l2tp` config tree:
 
-```
+```ze
 l2tp {
     auth {
         local {
@@ -1251,7 +1251,7 @@ Delegated-IPv6-Prefix.
 
 Configured under the `l2tp` config tree:
 
-```
+```ze
 l2tp {
     auth {
         radius {
@@ -1530,7 +1530,7 @@ two is refused.
 
 Authentication timing is controlled via the `authentication` container under `l2tp`:
 
-```
+```ze
 l2tp {
     authentication {
         timeout 30
@@ -1563,7 +1563,7 @@ as `doctor-plugin-external-unsupported` and names the internal replacement.
 
 Configured under the `l2tp` config tree:
 
-```
+```ze
 l2tp {
     pool {
         ipv4 {
@@ -1756,12 +1756,12 @@ through the shaper's `l2tp-shaper-apply` check.
 
 Configured under the `l2tp` config tree:
 
-```
+```ze
 l2tp {
     shaper {
-        qdisc-type tbf;            // tbf or htb
-        default-rate 10mbit;       // download rate for new sessions
-        upload-rate 2mbit;         // upload rate (defaults to default-rate)
+        qdisc-type tbf;            # tbf or htb
+        default-rate 10mbit;       # download rate for new sessions
+        upload-rate 2mbit;         # upload rate (defaults to default-rate)
     }
 }
 ```

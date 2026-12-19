@@ -21,7 +21,7 @@ keyword. Removing the conditions would create a catch-all within the same scope.
 | `kernel` | Linux | yes | google/nftables netlink library |
 | `vpp` | Linux with VPP: works, not supported in the first release | no | GoVPP ACL classify pipeline and NAT44-ED <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
 
-```
+```ze
 firewall {
     backend kernel;
 }
@@ -54,7 +54,7 @@ WireGuard interface configures `allow-from`/`deny-from`) is active:
 
 A VPP firewall configuration pairs matching selectors:
 
-```
+```ze
 interface {
     backend vpp;
 }
@@ -82,7 +82,7 @@ Set it to `false` to use `ze` as a **one-shot provisioner**: apply the firewall
 in the kernel -- the way `nft -f` programs a ruleset and returns. Nothing is torn
 down when `ze` quits.
 
-```
+```ze
 firewall {
     backend kernel;
     flush-on-shutdown false;   # one-shot: program the rules, exit, leave them running
@@ -176,7 +176,7 @@ filters the traffic and ze does not, which is what the counter reports.
 Ze owns all tables whose kernel name starts with `ze_`. A table contains one or
 more chains; a base chain has a type, hook, priority, and default policy.
 
-```
+```ze
 firewall {
     backend kernel;
     table wan {
@@ -350,7 +350,7 @@ learns, matches with no commit. A packet the router forwards to another host
 does not match. A destination translation that carries it publishes a port of
 the router without capturing transit traffic to the same port:
 
-```
+```ze
 firewall {
     backend kernel;
     table publish {
@@ -721,7 +721,7 @@ and segments without it pass unchanged) or narrowing explicitly with masked
 `tcp-flags` such as `tcp-flags syn/syn,rst;`. With the session MTU at 1492, a
 SYN offering 1460 leaves with 1452 over IPv4 and 1432 over IPv6:
 
-```
+```ze
 firewall {
     backend kernel;
     table cpe {
@@ -873,7 +873,7 @@ In a NAT chain, `exclude` emits a Return verdict so matched traffic skips
 the NAT translation. This replaces the VyOS `nat destination rule N exclude`
 pattern.
 
-```
+```ze
 firewall {
     backend kernel;
     table nat-rules {
@@ -921,7 +921,7 @@ being duplicated inside each firewall table. Firewall terms reference them by
 `@name`, and the firewall builds the required table-local nftables sets
 automatically:
 
-```
+```ze
 policy {
     address-group trusted-nets {
         cidr [ 192.0.2.0/24 198.51.100.1 2001:db8:100::/48 ];
@@ -1171,7 +1171,7 @@ global-options (three-layer priority: config > transient > default).
 <!-- source: internal/component/firewall/config.go -- ExtractGlobalOptions, globalOptionDefs -->
 <!-- source: internal/component/firewall/engine.go -- emitGlobalOptionsSysctlDefaults -->
 
-```
+```ze
 firewall {
     backend kernel;
     global-options {
@@ -1219,7 +1219,7 @@ without asking the IRR server again.
 2. Inspect what is stored: `show irr`, and what the firewall enforces: `show firewall irr`
 3. Commit a term whose when-block names the ASN:
 
-```
+```ze
 firewall {
     backend kernel;
     table wan {
@@ -1276,11 +1276,11 @@ referenced list at its first start, and refreshes each one every
 The IRR server, the source address and the refresh period are the `irr`
 plugin's, set once for BGP and the firewall:
 
-```
+```ze
 system {
     irr {
         server whois.radb.net;
-        refresh-interval 3600;  /* 0 = manual only; 60-86400 = seconds */
+        refresh-interval 3600;  # 0 = manual only, 60-86400 = seconds
     }
 }
 ```
@@ -1349,7 +1349,7 @@ Bind an AS-SET to a customer-facing interface. Packets arriving on that
 interface with source addresses not in the AS-SET's IRR-resolved prefixes
 are dropped (ingress source validation, BCP 38).
 
-```
+```ze
 firewall {
     irr {
         interface eth1 {
@@ -1445,7 +1445,7 @@ empty or unavailable source never produces a universal match.
    only when you override a registry's default published HTTPS URL with a mirror
    or a local air-gapped file:
 
-```
+```ze
 system {
     address-group {
         refresh-interval 3600;
@@ -1744,7 +1744,7 @@ A firewall filter term can learn a matched packet's source or destination
 address into a bounded, timed `policy address-group`. Other terms and chains in
 the same firewall table then match that `@<name>` group immediately.
 
-```
+```ze
 policy {
     address-group scanners {
         dynamic {
@@ -1910,7 +1910,7 @@ destination)` host addresses or CIDR prefixes, declare a `policy
 address-pair-group` and reference it with `when { source-destination-address
 @<name>; }`:
 
-```
+```ze
 policy {
     address-pair-group intercept-pairs {
         pair p1 {

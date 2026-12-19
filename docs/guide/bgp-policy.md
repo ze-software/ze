@@ -9,7 +9,7 @@ Policy has two parts:
 1. Named policy objects under the top-level `policy { ... }` root (`statement` blocks, pure-data `prefix-list`/`as-path-list`/`community-match` sets, `loop-detection`, `reject-asn`, `as-path-length`, `family-filter`, and external plugin filters).
 2. Direction policies under `filter`, each with ordered `filters` and a required `final accept` or `final deny`.
 
-```text
+```ze
 policy {
     loop-detection no-self-as {
         allow-own-as 0
@@ -247,7 +247,7 @@ optional `set`/`del`/`increment`/`decrement` edits and a mandatory `action`:
 An omitted `default` defaults to `continue`, so global safety guards, group
 taggers, and peer allow statements compose without boilerplate:
 
-```text
+```ze
 policy {
     prefix-list BOGONS {
         entry rfc1918-10 { prefix 10.0.0.0/8; le 32; }
@@ -386,7 +386,7 @@ statement rejects still withdraws every route it names.
 <!-- source: internal/component/bgp/policychain/statement_group.go -- collectAnnouncedCIDREntries, buildWithdrawalOnlyGroup -->
 <!-- test: internal/component/bgp/policychain/statement_withdrawn_test.go TestStatementJudgesNoWithdrawnPrefix, TestRunGroupedAndRunAgreeBesideWithdrawals -->
 
-```text
+```ze
 policy {
     address-group customers {
         cidr [ 203.0.113.0/24 2001:d00::/24 ];
@@ -412,7 +412,13 @@ policy {
     }
 }
 bgp {
+    router-id 192.0.2.1;
     peer p1 {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session { asn { local 65000; remote 65001; } }
         filter {
             import {
                 filters [ customers-only ];
@@ -540,7 +546,7 @@ a peer, and states WHERE in the AS_PATH each one is unacceptable. A peer that
 leaks its transit sends paths that run through its upstream, and this list drops
 those routes while the session stays up.
 
-```text
+```ze
 policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ];
@@ -561,6 +567,11 @@ bgp {
         }
     }
     peer ix-member {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session { asn { remote 65001; } }
         role   { import peer; }
         filter {
             import { filters [ reject-asn-NO-TRANSIT ]; final accept; }
@@ -615,15 +626,24 @@ All BGP egress next-hop rewriting lives in the export filter chain (`session { n
 
 1. **Built-in peer-wide references** (`next-hop:self`, `next-hop:unchanged`, `next-hop:auto`) written directly in an export `filters` list with no `statement` wrapper block and zero RPC overhead:
 
-```text
+```ze
 bgp {
-    peer 198.51.100.2 {
+    router-id 198.51.100.1;
+    peer internal-b {
+        connection {
+            local { ip 198.51.100.1; }
+            remote { ip 198.51.100.2; }
+        }
         session { asn { local 65000; remote 65000; } }
         filter {
             export { filters [ next-hop:self ]; final accept; }
         }
     }
-    peer 203.0.113.2 {
+    peer external-b {
+        connection {
+            local { ip 203.0.113.1; }
+            remote { ip 203.0.113.2; }
+        }
         session { asn { local 65000; remote 65002; } }
         filter {
             export { filters [ next-hop:unchanged ]; final accept; }
@@ -634,7 +654,7 @@ bgp {
 
 2. **Conditional or explicit `policy { statement }` rules**, accepting `self`, `unchanged`, `auto`, an IPv4 address, or a global IPv6 address (validated via `attribute.ValidateGlobalNextHop`):
 
-```text
+```ze
 policy {
     statement rtbh-v4 {
         rule set-nh {
@@ -724,7 +744,7 @@ agreement check; it runs whether or not the operator names any member.
 | `scrub-keep-function` | leaf-list (uint32) | empty | Function numbers a peer is allowed to send with the local AS as the Global Administrator. |
 | `blackhole-propagation` | enum | `none` | Add `no-export` or `no-advertise` to a route that carries BLACKHOLE. RFC 7999 Section 3.2. |
 
-```text
+```ze
 bgp {
     router-id 192.0.2.1;
     session {
@@ -845,7 +865,7 @@ are refused at validation and commit.
 leave on a session. The list takes `standard`, `large`, `extended`, `all`, or
 `none`. Unset is `all`.
 
-```text
+```ze
 bgp {
     router-id 192.0.2.1
     session {
@@ -854,7 +874,14 @@ bgp {
         }
     }
     peer transit-a {
-        session { community { send [ standard ]; } }
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session {
+            asn { remote 65001; }
+            community { send [ standard ]; }
+        }
     }
 }
 ```

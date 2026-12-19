@@ -61,7 +61,7 @@ full-width interface indexes without mixing compact and expanded formats.
 
 An sFlow counter collector:
 
-```
+```ze
 flow-export {
     collector edge-sflow {
         address 192.0.2.10;
@@ -92,7 +92,7 @@ The warning never refuses the config: the export runs either way.
 
 A NetFlow v9 collector plus an IPFIX collector on the same device:
 
-```
+```ze
 flow-export {
     collector nf9 {
         address 192.0.2.20;
@@ -150,7 +150,7 @@ configuring `flow-export sampling` under `interface backend vpp` is refused at
 | `trunc-size` | 128 | Bytes of each sampled packet header to capture (64-1500) |
 | `group` | 1 | psample group ID (1-2147483647) |
 
-```
+```ze
 flow-export {
     sampling {
         interface eth0 {
@@ -193,7 +193,7 @@ both `kernel` and `vpp`. See [Features by Data Plane](dataplane-features.md).
 | `recent-flow-ring` | 4096 | Capacity of the recent-flow ring in flow records (64-65536). Allocated only when `enabled` is true. Feeds `show flow recent` and on-box DDoS characterization |
 <!-- source: internal/plugins/flowexport/yang/ze-flowexport-conf.yang -- conntrack -->
 
-```
+```ze
 flow-export {
     conntrack {
         enabled true;
@@ -213,7 +213,7 @@ destination prefix.
 |-------|---------|-------------|
 | `bgp` | false | Enrich flow records with the BGP next-hop |
 
-```
+```ze
 flow-export {
     enrichment {
         bgp true;

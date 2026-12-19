@@ -96,13 +96,13 @@ Measured against that standard, Ze still has a long way to go. When I started th
 
 ## The sanitised home router configuration
 
-If you are curious, here is what we have done. The file below is the `ze.conf` that passed `ze config validate` and booted on the N100, sanitised for publication.
+If you are curious, here is what we have done. The original `ze.conf` passed `ze config validate` and booted on the N100. The copy below is sanitised for publication and uses the current `when icmp-type` syntax. Replace the placeholders before validating it.
 
 All secrets and private identifiers have been replaced. Passwords, WireGuard keys, PKI private keys and X.509 certificates use `<placeholder>` values, while the hostname and PPPoE login use example names. Public management prefixes, DNS resolvers and NTP servers use RFC 5737 documentation space (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), and the IPv6 management tunnel uses RFC 3849 (`2001:db8:400::/48`). The LAN, rescue and WireGuard ranges use RFC 1918 (`192.168.2.0/24`, `192.168.99.0/24`, `10.200.25.0/24`), and the hardware MAC addresses use RFC 7042 (`00:00:5e:00:53:xx`). SSH and WireGuard listen ports are set to `2222` and `51820`, and extra internal monitoring port rules from my VyOS firewall have been removed.
 
 A few settings reflect my existing home setup rather than general recommendations. SSH (`2222`) and web (`8080`) ports are set in the appliance identity file (`appliance.json`), so `ze.conf` only enables those services. Under IPsec, `pfs disable` and `ike-group IKE-RW lifetime 0` match the remote management gateway. The `wan-mss` rule and `conntrack` modules came straight from the existing VyOS box. As noted above, WireGuard and Prometheus passed validation and were not tested live on this run. Things are still moving fast, so by the time you read this article this configuration is probably already out of date; the generated [configuration reference](../../reference/configuration/) always reflects the current tree.
 
-```text
+```ze-home
 comment head "Sanitised home router configuration validated and booted on an Intel N100 Ze appliance."
 comment head "Replace <placeholder> values, MAC addresses, and prefixes before use."
 set firewall backend kernel
@@ -141,7 +141,7 @@ set firewall table v4-input chain input term rule-12 then accept
 set firewall table v4-input chain input term rule-13 when source-address 10.200.25.0/24
 set firewall table v4-input chain input term rule-13 then accept
 set firewall table v4-input chain input term rule-20 when protocol icmp
-set firewall table v4-input chain input term rule-20 from icmp-type echo-request
+set firewall table v4-input chain input term rule-20 when icmp-type echo-request
 set firewall table v4-input chain input term rule-20 then accept
 set firewall table v4-input chain input term rule-25 when connection-state established,related
 set firewall table v4-input chain input term rule-25 then accept

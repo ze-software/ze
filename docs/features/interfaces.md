@@ -284,7 +284,7 @@ that existed is ignored, as above.
 A unit can borrow the IPv4 address of another interface instead of holding a
 subnet of its own (Cisco `ip unnumbered`, Junos `unnumbered-address`):
 
-```
+```ze
 interface {
 	loopback { unit 0 { ipv4 { address [ 192.0.2.1/32 ]; } } }
 	ethernet eth0 { unit 0 { ipv4 { unnumbered loopback; } } }
@@ -724,7 +724,7 @@ one `dhcp-expired` for each, and solicits again.
 
 ## Tunnel Configuration
 
-```
+```ze
 interface {
     tunnel gre0 {
         encapsulation {
@@ -1201,7 +1201,7 @@ prefix advertises something the operator did not write.
 A LAN unit that advertises one prefix, two resolvers, and itself as the default
 router:
 
-```
+```ze
 interface {
     backend kernel;
     ethernet eth0 {

@@ -13,11 +13,10 @@
 > - The daemon is started with `ze start <config-file>`. The bare `ze <config-file>`
 >   launch form was removed from the CLI; the examples below have been corrected to
 >   the surviving form.
-> - The `local-as` / `peer-as` / `peer-group` config grammar shown here has been
->   removed; local AS is now `session { asn { local ... } }` and peer groups are
->   `group` blocks (see [configuration syntax changes](config/deprecated-options.md)
->   and [config syntax](config/syntax.md)).
-> - Shipped plugins can also run in their own process: `internal <name>;` with
+> - The configuration examples use `session asn` for AS numbers and `group` for
+>   peer groups. See [configuration syntax changes](config/deprecated-options.md)
+>   and [config syntax](config/syntax.md).
+> - Some shipped plugins support their own process via `internal <name>;` with
 >   `process separate;`. For the system RIB, write `internal rib; process
 >   separate;`. Its selected view and forwarding publication use the
 >   authenticated process protocol described below.
@@ -254,7 +253,7 @@ The config file has three sections, parsed in order:
 Global settings applied before forking processes. The block is `environment`,
 modeled in `ze-hub-conf.yang` like every other top-level block.
 
-```
+```ze
 environment {
     log {
         level debug
@@ -271,31 +270,18 @@ fails `ze config validate` and it fails at boot, with the same message.
 
 ### Section 2: Bus Endpoint Declarations
 
-Which endpoints to run (in-daemon or as separate processes). Uses YANG schema from `ze-plugin-conf.yang`.
+The `bus` block names the plugins and selects their placement. BGP runs
+in the daemon. This example starts the BGP RIB separately and keeps
+Graceful Restart in the daemon.
 
-```
+```ze
 bus {
-    # Built-in plugins (shipped with ze, optionally forked with process separate)
-    endpoint bgp {
-        internal bgp;
-        process separate;
-    }
     endpoint rib {
         internal bgp-rib;
         process separate;
     }
     endpoint gr {
         internal bgp-gr;
-        process separate;
-    }
-
-    # Third-party plugins
-    endpoint acme {
-        external {
-            run "/opt/acme/monitor-plugin";
-            respawn true;           # Restart if it exits, if the plugin permits it
-            timeout 60s;            # Startup timeout
-        }
     }
 }
 ```
@@ -311,42 +297,29 @@ must not be restarted stops ze at startup with an error naming both sides.
 
 Configuration for each plugin. Routed by the hub to the appropriate process.
 
-```
-# Routed to ze bgp (handles "bgp" container per ze-bgp-conf.yang)
+```ze
 bgp {
-    local-as 65001;
-    router-id 1.1.1.1;
-
-    peer transit-a {
-        remote {
-            ip 192.0.2.1;
-            as 65002;
-        }
-        passive;
-
-        capability {
-            # GR plugin handles this path (augments BGP schema)
-            graceful-restart {
-                enabled true;
-                restart-time 120;
+    router-id 192.0.2.2;
+    session { asn { local 65001; } }
+    group upstream {
+        peer transit-a {
+            connection {
+                local { ip 192.0.2.2; accept true; }
+                remote { ip 192.0.2.1; connect false; }
+            }
+            session {
+                asn { remote 65002; }
+                family {
+                    ipv4/unicast { prefix { maximum 1000000; } }
+                }
+                capability {
+                    graceful-restart {
+                        short-lived { restart-time 120; }
+                    }
+                }
             }
         }
     }
-
-    peer-group upstream {
-        peer-as 65000;
-    }
-}
-
-# Routed to ze rib (handles "rib" container per ze-rib.yang)
-rib {
-    # RIB-specific settings
-}
-
-# Routed to /opt/acme/plugin (handles "acme" container per acme.yang)
-acme {
-    endpoint "https://monitor.example.com";
-    interval 30;
 }
 ```
 
@@ -367,7 +340,9 @@ Shipped with Ze, same binary:
 
 ### Third-Party Plugins
 
-Any executable that speaks the plugin protocol:
+Replace `/path/to/plugin` with an installed executable that speaks the plugin
+protocol and declares the `my-plugin` configuration root. Validation queries
+the executable for its declaration.
 
 ```
 bus {
@@ -386,55 +361,48 @@ my-plugin {
 
 ### Augmenting Plugins
 
-Some plugins (like GR) don't have their own root config block. They **augment** another plugin's schema:
+The Graceful Restart plugin extends the BGP schema. For a peer outside a
+group, `ze-graceful-restart.yang` attaches its configuration to the peer's
+session.
 
 ```yang
-// ze-gr.yang
-augment "/bgp:bgp/bgp:peer/bgp:capability" {
-    container graceful-restart {
-        leaf enabled { type boolean; }
-        leaf restart-time { type uint16; }
-    }
+augment "/bgp:bgp/bgp:peer/bgp:session/bgp:capability" {
+    uses graceful-restart-config;
 }
 ```
 
-Config for augmenting plugins appears nested within the augmented schema:
+The same grouping applies to a group or a peer inside one. Here a standalone
+peer advertises a restart time of 120 seconds.
 
-```
+```ze
 bgp {
+    router-id 192.0.2.2;
     peer transit-a {
-        remote {
-            ip 192.0.2.1;
-            as 65002;
+        connection {
+            local { ip 192.0.2.2; }
+            remote { ip 192.0.2.1; }
         }
-        capability {
-            graceful-restart {      # Handled by ze gr, not ze bgp
-                enabled true;
+        session {
+            asn { local 65001; remote 65002; }
+            family {
+                ipv4/unicast { prefix { maximum 1000000; } }
+            }
+            capability {
+                graceful-restart {
+                    short-lived { restart-time 120; }
+                }
             }
         }
     }
 }
 ```
 
-**How augmenting plugins work:**
-
-GR registers handler for `bgp.peer.capability.graceful-restart`. Hub sends just that JSON subtree to GR:
-
-```json
-{"enabled": true, "restart-time": 120}
-```
-
-GR then uses the capability API to inject the capability:
-
-```
-# GR sends command:
-capability hex 64 0078 peer 192.168.1.1
-               │    │        └─ target peer
-               │    └─ restart-time (120) in 12-bit format
-               └─ capability code 64 (graceful restart, RFC 4724)
-```
-
-BGP stores registered capabilities and includes them in OPEN messages to peers.
+The plugin registers for the `bgp` configuration root. The peer's
+`session capability graceful-restart` block controls the capability Ze
+sends in its OPEN message. See [Graceful Restart](../guide/graceful-restart.md)
+for the restart timer and address family settings.
+<!-- source: internal/component/bgp/plugins/gr/yang/ze-graceful-restart.yang -- graceful-restart-config -->
+<!-- source: internal/component/bgp/plugins/gr/register.go -- init -->
 
 ### GR Plugin Coordination
 
@@ -519,9 +487,9 @@ Commands handled directly by the hub:
 ```bash
 # List registered schemas
 ze system schema list
-ze-bgp: bgp, bgp.peer, bgp.peer-group
+ze-bgp: bgp, bgp.peer, bgp.group
 ze-rib: rib
-ze-gr: bgp.peer.capability.graceful-restart
+ze-gr: bgp.peer.session.capability.graceful-restart
 
 # Show a schema
 ze system schema show ze-bgp

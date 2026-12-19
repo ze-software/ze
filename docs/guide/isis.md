@@ -89,7 +89,7 @@ it never computes a path through a wide-only Ze. RFC 3787 section 5 states that
 MUST continue to be used." Set `narrow` while any router in the domain is
 narrow-only:
 
-```
+```ze
 isis {
   net 49.0001.0000.0000.0001.00
   metric-style narrow
@@ -131,7 +131,7 @@ prefixes stay in TLV 236 in every style. A commit that changes only
 Hostname TLV 137, and a peer renders it wherever it would otherwise print a
 6-octet system ID.
 
-```
+```ze
 isis {
   net 49.0001.0000.0000.0001.00
   hostname core-1.example.net
@@ -238,7 +238,7 @@ preference; it does not stop a router winning on the MAC tiebreak). Set the
 priority per interface (and optionally per level) to steer which router becomes the
 DIS:
 
-```
+```ze
 isis {
   interfaces {
     interface eth0 {
@@ -290,21 +290,21 @@ chain holds one or more keys, each with a `key-id`, an `algorithm`, a `$9$`-enco
 `secret`, and optional `send-lifetime` / `accept-lifetime` windows for hitless
 rotation. The secret is stored with the same reversible `$9$` encoding that PPPoE
 and WireGuard keys use, so it never appears as plaintext in `show configuration`,
-logs, or backups.
+logs, or backups. Replace each placeholder with the secret agreed for that chain.
 
-```
+```ze
 isis {
   key-chains area-key {
     key 1 {
       algorithm hmac-sha-256
-      secret $9$....               # entered plaintext, stored $9$-encoded on commit
+      secret <replace-with-secret>
     }
   }
   key-chains domain-key {
-    key 1 { algorithm hmac-sha-256  secret ... }
+    key 1 { algorithm hmac-sha-256; secret <replace-with-secret>; }
   }
   key-chains iih-key {
-    key 1 { algorithm hmac-sha-256  secret ... }
+    key 1 { algorithm hmac-sha-256; secret <replace-with-secret>; }
   }
   level-1 { auth-key-chain area-key }     # L1 LSP/CSNP/PSNP: the area key
   level-2 { auth-key-chain domain-key }   # L2 LSP/CSNP/PSNP: the domain key
@@ -392,7 +392,7 @@ without a restart. The chain cannot match on `level`, because the level is where
 IS-IS injects the route rather than a property it arrives with. This chain advertises only the /32
 loopbacks, at metric 10:
 
-```text
+```ze
 policy {
   statement loopback-export {
     rule allow-loopbacks {
@@ -461,7 +461,7 @@ address family per interface; both families then ride a **single shared
 shortest-path tree** (single-topology), so one adjacency carries both IPv4 and
 IPv6 reachability:
 
-```
+```ze
 isis {
   net 49.0001.0000.0000.0001.00
   level l1-l2

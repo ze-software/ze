@@ -279,7 +279,7 @@ Redistribution uses the shared `redistribute` orchestrator. `redistribute { dest
 
 The `ospf filter export` chain judges every redistributed route before Ze originates its LSA. A route the chain rejects is not originated, and one it originated before is withdrawn. A `statement` rule on the chain sets the metric (`set metric`, 0 to 16777215), the metric type (`set metric-type type-1` for E1, `type-2` for E2) and the External Route Tag (`set tag`) of the Type 5 (or Type 7) LSA. A route the export chain sets nothing for keeps what the redistribute import chain gave it: that chain's `set metric`, else metric 20, type-2, and its tag, which is the import chain's `set tag`, else its own, zero when it carries none. A metric above 16777215 originates as 16777215, LSInfinity (RFC 2328 Appendix B), the way FRR clamps it. RFC 2328 Appendix A.4.5 defines the tag field and states that OSPF itself does not read it.
 
-```text
+```ze
 policy {
     statement ospf-export-policy {
         rule connected-e1 {
@@ -304,6 +304,7 @@ policy {
     }
 }
 ospf {
+    router-id 10.0.0.1;
     filter {
         export {
             filters [ ospf-export-policy ];
@@ -758,7 +759,7 @@ to that interface. AH gives integrity only; ESP gives integrity, and confidentia
 an `encryption-algorithm` and `encryption-key` are set. This path is Linux-only, and it is
 mutually exclusive with a RFC 7166 authentication key chain on the same interface.
 
-```
+```ze-ospf-ipsec
 ospf {
     router-id 10.0.0.1
     address-family {

@@ -292,7 +292,7 @@ explicit blob artifact for appliance builders.
 
 Save as `example.conf`:
 
-```
+```ze
 environment {
     ssh {
         enabled true;

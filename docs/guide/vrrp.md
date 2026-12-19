@@ -78,7 +78,7 @@ Ze does not disable redirects.
 A VRRP group lives under the interface unit's address family, next to the
 addresses it backs:
 
-```
+```ze
 interface {
     backend kernel;
     ethernet eth0 {

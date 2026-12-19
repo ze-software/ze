@@ -9,6 +9,7 @@ The example enables the kernel firewall backend, starts the `flowspec-firewall` 
 <!-- source: internal/plugins/flowspec-firewall/state.go -- generated nft table and chain names -->
 <!-- source: internal/plugins/copp/yang/ze-copp-conf.yang -- control-plane-protection bgp -->
 <!-- source: internal/plugins/ddos/flowspec/yang/ze-ddos-flowspec-conf.yang -- ddos flowspec config -->
+<!-- source: internal/plugins/ddos/detect/yang/ze-ddos-detect-conf.yang -- policy rule, action, match, scope -->
 <!-- source: docs/guide/firewall.md -- kernel firewall backend -->
 
 ## 1. Start from an installed Ze node
@@ -27,7 +28,13 @@ Example topology:
 
 Keep the active configuration in the `database/` store. The commands below read the current active config, normalize it to set format, append the FlowSpec protection settings, render the import file, validate the result, import it back into the store, and reload the daemon. They do not create `/etc/ze/edge-01.conf`.
 
-```bash
+Before importing, replace the MD5 password and set each prefix limit for the
+routes you expect. This lab limits each family to 1,000 prefixes. The example
+also exempts two destination ranges from automatic mitigation across all DDoS
+responders. Replace these with your intended exemptions or omit the four
+`ddos detect policy` lines.
+
+```ze-shell
 set -euo pipefail
 
 umask 077
@@ -59,7 +66,10 @@ set ddos flowspec announce-rate-limit 10
 set ddos flowspec max-mitigation-duration 3600
 set ddos flowspec backoff-cap 3600
 set ddos flowspec blackhole-fallback disable
-set ddos flowspec allowlist [ 192.0.2.0/24 2001:db8::/32 ]
+set ddos detect policy rule 192.0.2.0/24 match destination
+set ddos detect policy rule 192.0.2.0/24 action allow
+set ddos detect policy rule 2001:db8::/32 match destination
+set ddos detect policy rule 2001:db8::/32 action allow
 
 set bgp router-id 192.0.2.10
 set bgp session asn local 65010
@@ -74,6 +84,7 @@ set bgp peer flowspec-rr session asn remote 65010
 set bgp peer flowspec-rr session family ipv4/flow mode enable
 set bgp peer flowspec-rr session family ipv4/flow prefix maximum 1000
 set bgp peer flowspec-rr session family ipv4/unicast mode enable
+set bgp peer flowspec-rr session family ipv4/unicast prefix maximum 1000
 EOF
 
 /usr/local/bin/ze config migrate -o "$CONFIG_IMPORT" format hierarchical "$CONFIG_SET"
@@ -92,7 +103,7 @@ What each block does:
 
 | Config | Purpose |
 | --- | --- |
-| `plugin internal flowspec-firewall` | Starts the bridge and subscribes to validated BGP RIB best-path changes. |
+| `bus endpoint flowspec-firewall internal flowspec-firewall` | Starts the bridge and subscribes to validated BGP RIB best-path changes. |
 | `firewall backend kernel` | Uses Linux nftables as the firewall backend. |
 | `control-plane-protection bgp` | Accepts TCP to the protected BGP port from configured BGP neighbors only, drops every other source, and rate-limits new connections from the neighbors. |
 | `trusted-source` | Accepts a source that is not a configured BGP neighbor, such as a monitoring host, and never rate-limits it. |
@@ -349,7 +360,10 @@ The `ddos flowspec` block controls how Ze announces upstream FlowSpec mitigation
 | `action` | `rate-limit` | Announce rate-limit or discard. |
 | `rate-limit-bytes` | `1000000` | Bytes per second passed during mitigation. |
 | `hold-down` | `300` | Wait before first leak probe. |
-| `allowlist` | owned prefixes | Prefixes never announced for mitigation. |
+
+Under `ddos detect policy`, an `allow` rule with `match destination` applies
+to attacks against the named prefix. The default scope, `mitigation`, keeps
+incident reporting active while suppressing automatic mitigation.
 
 If you only want inbound FlowSpec-to-nftables filtering, keep the `flowspec-firewall` and BGP blocks and remove `ddos flowspec`.
 
@@ -362,5 +376,5 @@ sudo systemctl reload ze.service
 ```
 
 Use the revision number from `ze config history`. To stop filtering while keeping
-the BGP session, remove the `plugin internal flowspec-firewall` line, validate
+the BGP session, remove the `bus endpoint flowspec-firewall` entry, validate
 the configuration, import it, and reload.

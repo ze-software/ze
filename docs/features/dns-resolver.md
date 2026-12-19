@@ -46,7 +46,7 @@ The client side shares no configuration and no cache with any of them.
 
 ## Configuration
 
-```
+```ze
 system {
     name-server [8.8.8.8 1.1.1.1]
     dns {
@@ -131,7 +131,7 @@ Two examples. To keep your own resolvers and fall back to the ISP's only
 when none is configured, write nothing: that is the default. To prefer the
 ISP's and keep your own as a backup asked after them:
 
-```
+```ze
 system {
     name-server [ 198.51.100.53 ]
     dns-source {

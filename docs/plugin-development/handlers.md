@@ -506,9 +506,9 @@ config its own module adds. In place of the path, an insertion can carry a
 dynamic peer is judged when its OPEN arrives. Declare the insertions in the `Registration` you
 pass to `p.Run`: that Stage 1 declaration is all ze knows of a third-party
 plugin, and ze places the members before any peer starts. Name your filter by
-the process name ze runs you under (`<name>:<filter>`, the name your
-`plugin external <name>` entry gives), because that is the reference you
-serve. An insertion marked `required` carries a `reason`: the operator cannot
+`<name>:<filter>`, using the endpoint name from
+`bus { endpoint <name> { external { run "..."; } } }`. Ze uses that name to
+route requests to your plugin. An insertion marked `required` carries a `reason`: the operator cannot
 name, move or deactivate that member, and a config that does is refused at
 verify with your reason, naming the peer, the chain and the reference (this is
 how `bgp-role` keeps the RFC 9234 Section 5 procedures out of operator reach).

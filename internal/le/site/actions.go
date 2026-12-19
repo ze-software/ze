@@ -74,7 +74,7 @@ var actions = leaction.New(area,
 			{Keyword: keywordProducer, Kind: leaction.KindLabel, Help: "render only this producer's pages over the artifact", Value: "name", Requirement: leaction.Optional, Repeat: true, Source: producerCandidates},
 			{Keyword: keywordNightly, Kind: leaction.KindString, Help: "review nightly https base URL (with producer home)", Value: "url", Requirement: leaction.Optional},
 		}, AnswerArgs: runBuild},
-	leaction.Action{Verb: "check", Summary: "check the Pages artifact holds no source inputs", Why: "verify that the Pages artifact contains no source-only website inputs, that the looking glass replay it carries is not a trial recording and names a commit in this checkout's history, and that its homepage loads the router lab from the published nightly site",
+	leaction.Action{Verb: "check", Heavy: true, Summary: "check the Pages artifact and its Ze examples", Why: "before publication, validate marked configuration examples with Linux Ze in Docker. Also verify that the Pages artifact contains no source-only website inputs, that the looking glass replay it carries is not a trial recording and names a commit in this checkout's history, and that its homepage loads the router lab from the published nightly site",
 		Parameters: []leaction.Parameter{
 			{Keyword: keywordOutput, Kind: leaction.KindPath, Help: "the Pages artifact directory to check", Value: valueDirectory, Requirement: leaction.Optional},
 			{Keyword: publicationReceiptKeyword, Kind: leaction.KindSwitch, Help: "verify the saved source and reviewed artifact bytes"},
@@ -208,14 +208,16 @@ type checkReport struct {
 	// Nightly names each reason the homepage is not for publication
 	// (checkNightlyBase): it names a nightly base other than the declared one,
 	// which a producer render with the nightly word does.
-	Nightly     []artifactRefusal  `json:"nightly,omitempty"`
-	Coverage    Coverage           `json:"coverage"`
-	Publication *publicationReport `json:"publication,omitempty"`
+	Examples        int                `json:"configuration-examples,omitempty"`
+	InvalidExamples []artifactRefusal  `json:"invalid-examples,omitempty"`
+	Nightly         []artifactRefusal  `json:"nightly,omitempty"`
+	Coverage        Coverage           `json:"coverage"`
+	Publication     *publicationReport `json:"publication,omitempty"`
 }
 
 // refusals answers every refusal the check reports as an operator error.
 func (report checkReport) refusals() []artifactRefusal {
-	return slices.Concat(report.Replay, report.Nightly)
+	return slices.Concat(report.Replay, report.Nightly, report.InvalidExamples)
 }
 
 // exit answers the status one check reports. An artifact is refused when it
@@ -224,9 +226,13 @@ func (report checkReport) refusals() []artifactRefusal {
 // outside its marker, when the plain-figure ratchet lists a page that shows
 // none, when its looking glass replay is not for publication, when its
 // homepage names a nightly base other than the declared one, and when a
-// published route has no producer or has two.
+// published route has no producer or has two. Before publication, any
+// refused configuration example also blocks the artifact.
 func (report checkReport) exit() int {
 	if len(report.Replay) != 0 {
+		return 1
+	}
+	if len(report.InvalidExamples) != 0 {
 		return 1
 	}
 	if len(report.Nightly) != 0 {
@@ -264,7 +270,7 @@ func runCheck(arguments leaction.Arguments) (any, int) {
 		leaction.ReportError(err)
 		return nil, 2
 	}
-	report, err := checkSiteArtifact(paths)
+	report, err := checkSiteArtifact(paths, !arguments.Has(publicationDeploymentKeyword))
 	if err != nil {
 		leaction.ReportError(err)
 		return nil, 2
@@ -302,7 +308,7 @@ func runCheck(arguments leaction.Arguments) (any, int) {
 
 // checkSiteArtifact keeps one check population for normal checks and receipt
 // creation. A failed check never writes a publication receipt.
-func checkSiteArtifact(paths Paths) (checkReport, error) {
+func checkSiteArtifact(paths Paths, beforePublication bool) (checkReport, error) {
 	report := checkReport{Output: paths.Output}
 	var err error
 	report.SourceOnly, err = publishedSourceOnly(paths.Output)
@@ -332,7 +338,18 @@ func checkSiteArtifact(paths Paths) (checkReport, error) {
 	if err != nil {
 		return report, err
 	}
-	return report, nil
+	if report.exit() != 0 {
+		return report, nil
+	}
+	if !beforePublication {
+		return report, nil
+	}
+	// Deployment confirms an existing receipt against committed and live bytes.
+	// A newer checkout's validator has no say in that comparison.
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	report.Examples, report.InvalidExamples, err = checkSiteExamples(ctx, paths, requiredSiteExamples, validateSiteExamples)
+	return report, err
 }
 
 func runBundle(arguments leaction.Arguments) (any, int) {

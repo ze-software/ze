@@ -352,7 +352,7 @@ timestamps (BGP4MP_ET), add-path aware, on-demand CLI dump via
 addresses (normalized to `/32` or `/128`), `@<address-group>` references
 defined under `policy address-group`, and literal `none`:
 
-```text
+```ze
 policy {
     address-group upstreams {
         cidr [ 192.0.2.0/30 2001:db8::/64 ];
@@ -361,7 +361,7 @@ policy {
 mrt {
     peer-filter [ @upstreams ];
     updates {
-        path "/var/log/ze/mrt-updates-%Y%m%d.mrt";
+        file "/var/log/ze/mrt-updates-%Y%m%d.mrt";
     }
 }
 ```

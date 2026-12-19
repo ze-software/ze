@@ -59,7 +59,7 @@ env ze.web.ui-mode=workbench ze start --web 8443
 
 The web server listen address can also be set in the ze configuration file:
 
-```
+```ze
 environment {
     web {
         enabled true;
@@ -129,7 +129,7 @@ The server keeps its private backup working copies under the platform data
 directory's `backups` folder: `/var/lib/ze/backups` on an installed Linux system
 and `/perm/var/lib/ze/backups` on the appliance. To choose a different folder:
 
-```text
+```ze
 environment {
     backup {
         directory "/srv/ze-backups";

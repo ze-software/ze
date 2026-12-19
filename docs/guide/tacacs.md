@@ -21,7 +21,7 @@ TACACS+ AAA is experimental.
 
 ## Minimal config
 
-```
+```ze
 system {
     authentication {
         tacacs {
@@ -276,7 +276,7 @@ Each `tacacs-profile` entry accepts an optional `login-service` leafref pointing
 at a `system authorization login-service` set. This lets you restrict remote
 TACACS+ sessions by door without local shadow accounts:
 
-```
+```ze
 system {
     authorization {
         login-service ssh-only {

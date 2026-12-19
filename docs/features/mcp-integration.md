@@ -58,7 +58,7 @@ ze --mcp 8080 config.conf      # start from a config file
 
 Or via config:
 
-```
+```ze
 environment {
     mcp {
         enabled true

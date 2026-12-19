@@ -852,25 +852,28 @@ Run `ze doctor` to detect an unvalidated startup config that lacks an EAP-TLS id
 A site-to-site peer can authenticate twice in each direction: for example a
 device certificate first, then a pre-shared key that belongs to a user or to a
 third party behind the gateway. The first round is the `authentication` block
-you already have. `second-round` adds one more round for each direction:
+you already have. This excerpt adds `second-round` to an existing peer. Keep its
+IKE and ESP groups, name your configured certificates and replace both secrets.
 
-```
-vpn ipsec site-to-site peer branch-1 authentication {
-    mode x509
-    local-id ze-device.example.com
-    remote-id 192.0.2.1
-    certificate ze-device
-    ca-certificate site-ca
-    second-round {
-        local {
-            mode pre-shared-secret
-            pre-shared-secret <secret>
-            id ze-user.example.com
-        }
-        remote {
-            mode pre-shared-secret
-            pre-shared-secret <secret>
-            id gateway-user.example.com
+```ze-second-round
+vpn ipsec site-to-site peer branch-1 {
+    authentication {
+        mode x509
+        local-id ze-device.example.com
+        remote-id 192.0.2.1
+        certificate ze-device
+        ca-certificate site-ca
+        second-round {
+            local {
+                mode pre-shared-secret
+                pre-shared-secret <secret>
+                id ze-user.example.com
+            }
+            remote {
+                mode pre-shared-secret
+                pre-shared-secret <secret>
+                id gateway-user.example.com
+            }
         }
     }
 }
@@ -1116,10 +1119,12 @@ certificate once that time passes. Replace the value before it does, the same di
 RFC 9190 Section 5.4 puts a MUST on a peer that uses Certificate Status Requests to check a
 chain: "it MUST treat a CertificateEntry (but not the trust anchor) without a valid
 CertificateStatus extension as invalid and abort the handshake with an appropriate alert". The
-`certificate-status-request` leaf makes Ze such a peer, and it is `false` by default:
+`certificate-status-request` leaf defaults to `false`. To require a stapled response,
+add the following setting to the existing EAP-TLS peer. Keep its IKE and ESP groups,
+certificate references and server identity.
 
-```text
-ipsec {
+```ze-staple
+vpn ipsec site-to-site {
     peer headquarters {
         authentication {
             mode eap-tls;
@@ -1215,7 +1220,7 @@ peer's source address would otherwise deny it service, and one datagram every 30
 would deny it indefinitely. Raise the value to tolerate that many half-open handshakes
 before challenging.
 
-```text
+```ze
 vpn {
     ipsec {
         cookie-threshold 0;
@@ -1492,7 +1497,7 @@ MTU of the first-hop link, and the next large packet finds the path MTU again
 kernel's route PMTU expiry, 600 seconds by default, one value per address
 family of the tunnel endpoints, set like any other kernel tunable:
 
-```
+```ze
 sysctl {
     setting net.ipv4.route.mtu_expires {
         value 300;
@@ -1528,7 +1533,7 @@ entries, because a protect entry names an ESP transform and a peer to negotiate
 keys with. The other two name neither, so no negotiation can produce them and
 they are written directly:
 
-```
+```ze
 set vpn ipsec policy drop-guest action discard
 set vpn ipsec policy drop-guest local prefix 10.0.0.0/24
 set vpn ipsec policy drop-guest remote prefix 192.168.99.0/24
@@ -1591,7 +1596,7 @@ commit refuses a bypass with a port, unless its `local prefix` is one address of
 this host (a /32 or /128 that an interface holds), because forwarded traffic on
 that port would meet the next entry instead:
 
-```
+```ze
 set vpn ipsec policy ssh-ze action bypass
 set vpn ipsec policy ssh-ze protocol 6
 set vpn ipsec policy ssh-ze local prefix 192.0.2.1/32
@@ -1735,7 +1740,7 @@ one type arriving at Ze, and with `bypass` accepts it. The Linux kernel checks
 every ICMP message delivered to Ze against the inbound policies before it
 processes it (`icmp_rcv`, `net/ipv4/icmp.c`, and its IPv6 counterpart):
 
-```
+```ze
 set vpn ipsec policy no-redirect action discard
 set vpn ipsec policy no-redirect direction in
 set vpn ipsec policy no-redirect protocol 1
@@ -1828,7 +1833,7 @@ priority the kernel holds, so every entry above is searched first. Forwarding
 uses the namespace's XFRM default disposition, after ordinary policies and the
 ICMP quoted-header lookup. Its disposition is one leaf:
 
-```
+```ze
 set vpn ipsec unmatched discard
 ```
 
@@ -1859,7 +1864,7 @@ your `policy` entries stay open. So write a `bypass`
 entry under `policy` for every flow that must still cross in the clear, for
 example a BGP neighbor:
 
-```
+```ze
 set vpn ipsec policy frr-bgp action bypass
 set vpn ipsec policy frr-bgp local prefix 172.28.0.2/32
 set vpn ipsec policy frr-bgp remote prefix 172.28.0.4/32
@@ -1868,7 +1873,7 @@ set vpn ipsec policy frr-bgp remote prefix 172.28.0.4/32
 and ICMP for both address families, which keeps ping, traceroute, `show mtu`,
 path-MTU errors and IPv6 neighbor discovery working:
 
-```
+```ze
 set vpn ipsec policy icmp4 action bypass
 set vpn ipsec policy icmp4 protocol 1
 set vpn ipsec policy icmp4 order 3000
@@ -2132,7 +2137,7 @@ ALLOW socket policy takes that socket past every entry, the discard catch-all
 included. Linux asks only for `CAP_NET_ADMIN`, and a Ze appliance gives that to
 every external plugin it starts. One leaf decides:
 
-```
+```ze
 set vpn ipsec application-override deny
 ```
 

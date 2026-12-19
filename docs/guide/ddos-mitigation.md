@@ -22,7 +22,7 @@ protection), detector + flowspec (upstream mitigation), or all four.
 
 ### Alert-only mode (monitoring, no mitigation)
 
-```
+```ze
 ddos {
     detect {
         enabled true
@@ -39,7 +39,7 @@ what it would do but installs no rules. Check the logs for
 
 ### Local mitigation mode
 
-```
+```ze
 ddos {
     detect {
         enabled true
@@ -159,7 +159,7 @@ events that follow carry the current rates and no severity.
 
 ### Upstream FlowSpec mitigation
 
-```
+```ze
 ddos {
     detect {
         enabled true
@@ -267,7 +267,7 @@ announced.
 
 ### Flowtriq cloud reporting
 
-```
+```ze
 ddos {
     flowtriq {
         enabled true
@@ -476,7 +476,7 @@ exempt.
 Example: defend everything, exempt partner blocks through an address group, keep
 a standby group ready for future drops, and never flag a trusted scanner source:
 
-```text
+```ze
 policy {
     address-group partners {
         cidr [ 198.51.100.0/24 ];

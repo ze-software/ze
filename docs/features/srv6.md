@@ -42,7 +42,7 @@ SID. Ze does not allocate egress Service SIDs or install endpoint behaviors.
 EBGP peers require explicit opt-in, in each direction. IBGP peers accept and
 advertise PrefixSID by default.
 
-```
+```ze
 bgp {
     router-id 192.0.2.1
     session {
@@ -125,7 +125,7 @@ Per the RFC 9252 Section 5 local-policy clause, operators can bypass BGP
 pre-selection Service SID reachability checking at `bgp`, `group`, `peer`, or
 `group/peer` scope (globally or per address family):
 
-```
+```ze
 bgp {
     router-id 192.0.2.1
     session {
@@ -191,7 +191,7 @@ service's Route Target with a `policy { statement }` (using pure-data
 `community-match` or inline `extended-community`); denying a route withholds the
 whole route, not just its Prefix-SID attribute:
 
-```text
+```ze
 policy {
     community-match SERVICE-20 {
         entry target:65000:20 {

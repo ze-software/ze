@@ -52,7 +52,7 @@ Profiles are named bundles of timer and feature parameters. Sessions
 reference a profile by name and inherit every leaf from it. Profiles are
 optional: sessions can carry their parameters inline.
 
-```
+```ze
 bfd {
     profile fast-link {
         desired-min-tx-us   50000;    # 50 ms
@@ -98,7 +98,7 @@ is refused at commit, each with a descriptive error.
 <!-- source: internal/component/bfd/packet/echo.go — ZEEC 16-byte envelope -->
 <!-- source: internal/component/bfd/session/timers.go — EchoEnabled, EchoInterval -->
 
-```
+```ze
 bfd {
     profile fast-echo {
         desired-min-tx-us   100000;
@@ -162,7 +162,7 @@ yet clear the floor after two Detection Times without a packet (RFC 5880
 <!-- source: internal/component/bfd/auth/sha1.go — digestVerifier.Verify seeds bfd.RcvAuthSeq before the digest step -->
 <!-- source: internal/component/bfd/config.go — profileConfig.permitsMode refuses a passive single-hop session -->
 
-```
+```ze
 bfd {
     persist-dir "/var/lib/ze/bfd";
 
@@ -534,7 +534,7 @@ opposite of what was configured. Ze logs an error naming the peer.
 Some paths have no protocol client. For those, pin the session explicitly
 in the top-level `bfd` block. It exists for the lifetime of the config.
 
-```
+```ze
 bfd {
     profile gateway {
         desired-min-tx-us   200000;
@@ -583,24 +583,24 @@ different `local` on each of Ze's clients.
 
 ## Administrative shutdown
 
-`shutdown;` on a session puts it into `AdminDown` (RFC 5880 §6.8.16)
+`shutdown true;` on a session puts it into `AdminDown` (RFC 5880 §6.8.16)
 without removing the config. The peer sees AdminDown via the State field
 and, per RFC 5882, clients with their own liveness signal keep running
-while clients without one treat it as Down.
+while clients without one treat it as Down. This example uses the `gateway`
+profile from [Standalone sessions](#standalone-sessions).
 
-```
+```ze-bfd
 bfd {
     single-hop-session 192.0.2.254 {
         local       192.0.2.1;
         interface   eth0;
         profile     gateway;
-        shutdown;
+        shutdown true;
     }
 }
 ```
 
-Remove `shutdown;` (or set it to `false` in a tool-driven edit) to
-re-enable the session; it transitions through Down and completes the
+Remove `shutdown true;` or set `shutdown false;` to re-enable the session. It transitions through Down and completes the
 three-way handshake normally.
 
 ## Session sharing
@@ -932,7 +932,7 @@ link in `interface`, in the default VRF and in any other: the same address can
 be in use on every link, and the interface is what says which one. One peer on
 two links is two entries:
 
-```
+```ze
 bfd {
     single-hop-session fe80::b { interface eth0; }
     single-hop-session fe80::b { interface eth1; }

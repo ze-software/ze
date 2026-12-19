@@ -133,8 +133,17 @@ to filter and modify routes in ordered import and export chains across BGP,
 Loc-RIB, IGP export, and `redistribute`. Each direction lists chain members
 under `filters` and requires `final accept;` or `final deny;`.
 
-```text
+This import policy accepts only `203.0.113.0/24` with the single ASN 65001
+in its path and sets the local preference to 200.
+
+```ze
 policy {
+    prefix-list X {
+        entry customer { prefix 203.0.113.0/24; }
+    }
+    as-path-list Y {
+        entry "^65001$";
+    }
     statement ALLOW-X-AND-Y {
         rule match-xy {
             when {
@@ -148,10 +157,14 @@ policy {
         }
     }
 }
-filter {
-    import {
-        filters [ ALLOW-X-AND-Y ];
-        final deny;
+bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
+    filter {
+        import {
+            filters [ ALLOW-X-AND-Y ];
+            final deny;
+        }
     }
 }
 ```

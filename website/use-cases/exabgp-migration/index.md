@@ -18,13 +18,17 @@ ze config validate ze.conf              # Validate the result
 
 | ExaBGP | Ze |
 |--------|-----|
-| `neighbor <ip> { ... }` | `peer <ip> { ... }` |
+| `neighbor <ip> { ... }` | `peer peer-1 { connection { remote { ip <ip>; } } ... }` |
 | `local-as`, `peer-as` | `session { asn { local ... } }` / `session { asn { remote ... } }` |
 | `router-id` | `session { router-id ... }` (same keyword, moved under `session`) |
-| `family { ... }` | `family { ... }` |
-| `capability { ... }` | `capability { ... }` |
+| `family { ... }` | `session { family { ... } }` |
+| `capability { ... }` | `session { capability { ... } }` |
 | `static { route ... }` | Static route config or update commands |
 | Template inheritance | Group-based inheritance |
+
+The converter derives a peer name from the neighbour description when possible
+and otherwise assigns a name such as `peer-1`. The address goes under
+`connection remote ip` in either case.
 
 ### Limitations
 
@@ -34,13 +38,14 @@ ze config validate ze.conf              # Validate the result
 
 ## Plugin Compatibility Bridge
 
-Run existing ExaBGP process scripts with Ze using the compatibility bridge:
+Replace `/path/to/my-plugin.py` with your executable script and make sure
+`ze` is on the command path before validating the bridge configuration.
 
-```
+```ze
 bus {
     endpoint my-exabgp-plugin {
         external {
-            run "ze exabgp plugin /path/to/my-plugin.py";
+            run "ze exabgp plugin --family ipv4/unicast --encoder json /path/to/my-plugin.py";
         }
         encoding json;
         receive {
@@ -104,7 +109,8 @@ the forward pool drains. The engine processes the route before continuing.
 
 | Flag | Description |
 |------|-------------|
-| `--family <family>` | Address families to support (repeatable) |
+| `--family <family>` | Specify at least one address family. Repeat the flag for each additional family. |
+| `--encoder <format>` | The script receives `text` by default. Use `json` for the examples on this page. |
 | `--route-refresh` | Enable route refresh capability |
 | `--add-path <mode>` | ADD-PATH mode: `receive`, `send`, or `both` |
 <!-- source: internal/plugins/exabgp/main.go -- cmdPlugin flags -->
@@ -112,7 +118,7 @@ the forward pool drains. The engine processes the route before continuing.
 Example with flags:
 
 ```
-run "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast /path/to/plugin.py"
+run "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --encoder json /path/to/plugin.py"
 ```
 
 ### Automatic Prefix Defaults
@@ -125,7 +131,7 @@ The migration tool adds `prefix { maximum 10000; }` to every converted address f
 1. **Convert config:** `ze exabgp migrate old.conf > new.conf`
 2. **Review prefix limits:** Check `prefix { maximum ... }` values match expected route counts
 3. **Validate:** `ze config validate new.conf`
-4. **Bridge plugins:** Update `run` directives to use `ze exabgp plugin`
+4. **Bridge plugins:** Update `run` directives to use `ze exabgp plugin` with a `--family` for each address family
 5. **Test:** Run Ze with the new config and verify sessions establish
 6. **Port plugins:** Gradually rewrite plugins to use the Ze SDK directly
 
@@ -190,13 +196,16 @@ Review the generated file before starting. In particular:
 5. Review static announcements and next-hop handling.
 6. Remove capabilities that the remote peer should not negotiate.
 
-Run the existing script through the translator as an external bus endpoint:
+Add this external endpoint to the converted configuration. Supply the installed
+script path and check the peer paths against the generated file. A peer in a
+group has a path such as `/bgp/group/default/peer/peer-1`. The excerpt below
+assumes two peers directly under `bgp`.
 
-```text
+```ze-exabgp
 bus {
     endpoint inject-routes {
         external {
-            run "ze exabgp plugin python3 /opt/scripts/inject.py";
+            run "ze exabgp plugin --family ipv4/unicast --encoder json python3 /opt/scripts/inject.py";
         }
         encoding json;
         receive {

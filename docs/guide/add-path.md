@@ -51,7 +51,7 @@ A family entry can carry no block at all. `family { ipv4/unicast; }` takes the c
 
 ### Full Example
 
-```
+```ze
 bgp {
     router-id 192.0.2.1;
     peer transit-a {

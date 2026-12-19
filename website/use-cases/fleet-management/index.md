@@ -19,7 +19,7 @@ Manage a fleet of Ze routers from a central Ze hub over authenticated TLS connec
 
 The hub exposes a dedicated `server` listener for managed clients on a separate port from its local plugin listener. Every secret must be at least 32 characters (based on `docs/guide/fleet-config.md`):
 
-```text
+```ze
 bus {
     hub {
         server local {

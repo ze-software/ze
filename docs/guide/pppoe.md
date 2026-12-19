@@ -39,7 +39,7 @@ Auth/Pool/Shaper plugins (shared with L2TP)
 
 ## Configuration
 
-```
+```ze
 interface {
     ethernet eth0 {
         unit 100 {
@@ -57,10 +57,10 @@ pppoe {
     max-sessions-per-mac 8
     padi-rate-limit 100
     lcp {
-        restart-timer 3000      // milliseconds, 100..60000
-        max-terminate 2         // transmissions, including the first
-        max-configure 10        // transmissions without a valid reply
-        max-failure 5           // Naks before rejecting unacceptable options
+        restart-timer 3000      # milliseconds, 100..60000
+        max-terminate 2         # transmissions, including the first
+        max-configure 10        # transmissions without a valid reply
+        max-failure 5           # Naks before rejecting unacceptable options
     }
     interface eth0 {
     }
@@ -185,7 +185,7 @@ Explicit no-auth sessions need no local user entry.
 
 The flat `authentication-allow` leaf sits beside `auth-method`:
 
-```
+```ze
 pppoe {
     auth-method chap-md5
     authentication-allow [chap-md5 ms-chap-v2 pap]
@@ -235,7 +235,7 @@ keeps its required 1500-octet capacity.
 The credential comes from the same auth plugins the L2TP LNS uses. Configure a
 local user, or a RADIUS server:
 
-```
+```ze
 l2tp {
     auth {
         local {

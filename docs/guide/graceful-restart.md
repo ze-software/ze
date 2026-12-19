@@ -5,20 +5,28 @@ Graceful Restart (RFC 4724) preserves forwarding state across BGP session restar
 
 ## Configuration
 
-```
+```ze
 bus {
     endpoint gr  { internal bgp-gr; }
     endpoint rib { internal bgp-rib; }
 }
 
 bgp {
+    router-id 10.0.0.2;
     peer upstream1 {
-        remote { ip 10.0.0.1; as 65001; }
-        ...
-        capability {
-            graceful-restart {
-                short-lived {
-                    restart-time 120;
+        connection {
+            remote { ip 10.0.0.1; }
+            local { ip 10.0.0.2; }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            family {
+                ipv4/unicast { prefix { maximum 1000000; } }
+                ipv6/unicast { prefix { maximum 200000; } }
+            }
+            capability {
+                graceful-restart {
+                    short-lived { restart-time 120; }
                 }
             }
         }
@@ -60,7 +68,9 @@ runtime with no splitter is left out, and Ze logs a warning naming the peer and
 the family. When no family is left, Ze still sends the capability, with no
 tuple.
 
-The `graceful-restart short-lived family` list narrows code 64 alone:
+The `graceful-restart short-lived family` list narrows code 64 alone.
+To advertise only IPv6 in code 64, replace the `capability` block inside
+the peer's `session` above with this one.
 
 ```
 capability {
@@ -372,7 +382,9 @@ LLGR extends standard GR with a second, much longer stale period. When the GR re
 
 ### Configuration
 
-Add `long-lived` with per-family stale times under the `graceful-restart` block:
+For a peer carrying both IPv4 and IPv6 unicast, use this `capability` block
+inside the peer's `session`. Each `long-lived` entry sets the stale time
+for one of those families.
 
 ```
 capability {

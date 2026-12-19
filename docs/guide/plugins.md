@@ -55,7 +55,7 @@ an `external { run "..."; }` block. BGP loads `bgp-rib` automatically; an
 explicit endpoint declaration is useful when naming that instance, running it in
 a separate process (`process separate;`), or attaching bus-side filters:
 
-```
+```ze
 bus {
     endpoint rib {
         internal bgp-rib;
@@ -884,7 +884,7 @@ including hidden and standby paths, in either placement.
 A separate-process placement runs the same compiled `rib` implementation over
 TLS connect-back:
 
-```
+```ze
 bus {
     endpoint sysrib-owner {
         internal rib;
@@ -1206,7 +1206,7 @@ listed position, and leaves the session up. It is the cheap answer to a peer
 leaking its transit, which the max-prefix limit otherwise stops by dropping the
 whole session.
 
-```text
+```ze
 policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 3356 ];
@@ -1375,7 +1375,7 @@ Default mode strips private ASNs from `AS_PATH` and `AS4_PATH`. The optional
 `replace-with peer-as` mode replaces each private ASN with the destination peer
 AS on export, or the source peer AS on import.
 
-```
+```ze
 policy {
     remove-private-as STRIP {
     }
@@ -1478,7 +1478,7 @@ resolved (for example, when IS-IS is not running or has no covering locator),
 
 For external or separate-process endpoints that connect over TLS, configure the bus hub:
 
-```
+```ze
 bus {
     hub {
         server local {

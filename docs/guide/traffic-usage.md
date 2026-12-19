@@ -58,20 +58,20 @@ the loaded programs and assert on the resulting map state.
 
 All traffic usage configuration lives under a single `traffic { usage { } }` section.
 
-```
+```ze
 traffic {
     usage {
         enabled true
         interfaces {
             interface eth0 {
             }
-            interface wan {           // a ze interface name (resolved to its OS device)
-                track-ip false        // override the global track-ip just for wan
-                max-entries 65536     // and give it a larger top-talker map
+            interface wan {           # a ze interface name (resolved to its OS device)
+                track-ip false        # override the global track-ip just for wan
+                max-entries 65536     # and give it a larger top-talker map
             }
         }
         interval 1000
-        track-ip true                 // global default, inherited by eth0
+        track-ip true                 # global default, inherited by eth0
         stale-timeout 300000
         max-entries 10240
     }

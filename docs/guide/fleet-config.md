@@ -50,7 +50,7 @@ The hub is an ordinary Ze. It becomes a hub when one `server` block of its
 configuration lists the clients it accepts. The `site` label in this example
 identifies the site of `edge-01`.
 
-```
+```ze
 bus {
     hub {
         server local {
@@ -810,7 +810,7 @@ the same refusal, so it cannot be told from one the hub does not hold.
 Configure device sampling and hub-side storage budgets under
 `bus { hub { history { ... } } }`:
 
-```
+```ze
 bus {
     hub {
         history {
@@ -839,7 +839,7 @@ The hub records fleet lifecycle events in an append-only, bounded audit log
 persisted in ZeFS pages under `meta/fleet/audit`. Tune retention under
 `bus { hub { audit { ... } } }`:
 
-```
+```ze
 bus {
     hub {
         audit {
@@ -901,7 +901,7 @@ Alarm delays, thresholds, and closed-episode retention caps live under
 `bus { hub { alarms { ... } } }` and apply live on reload without restarting the
 hub:
 
-```
+```ze
 bus {
     hub {
         alarms {

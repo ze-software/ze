@@ -19,7 +19,7 @@ routing's `policy route`.
 
 ### Quick Start
 
-```
+```ze
 policy {
     loop-detection no-self-as {
         allow-own-as 0;
@@ -98,7 +98,7 @@ Example: `rpki:validate`, `community:scrub`.
 
 Default filters can be deactivated per-peer using the inline `inactive:` prefix:
 
-```
+```ze
 bgp {
     router-id 192.0.2.1
     session {
@@ -193,7 +193,7 @@ Put conditional edits in a `policy { statement }` rule with `action continue;`
 Unmatched routes fall into the statement's `default continue` and pass through
 unchanged:
 
-```text
+```ze
 policy {
     statement blackhole-to-discard {
         rule rewrite-nh {
@@ -455,7 +455,7 @@ with, so a `when { level [ ... ]; }` there is refused at load.
 `ze config validate` refuses a name in `filters` that the `policy` root does
 not define.
 
-```
+```ze
 policy {
     statement loopback-export {
         rule allow-loopbacks {

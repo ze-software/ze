@@ -404,7 +404,7 @@ handlers need `update system firmware apply` and its reboot handler
 
 Profiles are defined under `system > authorization`:
 
-```
+```ze
 system {
     authorization {
         profile admin {
@@ -492,7 +492,7 @@ definition. Commit and `ze config validate` refuse any other name.
 For TACACS+ authenticated users, profiles are assigned by privilege
 level using `tacacs-profile`:
 
-```
+```ze
 system {
     authentication {
         tacacs-profile 15 { profile [ admin ]; }
@@ -790,7 +790,7 @@ To allow private-key bundle export, add an explicit `allow` entry in the
 profile's `edit` section. Write either the canonical command path (for all
 certificates) or the certificate-scoped form (for one certificate):
 
-```
+```ze
 system {
     authorization {
         profile pki-exporter {

@@ -242,7 +242,7 @@ to inspect the retained Linux cause.
 <!-- source: internal/component/l2tp/pppoe/server.go -- closeAdmitted, closeSession, closeTransport -->
 <!-- source: internal/component/l2tp/pppoe/realm_bridge_release.go -- realmHandoff.reportBridgeReleaseFailure -->
 
-```
+```ze
 telemetry {
     prometheus {
         enabled true;
