@@ -172,23 +172,53 @@ reachable but unprovisioned state, gated on `ze.gokrazy.enabled`.
   entry outside the usable sectors, two entries that overlap). `Grow` extends
   partition 4 to the disk's last usable sector, lowered to whole 4096-byte
   blocks, and changes four things: the primary header's backup pointer and
-  last usable sector, entry 4's last sector, and the checksums. It writes the
-  backup copy at the disk's end and syncs, then the primary, then zeroes the
-  backup the image carried, and it writes nothing on a disk the table already
-  describes. The MBR stays byte for byte: the packer's protective record
-  covers only the sectors before partition 1, so it holds no disk size. A stop
-  inside the primary write leaves a primary that fails its checksum and a
-  valid backup at the last sector, which UEFI firmware is recalled to fall
-  back to (an unverified row of "Facts"). The kernel does not fall back: it
-  reads the backup only through a primary that passed its checksums, unless
-  the `gpt` boot option is set (two rows of "Facts"), so the disk has no
-  partition for it until the primary is written again, and
-  `TestKernelReadsATableAtEveryStopOfTheRewrite`, which expects one at every
-  stop, fails at those stops. `ResizeInKernel` hands the
+  last usable sector, entry 4's last sector, and the checksums. It writes
+  nothing on a disk the table already describes. The MBR stays byte for byte:
+  the packer's protective record covers only the sectors before partition 1,
+  so it holds no disk size. `ResizeInKernel` hands the
   kernel the new size with `BLKPG_RESIZE_PARTITION` when a partition of the
   disk is mounted, where a full reread is refused.
-  <!-- source: internal/core/gptdisk/gptdisk.go -- Parse, Table, Entry -->
-  <!-- source: internal/core/gptdisk/grow.go -- Grow, planGrowth, clearStaleBackup -->
+- `Grow` writes the table in five steps and syncs each before the next (the
+  row of 2026-12-18 in "Design decisions"):
+
+  | Step | Written | What the primary header names after it |
+  |------|---------|----------------------------------------|
+  | 1 | The backup entries and header, in the disk's last 33 sectors | Its own entries at sector 2: the old table |
+  | 2 | The primary header, one sector, with the grown fields | The backup's entries: the grown table |
+  | 3 | The primary's own entries, sectors 2 to 33 | The backup's entries |
+  | 4 | The primary header again | Its own entries at sector 2 |
+  | 5 | Zeros over the backup copy the image carried | Its own entries |
+
+  The kernel reads the backup only through a primary that passed its
+  checksums, and reads a primary's entries wherever the header names them
+  (three rows of "Facts"). The primary's own entries are therefore never
+  written while the header names them, so a power cut between two sector
+  writes leaves a primary the kernel reads, at the old bounds of partition 4
+  or at the grown ones. A disk that tears a single sector write is not
+  covered: a torn primary header leaves the kernel no partition until the
+  primary is written again from the backup, and nothing in Ze does that yet.
+- `Parse` accepts the one unusual primary that order leaves, between steps 2
+  and 4, whose entries start at the sector after the last usable one. It marks
+  the table `RewriteInProgress`, and it refuses an entry array anywhere else
+  after the first usable sector. `Grow` finishes such a disk with steps 2 to
+  4, then extends the table further if the disk was enlarged since. It writes
+  step 2 again because a read does not show whether the stopped run's header
+  reached the disk or only the kernel's cache. For the same reason, when there
+  is something to grow, it writes the primary header it read again and syncs it
+  before step 1: on a disk enlarged by a few sectors, the new backup lies over
+  entries the header on the disk may still name. A sync alone would not do,
+  because after one that failed the next may succeed without the data. A torn
+  sector stays uncovered, in every one of these header writes. `Grow` refuses a
+  table whose primary entries are at another sector than 2, because step 3
+  would write over whatever that table left there.
+  `TestGrowLeavesValidTableAtEveryWrite` stops the writer after every sector
+  and reads the disk with `Parse`, and
+  `TestKernelReadsATableAtEveryStopOfTheRewrite` reads it with the kernel in
+  the QEMU guest.
+  <!-- source: internal/core/gptdisk/gptdisk.go -- Parse, Table, Entry, checkPrimaryBounds -->
+  <!-- source: internal/core/gptdisk/grow.go -- Grow, finishRewrite, planGrowth, tableCopies, clearStaleBackup -->
+  <!-- test: internal/core/gptdisk/grow_test.go -- TestGrowLeavesValidTableAtEveryWrite, TestGrowSyncsEachOfItsFiveSteps, TestGrowSyncsAnEarlierRunBeforeItsFirstStep, TestGrowFinishesAStoppedRewrite, TestGrowFinishesARewriteFromTheEntriesThePrimaryNames -->
+  <!-- test: internal/core/gptdisk/grow_integration_linux_test.go -- TestKernelReadsATableAtEveryStopOfTheRewrite -->
   <!-- source: internal/core/gptdisk/kernel_linux.go -- ResizeInKernel -->
   <!-- source: internal/core/ext4fs/superblock.go -- ReadSuperblock -->
   <!-- source: internal/core/projquota/quota_linux.go -- Probe, Enable, AssignProject, SetLimit, ReadUsage -->
@@ -220,6 +250,7 @@ Windows container runtime. Forking it costs about 1500 lines. It was rejected.
 | The ext4 format of the persistent partition carries metadata checksums (`metadata_csum`), so a superblock the installer finds whole is proved whole by its checksum, and a torn one is refused, by the installer and by the kernel at mount. Thomas was asked how to close one case: a power cut inside the last sector write of a first install leaves a superblock sector that keeps its magic number, so the next install reads it as a finished install. Asked whether to turn on ext4 metadata checksums in the persistent format, which was the recommended option, or to keep the format and add a witness sector, he answered "yes" (voice-transcribed), read as the recommended option. | A persistent partition formatted without `metadata_csum`, by any formatter; an installer that reads a superblock as a finished install from its magic number alone, with no matching checksum; and a witness sector added beside the superblock to prove it whole. | plan/post-release/features/spec-onie-0-umbrella.md | 2026-11-28 |
 | Every Ze installer (the ISO, PXE and ONIE installers) installs the A/B layout: a boot partition, two root slots and one shared persistent partition, as gokrazy lays them. An operator who does not want that layout runs Ze from a DEB or RPM package on another Linux distribution, which is a different case and not an installer. In Thomas's words (voice-transcribed): "Both go crazy [gokrazy] and onie Have a partition and AB partition system. The rest are using Linux-like OS so those two are the one you must treat differently", then "The installer showed [should] always install A-B partition and we are going to package Debian and RPM for other distro and other Linux when people do not want that setup". | A Ze installer that writes another layout (one root, no persistent partition, a layout chosen by an option), an installer that puts Ze on the root filesystem of another distribution, and a design that holds the DEB or RPM packages to the installer's layout. | plan/post-release/features/spec-onie-0-umbrella.md | 2026-11-29 |
 | An installer never reformats the persistent partition without telling the operator first. When the partition it finds can be used, it keeps it and says so. When it cannot be used, it says why and reformats only if the operator accepts. The answer is one option the install command always takes, with the same spelling and meaning whether or not a reformat turns out to be needed, so a script that gives either answer runs unchanged on any machine. In Thomas's words (voice-transcribed): "At installation you should always inform a user before doing any reformatting but if you cannot use it you should ask them to accept the reformatting also make sure the command line do not have different options whether or not the formatting is required so that it can be scripted with both answers without being affected by the state of the machine". | A reformat the operator was not told of; a reformat without the operator's acceptance; an install command whose options differ with the state of the disk; an interactive-only question a script cannot answer. | plan/post-release/features/spec-onie-0-umbrella.md | 2026-11-29 |
+| The partition table of an appliance disk is grown in an order that leaves the kernel a table to read after every write, also when the power is cut between two, and without the `gpt` kernel boot option. Five steps, each synced before the next: the backup at the disk's end; the primary header pointing at the backup's entry array; the primary's own entry array; the primary header pointing at its own array; the image's old backup cleared. Thomas was shown three ways, (A) the `gpt` kernel boot option, (B) this write order, (C) the old order with the stop accepted, with B recommended, and answered "B". | Growing the table in an order with a stop after which the kernel reads no partition, the `gpt` boot option as the way to survive such a stop, and a stop accepted because a later run can repair it. | plan/post-release/features/spec-appliance-perm-grows-at-install.md | 2026-12-18 |
 
 ## Facts
 

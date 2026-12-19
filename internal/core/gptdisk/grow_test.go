@@ -4,9 +4,11 @@ package gptdisk
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -155,12 +157,15 @@ func TestGrowIsIdempotent(t *testing.T) {
 }
 
 // VALIDATES: the rewrite stopped after any sector it writes leaves a disk on
-// which the primary, or else the backup at the last sector, is a valid table
-// whose partition 4 starts where it did and holds at least the old partition,
-// so the filesystem is whole (AC-12, for a reader that falls back to the
-// backup as UEFI firmware does).
-// PREVENTS: a write order with an instant at which no copy describes the
-// filesystem.
+// which the primary itself is a valid table, as the kernel needs, and on which
+// a reader that holds the primary's entries to their place before the first
+// usable sector finds the same partitions in the backup. Partition 4 starts
+// where it did and ends at its old or its new last sector, so the filesystem
+// is whole, and a second Grow from that stop ends at the byte-for-byte table
+// of a run that was never stopped, with the primary's entries at sector 2
+// (AC-9, D-5).
+// PREVENTS: a write order with an instant at which the kernel reads no
+// partition, or a stop the next run cannot finish.
 func TestGrowLeavesValidTableAtEveryWrite(t *testing.T) {
 	layout := gptfixture.Appliance(1024)
 	old := layout.Partitions[3]
@@ -171,21 +176,8 @@ func TestGrowLeavesValidTableAtEveryWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	newLast := old.First + growth.PartitionBytesAfter/SectorBytes - 1
-	fallbacks := 0
-	for budget := range full.written + 1 {
-		disk := grownImage(layout, 4096)
-		stopped := &stoppingDisk{inner: disk, budget: budget}
-		_, err := Grow(stopped, geometry(uint64(len(disk))))
-		if budget < full.written && !errors.Is(err, errStopped) {
-			t.Fatalf("stop after %d sectors: Grow = %v, want the stop", budget, err)
-		}
-		table, copyName, err := firmwareView(disk, uint64(len(disk)))
-		if err != nil {
-			t.Fatalf("stop after %d of %d sectors: no valid table: %v", budget, full.written, err)
-		}
-		if copyName == "backup" {
-			fallbacks++
-		}
+	requirePartitions := func(budget int, copyName string, table Table) {
+		t.Helper()
 		four, ok := table.Partition(PersistentPartition)
 		if !ok || four.FirstLBA != old.First || (four.LastLBA != old.Last && four.LastLBA != newLast) {
 			t.Fatalf("stop after %d sectors: the %s copy holds partition 4 %+v, want sectors %d..%d or %d..%d",
@@ -198,12 +190,283 @@ func TestGrowLeavesValidTableAtEveryWrite(t *testing.T) {
 			}
 		}
 	}
-	// The primary is rewritten after the backup, so some stop inside it
-	// leaves only the backup valid: that is what the order exists for.
-	if fallbacks == 0 {
-		t.Fatal("no stop needed the backup: the cut did not reach inside the primary write")
+	fallbacks := 0
+	for budget := range full.written + 1 {
+		disk := grownImage(layout, 4096)
+		stopped := &stoppingDisk{inner: disk, budget: budget}
+		_, err := Grow(stopped, geometry(uint64(len(disk))))
+		if budget < full.written && !errors.Is(err, errStopped) {
+			t.Fatalf("stop after %d sectors: Grow = %v, want the stop", budget, err)
+		}
+		primary, err := Parse(disk, uint64(len(disk)))
+		if err != nil {
+			t.Fatalf("stop after %d of %d sectors: the primary, the one copy the kernel reads, is refused: %v", budget, full.written, err)
+		}
+		requirePartitions(budget, "primary", primary)
+		table, copyName, err := firmwareView(disk, uint64(len(disk)))
+		if err != nil {
+			t.Fatalf("stop after %d of %d sectors: no valid table: %v", budget, full.written, err)
+		}
+		if copyName == "backup" {
+			fallbacks++
+		}
+		requirePartitions(budget, copyName, table)
+
+		if _, err := Grow(disk, geometry(uint64(len(disk)))); err != nil {
+			t.Fatalf("stop after %d sectors: the next Grow = %v", budget, err)
+		}
+		tableEnd := 34 * SectorBytes
+		if !bytes.Equal(disk[:tableEnd], fullDisk[:tableEnd]) {
+			t.Fatalf("stop after %d sectors: the next Grow left another primary than a run that was never stopped", budget)
+		}
+		backupStart := len(disk) - 33*SectorBytes
+		if !bytes.Equal(disk[backupStart:], fullDisk[backupStart:]) {
+			t.Fatalf("stop after %d sectors: the next Grow left another backup than a run that was never stopped", budget)
+		}
 	}
-	t.Logf("%d sector writes; %d stops leave only the backup at the last sector valid", full.written, fallbacks)
+	// Between steps 2 and 4 the primary names the backup's entries: the header
+	// alone, then each of the 32 sectors of its own array.
+	if fallbacks != 33 {
+		t.Fatalf("%d stops left a primary that names the backup's entries, want 33", fallbacks)
+	}
+}
+
+// recordingDisk records the sectors written before each sync, so a test sees
+// what one sync makes durable together.
+type recordingDisk struct {
+	memDisk
+	open  [][2]uint64
+	steps [][][2]uint64
+}
+
+func (disk *recordingDisk) WriteAt(data []byte, offset int64) (int, error) {
+	first := uint64(offset) / SectorBytes //nolint:gosec // a test disk: never negative
+	disk.open = append(disk.open, [2]uint64{first, first + uint64(len(data))/SectorBytes - 1})
+	return disk.memDisk.WriteAt(data, offset)
+}
+
+func (disk *recordingDisk) Sync() error {
+	disk.steps = append(disk.steps, disk.open)
+	disk.open = nil
+	return nil
+}
+
+// VALIDATES: Grow writes the primary header it read, then D-5's five steps, the
+// sectors of each and nothing more, with a sync after each one.
+// PREVENTS: two steps made durable by one sync. A disk may keep the writes
+// between two syncs in any order, so the primary's entries could then reach it
+// before the header that stopped naming them, which no test that stops after a
+// sector shows.
+func TestGrowSyncsEachOfItsFiveSteps(t *testing.T) {
+	layout := gptfixture.Appliance(1024)
+	disk := &recordingDisk{memDisk: grownImage(layout, 4096)}
+	if _, err := Grow(disk, geometry(uint64(len(disk.memDisk)))); err != nil {
+		t.Fatal(err)
+	}
+	diskLast := uint64(len(disk.memDisk))/SectorBytes - 1
+	imageLast := layout.DiskSectors - 1
+	want := [][][2]uint64{
+		{{1, 1}}, // the header as read
+		{{diskLast - 32, diskLast - 1}, {diskLast, diskLast}},
+		{{1, 1}},
+		{{2, 33}},
+		{{1, 1}},
+		{{imageLast - 32, imageLast}},
+	}
+	if len(disk.open) != 0 {
+		t.Errorf("sectors %v were written and never synced", disk.open)
+	}
+	if !slices.EqualFunc(disk.steps, want, slices.Equal) {
+		t.Fatalf("sectors written before each sync: %v, want %v", disk.steps, want)
+	}
+}
+
+// VALIDATES: after a run whose step 4 was written and whose sync failed, on a
+// disk enlarged since by 8 sectors, Grow writes that header again, byte for
+// byte, and syncs it before it writes step 1.
+// PREVENTS: a step 1 that trusts the header it read. The one on the disk may
+// still name the backup's entries, and the new backup lies over them, so a
+// power cut could leave a primary whose entries fail their checksum. After a
+// sync that failed, another sync may succeed without the data, so the header
+// has to be written again.
+func TestGrowSyncsAnEarlierRunBeforeItsFirstStep(t *testing.T) {
+	layout := gptfixture.Appliance(1024)
+	image := grownImage(layout, 4096)
+	// The header as read, 33 sectors of step 1, one of step 2, 32 of step 3 and
+	// one of step 4: the disk takes the last header and refuses the sync after
+	// it.
+	const throughStepFour = 1 + 33 + 1 + 32 + 1
+	if _, err := Grow(&stoppingDisk{inner: image, budget: throughStepFour}, geometry(uint64(len(image)))); !errors.Is(err, errStopped) {
+		t.Fatalf("Grow = %v, want the stop", err)
+	}
+	stopped, err := Parse(image, uint64(len(image)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stopped.RewriteInProgress {
+		t.Fatalf("a stop after %d sectors left a rewrite in progress, want step 4 written", throughStepFour)
+	}
+
+	enlarged := append(image, make([]byte, 8*SectorBytes)...)
+	first := memDisk(bytes.Clone(enlarged))
+	if _, err := Grow(&stoppingDisk{inner: first, budget: 1}, geometry(uint64(len(first)))); !errors.Is(err, errStopped) {
+		t.Fatalf("Grow = %v, want the stop", err)
+	}
+	if !bytes.Equal(first, enlarged) {
+		t.Error("the first sector Grow wrote is not the primary header as it was read")
+	}
+
+	disk := &recordingDisk{memDisk: enlarged}
+	if _, err := Grow(disk, geometry(uint64(len(disk.memDisk)))); err != nil {
+		t.Fatal(err)
+	}
+	diskLast := uint64(len(disk.memDisk))/SectorBytes - 1
+	want := [][][2]uint64{
+		{{1, 1}}, // the stopped run's step 4, written again
+		{{diskLast - 32, diskLast - 1}, {diskLast, diskLast}},
+		{{1, 1}},
+		{{2, 33}},
+		{{1, 1}},
+		{{stopped.AlternateLBA - 32, diskLast - 33}},
+	}
+	if !slices.EqualFunc(disk.steps, want, slices.Equal) {
+		t.Fatalf("sectors written before each sync: %v, want %v", disk.steps, want)
+	}
+}
+
+// stoppedRewrite answers a grown image whose Grow stopped inside step 3, so
+// its primary names the backup's entries.
+func stoppedRewrite(t *testing.T, layout gptfixture.Layout) memDisk {
+	t.Helper()
+	disk := grownImage(layout, 4096)
+	if _, err := Grow(&stoppingDisk{inner: disk, budget: 40}, geometry(uint64(len(disk)))); !errors.Is(err, errStopped) {
+		t.Fatalf("Grow = %v, want the stop", err)
+	}
+	table, err := Parse(disk, uint64(len(disk)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !table.RewriteInProgress {
+		t.Fatal("a stop after 40 sectors did not leave a rewrite in progress")
+	}
+	return disk
+}
+
+// VALIDATES: on a disk stopped inside step 3, Grow writes steps 2 to 4 alone,
+// syncs each, and says it wrote; on one that was also enlarged since, by so few
+// sectors that the new backup lies over the entries the primary names, or by
+// many, it finishes the rewrite first and then extends the table. The resumed
+// run can itself be stopped after any sector: the primary still parses.
+// PREVENTS: a resumed run that writes the primary's entries while the header
+// that stopped naming them may not be on the disk, one that writes the new
+// backup over the entries the primary is read through, and one that answers
+// "nothing written" for a rewrite it finished.
+func TestGrowFinishesAStoppedRewrite(t *testing.T) {
+	layout := gptfixture.Appliance(1024)
+	old := layout.Partitions[3]
+	start := stoppedRewrite(t, layout)
+	for _, test := range []struct {
+		name  string
+		extra uint64
+	}{
+		{name: "same disk"},
+		{name: "enlarged by 8 sectors", extra: 8},
+		{name: "enlarged by 4096 sectors", extra: 4096},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			enlarged := func() memDisk { return append(memDisk(bytes.Clone(start)), make([]byte, test.extra*SectorBytes)...) }
+			disk := enlarged()
+			diskBytes := uint64(len(disk))
+			full := &stoppingDisk{inner: disk, budget: -1}
+			growth, err := Grow(full, geometry(diskBytes))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !growth.Written {
+				t.Error("Grow finished the rewrite and answered that it wrote nothing")
+			}
+			if test.extra == 0 {
+				if full.written != 34 {
+					t.Errorf("Grow wrote %d sectors, want the primary's header, its 32 sectors of entries and its header again", full.written)
+				}
+				recording := &recordingDisk{memDisk: enlarged()}
+				if _, err := Grow(recording, geometry(diskBytes)); err != nil {
+					t.Fatal(err)
+				}
+				want := [][][2]uint64{{{1, 1}}, {{2, 33}}, {{1, 1}}}
+				if !slices.EqualFunc(recording.steps, want, slices.Equal) {
+					t.Errorf("sectors written before each sync: %v, want %v", recording.steps, want)
+				}
+			}
+			table, err := Parse(disk, diskBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if table.RewriteInProgress {
+				t.Error("the rewrite is still in progress after Grow")
+			}
+			diskLast := diskBytes/SectorBytes - 1
+			if table.AlternateLBA != diskLast {
+				t.Errorf("the primary names sector %d as its backup header, want %d", table.AlternateLBA, diskLast)
+			}
+			backup, err := parseAt(disk, diskBytes, diskLast)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !equalEntries(table.Entries, backup.Entries) {
+				t.Errorf("the two copies differ: %+v and %+v", table.Entries, backup.Entries)
+			}
+			four, _ := table.Partition(PersistentPartition)
+			wantLast := old.First + (diskLast-33-old.First+1)/blockSectors*blockSectors - 1
+			if four.LastLBA != wantLast {
+				t.Errorf("partition 4 ends at sector %d, want %d", four.LastLBA, wantLast)
+			}
+
+			for budget := range full.written {
+				again := enlarged()
+				if _, err := Grow(&stoppingDisk{inner: again, budget: budget}, geometry(diskBytes)); !errors.Is(err, errStopped) {
+					t.Fatalf("resumed run stopped after %d sectors: Grow = %v, want the stop", budget, err)
+				}
+				table, err := Parse(again, diskBytes)
+				if err != nil {
+					t.Fatalf("resumed run stopped after %d of %d sectors: the primary is refused: %v", budget, full.written, err)
+				}
+				four, _ := table.Partition(PersistentPartition)
+				if four.FirstLBA != old.First || four.LastLBA < old.Last {
+					t.Fatalf("resumed run stopped after %d sectors: partition 4 is %+v", budget, four)
+				}
+			}
+		})
+	}
+}
+
+// VALIDATES: on a primary in mid-rewrite whose backup header lies eight sectors
+// past the end of the entries it names, a gap Parse accepts, the resumed run
+// stopped after any sector leaves a primary that parses.
+// PREVENTS: a header written again with the sector counted back from the backup
+// header, which on such a table is not where the entries are.
+func TestGrowFinishesARewriteFromTheEntriesThePrimaryNames(t *testing.T) {
+	const gap = 8
+	layout := gptfixture.Appliance(1024)
+	start := grownImage(layout, gap)
+	diskBytes := uint64(len(start))
+	binary.LittleEndian.PutUint64(start[SectorBytes+32:], diskBytes/SectorBytes-1)
+	nameEntriesAt(start, layout.LastUsable()+1)
+
+	full := &stoppingDisk{inner: memDisk(bytes.Clone(start)), budget: -1}
+	if _, err := Grow(full, geometry(diskBytes)); err != nil {
+		t.Fatal(err)
+	}
+	for budget := range full.written + 1 {
+		disk := memDisk(bytes.Clone(start))
+		_, err := Grow(&stoppingDisk{inner: disk, budget: budget}, geometry(diskBytes))
+		if budget < full.written && !errors.Is(err, errStopped) {
+			t.Fatalf("stopped after %d sectors: Grow = %v, want the stop", budget, err)
+		}
+		if _, err := Parse(disk, diskBytes); err != nil {
+			t.Fatalf("stopped after %d of %d sectors: the primary is refused: %v", budget, full.written, err)
+		}
+	}
 }
 
 // VALIDATES: the backup copy the image carried is zeroed once the new table
@@ -234,7 +497,8 @@ func TestGrowClearsStaleBackup(t *testing.T) {
 }
 
 // VALIDATES: a 4096-byte logical sector, a failed checksum, a table without
-// partition 4, a partition 4 that is not the last, and a disk smaller than
+// partition 4, a partition 4 that is not the last (with a rewrite in progress
+// too), a primary whose entries are not at sector 2, and a disk smaller than
 // the table are each refused with the reason and no sector written.
 // PREVENTS: a write to a disk this code would have to guess about.
 func TestGrowRefusesUnsupportedDisk(t *testing.T) {
@@ -261,6 +525,19 @@ func TestGrowRefusesUnsupportedDisk(t *testing.T) {
 			return disk
 		}(), want: ErrInvalidTable, reason: "header checksum"},
 		{name: "partition 4 not the last", disk: grownImage(notLast, 4096), want: ErrUnsupportedDisk, reason: "partition 5 lies after partition 4"},
+		{name: "rewrite in progress, partition 4 not the last", disk: func() memDisk {
+			disk := memDisk(notLast.Image())
+			nameEntriesAt(disk, notLast.LastUsable()+1)
+			return disk
+		}(), want: ErrUnsupportedDisk, reason: "partition 5 lies after partition 4"},
+		{name: "primary entries not at sector 2", disk: func() memDisk {
+			layout := gptfixture.Appliance(1024)
+			layout.FirstUsable = 40
+			disk := grownImage(layout, 4096)
+			copy(disk[5*SectorBytes:], bytes.Clone(disk[2*SectorBytes:34*SectorBytes]))
+			nameEntriesAt(disk, 5)
+			return disk
+		}(), want: ErrUnsupportedDisk, reason: "primary entry array is at sector 5"},
 		{name: "no partition 4", disk: grownImage(noFour, 4096), want: ErrUnsupportedDisk, reason: "no partition 4"},
 		{name: "disk smaller than the table", disk: memDisk(layout.Image()), want: ErrInvalidTable, reason: "larger than this disk",
 			geometry: func(disk memDisk) Geometry { return geometry(uint64(len(disk)) - SectorBytes) }},

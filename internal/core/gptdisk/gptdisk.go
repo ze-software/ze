@@ -71,9 +71,13 @@ const SectorBytes = 512
 const PersistentPartition = 4
 
 const (
-	headerLBA      = 1
-	headerBytesMin = 92
-	entryBytes     = 128
+	headerLBA = 1
+	// primaryEntriesLBA is where the packer puts the primary entry array, and
+	// where gokrazy's runtime reads the partition GUIDs without asking the
+	// header.
+	primaryEntriesLBA = headerLBA + 1
+	headerBytesMin    = 92
+	entryBytes        = 128
 	// entryCountMax bounds the entry array read from a header. The packer
 	// writes 128 entries.
 	entryCountMax = 128
@@ -121,6 +125,12 @@ type Table struct {
 	// FirstUsableLBA and LastUsableLBA bound every partition.
 	FirstUsableLBA uint64
 	LastUsableLBA  uint64
+	// RewriteInProgress says the primary header names the backup's entry
+	// array, because a run of Grow stopped before it gave the primary its own
+	// array back. The table is whole and the kernel reads it, and the disk is
+	// not finished growing: a caller that reports a disk as grown MUST answer
+	// that this one is not. The next Grow finishes it.
+	RewriteInProgress bool
 	// Entries are the used entries, in array order.
 	Entries []Entry
 
@@ -150,8 +160,11 @@ func (table Table) entrySectors() uint64 {
 // MBR record, the header's own sector, both checksums), and what Grow relies
 // on: the table fits the disk, the backup entries fit between the last usable
 // sector and the backup header, every used entry lies inside the usable
-// sectors and no two overlap. It never reads the backup: a caller that needs
-// the copy the firmware falls back to reads the disk's last sector itself.
+// sectors and no two overlap. It reads the entry array where the primary
+// header names it, which is the backup's array on a disk whose growth was
+// stopped (Table.RewriteInProgress), as the kernel does. It never reads the
+// backup header: a caller that needs the copy the firmware falls back to reads
+// the disk's last sector itself.
 func Parse(disk io.ReaderAt, diskBytes uint64) (Table, error) {
 	return parseAt(disk, diskBytes, headerLBA)
 }
@@ -264,6 +277,14 @@ func (table *Table) checkBounds(count, size uint32, headerAt uint64) error {
 		return fmt.Errorf("%w: the table describes a disk of at least %d sectors (its backup header is at sector %d), larger than this disk of %d sectors",
 			ErrInvalidTable, table.AlternateLBA+1, table.AlternateLBA, table.DiskSectors)
 	}
+	// The next two bounds also keep every sum below from wrapping: a sector of
+	// this disk plus an entry array fits 64 bits many times over.
+	if table.LastUsableLBA > last {
+		return fmt.Errorf("%w: its last usable sector %d is after the disk's last sector %d", ErrInvalidTable, table.LastUsableLBA, last)
+	}
+	if table.entriesLBA > last {
+		return fmt.Errorf("%w: its entry array at sector %d is after the disk's last sector %d", ErrInvalidTable, table.entriesLBA, last)
+	}
 	if table.FirstUsableLBA > table.LastUsableLBA {
 		return fmt.Errorf("%w: its first usable sector %d is after its last usable sector %d", ErrInvalidTable, table.FirstUsableLBA, table.LastUsableLBA)
 	}
@@ -279,9 +300,21 @@ func (table *Table) checkBounds(count, size uint32, headerAt uint64) error {
 // checkPrimaryBounds: the primary's entries sit before the first usable
 // sector, and the backup's entries fit between the last usable sector and the
 // alternate header.
+//
+// One primary has its entries elsewhere: the one Grow leaves between its
+// second and its fourth step, which names the backup's entry array, at the
+// sector after the last usable one. It is accepted and marked
+// RewriteInProgress, and the place its own array goes back to, sector 2, is
+// bounded in its stead. An array anywhere else after the first usable sector
+// is refused.
 func (table *Table) checkPrimaryBounds(entrySectors uint64) error {
-	if table.entriesLBA+entrySectors > table.FirstUsableLBA {
-		return fmt.Errorf("%w: its entry array runs into the first usable sector %d", ErrInvalidTable, table.FirstUsableLBA)
+	ownEntriesLBA := table.entriesLBA
+	if table.entriesLBA == table.LastUsableLBA+1 {
+		table.RewriteInProgress = true
+		ownEntriesLBA = primaryEntriesLBA
+	}
+	if ownEntriesLBA+entrySectors > table.FirstUsableLBA {
+		return fmt.Errorf("%w: its entry array at sector %d runs into the first usable sector %d", ErrInvalidTable, ownEntriesLBA, table.FirstUsableLBA)
 	}
 	if table.AlternateLBA <= table.LastUsableLBA+entrySectors {
 		return fmt.Errorf("%w: its backup header at sector %d leaves no room for the backup entries after the last usable sector %d",

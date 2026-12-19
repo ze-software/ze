@@ -83,12 +83,13 @@ func grownImage(layout gptfixture.Layout, extraSectors uint64) memDisk {
 	return append(memDisk(image), make([]byte, extraSectors*SectorBytes)...)
 }
 
-// firmwareView reads a disk the way UEFI firmware does: the primary table,
-// and when it is invalid the backup at the disk's last sector. It answers
-// which copy it read.
+// firmwareView reads a disk the way the strictest UEFI firmware is expected
+// to: the primary table, and the backup at the disk's last sector when the
+// primary is invalid or keeps its entries outside their place before the first
+// usable sector. It answers which copy it read.
 func firmwareView(disk io.ReaderAt, diskBytes uint64) (Table, string, error) {
 	table, err := Parse(disk, diskBytes)
-	if err == nil {
+	if err == nil && !table.RewriteInProgress {
 		return table, "primary", nil
 	}
 	backup, backupErr := parseAt(disk, diskBytes, diskBytes/SectorBytes-1)
@@ -103,6 +104,87 @@ func firmwareView(disk io.ReaderAt, diskBytes uint64) (Table, string, error) {
 func reseal(disk memDisk) {
 	header := disk[SectorBytes : 2*SectorBytes]
 	binary.LittleEndian.PutUint32(header[16:20], headerChecksum(header))
+}
+
+// nameEntriesAt makes the primary header name lba as its entry array, with a
+// correct checksum, and moves no entry.
+func nameEntriesAt(disk memDisk, lba uint64) {
+	binary.LittleEndian.PutUint64(disk[SectorBytes+72:], lba)
+	reseal(disk)
+}
+
+// VALIDATES: a primary that names the entry array at the sector after the last
+// usable one, the backup's, parses with the same partitions and is marked as a
+// rewrite in progress, and an ordinary primary is not (D-5). An array anywhere
+// else after the first usable sector is refused, and so is a primary that
+// names the backup's array while its own place, sector 2, holds no array
+// before the first usable sector, or while the array runs into the backup
+// header, or while the array fails its checksum.
+// PREVENTS: a stopped growth read as a broken disk or as a finished one, and
+// a finish that writes the primary's entries over a partition.
+func TestParseAcceptsAPrimaryMidRewrite(t *testing.T) {
+	layout := gptfixture.Appliance(1024)
+	backupEntries := layout.LastUsable() + 1
+	plain := memDisk(layout.Image())
+	whole, err := Parse(plain, uint64(len(plain)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if whole.RewriteInProgress {
+		t.Error("a primary with its entries at sector 2 reads as a rewrite in progress")
+	}
+	midway := memDisk(layout.Image())
+	nameEntriesAt(midway, backupEntries)
+	table, err := Parse(midway, uint64(len(midway)))
+	if err != nil {
+		t.Fatalf("Parse refused the primary between steps 2 and 4: %v", err)
+	}
+	if !table.RewriteInProgress {
+		t.Error("a primary that names the backup's entries does not read as a rewrite in progress")
+	}
+	if !equalEntries(table.Entries, whole.Entries) {
+		t.Errorf("partitions %+v, want %+v", table.Entries, whole.Entries)
+	}
+
+	for _, test := range []struct {
+		name   string
+		change func(memDisk)
+		reason string
+	}{
+		{name: "array at the first usable sector", reason: "runs into the first usable sector",
+			change: func(disk memDisk) { nameEntriesAt(disk, layout.FirstUsable) }},
+		{name: "array at the last usable sector", reason: "runs into the first usable sector",
+			change: func(disk memDisk) { nameEntriesAt(disk, backupEntries-1) }},
+		{name: "array one sector past the backup's", reason: "runs into the first usable sector",
+			change: func(disk memDisk) { nameEntriesAt(disk, backupEntries+1) }},
+		{name: "no room at sector 2", reason: "entry array at sector 2 runs into the first usable sector 33",
+			change: func(disk memDisk) {
+				binary.LittleEndian.PutUint64(disk[SectorBytes+40:], 33)
+				nameEntriesAt(disk, backupEntries)
+			}},
+		{name: "array runs into the backup header", reason: "leaves no room for the backup entries",
+			change: func(disk memDisk) {
+				binary.LittleEndian.PutUint64(disk[SectorBytes+32:], backupEntries+31)
+				nameEntriesAt(disk, backupEntries)
+			}},
+		{name: "array fails its checksum", reason: "entry array checksum does not match",
+			change: func(disk memDisk) {
+				nameEntriesAt(disk, backupEntries)
+				disk[backupEntries*SectorBytes+32] ^= 1
+			}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			disk := memDisk(layout.Image())
+			test.change(disk)
+			_, err := Parse(disk, uint64(len(disk)))
+			if !errors.Is(err, ErrInvalidTable) {
+				t.Fatalf("Parse = %v, want ErrInvalidTable", err)
+			}
+			if !strings.Contains(err.Error(), test.reason) {
+				t.Fatalf("Parse = %q, want the reason %q", err, test.reason)
+			}
+		})
+	}
 }
 
 // VALIDATES: the table the gokrazy packer writes parses into its four
@@ -239,6 +321,17 @@ func TestParseValidatesHeaderAndEntries(t *testing.T) {
 		{name: "disk one sector smaller than the table", reason: "larger than this disk", disk: func() memDisk {
 			return memDisk(gptfixture.Appliance(1024).Image())
 		}, size: func(disk memDisk) uint64 { return uint64(len(disk)) - SectorBytes }},
+		{name: "last usable sector past the disk", reason: "last usable sector 18446744073709551615 is after the disk's last sector", disk: func() memDisk {
+			disk := memDisk(gptfixture.Appliance(1024).Image())
+			binary.LittleEndian.PutUint64(disk[SectorBytes+48:], 1<<64-1)
+			reseal(disk)
+			return disk
+		}},
+		{name: "entry array past the disk", reason: "entry array at sector 18446744073709551610 is after the disk's last sector", disk: func() memDisk {
+			disk := memDisk(gptfixture.Appliance(1024).Image())
+			nameEntriesAt(disk, 1<<64-6)
+			return disk
+		}},
 		{name: "not whole sectors", reason: "not a whole number of 512-byte sectors", disk: func() memDisk {
 			return memDisk(gptfixture.Appliance(1024).Image())
 		}, size: func(disk memDisk) uint64 { return uint64(len(disk)) - 1 }},

@@ -25,8 +25,8 @@ type Disk interface {
 	io.ReaderAt
 	io.WriterAt
 	// Sync flushes what was written to stable storage. Grow calls it after
-	// each copy of the table, so the backup copy is on the disk before the
-	// primary copy is changed.
+	// each of its steps, and after the header it writes again before them, so
+	// no step reaches the disk before what it rests on.
 	Sync() error
 }
 
@@ -50,8 +50,10 @@ type Growth struct {
 	// 4096-byte blocks when Grow extended it, and PartitionBytesBefore when
 	// it did not.
 	PartitionBytesAfter uint64
-	// Written says Grow wrote the table. It is false when the table already
-	// described the whole disk, and then no sector was written.
+	// Written says Grow wrote the table: it extended it, or it finished the
+	// rewrite an earlier run was stopped in, which can leave the partition
+	// the size Grow found. It is false when the table already described the
+	// whole disk, and then no sector was written.
 	Written bool
 }
 
@@ -59,13 +61,34 @@ type Growth struct {
 // fourth, ends at the disk's last usable sector, lowered to a whole number of
 // 4096-byte blocks.
 //
-// The backup copy is written at the end of the disk and synced first, then
-// the primary copy, then the backup copy the image carried is zeroed. Until
-// the primary is changed, the old primary describes the old partition; from
-// the moment the backup is synced, the backup at the disk's last sector
-// describes the new one. A stop inside the primary write leaves a primary that
-// fails its checksum and a valid backup at the last sector, which UEFI
-// firmware and GPT tools fall back to.
+// It writes the table in five steps and syncs each before the next:
+//
+//  1. the backup entries and header, in the disk's last sectors
+//  2. the primary header, with the grown fields, naming the backup's entries
+//  3. the primary's own entries, at sector 2
+//  4. the primary header again, naming sector 2
+//  5. zeros over the backup copy the image carried
+//
+// Before step 1 it writes the primary header it read once more and syncs it,
+// because a read does not show whether an earlier run's step 4 reached the
+// disk.
+//
+// The kernel reads the backup only through a primary that passed its
+// checksums, and reads a primary's entries wherever its header names them
+// (the rows on find_valid_gpt and is_gpt_valid in "Facts" of the page above).
+// So the primary's own entries are never written while the header names them,
+// and each change of what the header says is one write of one sector. A run
+// stopped after any sector therefore leaves a primary the kernel reads: the
+// old partition before step 2, the grown one from it on. A disk that tears a
+// single sector write is the one case this order does not cover.
+//
+// A primary stopped between steps 2 and 4 is the one Parse marks
+// RewriteInProgress. Grow finishes it with steps 2 to 4, then extends the
+// table further if the disk was enlarged since. It writes step 2 again because
+// a read does not show whether the stopped run's write reached the disk. Step
+// 5 of the stopped run is not made up for: the primary no longer names the
+// image's backup copy, which lies inside the grown partition, where no reader
+// of the table looks.
 //
 // Everything else stays byte for byte: the MBR, the disk GUID, every
 // partition GUID, type and name, the first three entries and the partition's
@@ -74,8 +97,8 @@ type Growth struct {
 //
 // It refuses, before any write, a logical sector size that is not 512, a
 // table Parse refuses (a failed checksum, a table larger than the disk), a
-// table without partition 4, and a partition 4 that is not the last
-// partition.
+// primary whose own entries are not at sector 2, a table without partition 4,
+// and a partition 4 that is not the last partition.
 func Grow(disk Disk, geometry Geometry) (Growth, error) {
 	if geometry.SectorBytes != SectorBytes {
 		return Growth{}, fmt.Errorf("%w: its logical sector size is %d bytes, and the appliance's table is written in %d-byte sectors",
@@ -89,14 +112,43 @@ func Grow(disk Disk, geometry Geometry) (Growth, error) {
 	if err != nil {
 		return Growth{}, err
 	}
-	if !plan.write {
-		return plan.growth, nil
+	finished := table.RewriteInProgress
+	if finished {
+		if err := finishRewrite(disk, table); err != nil {
+			return Growth{}, fmt.Errorf("finish the partition table rewrite an earlier run left: %w", err)
+		}
+		if table, err = Parse(disk, geometry.DiskBytes); err != nil {
+			return Growth{}, fmt.Errorf("read the finished partition table back: %w", err)
+		}
+		if plan, err = planGrowth(table); err != nil {
+			return Growth{}, err
+		}
 	}
-	if err := plan.apply(disk, table); err != nil {
-		return Growth{}, err
+	if plan.write {
+		if err := plan.apply(disk, table); err != nil {
+			return Growth{}, err
+		}
 	}
-	plan.growth.Written = true
+	plan.growth.Written = finished || plan.write
 	return plan.growth, nil
+}
+
+// finishRewrite is steps 2 to 4 on a table that Parse marked
+// RewriteInProgress.
+//
+// The stopped run's step 2 may be in the kernel's cache and not on the disk, so
+// the same header is written again and synced before step 3. A sync alone is not
+// enough: after one that failed, the next may succeed without the data.
+//
+// The header names table.entriesLBA, the sector the entries were read from.
+// backupEntriesLBA counts back from the backup header, and Parse accepts a gap
+// between that header and its entries.
+func finishRewrite(disk Disk, table Table) error {
+	copies := copiesOf(table)
+	if err := copies.writePrimaryHeader(disk, table.entriesLBA); err != nil {
+		return err
+	}
+	return copies.writePrimaryEntries(disk)
 }
 
 // growthPlan is the grown table's numbers, computed before any write.
@@ -110,6 +162,15 @@ type growthPlan struct {
 }
 
 func planGrowth(table Table) (growthPlan, error) {
+	if !table.RewriteInProgress {
+		// Step 3 writes the primary's entries at sector 2. A table that keeps
+		// them elsewhere left those sectors to something else, such as a boot
+		// loader, so they are not this code's to write.
+		if table.entriesLBA != primaryEntriesLBA {
+			return growthPlan{}, fmt.Errorf("%w: its primary entry array is at sector %d, and the appliance's table keeps it at sector %d",
+				ErrUnsupportedDisk, table.entriesLBA, primaryEntriesLBA)
+		}
+	}
 	partition, ok := table.Partition(PersistentPartition)
 	if !ok {
 		return growthPlan{}, fmt.Errorf("%w: it has no partition %d", ErrUnsupportedDisk, PersistentPartition)
@@ -139,42 +200,34 @@ func planGrowth(table Table) (growthPlan, error) {
 	return plan, nil
 }
 
-// apply writes the backup copy, syncs, writes the primary copy, syncs, then
-// zeroes the image's stale backup copy and syncs.
+// apply writes the grown table in the five steps of Grow.
+//
+// Before step 1 it writes the primary header again as it was read, and syncs
+// it. An earlier run whose step 4 was not synced, or whose sync failed, leaves
+// a primary that reads as finished, while the header on the disk may still name
+// the backup's entries. On a disk enlarged since by a few sectors, step 1
+// writes over those entries. finishRewrite says why a sync alone is not enough.
 func (plan growthPlan) apply(disk Disk, table Table) error {
-	entries := make([]byte, table.entrySectors()*SectorBytes)
-	copy(entries, table.entries)
+	copies := copiesOf(table)
+	if err := copies.writePrimaryHeader(disk, table.entriesLBA); err != nil {
+		return fmt.Errorf("make the partition table durable before it is extended: %w", err)
+	}
+	copies.backupLBA = plan.diskLast
+	copies.lastUsable = plan.lastUsable
 	at := (plan.partition.Number - 1) * entryBytes
-	binary.LittleEndian.PutUint64(entries[at+40:at+48], plan.lastLBA)
-	entriesCRC := crc32.ChecksumIEEE(entries[:len(table.entries)])
+	binary.LittleEndian.PutUint64(copies.entries[at+40:at+48], plan.lastLBA)
 
-	primary := plan.header(table.header, headerLBA, plan.diskLast, table.entriesLBA, entriesCRC)
-	backupEntries := plan.diskLast - table.entrySectors()
-	backup := plan.header(table.header, plan.diskLast, headerLBA, backupEntries, entriesCRC)
-
-	if err := writeSectors(disk, backupEntries, entries); err != nil {
-		return fmt.Errorf("write the backup partition entries: %w", err)
+	if err := copies.writeBackup(disk); err != nil {
+		return err
 	}
-	if err := writeSectors(disk, plan.diskLast, backup); err != nil {
-		return fmt.Errorf("write the backup partition table header: %w", err)
+	if err := copies.writePrimary(disk); err != nil {
+		return err
 	}
-	if err := disk.Sync(); err != nil {
-		return fmt.Errorf("sync the backup partition table: %w", err)
-	}
-	if err := writeSectors(disk, table.entriesLBA, entries); err != nil {
-		return fmt.Errorf("write the primary partition entries: %w", err)
-	}
-	if err := writeSectors(disk, headerLBA, primary); err != nil {
-		return fmt.Errorf("write the primary partition table header: %w", err)
-	}
-	if err := disk.Sync(); err != nil {
-		return fmt.Errorf("sync the primary partition table: %w", err)
-	}
-	return plan.clearStaleBackup(disk, table, backupEntries)
+	return plan.clearStaleBackup(disk, table, copies.backupEntriesLBA())
 }
 
-// clearStaleBackup zeroes the backup copy at the place the old primary
-// pointed to, which now lies inside the grown partition, beyond its
+// clearStaleBackup is step 5. It zeroes the backup copy at the place the old
+// primary pointed to, which now lies inside the grown partition, beyond its
 // filesystem. A sector the new backup copy took is left alone: on a disk a
 // few sectors larger than the table, the two copies overlap.
 func (plan growthPlan) clearStaleBackup(disk Disk, table Table, backupEntries uint64) error {
@@ -195,16 +248,93 @@ func (plan growthPlan) clearStaleBackup(disk Disk, table Table, backupEntries ui
 	return nil
 }
 
+// tableCopies is the content both copies of one table hold, and where its
+// backup header goes. Its methods are steps 1 to 4 of Grow, each ending with a
+// sync.
+type tableCopies struct {
+	original   []byte // the primary header as read, for the fields no step changes
+	entries    []byte // the entry array, padded to whole sectors
+	arrayBytes int    // the length of the array the header's checksum covers
+	lastUsable uint64
+	backupLBA  uint64 // the backup header's sector, right after the backup entries
+}
+
+// copiesOf answers the copies of table as it was read. The entries are the
+// caller's to change.
+func copiesOf(table Table) tableCopies {
+	copies := tableCopies{
+		original:   table.header,
+		entries:    make([]byte, table.entrySectors()*SectorBytes),
+		arrayBytes: len(table.entries),
+		lastUsable: table.LastUsableLBA,
+		backupLBA:  table.AlternateLBA,
+	}
+	copy(copies.entries, table.entries)
+	return copies
+}
+
+// backupEntriesLBA is where the backup entries start.
+func (copies tableCopies) backupEntriesLBA() uint64 {
+	return copies.backupLBA - uint64(len(copies.entries)/SectorBytes)
+}
+
+// writeBackup is step 1.
+func (copies tableCopies) writeBackup(disk Disk) error {
+	if err := writeSectors(disk, copies.backupEntriesLBA(), copies.entries); err != nil {
+		return fmt.Errorf("write the backup partition entries: %w", err)
+	}
+	if err := writeSectors(disk, copies.backupLBA, copies.header(copies.backupLBA, headerLBA, copies.backupEntriesLBA())); err != nil {
+		return fmt.Errorf("write the backup partition table header: %w", err)
+	}
+	if err := disk.Sync(); err != nil {
+		return fmt.Errorf("sync the backup partition table: %w", err)
+	}
+	return nil
+}
+
+// writePrimary is steps 2 to 4. It MUST be called after writeBackup: from
+// step 2 on the primary is read through the backup's entries.
+func (copies tableCopies) writePrimary(disk Disk) error {
+	if err := copies.writePrimaryHeader(disk, copies.backupEntriesLBA()); err != nil {
+		return err
+	}
+	return copies.writePrimaryEntries(disk)
+}
+
+// writePrimaryEntries is steps 3 and 4. It MUST be called only after a primary
+// header that names the backup's entries was written and synced.
+func (copies tableCopies) writePrimaryEntries(disk Disk) error {
+	if err := writeSectors(disk, primaryEntriesLBA, copies.entries); err != nil {
+		return fmt.Errorf("write the primary partition entries: %w", err)
+	}
+	if err := disk.Sync(); err != nil {
+		return fmt.Errorf("sync the primary partition entries: %w", err)
+	}
+	return copies.writePrimaryHeader(disk, primaryEntriesLBA)
+}
+
+// writePrimaryHeader writes the one sector that names the entries the kernel
+// reads.
+func (copies tableCopies) writePrimaryHeader(disk Disk, entriesLBA uint64) error {
+	if err := writeSectors(disk, headerLBA, copies.header(headerLBA, copies.backupLBA, entriesLBA)); err != nil {
+		return fmt.Errorf("write the primary partition table header: %w", err)
+	}
+	if err := disk.Sync(); err != nil {
+		return fmt.Errorf("sync the primary partition table header: %w", err)
+	}
+	return nil
+}
+
 // header answers a header sector built from the primary as read, with the
 // fields a copy at myLBA changes and both checksums.
-func (plan growthPlan) header(original []byte, myLBA, alternateLBA, entriesLBA uint64, entriesCRC uint32) []byte {
+func (copies tableCopies) header(myLBA, alternateLBA, entriesLBA uint64) []byte {
 	sector := make([]byte, SectorBytes)
-	copy(sector, original)
+	copy(sector, copies.original)
 	binary.LittleEndian.PutUint64(sector[24:32], myLBA)
 	binary.LittleEndian.PutUint64(sector[32:40], alternateLBA)
-	binary.LittleEndian.PutUint64(sector[48:56], plan.lastUsable)
+	binary.LittleEndian.PutUint64(sector[48:56], copies.lastUsable)
 	binary.LittleEndian.PutUint64(sector[72:80], entriesLBA)
-	binary.LittleEndian.PutUint32(sector[88:92], entriesCRC)
+	binary.LittleEndian.PutUint32(sector[88:92], crc32.ChecksumIEEE(copies.entries[:copies.arrayBytes]))
 	binary.LittleEndian.PutUint32(sector[16:20], headerChecksum(sector))
 	return sector
 }

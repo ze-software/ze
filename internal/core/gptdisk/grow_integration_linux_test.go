@@ -173,17 +173,22 @@ func requireFilesystem(t *testing.T, node, dir string, blocks uint64, witness []
 	}
 }
 
-// TestKernelReadsATableAtEveryStopOfTheRewrite settles spec assumption A-15
-// and AC-12 for the kernel's own reader: after the table rewrite is stopped
-// at any sector it writes, the kernel's partition scan finds partition 4 at
-// its old or its new bounds.
+// TestKernelReadsATableAtEveryStopOfTheRewrite checks AC-9 of
+// plan/post-release/features/spec-appliance-perm-grows-at-install.md, and its
+// assumption A-15, with the kernel's own reader: after the table rewrite is
+// stopped at any sector it writes, the kernel's partition scan finds partition
+// 4 at its old or its new bounds.
 //
-// The kernel reads the backup copy only through the primary's alternate
-// pointer unless the `gpt` boot option is set (recalled from
-// block/partitions/efi.c, find_valid_gpt; not read). If that holds, a stop
-// inside the primary write leaves a disk the kernel reads with no partition,
-// and this test fails at those stops while TestGrowLeavesValidTableAtEveryWrite
-// (the firmware's reader) passes.
+// The kernel reads the backup copy only through a primary that passed its
+// checksums, unless the `gpt` boot option is set, and it reads a primary's
+// entries wherever the header names them (the rows on find_valid_gpt and
+// is_gpt_valid in "Facts" of docs/architecture/appliance/on-device-installer.md).
+// So every stop has to leave a primary the kernel accepts, and a writer that
+// changes the primary's entries while its header names them fails here.
+// TestGrowLeavesValidTableAtEveryWrite asks the same of Parse.
+//
+// The stops fall between two sectors. The test neither tears a sector nor loses
+// a write that was not synced.
 //
 // Method: for every stop point, write the layout into a fresh sparse file of
 // a larger disk, run Grow through a disk that stops after that many sectors,
@@ -217,7 +222,7 @@ func TestKernelReadsATableAtEveryStopOfTheRewrite(t *testing.T) {
 			disk := ext4fixture.AttachDisk(t, image)
 			start, size, ok := disk.KernelPartition(t, PersistentPartition)
 			if !ok {
-				t.Fatalf("stop after %d of %d sector writes: the kernel found no partition %d (A-15: it did not fall back to the backup)", budget, full.written, PersistentPartition)
+				t.Fatalf("stop after %d of %d sector writes: the kernel found no partition %d (A-15: it refused the primary)", budget, full.written, PersistentPartition)
 			}
 			if start != old.First || (size != oldSectors && size != newSectors) {
 				t.Fatalf("stop after %d sector writes: the kernel holds partition %d at sector %d with %d sectors, want sector %d with %d or %d",
