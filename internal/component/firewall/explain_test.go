@@ -1174,3 +1174,39 @@ func TestEvaluatePacketPairAndExternalSets(t *testing.T) {
 		t.Fatalf("invHitV6 = (%q, %q), want (accept, match-v6-pair-inv)", invHitV6.Verdict, invHitV6.MatchedTerm)
 	}
 }
+
+// VALIDATES: AC-1 -- EvaluatePacket reports MatchFIBType as unevaluated
+// (matching MatchDestinationLocal) instead of falling through to unknown match type.
+// PREVENTS: offline packet trace reporting an unknown predicate for fib rules.
+func TestEvaluatePacketFIBTypeUnevaluated(t *testing.T) {
+	tables := []Table{{
+		Name:   "ze_intercept",
+		Family: FamilyInet,
+		Chains: []Chain{{
+			Name:   "prerouting",
+			IsBase: true,
+			Type:   ChainFilter,
+			Hook:   HookPrerouting,
+			Policy: PolicyAccept,
+			Terms: []Term{{
+				Name:    "check-fib",
+				Matches: []Match{MatchFIBType{Side: FIBSideSrc, Types: FIBTypeLocal | FIBTypeUnicast}},
+				Actions: []Action{Drop{}},
+			}},
+		}},
+	}}
+
+	res, opErr := EvaluatePacket(tables, TraceQuery{
+		Table:    "intercept",
+		Protocol: "tcp",
+	})
+	if opErr != nil {
+		t.Fatalf("EvaluatePacket: %v", opErr)
+	}
+	if !res.Incomplete {
+		t.Error("Incomplete = false, want true")
+	}
+	if len(res.Steps) != 1 || !res.Steps[0].Unevaluated || !strings.Contains(res.Steps[0].Reason, "fib") {
+		t.Errorf("Steps = %+v, want single unevaluated step naming fib", res.Steps)
+	}
+}

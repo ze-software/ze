@@ -107,6 +107,8 @@ annotation are not restricted by this walk.
 | `/firewall/table/chain/term/then/tcp-mss-clamp-to-pmtu` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/then/tproxy` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/when/connection-mark` | `firewall backend` | `kernel` |
+| `/firewall/table/chain/term/when/destination-local` | `firewall backend` | `kernel` |
+| `/firewall/table/chain/term/when/fib` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/when/hop-limit` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/when/socket-transparent` | `firewall backend` | `kernel` |
 | `/firewall/table/flowtable` | `firewall backend` | `kernel` |

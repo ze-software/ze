@@ -482,3 +482,59 @@ func TestTranslateTermEveryCanonicalProtocol(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: AC-4 -- VPP ACL rule translation supports tcp-flags none/syn,rst
+// (TCPFlagsValue == 0, TCPFlagsMask == SYN|RST) and syn/syn,rst parsed through
+// firewall.ParseTCPFlags.
+// PREVENTS: VPP ACL translation dropping a non-zero mask when Flags == 0.
+func TestTranslateTermTCPFlagsNoneAndMask(t *testing.T) {
+	cases := []struct {
+		spec      string
+		wantValue uint8
+		wantMask  uint8
+	}{
+		{
+			spec:      "none/syn,rst",
+			wantValue: 0,
+			wantMask:  uint8(firewall.TCPFlagSYN | firewall.TCPFlagRST),
+		},
+		{
+			spec:      "syn/syn,rst",
+			wantValue: uint8(firewall.TCPFlagSYN),
+			wantMask:  uint8(firewall.TCPFlagSYN | firewall.TCPFlagRST),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.spec, func(t *testing.T) {
+			flags, mask, err := firewall.ParseTCPFlags(tc.spec)
+			if err != nil {
+				t.Fatalf("ParseTCPFlags(%q): %v", tc.spec, err)
+			}
+			term := firewall.Term{
+				Name: "tcp-flags-mask",
+				Matches: []firewall.Match{
+					firewall.MatchProtocol{Protocol: "tcp"},
+					firewall.MatchTCPFlags{Flags: flags, Mask: mask},
+				},
+				Actions: []firewall.Action{firewall.Accept{}},
+			}
+			rules, err := translateTerm(&term)
+			if err != nil {
+				t.Fatalf("translateTerm(%q): %v", tc.spec, err)
+			}
+			if len(rules) != 1 {
+				t.Fatalf("len(rules) = %d, want 1", len(rules))
+			}
+			r := rules[0]
+			if r.Proto != ip_types.IP_API_PROTO_TCP {
+				t.Errorf("Proto = %v, want TCP", r.Proto)
+			}
+			if r.TCPFlagsValue != tc.wantValue {
+				t.Errorf("TCPFlagsValue = 0x%x, want 0x%x", r.TCPFlagsValue, tc.wantValue)
+			}
+			if r.TCPFlagsMask != tc.wantMask {
+				t.Errorf("TCPFlagsMask = 0x%x, want 0x%x", r.TCPFlagsMask, tc.wantMask)
+			}
+		})
+	}
+}

@@ -722,13 +722,16 @@ build can leave the plugin out
 (`docs/architecture/container/runtime.md`, "The kernel requirement").
 <!-- source: internal/plugins/container/kernelcap_linux.go -- containerKernelCapabilities, containerInUse, cpuLimitProbe -->
 
-The kernel firewall backend (`internal/plugins/firewall/nft`) enrols five
+The kernel firewall backend (`internal/plugins/firewall/nft`) enrols six
 capabilities: `firewall-nftables` (`CONFIG_NF_TABLES`), `firewall-flowtable`
 (`CONFIG_NFT_FLOW_OFFLOAD`), `firewall-tproxy` (`CONFIG_NFT_TPROXY`),
-`firewall-socket` (`CONFIG_NFT_SOCKET`), and `firewall-concat-interval`
+`firewall-socket` (`CONFIG_NFT_SOCKET`), `firewall-concat-interval`
 (`CONFIG_NF_TABLES`, module `nf_tables`, codes
 `doctor-firewall-concat-interval-unavailable` and
-`doctor-firewall-concat-interval-unknown`). Upstream Linux >=5.6 compiles
+`doctor-firewall-concat-interval-unknown`), and `firewall-fib-inet`
+(`CONFIG_NFT_FIB_INET`, modules `nft_fib_ipv4`, `nft_fib_ipv6`, and
+`nft_fib_inet`, codes `doctor-firewall-fib-inet-unavailable` and
+`doctor-firewall-fib-inet-unknown`). Upstream Linux >=5.6 compiles
 PIPAPO (`nft_set_pipapo.o`) unconditionally into `nf_tables` with no separate
 Kconfig symbol, so `firewall-concat-interval` runs a behavioral probe over netlink
 that creates and immediately deletes a scratch `family inet` table carrying an
@@ -737,8 +740,11 @@ that creates and immediately deletes a scratch `family inet` table carrying an
 `ENOENT` and `unknown` on `EPERM` or `EACCES`. It activates whenever the
 configuration declares a `policy address-pair-group` or a firewall term using
 `source-destination-address` on the `kernel` firewall backend.
-<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallKernelCapabilities, firewallConcatIntervalInUse, firewallConcatIntervalProbe, probeConcatIntervalSet -->
-<!-- source: internal/plugins/firewall/nft/register_doctor_codes.go -- codeFirewallConcatIntervalUnavailable, codeFirewallConcatIntervalUnknown -->
+`firewall-fib-inet` probes `nft_fib_ipv4`, `nft_fib_ipv6`, and `nft_fib_inet`
+and activates whenever any term in a `family inet` firewall table uses
+`destination-local` or `fib` on the `kernel` firewall backend.
+<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallKernelCapabilities, firewallConcatIntervalInUse, firewallConcatIntervalProbe, probeConcatIntervalSet, firewallFIBInetInUse, firewallFIBInetProbe -->
+<!-- source: internal/plugins/firewall/nft/register_doctor_codes.go -- codeFirewallConcatIntervalUnavailable, codeFirewallConcatIntervalUnknown, codeFirewallFIBInetUnavailable, codeFirewallFIBInetUnknown -->
 
 None of these needs a privilege except the xfrm interface probe. rtnetlink
 answers `ENODEV` to a request without `NLM_F_CREATE` before it looks at the
@@ -1852,7 +1858,7 @@ Each line carries its code and its site raises an error event under it, with
 | `doctor-internal-defect` | the plugin package (`plugin-registry`): a plugin event or send type refused at startup, a reactor the coordinator could not attach; the event bus (`event-bus`): a typed event dropped because its payload is not the registered type (once per subscription and payload type, as `AsString` does) | the same, raised under `report.CodeInternalDefect`, the bus's copy of the code for packages `internal/core/diagnostic` depends on |
 | `doctor-internal-defect` | the managed client (`managed`, subject `hub client <name>`): a hub client built without access to the device's baseline, refused before it connects (`RunManagedClient`) | the device does not follow its hub until the defect is fixed |
 | `doctor-plugin-request-refused` | `plugin-server`, subject the plugin: a command it dispatched failed, its `forward-cached` request named a malformed destination, a typed event it emitted carries a payload that does not decode as the registered type (the emit is refused and reaches nobody, whether its subscribers run in the daemon or forked), or its `report-issue` raises passed the rate or its share of active warnings. The config transaction coordinator also writes this code on the log line (it raises no event) for an acknowledgement it ignores: one a plugin sent twice, or sent for a transaction it takes no part in | the plugin did not get what it asked for; a plugin's own requests drive these events, so `refusePluginRequest` raises at most one per plugin in `rpc.ReportRaiseWindow`, reading the error ring as its ledger (`report.RaiseErrorFixOnce`); the log keeps a line for each refused emit, command and destination, and one per plugin in each report-issue rate window for each kind of `report-issue` refusal, whether or not that refusal raised the event |
-| `doctor-plugin-answer-undelivered` | `plugin-server`: an answer, refusal or completion its caller never took, or a plugin answer that ended before its terminator | the caller waits or goes on without it |
+| `doctor-plugin-answer-undelivered` | `plugin-server`: an answer, refusal or completion its caller never took, a plugin answer that ended before its terminator, or a plugin's answer to a command that ze could not read | the caller waits or goes on without it. For an answer ze could not read, the caller gets an error in its place, and the command may have taken effect |
 | `doctor-plugin-group-signal-failed` | `plugin`, subject the plugin (`pluginGroup.signalLocked`): sending `SIGKILL` to a forked plugin's process group failed with an error other than `ESRCH` | the plugin or its child processes can keep running and hold host resources. Fix: `ze show log recent \| limit component plugin.relay` |
 | `doctor-plugin-stderr-drain-unbounded` | `plugin`, subject the plugin (`closeParentStderrWrite`, `stderrRelayReader.extendDeadline`): closing the parent stderr write pipe or setting the post-reap idle read deadline failed | a child holding stderr open can delay stop or restart. `extendDeadline` warns once per reader. Fix: `ze show log recent \| limit component plugin.relay` |
 | `doctor-managed-config-fetch-undelivered` | `managed-server`, subject the managed client (`ManagedServer.handleRequest`): sending a `config-fetch` answer over a live managed connection failed | the client misses its config until it retries or reconnects. The event names the client and error with no secret. Fix: `ze show fleet devices` |
@@ -2512,7 +2518,7 @@ needs no reactor.
 | Code | Severity | Reports | Fix |
 |------|----------|---------|-----|
 | `doctor-bgp-peers-not-started` | error | `StartPeers` refused because a configured peer names a family that neither the engine nor a loaded plugin decodes. The report names every peer held behind the startup barrier in rows of up to eight peers. Each row carries the cause and repair. When neighbors share an address, each held endpoint includes its port. An accepted correction starts the repaired peers. Once every family has a decoder, the remaining waiting peers start | `delete bgp peer <name> session family <family>` (`delete bgp group <name> ...` for a dynamic member). Commit the correction |
-| `doctor-bgp-open-validation-unavailable` | error | An OPEN was refused because a plugin that holds its policy (`bgp-role`) had no connection or did not answer. The finding names the connection, peer, plugins, time and current peer state. A provisional connection can be refused while the incumbent stays established. A later answered OPEN clears the finding | `ze show plugin list` |
+| `doctor-bgp-open-validation-unavailable` | error | An OPEN was refused because a plugin that holds its policy (`bgp-role`) had no connection or did not answer. The finding names the connection, peer, plugins, time and current peer state. A provisional connection can be refused while the incumbent stays established. A later answered OPEN clears the finding | `ze show system subsystem list` |
 | `doctor-bgp-prefix-stale` | warning | Each running peer and family whose prefix maximum uses data over 180 days old | `update bgp peer <address> prefix` |
 | `doctor-bgp-prefix-hold` | error | A peer remains held down after the named family exceeded its maximum. The row gives the count and maximum at the decision | Raise the family's prefix maximum with the printed editor command and commit to recreate the peer |
 | `doctor-bgp-dynamic-peer-refused` | error | Each dynamic group that refused a member, with the count since it was installed, the last refusal and its time | The command recorded for the last refusal |
@@ -2522,7 +2528,7 @@ needs no reactor.
 | `doctor-bgp-address-watch-stopped` | warning | The kernel stopped delivering address changes. The message gives the reason and the backend guidance | Run `ze show interface \| summary` if the backend has no address watch, or `ze show log recent \| limit component bgp.reactor` if the watch failed |
 | `doctor-bgp-neighbor-watch-stopped` | warning | The kernel stopped delivering neighbor changes or the last neighbor refresh failed. The message gives the backend guidance | `ze show neighbor ipv6` |
 | `doctor-bgp-bfd-unavailable` | error for strict peers, warning otherwise | The BFD service was absent, the engine refused the named peer's session, or it stopped | `ze show bfd` |
-| `doctor-bgp-plugins-not-ready` | error | A selected startup plugin missed its readiness deadline or a barrier plugin missed a peer-up delivery. The peer list includes successful End-of-RIB writes while the corresponding process was missing | `ze show plugin list` |
+| `doctor-bgp-plugins-not-ready` | error | A selected startup plugin missed its readiness deadline or a barrier plugin missed a peer-up delivery. The peer list includes successful End-of-RIB writes while the corresponding process was missing | `ze show system subsystem list` |
 | `doctor-bgp-family-not-negotiated` | warning | An established peer did not negotiate an explicitly configured family, including one allowed by mismatch policy | Enable the family remotely or apply the printed `mode disable` edit and commit. The edit uses the configured key when its registration is absent |
 | `doctor-bgp-read-paused` | warning | A session waits for a read buffer at the stated shared byte budget | Increase `environment reactor forward-pool-max-bytes` |
 | `doctor-bgp-session-teardown-not-queued` | error | The queue was full when Ze tried to close the current session for an administrative hold or to restart it for newly attached processes. The session still needs to close | Retry after the queue drains with `request peer <selector> disable` for a hold or `request peer <selector> teardown 6` for a binding restart |
@@ -2530,7 +2536,7 @@ needs no reactor.
 | `doctor-bgp-paths-limit-unenforced` | warning | The named family negotiated an ADD-PATH ceiling in a direction where no loaded splitter counts paths | Load its decoder or apply the printed `mode disable` edit and commit. The edit uses the configured key when its registration is absent |
 | `doctor-bgp-context-exhausted` | error | A constructed send or receive encoding context has no registry ID. The affected forwarding path skips ASN width and ADD-PATH conversion | Run `ze request restart`. The generated systemd unit and gokrazy start Ze again. If Ze runs without a supervisor, start it again after the daemon exits |
 | `doctor-bgp-capture-stopped` | warning | The selected session stopped recording after it opened its capture file. The row names the file and size or I/O failure | Inspect the capture settings, disk and named file, then start a fresh capture |
-| `doctor-bgp-recovery-owner-missing` | error | A source withdrawal needed route election. The recovery command has no owner or its owner cannot receive this source's UPDATEs | Apply the printed editor command to add the only compiled provider or repair the owner's grant. Commit the correction. If doctor cannot select a provider to add, run `ze show plugin list` |
+| `doctor-bgp-recovery-owner-missing` | error | A source withdrawal needed route election. The recovery command has no owner or its owner cannot receive this source's UPDATEs | Apply the printed editor command to add the only compiled provider or repair the owner's grant. Commit the correction. If no single compiled-in plugin provides the command, run `ze show plugin list`. If the provider is configured already, run `ze show system subsystem list` |
 | `doctor-bgp-filter-failing` | error | A member failed to evaluate or its changes could not be applied. The peer names the last member, direction, outcome, count and time | Run the displayed `show policy test` command with the UPDATE to reproduce the policy decision |
 | `doctor-bgp-filter-not-compiled` | error | An active attachment has no compiled filter, or a dynamic group's template resolved to an undefined member. A corrected policy clears the row | Remove the named attachment or define its missing policy |
 | `doctor-bgp-send-refused` | warning | The bus denied a process permission to send an UPDATE to this peer | Apply the indicated sender or receiver grant and commit |
@@ -2725,7 +2731,7 @@ rather than `<prefix>/lib/ze/` and package-managed installs refuse self-update.
 A failed BGP event write raises `doctor-bgp-plugin-events-undelivered` in
 recent events. The issue names the plugin process and the event it missed.
 Repeated failures for the same process produce one incident per minute.
-Run `ze show plugin list` to check the recipient.
+Run `ze show system subsystem list` to check the recipient.
 <!-- source: internal/component/bgp/server/events.go -- reportProcessWriteFailure -->
 <!-- test: internal/component/bgp/server/events_process_doctor_test.go TestOnMessageReceivedWriteFailureReportsUndelivered -->
 

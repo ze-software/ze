@@ -70,6 +70,10 @@ var (
 	errArpSenderAddressNamesNoIPv4Address           = errors.New("arp-sender-address names no IPv4 address")
 	errNdTargetAddressNamesNoIPv6Address            = errors.New("nd-target-address names no IPv6 address")
 	errTProxyPortMustBeNonZero                      = errors.New("tproxy: to-port must be 1-65535, got 0")
+	errMultiFIBTypeMatchRequiresA                   = errors.New("multi-type fib match requires a table context")
+	errFIBMatchSideUnspecified                      = errors.New("fib match names no address side")
+	errFIBMatchEmptyTypes                           = errors.New("fib match names no route type")
+	errFIBMatchUnknownTypes                         = errors.New("fib match names an unknown route type")
 )
 
 const (
@@ -153,6 +157,128 @@ func lowerDestinationLocalMatch() []expr.Any {
 		&expr.Fib{Register: 1, FlagDADDR: true, ResultADDRTYPE: true},
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: binaryutil.NativeEndian.PutUint32(unix.RTN_LOCAL)},
 	}
+}
+
+type fibTypeRTN struct {
+	bit firewall.FIBTypeMask
+	rtn uint32
+}
+
+// fibTypeRTNOrder maps every firewall.FIBTypeMask bit to its Linux RTN_* value
+// in canonical order so single-type compares and multi-type anonymous sets emit
+// deterministic 4-byte host-order uint32 keys.
+var fibTypeRTNOrder = []fibTypeRTN{
+	{firewall.FIBTypeLocal, unix.RTN_LOCAL},
+	{firewall.FIBTypeUnicast, unix.RTN_UNICAST},
+	{firewall.FIBTypeBroadcast, unix.RTN_BROADCAST},
+	{firewall.FIBTypeMulticast, unix.RTN_MULTICAST},
+	{firewall.FIBTypeAnycast, unix.RTN_ANYCAST},
+	{firewall.FIBTypeBlackhole, unix.RTN_BLACKHOLE},
+	{firewall.FIBTypeUnreachable, unix.RTN_UNREACHABLE},
+	{firewall.FIBTypeProhibit, unix.RTN_PROHIBIT},
+}
+
+// fibTypeRTNs returns the Linux RTN_* values for every set bit in mask in
+// canonical order.
+func fibTypeRTNs(mask firewall.FIBTypeMask) []uint32 {
+	out := make([]uint32, 0, len(fibTypeRTNOrder))
+	for _, entry := range fibTypeRTNOrder {
+		if mask&entry.bit != 0 {
+			out = append(out, entry.rtn)
+		}
+	}
+	return out
+}
+
+// fibTypeSetElements encodes RTN_* route types as 4-byte native-endian uint32
+// keys matching nft_fib_eval's host-order u32 register output.
+func fibTypeSetElements(rtns []uint32) []nftables.SetElement {
+	elems := make([]nftables.SetElement, len(rtns))
+	for i, rtn := range rtns {
+		elems[i] = nftables.SetElement{
+			Key: binaryutil.NativeEndian.PutUint32(rtn),
+		}
+	}
+	return elems
+}
+
+// lowerFIBTypeMatch lowers firewall.MatchFIBType to nftables `fib saddr|daddr
+// type ...`:
+//   - single route type: expr.Fib + expr.Cmp (Eq or Neq when Invert) against a
+//     4-byte native-endian uint32 unix.RTN_* value
+//   - multiple route types: expr.Fib + expr.Lookup against an anonymous
+//     constant fib_addrtype set holding each 4-byte native-endian uint32
+//     unix.RTN_* key (with Invert propagated to expr.Lookup)
+func lowerFIBTypeMatch(ctx *lowerCtx, m firewall.MatchFIBType) ([]expr.Any, error) {
+	var flagSADDR, flagDADDR bool
+	switch m.Side {
+	case firewall.FIBSideSrc:
+		flagSADDR = true
+	case firewall.FIBSideDst:
+		flagDADDR = true
+	case firewall.FIBSideUnspecified:
+		return nil, errFIBMatchSideUnspecified
+	default:
+		// Apply accepts unvalidated owner matches; reject unknown sides.
+		return nil, fmt.Errorf("fib match: unknown address side %d", m.Side)
+	}
+	if m.Types == 0 {
+		return nil, errFIBMatchEmptyTypes
+	}
+	if m.Types&^firewall.FIBTypeAll != 0 {
+		return nil, errFIBMatchUnknownTypes
+	}
+
+	rtns := fibTypeRTNs(m.Types)
+	fibExpr := &expr.Fib{
+		Register:       1,
+		FlagSADDR:      flagSADDR,
+		FlagDADDR:      flagDADDR,
+		ResultADDRTYPE: true,
+	}
+	if len(rtns) == 1 {
+		op := expr.CmpOpEq
+		if m.Invert {
+			op = expr.CmpOpNeq
+		}
+		return []expr.Any{
+			fibExpr,
+			&expr.Cmp{
+				Op:       op,
+				Register: 1,
+				Data:     binaryutil.NativeEndian.PutUint32(rtns[0]),
+			},
+		}, nil
+	}
+
+	if ctx == nil {
+		return nil, errMultiFIBTypeMatchRequiresA
+	}
+	if ctx.conn == nil {
+		return nil, errMultiFIBTypeMatchRequiresA
+	}
+	if ctx.table == nil {
+		return nil, errMultiFIBTypeMatchRequiresA
+	}
+	anonSet := &nftables.Set{
+		Table:        ctx.table,
+		Anonymous:    true,
+		Constant:     true,
+		KeyType:      nftables.TypeFIBAddr,
+		KeyByteOrder: binaryutil.NativeEndian,
+	}
+	if err := ctx.conn.AddSet(anonSet, fibTypeSetElements(rtns)); err != nil {
+		return nil, fmt.Errorf("add anonymous fib route-type set: %w", err)
+	}
+	return []expr.Any{
+		fibExpr,
+		&expr.Lookup{
+			SourceRegister: 1,
+			SetID:          anonSet.ID,
+			SetName:        anonSet.Name,
+			Invert:         m.Invert,
+		},
+	}, nil
 }
 
 // lowerSocketTransparentMatch lowers firewall.MatchSocketTransparent to
@@ -1220,6 +1346,8 @@ func lowerMatch(ctx *lowerCtx, m firewall.Match) ([]expr.Any, error) {
 		return lowerAddrListMatch(ctx, v.Prefixes, false)
 	case firewall.MatchDestinationLocal:
 		return lowerDestinationLocalMatch(), nil
+	case firewall.MatchFIBType:
+		return lowerFIBTypeMatch(ctx, v)
 	case firewall.MatchSocketTransparent:
 		return lowerSocketTransparentMatch(), nil
 	case firewall.MatchSourcePort:

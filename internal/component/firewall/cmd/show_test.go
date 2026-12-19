@@ -301,3 +301,63 @@ func TestFormatSetPairElements(t *testing.T) {
 		t.Errorf("formatSet missing pair element in:\n%s", out)
 	}
 }
+
+// VALIDATES: AC-1, AC-4 -- formatMatch and matchTypeName render MatchFIBType
+// (single/multi-type, saddr/daddr, normal/inverted) and render MatchTCPFlags
+// with its mask (<flags>, <flags>/<mask>, none/<mask>).
+// PREVENTS: show firewall dropping the TCP flag mask or printing empty flags
+// for none/<mask> or <firewall.Match> for MatchFIBType.
+func TestFormatFIBAndMaskedTCPFlags(t *testing.T) {
+	if got := matchTypeName(firewall.MatchFIBType{}); got != "firewall.MatchFIBType" {
+		t.Errorf("matchTypeName(MatchFIBType) = %q, want firewall.MatchFIBType", got)
+	}
+
+	cases := []struct {
+		name string
+		m    firewall.Match
+		want string
+	}{
+		{
+			name: "fib saddr single",
+			m:    firewall.MatchFIBType{Side: firewall.FIBSideSrc, Types: firewall.FIBTypeLocal},
+			want: "fib saddr type local",
+		},
+		{
+			name: "fib daddr multi inverted",
+			m:    firewall.MatchFIBType{Side: firewall.FIBSideDst, Types: firewall.FIBTypeLocal | firewall.FIBTypeUnicast, Invert: true},
+			want: "fib daddr type != { local, unicast }",
+		},
+		{
+			name: "fib daddr single inverted",
+			m:    firewall.MatchFIBType{Side: firewall.FIBSideDst, Types: firewall.FIBTypeLocal, Invert: true},
+			want: "fib daddr type != local",
+		},
+		{
+			name: "fib saddr discard types",
+			m:    firewall.MatchFIBType{Side: firewall.FIBSideSrc, Types: firewall.FIBTypeBlackhole | firewall.FIBTypeUnreachable | firewall.FIBTypeProhibit},
+			want: "fib saddr type { blackhole, unreachable, prohibit }",
+		},
+		{
+			name: "tcp flags mask zero shorthand",
+			m:    firewall.MatchTCPFlags{Flags: firewall.TCPFlagSYN, Mask: 0},
+			want: "tcp flags syn",
+		},
+		{
+			name: "tcp flags masked syn/syn,rst",
+			m:    firewall.MatchTCPFlags{Flags: firewall.TCPFlagSYN, Mask: firewall.TCPFlagSYN | firewall.TCPFlagRST},
+			want: "tcp flags syn/syn,rst",
+		},
+		{
+			name: "tcp flags none/syn,rst",
+			m:    firewall.MatchTCPFlags{Flags: 0, Mask: firewall.TCPFlagSYN | firewall.TCPFlagRST},
+			want: "tcp flags none/syn,rst",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := formatMatch(tc.m); got != tc.want {
+				t.Errorf("formatMatch = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

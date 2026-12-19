@@ -334,8 +334,9 @@ Rule 2.
 | `connection-mark` | Mark value/mask | `connection-mark 0x10/0xff;` |
 | `mark` | Packet mark value/mask | `mark 0x10/0xff;` |
 | `dscp` | DSCP value (name or number) | `dscp ef;` |
-| `tcp-flags` | TCP header flags | `tcp-flags syn;` |
-| `destination-local` | The destination is an address this router holds (no value) | `destination-local;` |
+| `tcp-flags` | TCP header flags (`<flags>`, `<flags>/<mask>`, or `none/<mask>`) | `tcp-flags syn;` or `tcp-flags syn/syn,rst;` or `tcp-flags none/syn,rst;` |
+| `destination-local` | The destination is an address this router holds (no value, `kernel` backend only) | `destination-local;` |
+| `fib` | Kernel FIB route-type lookup on source or destination address (`kernel` backend only) | `fib { lookup source-address; type [ local unicast ]; }` |
 | `socket-transparent` | Packet belongs to an existing local transparent socket (`IP_TRANSPARENT`, `kernel` backend only) | `socket-transparent;` |
 
 <!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseNonAddressWhenBlock -->
@@ -374,15 +375,113 @@ firewall {
 }
 ```
 
-The kernel firewall backend lowers it to `fib daddr type local`. It is valid in a table of
-family `ip` or `ip6`, and verify refuses it in `inet`, `arp`, `bridge` and
-`netdev`. The kernel provides the lookup per family, and Ze's kernel is built
-with the `ip` and `ip6` ones, so a dual-stack port is published by one term in
-an `ip` table and one in an `ip6` table. The `vpp` backend refuses it at commit, because a VPP ACL has no
-lookup of the router's own addresses.
-<!-- source: internal/component/firewall/config.go -- parseWhenBlock -->
-<!-- source: internal/component/firewall/validate.go -- validateMatch -->
-<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerDestinationLocalMatch -->
+The `kernel` firewall backend lowers `destination-local` to `fib daddr type local`.
+It is valid in tables of family `ip`, `ip6`, and dual-stack `inet`, and verify
+refuses it in `arp`, `bridge`, and `netdev`. `destination-local` carries
+`ze:backend "kernel"`, so `ze config validate`, commit, reload, daemon start,
+and the VPP verifier all refuse it under `firewall backend vpp` because a VPP
+ACL has no lookup of the router's own addresses. In `family inet`, `ze doctor`
+and daemon startup check kernel support through the enrolled `firewall-fib-inet`
+capability (`CONFIG_NFT_FIB_INET`, modules `nft_fib_ipv4`, `nft_fib_ipv6`, and
+`nft_fib_inet`, diagnostic codes `doctor-firewall-fib-inet-unavailable` and
+`doctor-firewall-fib-inet-unknown`).
+
+For general kernel FIB route-type matching on either packet address, use
+`when { fib { ... } }`:
+
+```
+firewall {
+    backend kernel;
+    table intercept {
+        family inet;
+        chain prerouting {
+            type filter;
+            hook prerouting;
+            priority -150;
+            policy accept;
+            term skip-local-dst {
+                when { destination-local; }
+                then { accept; }
+            }
+            term allow-local-or-unicast-src {
+                when {
+                    fib {
+                        lookup source-address;
+                        type [ local unicast ];
+                    }
+                }
+                then { accept; }
+            }
+            term allow-non-local-dst {
+                when {
+                    fib {
+                        lookup destination-address;
+                        type [ local broadcast multicast ];
+                        invert true;
+                    }
+                }
+                then { accept; }
+            }
+            term drop-v6-discard-src {
+                when {
+                    source-address 2001:db8::/32;
+                    fib {
+                        lookup source-address;
+                        type [ blackhole unreachable prohibit ];
+                    }
+                }
+                then { drop; }
+            }
+        }
+    }
+    table filter6 {
+        family ip6;
+        chain prerouting {
+            type filter;
+            hook prerouting;
+            priority -150;
+            policy accept;
+            term drop-discard-src {
+                when {
+                    fib {
+                        lookup source-address;
+                        type [ blackhole unreachable prohibit ];
+                    }
+                }
+                then { drop; }
+            }
+        }
+    }
+}
+```
+
+| Leaf | Values | Description |
+|------|--------|-------------|
+| `lookup` | `source-address`, `destination-address` (mandatory) | Packet address looked up in the kernel FIB (`fib saddr type` or `fib daddr type`) |
+| `type` | `local`, `unicast`, `broadcast`, `multicast`, `anycast`, `blackhole`, `unreachable`, `prohibit` (min 1) | Kernel FIB route types to match (`RTN_*`) |
+| `invert` | `true`, `false` (default `false`) | Negates the lookup (`!=`) to match addresses whose route type is none of the listed types |
+
+Route-type family scope follows Linux kernel behavior under exact-or-reject:
+
+- **`local`, `unicast`, `broadcast`, `multicast`, and `anycast`** work in `ip`,
+  `ip6`, and dual-stack `inet` tables.
+- **`blackhole`, `unreachable`, and `prohibit`** are IPv6-only on the `kernel`
+  backend: they are accepted in `family ip6` tables and in IPv6-only terms of a
+  `family inet` table (for example a term constrained by an IPv6 address,
+  `icmpv6-type`, or `hop-limit` match). Verify refuses them on any IPv4-capable
+  term (`family ip` or an unrestricted `family inet` term) because Linux IPv4
+  `nft_fib` address-type lookup (`inet_dev_addr_type`) queries only
+  `RT_TABLE_LOCAL` and never reports `blackhole`, `unreachable`, or `prohibit`.
+  On IPv6, `unreachable` also matches addresses with no route.
+- Like `destination-local`, `fib` is valid only in `ip`, `ip6`, and `inet`
+  tables, carries `ze:backend "kernel"` (refused under `firewall backend vpp`),
+  and triggers the `firewall-fib-inet` kernel capability check when used in a
+  `family inet` table.
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- leaf destination-local, container fib -->
+<!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseFIBMatch -->
+<!-- source: internal/component/firewall/validate.go -- validateMatch, validateFIBType, termIsIPv6Only -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerDestinationLocalMatch, lowerFIBTypeMatch -->
+<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallKernelCapabilities, firewallFIBInetInUse, firewallFIBInetProbe -->
 <!-- source: internal/plugins/firewall/vpp/verify.go -- verifyMatch -->
 
 Literal source and destination prefixes must use the network address. For
@@ -515,18 +614,31 @@ Numeric values (0-255) are also accepted.
 
 ### TCP Flags
 
-`tcp-flags` accepts a comma-separated list of flag names from `fin`, `syn`,
-`rst`, `psh`, `ack`, and `urg`, for example `tcp-flags syn;` or
-`tcp-flags syn,ack;`. Ze builds the bitmask from the listed flags, so flags
-omitted from the leaf are not checked.
+`tcp-flags` matches TCP header flag bits from `fin`, `syn`, `rst`, `psh`, `ack`,
+and `urg` in three forms:
 
-On the `kernel` backend, Ze prepends a `meta l4proto tcp` guard before it checks
-TCP flags, so terms without `protocol tcp;` match TCP only. On the `vpp`
-backend, Ze lowers `tcp-flags` to TCP ACL flag masks. The
-leaf is valid in `ip`, `ip6`, and `inet` tables, and verify refuses it in
-`arp` tables.
+- **`<flags>`** (for example `tcp-flags syn;` or `tcp-flags syn,ack;`): Ze sets
+  the mask equal to the listed flags, so unlisted flags are ignored.
+- **`<flags>/<mask>`** (for example `tcp-flags syn/syn,rst;`): Ze tests the bits
+  in `<mask>` and matches when exactly the `<flags>` bits are set (all bits in
+  `<flags>` must appear in `<mask>`).
+- **`none/<mask>`** (for example `tcp-flags none/syn,rst;`): Ze matches TCP
+  packets where none of the flags in `<mask>` are set (such as established ACK
+  segments without SYN or RST).
+
+Both the `kernel` backend and the `vpp` backend support all three forms (`leaf
+tcp-flags` carries no `ze:backend` restriction). On the `kernel` backend, Ze
+prepends a `meta l4proto tcp` guard before checking TCP flags, so terms without
+`protocol tcp;` match TCP only. On the `vpp` backend, Ze lowers `tcp-flags` to
+TCP ACL flag masks. The leaf is valid in `ip`, `ip6`, and `inet` tables, and
+verify refuses it in `arp` tables. Firewall text formatting and the web UI
+render masked flag matches with their mask (such as `tcp flags syn/syn,rst` and
+`tcp flags none/syn,rst`).
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- typedef tcp-flags, leaf tcp-flags -->
 <!-- source: internal/component/firewall/config.go -- ParseTCPFlags, parseWhenBlock -->
+<!-- source: internal/component/firewall/validate.go -- validateTCPFlags -->
+<!-- source: internal/component/firewall/cmd/show.go -- formatTCPFlagsMatch -->
+<!-- source: internal/component/web/page_firewall.go -- matchSummary -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerTCPFlagsMatch -->
 <!-- source: internal/plugins/firewall/vpp/translate.go -- applyMatch -->
 
@@ -600,11 +712,13 @@ chain that a chain of another hook reaches through `jump` or `goto`, naming
 the table, the chain, the term and the hook it found. The table family must be
 `ip`, `ip6` or `inet`. The `vpp` backend refuses both actions.
 
-A home CPE behind PPPoE clamps every SYN it forwards onto the PPPoE session.
-The term matches TCP without a flags condition: only a SYN carries the MSS
-option, and a segment without the option passes unchanged. With the session
-MTU at 1492, a SYN offering 1460 leaves with 1452 over IPv4 and 1432 over
-IPv6:
+A home CPE behind PPPoE clamps every SYN it forwards onto the PPPoE session in
+a single dual-stack `family inet` chain. Both `tcp-mss-clamp-to-pmtu` and
+`tcp-mss-set` clamp IPv4 and IPv6 TCP SYN packets in one `family inet` rule,
+either matching `protocol tcp;` alone (since only a SYN carries the MSS option
+and segments without it pass unchanged) or narrowing explicitly with masked
+`tcp-flags` such as `tcp-flags syn/syn,rst;`. With the session MTU at 1492, a
+SYN offering 1460 leaves with 1452 over IPv4 and 1432 over IPv6:
 
 ```
 firewall {
@@ -620,6 +734,7 @@ firewall {
                 when {
                     output-interface "pppoe*";
                     protocol tcp;
+                    tcp-flags syn/syn,rst;
                 }
                 then { tcp-mss-clamp-to-pmtu; }
             }
@@ -1939,8 +2054,8 @@ term.
 | `limit-rate` | Yes | Yes | IPv4 addresses and exact ports only; cannot combine with `mark-set` in one term. |
 | `snat`, `masquerade` | Yes | IPv4 only | Source-address match is refused at commit naming the table, chain, and term because VPP NAT44 applies to the whole inside interface (fix: delete the source-address match or `set firewall backend kernel`). No destination or protocol match, no port mapping, and no flags on `masquerade`. |
 | `dnat` | Yes | IPv4 only | Requires both a `protocol` match and a `destination-port` match. |
-| `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`), `tproxy`, `socket-transparent`, `source-destination-address`, `external` groups | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
-| `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `input-interface`, `output-interface`, `destination-local`, `dscp`, `dscp-set`, `tcp-mss-set` | Yes | Refused | Refused by the VPP verifier. |
+| `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`), `tproxy`, `socket-transparent`, `destination-local`, `fib`, `source-destination-address`, `external` groups | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
+| `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `input-interface`, `output-interface`, `dscp`, `dscp-set`, `tcp-mss-set` | Yes | Refused | Refused by the VPP verifier. |
 | `control-plane-protection`, `firewall irr interface` bindings | Yes | Refused | Verified ahead of plugin start by the `firewall-producer-tables` tree validator at commit, validate, reload, and start. |
 
 <!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATSourceMatches, verifyConnState, verifyClassifyConstraints, verifyOnePrefix -->

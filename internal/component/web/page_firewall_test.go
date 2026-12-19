@@ -1256,3 +1256,23 @@ func TestFirewallSetsPairAndExternal(t *testing.T) {
 	assert.Equal(t, "interval, timeout, external", entries[1].Flags)
 	assert.Equal(t, 0, entries[1].ElementCount)
 }
+
+// VALIDATES: AC-1, AC-4 -- web firewall matchSummary formats MatchFIBType
+// (single/multi-type, normal/inverted) and MatchTCPFlags (none/<mask> and
+// Mask == 0 shorthand).
+// PREVENTS: web workbench falling back to Go type names for fib matches or
+// rendering a zero mask for shorthand MatchTCPFlags.
+func TestWebSummaryFIBAndTCPFlags(t *testing.T) {
+	assert.Equal(t, "fib saddr type local", matchSummary([]firewall.Match{
+		firewall.MatchFIBType{Side: firewall.FIBSideSrc, Types: firewall.FIBTypeLocal},
+	}))
+	assert.Equal(t, "fib daddr type != { local, unicast }", matchSummary([]firewall.Match{
+		firewall.MatchFIBType{Side: firewall.FIBSideDst, Types: firewall.FIBTypeLocal | firewall.FIBTypeUnicast, Invert: true},
+	}))
+	assert.Equal(t, "tcp flags 0x0/0x6", matchSummary([]firewall.Match{
+		firewall.MatchTCPFlags{Flags: 0, Mask: firewall.TCPFlagSYN | firewall.TCPFlagRST},
+	}))
+	assert.Equal(t, "tcp flags 0x2/0x2", matchSummary([]firewall.Match{
+		firewall.MatchTCPFlags{Flags: firewall.TCPFlagSYN, Mask: 0},
+	}))
+}

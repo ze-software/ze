@@ -228,6 +228,8 @@ func verifyNATDestMatches(prefix string, term *firewall.Term) error {
 			}
 		case firewall.MatchDestinationLocal:
 			return fmt.Errorf("%s: destination-local match not supported with dnat by backend vpp (a VPP NAT44 static mapping names a fixed external address and has no lookup of the router's own addresses); use backend kernel, or name the router's address with destination-address", prefix)
+		case firewall.MatchFIBType:
+			return fmt.Errorf("%s: fib match not supported with dnat by backend vpp (a VPP NAT44 static mapping has no kernel FIB route-type lookup); use backend kernel", prefix)
 		default:
 			return fmt.Errorf("%s: match %T not supported with dnat by backend vpp (only protocol, destination port/address, source address)", prefix, m)
 		}
@@ -373,6 +375,8 @@ func verifyMatch(prefix string, m firewall.Match) error {
 		return fmt.Errorf("%s: link-layer unicast match not supported by backend vpp (VPP ACL has no host packet-type metadata); use backend kernel", prefix)
 	case firewall.MatchDestinationLocal:
 		return fmt.Errorf("%s: destination-local match not supported by backend vpp (VPP ACL matches a fixed prefix and has no lookup of the router's own addresses); use backend kernel, or name the router's addresses with destination-address", prefix)
+	case firewall.MatchFIBType:
+		return fmt.Errorf("%s: fib match not supported by backend vpp (VPP ACL matches packet headers and has no kernel FIB route-type lookup); use backend kernel", prefix)
 	case firewall.MatchSocketTransparent:
 		return fmt.Errorf("%s: socket-transparent match not supported by backend vpp (VPP ACL has no Linux IP_TRANSPARENT socket lookup); use backend kernel", prefix)
 	case firewall.MatchIPsecTransform:

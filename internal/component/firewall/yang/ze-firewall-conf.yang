@@ -12,7 +12,7 @@ module ze-firewall-conf {
                  Table names in config are bare; ze_ prefix added by component.";
 
     revision 2026-12-18 {
-        description "Add socket-transparent match, tproxy action, source-destination-address pair match, and external set augments on policy address-group and address-pair-group.";
+        description "Add socket-transparent match, tproxy action, source-destination-address pair match, external set augments on policy address-group and address-pair-group, fib route-type match, destination-local kernel backend annotation, and tcp-flags mask grammar.";
     }
 
     revision 2026-12-15 {
@@ -99,9 +99,11 @@ module ze-firewall-conf {
 
     typedef tcp-flags {
         type string {
-            pattern '(fin|syn|rst|psh|ack|urg)(,(fin|syn|rst|psh|ack|urg))*';
+            pattern '(fin|syn|rst|psh|ack|urg)(,(fin|syn|rst|psh|ack|urg))*'
+                  + '(/(fin|syn|rst|psh|ack|urg)(,(fin|syn|rst|psh|ack|urg))*)?'
+                  + '|none/(fin|syn|rst|psh|ack|urg)(,(fin|syn|rst|psh|ack|urg))*';
         }
-        description "Comma-separated TCP header flags (fin, syn, rst, psh, ack, urg)";
+        description "TCP header flag match: comma-separated flags (<flags>), masked flags (<flags>/<mask>), or zero flags under mask (none/<mask>). Valid flag names: fin, syn, rst, psh, ack, urg.";
     }
 
     typedef reject-type {
@@ -201,15 +203,89 @@ module ze-firewall-conf {
         }
         leaf destination-local {
             type empty;
+            ze:backend "kernel";
             description "The term matches a packet whose destination address is one this router holds on any
                 of its interfaces, as the kernel's local routing table answers when the packet is seen, so an
                 address added after the commit matches too. A packet routed through the router to another
                 host does not match. A destination translation that carries this match captures only traffic
                 addressed to the router, never transit traffic to the same port. Ze reads the leaf as a
                 presence flag, so it takes no value. The kernel backend lowers it to fib daddr type local.
-                It is valid in a table of family ip or ip6. Verify refuses it in a table of family inet,
+                It is valid in a table of family ip, ip6, or inet. Verify refuses it in a table of family
                 arp, bridge or netdev, and the vpp backend refuses it.";
-            ze:help "Match a destination address this router holds";
+            ze:help "Match a destination address this router holds.";
+        }
+        container fib {
+            presence "Match packet source or destination address against kernel FIB route type";
+            ze:backend "kernel";
+            description "Match the packet source or destination address against its Linux kernel FIB
+                route type (nftables fib saddr/daddr type). Valid in ip, ip6, and inet tables;
+                verify refuses arp, bridge, and netdev tables and the vpp backend refuses it.
+                The types local, unicast, broadcast, multicast, and anycast work across ip, ip6,
+                and inet. On the kernel backend, blackhole, unreachable, and prohibit are IPv6-only
+                (valid in family ip6 or IPv6-only family inet terms; refused on IPv4-capable terms),
+                and IPv6 unreachable also matches addresses with no route.";
+            ze:help "Match packet source or destination address against kernel FIB route type.";
+
+            leaf lookup {
+                type enumeration {
+                    enum source-address {
+                        ze:help "Look up the packet source IP address in the kernel FIB.";
+                    }
+                    enum destination-address {
+                        ze:help "Look up the packet destination IP address in the kernel FIB.";
+                    }
+                }
+                mandatory true;
+                description "Packet address header field looked up in the kernel FIB:
+                    source-address lowers to fib saddr type, and destination-address lowers to
+                    fib daddr type.";
+                ze:help "Packet address to look up in the FIB (source-address or destination-address).";
+            }
+
+            leaf-list type {
+                type enumeration {
+                    enum local {
+                        ze:help "Address assigned locally to this router (RTN_LOCAL).";
+                    }
+                    enum unicast {
+                        ze:help "Routable unicast destination address (RTN_UNICAST).";
+                    }
+                    enum broadcast {
+                        ze:help "Broadcast address (RTN_BROADCAST).";
+                    }
+                    enum multicast {
+                        ze:help "Multicast address (RTN_MULTICAST).";
+                    }
+                    enum anycast {
+                        ze:help "Local anycast address (RTN_ANYCAST).";
+                    }
+                    enum blackhole {
+                        ze:help "Blackhole route (RTN_BLACKHOLE, IPv6-only on kernel backend).";
+                    }
+                    enum unreachable {
+                        ze:help "Unreachable route or no route (RTN_UNREACHABLE, IPv6-only on kernel backend).";
+                    }
+                    enum prohibit {
+                        ze:help "Administratively prohibited route (RTN_PROHIBIT, IPv6-only on kernel backend).";
+                    }
+                }
+                min-elements 1;
+                description "One or more kernel FIB route types to match. local, unicast, broadcast,
+                    multicast, and anycast work on ip, ip6, and inet tables. On the kernel backend,
+                    blackhole, unreachable, and prohibit are IPv6-only (valid in family ip6 or
+                    IPv6-only family inet terms; refused on IPv4-capable terms because Linux IPv4
+                    nft_fib address-type lookup queries only RT_TABLE_LOCAL and never reports them).
+                    On IPv6, unreachable also matches addresses with no route.";
+                ze:help "FIB route types (blackhole, unreachable or no route, and prohibit are IPv6-only).";
+            }
+
+            leaf invert {
+                type boolean;
+                default false;
+                description "Negate the FIB route-type match so the term matches packets whose looked-up
+                    address does NOT have any of the listed route types.";
+                ze:help "Negate the FIB route-type match (default false).";
+            }
         }
         leaf socket-transparent {
             type empty;
@@ -300,12 +376,13 @@ module ze-firewall-conf {
         }
         leaf tcp-flags {
             type tcp-flags;
-            description "Comma-separated TCP header flags that MUST be set in the packet (fin, syn, rst,
-                psh, ack, urg). Ze builds the mask from the same list, so flags omitted from the leaf
-                are not checked. The kernel backend guards the match with meta l4proto tcp so a term
-                omitting protocol tcp only inspects TCP headers. The vpp backend maps it to TCP ACL
-                flag masks. Valid in ip, ip6 and inet tables. Verify refuses it in arp tables.";
-            ze:help "Comma-separated TCP flags to match (fin, syn, rst, psh, ack, urg).";
+            description "TCP header flag match written as <flags>, <flags>/<mask>, or none/<mask>
+                (flag names: fin, syn, rst, psh, ack, urg). When /<mask> is omitted, Ze builds
+                the mask from <flags> so omitted flags are ignored. Use none/<mask> to match
+                packets with none of the masked flags set. The kernel backend guards the match
+                with meta l4proto tcp, and the vpp backend maps it to TCP ACL flag masks. Valid
+                in ip, ip6, and inet tables; verify refuses it in arp tables.";
+            ze:help "TCP flags to match (<flags>, <flags>/<mask>, or none/<mask>).";
         }
         leaf hop-limit {
             type uint8;

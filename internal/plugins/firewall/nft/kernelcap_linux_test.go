@@ -1,7 +1,7 @@
 //go:build linux
 
 // Design: docs/architecture/doctor-and-health-checks.md -- the kernel capability tier
-// Detail: kernelcap_linux.go -- firewall-nftables, firewall-flowtable, firewall-tproxy, firewall-socket, and firewall-concat-interval enrolments
+// Detail: kernelcap_linux.go -- firewall-nftables, firewall-flowtable, firewall-tproxy, firewall-socket, firewall-concat-interval, and firewall-fib-inet enrolments
 
 package firewallnft
 
@@ -18,8 +18,9 @@ import (
 )
 
 // VALIDATES: firewall-nftables, firewall-flowtable, firewall-tproxy,
-// firewall-socket, and firewall-concat-interval declare their expected kernel
-// symbols, vendor modules, and dual doctor codes, and init() enrolls all five.
+// firewall-socket, firewall-concat-interval, and firewall-fib-inet declare
+// their expected kernel symbols, vendor modules, and dual doctor codes, and
+// init() enrolls all six.
 // PREVENTS: unenrolled firewall kernel requirements escaping start, reload,
 // validate, doctor, or the vendor module loader.
 func TestFirewallKernelCapabilitiesAreEnrolled(t *testing.T) {
@@ -64,6 +65,13 @@ func TestFirewallKernelCapabilitiesAreEnrolled(t *testing.T) {
 			codeAbsent:  codeFirewallConcatIntervalUnavailable,
 			codeUnknown: codeFirewallConcatIntervalUnknown,
 			order:       759,
+		},
+		"firewall-fib-inet": {
+			kernel:      "CONFIG_NFT_FIB_INET",
+			modules:     []string{"nft_fib_ipv4", "nft_fib_ipv6", "nft_fib_inet"},
+			codeAbsent:  codeFirewallFIBInetUnavailable,
+			codeUnknown: codeFirewallFIBInetUnknown,
+			order:       760,
 		},
 	}
 	caps := firewallKernelCapabilities()
@@ -185,13 +193,19 @@ func TestFlowtableInUse(t *testing.T) {
 }
 
 func makeFirewallTermTree(backend string, setupTerm func(term *config.Tree)) *config.Tree {
+	return makeFirewallFamilyTermTree(backend, "inet", setupTerm)
+}
+
+func makeFirewallFamilyTermTree(backend, family string, setupTerm func(term *config.Tree)) *config.Tree {
 	tree := config.NewTree()
 	fw := tree.GetOrCreateContainer("firewall")
 	if backend != "" {
 		fw.Set("backend", backend)
 	}
 	tbl := config.NewTree()
-	tbl.Set("family", "inet")
+	if family != "" {
+		tbl.Set("family", family)
+	}
 	ch := config.NewTree()
 	ch.Set("type", "filter")
 	ch.Set("hook", "prerouting")
@@ -353,5 +367,61 @@ func TestClassifyConcatIntervalProbeErr(t *testing.T) {
 				t.Fatalf("classifyConcatIntervalProbeErr(%v).Reason = nil, want error", tc.err)
 			}
 		})
+	}
+}
+
+// VALIDATES: spec-tproxy-intercept-4 AC-6 -- firewallFIBInetInUse returns true
+// only when a family inet firewall table term uses destination-local or fib on
+// the kernel backend, and false for family ip/ip6 tables, terms without FIB
+// matches, or VPP configs.
+// PREVENTS: family ip/ip6 tables or VPP configs requiring CONFIG_NFT_FIB_INET,
+// or family inet FIB configs escaping kernelcap readiness checks.
+func TestFIBInetInUse(t *testing.T) {
+	if firewallFIBInetInUse(nil) {
+		t.Fatal("nil tree must not use firewall-fib-inet")
+	}
+	if firewallFIBInetInUse(config.NewTree()) {
+		t.Fatal("empty tree must not use firewall-fib-inet")
+	}
+
+	absent := makeFirewallTermTree("", func(term *config.Tree) {
+		term.GetOrCreateContainer("when").Set("protocol", "tcp")
+	})
+	if firewallFIBInetInUse(absent) {
+		t.Fatal("inet term without destination-local or fib must not use firewall-fib-inet")
+	}
+
+	addDestLocal := func(term *config.Tree) {
+		term.GetOrCreateContainer("when").Set("destination-local", "")
+	}
+	addFIB := func(term *config.Tree) {
+		fib := term.GetOrCreateContainer("when").GetOrCreateContainer("fib")
+		fib.Set("lookup", "destination-address")
+		fib.SetSlice("type", []string{"local"})
+	}
+
+	if !firewallFIBInetInUse(makeFirewallFamilyTermTree("", "inet", addDestLocal)) {
+		t.Fatal("inet term with destination-local on default kernel backend must use firewall-fib-inet")
+	}
+	if !firewallFIBInetInUse(makeFirewallFamilyTermTree("kernel", "inet", addDestLocal)) {
+		t.Fatal("inet term with destination-local on explicit kernel backend must use firewall-fib-inet")
+	}
+	if !firewallFIBInetInUse(makeFirewallFamilyTermTree("", "inet", addFIB)) {
+		t.Fatal("inet term with fib on default kernel backend must use firewall-fib-inet")
+	}
+	if !firewallFIBInetInUse(makeFirewallFamilyTermTree("kernel", "inet", addFIB)) {
+		t.Fatal("inet term with fib on explicit kernel backend must use firewall-fib-inet")
+	}
+	if firewallFIBInetInUse(makeFirewallFamilyTermTree("vpp", "inet", addDestLocal)) {
+		t.Fatal("inet term with destination-local under backend vpp must not use firewall-fib-inet")
+	}
+	if firewallFIBInetInUse(makeFirewallFamilyTermTree("vpp", "inet", addFIB)) {
+		t.Fatal("inet term with fib under backend vpp must not use firewall-fib-inet")
+	}
+	if firewallFIBInetInUse(makeFirewallFamilyTermTree("", "ip", addDestLocal)) {
+		t.Fatal("family ip term with destination-local must not require firewall-fib-inet")
+	}
+	if firewallFIBInetInUse(makeFirewallFamilyTermTree("", "ip6", addFIB)) {
+		t.Fatal("family ip6 term with fib must not require firewall-fib-inet")
 	}
 }

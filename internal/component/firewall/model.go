@@ -315,6 +315,140 @@ const (
 	TCPFlagURG TCPFlags = 0x20
 )
 
+// FIBSide identifies which packet address field a MatchFIBType looks up in the
+// kernel FIB. Zero is FIBSideUnspecified so the Go zero value is never a valid
+// side, and validateMatch refuses it.
+type FIBSide uint8
+
+const (
+	// FIBSideUnspecified is the zero value and is never a valid side.
+	FIBSideUnspecified FIBSide = iota
+	// FIBSideSrc looks up the packet source address (nftables fib saddr type).
+	FIBSideSrc
+	// FIBSideDst looks up the packet destination address (nftables fib daddr type).
+	FIBSideDst
+)
+
+var fibSideNames = map[FIBSide]string{
+	FIBSideSrc: "source-address",
+	FIBSideDst: "destination-address",
+}
+
+var fibSideByName = nameIndex(fibSideNames)
+
+// String returns the config lookup name for s, or "unknown" when unset.
+func (s FIBSide) String() string {
+	if name, ok := fibSideNames[s]; ok {
+		return name
+	}
+	return unknownStr
+}
+
+// Valid reports whether s is a valid FIB lookup side.
+func (s FIBSide) Valid() bool {
+	_, ok := fibSideNames[s]
+	return ok
+}
+
+// parseFIBSide returns the FIBSide for a config lookup name.
+func parseFIBSide(name string) (FIBSide, bool) {
+	s, ok := fibSideByName[name]
+	if !ok {
+		return FIBSideUnspecified, false
+	}
+	return s, true
+}
+
+// FIBTypeMask is a bitmask of Linux kernel FIB route types (RTN_*) matched by
+// MatchFIBType. Using a scalar bitmask keeps MatchFIBType a pure value type so
+// accessor.go deepCopyTables needs no slice cloning.
+type FIBTypeMask uint16
+
+const (
+	// FIBTypeLocal matches addresses assigned locally to this router (RTN_LOCAL).
+	FIBTypeLocal FIBTypeMask = 1 << iota
+	// FIBTypeUnicast matches routable unicast addresses (RTN_UNICAST).
+	FIBTypeUnicast
+	// FIBTypeBroadcast matches broadcast addresses (RTN_BROADCAST).
+	FIBTypeBroadcast
+	// FIBTypeMulticast matches multicast addresses (RTN_MULTICAST).
+	FIBTypeMulticast
+	// FIBTypeAnycast matches local anycast addresses (RTN_ANYCAST).
+	FIBTypeAnycast
+	// FIBTypeBlackhole matches blackhole routes (RTN_BLACKHOLE, IPv6-only on kernel).
+	FIBTypeBlackhole
+	// FIBTypeUnreachable matches unreachable routes or unrouted addresses (RTN_UNREACHABLE, IPv6-only on kernel).
+	FIBTypeUnreachable
+	// FIBTypeProhibit matches administratively prohibited routes (RTN_PROHIBIT, IPv6-only on kernel).
+	FIBTypeProhibit
+
+	// FIBTypeAll is the union of all eight supported FIB route-type bits.
+	FIBTypeAll = FIBTypeLocal | FIBTypeUnicast | FIBTypeBroadcast | FIBTypeMulticast |
+		FIBTypeAnycast | FIBTypeBlackhole | FIBTypeUnreachable | FIBTypeProhibit
+
+	// FIBTypeIPv6Only holds the route types that Linux IPv4 nft_fib address-type
+	// lookup (inet_dev_addr_type) never reports because it queries only RT_TABLE_LOCAL.
+	FIBTypeIPv6Only = FIBTypeBlackhole | FIBTypeUnreachable | FIBTypeProhibit
+)
+
+type fibTypeEntry struct {
+	bit  FIBTypeMask
+	name string
+}
+
+var fibTypeOrder = []fibTypeEntry{
+	{FIBTypeLocal, "local"},
+	{FIBTypeUnicast, "unicast"},
+	{FIBTypeBroadcast, "broadcast"},
+	{FIBTypeMulticast, "multicast"},
+	{FIBTypeAnycast, "anycast"},
+	{FIBTypeBlackhole, "blackhole"},
+	{FIBTypeUnreachable, "unreachable"},
+	{FIBTypeProhibit, "prohibit"},
+}
+
+var fibTypeByName = buildFIBTypeByName()
+
+func buildFIBTypeByName() map[string]FIBTypeMask {
+	index := make(map[string]FIBTypeMask, len(fibTypeOrder))
+	for _, entry := range fibTypeOrder {
+		index[entry.name] = entry.bit
+	}
+	return index
+}
+
+// parseFIBType returns the FIBTypeMask bit for a config route-type name.
+func parseFIBType(name string) (FIBTypeMask, bool) {
+	bit, ok := fibTypeByName[name]
+	if !ok {
+		return 0, false
+	}
+	return bit, true
+}
+
+// Names returns the canonical names of every route-type bit set in m, in
+// deterministic order (local, unicast, broadcast, multicast, anycast,
+// blackhole, unreachable, prohibit).
+func (m FIBTypeMask) Names() []string {
+	var out []string
+	for _, entry := range fibTypeOrder {
+		if m&entry.bit != 0 {
+			out = append(out, entry.name)
+		}
+	}
+	return out
+}
+
+// String formats the set route-type bits in m as a comma-separated list in
+// canonical order, or "none" when m is zero.
+func (m FIBTypeMask) String() string {
+	names := m.Names()
+	if len(names) == 0 {
+		return tokenNone
+	}
+	return textbuf.Join(names, ",")
+}
+
 // --- Match and Action interfaces ---
 
 // Match marks a type as a firewall match expression (when block).
@@ -327,7 +461,7 @@ type Action interface {
 	actionMarker()
 }
 
-// --- Match types (27) ---
+// --- Match types (28) ---
 
 // MatchSourceAddress matches a packet whose source address falls inside any
 // of Prefixes, one per member of the source-address leaf-list. Prefixes
@@ -401,6 +535,17 @@ func PrefixesContain(prefixes []netip.Prefix, addr netip.Addr) bool {
 // complete predicate. A destination translation that carries it captures only
 // traffic addressed to the router, never transit traffic to the same port.
 type MatchDestinationLocal struct{}
+
+// MatchFIBType matches a packet whose source or destination address has (or,
+// when Invert is true, does not have) one of the kernel FIB route types in
+// Types. Valid in ip, ip6, and inet tables on the kernel backend; blackhole,
+// unreachable, and prohibit are allowed only on IPv6 (family ip6 tables or
+// IPv6-only terms in family inet).
+type MatchFIBType struct {
+	Side   FIBSide
+	Types  FIBTypeMask
+	Invert bool
+}
 
 // MatchSocketTransparent matches a packet belonging to an existing local
 // transparent socket (IP_TRANSPARENT), lowered by the kernel backend to
@@ -673,7 +818,9 @@ type MatchNDTargetAddress struct{ Addr netip.Addr }
 
 // MatchTCPFlags matches packets by TCP header flags. Flags is the
 // bitmask of flags that must be set; Mask selects which flags to check.
-// If Mask is zero it defaults to Flags (exact match on those flags).
+// If Mask is zero and Flags is non-zero, Mask defaults to Flags (exact
+// match on those flags). Flags == 0 with non-zero Mask matches packets
+// with none of the masked flags set (written none/<mask>).
 type MatchTCPFlags struct {
 	Flags TCPFlags
 	Mask  TCPFlags
@@ -685,6 +832,7 @@ type MatchTCPFlags struct {
 func (MatchSourceAddress) matchMarker()      {}
 func (MatchDestinationAddress) matchMarker() {}
 func (MatchDestinationLocal) matchMarker()   {}
+func (MatchFIBType) matchMarker()            {}
 func (MatchSocketTransparent) matchMarker()  {}
 func (MatchSourcePort) matchMarker()         {}
 func (MatchDestinationPort) matchMarker()    {}

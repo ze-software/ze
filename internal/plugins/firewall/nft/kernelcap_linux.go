@@ -9,11 +9,13 @@
 // nf_flow_table and nf_flow_table_inet) whenever a table declares a flowtable,
 // CONFIG_NFT_TPROXY (with nf_tproxy_ipv4 and nf_tproxy_ipv6) whenever a term
 // uses the tproxy action, CONFIG_NFT_SOCKET (with nf_socket_ipv4 and
-// nf_socket_ipv6) whenever a term uses the socket-transparent match, and
+// nf_socket_ipv6) whenever a term uses the socket-transparent match,
 // concatenated interval (PIPAPO) support inside nf_tables (CONFIG_NF_TABLES)
-// whenever a config uses policy address-pair-group or source-destination-address.
-// Enrolling all five here gives doctor, daemon start, reload, validate, and the
-// vendor-kernel module loader one shared verdict.
+// whenever a config uses policy address-pair-group or source-destination-address,
+// and CONFIG_NFT_FIB_INET (with nft_fib_ipv4 and nft_fib_ipv6) whenever a
+// family inet table term uses destination-local or fib. Enrolling all six here
+// gives doctor, daemon start, reload, validate, and the vendor-kernel module
+// loader one shared verdict.
 
 package firewallnft
 
@@ -38,6 +40,7 @@ const (
 	subsystemFirewallConcatInterval = "firewall-concat-interval"
 	configNFTables                  = "CONFIG_NF_TABLES"
 	moduleNFTables                  = "nf_tables"
+	containerWhen                   = "when"
 	leafSourceDestinationAddress    = "source-destination-address"
 )
 
@@ -112,6 +115,19 @@ func firewallKernelCapabilities() []kernelcap.Capability {
 			InUse:        firewallConcatIntervalInUse,
 			Probe:        firewallConcatIntervalProbe,
 		},
+		{
+			Subsystem:    "firewall-fib-inet",
+			Component:    kernelcapComponent,
+			Kernel:       "CONFIG_NFT_FIB_INET",
+			ConfigLeaf:   "firewall table chain term when destination-local or fib",
+			ModuleSource: kernelcap.SourceModules,
+			Modules:      []string{"nft_fib_ipv4", "nft_fib_ipv6", "nft_fib_inet"},
+			CodeAbsent:   codeFirewallFIBInetUnavailable,
+			CodeUnknown:  codeFirewallFIBInetUnknown,
+			Order:        760,
+			InUse:        firewallFIBInetInUse,
+			Probe:        firewallFIBInetProbe,
+		},
 	}
 }
 
@@ -171,6 +187,13 @@ func firewallFlowtableProbe() kernelcap.Result {
 // firewallHasTermMatching reports whether tree configures at least one firewall
 // term on the kernel backend satisfying pred.
 func firewallHasTermMatching(tree *config.Tree, pred func(term *config.Tree) bool) bool {
+	return firewallHasTableTermMatching(tree, nil, pred)
+}
+
+// firewallHasTableTermMatching reports whether tree configures at least one
+// firewall term on the kernel backend whose enclosing table satisfies tablePred
+// (when non-nil) and whose term satisfies termPred.
+func firewallHasTableTermMatching(tree *config.Tree, tablePred, termPred func(*config.Tree) bool) bool {
 	if !firewallNftablesInUse(tree) {
 		return false
 	}
@@ -178,6 +201,11 @@ func firewallHasTermMatching(tree *config.Tree, pred func(term *config.Tree) boo
 	for _, table := range fw.GetListOrdered("table") {
 		if table.Value == nil {
 			continue
+		}
+		if tablePred != nil {
+			if !tablePred(table.Value) {
+				continue
+			}
 		}
 		for _, chain := range table.Value.GetListOrdered("chain") {
 			if chain.Value == nil {
@@ -187,7 +215,7 @@ func firewallHasTermMatching(tree *config.Tree, pred func(term *config.Tree) boo
 				if term.Value == nil {
 					continue
 				}
-				if pred(term.Value) {
+				if termPred(term.Value) {
 					return true
 				}
 			}
@@ -212,13 +240,43 @@ func firewallTProxyInUse(tree *config.Tree) bool {
 // socket-transparent match on the kernel backend.
 func firewallSocketInUse(tree *config.Tree) bool {
 	return firewallHasTermMatching(tree, func(term *config.Tree) bool {
-		when := term.GetContainer("when")
+		when := term.GetContainer(containerWhen)
 		if when == nil {
 			return false
 		}
 		_, ok := when.Get("socket-transparent")
 		return ok
 	})
+}
+
+// firewallFIBInetInUse reports whether tree configures at least one term using
+// destination-local or fib inside a family inet firewall table on the kernel
+// backend.
+func firewallFIBInetInUse(tree *config.Tree) bool {
+	return firewallHasTableTermMatching(tree, func(table *config.Tree) bool {
+		family, ok := table.Get("family")
+		if !ok {
+			return false
+		}
+		return family == "inet"
+	}, func(term *config.Tree) bool {
+		when := term.GetContainer(containerWhen)
+		if when == nil {
+			return false
+		}
+		if _, ok := when.Get("destination-local"); ok {
+			return true
+		}
+		return when.GetContainer("fib") != nil
+	})
+}
+
+func firewallFIBInetProbe() kernelcap.Result {
+	return kernelcap.ProbeModules(
+		kernelcap.ModuleProbeSpec{Module: "nft_fib_ipv4", Config: "CONFIG_NFT_FIB_IPV4"},
+		kernelcap.ModuleProbeSpec{Module: "nft_fib_ipv6", Config: "CONFIG_NFT_FIB_IPV6"},
+		kernelcap.ModuleProbeSpec{Module: "nft_fib_inet", Config: "CONFIG_NFT_FIB_INET"},
+	)
 }
 
 func firewallTProxyProbe() kernelcap.Result {
@@ -251,7 +309,7 @@ func firewallConcatIntervalInUse(tree *config.Tree) bool {
 		}
 	}
 	return firewallHasTermMatching(tree, func(term *config.Tree) bool {
-		when := term.GetContainer("when")
+		when := term.GetContainer(containerWhen)
 		if when == nil {
 			return false
 		}

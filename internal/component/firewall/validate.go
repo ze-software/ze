@@ -212,19 +212,18 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 			return err
 		}
 	case MatchDestinationLocal:
-		// The nftables lowering is a fib lookup of the destination address
-		// (lowerMatch, internal/plugins/firewall/nft/lower_linux.go). The
-		// kernel provides that lookup per family, and Ze's kernel is built
-		// with the ip and ip6 ones only: in an inet table the kernel refuses
-		// the whole ruleset, so verify refuses the leaf there first.
-		if tbl.Family == FamilyInet {
-			return fmt.Errorf("table %q chain %q term %q: destination-local is valid only in family ip or ip6, got inet; "+
-				"write the term in a table of family ip and, for IPv6, again in a table of family ip6",
-				tbl.OperatorName(), ch.Name, term.Name)
+		if !isIPTableFamily(tbl.Family) {
+			var tb textbuf.Buffer
+			return opererr.New(
+				tb.Str("Firewall table ").Quoted(tbl.OperatorName()).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).
+					Str(": destination-local is valid only in family ip, ip6, or inet, got ").Str(tbl.Family.String()).String(),
+				"destination-local performs a kernel IP FIB address-type lookup, which requires an IPv4 or IPv6 packet header.",
+				tb.Reset().Str("move term ").Str(term.Name).Str(" to a table of family ip, ip6, or inet").String(),
+			)
 		}
-		if tbl.Family != FamilyIP && tbl.Family != FamilyIP6 {
-			return fmt.Errorf("table %q chain %q term %q: destination-local is valid only in family ip or ip6, got %s",
-				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
+	case MatchFIBType:
+		if err := validateFIBType(tbl, ch, term, v, sets); err != nil {
+			return err
 		}
 	case MatchSocketTransparent:
 		if err := validateSocketTransparent(tbl, ch, term); err != nil {
@@ -371,6 +370,159 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 			return fmt.Errorf("table %q chain %q term %q: nd-target-address names no IPv6 address (got %v)",
 				tbl.OperatorName(), ch.Name, term.Name, v.Addr)
 		}
+	case MatchTCPFlags:
+		if err := validateTCPFlags(tbl, ch, term, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateFIBType validates a MatchFIBType predicate: IP/IPv6/inet table
+// family, valid lookup side, non-empty valid route-type bitmask, and Choice
+// C-2 Option A IPv4 discard-type refusal (blackhole, unreachable, and prohibit
+// are allowed only on IPv6-only terms).
+func validateFIBType(tbl *Table, ch *Chain, term *Term, m MatchFIBType, sets map[string]SetType) error {
+	var tb textbuf.Buffer
+	table := tbl.OperatorName()
+	problem := tb.Str("Firewall table ").Quoted(table).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).Str(" has invalid fib match").String()
+	editTerm := tb.Reset().Str("edit firewall table ").Str(table).Str(" chain ").Str(ch.Name).Str(" term ").Str(term.Name).String()
+
+	if !isIPTableFamily(tbl.Family) {
+		return opererr.New(
+			tb.Reset().Str("Firewall table ").Quoted(table).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).
+				Str(": fib match is valid only in family ip, ip6, or inet, got ").Str(tbl.Family.String()).String(),
+			"A fib match performs a kernel IP FIB address-type lookup, which requires an IPv4 or IPv6 packet header.",
+			tb.Reset().Str("move term ").Str(term.Name).Str(" to a table of family ip, ip6, or inet").String(),
+		)
+	}
+	if !m.Side.Valid() {
+		return opererr.New(
+			problem,
+			"fib lookup must select source-address or destination-address.",
+			tb.Reset().Str("set firewall table ").Str(table).Str(" chain ").Str(ch.Name).Str(" term ").Str(term.Name).
+				Str(" when fib lookup source-address").String(),
+		)
+	}
+	if m.Types == 0 {
+		return opererr.New(
+			problem,
+			"fib type must include at least one route type.",
+			editTerm,
+		)
+	}
+	if m.Types&^FIBTypeAll != 0 {
+		return opererr.New(
+			problem,
+			"fib type contains unsupported route-type bits.",
+			editTerm,
+		)
+	}
+	if ipv6Only := m.Types & FIBTypeIPv6Only; ipv6Only != 0 {
+		if !termIsIPv6Only(tbl, term, sets) {
+			return opererr.New(
+				tb.Reset().Str("Firewall table ").Quoted(table).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).
+					Str(": fib route type ").Str(ipv6Only.String()).Str(" cannot be used on an IPv4-capable term (table family ").
+					Str(tbl.Family.String()).Byte(')').String(),
+				"Linux IPv4 nft_fib address-type lookup (inet_dev_addr_type) queries only RT_TABLE_LOCAL and never reports blackhole, unreachable, or prohibit.",
+				tb.Reset().Str("move term ").Str(term.Name).Str(" to a family ip6 table or restrict the term to IPv6 (for example with an IPv6 address, icmpv6-type, or hop-limit match)").String(),
+			)
+		}
+	}
+	return nil
+}
+
+// termIsIPv6Only reports whether term in tbl is proven to match only IPv6
+// packets and can never match IPv4.
+func termIsIPv6Only(tbl *Table, term *Term, sets map[string]SetType) bool {
+	if tbl.Family == FamilyIP6 {
+		return true
+	}
+	if tbl.Family != FamilyInet {
+		return false
+	}
+	if term.NFProto == FamilyIP {
+		return false
+	}
+	if term.NFProto == FamilyIP6 {
+		return true
+	}
+	constraint := TermFamilyConstraint(tbl.OperatorName(), tbl.Family, term.Matches, term.Actions)
+	if !constraint.AllowV4 {
+		return true
+	}
+	for _, m := range term.Matches {
+		if matchIsIPv6Only(m, sets) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchIsIPv6Only(m Match, sets map[string]SetType) bool {
+	switch v := m.(type) {
+	case MatchSourceAddress:
+		return prefixesAreAllIPv6(v.Prefixes)
+	case MatchDestinationAddress:
+		return prefixesAreAllIPv6(v.Prefixes)
+	case MatchInSet:
+		setType, ok := sets[v.SetName]
+		if !ok {
+			setType = v.ProvidedType
+		}
+		if setType == SetTypeIPv6 {
+			return true
+		}
+		return setType == SetTypeIPv6Pair
+	case MatchICMPv6Type, MatchHopLimit, MatchIPv6HopLimitBelow, MatchNDTargetAddress:
+		return true
+	case MatchProtocol:
+		return v.Protocol == traceProtoICMPv6
+	}
+	return false
+}
+
+func prefixesAreAllIPv6(prefixes []netip.Prefix) bool {
+	if len(prefixes) == 0 {
+		return false
+	}
+	for _, p := range prefixes {
+		addr := p.Addr()
+		if !addr.Is6() {
+			return false
+		}
+		if addr.Is4In6() {
+			return false
+		}
+	}
+	return true
+}
+
+// validateTCPFlags rejects MatchTCPFlags values that check no bits (both Flags
+// and Mask zero) or require bits outside Mask. Mask == 0 with non-zero Flags
+// remains valid as the shorthand for Mask == Flags.
+func validateTCPFlags(tbl *Table, ch *Chain, term *Term, m MatchTCPFlags) error {
+	var tb textbuf.Buffer
+	table := tbl.OperatorName()
+	if m.Mask == 0 {
+		if m.Flags == 0 {
+			return opererr.New(
+				tb.Str("Firewall table ").Quoted(table).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).
+					Str(": tcp-flags match has empty flags and mask").String(),
+				"A tcp-flags match with both flags and mask zero checks no bits and matches every TCP packet.",
+				tb.Reset().Str("set firewall table ").Str(table).Str(" chain ").Str(ch.Name).Str(" term ").Str(term.Name).
+					Str(" when tcp-flags syn").String(),
+			)
+		}
+		return nil
+	}
+	if m.Flags&^m.Mask != 0 {
+		return opererr.New(
+			tb.Str("Firewall table ").Quoted(table).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).
+				Str(": tcp-flags requires bits outside its mask").String(),
+			"Every required TCP flag bit must also be selected in the mask, or the match can never fire.",
+			tb.Reset().Str("edit firewall table ").Str(table).Str(" chain ").Str(ch.Name).Str(" term ").Str(term.Name).String(),
+		)
 	}
 	return nil
 }

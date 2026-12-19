@@ -53,6 +53,9 @@ CONFIG_NFT_TPROXY
 CONFIG_NF_SOCKET_IPV4
 CONFIG_NF_SOCKET_IPV6
 CONFIG_NFT_SOCKET
+CONFIG_NFT_FIB_IPV4
+CONFIG_NFT_FIB_IPV6
+CONFIG_NFT_FIB_INET
 CONFIG_NF_CONNTRACK_FTP
 CONFIG_NF_CONNTRACK_H323
 CONFIG_NF_CONNTRACK_PPTP
@@ -75,9 +78,9 @@ CONFIG_NF_NAT_SNMP_BASIC
 # The list above is derived, not chosen: it is every nft expression the backend
 # emits that still has a Kconfig symbol of its own in 7.x. `expr.Ct`, `expr.NAT`,
 # `expr.Masq`, `expr.Redir`, `expr.Limit`, `expr.Log`, `expr.Reject`,
-# `expr.FlowOffload`, `expr.TProxy`, and `expr.Socket` all appear in
-# internal/plugins/firewall/nft, and every one of those symbols is tristate, so
-# every one can silently answer =m. The backend also creates flowtable objects
+# `expr.FlowOffload`, `expr.TProxy`, `expr.Socket`, and `expr.Fib` all appear
+# in internal/plugins/firewall/nft, and every one of those symbols is tristate,
+# so every one can silently answer =m. The backend also creates flowtable objects
 # (applyFlowtable), which NF_FLOW_TABLE and NF_FLOW_TABLE_INET provide; both are
 # tristate too.
 # It also creates ct helper objects (lowerCtHelper), which NFT_CT provides, and
@@ -90,7 +93,7 @@ CONFIG_NF_NAT_SNMP_BASIC
 #                       emits no xtables target, and the symbol resolves to =m
 #                       today, so pinning it would fail the build for a feature
 #                       nothing uses.
-#   CONFIG_NFT_HASH, CONFIG_NFT_FIB*, CONFIG_NFT_DUP*
+#   CONFIG_NFT_HASH, CONFIG_NFT_DUP*
 #                       ze emits none of these expressions. NFT_DUP_IPV4 and
 #                       NFT_DUP_IPV6 are asked for as =y in kernel.config and
 #                       answer =m; that mismatch predates this list and is

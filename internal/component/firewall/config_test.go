@@ -1947,3 +1947,125 @@ func assertTermSetMatches(t *testing.T, term Term, wantSrcSet, wantDstSet string
 		t.Errorf("term %s destination set = %q, want %q", term.Name, gotDst, wantDstSet)
 	}
 }
+
+// VALIDATES: AC-1, AC-2 -- parseWhenBlock and ParseFirewallConfig parse when { fib { ... } }
+// into MatchFIBType for single and multi-type lists, both lookup sides, and
+// invert true/false, while refusing missing mandatory fields, unknown fields,
+// and unknown lookup or route-type values.
+// PREVENTS: fib config containers silently dropping invert or accepting
+// malformed lookup/type values.
+func TestParseFIBMatch(t *testing.T) {
+	t.Run("valid single and multi-type fib blocks", func(t *testing.T) {
+		cfg := `{"firewall":{"table":{"intercept":{"family":"inet","chain":{"prerouting":{` +
+			`"type":"filter","hook":"prerouting","priority":"-150","policy":"accept",` +
+			`"term":{` +
+			`"t1":{"when":{"fib":{"lookup":"destination-address","type":"local"}},"then":{"accept":""}},` +
+			`"t2":{"when":{"fib":{"lookup":"source-address","type":["local","unicast"],"invert":"true"}},"then":{"drop":""}},` +
+			`"t3":{"when":{"fib":{"lookup":"source-address","type":["blackhole","unreachable","prohibit"],"invert":"false"}},"then":{"drop":""}}` +
+			`},` +
+			`"` + configorder.OrderKey("term") + `":["t1","t2","t3"]}}}}}}`
+		tables, err := ParseFirewallConfig(cfg, emptyPolicyGroups())
+		if err != nil {
+			t.Fatalf("ParseFirewallConfig: %v", err)
+		}
+		terms := tables[0].Chains[0].Terms
+		if len(terms) != 3 {
+			t.Fatalf("terms len = %d, want 3", len(terms))
+		}
+		want := []MatchFIBType{
+			{Side: FIBSideDst, Types: FIBTypeLocal, Invert: false},
+			{Side: FIBSideSrc, Types: FIBTypeLocal | FIBTypeUnicast, Invert: true},
+			{Side: FIBSideSrc, Types: FIBTypeBlackhole | FIBTypeUnreachable | FIBTypeProhibit, Invert: false},
+		}
+		for i, w := range want {
+			got, ok := terms[i].Matches[0].(MatchFIBType)
+			if !ok {
+				t.Fatalf("term[%d] match type = %T, want MatchFIBType", i, terms[i].Matches[0])
+			}
+			if got != w {
+				t.Errorf("term[%d] = %+v, want %+v", i, got, w)
+			}
+		}
+	})
+
+	invalidCases := []struct {
+		name string
+		raw  any
+		want string
+	}{
+		{"not an object", "local", "expected object"},
+		{"unknown field", map[string]any{"lookup": "source-address", "type": "local", "extra": "1"}, "unknown field"},
+		{"missing lookup", map[string]any{"type": "local"}, "missing mandatory lookup"},
+		{"non-string lookup", map[string]any{"lookup": 42, "type": "local"}, "expected string"},
+		{"invalid lookup", map[string]any{"lookup": "gateway", "type": "local"}, "invalid lookup"},
+		{"missing type", map[string]any{"lookup": "source-address"}, "missing mandatory type"},
+		{"empty type list", map[string]any{"lookup": "source-address", "type": []any{}}, "must not be empty"},
+		{"unknown route type", map[string]any{"lookup": "source-address", "type": []any{"local", "bogus"}}, "unknown route type"},
+		{"invalid invert bool", map[string]any{"lookup": "source-address", "type": "local", "invert": "maybe"}, "expected boolean"},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parseWhenBlock(map[string]any{"fib": tc.raw})
+			if err == nil {
+				t.Fatal("expected error, got nil")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error %q missing %q", err.Error(), tc.want)
+			}
+		})
+	}
+}
+
+// VALIDATES: AC-4 -- ParseTCPFlags parses <flags>, <flags>/<mask>, and
+// none/<mask> accurately and refuses invalid spellings or bits outside mask.
+// PREVENTS: masked or negated TCP flag specs failing to parse or silently
+// accepting invalid mask/flag combinations.
+func TestParseTCPFlagsMaskAndNone(t *testing.T) {
+	valid := []struct {
+		input     string
+		wantFlags TCPFlags
+		wantMask  TCPFlags
+	}{
+		{"syn", TCPFlagSYN, TCPFlagSYN},
+		{"syn,ack", TCPFlagSYN | TCPFlagACK, TCPFlagSYN | TCPFlagACK},
+		{"syn/syn,rst", TCPFlagSYN, TCPFlagSYN | TCPFlagRST},
+		{"syn,ack/syn,ack,rst", TCPFlagSYN | TCPFlagACK, TCPFlagSYN | TCPFlagACK | TCPFlagRST},
+		{"none/syn", 0, TCPFlagSYN},
+		{"none/syn,rst", 0, TCPFlagSYN | TCPFlagRST},
+		{"NONE/SYN,RST", 0, TCPFlagSYN | TCPFlagRST},
+	}
+	for _, tc := range valid {
+		t.Run("valid_"+tc.input, func(t *testing.T) {
+			flags, mask, err := ParseTCPFlags(tc.input)
+			if err != nil {
+				t.Fatalf("ParseTCPFlags(%q): %v", tc.input, err)
+			}
+			if flags != tc.wantFlags || mask != tc.wantMask {
+				t.Errorf("ParseTCPFlags(%q) = (0x%x, 0x%x), want (0x%x, 0x%x)",
+					tc.input, flags, mask, tc.wantFlags, tc.wantMask)
+			}
+		})
+	}
+
+	invalid := []string{
+		"",
+		"none",
+		"none/",
+		"/syn",
+		"syn/",
+		"syn/none",
+		"none/none",
+		"syn/ack",
+		"syn,ack/syn",
+		"syn/foo",
+		"foo/syn",
+		"syn/syn/rst",
+	}
+	for _, input := range invalid {
+		t.Run("invalid_"+input, func(t *testing.T) {
+			if _, _, err := ParseTCPFlags(input); err == nil {
+				t.Errorf("ParseTCPFlags(%q) succeeded, want error", input)
+			}
+		})
+	}
+}

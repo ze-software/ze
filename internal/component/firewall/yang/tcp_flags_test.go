@@ -5,6 +5,7 @@
 package yang_test
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -108,4 +109,149 @@ func blockBody(module, header string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// TestTCPFlagsYANGMaskGrammar checks that typedef tcp-flags accepts <flags>,
+// <flags>/<mask>, and none/<mask>, refuses invalid flag/mask combinations,
+// matches firewall.TCPFlagNames across every flag alternation in its full
+// concatenated pattern, and leaves leaf tcp-flags free of ze:backend.
+//
+// VALIDATES: AC-4 -- typedef tcp-flags accepts <flags>, <flags>/<mask>, and
+// none/<mask> while refusing malformed spellings and preserving backend parity.
+// PREVENTS: malformed tcp-flags mask strings passing YANG validation or mask
+// alternations drifting out of sync with firewall.TCPFlagNames.
+func TestTCPFlagsYANGMaskGrammar(t *testing.T) {
+	body, ok := typedefBody(fwyang.ZeFirewallConf.SourceText(), "tcp-flags")
+	if !ok {
+		t.Fatal("ze-firewall-conf.yang no longer declares typedef tcp-flags")
+	}
+
+	pattern, ok := extractYANGPattern(body)
+	if !ok {
+		t.Fatalf("typedef tcp-flags no longer carries a pattern statement: %s", body)
+	}
+
+	groups := tcpFlagAlternationGroups(pattern)
+	if len(groups) < 6 {
+		t.Fatalf("typedef tcp-flags pattern %q carried %d flag alternations, want >= 6", pattern, len(groups))
+	}
+	declared := firewall.TCPFlagNames()
+	for i, group := range groups {
+		if !slices.Equal(group, declared) {
+			t.Errorf("typedef tcp-flags alternation %d accepts %v, and firewall accepts %v", i, group, declared)
+		}
+	}
+
+	re, err := regexp.Compile("^(?:" + pattern + ")$")
+	if err != nil {
+		t.Fatalf("compile typedef tcp-flags pattern %q: %v", pattern, err)
+	}
+
+	validCases := []string{
+		"syn",
+		"syn,ack",
+		"fin,syn,rst,psh,ack,urg",
+		"syn/syn,rst",
+		"syn,ack/syn,ack,rst",
+		"none/syn",
+		"none/syn,rst",
+		"none/fin,syn,rst,psh,ack,urg",
+	}
+	for _, input := range validCases {
+		if !re.MatchString(input) {
+			t.Errorf("typedef tcp-flags pattern refused valid input %q", input)
+		}
+	}
+
+	invalidCases := []string{
+		"",
+		"none",
+		"none/",
+		"/syn",
+		"syn/",
+		"syn/none",
+		"none/none",
+		"syn/foo",
+		"foo/syn",
+		"syn,",
+		",syn",
+		"syn,,ack",
+		"syn/syn/rst",
+	}
+	for _, input := range invalidCases {
+		if re.MatchString(input) {
+			t.Errorf("typedef tcp-flags pattern accepted invalid input %q", input)
+		}
+	}
+
+	whenBlock, ok := blockBody(fwyang.ZeFirewallConf.SourceText(), "grouping when-block")
+	if !ok {
+		t.Fatal("ze-firewall-conf.yang no longer declares grouping when-block")
+	}
+	leafBody, ok := blockBody(whenBlock, "leaf tcp-flags")
+	if !ok {
+		t.Fatal("grouping when-block no longer declares leaf tcp-flags")
+	}
+	if strings.Contains(leafBody, "ze:backend") {
+		t.Errorf("leaf tcp-flags must not carry ze:backend because both kernel and vpp support MatchTCPFlags: %s", leafBody)
+	}
+}
+
+// extractYANGPattern reads a YANG pattern statement whose argument may be a
+// single-quoted string concatenated across lines with '+'.
+func extractYANGPattern(body string) (string, bool) {
+	_, afterPattern, found := strings.Cut(body, "pattern ")
+	if !found {
+		return "", false
+	}
+	stmt, _, closed := strings.Cut(afterPattern, ";")
+	if !closed {
+		return "", false
+	}
+	var out strings.Builder
+	rest := stmt
+	for {
+		_, afterOpen, hasOpen := strings.Cut(rest, "'")
+		if !hasOpen {
+			break
+		}
+		seg, afterClose, hasClose := strings.Cut(afterOpen, "'")
+		if !hasClose {
+			return "", false
+		}
+		out.WriteString(seg)
+		rest = afterClose
+	}
+	if out.Len() == 0 {
+		return "", false
+	}
+	return out.String(), true
+}
+
+// tcpFlagAlternationGroups extracts every parenthesized flag alternation
+// `(a|b|...)` (containing '|' and no nested '(' or ')') from pattern and
+// returns each group's sorted flag names.
+func tcpFlagAlternationGroups(pattern string) [][]string {
+	var groups [][]string
+	for i := 0; i < len(pattern); i++ {
+		if pattern[i] != '(' {
+			continue
+		}
+		closeIdx := strings.IndexByte(pattern[i+1:], ')')
+		if closeIdx < 0 {
+			break
+		}
+		inner := pattern[i+1 : i+1+closeIdx]
+		if strings.ContainsAny(inner, "()") {
+			continue
+		}
+		if !strings.Contains(inner, "|") {
+			continue
+		}
+		names := strings.Split(inner, "|")
+		slices.Sort(names)
+		groups = append(groups, names)
+		i += closeIdx + 1
+	}
+	return groups
 }

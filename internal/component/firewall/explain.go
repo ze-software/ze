@@ -606,6 +606,8 @@ func evalMatch(m Match, query *TraceQuery, sets map[string]*Set) (matchOutcome, 
 		return evalMatchInSet(v, query, sets)
 	case MatchDestinationLocal:
 		return matchUnevaluated, "unevaluated predicate: destination-local"
+	case MatchFIBType:
+		return matchUnevaluated, "unevaluated predicate: fib"
 	case MatchSocketTransparent:
 		return matchUnevaluated, "unevaluated predicate: socket-transparent"
 	case MatchUnicast:

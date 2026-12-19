@@ -2,11 +2,11 @@
 //
 // A few kernel tests need an option that Ze's own kernel builds in and a
 // distribution kernel builds as a module, or not at all: the nftables
-// flowtable, tproxy, and socket-transparent expressions, and the tc police and
-// gact actions. Without the option the kernel answers ENOENT or EOPNOTSUPP,
-// which names nothing. This package says which option is missing and how to get
-// it, in the failure message of a test that needs one. Such a test runs on Ze's
-// kernel, which carries every option here.
+// flowtable, tproxy, socket-transparent, and inet FIB expressions, and the tc
+// police and gact actions. Without the option the kernel answers ENOENT or
+// EOPNOTSUPP, which names nothing. This package says which option is missing
+// and how to get it, in the failure message of a test that needs one. Such a
+// test runs on Ze's kernel, which carries every option here.
 
 package kernelfeature
 
@@ -39,6 +39,7 @@ const (
 	flowtableTests = "the nftables flowtable test"
 	tproxyTests    = "the nftables tproxy test"
 	socketTests    = "the nftables socket-transparent test"
+	fibInetTests   = "the nftables fib-inet test"
 )
 
 // Features is every option the tests need from a host kernel. Each is =y in
@@ -55,6 +56,9 @@ var Features = []Feature{
 	{Symbol: "CONFIG_NF_SOCKET_IPV4", Module: "nf_socket_ipv4", Tests: socketTests},
 	{Symbol: "CONFIG_NF_SOCKET_IPV6", Module: "nf_socket_ipv6", Tests: socketTests},
 	{Symbol: "CONFIG_NFT_SOCKET", Module: "nft_socket", Tests: socketTests},
+	{Symbol: "CONFIG_NFT_FIB_IPV4", Module: "nft_fib_ipv4", Tests: fibInetTests},
+	{Symbol: "CONFIG_NFT_FIB_IPV6", Module: "nft_fib_ipv6", Tests: fibInetTests},
+	{Symbol: "CONFIG_NFT_FIB_INET", Module: "nft_fib_inet", Tests: fibInetTests},
 	{Symbol: "CONFIG_NET_ACT_POLICE", Module: "act_police", Tests: "the tc ingress policer tests"},
 	{Symbol: "CONFIG_NET_ACT_GACT", Module: "act_gact", Tests: "the tc ingress policer coexistence test"},
 }

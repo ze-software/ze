@@ -31,7 +31,12 @@ const (
 	// codeFirewallConcatIntervalUnknown names an indeterminate concatenated
 	// interval set capability probe.
 	codeFirewallConcatIntervalUnknown = "doctor-firewall-concat-interval-unknown"
-	exampleDoctorJSON                 = "ze doctor '|' json"
+	// codeFirewallFIBInetUnavailable names a family inet firewall config using
+	// destination-local or fib on a kernel lacking nft_fib_inet support.
+	codeFirewallFIBInetUnavailable = "doctor-firewall-fib-inet-unavailable"
+	// codeFirewallFIBInetUnknown names an indeterminate nft_fib_inet capability probe.
+	codeFirewallFIBInetUnknown = "doctor-firewall-fib-inet-unknown"
+	exampleDoctorJSON          = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -105,6 +110,20 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description:  "A firewall term uses source-destination-address (policy address-pair-group) on the kernel backend and the behavioral probe for concatenated interval sets (CONFIG_NF_TABLES) gave no verdict. This is a WARNING; the message carries the reason.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-firewall-concat-interval-unknown"},
 		RelatedCodes: []string{codeFirewallConcatIntervalUnavailable},
+	},
+	{
+		Code:         codeFirewallFIBInetUnavailable,
+		Title:        "Firewall inet FIB match kernel support unavailable",
+		Description:  "A family inet firewall term uses destination-local or fib on the kernel backend, and the kernel lacks nftables inet FIB support (CONFIG_NFT_FIB_INET / nft_fib_ipv4, nft_fib_ipv6, nft_fib_inet). This is an ERROR: the daemon refuses to start. Remedy: load the nft_fib_inet modules or run Ze's runtime kernel.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-firewall-fib-inet-unavailable"},
+		RelatedCodes: []string{codeFirewallFIBInetUnknown},
+	},
+	{
+		Code:         codeFirewallFIBInetUnknown,
+		Title:        "Firewall inet FIB match kernel support could not be determined",
+		Description:  "A family inet firewall term uses destination-local or fib on the kernel backend and the probe for CONFIG_NFT_FIB_INET gave no verdict because the kernel module and config sources could not be read. This is a WARNING; the message carries the reason.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-firewall-fib-inet-unknown"},
+		RelatedCodes: []string{codeFirewallFIBInetUnavailable},
 	},
 }
 

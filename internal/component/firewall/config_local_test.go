@@ -22,9 +22,8 @@ func localMatchConfig(family, from string) string {
 // TestParseLocalDestinationMatch proves the destination-local leaf parses to
 // the match and only it does: a term with the leaf carries
 // MatchDestinationLocal beside its port match, the same term without the leaf
-// carries none, an ip table with the match validates, and an inet table and a
-// bridge table with it are each refused naming the leaf and the families that
-// take it.
+// carries none, ip and inet tables with the match validate, and a bridge table
+// with it is refused naming the leaf and the families that take it.
 func TestParseLocalDestinationMatch(t *testing.T) {
 	const port = `"protocol":"tcp","destination-port":"8080"`
 	cases := []struct {
@@ -57,18 +56,14 @@ func TestParseLocalDestinationMatch(t *testing.T) {
 		}
 	}
 
-	// An inet table: the kernel has no fib lookup for it on Ze's kernel, so
-	// verify refuses the leaf there and says which families take it.
+	// An inet table: CONFIG_NFT_FIB_INET enables FIB address-type lookup in
+	// family inet tables, so verify accepts destination-local there.
 	inet, err := ParseFirewallConfig(localMatchConfig("inet", port+`,"destination-local":""`), policygroup.FromSection(map[string]any{}))
 	if err != nil {
 		t.Fatalf("inet: parse: %v", err)
 	}
-	inetErr := ValidateTables(inet)
-	if inetErr == nil {
-		t.Fatal("destination-local was accepted in an inet table")
-	}
-	if !strings.Contains(inetErr.Error(), "destination-local is valid only in family ip or ip6, got inet") {
-		t.Fatalf("inet refusal does not name the leaf and its families: %v", inetErr)
+	if err := ValidateTables(inet); err != nil {
+		t.Fatalf("destination-local was refused in an inet table: %v", err)
 	}
 
 	// A filter chain, so nothing but the match family check can refuse it.
@@ -83,7 +78,7 @@ func TestParseLocalDestinationMatch(t *testing.T) {
 	if err == nil {
 		t.Fatal("destination-local was accepted in a bridge table")
 	}
-	if !strings.Contains(err.Error(), "destination-local is valid only in family ip or ip6, got bridge") {
+	if !strings.Contains(err.Error(), "destination-local is valid only in family ip, ip6, or inet, got bridge") {
 		t.Fatalf("bridge refusal does not name the leaf and its families: %v", err)
 	}
 }

@@ -496,6 +496,14 @@ func parseNonAddressWhenBlock(m map[string]any, groups policygroup.Lookup, table
 		matches = append(matches, MatchDestinationLocal{})
 	}
 
+	if fibRaw, ok := m["fib"]; ok {
+		fibMatch, err := parseFIBMatch(fibRaw)
+		if err != nil {
+			return nil, fmt.Errorf("fib: %w", err)
+		}
+		matches = append(matches, fibMatch)
+	}
+
 	if v, ok := m["source-asn"].(string); ok {
 		matches = append(matches, irrSetMatch(v, false, true))
 	}
@@ -1522,23 +1530,127 @@ func TCPFlagNames() []string {
 	return slices.Sorted(maps.Keys(tcpFlagNames))
 }
 
-// ParseTCPFlags parses a comma-separated list of TCP flag names
-// (e.g. "syn", "syn,ack") into a bitmask. The mask defaults to the
-// flags value (exact match on those flags).
-func ParseTCPFlags(v string) (TCPFlags, TCPFlags, error) {
+// parseFIBMatch parses a when { fib { lookup ...; type [ ... ]; invert ...; } }
+// container into MatchFIBType.
+func parseFIBMatch(raw any) (MatchFIBType, error) {
+	fibMap, ok := raw.(map[string]any)
+	if !ok {
+		return MatchFIBType{}, fmt.Errorf("expected object, got %T", raw)
+	}
+	for key := range fibMap {
+		switch key {
+		case "lookup", "type", "invert":
+		default:
+			return MatchFIBType{}, fmt.Errorf("unknown field %q (valid: lookup, type, invert)", key)
+		}
+	}
+
+	lookupRaw, hasLookup := fibMap["lookup"]
+	if !hasLookup {
+		return MatchFIBType{}, errors.New("missing mandatory lookup (source-address or destination-address)")
+	}
+	lookupStr, ok := lookupRaw.(string)
+	if !ok {
+		return MatchFIBType{}, fmt.Errorf("lookup: expected string, got %T", lookupRaw)
+	}
+	side, validSide := parseFIBSide(lookupStr)
+	if !validSide {
+		return MatchFIBType{}, fmt.Errorf("invalid lookup %q (valid: source-address, destination-address)", lookupStr)
+	}
+
+	typeRaw, hasType := fibMap["type"]
+	if !hasType {
+		return MatchFIBType{}, errors.New("missing mandatory type (at least one FIB route type required)")
+	}
+	typeNames := configvalue.LeafList(typeRaw)
+	if len(typeNames) == 0 {
+		return MatchFIBType{}, errors.New("type list must not be empty")
+	}
+	var mask FIBTypeMask
+	for _, name := range typeNames {
+		bit, validType := parseFIBType(name)
+		if !validType {
+			return MatchFIBType{}, fmt.Errorf("unknown route type %q", name)
+		}
+		mask |= bit
+	}
+
+	var invert bool
+	if invRaw, hasInv := fibMap["invert"]; hasInv {
+		parsed, validBool := configvalue.Bool(invRaw)
+		if !validBool {
+			return MatchFIBType{}, fmt.Errorf("invert: expected boolean, got %v", invRaw)
+		}
+		invert = parsed
+	}
+
+	return MatchFIBType{
+		Side:   side,
+		Types:  mask,
+		Invert: invert,
+	}, nil
+}
+
+// parseTCPFlagList parses a non-empty comma-separated list of TCP flag names
+// (fin, syn, rst, psh, ack, urg) into a TCPFlags bitmask.
+func parseTCPFlagList(s string) (TCPFlags, error) {
+	if s == "" {
+		return 0, errEmptyTcpFlags
+	}
 	var flags TCPFlags
-	for name := range strings.SplitSeq(v, ",") {
+	for name := range strings.SplitSeq(s, ",") {
 		name = strings.TrimSpace(strings.ToLower(name))
 		f, ok := tcpFlagNames[name]
 		if !ok {
-			return 0, 0, fmt.Errorf("unknown TCP flag %q", name)
+			return 0, fmt.Errorf("unknown TCP flag %q", name)
 		}
 		flags |= f
 	}
 	if flags == 0 {
+		return 0, errEmptyTcpFlags
+	}
+	return flags, nil
+}
+
+// ParseTCPFlags parses a TCP flag match expression:
+//   - "<flags>" (e.g. "syn", "syn,ack"): returns (flags, flags, nil)
+//   - "<flags>/<mask>" (e.g. "syn/syn,rst"): returns (flags, mask, nil), refusing flags not in mask
+//   - "none/<mask>" (e.g. "none/syn,rst"): returns (0, mask, nil)
+func ParseTCPFlags(v string) (TCPFlags, TCPFlags, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
 		return 0, 0, errEmptyTcpFlags
 	}
+	if flagPart, maskPart, hasSlash := strings.Cut(v, "/"); hasSlash {
+		return parseMaskedTCPFlags(v, flagPart, maskPart)
+	}
+	flags, err := parseTCPFlagList(v)
+	if err != nil {
+		return 0, 0, err
+	}
 	return flags, flags, nil
+}
+
+func parseMaskedTCPFlags(raw, flagPart, maskPart string) (TCPFlags, TCPFlags, error) {
+	if strings.Contains(maskPart, "/") {
+		return 0, 0, fmt.Errorf("invalid TCP flags %q: multiple '/' separators", raw)
+	}
+	mask, err := parseTCPFlagList(strings.TrimSpace(maskPart))
+	if err != nil {
+		return 0, 0, fmt.Errorf("mask: %w", err)
+	}
+	flagPart = strings.TrimSpace(strings.ToLower(flagPart))
+	if flagPart == tokenNone {
+		return 0, mask, nil
+	}
+	flags, err := parseTCPFlagList(flagPart)
+	if err != nil {
+		return 0, 0, err
+	}
+	if flags&^mask != 0 {
+		return 0, 0, fmt.Errorf("TCP flags %q require bits outside mask %q", flagPart, maskPart)
+	}
+	return flags, mask, nil
 }
 
 // icmp4Types maps nftables-compatible symbolic ICMPv4 type names to their

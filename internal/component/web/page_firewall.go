@@ -332,6 +332,8 @@ func matchSummary(matches []firewall.Match) string {
 			parts = append(parts, "daddr "+firewall.DisplayPrefixList(v.Prefixes))
 		case firewall.MatchDestinationLocal:
 			parts = append(parts, "fib daddr type local")
+		case firewall.MatchFIBType:
+			parts = append(parts, formatFIBTypeSummary(v))
 		case firewall.MatchSocketTransparent:
 			parts = append(parts, "socket-transparent")
 		case firewall.MatchSourcePort:
@@ -377,7 +379,17 @@ func matchSummary(matches []firewall.Match) string {
 			}
 			parts = append(parts, bSet.Str(v.SetName).String())
 		case firewall.MatchTCPFlags:
-			parts = append(parts, fmt.Sprintf("tcp flags 0x%x/0x%x", v.Flags, v.Mask))
+			mask := v.Mask
+			if mask == 0 {
+				mask = v.Flags
+			}
+			var bFlags textbuf.Buffer
+			var hexBuf [2]byte
+			parts = append(parts, bFlags.Str("tcp flags 0x").
+				Str(string(strconv.AppendUint(hexBuf[:0], uint64(v.Flags), 16))).
+				Str("/0x").
+				Str(string(strconv.AppendUint(hexBuf[:0], uint64(mask), 16))).
+				String())
 		case firewall.MatchHopLimit:
 			var bHop textbuf.Buffer
 			parts = append(parts, bHop.Reset().Str("hop limit ").Int(int64(v.Value)).String())
@@ -386,6 +398,37 @@ func matchSummary(matches []firewall.Match) string {
 		}
 	}
 	return textbuf.Join(parts, " ")
+}
+
+// formatFIBTypeSummary renders a MatchFIBType for the web firewall rules table.
+func formatFIBTypeSummary(m firewall.MatchFIBType) string {
+	var tb textbuf.Buffer
+	tb.Str("fib ")
+	switch m.Side {
+	case firewall.FIBSideSrc:
+		tb.Str("saddr")
+	case firewall.FIBSideDst:
+		tb.Str("daddr")
+	case firewall.FIBSideUnspecified:
+		tb.Str(m.Side.String())
+	default:
+		// Open FIBSide value; render via String so bypassed validation stays visible.
+		tb.Str(m.Side.String())
+	}
+	if m.Invert {
+		tb.Str(" type != ")
+	} else {
+		tb.Str(" type ")
+	}
+	names := m.Types.Names()
+	switch len(names) {
+	case 0:
+		return tb.Str("none").String()
+	case 1:
+		return tb.Str(names[0]).String()
+	default:
+		return tb.Str("{ ").Join(names, firewall.DisplayListSeparator).Str(" }").String()
+	}
 }
 
 // formatPortRanges formats port ranges joined by firewall.DisplayListSeparator,

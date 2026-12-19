@@ -2087,3 +2087,55 @@ func TestValidateSocketTransparentHooks(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: AC-2, AC-4 -- validateMatch checks MatchTCPFlags invariants:
+// refuses (Flags == 0 && Mask == 0) and (Mask != 0 && Flags&^Mask != 0) with
+// *opererr.Error while keeping (Flags != 0 && Mask == 0), (Flags == 0 &&
+// Mask != 0), and (Flags&^Mask == 0) valid.
+// PREVENTS: empty TCP flag predicates matching every packet or unsatisfiable
+// flag bits outside mask reaching backends.
+func TestValidateMatchTCPFlags(t *testing.T) {
+	valid := []struct {
+		name  string
+		match MatchTCPFlags
+	}{
+		{"shorthand mask zero", MatchTCPFlags{Flags: TCPFlagSYN, Mask: 0}},
+		{"exact mask", MatchTCPFlags{Flags: TCPFlagSYN | TCPFlagACK, Mask: TCPFlagSYN | TCPFlagACK}},
+		{"subset flags under mask", MatchTCPFlags{Flags: TCPFlagSYN, Mask: TCPFlagSYN | TCPFlagRST}},
+		{"none under mask", MatchTCPFlags{Flags: 0, Mask: TCPFlagSYN | TCPFlagRST}},
+	}
+	for _, tc := range valid {
+		t.Run("valid_"+tc.name, func(t *testing.T) {
+			tbl := makeTable(FamilyInet)
+			tbl.Chains[0].Terms[0].Matches = []Match{tc.match}
+			if err := ValidateTables([]Table{tbl}); err != nil {
+				t.Fatalf("expected valid, got %v", err)
+			}
+		})
+	}
+
+	invalid := []struct {
+		name  string
+		match MatchTCPFlags
+		want  string
+	}{
+		{"both zero", MatchTCPFlags{Flags: 0, Mask: 0}, "empty flags and mask"},
+		{"flags outside mask", MatchTCPFlags{Flags: TCPFlagSYN | TCPFlagACK, Mask: TCPFlagSYN}, "bits outside its mask"},
+	}
+	for _, tc := range invalid {
+		t.Run("invalid_"+tc.name, func(t *testing.T) {
+			tbl := makeTable(FamilyInet)
+			tbl.Name = "ze_edge"
+			tbl.Chains[0].Terms[0].Matches = []Match{tc.match}
+			err := ValidateTables([]Table{tbl})
+			opErr := requireOperErr(t, err)
+			msg := opErr.Error()
+			if !strings.Contains(msg, tc.want) {
+				t.Errorf("error %q missing %q", msg, tc.want)
+			}
+			if !strings.Contains(msg, "edge") || strings.Contains(msg, "ze_edge") {
+				t.Errorf("error %q should name bare table edge without ze_ prefix", msg)
+			}
+		})
+	}
+}

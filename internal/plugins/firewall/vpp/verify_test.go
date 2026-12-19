@@ -877,3 +877,70 @@ func TestVPPVerifyRejectsTProxyAndSocketTransparent(t *testing.T) {
 		}
 	})
 }
+
+// VALIDATES: AC-2, AC-4 -- the VPP verifier refuses MatchFIBType in both
+// filter and NAT DNAT chains (naming bare table name, fib, backend vpp, and
+// backend kernel), while accepting masked MatchTCPFlags including none/<mask>.
+// PREVENTS: fib matches falling through to generic default errors on VPP or
+// VPP refusing none/<mask> tcp-flags rules.
+func TestVPPVerifyRejectsFIBAndAcceptsNoneTCPFlags(t *testing.T) {
+	t.Run("filter chain fib refused with bare table name", func(t *testing.T) {
+		tables := []firewall.Table{{
+			Name:   "ze_intercept",
+			Family: firewall.FamilyInet,
+			Chains: []firewall.Chain{baseChain(firewall.Term{
+				Name:    "fib-local",
+				Matches: []firewall.Match{firewall.MatchFIBType{Side: firewall.FIBSideDst, Types: firewall.FIBTypeLocal}},
+				Actions: []firewall.Action{firewall.Accept{}},
+			})},
+		}}
+		err := Verify(tables)
+		if err == nil {
+			t.Fatal("fib match must be refused by backend vpp")
+		}
+		msg := err.Error()
+		for _, want := range []string{"intercept", "fib match", "backend vpp", "use backend kernel"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("want %q in message, got %v", want, msg)
+			}
+		}
+		if strings.Contains(msg, "ze_intercept") {
+			t.Errorf("message %q leaked kernel prefix ze_intercept", msg)
+		}
+	})
+
+	t.Run("nat dnat chain fib refused", func(t *testing.T) {
+		tables := natTable(natChain(firewall.HookPrerouting, firewall.Term{
+			Name: "dnat-fib",
+			Matches: []firewall.Match{
+				firewall.MatchProtocol{Protocol: "tcp"},
+				firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 80}}},
+				firewall.MatchFIBType{Side: firewall.FIBSideDst, Types: firewall.FIBTypeLocal},
+			},
+			Actions: []firewall.Action{firewall.DNAT{Address: netip.MustParseAddr("10.0.0.1"), Port: 8080}},
+		}))
+		err := Verify(tables)
+		if err == nil {
+			t.Fatal("fib match with dnat must be refused by backend vpp")
+		}
+		for _, want := range []string{"fib match not supported with dnat", "backend vpp", "use backend kernel"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("want %q in message, got %v", want, err)
+			}
+		}
+	})
+
+	t.Run("filter chain none/syn,rst tcp-flags accepted", func(t *testing.T) {
+		tables := simpleTable(baseChain(firewall.Term{
+			Name: "no-syn-rst",
+			Matches: []firewall.Match{
+				firewall.MatchProtocol{Protocol: "tcp"},
+				firewall.MatchTCPFlags{Flags: 0, Mask: firewall.TCPFlagSYN | firewall.TCPFlagRST},
+			},
+			Actions: []firewall.Action{firewall.Accept{}},
+		}))
+		if err := Verify(tables); err != nil {
+			t.Fatalf("tcp-flags none/syn,rst must be accepted by backend vpp, got %v", err)
+		}
+	})
+}

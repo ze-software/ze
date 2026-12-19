@@ -114,6 +114,8 @@ func formatMatch(m firewall.Match) string {
 		return tb.Str("destination address ").Str(firewall.DisplayPrefixList(v.Prefixes)).String()
 	case firewall.MatchDestinationLocal:
 		return "destination local"
+	case firewall.MatchFIBType:
+		return formatFIBType(v)
 	case firewall.MatchSocketTransparent:
 		return "socket-transparent"
 	case firewall.MatchSourcePort:
@@ -143,7 +145,7 @@ func formatMatch(m firewall.Match) string {
 	case firewall.MatchInSet:
 		return formatInSet(v)
 	case firewall.MatchTCPFlags:
-		return tb.Str("tcp flags ").Str(formatTCPFlags(v.Flags)).String()
+		return formatTCPFlagsMatch(v)
 	case firewall.MatchHopLimit:
 		return textbuf.StrInt("hop limit ", int64(v.Value))
 	case firewall.MatchARPOperation:
@@ -349,6 +351,51 @@ func formatInSet(m firewall.MatchInSet) string {
 	}
 }
 
+func formatFIBType(m firewall.MatchFIBType) string {
+	var tb textbuf.Buffer
+	tb.Str("fib ")
+	switch m.Side {
+	case firewall.FIBSideSrc:
+		tb.Str("saddr")
+	case firewall.FIBSideDst:
+		tb.Str("daddr")
+	case firewall.FIBSideUnspecified:
+		tb.Str(m.Side.String())
+	default:
+		// Open FIBSide value; render via String so bypassed validation stays visible.
+		tb.Str(m.Side.String())
+	}
+	if m.Invert {
+		tb.Str(" type != ")
+	} else {
+		tb.Str(" type ")
+	}
+	names := m.Types.Names()
+	switch len(names) {
+	case 0:
+		return tb.Str("none").String()
+	case 1:
+		return tb.Str(names[0]).String()
+	default:
+		return tb.Str("{ ").Join(names, firewall.DisplayListSeparator).Str(" }").String()
+	}
+}
+
+func formatTCPFlagsMatch(m firewall.MatchTCPFlags) string {
+	var tb textbuf.Buffer
+	tb.Str("tcp flags ")
+	if m.Mask == 0 {
+		return tb.Str(formatTCPFlags(m.Flags)).String()
+	}
+	if m.Mask == m.Flags {
+		return tb.Str(formatTCPFlags(m.Flags)).String()
+	}
+	if m.Flags == 0 {
+		return tb.Str("none/").Str(formatTCPFlags(m.Mask)).String()
+	}
+	return tb.Str(formatTCPFlags(m.Flags)).Byte('/').Str(formatTCPFlags(m.Mask)).String()
+}
+
 func formatTCPFlags(flags firewall.TCPFlags) string {
 	var names []string
 	for _, pair := range []struct {
@@ -472,6 +519,8 @@ func matchTypeName(m firewall.Match) string {
 		return "firewall.MatchDestinationAddress"
 	case firewall.MatchDestinationLocal:
 		return "firewall.MatchDestinationLocal"
+	case firewall.MatchFIBType:
+		return "firewall.MatchFIBType"
 	case firewall.MatchSocketTransparent:
 		return "firewall.MatchSocketTransparent"
 	case firewall.MatchSourcePort:
