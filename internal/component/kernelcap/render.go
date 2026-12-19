@@ -76,6 +76,39 @@ func renderAbsentDiagnostic(capability *Capability, result Result, rec *LoadReco
 	}
 }
 
+// unconfirmedModuleLoad reports the failed loads without claiming that a
+// blocked probe established absence. A positive probe always takes priority.
+func unconfirmedModuleLoad(capability *Capability, reason error, rec *LoadRecord) (diagnostic.Diagnostic, bool) {
+	var failures []string
+	fix := defaultCapFix
+	for _, out := range outcomesForCapability(capability, rec) {
+		switch out.Status {
+		case ModuleStatusFailed, ModuleStatusTimedOut:
+			failures = append(failures, formatFailedModuleOutcome(&out, rec.KernelRelease))
+		case ModuleStatusNotAttempted:
+			failures = append(failures, "could not load module "+out.Module+" ("+rec.Precondition.String()+")")
+		case ModuleStatusPresent, ModuleStatusLoaded, ModuleStatusUnspecified:
+			continue
+		}
+		if len(failures) == 1 {
+			fix = VendorFamily(rec.VendorFamily).extraModulesFixForModule(rec.KernelRelease, out.Module)
+		}
+	}
+	if len(failures) == 0 {
+		return diagnostic.Diagnostic{}, false
+	}
+	var text textbuf.Buffer
+	text.Str(capability.Subsystem).Str(": cannot verify ").Str(capability.Kernel).
+		Str(" required by ").Str(capability.ConfigLeaf).Str(": ").Err(reason).
+		Str("; ").Join(failures, "; ")
+	return diagnostic.Diagnostic{
+		Code:     capability.CodeUnknown,
+		Severity: diagnostic.SeverityError,
+		Message:  text.String(),
+		Fix:      fix,
+	}, true
+}
+
 func renderAbsentLoadContext(capability *Capability, rec *LoadRecord) (detail, fix string) {
 	switch rec.KernelIdentity {
 	case kernelrelease.IdentityZe:

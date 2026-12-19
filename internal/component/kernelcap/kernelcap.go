@@ -339,7 +339,7 @@ func Evaluate(tree *config.Tree) []diagnostic.Diagnostic {
 	rec := StartLoadRecord()
 	var diags []diagnostic.Diagnostic
 	for i := range entries {
-		if d, produced := evaluateOneWithRecord(&entries[i], tree, rec); produced {
+		if d, produced := evaluateOneWithRecord(&entries[i], tree, rec, checkConfig); produced {
 			diags = append(diags, d)
 		}
 	}
@@ -471,7 +471,12 @@ func probeEntries(entries []Capability) []Row {
 // after the first, which is why the sibling plugin setup gate names them all
 // too (cmd/ze/hub/startup_gate.go).
 func Refuse(tree *config.Tree) error {
-	return refuse(tree, false)
+	return refuse(tree, StartLoadRecord(), checkConfig)
+}
+
+// RefuseForStart checks the configuration immediately after module loading.
+func RefuseForStart(tree *config.Tree, record *LoadRecord) error {
+	return refuse(tree, record, checkStart)
 }
 
 // RefuseForReload applies the same kernel capability gate on a live daemon
@@ -480,10 +485,18 @@ func Refuse(tree *config.Tree) error {
 // listing the `sudo modprobe -- <module>` commands and the reload remedy from
 // privilege.ServiceRemedy.
 func RefuseForReload(tree *config.Tree) error {
-	return refuse(tree, true)
+	return refuse(tree, StartLoadRecord(), checkReload)
 }
 
-func refuse(tree *config.Tree, forReload bool) error {
+type checkMode uint8
+
+const (
+	checkConfig checkMode = iota
+	checkStart
+	checkReload
+)
+
+func refuse(tree *config.Tree, rec *LoadRecord, mode checkMode) error {
 	if tree == nil {
 		return nil
 	}
@@ -494,10 +507,9 @@ func refuse(tree *config.Tree, forReload bool) error {
 
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Subsystem < entries[j].Subsystem })
 
-	rec := StartLoadRecord()
 	var failures []refusalFailure
 	for i := range entries {
-		d, produced := evaluateOneWithRecord(&entries[i], tree, rec)
+		d, produced := evaluateOneWithRecord(&entries[i], tree, rec, mode)
 		if !produced {
 			continue
 		}
@@ -509,16 +521,16 @@ func refuse(tree *config.Tree, forReload bool) error {
 	if len(failures) == 0 {
 		return nil
 	}
-	return buildRefusalError(failures, rec, forReload)
+	return buildRefusalError(failures, rec, mode == checkReload)
 }
 
 // evaluateOne runs one capability against tree. The bool says whether a
 // diagnostic was produced, so a present capability adds nothing.
 func evaluateOne(capability *Capability, tree *config.Tree) (diagnostic.Diagnostic, bool) {
-	return evaluateOneWithRecord(capability, tree, StartLoadRecord())
+	return evaluateOneWithRecord(capability, tree, StartLoadRecord(), checkConfig)
 }
 
-func evaluateOneWithRecord(capability *Capability, tree *config.Tree, rec *LoadRecord) (diagnostic.Diagnostic, bool) {
+func evaluateOneWithRecord(capability *Capability, tree *config.Tree, rec *LoadRecord, mode checkMode) (diagnostic.Diagnostic, bool) {
 	if !capability.InUse(tree) {
 		return diagnostic.Diagnostic{}, false
 	}
@@ -535,6 +547,13 @@ func evaluateOneWithRecord(capability *Capability, tree *config.Tree, rec *LoadR
 	reason := result.Reason
 	if reason == nil {
 		reason = errProbeNoVerdict
+	}
+	// A probe alone can be inconclusive. A failed load in this very start
+	// is independent evidence that a required module could not be supplied.
+	if mode == checkStart && capability.ModuleSource == SourceModules && capability.Degrades == "" {
+		if d, failed := unconfirmedModuleLoad(capability, reason, rec); failed {
+			return d, true
+		}
 	}
 	if result.State == StateDenied {
 		return deniedDiagnostic(capability, reason), true

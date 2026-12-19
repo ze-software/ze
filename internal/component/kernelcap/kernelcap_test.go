@@ -19,6 +19,72 @@ import (
 	"github.com/ze-software/ze/internal/core/privilege"
 )
 
+// VALIDATES: only the current start owns the loader's verdict.
+// PREVENTS: an inconclusive probe hiding a required module load failure,
+// or stale loader results overriding doctor, reload or a successful probe.
+func TestRequiredModuleLoadAtStart(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		state    State
+		status   ModuleStatus
+		degrades string
+		want     string
+	}{
+		{"failed", StateUnknown, ModuleStatusFailed, "", "failed to load"},
+		{"timeout", StateDenied, ModuleStatusTimedOut, "", "timed out"},
+		{"blocked", StateUnknown, ModuleStatusNotAttempted, "", "CAP_SYS_MODULE"},
+		{"present after failure", StatePresent, ModuleStatusFailed, "", ""},
+		{"optional", StateUnknown, ModuleStatusFailed, "reduced throughput", ""},
+		{"successful load", StateUnknown, ModuleStatusLoaded, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := capabilityFor("alpha", tc.state, errors.New("probe unavailable"))
+			if tc.state == StatePresent {
+				c.Probe = probing(StatePresent, nil)
+			}
+			c.ModuleSource = SourceModules
+			c.Modules = []string{"alpha_mod"}
+			c.Degrades = tc.degrades
+			withEnrolment(t, c)
+			record := &LoadRecord{
+				KernelRelease: "vendor", KernelIdentity: kernelrelease.IdentityVendor,
+				Precondition: PreconditionOK,
+				Outcomes:     []ModuleOutcome{{Module: "alpha-mod", Status: tc.status}},
+			}
+			if tc.status == ModuleStatusNotAttempted {
+				record.Precondition = PreconditionNoCapability
+			}
+			SetStartLoadRecord(record)
+			tree := config.NewTree()
+			err := RefuseForStart(tree, record)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || strings.Contains(err.Error(), "ze starts") {
+				t.Fatalf("expected startup refusal, got %v", err)
+			}
+			for _, part := range []string{tc.want, "alpha block", "CONFIG_ALPHA", "alpha-mod", "probe unavailable"} {
+				if !strings.Contains(err.Error(), part) {
+					t.Errorf("missing %q in %v", part, err)
+				}
+			}
+			if err := RefuseForReload(tree); err != nil {
+				t.Fatalf("reload used a stale module failure: %v", err)
+			}
+			if diags := Evaluate(tree); len(diags) != 1 || diags[0].Severity != diagnostic.SeverityWarning {
+				t.Fatalf("doctor lost the independent probe result: %+v", diags)
+			}
+			record.Outcomes[0].Module = "unrelated"
+			if err := RefuseForStart(tree, record); err != nil {
+				t.Fatalf("unrelated module blocked start: %v", err)
+			}
+		})
+	}
+}
+
 // withEnrolment replaces the enrolment for the duration of a test. Nothing else
 // enrolls in this package's own test binary, because the owners that register the
 // shipped capabilities are not imported here.

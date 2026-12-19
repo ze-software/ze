@@ -857,8 +857,8 @@ declaration of the same fact.
 | Present | none | starts |
 | Absent | `SeverityError`, the subsystem's absent code | refuses, exit 1 |
 | Absent, capability declares `Degrades` | `SeverityWarning`, the subsystem's absent code, naming what is lost | starts |
-| Cannot determine | `SeverityWarning`, the subsystem's unknown code | starts |
-| Denied by the host's security policy | `SeverityWarning`, `doctor-kernel-capability-denied`, naming the policy and the grant | starts |
+| Cannot determine | `SeverityWarning`, the subsystem's unknown code | starts unless a required module load also failed or was blocked |
+| Denied by the host's security policy | `SeverityWarning`, `doctor-kernel-capability-denied`, naming the policy and the grant | starts unless a required module load also failed or was blocked |
 
 A capability whose absence only weakens its subsystem says so in `Degrades`,
 the text the warning carries. `mpls-transit-mtu` is one: a stock kernel refuses
@@ -867,11 +867,21 @@ and still forward (`docs/architecture/mpls/mpls-kernel.md`, "On a kernel
 without the patch"). Refusing the start there would stop a working router for
 the loss of a bound.
 
-A capability that could not be DETERMINED never refuses. The gate runs on every
-`ze` start on Linux, so refusing on a probe ze could not read would turn a
-working deployment into a dead one. A probe that returns no verdict at all is
-reported the same way: the zero `State` is `Unspecified`, and it is never read as
-a pass.
+An inconclusive or denied probe alone warns. At startup, Ze also checks the
+result of loading each module the configuration requires. If a load failed,
+timed out or was blocked and the probe cannot confirm support, Ze names the
+module and the configuration that needs it and exits 1. A positive probe
+takes precedence. A feature marked `Degrades` still only warns. Reload and
+validation never treat an earlier load failure as evidence of a new one.
+
+After a refused start, run `ze doctor`. It checks the stored configuration
+locally and tells you which runtime checks need the daemon. If you started
+with a separate file, use `ze doctor config <file>` to check that file.
+Neither command attempts to load modules.
+
+For module probes, Ze checks loaded modules first. When the running kernel
+exports `/proc/config.gz`, it takes precedence over `modules.builtin` on
+disk. Two builds can share a release name and have different features.
 
 The probes read netlink sockets or procfs. Neither executes an external binary: a second
 dependency that can be absent for its own reasons is the fault this enrolment
@@ -885,7 +895,7 @@ with ordered `Modules`, `SourceBuiltIn`, or `SourceZeKernelOnly`; `MustRegister`
 refuses `SourceUnspecified`). On standard vendor distribution kernels (Linux
 releases not ending in `kernelrelease.Suffix`, `"-ze"`), the child package
 `internal/component/kernelcap/loader` runs as a fifth action over the same
-enrolments, immediately before `kernelcap.Refuse` in `runYANGConfig`. Keeping
+enrolments, immediately before `kernelcap.RefuseForStart` in `runYANGConfig`. Keeping
 the loader in a child package preserves `TestCapabilityProbeExecsNoBinary` over
 `internal/component/kernelcap/`, which retains zero `os/exec` imports.
 

@@ -92,11 +92,22 @@ func ProbeModules(specs ...ModuleProbeSpec) Result {
 		}
 	}
 
-	// Step 2: check /lib/modules/<release>/modules.builtin (or zetest override).
-	// When ze.test.doctor.modules-file (or procfs-root) is overridden without
-	// ze.test.kernelcap.modules-root, skip host /lib/modules so the host kernel
-	// never masks a fixture modules file.
+	// Step 2: ask the running kernel first. The installed modules.builtin
+	// can belong to another build of the same release after an upgrade.
+	// Keep a modules-file fixture isolated from the host's config.
 	modulesFileOverridden := loadedModulesPath() != procModulesPath
+	configGzPath := ProcPath("config.gz")
+	var cfgErr error
+	if !modulesFileOverridden || configGzPath != procConfigGzPath {
+		var cfgValues map[string]string
+		cfgValues, cfgErr = moduleProbeReadConfigGz(configGzPath)
+		if cfgErr == nil {
+			return moduleProbeClassifyConfig(remaining, cfgValues, loaded != nil)
+		}
+	}
+
+	// Step 3: fall back to /lib/modules/<release>/modules.builtin.
+	// A procfs fixture must never read the host's index.
 	modulesRoot := TestModulesRoot()
 	checkBuiltin := !modulesFileOverridden
 	if modulesRoot != "" {
@@ -135,24 +146,6 @@ func ProbeModules(specs ...ModuleProbeSpec) Result {
 
 	if builtinRead && loaded != nil {
 		return Result{State: StateAbsent, Reason: moduleProbeAbsentError(remaining)}
-	}
-
-	// Step 3: check /proc/config.gz (present on Ze's kernel everywhere, including
-	// Docker containers, QEMU guests, and gokrazy without /lib/modules).
-	// When modules-file is overridden without a procfs-root override, skip host
-	// /proc/config.gz so a built-in host kernel never masks an empty fixture.
-	configGzPath := ProcPath("config.gz")
-	checkConfigGz := !modulesFileOverridden
-	if configGzPath != procConfigGzPath {
-		checkConfigGz = true
-	}
-	var cfgErr error
-	if checkConfigGz {
-		var cfgValues map[string]string
-		cfgValues, cfgErr = moduleProbeReadConfigGz(configGzPath)
-		if cfgErr == nil {
-			return moduleProbeClassifyConfig(remaining, cfgValues, loaded != nil)
-		}
 	}
 
 	// Step 4: fallback when neither modules.builtin nor /proc/config.gz is readable.

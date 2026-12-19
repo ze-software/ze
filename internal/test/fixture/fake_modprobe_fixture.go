@@ -30,9 +30,9 @@ const (
 	fakeModprobeLog = "modprobe.log"
 	// fakeModprobeMissing holds the one module the stand-in cannot find.
 	fakeModprobeMissing = "modprobe.missing"
-	// fakeModprobeTrial is the module the setup step asks for to prove the
-	// stand-in runs and records.
-	fakeModprobeTrial = "ze_fake_modprobe_trial"
+	// trialModuleName identifies the synthetic module requested to prove
+	// the stand-in runs and records its arguments.
+	trialModuleName = "ze_fixture_trial"
 )
 
 // fakeModprobeMode answers the mode a program name asks for, and false for
@@ -111,7 +111,7 @@ func parseFakeModprobe(args []string) (mode, missing string, err error) {
 // in record mode asserts that no log exists at its end, which a stand-in that
 // cannot start would satisfy too.
 func tryFakeModprobe(ctx context.Context, link string) error {
-	output, err := exec.CommandContext(ctx, link, "--", fakeModprobeTrial).CombinedOutput() //nolint:gosec // the link this step just made to its own executable
+	output, err := exec.CommandContext(ctx, link, "--", trialModuleName).CombinedOutput() //nolint:gosec // the link this step just made to its own executable
 	if err != nil {
 		return fmt.Errorf("the stand-in does not run: %w: %s", err, output)
 	}
@@ -119,7 +119,7 @@ func tryFakeModprobe(ctx context.Context, link string) error {
 	if err != nil {
 		return fmt.Errorf("the stand-in recorded nothing: %w", err)
 	}
-	if want := "-- " + fakeModprobeTrial + "\n"; string(logged) != want {
+	if want := "-- " + trialModuleName + "\n"; string(logged) != want {
 		return fmt.Errorf("the stand-in recorded %q, want %q", logged, want)
 	}
 	return os.Remove(fakeModprobeLog)

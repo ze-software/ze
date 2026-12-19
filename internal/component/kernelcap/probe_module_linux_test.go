@@ -43,6 +43,32 @@ func withProcRoot(t *testing.T, procRoot string) {
 	t.Cleanup(func() { _ = env.Set(procRootEnv, "") })
 }
 
+// VALIDATES: the running Ze kernel decides built-in support even if another
+// build with the same release installed its modules.builtin on disk.
+// PREVENTS: accepting an unsupported feature or refusing one already built in.
+func TestRunningZeConfigOverridesInstalledIndex(t *testing.T) {
+	origRead, origProbe, origStat, origOpen := readFile, moduleProbeReadFile, moduleProbeStat, moduleProbeOpenFile
+	t.Cleanup(func() {
+		readFile, moduleProbeReadFile, moduleProbeStat, moduleProbeOpenFile = origRead, origProbe, origStat, origOpen
+	})
+	dir := t.TempDir()
+	index := filepath.Join(dir, modulesBuiltinFile)
+	configPath := filepath.Join(dir, "config.gz")
+	require.NoError(t, os.WriteFile(index, []byte("kernel/net/netfilter/nft_socket.ko\n"), 0o600))
+	writeGzipFile(t, configPath, "# CONFIG_NFT_SOCKET is not set\nCONFIG_NFT_TPROXY=y\n")
+	readFile = func(string) ([]byte, error) { return []byte{}, nil }
+	moduleProbeReadFile = func(path string) ([]byte, error) {
+		if path == testProcOSReleasePath {
+			return []byte(testZeReleaseLine), nil
+		}
+		return os.ReadFile(index)
+	}
+	moduleProbeStat = func(string) (os.FileInfo, error) { return os.Stat(index) }
+	moduleProbeOpenFile = func(string) (*os.File, error) { return os.Open(configPath) }
+	require.Equal(t, StateAbsent, ProbeModules(ModuleProbeSpec{Module: "nft_socket", Config: "CONFIG_NFT_SOCKET"}).State)
+	require.Equal(t, StatePresent, ProbeModules(ModuleProbeSpec{Module: "nft_tproxy", Config: "CONFIG_NFT_TPROXY"}).State)
+}
+
 // VALIDATES: ProbeModules reports StatePresent when every module is loaded in
 // /proc/modules (comparing '-' and '_' as equal), when built in via
 // modules.builtin or /proc/config.gz (Ze's kernel in containers/appliances
