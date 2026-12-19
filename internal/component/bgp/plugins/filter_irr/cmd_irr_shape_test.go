@@ -172,29 +172,25 @@ func TestIRRDeclaresNoAddressField(t *testing.T) {
 // take are in its answer: the enforced entry carries the copy's server,
 // generation and times, and the unreadable one carries "error".
 func resolvedIRRPlugin() *irrPlugin {
-	return &irrPlugin{
-		byASN: map[uint32]*asnState{
-			65001: {
-				asn:         65001,
-				asSet:       "AS-EXAMPLE",
-				pointer:     store.Pointer{Server: "whois.example.net", Generation: 7},
-				checkedAt:   time.Date(2026, 8, 24, 1, 0, 0, 0, time.UTC),
-				refreshedAt: time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC),
-				v4Count:     1,
-				v6Count:     0,
-				peerAddrs:   []string{"192.0.2.1"},
-				list: &irrPrefixList{entries: []prefixEntry{
-					{prefix: netip.MustParsePrefix("198.51.100.0/24"), ge: 24, le: 24},
-				}},
-			},
-			65002: {
-				asn:       65002,
-				asSet:     "AS-BROKEN",
-				readErr:   "irr dataset: digest does not match the content",
-				peerAddrs: []string{"192.0.2.2"},
-			},
+	return enforcing(map[uint32]enrolledASN{
+		65001: {
+			asSet:       "AS-EXAMPLE",
+			pointer:     store.Pointer{Server: "whois.example.net", Generation: 7},
+			checkedAt:   time.Date(2026, 8, 24, 1, 0, 0, 0, time.UTC),
+			refreshedAt: time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC),
+			v4Count:     1,
+			v6Count:     0,
+			peerAddrs:   []string{"192.0.2.1"},
+			list: &irrPrefixList{entries: []prefixEntry{
+				{prefix: netip.MustParsePrefix("198.51.100.0/24"), ge: 24, le: 24},
+			}},
 		},
-	}
+		65002: {
+			asSet:     "AS-BROKEN",
+			readErr:   "irr dataset: digest does not match the content",
+			peerAddrs: []string{"192.0.2.2"},
+		},
+	})
 }
 
 // irrAnswer runs one producer over resolvedIRRPlugin and answers its payload.

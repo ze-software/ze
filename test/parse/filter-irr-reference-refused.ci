@@ -1,0 +1,93 @@
+# Test: an import chain that names something other than an AS-SET after bgp-filter-irr: is refused
+# QUESTION: does `ze config validate` refuse, with no daemon running, each
+#   reference the IRR filter serves no list for: a bare AS number, a name built
+#   from a variable in a dynamic group, and a word that is no AS-SET name? A unit
+#   test cannot decide it: the answer is what the operator's command prints and
+#   its exit code.
+# VALIDATES: spec-irr-policy-per-session AC-13
+# PREVENTS: a config that loads and then rejects every route of the peer at run
+#   time, because nothing is stored under the name it gave
+#
+# The last config uses the three forms the filter does serve, so a validator that
+# refused every IRR reference would fail here.
+
+stdin=as-number:terminator=EOF_AS_NUMBER
+bgp {
+	router-id 203.0.113.253
+	peer transit-a {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; } }
+		session { asn { local 65000; remote 65001; } }
+		filter {
+			import { filters [ bgp-filter-irr:65001 ]; final accept; }
+			export { final deny; }
+		}
+	}
+}
+EOF_AS_NUMBER
+
+stdin=variable:terminator=EOF_VARIABLE
+bgp {
+	router-id 203.0.113.253
+	group ix {
+		connection {
+			remote { ip dynamic; connect false; range 127.0.0.0/8; }
+			local { ip 127.0.0.1; accept true; }
+		}
+		session {
+			asn { local 65000; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			import { filters [ bgp-filter-irr:$remote_as ]; final accept; }
+			export { final deny; }
+		}
+	}
+}
+EOF_VARIABLE
+
+stdin=not-a-set:terminator=EOF_NOT_A_SET
+bgp {
+	router-id 203.0.113.253
+	peer transit-a {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; } }
+		session { asn { local 65000; remote 65001; } }
+		filter {
+			import { filters [ bgp-filter-irr:CUSTOMERS ]; final accept; }
+			export { final deny; }
+		}
+	}
+}
+EOF_NOT_A_SET
+
+stdin=served:terminator=EOF_SERVED
+bgp {
+	router-id 203.0.113.253
+	peer transit-a {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; } }
+		session { asn { local 65000; remote 65001; } }
+		filter {
+			import { filters [ bgp-filter-irr bgp-filter-irr:AS-TEST bgp-filter-irr:AS64500:AS-CUSTOMERS ]; final accept; }
+			export { final deny; }
+		}
+	}
+}
+EOF_SERVED
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=as-number
+expect=exit:code=1
+expect=stdout:contains=bgp-filter-irr:65001
+expect=stdout:contains=AS-SET
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=variable
+expect=exit:code=1
+expect=stdout:contains=bgp-filter-irr:$remote_as
+expect=stdout:contains=AS-SET
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=not-a-set
+expect=exit:code=1
+expect=stdout:contains=bgp-filter-irr:CUSTOMERS
+expect=stdout:contains=AS-SET
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=served
+expect=exit:code=0
+expect=stdout:contains=configuration valid

@@ -7,10 +7,11 @@ module ze-filter-irr {
 
     description "IRR-based prefix-list filter for eBGP peers.
                  Enforces the AS-SET prefix lists the irr plugin fetched and
-                 stored as import filters. Referenced from peer filter chains as
-                 bgp-filter-irr:$remote_as. The IRR server, the PeeringDB URL
-                 and the refresh period are system irr and system peeringdb
-                 config.";
+                 stored as import filters. An import filter chain names it as
+                 bgp-filter-irr, which enforces the AS-SET of each session, or
+                 as bgp-filter-irr:AS-TEST, which enforces the one AS-SET named.
+                 The IRR server, the PeeringDB URL and the refresh period are
+                 system irr and system peeringdb config.";
 
     revision 2026-06-13 {
         description "Initial revision";
@@ -44,8 +45,10 @@ is empty, the irr plugin asks PeeringDB which AS-SET the peer's remote ASN names
                     }
                 }
                 default "enable";
-                description "disable takes the peer out of the filter, so the filter does not ask the irr plugin to
-                    fetch a list for it. The other peers of the same remote ASN keep their list.";
+                description "disable takes the peer out of the filter bgp-filter-irr: its routes pass to the rest of
+                    the filter chain, and the filter does not ask the irr plugin to fetch a list for it. The other
+                    peers of the same remote ASN keep their list. A filter that names its AS-SET, such as
+                    bgp-filter-irr:AS-TEST, still applies to the peer.";
                 ze:help "Enable or disable IRR filtering for this peer.";
             }
         }

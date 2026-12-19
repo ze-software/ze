@@ -142,11 +142,11 @@ func TestFilterIRRMultiBlockVerdict(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			out := plug.handleFilterUpdate(&sdk.FilterUpdateInput{
-				Filter: "bgp-filter-irr:65001",
+			out := plug.handleFilterUpdate(fromTestPeer(sdk.FilterUpdateInput{
+				Filter: filterDefault,
 				Peer:   readmitTestPeer,
 				Fields: routeFields(tt.announced, tt.withdrawn),
-			})
+			}))
 			if out.Action != tt.action {
 				t.Fatalf("action = %v, want %v", out.Action, tt.action)
 			}
@@ -263,11 +263,11 @@ func TestFilterIRRNoListKeepsWithdrawals(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			out := plug.handleFilterUpdate(&sdk.FilterUpdateInput{
-				Filter: "bgp-filter-irr:65001",
+			out := plug.handleFilterUpdate(fromTestPeer(sdk.FilterUpdateInput{
+				Filter: filterDefault,
 				Peer:   readmitTestPeer,
 				Fields: routeFields(tt.announced, tt.withdrawn),
-			})
+			}))
 			if out.Action != tt.action {
 				t.Fatalf("action = %v, want %v", out.Action, tt.action)
 			}

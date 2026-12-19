@@ -1,0 +1,45 @@
+# Test: ze doctor reports the chain name nothing defines, and no filter a plugin serves
+# QUESTION: in one import chain that names a filter of a compiled-in plugin, a
+#   filter of a third-party plugin and a name nothing defines, does `ze doctor`
+#   report the last one alone? A unit test cannot decide it: the operator reads
+#   the report of the whole command over a config file.
+# VALIDATES: spec-irr-policy-per-session AC-25
+# PREVENTS: a doctor report that calls every working plugin filter undefined, so
+#   that the one real mistake is lost among them
+#
+# The undefined name makes the load refuse this config, and doctor reports that
+# refusal under another code. "references undefined filter" is written by the
+# filter-reference check alone (internal/component/bgp/config/
+# filter_reference_doctor.go), so each assertion below judges that check.
+#
+# acme is an external program that declares an import filter named check
+# (internal/test/fixture/plugin_fixture_filter_wire_transports.go).
+
+tmpfs=refs.conf:terminator=EOF_CONF
+bus {
+	endpoint acme {
+		external { run "le test fixture plugin/filter-wire-transports dryrun internal 0 0 0"; }
+		encoding json;
+	}
+}
+bgp {
+	router-id 203.0.113.253
+	peer transit-a {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; } }
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			import { filters [ bgp-filter-irr bgp-filter-irr:AS-TEST acme:check NO-SUCH-POLICY ]; final accept; }
+			export { final deny; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze doctor config refs.conf | json
+expect=exit:code=1
+expect=stdout:contains=references undefined filter 'NO-SUCH-POLICY'
+reject=stdout:contains=references undefined filter 'bgp-filter-irr
+reject=stdout:contains=references undefined filter 'acme

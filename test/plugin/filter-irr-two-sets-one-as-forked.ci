@@ -1,0 +1,87 @@
+# Test: with the IRR filter in its own process, two sessions of one AS enforce the AS-SET each one names
+# QUESTION: does the session's identity reach the filter when it is a separate
+#   process, so that each of two sessions of AS 65001 is judged by its own
+#   AS-SET? A unit test cannot decide it: the peer name crosses the process
+#   boundary as a field the engine encodes and the plugin declared it reads.
+# VALIDATES: spec-irr-policy-per-session AC-1, AC-3 and AC-24 on the encoded transport
+# PREVENTS: a peer name that only an in-daemon filter receives, which would
+#   refuse every route of both sessions or judge them by one list
+#
+# filter-irr-two-sets-one-as.ci with `process separate` on the filter. The
+# observer (internal/test/fixture/irr_session_policy_fixture.go) also requires
+# the engine's counters to show every route went to the filter encoded.
+
+option=timeout:value=40s
+
+# Each peer sends the prefix its policy refuses first and the one it admits
+# second, so the admitted one in the Adj-RIB-In proves the other was judged. The
+# two differ in next hop, or the session would merge them into one UPDATE. The
+# peers hold both until the observer has seen every list enforced (irr-listed).
+stdin=as-test:terminator=EOF_AS_TEST
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed
+# 192.0.2.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118C00002
+# 10.0.0.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010102180A0000
+EOF_AS_TEST
+
+stdin=as-v4only:terminator=EOF_AS_V4ONLY
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.2
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed
+# 10.0.0.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# 192.0.2.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010218C00002
+EOF_AS_V4ONLY
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr {
+		internal bgp-filter-irr;
+		process separate;
+	}
+	endpoint observer {
+		external { run "le test fixture plugin/filter-irr-two-sets-one-as-forked"; }
+		encoding json;
+	}
+}
+telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port $PORT3; } } }
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+bgp {
+	group customers {
+		session {
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final deny; }
+		}
+		peer as-test {
+			connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+			session { asn { local 65000; remote 65001; } router-id 1.2.3.4; irr { as-set AS-TEST; } }
+		}
+		peer as-v4only {
+			connection { remote { ip 127.0.0.2; } local { ip 127.0.0.2; accept false; } }
+			session { asn { local 65000; remote 65001; } router-id 1.2.3.4; irr { as-set AS-V4ONLY; } }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=as-test
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=as-v4only
+cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=OK: two sessions of AS 65001 each enforced their own AS-SET, filter forked
+reject=stderr:contains=ZE-OBSERVER-FAIL

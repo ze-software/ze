@@ -17,12 +17,13 @@ import (
 // carrying a quote; parse the answer and look for the injected key.
 func TestShowIRRServerEscaped(t *testing.T) {
 	const server = `whois.example","injected":"x`
-	st := newASNState(65001, "AS-TEST")
-	st.list = &irrPrefixList{entries: mustPrefixListFromIRR(t, irr.PrefixList{
-		IPv4: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")},
-	})}
-	st.pointer = store.Pointer{Server: server, Generation: 1}
-	plug := &irrPlugin{byASN: map[uint32]*asnState{65001: st}}
+	plug := enforcing(map[uint32]enrolledASN{65001: {
+		asSet: "AS-TEST",
+		list: &irrPrefixList{entries: mustPrefixListFromIRR(t, irr.PrefixList{
+			IPv4: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")},
+		})},
+		pointer: store.Pointer{Server: server, Generation: 1},
+	}})
 
 	_, data, err := plug.showIRR()
 	if err != nil {

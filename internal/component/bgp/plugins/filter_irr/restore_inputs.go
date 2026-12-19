@@ -1,5 +1,5 @@
 // Design: docs/architecture/bgp/filter-irr.md -- the peer references configuration restore captures.
-// Related: filter_irr.go -- configuredASNStates is shared with runtime configuration.
+// Related: dataset.go -- newDatasets is shared with runtime configuration.
 
 package filter_irr
 
@@ -14,6 +14,8 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// selectIRRRestoreInputs captures the stored copy of every list the saved
+// config's policies enforce. Sessions of one AS number may enforce several.
 func selectIRRRestoreInputs(ctx context.Context, sections []rpc.ConfigSection, source *storage.RestoreInputCapture) error {
 	delivery, found, err := parseIRRSections(sections)
 	if err != nil {
@@ -23,31 +25,21 @@ func selectIRRRestoreInputs(ctx context.Context, sections []rpc.ConfigSection, s
 	if !found {
 		return nil
 	}
-	cfg := parseIRRConfig(delivery.bgp)
-	states := configuredASNStates(cfg)
-	for _, peer := range cfg.Peers {
-		if !peer.enrolled() {
-			continue
-		}
-		if peer.ASSet == "" {
-			continue
-		}
-		set, err := store.ASSetName(peer.ASSet)
-		if err != nil {
-			return fmt.Errorf("peer %s: %w", peer.PeerAddr, err)
-		}
-		if selected := states[peer.RemoteASN].configured; set != selected {
-			return fmt.Errorf("ASN %d has competing configured AS-SETs %s and %s", peer.RemoteASN, selected, set)
-		}
-	}
+	states := newDatasets(parseIRRConfig(delivery.bgp))
 	reader, err := store.NewRestoreReader(source, sections)
 	if err != nil {
 		return err
 	}
-	for _, asn := range slices.Sorted(maps.Keys(states)) {
-		if _, err := reader.Capture(ctx, states[asn].configured, asn); err != nil {
-			return fmt.Errorf("peer ASN %d: %w", asn, err)
+	for _, ref := range sortedRefs(states) {
+		if _, err := reader.Capture(ctx, ref.asSet, ref.asn); err != nil {
+			return fmt.Errorf("BGP IRR list of %s: %w", ref, err)
 		}
 	}
 	return nil
+}
+
+// sortedRefs answers the references of states in one fixed order, so a restore
+// that cannot read two lists always names the same one.
+func sortedRefs(states map[datasetRef]*datasetState) []datasetRef {
+	return slices.SortedFunc(maps.Keys(states), compareRefs)
 }

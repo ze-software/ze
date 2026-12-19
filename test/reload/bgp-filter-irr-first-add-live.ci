@@ -156,7 +156,7 @@ bgp {
 		}
 
 		filter {
-			import { filters [ bgp-filter-irr:65001 ]; final accept; }
+			import { filters [ bgp-filter-irr ]; final accept; }
 		}
 
 		update {
@@ -179,7 +179,7 @@ cmd=foreground:seq=3:exec=ze --plugin ze.bgp-filter-irr --plugin ze.bgp-adj-rib-
 # daemon. Either decision ends the wait; the assertions below say which it was.
 await=stderr:contains=msg="irr filter
 expect=stderr:pattern=irr filter accept
-expect=stderr:pattern=filter=65001
+expect=stderr:pattern=filter=default
 reject=stderr:pattern=irr filter reject
 reject=stderr:pattern=peer restart required
 reject=stderr:pattern=panic

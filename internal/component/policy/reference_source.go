@@ -52,6 +52,9 @@ type chainLeaf struct {
 	// MustRegisterChainBuiltins for this chain site (such as BGP export's
 	// next-hop:self, next-hop:unchanged, and next-hop:auto).
 	builtins []string
+	// names answers the names MustRegisterChainNames has computed at each
+	// completion. Nil when the site registered none.
+	names func() []string
 }
 
 // chainLeaves holds the chain sites MustRegisterChainLeaf declared. Written
@@ -130,9 +133,34 @@ func MustRegisterChainBuiltins(root, direction string, names ...string) {
 	chainLeaves.bySite[site] = leaf
 }
 
+// MustRegisterChainNames registers a function that answers names to offer
+// alongside policy instances on `root ... filter direction filters`. It is
+// called at each completion, so it can read what is not known at init() (the
+// plugins a build registers), and each name is still filtered by the chain
+// leaf's ChainMemberCheck. names MUST be safe for concurrent use. Call it from
+// init(), after MustRegisterChainLeaf. An unregistered chain leaf, a nil
+// function or a second one for the same site is a Ze defect and panics.
+func MustRegisterChainNames(root, direction string, names func() []string) {
+	if names == nil {
+		panic("BUG: policy: chain names for " + root + " filter " + direction + " registered with no function")
+	}
+	site := chainSite{root: root, direction: direction}
+	chainLeaves.mu.Lock()
+	defer chainLeaves.mu.Unlock()
+	leaf, ok := chainLeaves.bySite[site]
+	if !ok {
+		panic("BUG: policy: chain names for " + root + " filter " + direction + " registered before its chain leaf")
+	}
+	if leaf.names != nil {
+		panic("BUG: policy: chain names for " + root + " filter " + direction + " registered twice")
+	}
+	leaf.names = names
+	chainLeaves.bySite[site] = leaf
+}
+
 // filterReference is the policy-filter reference source. It answers the
-// filter instances and registered built-in references the chain at `at` may
-// hold: every candidate its attachment's owner accepts there, its fields
+// filter instances, registered built-in references and computed names
+// (MustRegisterChainNames) the chain at `at` may hold: every candidate its attachment's owner accepts there, its fields
 // fitting what that attachment's routes carry. Commit asks the same owner
 // check of each value, so a spelling the owner accepts but completion does not
 // offer (a qualified `<type>:<name>`, an external plugin's `<plugin>:<filter>`
@@ -161,7 +189,11 @@ func filterReference(root map[string]any, at []string) yang.ReferenceAnswer {
 			names = append(names, name)
 		}
 	}
-	for _, name := range leaf.builtins {
+	extra := leaf.builtins
+	if leaf.names != nil {
+		extra = slices.Concat(extra, leaf.names())
+	}
+	for _, name := range extra {
 		if leaf.check(reg, name, context) == nil {
 			if !slices.Contains(names, name) {
 				names = append(names, name)

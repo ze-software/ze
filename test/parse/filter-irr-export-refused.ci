@@ -1,0 +1,49 @@
+# Test: the IRR filter named in an export chain is refused
+# QUESTION: does `ze config validate` refuse bgp-filter-irr in an export chain,
+#   in both forms an import chain takes, and say the filter runs on import? A
+#   unit test cannot decide it: the answer is what the operator's command prints
+#   and its exit code.
+# VALIDATES: spec-irr-policy-per-session AC-29
+# PREVENTS: an export chain that loads and then withholds every route, because
+#   its filter never judges an export
+#
+# The forms themselves are valid: filter-irr-reference-refused.ci accepts both on
+# import.
+
+stdin=bare:terminator=EOF_BARE
+bgp {
+	router-id 203.0.113.253
+	peer transit-a {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; } }
+		session { asn { local 65000; remote 65001; } }
+		filter {
+			import { final accept; }
+			export { filters [ bgp-filter-irr ]; final accept; }
+		}
+	}
+}
+EOF_BARE
+
+stdin=named:terminator=EOF_NAMED
+bgp {
+	router-id 203.0.113.253
+	peer transit-a {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; } }
+		session { asn { local 65000; remote 65001; } }
+		filter {
+			import { final accept; }
+			export { filters [ bgp-filter-irr:AS-TEST ]; final accept; }
+		}
+	}
+}
+EOF_NAMED
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=bare
+expect=exit:code=1
+expect=stdout:contains=bgp-filter-irr
+expect=stdout:contains=import
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=named
+expect=exit:code=1
+expect=stdout:contains=bgp-filter-irr:AS-TEST
+expect=stdout:contains=import

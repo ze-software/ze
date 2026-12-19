@@ -1,6 +1,7 @@
 package filter_irr
 
 import (
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	firryang "github.com/ze-software/ze/internal/component/bgp/plugins/filter_irr/yang"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/config/transaction"
@@ -30,6 +31,7 @@ func filterIRRBusReceives() []rpc.MessageReceiveDecl {
 }
 
 func init() {
+	filterapi.MustRegisterFilterNameForm(pluginName, "an AS-SET name, such as AS-TEST or AS64500:AS-CUSTOMERS")
 	if err := transaction.RegisterFilterRestoreParticipant(pluginName, transaction.FilterRestoreParticipant{
 		Root: configRootBGP, EnrollOnRootChange: true, HoldBGPImports: true,
 	}); err != nil {

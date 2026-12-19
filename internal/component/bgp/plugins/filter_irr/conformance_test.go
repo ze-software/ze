@@ -22,19 +22,20 @@ import (
 func TestIRRPassesConformance(t *testing.T) {
 	plug := readmitPlugin(t, "10.0.0.0/24", newFakeReadmitEngine(), time.Hour)
 	readStored(plug)
-	route := func(filter string, fields []byte) sdk.ConformanceRoute {
+	route := func(number uint32, fields []byte) sdk.ConformanceRoute {
 		return sdk.ConformanceRoute{Input: rpc.FilterUpdateInput{
-			Filter: filter, Direction: "import", Peer: readmitTestPeer, PeerAS: 65001, Fields: fields,
+			Filter: filterDefault, Direction: "import", Peer: readmitTestPeer, PeerAS: number,
+			Fields: withSession(testPeerOf(number), "", fields),
 		}}
 	}
 	routes := []sdk.ConformanceRoute{
-		route("65001", announceFields("10.0.0.0/24")),
-		route("65001", announceFields("10.0.0.0/24", "192.0.2.0/24")),
-		route("65001", routeFields(map[string][]string{"ipv4/unicast": {"192.0.2.0/24"}},
+		route(65001, announceFields("10.0.0.0/24")),
+		route(65001, announceFields("10.0.0.0/24", "192.0.2.0/24")),
+		route(65001, routeFields(map[string][]string{"ipv4/unicast": {"192.0.2.0/24"}},
 			map[string][]string{"ipv4/unicast": {"198.51.100.0/24"}})),
-		route("65001", announceFields("192.0.2.0/24")),
-		route("65099", announceFields("10.0.0.0/24")),
-		route("65001", []byte(`{"prefix":[]}`)),
+		route(65001, announceFields("192.0.2.0/24")),
+		route(65099, announceFields("10.0.0.0/24")),
+		route(65001, []byte(`{"prefix":[]}`)),
 	}
 	if !sdk.CheckFilterConformance(t, "bgp-filter-irr", plug.evaluate, routes) {
 		t.Fatal("the IRR evaluator breaks the fast-path contract")

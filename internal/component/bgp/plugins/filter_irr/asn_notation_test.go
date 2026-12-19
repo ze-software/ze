@@ -19,11 +19,9 @@ func TestIRRRowsFollowTheConfiguredNotation(t *testing.T) {
 	restore := asn.Configured()
 	t.Cleanup(func() { configureNotation(t, restore) })
 
-	plug := &irrPlugin{
-		byASN: map[uint32]*asnState{
-			65546: {asn: 65546, configured: "AS-EXAMPLE", asSet: "AS-EXAMPLE", peerAddrs: []string{"192.0.2.1"}},
-		},
-	}
+	plug := enforcing(map[uint32]enrolledASN{
+		65546: {asSet: "AS-EXAMPLE", peerAddrs: []string{"192.0.2.1"}},
+	})
 
 	configureNotation(t, asn.NotationPlain)
 	if plain := irrPayload(t, plug); !strings.Contains(plain, `{"asn":65546`) {

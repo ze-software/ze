@@ -9,7 +9,7 @@ import (
 )
 
 // irrDelivery is the one root the filter reads: the bgp root, whose peers and
-// chains decide which ASNs are enforced. The IRR server, the PeeringDB URL and
+// chains decide which lists are enforced. The IRR server, the PeeringDB URL and
 // the refresh period are the irr plugin's config (system irr), not the
 // filter's.
 type irrDelivery struct {
@@ -33,11 +33,15 @@ func parseIRRSections(sections []sdk.ConfigSection) (irrDelivery, bool, error) {
 	return configjson.BGPSectionParser(pluginName, errFilterIrrInvalidBgpConfigJson, parseIRRDelivery)(sections)
 }
 
-// parseIRRDelivery validates the bgp root for handleConfigure and refuses any
+// parseIRRDelivery validates the bgp root for handleConfigure. It refuses any
 // peer or group session irr as-set that fails irr.ValidateASSetName
-// (exact-or-reject, AC-34).
+// (exact-or-reject, AC-34), and any import chain entry that names this plugin
+// with a filter it does not serve.
 func parseIRRDelivery(bgpCfg map[string]any) (irrDelivery, error) {
 	if err := validateIRRASSetConfig(bgpCfg); err != nil {
+		return irrDelivery{}, err
+	}
+	if err := refuseBadReferences(bgpCfg); err != nil {
 		return irrDelivery{}, err
 	}
 	return irrDelivery{bgp: bgpCfg}, nil

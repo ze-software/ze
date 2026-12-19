@@ -85,28 +85,24 @@ func registerIRRPipesForTest(t *testing.T) {
 }
 
 func newStage3IRRPlugin() *irrPlugin {
-	return &irrPlugin{
-		byASN: map[uint32]*asnState{
-			1: {
-				asn:         1,
-				asSet:       "AS-ONE",
-				pointer:     store.Pointer{Server: "whois.example.net", Generation: 2},
-				checkedAt:   time.Date(2026, 12, 8, 1, 0, 0, 0, time.UTC),
-				refreshedAt: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC),
-				v4Count:     1,
-				peerAddrs:   []string{"192.0.2.1"},
-				list: &irrPrefixList{entries: []prefixEntry{
-					{prefix: netip.MustParsePrefix("198.51.100.0/24"), ge: 24, le: 24},
-				}},
-			},
-			4294967295: {
-				asn:       4294967295,
-				asSet:     "AS-MAX",
-				readErr:   "irr dataset: digest mismatch",
-				peerAddrs: []string{"192.0.2.2"},
-			},
+	return enforcing(map[uint32]enrolledASN{
+		1: {
+			asSet:       "AS-ONE",
+			pointer:     store.Pointer{Server: "whois.example.net", Generation: 2},
+			checkedAt:   time.Date(2026, 12, 8, 1, 0, 0, 0, time.UTC),
+			refreshedAt: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC),
+			v4Count:     1,
+			peerAddrs:   []string{"192.0.2.1"},
+			list: &irrPrefixList{entries: []prefixEntry{
+				{prefix: netip.MustParsePrefix("198.51.100.0/24"), ge: 24, le: 24},
+			}},
 		},
-	}
+		4294967295: {
+			asSet:     "AS-MAX",
+			readErr:   "irr dataset: digest mismatch",
+			peerAddrs: []string{"192.0.2.2"},
+		},
+	})
 }
 
 // TestShowBGPIRRStructuredWiring verifies Stage 3 Choice C-1(a) consolidation:
@@ -346,7 +342,7 @@ func TestShowBGPIRRStructuredWiring(t *testing.T) {
 // address in any spelling netip reads as the same address.
 // PREVENTS: an empty enrollment answering every `| limit peer` with no rows.
 func TestIRRUnenrolledPeerRefusal(t *testing.T) {
-	empty := &irrPlugin{byASN: map[uint32]*asnState{}}
+	empty := &irrPlugin{}
 	err := empty.unenrolledPeerRefusal([]string{"192.0.2.1"})
 	if err == nil {
 		t.Fatal("empty enrollment accepted a peer; want the refusal")

@@ -1,20 +1,44 @@
-# Test: an IRR filter reference that names no AS number is refused at load
+# Test: an IRR filter reference that names an AS number is refused at load
 #
-# VALIDATES: spec-filter-wire-0-umbrella D-10 for bgp-filter-irr: the plugin
-# declares its per-ASN filters by a name pattern (asnFilterNamePattern,
-# filter_irr.go), so a chain reference whose name is not a decimal AS number
-# from 1 to 4294967295 fails the daemon's start naming the reference, and a
-# reference the pattern covers is accepted.
-# PREVENTS: bgp-filter-irr:<not-an-asn> loading and then rejecting every
-# route at run time, because extractASNFromFilter reads no AS from the name.
+# QUESTION: what does the operator read, and what runs, when one peer's chain
+#   holds bgp-filter-irr:65001 and another's the filter named alone? A unit test
+#   cannot decide it: the answer is what `ze config validate` prints and which
+#   peers a started daemon serves.
+# VALIDATES: spec-irr-policy-per-session AC-13. The reference is refused when the
+#   config is read, with the peer, the value, the forms the filter takes and the
+#   command that fixes it. The daemon never runs the peer that holds it, and runs
+#   the peer whose chain names the filter alone.
+# PREVENTS: bgp-filter-irr:65001 loading and then rejecting every route of the
+#   peer at run time, and a refusal that also takes down the peer written right.
 #
-# Method: two peers, one importing through bgp-filter-irr:65001 (covered), one
-# through bgp-filter-irr:4294967296 (one past the 32-bit range, so a digit
-# count alone would accept it). The plugin is judged at its Stage 1
-# declaration; the refused reference fails startup and ze exits 1 by itself.
+# Ze always starts: a peer whose configuration is refused is left out and
+# reported, and the others run (docs/architecture/core-design.md, the decision of
+# 2026-12-01 on peer configuration failures). The barrier on the other peer is
+# what makes the absence of the refused one mean something.
+#
+# Until 2026-12-19 the filter served an AS number and refused only a number past
+# 32 bits, at its Stage 1.
 
-stdin=ze-bgp:terminator=EOF_CONF
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=irr-number.conf:refused=config-yang-reference:terminator=EOF_CONF
 system {
+	authentication {
+		user admin {
+			# bcrypt cost-4 hash of "testpass".
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
 	irr {
 		server 127.0.0.1:1
 		refresh-interval 3600
@@ -23,9 +47,23 @@ system {
 		url http://127.0.0.1:1
 	}
 }
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1
+			port $PORT2
+		}
+	}
+}
+bus {
+	endpoint bgp-filter-irr {
+		internal bgp-filter-irr;
+	}
+}
 
 bgp {
-	peer covered {
+	peer alone {
 		connection {
 			remote { ip 127.0.0.2; }
 			local { ip 127.0.0.1; accept false; }
@@ -36,30 +74,55 @@ bgp {
 			family { ipv4/unicast { prefix { maximum 10000; } } }
 		}
 		filter {
-			import { filters [ bgp-filter-irr:65001 ]; final accept; }
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final deny; }
 		}
 	}
-	peer outofrange {
+	peer numbered {
 		connection {
 			remote { ip 127.0.0.3; }
 			local { ip 127.0.0.1; accept false; }
 		}
 		session {
-			asn { local 65000; remote 65002; }
+			asn { local 65000; remote 65001; }
 			router-id 1.2.3.4;
 			family { ipv4/unicast { prefix { maximum 10000; } } }
 		}
 		filter {
-			import { filters [ bgp-filter-irr:4294967296 ]; final accept; }
+			import { filters [ bgp-filter-irr:65001 ]; final accept; }
+			export { final deny; }
 		}
 	}
 }
 EOF_CONF
 
-# The daemon ends by itself on the refusal, with no fence, so the exit code
-# is ze's own.
-cmd=foreground:seq=1:exec=ze --plugin ze.bgp-filter-irr -:stdin=ze-bgp:timeout=40s
-expect=exit:code=1
-expect=stderr:pattern=plugin bgp-filter-irr failed during startup at stage Registration: .*peer outofrange.*chain names \\"bgp-filter-irr:4294967296\\", and plugin \\"bgp-filter-irr\\" declares no filter of that name
-expect=stderr:pattern=ze does not start with a config whose filter chain names a filter its plugin refuses
-reject=stderr:pattern=chain names \\"bgp-filter-irr:65001\\"
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+
+# The file is refused whole wherever the operator can still correct it.
+cmd=foreground:seq=2:exec=ze config validate irr-number.conf:exit=1
+expect=stdout:contains=bgp peer numbered filter import filters: chain names "bgp-filter-irr:65001", and plugin "bgp-filter-irr" declares no filter of that name
+expect=stdout:contains=replace it with bgp-filter-irr alone
+expect=stdout:contains=an AS-SET name, such as AS-TEST
+expect=stdout:contains=fix: set bgp peer numbered filter import filters bgp-filter-irr
+reject=stdout:contains=bgp peer alone filter import filters
+
+cmd=background:seq=3:exec=ze start irr-number.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=code=doctor-service-not-started
+expect=stderr:contains=the BGP peer numbered is not started; ze and its other services keep running
+expect=stderr:contains=fix: set bgp peer numbered filter import filters bgp-filter-irr
+reject=stderr:contains=the BGP peer alone is not started
+reject=stderr:pattern=plugin bgp-filter-irr failed during startup
+reject=stderr:pattern=panic
+
+# The barrier is the other peer in the answer; the next step then reads the
+# whole list once and finds no refused peer in it.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer | json compact" '"name":"alone"':exit=0
+cmd=foreground:seq=5:exec=ze cli -c "show bgp peer | json compact":exit=0
+expect=stdout:contains="name":"alone"
+reject=stdout:contains="name":"numbered"
+
+cmd=foreground:seq=6:exec=ze doctor:exit=1
+expect=stdout:contains=[doctor-service-not-started] bgp peer numbered filter import filters: chain names "bgp-filter-irr:65001", and plugin "bgp-filter-irr" declares no filter of that name
+expect=stdout:contains=fix: set bgp peer numbered filter import filters bgp-filter-irr
+
+cmd=stop:seq=7:name=daemon:signal=term

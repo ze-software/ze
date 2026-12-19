@@ -18,44 +18,38 @@ import (
 // one IPv6), one ASN still pending, and one whose read failed. The pending and
 // failed ASNs are entries with no prefix row, so they are outside the branch.
 func newStatusAfterGetIRRPlugin() *irrPlugin {
-	return &irrPlugin{
-		byASN: map[uint32]*asnState{
-			65001: {
-				asn:       65001,
-				asSet:     "AS-ONE",
-				pointer:   store.Pointer{Server: "whois.example.net", Generation: 1},
-				v4Count:   2,
-				v6Count:   1,
-				peerAddrs: []string{"192.0.2.1"},
-				list: &irrPrefixList{entries: []prefixEntry{
-					{prefix: netip.MustParsePrefix("198.51.100.0/24"), ge: 24, le: 24},
-					{prefix: netip.MustParsePrefix("203.0.113.0/24"), ge: 24, le: 24},
-					{prefix: netip.MustParsePrefix("2001:db8::/32"), ge: 32, le: 48},
-				}},
-			},
-			65002: {
-				asn:       65002,
-				asSet:     "AS-TWO",
-				pointer:   store.Pointer{Server: "whois.example.net", Generation: 1},
-				v4Count:   1,
-				peerAddrs: []string{"192.0.2.2"},
-				list: &irrPrefixList{entries: []prefixEntry{
-					{prefix: netip.MustParsePrefix("192.0.2.0/24"), ge: 24, le: 24},
-				}},
-			},
-			65003: {
-				asn:       65003,
-				asSet:     "AS-PENDING",
-				peerAddrs: []string{"192.0.2.3"},
-			},
-			65004: {
-				asn:       65004,
-				asSet:     "AS-BROKEN",
-				readErr:   "irr dataset: digest mismatch",
-				peerAddrs: []string{"192.0.2.4"},
-			},
+	return enforcing(map[uint32]enrolledASN{
+		65001: {
+			asSet:     "AS-ONE",
+			pointer:   store.Pointer{Server: "whois.example.net", Generation: 1},
+			v4Count:   2,
+			v6Count:   1,
+			peerAddrs: []string{"192.0.2.1"},
+			list: &irrPrefixList{entries: []prefixEntry{
+				{prefix: netip.MustParsePrefix("198.51.100.0/24"), ge: 24, le: 24},
+				{prefix: netip.MustParsePrefix("203.0.113.0/24"), ge: 24, le: 24},
+				{prefix: netip.MustParsePrefix("2001:db8::/32"), ge: 32, le: 48},
+			}},
 		},
-	}
+		65002: {
+			asSet:     "AS-TWO",
+			pointer:   store.Pointer{Server: "whois.example.net", Generation: 1},
+			v4Count:   1,
+			peerAddrs: []string{"192.0.2.2"},
+			list: &irrPrefixList{entries: []prefixEntry{
+				{prefix: netip.MustParsePrefix("192.0.2.0/24"), ge: 24, le: 24},
+			}},
+		},
+		65003: {
+			asSet:     "AS-PENDING",
+			peerAddrs: []string{"192.0.2.3"},
+		},
+		65004: {
+			asSet:     "AS-BROKEN",
+			readErr:   "irr dataset: digest mismatch",
+			peerAddrs: []string{"192.0.2.4"},
+		},
+	})
 }
 
 // VALIDATES: `show bgp irr | get prefixes | status` answers the status of the

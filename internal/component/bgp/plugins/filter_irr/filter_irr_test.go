@@ -27,11 +27,9 @@ func TestRefreshSwapsAtomically(t *testing.T) {
 	initial := mustPrefixListFromIRR(t, irr.PrefixList{
 		IPv4: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")},
 	})
-	plug := &irrPlugin{
-		byASN: map[uint32]*asnState{
-			65001: {asn: 65001, configured: "AS-TEST", asSet: "AS-TEST", list: &irrPrefixList{entries: initial}},
-		},
-	}
+	plug := enforcing(map[uint32]enrolledASN{
+		65001: {asSet: "AS-TEST", list: &irrPrefixList{entries: initial}},
+	})
 
 	replacement := mustPrefixListFromIRR(t, irr.PrefixList{
 		IPv4: []netip.Prefix{
@@ -50,7 +48,7 @@ func TestRefreshSwapsAtomically(t *testing.T) {
 				return
 			default:
 				plug.mu.RLock()
-				st := plug.byASN[65001]
+				st := stateOf(plug)
 				list := st.list
 				plug.mu.RUnlock()
 				if list != nil {
@@ -64,7 +62,7 @@ func TestRefreshSwapsAtomically(t *testing.T) {
 
 	for i := range 100 {
 		plug.mu.Lock()
-		st := plug.byASN[65001]
+		st := stateOf(plug)
 		if i%2 == 0 {
 			st.list = &irrPrefixList{entries: replacement}
 		} else {
@@ -78,57 +76,75 @@ func TestRefreshSwapsAtomically(t *testing.T) {
 	wg.Wait()
 }
 
-// VALIDATES: AC-10 -- multiple peers with the same remote ASN share a single
-// IRR query and prefix-list via the byASN map.
+// VALIDATES: the peers of one remote ASN that name one AS-SET share a single
+// list, and a peer of that ASN that names none enforces the list of the ASN's
+// own set, never the one its neighbor names.
+// PREVENTS: the list following the AS number: until 2026-12-19 all three peers
+// enforced AS-SHARED.
+// METHOD: the real configure step (newDatasets) over three peers of AS 65001
+// under one global chain.
 func TestMultiplePeersSameASN(t *testing.T) {
-	bgpCfg := map[string]any{
-		"peer": map[string]any{
-			"10.0.0.1": map[string]any{
-				"session": map[string]any{
-					"asn": map[string]any{"remote": "65001"},
-					"irr": map[string]any{"as-set": "AS-SHARED"},
-				},
+	shared := func() map[string]any {
+		return map[string]any{
+			"session": map[string]any{
+				"asn": map[string]any{"remote": "65001"},
+				"irr": map[string]any{"as-set": "AS-SHARED"},
 			},
+		}
+	}
+	bgpCfg := map[string]any{
+		"filter": map[string]any{"import": map[string]any{"filters": []any{"bgp-filter-irr"}, "final": "accept"}},
+		"peer": map[string]any{
+			"10.0.0.1": shared(),
 			"10.0.0.2": map[string]any{
 				"session": map[string]any{
 					"asn": map[string]any{"remote": "65001"},
 				},
 			},
+			"10.0.0.3": shared(),
 		},
 	}
 	cfg := parseIRRConfigOf(bgpCfg)
 
-	asnMap := make(map[uint32]*asnState)
-	for _, peer := range cfg.Peers {
-		if peer.Disabled {
-			continue
-		}
-		st, exists := asnMap[peer.RemoteASN]
-		if !exists {
-			st = &asnState{asn: peer.RemoteASN, asSet: peer.ASSet}
-			asnMap[peer.RemoteASN] = st
-		}
-		st.peerAddrs = append(st.peerAddrs, peer.PeerAddr)
-		if peer.ASSet != "" && st.asSet == "" {
-			st.asSet = peer.ASSet
+	lists := newDatasets(cfg)
+	if len(lists) != 2 {
+		t.Fatalf("%d lists, want 2: AS-SHARED, and the one of AS 65001", len(lists))
+	}
+	enforcedBy := make(map[datasetRef][]string)
+	for i := range cfg.Peers {
+		peer := &cfg.Peers[i]
+		for _, policy := range peer.Policies {
+			ref := policy.dataset(peer.RemoteASN)
+			enforcedBy[ref] = append(enforcedBy[ref], peer.PeerAddr)
 		}
 	}
-
-	if len(asnMap) != 1 {
-		t.Fatalf("asnMap has %d entries, want 1 (shared ASN)", len(asnMap))
-	}
-	st := asnMap[65001]
-	if len(st.peerAddrs) != 2 {
-		t.Errorf("peerAddrs = %d, want 2", len(st.peerAddrs))
-	}
-	if st.asSet != "AS-SHARED" {
-		t.Errorf("asSet = %q, want AS-SHARED", st.asSet)
+	for _, want := range []struct {
+		ref   datasetRef
+		asSet string
+		peers []string
+	}{
+		{datasetRef{asSet: "AS-SHARED"}, "AS-SHARED", []string{"10.0.0.1", "10.0.0.3"}},
+		{datasetRef{asn: 65001}, "", []string{"10.0.0.2"}},
+	} {
+		st := lists[want.ref]
+		if st == nil {
+			t.Fatalf("no list for %s", want.ref)
+		}
+		if st.asSet != want.asSet {
+			t.Errorf("%s: asSet = %q, want %q", want.ref, st.asSet, want.asSet)
+		}
+		if got := enforcedBy[want.ref]; !slices.Equal(got, want.peers) {
+			t.Errorf("%s is enforced on %v, want %v", want.ref, got, want.peers)
+		}
 	}
 }
 
 // VALIDATES: AC-14 -- peer with irr enable disable is excluded from filter evaluation.
+// METHOD: the real configure step (newDatasets). Both peers run the filter, by
+// the global chain, so only the opt-out keeps AS 65001 out.
 func TestHandleConfigureDisabledPeerSkipped(t *testing.T) {
 	bgpCfg := map[string]any{
+		"filter": map[string]any{"import": map[string]any{"filters": []any{"bgp-filter-irr"}, "final": "accept"}},
 		"peer": map[string]any{
 			"10.0.0.1": map[string]any{
 				"session": map[string]any{
@@ -146,24 +162,12 @@ func TestHandleConfigureDisabledPeerSkipped(t *testing.T) {
 	}
 	cfg := parseIRRConfigOf(bgpCfg)
 
-	byASN := make(map[uint32]*asnState)
-	for _, peer := range cfg.Peers {
-		if peer.Disabled {
-			continue
-		}
-		st, exists := byASN[peer.RemoteASN]
-		if !exists {
-			st = &asnState{asn: peer.RemoteASN, asSet: peer.ASSet}
-			byASN[peer.RemoteASN] = st
-		}
-		st.peerAddrs = append(st.peerAddrs, peer.PeerAddr)
+	lists := newDatasets(cfg)
+	if _, found := lists[datasetRef{asn: 65001}]; found {
+		t.Error("the disabled peer's ASN 65001 should have no list")
 	}
-
-	if _, found := byASN[65001]; found {
-		t.Error("disabled peer ASN 65001 should not be in byASN")
-	}
-	if _, found := byASN[65002]; !found {
-		t.Error("enabled peer ASN 65002 should be in byASN")
+	if _, found := lists[datasetRef{asSet: "AS-ACTIVE"}]; !found {
+		t.Error("the enabled peer's set AS-ACTIVE should have a list")
 	}
 }
 
@@ -178,7 +182,6 @@ func TestHandleConfigureDisabledPeerSkipped(t *testing.T) {
 // parser, because the enrollment decision is what gates the network I/O.
 func TestHandleConfigureDoesNotEnrollPeerWithoutIRR(t *testing.T) {
 	plug := &irrPlugin{
-		byASN: make(map[uint32]*asnState),
 		// Past OnStarted, so handleConfigure asks the reader itself.
 		started: true,
 	}
@@ -193,10 +196,10 @@ func TestHandleConfigureDoesNotEnrollPeerWithoutIRR(t *testing.T) {
 	})
 
 	plug.mu.RLock()
-	enrolled := len(plug.byASN)
+	enrolled := len(plug.datasets)
 	plug.mu.RUnlock()
 	if enrolled != 0 {
-		t.Errorf("byASN has %d enrolled ASN(s), want 0: a peer with no IRR filter "+
+		t.Errorf("%d lists are enrolled, want 0: a peer with no IRR filter "+
 			"reference and no as-set must not be resolved", enrolled)
 	}
 }
@@ -220,7 +223,7 @@ func TestHandleConfigureEnrollsIRRFilteredPeer(t *testing.T) {
 					"asn": map[string]any{"remote": "65001"},
 					"irr": map[string]any{"as-set": "AS-CUSTOMER1"},
 				},
-				"filter": map[string]any{"import": map[string]any{"filters": []any{"bgp-filter-irr:65001"}, "final": "accept"}},
+				"filter": map[string]any{"import": map[string]any{"filters": []any{"bgp-filter-irr"}, "final": "accept"}},
 			},
 		},
 	})
@@ -233,7 +236,7 @@ func TestHandleConfigureEnrollsIRRFilteredPeer(t *testing.T) {
 
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
-	st := plug.byASN[65001]
+	st := stateOf(plug)
 	if st == nil {
 		t.Fatal("ASN 65001 not enrolled: an IRR-filtered peer must be filtered")
 	}
@@ -310,22 +313,31 @@ func TestPrefixListFromIRREmpty(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-2, AC-3 -- filter name -> ASN extraction.
+// VALIDATES: AC-13 at the evaluator -- no AS number is read from a filter name:
+// the number form rejects a prefix the list of that AS holds, like every other
+// name the filter does not declare, and the declared name accepts it.
 func TestExtractASNFromFilter(t *testing.T) {
+	plug := enforcing(map[uint32]enrolledASN{65001: {
+		asSet: "AS-TEST",
+		list: &irrPrefixList{entries: mustPrefixListFromIRR(t, irr.PrefixList{
+			IPv4: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")},
+		})},
+	}})
 	tests := []struct {
 		filter string
-		want   uint32
+		want   sdk.FilterAction
 	}{
-		{"bgp-filter-irr:65001", 65001},
-		{"65001", 65001},
-		{"bgp-filter-irr:", 0},
-		{"", 0},
-		{"bgp-filter-irr:abc", 0},
+		{filterDefault, sdk.FilterAccept},
+		{"bgp-filter-irr:65001", sdk.FilterReject},
+		{"65001", sdk.FilterReject},
+		{"bgp-filter-irr:", sdk.FilterReject},
+		{"", sdk.FilterReject},
+		{"bgp-filter-irr:abc", sdk.FilterReject},
 	}
 	for _, tt := range tests {
-		got := extractASNFromFilter(tt.filter)
+		got := verdictFor(plug, session{name: testPeerName}, readmitTestPeer, 65001, tt.filter, "10.0.0.0/24")
 		if got != tt.want {
-			t.Errorf("extractASNFromFilter(%q) = %d, want %d", tt.filter, got, tt.want)
+			t.Errorf("filter %q = %v, want %v", tt.filter, got, tt.want)
 		}
 	}
 }
@@ -347,7 +359,7 @@ func TestJudgeNLRIMixed(t *testing.T) {
 	if judged.accepted != 1 || judged.rejected != 1 {
 		t.Errorf("accepted=%d rejected=%d, want 1 and 1", judged.accepted, judged.rejected)
 	}
-	out := judgeListed(&sdk.FilterUpdateInput{Filter: "bgp-filter-irr:65001"}, &judged)
+	out := judgeListed(&sdk.FilterUpdateInput{Filter: filterDefault}, &judged)
 	if out.Action != sdk.FilterModify {
 		t.Fatalf("action = %v, want FilterModify", out.Action)
 	}
@@ -363,7 +375,7 @@ func TestJudgeNLRIAllOrNone(t *testing.T) {
 	list := &irrPrefixList{entries: mustPrefixListFromIRR(t, irr.PrefixList{
 		IPv4: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")},
 	})}
-	in := &sdk.FilterUpdateInput{Filter: "bgp-filter-irr:65001"}
+	in := &sdk.FilterUpdateInput{Filter: filterDefault}
 	allBad, err := judgeNLRI(announceFields("192.168.0.0/24", "203.0.113.0/24"), list)
 	if err != nil {
 		t.Fatalf("judgeNLRI: %v", err)
@@ -401,18 +413,18 @@ func TestFilterJudgesBeforeFirstResolution(t *testing.T) {
 	// The state configure leaves: enrolled, nothing read yet.
 	plug := storedPlugin(state, map[uint32]string{65001: "AS-TEST"})
 
-	in := &sdk.FilterUpdateInput{
-		Filter: "bgp-filter-irr:65001",
+	in := fromTestPeer(sdk.FilterUpdateInput{
+		Filter: filterDefault,
 		Peer:   "127.0.0.1",
 		Fields: announceFields("10.0.0.0/24"),
-	}
+	})
 	if out := plug.handleFilterUpdate(in); out.Action != sdk.FilterReject {
 		t.Fatalf("before the first resolution: action = %v, want FilterReject (on-error, no wait)", out.Action)
 	}
 
 	readStored(plug)
 	if out := plug.handleFilterUpdate(in); out.Action != sdk.FilterAccept {
-		st := plug.byASN[65001]
+		st := stateOf(plug)
 		t.Fatalf("after the first read: action = %v (list=%v readErr=%q), want FilterAccept",
 			out.Action, st.list, st.readErr)
 	}
@@ -424,21 +436,16 @@ func TestFilterJudgesBeforeFirstResolution(t *testing.T) {
 // nothing to wait on.
 // PREVENTS: handleFilterUpdate blocking the engine goroutine that calls it.
 func TestFilterAnswersWithoutWaiting(t *testing.T) {
-	plug := &irrPlugin{
-		// Enrolled and never read; no reader runs.
-		byASN: map[uint32]*asnState{65003: newASNState(65003, "AS-SLOW")},
-	}
-	plug.mu.Lock()
-	plug.publishLocked()
-	plug.mu.Unlock()
+	// Enrolled and never read; no reader runs.
+	plug := enforcing(map[uint32]enrolledASN{65003: {asSet: "AS-SLOW"}})
 
 	done := make(chan *sdk.FilterUpdateOutput, 1)
 	go func() {
-		done <- plug.handleFilterUpdate(&sdk.FilterUpdateInput{
-			Filter: "bgp-filter-irr:65003",
+		done <- plug.handleFilterUpdate(fromPeer(testPeerOf(65003), 65003, sdk.FilterUpdateInput{
+			Filter: filterDefault,
 			Peer:   "127.0.0.1",
 			Fields: announceFields("10.0.0.0/24"),
-		})
+		}))
 	}()
 
 	select {
@@ -451,40 +458,40 @@ func TestFilterAnswersWithoutWaiting(t *testing.T) {
 	}
 }
 
-// VALIDATES: ASN boundary handling in filter name -> ASN extraction.
-// Range 1..4294967295 (uint32); below (0) and above (>0xFFFFFFFF) yield 0.
+// VALIDATES: ASN boundary handling in a filter reference that names the set of
+// an AS, AS<asn>. Range 1..4294967295 (uint32); below (0) and above
+// (>0xFFFFFFFF) is refused, which want "" states.
 func TestExtractASNFromFilterBoundaries(t *testing.T) {
 	tests := []struct {
 		filter string
-		want   uint32
+		want   string
 	}{
-		{"bgp-filter-irr:0", 0}, // below valid range
-		{"bgp-filter-irr:1", 1}, // first valid
-		{"bgp-filter-irr:4294967294", 4294967294},
-		{"bgp-filter-irr:4294967295", 4294967295}, // max uint32
-		{"bgp-filter-irr:4294967296", 0},          // overflow uint32
+		{"bgp-filter-irr:AS0", ""},    // below valid range
+		{"bgp-filter-irr:AS1", "AS1"}, // first valid
+		{"bgp-filter-irr:AS4294967294", "AS4294967294"},
+		{"bgp-filter-irr:AS4294967295", "AS4294967295"}, // max uint32
+		{"bgp-filter-irr:AS4294967296", ""},             // overflow uint32
 	}
 	for _, tt := range tests {
-		if got := extractASNFromFilter(tt.filter); got != tt.want {
-			t.Errorf("extractASNFromFilter(%q) = %d, want %d", tt.filter, got, tt.want)
+		if got, err := referenceOf(tt.filter); got != tt.want || (err != nil) != (tt.want == "") {
+			t.Errorf("referenceOf(%q) = %q, %v, want %q", tt.filter, got, err, tt.want)
 		}
 	}
 }
 
 // irrConfigFor builds the bgp subtree handleConfigure reads: one peer of AS
-// 65001 importing bgp-filter-irr:65001 with the given as-set ("" lets
+// 65001 importing bgp-filter-irr with the given as-set ("" lets
 // the irr plugin's PeeringDB discovery choose it). The PeeringDB URL a
 // discovery queries is the irr plugin's config, so the bgp root carries none.
 func irrConfigFor(asSet string) map[string]any {
-	const asn = "65001"
 	return map[string]any{
 		"peer": map[string]any{
 			"10.0.0.1": map[string]any{
 				"session": map[string]any{
-					"asn": map[string]any{"remote": asn},
+					"asn": map[string]any{"remote": "65001"},
 					"irr": map[string]any{"as-set": asSet},
 				},
-				"filter": map[string]any{"import": map[string]any{"filters": []any{"bgp-filter-irr:" + asn}, "final": "accept"}},
+				"filter": map[string]any{"import": map[string]any{"filters": []any{"bgp-filter-irr"}, "final": "accept"}},
 			},
 		},
 	}
@@ -508,7 +515,7 @@ func TestConfigureBeforeStartedQueriesNothing(t *testing.T) {
 	if state.readCount() != 0 {
 		t.Errorf("store reads = %d before OnStarted, want 0", state.readCount())
 	}
-	if plug.byASN[65001] == nil {
+	if stateOf(plug) == nil {
 		t.Error("ASN 65001 was not enrolled: the test would pass with nothing to read")
 	}
 }
@@ -670,24 +677,22 @@ func TestFilterIRRInvalidPeerAndReadmitConfirmRaiseDoctorCodes(t *testing.T) {
 	allowed := mustPrefixListFromIRR(t, irr.PrefixList{
 		IPv4: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")},
 	})
-	plug := &irrPlugin{
-		issues: q,
-		byASN: map[uint32]*asnState{
-			65001: {asn: 65001, list: &irrPrefixList{entries: allowed}},
-		},
-	}
+	plug := enforcing(map[uint32]enrolledASN{
+		65001: {list: &irrPrefixList{entries: allowed}},
+	})
+	plug.issues = q
 	plug.readmit = newReadmitter(eng, plug, time.Hour)
 	plug.readmit.issues = q
 
 	// 1. Invalid peer address in trackVerdict (called twice -> rate-limited to 1 WARN/raise).
 	judged := &routeNLRI{rejected: 1}
-	plug.trackVerdict("not-an-ip", 65001, true, judged)
-	plug.trackVerdict("not-an-ip", 65001, true, judged)
+	plug.trackVerdict(&sdk.FilterUpdateInput{Peer: "not-an-ip", PeerAS: boundASN}, session{name: testPeerName}, true, judged)
+	plug.trackVerdict(&sdk.FilterUpdateInput{Peer: "not-an-ip", PeerAS: boundASN}, session{name: testPeerName}, true, judged)
 
 	// 2. Post-refresh session confirmation failure in readmitter.readmit.
 	peerAddr := netip.MustParseAddr("192.0.2.50")
 	pfx := netip.MustParsePrefix("203.0.113.0/24")
-	plug.readmit.track(peerAddr, 65001, true, &familyNLRI{
+	plug.readmit.track(peerAddr, session{name: testPeerName}, true, &familyNLRI{
 		family:   "ipv4/unicast",
 		prefixes: []netip.Prefix{pfx},
 		admitted: []bool{false},
@@ -764,14 +769,13 @@ func TestFilterIRRInvalidPeerBoundsLongAndControlInput(t *testing.T) {
 
 	plug := &irrPlugin{
 		issues: q,
-		byASN:  make(map[uint32]*asnState),
 	}
 	plug.readmit = newReadmitter(newFakeReadmitEngine(), plug, time.Hour)
 	plug.readmit.issues = q
 
 	sentinel := "UNBOUNDED_TAIL_MARKER"
 	oversized := "bad\x00\x1b\npeer-" + strings.Repeat("A", 2048) + sentinel
-	plug.trackVerdict(oversized, 65001, true, &routeNLRI{rejected: 1})
+	plug.trackVerdict(&sdk.FilterUpdateInput{Peer: oversized, PeerAS: boundASN}, session{name: testPeerName}, true, &routeNLRI{rejected: 1})
 	q.Flush()
 
 	pub.mu.Lock()
@@ -805,13 +809,13 @@ func TestFilterIRRInvalidPeerBoundsLongAndControlInput(t *testing.T) {
 	// containing `"): ` + sentinel must neither leak sentinel nor drop the static reason.
 	atSentinel := "AT_SUFFIX_LEAK_SENTINEL"
 	withAt := "1:2:3:4:5:6:7:8" + strings.Repeat("A", 2048) + `"): ` + atSentinel
-	plug.trackVerdict(withAt, 65001, true, &routeNLRI{rejected: 1})
+	plug.trackVerdict(&sdk.FilterUpdateInput{Peer: withAt, PeerAS: boundASN}, session{name: testPeerName}, true, &routeNLRI{rejected: 1})
 
 	// Case 3: C1 control (\u009b) inside the first 64 bytes AND multi-byte UTF-8 rune
 	// straddling byte 64 must produce strictly valid printable ASCII with no C1 control
 	// or mid-rune UTF-8 split.
 	utf8AndC1 := "a\u009b" + strings.Repeat("x", 60) + "é"
-	plug.trackVerdict(utf8AndC1, 65001, true, &routeNLRI{rejected: 1})
+	plug.trackVerdict(&sdk.FilterUpdateInput{Peer: utf8AndC1, PeerAS: boundASN}, session{name: testPeerName}, true, &routeNLRI{rejected: 1})
 	q.Flush()
 
 	pub.mu.Lock()

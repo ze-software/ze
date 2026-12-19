@@ -85,7 +85,7 @@ bgp {
 		}
 		filter {
 			export { final accept; }
-			import { filters [ bgp-filter-irr:65001 ]; final accept; }
+			import { filters [ bgp-filter-irr ]; final accept; }
 		}
 		# The filter asks the peer for its routes again, so it needs the refresh
 		# send permission like any other process.

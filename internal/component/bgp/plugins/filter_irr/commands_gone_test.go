@@ -19,7 +19,7 @@ func TestUpdateCommandsAreGone(t *testing.T) {
 			}
 		}
 	}
-	plug := &irrPlugin{byASN: map[uint32]*asnState{}}
+	plug := &irrPlugin{}
 	for _, name := range removed {
 		status, _, err := plug.handleCommand(name, []string{"65001"})
 		if err == nil || status != statusError {

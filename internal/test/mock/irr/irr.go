@@ -51,6 +51,10 @@ Known AS-SETs:
   AS-V4ONLY  -> members: AS65004
                ipv4: 192.0.2.0/24
                ipv6: none, so !a6 answers "D" (key not found)
+  AS64500:AS-CUSTOMERS, a hierarchical name
+            -> members: AS65001
+               ipv4: 198.51.100.0/24
+               ipv6: none
 
 An AS-SET announcing one family is ordinary, and it is the case a fixture
 answering both families cannot reach. The IPv6 query returns not-found rather
@@ -175,6 +179,12 @@ var irrResponses = map[string]string{
 
 	"!iAS-V4ONLY":  "A1\nAS65004\nC\n",
 	"!a4AS-V4ONLY": "A1\n192.0.2.0/24\nC\n",
+
+	// A hierarchical set name (RFC 2622 Section 5) holds a colon, the character
+	// a filter reference also uses. The key is upper case, so a query in any
+	// other case answers "D" like the name of a set nobody registered.
+	"!iAS64500:AS-CUSTOMERS":  "A1\nAS65001\nC\n",
+	"!a4AS64500:AS-CUSTOMERS": "A1\n198.51.100.0/24\nC\n",
 }
 
 // servedQueries records which queries have already been answered with data, so

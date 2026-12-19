@@ -1,4 +1,5 @@
 // Design: docs/architecture/bgp/filter-irr.md -- IRR prefix-list filter plugin entry point
+// Detail: state.go -- handleConfigure, apply and publishLocked, every write of the config and the lists
 // Related: stored.go -- the reader that feeds publishLocked from the irr plugin's store
 // Related: doctor.go -- the runtime doctor check over what the reader could not read
 
@@ -10,7 +11,6 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,101 +41,6 @@ const (
 
 var logger = slogutil.LazyLogger("bgp.filter.irr")
 
-// asnState is one enrolled ASN: the set it is filtered by and the stored copy
-// of that set the filter enforces. The irr plugin fetches and stores the
-// copy; the reader (stored.go) reads it in.
-type asnState struct {
-	asn uint32
-	// configured is the as-set the operator wrote for this ASN, in the one
-	// spelling every store key uses (store.ASSetName), empty when the config
-	// names none and PeeringDB chooses it through the irr plugin's binding.
-	configured string
-	// keyErr is why the configured as-set cannot name a stored copy; the ASN
-	// then enforces no list. Empty for every name the YANG admits.
-	keyErr string
-	// asSet is the set whose stored copy is enforced: configured, or the one
-	// the binding names, empty before a binding is read. It is what
-	// `show bgp irr` reports.
-	asSet string
-	// list is the enforced copy, nil while nothing is stored. pointer names
-	// it; checkedAt and refreshedAt are the dataset's times.
-	list        *irrPrefixList
-	pointer     store.Pointer
-	checkedAt   time.Time
-	refreshedAt time.Time
-	// readErr is why the last read could not use a stored value: the list,
-	// if any, is the copy read before. Empty when the list is current.
-	readErr string
-	// attempts counts completed store read passes for this ASN under its
-	// current configured AS-SET. Zero means the ASN is still within its first
-	// lookup attempt and is not reported by doctor-bgp-irr-list-missing.
-	attempts uint64
-	// lastOK is the last time a usable non-empty IRR prefix list was loaded for
-	// this ASN, preserved across clears and failed reads so doctor can report it.
-	lastOK    time.Time
-	v4Count   int
-	v6Count   int
-	peerAddrs []string
-}
-
-// newASNState builds an enrolled ASN's state, with no list yet.
-func newASNState(asn uint32, configured string) *asnState {
-	st := &asnState{asn: asn}
-	st.configure(configured)
-	return st
-}
-
-// configure records the configured as-set in its key spelling.
-func (st *asnState) configure(configured string) {
-	if configured == "" {
-		st.configured, st.asSet, st.keyErr = "", "", ""
-		return
-	}
-	name, err := store.ASSetName(configured)
-	if err != nil {
-		st.configured, st.asSet, st.keyErr = configured, configured, err.Error()
-		return
-	}
-	st.configured, st.asSet, st.keyErr = name, name, ""
-}
-
-// carriedOverBy reports whether next, the state a reload built for this ASN,
-// keeps this state's list: it does only while the configured as-set is the
-// same, including both being empty. A changed or deleted set answers a
-// question the operator no longer asks, so next starts from no list and the
-// reader reads the new set's stored copy.
-func (st *asnState) carriedOverBy(next *asnState) bool {
-	if next == nil {
-		return false
-	}
-	return next.configured == st.configured
-}
-
-// irrSnapshot is what the filter evaluator reads: one immutable value per
-// publish, swapped whole, so a route is judged wholly by one config and one
-// set of lists (AC-34). It holds every enrolled ASN, mapped to its list, nil
-// while nothing is stored. The writers of byASN publish it under mu
-// (publishLocked); the evaluator takes no lock and never waits.
-type irrSnapshot struct {
-	asns map[uint32]irrSnapshotEntry
-}
-
-// irrSnapshotEntry is one enrolled ASN in a snapshot.
-type irrSnapshotEntry struct {
-	list   *irrPrefixList // nil while the ASN has no stored copy
-	failed bool           // the last read could not use a stored value (the list, if any, is the one read before)
-}
-
-// lookup answers asn's entry and whether this config enrolls it. Safe on a
-// nil snapshot, which enrolls nothing: the plugin before its first configure.
-func (snap *irrSnapshot) lookup(asn uint32) (irrSnapshotEntry, bool) {
-	if snap == nil {
-		return irrSnapshotEntry{}, false
-	}
-	entry, ok := snap.asns[asn]
-	return entry, ok
-}
-
 // interestFailure is the last refused write of the interest key.
 type interestFailure struct {
 	err   string
@@ -151,12 +56,14 @@ type irrPlugin struct {
 	// configure, which arrives after it, asks the reader itself. Guarded by mu.
 	started bool
 
-	mu    sync.RWMutex
-	byASN map[uint32]*asnState
-	// snapshot is byASN as the evaluator reads it, republished by every
-	// writer of byASN or of a state's list (publishLocked).
-	snapshot atomic.Pointer[irrSnapshot]
+	mu sync.RWMutex
+	// config holds the policies of every session and listen range, nil before
+	// the first configure, and datasets the one state of each list they enforce.
 	config   *irrConfig
+	datasets map[datasetRef]*datasetState
+	// snapshot is config and datasets as the evaluator reads them, republished
+	// by every writer of either (publishLocked).
+	snapshot atomic.Pointer[irrSnapshot]
 	restore  transaction.FilterRestoreSnapshot[irrRestoreState]
 
 	// reader reads the irr plugin's stored lists and writes the filter's
@@ -192,10 +99,7 @@ func runFilterIRR(conn net.Conn) int {
 	var issues *issuequeue.Queue
 	var issuesOnce sync.Once
 
-	plug := &irrPlugin{
-		plugin: p,
-		byASN:  make(map[uint32]*asnState),
-	}
+	plug := &irrPlugin{plugin: p}
 	plug.reader = newStoreReader(plug, p)
 	plug.readmit = newReadmitter(dispatchEngine{plugin: p}, plug, readmitInterval)
 
@@ -277,232 +181,12 @@ func runFilterIRR(conn net.Conn) int {
 	return 0
 }
 
-// handleConfigure makes cfg the filter's config, at boot and on every
-// applied or rolled-back reload. The new per-ASN state is published under
-// plug.mu in one swap, so a concurrent filter UPDATE reads the old state or
-// the new one, never a mix. It reads and writes no store: the reader does,
-// on its own worker, once the plugin has started.
-func (plug *irrPlugin) handleConfigure(delivery irrDelivery) {
-	cfg := parseIRRConfig(delivery.bgp)
-	newByASN := configuredASNStates(cfg)
-
-	// All mutable plugin fields are published under plug.mu so a concurrent
-	// `show bgp irr` or reader pass never reads a half-updated configure.
-	plug.mu.Lock()
-	for asn, oldSt := range plug.byASN {
-		newSt := newByASN[asn]
-		// A list stored for another AS-SET answers a question the operator no
-		// longer asks: carrying it over would filter against the old set until
-		// the reader read the new one, so the edit would be accepted and not
-		// enforced. Deleting the configured set is a change too, because the
-		// binding chooses the set again.
-		if !oldSt.carriedOverBy(newSt) {
-			continue
-		}
-		newSt.asSet = oldSt.asSet
-		newSt.list = oldSt.list
-		newSt.pointer = oldSt.pointer
-		newSt.checkedAt = oldSt.checkedAt
-		newSt.refreshedAt = oldSt.refreshedAt
-		newSt.readErr = oldSt.readErr
-		newSt.attempts = oldSt.attempts
-		newSt.lastOK = oldSt.lastOK
-		newSt.v4Count = oldSt.v4Count
-		newSt.v6Count = oldSt.v6Count
-	}
-	plug.byASN = newByASN
-	plug.publishLocked() // a changed as-set publishes its ASN with no list
-	plug.config = cfg
-	started := plug.started
-	plug.mu.Unlock()
-
-	// A prefix held for a peer this config no longer filters under that ASN
-	// has no list to be re-evaluated against, and no peer to ask.
-	plug.retainReadmitOwners(cfg)
-	for i := range cfg.Peers {
-		peer := &cfg.Peers[i]
-		if !peer.enrolled() {
-			continue
-		}
-		if !peer.RefreshGrant {
-			logger().Warn("irr: a route this peer sends before its IRR list authorizes it stays rejected until the peer sends it again: the peer does not let bgp-filter-irr ask it for its routes",
-				"code", codeIRRNoRefresh,
-				"peer", peer.PeerAddr,
-				"fix", peer.RefreshFix)
-		}
-		if !peer.RouteRefresh {
-			logger().Warn("irr: a route this peer sends before its IRR list authorizes it stays rejected until the peer sends it again: ze does not advertise Route Refresh to this peer, so the capability is never negotiated and bgp-filter-irr cannot ask the peer for its routes",
-				"code", codeIRRNoRefresh,
-				"peer", peer.PeerAddr,
-				"fix", routeRefreshFix(peer.PeerAddr, peer.GroupName))
-		}
-	}
-
-	// A reload reads the stored copies of the sets it newly names and tells
-	// the irr plugin, which fetches at once a set it holds nothing for. An
-	// UPDATE arriving for such a peer meanwhile is judged at once against no
-	// list: its announced prefixes take the filter's on-error reject, are
-	// held, and the readmitter asks the peer for them again once the list is
-	// published (AC-5, AC-32). The first configure leaves this to OnStarted.
-	if started && plug.reader != nil {
-		plug.reader.readAll()
-	}
-
-	// "peers" counts the peers ENROLLED for IRR filtering, not every BGP peer:
-	// an operator reading this line is asking how much IRR work was set up.
-	enrolledPeers := 0
-	for _, st := range newByASN {
-		enrolledPeers += len(st.peerAddrs)
-	}
-	logger().Debug("configured", "peers", enrolledPeers, "asns", len(newByASN))
-}
-
-// configuredASNStates shares the filter's per-ASN reference selection with
-// restore. The explicit set takes precedence over a bare ASN.
-func configuredASNStates(cfg *irrConfig) map[uint32]*asnState {
-	states := make(map[uint32]*asnState)
-	for _, peer := range cfg.Peers {
-		if !peer.enrolled() {
-			continue
-		}
-		state, exists := states[peer.RemoteASN]
-		if !exists {
-			state = newASNState(peer.RemoteASN, peer.ASSet)
-			states[peer.RemoteASN] = state
-		}
-		state.peerAddrs = append(state.peerAddrs, peer.PeerAddr)
-		if peer.ASSet != "" && state.configured == "" {
-			state.configure(peer.ASSet)
-		}
-	}
-	return states
-}
-
-// readTargets captures, under mu, what the reader needs of every enrolled ASN
-// wanted selects. An ASN whose configured as-set cannot name a stored copy is
-// left out: it enforces no list.
-func (plug *irrPlugin) readTargets(wanted func(readTarget) bool) []readTarget {
-	plug.mu.RLock()
-	defer plug.mu.RUnlock()
-	targets := make([]readTarget, 0, len(plug.byASN))
-	for asn, st := range plug.byASN {
-		if st.keyErr != "" {
-			continue
-		}
-		target := readTarget{asn: asn, configured: st.configured, pointer: st.pointer, asSet: st.asSet}
-		if wanted(target) {
-			targets = append(targets, target)
-		}
-	}
-	return targets
-}
-
-// apply installs what the reader read and publishes it, in one swap under
-// mu. An ASN a reload replaced or re-pointed while the reader read is left
-// alone: the reload asked for its own read. It reports whether a list changed,
-// so the readmitter checks what it holds.
-func (plug *irrPlugin) apply(targets []readTarget, outcomes map[uint32]readOutcome) bool {
-	plug.mu.Lock()
-	changed := false
-	var failures []readFailure
-	for _, target := range targets {
-		st := plug.byASN[target.asn]
-		if st == nil || st.configured != target.configured {
-			continue
-		}
-		outcome := outcomes[target.asn]
-		// "Unchanged" speaks of the copy the target held when it was captured.
-		// Reloads that moved the ASN to another set and back since then dropped
-		// that copy, and recording its pointer would name a list the state no
-		// longer has: every later read would find the pointer current, and the
-		// ASN would reject every prefix until the set itself changed.
-		if outcome.unchanged && !target.heldBy(st) {
-			continue
-		}
-		st.attempts++
-		switch {
-		case outcome.err != nil:
-			// A stored value exists and cannot be used: keep what is enforced
-			// (AC-22) and say so.
-			st.readErr = outcome.err.Error()
-			failures = append(failures, readFailure{
-				asn:     target.asn,
-				asSet:   outcome.asSet,
-				err:     outcome.err,
-				hasList: st.list != nil && len(st.list.entries) > 0,
-			})
-		case outcome.notStored:
-			// Nothing is stored: not fetched yet, or `clear irr` removed it.
-			changed = changed || st.list != nil
-			st.asSet = outcome.asSet
-			if st.configured != "" {
-				st.asSet = st.configured
-			}
-			st.list, st.pointer = nil, store.Pointer{}
-			st.checkedAt, st.refreshedAt = time.Time{}, time.Time{}
-			st.readErr, st.v4Count, st.v6Count = "", 0, 0
-		case outcome.unchanged:
-			st.readErr = ""
-			st.pointer = outcome.stored.Pointer
-		default:
-			changed = true
-			recordStoredList(st, outcome)
-		}
-	}
-	plug.publishLocked()
-	plug.mu.Unlock()
-	for _, failure := range failures {
-		if failure.hasList {
-			logger().Warn("irr: a stored IRR list cannot be read, the list read before stays enforced",
-				"asn", failure.asn, "as-set", failure.asSet, "error", failure.err,
-				"code", codeIRRStoredCopyUnreadable, "fix", fixFetchAgain(failure.asSet))
-		} else {
-			logger().Warn("irr: IRR prefix list cannot be read and no previous list is loaded; prefixes from this ASN are rejected fail-closed",
-				"asn", failure.asn, "as-set", failure.asSet, "error", failure.err,
-				"code", codeIRRListMissing, "fix", fixShowBGPIRR)
-		}
-	}
-	return changed
-}
-
-// readFailure is one ASN whose stored value apply could not use.
-type readFailure struct {
-	asn     uint32
-	asSet   string
-	err     error
-	hasList bool
-}
-
 // readmitAfterPublish wakes the readmitter: a list that arrived or changed may
 // now authorize a prefix the filter rejected.
 func (plug *irrPlugin) readmitAfterPublish() {
 	if plug.readmit != nil {
 		plug.readmit.notify()
 	}
-}
-
-// interest is what the filter tells the irr plugin it enforces: every
-// configured as-set, and every AS number whose set PeeringDB chooses.
-func (plug *irrPlugin) interest() store.Interest {
-	plug.mu.RLock()
-	defer plug.mu.RUnlock()
-	in := store.Interest{ASSets: []string{}, ASNs: []uint32{}}
-	sets := make(map[string]struct{}, len(plug.byASN))
-	for asn, st := range plug.byASN {
-		switch {
-		case st.keyErr != "":
-		case st.configured == "":
-			in.ASNs = append(in.ASNs, asn)
-		default:
-			if _, dup := sets[st.configured]; !dup {
-				sets[st.configured] = struct{}{}
-				in.ASSets = append(in.ASSets, st.configured)
-			}
-		}
-	}
-	slices.Sort(in.ASSets)
-	slices.Sort(in.ASNs)
-	return in
 }
 
 // evaluate is the plugin's filter evaluator, on both transports (OnFilter).
@@ -516,81 +200,152 @@ func (plug *irrPlugin) evaluate(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput
 	return plug.handleFilterUpdate(&in), nil
 }
 
-// handleFilterUpdate judges one UPDATE against the snapshot entry of the ASN
-// its filter name carries, from the prefix and withdrawn fields. It never
-// waits: an ASN with no list yet rejects its announced prefixes, the filter's
-// on-error verdict, keeps the withdrawals, and holds the prefixes for the
-// readmitter, which asks the peer for them again once the reader publishes
-// the list (FR-10, AC-32). A rejected prefix beside an admitted one, or beside
-// a withdrawal, is dropped alone by a prefix remove, which the engine applies
-// to the body NLRI and to MP_REACH_NLRI (spec D-5).
+// handleFilterUpdate judges one UPDATE against the list its session enforces
+// under the filter named, from the route fields filterDecls declares: peer-name
+// and peer-group with the header's AS number say which session it is, and
+// prefix and withdrawn are what the list judges. It never waits: a session
+// with no list yet has its announced prefixes rejected, the filter's on-error
+// verdict, its withdrawals kept, and the prefixes held for the readmitter,
+// which asks the peer for them again once the reader publishes the list (FR-10,
+// AC-32). A rejected prefix beside an admitted one, or beside a withdrawal, is
+// dropped alone by a prefix remove, which the engine applies to the body NLRI
+// and to MP_REACH_NLRI (spec D-5).
 func (plug *irrPlugin) handleFilterUpdate(in *sdk.FilterUpdateInput) *sdk.FilterUpdateOutput {
-	asn := extractASNFromFilter(in.Filter)
-	if asn == 0 {
-		reportErr, raised := plug.raiseInternalDefect(&plug.filterNameDefectRaised, "filter-name",
-			"irr filter: cannot extract ASN from filter name")
-		if raised {
-			logger().Warn("irr filter: cannot extract ASN from filter name",
-				"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors,
-				"filter", in.Filter, "peer", in.Peer, issuequeue.Outcome(reportErr))
-		} else {
-			logger().Warn("irr filter: cannot extract ASN from filter name",
-				"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors,
-				"filter", in.Filter, "peer", in.Peer)
+	fields, err := decodeFields(in.Fields)
+	if err != nil {
+		return plug.refuseFields(in, err)
+	}
+	snap := plug.snapshot.Load()
+	from := newSession(fields.PeerName, fields.PeerGroup, in.PeerAS)
+	policies := snap.policies(from, in.PeerAS)
+	policy, found := policyNamed(policies, in.Filter)
+
+	var stored snapshotList
+	reason := rejectNoList
+	switch {
+	case !found:
+		if err := declaredName(in.Filter); err != nil {
+			return plug.refuseName(in)
 		}
-		return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}
+		// No policy: the config does not know this session, or not under this
+		// reference, or not with this AS number. Nothing admits its routes.
+		reason = rejectNoPolicy
+	case policy.optedOut:
+		// The operator took this session out of IRR filtering: the rest of the
+		// chain decides, and nothing is judged or held.
+		logger().Info("irr filter accept", "filter", in.Filter, "peer", in.Peer, "reason", "opted-out")
+		return &sdk.FilterUpdateOutput{Action: sdk.FilterAccept}
+	default:
+		stored, _ = snap.listOf(policy, from)
 	}
 
-	entry, enrolled := plug.snapshot.Load().lookup(asn)
-	list := entry.list
-	if list != nil && len(list.entries) == 0 {
-		list = nil
-	}
-	judged, err := judgeNLRI(in.Fields, list)
+	judged, err := fields.judge(stored.list)
 	if err != nil {
-		// Fail closed, and hold nothing: nothing in the route can be judged
-		// again.
-		reportErr, raised := plug.raiseInternalDefect(&plug.fieldsDefectRaised, "filter-fields",
-			"irr filter reject: unreadable route fields")
-		if raised {
-			logger().Warn("irr filter reject",
-				"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors,
-				"filter", in.Filter, "peer", in.Peer, "reason", "fields", "error", err,
-				issuequeue.Outcome(reportErr))
-		} else {
-			logger().Warn("irr filter reject",
-				"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors,
-				"filter", in.Filter, "peer", in.Peer, "reason", "fields", "error", err)
-		}
-		return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}
+		return plug.refuseFields(in, err)
 	}
 	var out *sdk.FilterUpdateOutput
-	if list == nil {
-		out = judgeUnlisted(in, &judged, entry.failed)
+	if stored.list == nil {
+		out = judgeUnlisted(in, &judged, reason, stored.failed)
 	} else {
 		out = judgeListed(in, &judged)
 	}
 	// A whole reject admits no announced prefix (judgeUnlisted admits none,
 	// judgeListed rejects whole only when none is in list), so the per-prefix
 	// verdicts are the whole account of what the update held.
-	plug.trackVerdict(in.Peer, asn, enrolled, &judged)
+	holds := judged.rejected > 0 && snap.mayAdmit(policies, from)
+	plug.trackVerdict(in, from, holds, &judged)
 	return out
 }
 
-// judgeUnlisted decides an UPDATE for an ASN that has no list yet: every
-// announced prefix is rejected, and the withdrawals still go through.
-func judgeUnlisted(in *sdk.FilterUpdateInput, judged *routeNLRI, lookupFailed bool) *sdk.FilterUpdateOutput {
-	if out, kept := keepWithdrawals(judged); kept {
-		logger().Info("irr filter keeps the withdrawals", "filter", in.Filter, "peer", in.Peer,
-			"verdict", out.Action, "rejected", judged.rejected, "reason", "no-prefix-list", "lookup-failed", lookupFailed)
-		return out
+// Why judgeUnlisted had no list to judge by, for the log line.
+const (
+	rejectNoList   = "no-prefix-list"
+	rejectNoPolicy = "no-policy"
+)
+
+// declaredName refuses a filter name filterDecls does not declare.
+func declaredName(filter string) error {
+	if filter == filterDefault {
+		return nil
 	}
-	logger().Info("irr filter reject", "filter", in.Filter, "peer", in.Peer, "rejected", judged.rejected,
-		"reason", "no-prefix-list", "lookup-failed", lookupFailed)
+	_, err := store.ReferenceASSet(filter)
+	return err
+}
+
+// refuseName rejects an UPDATE the engine sent under a filter name this plugin
+// does not declare, which config load refuses, and holds nothing.
+func (plug *irrPlugin) refuseName(in *sdk.FilterUpdateInput) *sdk.FilterUpdateOutput {
+	reportErr, raised := plug.raiseInternalDefect(&plug.filterNameDefectRaised, "filter-name",
+		"irr filter: asked for a filter it does not declare")
+	if raised {
+		logger().Warn("irr filter: asked for a filter it does not declare",
+			"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors,
+			"filter", in.Filter, "peer", in.Peer, issuequeue.Outcome(reportErr))
+	} else {
+		logger().Warn("irr filter: asked for a filter it does not declare",
+			"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors,
+			"filter", in.Filter, "peer", in.Peer)
+	}
 	return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}
 }
 
-// judgeListed decides an UPDATE against the ASN's list.
+// refuseFields rejects an UPDATE whose route fields do not read. It fails
+// closed and holds nothing: nothing in the route can be judged again.
+func (plug *irrPlugin) refuseFields(in *sdk.FilterUpdateInput, err error) *sdk.FilterUpdateOutput {
+	reportErr, raised := plug.raiseInternalDefect(&plug.fieldsDefectRaised, "filter-fields",
+		"irr filter reject: unreadable route fields")
+	if raised {
+		logger().Warn("irr filter reject",
+			"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors,
+			"filter", in.Filter, "peer", in.Peer, "reason", "fields", "error", err,
+			issuequeue.Outcome(reportErr))
+	} else {
+		logger().Warn("irr filter reject",
+			"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors,
+			"filter", in.Filter, "peer", in.Peer, "reason", "fields", "error", err)
+	}
+	return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}
+}
+
+// trackVerdict tells the re-admission worker what one UPDATE's verdict did to
+// the prefixes it holds. A withdrawal drops them, an accepted prefix is no
+// longer held, and a rejected one is held when holds says a list of the session
+// may still admit it: any other hold could only leak.
+func (plug *irrPlugin) trackVerdict(in *sdk.FilterUpdateInput, from session, holds bool, judged *routeNLRI) {
+	if plug.readmit == nil {
+		return
+	}
+	// The path almost every UPDATE takes: nothing to hold and nothing held. The
+	// count is atomic, so this path takes no lock.
+	if !holds && plug.readmit.heldCount() == 0 {
+		return
+	}
+	peer, err := netip.ParseAddr(in.Peer)
+	if err != nil {
+		// The engine names the peer by its address; a name that is not one
+		// identifies nothing the worker could ask a ROUTE-REFRESH of.
+		plug.reportInvalidPeer(in.Peer, in.PeerAS, err)
+		return
+	}
+	for i := range judged.families {
+		plug.readmit.track(peer, from, holds, &judged.families[i])
+	}
+}
+
+// judgeUnlisted decides an UPDATE no list judges: every announced prefix is
+// rejected, and the withdrawals still go through.
+func judgeUnlisted(in *sdk.FilterUpdateInput, judged *routeNLRI, reason string, lookupFailed bool) *sdk.FilterUpdateOutput {
+	if out, kept := keepWithdrawals(judged); kept {
+		logger().Info("irr filter keeps the withdrawals", "filter", in.Filter, "peer", in.Peer,
+			"verdict", out.Action, "rejected", judged.rejected, "reason", reason, "lookup-failed", lookupFailed)
+		return out
+	}
+	logger().Info("irr filter reject", "filter", in.Filter, "peer", in.Peer, "rejected", judged.rejected,
+		"reason", reason, "lookup-failed", lookupFailed)
+	return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}
+}
+
+// judgeListed decides an UPDATE against its session's list.
 func judgeListed(in *sdk.FilterUpdateInput, judged *routeNLRI) *sdk.FilterUpdateOutput {
 	// Every judged prefix in list, or none to judge: accept unmodified.
 	if judged.rejected == 0 {
@@ -642,33 +397,6 @@ func keepWithdrawals(judged *routeNLRI) (*sdk.FilterUpdateOutput, bool) {
 		return &sdk.FilterUpdateOutput{Action: sdk.FilterAccept}, true
 	}
 	return &sdk.FilterUpdateOutput{Action: sdk.FilterModify, Sets: judged.rejectedRemoves()}, true
-}
-
-// trackVerdict tells the re-admission worker what one UPDATE's verdict did to
-// the prefixes it holds. A withdrawal drops them, an accepted prefix is no
-// longer held, and a rejected one is held until its ASN's list authorizes it.
-// Only an ASN this config enrolls holds anything: no list of any other ASN is
-// ever read, so its hold could only leak.
-func (plug *irrPlugin) trackVerdict(peerAddr string, asn uint32, enrolled bool, judged *routeNLRI) {
-	if plug.readmit == nil {
-		return
-	}
-	// The path almost every UPDATE takes: nothing to hold and nothing held. The
-	// count is atomic, so this path takes no lock.
-	holds := enrolled && judged.rejected > 0
-	if !holds && plug.readmit.heldCount() == 0 {
-		return
-	}
-	peer, err := netip.ParseAddr(peerAddr)
-	if err != nil {
-		// The engine names the peer by its address; a name that is not one
-		// identifies nothing the worker could ask a ROUTE-REFRESH of.
-		plug.reportInvalidPeer(peerAddr, asn, err)
-		return
-	}
-	for i := range judged.families {
-		plug.readmit.track(peer, asn, enrolled, &judged.families[i])
-	}
 }
 
 // raiseInternalDefect enqueues one transient error event under
@@ -841,61 +569,6 @@ func fitReportText(s string, maxBytes int) string {
 	return s[:cut] + suffix
 }
 
-// heldList serves the re-admission worker the ASN's current list, nil when it
-// has none (readmitSource).
-func (plug *irrPlugin) heldList(asn uint32) *irrPrefixList {
-	epoch, allowed := plug.restore.Generation()
-	// refuse-by-default: guards pass -- the readmitter skips an ASN whose list is unavailable while cutover is held
-	if !allowed {
-		return nil
-	}
-	var list *irrPrefixList
-	plug.restore.Publish(epoch, func() {
-		plug.mu.RLock()
-		defer plug.mu.RUnlock()
-		if state := plug.byASN[asn]; state != nil {
-			list = state.list
-		}
-	})
-	return list
-}
-
-func extractASNFromFilter(filter string) uint32 {
-	for i := len(filter) - 1; i >= 0; i-- {
-		if filter[i] < '0' || filter[i] > '9' {
-			if i < len(filter)-1 {
-				v, ok := readUint(filter[i+1:])
-				if ok && v <= 0xFFFFFFFF {
-					return uint32(v) //nolint:gosec // range checked
-				}
-			}
-			return 0
-		}
-	}
-	v, ok := readUint(filter)
-	if ok && v <= 0xFFFFFFFF {
-		return uint32(v) //nolint:gosec // range checked
-	}
-	return 0
-}
-
-// publishLocked publishes byASN as the snapshot the evaluator reads. Every
-// writer of byASN, or of a state's list or readErr, calls it before releasing
-// mu, so the snapshot never lags the state show bgp irr reports. A list is
-// never written after it is stored in a state, so the snapshot shares it.
-// The caller MUST hold plug.mu for writing.
-func (plug *irrPlugin) publishLocked() {
-	plug.snapshot.Store(snapshotOf(plug.byASN))
-}
-
-func snapshotOf(states map[uint32]*asnState) *irrSnapshot {
-	snap := &irrSnapshot{asns: make(map[uint32]irrSnapshotEntry, len(states))}
-	for asn, st := range states {
-		snap.asns[asn] = irrSnapshotEntry{list: st.list, failed: st.readErr != ""}
-	}
-	return snap
-}
-
 // prefixListFromIRR builds the entries the evaluator matches from a stored
 // list. Each family is bounded on its own by store.DatasetFamilyMax, the one
 // declaration of the bound: the irr plugin stores no family longer and the
@@ -940,6 +613,21 @@ func oversizedListError(family string, pl irr.PrefixList) error {
 	return fmt.Errorf("irr: prefix list of %d IPv4 and %d IPv6 prefixes holds more %s prefixes than the "+
 		"%d a family may hold, so it is refused and the previous list stays in force: narrow the AS-SET",
 		len(pl.IPv4), len(pl.IPv6), family, store.DatasetFamilyMax)
+}
+
+// filterDecls is the plugin's Stage 1 filter declaration, on import, failing
+// closed: `default`, which a chain entry naming the plugin alone runs, and one
+// filter for each AS-SET a reference may name. Config load judges every
+// reference against it. The filter reads which session the route came from, and
+// the announced and the withdrawn NLRI; it answers a rejected prefix as a prefix
+// remove, which needs no set declared (docs/plugin-development/protocol.md, "The
+// Sets of a filter-update answer").
+func filterDecls() []sdk.FilterDecl {
+	reads := []string{fieldPrefix, fieldWithdrawn, fieldPeerName, fieldPeerGroup}
+	return []sdk.FilterDecl{
+		{Name: filterDefault, Direction: sdk.FilterImport, Reads: reads, OnError: sdk.OnErrorReject},
+		{NamePattern: store.ReferenceASSetPattern, Direction: sdk.FilterImport, Reads: reads, OnError: sdk.OnErrorReject},
+	}
 }
 
 // commandDecls names the commands this plugin serves and states what each
@@ -1032,38 +720,4 @@ func pipeDecls() []sdk.PipeDecl {
 			Expansion:   "get " + branchPrefixes,
 		},
 	}
-}
-
-// asnFilterNamePattern covers the filter names this plugin answers, one per
-// AS number: a decimal ASN from 1 to 4294967295 with no leading zero, the
-// form extractASNFromFilter reads. AS 0 is refused: it is reserved (RFC 7607)
-// and no peer's remote AS, and extractASNFromFilter answers 0 for a name it
-// cannot read. The ten-digit alternatives bound the value to 32 bits,
-// which a digit count alone cannot, so a reference such as
-// bgp-filter-irr:4294967296 fails config load instead of rejecting every
-// route at run time (D-10).
-const asnFilterNamePattern = `[1-9][0-9]{0,8}` +
-	`|[1-3][0-9]{9}` +
-	`|4[01][0-9]{8}` +
-	`|42[0-8][0-9]{7}` +
-	`|429[0-3][0-9]{6}` +
-	`|4294[0-8][0-9]{5}` +
-	`|42949[0-5][0-9]{4}` +
-	`|429496[0-6][0-9]{3}` +
-	`|4294967[01][0-9]{2}` +
-	`|42949672[0-8][0-9]` +
-	`|429496729[0-5]`
-
-// filterDecls is the plugin's Stage 1 filter declaration: one filter per AS
-// number, on import, failing closed. It reads the announced and the withdrawn
-// NLRI, and answers a rejected prefix as a prefix remove, which needs no set
-// declared (docs/plugin-development/protocol.md, "The Sets of a filter-update
-// answer").
-func filterDecls() []sdk.FilterDecl {
-	return []sdk.FilterDecl{{
-		NamePattern: asnFilterNamePattern,
-		Direction:   sdk.FilterImport,
-		Reads:       []string{fieldPrefix, fieldWithdrawn},
-		OnError:     sdk.OnErrorReject,
-	}}
 }

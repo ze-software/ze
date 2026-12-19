@@ -173,9 +173,11 @@ func TestParsePeerIRRRejectsBadASSet(t *testing.T) {
 	}
 }
 
-// VALIDATES: UsesIRR is set only for a peer that actually opted into IRR
-// filtering -- a filter chain naming bgp-filter-irr at global, group, or peer
-// level (import or export), or an explicit session.irr.as-set.
+// VALIDATES: a policy is made only for a peer that actually opted into IRR
+// filtering -- an import chain naming bgp-filter-irr at global, group, or peer
+// level, alone or with an AS-SET, or an explicit session.irr.as-set. An export
+// chain enrolls nothing: the filter runs on import, and config load refuses it
+// there (AC-29).
 // PREVENTS: a peer that merely declares a remote ASN being enrolled, which made
 // every BGP config issue an unsolicited PeeringDB + IRR whois lookup per peer at
 // startup (see handleConfigure) and contradicted docs/guide/irr-filtering.md,
@@ -210,16 +212,16 @@ func TestParseIRRConfigUsesIRR(t *testing.T) {
 		{
 			"peer import chain names the plugin",
 			map[string]any{"peer": map[string]any{
-				"10.0.0.1": peerWith(chain("import", "bgp-filter-irr:65001")),
+				"10.0.0.1": peerWith(chain("import", "bgp-filter-irr:AS-CUSTOMER1")),
 			}},
 			true,
 		},
 		{
-			"peer export chain names the plugin",
+			"peer export chain names the plugin, which runs on import only",
 			map[string]any{"peer": map[string]any{
-				"10.0.0.1": peerWith(chain("export", "bgp-filter-irr:65001")),
+				"10.0.0.1": peerWith(chain("export", "bgp-filter-irr")),
 			}},
-			true,
+			false,
 		},
 		{
 			"chain naming another plugin does not enroll",
@@ -229,11 +231,11 @@ func TestParseIRRConfigUsesIRR(t *testing.T) {
 			false,
 		},
 		{
-			"a bare ref cannot reach this plugin, so it does not enroll",
+			"the plugin named alone is its default filter, so it enrolls",
 			map[string]any{"peer": map[string]any{
 				"10.0.0.1": peerWith(chain("import", "bgp-filter-irr")),
 			}},
-			false,
+			true,
 		},
 		{
 			"explicit session as-set enrolls without a chain",
@@ -249,7 +251,7 @@ func TestParseIRRConfigUsesIRR(t *testing.T) {
 			"group chain enrolls its peers",
 			map[string]any{"group": map[string]any{
 				"customers": map[string]any{
-					"filter": map[string]any{"import": map[string]any{"filters": []any{"bgp-filter-irr:65001"}, "final": "accept"}},
+					"filter": map[string]any{"import": map[string]any{"filters": []any{"bgp-filter-irr"}, "final": "accept"}},
 					"peer":   map[string]any{"10.0.0.1": peerWith(nil)},
 				},
 			}},
@@ -258,7 +260,7 @@ func TestParseIRRConfigUsesIRR(t *testing.T) {
 		{
 			"global chain enrolls every peer",
 			map[string]any{
-				"filter": map[string]any{"import": map[string]any{"filters": []any{"bgp-filter-irr:65001"}, "final": "accept"}},
+				"filter": map[string]any{"import": map[string]any{"filters": []any{"bgp-filter-irr"}, "final": "accept"}},
 				"peer":   map[string]any{"10.0.0.1": peerWith(nil)},
 			},
 			true,
@@ -271,8 +273,8 @@ func TestParseIRRConfigUsesIRR(t *testing.T) {
 			if len(cfg.Peers) != 1 {
 				t.Fatalf("Peers = %d, want 1 (parse must still list the peer)", len(cfg.Peers))
 			}
-			if cfg.Peers[0].UsesIRR != tt.want {
-				t.Errorf("UsesIRR = %v, want %v", cfg.Peers[0].UsesIRR, tt.want)
+			if enrolled := len(cfg.Peers[0].Policies) > 0; enrolled != tt.want {
+				t.Errorf("enrolled = %v, want %v", enrolled, tt.want)
 			}
 		})
 	}
@@ -285,11 +287,11 @@ func TestIRRPolicyFinalOnlyDoesNotEnroll(t *testing.T) {
 		for _, final := range []string{"accept", "deny"} {
 			policy := map[string]any{"final": final}
 			level := map[string]any{"filter": map[string]any{direction: policy}}
-			if chainReferencesIRR(level) {
+			if len(chainEntries(level, direction)) > 0 {
 				t.Fatal("final-only policy enrolled IRR")
 			}
-			policy["filters"] = []string{"bgp-filter-irr:65001"}
-			if !chainReferencesIRR(level) {
+			policy["filters"] = []string{"bgp-filter-irr"}
+			if len(chainEntries(level, direction)) == 0 {
 				t.Fatalf("%s final %s hid its IRR reference", direction, final)
 			}
 		}
@@ -305,7 +307,7 @@ func TestIRRDynamicTemplateDoesNotInventAPeer(t *testing.T) {
 			"ip": "dynamic", "range": []any{"192.0.2.0/24"},
 		}},
 		"filter": map[string]any{"import": map[string]any{
-			"filters": []any{"bgp-filter-irr:65001"}, "final": "accept",
+			"filters": []any{"bgp-filter-irr"}, "final": "accept",
 		}},
 	}
 	tree := map[string]any{"group": map[string]any{"ix": group}}

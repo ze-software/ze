@@ -420,7 +420,6 @@ func TestDoctorIRRReadmitFull(t *testing.T) {
 	t.Cleanup(func() { logger = prevLogger })
 
 	plug := &irrPlugin{
-		byASN:   make(map[uint32]*asnState),
 		readmit: newReadmitter(newFakeReadmitEngine(), &countingSource{}, time.Minute),
 	}
 	if findings := findingsOf(t, plug); len(findings) != 0 {
@@ -431,10 +430,10 @@ func TestDoctorIRRReadmitFull(t *testing.T) {
 	plug.readmit.mu.Lock()
 	for i := range heldPrefixMax {
 		addr := netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)})
-		plug.readmit.held[heldKey{peer: peer, family: "ipv4/unicast", prefix: netip.PrefixFrom(addr, 32)}] = 65001
+		plug.readmit.held[heldKey{peer: peer, family: "ipv4/unicast", prefix: netip.PrefixFrom(addr, 32)}] = session{name: testPeerName}
 	}
 	overflow := heldKey{peer: peer, family: "ipv4/unicast", prefix: netip.MustParsePrefix("198.51.100.1/32")}
-	plug.readmit.insert(overflow, 65001)
+	plug.readmit.insert(overflow, session{name: testPeerName})
 	plug.readmit.changed()
 	plug.readmit.mu.Unlock()
 
@@ -482,7 +481,6 @@ func TestIRRInternalDefectRaisesAndLogs(t *testing.T) {
 
 	plug := &irrPlugin{
 		issues: q,
-		byASN:  make(map[uint32]*asnState),
 	}
 
 	// Trigger filter-name invariant twice: only one bus raise should occur.
@@ -491,7 +489,7 @@ func TestIRRInternalDefectRaisesAndLogs(t *testing.T) {
 	plug.handleFilterUpdate(badName)
 
 	// Trigger fields-decode invariant twice: only one bus raise should occur.
-	badFields := &sdk.FilterUpdateInput{Filter: "65001", Peer: "192.0.2.1", Fields: json.RawMessage(`{invalid`)}
+	badFields := &sdk.FilterUpdateInput{Filter: filterDefault, Peer: "192.0.2.1", Fields: json.RawMessage(`{invalid`)}
 	plug.handleFilterUpdate(badFields)
 	plug.handleFilterUpdate(badFields)
 

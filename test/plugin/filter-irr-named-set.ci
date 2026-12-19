@@ -1,0 +1,126 @@
+# Test: one AS-SET named in the import chain serves every session that names it, through fetch, update and clear
+# QUESTION: do three sessions of three AS numbers whose chain names
+#   bgp-filter-irr:AS-TEST share one stored list for its whole life? It stays one
+#   test because the question is that sequence: one fetch, a refresh that moves
+#   all three, a clear that stops all three, and an update that brings the routes
+#   back. A unit test cannot decide it: the owner, the filter and the peers each
+#   hold one part.
+# VALIDATES: spec-irr-policy-per-session AC-2, AC-10, AC-11 and AC-34
+# PREVENTS: a fetch per AS number, a session's own as-set overriding the set its
+#   chain names, and a clear that leaves one of the sessions on the removed list
+#
+# The third session states AS-V4ONLY, and no reference uses it: its 192.0.2.0/24,
+# which AS-V4ONLY lists, is refused, and the set is never asked for.
+#
+# After the clear the observer (internal/test/fixture/irr_session_policy_fixture.go)
+# asks each peer for its routes again: 10.0.0.0/24 is refused, which withdraws
+# the route accepted before. The second ROUTE-REFRESH is the filter's own, sent
+# once the list is back, and only for a prefix it refused and held.
+
+option=timeout:value=60s
+
+# Each peer sends the prefix its policy refuses first and the one it admits
+# second, so the admitted one in the Adj-RIB-In proves the other was judged. The
+# two differ in next hop, or the session would merge them into one UPDATE. The
+# peers hold both until the observer has seen every list enforced (irr-listed).
+stdin=first:terminator=EOF_FIRST
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed
+# 192.0.2.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118C00002
+# 10.0.0.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010102180A0000
+# ROUTE-REFRESH ipv4/unicast, asked for by the observer after the clear
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010102180A0000
+# ROUTE-REFRESH again, from the filter once the list is stored
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010102180A0000
+EOF_FIRST
+
+stdin=second:terminator=EOF_SECOND
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.2
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed
+# 192.0.2.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA4003040101010118C00002
+# 10.0.0.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA40030401010102180A0000
+# ROUTE-REFRESH ipv4/unicast, asked for by the observer after the clear
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA40030401010102180A0000
+# ROUTE-REFRESH again, from the filter once the list is stored
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA40030401010102180A0000
+EOF_SECOND
+
+stdin=third:terminator=EOF_THIRD
+option=asn:value=65003
+option=open:value=router-id:id=127.0.0.3
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed
+# 192.0.2.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB4003040101010118C00002
+# 10.0.0.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB40030401010102180A0000
+# ROUTE-REFRESH ipv4/unicast, asked for by the observer after the clear
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB40030401010102180A0000
+# ROUTE-REFRESH again, from the filter once the list is stored
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB40030401010102180A0000
+EOF_THIRD
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr {
+		internal bgp-filter-irr;
+	}
+	endpoint observer {
+		external { run "le test fixture plugin/filter-irr-named-set"; }
+		encoding json;
+	}
+}
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+bgp {
+	group customers {
+		session {
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr:AS-TEST ]; final accept; }
+			export { final deny; }
+		}
+		peer first {
+			connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+			session { asn { local 65000; remote 65001; } router-id 1.2.3.4; }
+		}
+		peer second {
+			connection { remote { ip 127.0.0.2; } local { ip 127.0.0.2; accept false; } }
+			session { asn { local 65000; remote 65002; } router-id 1.2.3.4; }
+		}
+		peer third {
+			connection { remote { ip 127.0.0.3; } local { ip 127.0.0.3; accept false; } }
+			session { asn { local 65000; remote 65003; } router-id 1.2.3.4; irr { as-set AS-V4ONLY; } }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2 --query-log irr-queries.log:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=first
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=second
+cmd=background:seq=4:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=third
+cmd=foreground:seq=5:exec=ze -:stdin=ze-bgp:timeout=50s
+expect=exit:code=0
+expect=stderr:contains=OK: one AS-TEST served three sessions through fetch, update and clear
+reject=stderr:contains=ZE-OBSERVER-FAIL

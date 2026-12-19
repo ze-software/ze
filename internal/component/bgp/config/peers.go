@@ -435,8 +435,9 @@ func policyRegistryOf(tree *config.Tree, schema *config.Schema) (*policy.Registr
 // On import, policy { statement } rules setting an egress-only next-hop mode
 // (self, unchanged, auto) are refused while explicit IPv4 and global IPv6
 // addresses remain permitted.
-// A reference to an external plugin's filter gets the same judgement of the
-// fields that plugin declared at Stage 1 (checkExternalChainRef).
+// A reference to a plugin's filter gets the same judgement of the fields that
+// plugin declares (checkExternalChainRef), and a compiled-in plugin named alone
+// is its filter named default (defaultFilterRef).
 // A deactivated reference is checked like an active one, because deactivation
 // is a flag on policy.Ref and not part of its name. A reference naming its
 // filter through a config variable is judged by checkTemplatedMember, which
@@ -452,19 +453,35 @@ func validateChainNames(reg *policy.Registry, refs []policy.Ref, dynamic bool, a
 			continue
 		}
 		if isTemplatedMember(ref.Name) {
-			if err := checkTemplatedMember(reg, ref.Name, dynamic, attachment, context); err != nil {
+			pluginFilter, err := checkTemplatedMember(reg, ref.Name, dynamic, context)
+			if err != nil {
+				return err
+			}
+			if !pluginFilter {
+				continue
+			}
+			if err := checkExternalChainRef(ref.Name, ref.Name, attachment, context); err != nil {
+				return err
+			}
+			continue
+		}
+		if alone, ok := defaultFilterRef(reg, ref.Name); ok {
+			if err := checkExternalChainRef(alone, ref.Name, attachment, context); err != nil {
 				return err
 			}
 			continue
 		}
 		if err := reg.ValidateName(ref.Name, context); err != nil {
+			if refusal := refusePluginAlone(ref.Name, context); refusal != nil {
+				return refusal
+			}
 			return err
 		}
 		entry, ok := policyChainInstance(reg, ref, typesMap)
 		if !ok {
-			// An external plugin's filter: judged against what the plugin
-			// declared at Stage 1, now or when it declares (D-10).
-			if err := checkExternalChainRef(ref.Name, attachment, context); err != nil {
+			// A plugin's filter: judged against what the plugin declares, now
+			// and, when its process has not declared yet, at its Stage 1 (D-10).
+			if err := checkExternalChainRef(ref.Name, ref.Name, attachment, context); err != nil {
 				return err
 			}
 			continue

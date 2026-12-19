@@ -342,30 +342,55 @@ func (plug *irrPlugin) answerDoctorCheck(name string) ([]sdk.DoctorCheckDiagnost
 	return findings, nil
 }
 
-// listMissingFindings reports each enrolled ASN that has no usable IRR prefix
-// list after its first lookup attempt (AC-42), causing fail-closed rejection.
-// An ASN still within its first lookup attempt is not reported.
+// unreadableFindings is one finding per policy whose stored value the reader
+// could not use, in the order of `show bgp irr`.
+func (plug *irrPlugin) unreadableFindings() []sdk.DoctorCheckDiagnostic {
+	plug.mu.RLock()
+	defer plug.mu.RUnlock()
+	var out []sdk.DoctorCheckDiagnostic
+	for _, row := range plug.policyRowsLocked() {
+		if row.state == nil {
+			continue
+		}
+		reason := row.state.problem()
+		if reason == "" {
+			continue
+		}
+		var tb textbuf.Buffer
+		row.describe(&tb)
+		tb.Str(" stored list cannot be used (").Str(reason).Str(")")
+		out = append(out, sdk.DoctorCheckDiagnostic{
+			Code: codeIRRStoredCopyUnreadable, Severity: string(diagnostic.SeverityWarning),
+			Message: tb.String(), Fix: fixFetchAgain(row.state.asSet),
+		})
+	}
+	return out
+}
+
+// listMissingFindings is one finding per policy that has no usable IRR prefix
+// list after its first lookup attempt (AC-42). One still within its first
+// attempt is not reported.
 func (plug *irrPlugin) listMissingFindings() []sdk.DoctorCheckDiagnostic {
 	interestFailed := plug.interestErr.Load() != nil
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
-	asns := make([]uint32, 0, len(plug.byASN))
-	for number, st := range plug.byASN {
-		if st.list != nil && len(st.list.entries) > 0 {
+	var out []sdk.DoctorCheckDiagnostic
+	for _, row := range plug.policyRowsLocked() {
+		st := row.state
+		if st == nil {
 			continue
 		}
-		if st.attempts == 0 && st.readErr == "" {
+		if st.hasPrefixes() {
 			continue
 		}
-		if interestFailed && st.readErr == "" {
-			continue
+		if st.readErr == "" {
+			if st.attempts == 0 {
+				continue
+			}
+			if interestFailed {
+				continue
+			}
 		}
-		asns = append(asns, number)
-	}
-	slices.Sort(asns)
-	out := make([]sdk.DoctorCheckDiagnostic, 0, len(asns))
-	for _, number := range asns {
-		st := plug.byASN[number]
 		lastErr := st.readErr
 		if lastErr == "" {
 			lastErr = "no stored IRR prefix list"
@@ -375,18 +400,18 @@ func (plug *irrPlugin) listMissingFindings() []sdk.DoctorCheckDiagnostic {
 			lastOK = st.lastOK.UTC().Format(time.RFC3339)
 		}
 		var tb textbuf.Buffer
-		tb.Str("bgp-filter-irr: AS").Uint32(number)
-		if st.asSet != "" {
-			tb.Byte(' ').Str(st.asSet)
+		row.describe(&tb)
+		tb.Str(" has no usable IRR prefix list (last error: ").Str(lastErr).Str("; last success: ").Str(lastOK).Str("); ")
+		severity := diagnostic.SeverityError
+		if row.policy.enforced() {
+			tb.Str("every prefix these peers announce is rejected.")
+		} else {
+			// The peer names no IRR filter, so a missing list rejects nothing.
+			severity = diagnostic.SeverityWarning
+			tb.Str("no filter of these peers uses it yet, so it rejects nothing, and show bgp irr check has no list to answer from.")
 		}
-		tb.Str(" has no usable IRR prefix list (last error: ").Str(lastErr).
-			Str("; last success: ").Str(lastOK).
-			Str("); all announced prefixes from this ASN are rejected fail-closed.")
 		out = append(out, sdk.DoctorCheckDiagnostic{
-			Code:     codeIRRListMissing,
-			Severity: string(diagnostic.SeverityError),
-			Message:  tb.String(),
-			Fix:      fixShowBGPIRR,
+			Code: codeIRRListMissing, Severity: string(severity), Message: tb.String(), Fix: fixShowBGPIRR,
 		})
 	}
 	return out
@@ -412,35 +437,6 @@ func (plug *irrPlugin) readmitFullFinding() (sdk.DoctorCheckDiagnostic, bool) {
 		Message:  tb.String(),
 		Fix:      fixShowBGPIRR,
 	}, true
-}
-
-// unreadableFindings is one finding per enrolled ASN whose stored value the
-// reader could not use, sorted by AS number.
-func (plug *irrPlugin) unreadableFindings() []sdk.DoctorCheckDiagnostic {
-	plug.mu.RLock()
-	defer plug.mu.RUnlock()
-	asns := make([]uint32, 0, len(plug.byASN))
-	for number, st := range plug.byASN {
-		if st.readErr != "" || st.keyErr != "" {
-			asns = append(asns, number)
-		}
-	}
-	slices.Sort(asns)
-	out := make([]sdk.DoctorCheckDiagnostic, 0, len(asns))
-	for _, number := range asns {
-		st := plug.byASN[number]
-		reason := st.readErr
-		if st.keyErr != "" {
-			reason = st.keyErr
-		}
-		var tb textbuf.Buffer
-		tb.Str("bgp-filter-irr: AS").Uint32(number).Str(" ").Str(st.asSet).Str(" stored list cannot be used (").Str(reason).Str(")")
-		out = append(out, sdk.DoctorCheckDiagnostic{
-			Code: codeIRRStoredCopyUnreadable, Severity: string(diagnostic.SeverityWarning),
-			Message: tb.String(), Fix: fixFetchAgain(st.asSet),
-		})
-	}
-	return out
 }
 
 // behindFinding compares the generation the irr plugin last raised with the

@@ -2,23 +2,34 @@ package bgpconfig
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// TestExternalIRRTemplateStage1AndResolution uses the real IRR registration,
-// not a second ASN pattern. The dynamic template waits for Stage 1, then valid
-// OPEN substitution compiles while an out-of-range ASN still fails closed.
+// TestExternalIRRTemplateStage1AndResolution uses the real IRR registration. The
+// filter named alone loads in a dynamic group's chain, passes the plugin's Stage
+// 1, and is the filter `default` for each member. A name built from the member's
+// AS number is refused by the plugin's own config verifier, and an AS number, in
+// 32 bits or not, by config load.
+//
+// VALIDATES: AC-13, AC-22 -- one name serves every member, and both refusals name
+// the entry, the forms the filter takes and the fix.
+// PREVENTS: `bgp-filter-irr:$remote_as` loading and then rejecting every route of
+// every member, and a refusal that shows the operator a regular expression.
 func TestExternalIRRTemplateStage1AndResolution(t *testing.T) {
 	clearPending(t)
 	reg := registry.Lookup("bgp-filter-irr")
 	if reg == nil {
 		t.Fatal("the compiled IRR registration is absent")
 	}
-	groups, err := loadTemplated(t, "bgp-filter-irr:$remote_as", "")
+	groups, err := loadTemplated(t, "bgp-filter-irr", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,18 +37,32 @@ func TestExternalIRRTemplateStage1AndResolution(t *testing.T) {
 		t.Fatalf("groups = %d, want one", len(groups))
 	}
 	if err := registry.CheckFilterDeclarations(reg.Name, reg.Filters); err != nil {
-		t.Fatalf("the documented IRR template was refused at Stage 1: %v", err)
+		t.Fatalf("the documented IRR reference was refused at Stage 1: %v", err)
 	}
-	declareRuntime(t, reg.Name, reg.Filters)
-	name, err := resolvedImport(t, groups[0], "65010")
+	member, err := groups[0].Settings.ImportPolicy.CompileResolved(filterapi.PeerFilterInfo{})
 	if err != nil {
-		t.Fatalf("valid peer ASN: %v", err)
+		t.Fatalf("member chain: %v", err)
 	}
-	if !strings.Contains(name, "bgp-filter-irr:65010") {
-		t.Fatalf("resolved members = %q", name)
+	if !slices.Contains(member.Filters(), policy.Ref{Name: "bgp-filter-irr:default"}) {
+		t.Fatalf("resolved members = %v, want bgp-filter-irr:default", member.Filters())
 	}
-	_, err = resolvedImport(t, groups[0], "4294967296")
-	requireRefusal(t, err, "bgp-filter-irr:4294967296", "declares no filter")
+
+	text := strings.ReplaceAll(templatedChainConfig, "%CHAIN%", "bgp-filter-irr:$remote_as")
+	tree, err := config.ParseTreeWithYANG(strings.ReplaceAll(text, "%PEER%", ""), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireRefusal(t, errors.Join(config.VerifyPluginConfig(tree)...), "group ix", `"bgp-filter-irr:$remote_as"`,
+		"bgp-filter-irr:AS-SET-NAME", "set bgp group ix filter import filters bgp-filter-irr")
+
+	for _, number := range []string{"65010", "4294967296"} {
+		_, err = loadTemplated(t, "bgp-filter-irr:"+number, "")
+		requireRefusal(t, err, "bgp-filter-irr:"+number, "declares no filter of that name",
+			"bgp-filter-irr alone", "an AS-SET name, such as AS-TEST", "\nfix: ze config edit")
+		if strings.Contains(err.Error(), "[Aa]") {
+			t.Errorf("the refusal shows a regular expression: %v", err)
+		}
+	}
 	if _, err := loadTemplated(t, "bgp-filter-irr:$remote_asn", ""); err == nil {
 		t.Fatal("an unknown variable was accepted")
 	}

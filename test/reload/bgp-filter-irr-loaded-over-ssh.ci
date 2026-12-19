@@ -118,7 +118,7 @@ tmpfs=3-import.conf:terminator=EOF_IMPORT
 bgp {
     peer customer {
         filter {
-            import { filters [ bgp-filter-irr:65001 ]; final accept; }
+            import { filters [ bgp-filter-irr ]; final accept; }
         }
     }
 }
@@ -132,7 +132,7 @@ wait Configuration merged from
 send load file absolute merge 2-as-set.conf
 send load file absolute merge 3-import.conf
 send show | compare
-wait bgp-filter-irr:65001
+wait bgp-filter-irr
 send commit now
 wait Session committed:
 cli show bgp irr | no-more

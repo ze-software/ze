@@ -22,7 +22,7 @@ option=env:var=ze.log.bgp.filter.irr:value=info
 
 # // the test uses per-prefix modify (one multi-NLRI UPDATE with one
 # in-list and one out-of-list prefix) and asserts the modify decision via stderr
-# (irr filter modify, accepted=1, rejected=1, filter=65001). A RIB-level
+# (irr filter modify, accepted=1, rejected=1, filter=default). A RIB-level
 # adj-rib-in assertion is omitted: ze-peer intermittently disconnects after send,
 # withdrawing the route before the observer can read adj-rib-in. The
 # accept/reject partition is covered by unit tests TestPartitionUpdate*.
@@ -98,7 +98,7 @@ bgp {
 
 		filter {
 			export { final accept; }
-			import { filters [ bgp-filter-irr:65001 ]; final accept; }
+			import { filters [ bgp-filter-irr ]; final accept; }
 		}
 
 	}
@@ -115,7 +115,7 @@ expect=exit:code=0
 expect=stderr:pattern=irr filter modify
 expect=stderr:pattern=accepted=1
 expect=stderr:pattern=rejected=1
-expect=stderr:pattern=filter=65001
+expect=stderr:pattern=filter=default
 # The list is enforced before the peer sends, so the filter never rejects for
 # want of one.
 reject=stderr:contains=irr filter reject

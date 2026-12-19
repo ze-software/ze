@@ -1,0 +1,105 @@
+# Test: one bare IRR reference in a group chain enforces each member's own policy, or none for a member that opted out
+# QUESTION: under one group chain [ bgp-filter-irr ] and one group as-set, which
+#   set judges a member that inherits it, a member that states its own, and a
+#   member with `irr { enable disable; }`? A unit test cannot decide it: the
+#   three answers must hold at once, on live sessions of one AS.
+# VALIDATES: spec-irr-policy-per-session AC-4, AC-5 and AC-14
+# PREVENTS: the group's set overriding the member's own, and an opted-out peer
+#   having every route refused, or judged by another member's list
+#
+# `le mock irr` lists 10.0.0.0/24 for AS-TEST alone and 192.0.2.0/24 for
+# AS-V4ONLY alone. The opted-out member's two prefixes are both accepted, and its
+# `show bgp irr` row says opted-out with a reason. The observer is
+# internal/test/fixture/irr_session_policy_fixture.go.
+
+option=timeout:value=40s
+
+# Each peer sends the prefix its policy refuses first and the one it admits
+# second, so the admitted one in the Adj-RIB-In proves the other was judged. The
+# two differ in next hop, or the session would merge them into one UPDATE. The
+# peers hold both until the observer has seen every list enforced (irr-listed).
+# The opted-out member is refused nothing, so its order proves nothing.
+stdin=inherits:terminator=EOF_INHERITS
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed
+# 192.0.2.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118C00002
+# 10.0.0.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010102180A0000
+EOF_INHERITS
+
+stdin=overrides:terminator=EOF_OVERRIDES
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.2
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed
+# 10.0.0.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# 192.0.2.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010218C00002
+EOF_OVERRIDES
+
+stdin=opted-out:terminator=EOF_OPTED_OUT
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.3
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed
+# 10.0.0.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# 192.0.2.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010218C00002
+EOF_OPTED_OUT
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr {
+		internal bgp-filter-irr;
+	}
+	endpoint observer {
+		external { run "le test fixture plugin/filter-irr-group-policy"; }
+		encoding json;
+	}
+}
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+bgp {
+	group customers {
+		session {
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+			irr { as-set AS-TEST; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final deny; }
+		}
+		peer inherits {
+			connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+			session { asn { local 65000; remote 65001; } router-id 1.2.3.4; }
+		}
+		peer overrides {
+			connection { remote { ip 127.0.0.2; } local { ip 127.0.0.2; accept false; } }
+			session { asn { local 65000; remote 65001; } router-id 1.2.3.4; irr { as-set AS-V4ONLY; } }
+		}
+		peer opted-out {
+			connection { remote { ip 127.0.0.3; } local { ip 127.0.0.3; accept false; } }
+			session { asn { local 65000; remote 65001; } router-id 1.2.3.4; irr { enable disable; } }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=inherits
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=overrides
+cmd=background:seq=4:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=opted-out
+cmd=foreground:seq=5:exec=ze -:stdin=ze-bgp:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=OK: one group chain enforced the group's set, a member's own set and an opt-out
+reject=stderr:contains=ZE-OBSERVER-FAIL

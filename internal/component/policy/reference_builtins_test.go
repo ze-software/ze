@@ -88,6 +88,48 @@ func TestMustRegisterChainBuiltins(t *testing.T) {
 	require.Error(t, importAnswer.Check(refSelf))
 }
 
+// TestMustRegisterChainNamesComputedAtCompletion proves that an attachment can
+// offer names it computes each time a chain is completed.
+//
+// VALIDATES: a name the function starts answering after registration is offered,
+// beside the built-ins and once only, the leaf's ChainMemberCheck still drops a
+// name it refuses, and a nil function, an unregistered site and a second
+// function each panic.
+// PREVENTS: names fixed at init(), before the plugins they come from have
+// registered, and completion offering a name commit refuses.
+func TestMustRegisterChainNamesComputedAtCompletion(t *testing.T) {
+	snapshotChainReferenceState(t)
+
+	const (
+		probeRoot  = "probe-names"
+		probeAtt   = "probe-names import"
+		dirImport  = "import"
+		refBuiltin = "built-in"
+		refLate    = "late"
+		refRefused = "refused"
+	)
+	MustRegisterAttachment(probeRoot, probeAtt, nil, nil)
+	MustRegisterChainLeaf(probeRoot, dirImport, probeAtt, func(_ *Registry, member, _ string) error {
+		if member == refRefused {
+			return errors.New("not accepted here")
+		}
+		return nil
+	})
+	MustRegisterChainBuiltins(probeRoot, dirImport, refBuiltin)
+	var computed []string
+	MustRegisterChainNames(probeRoot, dirImport, func() []string { return computed })
+
+	at := []string{probeRoot, "peer", "p1", "filter", dirImport, "filters"}
+	require.Equal(t, []string{refBuiltin}, filterReference(map[string]any{}, at).Names)
+	computed = []string{refBuiltin, refLate, refRefused}
+	require.Equal(t, []string{refBuiltin, refLate}, filterReference(map[string]any{}, at).Names)
+
+	names := func() []string { return nil }
+	require.Panics(t, func() { MustRegisterChainNames(probeRoot, "export", nil) })
+	require.Panics(t, func() { MustRegisterChainNames(probeRoot, "export", names) })
+	require.Panics(t, func() { MustRegisterChainNames(probeRoot, dirImport, names) })
+}
+
 // TestMustRegisterChainBuiltinsPanicsOnMisuse verifies the init-time panic
 // invariants for MustRegisterChainBuiltins.
 //

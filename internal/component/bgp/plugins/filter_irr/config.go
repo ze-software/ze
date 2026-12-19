@@ -21,23 +21,44 @@ import (
 // pluginName is the registered plugin name (register.go). It is also the
 // left-hand side of a filter chain reference: the engine routes a chain entry to
 // a plugin by cutting the ref at the first ':' and dispatching on that prefix
-// (internal/component/bgp/config/library_chains.go compileLibraryChain), so
-// "bgp-filter-irr:65001" is the only spelling that can reach this plugin.
+// (internal/component/bgp/config/library_chains.go compileLibraryChain). An
+// entry naming the plugin alone runs its filter named `default` (policy.go).
 const pluginName = "bgp-filter-irr"
 
-// irrConfig is what the filter enforces: the peers that opted into IRR
-// filtering. Where and how often the lists are fetched is the irr plugin's
-// config (system irr, system peeringdb), not the filter's.
+// irrConfig is what the filter enforces: the policies of every configured peer
+// and of every listen range. Where and how often the lists are fetched is the
+// irr plugin's config (system irr, system peeringdb), not the filter's. It is
+// never written after parseIRRConfig built it.
 type irrConfig struct {
-	Peers []peerIRRConfig
+	Peers  []peerIRRConfig  // by name: every peer that states a remote AS number
+	Groups []groupIRRConfig // by name: every listen range whose chains name the filter
+}
+
+// groupIRRConfig is a listen range (a group whose remote ip is `dynamic`), whose
+// members connect without a configuration of their own. A group's configured
+// peers are in irrConfig.Peers, with the group's settings already applied.
+type groupIRRConfig struct {
+	Name     string
+	Policies []irrPolicy
 }
 
 type peerIRRConfig struct {
 	PeerAddr  string
 	GroupName string
 	RemoteASN uint32
+
+	// ASSet is the effective `session irr as-set`, ASSetFrom the level that
+	// states it, and Disabled the effective `session irr enable disable`.
 	ASSet     string
+	ASSetFrom selection
 	Disabled  bool
+
+	// Policies is what the session enforces: one entry per distinct IRR
+	// reference of its import chains, or the one unenforced entry of a peer that
+	// states an as-set and names no IRR filter. It is empty for a peer that asked
+	// for nothing: it merely has a remote AS number, and resolving that would be
+	// an unsolicited whois and PeeringDB request on the operator's behalf.
+	Policies []irrPolicy
 
 	// RemoteIP is the peer's address (connection > remote > ip), the key the
 	// engine names the peer by in a filter UPDATE. PeerAddr is the config
@@ -58,28 +79,26 @@ type peerIRRConfig struct {
 	// or require (reactor config_capabilities.go). Without it the capability
 	// is never negotiated and the re-admission worker cannot ask the peer.
 	RouteRefresh bool
-
-	// UsesIRR reports whether this peer actually opted into IRR filtering,
-	// either by naming a bgp-filter-irr entry in a filter chain that applies to
-	// it (global, group, or peer level) or by setting an explicit
-	// session.irr.as-set. Only such a peer is enrolled for resolution; see
-	// handleConfigure. A peer that merely has a remote ASN has NOT asked for
-	// IRR: its filter chain never reaches this plugin, so resolving it would be
-	// an unsolicited whois/PeeringDB request on the operator's behalf.
-	UsesIRR bool
 }
 
-// parseIRRConfig reads the peers that opted into IRR filtering from the bgp
-// root.
+// parseIRRConfig reads the policies of every peer and listen range from the bgp
+// root. Both lists are sorted by name: the traversal visits Go maps in a random
+// order, and nothing the filter does may follow it.
 func parseIRRConfig(bgpCfg map[string]any) *irrConfig {
 	cfg := &irrConfig{}
 
-	globalChained := chainReferencesIRR(bgpCfg)
-
-	// A listen-range template has no remote ASN until one of its members sends
-	// OPEN, so the configured references come from static peers only.
 	configjson.ForEachPeer(bgpCfg, func(peerAddr string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
 		if origin.Template {
+			// A listen range has no AS number until one of its members sends OPEN,
+			// and no peer to show or to ask, so it has policies and nothing else.
+			references := importReferences(bgpCfg, groupMap)
+			if len(references) == 0 {
+				return
+			}
+			template := parsePeerIRR(origin.Group, [2]map[string]any{nil, groupMap})
+			cfg.Groups = append(cfg.Groups, groupIRRConfig{
+				Name: origin.Group, Policies: template.settings().policies(references),
+			})
 			return
 		}
 		p := parsePeerIRR(peerAddr, [2]map[string]any{peerMap, groupMap})
@@ -87,14 +106,7 @@ func parseIRRConfig(bgpCfg map[string]any) *irrConfig {
 			return
 		}
 		p.GroupName = origin.Group
-		// A chain at any level that applies to this peer opts it in; so does an
-		// explicit as-set, which is a direct request to resolve this peer's
-		// prefixes (and keeps `show bgp irr check` usable as a dry run before
-		// the chain is wired).
-		p.UsesIRR = globalChained ||
-			chainReferencesIRR(groupMap) ||
-			chainReferencesIRR(peerMap) ||
-			p.ASSet != ""
+		p.Policies = p.settings().policies(importReferences(bgpCfg, groupMap, peerMap))
 		if ip, err := netip.ParseAddr(configjson.PeerRemoteIP(peerMap, groupMap)); err == nil {
 			p.RemoteIP = ip
 		}
@@ -106,15 +118,44 @@ func parseIRRConfig(bgpCfg map[string]any) *irrConfig {
 		cfg.Peers = append(cfg.Peers, p)
 	})
 
+	slices.SortFunc(cfg.Peers, func(a, b peerIRRConfig) int { return strings.Compare(a.PeerAddr, b.PeerAddr) })
+	slices.SortFunc(cfg.Groups, func(a, b groupIRRConfig) int { return strings.Compare(a.Name, b.Name) })
 	return cfg
 }
 
-// enrolled reports whether configure enrolls the peer for IRR filtering.
+// settings is the peer's effective `session irr` block.
+func (p *peerIRRConfig) settings() irrSettings {
+	return irrSettings{asSet: p.ASSet, asSetFrom: p.ASSetFrom, disabled: p.Disabled}
+}
+
+// enrolled reports whether a list stands behind one of the peer's policies, so
+// the filter may have to ask the peer for its routes again.
 func (p *peerIRRConfig) enrolled() bool {
-	if p.Disabled {
-		return false
+	return slices.ContainsFunc(p.Policies, func(policy irrPolicy) bool { return !policy.optedOut() })
+}
+
+// filtered reports whether a chain of the peer runs the filter.
+func (p *peerIRRConfig) filtered() bool {
+	return slices.ContainsFunc(p.Policies, irrPolicy.enforced)
+}
+
+// peersOf names the configured peers a policy of which follows the list ref. It
+// is safe on a nil config, the plugin before its first configure.
+func (cfg *irrConfig) peersOf(ref datasetRef) []string {
+	if cfg == nil {
+		return nil
 	}
-	return p.UsesIRR
+	var names []string
+	for i := range cfg.Peers {
+		peer := &cfg.Peers[i]
+		follows := slices.ContainsFunc(peer.Policies, func(policy irrPolicy) bool {
+			return !policy.optedOut() && policy.dataset(peer.RemoteASN) == ref
+		})
+		if follows {
+			names = append(names, peer.PeerAddr)
+		}
+	}
+	return names
 }
 
 // busRefreshMessage is the bus message that lets a plugin ask the engine for a
@@ -452,35 +493,6 @@ func peersMissingRefreshGrant(cfg *irrConfig) []string {
 	return names
 }
 
-// chainReferencesIRR reports whether the import or export filter chain at one
-// config level (bgp / group / peer) names this plugin. A chain entry is
-// "<plugin>:<filter>"; the engine cuts at the first ':' and dispatches on the
-// prefix (bgp/config compileLibraryChain), so only that spelling can
-// invoke us -- a bare name would dispatch to a plugin of that name instead.
-// Refs arrive clean via ToMap; per-member deactivation is out-of-band, so there
-// is no "inactive:" prefix to strip (same as filter_family's chain reader).
-func chainReferencesIRR(m map[string]any) bool {
-	if m == nil {
-		return false
-	}
-	filterBlock, ok := m["filter"].(map[string]any)
-	if !ok {
-		return false
-	}
-	for _, key := range [...]string{"import", "export"} {
-		policy, ok := filterBlock[key].(map[string]any)
-		if !ok {
-			continue
-		}
-		for _, ref := range configvalue.LeafList(policy["filters"]) {
-			if plugin, _, found := strings.Cut(ref, ":"); found && plugin == pluginName {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func parsePeerIRR(peerAddr string, levels [2]map[string]any) peerIRRConfig {
 	p := peerIRRConfig{PeerAddr: peerAddr}
 	if v, ok := readUint(effectiveSessionLeaf(levels, "asn", "remote")); ok {
@@ -494,7 +506,10 @@ func parsePeerIRR(peerAddr string, levels [2]map[string]any) peerIRRConfig {
 
 	if asSet, ok := effectiveSessionLeaf(levels, "irr", "as-set").(string); ok && asSet != "" {
 		if irr.ValidateASSetName(asSet) == nil {
-			p.ASSet = asSet
+			p.ASSet, p.ASSetFrom = asSet, selectionGroup
+			if _, own := sessionLeaf(levels[0], "irr", "as-set"); own {
+				p.ASSetFrom = selectionPeer
+			}
 		} else {
 			logger().Warn("irr: ignoring invalid as-set in config",
 				"code", codeIRRASSetInvalid,
@@ -515,13 +530,20 @@ func parsePeerIRR(peerAddr string, levels [2]map[string]any) peerIRRConfig {
 // schema has no remote ASN or session IRR settings.
 func effectiveSessionLeaf(levels [2]map[string]any, block, leaf string) any {
 	for _, level := range levels {
-		session, _ := level["session"].(map[string]any)
-		values, _ := session[block].(map[string]any)
-		if value, supplied := values[leaf]; supplied {
+		if value, supplied := sessionLeaf(level, block, leaf); supplied {
 			return value
 		}
 	}
 	return nil
+}
+
+// sessionLeaf reads `session <block> <leaf>` of one level, and reports whether
+// the level states it.
+func sessionLeaf(level map[string]any, block, leaf string) (any, bool) {
+	settings, _ := level["session"].(map[string]any)
+	values, _ := settings[block].(map[string]any)
+	value, supplied := values[leaf]
+	return value, supplied
 }
 
 func readUint(v any) (uint64, bool) {

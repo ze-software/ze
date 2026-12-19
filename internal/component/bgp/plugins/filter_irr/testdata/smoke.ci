@@ -34,7 +34,7 @@ environment {
 bgp {
 	peer smoke-filter-irr {
 		filter {
-			import { filters [ bgp-filter-irr:65019 ]; final accept; }
+			import { filters [ bgp-filter-irr ]; final accept; }
 			export { final accept; }
 		}
 		connection {

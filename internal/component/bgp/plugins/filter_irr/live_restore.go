@@ -6,9 +6,6 @@ package filter_irr
 import (
 	"context"
 	"fmt"
-	"maps"
-	"slices"
-	"time"
 
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
@@ -16,9 +13,11 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+// irrRestoreState is everything a restore swaps: the policies of every session,
+// the lists they enforce, and the snapshot built from both.
 type irrRestoreState struct {
 	config   *irrConfig
-	states   map[uint32]*asnState
+	datasets map[datasetRef]*datasetState
 	snapshot *irrSnapshot
 }
 
@@ -64,39 +63,42 @@ func (plug *irrPlugin) registerRestore(p *sdk.Plugin, cfgTx *sdk.ConfigTx[irrDel
 	})
 }
 
+// prepareRestore reads every list cfg enforces from the staged store, and
+// refuses the restore when one is missing: a restored session never runs with a
+// list the backup did not hold.
 func (plug *irrPlugin) prepareRestore(ctx context.Context, id string, cfg *irrConfig, reader store.StateReader) error {
-	states := configuredASNStates(cfg)
+	states := newDatasets(cfg)
 	bySet := make(map[string]readOutcome)
-	for _, asn := range slices.Sorted(maps.Keys(states)) {
+	for _, ref := range sortedRefs(states) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		state := states[asn]
+		state := states[ref]
 		if state.keyErr != "" {
-			return fmt.Errorf("BGP IRR AS%d: %s", asn, state.keyErr)
+			return fmt.Errorf("BGP IRR list of %s: %s", ref, state.keyErr)
 		}
-		set := state.configured
+		set, unconfirmed := ref.asSet, false
 		if set == "" {
-			binding, err := store.ReadBinding(ctx, reader, asn)
+			binding, err := store.ReadBinding(ctx, reader, ref.asn)
 			if err != nil {
-				return fmt.Errorf("BGP IRR AS%d: %w", asn, err)
+				return fmt.Errorf("BGP IRR list of %s: %w", ref, err)
 			}
-			set = binding.ASSet
+			set, unconfirmed = binding.ASSet, binding.Unconfirmed
 		}
 		outcome, loaded := bySet[set]
 		if !loaded {
-			outcome = readSet(ctx, reader, set, readTarget{})
+			outcome = readSet(ctx, reader, set, nil)
 			if outcome.err != nil {
-				return fmt.Errorf("BGP IRR AS%d, AS-SET %s: %w", asn, set, outcome.err)
+				return fmt.Errorf("BGP IRR list of %s, AS-SET %s: %w", ref, set, outcome.err)
 			}
 			if outcome.notStored {
-				return fmt.Errorf("BGP IRR AS%d, AS-SET %s: %w", asn, set, store.ErrNotStored)
+				return fmt.Errorf("BGP IRR list of %s, AS-SET %s: %w", ref, set, store.ErrNotStored)
 			}
 			bySet[set] = outcome
 		}
-		recordStoredList(state, outcome)
+		state.enforce(set, unconfirmed, outcome.stored)
 	}
-	return plug.restore.Prepare(ctx, id, irrRestoreState{config: cfg, states: states, snapshot: snapshotOf(states)})
+	return plug.restore.Prepare(ctx, id, irrRestoreState{config: cfg, datasets: states, snapshot: snapshotOf(cfg, states)})
 }
 
 func (plug *irrPlugin) applyRestore(ctx context.Context, id string) error {
@@ -114,7 +116,7 @@ func (plug *irrPlugin) completeRestore(ctx context.Context, id string, accepted 
 			plug.mu.RLock()
 			cfg := plug.config
 			plug.mu.RUnlock()
-			plug.retainReadmitOwners(cfg)
+			plug.retainHeld(cfg)
 			plug.readmitAfterPublish()
 		}
 		plug.reader.readAll()
@@ -125,40 +127,8 @@ func (plug *irrPlugin) completeRestore(ctx context.Context, id string, accepted 
 func (plug *irrPlugin) swapRestoreState(next irrRestoreState) irrRestoreState {
 	plug.mu.Lock()
 	defer plug.mu.Unlock()
-	prior := irrRestoreState{config: plug.config, states: plug.byASN, snapshot: plug.snapshot.Load()}
-	plug.config, plug.byASN = next.config, next.states
+	prior := irrRestoreState{config: plug.config, datasets: plug.datasets, snapshot: plug.snapshot.Load()}
+	plug.config, plug.datasets = next.config, next.datasets
 	plug.snapshot.Store(next.snapshot)
 	return prior
-}
-
-func (plug *irrPlugin) retainReadmitOwners(cfg *irrConfig) {
-	if plug.readmit == nil {
-		return
-	}
-	owners := make(map[heldOwner]struct{}, len(cfg.Peers))
-	for i := range cfg.Peers {
-		peer := &cfg.Peers[i]
-		if peer.enrolled() && peer.RemoteIP.IsValid() {
-			owners[heldOwner{peer: peer.RemoteIP, asn: peer.RemoteASN}] = struct{}{}
-		}
-	}
-	plug.readmit.retain(owners)
-}
-
-func recordStoredList(state *asnState, outcome readOutcome) {
-	dataset := outcome.stored.Dataset
-	state.asSet = outcome.asSet
-	state.list = outcome.list
-	state.pointer = outcome.stored.Pointer
-	state.checkedAt, state.refreshedAt = dataset.CheckedAt(), dataset.RefreshedAt()
-	state.readErr = ""
-	state.attempts++
-	state.v4Count, state.v6Count = len(dataset.IPv4()), len(dataset.IPv6())
-	if state.list != nil && len(state.list.entries) > 0 {
-		if state.checkedAt.IsZero() {
-			state.lastOK = time.Now().UTC()
-		} else {
-			state.lastOK = state.checkedAt
-		}
-	}
 }

@@ -100,22 +100,22 @@ func isTokenByte(c byte) bool {
 // Ze resolves, and some instance under the policy root must match the
 // pattern: an unqualified name no instance can match is refused, as an
 // unknown plain name is (policy.Registry.ValidateName). A qualified name no
-// instance of that qualifier's type matches is an external plugin's filter,
-// judged as one (checkExternalChainRef). Which concrete filter a peer names,
-// and whether the attachment admits it, is judged when the peer resolves the
-// chain (templatedChain.CompileResolved).
-func checkTemplatedMember(reg *policy.Registry, name string, dynamic bool, attachment, context string) error {
+// instance of that qualifier's type matches is a plugin's filter: pluginFilter
+// is true, and the caller judges it as one (judgeKnownChainRef). Which
+// concrete filter a peer names, and whether the attachment admits it, is
+// judged when the peer resolves the chain (templatedChain.CompileResolved).
+func checkTemplatedMember(reg *policy.Registry, name string, dynamic bool, context string) (pluginFilter bool, err error) {
 	if strings.HasPrefix(name, policychain.BuiltinNextHopPrefix+":") {
-		return fmt.Errorf("%s: unknown built-in next-hop reference %q; valid built-in next-hop references are %s, %s, and %s",
+		return false, fmt.Errorf("%s: unknown built-in next-hop reference %q; valid built-in next-hop references are %s, %s, and %s",
 			context, name, policychain.BuiltinNextHopSelf, policychain.BuiltinNextHopUnchanged, policychain.BuiltinNextHopAuto)
 	}
 	if !dynamic {
-		return fmt.Errorf("%s: %q names a filter through a config variable, which only a dynamic group resolves (from the peer's OPEN); "+
+		return false, fmt.Errorf("%s: %q names a filter through a config variable, which only a dynamic group resolves (from the peer's OPEN); "+
 			"name the filter itself, or move the chain to a dynamic group", context, name)
 	}
 	pattern, err := templatedPattern(filterInstanceName(name))
 	if err != nil {
-		return fmt.Errorf("%s: %w", context, err)
+		return false, fmt.Errorf("%s: %w", context, err)
 	}
 	prefix, _, qualified := strings.Cut(name, ":")
 	typesMap := registry.FilterTypesMap()
@@ -129,12 +129,12 @@ func checkTemplatedMember(reg *policy.Registry, name string, dynamic bool, attac
 				continue
 			}
 		}
-		return nil
+		return false, nil
 	}
-	if strings.Contains(name, ":") {
-		return checkExternalChainRef(name, attachment, context)
+	if qualified {
+		return true, nil
 	}
-	return fmt.Errorf("%s: %q names no filter: no instance under the %s root matches it once its variables are resolved; "+
+	return false, fmt.Errorf("%s: %q names no filter: no instance under the %s root matches it once its variables are resolved; "+
 		"define one, for instance policy { statement %s { ... } } with the AS a peer announces in place of the variable",
 		context, name, policy.RootName, name)
 }

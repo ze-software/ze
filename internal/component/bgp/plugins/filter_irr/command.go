@@ -5,7 +5,6 @@ package filter_irr
 import (
 	"encoding/json"
 	"errors"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -127,9 +126,9 @@ func irrAfterViewFault(viewName string, after []sdk.PipeOperation) error {
 }
 
 // renderIRRView answers `| status` or `| summary` (viewName). With no `| get`
-// before it, the view is this plugin's own count over the enrolled ASNs the
+// before it, the view is this plugin's own count over the policies the
 // `| limit` selects. After a `| get`, it describes the branch the get selected,
-// which holds no ASN state to count, so it is the catalog's generic view of
+// which holds no policy to count, so it is the catalog's generic view of
 // that answer, the one the engine runs over any command's answer.
 func (plug *irrPlugin) renderIRRView(filter irrLimitFilter, viewName string, before []string, recursive bool) (string, any, error) {
 	if len(before) == 0 {
@@ -211,249 +210,12 @@ func (plug *irrPlugin) renderIRRBranch(filter irrLimitFilter, getPaths []string,
 	return plug.renderIRREntries(filter, recursive)
 }
 
-func (plug *irrPlugin) matchedASNStatesLocked(filter irrLimitFilter) []*asnState {
-	sortedASNs := make([]uint32, 0, len(plug.byASN))
-	for number := range plug.byASN {
-		sortedASNs = append(sortedASNs, number)
-	}
-	slices.Sort(sortedASNs)
-
-	out := make([]*asnState, 0, len(sortedASNs))
-	for _, number := range sortedASNs {
-		st := plug.byASN[number]
-		if !matchesIRRFilter(st, filter) {
-			continue
-		}
-		out = append(out, st)
-	}
-	return out
-}
-
-func matchesIRRFilter(st *asnState, filter irrLimitFilter) bool {
-	if len(filter.asns) > 0 && !slices.Contains(filter.asns, st.asn) {
-		return false
-	}
-	if len(filter.peers) == 0 {
-		return true
-	}
-	for _, want := range filter.peers {
-		if matchesIRRPeer(st.peerAddrs, want) {
-			return true
-		}
-	}
-	return false
-}
-
-func matchesIRRPeer(peerAddrs []string, selector string) bool {
-	wantIP, wantIPErr := netip.ParseAddr(selector)
-	for _, addr := range peerAddrs {
-		if strings.EqualFold(addr, selector) {
-			return true
-		}
-		if wantIPErr == nil {
-			if parsed, err := netip.ParseAddr(addr); err == nil && parsed == wantIP {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (plug *irrPlugin) renderIRREntries(filter irrLimitFilter, includePrefixes bool) (string, any, error) {
-	plug.mu.RLock()
-	defer plug.mu.RUnlock()
-
-	states := plug.matchedASNStatesLocked(filter)
-	b := textbuf.Get()
-	defer b.Release()
-
-	b.Str(`{"entries":[`)
-	appendIRREntries(b, states, includePrefixes)
-	b.Str(`]}`)
-	return statusDone, json.RawMessage(b.String()), nil
-}
-
-func (plug *irrPlugin) renderIRRStatus(filter irrLimitFilter, compact bool) (string, any, error) {
-	plug.mu.RLock()
-	defer plug.mu.RUnlock()
-
-	states := plug.matchedASNStatesLocked(filter)
-	var okCount, errCount, pendingCount, v4Total, v6Total int
-	for _, st := range states {
-		switch {
-		case st.readErr != "":
-			errCount++
-		case st.list != nil && len(st.list.entries) > 0:
-			okCount++
-		default:
-			pendingCount++
-		}
-		v4Total += st.v4Count
-		v6Total += st.v6Count
-	}
-
-	b := textbuf.Get()
-	defer b.Release()
-	b.Str(`{"total-asns":`).Int(int64(len(states)))
-	b.Str(`,"ok":`).Int(int64(okCount))
-	b.Str(`,"pending":`).Int(int64(pendingCount))
-	b.Str(`,"error":`).Int(int64(errCount))
-	b.Str(`,"total-ipv4-prefixes":`).Int(int64(v4Total))
-	b.Str(`,"total-ipv6-prefixes":`).Int(int64(v6Total))
-	if !compact {
-		b.Str(`,"entries":[`)
-		appendIRREntries(b, states, false)
-		b.Byte(']')
-	}
-	b.Byte('}')
-	return statusDone, json.RawMessage(b.String()), nil
-}
-
-func appendIRREntries(b *textbuf.Buffer, states []*asnState, includePrefixes bool) {
-	for i, st := range states {
-		if i > 0 {
-			b.Byte(',')
-		}
-		// The AS number is a row an operator reads, so it carries the notation
-		// bgp/as-notation selected (asn.AppendJSON states the rule).
-		b.Str(`{"asn":`).Str(asn.JSONValue(st.asn))
-		b.Str(`,"as-set":`).Quoted(st.asSet)
-		switch {
-		case st.readErr != "":
-			b.Str(`,"status":"error"`)
-			b.Str(`,"error":`).Quoted(st.readErr)
-		case st.list != nil && len(st.list.entries) > 0:
-			b.Str(`,"status":"ok"`)
-		default:
-			b.Str(`,"status":"pending"`)
-		}
-		b.Str(`,"ipv4-count":`).Int(int64(st.v4Count))
-		b.Str(`,"ipv6-count":`).Int(int64(st.v6Count))
-		if st.list != nil {
-			b.Str(`,"server":`).Quoted(st.pointer.Server)
-			b.Str(`,"generation":`).Uint32(st.pointer.Generation)
-			writeShowTime(b, "checked-at", st.checkedAt)
-			writeShowTime(b, "refreshed-at", st.refreshedAt)
-		}
-		b.Str(`,"peers":[`)
-		for j, addr := range st.peerAddrs {
-			if j > 0 {
-				b.Byte(',')
-			}
-			b.Quoted(addr)
-		}
-		b.Byte(']')
-		if includePrefixes {
-			b.Str(`,"prefixes":[`)
-			if st.list != nil {
-				for j, e := range st.list.entries {
-					if j > 0 {
-						b.Byte(',')
-					}
-					b.Byte('"').Str(e.prefix.String()).Byte('"')
-				}
-			}
-			b.Byte(']')
-		}
-		b.Byte('}')
-	}
-}
-
-func (plug *irrPlugin) renderIRRPrefixes(filter irrLimitFilter) (string, any, error) {
-	plug.mu.RLock()
-	defer plug.mu.RUnlock()
-
-	states := plug.matchedASNStatesLocked(filter)
-	b := textbuf.Get()
-	defer b.Release()
-
-	b.Str(`{"prefixes":[`)
-	written := 0
-	for _, st := range states {
-		if st.list == nil {
-			continue
-		}
-		for _, e := range st.list.entries {
-			if written > 0 {
-				b.Byte(',')
-			}
-			written++
-			b.Str(`{"asn":`).Str(asn.JSONValue(st.asn))
-			b.Str(`,"as-set":`).Quoted(st.asSet)
-			b.Str(`,"prefix":"`).Str(e.prefix.String()).Byte('"')
-			b.Str(`,"ge":`).Uint8(e.ge)
-			b.Str(`,"le":`).Uint8(e.le)
-			b.Byte('}')
-		}
-	}
-	b.Str(`]}`)
-	return statusDone, json.RawMessage(b.String()), nil
-}
-
 // writeShowTime writes one RFC 3339 time field, or nothing for an unset time.
 func writeShowTime(b *textbuf.Buffer, key string, at time.Time) {
 	if at.IsZero() {
 		return
 	}
 	b.Str(`,"`).Str(key).Str(`":"`).Str(at.UTC().Format(time.RFC3339)).Byte('"')
-}
-
-func (plug *irrPlugin) showIRRCheck(args []string) (string, any, error) {
-	if len(args) < 2 {
-		return statusError, nil, opererr.New(
-			"show bgp irr check requires peer and prefix",
-			"provide both peer address and CIDR prefix to evaluate against the IRR filter",
-			cmdShowIRRCheck+" peer <peer> prefix <prefix>",
-		)
-	}
-	peerAddr := args[0]
-	prefixStr := args[1]
-
-	prefix, err := netip.ParsePrefix(prefixStr)
-	if err != nil {
-		return statusError, nil, opererr.New(
-			"invalid prefix: "+prefixStr,
-			"prefix must be a valid IPv4 or IPv6 CIDR such as 198.51.100.0/24",
-			cmdShowIRRCheck+" peer "+peerAddr+" prefix 198.51.100.0/24",
-		)
-	}
-
-	plug.mu.RLock()
-	defer plug.mu.RUnlock()
-
-	var matchSt *asnState
-	for _, st := range plug.byASN {
-		if matchesIRRPeer(st.peerAddrs, peerAddr) {
-			matchSt = st
-			break
-		}
-	}
-	if matchSt == nil {
-		return statusError, nil, opererr.New(
-			"peer not found in IRR state: "+peerAddr,
-			"no enrolled IRR ASN lists this peer address",
-			cmdShowIRR,
-		)
-	}
-
-	accepted := false
-	matchedEntry := ""
-	if matchSt.list != nil {
-		accepted = evaluatePrefix(matchSt.list.entries, prefix)
-		if accepted {
-			matchedEntry = findMatchingEntry(matchSt.list.entries, prefix)
-		}
-	}
-	b := textbuf.Get()
-	defer b.Release()
-	b.Str(`{"prefix":"`).Str(prefixStr).Byte('"')
-	b.Str(`,"asn":`).Str(asn.JSONValue(matchSt.asn))
-	b.Str(`,"accepted":`).Bool(accepted)
-	if matchedEntry != "" {
-		b.Str(`,"matched-entry":"`).Str(matchedEntry).Byte('"')
-	}
-	b.Byte('}')
-	return statusDone, json.RawMessage(b.String()), nil
 }
 
 // parseIRRLimits converts the `| limit` operations into the filter. The
@@ -516,52 +278,10 @@ func irrLimitFault(args []string, cause error) error {
 const (
 	// irrEchoMax bounds a typed value quoted back in a refusal or a fault.
 	irrEchoMax = 64
-	// enrolledPeersShownMax bounds the enrolled peers an unknown-peer refusal
-	// lists, so a large enrollment cannot flood the operator's terminal.
-	enrolledPeersShownMax = 16
 )
 
-// unenrolledPeerRefusal answers the refusal of the first `| limit peer` value
-// no enrolled peer matches, or nil when every value names one. The dispatcher's
-// peer-selector kind judges the value's form; only this plugin holds the peers
-// enrolled in IRR filtering, so only it can tell a peer it covers from one it
-// does not, and an unknown peer is refused here rather than answered with no
-// rows (spec-cli-command-rationalization-families AC-11, AC-13).
-//
-// Safe for concurrent use: it holds plug.mu for reading.
-func (plug *irrPlugin) unenrolledPeerRefusal(selectors []string) error {
-	if len(selectors) == 0 {
-		return nil
-	}
-	plug.mu.RLock()
-	defer plug.mu.RUnlock()
-	enrolled := plug.enrolledPeersLocked()
-	for _, selector := range selectors {
-		if matchesIRRPeer(enrolled, selector) {
-			continue
-		}
-		return unenrolledPeerError(selector, enrolled)
-	}
-	return nil
-}
-
-// enrolledPeersLocked answers every peer an enrolled ASN lists, once each and
-// sorted. The caller MUST hold plug.mu.
-func (plug *irrPlugin) enrolledPeersLocked() []string {
-	var peers []string
-	for _, st := range plug.byASN {
-		for _, addr := range st.peerAddrs {
-			if !slices.Contains(peers, addr) {
-				peers = append(peers, addr)
-			}
-		}
-	}
-	slices.Sort(peers)
-	return peers
-}
-
-// unenrolledPeerError words the refusal of a peer no enrolled ASN lists: the
-// value, the enrolled peers (at most enrolledPeersShownMax of them), and a fix
+// unenrolledPeerError words the refusal of a peer that has no IRR policy: the
+// value, the enrolled peers (at most peersShownMax of them), and a fix
 // that narrows to an enrolled peer, or shows the enrollment when none is.
 func unenrolledPeerError(selector string, enrolled []string) error {
 	var problem, why, fix textbuf.Buffer
@@ -572,11 +292,7 @@ func unenrolledPeerError(selector string, enrolled []string) error {
 		return opererr.New(problem.String(), why.String(), cmdShowIRR)
 	}
 	why.Str("the peers enrolled in IRR filtering are ")
-	shown := enrolled[:min(len(enrolled), enrolledPeersShownMax)]
-	why.Str(strings.Join(shown, ", "))
-	if more := len(enrolled) - len(shown); more > 0 {
-		why.Str(" and ").Int(int64(more)).Str(" more")
-	}
+	writePeerNames(&why, enrolled)
 	fix.Str(cmdShowIRR).Str(" | limit peer ").Str(enrolled[0])
 	return opererr.New(problem.String(), why.String(), fix.String())
 }

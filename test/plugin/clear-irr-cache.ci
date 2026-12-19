@@ -70,7 +70,7 @@ bgp {
 		}
 		filter {
 			export { final accept; }
-			import { filters [ bgp-filter-irr:65001 ]; final accept; }
+			import { filters [ bgp-filter-irr ]; final accept; }
 		}
 		behavior {
 			group-updates disable

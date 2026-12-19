@@ -1014,6 +1014,17 @@ hold, and `raw` declared as a set. An exact name wins over a pattern that also
 covers it. A build that links no subsystem running filters (no `ze_bgp`)
 refuses any plugin declaring one.
 
+The filter name `default` has a meaning of its own: it is the filter a BGP chain
+runs when it names the plugin alone, so `filters [ <plugin> ]` and
+`filters [ <plugin>:default ]` are the same reference. The declaration must hold
+that exact name, and a `name-pattern` that covers the word does not count. Its
+direction, reads and sets are judged as for any other reference. This works for
+a plugin compiled into ze, whose `Registration.Filters` config load can read. A
+third-party plugin may declare a filter named `default`, and a chain still
+writes it `<plugin>:default`, because the config is judged before that plugin
+starts. A policy instance with the plugin's name wins over the plugin.
+<!-- source: internal/component/bgp/config/external_filters.go -- defaultFilterRef, declaresDefaultFilter -->
+
 The `<plugin>` of a reference names the plugin's registration identity, never
 the operator's endpoint alias. `bus { endpoint gr { internal bgp-gr; } }` runs
 `bgp-gr` under endpoint name `gr` (in-daemon or with `process separate;`), and
@@ -1182,12 +1193,14 @@ that plugin serves no filter at all: no `Filters` and no `FilterTypes` on its
 `registry.Registration`, and no in-process filter with a policy type. Config
 load refuses it at once, `ze config validate` included, naming the reference,
 the plugin and the `statement` rule that reaches its lists. A compiled-in
-plugin that declares filters (`bgp-filter-irr` carries its Stage 1 declaration
-in `Registration.Filters`) is judged at its Stage 1 as above.
+plugin that declares filters carries its Stage 1 declaration in
+`Registration.Filters`, and config load judges a reference against it at once
+too: the name, the direction, the reads and the sets. The reference is judged
+again at that plugin's Stage 1, against what the process declares.
 <!-- source: internal/component/plugin/registry/filter_declaration.go -- CompileFilterDeclarations, CheckFilterDeclarations, ErrLoadedChainRefused -->
 <!-- source: internal/component/plugin/server/startup.go -- refuseStartupOnLoadedChain -->
 <!-- source: internal/component/plugin/server/startup_autoload.go -- reloadChainRefusal -->
-<!-- source: internal/component/bgp/config/external_filters.go -- checkExternalChainRef, servesNoFilter, refuseFilterlessPlugin, checkFilterDeclarations -->
+<!-- source: internal/component/bgp/config/external_filters.go -- checkExternalChainRef, judgeKnownChainRef, servesNoFilter, refuseFilterlessPlugin, checkFilterDeclarations -->
 <!-- source: internal/component/policy/declared_fields.go -- CheckDeclaredFilter -->
 
 Config references filters as named instances or `<plugin>:<filter>` in nested direction policies:
@@ -1929,7 +1942,7 @@ and the stop hook (`command.UnregisterPluginProtocolProviders`).
 <!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations, KeyValueDecl, SelectorChoiceDecl, validateSelectorChoices, validateLeftoverRedirect -->
 <!-- source: pkg/plugin/rpc/protocol_providers.go -- RedirectEntryDecl, ValidateRedirectBounds, RedirectEntriesMax, RedirectWhyLenMax -->
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices, CommandDecl.LeftoverRedirect -->
-<!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations, registerPluginShapes, pipeKeyKinds -->
+<!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations, registerPluginShapes, validatePipeKeys -->
 
 At run time, an operator line whose `| limit protocol <p>` selects the
 provider, typed or rewritten from `show rib <p>`, is authorized as read and

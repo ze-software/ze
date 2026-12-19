@@ -2292,6 +2292,17 @@ canonicalizes short filter-type references through the plugin registry, and leav
 references for runtime dispatch. Runtime calls use the `filter-update` callback
 on the selected plugin.
 
+An entry that names a compiled-in plugin alone is that plugin's filter declared
+under the exact name `default`: `filters [ acme ]` dispatches to `acme:default`.
+A policy instance of that name wins, and a plugin declaring no such filter is
+refused. One function, `defaultFilterRef`, makes this decision for config load,
+the commit check, completion, a dynamic group's resolved chain and the
+`doctor-config-reference` check. It reads the plugin's registration, so it needs
+no running process and names no plugin. The rewrite is made on the resolved
+chain only, so the configuration prints the name the operator wrote.
+<!-- source: internal/component/bgp/config/external_filters.go -- defaultFilterRef, judgeKnownChainRef -->
+<!-- source: internal/component/bgp/config/redistribution.go -- canonicalizeFilterRefs -->
+
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter containers -->
 <!-- source: internal/component/policy/yang/ze-policy-conf.yang -- policy container -->
 <!-- source: internal/component/bgp/config/peers.go -- policyRegistryOf, validateChainNames -->

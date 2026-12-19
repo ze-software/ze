@@ -674,7 +674,7 @@ bgp {
 			irr { as-set AS-TEST; }
 		}
 		filter {
-			import { filters [ bgp-filter-irr:65001 ]; final accept; }
+			import { filters [ bgp-filter-irr ]; final accept; }
 			export { final accept; }
 		}
 	}

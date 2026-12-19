@@ -98,8 +98,9 @@ func init() {
 		policy.MustRegisterChainLeaf(attachmentOwnerBGP, direction, attachment, func(reg *policy.Registry, member, context string) error {
 			// The editor cannot tell a dynamic group's chain from a peer's
 			// here; the load judges a templated member against its owner.
-			return validateChainNames(reg, []policy.Ref{{Name: member}}, true, attachment, context)
+			return nameChainPath(validateChainNames(reg, []policy.Ref{{Name: member}}, true, attachment, context), context)
 		})
+		policy.MustRegisterChainNames(attachmentOwnerBGP, direction, defaultFilterPlugins)
 	}
 	policy.MustRegisterChainBuiltins(
 		attachmentOwnerBGP,

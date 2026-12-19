@@ -1,0 +1,91 @@
+# Test: an AS-SET name that holds a colon, written in two cases by two peers, is one dataset
+# QUESTION: does bgp-filter-irr:AS64500:AS-CUSTOMERS reach the IRR server as
+#   that whole name, and do two spellings of it share one policy and one fetch?
+#   A unit test cannot decide it: the name passes the config parser, the chain's
+#   split at its first colon, the filter, the store's keys and the query.
+# VALIDATES: spec-irr-policy-per-session AC-12
+# PREVENTS: the name cut at its second colon, and a second dataset per spelling
+#
+# `le mock irr` answers the upper case name alone. The observer is
+# internal/test/fixture/irr_session_policy_fixture.go.
+
+option=timeout:value=40s
+
+# Each peer sends the prefix its policy refuses first and the one it admits
+# second, so the admitted one in the Adj-RIB-In proves the other was judged. The
+# two differ in next hop, or the session would merge them into one UPDATE. The
+# peers hold both until the observer has seen every list enforced (irr-listed).
+stdin=upper:terminator=EOF_UPPER
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed
+# 10.0.0.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# 198.51.100.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010218C63364
+EOF_UPPER
+
+stdin=lower:terminator=EOF_LOWER
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.2
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed
+# 10.0.0.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# 198.51.100.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010218C63364
+EOF_LOWER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr {
+		internal bgp-filter-irr;
+	}
+	endpoint observer {
+		external { run "le test fixture plugin/filter-irr-hierarchical-set"; }
+		encoding json;
+	}
+}
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+bgp {
+	peer upper {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr:AS64500:AS-CUSTOMERS ]; final accept; }
+			export { final deny; }
+		}
+	}
+	peer lower {
+		connection { remote { ip 127.0.0.2; } local { ip 127.0.0.2; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr:as64500:as-customers ]; final accept; }
+			export { final deny; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2 --query-log irr-queries.log:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=upper
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=lower
+cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=OK: two spellings of AS64500:AS-CUSTOMERS are one dataset
+reject=stderr:contains=ZE-OBSERVER-FAIL

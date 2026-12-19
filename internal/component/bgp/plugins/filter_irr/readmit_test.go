@@ -114,17 +114,17 @@ func holdPrefixes(r *readmitter, peer netip.Addr, family string, prefixes []neti
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, prefix := range prefixes {
-		r.insert(heldKey{peer: peer, family: family, prefix: prefix}, 65001)
+		r.insert(heldKey{peer: peer, family: family, prefix: prefix}, session{name: testPeerName})
 	}
 	r.changed()
 }
 
 func announce(plug *irrPlugin, prefix string) sdk.FilterAction {
-	out := plug.handleFilterUpdate(&sdk.FilterUpdateInput{
-		Filter: "bgp-filter-irr:65001",
+	out := plug.handleFilterUpdate(fromTestPeer(sdk.FilterUpdateInput{
+		Filter: filterDefault,
 		Peer:   readmitTestPeer,
 		Fields: announceFields(prefix),
-	})
+	}))
 	return out.Action
 }
 
@@ -206,11 +206,11 @@ type countingSource struct {
 	asked int
 }
 
-func (c *countingSource) heldList(uint32) *irrPrefixList {
+func (c *countingSource) heldLists(session) ([]*irrPrefixList, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.asked++
-	return nil
+	return nil, false
 }
 
 func (c *countingSource) count() int {
@@ -223,7 +223,7 @@ func (c *countingSource) count() int {
 // for an ASN that has no list, reads the published list and nothing else: the
 // filter never fetches (AC-14), and nothing is asked of the peer while no list
 // admits the prefix.
-// METHOD: a source with no fetch method answers heldList; the timer ticks
+// METHOD: a source with no fetch method answers heldLists; the timer ticks
 // with a held prefix; the source must be asked and the peer must not.
 func TestReadmitterNoLookup(t *testing.T) {
 	engine := newFakeReadmitEngine()
@@ -277,11 +277,11 @@ func TestReadmitHeldPrefixDropped(t *testing.T) {
 	readStored(plug)
 
 	announce(plug, "192.0.2.0/24")
-	plug.handleFilterUpdate(&sdk.FilterUpdateInput{
-		Filter: "bgp-filter-irr:65001",
+	plug.handleFilterUpdate(fromTestPeer(sdk.FilterUpdateInput{
+		Filter: filterDefault,
 		Peer:   readmitTestPeer,
 		Fields: withdrawFields("192.0.2.0/24"),
-	})
+	}))
 	if got := plug.readmit.heldCount(); got != 0 {
 		t.Errorf("held after the withdrawal = %d, want 0", got)
 	}
@@ -384,7 +384,8 @@ func waitHeld(t *testing.T, plug *irrPlugin, want int, why string) {
 // VALIDATES: a reconfigure that removes a peer drops what that peer holds even
 // when its ASN stays enrolled through another peer.
 // METHOD: 127.0.0.1 holds a prefix for AS65001; the new config enrolls AS65001
-// for 127.0.0.2 only. Keyed on the ASN alone, the stale prefix stayed held.
+// for 127.0.0.2 only, which still runs the filter. Keyed on the ASN alone, the
+// stale prefix stayed held.
 func TestReadmitRetainDropsRemovedPeer(t *testing.T) {
 	irrAddr := "10.0.0.0/24"
 	plug := readmitPlugin(t, irrAddr, newFakeReadmitEngine(), time.Hour)
@@ -401,6 +402,7 @@ func TestReadmitRetainDropsRemovedPeer(t *testing.T) {
 					"asn": map[string]any{"remote": float64(65001)},
 					"irr": map[string]any{"as-set": "AS-TEST"},
 				},
+				"filter": map[string]any{"import": map[string]any{"filters": []any{"bgp-filter-irr"}, "final": "accept"}},
 			},
 		},
 	})
@@ -413,11 +415,11 @@ func TestReadmitRetainDropsRemovedPeer(t *testing.T) {
 // refresh of that ASN ever runs, so the hold could only leak.
 func TestReadmitUnenrolledASNHoldsNothing(t *testing.T) {
 	plug := readmitPlugin(t, "", newFakeReadmitEngine(), time.Hour)
-	out := plug.handleFilterUpdate(&sdk.FilterUpdateInput{
-		Filter: "bgp-filter-irr:65099",
+	out := plug.handleFilterUpdate(fromPeer("stranger", 65099, sdk.FilterUpdateInput{
+		Filter: filterDefault,
 		Peer:   readmitTestPeer,
 		Fields: announceFields("10.0.0.0/24"),
-	})
+	}))
 	if out.Action != sdk.FilterReject {
 		t.Fatalf("action = %v, want reject", out.Action)
 	}
@@ -484,12 +486,12 @@ func TestReadmitMultiBlockUpdate(t *testing.T) {
 	withdrawn := heldKey{peer: peer, family: "ipv4/unicast", prefix: netip.MustParsePrefix("198.51.100.0/24")}
 	rejected := heldKey{peer: peer, family: "ipv4/unicast", prefix: netip.MustParsePrefix("192.0.2.0/24")}
 	holdPrefixes(plug.readmit, peer, withdrawn.family, []netip.Prefix{withdrawn.prefix})
-	out := plug.handleFilterUpdate(&sdk.FilterUpdateInput{
-		Filter: "bgp-filter-irr:65001",
+	out := plug.handleFilterUpdate(fromTestPeer(sdk.FilterUpdateInput{
+		Filter: filterDefault,
 		Peer:   readmitTestPeer,
 		Fields: routeFields(map[string][]string{"ipv4/unicast": {"10.0.0.0/24", "192.0.2.0/24"}},
 			map[string][]string{"ipv4/unicast": {"198.51.100.0/24"}}),
-	})
+	}))
 	if out.Action != sdk.FilterModify {
 		t.Fatalf("action = %v, want modify", out.Action)
 	}
@@ -523,7 +525,7 @@ func TestReadmitRestoreSkipsAcceptedDuringRefresh(t *testing.T) {
 	engine.refreshErr = context.DeadlineExceeded
 	engine.duringRefresh = func() {
 		accepted := familyNLRI{family: "ipv4/unicast", prefixes: []netip.Prefix{prefix}, admitted: []bool{true}}
-		plug.readmit.track(peer, 65001, true, &accepted)
+		plug.readmit.track(peer, session{name: testPeerName}, true, &accepted)
 	}
 	key := heldKey{peer: peer, family: "ipv4/unicast", prefix: prefix}
 	plug.readmit.readmit(peerFamily{peer: peer, family: "ipv4/unicast"}, []heldKey{key})
@@ -575,11 +577,11 @@ func TestReadmitConfirmReadFailureKeepsHeld(t *testing.T) {
 // on-error reject.
 func TestReadmitWholeRejectHoldsEveryAnnounced(t *testing.T) {
 	plug := readmitPlugin(t, "10.0.0.0/24", newFakeReadmitEngine(), time.Hour)
-	out := plug.handleFilterUpdate(&sdk.FilterUpdateInput{
-		Filter: "bgp-filter-irr:65001",
+	out := plug.handleFilterUpdate(fromTestPeer(sdk.FilterUpdateInput{
+		Filter: filterDefault,
 		Peer:   readmitTestPeer,
 		Fields: announceFields("10.0.0.0/24", "192.0.2.0/24"),
-	})
+	}))
 	if out.Action != sdk.FilterReject || len(out.Sets) != 0 {
 		t.Fatalf("answer %+v, want FilterReject with no Sets", out)
 	}
@@ -602,14 +604,14 @@ func TestReadmitWholeRejectHoldsEveryAnnounced(t *testing.T) {
 func TestReadmitNonCIDRFamilyPassesUnjudged(t *testing.T) {
 	plug := readmitPlugin(t, "10.0.0.0/24", newFakeReadmitEngine(), time.Hour)
 	readStored(plug)
-	out := plug.handleFilterUpdate(&sdk.FilterUpdateInput{
-		Filter: "bgp-filter-irr:65001",
+	out := plug.handleFilterUpdate(fromTestPeer(sdk.FilterUpdateInput{
+		Filter: filterDefault,
 		Peer:   readmitTestPeer,
 		Fields: routeFields(map[string][]string{
 			"ipv4/unicast": {"10.0.0.0/24"},
 			"ipv4/flow":    {`{"destination":[["192.0.2.0/24"]]}`},
 		}, nil),
-	})
+	}))
 	if out.Action != sdk.FilterAccept || len(out.Sets) != 0 {
 		t.Fatalf("answer %+v, want FilterAccept with no Sets", out)
 	}
@@ -632,11 +634,11 @@ func TestReadmitMixedMPModifyHoldsOnlyRefused(t *testing.T) {
 	engine := newFakeReadmitEngine()
 	plug := readmitPlugin(t, "10.0.0.0/24 10.1.0.0/24", engine, time.Hour)
 	readStored(plug)
-	out := plug.handleFilterUpdate(&sdk.FilterUpdateInput{
-		Filter: "bgp-filter-irr:65001",
+	out := plug.handleFilterUpdate(fromTestPeer(sdk.FilterUpdateInput{
+		Filter: filterDefault,
 		Peer:   readmitTestPeer,
 		Fields: announceFields("10.0.0.0/24", "10.1.0.0/24", "192.0.2.0/24"),
-	})
+	}))
 	if out.Action != sdk.FilterModify {
 		t.Fatalf("action = %v, want modify", out.Action)
 	}

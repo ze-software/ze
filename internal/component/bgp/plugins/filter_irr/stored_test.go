@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -97,7 +98,7 @@ func (s *fakeConsumerState) raise() uint32 {
 // storeList writes asSet's dataset holding prefixes (space separated), raises
 // the generation and writes the pointer, in the irr plugin's order, and
 // returns the notice the plugin would send.
-func (s *fakeConsumerState) storeList(t *testing.T, asSet, prefixes string) string {
+func (s *fakeConsumerState) storeList(t testing.TB, asSet, prefixes string) string {
 	t.Helper()
 	in := store.DatasetInput{
 		ASSet: asSet, Server: "whois.radb.net",
@@ -157,7 +158,7 @@ func (s *fakeConsumerState) bind(t *testing.T, asSet string) {
 	s.values[store.BindingKey(boundASN)] = encoded
 }
 
-func noticeOf(t *testing.T, notice store.DatasetNotice) string {
+func noticeOf(t testing.TB, notice store.DatasetNotice) string {
 	t.Helper()
 	payload, err := json.Marshal(notice)
 	if err != nil {
@@ -169,13 +170,11 @@ func noticeOf(t *testing.T, notice store.DatasetNotice) string {
 // storedPlugin builds a plugin enrolled for each ASN in byConfigured (ASN ->
 // configured as-set, "" for a PeeringDB-chosen one), its reader over state.
 func storedPlugin(state *fakeConsumerState, byConfigured map[uint32]string) *irrPlugin {
-	plug := &irrPlugin{byASN: make(map[uint32]*asnState)}
-	for asn, configured := range byConfigured {
-		plug.byASN[asn] = newASNState(asn, configured)
+	enrolled := make(map[uint32]enrolledASN, len(byConfigured))
+	for number, configured := range byConfigured {
+		enrolled[number] = enrolledASN{asSet: configured}
 	}
-	plug.mu.Lock()
-	plug.publishLocked()
-	plug.mu.Unlock()
+	plug := enforcing(enrolled)
 	plug.reader = newStoreReader(plug, state)
 	return plug
 }
@@ -202,10 +201,16 @@ func testState(plug *irrPlugin) *fakeConsumerState {
 	return state
 }
 
+// announceFor is the verdict on prefix announced by the peer storedPlugin and
+// irrConfigFor configure for the AS number asn, whose chain names the plugin
+// alone. It takes no lock, so a test of the evaluator's own waiting may call it.
 func announceFor(plug *irrPlugin, asn, prefix string) sdk.FilterAction {
-	return plug.handleFilterUpdate(&sdk.FilterUpdateInput{
-		Filter: "bgp-filter-irr:" + asn, Peer: readmitTestPeer, Fields: announceFields(prefix),
-	}).Action
+	number, err := strconv.ParseUint(asn, 10, 32)
+	if err != nil {
+		panic("BUG: a test names a peer by an AS number: " + err.Error())
+	}
+	from := session{name: testPeerOf(uint32(number))}
+	return verdictFor(plug, from, readmitTestPeer, uint32(number), filterDefault, prefix)
 }
 
 // VALIDATES: TestConsumerReadsNoFetch -- the start read publishes what the irr
@@ -228,7 +233,7 @@ func TestConsumerReadsNoFetch(t *testing.T) {
 	if got := announceFor(plug, "65001", "192.0.2.0/24"); got != sdk.FilterReject {
 		t.Fatalf("unlisted prefix: action = %v, want reject", got)
 	}
-	st := plug.byASN[65001]
+	st := stateOf(plug)
 	if st.v4Count != 1 || st.pointer.Generation != 1 || st.checkedAt.Unix() != 1_700_000_600 {
 		t.Fatalf("state = %+v, want the stored copy's counts, generation and checked-at", st)
 	}
@@ -339,7 +344,7 @@ func TestRemovedSetDropsAndUnreadableKeeps(t *testing.T) {
 	if got := announceFor(plug, "65001", "10.0.0.0/24"); got != sdk.FilterAccept {
 		t.Fatalf("an unreadable copy dropped the enforced list: action = %v", got)
 	}
-	if plug.byASN[65001].readErr == "" {
+	if stateOf(plug).readErr == "" {
 		t.Fatal("an unreadable copy left no read error for show and doctor")
 	}
 
@@ -444,7 +449,7 @@ func TestReloadRemovingTheSetFollowsTheBinding(t *testing.T) {
 	if got := announceFor(plug, "65001", "10.0.0.0/24"); got != sdk.FilterReject {
 		t.Fatalf("the deleted AS-OLD list is still enforced: action = %v", got)
 	}
-	if st := plug.byASN[65001]; st.asSet != "AS-PDB" {
+	if st := stateOf(plug); st.asSet != "AS-PDB" {
 		t.Fatalf("as-set = %q, want AS-PDB", st.asSet)
 	}
 }
@@ -472,7 +477,7 @@ func TestReloadKeepsADiscoveredASSet(t *testing.T) {
 		if got := announceFor(plug, "65001", "192.0.2.0/24"); got != sdk.FilterAccept {
 			t.Fatalf("reload %d dropped the discovered list: action = %v", reload, got)
 		}
-		if st := plug.byASN[65001]; st.asSet != "AS-PDB" {
+		if st := stateOf(plug); st.asSet != "AS-PDB" {
 			t.Fatalf("reload %d: as-set = %q, want the discovered AS-PDB", reload, st.asSet)
 		}
 	}
@@ -482,12 +487,12 @@ func TestReloadKeepsADiscoveredASSet(t *testing.T) {
 // for it, and runs the start read with a reload to reloadTo installed while
 // the AS-OLD dataset is being read. It returns the plugin and the state AS
 // 65001 had before the read.
-func readWhileReloading(t *testing.T, reloadTo string) (*irrPlugin, *asnState) {
+func readWhileReloading(t *testing.T, reloadTo string) (*irrPlugin, *datasetState) {
 	t.Helper()
 	state := newFakeConsumerState()
 	state.storeList(t, "AS-OLD", "10.0.0.0/24")
 	plug := storedPlugin(state, map[uint32]string{65001: "AS-OLD"})
-	captured := plug.byASN[65001]
+	captured := stateOf(plug)
 	var once sync.Once
 	state.onGet = func(key string) {
 		if !strings.HasPrefix(key, "meta/irr-data/") || !strings.Contains(key, "/AS-OLD/") {
@@ -496,7 +501,7 @@ func readWhileReloading(t *testing.T, reloadTo string) (*irrPlugin, *asnState) {
 		once.Do(func() { plug.configureOf(irrConfigFor(reloadTo)) })
 	}
 	readStored(plug)
-	if plug.byASN[65001] == captured {
+	if stateOf(plug) == captured {
 		t.Fatal("the reload did not run while the dataset was read, so the test cannot tell")
 	}
 	return plug, captured
@@ -510,7 +515,7 @@ func readWhileReloading(t *testing.T, reloadTo string) (*irrPlugin, *asnState) {
 func TestReadDropsAReadAReloadSuperseded(t *testing.T) {
 	plug, _ := readWhileReloading(t, "AS-NEW")
 	for pass := range 2 {
-		st := plug.byASN[65001]
+		st := stateOf(plug)
 		if st.asSet != "AS-NEW" {
 			t.Fatalf("pass %d: as-set = %q, want AS-NEW: the superseded read overwrote it", pass, st.asSet)
 		}
@@ -532,7 +537,7 @@ func TestReadDropsAReadAReloadSuperseded(t *testing.T) {
 // discarding every read that races a reload.
 func TestReadAppliesAReadAReloadKeptItsSet(t *testing.T) {
 	plug, captured := readWhileReloading(t, "AS-OLD")
-	st := plug.byASN[65001]
+	st := stateOf(plug)
 	if st == captured {
 		t.Fatal("the reload did not replace the state")
 	}
@@ -552,7 +557,7 @@ func TestReadAppliesAReadAReloadKeptItsSet(t *testing.T) {
 func TestReadForADeletedSetAppliesNothing(t *testing.T) {
 	plug, _ := readWhileReloading(t, "")
 	for pass := range 2 {
-		st := plug.byASN[65001]
+		st := stateOf(plug)
 		if st.list != nil {
 			t.Fatalf("pass %d: list = %v, want none: the deleted AS-OLD copy was applied", pass, st.list.entries)
 		}
@@ -580,7 +585,7 @@ func TestUnchangedReadLeavesAListReloadsDroppedToTheNextRead(t *testing.T) {
 	if got := announceFor(plug, "65001", "10.0.0.0/24"); got != sdk.FilterAccept {
 		t.Fatalf("before the reloads: action = %v, want accept", got)
 	}
-	captured := plug.byASN[65001]
+	captured := stateOf(plug)
 	var once sync.Once
 	state.onGet = func(key string) {
 		if key != store.PointerKey("AS-OLD") {
@@ -592,7 +597,7 @@ func TestUnchangedReadLeavesAListReloadsDroppedToTheNextRead(t *testing.T) {
 		})
 	}
 	readStored(plug)
-	if plug.byASN[65001] == captured {
+	if stateOf(plug) == captured {
 		t.Fatal("the reloads did not run while the pointer was read, so the test cannot tell")
 	}
 	readStored(plug)

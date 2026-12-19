@@ -18,10 +18,14 @@
 package bgpconfig
 
 import (
-	"github.com/ze-software/ze/internal/component/bgp/policychain"
+	"errors"
+	"strings"
+
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -112,10 +116,65 @@ func filterRegistryDiagnostic(err error) diagnostic.Diagnostic {
 	}
 }
 
+// checkServedMember answers why nothing serves one chain member, nil when
+// something does. It asks the functions config load asks, with two differences.
+// It records no reference for a plugin's Stage 1, because the doctor loads no
+// config. And it reports a name qualified by a filter type, or by a compiled-in
+// plugin that serves policy instances, when no instance has that name, because
+// no plugin will ever declare it.
+//
+// A reference to a plugin that is not compiled in is left to that plugin's
+// start, as load leaves it. A member naming its filter through a variable is
+// judged as a dynamic group's: load refuses one on a static peer.
+func checkServedMember(defined *policy.Registry, ref policy.Ref, attachment, location string) error {
+	if builtin, err := validateBuiltinNextHopRef(ref, attachment, location); builtin {
+		return err
+	}
+	if isTemplatedMember(ref.Name) {
+		pluginFilter, err := checkTemplatedMember(defined, ref.Name, true, location)
+		if err != nil {
+			return err
+		}
+		if !pluginFilter {
+			return nil
+		}
+	}
+	if _, ok := policyChainInstance(defined, ref, registry.FilterTypesMap()); ok {
+		return nil
+	}
+	reference := ref.Name
+	if alone, ok := defaultFilterRef(defined, ref.Name); ok {
+		reference = alone
+	}
+	if pluginName, filter, qualified := strings.Cut(reference, ":"); qualified {
+		if err := defined.ValidateName(reference, location); err != nil {
+			return err
+		}
+		known, err := judgeKnownChainRef(pluginName,
+			externalChainRef{attachment: attachment, context: location, reference: ref.Name, filter: filter})
+		if known {
+			return err
+		}
+		if !defined.IsFilterType(pluginName) {
+			if registry.LookupWithoutYANG(pluginName) == nil {
+				return nil
+			}
+		}
+	}
+	name := filterInstanceName(ref.Name)
+	if _, ok := defined.Lookup(name); ok {
+		return nil
+	}
+	if defined.IsNonFilterEntry(name) {
+		// A policy routing rule is defined, just not a filter: say so in the
+		// words the load refusal uses.
+		return defined.ValidateName(name, location)
+	}
+	return errors.New(location + ": references undefined filter '" + ref.Name + "'")
+}
+
 // undefinedFilterRefs reports the import and export entries of one chain that
-// name a policy the defined set does not hold. Built-in export next-hop:*
-// engine steps (next-hop:self, next-hop:unchanged, next-hop:auto) need no
-// policy root entry and are accepted on export chains.
+// nothing serves (checkServedMember).
 //
 // It reads the structural member view, so a deactivated reference is judged
 // too: a deactivated entry pointing at a name nothing defines is still wrong,
@@ -128,22 +187,20 @@ func undefinedFilterRefs(filter *config.Tree, defined *policy.Registry, path str
 		if chain == nil {
 			continue
 		}
-		for _, member := range chain.GetMultiValuesState("filters") {
-			if direction == directionExport {
-				if _, builtin := policychain.BuiltinNextHopMode(member.Value); builtin {
-					continue
-				}
-			}
-			name := filterInstanceName(member.Value)
-			if _, ok := defined.Lookup(name); ok {
+		attachment := attachmentImportBGP
+		if direction == directionExport {
+			attachment = attachmentExport
+		}
+		location := tb.Reset().Str(path).Byte('/').Str(direction).Str("/filters").String()
+		for _, ref := range policy.RefsFromMembers(chain.GetMultiValuesState("filters")) {
+			err := checkServedMember(defined, ref, attachment, location)
+			if err == nil {
 				continue
 			}
-			location := tb.Reset().Str(path).Byte('/').Str(direction).Str("/filters").String()
-			message := location + ": references undefined filter '" + member.Value + "'"
-			if defined.IsNonFilterEntry(name) {
-				// A policy routing rule is defined, just not a filter: say so in
-				// the words the load refusal uses (policy.Registry.ValidateName).
-				message = defined.ValidateName(name, location).Error()
+			message := err.Error()
+			// The report has a line of its own for the fix.
+			if worded, ok := errors.AsType[*opererr.Error](err); ok {
+				message = worded.Problem() + "; " + worded.Why()
 			}
 			diags = append(diags, diagnostic.Diagnostic{
 				Code:     codeFilterReferenceUndefined,

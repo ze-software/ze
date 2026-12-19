@@ -46,7 +46,7 @@ func TestBGPIRRLiveRestoreDiscardsEarlierStoredRead(t *testing.T) {
 		}
 	}
 	go func() {
-		plug.reader.read(t.Context(), func(readTarget) bool { return true })
+		plug.reader.read(t.Context(), func(datasetRef) bool { return true })
 		close(finished)
 	}()
 	select {

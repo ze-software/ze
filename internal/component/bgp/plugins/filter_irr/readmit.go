@@ -22,7 +22,7 @@ import (
 
 const (
 	// heldPrefixMax bounds the prefixes held for re-evaluation, across every
-	// peer and every ASN. A prefix rejected while the set is full is not held:
+	// peer and every family. A prefix rejected while the set is full is not held:
 	// it is re-evaluated only when its peer sends it again, as before the set
 	// existed, and the first refusal logs a warning.
 	heldPrefixMax = 100_000
@@ -52,12 +52,6 @@ type heldKey struct {
 	prefix netip.Prefix
 }
 
-// heldOwner is who may hold a prefix: a peer the config filters under an ASN.
-type heldOwner struct {
-	peer netip.Addr
-	asn  uint32
-}
-
 // peerFamily is the unit a ROUTE-REFRESH asks for: one peer, one family.
 type peerFamily struct {
 	peer   netip.Addr
@@ -78,11 +72,47 @@ type readmitEngine interface {
 	refresh(ctx context.Context, peer netip.Addr, family string) error
 }
 
-// readmitSource is the part of the filter the worker reads: the list of an
-// ASN as last published. The worker has no way to fetch one.
+// readmitSource is the part of the filter the worker reads: the lists as last
+// published. The worker has no way to fetch one.
 type readmitSource interface {
-	// heldList returns the ASN's current list, nil when it has none.
-	heldList(asn uint32) *irrPrefixList
+	// heldLists answers the list of every IRR reference s has now. ready is false
+	// when one has no list yet, or when s has no reference left.
+	heldLists(s session) (lists []*irrPrefixList, ready bool)
+}
+
+// heldRetention is what one config lets stay held: the sessions that still have
+// an IRR reference.
+type heldRetention struct {
+	// peers holds each configured session by the address it connects from.
+	peers map[netip.Addr]string
+	// groups holds the listen ranges, whose members the config does not name.
+	groups map[string]struct{}
+}
+
+func heldRetentionOf(cfg *irrConfig) heldRetention {
+	kept := heldRetention{
+		peers:  make(map[netip.Addr]string, len(cfg.Peers)),
+		groups: make(map[string]struct{}, len(cfg.Groups)),
+	}
+	for i := range cfg.Peers {
+		peer := &cfg.Peers[i]
+		if peer.filtered() && peer.RemoteIP.IsValid() {
+			kept.peers[peer.RemoteIP] = peer.PeerAddr
+		}
+	}
+	for i := range cfg.Groups {
+		kept.groups[cfg.Groups[i].Name] = struct{}{}
+	}
+	return kept
+}
+
+func (k heldRetention) keeps(peer netip.Addr, from session) bool {
+	if from.dynamic() {
+		_, kept := k.groups[from.group]
+		return kept
+	}
+	name, kept := k.peers[peer]
+	return kept && name == from.name
 }
 
 // readmitter holds the prefixes the IRR filter rejected because the list did
@@ -109,15 +139,15 @@ type readmitter struct {
 	wake chan struct{}
 
 	mu     sync.Mutex
-	held   map[heldKey]uint32 // value: the ASN whose list rejected the prefix
-	full   bool               // the cap refused a prefix and has not drained since
+	held   map[heldKey]session // value: the session the prefix came from
+	full   bool                // the cap refused a prefix and has not drained since
 	warned map[netip.Addr]string
 
 	// taking holds the keys take removed for a ROUTE-REFRESH in flight. A
 	// verdict on a key while it is in flight settles it, so a failed request
 	// does not hold again a prefix the filter accepted or a peer withdrew
-	// meanwhile. The value is the ASN, as in held.
-	taking map[heldKey]uint32
+	// meanwhile. The value is the session, as in held.
+	taking map[heldKey]session
 
 	// count is len(held), written under mu after every change, so the filter's
 	// per-UPDATE check that nothing is held takes no lock.
@@ -130,9 +160,9 @@ func newReadmitter(engine readmitEngine, source readmitSource, interval time.Dur
 		source:   source,
 		interval: interval,
 		wake:     make(chan struct{}, 1),
-		held:     make(map[heldKey]uint32),
+		held:     make(map[heldKey]session),
 		warned:   make(map[netip.Addr]string),
-		taking:   make(map[heldKey]uint32),
+		taking:   make(map[heldKey]session),
 	}
 }
 
@@ -145,8 +175,8 @@ func (r *readmitter) notify() {
 }
 
 // track applies one NLRI block's verdict: a withdrawn or accepted prefix is no
-// longer held, and a rejected one is held when its ASN is enrolled.
-func (r *readmitter) track(peer netip.Addr, asn uint32, enrolled bool, block *familyNLRI) {
+// longer held, and a rejected one is held when a list may still admit it (holds).
+func (r *readmitter) track(peer netip.Addr, from session, holds bool, block *familyNLRI) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i, prefix := range block.prefixes {
@@ -160,8 +190,8 @@ func (r *readmitter) track(peer netip.Addr, asn uint32, enrolled bool, block *fa
 			delete(r.held, key)
 			continue
 		}
-		if enrolled {
-			r.insert(key, asn)
+		if holds {
+			r.insert(key, from)
 			continue
 		}
 		delete(r.held, key)
@@ -171,9 +201,9 @@ func (r *readmitter) track(peer netip.Addr, asn uint32, enrolled bool, block *fa
 
 // insert holds one key, within the cap. Caller MUST hold r.mu and MUST call
 // changed after.
-func (r *readmitter) insert(key heldKey, asn uint32) {
+func (r *readmitter) insert(key heldKey, from session) {
 	if _, ok := r.held[key]; ok {
-		r.held[key] = asn
+		r.held[key] = from
 		return
 	}
 	if len(r.held) >= heldPrefixMax {
@@ -187,7 +217,7 @@ func (r *readmitter) insert(key heldKey, asn uint32) {
 		}
 		return
 	}
-	r.held[key] = asn
+	r.held[key] = from
 }
 
 // forget drops prefixes the peer withdrew, or that the filter has accepted.
@@ -202,31 +232,27 @@ func (r *readmitter) forget(peer netip.Addr, family string, prefixes []netip.Pre
 	r.changed()
 }
 
-// retain keeps only the prefixes held by an owner the new config still has: a
-// reconfigure that removes a peer, or stops filtering it under an ASN, drops
-// what it held, even when the ASN stays enrolled through another peer.
-func (r *readmitter) retain(owners map[heldOwner]struct{}) {
+// retain drops what a session holds once the new config has no IRR reference for
+// it: a removed peer, or a chain that names the filter no more. A session that
+// moved to another reference keeps everything, and due judges it by the new one.
+func (r *readmitter) retain(kept heldRetention) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for key, asn := range r.held {
-		if _, kept := owners[heldOwner{peer: key.peer, asn: asn}]; !kept {
-			delete(r.held, key)
-		}
-	}
-	for key, asn := range r.taking {
-		if _, kept := owners[heldOwner{peer: key.peer, asn: asn}]; !kept {
-			delete(r.taking, key)
+	holding := make(map[netip.Addr]struct{})
+	for _, keys := range []map[heldKey]session{r.held, r.taking} {
+		for key, from := range keys {
+			if kept.keeps(key.peer, from) {
+				holding[key.peer] = struct{}{}
+				continue
+			}
+			delete(keys, key)
 		}
 	}
 	for peer := range r.warned {
-		kept := false
-		for owner := range owners {
-			if owner.peer == peer {
-				kept = true
-				break
-			}
+		if _, configured := kept.peers[peer]; configured {
+			continue
 		}
-		if !kept {
+		if _, holds := holding[peer]; !holds {
 			delete(r.warned, peer)
 		}
 	}
@@ -273,7 +299,7 @@ func (r *readmitter) run(stop <-chan struct{}) {
 	}
 }
 
-// pass asks every peer holding a prefix its ASN's list now authorizes to send
+// pass asks every peer holding a prefix its session's lists now authorize to send
 // that family again. The held prefixes of a refreshed family are dropped: the
 // peer sends them again, and the filter holds again any it still rejects.
 func (r *readmitter) pass(stop <-chan struct{}) {
@@ -285,31 +311,45 @@ func (r *readmitter) pass(stop <-chan struct{}) {
 	}
 }
 
-// due groups by peer and family the held prefixes whose list now admits them.
+// due groups by peer and family the held prefixes their session's lists now
+// admit. A chain runs every reference, so each of them must admit the prefix.
 func (r *readmitter) due() map[peerFamily][]heldKey {
 	r.mu.Lock()
-	snapshot := make(map[heldKey]uint32, len(r.held))
+	snapshot := make(map[heldKey]session, len(r.held))
 	maps.Copy(snapshot, r.held)
 	r.mu.Unlock()
 
-	lists := make(map[uint32]*irrPrefixList)
+	type answer struct {
+		lists []*irrPrefixList
+		ready bool
+	}
+	answers := make(map[session]answer)
 	due := make(map[peerFamily][]heldKey)
-	for key, asn := range snapshot {
-		list, seen := lists[asn]
-		if !seen {
-			list = r.source.heldList(asn)
-			lists[asn] = list
+	for key, from := range snapshot {
+		now, asked := answers[from]
+		if !asked {
+			now.lists, now.ready = r.source.heldLists(from)
+			answers[from] = now
 		}
-		if list == nil {
+		if !now.ready {
 			continue
 		}
-		if !evaluatePrefix(list.entries, key.prefix) {
+		if !admittedByEvery(now.lists, key.prefix) {
 			continue
 		}
 		pf := peerFamily{peer: key.peer, family: key.family}
 		due[pf] = append(due[pf], key)
 	}
 	return due
+}
+
+func admittedByEvery(lists []*irrPrefixList, prefix netip.Prefix) bool {
+	for _, list := range lists {
+		if !evaluatePrefix(list.entries, prefix) {
+			return false
+		}
+	}
+	return true
 }
 
 // readmit asks one peer to send one family again, for the keys now admitted.
@@ -444,21 +484,21 @@ func (r *readmitter) dropKeys(keys []heldKey) {
 	r.changed()
 }
 
-// take drops keys, marks them in flight, and returns the ASN each was still
+// take drops keys, marks them in flight, and returns the session each was still
 // held for. The caller MUST call settle once the request is over, and restore
 // before it when the request failed.
-func (r *readmitter) take(keys []heldKey) map[heldKey]uint32 {
+func (r *readmitter) take(keys []heldKey) map[heldKey]session {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	taken := make(map[heldKey]uint32, len(keys))
+	taken := make(map[heldKey]session, len(keys))
 	for _, key := range keys {
-		asn, ok := r.held[key]
+		from, ok := r.held[key]
 		if !ok {
 			continue
 		}
-		taken[key] = asn
+		taken[key] = from
 		delete(r.held, key)
-		r.taking[key] = asn
+		r.taking[key] = from
 	}
 	r.changed()
 	return taken
@@ -466,24 +506,24 @@ func (r *readmitter) take(keys []heldKey) map[heldKey]uint32 {
 
 // restore holds again what take returned and is still in flight. A key an
 // UPDATE judged meanwhile is not: an accept or a withdrawal settled it, and a
-// reject held it again under the newer ASN.
-func (r *readmitter) restore(taken map[heldKey]uint32) {
+// reject held it again.
+func (r *readmitter) restore(taken map[heldKey]session) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for key := range taken {
-		asn, inFlight := r.taking[key]
+		from, inFlight := r.taking[key]
 		if !inFlight {
 			continue
 		}
 		delete(r.taking, key)
-		r.insert(key, asn)
+		r.insert(key, from)
 	}
 	r.changed()
 }
 
 // settle ends the flight of what take returned. MUST be called once for each
 // take, after restore when there is one.
-func (r *readmitter) settle(taken map[heldKey]uint32) {
+func (r *readmitter) settle(taken map[heldKey]session) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for key := range taken {

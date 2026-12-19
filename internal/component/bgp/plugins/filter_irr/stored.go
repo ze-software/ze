@@ -54,7 +54,7 @@ type storeReader struct {
 	wake chan struct{}
 
 	mu          sync.Mutex
-	all         bool                // read every enrolled ASN again
+	all         bool                // read every enforced list again
 	interest    bool                // write the interest key again
 	sets        map[string]struct{} // AS-SETs a notice named since the last pass
 	generations []uint32            // the generations those notices carried
@@ -75,7 +75,7 @@ func newStoreReader(plug *irrPlugin, state consumerState) *storeReader {
 	}
 }
 
-// readAll asks for every enrolled ASN to be read again and the interest key to
+// readAll asks for every enforced list to be read again and the interest key to
 // be written: after the start and after every configure.
 func (r *storeReader) readAll() {
 	r.mu.Lock()
@@ -198,7 +198,7 @@ func (r *storeReader) advance(generations []uint32) bool {
 	return gap
 }
 
-// readEvery reads every enrolled ASN. The generation is read first, so a
+// readEvery reads every enforced list. The generation is read first, so a
 // pointer written while the pass runs carries a generation above it and its
 // notice is no gap.
 func (r *storeReader) readEvery(ctx context.Context) {
@@ -209,71 +209,62 @@ func (r *storeReader) readEvery(ctx context.Context) {
 	} else {
 		r.seen.Store(max(r.seen.Load(), generation))
 	}
-	r.read(ctx, func(readTarget) bool { return true })
+	r.read(ctx, func(datasetRef) bool { return true })
 }
 
-// readNamed reads the ASNs filtered by a set a notice named, and every ASN
-// whose set PeeringDB chooses: a binding that moved is announced only by the
-// notice of the set it moved to.
+// readNamed reads the lists of the sets the notices named, and every list whose
+// set PeeringDB chooses: a binding that moved is announced only by the notice of
+// the set it moved to.
 func (r *storeReader) readNamed(ctx context.Context, sets map[string]struct{}) {
-	r.read(ctx, func(target readTarget) bool {
-		if target.configured == "" {
+	r.read(ctx, func(ref datasetRef) bool {
+		if ref.asSet == "" {
 			return true
 		}
-		_, named := sets[target.configured]
+		_, named := sets[ref.asSet]
 		return named
 	})
 }
 
-// readTarget is what the reader captured of one enrolled ASN before reading.
-type readTarget struct {
-	asn        uint32
-	configured string
-	pointer    store.Pointer // the pointer of the copy enforced now, zero for none
-	asSet      string        // the set of the copy enforced now
-}
-
-// readOutcome is what reading one AS-SET left to apply.
+// readOutcome is what reading one list left to apply: a stored copy, or one of
+// the two ways there is none.
 type readOutcome struct {
-	asSet     string
-	unchanged bool // the pointer names the copy enforced now
-	stored    store.StoredSet
-	list      *irrPrefixList
-	notStored bool  // nothing is stored: enforce no list
-	err       error // a stored value could not be used: keep what is enforced
+	asSet       string // empty when no binding names a set
+	unconfirmed bool   // the binding was made without PeeringDB's answer
+	stored      storedCopy
+	notStored   bool  // nothing is stored: enforce no list
+	err         error // a stored value could not be used: keep what is enforced
 }
 
-// read reads every enrolled ASN wanted selects and applies what it found. One
-// set named by several ASNs is read once per pass.
-func (r *storeReader) read(ctx context.Context, wanted func(readTarget) bool) {
+// read reads every list wanted selects and applies what it found. One set is
+// read once per pass, and compiled once for as long as any session enforces it.
+func (r *storeReader) read(ctx context.Context, wanted func(datasetRef) bool) {
 	epoch, available := r.plug.restore.Generation()
 	if !available {
 		return
 	}
-	targets := r.plug.readTargets(wanted)
-	outcomes := make(map[uint32]readOutcome, len(targets))
+	targets, copies := r.plug.readTargets(wanted)
+	outcomes := make(map[datasetRef]readOutcome, len(targets))
 	bySet := make(map[string]readOutcome)
-	for _, target := range targets {
-		asSet := target.configured
+	for _, ref := range targets {
+		asSet, unconfirmed := ref.asSet, false
 		if asSet == "" {
-			binding, err := store.ReadBinding(ctx, r.state, target.asn)
+			binding, err := store.ReadBinding(ctx, r.state, ref.asn)
 			if err != nil {
-				outcomes[target.asn] = readOutcome{asSet: target.asSet, notStored: errors.Is(err, store.ErrNotStored), err: answerOf(err)}
+				outcomes[ref] = readOutcome{notStored: errors.Is(err, store.ErrNotStored), err: answerOf(err)}
 				continue
 			}
-			asSet = binding.ASSet
+			asSet, unconfirmed = binding.ASSet, binding.Unconfirmed
 		}
 		outcome, done := bySet[asSet]
-		if !done || outcome.unchanged {
-			// An unchanged answer is relative to the copy one ASN enforces;
-			// another ASN on the same set may enforce an older one.
-			outcome = readSet(ctx, r.state, asSet, target)
+		if !done {
+			outcome = readSet(ctx, r.state, asSet, copies)
 			bySet[asSet] = outcome
 		}
-		outcomes[target.asn] = outcome
+		outcome.unconfirmed = unconfirmed
+		outcomes[ref] = outcome
 	}
 	r.plug.restore.Publish(epoch, func() {
-		if r.plug.apply(targets, outcomes) {
+		if r.plug.apply(outcomes) {
 			r.plug.readmitAfterPublish()
 		}
 	})
@@ -288,34 +279,32 @@ func answerOf(err error) error {
 	return err
 }
 
-// readSet reads asSet's pointer, and its dataset unless the pointer names the
-// copy target enforces now.
-func readSet(ctx context.Context, state store.StateReader, asSet string, target readTarget) readOutcome {
+// readSet reads asSet's pointer, and its dataset unless copies holds the one the
+// pointer names: an equal digest says the content is the same, so the list
+// compiled from it is too.
+func readSet(ctx context.Context, state store.StateReader, asSet string, copies map[copyKey]storedCopy) readOutcome {
 	pointer, err := store.ReadPointer(ctx, state, asSet)
 	if err != nil {
 		return readOutcome{asSet: asSet, notStored: errors.Is(err, store.ErrNotStored), err: answerOf(err)}
 	}
-	if target.pointsTo(asSet, pointer) {
-		return readOutcome{asSet: asSet, unchanged: true, stored: store.StoredSet{Pointer: pointer}}
+	if held, compiled := copies[copyKeyOf(asSet, pointer)]; compiled {
+		held.pointer = pointer
+		return readOutcome{asSet: asSet, stored: held}
 	}
 	stored, err := store.ReadDataset(ctx, state, asSet, pointer)
 	if err != nil {
 		return readOutcome{asSet: asSet, err: err}
 	}
-	entries, err := prefixListFromIRR(irr.PrefixList{IPv4: stored.Dataset.IPv4(), IPv6: stored.Dataset.IPv6()})
+	dataset := stored.Dataset
+	entries, err := prefixListFromIRR(irr.PrefixList{IPv4: dataset.IPv4(), IPv6: dataset.IPv6()})
 	if err != nil {
 		return readOutcome{asSet: asSet, err: err}
 	}
-	return readOutcome{asSet: asSet, stored: stored, list: &irrPrefixList{entries: entries}}
-}
-
-func (t readTarget) pointsTo(asSet string, pointer store.Pointer) bool {
-	return asSet == t.asSet && pointer.Server == t.pointer.Server && pointer.Digest == t.pointer.Digest
-}
-
-// heldBy reports whether st still enforces the copy captured in t.
-func (t readTarget) heldBy(st *asnState) bool {
-	return st.asSet == t.asSet && st.pointer == t.pointer
+	return readOutcome{asSet: asSet, stored: storedCopy{
+		list: &irrPrefixList{entries: entries}, pointer: stored.Pointer,
+		checkedAt: dataset.CheckedAt(), refreshedAt: dataset.RefreshedAt(),
+		v4Count: len(dataset.IPv4()), v6Count: len(dataset.IPv6()),
+	}}
 }
 
 // writeInterest stores the sets and bare AS numbers the filter enforces, when

@@ -54,7 +54,7 @@ peer source {
  connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
  session { asn { local 65000; remote 65001; } router-id 1.2.3.4; family { ipv4/unicast { prefix { maximum 1000; } } ipv6/unicast { prefix { maximum 1000; } } } capability { graceful-restart disable; } irr { as-set AS-TEST; } }
  behavior { group-updates disable; }
- filter { import { filters [ bgp-filter-irr:65001 ]; final accept; } export { final accept; } }
+ filter { import { filters [ bgp-filter-irr ]; final accept; } export { final accept; } }
 }
 peer destination {
  connection { remote { ip 127.0.0.2; } local { ip 127.0.0.2; accept false; } }
@@ -130,7 +130,7 @@ peer source {
  connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
  session { asn { local 65000; remote 65001; } router-id 1.2.3.4; family { ipv4/unicast { prefix { maximum 1000; } } ipv6/unicast { prefix { maximum 1000; } } } capability { graceful-restart disable; } irr { as-set AS-TEST; } }
  behavior { group-updates disable; }
- filter { import { filters [ bgp-filter-irr:65001 ]; final accept; } export { final accept; } }
+ filter { import { filters [ bgp-filter-irr ]; final accept; } export { final accept; } }
 }
 peer destination {
  connection { remote { ip 127.0.0.2; } local { ip 127.0.0.2; accept false; } }

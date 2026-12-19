@@ -2,7 +2,6 @@ package filter_irr
 
 import (
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -19,7 +18,8 @@ import (
 // route fields the filter reads.
 func irrRoute(fields []byte) rpc.FilterRoute {
 	return rpc.InputFilterRoute(&rpc.FilterUpdateInput{
-		Filter: "65001", Direction: "import", Peer: readmitTestPeer, PeerAS: 65001, Fields: fields,
+		Filter: filterDefault, Direction: "import", Peer: readmitTestPeer, PeerAS: boundASN,
+		Fields: withSession(testPeerName, "", fields),
 	})
 }
 
@@ -90,7 +90,7 @@ func TestIRRUnresolvedTakesOnError(t *testing.T) {
 // the new config has none, so the only answers are accept (old) and reject
 // (new). A modify would mean one route read two lists. Run under -race, the
 // swap and the reads share no unsynchronized state.
-// PREVENTS: an evaluator reading byASN beside a reload that replaces it.
+// PREVENTS: an evaluator reading the config and lists beside a reload that replaces them.
 func TestIRRSnapshotSwap(t *testing.T) {
 	tx := newTestTx(t)
 	both := &irrPrefixList{entries: mustPrefixListFromIRR(t, irr.PrefixList{IPv4: []netip.Prefix{
@@ -110,7 +110,7 @@ func TestIRRSnapshotSwap(t *testing.T) {
 		}
 		// AS-OLD resolves to both prefixes, published as the reader's apply does.
 		tx.plug.mu.Lock()
-		tx.plug.byASN[65001].list = both
+		stateOf(tx.plug).list = both
 		tx.plug.publishLocked()
 		tx.plug.mu.Unlock()
 	}
@@ -170,33 +170,43 @@ func TestIRRSnapshotSwap(t *testing.T) {
 	}
 }
 
-// VALIDATES: D-10. The Stage 1 declaration covers exactly the filter names
-// extractASNFromFilter reads as an AS number, so a reference whose suffix is
-// not one fails config load against the pattern.
+// VALIDATES: D-10, AC-13. The Stage 1 declaration covers exactly the filter
+// names referenceOf reads as the set of an AS number, AS<asn> with the number
+// in 1..4294967295, so a reference with any other number fails config load
+// against the declaration. The bare number is no name at all.
 func TestIRRNamePatternCoversTheASNs(t *testing.T) {
-	declared, err := registry.CompileFilterDeclarations("bgp-filter-irr", filterDecls())
+	declared, err := registry.CompileFilterDeclarations(pluginName, filterDecls())
 	if err != nil {
 		t.Fatalf("declaration refused: %v", err)
 	}
-	pattern := regexp.MustCompile("^(?:" + asnFilterNamePattern + ")$")
-	for _, name := range []string{"1", "65001", "4199999999", "4294967294", "4294967295", "999999999"} {
-		if _, ok := registry.FindDeclaredFilter(declared, name); !ok {
-			t.Errorf("pattern refuses %q, an AS number", name)
+	covers := func(name string) bool {
+		_, ok := registry.FindDeclaredFilter(declared, name)
+		return ok
+	}
+	for _, name := range []string{"AS1", "AS65001", "AS4199999999", "AS4294967294", "AS4294967295", "AS999999999"} {
+		if !covers(name) {
+			t.Errorf("the declaration refuses %q, the set of an AS number", name)
 		}
-		if extractASNFromFilter(name) == 0 {
-			t.Errorf("extractASNFromFilter(%q) = 0 for a name the pattern covers", name)
+		if reference, err := referenceOf(pluginName + ":" + name); err != nil || reference != name {
+			t.Errorf("referenceOf(%q) = %q, %v for a name the declaration covers", name, reference, err)
 		}
 	}
-	for _, name := range []string{"0", "abc", "065001", "4294967296", "9999999999", "65001a", "", "AS65001"} {
-		if pattern.MatchString(name) {
-			t.Errorf("pattern covers %q, which is no AS number", name)
+	for _, name := range []string{
+		"AS0", "abc", "AS065001", "AS4294967296", "AS9999999999", "AS65001a", "", "AS",
+		"0", "1", "65001", "4294967294", "4294967295", "4294967296",
+	} {
+		if covers(name) {
+			t.Errorf("the declaration covers %q, which names no set", name)
+		}
+		if reference, err := referenceOf(pluginName + ":" + name); err == nil {
+			t.Errorf("referenceOf(%q) = %q, want a refusal", name, reference)
 		}
 	}
-	for i := range 64 {
-		name := strings.Repeat("9", i%11+1)
-		covered := pattern.MatchString(name)
-		if covered != (extractASNFromFilter(name) != 0) {
-			t.Errorf("%q: pattern covers=%v, extractASNFromFilter=%d", name, covered, extractASNFromFilter(name))
+	for digits := range 11 {
+		name := "AS" + strings.Repeat("9", digits+1)
+		_, err := referenceOf(pluginName + ":" + name)
+		if covered := covers(name); covered != (err == nil) {
+			t.Errorf("%q: the declaration covers=%v, referenceOf error=%v", name, covered, err)
 		}
 	}
 }

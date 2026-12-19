@@ -2,8 +2,10 @@ package filter_irr
 
 import (
 	"errors"
+	"net/netip"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/resolve/irr"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -13,7 +15,7 @@ import (
 func irrSection(asSet string) []sdk.ConfigSection {
 	data := `{"bgp":{"peer":{"10.0.0.1":{` +
 		`"session":{"asn":{"remote":"65001"},"irr":{"as-set":"` + asSet + `"}},` +
-		`"filter":{"import":{"filters":["bgp-filter-irr:65001"],"final":"accept"}}}}}}`
+		`"filter":{"import":{"filters":["bgp-filter-irr"],"final":"accept"}}}}}}`
 	return []sdk.ConfigSection{{Root: configRootBGP, Data: data}}
 }
 
@@ -26,7 +28,7 @@ type irrTestTx struct {
 
 func newTestTx(t *testing.T) irrTestTx {
 	t.Helper()
-	plug := &irrPlugin{byASN: make(map[uint32]*asnState)}
+	plug := &irrPlugin{}
 	return irrTestTx{ConfigTx: newIRRConfigTx(plug), plug: plug}
 }
 
@@ -34,7 +36,7 @@ func enrolledASSet(t *testing.T, tx irrTestTx) string {
 	t.Helper()
 	tx.plug.mu.RLock()
 	defer tx.plug.mu.RUnlock()
-	st := tx.plug.byASN[65001]
+	st := stateOf(tx.plug)
 	if st == nil {
 		t.Fatal("ASN 65001 is not enrolled")
 	}
@@ -130,10 +132,16 @@ func TestFilterIRRDropsTheListOfAReplacedAsSet(t *testing.T) {
 		t.Fatalf("configure: %v", err)
 	}
 	tx.plug.mu.Lock()
-	old := tx.plug.byASN[65001]
-	old.list = &irrPrefixList{}
+	old := stateOf(tx.plug)
+	old.list = &irrPrefixList{entries: mustPrefixListFromIRR(t, irr.PrefixList{
+		IPv4: []netip.Prefix{netip.MustParsePrefix(prefixOne)},
+	})}
 	tx.plug.publishLocked()
 	tx.plug.mu.Unlock()
+
+	if published, _ := publishedFor(tx.plug, 65001); published.list == nil {
+		t.Fatal("the snapshot does not carry the list of AS-OLD before the reload")
+	}
 
 	if err := tx.Verify(irrSection("AS-NEW")); err != nil {
 		t.Fatalf("verify: %v", err)
@@ -142,12 +150,12 @@ func TestFilterIRRDropsTheListOfAReplacedAsSet(t *testing.T) {
 		t.Fatalf("apply: %v", err)
 	}
 	tx.plug.mu.RLock()
-	st := tx.plug.byASN[65001]
+	st := stateOf(tx.plug)
 	tx.plug.mu.RUnlock()
 	if st.list != nil {
 		t.Fatal("the list resolved for AS-OLD was carried over to AS-NEW")
 	}
-	entry, enrolled := tx.plug.snapshot.Load().lookup(65001)
+	entry, enrolled := publishedFor(tx.plug, 65001)
 	if !enrolled {
 		t.Fatal("the snapshot does not enroll AS65001 after the reload")
 	}

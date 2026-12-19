@@ -593,7 +593,11 @@ attachment (so `isis filter import filters [ ` offers a `statement` reading
 prefixes and not one reading `community-match`), plus any built-in references
 the attachment owner registers with `policy.MustRegisterChainBuiltins` (BGP
 export registers `next-hop:self`, `next-hop:unchanged`, and `next-hop:auto`;
-BGP import does not offer them and refuses them at commit). A `policy route`
+BGP import does not offer them and refuses them at commit) and any names the
+owner computes when Tab is pressed (`policy.MustRegisterChainNames`; BGP answers
+the compiled-in plugins a chain may name alone,
+[BGP Policy](bgp-policy.md#a-chain-that-names-a-plugin-filter)). A
+`policy route`
 entry or pure-data match list is never offered. Commit asks the same question of
 every name, member by member, with the refusals in the table above, so a name
 the editor did not offer still commits when the attachment accepts it: a
@@ -601,6 +605,6 @@ qualified `statement:NAME`, or an external plugin's `<plugin>:<filter>` on a BGP
 chain. A redistribute import chain is checked the same way, through the path its
 plugin registers (`policy.MustRegisterRouteChainPath`).
 <!-- source: internal/component/policy/route_chain_path.go -- MustRegisterRouteChainPath, routeChainMemberCheck -->
-<!-- source: internal/component/policy/reference_source.go -- filterReference, chainLeafAt, MustRegisterChainLeaf, MustRegisterChainBuiltins -->
-<!-- source: internal/component/bgp/config/register.go -- MustRegisterChainLeaf, MustRegisterChainBuiltins -->
+<!-- source: internal/component/policy/reference_source.go -- filterReference, chainLeafAt, MustRegisterChainLeaf, MustRegisterChainBuiltins, MustRegisterChainNames -->
+<!-- source: internal/component/bgp/config/register.go -- MustRegisterChainLeaf, MustRegisterChainBuiltins, MustRegisterChainNames -->
 <!-- source: internal/component/cli/completer.go -- referenceCompletions -->

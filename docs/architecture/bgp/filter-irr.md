@@ -8,7 +8,9 @@ stored as live import filters. It fetches nothing itself: the `irr` plugin
 schedule `system irr` sets, stores each list, and tells the filter when one
 changed.
 
-<!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- plugin entry point, handleConfigure, apply -->
+<!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- plugin entry point, handleFilterUpdate -->
+<!-- source: internal/component/bgp/plugins/filter_irr/policy.go -- the policy of each session under each reference -->
+<!-- source: internal/component/bgp/plugins/filter_irr/state.go -- handleConfigure, apply -->
 <!-- source: internal/component/bgp/plugins/filter_irr/stored.go -- storeReader, the stored-list reader -->
 <!-- source: internal/component/bgp/plugins/filter_irr/config.go -- config parsing from OnConfigure JSON -->
 <!-- source: internal/component/bgp/plugins/filter_irr/match.go -- prefix matching -->
@@ -41,11 +43,12 @@ extraction to `filter_common/`.
 worse than rejecting valid ones for a while. RPKI behaves the same way.
 
 **An UPDATE is judged from its route fields, and only its announcements are
-judged.** The filter declares the `prefix` and `withdrawn` reads, so each call
+judged.** The filter declares the `prefix` and `withdrawn` reads, and the two
+that name the session ("The evaluator reads a snapshot"), so each call
 carries the NLRI the UPDATE announces and the NLRI it withdraws, each an
 object from family to NLRI list in the UPDATE event's shapes
 (`docs/plugin-development/protocol.md`, "The Route Fields of filter-update").
-`judgeNLRI` judges every announced NLRI of a family `family.Family.PlainCIDR`
+`judge` judges every announced NLRI of a family `family.Family.PlainCIDR`
 declares: IPv4 and IPv6 unicast, multicast and mpls-label. The NLRI of every
 other family, a FlowSpec rule or an EVPN route, is not a prefix the list can
 authorize, and passes unjudged. A withdrawal is never judged, because
@@ -60,7 +63,7 @@ the UPDATE.
 None accepted is a reject only when the UPDATE withdraws nothing. RFC 4271
 Section 9 says the withdrawn routes "SHALL be removed from the Adj-RIB-In", and
 the filter judges announcements only, so it refuses no withdrawal: an UPDATE
-that only withdraws is accepted, even for an ASN with no list yet, and one
+that only withdraws is accepted, even for a session with no list yet, and one
 that also announces is a modify removing every rejected prefix, which leaves
 the withdrawals. A reject would not lose them, because the engine turns a
 rejected UPDATE into the withdrawal of every route it names, its explicit
@@ -75,24 +78,40 @@ UPDATE and holds nothing. A labeled-unicast route under ADD-PATH cannot be
 named by a remove yet: the event's labeled shape carries no `path-id`, so the
 engine refuses the remove and the filter's `on-error` rejects the UPDATE.
 <!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- judgeListed, judgeUnlisted, keepWithdrawals -->
-<!-- source: internal/component/bgp/plugins/filter_irr/match.go -- judgeNLRI, judgedFamily, nlriPrefix, rejectedRemoves -->
+<!-- source: internal/component/bgp/plugins/filter_irr/match.go -- decodeFields, judge, judgedFamily, nlriPrefix, rejectedRemoves -->
 <!-- source: internal/core/family/cidr.go -- PlainCIDR -->
 
 **The operator writes
-`import { filters [ bgp-filter-irr:$remote_as ]; final accept; }`. Nothing is
-auto-injected.** The reactor has no dynamic filter injection API, and
-`$remote_as` already resolves through the existing filter variable mechanism,
-which serves a dynamic group's members only: a static peer naming a variable is
-refused at load (`docs/guide/bgp-peering.md`, dynamic groups).
+`import { filters [ bgp-filter-irr ]; final accept; }`, or
+`bgp-filter-irr:AS-TEST` to enforce one named set. Nothing is auto-injected.**
+The plugin named alone is its filter named `default`: each session that runs it
+enforces its own set, so one line in a group or at the bgp root serves every
+peer. It needs no AS number and no variable, because the session decides.
+
+| Reference | Session | List enforced |
+|-----------|---------|---------------|
+| `bgp-filter-irr` | states `as-set`, or its group does | That AS-SET, the peer's before the group's |
+| `bgp-filter-irr` | states none | The set bound to its remote AS: the one PeeringDB registers, else `AS<asn>` |
+| `bgp-filter-irr` | `session irr enable disable` | None: its routes pass to the rest of the chain, unjudged |
+| `bgp-filter-irr:AS-TEST` | any | AS-TEST, whatever the session states, its opt-out included |
+
+Chains add up, global then group then peer, and each reference is judged on its
+own, so a prefix passes only when the list of every reference holds it.
+<!-- source: internal/component/bgp/plugins/filter_irr/policy.go -- irrSettings.policies, importReferences, referenceOf -->
 
 **The filter has no IRR settings of its own.** Where and when a list is
 fetched is the `irr` plugin's `system irr { server; source-address;
 refresh-interval }` and `system peeringdb url`. `ze-filter-irr.yang` no longer
 augments the policy root, and `parseIRRConfig` reads the bgp root alone: a peer
-names only its `irr { as-set; enable }` and its `bgp-filter-irr:<asn>` import
-filter. A static member inherits the group's remote ASN and IRR settings for
-leaves the peer omits. A listen-range template has no peer ASN before OPEN and
-contributes no stored reference.
+names only its `irr { as-set; enable }` and its import chain. A static member
+inherits the group's remote ASN and IRR settings for leaves the peer omits. A
+peer that states an `as-set` and names no IRR filter has its list fetched and
+enforced nowhere, so `show bgp irr check` is a dry run.
+
+A listen range has policies and no peer. The set its group states, or its chain
+names, is fetched at configure. With neither, a member's set follows the AS
+number in its OPEN, which configuration cannot name: its routes are judged when
+the filter already follows the list of that AS, and rejected otherwise.
 <!-- source: internal/component/bgp/plugins/filter_irr/config.go -- parseIRRConfig, parsePeerIRR -->
 
 **A commit reaches the filter through the reload pair, not through
@@ -110,15 +129,20 @@ the same settings reach the internal and forked evaluator.
 <!-- source: internal/component/bgp/plugins/filter_irr/config_tx.go -- newIRRConfigTx -->
 <!-- source: pkg/plugin/sdk/config_tx.go -- ConfigTx -->
 
-**A changed as-set starts from no list.** `handleConfigure` carries a list over
-a reconfigure only while the ASN's configured as-set is the same, including
-both empty (`carriedOverBy`). The reload publishes a changed ASN with no list,
-so an UPDATE after the edit is rejected and held until the reader has read the
-new set's stored copy, never judged against the old one. A configured as-set
-is kept in the one spelling every store key uses (`store.ASSetName`, upper
-case). With no configured set, the set is the one the `irr` plugin's binding
-for the AS number names (`meta/irr-asn/{asn}`), which PeeringDB chose.
-
+**A changed as-set starts from no list.** The filter keeps one state for each
+distinct list its policies enforce, under the reference that names it: an
+AS-SET in the one spelling every store key uses (`store.ASSetName`, upper case),
+or an AS number whose set the `irr` plugin's binding names
+(`meta/irr-asn/{asn}`), which PeeringDB chose. `handleConfigure` carries a state
+over a reconfigure by that reference, never by the session. A session moved to
+another set therefore publishes with no list, so an UPDATE after the edit is
+rejected and held until the reader has read the new set's stored copy, never
+judged against the old one. Every other session keeps its list, and a session
+moved to a set another session already enforces finds that list at once.
+Keying the state by remote AS, as the filter did until 2026-12-19, made two
+sessions of one AS that name different sets enforce whichever was met first.
+<!-- source: internal/component/bgp/plugins/filter_irr/dataset.go -- datasetState, newDatasets -->
+<!-- source: internal/component/bgp/plugins/filter_irr/state.go -- handleConfigure -->
 **A live restore prepares a complete evaluator snapshot.** The filter reads
 the saved bindings, pointers and datasets through its transaction's read view.
 After affected BGP evaluations drain, it swaps the prepared snapshot whole and
@@ -147,19 +171,22 @@ after, as an operator sees it:
 never under `plug.mu`:
 
 1. `OnStarted` asks it for a full pass. The pass reads the generation counter
-   (`meta/irr-generation`), then for each enrolled ASN the binding (only when
-   no as-set is configured), the pointer (`meta/irr-set/{as-set}`) and, when
-   the pointer names a copy the ASN does not already enforce, the dataset it
-   names. What it found is installed and published in one swap under
+   (`meta/irr-generation`), then for each list the policies enforce
+   (`datasetRef`: an AS-SET, or an AS number whose set PeeringDB chooses) the
+   binding (an AS number only), the pointer (`meta/irr-set/{as-set}`) and, when
+   the pointer names a copy no list holds already, the dataset it names. A copy
+   some list holds is shared, not compiled again, in this pass or a later one.
+   What it found is installed and published in one swap under
    `plug.mu` (`apply`, then `publishLocked`), and the readmitter is woken.
 2. The pass then writes the interest key `meta/irr-interest/bgp-filter-irr`
-   (the configured sets, and the AS numbers whose set PeeringDB chooses) and
-   emits `irr/interest-changed`, when the interest changed. A refused write is
+   (every set a policy names, and the AS numbers whose set PeeringDB chooses) and
+   emits `irr/interest-changed`, when the interest changed. A set leaves it only
+   when no policy names it any more. A refused write is
    retried every minute and reported (`doctor-bgp-irr-interest-unsaved`). The
    write comes after the publish, so a slow store never delays a list.
 3. Each `irr/dataset-stored` notice, subscribed at stage 5 so none is lost
    before the first read, queues its AS-SET and generation. The next pass reads
-   the ASNs on that set and every ASN whose set PeeringDB chooses, because a
+   the lists of that set and every list whose set PeeringDB chooses, because a
    binding that moved is announced only by the new set's notice. A notice whose
    generation skips one the reader has not seen means a notice was lost: the
    pass reads every pointer again.
@@ -174,7 +201,7 @@ that cannot be used (a failed digest or decode, a store error, a family over
 the 500,000-prefix bound) keeps the list enforced before, logs a WARN and reports
 `doctor-bgp-irr-stored-copy-unreadable`; a copy read is installed.
 
-An UPDATE that arrives before an ASN has a list is judged at once, with no
+An UPDATE that arrives before its session has a list is judged at once, with no
 wait: its announcements take the filter's on-error verdict, reject, its
 withdrawals still apply (`keepWithdrawals`), and the announced prefixes are
 held. The re-admission path below asks the peer for them by ROUTE-REFRESH once
@@ -183,8 +210,9 @@ startup handshake, where no state RPC is served, asks the reader for nothing.
 
 **What the filter reports.** A runtime doctor check, `bgp-filter-irr-stored-copies`,
 answered by `answerDoctorCheck` in the filter's own process, reports
-`doctor-bgp-irr-stored-copy-unreadable` per ASN whose stored copy could not be
-used, `doctor-bgp-irr-interest-unsaved` while the interest key is unsaved, and
+`doctor-bgp-irr-stored-copy-unreadable` per policy whose stored copy could not be
+used, naming the AS number, the set and the peers (`policyRowsLocked`, the rows
+of `show bgp irr`), `doctor-bgp-irr-interest-unsaved` while the interest key is unsaved, and
 `doctor-bgp-irr-stored-copy-behind` when the generation the `irr` plugin last
 raised is above the one the reader applied. The refresh metrics
 (`ze_irr_refresh_outcomes_total`, `ze_irr_data_age_seconds`) are the `irr`
@@ -195,23 +223,42 @@ plugin's; the filter registers none.
 `sdk.OnFilter` (`evaluate`), called through the typed bridge slot when the
 plugin runs internal and once per route of a `filter-update` batch when it
 runs forked, concurrently on the engine's goroutines. It takes no lock and
-never waits: it reads `irrSnapshot`, one immutable value holding every
-enrolled ASN's list (nil while nothing is stored) and whether its last read
-could not use a stored value, swapped whole through an atomic pointer. `publishLocked` builds it
-under `plug.mu` wherever `byASN` or a state's list changes: the end of
-`handleConfigure` and the reader's `apply`. A
-route is therefore judged wholly by one config and one set of lists, and
-`show bgp irr` and the re-admission worker keep reading `byASN` under the
-lock. The evaluator reads only the `prefix` and `withdrawn` fields it
-declares, through the library chain every BGP chain runs as.
+never waits: it reads `irrSnapshot`, one immutable value holding the policies of
+every session and listen range and the list behind each (nil while nothing is
+stored), swapped whole through an atomic pointer. `publishLocked` builds it
+under `plug.mu` wherever the config or a list changes: `handleConfigure` and the
+reader's `apply`. A route is therefore judged wholly by one config and one set
+of lists, and `show bgp irr` reads the config and lists behind it under the lock.
 
-**Its filter names are declared.** At Stage 1 the plugin declares one filter
-name pattern, `asnFilterNamePattern`, covering a decimal AS number from 1 to
-4294967295, on import, failing closed. The config load judges every
-`bgp-filter-irr:<asn>` reference against it, so a reference whose suffix is
-not an AS number fails the load instead of rejecting every route at run time;
-`extractASNFromFilter` still reads the number from the name of each call.
-<!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- irrSnapshot, publishLocked, evaluate, handleFilterUpdate, filterDecls, asnFilterNamePattern, handleConfigure, apply -->
+The evaluator finds the policy from the filter name, the `peer-name` and
+`peer-group` fields, and the AS number of the UPDATE. It declares those two
+fields beside `prefix` and `withdrawn` because the header of `filter-update`
+names a peer by address only. A configured session matches only with the AS
+number its configuration states. A listen range's policies serve only a name
+starting `dyn-`, which configuration reserves for its members, so a configured
+peer missing from the snapshot never takes its group's policy. A member's AS
+number names its list when the group states no set. Anything else rejects its
+announcements and holds nothing.
+
+**Its filter names are declared.** At Stage 1 the plugin declares two filters, on
+import, failing closed: `default`, which a chain entry naming the plugin alone
+runs, and the AS-SET form of `store.ReferenceASSetPattern`. The config load
+judges every reference against them, and the filter's own verifier
+(`refuseBadReferences`) judges the import chains of the bgp root, every group and
+every peer, and names the level, the value, the accepted forms and the command
+that fixes it. An AS number and a name holding a config variable are refused
+like any other name: the plugin named alone already follows each session's AS.
+The BGP judge of chain references speaks before that verifier at load and at
+commit, and it names no plugin, so the filter registers what its pattern takes in
+plain words (`filterapi.MustRegisterFilterNameForm`): the refusal shows them in
+place of the expression, with the plugin alone as the fix. A name holding a
+variable passes that judge and is refused by the verifier.
+<!-- source: internal/component/bgp/filterapi/name_form.go -- MustRegisterFilterNameForm, FilterNameForm -->
+<!-- source: internal/component/bgp/config/external_filters.go -- undeclaredFilterError, nameChainPath -->
+<!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- evaluate, handleFilterUpdate, filterDecls -->
+<!-- source: internal/component/bgp/plugins/filter_irr/snapshot.go -- irrSnapshot, newSession, policies, policyNamed -->
+<!-- source: internal/component/bgp/plugins/filter_irr/state.go -- publishLocked -->
+<!-- source: internal/component/bgp/plugins/filter_irr/reference.go -- refuseBadReferences, badReferenceError -->
 
 Each family of a stored list is bounded on its own by the store's
 `store.DatasetFamilyMax` (500,000), the one declaration of the bound: the `irr`
@@ -230,17 +277,21 @@ owner asked for it on 2026-10-17. No RFC obliges it: RFC 2918 Section 1 says
 only that "When the inbound routing policy for a peer changes, all prefixes from
 that peer must be somehow made available and then re-examined against the new
 policy", in an introduction. `handleFilterUpdate` hands every verdict to the
-`readmitter`, block by block: a rejected prefix, whether the ASN had no list or
-the list did not hold it, is held under (peer, family, prefix); an accepted or
+`readmitter`, block by block: a rejected prefix, whether the session had no list
+or the list did not hold it, is held under (peer, family, prefix); an accepted or
 withdrawn one is dropped. An UPDATE rejected whole holds every prefix it
 announced, the ones the list admits too, because the engine dropped them all.
-Only an ASN the config enrolls holds anything, since no list of any other
-ASN is ever read. The held count is an atomic beside the map, so an UPDATE with
+A session holds only when a list the filter follows stands behind one of its
+references: any other hold would never be released, and would fill the shared
+limit. The held count is an atomic beside the map, so an UPDATE with
 nothing to hold and nothing held takes no lock. The reader's `apply` wakes the
 worker whenever it publishes a changed list, and the worker sends `request peer <peer>
-refresh <family>` for each peer and family with a held prefix the new list
-admits, then drops those prefixes: the peer sends them again and the filter
-holds again any it still rejects.
+refresh <family>` for each peer and family with a held prefix that every
+reference of the session now admits, then drops those prefixes: the peer sends
+them again and the filter holds again any it still rejects. Every reference has
+to admit it because the chain runs them all. An opted-out reference admits
+everything.
+<!-- source: internal/component/bgp/plugins/filter_irr/snapshot.go -- mayAdmit, lists -->
 
 A whole reject is the one verdict that can make that a loop. The admitted
 prefixes it holds are due on every pass, the peer resends the same UPDATE, and
@@ -291,10 +342,13 @@ peer that went down holds and asks again for what the published lists admit.
 It fetches nothing: a failed fetch is retried by the `irr` plugin's schedule,
 and the list it then stores reaches the worker through the reader's publish. The held
 set is capped at `heldPrefixMax`; a prefix refused by the cap is evaluated again
-only when its peer sends it again. A reconfigure drops what a peer holds once
-the config no longer filters that peer under that ASN, keyed on the peer's
-address (`connection > remote > ip`), even when the ASN stays enrolled through
-another peer. `test/plugin/filter-irr-readmit.ci` proves the path end to end.
+only when its peer sends it again. A held prefix records its session, by the
+peer's address and name, never the reference or the AS number that rejected it.
+A commit that moves a session to another reference or another set therefore
+keeps what it held, and wakes the worker, because the new list may be here
+already. A reconfigure drops what a session holds once no import chain of it
+names the filter, or once its peer is gone from the configuration.
+`test/plugin/filter-irr-readmit.ci` proves the path end to end.
 <!-- source: internal/component/bgp/plugins/filter_irr/config.go -- grantsRefresh, advertisesRouteRefresh -->
 <!-- source: internal/component/bgp/plugins/filter_irr/readmit.go -- readmitter, run, pass, readmit -->
 <!-- source: internal/component/bgp/plugins/filter_irr/readmit_engine.go -- dispatchEngine, sessionFromPeerAnswer, peerRowsOf -->
@@ -314,16 +368,13 @@ plugin self-containment test proves it.
 standalone peer, a grouped peer, and the group-level session.
 
 **`handleConfigure` and `apply` write every mutable plugin field under
-`plug.mu`**: `byASN`, `config` and each state's list, and `started` is read and
-written under the same lock. The reader captures what it needs of each ASN
-under a read lock (`readTargets`), reads with no lock held, and `apply`
-re-reads `byASN[asn]` under the write lock: a state a reload replaced with
-another configured set is left alone, because the reload asked for its own
-read. So is an answer that the copy is unchanged when the state no longer holds
-the copy it was compared with: reloads to another set and back drop the list,
-and its pointer recorded alone would keep every later read from loading it.
-<!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- apply -->
-<!-- source: internal/component/bgp/plugins/filter_irr/stored.go -- readTarget.heldBy -->
+`plug.mu`**: `config`, `datasets` and each state in it, and `started` is read and
+written under the same lock. The reader captures under a read lock which lists
+to read and the copies held now (`readTargets`), reads with no lock held, and
+`apply` looks each list up again under the write lock: one a reload stopped
+naming is left out. An outcome is complete by itself, the compiled list
+included, so it applies whatever reloads did to the state meanwhile.
+<!-- source: internal/component/bgp/plugins/filter_irr/state.go -- handleConfigure, readTargets, apply -->
 <!-- test: internal/component/bgp/plugins/filter_irr/stored_test.go TestUnchangedReadLeavesAListReloadsDroppedToTheNextRead -->
 
 **The filter writes one key, its own.** It holds a read-only grant on the
@@ -333,7 +384,9 @@ datasets, pointers, bindings and generation, and a write grant on
 for the keys and `docs/architecture/resolve.md` for the store the owner runs.
 
 **A test feeds the route fields, never the text form.** The evaluator reads
-only `prefix` and `withdrawn`, so an input carrying the old `update` text and no
+only the fields it declares, so an input carrying the old `update` text and no
 fields judges an UPDATE that announces nothing, and its assertion passes
-whatever the list holds. The helpers in `route_fields_test.go` write the fields
-in the shape the engine sends.
+whatever the list holds. An input with no `peer-name` belongs to no session and
+is always rejected. The helpers in `route_fields_test.go` write the prefix
+fields in the shape the engine sends, and those in `sessions_test.go` add the
+session's.

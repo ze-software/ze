@@ -126,7 +126,7 @@ bgp {
 			irr { as-set AS-TEST; }
 		}
 		filter {
-			import { filters [ bgp-filter-irr:65001 ]; final accept; }
+			import { filters [ bgp-filter-irr ]; final accept; }
 			export { final accept; }
 		}
 		behavior { group-updates disable; }
@@ -146,7 +146,7 @@ bgp {
 			irr { as-set AS-V4ONLY; }
 		}
 		filter {
-			import { filters [ bgp-filter-irr:65004 ]; final accept; }
+			import { filters [ bgp-filter-irr ]; final accept; }
 			export { final accept; }
 		}
 		behavior { group-updates disable; }

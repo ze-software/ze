@@ -66,7 +66,7 @@ bgp {
 		}
 		filter {
 			export { final accept; }
-			import { filters [ bgp-filter-irr:65001 ]; final accept; }
+			import { filters [ bgp-filter-irr ]; final accept; }
 		}
 		# The observer counts the accepted UPDATE, so the peer delivers it the
 		# received UPDATEs.

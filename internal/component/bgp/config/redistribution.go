@@ -68,6 +68,8 @@ func validatePolicyLayer(tree *config.Tree, path string) error {
 // and the owner-qualified name loopdetect.BindLoopDetection gives it; a matching prefix alone
 // never grants it. Built-in next-hop:* steps keep their exact name with
 // inProcess false because they compile directly into policychain.Chain.
+// A ref naming a compiled-in plugin alone becomes that plugin's filter named
+// default (defaultFilterRef).
 // Every other ref is rewritten by policy.CanonicalName, which accepts the
 // plugin, filter-type and plain forms, and keeps RPC dispatch.
 // Deactivation state (policy.Ref.Inactive) is carried structurally and
@@ -95,6 +97,10 @@ func canonicalizeFilterRefs(chain []policy.Ref, reg *policy.Registry) ([]policy.
 					continue
 				}
 			}
+		}
+		if alone, ok := defaultFilterRef(reg, ref.Name); ok {
+			out[i].Name = alone
+			continue
 		}
 		out[i].Name = policy.CanonicalName(ref.Name, reg, typesMap)
 	}

@@ -75,10 +75,13 @@ func findMatchingEntry(entries []prefixEntry, route netip.Prefix) string {
 // announces, which the list judges, and the NLRI it withdraws, which decide
 // whether a route that announces nothing the list admits still has
 // withdrawals to keep (docs/plugin-development/protocol.md, "The Route Fields
-// of filter-update").
+// of filter-update"). The peer's name and group say which session's list judges
+// them.
 const (
 	fieldPrefix    = "prefix"
 	fieldWithdrawn = "withdrawn"
+	fieldPeerName  = "peer-name"
+	fieldPeerGroup = "peer-group"
 )
 
 // errNLRIValue is answered for an NLRI element of the prefix or withdrawn
@@ -89,7 +92,7 @@ var errNLRIValue = errors.New("an NLRI element names no prefix")
 // withdraws, as the prefix or withdrawn field carries them. prefixes holds
 // each NLRI's prefix. For an announced family, values holds each NLRI in the
 // field's shape, the value a prefix remove names, and admitted marks the
-// ones the ASN's list authorizes. A withdrawn family is never judged, so its
+// ones the session's list authorizes. A withdrawn family is never judged, so its
 // values and admitted are nil.
 type familyNLRI struct {
 	family   string
@@ -112,24 +115,46 @@ type routeNLRI struct {
 	withdraws bool
 }
 
-// judgeNLRI reads the prefix and withdrawn fields and judges each announced
-// NLRI of a CIDR family against list; a nil list, an ASN whose list is not
-// here yet, admits nothing. Families are visited in name order, so one route
-// always answers the same removes in the same order. A field that is not
-// the shape the engine writes answers an error, never a partial judgment.
-func judgeNLRI(fields []byte, list *irrPrefixList) (routeNLRI, error) {
-	var out routeNLRI
+// filterFields is the decoded fields object of one filter-update call: the
+// reads filterDecls declares. A field the route or its session does not carry
+// is absent from the object, so PeerGroup is empty for a peer in no group.
+type filterFields struct {
+	PeerName  string                       `json:"peer-name"`
+	PeerGroup string                       `json:"peer-group"`
+	Prefix    map[string][]json.RawMessage `json:"prefix"`
+	Withdrawn map[string][]json.RawMessage `json:"withdrawn"`
+}
+
+// decodeFields reads the fields object, once for the session and the NLRI. An
+// UPDATE that carries no declared field has an empty object or none.
+func decodeFields(fields []byte) (*filterFields, error) {
+	decoded := &filterFields{}
 	if len(fields) == 0 {
-		return out, nil
+		return decoded, nil
 	}
-	var decoded struct {
-		Prefix    map[string][]json.RawMessage `json:"prefix"`
-		Withdrawn map[string][]json.RawMessage `json:"withdrawn"`
+	if err := json.Unmarshal(fields, decoded); err != nil {
+		return nil, fmt.Errorf("the route fields do not decode: %w", err)
 	}
-	if err := json.Unmarshal(fields, &decoded); err != nil {
-		return out, fmt.Errorf("the route fields do not decode: %w", err)
+	return decoded, nil
+}
+
+// familiesOf answers the family names of a field in order. Most UPDATEs carry
+// one family, and no withdrawal.
+func familiesOf(field map[string][]json.RawMessage) []string {
+	if len(field) == 0 {
+		return nil
 	}
-	for _, name := range slices.Sorted(maps.Keys(decoded.Withdrawn)) {
+	return slices.Sorted(maps.Keys(field))
+}
+
+// judge judges each announced NLRI of a CIDR family against list; a nil list,
+// for a session that has none, admits nothing. Families are visited in name
+// order, so one route always answers the same removes in the same order. A
+// field that is not the shape the engine writes answers an error, never a
+// partial judgment.
+func (decoded *filterFields) judge(list *irrPrefixList) (routeNLRI, error) {
+	var out routeNLRI
+	for _, name := range familiesOf(decoded.Withdrawn) {
 		values := decoded.Withdrawn[name]
 		if len(values) > 0 {
 			out.withdraws = true
@@ -147,7 +172,7 @@ func judgeNLRI(fields []byte, list *irrPrefixList) (routeNLRI, error) {
 		}
 		out.families = append(out.families, block)
 	}
-	for _, name := range slices.Sorted(maps.Keys(decoded.Prefix)) {
+	for _, name := range familiesOf(decoded.Prefix) {
 		if !judgedFamily(name) {
 			continue
 		}
@@ -186,10 +211,12 @@ func judgedFamily(name string) bool {
 // ({"labels":...,"prefix":...}).
 func nlriPrefix(value json.RawMessage) (netip.Prefix, error) {
 	var text string
-	if len(value) > 0 && value[0] == '"' {
-		if err := json.Unmarshal(value, &text); err != nil {
-			return netip.Prefix{}, errNLRIValue
-		}
+	if len(value) > 1 && value[0] == '"' {
+		// The value is one whole JSON string, because the fields decoded. The
+		// characters of a prefix are never escaped, so what is between the quotes
+		// is the prefix, and anything else does not parse as one. A second JSON
+		// pass for each prefix would cost more than the two session names do.
+		text = string(value[1 : len(value)-1])
 	} else {
 		var shaped struct {
 			Prefix *string `json:"prefix"`

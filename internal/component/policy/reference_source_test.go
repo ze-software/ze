@@ -104,8 +104,8 @@ bgp {
 		t.Errorf("isis filter import offers %v, want [FROM-P STMT-P]", isis)
 	}
 	bgp := v.ReferenceInstances(root, []string{"bgp", "peer", "peer1", "filter", "import", "filters"})
-	if !slices.Equal(bgp, []string{"FROM-C", "FROM-P", "STMT-P"}) {
-		t.Errorf("bgp peer filter import offers %v, want [FROM-C FROM-P STMT-P]", bgp)
+	if !slices.Equal(bgp, []string{"FROM-C", "FROM-P", "STMT-P", "bgp-filter-irr"}) {
+		t.Errorf("bgp peer filter import offers %v, want [FROM-C FROM-P STMT-P bgp-filter-irr]", bgp)
 	}
 	for _, offered := range [][]string{isis, bgp} {
 		for _, excluded := range []string{"P", "C", "TAGGED", "R"} {
