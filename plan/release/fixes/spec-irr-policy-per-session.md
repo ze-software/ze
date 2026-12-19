@@ -51,7 +51,9 @@ determines.
    different AS numbers share one AS-SET's stored list.
 4. An absent registration and a failed discovery stay distinguishable, and a
    failure never widens what is accepted.
-5. `bgp-filter-irr:65001` keeps working. Its meaning does not change silently.
+5. `bgp-filter-irr:65001` is removed, with no warning and no transition, and
+   every use of it in the repository is converted. Thomas, 2026-12-19: "NOT
+   release do not need warning and shit - change the repo - be done !"
 
 ## Required Reading
 
@@ -95,15 +97,15 @@ determines.
 - [ ] `internal/plugins/irr/owner.go` - `discoverASN` binds the literal `AS<asn>` both when PeeringDB registers no set and when it did not answer with nothing bound
 
 **Behavior to preserve:**
-- A configuration with one AS-SET per AS number, written with the numeric reference, enforces the same list as before.
+- A configuration with one AS-SET per AS number, converted to the bare form, enforces the same list as before.
 - Fail closed on a missing or empty list, withdrawals kept, rejected prefixes held and asked for again by ROUTE-REFRESH.
 - Lists survive a restart, and a start sends no query for a stored set.
 - The evaluator's fast-path contract on both transports.
 - The output fields of `show bgp irr`, its pipes and `show bgp irr check`: fields are added, none is renamed or removed.
 - A peer that states an `as-set` and names no IRR filter has its list fetched, so `show bgp irr check` works as a dry run.
-- A numeric reference that rejects everything today keeps rejecting: no existing configuration accepts a route because of this work, except a session of two sets that now gets its own.
 
 **Behavior to change:**
+- A reference naming an AS number is refused like any other name the filter does not serve. Tests, configurations, demonstrations and pages move to the bare form. Changed tests keep their assertions and go through `ze-test-judge`.
 - Policy selection moves from the AS number to the session and the reference.
 - A chain may name the plugin alone, or name an AS-SET. The existing unit case "a bare ref cannot reach this plugin, so it does not enroll" states the old limit and is reversed, judged by `ze-test-judge`.
 - Members of a dynamic group can be filtered by their own policy, through the bare form. Today every route of such a member is rejected unless a configured peer has its AS number.
@@ -113,17 +115,17 @@ determines.
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Session facts as filter reads | `docs/plugin-development/protocol.md`, "The Route Fields of filter-update" | Any filter may declare `peer-name`, `peer-group` and the rest, and receives them internal or forked | extends: the IRR filter declares the two it needs. No new message member |
-| Filter declarations, exact and by pattern | `internal/component/plugin/registry/filter_declaration.go` `FindDeclaredFilter` | An exact name wins over a pattern | extends: the plugin declares one exact name and two patterns |
+| Filter declarations, exact and by pattern | `internal/component/plugin/registry/filter_declaration.go` `FindDeclaredFilter` | An exact name wins over a pattern | extends: the plugin declares one exact name and one pattern |
 | Chain name canonicalization | `internal/component/bgp/config/redistribution.go` `canonicalizeFilterRefs` | Rewrites a plain instance name to its dispatch form | extends: a compiled-in plugin named alone is rewritten to its filter named `default` |
 | Stored datasets, pointers, bindings, interest | `docs/architecture/irr-owner.md`, "Stored keys and notices" | One dataset per AS-SET, shared by every consumer; interest names sets and AS numbers | extends: one member added to the binding, nothing re-keyed |
 | Evaluator snapshot | `internal/component/bgp/plugins/filter_irr/filter_irr.go` `irrSnapshot`, `publishLocked` | One immutable value keyed by AS number | replaces the key: sessions, groups and named references point at shared dataset entries |
-| Re-admission | `internal/component/bgp/plugins/filter_irr/readmit.go` `readmitter` | Holds rejected prefixes and asks for them again | extends: a held prefix records the reference and session that rejected it |
+| Re-admission | `internal/component/bgp/plugins/filter_irr/readmit.go` `readmitter` | Holds rejected prefixes and asks for them again | extends: a held prefix records its session in place of the AS number |
 | Config transaction and live restore | `internal/component/bgp/plugins/filter_irr/config_tx.go`, `live_restore.go` | Verify, apply, rollback, whole-snapshot swap | extends: the same paths carry the new state |
 | BGP state events on the bus | `docs/architecture/api/json-format.md`, "State Events" | A plugin that receives `bgp:state` learns name, group, AS and address at up, and the down | does not apply: `checkFilterOwnerStateRequirements` (`internal/component/bgp/config/bus_requirements.go`) refuses a peer whose chain names a plugin that receives state but whose bus lines withhold it, so declaring the receive would refuse configurations that load today. An up can also follow the first UPDATEs |
 | Chain name completion and commit check | `internal/component/policy/reference_source.go` `filterReference`, `MustRegisterChainBuiltins` | Offers policy instances and names fixed at start, each accepted by the attachment's own check | extends: an attachment may supply names computed when Tab is pressed, so BGP offers the plugins whose registration holds a filter named `default` |
 | Enrollment by `as-set` alone | `internal/component/bgp/plugins/filter_irr/config.go` `parseIRRConfig` | A peer that states an `as-set` and names no IRR filter has its list fetched, for a dry run with `show bgp irr check` | extends: the peer gets a policy with no reference, reported as not enforced |
 | Filter insertion | `docs/architecture/api/process-protocol.md`, "Filter Insertion" | A plugin has its member placed where config needs it | does not apply: the operator names the filter, and nothing is auto-inserted |
-| Filter variables | `internal/component/bgp/config/templated_chain.go` | `$remote_as` in a dynamic group's chain becomes the member's AS | does not apply to the derived form; `bgp-filter-irr:$remote_as` keeps resolving |
+| Filter variables | `internal/component/bgp/config/templated_chain.go` | `$remote_as` in a dynamic group's chain becomes the member's AS | does not apply: the bare form needs no variable, and the filter serves no name a variable builds |
 
 ## Design documents
 
@@ -133,9 +135,9 @@ determines.
 | `docs/architecture/bgp/filter-irr.md` | The decisions | `// Design:` page of the filter | "Fail closed on an empty result or an error." | agrees | A missing session, member, binding or list rejects. The opt-out is the operator's own line, not a failure |
 | `docs/architecture/bgp/filter-irr.md` | The decisions | `// Design:` page of the filter | "A changed as-set starts from no list." | agrees | Kept per session: the new set accepts nothing until its list is read. While the commit applies the old list is asked too, and can only add a refusal |
 | `docs/architecture/bgp/filter-irr.md` | The decisions | `// Design:` page of the filter | "route is therefore judged wholly by one config and one set of lists" | departs | True whenever no commit is under way. While one applies, every configuration in play must accept |
-| `docs/architecture/bgp/filter-irr.md` | The decisions | `// Design:` page of the filter | "already resolves through the existing filter variable mechanism" | departs | The operator writes the bare form, which needs no variable. `$remote_as` keeps resolving to the numeric form |
+| `docs/architecture/bgp/filter-irr.md` | The decisions | `// Design:` page of the filter | "already resolves through the existing filter variable mechanism" | departs | The operator writes the bare form, which needs no variable. The variable mechanism stays for other filters |
 | `docs/architecture/bgp/filter-irr.md` | The decisions | `// Design:` page of the filter | "contributes no stored reference." | departs | A dynamic group with its own AS-SET contributes it at configure, and a member adds the set of its AS once it sends routes |
-| `docs/architecture/bgp/filter-irr.md` | The decisions | `// Design:` page of the filter | "**Its filter names are declared.**" | departs | Still declared, as three entries instead of one: `default`, the AS number pattern and the AS-SET pattern |
+| `docs/architecture/bgp/filter-irr.md` | The decisions | `// Design:` page of the filter | "**Its filter names are declared.**" | departs | Still declared, but as `default` and the AS-SET pattern, in place of the AS number pattern |
 | `docs/architecture/bgp/filter-irr.md` | The decisions | `// Design:` page of the filter | "The filter declares the `prefix` and `withdrawn` reads" | departs | It also declares `peer-name` and `peer-group`, to know the session |
 | `docs/architecture/bgp/filter-irr.md` | The decisions | `// Design:` page of the filter | "Only an ASN the config enrolls holds anything" | departs | A session with a dataset behind it holds, a dynamic member included; a reference with no dataset still holds nothing |
 | `docs/architecture/bgp/filter-irr.md` | Facts | `// Design:` page of the filter | "RFC 2622 Section 5 states the form of an AS-SET name. "All as-set names start with prefix "as-"." "A hierarchical set name is a sequence of set names and AS numbers separated by colons ":"." "At least one component of such a name must be an actual set name (i.e. start with one of the prefixes above)." "All the set name components of an hierarchical name has to be of the same type." The example it gives is AS1:AS-CUSTOMERS." | agrees | "Names a reference takes" follows it and names the two Ze additions |
@@ -151,7 +153,7 @@ determines.
 | `docs/architecture/api/commands.md` | Design decisions | the filter's commands | "When the one word typed after a command names a view that command registers" | agrees | No view is added or renamed |
 | `docs/architecture/api/commands.md` | Design decisions | the filter's commands | "A word left over after a command's declared grammar" | agrees | The handlers still read no word of their own |
 | `docs/architecture/api/commands.md` | Design decisions | the filter's commands | "Every command declares, for each of its" | agrees | Both keys keep their declared value kinds |
-| `docs/architecture/api/commands.md` | Design decisions | the filter's commands | "Before the first release Ze owes no backward compatibility to its own earlier command spellings." | agrees | It governs commands, and none changes spelling. The numeric configuration reference is choice C-1 |
+| `docs/architecture/api/commands.md` | Design decisions | the filter's commands | "Before the first release Ze owes no backward compatibility to its own earlier command spellings." | agrees | It governs commands, and none changes spelling. The removed configuration reference follows the same rule by Thomas's order |
 | `docs/architecture/api/commands.md` | Design decisions | the filter's commands | "A command may not register a view" | agrees | No view is registered |
 | `docs/architecture/api/commands.md` | Design decisions | the filter's commands | "is pre-processing: it narrows the command's own data" | agrees | `limit` still selects policies before the answer is built |
 | `docs/architecture/api/commands.md` | Design decisions | the filter's commands | "Every operational JSON key and every displayed CLI table heading is plain English" | agrees | The new keys are `filter`, `selected-by` and `reason` |
@@ -176,10 +178,10 @@ determines.
 | `docs/architecture/api/process-protocol.md` | Design decisions | BGP config and the filter | "At boot, a plugin that only an optional dependency edge loads" | agrees | The filter's dependencies do not change |
 | `docs/architecture/api/process-protocol.md` | Design decisions | BGP config and the filter | "Narrow exception to the 2026-11-23 bus-filter profile rule" | agrees | No process grant is touched |
 | `docs/architecture/core-design.md` | Design decisions | BGP config | "Every automatic filter-chain member Ze inserts" | agrees | Nothing is inserted: the operator names the filter, so there is nothing implied to display |
-| `docs/architecture/core-design.md` | Design decisions | BGP config | "Ze always starts." | agrees | A stored configuration whose numeric reference names two policies starts; the session rejects its routes and doctor reports it |
-| `docs/architecture/core-design.md` | Design decisions | BGP config | "The two rows of 2026-11-26 above hold for the additional services only." | agrees | The filter stays an essential service. The ambiguous reference fails closed for one session and fails no plugin |
+| `docs/architecture/core-design.md` | Design decisions | BGP config | "Ze always starts." | agrees | It holds for additional services. A chain naming a filter nothing serves is an essential-service error, handled as today |
+| `docs/architecture/core-design.md` | Design decisions | BGP config | "The two rows of 2026-11-26 above hold for the additional services only." | agrees | The filter stays an essential service, and a chain naming a filter it does not serve is refused at start as today |
 | `docs/architecture/core-design.md` | Design decisions | BGP config | "Keep existing plugin failure handling." | agrees | Unchanged |
-| `docs/architecture/core-design.md` | Design decisions | BGP config | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group" | agrees | The ambiguous reference is reported for the affected peer alone |
+| `docs/architecture/core-design.md` | Design decisions | BGP config | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group" | agrees | Peer definitions are untouched |
 | `docs/architecture/core-design.md` | Design decisions | BGP config | "An accepted configuration commit retries every BGP neighbour" | agrees | A changed AS-SET or reference applies live and keeps the session |
 | `docs/architecture/core-design.md` | Design decisions | BGP config | "Each plugin registers its own implied entry in `plugin { mandatory { } }`." | agrees | Unchanged; the last decision on plugin failure supersedes it |
 | `docs/architecture/core-design.md` | Design decisions | BGP config | "When a plugin whose `mandatory` value is `yes` fails at boot" | agrees | Unchanged; the last decision on plugin failure supersedes it |
@@ -321,8 +323,7 @@ chain, the IRR filter included.
 
 A rejected prefix is held when a list may still admit it: the session has an IRR
 reference with a dataset behind it, or is a dynamic member just recorded. It is
-not held for a numeric reference no enrolled peer backs, for a session no kept
-configuration knows, or for a member past the cap, which is judged again at its
+not held for a session no kept configuration knows, or for a member past the cap, which is judged again at its
 next UPDATE. Nothing would ever release those, and they would fill the shared
 limit of 100,000 held prefixes. The worker does not drop the record of a member
 whose session is up or still holds prefixes.
@@ -333,15 +334,14 @@ After the first colon, a name is judged in this order:
 
 | Form | Rule |
 |------|------|
-| AS number | All digits, 1 to 4294967295, no leading zero, as today. Any other all-digit name is refused |
 | AS-SET | Passes the registry client's existing name check and the store's key check, and has the form RFC 2622 Section 5 gives: components separated by colons, each an AS number (`AS64500`) or a name starting `AS-`, with at least one name starting `AS-`. Either case is taken: `AS-TEST`, `as-test`, `AS64500:AS-CUSTOMERS` |
 | AS-SET, two Ze additions | `AS65001` alone, the name Ze already stores for an AS with no registered set; and one registry source in front, `RIPE::AS-TEST`, which Ze's registry client already sends |
 | `default` | The bare form, spelled in full |
-| anything else | Refused: `CUSTOMERS`, `0`, `4294967296`, an empty name, `AS64500:CUSTOMERS`, `AS64500:AS64501`, `AS64500:RS-ROUTES` |
+| anything else | Refused: `65001`, `CUSTOMERS`, an empty name, `AS64500:CUSTOMERS`, `AS64500:AS64501`, `AS64500:RS-ROUTES` |
 
 The session leaf `as-set` keeps its own looser check.
 
-A dynamic group's chain may build a name from a variable. A name that is one variable and nothing else, such as `bgp-filter-irr:$remote_as`, keeps resolving to the numeric form. A name that mixes a variable with other text, such as `AS$remote_as:AS-CUSTOMERS`, is refused at commit, with the bare form as its fix: no member has ever been admitted through one, because the declared names were numbers alone.
+A name holding a variable, such as `$remote_as`, is refused at commit, with the bare form as its fix: the bare form already follows each member's AS.
 
 ### Resolution rules
 
@@ -351,15 +351,6 @@ A dynamic group's chain may build a name from a variable. A name that is one var
 | `bgp-filter-irr` | states none | The set bound to the remote AS: the one PeeringDB registers, else `AS<asn>` |
 | `bgp-filter-irr` | `session irr enable disable` | None: the filter passes the session's routes, and the rest of the chain decides |
 | `bgp-filter-irr:AS-TEST` | any | AS-TEST |
-| `bgp-filter-irr:65001` | an enrolled peer of AS 65001 that has an `as-set` | Its own AS-SET |
-| `bgp-filter-irr:65001` | any other | As today: the one AS-SET the enrolled peers of AS 65001 have, else the set bound to AS 65001 |
-| `bgp-filter-irr:65001` | any, and no enrolled peer has AS 65001 | None, as today: every route is rejected. A warning names the bare form |
-| `bgp-filter-irr:65001` | no `as-set` of its own, and enrolled peers of AS 65001 have two sets | No list, so its routes are rejected. Commit, reload and `ze config validate` refuse the configuration, naming both peers and the bare form that fixes it |
-
-An enrolled peer is a configured peer that names the filter in a chain or states
-an `as-set`, and does not opt out, as today. An opted-out peer on the numeric
-form is therefore judged by the two "any" rows, and never by its own set. A
-dynamic member resolving `$remote_as` is judged by them too.
 
 A reference is judged per chain entry. A peer with a global `bgp-filter-irr` and
 its own `bgp-filter-irr:AS-TEST` passes a prefix only when both lists hold it.
@@ -452,10 +443,9 @@ its own `bgp-filter-irr:AS-TEST` passes a prefix only when both lists hold it.
 | AC-10 | `bgp-filter-irr:AS-TEST`, no session setting | AS-TEST is fetched, stored and enforced | Prefixes of AS-TEST |
 | AC-11 | `bgp-filter-irr:AS-TEST` on a peer whose session names AS-V4ONLY, or opts out with `enable disable` | AS-TEST is enforced by that reference, and AS-V4ONLY is not fetched for it | Prefixes of AS-TEST |
 | AC-12 | `bgp-filter-irr:AS64500:AS-CUSTOMERS`, also written in lower case | One dataset is fetched and enforced for every spelling | Prefixes of the set |
-| AC-13 | A reference whose name is neither an AS number nor a valid AS-SET name | `ze config validate` and commit refuse it, naming the peer, the value, the accepted forms and the fixing command | None: the config is not applied, and the running one stays |
+| AC-13 | A reference whose name is not a valid AS-SET name: a bare AS number such as `65001`, a name holding a variable, a misspelled set | `ze config validate` and commit refuse it, naming the peer, the value, the accepted forms and the fixing command | None: the config is not applied, and the running one stays |
 | AC-14 | Bare reference, peer sets `enable disable` | The filter passes that peer's routes to the rest of the chain, and `show bgp irr` reports the peer as opted out | Every route the rest of the chain accepts: the operator opted out |
-| AC-15 | `bgp-filter-irr:65001`, one AS-SET configured for AS 65001 | The same list as before this work, and one warning at commit naming the bare form | Prefixes of that set |
-| AC-16 | `bgp-filter-irr:65001` on a session with no set of its own, while two peers of AS 65001 name different sets | Commit, reload and `ze config validate` refuse it, naming both peers and the bare reference. A start on a stored configuration that holds it starts, rejects that session's routes, and reports the same text through `ze doctor` | At start, every other session's routes: only this reference names two policies |
+| AC-15 | Every configuration, test, demonstration and page in the repository that filters by AS number, converted to the bare form | Each converted test passes with the assertions it had, and a search of the tree finds the number form and the `$remote_as` form only where a test or the refusal proves they are refused, and in history records | Not applicable: a conversion |
 | AC-17 | One session's AS-SET changes while a second session of the same AS keeps its own | The second session's list, held prefixes and verdicts are unchanged throughout; the first rejects and holds until its new list is read, then asks its peer again. A route the first session had already accepted stays until its peer sends it again, as for every import-policy edit today, and the guide says so | The second session's prefixes |
 | AC-18 | The last reference to a set is removed while another session still uses a second set | The interest key keeps the second set and drops the first; the firewall's own interest is untouched | The second set's prefixes |
 | AC-19 | Verify accepts a candidate and another plugin fails the apply | The previous policies, lists and interest are in force again | Prefixes of the previous sets |
@@ -470,15 +460,14 @@ its own `bgp-filter-irr:AS-TEST` passes a prefix only when both lists hold it.
 | AC-28 | Evaluator benchmark on one accepted prefix, before and after, with 1 and 1000 sessions, ten runs each | At most two more allocations per UPDATE than before, the two decoded names; median time at most 10% above the old median; the 1000-session median at most 10% above the 1-session one. An accepted UPDATE with nothing held takes no lock | Not applicable: a cost criterion |
 | AC-29 | `bgp-filter-irr` in an export chain | Load, commit and `ze config validate` refuse it, saying the filter runs on import only | None: the config is not applied |
 | AC-30 | A peer states an `as-set` and names no IRR filter | Its list is fetched, `show bgp irr check` answers from it, and `show bgp irr` reports the policy as not enforced | Every route the chain accepts: no IRR filter is in it |
-| AC-31 | A numeric reference no enrolled peer backs: an AS nobody has, an opted-out peer alone in its AS, a dynamic member of an AS no configured peer has | Every route is rejected, as before this work, and one warning names the bare form | None, as today: no list stands behind the reference |
 | AC-32 | A dynamic member ends its session, and another session of another AS connects from the same address | The second session is judged by its own AS's set from its first UPDATE, and the first AS's member record is dropped within two worker passes | Prefixes of the second AS's set |
 | AC-33 | A commit changes a configured peer's remote AS while its set comes from discovery | While the commit applies, a session still running with the old AS is judged by the old policy and one running with the new AS by the new policy. An AS number neither configuration states for that peer rejects. After the commit the new AS's set is enforced | Prefixes of the new AS's set |
 | AC-34 | `update irr as-set`, `update irr asn`, `update irr all` and `clear irr as-set` on a set two sessions share | Both sessions move to the refreshed list together; after a clear both reject and hold until the next update, and the clear names the BGP filter as a consumer | Sessions on other sets keep their lists and verdicts |
 | AC-36 | One commit sets `enable disable` on a peer and adds a stricter filter to its chain, and the reverse commit; routes arrive between the filter's apply and BGP's | A route judged before the commit completes is accepted only when the old configuration or the new one accepts it whole. After the commit completes, the new configuration alone decides | Routes the IRR policy of every configuration in play accepts. R-6 names the one UPDATE this does not cover |
 | AC-40 | A second transaction applies and is refused before the first is accepted, and the first is then accepted, or refused | Each completion drops only what its own transaction decided, and the rule of AC-36 holds over all three configurations until then | Routes every configuration in play accepts |
 | AC-37 | The same commits, refused by a later participant | The window lasts until every participant runs the previous configuration again, and the previous policy alone decides after that | Routes the previous configuration accepts |
-| AC-38 | A commit moves an established session from `bgp-filter-irr:65001` to `bgp-filter-irr`, or from the bare form to `bgp-filter-irr:AS-TEST`, while prefixes are held | What the session held stays held, and each prefix the new reference admits is asked for again, with no session reset | Prefixes of the new reference's set |
-| AC-39 | A numeric reference no enrolled peer backs receives many prefixes | Every one is rejected, and the number of held prefixes does not move | None: no list can admit them |
+| AC-38 | A commit moves an established session from the bare form to `bgp-filter-irr:AS-TEST`, or back, while prefixes are held | What the session held stays held, and each prefix the new reference admits is asked for again, with no session reset | Prefixes of the new reference's set |
+| AC-39 | A member past the member cap announces many prefixes | Every one is rejected, and the number of held prefixes does not move | None until the member is recorded: no list stands behind it |
 | AC-35 | The IRR demonstration is recorded | It configures the bare form, says in its own text how Ze finds the AS-SET, shows one named-set reference, and keeps its chapters, contents screen, terminal size and a `show \| compare` after every load | The other demonstrations are unchanged |
 
 ## End-to-End User Stories
@@ -497,9 +486,7 @@ its own `bgp-filter-irr:AS-TEST` passes a prefix only when both lists hold it.
 |------|-----------|--------|
 | `TestSessionsOfOneASNEnforceTheirOwnSets` | AC-1. Two configured peers, the fake store holding both sets, eight configures, each session judged on each set's prefix | red on 2026-12-19: 16 wrong verdicts of 32 |
 | `TestPolicySelectionOrder` | AC-3 to AC-7, AC-10, AC-11, AC-14, each row of the resolution table | |
-| `TestNumericReferenceKeepsItsList` | AC-15, AC-31: each numeric row, compared with what the old selection gave | |
-| `TestNumericReferenceRefusesTwoSets` | AC-16. Verify refuses, and a start installs the configuration with that session rejecting: the two entry points stop sharing one parser for this check | |
-| `TestReferenceNameForms` | AC-13, each form of "Names a reference takes", and the declared patterns agreeing with the canonical name functions | |
+| `TestReferenceNameForms` | AC-13, each form of "Names a reference takes", and the declared pattern agreeing with the canonical name functions | |
 | `TestUnmatchedSessionRejects` | AC-33: each AS number judged by the configuration that states it, any other rejected; and a configured peer missing from the snapshot never served by its group | |
 | `TestAsSetAloneKeepsTheDryRun` | AC-30 | |
 | `TestCommitWindowAcceptsNeitherHalf` | AC-36, AC-37, AC-40: every pair of policies in the resolution table, with each chain calling the filter during the window, accepted and refused; overlapping transactions in each order of completion; an unknown and a repeated transaction id | |
@@ -518,7 +505,7 @@ its own `bgp-filter-irr:AS-TEST` passes a prefix only when both lists hold it.
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
-| AS number in a reference | 1-4294967295 | 4294967295 | 0 | 4294967296 |
+| AS number in a set name (`AS65001`) | 1-4294967295 | `AS4294967295` | `AS0` | `AS4294967296` |
 | Learned dynamic members | 0-4096 | 4096 | N/A | 4097th stays rejected, one warning |
 
 ### Functional Tests
@@ -530,15 +517,21 @@ its own `bgp-filter-irr:AS-TEST` passes a prefix only when both lists hold it.
 | `filter-irr-hierarchical-set` | `test/plugin/` | A set name holding colons, written in two cases by two peers, admits its routes | |
 | `filter-irr-group-policy` | `test/plugin/` | One group chain, an inherited set, an overriding set, an opted-out peer | |
 | `filter-irr-dynamic-member` | `test/plugin/` | A listen-range member filtered by the AS in its OPEN, then a session of another AS from the same address | |
-| `filter-irr-reference-refused` | `test/parse/` | `ze config validate` refuses a malformed name, an export use and a numeric reference naming two sets, each with its fix (AC-13, AC-16, AC-29) | |
-| `filter-irr-ambiguous-at-start` | `test/plugin/` | A stored configuration with the ambiguous numeric reference starts, and `ze show doctor` names it | |
+| `filter-irr-reference-refused` | `test/parse/` | `ze config validate` refuses an AS number, a variable, a malformed name and an export use, each with its fix (AC-13, AC-29) | |
 | `doctor-plugin-filter-reference` | `test/parse/` | `ze doctor` names only the undefined reference (AC-25) | |
 | `irr-one-session-changes-set` | `test/reload/` | One session's set changes live while the other keeps passing routes | |
 | `irr-policy-rollback` | `test/reload/` | A failed commit leaves both policies in force | |
 | `irr-opt-out-commit-window` | `test/reload/` | Opt-out and a stricter chain in one commit, under a steady stream of UPDATEs, then the reverse: no route outside both configurations reaches Adj-RIB-In | |
-| `irr-reference-change-readmits` | `test/reload/` | Numeric to bare on a live session, with prefixes held, and the routes arrive | |
-| the existing numeric `.ci` files, unchanged | `test/plugin/`, `test/reload/` | AC-15, AC-20: existing configurations keep working | |
+| `irr-reference-change-readmits` | `test/reload/` | Bare to named on a live session, with prefixes held, and the routes arrive | |
 | `filter-wire-irr-two-transports` | `test/plugin/` | Unchanged verdicts internal and forked | |
+| the existing IRR `.ci` files, converted to the bare form, assertions kept | `test/plugin/`, `test/reload/`, the plugin's smoke file | AC-15, AC-20 | |
+
+Three tests have the number form itself as their subject, so they cannot keep
+their assertions: `TestExtractASNFromFilter` goes with its function, and
+`TestExternalIRRTemplateStage1AndResolution` and `filter-wire-irr-name-refused.ci`
+are rewritten to prove the refusal. `ze-test-judge` judges each. The conversion
+also covers the live spec `spec-irr-filtering-both-directions`, and the wiki and
+website pages that show the number form when they are next published.
 
 Interop: no wire behavior changes. The filter decides which received routes are kept, and the `.ci` sessions carry real UPDATEs.
 
@@ -563,7 +556,7 @@ Interop: no wire behavior changes. The filter decides which received routes are 
 | Pipe completeness | Yes | `show bgp irr` pipes answer per policy |
 | Env var registration | N-A | None |
 | Doctor check for runtime dependencies | Yes | No new dependency; existing findings name the session |
-| Doctor code per problem class | Yes | New codes: numeric reference in use, numeric reference naming two sets, member cap reached |
+| Doctor code per problem class | Yes | New code: member cap reached |
 | Prometheus counters/metrics | N-A | The refresh metrics are the owner's and stay per set |
 | BGP family surface (new SAFI / capability / attribute) | N-A | None |
 
@@ -633,23 +626,18 @@ longer share a list by accident.
 6. **The opt-out.** `session irr enable disable` is documented as taking the
    peer out of IRR filtering. Before, a chain that names the filter still
    rejects every route of such a peer, or judges it by another peer's list.
-   After, the bare form passes the peer's routes to the rest of the chain. The
-   numeric form keeps today's result, so no existing configuration accepts an
-   unfiltered route because of this work.
+   After, the bare form passes the peer's routes to the rest of the chain.
 
-7. **A numeric reference with two answers.** Peers `london` and `paris` of AS
-   65001 have different sets, and a third peer `oslo` of the same AS has none
-   and imports through `bgp-filter-irr:65001`. Before, `oslo` gets either set.
-   After, the commit is refused and the message tells the operator to write
-   `bgp-filter-irr` for `oslo`. A router that already stores this configuration
-   starts, rejects `oslo`'s routes, and `ze doctor` says why. Its next commit
-   has to include that correction.
+7. **The number form is gone.** `bgp-filter-irr:65001` and
+   `bgp-filter-irr:$remote_as` are refused like any name the filter does not
+   serve, and the message gives the forms it takes. Every configuration, test,
+   demonstration and page in the repository is converted in this work.
 
 8. **One commit, two parts.** A commit opts a peer out of IRR filtering and adds
    the filter `STRICT` to its chain. The IRR filter applies before BGP does.
    While the commit applies, the old chain still gets the old IRR answer, so no
-   route slips in with neither filter. The same holds if the commit is rolled
-   back.
+   route slips in with neither filter, except the one case in choice C-2. The
+   same holds if the commit is rolled back.
 
 ### Alternatives set aside
 
@@ -661,7 +649,7 @@ longer share a list by accident.
 | Add a "default" flag to the filter declaration | A declaration named `default` says the same with no protocol change |
 | Learn dynamic members from BGP state events | Config load refuses a peer whose bus lines withhold state from a filter that asks for it, so configurations that load today would be refused. An up can arrive after the first UPDATEs, and a late down could remove a newer session's policy |
 | Delay only the opt-out until the commit completes | A wider set, a new reference and a changed AS open the same gap. One rule over both configurations closes all of them |
-| Make the numeric form discover a set when no enrolled peer has that AS | A configuration that rejects everything today would start accepting routes. The bare form does this on request |
+| Keep the number form beside the bare one | Thomas ruled it out: nothing is released, so the repository changes and the form goes |
 
 ### Documents departed from
 
@@ -669,16 +657,16 @@ longer share a list by accident.
 
 - **What the operator writes.** The page says `bgp-filter-irr:$remote_as`. After this work it says `bgp-filter-irr`, or `bgp-filter-irr:AS-TEST` for a named set.
 - **Listen ranges.** The page says a listen-range template contributes no stored reference. After this work the group's own AS-SET is fetched at configure, and a member's AS adds its set once the member sends routes.
-- **Declared names.** The page says the plugin declares one AS number pattern. After this work it declares `default`, the AS number pattern and the AS-SET pattern.
+- **Declared names.** The page says the plugin declares one AS number pattern. After this work it declares `default` and the AS-SET pattern.
 - **Fields read.** The page says the filter reads the announced and withdrawn prefixes. After this work it also reads the peer's name and group.
 - **Who holds prefixes.** The page says only an AS the configuration enrolls holds anything. After this work a session holds when a list stands behind its reference, members of listen ranges included.
-- **One configuration per route.** The page says a route is judged wholly by one configuration. After this work that holds except while a commit applies, when the old and the new one must both accept.
+- **One configuration per route.** The page says a route is judged wholly by one configuration. After this work that holds except while a commit applies, when every configuration in play that has the reference must accept.
 
 ### Choices for Thomas
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | The numeric reference after this work | (a) recommended: keep it in this work with a commit warning, and remove it in a separate change before the first release; (b) remove it now, and a configuration using it is refused with the bare form in the message; (c) keep it for good | |
+| C-1 | The numeric reference after this work | (a) keep it with a commit warning, and remove it later; (b) remove it now and convert the repository; (c) keep it for good | (b). Thomas, 2026-12-19: "NOT release do not need warning and shit - change the repo - be done !" |
 | C-2 | One UPDATE can cross a commit inside a slow, separate-process filter and pass although neither configuration accepts it (R-6). Every filter a plugin judges from its own configuration has this gap today | (a) recommended: accept it here, document it, and fix it for all those filters in a spec of its own, written before this one closes; (b) make BGP wait, in this work, for import evaluations that began on a replaced chain before a commit completes | |
 
 ## Implementation Steps
@@ -687,7 +675,7 @@ longer share a list by accident.
    - Tests: the Wiring Test table, `TestPluginNamedAloneIsItsDefaultFilter`
    - Verify: the bare form loads and reaches the plugin, and the session tests still fail
 2. **Phase: Policy identity** -- dataset references, session and group policies, snapshot, interest, reader, re-admission
-   - Tests: AC-1 to AC-7, AC-10 to AC-18, AC-29 to AC-31, AC-33
+   - Tests: AC-1 to AC-7, AC-10 to AC-18, AC-29, AC-30, AC-33
 3. **Phase: Lifecycle** -- rollback, restore, dynamic members, the unconfirmed binding
    - Tests: AC-8, AC-9, AC-19 to AC-22, AC-32, AC-34, AC-36 to AC-40
 4. **Phase: Operator surfaces** -- show, check, doctor, completion
@@ -703,7 +691,7 @@ longer share a list by accident.
 |-------|------------------------------|
 | Completeness | Every AC-N has an implementation at file:line |
 | Feature completeness | Every user story has a working path, no broken links |
-| Correctness | No verdict, held prefix, row or finding is selected by an AS number alone outside the numeric reference |
+| Correctness | No verdict, held prefix, row or finding is selected by an AS number alone, except the dataset PeeringDB binds to it |
 | Naming | JSON keys kebab-case; `selected-by` values documented |
 | Data flow | Config load names no plugin; the filter fetches nothing |
 | Operator errors and doctor codes | Every refusal names the peer, the value and the fixing command |
@@ -712,7 +700,7 @@ longer share a list by accident.
 ## Checklist
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-40 all demonstrated
+- [ ] Every AC in the table demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests pass in the main checkout: `./le test unit pkg path ./internal/component/bgp/plugins/filter_irr/`, `./le test unit pkg path ./internal/component/bgp/config/`, `./le test unit pkg path ./internal/plugins/irr/`, `./le test unit pkg path ./internal/component/resolve/irr/...`, `./le test unit pkg path ./internal/le/site/terminaldemo/`, and the named IRR files of `./le test functional plugin` and `./le test functional reload`
