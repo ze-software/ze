@@ -1,0 +1,156 @@
+# Test: the idle time of a listen-range member does not end the retention of its paths
+# QUESTION: a member with connect-retry 1 and a Restart Time of 120 seconds announces a
+#   prefix and loses TCP with no NOTIFICATION. Does a third peer still hold that prefix
+#   after several idle times, and is the member removed once the retention ended? A unit
+#   test cannot decide it: the removal of a member, the retention of bgp-gr and bgp-rib
+#   and the withdrawal at the third peer are in four components and on one wire.
+# VALIDATES: spec-irr-policy-per-session AC-42, under RFC 9494 Section 4.2: "After the
+#   session goes down, and before the session is re-established, the stale routes for an
+#   AFI/SAFI MUST be retained."
+# PREVENTS: a connect-retry shorter than the Restart Time withdrawing the routes of a
+#   neighbor that restarts, and a member that stays for good once it was retained.
+#
+# The watcher is configured at 127.0.0.2, and bgp-rs sends it what the members send. The
+# members dial ze: the retained one from 127.0.0.1, and two neighbors, one after the
+# other, from 127.0.0.3. bgp-rs may send to the watcher alone.
+#
+# THE CLOCK: no step waits for a time. The two neighbors at 127.0.0.3 state no Graceful
+# Restart, so ze removes the member of each one connect-retry after it closed TCP. Each
+# closes after the retained member did, and all have the same connect-retry, so an idle
+# time of the retained member ended before each of the two removals.
+#
+# ORDERING: the observer (internal/test/fixture/gr_member_idle_fixture.go) has the member
+# announce 10.87.1.0/24 and close TCP once the watcher holds it. Once bgp-rib holds the
+# prefix stale, it writes first-member-retained, and the first neighbor at 127.0.0.3
+# starts (runner/after-files). Once that member is gone it writes first-clock-gone, for the
+# second one. It then requires the retained member and its prefix, and sends the watcher
+# 198.18.0.0/24, the fence. The watcher expects the fence BEFORE the withdrawal, so an
+# earlier withdrawal fails the watcher. The observer then ends the retention with `request
+# bgp rib purge-stale`, the watcher confirms the withdrawal with 100.65.0.0/24, and the
+# observer waits until the member is gone.
+#
+# HOW IT GOES RED: removeIdleDynamicPeer (internal/component/bgp/reactor/dynamic_peer_idle.go)
+# removing a member whose paths are retained. The watcher receives the withdrawal of
+# 10.87.1.0/24 before the fence, and the observer finds no member.
+
+option=timeout:value=60s
+
+stdin=member:terminator=EOF_MEMBER
+option=asn:value=65003
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=open:value=router-id:id=10.0.0.3
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+expect=bgp:conn=1:seq=1:announced=18C00002
+# 10.87.1.0/24, AS_PATH 65003
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB400304C0000201180A5701
+expect=bgp:conn=1:seq=3:announced=18C63364
+# TCP closes with no NOTIFICATION.
+action=close:conn=1:seq=4
+EOF_MEMBER
+
+stdin=clock-first:terminator=EOF_CLOCK_FIRST
+option=asn:value=65004
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=open:value=router-id:id=10.0.0.4
+option=open:value=drop-capability:code=64
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=close:conn=1:seq=2
+EOF_CLOCK_FIRST
+
+stdin=clock-second:terminator=EOF_CLOCK_SECOND
+option=asn:value=65004
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=open:value=router-id:id=10.0.0.4
+option=open:value=drop-capability:code=64
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=close:conn=1:seq=2
+EOF_CLOCK_SECOND
+
+stdin=watcher:terminator=EOF_WATCHER
+option=asn:value=65002
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=linger:value=true
+option=open:value=router-id:id=10.0.0.2
+expect=bgp:conn=1:seq=1:announced=180A5701
+# 203.0.113.0/24, AS_PATH 65002
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218CB0071
+# The fence, after two idle times of the member.
+expect=bgp:conn=1:seq=3:announced=18C61200
+# 100.64.0.0/24, AS_PATH 65002
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218644000
+expect=bgp:conn=1:seq=5:withdrawn=180A5701
+# 100.65.0.0/24, AS_PATH 65002
+action=send:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218644100
+EOF_WATCHER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/watcher ]; } }
+	}
+	endpoint gr { internal bgp-gr; }
+	endpoint bgp-rib { internal bgp-rib; }
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send { message bgp:update { to none; } }
+	}
+	endpoint observer {
+		external { run "le test fixture plugin/gr-dynamic-member-idle"; }
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	group ix {
+		connection {
+			remote { ip dynamic; connect false; range [ 127.0.0.1/32 127.0.0.3/32 ]; }
+			local { ip 127.0.0.1; accept true; }
+		}
+		session {
+			asn { local 65000; }
+			router-id 1.2.3.4;
+			rs-client true;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } } }
+		}
+		behavior { group-updates disable; }
+		# The idle time of a member.
+		timer { connect-retry 1; }
+	}
+	peer watcher {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			rs-client true;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		timer { connect-retry 1; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=watcher
+cmd=background:seq=2:exec=le test peer --dial 127.0.0.1:$PORT:stdin=member
+cmd=background:seq=3:exec=le test fixture runner/after-files first-member-retained run le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT -:stdin=clock-first
+cmd=background:seq=4:exec=le test fixture runner/after-files first-clock-gone run le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT -:stdin=clock-second
+cmd=foreground:seq=5:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: an idle member stayed with its retained path and was removed after the retention ended
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:contains=doctor-bgp-retention-unanswered
+reject=stderr:pattern=panic

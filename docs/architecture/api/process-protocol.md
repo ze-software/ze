@@ -371,9 +371,17 @@ When a socket initializer leaves a state read or put running in the background,
 the engine accepts its `runtime-ready` receipt while storage is busy. A single
 worker serves those requests for the connection. Its outstanding reply keeps
 the request ID until sent. The first runtime read waits for that reply before
-admitting another request. Server shutdown joins the worker.
+admitting another request.
+
+`Server.Stop` cancels the server context without waiting for this worker.
+A subsequent `Server.Wait(ctx)` waits for the worker and other runtime
+handlers until they finish or the caller's context ends. A state read already
+inside `ReadKey` holds the store's read lock until it returns. That can delay
+`statestore.SetStore(nil)`, which the daemon calls before closing the store.
 <!-- source: internal/component/plugin/ipc/runtime_ready.go -- SendRuntimeReadyServing -->
 <!-- source: internal/component/plugin/server/startup_wire.go -- joinStartupInitialization, startStateWorker -->
+<!-- source: internal/component/plugin/server/server.go -- Stop, Wait -->
+<!-- source: internal/core/statestore/statestore.go -- Read, SetStore -->
 <!-- test: internal/component/plugin/server/startup_state_test.go TestStartupReceiptDuringStateRead -->
 
 In tiered startup, the accepted apply allowance bounds initialization and

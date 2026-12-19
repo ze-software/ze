@@ -1,0 +1,118 @@
+# Test: a dynamic group whose chain names the IRR filter through a variable is left out, and ze runs the rest
+#
+# QUESTION: when the chain of a dynamic group holds bgp-filter-irr:$remote_as,
+#   does a started ze leave out that group alone? A unit test cannot decide it:
+#   the answer is whether the daemon starts, what it reports, and which peers it
+#   serves.
+# VALIDATES: spec-irr-policy-per-session AC-13. The group is left out and
+#   reported, with the value, the forms the filter takes and the command that
+#   fixes it, and the configured peer is served.
+# PREVENTS: the filter itself refusing the name at its Stage 2, which stopped ze
+#   and every peer for one group
+#
+# filter-wire-irr-name-refused.ci has the same question for a configured peer and
+# an AS number. The barrier on peer alone is what proves that ze started and
+# serves the rest of the configuration.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=irr-variable.conf:refused=config-yang-reference:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			# bcrypt cost-4 hash of "testpass".
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	irr {
+		server 127.0.0.1:1
+		refresh-interval 3600
+	}
+	peeringdb {
+		url http://127.0.0.1:1
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1
+			port $PORT2
+		}
+	}
+}
+bus {
+	endpoint bgp-filter-irr {
+		internal bgp-filter-irr;
+	}
+}
+
+bgp {
+	peer alone {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final deny; }
+		}
+	}
+	group ix {
+		connection {
+			remote { ip dynamic; connect false; range 127.0.1.0/24; }
+			local { ip 127.0.0.1; accept true; }
+		}
+		session {
+			asn { local 65000; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			import { filters [ bgp-filter-irr:$remote_as ]; final accept; }
+			export { final deny; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+
+# The file is refused whole wherever the operator can still correct it.
+cmd=foreground:seq=2:exec=ze config validate irr-variable.conf:exit=1
+expect=stdout:contains=bgp group ix filter import filters: chain names "bgp-filter-irr:$remote_as", and plugin "bgp-filter-irr" takes no configuration variable in a filter name
+expect=stdout:contains=replace it with bgp-filter-irr alone
+expect=stdout:contains=an AS-SET name, such as AS-TEST
+expect=stdout:contains=fix: set bgp group ix filter import filters bgp-filter-irr
+reject=stdout:contains=bgp peer alone filter import filters
+
+cmd=background:seq=3:exec=ze start irr-variable.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=code=doctor-service-not-started
+expect=stderr:contains=the BGP group ix is not started; ze and its other services keep running
+expect=stderr:contains=fix: set bgp group ix filter import filters bgp-filter-irr
+reject=stderr:contains=the BGP peer alone is not started
+reject=stderr:pattern=plugin bgp-filter-irr failed during startup
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer | json compact" '"name":"alone"':exit=0
+
+cmd=foreground:seq=5:exec=ze doctor:exit=1
+expect=stdout:contains=[doctor-service-not-started] bgp group ix filter import filters: chain names "bgp-filter-irr:$remote_as", and plugin "bgp-filter-irr" takes no configuration variable in a filter name
+expect=stdout:contains=fix: set bgp group ix filter import filters bgp-filter-irr
+
+cmd=stop:seq=6:name=daemon:signal=term

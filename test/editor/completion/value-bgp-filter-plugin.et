@@ -1,0 +1,60 @@
+# Test: a BGP import chain completes the plugins a chain may name alone
+# VALIDATES: spec-irr-policy-per-session AC-26, and docs/guide/bgp-policy.md ("A chain
+#            that names a plugin filter") -- Tab on `filters [ ` of a BGP peer's
+#            import chain offers bgp-filter-irr beside the policy statement of the
+#            configuration, and on the export chain it does not, because the filter
+#            runs on import only.
+# PREVENTS: an operator who has to know the plugin's name to write the filter, and
+#           completion offering a filter that commit then refuses.
+
+tmpfs=test.conf:terminator=EOF_CONF
+policy {
+	prefix-list P {
+		entry e1 {
+			prefix 192.0.2.0/24;
+		}
+	}
+	statement KEEP {
+		rule match {
+			when {
+				prefix-list P;
+			}
+			action continue;
+		}
+		default deny;
+	}
+}
+bgp {
+	peer peer1 {
+		filter {
+			import {
+				final accept
+			}
+			export {
+				final accept
+			}
+		}
+	}
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+input=type:text=edit bgp peer peer1 filter import
+input=enter
+expect=context:path=bgp/peer/peer1/filter/import
+input=type:text=set filters [
+input=space
+expect=completion:contains=KEEP,bgp-filter-irr
+input=ctrl:key=u
+
+input=type:text=top
+input=enter
+input=type:text=edit bgp peer peer1 filter export
+input=enter
+expect=context:path=bgp/peer/peer1/filter/export
+input=type:text=set filters [
+input=space
+expect=completion:contains=KEEP
+expect=completion:excludes=bgp-filter-irr

@@ -1,0 +1,107 @@
+# Test: after a restart with no IRR server, two sessions of one AS each enforce the list of the AS-SET they name
+# QUESTION: two sessions of AS 65001 state AS-TEST and AS-V4ONLY. Ze stops, the
+#   IRR server goes away, and ze starts again. Is each session judged by its own
+#   stored list from its first UPDATE? A unit test cannot decide it: the answer
+#   spans two processes, the store on disk, and what each Adj-RIB-In holds.
+# VALIDATES: spec-irr-policy-per-session AC-20
+# PREVENTS: a restart that enforces one set for the whole AS, or that rejects
+#   every route until an IRR server answers
+#
+# The same daemon block runs twice, so both starts share its store (ci-format.md,
+# "Where the block goes"). `le test fixture daemon/await-exit` holds the rest
+# until the first daemon has released the store, then cmd=stop ends the IRR
+# server before the second start.
+#
+# No session negotiates Route Refresh, so ze never asks for a route again: an
+# UPDATE judged before its list was there would leave its prefix out of the
+# Adj-RIB-In for good. The observer (internal/test/fixture/irr_shared_set_fixture.go)
+# requires both stored copies to have the refreshed-at they had before the restart,
+# and `update irr as-set` to answer that it stored nothing, which says that no IRR
+# server was there.
+#
+# The other clause of AC-20, that the query log does not grow at a start, needs a
+# server that still runs: irr-restart-keeps-bgp-list.ci proves it.
+
+option=storage:value=disk
+option=timeout:value=60s
+
+# Each peer serves one session per start. It sends the prefix its policy refuses
+# first and the one it admits second, so the admitted one in the Adj-RIB-In proves
+# the other was judged. The two differ in next hop, or the session would merge
+# them into one UPDATE. The first start creates irr-listed once both lists are
+# enforced. It exists when the second start begins, so nothing holds the UPDATEs
+# there.
+stdin=as-test:terminator=EOF_AS_TEST
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=tcp_connections:value=2
+option=linger:value=true
+option=await-file:path=irr-listed
+# 192.0.2.0/24, then 10.0.0.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118C00002
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010102180A0000
+action=send:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118C00002
+action=send:conn=2:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010102180A0000
+EOF_AS_TEST
+
+stdin=as-v4only:terminator=EOF_AS_V4ONLY
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.2
+option=tcp_connections:value=2
+option=linger:value=true
+option=await-file:path=irr-listed
+# 10.0.0.0/24, then 192.0.2.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010218C00002
+action=send:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+action=send:conn=2:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010218C00002
+EOF_AS_V4ONLY
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr {
+		internal bgp-filter-irr;
+	}
+	endpoint observer {
+		external { run "le test fixture plugin/irr-restart-two-sets-one-as"; }
+		encoding json;
+	}
+}
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+bgp {
+	group customers {
+		session {
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final deny; }
+		}
+		peer as-test {
+			connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+			session { asn { local 65000; remote 65001; } router-id 1.2.3.4; irr { as-set AS-TEST; } }
+		}
+		peer as-v4only {
+			connection { remote { ip 127.0.0.2; } local { ip 127.0.0.2; accept false; } }
+			session { asn { local 65000; remote 65001; } router-id 1.2.3.4; irr { as-set AS-V4ONLY; } }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=irr:exec=le mock irr --port $PORT2 --query-log irr-queries.log:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=as-test
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=as-v4only
+# The steps carry no timeout=: a foreground timeout= replaces the whole test
+# budget, and both starts share the 60s above.
+cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp
+expect=stderr:contains=OK: first run stored two sets for AS 65001
+cmd=foreground:seq=5:exec=le test fixture daemon/await-exit
+cmd=stop:seq=6:name=irr
+cmd=foreground:seq=7:exec=ze -:stdin=ze-bgp
+expect=exit:code=0
+expect=stderr:contains=OK: after the restart two sessions of AS 65001 each enforced their own stored set, with no IRR server
+reject=stderr:contains=ZE-OBSERVER-FAIL

@@ -229,7 +229,9 @@ func (hs *hubStartupSink) serveInitializingRPC(ctx context.Context, connection *
 // The engine owns one worker for that connection's initialization. A state
 // reply can outlive the receipt, so it uses the server's lifetime. The startup
 // reader MUST close the queue on every exit and wait for each reply before
-// submitting another request. Server shutdown joins the worker.
+// submitting another request. Stop cancels the server context. A subsequent
+// Wait(ctx) drains this worker with the server's other handlers unless ctx
+// expires first. A read already in storage can delay closing the store.
 type startupStateServer interface {
 	startStateWorker(*pluginipc.PluginConn, <-chan *rpc.Request, chan<- error)
 }

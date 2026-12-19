@@ -1,0 +1,55 @@
+# Test: ze does not start when the import chain of the bgp root names something the IRR filter does not serve
+# QUESTION: every peer runs the chain of the bgp root, so no peer can be left out
+#   for it. Does ze refuse to start, and say which chain, which value and which
+#   command fixes it? A unit test cannot decide it: the answer is the exit code of
+#   `ze start` and what it prints.
+# VALIDATES: spec-irr-policy-per-session AC-13, the chain of the bgp root
+# PREVENTS: a ze that starts with no IRR filtering on any peer, and a ze that
+#   stops with no fix
+#
+# filter-wire-irr-name-refused.ci and filter-wire-irr-variable-refused.ci have the
+# other half: the chain of one peer or group leaves out that one alone.
+
+option=timeout:value=40s
+
+tmpfs=irr-root.conf:refused=config-yang-reference:terminator=EOF_CONF
+bus {
+	endpoint bgp-filter-irr {
+		internal bgp-filter-irr;
+	}
+}
+bgp {
+	router-id 1.2.3.4
+	filter {
+		import { filters [ bgp-filter-irr:65001 ]; final accept; }
+	}
+	peer upstream {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			export { final deny; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze config validate irr-root.conf:exit=1
+expect=stdout:contains=bgp filter import filters: chain names "bgp-filter-irr:65001", and plugin "bgp-filter-irr" declares no filter of that name
+expect=stdout:contains=fix: set bgp filter import filters bgp-filter-irr
+
+cmd=foreground:seq=2:exec=ze start irr-root.conf:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=config validation failed
+expect=stderr:contains=bgp filter import filters: chain names "bgp-filter-irr:65001", and plugin "bgp-filter-irr" declares no filter of that name
+expect=stderr:contains=replace it with bgp-filter-irr alone
+expect=stderr:contains=fix: set bgp filter import filters bgp-filter-irr
+reject=stderr:contains=is not started; ze and its other services keep running
+reject=stderr:pattern=Ze running
+reject=stdout:pattern=Ze running
+reject=stderr:pattern=panic

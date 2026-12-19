@@ -1,0 +1,126 @@
+# Test: each irr command on an AS-SET acts on every session that enforces it, and on no other
+# QUESTION: two sessions enforce AS-TEST, one because PeeringDB names it for AS
+#   65003 and one because it states it, and a third session states AS-V4ONLY. Do
+#   `update irr as-set`, `update irr asn`, `update irr all` and `clear irr as-set`
+#   each reach both sessions on AS-TEST, and leave the third one's list alone
+#   unless the command names it? A unit test cannot decide it: the irr plugin
+#   stores, the filter reads, and each session is judged by what arrived.
+# VALIDATES: spec-irr-policy-per-session AC-34
+# PREVENTS: a command that moves the session its set was typed for and leaves the
+#   other one on the old list, and a clear that stops a session on another set
+#
+# The observer (internal/test/fixture/irr_shared_set_fixture.go) reads the
+# generation each row of `show bgp irr` enforces: an update raises it, so the row
+# says which copy its session has. After the clear it asks the two sessions for
+# their routes again: 10.0.0.0/24 is refused, which withdraws it. The second
+# ROUTE-REFRESH is the filter's own, sent once the list is back, and only for a
+# prefix it refused and held.
+#
+# `le mock peeringdb` answers AS-TEST for AS 65003. `le mock irr` lists
+# 10.0.0.0/24 for AS-TEST alone and 192.0.2.0/24 for AS-V4ONLY alone.
+
+option=timeout:value=60s
+
+# Each peer sends the prefix its policy refuses first and the one it admits
+# second, so the admitted one in the Adj-RIB-In proves the other was judged. The
+# two differ in next hop, or the session would merge them into one UPDATE. The
+# peers hold both until the observer has seen every list enforced (irr-listed).
+stdin=discovered:terminator=EOF_DISCOVERED
+option=asn:value=65003
+option=open:value=router-id:id=127.0.0.1
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed
+# 192.0.2.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB4003040101010118C00002
+# 10.0.0.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB40030401010102180A0000
+# ROUTE-REFRESH ipv4/unicast, asked for by the observer after the clear
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB40030401010102180A0000
+# ROUTE-REFRESH again, from the filter once the list is stored
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB40030401010102180A0000
+EOF_DISCOVERED
+
+stdin=stated:terminator=EOF_STATED
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.2
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed
+# 192.0.2.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA4003040101010118C00002
+# 10.0.0.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA40030401010102180A0000
+# ROUTE-REFRESH ipv4/unicast, asked for by the observer after the clear
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA40030401010102180A0000
+# ROUTE-REFRESH again, from the filter once the list is stored
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+action=send:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA40030401010102180A0000
+EOF_STATED
+
+stdin=apart:terminator=EOF_APART
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.3
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=irr-listed
+# 10.0.0.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# 192.0.2.0/24
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010218C00002
+EOF_APART
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib { internal bgp-rib; }
+	endpoint adj-rib-in { internal bgp-adj-rib-in; }
+	endpoint bgp-filter-irr {
+		internal bgp-filter-irr;
+	}
+	endpoint observer {
+		external { run "le test fixture plugin/filter-irr-shared-set-commands"; }
+		encoding json;
+	}
+}
+system {
+	irr { server 127.0.0.1:$PORT2; refresh-interval 3600; }
+	peeringdb { url http://127.0.0.1:$PORT3; }
+}
+bgp {
+	group customers {
+		session {
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; route-refresh enable; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final deny; }
+		}
+		peer discovered {
+			connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+			session { asn { local 65000; remote 65003; } router-id 1.2.3.4; }
+		}
+		peer stated {
+			connection { remote { ip 127.0.0.2; } local { ip 127.0.0.2; accept false; } }
+			session { asn { local 65000; remote 65002; } router-id 1.2.3.4; irr { as-set AS-TEST; } }
+		}
+		peer apart {
+			connection { remote { ip 127.0.0.3; } local { ip 127.0.0.3; accept false; } }
+			session { asn { local 65000; remote 65001; } router-id 1.2.3.4; irr { as-set AS-V4ONLY; } }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le mock peeringdb --port $PORT3:ready=le mock peeringdb: listening on port
+cmd=background:seq=3:exec=le test peer --port $PORT:stdin=discovered
+cmd=background:seq=4:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=stated
+cmd=background:seq=5:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=apart
+cmd=foreground:seq=6:exec=ze -:stdin=ze-bgp:timeout=50s
+expect=exit:code=0
+expect=stderr:contains=OK: each command on AS-TEST acted on its two sessions and on no other
+reject=stderr:contains=ZE-OBSERVER-FAIL
