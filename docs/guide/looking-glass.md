@@ -520,7 +520,7 @@ The looking glass also implements the [RFC 8522](https://www.rfc-editor.org/info
 | `GET /.well-known/looking-glass/v1/show/route/{addr}` | Mandatory | Queries `show route \| limit prefix <cidr>` or `show route lookup <ip>`. |
 | `GET /.well-known/looking-glass/v1/show/bgp/{addr}` | Optional | Queries received BGP routes for a prefix or covering address. |
 | `GET /.well-known/looking-glass/v1/show/bgp/summary` | Optional | Returns BGP peer summary (`show bgp`). |
-| `GET /.well-known/looking-glass/v1/show/bgp/neighbors/{addr}` | Optional | Returns BGP peer details (`show bgp peer \| limit name <addr>`). |
+| `GET /.well-known/looking-glass/v1/show/bgp/neighbors/{addr}` | Optional | Returns BGP peer details (`show bgp peer \| limit ip <addr>`). <!-- source: internal/component/lg/handler_rfc8522.go -- handleRFC8522ShowBGPNeighbors --> |
 | `GET /.well-known/looking-glass/v1/routers` | Mandatory | Lists the router available on this looking glass. |
 | `GET /.well-known/looking-glass/v1/routers/{number}` | Mandatory | Returns router details (`id`, `name`, supported `format`, `vendor`, `autonomous_system`). |
 | `GET /.well-known/looking-glass/v1/cmd` | Mandatory | Lists all supported commands and their URI templates. |

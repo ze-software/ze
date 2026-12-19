@@ -381,5 +381,14 @@ He also requested a separate address filter (voice-transcribed).
 > we also want to be able to filter per the destination ip (ip)
 
 The main session reads the destination as the remote address of the BGP
-session. The two decisions for this date in `docs/architecture/api/commands.md`
+session.
+
+Thomas questioned why `limit name` would ever filter by AS number and
+approved a separate key (voice-transcribed).
+
+> yes you can add limit asn
+
+The main session reads this as matching a remote AS only under `asn`.
+In particular, `show bgp peer | limit name as65001` selects a peer named
+`as65001`. The decisions for this date in `docs/architecture/api/commands.md`
 describe the keys and how they combine.

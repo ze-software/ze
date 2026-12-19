@@ -160,13 +160,9 @@ func censusTable() []censusRow {
 			refuses:   []string{"", strings.Repeat("a", 33), "ipv4;rm -rf /", "ipv4 unicast", "ipv4\n", "ipv4", "l2vpn", "foo/bar"},
 		},
 		{
-			// FLAG for the main thread and the judge: nowRefused here is not
-			// an exception AC-13 lists. selector.ParseDefault turned what
-			// selector.Parse refuses into a peer name no configured peer
-			// carries (no rows); the census defines peer-selection as what
-			// selector.Parse accepts.
-			command: "show bgp peer", key: "name", kind: "peer-selection",
-			handler:    "bgp/plugins/cmd/peer session_facts.go selectSessionFactPeers (selector.ParseDefault)",
+			// A name such as as65001 remains literal, including in an exclusion.
+			command: "show bgp peer", key: "name", kind: "peer-name-or-address",
+			handler:    "bgp/plugins/cmd/peer peer.go peerLimitSelectors (selector.ParseNameOrAddress)",
 			accepts:    []string{"*", "192.0.2.1", "edge1", "!192.0.2.1", "as65001", "192.0.2.*", "192.0.2.1,192.0.2.2"},
 			nowRefused: []string{"!*", "!", "192.0.2.1,,192.0.2.2", "192.0.2.1,edge1", "!192.0.2.1,192.0.2.2"},
 		},
@@ -176,6 +172,13 @@ func censusTable() []censusRow {
 			accepts:   []string{"192.0.2.1", "2001:DB8::1", "fe80::1%eth0"},
 			canonical: map[string]string{"2001:DB8::1": "2001:db8::1"},
 			refuses:   []string{"edge1", "*", "192.0.2.1:179", "as65001", "192.0.2.0/24"},
+		},
+		{
+			command: "show bgp peer", key: "asn", kind: "as-number",
+			handler:   "bgp/plugins/cmd/peer peer.go peerLimitSelectors (remote AS)",
+			accepts:   []string{"65001", "1.10", "4294967295"},
+			canonical: map[string]string{"1.10": "65546"},
+			refuses:   []string{"as65001", "edge1", "4294967296"},
 		},
 		// BGP: the bgp provider of show rib (bgp/plugins/cmd/rib
 		// show_rib_provider.go ribProviderKeys), each key under the provider

@@ -232,7 +232,7 @@ reject=stdout:contains="healthy"
 # its fix the `| limit` form with no family made up from the words typed.
 cmd=foreground:seq=18:exec=ze cli -c "show bgp peer family ipv4 unicast":exit=1
 expect=stderr:contains="show bgp peer family ipv4 unicast" holds the words family ipv4 unicast, which show bgp peer does not take
-expect=stderr:contains=fix: show bgp peer | limit name 192.0.2.1
+expect=stderr:contains=fix: show bgp peer | limit name edge1
 reject=stderr:contains=limit family ipv4/unicast
 reject=stdout:contains="peers-in-family"
 

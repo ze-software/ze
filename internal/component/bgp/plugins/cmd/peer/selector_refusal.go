@@ -31,7 +31,7 @@ type knownPeer struct {
 // selects no peer the caller may see, and whether there is one. selects
 // reports whether one selector selects at least one such peer.
 //
-// The name and ip keys' value kinds judge each selector's form
+// The name, ip and asn keys' value kinds judge each selector's form
 // before the handler runs; whether it names a peer is runtime state the kind
 // cannot read, so it is judged here, against the peers the caller may see.
 //
@@ -42,17 +42,17 @@ type knownPeer struct {
 // rows would read as "that peer has nothing to show". A selector that selects
 // peers on its own but none in common with another selector is not answered
 // either: that empty intersection is the true answer of the narrowing.
-func unmatchedPeerSelector(selectors []string, selects func(string) bool) (string, bool) {
+func unmatchedPeerSelector(selectors []peerLimit, selects func(*peersel.Selector) bool) (string, bool) {
 	for _, selector := range selectors {
-		sel := peersel.ParseDefault(selector)
+		sel := selector.match
 		if sel.SelectorKind() == peersel.KindAll {
 			continue
 		}
 		if sel.IsExclude() {
 			continue
 		}
-		if !selects(selector) {
-			return selector, true
+		if !selects(sel) {
+			return selector.value, true
 		}
 	}
 	return "", false
@@ -61,7 +61,7 @@ func unmatchedPeerSelector(selectors []string, selects func(string) bool) (strin
 // unmatchedSessionFactSelector judges selectors against visible, the entries
 // the caller may see (live peers and configured-only static peers), with the
 // selection every `show bgp peer` answer applies (selectPeerEntries).
-func unmatchedSessionFactSelector(visible []*sessionFactEntry, selectors []string) (string, bool) {
+func unmatchedSessionFactSelector(visible []*sessionFactEntry, selectors []peerLimit) (string, bool) {
 	live := make([]plugin.PeerInfo, 0, len(visible))
 	var configuredOnly []plugin.AppliedPeerInfo
 	for _, entry := range visible {
@@ -71,7 +71,7 @@ func unmatchedSessionFactSelector(visible []*sessionFactEntry, selectors []strin
 		}
 		configuredOnly = append(configuredOnly, *entry.applied)
 	}
-	return unmatchedPeerSelector(selectors, func(selector string) bool {
+	return unmatchedPeerSelector(selectors, func(selector *peersel.Selector) bool {
 		if len(selectSessionFactPeers(live, selector)) > 0 {
 			return true
 		}

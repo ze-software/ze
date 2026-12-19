@@ -151,7 +151,7 @@ reject=stderr:contains=retired
 # and no `| limit family` fix is made up.
 cmd=foreground:seq=11:exec=ze cli -c "show bgp peer foo bar":exit=1
 expect=stderr:contains="show bgp peer foo bar" holds the words foo bar, which show bgp peer does not take
-expect=stderr:contains=fix: show bgp peer | limit name 192.0.2.1
+expect=stderr:contains=fix: show bgp peer | limit name edge1
 reject=stderr:contains=limit family
 reject=stderr:contains=is a retired spelling
 
@@ -160,7 +160,7 @@ reject=stderr:contains=is a retired spelling
 # no `| limit family` fix.
 cmd=foreground:seq=12:exec=ze cli -c "show bgp peer family ipv6 multicast":exit=1
 expect=stderr:contains="show bgp peer family ipv6 multicast" holds the words family ipv6 multicast, which show bgp peer does not take
-expect=stderr:contains=fix: show bgp peer | limit name 192.0.2.1
+expect=stderr:contains=fix: show bgp peer | limit name edge1
 reject=stderr:contains=limit family
 reject=stderr:contains=retired
 
@@ -170,7 +170,7 @@ reject=stderr:contains=retired
 # form of a view the line did not type alone.
 cmd=foreground:seq=13:exec=ze cli -c "show bgp peer 192.0.2.1 history":exit=1
 expect=stderr:contains="show bgp peer 192.0.2.1 history" holds the words 192.0.2.1 history, which show bgp peer does not take
-expect=stderr:contains=fix: show bgp peer | limit name 192.0.2.1
+expect=stderr:contains=fix: show bgp peer | limit name edge1
 reject=stderr:contains=fix: show bgp peer | history
 reject=stderr:contains=retired
 

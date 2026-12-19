@@ -11,7 +11,7 @@ Display commands mixed subject names, item selectors, and output-detail keywords
 
 Operational display commands stop at their subject and narrow server-side through one keyed pipe operator, `| limit <key> <value>`, with optional `| extensive` for full detail:
 
-- `show bgp peer` returns a detailed row for each configured peer. Use `| limit name <selector>` to narrow the list before `| history`, `| capabilities`, `| statistics`, or `| session-facts`.
+- `show bgp peer` returns a detailed row for each configured peer. Use `| limit name`, `| limit ip`, `| limit asn` or `| limit family` to narrow the list before `| history`, `| capabilities`, `| statistics`, or `| session-facts`.
 - `show rib bgp`, `show policy chain`, and `show policy test` use `| limit peer <selector>` to select peers.
 - Single-item display commands (`show interface`, `show interface counters`, `show bfd profile`, `show l2tp tunnel`, `show l2tp session`, `show l2tp session history`, `show l2tp session traffic`, `show l2tp observer`, `show pppoe session`, `show subscriber`, `show pki certificate` and its `pem`, `bundle pem confirm`, and `fingerprint` forms, `show bgp reject-asn`, `show config cat`, `show data cat`, `show dns cache record`, `show env get`, `show firewall irr prefix`, `show firewall ruleset`, `show metrics`, `show vpn ipsec peer`, `show fleet device`, `show fleet device inventory`, `show fleet device health`, `show fleet divergence`, `show fleet alarm history`, `show skill`, and `show vrrp interface`) narrow through `| limit <key> <value>` (and `| extensive` on `show interface` and `show subscriber`).
 - Fleet alarm page sizing on `show fleet alarm` and `show fleet alarm history` now uses `| first <N>`.

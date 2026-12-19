@@ -135,7 +135,7 @@ func TestDispatchShowBGPPeerNameKey(t *testing.T) {
 	require.ErrorContains(t, err, `does not accept key "peer"`)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "valid keys: name, ip, family")
+	assert.Contains(t, resp.Error, "valid keys: name, ip, asn, family")
 	assert.Nil(t, resp.Data)
 }
 
@@ -164,6 +164,66 @@ func TestDispatchShowBGPPeerIPKey(t *testing.T) {
 		require.NotNil(t, resp)
 		assert.Nil(t, resp.Data)
 	}
+}
+
+// VALIDATES: names that look like AS numbers stay literal, even in the
+// short form or an exclusion. Only asn matches the remote AS.
+// PREVENTS: selecting a different session because its AS resembles a name.
+func TestDispatchShowBGPPeerASNKey(t *testing.T) {
+	ctx := newDispatchContext(&mockReactor{peers: []plugin.PeerInfo{
+		{Address: netip.MustParseAddr("192.0.2.1"), Name: "as65001", LocalAS: 65001, PeerAS: rpc.RemoteASOf(65546)},
+		{Address: netip.MustParseAddr("192.0.2.2"), Name: "AS1.10", PeerAS: rpc.RemoteASOf(65001)},
+		{Address: netip.MustParseAddr("192.0.2.3"), Name: "unknown"},
+	}})
+	d := ctx.Server.Dispatcher()
+	for _, tc := range []struct {
+		line string
+		want string
+	}{
+		{"show bgp peer | limit name as65001", "as65001"},
+		{"show bgp peer as65001", "as65001"},
+		{"show bgp peer | limit name AS1.10", "AS1.10"},
+		{"show bgp peer | limit asn 65001", "AS1.10"},
+		{"show bgp peer | limit asn 1.10", "as65001"},
+		{"show bgp peer | limit ip 192.0.2.2 | limit asn 65001 | limit name !as65001", "AS1.10"},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			resp, err := d.Dispatch(ctx, tc.line)
+			require.NoError(t, err)
+			rows := dispatchedPeerRows(t, resp)
+			require.Len(t, rows, 1)
+			assert.Equal(t, tc.want, rows[0][fieldName])
+		})
+	}
+	for _, value := range []string{"as65001", "edge1", "4294967296"} {
+		dispatchRefused(t, d, ctx, "show bgp peer | limit asn "+value)
+	}
+}
+
+// VALIDATES: configured peers without a running session use the same
+// name and remote AS limits as live peers, in the order supplied.
+// PREVENTS: dropping a configured peer or matching an unknown remote AS.
+func TestDispatchShowBGPPeerConfiguredASN(t *testing.T) {
+	ctx := newDispatchContext(&inspectionMockReactor{
+		appliedStatic: []plugin.AppliedPeerInfo{
+			{Name: "as65001", Address: netip.MustParseAddr("192.0.2.1"), PeerAS: 65002, CanonicalPath: "/bgp/peer/as65001"},
+			{Name: "cold", Address: netip.MustParseAddr("192.0.2.2"), PeerAS: 65001, CanonicalPath: "/bgp/peer/cold"},
+			{Name: "unknown", Address: netip.MustParseAddr("192.0.2.3"), CanonicalPath: "/bgp/peer/unknown"},
+		},
+	})
+	d := ctx.Server.Dispatcher()
+	resp, err := d.Dispatch(ctx, "show bgp peer | limit asn 65001")
+	require.NoError(t, err)
+	rows := dispatchedPeerRows(t, resp)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "cold", rows[0][fieldName])
+
+	resp, err = d.Dispatch(ctx, "show bgp peer | limit name as65001 | limit asn 65001")
+	require.NoError(t, err)
+	assert.Empty(t, dispatchedPeerRows(t, resp))
+
+	missing := dispatchRefused(t, d, ctx, "show bgp peer | limit asn 65003 | limit name missing")
+	assert.Equal(t, `no BGP peer matches "65003"`, missing.Problem())
 }
 
 // TestDispatchShowBGPPeerDetail verifies narrowing the peer rows through `| limit name`.

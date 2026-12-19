@@ -163,7 +163,7 @@ system {
 		return fmt.Errorf("tab after `show bgp peer | ` offered the retired %q view:\n%s", pipeExtensive, afterPipe)
 	}
 
-	peerKeys := []string{fieldName, "ip", fieldFamily}
+	peerKeys := []string{fieldName, "ip", "asn", fieldFamily}
 	afterPeerLimit, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | limit ", peerKeys...)
 	if err != nil {
 		return err

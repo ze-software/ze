@@ -185,6 +185,16 @@ func (sel *Selector) MatchesPeerKey(peerKey string) bool {
 //  7. contains "*" → KindGlob
 //  8. non-empty → KindName
 func Parse(s string) (*Selector, error) {
+	return parse(s, true)
+}
+
+// ParseNameOrAddress keeps as65001 and !as65001 literal when a command
+// has its own AS number key. Address patterns and exclusions still work.
+func ParseNameOrAddress(s string) (*Selector, error) {
+	return parse(s, false)
+}
+
+func parse(s string, allowASN bool) (*Selector, error) {
 	s = strings.TrimSpace(s)
 
 	if s == "" {
@@ -213,7 +223,7 @@ func Parse(s string) (*Selector, error) {
 		if strings.Contains(rest, ",") {
 			return nil, errInvalidSelectorNegationWithMultiIp
 		}
-		inner, err := parsePositive(rest)
+		inner, err := parsePositive(rest, allowASN)
 		if err != nil {
 			return nil, fmt.Errorf("invalid exclude selector %q: %w", rest, err)
 		}
@@ -225,11 +235,11 @@ func Parse(s string) (*Selector, error) {
 		return parseMultiIP(s)
 	}
 
-	return parsePositive(s)
+	return parsePositive(s, allowASN)
 }
 
 // parsePositive parses a non-negated, non-comma selector.
-func parsePositive(s string) (*Selector, error) {
+func parsePositive(s string, allowASN bool) (*Selector, error) {
 	if ip, err := netip.ParseAddr(s); err == nil {
 		return Addr(ip), nil
 	}
@@ -238,8 +248,10 @@ func parsePositive(s string) (*Selector, error) {
 		return Addr(ap.Addr()), nil
 	}
 
-	if number, ok := ParseASNSelector(s); ok {
-		return ASN(number), nil
+	if allowASN {
+		if number, ok := ParseASNSelector(s); ok {
+			return ASN(number), nil
+		}
 	}
 
 	if strings.ContainsRune(s, '*') {

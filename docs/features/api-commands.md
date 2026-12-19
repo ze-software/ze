@@ -7,22 +7,22 @@ Commands sent through `ze cli`, `ze cli -c`, `ze show`, or process stdin.
 | Command | Description |
 |---------|-------------|
 | `show bgp` | The whole BGP data: the speaker figures and every configured peer's row under `peers`; `\| summary` for the BGP summary, `\| status` for the health check |
-| `show bgp peer` | One row per peer with `name`, `address` and full details, including `routes-received` (before import policy), `routes-accepted` (after it) and `routes-sent`. Narrow with `\| limit name <sel>`, `\| limit ip <addr>` or `\| limit family <afi/safi>`. |
+| `show bgp peer` | One row per peer with `name`, `address` and full details, including `routes-received` (before import policy), `routes-accepted` (after it) and `routes-sent`. Narrow with `\| limit name <name>`, `\| limit ip <addr>`, `\| limit asn <number>` or `\| limit family <afi/safi>`. |
 | `request peer <addr> teardown <code>` | Graceful session closure with NOTIFICATION |
 | `create bgp peer <addr> asn <asn>` | Add a peer to the running daemon |
 | `delete bgp peer <name>` | Remove peer |
 | `update bgp config` | Write the running peer set to the configuration file |
 | `request peer <addr> pause` | Pause reading from peer (flow control) |
 | `request peer <addr> resume` | Resume reading from peer |
-| `show bgp peer \| limit name <sel> \| capabilities` | Show negotiated capabilities for matching peers |
+| `show bgp peer \| limit name <name> \| capabilities` | Show negotiated capabilities for matching peers |
 | `show bgp peer \| limit ip <addr> \| statistics` | Show update statistics and rates for peers at this remote address |
 | `show bgp \| status` | Speaker health rollups and non-established peer count |
 | `show bgp \| summary` | Compact BGP summary table with statistics |
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
-On `show bgp peer`, `ip` takes one remote IPv4 or IPv6 address. The default
-key `name` takes a peer selector such as an IP address, name, ASN (`as65001`),
-glob (`192.168.*.*`), exclusion (`!addr`, `!as65001`) or `*` for all peers.
+On `show bgp peer`, the default key is `name`. For example, `| limit name as65001`
+selects the peer named `as65001`. Use `| limit asn 65001` for all peers in
+remote AS 65001. The `ip` key takes one remote IPv4 or IPv6 address.
 Each row must match every limit. Omit all limits to see every peer.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, filterSessionFactPeers -->

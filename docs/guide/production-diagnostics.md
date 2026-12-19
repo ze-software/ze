@@ -125,18 +125,20 @@ show capture interface eth0 tcp port 179 duration 10s format pcap
 ### 3. BGP Routes Not Received
 
 ```
-show bgp peer | limit name <selector>
+show bgp peer | limit name <name>
 show capture raw action start protocol bgp
 show capture raw action dump protocol bgp format json
 ```
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
 Check UPDATE messages in the capture for the expected NLRI.
 
 ### 4. BGP Routes Not Advertised
 
 ```
-show bgp peer | limit name <selector>
+show bgp peer | limit name <name>
 ```
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
 Check advertised route counts, filter configuration, and export policy.
 

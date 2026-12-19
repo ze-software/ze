@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -45,6 +46,7 @@ const (
 	pipeOpRecursive    = "recursive"
 	limitKeyName       = "name"
 	limitKeyIP         = "ip"
+	limitKeyASN        = "asn"
 	limitKeyFamily     = "family"
 )
 
@@ -59,13 +61,14 @@ const (
 )
 
 // The value kinds of the `| limit` keys of `show bgp peer`, by the names their
-// registrants register them under: peer-selection by
+// registrants register them under: peer-name-or-address and as-number by
 // internal/component/bgp/plugin, address-family by the system RIB
 // (internal/component/sysrib). A kind is named, never imported: the dispatcher
 // resolves the name when it judges a value.
 const (
-	valueKindPeerSelection = "peer-selection"
-	valueKindAddressFamily = "address-family"
+	valueKindPeerNameOrAddress = "peer-name-or-address"
+	valueKindASNumber          = "as-number"
+	valueKindAddressFamily     = "address-family"
 )
 
 // Additional JSON payload keys written by the `show bgp` and `show bgp peer`
@@ -261,11 +264,12 @@ func registerBgpPeerPipes() {
 	command.RegisterPipeFilters([]string{cmdBgpPeer},
 		command.PipeFilter{
 			Name:        pipeOpLimit,
-			Description: "Narrow peers by name, remote IP address or address family",
+			Description: "Narrow peers by name, remote IP address, remote AS or address family",
 			Argument:    command.ArgText,
-			Keys:        []string{limitKeyName, limitKeyIP, limitKeyFamily},
+			Keys:        []string{limitKeyName, limitKeyIP, limitKeyASN, limitKeyFamily},
 			KeyKinds: map[string]string{
-				limitKeyName:   valueKindPeerSelection,
+				limitKeyName:   valueKindPeerNameOrAddress,
+				limitKeyASN:    valueKindASNumber,
 				limitKeyIP:     command.ValueKindIPAddress,
 				limitKeyFamily: valueKindAddressFamily,
 			},
@@ -399,12 +403,49 @@ func registerShapes() {
 	command.RegisterAddressFields([]string{cmdBgpUpdateDelay})
 }
 
-func peerLimitSelectors(validated command.ValidatedArgs) []string {
-	// The dispatcher has already checked each ip as one remote address.
-	// Address selectors match the same field on live and configured peers.
-	ops := validated.PipeOperations()
-	selectors := command.PipeKeyValues(ops, pipeOpLimit, limitKeyName)
-	return append(selectors, command.PipeKeyValues(ops, pipeOpLimit, limitKeyIP)...)
+// peerLimit keeps the value for a refusal alongside the typed match shared
+// by live sessions, configured peers and the caller's visible peer list.
+type peerLimit struct {
+	value string
+	match *peersel.Selector
+}
+
+// peerLimitSelectors reads the validated limits in command order. Only the
+// asn key can select a remote AS. A peer may itself be named as65001.
+func peerLimitSelectors(ops []command.PipeOperation) ([]peerLimit, *opererr.Error) {
+	var limits []peerLimit
+	for _, op := range ops {
+		if !strings.EqualFold(op.Name, pipeOpLimit) {
+			continue
+		}
+		if len(op.Args) != 2 {
+			continue
+		}
+		value := op.Args[1]
+		var match *peersel.Selector
+		var err error
+		switch strings.ToLower(op.Args[0]) {
+		case limitKeyName:
+			match, err = peersel.ParseNameOrAddress(value)
+		case limitKeyIP:
+			var addr netip.Addr
+			addr, err = netip.ParseAddr(value)
+			match = peersel.Addr(addr)
+		case limitKeyASN:
+			var number uint32
+			number, err = asn.Parse(value)
+			match = peersel.ASN(number)
+		default:
+			continue // parseLimitFamilies handles family separately.
+		}
+		if err != nil {
+			return nil, opererr.New("show bgp peer received an invalid limit after validation",
+				"the dispatcher checks each limit before the handler runs, so this is a Ze defect",
+				cmdBgpPeer)
+		}
+		limits = append(limits, peerLimit{value: value, match: match})
+	}
+	return limits, nil
 }
 
 func filterPeersBySelectorValue(ctx *pluginserver.CommandContext, selectorStr string) ([]plugin.PeerInfo, *plugin.Response, error) {

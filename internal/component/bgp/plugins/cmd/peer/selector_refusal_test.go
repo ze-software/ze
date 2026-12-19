@@ -19,7 +19,7 @@ import (
 )
 
 // selectorRefusalViews is every view of `show bgp peer` that narrows by
-// `| limit name`, the bare answer included as "".
+// `| limit`, the bare answer included as "".
 var selectorRefusalViews = []string{
 	"", pipeOpSummary, pipeOpStatus, pipeOpCapabilities,
 	pipeOpStatistics, pipeOpHistory, pipeOpSessionFacts,
@@ -104,12 +104,18 @@ func TestShowBgpRefusesAPeerNameNoPeerHolds(t *testing.T) {
 func TestShowBgpRefusesAnAddressNoPeerHolds(t *testing.T) {
 	d, ctx := selectorRefusalDispatcher(t, selectorRefusalPeers())
 
-	for _, selector := range []string{"192.0.2.99", "as65099", "203.0.113.*", "192.0.2.98,192.0.2.99"} {
+	for _, tc := range []struct{ key, value string }{
+		{"name", "192.0.2.99"},
+		{"name", "as65099"},
+		{"asn", "65099"},
+		{"name", "203.0.113.*"},
+		{"name", "192.0.2.98,192.0.2.99"},
+	} {
 		for _, view := range selectorRefusalViews {
-			line := withView("show bgp peer | limit name "+selector, view)
+			line := withView("show bgp peer | limit "+tc.key+" "+tc.value, view)
 			t.Run(line, func(t *testing.T) {
 				refusal := dispatchRefused(t, d, ctx, line)
-				assert.Equal(t, "no BGP peer matches "+strconv.Quote(selector), refusal.Problem())
+				assert.Equal(t, "no BGP peer matches "+strconv.Quote(tc.value), refusal.Problem())
 				assert.Contains(t, refusal.Why(), "edge-1 (192.0.2.1)")
 				assert.Equal(t, "show bgp peer | limit name edge-1", refusal.Fix())
 			})
@@ -144,7 +150,7 @@ func TestShowBgpKnownPeerSelectorsStillAnswer(t *testing.T) {
 	}
 	assert.Equal(t, 1, overviewPeerCount(t, d, ctx, "show bgp peer edge-2"))
 	assert.Equal(t, 1, overviewPeerCount(t, d, ctx, "show bgp peer 198.51.100.3"))
-	assert.Equal(t, 2, overviewPeerCount(t, d, ctx, "show bgp peer | limit name !ghost | limit name as65001"))
+	assert.Equal(t, 2, overviewPeerCount(t, d, ctx, "show bgp peer | limit name !ghost | limit asn 65001"))
 	assert.Equal(t, 0, overviewPeerCount(t, d, ctx, "show bgp peer | limit name edge-1 | limit name edge-2"),
 		"two known peers with none in common answer no rows")
 	assert.Equal(t, 0, overviewPeerCount(t, d, ctx, "show bgp peer | limit name edge-1 | limit family ipv6/unicast"),

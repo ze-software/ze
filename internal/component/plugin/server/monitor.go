@@ -19,9 +19,8 @@ import (
 type MonitorClient struct {
 	id string
 	// peers is the `| limit peer` selection the stream opened with, parsed
-	// once, or nil for every peer. It is matched with the selector semantics
-	// of `show bgp peer | limit name` (selectorMatchesPeer), so a list, a glob and
-	// `as<N>` select here what they select there.
+	// once, or nil for every peer. The monitor's peer key accepts
+	// address lists, globs and `as<N>` for the remote AS.
 	peers *selector.Selector
 	// subscriptions select the event types and the direction. They carry no
 	// PeerFilter (NewMonitorClient refuses one): peers alone narrows the peers.

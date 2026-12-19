@@ -82,7 +82,7 @@ at most once:
 
 | Filter | Example | Description |
 |--------|---------|-------------|
-| `peer` | `\| limit peer upstream1` | Show events for the peers a selector matches, as `show bgp peer \| limit name` reads it: an address, a name, a list, a glob or `as<N>`, and `!` excludes |
+| `peer` | `\| limit peer upstream1` | Show events by peer address, name, address list, glob or remote AS (`as65001`). Prefix a name or address with `!` to exclude it. <!-- source: internal/component/plugin/server/command.go -- selectorMatchesPeer --> |
 | `event` | `\| limit event update,state` | Keep the listed event types (comma-separated) |
 | `event` | `\| limit event !keepalive` | Leave the listed event types out |
 | `direction` | `\| limit direction received` | Only received or sent events |

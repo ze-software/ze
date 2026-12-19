@@ -1,7 +1,7 @@
-# Test: `show bgp peer | limit name <sel> | raw` narrows server-side to one peer.
+# Test: `show bgp peer | limit <key> <value> | raw` narrows server-side to one peer.
 #
 # The daemon must send only the selected peer over SSH, whether the operator
-# supplies a name, address or AS. Shorthand uses the same key. The old key
+# supplies a name, address or remote AS. Shorthand uses name. The old key
 # must fail before dispatch.
 #
 # Design: docs/architecture/api/commands.md
@@ -85,8 +85,8 @@ reject=stdout:contains=core2
 reject=stdout:contains=192.0.2.3
 reject=stdout:contains=transit3
 
-# Server-side narrowing by AS selector: raw payload holds only core2 (as65002).
-cmd=foreground:seq=4:exec=ze cli -c "show bgp peer | limit name as65002 | raw":exit=0
+# Only core2 has remote AS 65002.
+cmd=foreground:seq=4:exec=ze cli -c "show bgp peer | limit asn 65002 | raw":exit=0
 expect=stdout:contains=192.0.2.2
 expect=stdout:contains=core2
 reject=stdout:contains=192.0.2.1
@@ -113,7 +113,7 @@ reject=stdout:contains=core2
 
 cmd=foreground:seq=7:exec=ze cli -c "show bgp peer | limit peer 192.0.2.3 | raw":exit=1
 expect=stderr:contains=does not accept key "peer"
-expect=stderr:contains=valid keys: name, ip, family
+expect=stderr:contains=valid keys: name, ip, asn, family
 reject=stdout:contains=transit3
 
 # Match the remote address alone. All three peers share the local IP.
@@ -130,4 +130,16 @@ expect=stderr:contains=error: invalid IP address in | limit ip
 expect=stderr:contains=fix: show bgp peer | limit ip 192.0.2.1
 reject=stdout:contains="address":
 
-cmd=stop:seq=10:name=daemon:signal=term
+# No peer has the literal name as65002, even though core2 uses AS 65002.
+cmd=foreground:seq=10:exec=ze cli -c "show bgp peer | limit name as65002 | raw":exit=1
+expect=stderr:contains=no BGP peer matches "as65002"
+expect=stderr:contains=fix: show bgp peer | limit name core2
+reject=stdout:contains="address":
+reject=stdout:contains="name":
+
+cmd=foreground:seq=11:exec=ze cli -c "show bgp peer | limit asn as65002 | raw":exit=1
+expect=stderr:contains=error: invalid AS number in | limit asn
+expect=stderr:contains=fix: show bgp peer | limit asn 64500
+reject=stdout:contains="address":
+
+cmd=stop:seq=12:name=daemon:signal=term

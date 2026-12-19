@@ -4804,9 +4804,10 @@ the address, configured name if present, session state, counters, timers,
 messages, capabilities, statistics and last notification. A peer without a
 running session shows idle and the reason.
 'show bgp peer edge1' runs as 'show bgp peer \| limit name edge1'.
-The name key accepts a peer selector, including a configured name, an IP address
-or an AS pattern such as as65001. Use '\| limit ip 127.0.0.2' to select a remote
-IPv4 or IPv6 address and '\| limit family \<afi/safi\>' to narrow by address family.
+Use '\| limit name as65001' for a peer named as65001 and '\| limit asn 65001'
+for peers whose remote AS is 65001. The asn key accepts decimal and asdot.
+Use '\| limit ip 127.0.0.2' for a remote IPv4 or IPv6 address and
+'\| limit family \<afi/safi\>' for an address family. Each row must match every limit.
 The server selects the rows before '\| select' or '\| where'.
 '\| capabilities' is short for '\| select name address state capabilities' and
 '\| statistics' for '\| select name address remote-as state up-down statistics'.
@@ -4830,7 +4831,7 @@ Command-specific:
 - `depth` `<value>` -- Expand nested structures and lazy peer branches up to depth N
 - `recursive` -- Expand all nested structures including lazy peer history and session facts
 - `history` -- Show FSM state transitions across matched peers
-- `limit` `<name|ip|family>` `<value>` -- Narrow peers by name, remote IP address or address family
+- `limit` `<name|ip|asn|family>` `<value>` -- Narrow peers by name, remote IP address, remote AS or address family
 - `session-facts` -- Project per-session peer inspection facts in deterministic order
 
 ### `show bgp reject-asn`

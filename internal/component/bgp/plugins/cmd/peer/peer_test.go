@@ -292,7 +292,7 @@ func TestPeerExtensiveReturnsDetailFields(t *testing.T) {
 	}
 }
 
-// TestLimitPartitionsAndNarrowsPeerHandler exercises `| limit name <sel>` across
+// TestLimitPartitionsAndNarrowsPeerHandler exercises `| limit` across
 // every peer selector form (IP, name, ASN, glob, comma list, exclusion, wildcard,
 // chained limit) and every view (`bare`, `capabilities`, `statistics`,
 // `session-facts`, and `| history` as a flat transition array under Choice C-2(a)),
@@ -353,12 +353,12 @@ func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
 	}{
 		{"ip", "show bgp peer | limit name 192.0.2.1", []string{"192.0.2.1"}},
 		{"name", "show bgp peer | limit name core-3", []string{"198.51.100.3"}},
-		{"asn", "show bgp peer | limit name as65001", []string{"192.0.2.1", "192.0.2.2"}},
+		{"asn", "show bgp peer | limit asn 65001", []string{"192.0.2.1", "192.0.2.2"}},
 		{"glob", "show bgp peer | limit name 192.0.2.*", []string{"192.0.2.1", "192.0.2.2"}},
 		{"comma", "show bgp peer | limit name 192.0.2.1,198.51.100.3", []string{"192.0.2.1", "198.51.100.3"}},
 		{"exclusion", "show bgp peer | limit name !edge-1", []string{"192.0.2.2", "198.51.100.3"}},
 		{"wildcard", "show bgp peer | limit name *", []string{"192.0.2.1", "192.0.2.2", "198.51.100.3"}},
-		{"chained_intersection", "show bgp peer | limit name as65001 | limit name !edge-1", []string{"192.0.2.2"}},
+		{"chained_intersection", "show bgp peer | limit asn 65001 | limit name !edge-1", []string{"192.0.2.2"}},
 	}
 
 	for _, tc := range narrowCases {
@@ -423,7 +423,7 @@ func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
 		assert.Equal(t, "192.0.2.2", row1[fieldAddress])
 	})
 	t.Run("history_multiple_peers", func(t *testing.T) {
-		resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit name as65001 | history")
+		resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit asn 65001 | history")
 		require.NoError(t, err)
 		data := dispatchedDataMap(t, resp)
 		assert.Equal(t, float64(2), data[fieldCount])

@@ -61,9 +61,9 @@ func dispatchRefused(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginserver
 }
 
 // leftoverFix is the fix of the leftover-word refusal of `show bgp peer`: the
-// `| limit name` form with the peer-selection kind's example value
+// `| limit name` form with the peer-name-or-address kind's example value
 // (command.writeLimitUsage).
-const leftoverFix = "show bgp peer | limit name 192.0.2.1"
+const leftoverFix = "show bgp peer | limit name edge1"
 
 // assertUnmatchedPeer fails the test unless err is the refusal `show bgp peer`
 // gives a peer selector that selects no peer the caller may see
@@ -206,7 +206,8 @@ func TestShowBgpTailIsJudgedByTheDispatcher(t *testing.T) {
 	t.Run("a word the peer selector refuses is refused with its form", func(t *testing.T) {
 		refusal := dispatchRefused(t, d, ctx, "show bgp peer 192.0.2.1,foo")
 		assert.Contains(t, refusal.Problem(), "does not take")
-		assert.Contains(t, refusal.Why(), "A peer selector is")
+		assert.Contains(t, refusal.Why(), "Use a configured name, an IP address, a comma-separated list of addresses")
+		assert.Contains(t, refusal.Why(), "Use | limit asn 65001 for the remote AS.")
 	})
 
 	t.Run("one word is the default name key's value", func(t *testing.T) {

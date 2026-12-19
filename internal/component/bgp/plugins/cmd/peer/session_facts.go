@@ -167,14 +167,14 @@ func peerInspectionPreviewError(cause error) (*plugin.Response, error) {
 // applied inputs without acquiring txLock, compile one request-local read
 // preview, and verify the applied snapshot before serializing.
 //
-// A `| limit name` selector that selects no peer the caller may see is refused
+// A name, IP or ASN selector that selects no peer the caller may see is refused
 // rather than answered with no rows (selector_refusal.go). It is judged on the
 // peers collected with no selector and no family, so a peer the caller's grant
 // hides is neither matched nor listed, and a known peer that lacks a selected
 // family still answers no rows.
 func selectPeerEntries(
 	ctx *pluginserver.CommandContext,
-	selectors []string,
+	selectors []peerLimit,
 	families []family.Family,
 	commandMessage string,
 ) ([]*sessionFactEntry, *plugin.Response, error) {
@@ -241,7 +241,7 @@ func buildSessionFactsResponse(entries []*sessionFactEntry) *plugin.Response {
 
 func collectAuthorizedSessionFacts(
 	ctx *pluginserver.CommandContext,
-	selectors []string,
+	selectors []peerLimit,
 	families []family.Family,
 	isOperator bool,
 	procName string,
@@ -503,24 +503,24 @@ func deliveryPeersFromApplied(peers []plugin.AppliedPeerInfo) []pluginserver.Del
 	return out
 }
 
-func filterSessionFactPeers(allPeers []plugin.PeerInfo, selectors []string) []plugin.PeerInfo {
+func filterSessionFactPeers(allPeers []plugin.PeerInfo, selectors []peerLimit) []plugin.PeerInfo {
 	if len(selectors) == 0 {
 		return slices.Clone(allPeers)
 	}
 	peers := allPeers
 	for _, selector := range selectors {
-		peers = selectSessionFactPeers(peers, selector)
+		peers = selectSessionFactPeers(peers, selector.match)
 	}
 	return peers
 }
 
-func filterAppliedStaticPeers(allStatic []plugin.AppliedPeerInfo, selectors []string) []plugin.AppliedPeerInfo {
+func filterAppliedStaticPeers(allStatic []plugin.AppliedPeerInfo, selectors []peerLimit) []plugin.AppliedPeerInfo {
 	if len(selectors) == 0 {
 		return slices.Clone(allStatic)
 	}
 	peers := allStatic
 	for _, selector := range selectors {
-		peers = selectAppliedStaticPeers(peers, selector)
+		peers = selectAppliedStaticPeers(peers, selector.match)
 	}
 	return peers
 }
@@ -548,25 +548,7 @@ func filterAppliedStaticPeersByFamilies(allStatic []plugin.AppliedPeerInfo, fami
 
 // selectSessionFactPeers filters allPeers by selector without collapsing
 // multiple peers that share an IP address on different ports.
-func selectSessionFactPeers(allPeers []plugin.PeerInfo, selector string) []plugin.PeerInfo {
-	selector = strings.TrimSpace(selector)
-	if selector == "" {
-		return slices.Clone(allPeers)
-	}
-	if selector == "*" {
-		return slices.Clone(allPeers)
-	}
-	if addr, err := netip.ParseAddr(selector); err == nil {
-		var matched []plugin.PeerInfo
-		for i := range allPeers {
-			if allPeers[i].Address == addr {
-				matched = append(matched, allPeers[i])
-			}
-		}
-		return matched
-	}
-
-	sel := peersel.ParseDefault(selector)
+func selectSessionFactPeers(allPeers []plugin.PeerInfo, sel *peersel.Selector) []plugin.PeerInfo {
 	var matched []plugin.PeerInfo
 	for i := range allPeers {
 		if peerMatchesSelector(&allPeers[i], sel) {
@@ -578,25 +560,7 @@ func selectSessionFactPeers(allPeers []plugin.PeerInfo, selector string) []plugi
 
 // selectAppliedStaticPeers filters resolved applied static peers by selector,
 // preserving multiple peers sharing an IP on different ports.
-func selectAppliedStaticPeers(allStatic []plugin.AppliedPeerInfo, selector string) []plugin.AppliedPeerInfo {
-	selector = strings.TrimSpace(selector)
-	if selector == "" {
-		return slices.Clone(allStatic)
-	}
-	if selector == "*" {
-		return slices.Clone(allStatic)
-	}
-	if addr, err := netip.ParseAddr(selector); err == nil {
-		var matched []plugin.AppliedPeerInfo
-		for i := range allStatic {
-			if allStatic[i].Address == addr {
-				matched = append(matched, allStatic[i])
-			}
-		}
-		return matched
-	}
-
-	sel := peersel.ParseDefault(selector)
+func selectAppliedStaticPeers(allStatic []plugin.AppliedPeerInfo, sel *peersel.Selector) []plugin.AppliedPeerInfo {
 	var matched []plugin.AppliedPeerInfo
 	for i := range allStatic {
 		if appliedPeerMatchesSelector(&allStatic[i], sel) {

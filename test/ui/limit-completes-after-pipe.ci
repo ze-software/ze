@@ -1,7 +1,7 @@
 # Test: Tab completion after `show bgp peer | ` offers declared operations
 #       (`limit`, `history`, `session-facts`, `capabilities`, `statistics`)
 #       and omits the retired `extensive` view. Tab after `show bgp peer | limit `
-#       offers `name`, `ip` and `family`, after `show rib bgp | limit ` it offers `peer`, and after
+#       offers `name`, `ip`, `asn` and `family`. After `show rib bgp | limit ` it offers `peer`, and after
 #       `show bgp reject-asn | limit ` the key `name` that replaced the
 #       retired `show bgp reject-asn name <name>` leaf.
 # accept-only: the registered native fixture enforces this scenario's behavioral contract

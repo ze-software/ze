@@ -40,6 +40,7 @@
 | Every operational JSON key and every displayed CLI table heading is plain English, lowercase, hyphen-connected (`kebab-case`) with no abbreviations outside standard protocol acronyms, and human table renderers (`\| text`, `\| table`, and offline CLI tables) print those exact keys rather than renaming or abbreviating them through a display-only column heading override (`RegisterTableColumnLabels` and `TableCell.Label` are removed). Thomas wrote (typed): "we should have plain english, lower case, - connected, keys for all our keys so it works well in json and is standard", then "In that case fix the single display-only override table to give clear conistent naming (do not use abbreviation if possible)" and "fix it everywhere we display in that way". The reading taken, the main session's and not his words: remove `RegisterTableColumnLabels`, `TableCell.Label`, and `bgpPeerColumnLabels` so every `\| text` and `\| table` heading shows its raw lowercase kebab-case JSON key directly, and lowercase every offline/custom CLI table header across `ze` to match | A display-only column heading override registry (`RegisterTableColumnLabels`, `TableCell.Label`) that renames JSON keys on screen; uppercase, Title Case, space-containing, or abbreviated CLI table column headers (`Neighbor`, `Remote AS`, `V`, `MsgRcvd`, `PfxRcd`, `InQ (UPDATEs)`, `MODULE`, `PREFIX`) | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-17 |
 | On `show bgp peer`, the default key is `name`. `show bgp peer Check` means `show bgp peer \| limit name Check`. The key still accepts peer selectors, including addresses such as `127.0.0.2`. This supersedes the key spelling in the two 2026-12-14 decisions about peer rows. Thomas said (voice-transcribed) “When you have a list of peers you index them by peer name not peer peer the word peer is not a key it's a type” | Calling the key `peer` on the peer list, including in completion, help and suggested commands | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-19 |
 | Thomas said (voice-transcribed) “we also want to be able to filter per the destination ip (ip)”. The main session reads this as `show bgp peer \| limit ip 127.0.0.2`, matching one remote IPv4 or IPv6 address. A peer must match every limit on the line. The default key stays `name`. | Matching the local address, accepting a name or prefix under `ip`, or dropping a preceding limit | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-19 |
+| On `show bgp peer`, `\| limit asn 65001` selects peers in remote AS 65001. `\| limit name as65001` and `show bgp peer as65001` select the peer named `as65001`. This clarifies the first decision of this date. Thomas said (voice-transcribed) “yes you can add limit asn” | Reading a configured peer name as an AS number or comparing the local AS | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-19 |
 
 <!-- source: internal/component/sysrib/show_rib_pipes.go -- showRIBSelectorChoices, showRIBPipeDecls -->
 <!-- source: internal/component/sysrib/register.go -- commandDecls -->
@@ -225,8 +226,8 @@ registered PATH, never the presence of leftover tokens, because leftovers are ho
 every argument-taking command works. `show rib rpf family ipv4/unicast address 192.0.2.1`
 reaches the registered `show rib rpf` command with its required `family` and
 `address` leaves, while BGP family narrowing and per-peer views live as pipe
-operations on `show bgp peer` (`| limit name <sel>`, `| limit ip <address>`,
-`| limit family <afi/safi>`, `| capabilities`, `| statistics`).
+operations on `show bgp peer` (`| limit name <name>`, `| limit ip <address>`,
+`| limit asn <number>`, `| limit family <afi/safi>`, `| capabilities`, `| statistics`).
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
 A command whose required leaves carry `ze:positional-only` consumes them
@@ -1544,7 +1545,7 @@ monitor bgp 192.0.2.1                                             # One word: | 
 | `event` | `event-selection` / `bgp-event-selection`: comma-separated event types (of any namespace / of BGP), after a leading `!` to stream every type but those; spaces around the `!` and each type are trimmed, and a `!` anywhere but at the head of the list is refused | all types |
 | `direction` | `event-direction`: `received` or `sent` | both directions |
 
-Each key is given at most once. The value is judged by its key's kind before the stream opens, and a refused value names the problem, why and the fix. The `peer` value is parsed once, when the stream opens, and every event's peer is matched against it with the selector semantics `show bgp peer | limit name` uses: a list selects the listed addresses, a glob the IPv4 addresses whose fields it matches, `as<N>` the peers whose AS is N (a peer whose AS is not yet negotiated is in no AS), a name the peer of that name, and `!` the peers the rest of the value does not select. The default selector, the key one word after the command fills, is `event` on `monitor event` and `peer` on `monitor bgp`. Any other word typed after the command is refused as a word the command does not take.
+Each key is given at most once. The value is judged by its key's kind before the stream opens, and a refused value names the problem, why and the fix. The monitor parses `peer` once when the stream opens. A list selects the listed addresses, a glob matches IPv4 address fields and `as<N>` selects peers whose remote AS is N. An unknown AS matches no number. A name selects that peer and `!` excludes a match. The default selector, the key one word after the command fills, is `event` on `monitor event` and `peer` on `monitor bgp`. Any other word typed after the command is refused as a word the command does not take.
 
 Event types span all namespaces: BGP (update, open, notification, keepalive, refresh, state, negotiated, eor, congested, resumed, rpki) and RIB (cache, route).
 <!-- source: internal/component/bgp/plugins/cmd/monitor/register.go -- registerMonitorLimits -->
@@ -2265,6 +2266,7 @@ show bgp | summary                                            # Speaker header a
 show bgp | status                                             # Health check over every configured peer
 show bgp peer                                                 # The peer rows with full detail, a list (also | recursive)
 show bgp peer | limit name <sel>                              # Same as show bgp peer <sel>
+show bgp peer | limit asn 65001                               # All peers in remote AS 65001
 show bgp peer | limit ip 127.0.0.2                            # Peers with this remote IPv4 address
 show bgp peer | limit ip 2001:db8::2 | session-facts          # Session facts for this remote IPv6 address
 show bgp peer | limit family <afi/safi>                       # Narrow peers to one address family
@@ -2286,8 +2288,18 @@ request peer <sel> flush                                      # Wait for forward
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- show bgp peer -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
-On `show bgp peer`, `name` accepts a peer selector (`peer-selection`) and
-`ip` accepts one remote address (`ip-address`, `command.ValueKindIPAddress`).
+On `show bgp peer`, the default key `name` uses `peer-name-or-address`.
+A configured name such as `as65001` stays literal, including in `!as65001`.
+The key also accepts addresses, address lists and patterns. The `asn` key
+uses `as-number` and compares the remote AS on live and configured peers.
+The dispatcher converts dotted numbers to decimal, so `1.10` and `65546`
+select the same peers. A peer with an unknown remote AS matches neither.
+<!-- source: internal/core/selector/selector.go -- ParseNameOrAddress -->
+<!-- source: internal/component/bgp/plugin/register_limit_value_kinds.go -- checkPeerNameOrAddress, checkASNumber -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- peerMatchesSelector, appliedPeerMatchesSelector -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/selector_refusal.go -- unmatchedSessionFactSelector -->
+
+The `ip` key accepts one remote address (`ip-address`, `command.ValueKindIPAddress`).
 The address is the peer row's `address` field. If several sessions use that
 address on different ports, each matches. Limits intersect. For example,
 `show bgp peer | limit name edge1 | limit ip 192.0.2.1 | limit family ipv4/unicast`
@@ -5574,7 +5586,7 @@ Stage 1 repeats the same declarations. The shapes remain available while the
 plugins are stopped. See "A plugin declares its own answer shape" below.
 
 A SELECTOR spelling on an action path declares nothing of its own. Display
-commands narrow through their registered keys. Use `| limit name <sel>` or
+commands narrow through their registered keys. Use `| limit name <name>`, `| limit asn <number>` or
 `| limit ip <address>` on `show bgp peer` and `| limit peer <sel>` on `show rib bgp`, `show bgp rs` and
 `show bgp irr`. The declared shape sits directly on the registered command
 path and applies before dispatch.
@@ -5957,7 +5969,7 @@ method `ze-bgp:peers`) answers the peer rows themselves, a JSON array, each
 naming the configured peer under `name` beside its `address`; a configured
 static peer with no live session is a row in state `idle` whose
 `reason-detail` says no session runs for it. It declares keyed `limit`
-(`name`, `ip`, `family`, default selector `name`), `history`, `session-facts`, `get`,
+(`name`, `ip`, `asn`, `family`, default selector `name`), `history`, `session-facts`, `get`,
 `depth` and `recursive`, and two aliases.
 
 | Command | Pipe | Kind | Fields returned |

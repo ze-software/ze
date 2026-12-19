@@ -472,14 +472,14 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			path:      "show bgp peer",
 			input:     "show bgp peer | limit name edge1",
 			args:      []string{},
-			limitKeys: []string{"name", "ip", "family"},
+			limitKeys: []string{"name", "ip", "asn", "family"},
 			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"name", "edge1"}}},
 		},
 		{
 			path:      "show bgp peer",
 			input:     "show bgp peer | limit name edge1 | history",
 			args:      []string{},
-			limitKeys: []string{"name", "ip", "family"},
+			limitKeys: []string{"name", "ip", "asn", "family"},
 			pipeOps: []command.PipeOperation{
 				{Name: pipeOpLimit, Args: []string{"name", "edge1"}},
 				{Name: "history"},
