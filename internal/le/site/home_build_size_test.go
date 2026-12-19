@@ -9,9 +9,8 @@ import (
 	xhtml "golang.org/x/net/html"
 )
 
-// VALIDATES: the trial panel introduces one topic per paragraph and finishes
-// with the compile-time build choice. The demo link still leads to the
-// separate management walkthrough.
+// VALIDATES: the trial panel contains only the compile-time build choice.
+// The demo link still leads to the separate management walkthrough.
 func TestHomepageBuildSizePanelStaysWithTrialChoices(t *testing.T) {
 	section := sliceBetween(t, homeTemplate, `<section class="home-section-panel home-section-panel-run`, "</section>")
 	const opening = `<div class="build-size">`
@@ -24,28 +23,12 @@ func TestHomepageBuildSizePanelStaysWithTrialChoices(t *testing.T) {
 	if box == nil {
 		t.Fatal("trial panel is missing")
 	}
-	var paragraphs []string
-	for node := box.FirstChild; node != nil; node = node.NextSibling {
-		if node.Type == xhtml.TextNode && strings.TrimSpace(node.Data) == "" {
-			continue
-		}
-		if node.Type != xhtml.ElementNode || node.Data != "p" {
-			t.Fatalf("trial panel contains %q outside its paragraphs", node.Data)
-		}
-		paragraphs = append(paragraphs, strings.TrimSpace(metricNodeText(node)))
-	}
-	topics := []string{"Routing", "Network services", "Route policy", "Build Ze to fit your needs."}
-	if len(paragraphs) != len(topics) {
-		t.Fatalf("trial panel has %d paragraphs, want %d", len(paragraphs), len(topics))
-	}
-	for i, topic := range topics {
-		if !strings.HasPrefix(paragraphs[i], topic) || (i < 3 && !strings.Contains(panel, "<p><strong>"+topic+"</strong> ")) {
-			t.Errorf("paragraph %d begins %q, want %q", i+1, paragraphs[i], topic)
-		}
-	}
 	const build = `<strong id="build-size-title">Build Ze to fit your needs.</strong> Choose the services you need at compile time. The rest stay out of the binary.`
-	if !strings.Contains(panel, "<p>"+build+"</p>") || strings.Contains(homeTemplate, "How Ze is different") {
-		t.Error("trial panel must end with its build guidance and omit the retired heading")
+	if got := strings.Join(strings.Fields(panel), " "); got != opening+" <p>"+build+"</p> </div>" {
+		t.Errorf("trial panel must contain only the build choice, got %q", got)
+	}
+	if strings.Contains(homeTemplate, "How Ze is different") {
+		t.Error("trial panel must omit the retired heading")
 	}
 	management := sliceBetween(t, homeTemplate, `<section id="why-ze"`, "</section>")
 	const introduction = "On Linux, routing, filtering and management usually come from separate tools. " +
@@ -87,7 +70,8 @@ func TestHomepageBuildSizePanelStaysWithTrialChoices(t *testing.T) {
 		{".site-home .build-size", "border: 1px solid var(--line)"},
 		{".site-home .build-size strong", "color: var(--blue)"},
 		{".site-home .build-size p", "color: var(--muted)"},
-		{".site-home .build-size p + p", "margin-top: 0.4em"},
+		{".site-home .build-size p", "margin: 0"},
+		{".site-home .build-size p", "grid-template-columns: minmax(0, 1fr)"},
 	} {
 		var found bool
 		for _, rule := range websiteStyleRules(t) {

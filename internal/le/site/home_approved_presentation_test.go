@@ -256,3 +256,64 @@ func TestWhyZeCardsCarryApprovedArguments(t *testing.T) {
 		}
 	}
 }
+
+// TestHomepageProtocolCoverage keeps key capabilities in the carousel itself.
+// A mention in the collapsed directory or elsewhere on the page cannot supply it.
+func TestHomepageProtocolCoverage(t *testing.T) {
+	page, _ := renderHomeFixture(t)
+	tour := sliceBetween(t, page, `class="protocol-slides"`, `class="protocol-foot"`)
+	cards := []struct {
+		id    string
+		terms []string
+	}{
+		{"routing", []string{"eBGP", "iBGP", "BMP", "OSPFv2", "OSPFv3", "IS-IS", "Peer Up", "Peer Down"}},
+		{"policy", []string{"PeeringDB", "IRR", "firewall", "any language", "Accepted", "Rejected", "Dropped"}},
+		{"interfaces", []string{"Linux", "VLAN", "forwarding table", "firewall"}},
+		{"failover", []string{"BFD", "VRRP"}},
+		{"transport", []string{"MPLS", "LDP", "RSVP-TE"}},
+		{"vpn", []string{"WireGuard", "IPsec", "IKEv2"}},
+		{"access", []string{"PPPoE", "L2TP", "RADIUS"}},
+		{"services", []string{"DHCP", "DNS", "NTP"}},
+	}
+	if count := strings.Count(tour, `class="protocol-slide"`); count != len(cards) {
+		t.Fatalf("feature carousel has %d cards, want %d", count, len(cards))
+	}
+	for _, card := range cards {
+		block := sliceBetween(t, tour, `<article class="protocol-slide" id="protocol-`+card.id+`"`, "</article>")
+		doc, err := xhtml.Parse(strings.NewReader(block))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := metricNodeText(doc)
+		for _, term := range card.terms {
+			if !strings.Contains(text, term) {
+				t.Errorf("homepage %s card omits %q", card.id, term)
+			}
+		}
+	}
+}
+
+// TestHomepageProtocolRow guards against responsive rules that split the
+// eight controls across multiple rows.
+func TestHomepageProtocolRow(t *testing.T) {
+	var columns bool
+	for _, rule := range websiteStyleRules(t) {
+		if !slices.Contains(rule.selectors, ".protocol-picker:not([hidden])") &&
+			!slices.Contains(rule.selectors, ".protocol-picker") {
+			continue
+		}
+		for declaration := range strings.SplitSeq(rule.body, ";") {
+			property, value, _ := strings.Cut(declaration, ":")
+			if strings.TrimSpace(property) != "grid-template-columns" {
+				continue
+			}
+			columns = true
+			if strings.TrimSpace(value) != "repeat(8, auto)" {
+				t.Errorf("protocol picker must keep all eight tabs on one row, got %q", declaration)
+			}
+		}
+	}
+	if !columns {
+		t.Error("protocol picker has no eight-column layout")
+	}
+}

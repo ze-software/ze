@@ -45,7 +45,7 @@ func TestHomepageDeploymentChoicesUseApprovedPaths(t *testing.T) {
 		{"Linux", "guides/ubuntu-build-install/", "use your host as a router", "Run Ze on your <span>Linux</span> host."},
 		{"Docker", "guides/docker/", "routing daemon in a container", "Run Ze in <span>Docker</span>."},
 		{"Appliance", "guides/appliance/", "dedicated router on hardware or a VM", "Make a <span>Linux A/B appliance</span>."},
-		{"Containerlab", "guides/netlab/", "test network", "Build a <span>Containerlab</span> topology."},
+		{"Containerlab", "guides/netlab/", "test network", "Test Ze in <span>Containerlab</span>."},
 	}
 	if len(cards) != len(want) {
 		t.Fatalf("homepage has %d deployment choices, want %d", len(cards), len(want))

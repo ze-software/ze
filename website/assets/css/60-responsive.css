@@ -108,6 +108,12 @@
     .site-home .blog-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .blog-article-shell, .blog-article-shell.has-visual { gap: 2rem; }
 }
+@media (min-width: 961px) and (max-width: 1080px) {
+    .site-header .nav { gap: 0.5rem; padding-inline: 0.85rem; }
+    .site-header .nav-links { gap: 0.1rem; }
+    .site-header .nav-dropdown-trigger { padding-inline: 0.35rem; }
+}
+
 @media (max-width: 960px) {
     .blog-topic { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
     .blog-topic-head { position: static; }

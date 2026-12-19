@@ -107,6 +107,8 @@ func renderHome(paths Paths) ([]string, error) {
 			}
 		}
 		if err := stageSources(paths.Source, paths.Output, []string{
+			"assets/product-editor.webp",
+			"assets/product-dashboard.webp",
 			"assets/ze-lab-ports.py",
 			"assets/vendor/xterm/xterm.mjs",
 			"assets/vendor/xterm/addon-fit.mjs",
