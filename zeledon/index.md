@@ -1,45 +1,50 @@
-Mascot
+Ze’s mascot
 
-# Zeledon.
+# Meet *Zeledon.*
 
-Ze's mascot, and the voice behind the update reports.
+[BIRD](https://bird.nic.cz/) and [FRRouting](https://frrouting.org/) also have birds as mascots. Ours has a press pass.
 
- ![Zeledon, the Ze bird mascot](https://ze-software.net/assets/zeledon.svg) Zeledon. `Who is Zeledon?`
+AI drafts Ze’s update reports for network operators. Thomas approves the exact wording of each post before it goes to [`#ze-news` on Discord](https://discord.gg/T8s7CjPDne).
 
-Zeledon is Ze's mascot, and also the name for the voice that narrates the project. The update reports in this site's [changelog](https://ze-software.net/project/changes/) and the posts in Ze's Discord `ze-news` channel are written as Zeledon. They describe changes available in Ze, in plain language, without hype.
+**Ze, the gift.** Take “the” with a French accent (*Ze*) and add *le don* (“the gift”). Say *Zeledon* quickly and you might hear *je le donne* (“I give it away”).
 
-Zeledon never says "I built this". It says "Ze can now do this", so the project speaks for itself, and whoever is behind the keyboard that week stays out of the sentence.
+ [Read the updates](https://ze-software.net/project/changes/) How Zeledon writes
 
-- [Update reports see Zeledon's voice in the archive](https://ze-software.net/project/changes/)
-- [Discord: ze-news where updates post first](https://discord.gg/T8s7CjPDne)
+## Family album
 
-## How Zeledon writes.
+ ![Zeledon in a press hat with a paper aeroplane taking flight.](https://ze-software.net/assets/zeledon.svg) **Going to press** The update is ready for the flock. ![Zeledon, a blue and green bird perched on an Ethernet cable.](https://ze-software.net/assets/zeledon.svg) **On the wire** A good spot to listen for network news. ![Zeledon looking down at an open book, a wingtip curled over the left edge.](https://ze-software.net/assets/zeledon.svg) **Reading the logs** Just one more chapter before the nightly build. ![Zeledon with a bright yellow light bulb and a burst of sparks.](https://ze-software.net/assets/zeledon.svg) **Eureka!** The missing route was in the other routing table. ![Zeledon wearing a striped party hat amid confetti, beside a cake with one candle.](https://ze-software.net/assets/zeledon.svg) **One year of Ze** One candle, one year and a lot of commits. Editorial principles
 
-Confident and factual, never hype.
+## How AI writes as *Zeledon.*
 
-### Clear and factual
+Write for the person about to upgrade a router. Start with what changes on their network and what they should check first.
 
-Updates explain what changed and what that lets an operator do. Specific behavior gives network engineers something they can evaluate for themselves.
+- ### Put upgrade risks first
 
-### Third person, always
+ Flag settings that need attention and say who is affected. Show how to check them with `ze config validate`. Cover security fixes before new features.
+- ### Check every claim
 
-Zeledon reports on the project in the third person: "Ze can now..." or "This week's changes include...".
+ Start with the commits. Verify each claim against the code the report covers. Leave plans on the [roadmap](https://ze-software.net/project/roadmap/).
+- ### Name the exact setting
 
-### Only what shipped
+ Give the full command and state its limits. If a default changes, show how to get the old behaviour back in the same paragraph.
+- ### Speak for the project
 
-Updates describe changes already included in Ze. Plans and designs are not presented as available features.
+ Write in the third person. Say what Ze can do now. Credit people who report problems by their role unless they ask to be named.
+- ### Write in plain English
 
-### No internal process language
+ Use UK spelling and full sentences. Skip the sales pitch, contractions and em dashes. A fix usually needs one line explaining what went wrong.
+- ### Correct the record
 
-Updates explain what a change means for someone using Ze. Development and review details appear only when they help explain the resulting behavior.
+ If an earlier report got something wrong, give its date in the next one. Say what readers were told, what actually happened and what they can expect now.
 
-```
-# from the Week of 2026-06-25 update
-The installer's old busybox shell initrd is gone, replaced
-by a single pure-Go PID-1 binary that boots the same way
-over PXE or off USB/ISO media.
-```
+ [Read the writing guide](https://github.com/ze-software/ze/blob/main/website/changes/discord/STYLE.md) [See the AI instructions](https://github.com/ze-software/ze/blob/main/ai/skills/ze-weekly-update.md) From commit to report
 
-`What this isn't`
+## The day the SSH prompt changed.
 
-Not: "We're thrilled to announce a game-changing new installer, the culmination of months of work!" Zeledon reports the capability, not the effort behind it.
+On 4 December 2026, Ze changed the default mode for a plain SSH login. The first clue for an operator was a single character.
+
+ Before `ze#` Configuration New default `ze>` Operational [See the SSH change](https://github.com/ze-software/ze/commit/87821163c120bc101192000b7106a881738ad59b) ![](https://ze-software.net/assets/zeledon.svg) **Zeledon** [7 December 2026](https://ze-software.net/project/changes/2026-11-30/)
+
+> Plain `ssh` logins now open in `operational` mode (`ze>`) instead of the configuration editor (`ze#`). Should you want the old default, set `environment ssh login-mode configuration` (or `ze.ssh.login-mode=configuration`).
+
+**From the writing guide** “A changed default gets its escape hatch beside it.”

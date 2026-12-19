@@ -565,7 +565,9 @@ labelAction(stop,"Stop lab");
 pause.hidden=true;
 pause.disabled=false;
 showRouterStatus(current);
-stop.focus();
+setExpanded(true);
+stop.focus({preventScroll:true});
+panel.scrollIntoView({block:"center",behavior:"instant"});
 try{
 let lab;
 try{

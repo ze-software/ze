@@ -26,108 +26,11 @@
         <style>
 
         .activity-page {
-            position: relative;
+            min-width: 0;
             display: grid;
             gap: clamp(0.8rem, 1.8vw, 1.2rem);
         }
-        .activity-page::before {
-            content: "";
-            position: absolute;
-            inset: -2rem -1rem auto auto;
-            z-index: -1;
-            width: min(34rem, 70vw);
-            height: min(34rem, 70vw);
-            border-radius: 999px;
-            background:
-                radial-gradient(circle at 45% 40%, rgba(34, 255, 155, 0.24), transparent 48%),
-                radial-gradient(circle at 75% 72%, rgba(96, 165, 250, 0.22), transparent 52%);
-            filter: blur(8px);
-        }
-        .activity-hero {
-            position: relative;
-            overflow: hidden;
-            border: 2px solid var(--line-strong);
-            border-radius: clamp(1.1rem, 2.5vw, 1.55rem);
-            padding: clamp(1.15rem, 2.4vw, 1.65rem);
-            background:
-                radial-gradient(circle at 86% 38%, rgba(0, 141, 211, 0.18), transparent 14rem),
-                radial-gradient(circle at 20% 18%, rgba(26, 188, 156, 0.14), transparent 16rem),
-                var(--panel);
-            box-shadow: var(--clay), 0 1.7rem 4rem -2.2rem var(--shadow);
-            color: var(--text);
-            margin-bottom: 0;
-        }
-        .activity-hero::before {
-            content: "";
-            position: absolute;
-            inset: 0;
-            background:
-                linear-gradient(rgba(0, 141, 211, 0.08) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(0, 141, 211, 0.08) 1px, transparent 1px);
-            background-size: 22px 22px;
-            mask-image: linear-gradient(115deg, #000, transparent 72%);
-            pointer-events: none;
-        }
-        .activity-hero::after {
-            content: "";
-            position: absolute;
-            right: clamp(0.8rem, 2vw, 1.2rem);
-            bottom: clamp(0.8rem, 2vw, 1.2rem);
-            width: min(12rem, 28vw);
-            height: min(12rem, 28vw);
-            border: 1px solid rgba(0, 141, 211, 0.24);
-            border-radius: 999px;
-            background:
-                radial-gradient(circle, transparent 55%, rgba(0, 141, 211, 0.16) 56%, transparent 57%),
-                radial-gradient(circle, rgba(0, 159, 227, 0.12), transparent 68%);
-            transform: translate(20%, 24%);
-            pointer-events: none;
-        }
-        .activity-eyebrow {
-            position: absolute;
-            top: clamp(1rem, 2vw, 1.25rem);
-            right: clamp(1rem, 2.4vw, 1.5rem);
-            z-index: 1;
-            display: inline-flex;
-            align-items: center;
-            gap: 0.45rem;
-            margin-bottom: 0;
-            color: var(--sky-deep);
-            font-size: 0.7rem;
-            font-weight: 900;
-            letter-spacing: 0.16em;
-            text-transform: uppercase;
-        }
-        .activity-eyebrow::before {
-            content: "";
-            width: 0.5rem;
-            height: 0.5rem;
-            border-radius: 999px;
-            background: var(--mint-base);
-            box-shadow: 0 0 1.1rem var(--mint-glow);
-        }
-        .activity-hero h1 {
-            position: relative;
-            max-width: 18ch;
-            padding-right: 0;
-            margin: 0;
-            color: var(--text);
-            background: linear-gradient(90deg, var(--sky-deep), var(--sky-deep) 54%, var(--teal-deep));
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            font-size: clamp(2.25rem, 4.8vw, 4.15rem);
-            line-height: 0.92;
-            letter-spacing: -0.065em;
-        }
-        .activity-hero p {
-            position: relative;
-            max-width: 45rem;
-            margin: 0.65rem 0 0;
-            color: var(--muted);
-            font-size: clamp(0.94rem, 1.4vw, 1.08rem);
-            line-height: 1.5;
-        }
+        .activity-page .journey-hero { margin-bottom: 0; }
         .activity-widget {
             --activity-ink: var(--text);
             --activity-card: var(--panel);
@@ -158,19 +61,11 @@
         .activity-widget .stat {
             position: relative;
             overflow: hidden;
-            border: 2px solid var(--activity-border);
+            border: 1px solid var(--line);
             border-radius: 1.05rem;
             padding: 0.85rem;
             background: var(--activity-card);
             box-shadow: var(--clay);
-        }
-        .activity-widget .stat::after {
-            content: "";
-            position: absolute;
-            inset: auto 0 0;
-            height: 0.22rem;
-            background: linear-gradient(90deg, var(--sky-base), var(--sky-deep));
-            opacity: 0.75;
         }
         .activity-widget .stat span {
             display: block;
@@ -207,7 +102,7 @@
             flex-direction: column;
             gap: 0.3rem;
             padding: 0.32rem;
-            border: 2px solid var(--activity-border);
+            border: 1px solid var(--line);
             border-radius: var(--radius-md);
             background: var(--activity-card-strong);
             box-shadow: var(--clay);
@@ -227,9 +122,8 @@
         }
         .activity-widget .metric-switch button[aria-pressed="true"],
         .activity-widget .activity-tabs button[aria-selected="true"] {
-            color: #07111d;
-            background: linear-gradient(135deg, #9fffd0, #7dd3fc);
-            box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.14);
+            color: var(--accent-solid-foreground);
+            background: var(--blue);
         }
         .activity-widget .pill {
             width: fit-content;
@@ -248,16 +142,16 @@
             gap: 1rem;
         }
         .activity-widget .panel {
-            border: 2px solid var(--activity-border);
-            border-radius: 1.45rem;
-            padding: clamp(1rem, 2vw, 1.25rem);
-            background: var(--activity-card-strong);
-            box-shadow: var(--clay);
+            border: 1px solid var(--surface-edge);
+            border-radius: var(--radius-xl);
+            padding: var(--page-inset);
+            background: var(--surface);
+            box-shadow: var(--surface-shadow);
         }
         .activity-widget .chart-scroll {
             overflow-x: auto;
             padding: clamp(0.8rem, 1.4vw, 1rem);
-            border: 2px solid var(--activity-border);
+            border: 1px solid var(--line);
             border-radius: 1.15rem;
             background: var(--activity-card);
             box-shadow: var(--clay);
@@ -479,16 +373,6 @@
             .activity-widget .go-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         @media (max-width: 620px) {
-            .activity-eyebrow {
-                position: relative;
-                top: auto;
-                right: auto;
-                margin-bottom: 0.5rem;
-            }
-            .activity-hero h1 {
-                padding-right: 0;
-                font-size: clamp(2rem, 12vw, 3.2rem);
-            }
             .activity-widget .stats,
             .activity-widget .go-breakdown { grid-template-columns: 1fr; }
             .activity-widget .metric-control { justify-items: stretch; }
@@ -800,10 +684,10 @@
 <div class="activity-view" id="activity-calendar" role="tabpanel" aria-labelledby="activity-tab-calendar">
     <h2>Commit calendar</h2>
 <section class="stats" aria-label="Summary">
-        <div class="stat"><span id="total-label">Total commits</span><strong id="total-value">21,412</strong></div>
-        <div class="stat"><span id="active-label">Days with commits</span><strong id="active-value">352</strong></div>
+        <div class="stat"><span id="total-label">Total commits</span><strong id="total-value">21,587</strong></div>
+        <div class="stat"><span id="active-label">Days with commits</span><strong id="active-value">353</strong></div>
         <div class="stat"><span id="peak-label">Peak commit day</span><strong id="peak-value">337</strong></div>
-        <div class="stat"><span>Days shown</span><strong>352</strong></div>
+        <div class="stat"><span>Days shown</span><strong>353</strong></div>
         <div class="metric-control">
             <div class="metric-switch" aria-label="Activity metric">
                 <button type="button" data-metric="lines" aria-pressed="false">Added Lines</button>
@@ -812,7 +696,7 @@
         </div>
     </section>
     <p class="activity-note">The lines count every file committed outside the third-party trees (vendor/, third_party/, website/assets/vendor/): the files the Repository size view counts in every section but its third-party ones. Lines include comments and blank lines. A change to a binary file, or one that turns a file between text and binary, counts no lines. A renamed file counts its lines as deleted under the old name and added under the new one. A merge commit counts as a commit, and the lines it changes itself are not counted. Each commit counts on the UTC day of its author date. Under Added Lines, the cumulative curve also draws every committed file, the third-party trees included, as a second line.</p>
-    <p class="activity-note">Commits in this window added 15,713,918 lines and deleted 8,293,214 lines, a net change of 7,420,704 lines. Under Added Lines, a day's color counts only the lines it added.</p>
+    <p class="activity-note">Commits in this window added 15,801,704 lines and deleted 8,307,964 lines, a net change of 7,493,740 lines. Under Added Lines, a day's color counts only the lines it added.</p>
                     <div class="dashboard-grid">
                         <div class="left-stack">
 <div class="chart-scroll">
@@ -872,7 +756,7 @@
                 </div>
                 <div class="chart-body">
                     <div class="weekday-labels" aria-hidden="true"><span></span><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span></div>
-                    <div class="activity-grid" role="img" aria-label="Daily activity from 2026-01-01 to 2026-12-18">
+                    <div class="activity-grid" role="img" aria-label="Daily activity from 2026-01-01 to 2026-12-19">
 <div class="day-cell outside" data-date="2025-12-28" data-date-label="Sun 28 Dec 2025" data-lines="15650" data-lines-display="15,650" data-lines-level="1" data-deleted="6527" data-deleted-display="6,527" data-third-party-added="0" data-third-party-deleted="0" data-commits="28" data-commits-display="28" data-commits-level="1" data-level="1" aria-label="Sun 28 Dec 2025: 15650 lines added, 6527 lines deleted, 28 commits" tabindex="0"></div>
 <div class="day-cell outside" data-date="2025-12-29" data-date-label="Mon 29 Dec 2025" data-lines="10621" data-lines-display="10,621" data-lines-level="1" data-deleted="1542" data-deleted-display="1,542" data-third-party-added="0" data-third-party-deleted="0" data-commits="14" data-commits-display="14" data-commits-level="1" data-level="1" aria-label="Mon 29 Dec 2025: 10621 lines added, 1542 lines deleted, 14 commits" tabindex="0"></div>
 <div class="day-cell outside" data-date="2025-12-30" data-date-label="Tue 30 Dec 2025" data-lines="18815" data-lines-display="18,815" data-lines-level="1" data-deleted="13328" data-deleted-display="13,328" data-third-party-added="0" data-third-party-deleted="0" data-commits="36" data-commits-display="36" data-commits-level="1" data-level="1" aria-label="Tue 30 Dec 2025: 18815 lines added, 13328 lines deleted, 36 commits" tabindex="0"></div>
@@ -1228,14 +1112,14 @@
 <div class="day-cell" data-date="2026-12-15" data-date-label="Tue 15 Dec 2026" data-lines="86382" data-lines-display="86,382" data-lines-level="1" data-deleted="26845" data-deleted-display="26,845" data-third-party-added="0" data-third-party-deleted="0" data-commits="47" data-commits-display="47" data-commits-level="1" data-level="1" aria-label="Tue 15 Dec 2026: 86382 lines added, 26845 lines deleted, 47 commits" tabindex="0"></div>
 <div class="day-cell" data-date="2026-12-16" data-date-label="Wed 16 Dec 2026" data-lines="40806" data-lines-display="40,806" data-lines-level="1" data-deleted="7173" data-deleted-display="7,173" data-third-party-added="2339" data-third-party-deleted="248" data-commits="53" data-commits-display="53" data-commits-level="1" data-level="1" aria-label="Wed 16 Dec 2026: 40806 lines added, 7173 lines deleted, 53 commits" tabindex="0"></div>
 <div class="day-cell" data-date="2026-12-17" data-date-label="Thu 17 Dec 2026" data-lines="20459" data-lines-display="20,459" data-lines-level="1" data-deleted="8544" data-deleted-display="8,544" data-third-party-added="573" data-third-party-deleted="116" data-commits="50" data-commits-display="50" data-commits-level="1" data-level="1" aria-label="Thu 17 Dec 2026: 20459 lines added, 8544 lines deleted, 50 commits" tabindex="0"></div>
-<div class="day-cell" data-date="2026-12-18" data-date-label="Fri 18 Dec 2026" data-lines="38845" data-lines-display="38,845" data-lines-level="1" data-deleted="20103" data-deleted-display="20,103" data-third-party-added="865" data-third-party-deleted="110" data-commits="42" data-commits-display="42" data-commits-level="1" data-level="1" aria-label="Fri 18 Dec 2026: 38845 lines added, 20103 lines deleted, 42 commits" tabindex="0"></div>
-<div class="day-cell outside" data-date="2026-12-19" data-date-label="Sat 19 Dec 2026" data-lines="0" data-lines-display="0" data-lines-level="0" data-deleted="0" data-deleted-display="0" data-third-party-added="0" data-third-party-deleted="0" data-commits="0" data-commits-display="0" data-commits-level="0" data-level="0" aria-label="Sat 19 Dec 2026: 0 lines added, 0 lines deleted, 0 commits" tabindex="0"></div>
+<div class="day-cell" data-date="2026-12-18" data-date-label="Fri 18 Dec 2026" data-lines="112928" data-lines-display="112,928" data-lines-level="1" data-deleted="32498" data-deleted-display="32,498" data-third-party-added="870" data-third-party-deleted="111" data-commits="195" data-commits-display="195" data-commits-level="3" data-level="1" aria-label="Fri 18 Dec 2026: 112928 lines added, 32498 lines deleted, 195 commits" tabindex="0"></div>
+<div class="day-cell" data-date="2026-12-19" data-date-label="Sat 19 Dec 2026" data-lines="13703" data-lines-display="13,703" data-lines-level="1" data-deleted="2355" data-deleted-display="2,355" data-third-party-added="0" data-third-party-deleted="0" data-commits="22" data-commits-display="22" data-commits-level="1" data-level="1" aria-label="Sat 19 Dec 2026: 13703 lines added, 2355 lines deleted, 22 commits" tabindex="0"></div>
                     </div>
                 </div>
             </div>
         </div>
 <div class="activity-calendar-footer">
-<div class="pill">2026-01-01 to 2026-12-18</div>
+<div class="pill">2026-01-01 to 2026-12-19</div>
         <div class="legend"><span>Less</span><span class="day-cell" data-level="0"></span><span class="day-cell" data-level="1"></span><span class="day-cell" data-level="2"></span><span class="day-cell" data-level="3"></span><span class="day-cell" data-level="4"></span><span class="day-cell" data-level="5"></span><span>More</span></div>
 </div>
 <section class="panel go-panel" aria-label="Go code stats">
@@ -1310,7 +1194,7 @@
     <span class="tooltip-value tooltip-secondary"></span>
 </div>
 <script>
-const metricSummaries = {"commits":{"totalLabel":"Total commits","totalValue":"21,412","activeLabel":"Days with commits","activeValue":"352","peakLabel":"Peak commit day","peakValue":"337","thresholdLabel":"Commit thresholds","thresholdValue":"68, 135, 203, 270"},"lines":{"totalLabel":"Lines added in this window","totalValue":"15,713,918","activeLabel":"Days with added lines","activeValue":"352","peakLabel":"Peak line day","peakValue":"953,320","thresholdLabel":"Line thresholds","thresholdValue":"190,664, 381,328, 571,992, 762,656"}};
+const metricSummaries = {"commits":{"totalLabel":"Total commits","totalValue":"21,587","activeLabel":"Days with commits","activeValue":"353","peakLabel":"Peak commit day","peakValue":"337","thresholdLabel":"Commit thresholds","thresholdValue":"68, 135, 203, 270"},"lines":{"totalLabel":"Lines added in this window","totalValue":"15,801,704","activeLabel":"Days with added lines","activeValue":"353","peakLabel":"Peak line day","peakValue":"953,320","thresholdLabel":"Line thresholds","thresholdValue":"190,664, 381,328, 571,992, 762,656"}};
 let currentMetric = "";
 const cells = Array.from(document.querySelectorAll(".activity-grid .day-cell"));
 const buttons = Array.from(document.querySelectorAll(".metric-switch button"));
@@ -1876,7 +1760,7 @@ function activityAxisLabel(value, ticks) {
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 12:38 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 01:50 UTC</span>
                 </div>
             </div>
         </footer>

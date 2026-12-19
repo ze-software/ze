@@ -138,6 +138,40 @@ Show the same pages at matching desktop and mobile sizes, with equivalent conten
 
 For each section, identify the reader's purpose, the evidence or example it presents and the next useful destination. Check that the reader can understand Ze's offer, reasons to evaluate it, supporting evidence and next steps before judging the visual finish.
 
+## Icon language
+
+Give people a familiar shape to scan for. Keep the words that explain what each link does.
+
+- **Activity**  Compare counts over time.
+- **Commit history**  Inspect the changes behind the numbers.
+- **Article**  Read a longer account.
+- **Architecture**  See how the parts fit together.
+- **YANG**  Explore the configuration tree.
+- **Routing**  Follow connections between peers.
+- **CLI**  Open a command reference or walkthrough.
+- **Plugins**  Find extension points.
+- **Licence**  Read the source terms.
+
+### Keep each symbol’s meaning stable
+
+A tick marks a capability. A chevron opens a disclosure. A diagonal arrow leads to another page, and a down arrow moves within the page. Use a download arrow only when the action starts a file transfer. The Linux buttons lead to a choice of archives with checksums. A chart describes activity, never a quality score.
+
+Reuse the routing tree, heartbeat, layers, shield, people and service icons from the protocol tabs for those same subjects. Reserve the moon for nightly builds and the starburst for milestones. Large illustrations can set the scene. Keep operational status in visible words alongside any color cue.
+
+### Draw and check a new icon
+
+Start from the closest example above. Use an inline SVG with a 24 × 24 viewBox, a 1.65-unit stroke, round caps and joins, no fill and `currentColor`. Use `point-icon` at 1.35em beside a label. Keep the symbol and text in one focus target. Hide decorative SVGs from assistive technology with `aria-hidden="true"`. Give an icon-only control an accessible name that describes its action.
+
+Check the link with the icon hidden, then check the icon at its smallest size. Keep the label readable, focus visible and adjacent targets distinct in both themes. Add new meanings and a rendered example here when introducing a symbol.
+
+### Homepage review
+
+1. **Identity.** Ze is the network OS. Hardware and the NOS together form a router. Describe what the software does in the heading. The management example shows one configuration through the CLI, web UI and APIs.
+2. **Reading order.** Lead with the proposition and eight key points. Show the protocol examples first and keep the capability directory collapsed. Make the whole row clickable. Pair “Show details” with a downward chevron and “Hide details” with an upward chevron. Check both states using the keyboard. Follow “Try Ze in your browser” from the opening to the lab. Check that Start lab expands the terminal and that restoring its size keeps the session alive. Follow the lab with Linux nightly builds and the project figures. Place the roadmap immediately before recent development updates.
+3. **Evidence.** The anniversary links to the activity charts, GitHub commits and the first-year article. Keep the three figures visible with their sources. Separate the unsigned nightly from a stable release. Check both architecture links and the verification instructions. Never infer a release date from a milestone.
+4. **Contrast and space.** Carry the sky behind neutral translucent sections. Use solid headings, blue emphasis and green accents. Alternate short explanations with a diagram, a working example or evidence. Check light and dark cards over the brightest sky. In reduced transparency mode, check the solid surfaces.
+5. **Interaction.** Check a wide desktop, a short laptop and a narrow phone. Test 200% zoom, keyboard focus, touch, reduced motion and the page without scripts. Step through the protocol panels, lab tabs and release cells. Verify the lab fits and the fixed explanation area returns to its default without moving the cards.
+
 ## Palette: brand, subjects and status
 
 Logo blue identifies Ze. Soft category colors sit behind the small badges, such as Decision; headings, text and card bodies stay neutral.
@@ -297,29 +331,25 @@ A muted surface groups supporting information without adding another raised card
 
 ## Page and card ornaments
 
-Navy heroes, restrained blue light and distinct content layouts.
+One visual language for home, guides, articles and reference pages.
 
-Pages share restrained ambient blue and green light behind the content, with faint masked grid lines. Content panels use neutral surfaces and thin borders. Keep ornaments low contrast and behind the text. Avoid filled balls, opaque blobs, heavy badges, or one-off shapes that fight the content.
+Keep the dotted sky in the margins. The homepage gets a full screen for its opening. Inner pages use a compact title card so readers can see the beginning of the task. The title, a useful introduction and an outline icon belong together. The static network drawing stays clear of the text and disappears on small screens.
 
 Wide product comparison tables must keep the existing page filter and add product column controls so readers can hide projects they are not comparing. Keep those controls visible, keyboard-accessible, and honest: hiding a column changes the view only, never the source evidence or generated text.
 
-Use `.journey-hero` for the shared navy page opening. Two-choice dispatch pages, including Compare, use `.compare-dispatch` cards with subject category classes and restrained line decoration.
+Use `.journey-hero` for the shared page opening. Two-choice dispatch pages, including Compare, use `.compare-dispatch` cards with subject category classes and restrained line decoration.
 
 ### Hero pages
 
-A clear heading and useful context introduce each page. The homepage hero sits on the ambient page background, with larger typography and blue emphasis. Keep the genuine product preview in its neutral rounded frame beside the introduction on wide screens; stack the content on narrow screens. Preserve all capability links, project metrics, the release callout and product map.
+The homepage opens with a full-height introduction over the sky. Keep its eight points in four columns on wide screens and two on narrow screens. Each tick stays with its label. “And more” opens the feature catalogue.
 
-Use pill-shaped primary and secondary actions and outlined interface selectors. The primary action remains the BGP quickstart; demonstrations remain secondary. Keep the pre-release notice, player controls, full-screen action, transcripts and capture provenance. No decorative treatment replaces real product imagery.
+Use the homepage review to check the order, headings and evidence. Preserve the BGP quickstart, demo gallery, product map, controls, transcripts and capture provenance. Give the live lab its own neutral frame.
 
-The homepage's three Go line figures remain beside the release callout, with prominent tabular values, compact labels and their existing activity links. Let these items wrap without clipping or losing their destinations.
-
-Use compact vertical space between the main homepage sections. Omit horizontal divider lines between them. Section headings scale with the viewport; their introductions move below the heading on narrow screens. Keep the proof panel rounded and neutral, and preserve the boxed Find the right page card and its category separator.
-
-Section containers remain shadowless. Neutral cards use restrained borders, with a subtle shadow or border change on interaction.
+Use restrained borders and soft shadows to separate homepage sections. Keep the three activity figures prominent, with tabular values and compact labels. Group the documentation links in their own box.
 
 Proof cards share heading, detail and evidence rows. Align every evidence divider and the first line of its text to the same row boundary, even when another card's evidence wraps. Emphasize the generated figures with tabular blue numerals; keep their labels neutral. Each description says what the tests do and check. Use plain terms such as state transitions and expected results. Label counts by their population: Go tests, end-to-end scenarios, fuzz targets and interop test images. These describe the test inventory; links explain the methods and scope. Preserve every metric and its destination.
 
-Place the ExaBGP, Peering, Deployment and AI cards directly below the hero in one desktop row. The release countdown and Getting started follow. Testing evidence follows that walkthrough; recent engineering notes remain near the end of the homepage. Explain how the test layers help catch changes that break existing behavior. Counts show the scale of the test suite; the linked evidence explains its coverage. The RFC card leads with the percentage of tracked MUST requirements tested, shows the tested and total counts together, and links to the requirements and test results. It does not present the RFC count as proof of full support. The management panel opens with the Linux integration paragraph and explains Ze's own SSH service. Do not add a Self-contained management badge or another standalone Why Ze section. Keep the card links on their titles: ExaBGP on steroids, Made for operators, Run it the way you want and Made for AI assistants.
+Place the ExaBGP, Peering, Deployment and AI cards in one desktop row before Getting started. Follow the deployment and management examples with testing evidence. Explain how the test layers help catch changes that break existing behavior. Counts show the scale of the test suite; the linked evidence explains its coverage. The RFC card leads with the percentage of tracked MUST requirements tested, shows the tested and total counts together, and links to the requirements and test results. It does not present the RFC count as proof of full support. The management panel opens with the Linux integration paragraph and explains Ze's own SSH service. Do not add a Self-contained management badge or another standalone Why Ze section. Keep the card links on their titles: ExaBGP on steroids, Made for operators, Run it the way you want and Made for AI assistants.
 
 The management section uses two equal columns: compact explanation, interface map and documentation links on the left; a real SSH recording on the right. Keep readable step labels beside the player, show its SSH introduction as the preview, start there on demand, and retain full-screen controls, the full session and the transcript. Stack the columns at widths of 960px or less. Leave 1.5rem below the filled lab/daemon/appliance section so it does not touch the following section.
 
@@ -335,13 +365,28 @@ The homepage documentation section explains the reader benefit of references gen
 
 Reference and feature-category cards share the run cards' padding, neutral panel, border and rounded corners. Use the established subject colour as the compact name badge's background, with neutral text. Keep feature links one per line at a readable size, and separate the final catalogue link with a neutral rule. Preserve every existing feature link and its order.
 
+## Review across the site
+
+Start with a fresh visit. Ze opens in dark mode unless the reader has saved a theme. Switch to light mode and check that the choice survives navigation. Follow one task from the homepage through to the detailed evidence.
+
+Use system type for headings and reading text. Keep commands, identifiers and configurations in monospace. Give each reading column one neutral surface. The outline and nearby links have smaller, separate panels. Keep blue for links and emphasis, green for section icons and navigation cues, and the established status colors for evidence.
+
+- Compare the [homepage](https://ze-software.net/), [documentation hub](https://ze-software.net/docs/) and [feature catalogue](https://ze-software.net/features/). Check the introduction, card boundaries, topic badges, filters and keyboard focus.
+- Follow a [guide](https://ze-software.net/guides/bgp-peering/) and an [illustrated article](https://ze-software.net/blog/a-year-of-building-ze-with-ai/). Check line length, in-page anchors, code copying, outline navigation and the space for diagrams.
+- Inspect the [CLI reference](https://ze-software.net/reference/cli/), [command map](https://ze-software.net/reference/command-equivalents/) and [RFC report](https://ze-software.net/quality/rfc-compliance/). Keep long strings readable. Only the table or code region should scroll horizontally.
+- Visit [Zeledon's family album](https://ze-software.net/zeledon/#album-title). Keep the bird and cable intact when adding a scene. On the 600 × 440 canvas the eye sits around (318, 146), the crown at (325, 89) and the right plug ends at (424, 343). Check the silhouette at full size before shrinking it. Use the same artwork in the thumbnail. Check pause, arrow keys and swipe, and keep automatic rotation off for readers who prefer reduced motion.
+- Check [Zeledon’s voice](https://ze-software.net/zeledon/#voice) against the writing guide and AI instructions linked there. Keep AI drafting and Thomas’s approval visible. Match quoted wording to the archived report, check the date against the Discord post and link the change to its commit.
+- Check both [activity views](https://ze-software.net/project/activity/). Preserve the data scale, units and legends. Use the same title and selected control colors as the rest of the site.
+
+Repeat at phone width, at 200% zoom and with reduced motion and transparency. Disable scripts and check that readers can still reach the text and links. Keep the full-width space that interactive maps and tables need. Standalone talk decks and embedded replay frames retain their own presentation.
+
 ## Component patterns to reuse
 
 Don't invent new components for new pages -- these cover almost everything.
 
 ### Guide and article layouts
 
-The navy `.journey-hero` introduces a guide. `.doc-layout` keeps its outline beside the complete source content. Articles use `.blog-article-shell` for the opening and `.blog-reading-layout` for a narrower reading column. On small screens, native outline disclosures start collapsed after JavaScript loads and related links follow the article outline. Without JavaScript, outlines remain open. Readers can expand or collapse them at every screen size.
+The shared `.journey-hero` introduces a guide. `.doc-layout` keeps its outline beside the complete source content. Articles use `.blog-article-shell` for the opening and `.blog-reading-layout` for a narrower reading column. On small screens, native outline disclosures start collapsed after JavaScript loads and related links follow the article outline. Without JavaScript, outlines remain open. Readers can expand or collapse them at every screen size.
 
 ### Catalog controls
 

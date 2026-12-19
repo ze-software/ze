@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>Zeledon - Ze</title>
-        <meta name="description" content="Zeledon: Ze&#39;s mascot, and the voice behind the update reports and Discord posts." />
+        <meta name="description" content="Meet Zeledon, the bird behind Ze’s update reports and Discord posts. Browse the family album and see the rules AI follows when writing as Zeledon." />
         <meta property="og:title" content="Zeledon - Ze" />
-        <meta property="og:description" content="Zeledon: Ze&#39;s mascot, and the voice behind the update reports and Discord posts." />
+        <meta property="og:description" content="Meet Zeledon, the bird behind Ze’s update reports and Discord posts. Browse the family album and see the rules AI follows when writing as Zeledon." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="Zeledon - Ze" />
-        <meta name="twitter:description" content="Zeledon: Ze&#39;s mascot, and the voice behind the update reports and Discord posts." />
+        <meta name="twitter:description" content="Meet Zeledon, the bird behind Ze’s update reports and Discord posts. Browse the family album and see the rules AI follows when writing as Zeledon." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../assets/vendor/fonts/fonts.css" />
@@ -43,118 +43,193 @@
         </div>
 
         <main id="top" tabindex="-1">
-            <section aria-labelledby="zeledon-title">
-                <div class="section-head journey-hero reveal">
-                    <span class="journey-eyebrow">Mascot</span>
-                    <h1 id="zeledon-title">Zeledon.</h1>
-                    <p>Ze's mascot, and the voice behind the update reports.</p>
+            <section class="zeledon-intro" aria-labelledby="zeledon-title">
+                <div class="zeledon-story">
+                    <span class="journey-eyebrow">Ze’s mascot</span>
+                    <h1 id="zeledon-title">Meet <em>Zeledon.</em></h1>
+                    <p><a href="https://bird.nic.cz/">BIRD</a> and <a href="https://frrouting.org/">FRRouting</a> also have birds as mascots. Ours has a press pass.</p>
+                    <p>AI drafts Ze’s update reports for network operators. Thomas approves the exact wording of each post before it goes to <a href="https://discord.gg/T8s7CjPDne" target="_blank" rel="noopener"><code style="white-space: nowrap">#ze-news</code> on Discord</a>.</p>
+                    <p><strong>Ze, the gift.</strong> Take “the” with a French accent (<em>Ze</em>) and add <em lang="fr">le don</em> (“the gift”). Say <em>Zeledon</em> quickly and you might hear <em lang="fr">je le donne</em> (“I give it away”).</p>
+                    <div class="bird-links">
+                        <a href="../project/changes/" class="button primary">Read the updates <span aria-hidden="true">↗</span></a>
+                        <a href="#voice">How Zeledon writes <span aria-hidden="true">↓</span></a>
+                    </div>
                 </div>
-                <div class="terminal-panel reveal">
-                    <aside class="bird-card" aria-label="Zeledon mascot">
-                        <img
-                            src="../assets/zeledon.svg"
-                            alt="Zeledon, the Ze bird mascot"
-                            width="180"
-                            height="180"
-                        />
-                        <div class="bird-label">Zeledon.</div>
-                    </aside>
-                    <div class="terminal-note">
-                        <span class="tag">Who is Zeledon?</span>
-                        <p>
-                            Zeledon is Ze's mascot, and also the name for the
-                            voice that narrates the project. The update
-                            reports in this site's <a href="../project/changes/">changelog</a>
-                            and the posts in Ze's Discord
-                            <code>ze-news</code> channel are written as
-                            Zeledon. They describe changes available in Ze,
-                            in plain language, without hype.
-                        </p>
-                        <p>
-                            Zeledon never says "I built this". It says
-                            "Ze can now do this", so the project speaks for
-                            itself, and whoever is behind the keyboard that
-                            week stays out of the sentence.
-                        </p>
-                        <div class="link-list">
-                            <a href="../project/changes/"
-                                >Update reports
-                                <span>see Zeledon's voice in the archive</span></a
-                            >
-                            <a
-                                href="https://discord.gg/T8s7CjPDne" target="_blank" rel="noopener"
-                                >Discord: ze-news
-                                <span>where updates post first</span></a
-                            >
+                <div class="family-album" role="region" aria-roledescription="carousel" aria-labelledby="album-title">
+                    <div class="album-bar">
+                        <h2 id="album-title">Family album</h2>
+                        <div class="album-controls" hidden>
+                            <button type="button" data-prev aria-label="Previous picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+                            <button type="button" data-rotate>Play</button>
+                            <button type="button" data-next aria-label="Next picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
                         </div>
                     </div>
+                    <div class="album-photos">
+                        <figure id="album-bulletin">
+                            <div class="album-scene">
+                                <img src="../assets/zeledon.svg" width="400" height="358" alt="Zeledon in a press hat with a paper aeroplane taking flight." />
+                                <svg aria-hidden="true" viewBox="0 0 600 440">
+                                    <g stroke="#11263a" stroke-width="6" stroke-linejoin="round">
+                                    <g transform="translate(318 87) rotate(-9)">
+                                        <path d="M-57 21C-56-9-39-34-6-34 23-34 43-20 48 8Z" fill="#339177"/>
+                                        <path d="M-57 21Q-9-3 57 10 79 15 86 30 56 19 22 18-19 17-52 27Z" fill="#14715f"/>
+                                        <path d="M-34-36h65V0h-65Z" stroke-width="4" fill="#fff9dd"/>
+                                        <text x="-1" y="-13" font-size="15" font-family="system-ui,sans-serif" font-weight="800" text-anchor="middle" stroke="none" fill="#142942">PRESS</text>
+                                    </g>
+                                    <path d="M447 267q-45 65 24 86c74 21 96-49 58-59-43-12-62 76 36 112" stroke="currentColor" fill="none" stroke-width="4" stroke-dasharray="9 10"/>
+                                    <path d="M409 248l152-65-44 116-44-30-31 20v-31Z" fill="#f1faff"/>
+                                    <path d="M442 258l119-75-88 86-31 20z" fill="#8fcfff"/>
+                                    <path d="M473 269l-10-4 98-82" fill="none" stroke-width="4"/>
+                                    </g>
+                                </svg>
+                            </div>
+                            <figcaption><strong>Going to press</strong> The update is ready for the flock.</figcaption>
+                        </figure>
+                        <figure id="album-perch">
+                            <div class="album-scene">
+                                <img src="../assets/zeledon.svg" width="400" height="358" alt="Zeledon, a blue and green bird perched on an Ethernet cable." />
+                                <svg aria-hidden="true" viewBox="0 0 600 440">
+                                    <g stroke="currentColor" stroke-linecap="round" stroke-width="6" fill="none"><path d="M481 121q19 19 4 42m16-58q35 30 8 74m15-91q53 44 12 108"/></g>
+                                    <path fill="var(--blue)" d="M97 112q2 23 23 25-21 2-23 25-3-23-24-25 21-2 24-25M170 47q1 14 15 15-14 1-15 15-2-14-16-15 14-1 16-15"/>
+                                </svg>
+                            </div>
+                            <figcaption><strong>On the wire</strong> A good spot to listen for network news.</figcaption>
+                        </figure>
+                        <figure id="album-reading">
+                            <div class="album-scene">
+                                <!-- Mask the resting wing behind the left cover. -->
+                                <img style="clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 71%, 41% 71%, 41% 43%, 0 43%)" src="../assets/zeledon.svg" width="400" height="358" alt="Zeledon looking down at an open book, a wingtip curled over the left edge." />
+                                <svg aria-hidden="true" viewBox="0 0 600 440">
+                                    <!-- Lower the gaze towards the page. -->
+                                    <g>
+                                        <circle cx="333" cy="141" r="23" fill="#fff"/>
+                                        <circle cx="328" cy="154" r="21" fill="#8986f9"/>
+                                        <circle cx="332" cy="158" r="12" fill="#142737"/>
+                                        <circle cx="337" cy="153" r="5" fill="#fff"/>
+                                    </g>
+                                    <g transform="translate(-118 -12) rotate(5 424 280)">
+                                        <g stroke="#122841" stroke-width="6" stroke-linejoin="round">
+                                            <path d="M430 360Q398 324 325 335l-14-110q68-16 113 23 45-46 117-47l12 111q-77 5-123 48Z" fill="#fff9e4"/>
+                                            <path d="M424 248l6 112M314 240q59-6 94 14m30-3q44-30 99-35" stroke="#c3a783" stroke-width="3" fill="none"/>
+                                            <path d="M296 240q73-6 128 25 50-38 131-47l13 110q-91 18-137 56-52-31-123-23z" fill="#155bc0"/>
+                                            <path d="M411 259l9 118 16 6-9-120z" fill="#8ecbff" stroke-width="3"/>
+                                            <path d="M360 353l3 42 16-13 18 11-4-33" fill="#fc924d" stroke-width="4"/>
+                                        </g>
+                                        <path d="M464 267l59-19-39 61 46-16" fill="none" stroke="white" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>
+                                        <g fill="#009e82" stroke="#0e1f2d" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round">
+                                            <path d="M298 254C287 258 287 283 299 294C316 295 338 278 343 262Q316 273 298 254Z"/>
+                                            <path d="M290 271Q309 291 341 265" fill="none" stroke-width="4.5"/>
+                                        </g>
+                                    </g>
+                                </svg>
+                            </div>
+                            <figcaption><strong>Reading the logs</strong> Just one more chapter before the nightly build.</figcaption>
+                        </figure>
+                        <figure id="album-eureka">
+                            <div class="album-scene">
+                                <img src="../assets/zeledon.svg" width="400" height="358" alt="Zeledon with a bright yellow light bulb and a burst of sparks." />
+                                <svg aria-hidden="true" viewBox="0 0 600 440">
+                                    <g transform="translate(505 100) rotate(15)" stroke-linejoin="round" stroke-linecap="round">
+                                    <circle r="83" fill="#ffc941" opacity=".12"/><circle r="66" fill="#ffc941" opacity=".16"/>
+                                    <path d="M-19 50c0-28-29-29-29-60a48 48 0 1 1 96 0C48 21 19 22 19 50Z" fill="#ffda53" stroke="#162d46" stroke-width="6"/>
+                                    <path d="M-10 46l-9-51 18 12L18-5 8 46" fill="none" stroke="#de8520" stroke-width="5"/>
+                                    <path d="M-29-19q4-17 22-22" fill="none" stroke="#fffceb" stroke-width="9"/>
+                                    <path d="M-22 46h44v20L8 78H-8l-14-12z" fill="#a3daf6" stroke="#162d46" stroke-width="6"/>
+                                    <path d="M-19 60h38" stroke="#162d46" stroke-width="5"/>
+                                    <path d="M0-75v-14m-47 29-12-15m-9 53-21-3M46-59l13-15m8 54 20-5M60 21l19 7m-146-9-15 7" stroke="#ffb727" stroke-width="7"/>
+                                    </g><path fill="currentColor" d="M135 98q0 33 31 33-31 2-31 33-1-31-31-33 30 0 31-33M192 56q0 18 18 18-18 2-18 19-2-17-18-19 16 0 18-18"/>
+                                </svg>
+                            </div>
+                            <figcaption><strong>Eureka!</strong> The missing route was in the other routing table.</figcaption>
+                        </figure>
+                        <figure id="album-birthday">
+                            <div class="album-scene">
+                                <img src="../assets/zeledon.svg" width="400" height="358" alt="Zeledon wearing a striped party hat amid confetti, beside a cake with one candle." />
+                                <svg aria-hidden="true" viewBox="0 0 600 440">
+                                    <g stroke-linejoin="round" stroke="#12233a" stroke-width="6">
+                                    <path d="M246 151 237 18 347 88Q308 124 246 151Z" fill="#ffb342"/>
+                                    <path d="M243 64 274 45 292 56 245 85zm3 43 68-37 17 11-83 47z" fill="#008777" stroke="none"/>
+                                    <circle cx="237" cy="18" r="12" fill="#ff769c" stroke-width="4"/>
+                                    <g transform="translate(81 39) scale(.89)">
+                                    <path d="M408 322h135v57H408z" fill="#f7b552"/>
+                                    <path d="M406 339v-21q64-23 138 0v31q-14 19-22 0v-8q-11-9-18 8-12 21-23-9-11-20-19 1-10 27-21 2-6-14-16 0-9 15-19-4z" fill="#fff0d9"/>
+                                    <path d="M392 379h167l-17 13H407Z" fill="#60bff3"/>
+                                    <path d="M469 309v-43h14v43Z" fill="#ec7cb7" stroke-width="4"/>
+                                    <path d="M478 258q-25-8-3-39 26 26 3 39" fill="#ffcf58" stroke="#d4731e" stroke-width="4"/></g>
+                                    </g><path d="M70 144l17 10m12 74-19 8m384-177 11-29m56 126 17-9" stroke="#ff9975" stroke-width="10"/><path d="M116 72l14-22m261 0 24 14m136 167-20-11M58 287l-18-7" stroke="currentColor" stroke-width="10"/><path fill="var(--blue)" d="M117 160q1 27 26 28-25 2-26 28-2-26-27-28 25-1 27-28M531 48q0 18 18 18-18 2-18 19-2-17-18-19 16 0 18-18"/>
+                                </svg>
+                            </div>
+                            <figcaption><strong>One year of Ze</strong> One candle, one year and a lot of commits.</figcaption>
+                        </figure>
+                    </div>
+                    <div class="album-strip" role="group" aria-label="Choose a picture" hidden></div>
                 </div>
             </section>
 
-            <section aria-labelledby="voice-title">
-                <div class="section-head reveal">
-                    <h2 id="voice-title">How Zeledon writes.</h2>
-                    <p>Confident and factual, never hype.</p>
-                </div>
-                <div class="cards reveal">
-                    <article class="card">
-                        <h3>Clear and factual</h3>
-                        <p>
-                            Updates explain what changed and what that lets
-                            an operator do. Specific behavior gives network
-                            engineers something they can evaluate for themselves.
-                        </p>
-                    </article>
-                    <article class="card">
-                        <h3>Third person, always</h3>
-                        <p>
-                            Zeledon reports on the project in the third person:
-                            "Ze can now..." or "This week's changes include...".
-                        </p>
-                    </article>
-                    <article class="card">
-                        <h3>Only what shipped</h3>
-                        <p>
-                            Updates describe changes already included in Ze.
-                            Plans and designs are not presented as available
-                            features.
-                        </p>
-                    </article>
-                    <article class="card">
-                        <h3>No internal process language</h3>
-                        <p>
-                            Updates explain what a change means for someone
-                            using Ze. Development and review details appear
-                            only when they help explain the resulting behavior.
-                        </p>
-                    </article>
+            <section class="zeledon-column voice-guide" id="voice" aria-labelledby="voice-title">
+                <span class="journey-eyebrow">Editorial principles</span>
+                <h2 id="voice-title">How AI writes as <em>Zeledon.</em></h2>
+                <p class="voice-lead">Write for the person about to upgrade a router. Start with what changes on their network and what they should check first.</p>
+                <ul class="voice-rules">
+                    <li>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.4 4a1.85 1.85 0 0 1 3.2 0l8 14A1.9 1.9 0 0 1 20 21H4a1.9 1.9 0 0 1-1.6-3zM12 9v4m0 4h.01"/></svg>
+                        <h3>Put upgrade risks first</h3>
+                        <p>Flag settings that need attention and say who is affected. Show how to check them with <code>ze config validate</code>. Cover security fixes before new features.</p>
+                    </li>
+                    <li>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10l2 2 4-4"/></svg>
+                        <h3>Check every claim</h3>
+                        <p>Start with the commits. Verify each claim against the code the report covers. Leave plans on the <a href="../project/roadmap/">roadmap</a>.</p>
+                    </li>
+                    <li>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>
+                        <h3>Name the exact setting</h3>
+                        <p>Give the full command and state its limits. If a default changes, show how to get the old behaviour back in the same paragraph.</p>
+                    </li>
+                    <li>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-6 4V5a1 1 0 0 1 1-1Z M7 9h10m-10 4h6"/></svg>
+                        <h3>Speak for the project</h3>
+                        <p>Write in the third person. Say what Ze can do now. Credit people who report problems by their role unless they ask to be named.</p>
+                    </li>
+                    <li>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15zM14 20h7"/></svg>
+                        <h3>Write in plain English</h3>
+                        <p>Use UK spelling and full sentences. Skip the sales pitch, contractions and em dashes. A fix usually needs one line explaining what went wrong.</p>
+                    </li>
+                    <li>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6m3-3v5l3 2"/></svg>
+                        <h3>Correct the record</h3>
+                        <p>If an earlier report got something wrong, give its date in the next one. Say what readers were told, what actually happened and what they can expect now.</p>
+                    </li>
+                </ul>
+                <div class="voice-sources">
+                    <a href="https://github.com/ze-software/ze/blob/main/website/changes/discord/STYLE.md">Read the writing guide <span aria-hidden="true">↗</span></a>
+                    <a href="https://github.com/ze-software/ze/blob/main/ai/skills/ze-weekly-update.md">See the AI instructions <span aria-hidden="true">↗</span></a>
                 </div>
             </section>
 
-            <section aria-label="Example">
-                <div class="terminal-panel reveal">
-                    <div class="terminal" aria-label="Zeledon voice example">
-                        <div class="terminal-dots">
-                            <span></span><span></span><span></span>
-                            <span class="terminal-title">project/changes/2026-06-25</span>
-                        </div>
-                        <div class="terminal-body">
-                            <pre><span class="term-comment"># from the Week of 2026-06-25 update</span>
-The installer's old busybox shell initrd is gone, replaced
-by a single pure-Go PID-1 binary that boots the same way
-over PXE or off USB/ISO media.</pre>
-                        </div>
+            <section class="zeledon-column voice-example" aria-labelledby="example-title">
+                <div>
+                    <span class="journey-eyebrow">From commit to report</span>
+                    <h2 id="example-title">The day the SSH prompt changed.</h2>
+                    <p>On 4 December 2026, Ze changed the default mode for a plain SSH login. The first clue for an operator was a single character.</p>
+                    <div class="voice-prompts">
+                        <div><span>Before</span> <code>ze#</code> Configuration</div>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h19m-7-7 7 7-7 7"/></svg>
+                        <div><span>New default</span> <code>ze&gt;</code> Operational</div>
                     </div>
-                    <div class="terminal-note">
-                        <span class="tag">What this isn't</span>
-                        <p>
-                            Not: "We're thrilled to announce a game-changing
-                            new installer, the culmination of months of
-                            work!" Zeledon reports the capability, not the
-                            effort behind it.
-                        </p>
-                    </div>
+                    <a href="https://github.com/ze-software/ze/commit/87821163c120bc101192000b7106a881738ad59b">See the SSH change <span aria-hidden="true">↗</span></a>
                 </div>
+                <figure>
+                    <figcaption>
+                        <img src="../assets/zeledon.svg" width="56" height="50" alt="" />
+                        <div><strong>Zeledon</strong> <a href="../project/changes/2026-11-30/">7 December 2026</a></div>
+                    </figcaption>
+                    <blockquote cite="../project/changes/2026-11-30/">
+                        <p>Plain <code>ssh</code> logins now open in <code>operational</code> mode (<code>ze&gt;</code>) instead of the configuration editor (<code>ze#</code>). Should you want the old default, set <code>environment ssh login-mode configuration</code> (or <code>ze.ssh.login-mode=configuration</code>).</p>
+                    </blockquote>
+                    <p class="voice-note"><strong>From the writing guide</strong> “A changed default gets its escape hatch beside it.”</p>
+                </figure>
             </section>
         </main>
 
@@ -166,7 +241,7 @@ over PXE or off USB/ISO media.</pre>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../license/">Ze is AGPLv3 open source.</a>
                     <a href="../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:41 UTC</span>
                 </div>
             </div>
         </footer>
