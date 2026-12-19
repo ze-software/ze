@@ -4737,17 +4737,19 @@ Command-specific:
 
 ### `show bgp irr`
 
-Lists each enrolled ASN with the AS-SET it is filtered by, the prefix
-counts of the stored copy the filter enforces, which copy that is (server,
-generation, checked-at, refreshed-at), and whether it could be read. Use
-\| prefixes or \| get prefixes with \| limit peer or \| limit asn to materialize
-resolved prefix lists. The irr plugin fetches and stores the copies; show irr
-answers when each is due.
+Shows which AS-SET filters each BGP session. Sessions with the same AS
+number, filter, AS-SET and way of choosing it share one row, which names them
+under peers. A member of a listen range is listed once the filter follows it. Each
+row says how the AS-SET was chosen (selected-by), whether its prefix list is
+loaded, how many prefixes it holds, and which stored copy it is (server,
+generation, checked-at, refreshed-at). Use \| prefixes or \| get prefixes with
+\| limit peer or \| limit asn to show the prefixes. The irr plugin fetches and
+stores the lists; show irr answers when each is due.
 
 Mode: read-only | Wire: `ze-bgp:show-irr-status`
 Usage: `show bgp irr`
 Answer shape: `tab`
-Column orders: `asn`, `as-set`, `status`, `error`, `ipv4-count`, `ipv6-count`, `server`, `generation`, `checked-at`, `refreshed-at`, `peers`
+Column orders: `asn`, `filter`, `as-set`, `selected-by`, `status`, `reason`, `error`, `ipv4-count`, `ipv6-count`, `server`, `generation`, `checked-at`, `refreshed-at`, `peers`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -4763,7 +4765,7 @@ Command-specific:
 - `limit` `<asn|peer>` `<value>` -- Narrow IRR entries or prefix lists by ASN or peer
 
 **Examples:**
-- `show bgp irr` -- Show IRR filter enforcement status for all enrolled ASNs
+- `show bgp irr` -- Show which AS-SET filters each BGP session
 - `show bgp irr | status` -- Show IRR filter health rollups and entries
 - `show bgp irr | summary` -- Show concise IRR filter counts
 - `show bgp irr | prefixes | limit peer 192.0.2.1` -- Show resolved IRR prefixes for one peer
@@ -4773,25 +4775,27 @@ Command-specific:
 
 ### `show bgp irr check`
 
-Reports whether the
-prefix would be accepted or rejected, and which entry matches.
+Answers whether the IRR filters of one peer accept
+a prefix, with the filter and AS-SET that decided, the entry that matches, and
+the reason for a refusal. When several IRR filters apply to the peer, all of them
+must accept the prefix. Type the peer, then the prefix.
 
 Mode: read-only | Wire: `ze-bgp:show-irr-check`
 Usage: `show bgp irr check <peer> <prefix>`
 Answer shape: `doc`
-Column orders: `prefix`, `asn`, `accepted`, `matched-entry`
+Column orders: `prefix`, `asn`, `filter`, `as-set`, `selected-by`, `accepted`, `reason`, `matched-entry`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `peer` | `string` | yes |  | Peer address. | The address of an IRR-filtered peer, spelled as the configuration spells it. The prefix is evaluated against the list of the ASN that peer is enrolled under. An address no enrolled ASN carries is refused. |
+| `peer` | `string` | yes |  | Peer name or address. | The name or address of one peer: a configured peer, or a member of a listen range the filter follows. The prefix is judged by that session's own IRR filters, never by those of another session with the same AS number. A peer with no IRR filter and no AS-SET is refused. |
 | `prefix` | `string` | yes |  | Prefix to check (CIDR). | An IPv4 or IPv6 prefix in CIDR form, which Ze parses before the check. The answer echoes it and reports accepted true or false, with the entry that matched when one did. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 **Examples:**
-- `show bgp irr check peer 192.0.2.1 prefix 198.51.100.0/24` -- Check whether a peer's IRR filter accepts a prefix
+- `show bgp irr check 192.0.2.1 198.51.100.0/24` -- Check whether a peer's IRR filter accepts a prefix
 
 ### `show bgp peer`
 
