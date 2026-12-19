@@ -376,10 +376,10 @@ Created at session establishment:
 - `FromNegotiatedSend(neg)` - How we send to peer (their receive capabilities)
 
 `Session.setSendCtxID` publishes the session and observed-writer context under
-`Session.mu` then `Session.writeMu`. Writers retain `writeMu` through transport
-completion and their semantic callback. `Peer.setEncodingContexts` releases
-`Peer.mu` before publication, so a writer callback can acquire it without a
-lock inversion.
+`Session.writeMu` alone. Writers retain `writeMu` through transport completion
+and their semantic callback, so the publication waits for them.
+`Peer.setEncodingContexts` releases `Peer.mu` before publication, so a writer
+callback can acquire it without a lock inversion.
 <!-- source: internal/component/bgp/reactor/session.go -- setSendCtxID -->
 <!-- source: internal/component/bgp/reactor/peer.go -- setEncodingContexts -->
 

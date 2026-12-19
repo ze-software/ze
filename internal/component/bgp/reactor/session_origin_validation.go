@@ -112,8 +112,8 @@ func (s *Session) sessionIsEBGP() bool {
 }
 
 // sessionIsEBGPHeld reports whether this session is an External BGP session.
-// Caller MUST hold writeMu (which publishNegotiation holds when publishing
-// s.negotiated; writers MUST NOT take s.mu in reverse lock order).
+// Caller MUST hold writeMu, which publishNegotiation holds when publishing
+// s.negotiated, so no read of s.mu is needed.
 func (s *Session) sessionIsEBGPHeld() bool {
 	return s.sessionIsEBGPFrom(s.negotiated)
 }

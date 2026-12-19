@@ -395,6 +395,14 @@ type PeerInfo struct {
 	// session-generation, and a forwarding plugin's departure echoes it as
 	// recovery-generation. Zero on every other state change.
 	SessionGeneration uint64
+	// NegotiatedOnly is, on a session-down state change only, true when the
+	// connection exchanged its OPENs and its session never came up: it ended in
+	// OpenConfirm, or ze refused it on entry to Established. False on a down means
+	// the session was Established, also when its up was still held back
+	// (update-delay) and no process heard it. The down with rpc.ReasonPeerRemoved is
+	// the exception: it is always false, and goes out for every removed peer, also
+	// one with no session, and to a process that a peer no longer feeds.
+	NegotiatedOnly bool
 	// CloseFSMEvent is, on a session-down state change only, the RFC 4271
 	// Section 8.1 number of the FSM event that closed the session. Zero is
 	// the value RFC 7854 Section 4.9 itself gives "no relevant Event code",

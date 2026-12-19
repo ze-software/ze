@@ -135,6 +135,7 @@ func (o *apiStateObserver) OnPeerClosed(peer *Peer, closed sessionClose) {
 		// The ended session, which a forwarding plugin's departure names so
 		// the engine owes none of a newer session's routes.
 		SessionGeneration:  closed.generation,
+		NegotiatedOnly:     closed.negotiatedOnly,
 		DestinationSession: closed.destinationSession,
 		ConnectionID:       closed.connectionID,
 	}
@@ -1540,7 +1541,11 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 		}
 	}
 
-	// Remove peers with journal recording (undo = re-add with old settings).
+	// Remove peers with journal recording (undo = re-add with old settings). The
+	// undo does not rebuild a dynamic member: its settings hold the AS and the
+	// chains one session learned, and a Peer built from them would read those as
+	// configured. The neighbor's next connection creates it from its group, as
+	// for a member the dynamic step removed (reconcileDynamicGroupsJournaled).
 	for _, key := range toRemove {
 		peerKey := key
 		oldSettings := currentPeers[peerKey]
@@ -1574,6 +1579,13 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 					subcode := message.NotifyCeasePeerDeconfigured
 					if restarted[peerKey] {
 						subcode = message.NotifyCeaseOtherConfigChange
+					}
+					if peer.Settings().IsDynamic {
+						// This also gives back the member's place under its
+						// group's max-peers.
+						removal = r.removeDynamicPeer(peer, subcode)
+						reactorLogger().Debug(label+": removed dynamic peer", "peer", peerKey)
+						return nil
 					}
 					stop := peerStop{peer: peer, subcode: subcode}
 					// Stop only cancels the peer's context (Peer.Stop, peer.go);
@@ -1610,10 +1622,9 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 						peer.health.stop()
 					}
 					r.dropPeerLocked(peerKey)
+					r.releasePeerForwardingLocked(peerKey, peer)
 					// The removal down with a fresh generation, as every
-					// removal path emits it (removalLocked). Without it a
-					// dynamic member replaced by a configured peer at its
-					// address left its learned role under the member's name.
+					// removal path emits it (removalLocked).
 					removal = r.removalLocked(peer, stop)
 					// After removalLocked, which marks the peer stopping:
 					// from here the peer stores no later arrival
@@ -1628,7 +1639,10 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 				return nil
 			},
 			func() error {
-				addErr := r.AddPeer(oldSettings)
+				var addErr error
+				if !oldSettings.IsDynamic {
+					addErr = r.AddPeer(oldSettings)
+				}
 				for _, addKey := range began {
 					r.endPeerReplacement(addKey)
 				}
@@ -1671,7 +1685,11 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 					return nil
 				}
 				peer.Stop()
+				// Not removePeerLocked: it also closes a listener no peer claims
+				// any more. The undo of the removal then opens it again for the
+				// old peer, and the kernel resets what was queued on it.
 				r.dropPeerLocked(addKey)
+				r.releasePeerForwardingLocked(addKey, peer)
 				// An OPEN this peer validated before the rollback left
 				// state in the filters; the peer is gone, so is that.
 				// The removal down with a fresh generation, as every removal

@@ -7,6 +7,7 @@ package reactor
 
 import (
 	"encoding/json"
+	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -90,7 +91,115 @@ func TestNegotiatedSessionEndStampsGeneration(t *testing.T) {
 	p, log, _ := newNegotiatedLifetimePeer(t, lowLiveSettings("192.0.2.1", 65000, 65002))
 	p.advanceForwardGeneration() // An earlier session reached Established.
 	ended := p.forwardGeneration.Load()
+	negotiateThenClose(t, p)
 
+	want := `"session-generation":"` + strconv.FormatUint(ended, 10) + `"`
+	lowEventually(t, func() bool { return negotiatedDownCarries(t, log, want) },
+		"the state down event names the generation the session ended on")
+}
+
+// PREVENTS: the down of a connection that never came up read as the end of a
+// session, so that bgp-gr retains for it and ends the retention before it. Method:
+// a connection negotiates and its remote closes before Established; the process's
+// state down event must say negotiated-only, which endNegotiatedSession states and
+// apiStateObserver.OnPeerClosed copies into the event.
+func TestNegotiatedSessionEndSaysNegotiatedOnly(t *testing.T) {
+	p, log, _ := newNegotiatedLifetimePeer(t, lowLiveSettings("192.0.2.1", 65000, 65002))
+	negotiateThenClose(t, p)
+	lowEventually(t, func() bool { return negotiatedDownCarries(t, log, `"negotiated-only":true`) },
+		"the state down event says that the session never came up")
+}
+
+// TestSessionRefusedASourceReceiptSaysNegotiatedOnly brings a session to
+// Established while no source receipt is left to issue.
+//
+// VALIDATES: the state subscriber hears one down of that session and no up, and
+// the down says negotiated-only.
+// PREVENTS: bgp-gr retaining for a session that ze refused before its up.
+func TestSessionRefusedASourceReceiptSaysNegotiatedOnly(t *testing.T) {
+	p, log, observer := newNegotiatedLifetimePeer(t, lowLiveSettings("192.0.2.1", 65000, 65002))
+	sourceReceipts.mu.Lock()
+	issued := sourceReceipts.next
+	sourceReceipts.next = math.MaxUint64
+	sourceReceipts.mu.Unlock()
+	t.Cleanup(func() {
+		sourceReceipts.mu.Lock()
+		sourceReceipts.next = issued
+		sourceReceipts.mu.Unlock()
+	})
+
+	connectThenClose(t, p, func(v *lowLivePeer) {
+		v.send(t, message.PackTo(&message.Keepalive{}, nil))
+	})
+	require.Zero(t, observer.establishedCount())
+	require.Zero(t, observer.closedCount())
+	require.Equal(t, []heardState{{"down", true}}, heardStates(t, log))
+}
+
+// TestDownOfAnUpdateDelayedSessionIsNotNegotiatedOnly ends an Established session
+// whose up the startup convergence hold still keeps back.
+//
+// VALIDATES: the state subscriber hears the down without negotiated-only, although
+// it heard no up.
+// PREVENTS: bgp-gr retaining nothing for a session that delivers routes.
+func TestDownOfAnUpdateDelayedSessionIsNotNegotiatedOnly(t *testing.T) {
+	p, log, observer := newNegotiatedLifetimePeer(t, lowLiveSettings("192.0.2.1", 65000, 65002))
+	// With no expected peer, only the deadline of a clock that stands still can end
+	// the hold.
+	require.True(t, p.reactor.updateDelay.arm(t.Context(), updateDelayClock(), UpdateDelay{MaxDelay: time.Minute}, nil))
+
+	connectThenClose(t, p, func(v *lowLivePeer) {
+		v.send(t, message.PackTo(&message.Keepalive{}, nil))
+		lowEventually(t, func() bool { return p.State() == PeerStateEstablished }, "Established session")
+	})
+	require.Zero(t, observer.establishedCount(), "precondition: the up was held back")
+	require.Equal(t, 1, observer.closedCount())
+	require.Equal(t, []heardState{{"down", false}}, heardStates(t, log))
+}
+
+// heardState is one state event a process received.
+type heardState struct {
+	state          string
+	negotiatedOnly bool
+}
+
+// heardStates returns the state events log recorded, in order.
+func heardStates(t *testing.T, log *stateLog) []heardState {
+	t.Helper()
+	var heard []heardState
+	for _, payload := range log.recorded() {
+		var batch struct {
+			Events []string `json:"events"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(payload), &batch))
+		for _, line := range batch.Events {
+			var event struct {
+				BGP struct {
+					State          string `json:"state"`
+					NegotiatedOnly bool   `json:"negotiated-only"`
+				} `json:"bgp"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(line), &event))
+			if event.BGP.State == "" {
+				continue // An OPEN or a negotiated event.
+			}
+			heard = append(heard, heardState{event.BGP.State, event.BGP.NegotiatedOnly})
+		}
+	}
+	return heard
+}
+
+// negotiateThenClose runs one connection of p up to OpenConfirm and closes it from
+// the remote side. It returns once the cycle ended.
+func negotiateThenClose(t *testing.T, p *Peer) {
+	t.Helper()
+	connectThenClose(t, p, func(*lowLivePeer) {})
+}
+
+// connectThenClose runs one connection of p up to OpenConfirm, calls before, and
+// closes the connection from the remote side. It returns once the cycle ended.
+func connectThenClose(t *testing.T, p *Peer, before func(*lowLivePeer)) {
+	t.Helper()
 	done := make(chan error, 1)
 	go func() { done <- p.runOnce() }()
 	lowEventually(t, func() bool { return p.SessionState() == fsm.StateActive }, "passive session")
@@ -116,16 +225,13 @@ func TestNegotiatedSessionEndStampsGeneration(t *testing.T) {
 		}
 		return false
 	}, "OpenConfirm KEEPALIVE")
+	before(v)
 	require.NoError(t, remote.Close())
 	select {
 	case <-done: //nolint:errcheck // session exits with EOF/close error after remote.Close
 	case <-time.After(5 * time.Second):
 		t.Fatal("session teardown did not return")
 	}
-
-	want := `"session-generation":"` + strconv.FormatUint(ended, 10) + `"`
-	lowEventually(t, func() bool { return negotiatedDownCarries(t, log, want) },
-		"the state down event names the generation the session ended on")
 }
 
 // negotiatedDownCarries reports whether a recorded state down event holds want.

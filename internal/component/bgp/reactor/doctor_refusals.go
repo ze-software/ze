@@ -331,7 +331,7 @@ func (item *fwdItem) recordUndeliveredForward() {
 
 // forwardRefusalContext reads the captured connection's send framing. The
 // observer survives socket close, while the peer's context can now belong to
-// a replacement. The caller MUST NOT hold the captured session's writeMu.
+// a replacement.
 func (item *fwdItem) forwardRefusalContext() *bgpctx.EncodingContext {
 	if session := item.session; session != nil {
 		session.mu.RLock()

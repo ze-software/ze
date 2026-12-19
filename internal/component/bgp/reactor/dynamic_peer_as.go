@@ -1,7 +1,7 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- which session a dynamic member's AS belongs to
 // Related: reactor_dynamic.go -- resolveDynamicPeerSettings, which learns the AS at establishment
 // Related: session_negotiate.go -- prepareOpen, which judges an OPEN by openingSettings
-// Related: source_policy_reload.go -- runRetainedPurge, the purge of a peer's stale paths
+// Related: source_policy_reload.go -- runRetainedPurge, the end of a peer's retention
 // RFC: standards/rfc/short/rfc4271.md -- Section 6.2, Bad Peer AS
 // RFC: standards/rfc/short/rfc4724.md -- Section 4.2, the stale routes of a peer
 

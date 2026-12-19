@@ -6,7 +6,6 @@ package reactor
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"time"
 
@@ -391,10 +390,18 @@ func (p *Peer) runOnce() (runErr error) {
 			// before anything below publishes this session.
 			// RFC 4724 Section 4.2
 			if refusal := p.dropDepartedAS(session); refusal != nil {
+				leave.refused.Store(true)
 				reportDepartedPathsKept(p, refusal)
 				session.setCloseReason(refusal)
 				session.closeConn()
 				return
+			}
+			// An Established session has no idle time running. restartIdleTime
+			// starts the next one when this session ended.
+			if p.settings.IsDynamic {
+				if p.reactor != nil {
+					p.reactor.stopIdleTime(p)
+				}
 			}
 			// This connection resolved any previously recorded dial failure.
 			p.clearDialFailure(session)
@@ -429,6 +436,7 @@ func (p *Peer) runOnce() (runErr error) {
 
 			if p.reactor != nil {
 				if err := session.captureSourceReceipt(p, &sourceReceipts); err != nil {
+					leave.refused.Store(true)
 					peerUp.finish()
 					reportSourceReceiptAdmissionFailure(p, err)
 					session.setCloseReason(err)
@@ -545,6 +553,9 @@ func (p *Peer) runOnce() (runErr error) {
 	if !published {
 		return publishErr
 	}
+	// Deferred first, so it runs last: the idle time of a dynamic member counts
+	// from the end of its session, and no plugin is still being told of that end.
+	defer p.restartIdleTime(session, leave)
 
 	defer func() {
 		// A buffered OPEN can fail before Run installs its finalizers.
@@ -651,34 +662,10 @@ func (p *Peer) runOnce() (runErr error) {
 	var readyIncoming *candidateReady
 	var openIncoming *candidateOpen
 	if p.settings.Connection.IsPassive() {
-		inbound := p.takeInboundConnection()
-		if inbound != nil {
-			var err error
-			switch arrival := inbound.(type) {
-			case *incomingSocket:
-				err = session.Accept(arrival.conn)
-			case *bufferedIncoming:
-				err = session.acceptWithOpen(arrival.conn, arrival.open, arrival.wire)
-			case *candidateOpen:
-				openIncoming = arrival
-			case *candidateReady:
-				readyIncoming = arrival
-			}
-			if inboundCandidate(inbound) == nil {
-				p.mu.Lock()
-				p.collisionHandoff = false
-				p.mu.Unlock()
-			}
-			if err != nil {
-				refused := inboundConn(inbound)
-				if !p.stopping.Load() {
-					p.reportInboundRefused(refused, inboundRefusedAcceptFailed, err)
-				}
-				closeConnQuietly(refused)
-				if !errors.Is(err, ErrAlreadyConnected) {
-					return fmt.Errorf("accepting buffered connection: %w", err)
-				}
-			}
+		var err error
+		openIncoming, readyIncoming, err = p.consumeInbound(session)
+		if err != nil {
+			return err
 		}
 	}
 

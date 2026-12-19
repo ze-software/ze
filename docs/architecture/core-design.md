@@ -2857,6 +2857,12 @@ for the ownership and deadline contract.
 When closing a BGP connection, ze uses TCP half-close (`CloseWrite`) before `Close`. This sends a FIN instead of RST, ensuring the remote peer can read any pending NOTIFICATION message before the connection is fully torn down. A plain `Close()` sends RST when unread data is in the receive buffer, which can cause the remote kernel to discard outbound data before the application reads it.
 <!-- source: internal/component/bgp/reactor/session_connection.go -- closeConn -->
 
+The lock order of a session is the write path (`writeMu`), then `s.mu`. A writer holds the path for as long as its socket or a plugin takes, and its sent callback takes the reactor lock and the peer lock. So no function waits for the path while it holds `s.mu`: one that needs both, such as the installation of a connection or the publication of the negotiated capabilities, waits for the path first. `s.mu` is held for a read or a publication and never across a wait, so a holder of the reactor lock may take it.
+<!-- source: internal/component/bgp/reactor/session.go -- Session (lock hierarchy), setSendCtxID -->
+<!-- source: internal/component/bgp/reactor/session_connection.go -- connectionEstablished -->
+<!-- source: internal/component/bgp/reactor/session_negotiate.go -- publishNegotiation -->
+<!-- test: internal/component/bgp/reactor/session_lock_order_test.go TestWaitForTheWritePathHoldsNoSessionLock, TestWriterCallbackWantingTheReactorLockFinishes -->
+
 Every close of a session connection runs one routine, `closeConnWithin`, and no close waits on a writer that the close itself would unblock. A writer blocked in a socket write holds the session's write path, and closing the socket is what ends that write, so the routine never waits for the path longer than a stated bound.
 
 | Step | What the routine does |
@@ -2867,7 +2873,7 @@ Every close of a session connection runs one routine, `closeConnWithin`, and no 
 | 4, path free | Claims the socket under the path, so that the other closes are let go on every way out, a panic in the flush included, then flushes what `bufio.Writer` holds with a one-second budget -> `CloseWrite` (FIN) -> drains unread data (100ms deadline) -> `Close`. The peer reads a NOTIFICATION that was written |
 | 4, path held | Claims the socket, logs at ERROR and raises the event `doctor-bgp-write-path-held`, expires the socket's write deadline, which fails a write blocked in the kernel, and closes the socket (`dropConn`). Nothing is flushed. When a NOTIFICATION was due, none was sent, and the line says so |
 | 4, claim taken | Another close of the same connection claimed the socket while this one waited: it dropped it, or it holds the path for its own flush and drain. This close closes nothing and reports no held path, and leaves as in step 2, so one connection gives one ERROR line and one event however many closes meet the held path, and a close in its final flush is never reported as a stuck writer |
-| 5 | Clears the connection fields in the lock order `s.mu` then the write path, taking the path under `s.mu` only when it is free. When it is held, the routine waits one second for it with no lock held and tries once more: a writer blocked on the closed socket has failed by then. A writer that waits on a plugin outlasts it, and the fields then stay set, naming a closed socket |
+| 5 | Clears the connection fields under `s.mu` and the write path, taking the path under `s.mu` only when it is free. When it is held, the routine waits one second for it with no lock held and tries once more: a writer blocked on the closed socket has failed by then. A writer that waits on a plugin outlasts it, and the fields then stay set, naming a closed socket |
 <!-- source: internal/component/bgp/reactor/session_connection.go -- closeConnWithin, closeWait, closeFlushed, dropConn, clearClosedConn, clearClosedConnWithin, awaitClaimedClose, closeClaimWait, claimSocket, claimSocketWithPath, claimSocketForDrop, reportWritePathHeld, reportUnsentNotification -->
 <!-- source: internal/component/bgp/reactor/session_write.go -- sendNotificationWithin, tryNotificationWithin -->
 <!-- test: internal/component/bgp/reactor/session_close_test.go TestSecondCloseWaitsForTheClaimant -->

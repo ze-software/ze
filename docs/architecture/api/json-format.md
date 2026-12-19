@@ -292,6 +292,23 @@ carries none.
 <!-- source: internal/component/bgp/format/text_json.go -- appendStateChangeJSON -->
 <!-- source: pkg/plugin/rpc/bridge.go -- StructuredEvent -->
 
+A down carries the optional boolean `negotiated-only` with value `true` when the
+connection exchanged its OPENs and its session never came up: it ended in
+OpenConfirm, or Ze refused it on entry to Established. A plugin that retains
+routes past a down keeps none for it, and leaves the routes of an earlier session
+as they are. A down without the member ends a session that was Established, unless
+its reason is `removed`. That down goes out for every peer that is removed, also
+one with no session, and to a process that a peer no longer feeds, while the
+session stays up. A plugin MUST NOT read a missing up in place of the member:
+`update-delay` holds back the up of a session that already delivers routes.
+The structured form is `StructuredEvent.NegotiatedOnly`. Native text events do not
+carry it.
+<!-- source: internal/component/bgp/format/text_json.go -- appendStateChangeJSON -->
+<!-- source: internal/component/bgp/reactor/peer_session_end.go -- endNegotiatedSession -->
+<!-- source: internal/component/bgp/reactor/peer_removal.go -- removalLocked, completeRemovals -->
+<!-- source: internal/component/bgp/reactor/peer_derived_bindings.go -- unbindProcesses -->
+<!-- source: internal/component/bgp/plugins/gr/gr.go -- handleNegotiatedOnlyDown -->
+
 When the reason is `notification`, the down also names the NOTIFICATION that
 closed the session: which way it went (`sent` or `received`) and its code and
 subcode. A NOTIFICATION ze built and could not write told the peer nothing, so

@@ -1231,7 +1231,8 @@ filter. Return a non-nil empty slice when empty.
 | error | `doctor-bgp-write-path-held` | peer address | `notification` or `waited` | `Session.reportWritePathHeld` in `reactor/session_connection.go`, called from the close routine (`closeConnWithin`) when the write path stayed held for the close's wait, or when the NOTIFICATION before it found the path held. Raised with a fix (`report.RaiseErrorFix`) |
 
 The `doctor-bgp-session-dropped` producer is suppressed when a NOTIFICATION was sent
-or received during the same session lifecycle: the operator already sees
+or received during the same session lifecycle, or when Ze refused the session on
+its entry to Established, which raised an event of its own: the operator already sees
 that event in `show errors` so a duplicate session-dropped would be noise.
 Tracking is via `Peer.notificationExchanged atomic.Bool`, reset at the
 start of each `runOnce` iteration. It is suppressed the same way when the

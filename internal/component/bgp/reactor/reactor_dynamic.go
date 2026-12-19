@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -139,6 +140,7 @@ func (r *Reactor) createDynamicPeer(dg *DynamicGroupConfig, remoteAddr netip.Add
 		return nil, settingsErr
 	}
 	peer := NewPeer(ps)
+	peer.builtFrom = dg
 	peer.SetClock(r.clock)
 	peer.SetDialer(r.dialer)
 	peer.SetReactor(r)
@@ -280,14 +282,7 @@ func (r *Reactor) removeDynamicPeer(peer *Peer, subcode uint8) peerRemoval {
 		peer.health.stop()
 	}
 	r.dropPeerLocked(key)
-
-	if r.fwdWeights != nil {
-		r.fwdWeights.RemovePeer(peer.peerAddrLabel())
-	}
-	if r.fwdPool != nil {
-		r.fwdPool.unregisterOutgoingPool(fwdKey{peerAddr: key})
-		r.fwdPool.removeSourceStats(settings.Address)
-	}
+	r.releasePeerForwardingLocked(key, peer)
 	if r.rmetrics != nil {
 		r.rmetrics.peersConfigured.Set(float64(len(r.peers)))
 		r.rmetrics.peersRemovedTotal.Inc()
@@ -359,7 +354,8 @@ type dynamicSwap struct {
 // pair included (hotSwappableSnapshot), then restores the previous group set
 // and recounts. A dynamic peer the step removed is not rebuilt:
 // nothing names it, and its next connection is accepted under the restored
-// group.
+// group. A peer built since the step installed groups holds a template of the
+// refused configuration, and is removed (removeRefusedMembersLocked).
 func (a *reactorAPIAdapter) reconcileDynamicGroupsJournaled(groups []*DynamicGroupConfig, label string, j configJournal) error {
 	r := a.r
 	var previous []*DynamicGroupConfig
@@ -378,7 +374,9 @@ func (a *reactorAPIAdapter) reconcileDynamicGroupsJournaled(groups []*DynamicGro
 		errs := inner.Rollback()
 		r.mu.Lock()
 		r.installDynamicGroupsLocked(previous)
+		stops := r.removeRefusedMembersLocked(groups)
 		r.mu.Unlock()
+		r.completeRemovals(stops...)
 		r.publishGTSMKernelState()
 		return errors.Join(errs...)
 	}
@@ -407,6 +405,42 @@ func (a *reactorAPIAdapter) reconcileDynamicGroupsJournaled(groups []*DynamicGro
 		},
 		restore,
 	)
+}
+
+// removeRefusedMembersLocked removes every dynamic peer built from a group of
+// refused, the set a rolled back load had installed, and returns their removals.
+// Such a peer connected while the load was in force, and would otherwise judge
+// routes by the refused template for as long as it lives. A peer the load kept
+// was built from an earlier set and stays. The neighbor's next connection is
+// accepted under the restored group.
+//
+// RFC 4486 Section 4: "If a BGP speaker decides to administratively reset the peering with a neighbor due to a configuration change other than the ones described above, then the speaker SHOULD send a NOTIFICATION message with the Error Code Cease and the Error Subcode "Other Configuration Change"."
+//
+// The caller MUST hold r.mu for writing. It MUST have installed the restored set
+// first, whose recount holds the peers removeDynamicPeer then takes off, and MUST
+// pass the result to completeRemovals after releasing r.mu.
+func (r *Reactor) removeRefusedMembersLocked(refused []*DynamicGroupConfig) []peerRemoval {
+	var built []*Peer
+	for _, peer := range r.peers {
+		if peer.builtFrom == nil {
+			continue
+		}
+		if !slices.Contains(refused, peer.builtFrom) {
+			continue
+		}
+		if slices.Contains(r.dynamicGroups, peer.builtFrom) {
+			continue // The restored set holds this very group.
+		}
+		built = append(built, peer)
+	}
+	stops := make([]peerRemoval, 0, len(built))
+	for _, peer := range built {
+		settings := peer.Settings()
+		reactorLogger().Info("dynamic peer removed: the configuration it was built from was rolled back",
+			"peer", settings.Address, "group", settings.GroupName)
+		stops = append(stops, r.removeDynamicPeer(peer, message.NotifyCeaseOtherConfigChange))
+	}
+	return stops
 }
 
 // dynamicSwapJournal journals the swaps of one dynamic step, and names the

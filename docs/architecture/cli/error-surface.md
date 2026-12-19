@@ -263,6 +263,14 @@ remaining explanation before the final `fix: ` block becomes `Why`, and
 
 <!-- source: internal/core/opererr/rendered.go -- FromRendered -->
 
+A refusal that carries another refusal as evidence shows one fix, on its last
+line. `opererr.WithoutFixes` takes the fix lines out of the carried text, at every
+depth, and keeps each problem and why. The refusal of a purge of retained BGP paths
+uses it.
+
+<!-- source: internal/core/opererr/rendered.go -- WithoutFixes -->
+<!-- source: internal/component/bgp/reactor/source_policy_reload.go -- retainedPurgeError, refusalText -->
+
 `./le arch operator-error check` judges both forms on the lines a change adds or
 changes, at `./le commit create` and in the verify stage. `./le arch
 operator-error report` lists every instance in the tree and refuses nothing.

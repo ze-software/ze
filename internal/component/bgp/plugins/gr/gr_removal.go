@@ -25,6 +25,7 @@ func (gp *grPlugin) onPeerRemoved(source grPeer) {
 	delete(gp.peerLLGRCaps, source.owner)
 	delete(gp.sentLLGRFamilies, source.owner)
 	delete(gp.earlierRetained, source.owner)
+	delete(gp.endedRetention, source.owner)
 	delete(gp.openDecodeFailures, source.owner)
 	gp.capabilityOmissions = slices.DeleteFunc(gp.capabilityOmissions, func(o grCapabilityOmission) bool {
 		return o.peer == peerAddr

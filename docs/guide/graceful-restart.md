@@ -178,7 +178,7 @@ reservation succeeds, repeat the original restart, reboot or restore command.
 1. **Peer goes down** -- unless the session ended by a NOTIFICATION, sent or received. RFC 4724 Section 4 says "the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message", so that down (reason `notification`) retains nothing. Ze never advertises the RFC 8538 N bit, so no NOTIFICATION is graceful. A session whose received UPDATEs Ze could not publish to its plugins retains nothing either: Ze ends it with a Cease (Out of Resources), and when that Cease did not reach the peer, or the session had already ended, the down carries reason `adj-rib-in-invalid`, because the routes it holds are known to be incomplete or already withdrawn. For any other down (`tcp-failure`, `local-close`) the GR plugin sends `retain-routes` with the received GR families plus exchanged LLGR families whose received LLST is nonzero
 2. **RIB marks routes as stale** -- routes kept in forwarding but flagged
 3. **Restart timer starts** -- countdown from `restart-time` seconds
-4. **Peer reconnects** -- new session established, fresh routes received. A family whose Forwarding State bit is clear in the new OPEN, a family the new capability omits, and every family when the new OPEN carries no Graceful Restart Capability at all, are purged with `purge-stale` at once (RFC 4724 Section 4.2). When re-establishment purges every remaining retained family, the GR plugin also dispatches `release-routes` so `bgp-rib` clears its `gr-state`, safety timer, and `retainedPeers` entry immediately. When the address belongs to a dynamic group member and connects with another AS, it is another peer: the BGP engine purges every stale route of the previous one with `purge-stale` before the session is established, and closes the session if that purge fails
+4. **Peer reconnects** -- new session established, fresh routes received. A family whose Forwarding State bit is clear in the new OPEN, a family the new capability omits, and every family when the new OPEN carries no Graceful Restart Capability at all, are purged with `purge-stale` at once (RFC 4724 Section 4.2). When re-establishment purges every remaining retained family, the GR plugin also dispatches `release-routes` so `bgp-rib` clears its `gr-state`, safety timer, and `retainedPeers` entry immediately. When the address belongs to a dynamic group member and connects with another AS, it is another peer: the BGP engine ends the retention of the previous one before the session is established ("When the engine ends a retention" below), and closes the session if that fails
 5. **Fresh routes replace stale** -- each new route implicitly clears its stale flag
 6. **End-of-RIB received** -- GR plugin sends `purge-stale` to RIB for that family
 7. **Remaining stale routes removed** -- any route not refreshed is withdrawn; once the final retained family completes End-of-RIB, the GR plugin dispatches `release-routes` across the retained original connections so `bgp-rib` clears its `gr-state`, safety timer, and `retainedPeers` entry immediately
@@ -255,7 +255,7 @@ the GR plugin releases routes immediately or enters the negotiated LLGR period.
 ## Plugin Bindings
 
 The GR plugin requires:
-- `receive [ open state eor ]` -- needs both received and sent OPENs, up/down events, and End-of-RIB markers. LLGR compares the peer's declaration with the families in Ze's own sent OPEN; receiving only `open-received` cannot establish that both speakers enabled the procedure.
+- `receive [ open state eor ]` and the engine's `bgp-gr:retention-ended` -- needs both received and sent OPENs, up/down events, End-of-RIB markers, and the end of a retention. LLGR compares the peer's declaration with the families in Ze's own sent OPEN; receiving only `open-received` cannot establish that both speakers enabled the procedure.
 - The RIB plugin must also be loaded with `receive [ update state refresh ]` and `send [ update ]`
 
 The GR plugin depends on `bgp-rib` (declared in its registration). The engine ensures bgp-rib starts first.
@@ -351,6 +351,48 @@ boundary, so `bgp-gr`, `bgp-rs` and `bgp-rr` may each run in a child process
 <!-- source: test/plugin/addpath-departure-rr-gr-retained-forked.ci -- the same with bgp-rr and bgp-gr forked -->
 <!-- source: test/plugin/addpath-departure-rr-gr-notification-forked.ci -- a DOWN after a NOTIFICATION retains nothing, forked -->
 <!-- source: test/plugin/addpath-departure-rr-gr-expiry.ci -- at Restart Time expiry the reflected paths are withdrawn under ze's identifiers -->
+
+Only a session that came up has routes to retain. When a connection exchanged its
+OPENs and ended before that, the engine marks its DOWN `negotiated-only`, and
+`bgp-gr` retains nothing for it. Routes retained from the session before stay retained under
+their own timers, because the session is not re-established.
+<!-- source: internal/component/bgp/plugins/gr/gr.go -- handleNegotiatedOnlyDown -->
+<!-- source: internal/component/bgp/reactor/peer_session_end.go -- endNegotiatedSession -->
+
+### When the engine ends a retention
+
+Two changes end a retention before End-of-RIB or a timer does: a peer of another
+AS connects from the address of a dynamic group member, or a commit removes the
+last import policy that accepts the peer's routes while the peer is down. Both
+run the same steps, in this order:
+
+1. The engine emits `bgp-gr/retention-ended`, which carries the original
+   `peer-owner` (a decimal string) and the `peer-address`, and waits until every
+   subscriber has applied it. With no subscriber it goes on at once.
+2. `bgp-gr` stops the timers of that peer's cycle and drops it, so a later
+   End-of-RIB finds nothing to purge. It sends `validation-cleanup` for each
+   connection the cycle retained, which removes the routes from
+   `bgp-adj-rib-in`, `bgp-rs`, `bgp-rr` and `bgp-rpki`. It sends `bgp-rib` no
+   command. The capabilities of the connection that has just sent its OPEN stay.
+3. The engine runs `request bgp rib purge-stale` for the address.
+
+When a plugin does not complete its cleanup, step 3 still runs, because `bgp-gr`
+has stopped the timers that would remove the paths later. The change is then
+refused, because that plugin can still advertise its copies. A refusal of `bgp-gr`
+names the peers whose copies can remain. They can be other peers than the one you
+changed. The refusal also says when `bgp-rib` did not complete its purge, and it
+ends with one fix. A peer whose timer is still removing routes does not hold up the
+others: `bgp-gr` completes the peers with no such timer first. It keeps the cleanups
+that are still owed and sends them again at the next attempt, or when you run
+`ze request quiesce`. When `bgp-gr` failed to
+apply an earlier event, the refusal names `ze request plugin restart` with its
+endpoint name, because only a restart clears that failure. A `bus` filter that
+stops the `bgp-gr` endpoint from receiving this event leaves the copies of those
+other plugins in place until End-of-RIB or the restart timer.
+<!-- source: internal/component/bgp/retention/ended.go -- EndedEventType, EncodeEnded, DecodeEnded -->
+<!-- source: internal/component/bgp/plugins/gr/retention_ended.go -- onRetentionEnded, settleRetentionEnded -->
+<!-- source: internal/component/bgp/plugins/gr/gr_state.go -- endCycle, expiryRunning, awaitExpiry -->
+<!-- source: internal/component/bgp/reactor/source_policy_reload.go -- runRetainedPurge, announceRetentionEnded, retainedPurgeError -->
 
 
 ## CLI

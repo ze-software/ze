@@ -26,3 +26,18 @@ func TestStateCarriesAttachedAfter(t *testing.T) {
 	peer.AttachedAfter = 0
 	require.NotContains(t, string(AppendStateChange(nil, &peer, rpc.SessionStateUp, "", nil, plugin.EncodingJSON)), "attached-after")
 }
+
+// VALIDATES: the JSON down of a session that never came up says so with a boolean,
+// and the down of any other session has no such member.
+// PREVENTS: a forked bgp-gr that retains for a connection whose session never came up.
+func TestStateCarriesNegotiatedOnly(t *testing.T) {
+	peer := plugin.PeerInfo{Address: netip.MustParseAddr("192.0.2.48"), NegotiatedOnly: true}
+	var event struct {
+		BGP map[string]any `json:"bgp"`
+	}
+	require.NoError(t, json.Unmarshal(AppendStateChange(nil, &peer, rpc.SessionStateDown, rpc.ReasonTCPFailure, nil, plugin.EncodingJSON), &event))
+	require.Equal(t, true, event.BGP["negotiated-only"])
+
+	peer.NegotiatedOnly = false
+	require.NotContains(t, string(AppendStateChange(nil, &peer, rpc.SessionStateDown, rpc.ReasonTCPFailure, nil, plugin.EncodingJSON)), "negotiated-only")
+}

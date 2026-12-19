@@ -288,6 +288,7 @@ func getStructuredStateEvent(peer *plugin.PeerInfo, state rpc.SessionState, reas
 	se.RIBToDisable = peer.RIBToDisable
 	se.UpdateSendDenied = peer.UpdateSendDenied
 	se.SessionGeneration = peer.SessionGeneration
+	se.NegotiatedOnly = peer.NegotiatedOnly
 	se.Reason = reason
 	se.FSMEvent = peer.CloseFSMEvent
 	return se

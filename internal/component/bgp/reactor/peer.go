@@ -741,10 +741,19 @@ type Peer struct {
 	// with settings.PeerAS.
 	peerASConnection uint64
 
-	// idleTimer runs while a dynamic peer waits for its neighbor to return
-	// after a session, nil otherwise (dynamic_peer_idle.go). Guarded by the
-	// reactor's r.mu, never by p.mu.
+	// idleTimer runs while a dynamic peer has no Established session, nil
+	// otherwise (dynamic_peer_idle.go). Guarded by the reactor's r.mu, never by
+	// p.mu.
 	idleTimer *dynamicIdleTimer
+	// builtFrom is the group this dynamic peer was built from, nil for any other
+	// peer. It is an identity and never a source of settings: a later load that
+	// keeps the peer installs another group and leaves this as it is.
+	// createDynamicPeer sets it. Guarded by the reactor's r.mu.
+	builtFrom *DynamicGroupConfig
+	// inboundAccepts counts the connections on their way into a session: out of
+	// the inbound slot, or handed over by the reactor, and not yet the
+	// session's own. holdsConnection reads it.
+	inboundAccepts atomic.Int32
 
 	// Collision detection (RFC 4271 §6.8):
 	// When an incoming connection arrives while we're in OpenConfirm,

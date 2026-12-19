@@ -1225,8 +1225,7 @@ func (w *adjOutWrite) section(dst, data, attrs []byte, fam family.Family, withdr
 	// SupportsFamily includes classic IPv4 negotiation and applies to raw
 	// locally originated writes as well as managed writes (owner approval,
 	// 2026-11-22). negotiateCapabilities publishes this immutable pointer under
-	// writeMu; no reverse Session.mu acquisition or duplicate capability fact is
-	// needed.
+	// writeMu; no Session.mu acquisition or duplicate capability fact is needed.
 	split := nlrisplit.Get(fam)
 	if withdraw {
 		split = nlrisplit.GetWithdraw(fam)

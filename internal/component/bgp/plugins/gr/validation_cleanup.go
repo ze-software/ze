@@ -1,5 +1,6 @@
 // Design: docs/guide/graceful-restart.md -- received validation cleanup.
 // Related: gr.go -- original source commands and final-writer completion.
+// Related: retention_ended.go -- the cleanup of a retention the engine ended.
 package gr
 
 import (
@@ -86,21 +87,29 @@ func (gp *grPlugin) prepareValidationCleanup(source grSource, command string, ar
 		// Retain, stale marking and decoration do not remove validation inputs.
 		return true
 	}
+	return gp.emitCleanup(context.Background(), source, families, noLLGR, sourceCommandSubject(command, args)) == nil
+}
+
+// emitCleanup sends the validation-cleanup event of source's connection and
+// returns once every subscriber applied it and settled the output it owed. It
+// reports a failure under subject before it returns it. A nil families set
+// covers every family.
+func (gp *grPlugin) emitCleanup(ctx context.Context, source grSource, families []family.Family, noLLGR bool, subject string) error {
 	payload, err := retention.EncodeCleanup(source.owner, source.connectionID, source.peer(), families, noLLGR)
 	if err != nil {
-		gp.reportValidationCleanupFailure(sourceCommandSubject(command, args), err)
-		return false
+		gp.reportValidationCleanupFailure(subject, err)
+		return err
 	}
 	if gp.cleanupHook != nil {
 		gp.cleanupHook(payload)
-		return true
+		return nil
 	}
 	if gp.sdk == nil {
-		return true
-	} // A source-only unit without a lifecycle observer.
-	if _, err := gp.sdk.EmitEventApplied(context.Background(), retention.Namespace, retention.CleanupEventType, "", "", payload); err != nil {
-		gp.reportValidationCleanupFailure(sourceCommandSubject(command, args), err)
-		return false
+		return nil // A source-only unit without a lifecycle observer.
 	}
-	return true
+	if _, err := gp.sdk.EmitEventApplied(ctx, retention.Namespace, retention.CleanupEventType, "", "", payload); err != nil {
+		gp.reportValidationCleanupFailure(subject, err)
+		return err
+	}
+	return nil
 }

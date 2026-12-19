@@ -1,6 +1,7 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- the AS a dynamic member learned
 // RFC: standards/rfc/short/rfc4724.md -- Section 4.2, the stale routes of a peer
 // Related: register_gr_member_as_change.go -- fixture registration
+// Related: gr_member_as_change_late_fixture.go -- the observer that adds a late peer
 // Related: register_rs_source_sequence.go -- the readers of bgp-rs and bgp-rib used here
 // Related: after_files_fixture.go -- starts the second member once grASChangeRetained exists
 
@@ -21,10 +22,16 @@ const (
 	// holds the route of the first one stale.
 	grASChangeRetained = "first-member-retained"
 
+	// grASChangeGone lets the second member of gr-dynamic-member-as-change.ci
+	// send: it exists once the received routes were read without the first one's.
+	grASChangeGone = "first-member-gone"
+
 	grASChangeSecondASN = 65004
 	// Each member announces one prefix of its own.
 	grASChangeFirstPrefix  = "10.87.1.0/24"
 	grASChangeSecondPrefix = "10.87.2.0/24"
+	// The second member announces it right after its End-of-RIB.
+	grASChangeSyncedPrefix = "10.87.3.0/24"
 
 	// The routes the observer sends the first member, which its script waits for
 	// before it announces its prefix and before it closes TCP.
@@ -45,8 +52,23 @@ const (
 // closes TCP once the watcher holds its prefix, and the second one starts once
 // bgp-rib holds that prefix stale. The received routes are then read ONCE, at
 // the first look that shows the second AS Established: ze publishes Established
-// after the purge, so no wait is allowed there.
+// after the purge, so no wait is allowed there. The route the second member
+// announces after its End-of-RIB proves that ze published the End-of-RIB to
+// bgp-gr, and the quiesce Observe runs after this joins what bgp-gr did with it.
 func grMemberASChange(ctx context.Context, p *sdk.Plugin) error {
+	if err := grASChangeSequence(ctx, p); err != nil {
+		return err
+	}
+	if _, err := grASChangeAwaitRoute(ctx, p, grASChangeSyncedPrefix); err != nil {
+		return fmt.Errorf("the prefix the second member sends after its End-of-RIB: %w", err)
+	}
+	fmt.Fprintln(os.Stderr, "OK: the retained path of one AS was gone when another AS came up at its address")
+	return nil
+}
+
+// grASChangeSequence drives the change of AS and returns once the watcher
+// confirmed the withdrawal of the first member's prefix and the second one's.
+func grASChangeSequence(ctx context.Context, p *sdk.Plugin) error {
 	for _, address := range []string{addrLoopbackSecond, addrLoopback} {
 		if !rsSourceSequenceWaitUp(ctx, p, address) {
 			return fmt.Errorf("bgp-rs never reported %s up", address)
@@ -85,6 +107,9 @@ func grMemberASChange(ctx context.Context, p *sdk.Plugin) error {
 	if len(held) != 0 {
 		return fmt.Errorf("AS %d is up and bgp-rib still holds %s of the AS before it: %v", grASChangeSecondASN, grASChangeFirstPrefix, held)
 	}
+	if err := os.WriteFile(grASChangeGone, []byte("ok"), 0o600); err != nil {
+		return fmt.Errorf("write %s: %w", grASChangeGone, err)
+	}
 	own, err := grASChangeAwaitRoute(ctx, p, grASChangeSecondPrefix)
 	if err != nil {
 		return fmt.Errorf("the second member's prefix: %w", err)
@@ -96,7 +121,6 @@ func grMemberASChange(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("the watcher never confirmed the withdrawal of %s and the announcement of %s: %w",
 			grASChangeFirstPrefix, grASChangeSecondPrefix, err)
 	}
-	fmt.Fprintln(os.Stderr, "OK: the retained path of one AS was gone when another AS came up at its address")
 	return nil
 }
 

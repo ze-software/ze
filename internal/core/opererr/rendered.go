@@ -4,6 +4,8 @@ package opererr
 import (
 	"errors"
 	"strings"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // FromRendered checks an operator error received as Error() text. Unlike New
@@ -34,4 +36,25 @@ func FromRendered(text string) (*Error, error) {
 		return nil, errors.New("operator error text has no correction")
 	}
 	return &Error{problem: problem, why: why, fix: fix}, nil
+}
+
+// WithoutFixes is text, the Error() of any error, without the fix line of each
+// operator error in it, for a refusal that carries another fix. The problem and
+// the why of every one of them stay, joined on one line. text can be nested,
+// joined or cut short. Of a fix written on several lines only the first line goes.
+func WithoutFixes(text string) string {
+	var kept textbuf.Buffer
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.HasPrefix(line, fixLabel) {
+			continue
+		}
+		if line == "" {
+			continue
+		}
+		if kept.Len() > 0 {
+			kept.Str(": ")
+		}
+		kept.Str(line)
+	}
+	return kept.String()
 }

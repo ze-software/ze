@@ -78,6 +78,37 @@ func TestRetainedPurgeRefusalPrintsOneFix(t *testing.T) {
 	}
 }
 
+// TestRetainedPurgeRefusalCarriesOneFix words the refusal of a cause that is
+// itself a refusal carrying another one, as a retaining plugin answers when a store
+// refused the cleanup.
+//
+// VALIDATES: the text holds the fix of the cause alone, on its last line, and every
+// problem, why and plain cause, for a native cause and for its text.
+// PREVENTS: the fix of each refusal inside the cause printed above the last line.
+func TestRetainedPurgeRefusalCarriesOneFix(t *testing.T) {
+	store := opererr.Wrap(errors.New("the store is closed"), "a store kept its rows", "it did not answer", "ze show errors")
+	native := opererr.Wrap(store, "the retention did not end for 192.0.2.7", "its routes can be replayed", "ze request quiesce")
+	for _, tc := range []struct {
+		name  string
+		cause error
+	}{
+		{"native", native},
+		{"answer text", errors.New(native.Error())},
+		{"native, after a refused end", &retentionEndError{announced: native, purge: errors.New(store.Error())}},
+		{"answer text, after a refused end", &retentionEndError{announced: errors.New(native.Error())}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text := retainedPurgeRefusal("192.0.2.1", tc.cause, exampleShowErrors).Error()
+			require.Equal(t, 1, strings.Count(text, "fix: "), text)
+			require.True(t, strings.HasSuffix(text, "\nfix: ze request quiesce"), text)
+			for _, kept := range []string{"the retention did not end for 192.0.2.7", "its routes can be replayed",
+				"a store kept its rows", "it did not answer", "the store is closed"} {
+				require.Contains(t, text, kept)
+			}
+		})
+	}
+}
+
 // TestRetainedPurgeRefusedByTheRIBKeepsItsText purges a peer's retained paths
 // through a plugin that ran the purge and refused, as bgp-rib does when a
 // destination refused a withdrawal (purgeStaleRefused).

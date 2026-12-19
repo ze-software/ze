@@ -86,5 +86,5 @@ func (p *Process) eventSettlementRefusal(cause error) error {
 	return opererr.Wrap(cause,
 		"Plugin "+p.Name()+" did not finish its deferred event work",
 		"The request cannot confirm completion for this plugin process; retry after its reported problem is resolved",
-		"request quiesce")
+		"ze request quiesce")
 }

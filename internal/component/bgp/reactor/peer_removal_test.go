@@ -243,9 +243,13 @@ func TestDynamicIdleTimeoutSparesAConnection(t *testing.T) {
 			t.Helper()
 			_, local := collisionProofTCPPair(t)
 			session := NewSession(member.Settings())
+			// As connectionEstablished installs a connection.
+			session.writeMu.Lock()
 			session.mu.Lock()
 			session.conn = local
+			session.transport.Store(connectedTransport(local))
 			session.mu.Unlock()
+			session.writeMu.Unlock()
 			member.mu.Lock()
 			member.session = session
 			member.mu.Unlock()

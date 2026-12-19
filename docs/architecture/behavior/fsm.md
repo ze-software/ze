@@ -642,7 +642,7 @@ included:
 | 1 | When the FSM still reads Established (nothing else told it the session ended), fire the leave event, so the leave arm runs: the stop event of a teardown that closed the connection and has not delivered it yet, else `EventTCPConnectionFails` (`Session.endEvent`) |
 | 2 | Close the delivery channel and wait for the delivery worker, which publishes every buffered UPDATE first |
 | 3 | When the FSM's sticky entered-Established bit is set, wait on the leave signal, then on the BFD subscriber the arm released |
-| 4 | Derive the close once (`sessionCloseFor`, `peer_close.go`) from the leave record and from whether the receive publication failed, which is final only now; raise session-dropped when no NOTIFICATION was exchanged and the close reason is no write budget expiry (`sessionDroppedOwed`), announce the down (`announceDown`, `notifyPeerClosed`), log "session closed" and append the leave-Established history row with the same reason |
+| 4 | Derive the close once (`sessionCloseFor`, `peer_close.go`) from the leave record and from whether the receive publication failed, which is final only now. Unless the Established arm refused the session before its peer-up, raise session-dropped when no NOTIFICATION was exchanged and the close reason is no write budget expiry (`sessionDroppedOwed`), and announce the down (`announceDown`, `notifyPeerClosed`), log "session closed" and append the leave-Established history row with the same reason |
 
 So a plugin hears every UPDATE of a session before its down, and the down
 follows `PeerStateConnecting`. A delivery worker that cannot publish a batch
@@ -683,9 +683,12 @@ callbacks and waits for an admitted publication to finish, without holding
 reactor or peer locks across delivery. This also orders a BFD-subscriber
 publication against a read-loop failure.
 
-If the session published negotiation but never entered Established,
+If the session published negotiation but never entered Established, or the
+Established arm refused it before any observer heard it up (the purge of a
+departed AS failed, or no source receipt was admitted),
 `endNegotiatedSession` marks that publication closing and sends only the
-dispatcher's state-down event. It does not run Established lifecycle observers,
+dispatcher's state-down event, which says `negotiated-only`
+([JSON format](../api/json-format.md), "State Events"). It does not run Established lifecycle observers,
 route cleanup, BFD release or session-dropped reporting. A failure before
 publication emits no down. This ends the ExaBGP bridge's negotiated block and
 attribute context before the next connection's OPEN; both caches live until

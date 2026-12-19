@@ -562,6 +562,9 @@ func appendStateChangeJSON(buf []byte, peer *plugin.PeerInfo, state rpc.SessionS
 		buf = strconv.AppendUint(buf, peer.SessionGeneration, 10)
 		buf = append(buf, '"')
 	}
+	if peer.NegotiatedOnly {
+		buf = append(buf, `,"negotiated-only":true`...)
+	}
 	buf = appendUnheldRolesJSON(buf, unheldRoles)
 	if peer.UpdateSendDenied {
 		buf = append(buf, `,"update-send-denied":true`...)

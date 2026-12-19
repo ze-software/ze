@@ -291,6 +291,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 				if err := r.startListenerForAddressPort(settings.LocalAddress, listenPort); err != nil {
 					// Rollback peer addition
 					r.dropPeerLocked(key)
+					r.releasePeerForwardingLocked(key, peer)
 					return err
 				}
 			} else if r.listenerPasswordStaleLocked(settings, existing) {
@@ -300,6 +301,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 				lastAccepted, err = r.reopenListenerLocked(lkey, existing, settings.LocalAddress, listenPort)
 				if err != nil {
 					r.dropPeerLocked(key)
+					r.releasePeerForwardingLocked(key, peer)
 					logListenRefusal(err)
 					return err
 				}
@@ -365,6 +367,20 @@ func (r *Reactor) doRemovePeer(addr netip.Addr) (peerRemoval, error) {
 	}
 	// RFC 4486 Section 4: subcode 3 "Peer De-configured".
 	return r.removePeerLocked(key, peer, message.NotifyCeasePeerDeconfigured), nil
+}
+
+// releasePeerForwardingLocked gives back what adding peer under key registered
+// with the forward pool: its prefix demand, which sizes the buffers every peer
+// shares, its outgoing pool and its source statistics. The caller MUST hold r.mu
+// for writing, and MUST have dropped the peer from r.peers.
+func (r *Reactor) releasePeerForwardingLocked(key netip.AddrPort, peer *Peer) {
+	if r.fwdWeights != nil {
+		r.fwdWeights.RemovePeer(peer.peerAddrLabel())
+	}
+	if r.fwdPool != nil {
+		r.fwdPool.unregisterOutgoingPool(fwdKey{peerAddr: key})
+		r.fwdPool.removeSourceStats(peer.Settings().Address)
+	}
 }
 
 // removePeerLocked removes the selected endpoint. The caller MUST hold r.mu
@@ -472,20 +488,7 @@ func (r *Reactor) removePeerLocked(key netip.AddrPort, peer *Peer, subcode uint8
 		r.rmetrics.adjOutHeldForRIB.Delete(label)
 	}
 
-	// Clean up source stats so disconnected peers don't accumulate in srcStats.
-	if r.fwdPool != nil {
-		r.fwdPool.removeSourceStats(peer.Settings().Address)
-	}
-
-	// Remove peer's prefix demand from pool auto-sizing (AC-28).
-	if r.fwdWeights != nil {
-		r.fwdWeights.RemovePeer(peer.peerAddrLabel())
-	}
-
-	// Unregister per-peer pool on session teardown.
-	if r.fwdPool != nil {
-		r.fwdPool.unregisterOutgoingPool(fwdKey{peerAddr: key})
-	}
+	r.releasePeerForwardingLocked(key, peer)
 
 	// Count all claims of the stored socket, not just one address spelling.
 	// Its exact configured key stays authoritative when TCP translates a

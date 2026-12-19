@@ -283,9 +283,7 @@ func (r *Reactor) forgetClosedPeer(peer *Peer, session *Session) {
 // notifyPeerClosed calls all observers when peer's session is down: after the
 // leave-Established callback ran and after every UPDATE the session buffered
 // was published, so a plugin hears a session's UPDATEs before its down. Only
-// Peer.runOnce's down calls it (peer_run.go). A dynamic peer's cleanup is
-// scheduled after the observers, so it never removes a peer they are still
-// being told about.
+// Peer.runOnce's down calls it (peer_run.go).
 func (r *Reactor) notifyPeerClosed(peer *Peer, closed sessionClose) {
 	r.closeImportObservation(peer, closed.connectionID)
 	r.observersMu.RLock()
@@ -294,11 +292,6 @@ func (r *Reactor) notifyPeerClosed(peer *Peer, closed sessionClose) {
 
 	for _, obs := range observers {
 		obs.OnPeerClosed(peer, closed)
-	}
-
-	// The idle time of a dynamic peer starts when its session ends.
-	if peer.Settings().IsDynamic {
-		r.scheduleDynamicPeerCleanup(peer)
 	}
 }
 
@@ -640,9 +633,8 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 		// the KEEPALIVEs exchanged in between name the negotiated AS rather than 0,
 		// and never the AS the settings still hold of the session before (peerASOn).
 		//
-		// Never Session.Negotiated: on the sent direction the writer that called
-		// this holds the session's writeMu, and Negotiated waits on s.mu, the
-		// reverse of the session's lock order.
+		// The atomic and not Session.Negotiated: this runs under r.mu, and on the
+		// sent direction under the session's writeMu, so it waits for no s.mu.
 		peerAS = peer.peerASOn(session)
 		if peerAS == 0 && session != nil {
 			peerAS = session.negotiatedPeerASNoWait()

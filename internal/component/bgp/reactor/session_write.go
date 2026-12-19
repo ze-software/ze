@@ -1670,14 +1670,10 @@ func (s *Session) releaseWrites() {
 // the hold it runs under spans many messages, and a budget armed once for the
 // hold would cut a long sync to a peer that reads every one of them.
 //
-// It MUST NOT take s.mu. The caller already holds writeMu, and the lock
-// hierarchy orders s.mu BEFORE writeMu (see the Session type). A holder of s.mu
-// that waits for writeMu (connectionEstablished; closeConn did, until it
-// stopped holding s.mu across that wait) would make an RLock here wait on its
-// s.mu while it waited on the writeMu this caller holds: a prefix-limit teardown
-// that landed during the initial sync deadlocked the peer for good. The state
-// read needs no s.mu anyway: s.fsm is set once in NewSession and FSM.State
-// takes the FSM's own lock.
+// It takes no s.mu. A holder of s.mu that waited for the writeMu this caller
+// holds once deadlocked the peer for good here. The lock hierarchy now forbids
+// that wait (see the Session type), and the state read needs no s.mu: s.fsm is
+// set once in NewSession and FSM.State takes the FSM's own lock.
 //
 // A held run does not outlast a teardown by more than the message in flight.
 // The FSM stays Established until the teardown has closed the connection, so

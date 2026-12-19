@@ -6,6 +6,7 @@ package process
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -179,5 +181,20 @@ func TestSettleEventsAppliedWaitsForDeferredWork(t *testing.T) {
 				t.Fatalf("released settlement: %v", err)
 			}
 		})
+	}
+}
+
+// TestEventSettlementRefusalNamesACommand settles a process with no connection.
+//
+// VALIDATES: the fix of the refusal is a command the operator can paste.
+// PREVENTS: a fix without "ze", which no shell runs.
+func TestEventSettlementRefusalNamesACommand(t *testing.T) {
+	err := NewProcess(plugin.PluginConfig{Name: t.Name()}).SettleEventsApplied(t.Context())
+	refusal, operator := errors.AsType[*opererr.Error](err)
+	if !operator {
+		t.Fatalf("the refusal is no operator error: %v", err)
+	}
+	if refusal.Fix() != "ze request quiesce" {
+		t.Fatalf("the fix is %q", refusal.Fix())
 	}
 }

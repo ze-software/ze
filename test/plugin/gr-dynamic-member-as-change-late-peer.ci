@@ -1,0 +1,166 @@
+# Test: a peer that comes up after another AS took an address is not replayed the paths of the AS before it
+# QUESTION: a member of AS 65003 loses TCP and Graceful Restart retains its prefix. A
+#   peer of AS 65004 takes the address, states the Forwarding State bit and sends no
+#   End-of-RIB. A third peer then comes up. Is it replayed the prefix of AS 65003? A
+#   unit test cannot decide it: the prefix lives in bgp-adj-rib-in and bgp-rs, bgp-gr
+#   alone tells them to drop it, and the replay runs through all three and the reactor.
+# VALIDATES: spec-irr-policy-per-session AC-32, the BGP half, under RFC 4724
+#   Section 4.2: the third peer receives the prefix of AS 65004 and never that of
+#   AS 65003.
+# PREVENTS: the routes of a departed AS replayed to every later peer as routes of the
+#   AS that has its address now, until that AS sends End-of-RIB, or for good.
+#
+# The first three peers are those of gr-dynamic-member-as-change.ci. The late peer, AS
+# 65005, dials ze from 127.0.0.3, and bgp-rs may send to the watcher and to it.
+#
+# ORDERING: the observer (internal/test/fixture/gr_member_as_change_late_fixture.go)
+# drives the AS change as that test does, until the watcher confirmed the withdrawal of
+# 10.87.1.0/24 and the announcement of 10.87.2.0/24. It writes second-member-relayed,
+# and the late peer starts (runner/after-files). Once bgp-rs has that peer up, `request
+# quiesce` joins the replay bgp-rs owes it. The observer then sends it 198.18.0.0/24, the
+# fence: a replayed prefix is on that TCP session before it. "Never" is decided by that
+# order: the peer rejects 10.87.1.0/24 and answers the fence with 100.65.0.0/24.
+#
+# HOW IT GOES RED: runRetainedPurge (internal/component/bgp/reactor/source_policy_reload.go)
+# without announceRetentionEnded. bgp-rib purges its copy, nothing tells
+# bgp-adj-rib-in and bgp-rs, and the late peer receives 10.87.1.0/24 in its replay.
+
+option=timeout:value=60s
+
+stdin=first:terminator=EOF_FIRST
+option=asn:value=65003
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=open:value=router-id:id=10.0.0.3
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+expect=bgp:conn=1:seq=1:announced=18C00002
+# 10.87.1.0/24, AS_PATH 65003
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB400304C0000201180A5701
+expect=bgp:conn=1:seq=3:announced=18C63364
+# TCP closes with no NOTIFICATION.
+action=close:conn=1:seq=4
+EOF_FIRST
+
+stdin=second:terminator=EOF_SECOND
+option=asn:value=65004
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=linger:value=true
+option=open:value=router-id:id=10.0.0.4
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+# 10.87.2.0/24, AS_PATH 65004, and no End-of-RIB
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEC400304C0000201180A5702
+EOF_SECOND
+
+stdin=watcher:terminator=EOF_WATCHER
+option=asn:value=65002
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=linger:value=true
+option=open:value=router-id:id=10.0.0.2
+expect=bgp:conn=1:seq=1:announced=180A5701
+# 203.0.113.0/24, AS_PATH 65002
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218CB0071
+# One group: ze owes no order between two prefixes.
+expect=bgp:conn=1:seq=3:withdrawn=180A5701
+expect=bgp:conn=1:seq=3:announced=180A5702
+# 100.64.0.0/24, AS_PATH 65002
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218644000
+EOF_WATCHER
+
+stdin=late:terminator=EOF_LATE
+option=asn:value=65005
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=linger:value=true
+option=open:value=router-id:id=10.0.0.5
+reject=bgp:conn=1:scope=announced:pattern=180A5701
+# The replay: the second member's prefix and the watcher's two, in any order.
+expect=bgp:conn=1:seq=1:announced=180A5702
+expect=bgp:conn=1:seq=1:announced=18CB0071
+expect=bgp:conn=1:seq=1:announced=18644000
+# The fence.
+expect=bgp:conn=1:seq=2:announced=18C61200
+# 100.65.0.0/24, AS_PATH 65005
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDED400304C000020318644100
+EOF_LATE
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint relay {
+		internal bgp-rs;
+		send { message bgp:update { to [ /bgp/peer/watcher /bgp/peer/late ]; } }
+	}
+	endpoint gr { internal bgp-gr; }
+	endpoint bgp-rib { internal bgp-rib; }
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send { message bgp:update { to none; } }
+	}
+	endpoint observer {
+		external { run "le test fixture plugin/gr-dynamic-member-as-change-late-peer"; }
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	group ix {
+		connection {
+			remote { ip dynamic; connect false; range 127.0.0.1/32; }
+			local { ip 127.0.0.1; accept true; }
+		}
+		session {
+			asn { local 65000; }
+			router-id 1.2.3.4;
+			rs-client true;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } } }
+		}
+		behavior { group-updates disable; }
+	}
+	peer watcher {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			rs-client true;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		timer { connect-retry 1; }
+	}
+	peer late {
+		connection {
+			remote { ip 127.0.0.3; connect false; }
+			local { ip 127.0.0.1; accept true; }
+		}
+		session {
+			asn { local 65000; remote 65005; }
+			router-id 1.2.3.4;
+			rs-client true;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=watcher
+cmd=background:seq=2:exec=le test peer --dial 127.0.0.1:$PORT:stdin=first
+cmd=background:seq=3:exec=le test fixture runner/after-files first-member-retained run le test peer --dial 127.0.0.1:$PORT -:stdin=second
+cmd=background:seq=4:exec=le test fixture runner/after-files second-member-relayed run le test peer --bind 127.0.0.3 --dial 127.0.0.1:$PORT -:stdin=late
+cmd=foreground:seq=5:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: a peer that came up after the AS change was replayed no path of the AS before it
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:contains=doctor-bgp-departed-paths-kept
+reject=stderr:pattern=panic

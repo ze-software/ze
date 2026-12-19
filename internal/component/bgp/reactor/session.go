@@ -222,12 +222,16 @@ type MessageCallback func(captured *Session, peerAddr netip.Addr, msgType msgtyp
 
 // Lock hierarchy (acquire in this order; never reverse):
 //
-//  1. s.mu         — most fields (settings, conn, bufReader/Writer, peerOpen, sentMeta, ...)
-//  2. s.writeMu    — writeBuf and bufWriter; acquired AFTER s.mu when both are needed
-//     (see connectionEstablished and clearClosedConn in session_connection.go).
-//     A close never holds s.mu across a WAIT for s.writeMu: a writer can hold
-//     the path for as long as its socket or a plugin takes, so the close takes
-//     the path under s.mu only when it is free (clearClosedConn)
+//  1. s.writeMu    — writeBuf, bufWriter and sendCtxID. A writer holds it for as
+//     long as its socket or a plugin takes, and its callbacks take r.mu and p.mu
+//     (Reactor.notifyOneMessage), so nothing may wait for it under s.mu, r.mu or
+//     p.mu
+//  2. s.mu         — most fields (settings, conn, bufReader/Writer, peerOpen, ...);
+//     acquired AFTER s.writeMu when both are needed (connectionEstablished,
+//     publishNegotiation). It is held for a read or a publication and never
+//     across a wait for s.writeMu, r.mu or p.mu, so a caller that holds r.mu or
+//     p.mu may take it. clearClosedConn takes s.writeMu under it with TryLock,
+//     which waits for nothing
 //  3. s.sendHoldMu — sendHoldTimer; acquired AFTER s.writeMu via resetSendHoldTimer,
 //     which Send* methods call from inside their writeMu critical section
 //
@@ -394,15 +398,14 @@ type Session struct {
 	// reads it.
 	bfdHoldDownObserved atomic.Bool
 
-	// transport is immutable socket metadata captured before OPEN. Sent event
-	// callbacks hold writeMu and MUST NOT take mu (the reverse lock order).
+	// transport is immutable socket metadata captured before OPEN. Atomic, so
+	// sent event callbacks and Peer.holdsConnection read it without mu.
 	transport atomic.Pointer[sessionTransport]
 
 	// negotiatedPeerAS is the peer AS the negotiation resolved from the peer's
 	// OPEN (negotiated.PeerASN), zero until negotiateWith stored it. Atomic for
 	// the same reason as transport: a sent event callback names the peer's AS
-	// while its writer holds writeMu, where Negotiated, which takes mu, would
-	// reverse the lock order.
+	// without mu.
 	negotiatedPeerAS atomic.Uint32
 
 	// proposal pairs the exact local OPEN with its immutable admission inputs.
@@ -462,7 +465,7 @@ type Session struct {
 	// writeMu serializes all access to writeBuf.
 	// Multiple goroutines send concurrently (keepalive timer, forward pool workers,
 	// sendInitialRoutes, plugin RPC handlers) — this mutex prevents races on the
-	// shared buffer. Lock ordering: s.mu before s.writeMu (never reverse).
+	// shared buffer. Lock ordering: s.writeMu before s.mu (never reverse).
 	writeMu sessionWriteMutex
 	// selectedMu serializes one selecting stream through stage, final writer
 	// and flush. It MUST precede writeMu; other output rails never acquire it.
@@ -799,7 +802,9 @@ type Session struct {
 	sendCtxID bgpctx.ContextID
 
 	// wireWriter is the observer of this connection's accepted outbound bytes.
-	// Its context is atomic: transport writes cannot acquire mu under writeMu.
+	// Assigned under writeMu and mu (connectionEstablished), so a reader holds
+	// either. Its context is atomic, for a reader that holds mu alone
+	// (forwardRefusalContext).
 	wireWriter *observedBGPWriter
 
 	// sentMeta holds route metadata for the current forward pool write operation.
@@ -1112,8 +1117,7 @@ func NewSession(settings *PeerSettings) *Session {
 		// "sends a KEEPALIVE message" — fire the FSM event first, then send.
 		s.logFSMEvent(fsm.EventKeepaliveTimerExpires)
 
-		// A read lock: this callback only reads the connection, and it MUST
-		// NOT queue as a writer of s.mu behind a close that holds it.
+		// A read lock: this callback only reads the connection.
 		s.mu.RLock()
 		conn := s.conn
 		s.mu.RUnlock()
@@ -1262,8 +1266,7 @@ func (s *Session) Negotiated() *capability.Negotiated {
 
 // negotiatedPeerASNoWait answers the peer AS the negotiation resolved, zero
 // when none is published yet, without ever waiting on s.mu. A sent event names
-// the peer's AS while its writer holds writeMu, where Negotiated, which waits
-// on s.mu, would reverse the session's lock order.
+// the peer's AS on the write path, which this read never holds up.
 //
 // negotiateWith publishes the AS in negotiatedPeerAS beside s.negotiated, and
 // that is the answer whenever it is set. A session whose negotiated state was
@@ -1293,11 +1296,10 @@ func (s *Session) setRecvCtxID(ctxID bgpctx.ContextID) {
 
 // setSendCtxID sets the encoding context ID for sent messages.
 // Called by Peer after capability negotiation for AttrsWire creation in callbacks.
-// Acquires mu before writeMu, matching connectionEstablished. Writers MUST hold
-// writeMu through their callbacks and MUST NOT acquire mu while they hold it.
+// Takes writeMu alone, the guard of sendCtxID, and waits for the writer that
+// holds it through its callbacks. The caller MUST hold neither s.mu, r.mu nor
+// p.mu: such a callback can want each of them.
 func (s *Session) setSendCtxID(ctxID bgpctx.ContextID) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	s.sendCtxID = ctxID

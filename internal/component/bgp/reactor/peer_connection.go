@@ -5,6 +5,7 @@ package reactor
 
 import (
 	"errors"
+	"fmt"
 	"net"
 
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
@@ -30,7 +31,54 @@ func (p *Peer) acceptConnection(conn net.Conn) error {
 		return ErrNotConnected
 	}
 
+	p.inboundAccepts.Add(1)
+	defer p.inboundAccepts.Add(-1)
 	return session.Accept(conn)
+}
+
+// consumeInbound empties the inbound slot into session, which runOnce has just
+// published. It answers the receipt of a collision winner, which runOnce adopts
+// once delivery runs, and nil for both when session took the connection itself
+// or none waited. A connection session refused is closed and reported, and the
+// error ends the cycle, unless session already runs on another one.
+func (p *Peer) consumeInbound(session *Session) (openIncoming *candidateOpen, readyIncoming *candidateReady, err error) {
+	// Raised before the slot is emptied, so holdsConnection finds the connection
+	// in one place or the other.
+	p.inboundAccepts.Add(1)
+	defer p.inboundAccepts.Add(-1)
+
+	inbound := p.takeInboundConnection()
+	if inbound == nil {
+		return nil, nil, nil
+	}
+	var refusal error
+	switch arrival := inbound.(type) {
+	case *incomingSocket:
+		refusal = session.Accept(arrival.conn)
+	case *bufferedIncoming:
+		refusal = session.acceptWithOpen(arrival.conn, arrival.open, arrival.wire)
+	case *candidateOpen:
+		openIncoming = arrival
+	case *candidateReady:
+		readyIncoming = arrival
+	}
+	if inboundCandidate(inbound) == nil {
+		p.mu.Lock()
+		p.collisionHandoff = false
+		p.mu.Unlock()
+	}
+	if refusal == nil {
+		return openIncoming, readyIncoming, nil
+	}
+	refused := inboundConn(inbound)
+	if !p.stopping.Load() {
+		p.reportInboundRefused(refused, inboundRefusedAcceptFailed, refusal)
+	}
+	closeConnQuietly(refused)
+	if errors.Is(refusal, ErrAlreadyConnected) {
+		return nil, nil, nil
+	}
+	return nil, nil, fmt.Errorf("accepting buffered connection: %w", refusal)
 }
 
 // currentSession returns the peer's live session under p.mu, or nil when the peer

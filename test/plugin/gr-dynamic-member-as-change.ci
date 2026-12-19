@@ -10,9 +10,11 @@
 # VALIDATES: spec-irr-policy-per-session AC-32, the BGP half, under RFC 4724
 #   Section 4.2: the second session establishes, the first AS's prefix is in
 #   neither bgp-rib nor the watcher then, and the second AS's own prefix is in both.
+#   bgp-gr dropped the cycle of the first AS too: the End-of-RIB of the second one
+#   makes it send bgp-rib no command about the departed connection.
 # PREVENTS: routes of one AS judged and forwarded as routes of the AS that came
-#   after it, and a session that hangs because bgp-rib waits for what the FSM
-#   callback holds.
+#   after it, a session that hangs because bgp-rib or bgp-gr waits for what the FSM
+#   callback holds, and a false doctor-bgp-gr-rib-command-failed.
 #
 # Three peers, each in an AS of its own. Both members dial ze from 127.0.0.1 and
 # state Graceful Restart for ipv4/unicast with the Forwarding State bit. The
@@ -27,14 +29,24 @@
 # and the member closes TCP. Once bgp-rib holds the prefix stale, the observer
 # writes first-member-retained, and the second member starts (runner/after-files).
 # The watcher announces 100.64.0.0/24 once it has the withdrawal and the new
-# prefix, and the observer ends the test only after that.
+# prefixes, and the observer ends the test only after that. The second member sends
+# nothing until the observer has read the RIB and written first-member-gone
+# (option=await-file): an End-of-RIB before that read would make bgp-gr purge the
+# stale prefix itself, and hide a purge the reactor never ran. It then sends
+# 10.87.2.0/24, its End-of-RIB and 10.87.3.0/24, in that order on one session, so
+# bgp-gr was given the End-of-RIB when bgp-rib holds 10.87.3.0/24. The observer's
+# closing `request quiesce` then waits until bgp-gr has handled it.
 #
 # HOW IT GOES RED: dropDepartedAS (internal/component/bgp/reactor/dynamic_peer_as.go)
 # returning before runRetainedPurge. bgp-gr keeps the stale prefix until the
 # End-of-RIB of the new session, because the new OPEN states the Forwarding State
-# bit, and the second member never sends one. The observer reads the RIB once,
-# at its first look that shows AS 65004 Established, and finds 10.87.1.0/24. A
-# purge that waits for the FSM callback shows as a session that never establishes.
+# bit. The observer reads the RIB once, at its first look that shows AS 65004
+# Established, and finds 10.87.1.0/24. A purge that waits for the FSM callback
+# shows as a session that never establishes. runRetainedPurge
+# (internal/component/bgp/reactor/source_policy_reload.go) without
+# announceRetentionEnded leaves bgp-gr its cycle: the End-of-RIB makes it purge and
+# release a connection bgp-rib no longer knows, and stderr carries the code of the
+# refused command.
 
 option=timeout:value=60s
 
@@ -57,10 +69,15 @@ option=asn:value=65004
 option=tcp_connections:value=1
 option=timeout:value=60s
 option=linger:value=true
+option=await-file:path=first-member-gone
 option=open:value=router-id:id=10.0.0.4
 option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
-# 10.87.2.0/24, AS_PATH 65004, and no End-of-RIB
+# 10.87.2.0/24, AS_PATH 65004
 action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEC400304C0000201180A5702
+# End-of-RIB for ipv4/unicast
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# 10.87.3.0/24, AS_PATH 65004
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEC400304C0000201180A5703
 EOF_SECOND
 
 stdin=watcher:terminator=EOF_WATCHER
@@ -75,6 +92,7 @@ action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F020000001440010
 # One group: ze owes no order between two prefixes.
 expect=bgp:conn=1:seq=3:withdrawn=180A5701
 expect=bgp:conn=1:seq=3:announced=180A5702
+expect=bgp:conn=1:seq=3:announced=180A5703
 # 100.64.0.0/24, AS_PATH 65002
 action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218644000
 EOF_WATCHER
@@ -87,6 +105,10 @@ bus {
 	}
 	endpoint gr { internal bgp-gr; }
 	endpoint bgp-rib { internal bgp-rib; }
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send { message bgp:update { to none; } }
+	}
 	endpoint observer {
 		external { run "le test fixture plugin/gr-dynamic-member-as-change"; }
 		encoding json;
@@ -138,4 +160,5 @@ expect=exit:code=0
 expect=stderr:contains=OK: the retained path of one AS was gone when another AS came up at its address
 reject=stderr:contains=ZE-OBSERVER-FAIL
 reject=stderr:contains=doctor-bgp-departed-paths-kept
+reject=stderr:contains=doctor-bgp-gr-rib-command-failed
 reject=stderr:pattern=panic

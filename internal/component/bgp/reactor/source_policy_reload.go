@@ -17,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	bgpredist "github.com/ze-software/ze/internal/component/bgp/redistribute"
+	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -282,9 +283,23 @@ func (r *Reactor) purgeRetained(peer *Peer) error {
 	return retainedPurgeRefusal(peer.addrString, cause, fix)
 }
 
-// runRetainedPurge has bgp-rib delete peer's stale paths and waits for its
-// answer. A nil cause means no path is retained any more. Otherwise cause says
-// why the purge did not complete, and fix repairs a cause that names no repair
+// runRetainedPurge ends the retention of peer's paths. It announces the end and
+// waits until every plugin that retains them dropped its cycle and had the
+// copies other plugins hold removed, then has bgp-rib delete the stale paths and
+// waits for its answer. In the other order, a plugin would act later on a cycle
+// bgp-rib no longer has.
+//
+// A refused announcement does not stop the purge. The plugin that drops the cycle
+// stops its timers with it, and can have done so before the refusal. After that
+// only this purge removes the paths.
+//
+// When the announcement never reached that plugin (its context ended before the
+// event was admitted), the plugin keeps its cycle and its timers while bgp-rib is
+// purged all the same. bgp-rib refuses the commands those timers send later, and
+// the plugin reports each refusal.
+//
+// A nil cause means no path is retained any more. Otherwise cause says
+// why that did not complete, and fix repairs a cause that names no repair
 // of its own: the caller words its refusal with both (retainedPurgeError). The
 // caller MUST hold neither r.mu nor peer.mu.
 func (r *Reactor) runRetainedPurge(peer *Peer) (fix string, cause error) {
@@ -292,6 +307,27 @@ func (r *Reactor) runRetainedPurge(peer *Peer) (fix string, cause error) {
 	if r.api == nil {
 		return "", nil
 	}
+	payload, err := retention.EncodeEnded(peer.sourceOwner, peer.addrString)
+	if err != nil {
+		// No plugin was told, so every cycle keeps the timers that end it.
+		return retainedPurgeFix(peer.addrString), fmt.Errorf("the end of the retention was not announced: %w", err)
+	}
+	announced := r.announceRetentionEnded(payload)
+	// RFC 9494 Section 4.2: "The interval for which they are retained is limited
+	// by the sum of the Restart Time in the received Graceful Restart Capability
+	// and the Long-Lived Stale Time in the received Long-Lived Graceful Restart
+	// Capability."
+	fix, cause = r.purgeStalePaths(peer)
+	if announced != nil {
+		return exampleShowErrors, &retentionEndError{announced: announced, purge: cause}
+	}
+	return fix, cause
+}
+
+// purgeStalePaths has bgp-rib delete the stale paths of peer and waits for its
+// answer, which it returns as runRetainedPurge does. The caller MUST hold neither
+// r.mu nor peer.mu.
+func (r *Reactor) purgeStalePaths(peer *Peer) (fix string, cause error) {
 	command := r.api.Dispatcher().Registry().Lookup(retainedPurgeCommand)
 	// refuse-by-default: guards purgeRetained -- only bgp-rib retains a previous session's paths, and it is not loaded
 	if command == nil {
@@ -314,6 +350,14 @@ func (r *Reactor) runRetainedPurge(peer *Peer) (fix string, cause error) {
 	return "", nil
 }
 
+// announceRetentionEnded tells every subscriber that the paths retained for the
+// peer that payload names (retention.EncodeEnded) go now, and returns once all of
+// them applied it. The caller MUST hold neither r.mu nor peer.mu: a subscriber's
+// work reaches other peers' writers.
+func (r *Reactor) announceRetentionEnded(payload string) error {
+	return r.api.EmitEngineEventApplied(context.Background(), retention.Namespace, retention.EndedEventType, payload)
+}
+
 // retainedPurgeFix is the command that purges address's retained paths.
 func retainedPurgeFix(address string) string { return "ze " + retainedPurgeCommand + " " + address }
 
@@ -327,28 +371,80 @@ func retainedPurgeRefusal(address string, cause error, fix string) *opererr.Erro
 // retainedPurgeError is the operator error of a purge of address's retained
 // paths that failed because of cause. problem is its first line, which says what
 // owed the purge. fix repairs a cause that names no repair of its own. A cause
-// that is an operator error, native or as the text an answer carried, brings its own fix, and the purge is run after it, because
-// bgp-rib cannot purge while it does not answer.
+// that is an operator error brings its own fix (operatorErrorIn), and the purge is
+// run after it, because bgp-rib cannot purge while it does not answer.
 //
-// Only a purge that was never sent leaves the paths in place for certain. One
-// that got no answer, or that bgp-rib refused, can have removed them.
+// After a refused announcement (retentionEndError) the fix is the announcement's:
+// a plugin that cannot apply the end refuses the next one too.
+//
+// The text holds one fix, the last line: what the cause carries loses its own
+// (refusalText).
 func retainedPurgeError(problem, address string, cause error, fix string) *opererr.Error {
-	why := "a retained path can still be advertised"
-	if purgeNotSent(cause) {
-		why = "those paths were not purged and stay advertised until the restart timer expires"
-	}
-	inner, operator := errors.AsType[*opererr.Error](cause)
-	if !operator {
-		if rendered, err := opererr.FromRendered(cause.Error()); err == nil {
-			inner, operator = rendered, true
+	why := retainedPathsLeft(cause)
+	next := ". Apply the fix below, then run " + retainedPurgeFix(address) + ". "
+	if refusal, refused := errors.AsType[*retentionEndError](cause); refused {
+		cause = refusal.announced
+		if refusal.purge == nil {
+			why = "bgp-rib holds none of those paths any more, but another plugin did not drop its copies and can still advertise them: " +
+				"those of the peers its refusal names, or of " + address + " when it names none"
+			next = ". Apply the fix below. "
+		} else {
+			why = retainedPathsLeft(refusal.purge) + ". " + refusalText(refusal.purge)
 		}
 	}
-	if operator {
-		return opererr.Wrap(inner.Unwrap(), problem,
-			why+". Apply the fix below, then run "+retainedPurgeFix(address)+". "+inner.Problem()+": "+inner.Why(), inner.Fix())
+	if inner, operator := operatorErrorIn(cause); operator {
+		evidence := inner.Unwrap()
+		if evidence != nil {
+			// Evidence that holds no fix stays as it is, for errors.Is.
+			if text := refusalText(evidence); text != evidence.Error() {
+				evidence = errors.New(text)
+			}
+		}
+		return opererr.Wrap(evidence, problem, why+next+inner.Problem()+": "+opererr.WithoutFixes(inner.Why()), inner.Fix())
 	}
 	return opererr.Wrap(cause, problem, why, fix)
 }
+
+// retentionEndError is the cause of an end of retention that a plugin refused.
+// bgp-rib purged all the same. purge says why that did not complete, and is nil
+// when it did.
+type retentionEndError struct {
+	announced error
+	purge     error
+}
+
+func (e *retentionEndError) Error() string {
+	if e.purge == nil {
+		return refusalText(e.announced)
+	}
+	return refusalText(e.announced) + "; " + refusalText(e.purge)
+}
+
+// retainedPathsLeft says what a purge that failed with cause left behind. Only a
+// purge that was never sent leaves the paths in place for certain. One that got
+// no answer, or that bgp-rib refused, can have removed them.
+func retainedPathsLeft(cause error) string {
+	if purgeNotSent(cause) {
+		return "those paths were not purged and can stay advertised until the purge runs"
+	}
+	return "a retained path can still be advertised"
+}
+
+// operatorErrorIn answers the operator error that cause is, native or as the text
+// an answer carried.
+func operatorErrorIn(cause error) (*opererr.Error, bool) {
+	if native, operator := errors.AsType[*opererr.Error](cause); operator {
+		return native, true
+	}
+	if rendered, err := opererr.FromRendered(cause.Error()); err == nil {
+		return rendered, true
+	}
+	return nil, false
+}
+
+// refusalText is cause without its fix, nor that of any operator error inside it,
+// for a message that carries another one.
+func refusalText(cause error) string { return opererr.WithoutFixes(cause.Error()) }
 
 // purgeNotSent reports whether bgp-rib held the purge command and ze did not
 // send it, so no path was removed.

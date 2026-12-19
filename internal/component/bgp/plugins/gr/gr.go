@@ -4,13 +4,14 @@
 // Detail: gr_state.go — GR state machine (per-peer timers, stale family tracking)
 // Detail: gr_llgr.go — LLGR capability decode, config extraction, CLI decode (RFC 9494)
 // Detail: gr_consecutive.go — consecutive restarts during the LLGR period (RFC 9494 Section 4.2)
+// Detail: retention_ended.go — the engine ends a peer's retention before its timers do
 //
 // Package gr implements a Graceful Restart plugin for ze (RFC 4724, RFC 9494).
 // It receives per-peer GR config (short-lived, long-lived) during Stage 2,
 // registers GR (code 64) and LLGR (code 71) capabilities per-peer during Stage 3,
 // and implements Receiving Speaker procedures during the event loop.
 //
-// Event subscriptions: open (received), state, eor.
+// Event subscriptions: open (received and sent), state, eor, retention-ended.
 // Inter-plugin coordination: DispatchCommand → bgp-rib retain-routes/release-routes/mark-stale/purge-stale.
 package gr
 
@@ -139,6 +140,12 @@ type grPlugin struct {
 	// restart during the LLGR period (gr_consecutive.go). Guarded by mu; a nil
 	// map and a missing owner both read as "no earlier connection".
 	earlierRetained map[uint64]grEarlierRetained
+	// endedRetention holds, per peer owner, the connections whose retention the
+	// engine ended and whose cleanup is not applied yet (retention_ended.go).
+	// An owner leaves it when its cleanups are applied or the peer is removed.
+	// It gains a connection only when a retained cycle ends, so it grows past
+	// one cycle only while a subscriber refuses the cleanup. Guarded by mu.
+	endedRetention map[uint64]grEndedRetention
 	// openDecodeWarned rate-limits OPEN capability decode warnings per
 	// (owner, kind), capped at openDecodeWarnMax and pruned in onPeerRemoved.
 	// Guarded by mu.
@@ -267,6 +274,9 @@ func runGRPlugin(conn net.Conn) int {
 	// register.go): open (received/sent), state, and eor. Request format=full
 	// so OPEN and EOR carry raw bytes for Receiving Speaker procedures.
 	p.SetEventFormat("full")
+	// The envelope names the event of a payload another emitter sent
+	// (retention-ended). OPEN, state and EOR events carry none.
+	p.SetEnvelope(true)
 
 	// Structured event handler: dispatch via DirectBridge without JSON parsing.
 	// State events use metadata fields directly; OPEN/EOR decode from RawMessage.
@@ -283,10 +293,12 @@ func runGRPlugin(conn net.Conn) int {
 		return nil
 	})
 
-	// Fallback: dispatch JSON events for non-DirectBridge delivery.
+	// JSON events: every event of a forked plugin, and on both transports the
+	// EOR and retention-ended ones.
 	p.OnEvent(func(event string) error {
 		return gp.handleEvent(event)
 	})
+	p.OnEventSettlement(gp.settleRetentionEnded)
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
@@ -395,6 +407,10 @@ func (gp *grPlugin) handleStructuredEvent(se *rpc.StructuredEvent) error {
 			return err
 		}
 		if se.EventType == rpc.EventKindState {
+			if se.NegotiatedOnly {
+				gp.handleNegotiatedOnlyDown(source)
+				return nil
+			}
 			gp.handleStructuredState(source, se.State, se.Reason)
 			return nil
 		}
@@ -704,8 +720,12 @@ func (gp *grPlugin) handleStructuredState(source grSource, state rpc.SessionStat
 }
 
 // handleEvent parses a JSON event and dispatches to the appropriate handler.
-// Events arrive as ze-bgp JSON: {"type":"bgp","bgp":{...}}.
+// BGP events arrive as ze-bgp JSON: {"type":"bgp","bgp":{...}}. The engine's
+// retention-ended event arrives in an envelope.
 func (gp *grPlugin) handleEvent(event string) error {
+	if envelope, matched := retention.AcceptsEnded(event); matched {
+		return gp.onRetentionEnded(envelope)
+	}
 	var envelope map[string]any
 	decoder := json.NewDecoder(strings.NewReader(event))
 	decoder.UseNumber()
@@ -857,12 +877,32 @@ func (gp *grPlugin) handleOpenEvent(source grSource, payload map[string]any) {
 	}
 }
 
+// handleNegotiatedOnlyDown takes the down of a connection whose session never came
+// up. Only a session that came up has routes to retain, so this one gets no cycle.
+// The cycle an earlier connection left goes on with its timers, because the
+// session is not re-established. The engine states the fact. This plugin cannot tell it from the
+// up it did not hear: update-delay also holds back the up of a session that
+// delivers routes.
+//
+// RFC 4724 Section 4.2: "When the Receiving Speaker detects termination of the TCP
+// session for a BGP session with a peer that has advertised the Graceful Restart
+// Capability, it MUST retain the routes received from the peer for all the address
+// families that were previously received in the Graceful Restart Capability and
+// MUST mark them as stale routing information."
+// RFC 9494 Section 4.2: "After the session goes down, and before the session is
+// re-established, the stale routes for an AFI/SAFI MUST be retained."
+func (gp *grPlugin) handleNegotiatedOnlyDown(source grSource) {
+	gp.clearOpenDecodeFailureForConnection(source.owner, source.connectionID)
+	gp.emitRetention(source)
+}
+
 // handleStateEvent processes peer up/down state changes.
 // RFC 4724 Section 4.2:
 //   - Any close rpc.ReasonForbidsRetention allows, for a GR-capable peer →
 //     retain → mark-stale, preceded by purge-stale only for a previous retained cycle
 //   - A close it forbids (rpc.ReasonNotification, rpc.ReasonAdjRIBInInvalid)
 //     → standard BGP (no retention)
+//   - The session never came up (negotiated-only) → handleNegotiatedOnlyDown
 //   - Peer reconnects → validate new GR cap, purge non-forwarding families
 func (gp *grPlugin) handleStateEvent(source grSource, payload map[string]any) {
 	state, _ := payload["state"].(string)
@@ -871,6 +911,10 @@ func (gp *grPlugin) handleStateEvent(source grSource, payload map[string]any) {
 	case "up":
 		gp.handleStructuredState(source, rpc.SessionStateUp, reason)
 	case "down":
+		if negotiatedOnly, _ := payload["negotiated-only"].(bool); negotiatedOnly {
+			gp.handleNegotiatedOnlyDown(source)
+			return
+		}
 		gp.handleStructuredState(source, rpc.SessionStateDown, reason)
 	}
 }
@@ -923,10 +967,16 @@ func (gp *grPlugin) onTimerExpired(source grSource) {
 func (gp *grPlugin) releaseRoutes(source grSource) {
 	gp.dispatchRetained(source, "request bgp rib source release-routes")
 	gp.forgetEarlierRetained(source)
+	gp.forgetConnectionCapabilities(source)
+}
+
+// forgetConnectionCapabilities prunes what the OPENs of source's own connection
+// stored. A successor's OPEN can already be stored under the same owner, and
+// ending the original connection's cycle MUST NOT erase it. Safe for concurrent
+// use.
+func (gp *grPlugin) forgetConnectionCapabilities(source grSource) {
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
-	// The RPC can finish after OPEN/UP of a successor. Its original scope
-	// remains valid, but its local completion MUST NOT erase that new OPEN.
 	if cap := gp.peerCaps[source.owner]; cap != nil {
 		if cap.connectionID == source.connectionID {
 			delete(gp.peerCaps, source.owner)

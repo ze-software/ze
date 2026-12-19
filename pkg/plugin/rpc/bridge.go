@@ -1169,6 +1169,12 @@ type StructuredEvent struct {
 	// down names it as recovery-generation meta, so the engine owes only
 	// routes that session or an older one wrote. Zero on every other event.
 	SessionGeneration uint64
+	// NegotiatedOnly is, for a down state event, true when the connection
+	// exchanged its OPENs and its session never came up. A plugin that retains
+	// routes past a down keeps none for it, and leaves the routes an earlier
+	// session left. False on every other event, the down with ReasonPeerRemoved
+	// included, which also goes out for a peer that had no session.
+	NegotiatedOnly    bool
 	SourceID          uint32 // Registry identity for body-common forwarded source.
 	SourcePolicyEpoch uint64 // Original received policy admission, independent of session generation.
 	SourceReceipt     uint64 // Original engine-issued source session; zero is unrecorded.
@@ -1229,6 +1235,7 @@ func PutStructuredEvent(se *StructuredEvent) {
 	se.RSClient = false
 	se.RouteReflectorClient = false
 	se.SessionGeneration = 0
+	se.NegotiatedOnly = false
 	se.SourceID = 0
 	se.SourcePolicyEpoch = 0
 	se.SourceReceipt = 0

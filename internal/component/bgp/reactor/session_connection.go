@@ -250,13 +250,12 @@ func (s *Session) connectionEstablished(conn net.Conn) error {
 	// acquisitions -- doing so would let a reader see "conn != nil but
 	// bufReader == nil" or similar and crash on io.ReadFull.
 	//
-	// s.writeMu is nested inside s.mu (lock ordering s.mu → s.writeMu, see
-	// clearClosedConn below) to serialize the s.bufWriter assignment with concurrent
-	// senders that read s.bufWriter while holding s.writeMu. Without this
-	// nesting, a sender inside writeMu racing a connectionEstablished would
-	// race on the s.bufWriter field (writer-reader mismatch on two separate
-	// locks). writeMu is released before sendOpen below because sendOpen
-	// re-acquires writeMu.
+	// s.mu is nested inside s.writeMu (the lock hierarchy of Session), because
+	// senders read s.bufWriter under s.writeMu and the read loop reads its
+	// fields under s.mu. The wait for the write path comes first, with s.mu
+	// free: a writer can hold that path while its callback wants r.mu, and the
+	// holder of r.mu can want s.mu. Both are released before sendOpen below,
+	// which takes s.writeMu again.
 	//
 	// This assignment is one of the two places a conn becomes a session, the
 	// other being p.session in Peer.runOnce (peer_run.go). A sealed session never
@@ -289,12 +288,13 @@ func (s *Session) connectionEstablished(conn net.Conn) error {
 	// holding a dead socket -- the buffered one costs the peer a whole backoff
 	// when the next cycle accepts it. Connect is the one rail that owns what it
 	// hands in, and it closes its own dial on this error (see Connect above).
+	s.writeMu.Lock()
 	s.mu.Lock()
 	if s.tearingDown.Load() {
 		s.mu.Unlock()
+		s.writeMu.Unlock()
 		return ErrSessionTearingDown
 	}
-	s.writeMu.Lock()
 	s.conn = conn
 	s.transport.Store(connectedTransport(conn))
 	readBufSize := max(env.GetInt("ze.buf.read.size", 65536), 4096)
@@ -302,8 +302,8 @@ func (s *Session) connectionEstablished(conn net.Conn) error {
 	s.bufReader = bufio.NewReaderSize(conn, readBufSize)
 	s.wireWriter = &observedBGPWriter{writer: conn, session: s, transport: s.transport.Load()}
 	s.bufWriter = bufio.NewWriterSize(s.wireWriter, writeBufSize)
-	s.writeMu.Unlock()
 	s.mu.Unlock()
+	s.writeMu.Unlock()
 	// The tables are read only now, once address events can reach the connection.
 	// openMu is held and no OPEN was exchanged, so no UPDATE is judged before.
 	if err := s.rereadNextHopScope(conn); err != nil {
@@ -730,8 +730,8 @@ func (s *Session) closeWait() time.Duration {
 //     claim taken, because another close of this connection got there while
 //     it waited, reports no held path and closes nothing, and leaves as in
 //     step 2.
-//  5. It clears the connection fields in the recorded order, s.mu then the
-//     write path, taking the path under s.mu only when it is free. When the
+//  5. It clears the connection fields under s.mu and the write path, taking
+//     the path under s.mu only when it is free (clearClosedConn). When the
 //     path is still held it waits for it closeClearWait with no lock held and
 //     tries once more. A writer that waits on a plugin outlasts that: the
 //     fields then stay set, socketClosed names the connection, and every
@@ -1081,11 +1081,10 @@ func (s *Session) socketClosedIs(conn net.Conn) bool {
 }
 
 // clearClosedConn clears the connection fields that name conn, whose socket is
-// closed, in the recorded order: s.mu, then the write path. It never waits for
-// the write path under s.mu: a writer holds that path for as long as its socket
-// or a plugin takes, and a dynamic peer's writer may want s.mu meanwhile. It
-// reports whether the fields no longer name conn. The caller MUST NOT hold
-// s.mu or the write path.
+// closed, under s.mu and the write path. It takes them against the lock
+// hierarchy of Session, which is safe because it only tries the path: nothing
+// waits for the path under s.mu. It reports whether the fields no longer name
+// conn. The caller MUST NOT hold s.mu or the write path.
 func (s *Session) clearClosedConn(conn net.Conn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

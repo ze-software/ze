@@ -23,3 +23,15 @@ func TestStructuredStateCarriesSessionGeneration(t *testing.T) {
 		t.Fatalf("SessionGeneration = %d, want 9", se.SessionGeneration)
 	}
 }
+
+// TestStructuredStateCarriesNegotiatedOnly proves the structured state event a
+// DirectBridge plugin receives says whether the session of a down ever came up,
+// as the JSON form does. Method: the real producer over a down PeerInfo.
+func TestStructuredStateCarriesNegotiatedOnly(t *testing.T) {
+	peer := plugin.PeerInfo{Address: netip.MustParseAddr("192.0.2.1"), PeerAS: rpc.RemoteASOf(65001), NegotiatedOnly: true}
+	se := getStructuredStateEvent(&peer, rpc.SessionStateDown, rpc.ReasonTCPFailure, nil)
+	defer rpc.PutStructuredEvent(se)
+	if !se.NegotiatedOnly {
+		t.Fatal("the down does not say that the session never came up")
+	}
+}

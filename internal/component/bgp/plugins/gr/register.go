@@ -42,6 +42,7 @@ func grBusReceives() []rpc.MessageReceiveDecl {
 		},
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventState},
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventEOR},
+		{Message: retention.Namespace + ":" + retention.EndedEventType},
 	}
 }
 

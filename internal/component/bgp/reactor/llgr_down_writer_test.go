@@ -107,7 +107,9 @@ func TestLLGRActualDownKeepsWriterOwner(t *testing.T) {
 
 // llgrDownLiveRouter keeps production event delivery and real TCP on both peers.
 // The source has receive-only RS/RIB bindings, just like the strict timer fixture.
-func llgrDownLiveRouter(t *testing.T, restart uint16) ([]*lowLivePeer, *pluginserver.Server) {
+// extra names further internal plugins to run, which the caller MUST have
+// registered.
+func llgrDownLiveRouter(t *testing.T, restart uint16, extra ...string) ([]*lowLivePeer, *pluginserver.Server) {
 	t.Helper()
 	r := New(&Config{ListenAddr: "127.0.0.1:0"})
 	settings := []*PeerSettings{
@@ -146,9 +148,14 @@ func llgrDownLiveRouter(t *testing.T, restart uint16) ([]*lowLivePeer, *pluginse
 	// bgp-gr declares policy as a dependency (grDependencies), and the plugin
 	// server refuses its Stage 1 unless policy runs too. The daemon's loader
 	// adds it (config.ExpandDependencies); this hand-built list names it.
-	srv := flowForwardPluginServer(t, r,
-		plugin.PluginConfig{Name: routepolicy.PluginName, Internal: true, Encoder: "json"},
-		plugin.PluginConfig{Name: "bgp-gr", Internal: true, Encoder: "json"})
+	configs := []plugin.PluginConfig{
+		{Name: routepolicy.PluginName, Internal: true, Encoder: "json"},
+		{Name: "bgp-gr", Internal: true, Encoder: "json"},
+	}
+	for _, name := range extra {
+		configs = append(configs, plugin.PluginConfig{Name: name, Internal: true, Encoder: "json"})
+	}
+	srv := flowForwardPluginServer(t, r, configs...)
 	r.SetPluginServer(srv)
 	require.NoError(t, r.StartWithContext(context.Background()))
 	t.Cleanup(func() { stopAndWait(t, r) })

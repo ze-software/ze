@@ -8,6 +8,8 @@ package gr
 
 import (
 	"cmp"
+	"context"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -87,6 +89,11 @@ type grStateManager struct {
 	mu    sync.Mutex
 	peers map[uint64]*grPeerState // original owner -> state
 
+	// expiring holds, per original owner, the timer callbacks that claimed
+	// routes of its cycle and whose RIB commands are not all answered yet. The
+	// cycle itself can already be gone. Guarded by mu.
+	expiring map[uint64]*grExpiry
+
 	// onTimerExpired is called when GR period ends without LLGR (purge all stale).
 	onTimerExpired func(source grSource)
 
@@ -106,13 +113,83 @@ type grStateManager struct {
 	onLLGRComplete func(source grSource)
 }
 
+// grExpiry counts the running timer callbacks of one owner. idle closes when the
+// last one returned.
+type grExpiry struct {
+	running int
+	idle    chan struct{}
+}
+
 // newGRStateManager creates a GR state manager.
 // onExpired is called when a peer's restart timer fires and no LLGR is available.
 func newGRStateManager(onExpired func(source grSource)) *grStateManager {
 	return &grStateManager{
 		peers:          make(map[uint64]*grPeerState),
+		expiring:       make(map[uint64]*grExpiry),
 		onTimerExpired: onExpired,
 	}
+}
+
+// beginExpiryLocked records that a timer callback of owner claimed routes and is
+// about to send its commands. The caller MUST hold m.mu, and MUST call the
+// returned function without it, once every command was answered.
+func (m *grStateManager) beginExpiryLocked(owner uint64) func() {
+	work := m.expiring[owner]
+	if work == nil {
+		work = &grExpiry{idle: make(chan struct{})}
+		m.expiring[owner] = work
+	}
+	work.running++
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		work.running--
+		if work.running == 0 {
+			delete(m.expiring, owner)
+			close(work.idle)
+		}
+	}
+}
+
+// expiryRunning reports whether a timer callback of owner is still sending its
+// commands. Safe for concurrent use.
+func (m *grStateManager) expiryRunning(owner uint64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.expiring[owner] != nil
+}
+
+// awaitExpiry returns once the timer callbacks of owner that run now have had
+// their commands answered, or with ctx's error. Safe for concurrent use.
+func (m *grStateManager) awaitExpiry(ctx context.Context, owner uint64) error {
+	m.mu.Lock()
+	work := m.expiring[owner]
+	m.mu.Unlock()
+	// refuse-by-default: guards settleEndedPeer -- an owner with no running timer callback has no command to wait for
+	if work == nil {
+		return nil
+	}
+	select {
+	case <-work.idle:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("the expiry of a retention timer is still removing routes: %w", ctx.Err())
+	}
+}
+
+// endCycle stops the timers of peer's retained cycle and drops it, so neither a
+// timer nor an End-of-RIB finds it again. It answers the connection the cycle
+// was addressed by, and false when peer has no cycle: either none began, or a
+// timer or an End-of-RIB claimed it first. Safe for concurrent use.
+func (m *grStateManager) endCycle(peer grPeer) (grSource, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state, held := m.peers[peer.owner]
+	if !held {
+		return grSource{}, false
+	}
+	m.clearPeerLocked(peer)
+	return state.source, true
 }
 
 // retainedFamilies answers the families whose routes are retained for
@@ -122,6 +199,7 @@ func (m *grStateManager) retainedFamilies(source grSource) []family.Family {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	state := m.peers[source.owner]
+	// refuse-by-default: guards emitRetention -- a peer with no state is in neither GR nor LLGR, so its verdict names no family
 	if state == nil {
 		return nil
 	}
@@ -726,6 +804,7 @@ func (m *grStateManager) handleTimerExpired(source grSource, owner *grPeerState)
 		m.mu.Unlock()
 		return
 	}
+	defer m.beginExpiryLocked(source.owner)()
 
 	// RFC 9494: Check if LLGR is available for any stale family
 	if state.llgrCap != nil && len(state.llgrCap.Families) > 0 {
@@ -850,6 +929,7 @@ func (m *grStateManager) handleLLSTExpired(source grSource, fam family.Family, o
 		m.mu.Unlock()
 		return
 	}
+	defer m.beginExpiryLocked(source.owner)()
 	expiredSource := state.source
 	delete(state.staleFamilies, fam)
 	delete(state.llgrFamilies, fam)

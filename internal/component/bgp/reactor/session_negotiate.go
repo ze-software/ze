@@ -46,9 +46,7 @@ func (s *Session) retainAdvertisedLLGR(localCaps []capability.Capability) {
 // advertisedLLGR reports whether the OPEN this session sent carried the LLGR
 // Capability. Safe for concurrent use: localLLGR is an atomic, so it takes no
 // lock. The relay rail calls it for a source session from a goroutine that is
-// not that session's reader, while the reactor lock is held, so it MUST NOT take
-// s.mu: a holder of s.mu can wait for the session's write path
-// (connectionEstablished), and a stuck source would then stall the reactor.
+// not that session's reader, while the reactor lock is held.
 func (s *Session) advertisedLLGR() bool {
 	return s.localLLGR.Load()
 }
@@ -97,11 +95,12 @@ func (s *Session) negotiateWith(localCaps, peerCaps []capability.Capability) {
 }
 
 func (s *Session) publishNegotiation(proposal *preparedOpen, open *message.Open, localCaps []capability.Capability, negotiated *capability.Negotiated) {
+	// Writers read ASN4 while holding writeMu, so publish the negotiated
+	// pointer under that lock as well as mu. writeMu first: the wait for a
+	// writer holds no lock its callbacks can want.
+	s.writeMu.Lock()
 	s.mu.Lock()
 	s.peerOpen = open
-	// Writers read ASN4 while holding writeMu, so publish the negotiated
-	// pointer under that lock as well as mu. No writer needs mu in reverse.
-	s.writeMu.Lock()
 	s.negotiated = negotiated
 	// Published for readers that hold neither lock, or writeMu alone
 	// (Reactor.notifyOneMessage on the sent direction).
@@ -183,7 +182,7 @@ func (s *Session) publishNegotiation(proposal *preparedOpen, open *message.Open,
 	}
 
 	s.mu.Unlock()
-	// Peer callbacks can take Peer.mu. Never retain Session.mu across one.
+	// Peer callbacks can take Peer.mu. Never retain a Session lock across one.
 	if s.onNegotiated != nil {
 		s.onNegotiated(uint32(negotiatedHold/time.Second), uint32(effectiveKeepalive/time.Second))
 	}

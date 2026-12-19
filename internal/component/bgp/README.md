@@ -55,7 +55,7 @@ The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE 
 - `reactor/filter/yang` — Embedded YANG schema module for the BGP loop-detection filter.
 - `reactor/loopdetect` — In-process AS-path loop-detection filter step, stage binding, and Prometheus metrics.
 - `redistribute` — Bridges BGP RIB best-path changes with the generic redistribution subsystem.
-- `retention` — Pre-DOWN family retention verdicts and passive validation lifetime cleanup for Graceful Restart.
+- `retention` — Graceful Restart bus events: pre-DOWN family retention verdicts, passive validation lifetime cleanup, and the engine's end of a peer's retention.
 - `rib` — Engine-side RIB helper types and wire commit utilities.
 - `ribinspect` — Configured-list inspection filters (`community-list`, `as-path-list`) and the `request bgp rib query-selected` batching client shared by `bgp-rib` and `bgp-adj-rib-in`.
 - `route` — Text-format BGP route parser producing wire-ready attributes and NLRI.

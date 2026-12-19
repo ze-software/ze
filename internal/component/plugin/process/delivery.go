@@ -26,6 +26,11 @@ var _ = env.MustRegister(env.EnvEntry{Key: "ze.plugin.delivery.timeout", Type: "
 // ErrConnectionClosed is returned when the plugin connection is closed during event delivery.
 var ErrConnectionClosed = errors.New("connection closed")
 
+// ErrEventApplicationFailed marks the DrainEventsApplied error of a process that
+// failed to apply an event, the one the drain follows or any before it. It lasts
+// until the process is replaced.
+var ErrEventApplicationFailed = errors.New("event application failed")
+
 // recordRecoveredCrashAttr writes a recovered-panic crash record and returns
 // the log attribute naming either the written report or the write error.
 func recordRecoveredCrashAttr(origin string, value any, stack []byte) slog.Attr {
@@ -484,7 +489,7 @@ func (p *Process) DrainEventsApplied(ctx context.Context) error {
 	select {
 	case receipt := <-result:
 		if receipt.Err != nil {
-			return fmt.Errorf("plugin %s: event application failed: %w", p.Name(), receipt.Err)
+			return fmt.Errorf("plugin %s: %w: %w", p.Name(), ErrEventApplicationFailed, receipt.Err)
 		}
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("plugin %s: event application did not drain: %w", p.Name(), err)

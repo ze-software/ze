@@ -5,6 +5,8 @@
 package reactor
 
 import (
+	"sync/atomic"
+
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -25,7 +27,16 @@ type sessionLeave struct {
 	// selected marks installation of this epoch's FSM callback. An incoming
 	// candidate may privately establish and expire before that publication.
 	// Only runOnce writes it, before its down defer can run.
-	selected     bool
+	selected bool
+	// refused says the Established arm refused the session before it told the
+	// plugins the session is up. Atomic: runOnce itself runs that arm for a
+	// collision winner (adoptIncoming), and a teardown can run the leave arm on
+	// its own goroutine meanwhile.
+	refused atomic.Bool
+	// unannounced is what the leave arm read in refused, once, so the arm and the
+	// down agree. The refusal raised its own event, and the session ends as one
+	// that only negotiated (endNegotiatedSession).
+	unannounced  bool
 	signal       chan struct{}
 	event        fsm.Event
 	notified     bool
@@ -156,9 +167,15 @@ func (p *Peer) leaveSession(session *Session, leave *sessionLeave, from, to fsm.
 	// announceClosed marks the session closing before the down reads
 	// the delivery graph, so a reload racing it can place that read
 	// (applyHotSwappableSettings). It runs before clearEncodingContexts,
-	// which the update group index is keyed on.
+	// which the update group index is keyed on. A session no plugin heard up
+	// keeps its negotiated phase, which endNegotiatedSession ends.
+	leave.unannounced = leave.refused.Load()
 	if reactor != nil {
-		p.announceClosed(reactor, session)
+		if leave.unannounced {
+			reactor.forgetClosedPeer(p, session)
+		} else {
+			p.announceClosed(reactor, session)
+		}
 	}
 
 	// Clear negotiated capabilities and encoding contexts on session teardown
@@ -191,7 +208,9 @@ func (p *Peer) leaveSession(session *Session, leave *sessionLeave, from, to fsm.
 //  4. It derives the close, now that every failure of the session's receive
 //     publication has happened (sessionLeave.close), raises session-dropped
 //     when nothing else reported the close, tells the plugins down, logs
-//     "session closed" and appends the history row.
+//     "session closed" and appends the history row. A session refused before
+//     its peer-up (sessionLeave.unannounced) owes neither the event nor the
+//     down.
 //
 // So a plugin hears every UPDATE of a session before its down, and the down
 // follows PeerStateConnecting.
@@ -241,8 +260,10 @@ func (p *Peer) sessionDown(session *Session, publication *receivePublication, de
 	// session closed on a write budget expiry, or its close met a held write
 	// path, the operator already sees that event in `ze show errors` and a
 	// duplicate session-dropped would be noise (sessionDroppedOwed).
-	if sessionDroppedOwed(leave.notified, leaveCause(session, leave.cause)) {
-		raiseSessionDropped(p.peerAddrLabel(), reason)
+	if !leave.unannounced {
+		if sessionDroppedOwed(leave.notified, leaveCause(session, leave.cause)) {
+			raiseSessionDropped(p.peerAddrLabel(), reason)
+		}
 	}
 
 	p.mu.RLock()
@@ -251,7 +272,9 @@ func (p *Peer) sessionDown(session *Session, publication *receivePublication, de
 	if reactor != nil {
 		// The departed session's released receipts can never be restored.
 		reactor.dropReleasedSource(p)
-		p.announceDown(reactor, closed)
+		if !leave.unannounced {
+			p.announceDown(reactor, closed)
+		}
 	}
 	peerLogger().Info("session closed", "peer", p.settings.Address.String(), "reason", reason)
 	p.history.append(leave.transition)
@@ -289,7 +312,8 @@ func (s *Session) finishNegotiatedPublication() bool {
 // endNegotiatedSession ends only the publication made in OpenConfirm. The
 // Established observers require an established session (and may remove routes),
 // so only the state dispatcher is told down. runOnce calls this after delivery
-// drains and before it can start the next connection.
+// drains and before it can start the next connection. A session the Established
+// arm refused before its peer-up ends here too (sessionLeave.unannounced).
 //
 // The publication's holder keeps openMu past its Done, and the read loop's
 // Event 18 can be owed to it, so the session's FSM may still be in OpenConfirm
@@ -313,7 +337,9 @@ func (p *Peer) endNegotiatedSession(session *Session) {
 		return
 	}
 	closed := sessionClose{reason: rpc.ReasonTCPFailure, generation: p.forwardGeneration.Load(),
-		destinationSession: session.initialReplay.Load(), connectionID: session.connectionID}
+		destinationSession: session.initialReplay.Load(), connectionID: session.connectionID,
+		// The state subscribers are told down for a session that never came up.
+		negotiatedOnly: true}
 	if closeCause(session) != nil {
 		closed.reason = rpc.ReasonLocalClose
 	}

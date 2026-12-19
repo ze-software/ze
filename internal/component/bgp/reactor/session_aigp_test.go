@@ -81,7 +81,8 @@ func TestAIGPOriginChecksEveryAnnouncedSection(t *testing.T) {
 }
 
 // VALIDATES: an originating writer can finish while teardown's session lock is held.
-// PREVENTS: writeMu -> Negotiated's session.mu reversing closeConn's lock order.
+// PREVENTS: an authorization under writeMu that waits on session.mu, the half of
+// the old teardown deadlock a writer contributed.
 func TestAIGPOriginWriteDoesNotDeadlockTeardown(t *testing.T) {
 	peer, _ := newAnnouncePeer(t, "192.0.2.2")
 	session := peer.session
@@ -127,10 +128,8 @@ func TestAIGPOriginWriteDoesNotDeadlockTeardown(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("originated writer did not enter its export filter")
 	}
-	// The session's lock order is session.mu and then writeMu. The close no
-	// longer holds session.mu while it waits for the write path
-	// (closeConnWithin), and the order still binds every other holder. Hold
-	// that first lock while the already-running writer reaches AIGP
+	// The close once held session.mu while it waited for the write path. Hold
+	// session.mu in its place while the already-running writer reaches AIGP
 	// authorization.
 	session.mu.Lock()
 	locked = true

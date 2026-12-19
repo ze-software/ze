@@ -17,7 +17,12 @@ import (
 
 // eventEmissionCapture exists for this one live request only. It never records
 // completed process/source history and never resolves a successor by name.
-type eventEmissionCapture struct{ receivers []eventEmissionReceiver }
+type eventEmissionCapture struct {
+	receivers []eventEmissionReceiver
+	// engine marks an emission of ze itself, whose refusal an operator reads
+	// with no plugin to act on it (applicationRefusal).
+	engine bool
+}
 type eventEmissionReceiver struct {
 	process    *process.Process
 	connection *ipc.PluginConn
@@ -64,6 +69,19 @@ func eventAppliedRefusal(name, why string, cause error) error {
 	return opererr.Wrap(cause, "Applied event did not finish for "+name,
 		why+"; partial application or deferred replay/output may still be owed",
 		"ze request quiesce")
+}
+
+// applicationRefusal is the refusal of a receiver that failed to apply an event.
+// That failure stays with the process, which then refuses every later applied
+// event (process.ErrEventApplicationFailed), so the fix of an engine emission is
+// the restart that clears it.
+func (c *eventEmissionCapture) applicationRefusal(name, why string, cause error) error {
+	if !c.engine {
+		return eventAppliedRefusal(name, why, cause)
+	}
+	return opererr.Wrap(cause, "Applied event did not finish for "+name,
+		why+"; the plugin missed an event, and ze accepts no later one as applied until the plugin restarts",
+		pluginRestartFix(name))
 }
 
 func eventAppliedSelfRefusal() error {
@@ -131,10 +149,33 @@ func (s *Server) emitEventApplied(ctx context.Context, emitter *process.Process,
 	if err := work.Err(); err != nil {
 		return nil, eventAppliedRefusal("the emitter", "its work deadline ended before publication", err)
 	}
-	var captured eventEmissionCapture
-	delivered, err := s.deliverEventCaptured(work, emitter, input.Namespace, input.EventType, input.Direction, input.PeerAddress, input.Event, &captured)
+	delivered, err := s.deliverEventApplied(work, emitter, input.Namespace, input.EventType, input.Direction, input.PeerAddress, input.Event)
 	if err != nil {
 		return nil, err
+	}
+	return &rpc.EmitEventOutput{Applied: true, DeadlineMS: input.DeadlineMS, Delivered: delivered}, nil
+}
+
+// EmitEngineEventApplied publishes an event of the engine and returns once every
+// plugin process subscribed to it applied it and settled the deferred work it
+// declared, or with the refusal of one that did not. No subscriber is success,
+// and so is one whose bus filter refuses the event: it never receives it.
+// payload is what EmitEngineEvent takes. ctx and the cancellable request timeout
+// bound the wait. The caller MUST NOT hold a lock that a subscriber's work needs.
+func (s *Server) EmitEngineEventApplied(ctx context.Context, namespace, eventType string, payload any) error {
+	work, cancel := context.WithTimeout(ctx, rpc.CancellableRequestTimeout)
+	defer cancel()
+	_, err := s.deliverEventApplied(work, nil, namespace, eventType, "", "", payload)
+	return err
+}
+
+// deliverEventApplied delivers one event and joins every receiver it captured.
+// A nil emitter is the engine. The caller MUST give work a deadline.
+func (s *Server) deliverEventApplied(work context.Context, emitter *process.Process, namespace, eventType, direction, peerAddress string, payload any) (int, error) {
+	captured := eventEmissionCapture{engine: emitter == nil}
+	delivered, err := s.deliverEventCaptured(work, emitter, namespace, eventType, direction, peerAddress, payload, &captured)
+	if err != nil {
+		return 0, err
 	}
 	// Join every handler first. Consumers may publish revalidation events to
 	// another captured consumer, so all those publications MUST precede the
@@ -142,33 +183,36 @@ func (s *Server) emitEventApplied(ctx context.Context, emitter *process.Process,
 	for _, receiver := range captured.receivers {
 		select {
 		case <-work.Done():
-			return nil, eventAppliedRefusal(receiver.process.Name(), "its event application was not joined", work.Err())
+			return 0, eventAppliedRefusal(receiver.process.Name(), "its event application was not joined", work.Err())
 		case result := <-receiver.result:
 			if result.Err != nil {
-				return nil, eventAppliedRefusal(receiver.process.Name(), "its event handler refused application", result.Err)
+				return 0, captured.applicationRefusal(receiver.process.Name(), "its event handler refused application", result.Err)
 			}
 		}
 		if err := receiver.liveError(); err != nil {
-			return nil, err
+			return 0, err
 		}
 	}
 	for _, receiver := range captured.receivers {
 		if err := receiver.process.SettleEventsApplied(work); err != nil {
-			return nil, eventAppliedRefusal(receiver.process.Name(), "its deferred replay/output did not settle", err)
+			if errors.Is(err, process.ErrEventApplicationFailed) {
+				return 0, captured.applicationRefusal(receiver.process.Name(), "it failed to apply an earlier event", err)
+			}
+			return 0, eventAppliedRefusal(receiver.process.Name(), "its deferred replay/output did not settle", err)
 		}
 		if err := receiver.liveError(); err != nil {
-			return nil, err
+			return 0, err
 		}
 	}
 	// Earlier receivers can end while a later receiver settles. Completion is
 	// one observation of this captured population, not each receiver's old success.
 	for _, receiver := range captured.receivers {
 		if err := receiver.liveError(); err != nil {
-			return nil, err
+			return 0, err
 		}
 	}
 	if err := work.Err(); err != nil {
-		return nil, eventAppliedRefusal("the emitter", "its operation ended before completion", err)
+		return 0, eventAppliedRefusal("the emitter", "its operation ended before completion", err)
 	}
-	return &rpc.EmitEventOutput{Applied: true, DeadlineMS: input.DeadlineMS, Delivered: delivered}, nil
+	return delivered, nil
 }

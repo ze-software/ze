@@ -9,15 +9,13 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 )
 
-// TestSendUpdateHeldTakesNoSessionMutex pins the lock order sendUpdateHeld owes.
-// Its caller holds writeMu, and the session's lock order is s.mu and THEN
-// writeMu. So a sendUpdateHeld that waits on s.mu deadlocks against a holder of
-// s.mu that is waiting for this caller's writeMu. connectionEstablished is such
-// a holder today. closeConn was one when this test was written, and that was
-// the shape of a prefix-limit teardown landing during the initial sync: the
-// peer never ran again (test/plugin/prefix-teardown-reconnect-backoff.ci timed
-// out under load). The close no longer holds s.mu while it waits for the write
-// path (closeConnWithin), and the order still binds every other holder.
+// TestSendUpdateHeldTakesNoSessionMutex pins that sendUpdateHeld needs no s.mu.
+// Its caller holds writeMu. While closeConn still waited for writeMu under s.mu,
+// a sendUpdateHeld that waited on s.mu deadlocked against it: a prefix-limit
+// teardown landed during the initial sync and the peer never ran again
+// (test/plugin/prefix-teardown-reconnect-backoff.ci timed out under load).
+// Nothing waits for writeMu under s.mu now (the lock hierarchy of Session,
+// session_lock_order_test.go), and this pins the other half of that cycle.
 //
 // The test takes the two locks in that holder's position (s.mu held) and in the
 // initial sync's position (writeMu held), and asks sendUpdateHeld to finish.
@@ -31,7 +29,7 @@ func TestSendUpdateHeldTakesNoSessionMutex(t *testing.T) {
 	session.holdWrites()
 	defer session.releaseWrites()
 
-	// The position of a holder of s.mu that next wants writeMu.
+	// The position closeConn had: a holder of s.mu that next wants writeMu.
 	session.mu.Lock()
 	defer session.mu.Unlock()
 
@@ -47,6 +45,6 @@ func TestSendUpdateHeldTakesNoSessionMutex(t *testing.T) {
 			t.Fatalf("sendUpdateHeld = %v, want ErrInvalidState", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("sendUpdateHeld blocked on s.mu while its caller held writeMu: lock-order inversion with closeConn")
+		t.Fatal("sendUpdateHeld blocked on s.mu while its caller held writeMu")
 	}
 }

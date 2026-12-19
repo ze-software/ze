@@ -36,6 +36,9 @@ type sessionClose struct {
 	// current connection. A delayed DOWN cannot retire a replacement worker.
 	destinationSession uint64
 	connectionID       uint64 // original ended Session, never a replacement
+	// negotiatedOnly says the session ended before it came up
+	// (endNegotiatedSession). Plugins receive it as plugin.PeerInfo.NegotiatedOnly.
+	negotiatedOnly bool
 }
 
 // closeCause returns the first close reason recorded on session

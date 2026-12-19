@@ -360,19 +360,37 @@ connects again. The AS then has two readers with different questions:
 When a session of another AS enters Established, `dropDepartedAS` runs first,
 before the encoding contexts, the forwarding facts or the state are published:
 
-1. It has `bgp-rib` purge the stale paths of the address (`runRetainedPurge`) and
-   waits for the answer. RFC 4724 Section 4.2 lets a speaker delete the stale
-   routes once it determines that its peer no longer forwards, and another router
-   now answers at the address. The same AS purges nothing: its routing updates
-   replace the stale paths.
+1. It ends the retention of the departed peer's paths (`runRetainedPurge`). It
+   emits `bgp-gr/retention-ended` and waits until each subscriber has applied it:
+   `bgp-gr` drops its cycle and has the other plugins drop their copies
+   (`docs/guide/graceful-restart.md`, "When the engine ends a retention"). It then
+   has `bgp-rib` purge the stale paths of the address and waits for the answer. In
+   the other order `bgp-gr` would later purge a connection that `bgp-rib` no longer
+   knows. The engine names no plugin for the first part: a plugin that retains
+   paths subscribes, and with none the purge runs alone. A refused first part does
+   not stop the purge: `bgp-gr` can have dropped its cycle and its timers before the
+   refusal, and then nothing else ends the time the paths are kept, which RFC 9494
+   Section 4.2 limits. Both waits are inside the FSM callback, with
+   `Session.openMu` held and neither `r.mu` nor `p.mu`. The first is bounded by
+   `rpc.CancellableRequestTimeout` and the second by the timeout of the purge
+   command (`DefaultCommandTimeout`), 30 seconds each, so 60 seconds at most.
+   RFC 4724 Section 4.2 lets a speaker
+   delete the stale routes once it determines that its peer no longer forwards, and
+   another router now answers at the address. The same AS purges nothing: its
+   routing updates replace the stale paths.
 2. It puts the member back in the state `createDynamicPeer` leaves: no AS, the
    group's unresolved chains, and a raised export watermark, so a route sent to
    the departed AS is judged again before it is replayed.
 
-A purge that fails closes the new session and raises
-`doctor-bgp-departed-paths-kept` with the fix, because the paths of one AS would
-otherwise be read as routes of the other. The member keeps the departed AS, and
-the neighbor's next connection tries the purge again. The two AS numbers of a
+A refusal of either part closes the new session and raises
+`doctor-bgp-departed-paths-kept` with the fix, because the paths of one AS, or the
+copies another plugin holds, would otherwise be read as routes of the other. No
+lifecycle observer heard that session up, so none hears it down. The state
+subscribers heard its negotiated event, so they do hear a down: the session ends as
+one that only negotiated (`endNegotiatedSession`), and that down says
+`negotiated-only`, for which `bgp-gr` retains nothing. Its idle time starts. The
+member keeps the departed
+AS, and the neighbor's next connection tries the purge again. The two AS numbers of a
 migration group are one peer, so a change between them purges nothing.
 
 One window stays. A connection accepted while the old session is Established
@@ -380,32 +398,46 @@ captures the old AS. When that session then ends before the connection's OPEN
 arrives, an OPEN of another AS is refused with Bad Peer AS, and the neighbor's
 next connection is accepted.
 <!-- source: internal/component/bgp/reactor/dynamic_peer_as.go -- openingSettings, peerASOn, dropDepartedAS, reportDepartedPathsKept -->
-<!-- source: internal/component/bgp/reactor/source_policy_reload.go -- runRetainedPurge -->
+<!-- source: internal/component/bgp/reactor/source_policy_reload.go -- runRetainedPurge, announceRetentionEnded -->
+<!-- test: internal/component/bgp/reactor/retained_purge_announce_test.go TestRetainedPurgeAnnouncesTheEndFirst, TestRetainedPurgeRunsAfterARefusedEnd, TestRetainedPurgeNeedsAnAnnouncement, TestRetainedPurgeAfterARefusedEndLeavesNoLLGRPath -->
 <!-- test: internal/component/bgp/reactor/dynamic_peer_as_test.go TestDynamicMemberReturnsWithAnotherAS, TestSecondASRefusedWhileFirstSessionIsUp, TestReloadBetweenTwoASesOfAMember, TestDepartedPathsPurgedBeforeAnotherASEstablishes, TestRefusedPurgeClosesTheSessionOfAnotherAS -->
 
 ### How long an idle dynamic member stays
 
 A member's idle time is the group's `connect-retry`. It starts when
 `createDynamicPeer` builds the member, so one whose session never reaches
-Established leaves too and frees its place under `max-peers`. It starts again
-when a session that was Established ends (`scheduleDynamicPeerCleanup`). A member
-has one idle timer, so the time counts from the end of the last session. When it
-ends, `removeIdleDynamicPeer` looks at the
-member:
+Established leaves too and frees its place under `max-peers`. A session that
+enters Established stops it (`stopIdleTime`), so an Established session has no idle
+timer, and none can fire while the plugins are told of that session's end and
+retain its paths. The last step of `runOnce` starts it again (`restartIdleTime`),
+after the down and on every way out: a down that panicked, or a session refused
+before its peer-up. A member has one idle timer, so the time counts from the end of
+the last session. When it ends, `removeIdleDynamicPeer` looks at the member:
 
 | The member | What happens |
 |------------|--------------|
-| Has an Established session | It stays. The end of that session starts the next idle time |
-| Has a connection, but no Established session: an OPEN exchange, or a connection that waits for the next session | It stays, and the idle time starts again, because an exchange that fails starts none |
+| Has a connection: in its OPEN exchange, waiting for the next session, undecided in a collision, or on its way into a session (`Peer.inboundAccepts`) | It stays, and the idle time starts again, because an exchange that fails starts none |
 | Has no connection | It is removed, with the paths Graceful Restart retained for it |
 
-The timer is guarded by the reactor lock. A callback that fired just before a
-later session ended finds another timer on the member and does nothing. Every
-removal stops the timer (`removalLocked`), and the down of a removed member
-starts none.
-<!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- scheduleDynamicPeerCleanup, startIdleTimerLocked, removeIdleDynamicPeer, holdsConnection -->
+The check runs under the reactor lock and takes no session lock: it reads the
+session's `transport`, which is stored and cleared with its connection.
+
+The timer is guarded by the reactor lock. A callback that fired just before it was
+stopped or replaced finds another timer on the member, or none, and does nothing.
+Every removal stops the timer (`removalLocked`), and the end of a removed member's
+session starts none.
+
+One window stays. A connection the listener accepted and the reactor has yet to
+hand to the member (`acceptOrReject`) is not the member's. An idle time that ends
+there removes the member with its retained paths. The member refuses the
+connection as a peer that left, and `routeInbound` gives it to a new member of the
+group. A connection the member's session took in that instant ends with Cease,
+Peer De-configured, and the neighbor has to connect again.
+<!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- scheduleDynamicPeerCleanup, restartIdleTime, stopIdleTime, startIdleTimerLocked, removeIdleDynamicPeer, holdsConnection -->
+<!-- source: internal/component/bgp/reactor/peer_connection.go -- acceptConnection, consumeInbound -->
 <!-- source: internal/component/bgp/reactor/peer_removal.go -- removalLocked -->
 <!-- test: internal/component/bgp/reactor/peer_removal_test.go TestDynamicIdleTimeCountsFromTheLastSession, TestDynamicIdleTimerThatLostTheRaceRemovesNothing, TestDynamicIdleTimeoutSparesAConnection, TestMemberThatNeverEstablishedIsRemoved -->
+<!-- test: internal/component/bgp/reactor/dynamic_peer_idle_test.go TestEstablishedMemberHasNoIdleTime, TestIdleTimeDoesNotEndDuringTheDown, TestRefusedSessionIsNotAnnouncedDown, TestConnectionOnItsWayIntoASessionKeepsTheMember, TestUndecidedConnectionKeepsTheMember -->
 
 ## FSM state callback
 
@@ -421,7 +453,7 @@ take additional locks safely.
 **On transition into `StateEstablished`:** a dynamic member whose new session
 carries another AS first drops what it holds of the departed one
 (`dropDepartedAS`, "The AS a dynamic member learned" above); a refusal closes the
-session there. Then:
+session there. A dynamic member's idle time then stops (`stopIdleTime`). Then:
 
 1. Clear any recorded dial failure (`clearDialFailure`), capture the
    negotiated capabilities via `session.Negotiated()` and store them as
@@ -456,7 +488,8 @@ session there. Then:
 6. `setEstablishedNow()` records the establishment timestamp, and the
    End-of-RIB timer starts when graceful restart was negotiated.
 7. The session captures its source receipt; a refused receipt closes the
-   session.
+   session, which ends as after a refusal of `dropDepartedAS`: no down for the
+   lifecycle observers, a `negotiated-only` one for the state subscribers.
 8. Emit `session established` info log with local AS, peer AS, and the
    RFC 8212 absent-policy warning.
 9. `startEstablishedSession(session)`: reset the peer-up barrier for this
@@ -696,15 +729,16 @@ The down, on every exit from `runOnce`:
    `rpc.ReasonLocalClose` and `rpc.ReasonAdjRIBInInvalid` (RFC 7854 Section
    4.9).
 5. If nothing else reported the close (`sessionDroppedOwed`), raise
-   `doctor-bgp-session-dropped` on the report bus via `raiseSessionDropped`. Two
-   closes owe none, because the operator already sees their event: one
+   `doctor-bgp-session-dropped` on the report bus via `raiseSessionDropped`. A
+   session refused before its peer-up (`sessionLeave.unannounced`) owes neither
+   this event nor step 6. Two closes owe no event, because the operator already sees their event: one
    where a NOTIFICATION was exchanged (`notificationExchanged == true`),
    and one whose recorded close reason is a write budget expiry
    (`ErrWriteBudgetExpired`), which the session raised as
    `doctor-bgp-peer-not-reading` when the write failed.
 6. Notify the reactor via `reactor.notifyPeerClosed(p, closed)`, which tells
-   the observers and then starts a dynamic peer's idle time ("How long an idle
-   dynamic member stays" above).
+   the observers. A dynamic peer's idle time starts later, when `runOnce` has
+   ended the session ("How long an idle dynamic member stays" above).
 7. Log `session closed` with the reason and append the history row, which
    carries the same reason.
 
@@ -899,6 +933,26 @@ another remote port is marked too. Two things read the mark:
 The undo steps mark the same gap in the other direction. When the addition
 fails, or when a later step of the commit does, the address stays marked until
 the rollback has put the old peer back, and that peer takes the connection.
+
+A commit can also replace a dynamic member with a configured peer at its address.
+The removal gives back the member's place under `max-peers`, and the rollback does
+not build the member again: its settings hold the AS and the chains that one
+session learned, which a new peer would read as configured. The rollback ends the
+mark, and the neighbor's next connection creates a member from the group, as for a
+member the dynamic step removed.
+
+A member that connected while the failed commit's groups were installed holds their
+template, filter chains included. The rollback restores the previous groups last
+and then removes each such member (`removeRefusedMembersLocked`), so a refused
+configuration judges no more routes. The neighbor sees Cease, Other Configuration
+Change (RFC 4486 Section 4), and its next connection is accepted under the restored
+group, when that group covers its address. A connection that waited for a replaced
+member is let go before the groups are restored, so it can end this way too. A
+member from before the commit keeps its session, also one that an earlier accepted
+commit built.
+<!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- removeDynamicPeer, reconcileDynamicGroupsJournaled, removeRefusedMembersLocked -->
+<!-- test: internal/component/bgp/reactor/dynamic_refused_groups_test.go TestRolledBackLoadRemovesTheMembersItBuilt, TestRolledBackLoadKeepsTheMembersOfAcceptedLoads -->
+<!-- test: internal/component/bgp/reactor/dynamic_peer_idle_test.go TestRolledBackReplacementLeavesTheMemberToItsGroup -->
 
 One connection waits for each peer, the one that arrived last
 (`joinPeerReplacement`). A neighbor opens another connection when it gave up on
@@ -1376,7 +1430,9 @@ change and no owner call, and `enterEstablished` (the FSM's Established
 transition) waits for the gate before the first UPDATE is read. Such a peer can
 still have paths its previous session admitted: Graceful Restart and LLGR keep
 them in bgp-rib, stale and eligible. Once the policy is published,
-`purgeRetained` runs bgp-rib's `request bgp rib purge-stale <peer>`, which
+`purgeRetained` announces the end of their retention and waits for its
+subscribers, as for a departed AS ("The AS a dynamic member learned"), then runs
+bgp-rib's `request bgp rib purge-stale <peer>`, which
 deletes them, withdraws every copy sent and re-elects, as the restart timer's
 expiry would; with no RIB command registered nothing is retained. The purge
 is not undone by a rollback: the peer's next session sends those routes again.

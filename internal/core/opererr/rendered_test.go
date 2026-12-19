@@ -79,3 +79,32 @@ func TestFromRenderedRefusesIncompleteWireText(t *testing.T) {
 		})
 	}
 }
+
+// TestWithoutFixes takes the fixes out of what a refusal carries as evidence.
+//
+// VALIDATES: no fix line stays at any depth, and every problem, why and plain
+// cause does.
+// PREVENTS: a refusal with several fix lines, whose reader cannot tell which
+// command to run.
+func TestWithoutFixes(t *testing.T) {
+	const innerText = "a store kept its rows: it did not answer: the store is closed"
+	inner := Wrap(errors.New("the store is closed"), "a store kept its rows", "it did not answer", "ze show errors")
+	for _, test := range []struct {
+		name string
+		text string
+		want string
+	}{
+		{"plain", "the store is closed", "the store is closed"},
+		{"one", inner.Error(), innerText},
+		{"nested", Wrap(inner, "the work did not end", "a copy can stay", "ze request quiesce").Error(),
+			"the work did not end: a copy can stay: " + innerText},
+		{"joined", errors.Join(New("one", "first", "ze one"), New("two", "second", "ze two")).Error(), "one: first: two: second"},
+		{"text after the fix", inner.Error() + ": context deadline exceeded", innerText},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := WithoutFixes(test.text); got != test.want {
+				t.Fatalf("WithoutFixes = %q, want %q", got, test.want)
+			}
+		})
+	}
+}

@@ -2954,6 +2954,20 @@ Partial application is not rolled back, and an error cannot confirm downstream
 completion. Resolve the named failure before retrying the lifecycle operation.
 <!-- source: internal/component/plugin/server/emit_event_applied.go -- emitEventApplied, eventEmissionReceiver.liveError -->
 <!-- source: pkg/plugin/sdk/sdk_emit_applied.go -- EmitEventApplied -->
+
+The engine emits applied events too, through `Server.EmitEngineEventApplied`. It
+uses the same capture, joins and timeout, and needs no send grant. No subscriber
+is success, and a subscriber whose bus filter refuses the event is not one. A
+process that failed to apply an event keeps that failure until it is replaced
+(`process.ErrEventApplicationFailed`), so the engine's refusal then names
+`ze request plugin restart <name>`. A subscriber whose work can fail for a passing
+reason MUST return nil from its event handler and report the failure from
+`OnEventSettlement`, which the next applied event runs again. `bgp-gr` handles
+`bgp-gr/retention-ended` this way.
+<!-- source: internal/component/plugin/server/emit_event_applied.go -- EmitEngineEventApplied, deliverEventApplied, applicationRefusal -->
+<!-- source: internal/component/plugin/process/delivery.go -- ErrEventApplicationFailed, DrainEventsApplied -->
+<!-- source: internal/component/bgp/plugins/gr/retention_ended.go -- settleRetentionEnded -->
+
 **Event delivery receipts:**
 
 An asynchronous observer registers `OnEventSettlement` before `Run`, which
@@ -5703,7 +5717,14 @@ available only after readiness; configure-safe startup calls retain their existi
 JSON admission. A native miss permits the caller to choose its public RPC form.
 An activated bridge's shutdown or failure returns an error, including through
 ordinary SDK RPC calls, and never returns to startup IPC.
+
+When an operation fails because a call to another plugin failed, the caller gets the
+bare detail of that call. When the engine explains the failure with an operator error,
+the caller gets that error whole: the problem, the why with the detail as its cause,
+and the fix. The socket, the Direct path and the native path answer the same text.
 <!-- source: internal/component/plugin/server/dispatch_native.go -- dispatchPluginRPCNative, engineOpCallError -->
+<!-- source: internal/component/plugin/server/dispatch_registry.go -- rpcErrMessage, carriedCallError -->
+<!-- test: internal/component/plugin/server/dispatch_registry_test.go TestOperatorErrorKeepsItsFixOverAnRPCCause -->
 <!-- source: pkg/plugin/rpc/bridge_native.go -- DispatchNative -->
 <!-- source: pkg/plugin/sdk/sdk_native.go -- TryEngineNative, engineBridgeActive -->
 <!-- source: pkg/plugin/sdk/sdk.go -- callEngineRaw -->
