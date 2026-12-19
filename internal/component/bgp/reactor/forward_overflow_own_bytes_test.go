@@ -6,6 +6,7 @@
 package reactor
 
 import (
+	"net/netip"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func blockedOverflowPool(t *testing.T, mux *MixedBufMux) (*fwdPool, fwdKey) {
 		fp.setOverflowMux(mux)
 	}
 
-	key := fwdKey{peerAddr: mustAddrPort("10.0.0.1:179")}
+	key := fwdKey{peerAddr: netip.MustParseAddrPort("10.0.0.1:179")}
 	fp.TryDispatch(key, &fwdItem{peer: &Peer{}})
 	require.Eventually(t, func() bool {
 		return fp.WorkerCount() == 1

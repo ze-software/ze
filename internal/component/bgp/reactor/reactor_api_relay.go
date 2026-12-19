@@ -195,7 +195,18 @@ func (a *reactorAPIAdapter) RelayStoredRoute(destination netip.Addr, routes []rp
 	return a.relayStoredRoutes(context.Background(), destination, routes, sender, nil)
 }
 
+// relayPolicyReload offers stored routes to destination after an export policy
+// change. The final writer leaves off the wire each route the destination
+// already holds with the same attributes (fwdRelayPolicyReload).
+func (a *reactorAPIAdapter) relayPolicyReload(destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender) error {
+	return a.relayStoredRoutesAs(context.Background(), destination, routes, sender, nil, relayReplay{policyReload: true})
+}
+
 func (a *reactorAPIAdapter) relayStoredRoutes(ctx context.Context, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest) error {
+	return a.relayStoredRoutesAs(ctx, destination, routes, sender, bound, relayReplay{})
+}
+
+func (a *reactorAPIAdapter) relayStoredRoutesAs(ctx context.Context, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest, replay relayReplay) error {
 	if err := requireBoundForwardContext(sender, bound); err != nil {
 		return err
 	}
@@ -227,17 +238,32 @@ func (a *reactorAPIAdapter) relayStoredRoutes(ctx context.Context, destination n
 	if refused > 0 {
 		return sendNotPermitted("destination "+destination.String(), origin)
 	}
-	return a.relayRoutesToPeers(ctx, destination, permitted, routes, sender, bound, relayReplay{})
+	return a.relayRoutesToPeers(ctx, destination, permitted, routes, sender, bound, replay)
 }
 
-// relayReplay is what a refresh of a held advertisement adds to a stored
-// relay (replayForwardInput): the sent receipt every announcement and
-// withdrawal of the relay is fenced on, and the route metadata the first
-// send's export policy read. The zero value is an ordinary relay.
+// relayReplay is what the engine adds to a stored relay. A refresh of a held
+// advertisement (replayForwardInput) adds the sent receipt every announcement
+// and withdrawal of the relay is fenced on, and the route metadata the first
+// send's export policy read. A policy reload (replayNonSelectedRoutes) adds
+// policyReload. The zero value is an ordinary relay, which is always
+// written unless its route is marked StoredRoute.ValidationChange (relayKind).
 type relayReplay struct {
-	heldReceipt uint64
-	metadata    map[string]any
-	plan        *replayForwardPlan
+	heldReceipt  uint64
+	metadata     map[string]any
+	plan         *replayForwardPlan
+	policyReload bool
+}
+
+// relayKind names the relay of route for its forward items. relayRunLen keeps
+// routes of two kinds out of one item.
+func (replay *relayReplay) relayKind(route *rpc.StoredRoute) fwdRelayKind {
+	if replay.policyReload {
+		return fwdRelayPolicyReload
+	}
+	if route.ValidationChange {
+		return fwdRelayValidation
+	}
+	return fwdRelayStored
 }
 
 // relayRoutesToPeers relays routes to matchingPeers, which the caller resolved
@@ -410,6 +436,7 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 			defer a.r.recentUpdates.Release(updateID)
 			src.info.sender = sender
 			src.info.initialUpdate = routes[i].InitialUpdate
+			src.info.relay = replay.relayKind(&routes[i])
 			if bound != nil {
 				stage, stageErr := bound.stage(src.receipt, routes[i].SourcePolicyEpoch)
 				if stageErr != nil {
@@ -526,24 +553,30 @@ func relayRunLen(routes []rpc.StoredRoute) int {
 	}
 	n := 1
 	for n < len(routes) {
-		next := &routes[n]
-		if next.SourceOwner != first.SourceOwner ||
-			next.SourceReceipt != first.SourceReceipt ||
-			next.SourceConnectionID != first.SourceConnectionID ||
-			next.SourcePeer != first.SourcePeer ||
-			next.Family != first.Family ||
-			next.NLRIFraming != first.NLRIFraming ||
-			next.NextHopHex != first.NextHopHex ||
-			next.MsgID != first.MsgID ||
-			next.SourcePolicyEpoch != first.SourcePolicyEpoch ||
-			next.Withdraw != first.Withdraw ||
-			next.InitialUpdate != first.InitialUpdate ||
-			next.AttrHex != first.AttrHex {
+		if !relaySameRun(first, &routes[n]) {
 			break
 		}
 		n++
 	}
 	return n
+}
+
+// relaySameRun reports whether two stored routes agree on everything one
+// relayed UPDATE and its forward item state once (relayRunLen).
+func relaySameRun(a, b *rpc.StoredRoute) bool {
+	return a.SourceOwner == b.SourceOwner &&
+		a.SourceReceipt == b.SourceReceipt &&
+		a.SourceConnectionID == b.SourceConnectionID &&
+		a.SourcePeer == b.SourcePeer &&
+		a.Family == b.Family &&
+		a.NLRIFraming == b.NLRIFraming &&
+		a.NextHopHex == b.NextHopHex &&
+		a.MsgID == b.MsgID &&
+		a.SourcePolicyEpoch == b.SourcePolicyEpoch &&
+		a.Withdraw == b.Withdraw &&
+		a.InitialUpdate == b.InitialUpdate &&
+		a.ValidationChange == b.ValidationChange &&
+		a.AttrHex == b.AttrHex
 }
 
 // relayRebuiltMeta is the ordinary stored-relay metadata. Selected operations

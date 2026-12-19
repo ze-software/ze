@@ -226,6 +226,9 @@ func TestRRValidationReadFailureRetriesAtNextSettlement(t *testing.T) {
 	target := rrOriginalFixture(t, "192.0.2.2", 702, 42)
 	row := rpc.StoredRoute{SourcePeer: "192.0.2.1", SourceOwner: 701, SourceConnectionID: 41, SourceReceipt: 70, MsgID: 80,
 		SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRIHex: "180a0000", NLRIFraming: rpc.NLRIFramingPrefixOnly}
+	// The store answers the path with no mark. A validation relay sets it.
+	marked := row
+	marked.ValidationChange = true
 	var allowed atomic.Bool
 	var relayed atomic.Int64
 	bridge.SetDispatchCommandArgs(func(_ context.Context, command string, _ []string, _ string) (*rpc.DispatchCommandOutput, error) {
@@ -241,7 +244,7 @@ func TestRRValidationReadFailureRetriesAtNextSettlement(t *testing.T) {
 	bridge.SetRelayStoredRoute(func(_ context.Context, input rpc.RelayStoredRouteInput) (*rpc.CachedWriteOutput, error) {
 		require.Equal(t, uint64(702), input.DestinationOwner)
 		require.Equal(t, uint64(142), input.DestinationSession)
-		require.Equal(t, []rpc.StoredRoute{row}, input.Routes)
+		require.Equal(t, []rpc.StoredRoute{marked}, input.Routes)
 		relayed.Add(1)
 		return rpc.CompletedCachedWrite(input.DeadlineMS, nil), nil
 	})

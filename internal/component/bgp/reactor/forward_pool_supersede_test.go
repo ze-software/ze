@@ -56,7 +56,7 @@ func TestFwdPool_RouteSuperseding(t *testing.T) {
 	}, fwdPoolConfig{chanSize: 1, idleTimeout: time.Second})
 	defer func() { close(block); fp.Stop() }()
 
-	key := fwdKey{peerAddr: mustAddrPort("10.0.0.1:179")}
+	key := fwdKey{peerAddr: netip.MustParseAddrPort("10.0.0.1:179")}
 
 	// Fill the channel to force overflow.
 	blocker := fwdItem{peer: &Peer{}}
@@ -101,6 +101,40 @@ func TestFwdPool_RouteSuperseding(t *testing.T) {
 	assert.Equal(t, 1, depths[key.peerAddr.Addr().String()])
 }
 
+// TestFwdPool_SupersedingKeepsRelayKinds queues one body under two relay kinds.
+//
+// VALIDATES: an item never supersedes one of another relay kind, and still
+// supersedes one of its own kind.
+// PREVENTS: a relay that must be sent again being replaced by one the writer
+// may leave off the wire (adjOutWrite.comparesReceived).
+func TestFwdPool_SupersedingKeepsRelayKinds(t *testing.T) {
+	t.Parallel()
+
+	block := make(chan struct{})
+	fp := newFwdPool(func(_ fwdKey, _ []fwdItem) {
+		<-block
+	}, fwdPoolConfig{chanSize: 1, idleTimeout: time.Second})
+	defer func() { close(block); fp.Stop() }()
+
+	key := fwdKey{peerAddr: netip.MustParseAddrPort("10.0.0.1:179")}
+	fp.TryDispatch(key, &fwdItem{peer: &Peer{}})
+	require.Eventually(t, func() bool {
+		return fp.WorkerCount() == 1
+	}, 2*time.Second, time.Millisecond)
+	fp.TryDispatch(key, &fwdItem{peer: &Peer{}})
+
+	body := []byte{0x00, 0x00, 0x00, 0x10, 0x40, 0x01, 0x01, 0x00}
+	queue := func(relay fwdRelayKind, want int) {
+		t.Helper()
+		item := fwdItem{peer: &Peer{}, rawBodies: [][]byte{body}, supersedeKey: fwdSupersedeKey([][]byte{body}), relay: relay}
+		require.True(t, fp.dispatchOverflow(key, &item))
+		require.Equal(t, want, fp.overflowDepths()[key.peerAddr.Addr().String()])
+	}
+	queue(fwdRelayStored, 1)
+	queue(fwdRelayPolicyReload, 2)
+	queue(fwdRelayPolicyReload, 2)
+}
+
 // TestFwdPool_SupersedingDifferentKeys verifies items with different keys
 // are NOT superseded.
 //
@@ -122,7 +156,7 @@ func TestFwdPool_SupersedingDifferentKeys(t *testing.T) {
 	}, fwdPoolConfig{chanSize: 1, idleTimeout: time.Second})
 	defer func() { close(block); fp.Stop() }()
 
-	key := fwdKey{peerAddr: mustAddrPort("10.0.0.1:179")}
+	key := fwdKey{peerAddr: netip.MustParseAddrPort("10.0.0.1:179")}
 
 	// Fill the channel so the worker is stuck in the handler, guaranteeing
 	// subsequent dispatchOverflow calls land in the overflow queue.
@@ -198,9 +232,4 @@ func TestFwdBatchKeepsQueuedOrder(t *testing.T) {
 
 	assert.Equal(t, []string{"ann1", "wd1", "ann2", "wd2"}, seen,
 		"the handler must see the batch in the order it was queued")
-}
-
-// mustAddrPort parses an addr:port string or panics. Test helper.
-func mustAddrPort(s string) netip.AddrPort {
-	return netip.MustParseAddrPort(s)
 }

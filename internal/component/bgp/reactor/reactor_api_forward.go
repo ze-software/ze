@@ -700,6 +700,9 @@ type forwardSourceInfo struct {
 	// replay fence (Peer.forwardOrderHold). Only the relay rail sets it, from
 	// rpc.StoredRoute.InitialUpdate.
 	initialUpdate bool
+	// relay names the stored-route relay this forward is, zero for a received
+	// UPDATE. Only the relay rail sets it (relayRoutesToPeers).
+	relay fwdRelayKind
 	// flowSpecRedirectRefused is true when the forward carries only FlowSpec
 	// rules whose redirect-to-IP action the RIB refused under
 	// draft-simpson-idr-flowspec-redirect-02 Section 3, so every destination
@@ -1536,6 +1539,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 				item.exportGeneration = facts.exportGeneration
 				item.scopeGeneration = scopeGen
 				item.initialUpdate = srcInfo.initialUpdate
+				item.relay = srcInfo.relay
 				item.aigpOrigin = announceOrigin(srcInfo.sender)
 				item.aigpRevision = metricRevision
 				item.aigpReplay = update.aigpReplay

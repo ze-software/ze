@@ -62,7 +62,7 @@ func TestValidationReplaysRetainedUnicastDuringReentrantBurst(t *testing.T) {
 	relays := make(chan string, 4)
 	bridge.SetRelayStoredRoute(func(_ context.Context, input rpc.RelayStoredRouteInput) (*rpc.CachedWriteOutput, error) {
 		destination, routes := input.Destination, input.Routes
-		if len(routes) != 1 || routes[0].SourcePeer != "192.0.2.1" || !routes[0].Withdraw || routes[0].InitialUpdate {
+		if len(routes) != 1 || routes[0].SourcePeer != "192.0.2.1" || !routes[0].Withdraw || routes[0].InitialUpdate || !routes[0].ValidationChange {
 			t.Errorf("relayed the wrong revalidated path to %s: %+v", destination, routes)
 		}
 		relays <- destination
@@ -103,6 +103,74 @@ func TestValidationReplaysRetainedUnicastDuringReentrantBurst(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("the reflector never relayed the revalidated path the store answered")
 		}
+	}
+}
+
+// TestValidationRelayMarksFlowSpecRule relays a FlowSpec rule the selecting RIB
+// judged, through the real relay path of the reflector.
+//
+// VALIDATES: the relay is marked ValidationChange and not InitialUpdate, so the
+// engine holds it behind a peer-up replay and does not send the rule twice when
+// that replay carried it.
+// PREVENTS: the reflector's own FlowSpec relay losing the mark the store's
+// answer gets in ribevents.RelayReplayPath.
+func TestValidationRelayMarksFlowSpecRule(t *testing.T) {
+	const source, target = "192.0.2.1", "192.0.2.2"
+	fam, err := family.RegisterFamily(family.AFIIPv4, family.SAFIFlowSpec, "ipv4", "flow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := ribevents.ValidationRoute{Peer: netip.MustParseAddr(source), PeerOwner: 701, ConnectionID: 41, Family: fam,
+		NLRI: string([]byte{5, 1, 24, 10, 0, 0})}
+	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x80, 14, 11,
+		0, 1, 133, 0, 0, 5, 1, 24, 10, 0, 0}
+	ribevents.RegisterFlowSpecLookup(
+		func(route ribevents.ValidationRoute, id uint64) bool { return route == key && id == 42 },
+		func(route ribevents.ValidationRoute) bool { return route == key },
+		func(route ribevents.ValidationRoute) (ribevents.FlowSpecPath, bool) {
+			return ribevents.FlowSpecPath{Attributes: attrs, MsgID: 42, SourceReceipt: 70, SourcePolicyEpoch: 5}, route == key
+		},
+		func() []ribevents.ValidationRoute { return []ribevents.ValidationRoute{key} },
+		func(route ribevents.ValidationRoute, minimum uint64) (bool, error) {
+			return route == key && minimum <= 42, nil
+		})
+	t.Cleanup(func() { ribevents.RegisterFlowSpecLookup(nil, nil, nil, nil) })
+
+	bridge := rpc.NewDirectBridge()
+	pluginEnd, engineEnd := net.Pipe()
+	t.Cleanup(func() { _ = engineEnd.Close() })
+	plugin := sdk.NewWithConn("rr-flowspec-validation-test", rpc.NewBridgedConn(pluginEnd, bridge))
+	t.Cleanup(func() { _ = plugin.Close() })
+	var relayed []rpc.StoredRoute
+	bridge.SetRelayStoredRoute(func(_ context.Context, input rpc.RelayStoredRouteInput) (*rpc.CachedWriteOutput, error) {
+		if input.Destination != target {
+			t.Errorf("relayed to %s, want %s", input.Destination, target)
+		}
+		relayed = append(relayed, input.Routes...)
+		return rpc.CompletedCachedWrite(input.DeadlineMS, nil), nil
+	})
+	bridge.SetReady()
+	rrFixtureLease(bridge)
+	original := rrOriginalFixture(t, source, 701, 41)
+	recipient := rrOriginalFixture(t, target, 702, 42)
+	rr := &routeReflector{plugin: plugin, peers: make(map[peerIdentity]*peerState), withdrawals: make(map[string]map[withdrawalKey]withdrawalInfo)}
+	rrFixtureStart(t, rr, original, 70, 7, 141)
+	rrFixtureStart(t, rr, recipient, 0, 7, 142)
+	rr.peers[original].Families = map[family.Family]bool{fam: true}
+	rr.peers[recipient].Families = map[family.Family]bool{fam: true}
+
+	if err := rr.replayValidation(t.Context(), []ribevents.ValidationRoute{key}); err != nil {
+		t.Fatal(err)
+	}
+	if len(relayed) != 1 {
+		t.Fatalf("relayed %+v, want the one judged rule", relayed)
+	}
+	rule := relayed[0]
+	if rule.MsgID != 42 || rule.Withdraw {
+		t.Errorf("relayed %+v, want the rule the RIB holds", rule)
+	}
+	if !rule.ValidationChange || rule.InitialUpdate {
+		t.Errorf("relayed %+v, want it marked as a live validation change", rule)
 	}
 }
 

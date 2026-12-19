@@ -214,7 +214,8 @@ func (rr *routeReflector) replayValidation(ctx context.Context, routes []ribeven
 			}
 			stored := rpc.StoredRoute{SourcePeer: key.Peer.String(), Family: key.Family.String(), PathID: key.PathID,
 				SourceOwner: key.PeerOwner, SourceConnectionID: key.ConnectionID,
-				NLRIHex: hex.EncodeToString([]byte(key.NLRI)), NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: true}
+				NLRIHex: hex.EncodeToString([]byte(key.NLRI)), NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: true,
+				ValidationChange: true}
 			if path, present := ribevents.LookupFlowSpecPath(key); present {
 				stored.AttrHex = hex.EncodeToString(path.Attributes)
 				stored.MsgID = path.MsgID

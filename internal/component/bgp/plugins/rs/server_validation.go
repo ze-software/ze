@@ -99,6 +99,7 @@ func (rs *routeServer) relayFlowSpecValidation(key workerKey, route ribevents.Va
 	stored := rpc.StoredRoute{
 		SourcePeer: key.address.String(), SourceOwner: key.owner, SourceConnectionID: key.connectionID, Family: route.Family.String(), PathID: route.PathID,
 		NLRIHex: hex.EncodeToString([]byte(route.NLRI)), NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: true,
+		ValidationChange: true,
 	}
 	if present {
 		stored.AttrHex = hex.EncodeToString(path.Attributes)

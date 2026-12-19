@@ -1141,8 +1141,8 @@ func (s *Session) writeUpdateBodyWithOptions(body []byte, raw, allowASSet bool, 
 		if n != 0 {
 			// A negotiated PATHS-LIMIT admits identifiers and records contested
 			// paths before an equal selected slot can settle this attempt.
-			// Only already-admitted local output is walked a second time.
-			ownership.selectedRepeat = ownership.ordinarySelectedOrigin()
+			// Only already-admitted selected output is walked a second time.
+			ownership.selectedRepeat = ownership.ordinarySelectedRepeat()
 			if ownership.selectedRepeat != nil {
 				// PATHS-LIMIT wrote to handle, leaving the original Session
 				// buffer available for the shorter final body.

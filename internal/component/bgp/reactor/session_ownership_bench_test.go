@@ -37,6 +37,10 @@ type forwardedWriteFixture struct {
 	source *Peer
 	item   fwdItem
 	bodies [1][]byte // backs item.rawBodies, so a write allocates no slice header
+	// message and receipt name the received UPDATE of the last write. The
+	// writer keeps no digest of a route that names neither.
+	message uint64
+	receipt uint64
 }
 
 // newForwardedWriteFixture builds the destination as newGroupUpdatesPeer and
@@ -69,16 +73,33 @@ func newForwardedWriteFixture(tb testing.TB) *forwardedWriteFixture {
 	}
 	session.sendCtxID = ctxID
 	target.session = session
-	return &forwardedWriteFixture{target: target, source: makeForwardSourcePeer(tb, ctx, ctxID)}
+	source := makeForwardSourcePeer(tb, ctx, ctxID)
+	source.session = NewSession(source.Settings())
+	origin := captureRecoveryFixtureOrigin(tb, source, source.session, ctxID)
+	return &forwardedWriteFixture{target: target, source: source, receipt: origin.receipt}
 }
 
-// write forwards body through tryDirectWriteNoFlush with the item
-// reactorForwardRSSection builds (source-bound, adjOutForwarded, the source's
-// generation and policy epoch), then flushes as the fast path's batch flush
-// does. The item and its body slice live in the fixture, so every allocation
-// counted is the writer's.
+// write forwards body as a newly received UPDATE of the source.
 func (f *forwardedWriteFixture) write(body []byte) error {
+	f.message++
+	return f.send(body, fwdRelayNone)
+}
+
+// repeat offers the last written UPDATE again as a policy reload does. The
+// writer compares it with the digest of each slot and leaves it off the wire.
+func (f *forwardedWriteFixture) repeat(body []byte) error {
+	return f.send(body, fwdRelayPolicyReload)
+}
+
+// send forwards body through tryDirectWriteNoFlush with the item
+// reactorForwardRSSection builds (source-bound, adjOutForwarded, the source's
+// generation, policy epoch, receipt and message ID), then flushes as the fast
+// path's batch flush does. The item and its body slice live in the fixture, so
+// every allocation counted is the writer's.
+func (f *forwardedWriteFixture) send(body []byte, relay fwdRelayKind) error {
 	f.item = fwdItem{peer: f.target, session: f.target.session, authority: adjOutForwarded}
+	f.item.relay = relay
+	f.item.sourceMessageID, f.item.sourceReceipt = f.message, f.receipt
 	f.item.receivedPeer = f.source
 	f.item.receivedGeneration = f.source.forwardGeneration.Load()
 	f.item.sourcePolicyEpoch = f.source.sourcePolicyEpoch.Load()
@@ -246,6 +267,47 @@ func BenchmarkAdjOutForwardedWrite(b *testing.B) {
 				}
 			}
 		})
+		b.Run(benchKeysName("reload-repeat", n), func(b *testing.B) {
+			f := newForwardedWriteFixture(b)
+			if err := f.write(announce); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := f.repeat(announce); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// TestAdjOutReceivedRepeatAllocations proves a policy reload's repeat of 1,000
+// held routes allocates nothing and writes nothing.
+// VALIDATES: the digest of a repeat uses the pooled write's own state.
+// PREVENTS: a reload of a full table costing an allocation per held UPDATE.
+func TestAdjOutReceivedRepeatAllocations(t *testing.T) {
+	f := newForwardedWriteFixture(t)
+	announce := forwardedAnnounceBody(forwardedWriteBatchKeys)
+	if err := f.write(announce); err != nil {
+		t.Fatal(err)
+	}
+	const runs = 20
+	var cause error
+	allocs := testing.AllocsPerRun(runs, func() {
+		if err := f.repeat(announce); err != nil {
+			cause = err
+		}
+	})
+	if cause != nil {
+		t.Fatalf("repeat: %v", cause)
+	}
+	if allocs != 0 {
+		t.Errorf("a repeat of %d held keys allocates %.1f per write, want 0", forwardedWriteBatchKeys, allocs)
+	}
+	// AllocsPerRun runs the function once more to warm up.
+	if got, want := f.target.adjOut.suppressedCount(), uint64((runs+1)*forwardedWriteBatchKeys); got != want {
+		t.Errorf("suppressed %d routes, want %d: a repeat reached the wire", got, want)
 	}
 }
 

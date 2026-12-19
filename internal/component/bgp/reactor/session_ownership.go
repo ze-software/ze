@@ -6,8 +6,10 @@ package reactor
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
+	"log/slog"
 	"slices"
 	"sync"
 
@@ -78,7 +80,10 @@ type adjOutWrite struct {
 	ordinals        map[family.Family]uint32
 	// recoveryAnswers is not staged: both filter passes share it (recoveryOwedFor).
 	recoveryAnswers []adjOutRecoveryAnswer
-	selectedRepeat  *selectedWrite
+	// selectedRepeat is the selected write that may keep an equal installed
+	// slot without writing it again (ordinarySelectedRepeat), nil otherwise.
+	selectedRepeat *selectedWrite
+	digester       receivedDigester
 	// Counts come from the existing final-body record walk, before acceptance.
 	announcedRoutes uint64
 	withdrawnRoutes uint64
@@ -192,7 +197,7 @@ func (s *Session) beginAdjOut(raw bool) (*adjOutWrite, error) {
 		}
 	}
 	if len(s.pathsLimit) == 0 {
-		work.selectedRepeat = work.ordinarySelectedOrigin()
+		work.selectedRepeat = work.ordinarySelectedRepeat()
 	}
 	work.raw = raw
 	work.encoding = bgpctx.Registry.Get(s.sendCtxID)
@@ -383,10 +388,11 @@ func (w *adjOutWrite) isBoundExpected() bool {
 		item.destinationOwner != 0 && item.destinationSession != 0
 }
 
-// ordinarySelectedOrigin requires the issued local lease already checked by
-// beginAdjOut. A received path or an explicit refresh always takes its usual
-// final write. There is nothing to compare on the first selection of a key.
-func (w *adjOutWrite) ordinarySelectedOrigin() *selectedWrite {
+// ordinarySelectedRepeat answers the selected write whose route may already be
+// installed: an issued local origin or an admitted received path, whose lease
+// beginAdjOut checked. An explicit refresh always takes its usual final write.
+// There is nothing to compare on the first selection of a key.
+func (w *adjOutWrite) ordinarySelectedRepeat() *selectedWrite {
 	item := w.session.sentForward
 	// refuse-by-default: guards allow -- a direct write carries no selecting process and cannot earn a selected receipt
 	if item == nil {
@@ -395,15 +401,15 @@ func (w *adjOutWrite) ordinarySelectedOrigin() *selectedWrite {
 	if item.authority != adjOutSelected {
 		return nil
 	}
-	if !item.originated {
-		return nil
-	}
 	work := item.selected
 	if work.refresh {
 		return nil
 	}
 	if work.origin.record == nil {
-		return nil
+		// refuse-by-default: guards allow -- a write with neither an issued origin nor a source lease leaves settleRetained nothing to recheck
+		if work.source.lease == nil {
+			return nil
+		}
 	}
 	if work.retirement {
 		return nil
@@ -489,10 +495,6 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 			if !withdraw {
 				if item.replayRestore {
 					break
-				}
-				if !w.raw && !item.initialUpdate && w.holdsInitialRelay(key, entry, owner, raw) {
-					w.suppressed++
-					return false, nil
 				}
 				if w.oweAnnouncement(fam, key, entry, owner, raw) {
 					return false, nil
@@ -757,29 +759,43 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 		w.withdrawn[key] = struct{}{}
 		return true, nil
 	}
-	if readable && w.holdsLocal(key, entry, raw, sig) {
-		if selected := w.selectedRepeat; selected != nil {
-			if entry.hasSelection() && selected.owns(*entry.selection) {
-				if entry.selection.revision > selected.output.revision {
-					return false, errSelectedRevision
-				}
-				if selected.retained == nil {
-					selected.retained = make(map[adjOutKey]struct{})
-				}
-				selected.retained[key] = struct{}{}
-				w.suppressed++
-				return false, nil
+	// One slot is held by its local signature or by its received digest, never
+	// by both: holdsLocal refuses a source-owned slot and holdsReceived a local one.
+	held := w.holdsReceived(key, entry, owner, raw)
+	if !held && readable {
+		held = w.holdsLocal(key, entry, raw, sig)
+	}
+	if held {
+		if w.selectedRepeat != nil {
+			retained, retainErr := w.retainSelected(key, entry)
+			if retainErr != nil {
+				return false, retainErr
 			}
-		} else if w.suppressesLocalDuplicate() {
-			// RFC 4271 Section 9.2: "a BGP speaker SHOULD NOT advertise a
-			// route to a peer if it has already advertised the same route
-			// with identical attributes".
-			w.suppressed++
-			return false, nil
+			held = retained
+		} else if owner.source == nil {
+			held = w.suppressesLocalDuplicate()
 		}
+	}
+	if held {
+		// RFC 4271 Section 9.2: "A BGP speaker SHOULD NOT advertise a given feasible BGP route from its Adj-RIB-Out
+		// if it would produce an UPDATE message containing the same BGP route as was previously advertised."
+		w.suppressed++
+		return false, nil
 	}
 	w.owners[key] = owner
 	return true, nil
+}
+
+// comparesLocal reports whether this write's local announcements are compared
+// with their installed slots, so filter reads their signature.
+func (w *adjOutWrite) comparesLocal() bool {
+	if !w.sourceBound() {
+		return true
+	}
+	if w.selectedRepeat != nil && w.selectedRepeat.origin.record != nil {
+		return true
+	}
+	return w.isReconcileLocal()
 }
 
 // suppressesLocalDuplicate reports whether a non-selected local write whose
@@ -811,7 +827,13 @@ func (w *adjOutWrite) noteSuppressed() {
 		return
 	}
 	w.table.recordSuppressed(w.suppressed)
-	sessionLogger().Debug("announce suppressed: peer holds the final wire advertisement",
+	// The arguments are boxed before slog reads the level, so a disabled line
+	// would cost allocations for each UPDATE a policy reload leaves unwritten.
+	lg := sessionLogger()
+	if !lg.Enabled(context.Background(), slog.LevelDebug) {
+		return
+	}
+	lg.Debug("announce suppressed: peer holds the final wire advertisement",
 		"peer", w.session.settings.Address, "routes", w.suppressed)
 }
 
@@ -848,42 +870,6 @@ func (w *adjOutWrite) holdsLocal(key adjOutKey, entry *adjRIBOutRoute, raw []byt
 		return false
 	}
 	return sig.equal(entry.signature) && adjOutExactNLRI(entry, key, raw)
-}
-
-// holdsInitialRelay checks the final bytes only for a live copy of the exact
-// original UPDATE already sent by peer-UP replay. The replay fence puts that
-// write first. RFC 4271 Section 9.2 calls for suppressing the duplicate route;
-// another revision and each withdrawal retain their normal admission.
-func (w *adjOutWrite) holdsInitialRelay(key adjOutKey, entry *adjRIBOutRoute, owner adjOutPath, raw []byte) bool {
-	if entry == nil {
-		return false
-	}
-	if !entry.initialRelay {
-		return false
-	}
-	if !adjOutSameReceivedUpdate(entry.owner, owner) {
-		return false
-	}
-	if adjOutContests(entry, owner, w.table.owed[key] != nil, w.table.tombstoned(key)) {
-		return false
-	}
-	if _, withdrawn := w.withdrawn[key]; withdrawn {
-		return false
-	}
-	if _, moving := w.movers[key]; moving {
-		return false
-	}
-	if _, announced := w.owners[key]; announced {
-		return false
-	}
-	return adjOutExactNLRI(entry, key, raw) && bytes.Equal(entry.signature, w.walk.initialRelayDigest())
-}
-
-// adjOutSameReceivedUpdate compares exact ingress provenance after the
-// original replay's nonzero message and receipt established its evidence.
-func adjOutSameReceivedUpdate(a, b adjOutPath) bool {
-	return adjOutSameOwner(a, b) && a.message == b.message && a.sourceReceipt == b.sourceReceipt &&
-		a.policyEpoch == b.policyEpoch && a.connectionID == b.connectionID
 }
 
 // bindSourcePath uses the recipient's ingress index, never an evictable cache
@@ -1320,7 +1306,7 @@ func (w *adjOutWrite) filter(dst, body []byte) (int, error) {
 	// attribute filtering determines the final offset; filtering never grows it.
 	var sig adjRIBOutSignature
 	var readable bool
-	if !w.sourceBound() || w.selectedRepeat != nil || w.isReconcileLocal() {
+	if w.comparesLocal() {
 		sig, readable = announceSignature(attrs, family.IPv4Unicast, len(sec.NLRI(body)), false)
 	}
 	legacyOffset := len(body) - len(sec.NLRI(body))
@@ -1348,7 +1334,7 @@ func (w *adjOutWrite) filter(dst, body []byte) (int, error) {
 		}
 		var sig adjRIBOutSignature
 		var readable bool
-		if reach && (!w.sourceBound() || w.selectedRepeat != nil || w.isReconcileLocal()) {
+		if reach && w.comparesLocal() {
 			sig, readable = announceSignature(attrs, fam, len(value)-off, true)
 		}
 		header := end - start - len(value)

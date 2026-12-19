@@ -363,6 +363,10 @@ func newFlowSpecOrderFixture(t *testing.T, ruleMsgID uint64) *flowSpecOrderFixtu
 	bridge.SetRelayStoredRoute(func(_ context.Context, input rpc.RelayStoredRouteInput) (*rpc.CachedWriteOutput, error) {
 		routes := input.Routes
 		for _, route := range routes {
+			// Every relay of this fixture answers a ValidationChange.
+			if !route.ValidationChange || route.InitialUpdate {
+				t.Errorf("relayed rule %+v, want it marked as a live validation change", route)
+			}
 			f.record("relay rule-" + strconv.FormatUint(route.MsgID, 10))
 		}
 		return &rpc.CachedWriteOutput{Completed: true, DeadlineMS: input.DeadlineMS}, nil

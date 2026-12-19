@@ -1058,20 +1058,39 @@ Duplicate suppression is performed under the final writer lock, after policy
 and normalization, not by an API post-send record/forget bridge. Native semantic
 keys deliberately omit labels, so local entries also retain exact NLRI evidence
 when it cannot be recovered from that key. A label-only advertisement change
-sends, an identical repeat suppresses, and a forwarded replacement clears the
-local signature. Forwarded entries retain no attribute block.
+sends, an identical repeat suppresses, and a forwarded replacement puts its
+digest in place of the local signature. Forwarded entries retain no attribute
+block.
 
-Peer-up replay and queued live forwarding can carry the same received UPDATE.
-The replay fence admits the initial write first. The writer keeps the source
-receipt, message ID, exact NLRI and a fixed-size digest of the path attributes
-for that replayed route. It suppresses a live copy when those fields match.
-The digest for an MP announcement covers its next hop and the route's other
-attributes. Sibling NLRI, withdrawals and MP length encoding do not contribute
-to that digest. The writer still considers other paths and withdrawals in the
-live UPDATE. A different source receipt, route revision or attribute change
-uses ordinary forwarding admission.
-<!-- source: internal/component/bgp/reactor/session_ownership.go -- holdsInitialRelay -->
-<!-- source: internal/component/bgp/reactor/session_ownership_walk.go -- readInitialRelayDigest, recordNLRI -->
+A received announcement leaves a digest in its slot: 32 bytes over the final
+path attributes, the next hop and the route's GR/LLGR stale level, shared by
+every route of one body section. Sibling NLRI, withdrawals, the MP length
+encoding and the position of MP_REACH_NLRI do not contribute. A later write is a
+repeat when it comes from the same received UPDATE (source, path, message ID,
+receipt, import epoch, connection, session generation and revocation), the key
+has no other candidate, and the digest and exact NLRI are equal. Only these
+writes are compared, and every other one sends:
+
+| Write | Compared with |
+|-------|---------------|
+| A live forward | A slot written by a stored-route relay marked `initial-update`: a peer-up replay, an interface flip or a policy reload. The replay fence admits a peer-up replay first, and the parked live copy then adds nothing |
+| A stored-route relay marked `validation-change` (`rpc.StoredRoute.ValidationChange`) | The same slots. `bgp-rs` and `bgp-rr` relay a path when its import validation changes, and the fence parks that relay too behind a replay that can carry the path |
+| A stored-route relay of an export policy reload (`relayReplay.policyReload`) | Any received slot |
+| A selected write without `Refresh` | Any received slot of the same selecting process |
+| A recovery decision | The slot of the elected revision. The revision alone is not enough, because a policy reload changes the attributes of a revision the peer already holds |
+
+A refresh, an interface or neighbor flip, a peer-up replay and a relay a process
+asks for (`relay-stored-route`) with no mark are always written. The reload mark
+lives in the engine and no plugin request can set it. Only `validation-change`
+comes from a plugin. A slot a selecting process holds is compared only with that
+process's own writes and with a recovery decision: a live forward or a relay
+takes it over by a write, so the selection cannot withdraw the route later. A
+repeat from another received UPDATE with the same bytes is still sent.
+<!-- source: internal/component/bgp/reactor/session_ownership_received.go -- comparesReceived, holdsReceived, holdsRecovered, readReceivedDigest -->
+<!-- source: internal/component/bgp/reactor/session_ownership_walk.go -- recordNLRI -->
+<!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- relayPolicyReload, relayReplay -->
+<!-- test: internal/component/bgp/reactor/rfc4271_received_duplicate_test.go TestPolicyReloadRelaySendsOnlyChangedRoutes -->
+<!-- test: internal/component/bgp/reactor/received_duplicate_rails_test.go TestValidationRelayAfterInitialRelay, TestReloadRelayTakesOverSelectedSlot, TestRecoveryDecisionKeepsSelectedSlot -->
 
 Explicit diagnostic raw injection uses the same writer and ownership inventory,
 but does not duplicate-suppress an admitted UPDATE. Both raw API forms obey the
@@ -1463,8 +1482,9 @@ When disabled or when each peer has a unique context, the code falls back to per
 RFC 4271 Section 9.2: "A BGP speaker SHOULD NOT advertise a given feasible BGP route from its Adj-RIB-Out if it would produce an UPDATE message containing the same BGP route as was previously advertised."
 
 Every output rail records through the same final writer. Local advertisements
-retain duplicate evidence. A forwarded replacement clears it. For an ordinary
-selected local announcement, the writer admits the issued origin, applies
+retain their attribute signature, and received ones a digest ("Shared ownership
+admission" above). For an ordinary selected announcement, the writer admits the
+issued origin or the source lease, applies
 export policy and checks negotiated path admission. It compares the final
 normalized attributes, next hop and exact outgoing NLRI with the installed
 slot on that Session. The slot must belong to the same selecting process
@@ -1474,11 +1494,11 @@ selection to the current revision and attempt, and retires displaced sibling
 slots. Before writing or retiring a slot, the writer rejects a request older
 than that process incarnation’s installed revision for the original key.
 For equal output it rechecks the accepted source and the deciding RIB after
-export, then checks the request and issued origin lease before advancing the
-slot. The retained advertisement adds no UPDATE, sent event or wire credit.
+export, then checks the request and the issued origin lease or the source lease
+before advancing the slot. The retained advertisement adds no UPDATE, sent event or wire credit.
 
-The selecting process receives `SelectedUnchanged` when eligible local output
-survives without another announcement. An explicit `SelectRoutesInput.Refresh`
+The selecting process receives `SelectedUnchanged` when an eligible origin or
+received route survives without another announcement. An explicit `SelectRoutesInput.Refresh`
 replays the eligible route and returns `SelectedWritten` after its actual
 announcement. The route follows the same export checks with either basic or
 enhanced refresh. An ordinary request during a refresh still compares the
@@ -1488,9 +1508,9 @@ installed slot. Policy exclusion retires prior output and returns
 | Question | Answer |
 |----------|--------|
 | What is the key | Registered native semantic identity plus outgoing ADD-PATH presence/ID; VPN RD is included and labels/Compatibility are excluded |
-| What is compared | The final normalized attribute signature plus exact native NLRI evidence where the semantic key loses wire bytes; MP_REACH payload and its length octets do not make an individual route depend on batch size |
+| What is compared | The final normalized attribute signature plus exact native NLRI evidence where the semantic key loses wire bytes; MP_REACH payload and its length octets do not make an individual route depend on batch size; for a received route, the digest of the same received UPDATE |
 | What empties it | An admitted withdrawal removes its route; a session retirement invalidates the whole table |
-| What is never duplicate-suppressed | An authorized withdrawal, an admitted batch carrying `NLRIBatch.Replay`, and an explicitly requested selected refresh |
+| What is never duplicate-suppressed | An authorized withdrawal, an admitted batch carrying `NLRIBatch.Replay`, an explicitly requested selected refresh, the relay of an interface or neighbor flip, and a stored-route relay with no mark |
 | What an operator sees | A session debug line naming the peer and suppressed path count, plus the per-peer counter `ze_bgp_adj_rib_out_suppressed_total{peer}` on `/metrics` (`docs/guide/monitoring.md`, "Adj-RIB-Out Silences") |
 
 `Replay` keeps an admitted resend reaching the wire instead of satisfying a
@@ -1512,8 +1532,8 @@ it may populate only an empty slot while that initial phase remains open.
 A forwarded peer-up replay also carries `initial-source-message`
 (`NLRIBatch.InitialSourceMessage`), the received message ID of the source route
 it restates. `sendBatchUpdate` writes it into the owner the Adj-RIB-Out entry
-records, so a later election of that same revision is recognized as held and
-writes nothing; `AnnounceNLRIBatch` refuses a forwarded initial replay that
+records, so a later election of that same revision with the same attributes is
+recognized as held and writes nothing; `AnnounceNLRIBatch` refuses a forwarded initial replay that
 carries message zero, and the update parser refuses the key on a local replay.
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendBatchUpdate, AnnounceNLRIBatch -->
 See [replay cursor](bgp/replay-cursor.md) for the distinct initial and refresh receipts.

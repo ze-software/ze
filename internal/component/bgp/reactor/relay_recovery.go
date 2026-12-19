@@ -108,10 +108,9 @@ const (
 	// recoveryKeyReowed: the chosen survivor's session ended or restarted;
 	// the key is owed again with that source excluded.
 	recoveryKeyReowed
-	// recoveryKeyHeld: decided with nothing to write, because the elected
-	// candidate is the route the destination already holds (owner identity
-	// and received message ID equal). The record is removed as for
-	// recoveryKeyWrite.
+	// recoveryKeyHeld: decided with nothing to write, because the destination
+	// holds the elected candidate's path and its source has no session to send
+	// it from. The record is removed as for recoveryKeyWrite.
 	recoveryKeyHeld
 	// recoveryKeyPolicyStale: a staged announcement's original import
 	// admission was superseded after the producer staged it
@@ -132,6 +131,16 @@ type recoveryAdmitKey struct {
 	// message ID; a withdrawal decision has none (source nil).
 	candidate adjOutPath
 	outcome   recoveryKeyOutcome
+	// sessionless reports a candidate that is the destination's own path,
+	// because the elected source has no session to send it from. It has no
+	// staged section (unsendableSurvivor).
+	sessionless bool
+	// held reports, from admit on, that the destination has the candidate's
+	// received revision. The staged section still reaches the final writer,
+	// which leaves it off the wire when the bytes are the same too
+	// (adjOutWrite.holdsRecovered). If the source ends first, the path is
+	// kept rather than elected away (reowe).
+	held bool
 	// gone is the exclusion a re-owe adds, for recoveryKeyReowed only.
 	gone adjOutExclusion
 }
@@ -159,8 +168,9 @@ func (admission *recoveryAdmission) settleGone() {
 // still be the live session the round captured. A section whose original
 // import admission is superseded (sourcePolicyCurrent) is held back and its
 // key re-owed (recoveryKeyPolicyStale), while the key's other sections are
-// still written. A candidate the destination already holds is decided with
-// nothing to write. An announcement of the key
+// still written. A candidate the destination already holds and whose source has
+// no session is decided with nothing to write; any other held candidate goes to
+// the final writer, which compares its bytes. An announcement of the key
 // since the snapshot does not stop the decision: settle re-owes it. It reports false
 // when the admission belongs to another session, whose table reset dropped
 // every key, or when the session is tearing down.
@@ -217,9 +227,15 @@ func (admission *recoveryAdmission) admit(session *Session) bool {
 			// RFC 4271 Section 9.2: "All newly installed routes and all
 			// newly unfeasible routes for which there is no replacement route
 			// SHALL be advertised to its peers by means of an UPDATE
-			// message." The elected route is not newly installed.
-			key.outcome = recoveryKeyHeld
-			continue
+			// message." The elected route is not newly installed. An export
+			// policy change can still have altered its bytes, so a staged
+			// section goes on to the final writer, which compares them
+			// (adjOutWrite.holdsRecovered).
+			if key.sessionless {
+				key.outcome = recoveryKeyHeld
+				continue
+			}
+			key.held = true
 		}
 		key.outcome = recoveryKeyWrite
 	}
@@ -318,10 +334,16 @@ func (admission *recoveryAdmission) writes(j int) bool {
 }
 
 // reowe re-owes item j's key with the item's source excluded. A key whose
-// candidate has no source is a withdrawal and has no source to exclude.
+// candidate has no source is a withdrawal and has no source to exclude. A key
+// whose revision the destination holds is decided as held: the source's own
+// departure, or its next session, settles that path.
 func (admission *recoveryAdmission) reowe(j int) {
 	key := &admission.keys[admission.itemKeys[j]]
 	if admission.items[j].receivedPeer == nil {
+		return
+	}
+	if key.held {
+		key.outcome = recoveryKeyHeld
 		return
 	}
 	key.outcome = recoveryKeyReowed
@@ -870,7 +892,7 @@ func (a *reactorAPIAdapter) queueRecoveryOutcome(outcome *ribevents.RecoveryOutc
 // other routing information during forwarding."
 func (admission *recoveryAdmission) unsendableSurvivor(key *recoveryAdmitKey, survivor *ribevents.RecoveryRoute) {
 	if held, holds := admission.heldSurvivor(key.key, survivor); holds {
-		key.candidate = held
+		key.candidate, key.sessionless = held, true
 		return
 	}
 	key.outcome = recoveryKeyReowed

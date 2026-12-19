@@ -3539,11 +3539,11 @@ the writer's `current-revision`.
 | `2` suppressed | The writer retired previous selected output after excluding the announcement. |
 | `3` absent | The writer completed the requested retirement. |
 | `4` stale revision | The writer refused the requested revision. The RIB still owes reconciliation. |
-| `5` unchanged | An ordinary selected origin retained identical eligible output at the requested revision. The writer sent no duplicate announcement. |
+| `5` unchanged | A selected origin or received route retained identical eligible output at the requested revision. The writer sent no duplicate announcement, and no sent event follows. |
 | `6` held back | A standing direct route held the prefix slot, so the writer left the direct route in place until it is withdrawn (`rpc.SelectedHeldBack`). |
 
-Outcomes `5` and `6` require a matching current revision. A refresh, a received
-route or an absence cannot complete as unchanged; an absence cannot complete as
+Outcomes `5` and `6` require a matching current revision. A refresh or an
+absence cannot complete as unchanged; an absence cannot complete as
 held back. Incomplete, unknown and mismatched receipts fail validation.
 <!-- source: pkg/plugin/rpc/selected.go -- SelectedRouteOutcome, SelectedHeldBack, SelectRoutesOutput.Validate -->
 
@@ -7057,7 +7057,14 @@ Validation-triggered `request bgp adj-rib-in replay path` takes destination,
 source address, family, prefix, path ID, original peer owner and original
 connection ID. The last two come from the original `ValidationRoute`; the
 receive store never substitutes a sibling's path when that original is absent.
+
+The process that relays the answer sets `validation-change` on each route of its
+`relay-stored-route` call. The engine then leaves the route off the wire when an
+earlier relay marked `initial-update` already sent the destination the same
+received UPDATE with the same bytes. A route that carries neither mark is always
+written, so a relay that answers a refresh MUST leave `validation-change` out.
 <!-- source: internal/core/bgp/ribevents/replay.go -- RelayReplayPath -->
+<!-- source: internal/component/bgp/reactor/session_ownership_received.go -- comparesReceived -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_replay_path.go -- replayPathCommand -->
 
 A stored replay route carries `source-owner`, `source-receipt` and

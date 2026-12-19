@@ -532,10 +532,15 @@ type displacedRIBEntry struct {
 }
 
 // adjRIBOutRoute retains no forwarded attributes. Local advertisements share
-// one signature per body. A source-bound initial relay shares a fixed-size
-// digest as evidence for a live copy of the same original UPDATE. Local,
-// selected and initial advertisements keep exact NLRI when the semantic key
+// one signature per body. Received advertisements share one fixed-size digest
+// per body section, the evidence that a later write of the same received UPDATE
+// would repeat what the peer holds. Both keep exact NLRI when the semantic key
 // loses wire information (labels, framing, or noncanonical prefix bits).
+//
+// initialRelay marks a slot written by a stored-route relay marked
+// initial-update: a peer-up replay, an interface flip or a policy reload. It is
+// the only slot a live forward or a validation relay can repeat
+// (adjOutWrite.comparesReceived).
 //
 // selection is a pointer rather than an inline 144-byte selectedOutput so
 // RS-forwarded and local-unselected routes keep selection nil with zero

@@ -424,7 +424,9 @@ func RelayReplay(ctx context.Context, dispatch ReplayDispatch, relay ReplayRelay
 //
 // The relay leaves StoredRoute.InitialUpdate false: a validation change is a
 // live change, so the engine holds it behind a peer-up replay still running
-// toward destination, like a forwarded UPDATE.
+// toward destination, like a forwarded UPDATE. It sets
+// StoredRoute.ValidationChange, so the engine does not send the path again when
+// that replay carried it already.
 //
 // Safe for concurrent use when dispatch and relay are.
 func RelayReplayPath(ctx context.Context, dispatch ReplayDispatch, relay ReplayRelay,
@@ -435,6 +437,9 @@ func RelayReplayPath(ctx context.Context, dispatch ReplayDispatch, relay ReplayR
 	}
 	if len(page.Routes) == 0 {
 		return 0, nil
+	}
+	for i := range page.Routes {
+		page.Routes[i].ValidationChange = true
 	}
 	if err := relay(ctx, destination, page.Routes); err != nil {
 		return 0, fmt.Errorf("relay of revalidated path %s from %s to %s: %w", prefix, source, destination, err)

@@ -176,7 +176,7 @@ func TestRelayRunDoesNotMixOriginalPhysicalSources(t *testing.T) {
 	next := f.route
 	next.PathID = 0
 	require.Equal(t, 2, relayRunLen([]rpc.StoredRoute{f.route, next}))
-	for _, mutate := range []func(*rpc.StoredRoute){func(r *rpc.StoredRoute) { r.SourceOwner++ }, func(r *rpc.StoredRoute) { r.SourceReceipt++ }, func(r *rpc.StoredRoute) { r.SourceConnectionID++ }} {
+	for _, mutate := range []func(*rpc.StoredRoute){func(r *rpc.StoredRoute) { r.SourceOwner++ }, func(r *rpc.StoredRoute) { r.SourceReceipt++ }, func(r *rpc.StoredRoute) { r.SourceConnectionID++ }, func(r *rpc.StoredRoute) { r.ValidationChange = true }} {
 		next = f.route
 		mutate(&next)
 		require.Equal(t, 1, relayRunLen([]rpc.StoredRoute{f.route, next}))

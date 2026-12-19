@@ -14,3 +14,9 @@ import "testing"
 func TestAdjOutForwardedWriteAllocations(t *testing.T) {
 	t.Skip("allocation counts under -race are the detector's: run without -race (session_ownership_bench_test.go)")
 }
+
+// TestAdjOutReceivedRepeatAllocations is skipped under the race detector for
+// the same reason. The guard runs in every build without -race.
+func TestAdjOutReceivedRepeatAllocations(t *testing.T) {
+	t.Skip("allocation counts under -race are the detector's: run without -race (session_ownership_bench_test.go)")
+}

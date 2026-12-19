@@ -19,10 +19,12 @@
 #    A then sends F (10.0.1.0/24, no community), the fence: B and C both
 #    receive it, and C receives it as its first UPDATE, which proves U1 and U2
 #    were judged for C and sent nothing ahead of it.
-# 4. reload config3: C's blackhole container added.
-# 5. route to A; A sends U3 (MED 3). C receives it with 65535:666 intact.
-# Not claimed: whether a reload alone, with no new UPDATE from A, re-judges what B
-# already holds (journal page policy-change-never-re-evaluates-what-it-admitted).
+# 4. once C holds F, reload config3: C's blackhole container added. C holds F
+#    unchanged, so the reload sends C nothing for it (RFC 4271 Section 9.2). A
+#    reload that ran before C held F would offer both prefixes together, in no
+#    promised order.
+# 5. route to A; A sends U3 (MED 3). C receives 10.0.0.0/24 with 65535:666 intact,
+#    from the reload's own offer of U2 or from U3, whichever ze writes first.
 #
 # U1: ORIGIN IGP, AS_PATH [65001], NEXT_HOP 1.1.1.1, COMMUNITY 65535:666, NLRI 180A0000
 # U2/U3: U1 plus MULTI_EXIT_DISC 80040400000002 / 80040400000003
@@ -81,7 +83,9 @@ expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 # A the route that releases U2 and F; without that wait only timing ordered it.
 # The reject= rests on F, not on the marker.
 expect=bgp:conn=1:seq=2:announced=180A0001
-# After config3 added C's agreement, U3 reaches C with 65535:666 intact.
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=c-fence
+# After config3 added C's agreement, 10.0.0.0/24 reaches C with 65535:666 intact.
+# It is C's next UPDATE: an F sent again by the reload would come first and fail.
 expect=bgp:conn=1:seq=3:announced=180A0000:attribute=8,FFFF029A
 action=rewrite:conn=1:seq=3:source=marker.txt:dest=c-agreed
 # C was never advertised 10.0.0.0/24 while it was refused, so neither refusal
@@ -100,6 +104,7 @@ has show bgp peer | limit peer 127.0.0.1 => "eor-sent":1,
 has show bgp peer | limit peer 127.0.0.3 => "eor-sent":1,
 route 127.0.0.1 update text nhop 10.0.0.1 nlri add 192.168.1.0/24
 await-file b-withdrawn
+await-file c-fence
 reload config3.conf
 route 127.0.0.1 update text nhop 10.0.0.1 nlri add 192.168.2.0/24
 await-file c-agreed

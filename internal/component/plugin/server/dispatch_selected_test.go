@@ -47,7 +47,10 @@ func (reactor *selectedBoundaryReactor) SelectRoutes(ctx context.Context, batch 
 	results := make([]rpc.SelectedRouteResult, len(input.Routes))
 	for i, route := range input.Routes {
 		outcome := rpc.SelectedWritten
-		if route.Kind == rpc.SelectedRouteOrigin && !input.Refresh {
+		// The fixture's received route is new at revision 7, so the fake holds
+		// it already when a later revision offers it again.
+		held := route.Kind == rpc.SelectedRouteOrigin || route.Revision > 7
+		if held && !input.Refresh {
 			outcome = rpc.SelectedUnchanged
 		}
 		results[i] = rpc.SelectedRouteResult{Family: route.Family, KeyNLRI: route.KeyNLRI,
@@ -66,12 +69,18 @@ func selectedServerInput() rpc.SelectRoutesInput {
 }
 
 // Socket, direct JSON and typed dispatch use the same authenticated process and
-// return the same complete selected receipt. The fake represents final completion,
-// not a production writer or a proof that BGP bytes have reached a peer.
+// return the same complete selected receipt. The socket case is what a forked
+// plugin gets, for an unchanged received route too. The fake represents final
+// completion, not a production writer or a proof that BGP bytes have reached a peer.
 func TestSelectedRouteBoundaryTransportParity(t *testing.T) {
 	input := selectedServerInput()
 	t.Run("received", func(t *testing.T) { checkSelectedBoundaryTransports(t, input, rpc.SelectedWritten) })
 	route := &input.Routes[0]
+	route.Revision = 8
+	t.Run("received-unchanged", func(t *testing.T) { checkSelectedBoundaryTransports(t, input, rpc.SelectedUnchanged) })
+	input.Refresh = true
+	t.Run("received-refresh", func(t *testing.T) { checkSelectedBoundaryTransports(t, input, rpc.SelectedWritten) })
+	input.Refresh, route.Revision = false, 7
 	route.Kind = rpc.SelectedRouteOrigin
 	route.OriginReceipt, route.SourceReceipt = 19, 0
 	route.Route.SourcePeer, route.Route.SourcePolicyEpoch = "", 0

@@ -164,6 +164,12 @@ type fwdItem struct {
 	// routing update (a peer-up replay), so it passes the destination's replay
 	// fence where a live change waits (Peer.forwardOrderHold).
 	initialUpdate bool
+	// relay says which stored-route relay built this item, if any. The final
+	// writer reads it to decide whether a route the peer holds is sent again
+	// (adjOutWrite.comparesReceived). The engine sets it. A plugin's request
+	// chooses only between fwdRelayStored and fwdRelayValidation
+	// (rpc.StoredRoute.ValidationChange).
+	relay fwdRelayKind
 	// originated marks an announce-rail UPDATE queued behind this destination's
 	// forwards (reactor_api_batch.go, queueBehindForwards). It has not been
 	// through the peer's export chain, so the worker writes it through
@@ -1457,6 +1463,11 @@ func (fp *fwdPool) dispatchOverflow(key fwdKey, item *fwdItem) bool {
 			// held live one, so replacing the live item with it would put the
 			// live change ahead of the changes queued after it.
 			if w.overflow[i].initialUpdate != item.initialUpdate {
+				continue
+			}
+			// Never across relay kinds: a route that must be sent again would
+			// be replaced by one the writer may leave off the wire.
+			if w.overflow[i].relay != item.relay {
 				continue
 			}
 			// Verify content match (guard against FNV hash collision).

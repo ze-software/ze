@@ -2214,8 +2214,11 @@ across four route classes. It re-evaluates peer-configured local routes
 (static, default-originate, and registered plugin routes), ordinary selected
 destinations (`reconcileSelectedExport`) or non-selected RS/RR routes
 (`replayNonSelectedRoutes`), and non-selected local `bgp-rib` `ribOut` entries
-(`reconcileLocalRIBOutExport`). Unchanged local advertisements are suppressed
-(`bgptypes.ReconcileMeta`), and fail-closed filter errors preserve held routes.
+(`reconcileLocalRIBOutExport`). Every route is judged again, and only what the
+edit changed is sent: unchanged local advertisements are suppressed
+(`bgptypes.ReconcileMeta`), and so are received routes whose final attributes
+equal what the session was last sent ([update building](update-building.md),
+"Shared ownership admission"). Fail-closed filter errors preserve held routes.
 BGP's own hot-swapped `ExportPolicy` edits stage affected peers per transaction
 (`recordPendingExportReconcile`). They enqueue those peers only on commit
 (`CompleteExportReconcileTx`), and rollback discards them. Two edits stage no
@@ -2223,9 +2226,8 @@ peer, because `reconcileExportFinalKinds` settled them at apply
 (`needsPostCommitExportReconcile`): a final-reject transition with no active
 export filter, and a change of the learned final alone between policies that
 run the same members (`Policy.SameMembers`), which is an IBGP peer gaining or
-losing its export policy. A second pass over the latter would announce each
-learned route twice, since a received path is never compared with the
-installed slot.
+losing its export policy. A second pass over the latter would judge the whole
+table again and send nothing.
 <!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- needsPostCommitExportReconcile -->
 <!-- source: internal/component/bgp/filterapi/policy.go -- SameMembers -->
 <!-- test: internal/component/bgp/reactor/policy_reload_reconcile_learned_final_test.go -- TestLearnedOnlyFinalChangeOwesNoPostCommitPass -->

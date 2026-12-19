@@ -116,8 +116,9 @@ func (o SelectedRouteOutcome) String() string {
 
 // SelectedRouteResult echoes one requested identity and revision. CurrentRevision
 // is the final writer's stream frontier, not a sent-event or source message ID.
-// Unchanged confirms an ordinary origin remains installed at this revision
-// without another announcement. Suppressed and Absent confirm retirement.
+// Unchanged confirms that a selected origin or received route remains installed
+// at this revision without another announcement, and with no sent event for it.
+// Suppressed and Absent confirm retirement.
 type SelectedRouteResult struct {
 	Family          string               `json:"family"`
 	KeyNLRI         []byte               `json:"key-nlri"`
@@ -189,8 +190,8 @@ func selectedResultRevision(result *SelectedRouteResult, kind SelectedRouteKind,
 		if refresh {
 			return errors.New("refresh cannot complete as unchanged")
 		}
-		if kind != SelectedRouteOrigin {
-			return errors.New("only a selected origin can complete as unchanged")
+		if kind == SelectedRouteAbsent {
+			return errors.New("absence cannot complete as unchanged")
 		}
 	case SelectedHeldBack:
 		if kind == SelectedRouteAbsent {

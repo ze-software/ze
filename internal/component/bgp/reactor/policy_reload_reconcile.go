@@ -214,11 +214,9 @@ func (r *Reactor) CompleteExportReconcileTx(txID string, accepted bool) {
 //     members (an IBGP peer gaining or losing its export policy), whose learned
 //     routes it reoffered or retired while local output stayed as it was.
 //
-// A second pass over the second case announces every learned route twice: a
-// received path is never compared with the installed slot (adjOutWrite
-// ordinarySelectedOrigin).
-// RFC 4271 Section 9.2: "A BGP speaker SHOULD NOT advertise a given feasible BGP route from its Adj-RIB-Out
-// if it would produce an UPDATE message containing the same BGP route as was previously advertised."
+// A second pass over the second case would judge the whole table again and
+// write nothing, because the final writer leaves a route the peer already
+// holds off the wire (adjOutWrite.holdsReceived).
 func needsPostCommitExportReconcile(before, after filterapi.Policy, finalChanged, acceptedAfter exportFinalKinds) bool {
 	if before.SameDecisions(after) {
 		return false

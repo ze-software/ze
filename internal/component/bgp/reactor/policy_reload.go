@@ -201,7 +201,7 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 				routes[i].InitialUpdate = true
 			}
 			if len(owners) == 1 {
-				return adapter.RelayStoredRoute(p.Settings().Address, routes, owner)
+				return adapter.relayPolicyReload(p.Settings().Address, routes, owner)
 			}
 			unique := make([]rpc.StoredRoute, 0, len(routes))
 			for _, rt := range routes {
@@ -220,7 +220,7 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 			if len(unique) == 0 {
 				return nil
 			}
-			return adapter.RelayStoredRoute(p.Settings().Address, unique, owner)
+			return adapter.relayPolicyReload(p.Settings().Address, unique, owner)
 		}
 		if ordinary {
 			_, err = ribevents.RelayReplay(ctx, dispatch, relay, p.addrString, 0, "")
@@ -261,7 +261,7 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 					InitialUpdate: true}
 				err = ctx.Err()
 				if err == nil {
-					err = adapter.RelayStoredRoute(p.Settings().Address, []rpc.StoredRoute{route}, owner)
+					err = adapter.relayPolicyReload(p.Settings().Address, []rpc.StoredRoute{route}, owner)
 				}
 				if err != nil {
 					break

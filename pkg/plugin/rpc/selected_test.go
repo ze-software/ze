@@ -11,8 +11,9 @@ import (
 
 type selectedContextKey struct{}
 
-// VALIDATES: a retained receipt can settle only the requested ordinary origin
-// revision. Refresh must replay every eligible origin on the wire.
+// VALIDATES: a retained receipt can settle only the requested revision of an
+// ordinary origin or received route. Refresh must replay every eligible route
+// on the wire, and an absence retires output rather than keeping it.
 func TestSelectedUnchangedReceipt(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -23,9 +24,11 @@ func TestSelectedUnchangedReceipt(t *testing.T) {
 	}{
 		{"ordinary origin", SelectedRouteOrigin, false, 7, true},
 		{"refresh", SelectedRouteOrigin, true, 7, false},
-		{"received", SelectedRouteReceived, false, 7, false},
+		{"received", SelectedRouteReceived, false, 7, true},
+		{"received refresh", SelectedRouteReceived, true, 7, false},
 		{"absence", SelectedRouteAbsent, false, 7, false},
 		{"another revision", SelectedRouteOrigin, false, 8, false},
+		{"another received revision", SelectedRouteReceived, false, 8, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			input, output := selectedResultFixture()

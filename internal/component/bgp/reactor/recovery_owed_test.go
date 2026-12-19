@@ -155,7 +155,9 @@ func owedRailInitialReplay(t *testing.T, rail *owedRail, message uint64) {
 	session.initialReplay.Store(5)
 	session.writeMu.Unlock()
 	rail.destination.testInitialSync().initialSyncEOROwed.Store(true)
-	batch := adjOutBatch(syncOrderPrefix, "10.0.0.1")
+	// The next hop of owedSurvivorMessage: bgp-rib replays the bytes the route
+	// was exported with, so an election of the same revision finds them equal.
+	batch := adjOutBatch(syncOrderPrefix, "192.0.2.1")
 	batch.Replay = bgptypes.ReplayRefresh
 	batch.SentOwnerMessage = 91
 	batch.InitialReplay = 5

@@ -1837,6 +1837,7 @@ is not forwarding authority. The peer selector defaults to every peer.";
                 leaf source-policy-epoch { type uint64; ze:help "Original import-policy admission"; }
                 leaf withdraw { type boolean; default false; ze:help "Retire this source-owned path"; }
                 leaf initial-update { type boolean; default false; ze:help "Part of the captured destination initial replay"; }
+                leaf validation-change { type boolean; default false; ze:help "Relay made because the import validation of the path changed"; }
                 leaf path-id { type uint32; ze:help "Original source ADD-PATH identifier, including zero"; }
                 leaf nlri-framing {
                     type enumeration { enum prefix-only { ze:help "Native NLRI without a path identifier"; } enum source-wire { ze:help "Original source-framed NLRI bytes"; } }

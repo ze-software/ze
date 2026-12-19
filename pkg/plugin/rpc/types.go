@@ -1490,6 +1490,12 @@ type StoredRoute struct {
 	// lets a route marked here pass, so the replay reaches the peer before any
 	// later change to the same prefix. A live change MUST leave it false.
 	InitialUpdate bool `json:"initial-update,omitempty"`
+	// ValidationChange marks a relay made because the import validation of the
+	// path changed. The engine leaves it off the wire when a peer-up replay
+	// already sent the destination the same received UPDATE with the same bytes.
+	// A relay that answers a refresh MUST leave it false: it is then always
+	// written.
+	ValidationChange bool `json:"validation-change,omitempty"`
 	// PathID is the RFC 7911 Path Identifier the source session used for this
 	// route. It is meaningful only when NLRIFraming is NLRIFramingPrefixOnly.
 	PathID uint32 `json:"path-id,omitempty"`

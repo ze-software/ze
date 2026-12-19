@@ -177,6 +177,9 @@ func TestRelayReplayPathRelaysTheAnsweredPath(t *testing.T) {
 			if tc.want == 1 && (!relayed[0].Withdraw || relayed[0].InitialUpdate) {
 				t.Errorf("relayed %+v, want the answered live withdrawal", relayed[0])
 			}
+			if tc.want == 1 && !relayed[0].ValidationChange {
+				t.Errorf("relayed %+v, want it marked as a validation change", relayed[0])
+			}
 		})
 	}
 }

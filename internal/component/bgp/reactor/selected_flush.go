@@ -109,8 +109,10 @@ func (a *reactorAPIAdapter) settleRetained(ctx context.Context, work *selectedWr
 	// Both independent providers may block. The origin's write context is
 	// bound to this request and to revocation of its exact issued record.
 	origin := work.origin
-	if err := origin.record.source.acceptedCurrent(ctx, origin.record.peer); err != nil {
-		return err
+	if origin.record != nil {
+		if err := origin.record.source.acceptedCurrent(ctx, origin.record.peer); err != nil {
+			return err
+		}
 	}
 	if err := a.selectedCurrent(ctx, work); err != nil {
 		return err
@@ -125,14 +127,30 @@ func (a *reactorAPIAdapter) settleRetained(ctx context.Context, work *selectedWr
 		return errAdjOutSession
 	}
 	// Recheck the leaf lease after both replies, while the table is stable.
-	// Revocation uses this issuer mutex and joins writes outside it. No
-	// provider call or socket operation runs while both locks are held.
+	// No provider call or socket operation runs while the locks are held.
+	if origin.record == nil {
+		// A received route. Its write stays enrolled in the source lease until
+		// the request completes, so a revocation after this check waits for it.
+		if err := work.source.current(); err != nil {
+			return err
+		}
+		return settleRetainedSlots(ctx, work)
+	}
+	// Revocation uses this issuer mutex and joins writes outside it.
 	store := origin.record.store
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if err := origin.activeLocked(); err != nil {
 		return err
 	}
+	return settleRetainedSlots(ctx, work)
+}
+
+// settleRetainedSlots moves every retained slot to the new selection, or none.
+// The caller MUST hold the session's adjOut mutex and have rechecked the lease
+// the route was admitted under.
+func settleRetainedSlots(ctx context.Context, work *selectedWrite) error {
+	s := work.session
 	for key := range work.retained {
 		entry := s.adjOut.routes[key]
 		if entry == nil {

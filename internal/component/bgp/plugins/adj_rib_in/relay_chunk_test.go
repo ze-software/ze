@@ -39,7 +39,7 @@ func TestRelayRouteJSONMaxBoundsMarshal(t *testing.T) {
 	}{
 		{"empty", rpc.StoredRoute{}},
 		{"widest-scalars", rpc.StoredRoute{
-			SourceOwner: ^uint64(0), SourceReceipt: ^uint64(0), SourceConnectionID: ^uint64(0), InitialUpdate: true,
+			SourceOwner: ^uint64(0), SourceReceipt: ^uint64(0), SourceConnectionID: ^uint64(0), InitialUpdate: true, ValidationChange: true,
 			PathID:            ^uint32(0),
 			NLRIFraming:       rpc.NLRIFramingSourceWire,
 			MsgID:             ^uint64(0),
