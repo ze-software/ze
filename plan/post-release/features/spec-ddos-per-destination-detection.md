@@ -56,9 +56,12 @@ settle four things:
 1. **The entity, and where its rates come from.** The detector's current rates
    come from kernel interface counters (`internal/component/iface/rate.go`),
    which carry no address. A per-destination rate needs a different source: the
-   traffic-usage (track-ip) path or the conntrack flow ring that
-   `characterizeFromFlows` already queries. Which one, and at what cadence, is
-   the first decision.
+   traffic-usage (track-ip) path, the conntrack flow ring that
+   `characterizeFromFlows` already queries, or (on VPP and 100G links where
+   eBPF TCX and per-flow conntrack do not apply) the O(1) bounded Space-Saving
+   heavy-hitter feed driven by VPP `sflow_plugin.so` -> `psample` in
+   `plan/private/spec-vpp-edge-2-sampled-telemetry.md`. Which
+   source per dataplane, and at what cadence, is the first decision.
 2. **Cardinality control.** One baseline per prefix is unbounded by
    construction. A cap, an eviction policy, and what happens at the cap have to
    be in the design, not discovered in review. The aggregate detector has no

@@ -38,7 +38,13 @@ carries 1k or 1M new flows per second.
 
 **Primary scope (this spec):** sampled NetFlow v9 / IPFIX export.
 - Route the existing `samplingWorker` psample stream (currently sFlow-only) to
-  NetFlow v9 / IPFIX flow-record encoders as sampled records.
+  NetFlow v9 / IPFIX flow-record encoders as sampled records, accepting BOTH
+  kernel `tc sample` -> `psample` AND VPP `sflow_plugin.so` -> `psample`
+  (cross-linked with `plan/private/spec-vpp-edge-2-sampled-telemetry.md`,
+  which shares the same `psample` reader, VPP `sw_if_index` -> logical-name
+  resolution, and zero-copy L2/L3/L4 header decoder for O(1) DDoS victim
+  identification so VPP samples packets once for both flow export and DDoS
+  detection).
 - Carry the sampling rate as the standard sampling Information Element so a
   collector can scale the observed counts back up (`samplingInterval` IE 34 for
   IPFIX; the NetFlow v9 SAMPLING_INTERVAL field 34 for v9).
