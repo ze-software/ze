@@ -400,14 +400,17 @@ func writeExecCompletionText(sess ssh.Session, completion rpc.AnswerTail) error 
 // The frame reads the two failures apart by KIND: a command text that names no
 // command earns a nay line, which says the conversation was valid and re-sending
 // is pointless, and a command that ran and failed earns a head and a terminator
-// carrying the operational text.
+// carrying the operational text (namesNoCommand).
 //
-// The operator's plain line is written first and the frame follows it. Both
-// audiences read one stream, and the terminator ends the answer, so nothing may
-// come after it. A client reading the frame keeps the plain line as the daemon
-// talking to a person rather than to it (readAnswerFrame,
-// internal/component/cli/sshclient/answer.go), and the message it reports comes from
-// the frame, so the two cannot disagree.
+// warnings are the lines the command stated beside its error
+// (execFailureWarnings). They are written first, then the operator's error
+// line, then the frame. Both audiences read one stream, and the terminator ends
+// the answer, so nothing may come after it. The error is the last plain line
+// because a framed client takes the text before it as the warnings when that
+// line opens with "error: " (answerText,
+// internal/component/cli/sshclient/answer.go). That client reads the plain lines
+// as the daemon talking to a person rather than to it, and the message it
+// reports comes from the frame, so the two cannot disagree.
 //
 // The frame writes are best-effort: the session is ending with exit code 1
 // whatever they do, and a client whose terminator never arrives reads the
@@ -417,17 +420,45 @@ func writeExecCompletionText(sess ssh.Session, completion rpc.AnswerTail) error 
 // call: a command that refused and still answered a document (`show config
 // validation` on a config it rejects) states one record under its message, so
 // a client reads that the document it received is real.
-func writeExecFailure(sess ssh.Session, frame *answerFrame, documents uint64, err error) {
+func writeExecFailure(sess ssh.Session, frame *answerFrame, documents uint64, warnings []string, err error) {
+	writeExecWarnings(sess, warnings) //nolint:errcheck // best-effort while the session is ending
 	writeExecError(sess, err)
 	if frame == nil {
 		return
 	}
-	if errors.Is(err, pluginserver.ErrUnknownCommand) {
+	if namesNoCommand(err) {
 		frame.notUnderstood(err.Error()) //nolint:errcheck // the session is ending; a lost line reads as truncated
 		return
 	}
 	frame.head(rpc.AnswerTypeDocument, "", nil)        //nolint:errcheck // as above
 	frame.terminator(documents, 0, false, err.Error()) //nolint:errcheck // as above
+}
+
+// namesNoCommand reports whether err says that the command text names no
+// command this daemon holds, which is what a nay line states. The refusal of a
+// command whose configured plugin is down wraps ErrUnknownCommand as well, but
+// the daemon knows that command and can have done part of it: `clear bgp rib
+// out` asks the reactor as well as bgp-rib. That command failed.
+func namesNoCommand(err error) bool {
+	if errors.Is(err, pluginserver.ErrConfiguredPluginNotRunning) {
+		return false
+	}
+	return errors.Is(err, pluginserver.ErrUnknownCommand)
+}
+
+// execFailureWarnings answers the warnings a failed command stated beside err,
+// such as the count of entries `request data repair` left out of a salvage
+// whose history it could not repair. A caller the daemon denied the command
+// gets none, as in the web terminal: a warning can describe what that caller
+// may not read.
+func execFailureWarnings(result *plugin.RenderedResponse, err error) []string {
+	if result == nil {
+		return nil
+	}
+	if errors.Is(err, pluginserver.ErrUnauthorized) {
+		return nil
+	}
+	return execAnswerCompletion(result.Response).Warnings
 }
 
 // writeExecRefusedAnswer writes on stdout the document a command answered

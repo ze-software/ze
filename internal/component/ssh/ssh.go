@@ -1250,9 +1250,10 @@ func (s *Server) execMiddleware() wish.Middleware {
 					}
 				}
 				// A command that refused and still answered a document has it
-				// written on stdout first, as the local route prints it.
+				// written on stdout first, as the local route prints it. What
+				// it warned about goes to stderr, above the error.
 				documents := writeExecRefusedAnswer(sess, formatOutput, result, err)
-				writeExecFailure(sess, frame, documents, err)
+				writeExecFailure(sess, frame, documents, execFailureWarnings(result, err), err)
 				sess.Exit(1) //nolint:errcheck // best-effort
 				result.TransportComplete()
 				return

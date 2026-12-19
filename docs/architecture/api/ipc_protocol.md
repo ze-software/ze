@@ -811,6 +811,15 @@ behind it is. The consumer stops the generator inside the buffering window.
 <!-- source: pkg/plugin/rpc/message.go -- AppendAnswerNotUnderstood, AnswerKindNotUnderstood -->
 <!-- source: internal/component/ssh/answer.go -- writeExecFailure -->
 
+On the SSH exec channel, a command whose configured plugin is down is one the
+daemon understood, so it gets the second answer. The daemon can have done part
+of it: `clear bgp rib out` asks the reactor as well as `bgp-rib`. A plugin
+command gets a `nay` line when the daemon cannot name a configured endpoint that
+runs its plugin.
+<!-- source: internal/component/ssh/answer.go -- namesNoCommand -->
+<!-- source: internal/component/plugin/server/plugin_command_absence.go -- ErrConfiguredPluginNotRunning, forwardRefusal -->
+<!-- test: internal/component/ssh/answer_failure_test.go TestACommandWhosePluginIsDownIsAFailedCommandOverTheExecChannel -->
+
 ```
 #7 nay 0: 155:unknown command "shwo bgp peers"
 no registered command takes these words: no command starts with the word "shwo": unknown command
@@ -909,6 +918,14 @@ Refused records in the unselected suffix remain refused beside those counts.
 Presentation preserves a completed document's original counts. Selection and
 count pipes report their actual selected output before final presentation.
 A failed command keeps its completed data on stdout and exits with status 1.
+
+A command that answers an error without a record outcome still has its warnings
+written. They go to stderr, one line each, above the error line, and never to
+stdout. Its data is written only when the command wrote its refusal whole
+(`RefusalError`). A caller the daemon denied the command reads the refusal and
+no warning.
+<!-- source: internal/component/ssh/answer.go -- writeExecFailure, execFailureWarnings, writeExecRefusedAnswer -->
+<!-- test: internal/component/ssh/answer_failure_test.go TestAFailedCommandKeepsItsWarningsOverTheExecChannel, TestADeniedCommandShowsNoWarningOverTheExecChannel -->
 
 The envelope scalars of a streamed answer travel in the rendering on stdout,
 because the daemon renders, so the frame's terminator is `end` or `wrn` and never
