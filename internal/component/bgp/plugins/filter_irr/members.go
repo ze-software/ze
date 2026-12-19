@@ -91,6 +91,56 @@ func (snap *irrSnapshot) mayHold(from session, asn uint32, standing memberStandi
 	panic("BUG: filter_irr: a verdict met a session and gave it no standing")
 }
 
+// memberMark says whether a verdict met a followed member since the last sweep began,
+// so that the sweep drops no session that came back after its read. The verdict path
+// takes no lock for it. Every snapshot that holds the member shares its mark. Safe
+// for concurrent use.
+type memberMark struct {
+	state atomic.Uint32
+}
+
+const (
+	// memberUnmet is the zero value on purpose: no verdict met a member just followed.
+	memberUnmet uint32 = iota
+	memberMet
+	// memberEnded: the sweep dropped the member, and the mark never changes again.
+	memberEnded
+)
+
+// meet marks the member met, and reports false when the sweep has dropped it. Almost
+// every UPDATE finds it met and writes nothing.
+func (m *memberMark) meet() bool {
+	if m.state.Load() == memberMet {
+		return true
+	}
+	if m.state.CompareAndSwap(memberUnmet, memberMet) {
+		return true
+	}
+	return m.state.Load() != memberEnded
+}
+
+// unmeet makes the member unmet until its next verdict.
+func (m *memberMark) unmeet() { m.state.CompareAndSwap(memberMet, memberUnmet) }
+
+// end marks the member dropped, and reports false when a verdict met it since unmeet.
+func (m *memberMark) end() bool { return m.state.CompareAndSwap(memberUnmet, memberEnded) }
+
+// memberMarksLocked answers the mark of each followed member for the next snapshot:
+// the one the last snapshot has, else a new one. The caller MUST hold plug.mu for
+// writing.
+func (plug *irrPlugin) memberMarksLocked() map[session]*memberMark {
+	last := plug.snapshot.Load()
+	marks := make(map[session]*memberMark, len(plug.members))
+	for member := range plug.members {
+		mark := last.markOf(member)
+		if mark == nil {
+			mark = &memberMark{}
+		}
+		marks[member] = mark
+	}
+	return marks
+}
+
 // meetSession records the session of an UPDATE when it is a listen-range member
 // the snapshot does not hold, so that the filter follows the set of its AS number
 // and `show bgp irr` shows it. It takes no lock for a configured session, for a
@@ -104,11 +154,14 @@ func (plug *irrPlugin) meetSession(snap *irrSnapshot, from session, peer string)
 	if r == nil {
 		return memberKnown
 	}
+	if mark := snap.markOf(from); mark != nil {
+		if mark.meet() {
+			return memberKnown
+		}
+		// The sweep dropped the last session of this member just now: record this one.
+	}
 	known := snap.memberOf(from)
 	if !known.ranged {
-		return memberKnown
-	}
-	if known.held {
 		return memberKnown
 	}
 	if !known.waits && r.members.crowded.Load() {
@@ -306,16 +359,35 @@ func (w *memberWatch) promote() {
 	plug.readAgain()
 }
 
-// sweep reads the peer rows once and drops each member whose session is gone or
-// has another AS number. A read that fails drops nothing.
+// prune drops what a session none of the judging configurations filters holds. A
+// verdict that read the snapshot before a commit completed can hold a prefix after
+// the retain of that completion, and no other commit has to come. While a restore
+// holds the cutover it drops nothing: a refused restore puts back the configurations
+// under it.
+func (w *memberWatch) prune() {
+	plug := w.plug
+	epoch, available := plug.restore.Generation()
+	if !available {
+		return
+	}
+	plug.restore.Publish(epoch, func() {
+		// Under plug.mu throughout: a configuration installed after the read of them
+		// could otherwise have its first holds dropped.
+		plug.mu.RLock()
+		defer plug.mu.RUnlock()
+		plug.readmit.prune(heldRetentionOf(plug.judgingLocked()))
+	})
+}
+
+// sweep reads the peer rows once and drops each member they do not show established,
+// with what it held: its session ended, or it came back with another AS number, or a
+// configured peer has its address. The member can come back after the read, so what a
+// verdict did since the sweep began stays. A read that fails drops nothing.
 func (w *memberWatch) sweep() {
 	plug := w.plug
-	// Read before the rows: a prefix held after them can be from a newer session.
-	holding := plug.readmit.memberHolders()
-	plug.mu.RLock()
-	followed := len(plug.members)
-	plug.mu.RUnlock()
-	if followed+len(holding) == 0 {
+	followed := plug.unmeetMembers()
+	mark := plug.readmit.mark()
+	if followed+len(plug.readmit.memberHolders()) == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), readmitCommandTimeout)
@@ -334,30 +406,45 @@ func (w *memberWatch) sweep() {
 		return
 	}
 	w.unread = false
-	plug.readmit.dropReplaced(holding, live)
+	plug.readmit.dropEndedMembers(live, mark)
 	if plug.dropEnded(live) {
 		plug.readAgain()
 	}
 }
 
-// dropEnded drops the members live does not name, and reports whether there was
-// one. The record of a member that still holds prefixes stays: the worker drops
-// what an ended session holds on its own reading of that session.
+// unmeetMembers makes every followed member unmet, and answers how many there are.
+func (plug *irrPlugin) unmeetMembers() int {
+	plug.mu.RLock()
+	defer plug.mu.RUnlock()
+	snap := plug.snapshot.Load()
+	for member := range plug.members {
+		snap.members[member].unmeet()
+	}
+	return len(plug.members)
+}
+
+// dropEnded drops the record of each member that live does not name and no verdict
+// met since unmeetMembers, with the warnings about it. It reports whether there was
+// one.
 func (plug *irrPlugin) dropEnded(live map[session]netip.Addr) bool {
-	holding := plug.readmit.memberHolders()
 	plug.mu.Lock()
 	defer plug.mu.Unlock()
-	before := len(plug.members)
-	maps.DeleteFunc(plug.members, func(member session, _ netip.Addr) bool {
+	snap := plug.snapshot.Load()
+	var ended []netip.Addr
+	for member, address := range plug.members {
 		if _, up := live[member]; up {
-			return false
+			continue
 		}
-		_, holds := holding[member]
-		return !holds
-	})
-	if len(plug.members) == before {
+		if !snap.members[member].end() {
+			continue
+		}
+		delete(plug.members, member)
+		ended = append(ended, address)
+	}
+	if len(ended) == 0 {
 		return false
 	}
+	plug.readmit.clearWarning(ended...)
 	plug.followLocked()
 	return true
 }
@@ -368,44 +455,12 @@ func (r *readmitter) memberHolders() map[session]netip.Addr {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	holders := make(map[session]netip.Addr)
-	for _, keys := range []map[heldKey]session{r.held, r.taking} {
-		for key, from := range keys {
-			if from.dynamic() {
-				holders[from] = key.peer
+	for _, keys := range []map[heldKey]hold{r.held, r.taking} {
+		for key, held := range keys {
+			if held.from.dynamic() {
+				holders[held.from] = key.peer
 			}
 		}
 	}
 	return holders
-}
-
-// dropReplaced drops what a member in holding holds when live names another
-// session at its address. The peer there now sends its own routes, judged by the
-// set of its own AS number, so nobody can be asked for the first one's.
-func (r *readmitter) dropReplaced(holding, live map[session]netip.Addr) {
-	at := make(map[netip.Addr]session, len(live))
-	for member, address := range live {
-		at[address] = member
-	}
-	replaced := make(map[session]struct{})
-	for member, address := range holding {
-		now, up := at[address]
-		if !up {
-			continue
-		}
-		if now != member {
-			replaced[member] = struct{}{}
-		}
-	}
-	if len(replaced) == 0 {
-		return
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, keys := range []map[heldKey]session{r.held, r.taking} {
-		maps.DeleteFunc(keys, func(_ heldKey, from session) bool {
-			_, gone := replaced[from]
-			return gone
-		})
-	}
-	r.changed()
 }

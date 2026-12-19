@@ -111,7 +111,7 @@ func (plug *irrPlugin) readAgain() {
 // releasing mu, so the snapshot never lags the state show bgp irr reports.
 // The caller MUST hold plug.mu for writing.
 func (plug *irrPlugin) publishLocked() {
-	plug.snapshot.Store(snapshotOf(plug.judgingLocked(), plug.datasets, plug.members))
+	plug.snapshot.Store(snapshotOf(plug.judgingLocked(), plug.datasets, plug.memberMarksLocked()))
 }
 
 // copyKey names one stored copy: an AS-SET, and the server and digest its

@@ -64,6 +64,15 @@ type heldKey struct {
 	prefix netip.Prefix
 }
 
+// hold is what one held prefix records: the session it came from, and its place in
+// the order the holds were made. A worker that reads the engine's peers takes the
+// mark first, and drops by what it read only the holds up to that mark: a later one
+// can be from a newer session, which the read did not show.
+type hold struct {
+	from session
+	seq  uint64
+}
+
 // peerFamily is the unit a ROUTE-REFRESH asks for: one peer, one family.
 type peerFamily struct {
 	peer   netip.Addr
@@ -90,6 +99,9 @@ type readmitSource interface {
 	// heldLists answers the list of every IRR reference s has now. ready is false
 	// when one has no list yet, or when s has no reference left.
 	heldLists(s session) (lists []*irrPrefixList, ready bool)
+	// readmissionOf answers what the configurations that judge now state about
+	// asking s for its routes again, and false when none names s any more.
+	readmissionOf(s session) (readmission, bool)
 }
 
 // heldRetention is what the judging configurations let stay held: the sessions
@@ -140,8 +152,8 @@ func (k heldRetention) keeps(peer netip.Addr, from session) bool {
 // route is made available again by asking the peer for it.
 //
 // Lifecycle: newReadmitter builds it, run is its one long-lived worker and
-// returns when stop closes. track, forget, retain, notify and notifyCompleted are
-// safe for concurrent use with each other and with run.
+// returns when stop closes. track, forget, retain, prune, notify and notifyCompleted
+// are safe for concurrent use with each other and with run.
 type readmitter struct {
 	engine   readmitEngine
 	source   readmitSource
@@ -158,15 +170,16 @@ type readmitter struct {
 	watch *memberWatch
 
 	mu     sync.Mutex
-	held   map[heldKey]session // value: the session the prefix came from
-	full   bool                // the cap refused a prefix and has not drained since
+	held   map[heldKey]hold
+	seq    uint64 // the seq of the last hold made
+	full   bool   // the cap refused a prefix and has not drained since
 	warned map[netip.Addr]string
 
 	// taking holds the keys take removed for a ROUTE-REFRESH in flight. A
 	// verdict on a key while it is in flight settles it, so a failed request
 	// does not hold again a prefix the filter accepted or a peer withdrew
-	// meanwhile. The value is the session, as in held.
-	taking map[heldKey]session
+	// meanwhile. The value is the hold, as it was in held.
+	taking map[heldKey]hold
 
 	// members is what the verdict path records of the members of listen ranges
 	// (members.go).
@@ -184,9 +197,9 @@ func newReadmitter(engine readmitEngine, source readmitSource, interval time.Dur
 		interval:  interval,
 		wake:      make(chan struct{}, 1),
 		completed: make(chan struct{}, 1),
-		held:      make(map[heldKey]session),
+		held:      make(map[heldKey]hold),
 		warned:    make(map[netip.Addr]string),
-		taking:    make(map[heldKey]session),
+		taking:    make(map[heldKey]hold),
 	}
 }
 
@@ -232,11 +245,26 @@ func (r *readmitter) track(peer netip.Addr, from session, holds bool, block *fam
 	r.changed()
 }
 
-// insert holds one key, within the cap. Caller MUST hold r.mu and MUST call
-// changed after.
+// insert holds one key a verdict refused now, within the cap. Caller MUST hold r.mu
+// and MUST call changed after.
 func (r *readmitter) insert(key heldKey, from session) {
+	r.seq++
+	r.place(key, hold{from: from, seq: r.seq})
+}
+
+// mark answers the seq of the last hold made. The caller takes it before it reads the
+// engine's peers, and drops nothing held after it.
+func (r *readmitter) mark() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.seq
+}
+
+// place puts one hold in the set, within the cap. Caller MUST hold r.mu and MUST
+// call changed after.
+func (r *readmitter) place(key heldKey, kept hold) {
 	if _, ok := r.held[key]; ok {
-		r.held[key] = from
+		r.held[key] = kept
 		return
 	}
 	if len(r.held) >= heldPrefixMax {
@@ -250,7 +278,7 @@ func (r *readmitter) insert(key heldKey, from session) {
 		}
 		return
 	}
-	r.held[key] = from
+	r.held[key] = kept
 }
 
 // forget drops prefixes the peer withdrew, or that the filter has accepted.
@@ -271,16 +299,7 @@ func (r *readmitter) forget(peer netip.Addr, family string, prefixes []netip.Pre
 func (r *readmitter) retain(kept heldRetention) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	holding := make(map[netip.Addr]struct{})
-	for _, keys := range []map[heldKey]session{r.held, r.taking} {
-		for key, from := range keys {
-			if kept.keeps(key.peer, from) {
-				holding[key.peer] = struct{}{}
-				continue
-			}
-			delete(keys, key)
-		}
-	}
+	holding := r.keepLocked(kept)
 	for peer := range r.warned {
 		if _, configured := kept.peers[peer]; configured {
 			continue
@@ -290,6 +309,32 @@ func (r *readmitter) retain(kept heldRetention) {
 		}
 	}
 	r.changed()
+}
+
+// prune is retain for the worker's timer, with no commit behind it. It keeps every
+// warning: one about a member that holds nothing now would otherwise be logged again
+// each time the member holds something.
+func (r *readmitter) prune(kept heldRetention) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.keepLocked(kept)
+	r.changed()
+}
+
+// keepLocked drops every hold kept does not keep, and answers the peers that still
+// have one. Caller MUST hold r.mu and MUST call changed after.
+func (r *readmitter) keepLocked(kept heldRetention) map[netip.Addr]struct{} {
+	holding := make(map[netip.Addr]struct{})
+	for _, keys := range []map[heldKey]hold{r.held, r.taking} {
+		for key, held := range keys {
+			if kept.keeps(key.peer, held.from) {
+				holding[key.peer] = struct{}{}
+				continue
+			}
+			delete(keys, key)
+		}
+	}
+	return holding
 }
 
 // changed publishes the held count and re-arms the cap warning once the set is
@@ -337,11 +382,7 @@ func (r *readmitter) run(stop <-chan struct{}) {
 		case <-retry.timer.C:
 			retry.waiting = false
 		case <-ticker.C:
-			r.dropIdlePeers(stop)
-			if r.watch != nil {
-				r.watch.sweep()
-			}
-			r.promoteMembers()
+			r.tick(stop)
 		}
 		refused := r.pass(stop)
 		if refused == nil {
@@ -352,6 +393,20 @@ func (r *readmitter) run(stop <-chan struct{}) {
 			r.warnUnreadSession(refused.pf, refused.err)
 		}
 	}
+}
+
+// tick releases what no session can be asked for any more: what no configuration
+// filters, what a configured peer that is down held, and the members that left. The
+// pass that follows it asks for the rest.
+func (r *readmitter) tick(stop <-chan struct{}) {
+	if r.watch != nil {
+		r.watch.prune()
+	}
+	r.dropIdlePeers(stop)
+	if r.watch != nil {
+		r.watch.sweep()
+	}
+	r.promoteMembers()
 }
 
 func (r *readmitter) promoteMembers() {
@@ -422,7 +477,7 @@ func (r *readmitter) pass(stop <-chan struct{}) *refusedRead {
 // admit. A chain runs every reference, so each of them must admit the prefix.
 func (r *readmitter) due() map[peerFamily][]heldKey {
 	r.mu.Lock()
-	snapshot := make(map[heldKey]session, len(r.held))
+	snapshot := make(map[heldKey]hold, len(r.held))
 	maps.Copy(snapshot, r.held)
 	r.mu.Unlock()
 
@@ -432,11 +487,11 @@ func (r *readmitter) due() map[peerFamily][]heldKey {
 	}
 	answers := make(map[session]answer)
 	due := make(map[peerFamily][]heldKey)
-	for key, from := range snapshot {
-		now, asked := answers[from]
+	for key, held := range snapshot {
+		now, asked := answers[held.from]
 		if !asked {
-			now.lists, now.ready = r.source.heldLists(from)
-			answers[from] = now
+			now.lists, now.ready = r.source.heldLists(held.from)
+			answers[held.from] = now
 		}
 		if !now.ready {
 			continue
@@ -477,10 +532,11 @@ func (r *readmitter) readmit(pf peerFamily, keys []heldKey) error {
 	ctx, cancel := context.WithTimeout(context.Background(), readmitCommandTimeout)
 	defer cancel()
 
+	mark := r.mark()
 	sess, err := r.engine.session(ctx, pf.peer)
 	if errors.Is(err, errReadmitPeerAbsent) {
-		// The engine no longer has the peer, so nobody can ask it for anything.
-		r.dropPeer(pf.peer)
+		// The engine shows no such peer, so nobody can ask it for anything.
+		r.dropPeer(pf.peer, mark)
 		return nil
 	}
 	if errors.Is(err, errReadmitUnsettled) {
@@ -494,7 +550,7 @@ func (r *readmitter) readmit(pf peerFamily, keys []heldKey) error {
 	if !sess.established {
 		// A peer that comes back up sends every route again, through the import
 		// chain, so nothing it held needs asking for.
-		r.dropPeer(pf.peer)
+		r.dropPeer(pf.peer, mark)
 		return nil
 	}
 	r.ask(ctx, pf, keys, sess)
@@ -504,6 +560,10 @@ func (r *readmitter) readmit(pf peerFamily, keys []heldKey) error {
 // ask sends the ROUTE-REFRESH of readmit to an established peer, and confirms that
 // the session it went to is still up.
 func (r *readmitter) ask(ctx context.Context, pf peerFamily, keys []heldKey, sess peerSession) {
+	from, held := r.holderOf(keys)
+	if !held {
+		return // a verdict settled every key since the pass read them
+	}
 	if !sess.routeRefresh {
 		// RFC 2918 Section 4: "A BGP speaker may send a ROUTE-REFRESH message to
 		// its peer only if it has received the Route Refresh Capability from its
@@ -514,7 +574,7 @@ func (r *readmitter) ask(ctx context.Context, pf peerFamily, keys []heldKey, ses
 		r.warnOnce(pf.peer, "capability", "irr: a route the IRR list now authorizes stays rejected: Route Refresh is not negotiated with this peer (ze advertises it only with `session { capability { route-refresh enable } }`, and the peer must advertise it too), so ze cannot ask the peer to send the route again",
 			"code", codeIRRNoRefresh,
 			"peer", pf.peer, "family", pf.family, "prefixes", len(keys),
-			"fix", "set bgp peer "+pf.peer.String()+" session capability route-refresh enable")
+			"fix", r.capabilityFix(pf.peer, from))
 		r.dropKeys(keys)
 		return
 	}
@@ -528,10 +588,10 @@ func (r *readmitter) ask(ctx context.Context, pf peerFamily, keys []heldKey, ses
 	if err := r.engine.refresh(ctx, pf.peer, pf.family); err != nil {
 		if strings.Contains(err.Error(), sendNotPermittedText) {
 			// Asking again cannot work until the operator changes the config.
-			r.warnOnce(pf.peer, "permission", "irr: a route the IRR list now authorizes stays rejected: the peer's config does not let bgp-filter-irr ask it to send the route again",
+			r.warnOnce(pf.peer, "permission", "irr: a route the IRR list now authorizes stays rejected: the bus configuration does not let bgp-filter-irr ask the peer to send the route again",
 				"code", codeIRRNoRefresh,
 				"peer", pf.peer, "family", pf.family, "prefixes", len(keys), "error", err,
-				"fix", "set bgp peer "+pf.peer.String()+" bus receive from "+busFilterIRREndpoint)
+				"fix", r.permissionFix(pf.peer, from))
 			return
 		}
 		r.restore(taken)
@@ -544,14 +604,15 @@ func (r *readmitter) ask(ctx context.Context, pf peerFamily, keys []heldKey, ses
 	}
 	// The engine answers success for a peer it skipped because the session went
 	// down meanwhile, so the request is reported only once the session reads up.
+	mark := r.mark()
 	sess, err := r.engine.session(ctx, pf.peer)
 	if errors.Is(err, errReadmitPeerAbsent) {
-		r.dropPeer(pf.peer)
+		r.dropPeer(pf.peer, mark)
 		return
 	}
 	if errors.Is(err, errReadmitUnsettled) {
 		// A commit began after the request went out, so whether the session is up
-		// waits for the next tick (dropIdlePeers). Nothing is lost either way: a
+		// waits for the next tick (run). Nothing is lost either way: a
 		// session that ended sends every route again when it comes back.
 		logger().Info("irr: asked the peer to send again routes the IRR list now authorizes, as a commit began",
 			"peer", pf.peer, "family", pf.family, "prefixes", len(keys))
@@ -565,7 +626,7 @@ func (r *readmitter) ask(ctx context.Context, pf peerFamily, keys []heldKey, ses
 		return
 	}
 	if !sess.established {
-		r.dropPeer(pf.peer)
+		r.dropPeer(pf.peer, mark)
 		return
 	}
 	r.clearWarning(pf.peer)
@@ -573,34 +634,69 @@ func (r *readmitter) ask(ctx context.Context, pf peerFamily, keys []heldKey, ses
 		"peer", pf.peer, "family", pf.family, "prefixes", len(keys))
 }
 
-// dropIdlePeers drops what a peer that is no longer established holds.
+// capabilityFix is the command for an established peer with no Route Refresh. When
+// ze advertises it to from already, the peer is the side that does not, and when no
+// configuration names from any more there is nothing to set: the command then shows
+// the peer.
+func (r *readmitter) capabilityFix(peer netip.Addr, from session) string {
+	states, configured := r.source.readmissionOf(from)
+	if !configured {
+		return fixShowBGPPeerDetail(peer.String())
+	}
+	if states.refresh {
+		return fixShowBGPPeerDetail(peer.String())
+	}
+	return states.refreshFix
+}
+
+// permissionFix is the command for a ROUTE-REFRESH the engine refused. When from's
+// own configuration permits it, another bus block refuses it, and when none names
+// from any more there is nothing to set: the command then shows the peer.
+func (r *readmitter) permissionFix(peer netip.Addr, from session) string {
+	states, configured := r.source.readmissionOf(from)
+	if !configured {
+		return fixShowBGPPeerDetail(peer.String())
+	}
+	if states.grant {
+		return fixShowBGPPeerDetail(peer.String())
+	}
+	return states.grantFix
+}
+
+// dropIdlePeers drops what a configured peer that is no longer established holds. The
+// members of listen ranges are the sweep's (memberWatch.sweep).
 func (r *readmitter) dropIdlePeers(stop <-chan struct{}) {
 	for _, peer := range r.heldPeers() {
 		if isStopped(stop) {
 			return
 		}
+		mark := r.mark()
 		ctx, cancel := context.WithTimeout(context.Background(), readmitCommandTimeout)
 		sess, err := r.engine.session(ctx, peer)
 		cancel()
 		if errors.Is(err, errReadmitPeerAbsent) {
-			r.dropPeer(peer)
+			r.dropPeer(peer, mark)
 			continue
 		}
 		if err != nil {
 			continue
 		}
 		if !sess.established {
-			r.dropPeer(peer)
+			r.dropPeer(peer, mark)
 		}
 	}
 }
 
+// heldPeers answers the address of each configured peer that holds a prefix.
 func (r *readmitter) heldPeers() []netip.Addr {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	seen := make(map[netip.Addr]struct{})
 	peers := make([]netip.Addr, 0, 4)
-	for key := range r.held {
+	for key, held := range r.held {
+		if held.from.dynamic() {
+			continue
+		}
 		if _, ok := seen[key.peer]; ok {
 			continue
 		}
@@ -619,21 +715,34 @@ func (r *readmitter) dropKeys(keys []heldKey) {
 	r.changed()
 }
 
-// take drops keys, marks them in flight, and returns the session each was still
-// held for. The caller MUST call settle once the request is over, and restore
-// before it when the request failed.
-func (r *readmitter) take(keys []heldKey) map[heldKey]session {
+// holderOf answers the session that the first of keys still held came from, and false
+// when none is held.
+func (r *readmitter) holderOf(keys []heldKey) (session, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	taken := make(map[heldKey]session, len(keys))
 	for _, key := range keys {
-		from, ok := r.held[key]
+		if held, ok := r.held[key]; ok {
+			return held.from, true
+		}
+	}
+	return session{}, false
+}
+
+// take drops keys, marks them in flight, and returns the hold of each one that was
+// still held. The caller MUST call settle once the request is over, and restore
+// before it when the request failed.
+func (r *readmitter) take(keys []heldKey) map[heldKey]hold {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	taken := make(map[heldKey]hold, len(keys))
+	for _, key := range keys {
+		held, ok := r.held[key]
 		if !ok {
 			continue
 		}
-		taken[key] = from
+		taken[key] = held
 		delete(r.held, key)
-		r.taking[key] = from
+		r.taking[key] = held
 	}
 	r.changed()
 	return taken
@@ -642,23 +751,23 @@ func (r *readmitter) take(keys []heldKey) map[heldKey]session {
 // restore holds again what take returned and is still in flight. A key an
 // UPDATE judged meanwhile is not: an accept or a withdrawal settled it, and a
 // reject held it again.
-func (r *readmitter) restore(taken map[heldKey]session) {
+func (r *readmitter) restore(taken map[heldKey]hold) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for key := range taken {
-		from, inFlight := r.taking[key]
+		held, inFlight := r.taking[key]
 		if !inFlight {
 			continue
 		}
 		delete(r.taking, key)
-		r.insert(key, from)
+		r.place(key, held)
 	}
 	r.changed()
 }
 
 // settle ends the flight of what take returned. MUST be called once for each
 // take, after restore when there is one.
-func (r *readmitter) settle(taken map[heldKey]session) {
+func (r *readmitter) settle(taken map[heldKey]hold) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for key := range taken {
@@ -666,40 +775,54 @@ func (r *readmitter) settle(taken map[heldKey]session) {
 	}
 }
 
-func (r *readmitter) dropPeer(peer netip.Addr) {
+// dropPeer drops what peer held up to mark, which the caller MUST have taken before
+// the read that showed no session of it.
+func (r *readmitter) dropPeer(peer netip.Addr, mark uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for key := range r.held {
-		if key.peer == peer {
-			delete(r.held, key)
-		}
-	}
-	for key := range r.taking {
-		if key.peer == peer {
-			delete(r.taking, key)
-		}
+	for _, keys := range []map[heldKey]hold{r.held, r.taking} {
+		maps.DeleteFunc(keys, func(key heldKey, held hold) bool {
+			return key.peer == peer && held.seq <= mark
+		})
 	}
 	delete(r.warned, peer)
 	r.changed()
 }
 
-// warnOnce logs msg the first time a peer meets reason, and again only after
-// the reason changed or a refresh to the peer succeeded.
-func (r *readmitter) warnOnce(peer netip.Addr, reason, msg string, args ...any) {
-	r.mu.Lock()
-	repeat := r.warned[peer] == reason
-	r.warned[peer] = reason
-	r.mu.Unlock()
-	if repeat {
-		return
-	}
-	logger().Warn(msg, args...)
-}
-
-func (r *readmitter) clearWarning(peer netip.Addr) {
+// dropEndedMembers drops what each listen-range member that live does not name held
+// up to mark, which the caller MUST have taken before it read live. That session has
+// ended, so nobody can be asked for its routes.
+func (r *readmitter) dropEndedMembers(live map[session]netip.Addr, mark uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.warned, peer)
+	for _, keys := range []map[heldKey]hold{r.held, r.taking} {
+		maps.DeleteFunc(keys, func(_ heldKey, held hold) bool {
+			if !held.from.dynamic() {
+				return false
+			}
+			if _, up := live[held.from]; up {
+				return false
+			}
+			return held.seq <= mark
+		})
+	}
+	r.changed()
+}
+
+// warnOnce logs msg the first time a peer meets reason, and again only after the
+// reason changed, a refresh to the peer succeeded, or shouldWarn forgot the peer.
+func (r *readmitter) warnOnce(peer netip.Addr, reason, msg string, args ...any) {
+	if r.shouldWarn(peer, reason) {
+		logger().Warn(msg, args...)
+	}
+}
+
+func (r *readmitter) clearWarning(peers ...netip.Addr) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, peer := range peers {
+		delete(r.warned, peer)
+	}
 }
 
 // shouldWarn records reason for peer and reports true when this is a new or

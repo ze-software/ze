@@ -127,9 +127,27 @@ key so that its list is fetched, and `show bgp irr` and the check must know it.
 3. A member replaces the one that had its address, whose session ended first. An
    address therefore never has two members, and the first AS number leaves the
    interest key at once.
-4. Once a minute the worker reads `show bgp peer` once. It drops each member whose
-   session is gone or has another AS number, with what a replaced one held. A
-   failed read drops nothing, and a member that still holds a prefix stays.
+4. Once a minute the worker reads `show bgp peer` once. It drops each member that no
+   established row shows, with every prefix it held, its place under the cap and its
+   AS number in the interest key. Its session ended, or the address has another AS
+   number or a configured peer now. A failed read drops nothing.
+
+The sweep judges the member and not its address: the engine refuses a question about
+an address that no peer has, and a configured peer can take the address. Only what is
+older than the read goes, because a member can come back while the worker has the rows
+in hand. Each hold has a sequence number, and the sweep drops those up to the last one
+made before it read. Each followed member has a mark, which a verdict sets with no lock
+and the sweep clears before it reads: the record of a member met since then stays. A
+member that comes back and sends nothing before the drop is followed again from its
+first UPDATE, as a new one is.
+
+A row that the bus hides from the plugin reads as a session that ended. An operator
+who narrows the `send > to` of the endpoint `bgp-filter-irr`, or the `receive` of a
+group, so that it no longer covers `cli:show bgp peer` for a member, makes the filter
+drop that member each minute, and follow it again at its next UPDATE.
+<!-- source: internal/component/bgp/plugins/filter_irr/members.go -- memberMark, memberWatch.sweep, dropEnded -->
+<!-- source: internal/component/bgp/plugins/filter_irr/readmit.go -- hold, mark, dropEndedMembers -->
+<!-- test: internal/component/bgp/plugins/filter_irr/departed_test.go TestATickReleasesAMemberThatLeft -->
 
 Every member that a policy filters is recorded: one whose group states the set,
 one whose AS number has a list already, and one whose group is opted out, shown as
@@ -257,7 +275,10 @@ never under `plug.mu`:
    emits `irr/interest-changed`, when the interest changed. A set leaves it only
    when no kept configuration and no member names it any more. A refused write is
    retried every minute and reported (`doctor-bgp-irr-interest-unsaved`). The
-   write comes after the publish, so a slow store never delays a list.
+   write comes after the publish, so a slow store never delays a list. Only the
+   capture of the interest takes the restore gate, which every `config-complete`
+   needs, so a slow store delays no commit either. The worker is the one writer of
+   the key, so two interests are stored in the order they were captured.
 3. Each `irr/dataset-stored` notice, subscribed at stage 5 so none is lost
    before the first read, queues its AS-SET and generation. The next pass reads
    the lists of that set and every list whose set PeeringDB chooses, because a
@@ -391,17 +412,26 @@ only the routes the chain accepted, so the rejected route is held by nobody.
 ROUTE-REFRESH is the only path. The worker first reads `show bgp peer | limit peer
 <peer> | recursive`, which answers the peer rows as a list, wrapped as
 `{"data": [...], "pipe": [...]}` because `| limit peer` records pipe metadata
-(`command.injectPipeMeta`): a peer that is not established, or that a
-well-formed answer no longer names, has its held prefixes dropped, because a
-session that comes back sends everything again. An answer of any other shape,
+(`command.injectPipeMeta`): a peer that is not established has the prefixes it held
+before the read dropped, because a session that comes back sends everything again.
+So does an absent one. The engine never answers no rows for an address that no peer
+has: it refuses with "no BGP peer matches", and the worker knows an absent peer by that
+text, which a test compares with the engine's own. A configured peer whose row the bus
+hides from the plugin gets the same refusal, so nothing it holds is asked for. An
+answer of any other shape,
 or a row missing the address, the state or, for an established peer, the
 negotiated `capabilities > route-refresh`, is a read that failed. Route Refresh must be negotiated with the peer: ze
 advertises it only with `session { capability { route-refresh enable } }`
 (`reactor/config_capabilities.go`), and the peer must advertise it too. A peer
 without it, or whose refresh the engine refuses with `errSendNotPermitted`
 because its binding grants neither `send [ refresh ]` nor `send [ * ]`, gets
-one warning naming the fix, and its admitted prefixes are dropped rather than
-asked for forever. Any other refresh failure, a timeout for one, holds the
+one warning, and its admitted prefixes are dropped rather than
+asked for forever. The fix in it comes from the configuration of the session
+(`readmissionOf`): the peer by its name, under its group when it has one, or the group
+of a listen-range member, because the peer list takes no address as its key. When the
+configuration has the setting already, or no configuration names the session any more,
+the fix is the command that shows the peer. Warnings are remembered for at most 256
+peers. Any other refresh failure, a timeout for one, holds the
 prefixes again for the next pass, except one an UPDATE judged while the
 request was in flight. The reactor's refresh command skips a peer without the
 capability in silence, which is why the worker asks first, and it answers
@@ -446,7 +476,10 @@ peer's address and name, never the reference or the AS number that rejected it.
 A commit that moves a session to another reference or another set therefore
 keeps what it held, and wakes the worker, because the new list may be here
 already. What a session holds is dropped once no configuration in play has an import
-chain of it that names the filter, or has its peer: when the commit completes.
+chain of it that names the filter, or has its peer: when the commit completes. Each
+tick of the timer does the same, because a verdict that read the snapshot before that
+completion can hold a prefix just after it. While a restore holds the cutover the tick
+leaves this out: a refused restore puts back the configurations under it.
 `test/plugin/filter-irr-readmit.ci` proves the path end to end.
 <!-- source: internal/component/bgp/plugins/filter_irr/config.go -- grantsRefresh, advertisesRouteRefresh -->
 <!-- source: internal/component/bgp/plugins/filter_irr/readmit.go -- readmitter, run, pass, readmit -->

@@ -53,6 +53,29 @@ func (g *groupIRRConfig) readmission() readmission {
 	}
 }
 
+// readmissionOf serves the re-admission worker what the judging configurations state
+// for s, the running one first (readmitSource).
+func (plug *irrPlugin) readmissionOf(s session) (readmission, bool) {
+	plug.mu.RLock()
+	defer plug.mu.RUnlock()
+	for _, cfg := range plug.judgingLocked() {
+		if s.dynamic() {
+			for i := range cfg.Groups {
+				if cfg.Groups[i].Name == s.group {
+					return cfg.Groups[i].readmission(), true
+				}
+			}
+			continue
+		}
+		for i := range cfg.Peers {
+			if cfg.Peers[i].PeerAddr == s.name {
+				return cfg.Peers[i].readmission(), true
+			}
+		}
+	}
+	return readmission{}, false
+}
+
 // warn says, once per configure, why a prefix rejected before its list admits it
 // stays rejected until the peer sends it again.
 func (r readmission) warn() {

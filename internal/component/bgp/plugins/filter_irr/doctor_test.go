@@ -430,7 +430,7 @@ func TestDoctorIRRReadmitFull(t *testing.T) {
 	plug.readmit.mu.Lock()
 	for i := range heldPrefixMax {
 		addr := netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)})
-		plug.readmit.held[heldKey{peer: peer, family: "ipv4/unicast", prefix: netip.PrefixFrom(addr, 32)}] = session{name: testPeerName}
+		plug.readmit.held[heldKey{peer: peer, family: "ipv4/unicast", prefix: netip.PrefixFrom(addr, 32)}] = hold{from: session{name: testPeerName}}
 	}
 	overflow := heldKey{peer: peer, family: "ipv4/unicast", prefix: netip.MustParsePrefix("198.51.100.1/32")}
 	plug.readmit.insert(overflow, session{name: testPeerName})

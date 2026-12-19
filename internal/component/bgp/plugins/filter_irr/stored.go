@@ -177,9 +177,15 @@ func (r *storeReader) pass(ctx context.Context) bool {
 	if !request.interest {
 		return true
 	}
-	stored := true
-	r.plug.restore.Publish(epoch, func() { stored = r.writeInterest(ctx) })
-	return stored
+	// A restore holds back the capture and not the write: every config-complete takes
+	// the gate, and a state RPC can take the SDK's whole timeout. This worker is the
+	// key's one writer, so interests are stored in the order they were captured. No
+	// backup holds the key, and the end of a restore asks for another write.
+	var interest store.Interest
+	if !r.plug.restore.Publish(epoch, func() { interest = r.plug.interest() }) {
+		return true
+	}
+	return r.writeInterest(ctx, interest)
 }
 
 // advance applies the generations of the notices in hand and reports whether
@@ -307,11 +313,10 @@ func readSet(ctx context.Context, state store.StateReader, asSet string, copies 
 	}}
 }
 
-// writeInterest stores the sets and bare AS numbers the filter enforces, when
-// they changed, and tells the irr plugin. It reports false when the store or
-// the notice refused it.
-func (r *storeReader) writeInterest(ctx context.Context) bool {
-	interest := r.plug.interest()
+// writeInterest stores interest, the sets and bare AS numbers the filter enforces,
+// when it changed, and tells the irr plugin. It reports false when the store or the
+// notice refused it. The caller MUST NOT hold the restore gate.
+func (r *storeReader) writeInterest(ctx context.Context, interest store.Interest) bool {
 	encoded, err := store.EncodeInterest(interest)
 	if err == nil && slices.Equal(encoded, r.written) {
 		return true

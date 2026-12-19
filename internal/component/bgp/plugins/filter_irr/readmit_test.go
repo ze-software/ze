@@ -213,6 +213,8 @@ func (c *countingSource) heldLists(session) ([]*irrPrefixList, bool) {
 	return nil, false
 }
 
+func (c *countingSource) readmissionOf(session) (readmission, bool) { return readmission{}, false }
+
 func (c *countingSource) count() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()

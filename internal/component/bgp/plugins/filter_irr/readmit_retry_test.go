@@ -38,6 +38,8 @@ type admitEverything struct{}
 
 func (admitEverything) heldLists(session) ([]*irrPrefixList, bool) { return nil, true }
 
+func (admitEverything) readmissionOf(session) (readmission, bool) { return readmission{}, false }
+
 // workingOn runs the worker over engine with one admitted prefix held, and answers
 // it with the function that stops it. The timer never ticks in the test.
 func workingOn(engine readmitEngine) (*readmitter, func()) {

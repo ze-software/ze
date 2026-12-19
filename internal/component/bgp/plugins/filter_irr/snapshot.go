@@ -8,7 +8,6 @@
 package filter_irr
 
 import (
-	"net/netip"
 	"slices"
 	"strings"
 )
@@ -27,8 +26,9 @@ type irrSnapshot struct {
 	// chooses its own.
 	datasets map[datasetRef]snapshotList
 	// members holds the listen ranges' members the filter follows, so a verdict on
-	// one of them records nothing (members.go).
-	members map[session]struct{}
+	// one of them records nothing. A mark is the one thing here that is written after
+	// the publish, and it is made for that (members.go).
+	members map[session]*memberMark
 }
 
 // configPolicies is what one configuration enforces.
@@ -85,12 +85,13 @@ func newSession(name, group string, asn uint32) session {
 func (s session) dynamic() bool { return strings.HasPrefix(s.name, dynamicNamePrefix) }
 
 // snapshotOf builds the snapshot of the configurations in judging, the running one
-// first, over the lists and the members given.
-func snapshotOf(judging []*irrConfig, datasets map[datasetRef]*datasetState, members map[session]netip.Addr) *irrSnapshot {
+// first, over the lists and the members given. It keeps members, which the caller MUST
+// NOT write after.
+func snapshotOf(judging []*irrConfig, datasets map[datasetRef]*datasetState, members map[session]*memberMark) *irrSnapshot {
 	snap := &irrSnapshot{
 		configs:  make([]configPolicies, len(judging)),
 		datasets: make(map[datasetRef]snapshotList, len(datasets)),
-		members:  make(map[session]struct{}, len(members)),
+		members:  members,
 	}
 	for ref, st := range datasets {
 		stored := snapshotList{failed: st.readErr != ""}
@@ -101,9 +102,6 @@ func snapshotOf(judging []*irrConfig, datasets map[datasetRef]*datasetState, mem
 	}
 	for i, cfg := range judging {
 		snap.configs[i] = policiesOf(cfg, snap.datasets)
-	}
-	for member := range members {
-		snap.members[member] = struct{}{}
 	}
 	return snap
 }
@@ -273,12 +271,20 @@ func (snap *irrSnapshot) mayAdmit(s session, asn uint32) bool {
 	return false
 }
 
-// snapshotMember is what the snapshot knows of a listen range's member.
+// markOf answers the mark of a member the filter follows, and nil for any other
+// session.
+func (snap *irrSnapshot) markOf(s session) *memberMark {
+	if snap == nil {
+		return nil
+	}
+	return snap.members[s]
+}
+
+// snapshotMember is what the snapshot knows of a listen range's member, followed or
+// not.
 type snapshotMember struct {
 	// ranged: a configuration has the member's listen range.
 	ranged bool
-	// held: the filter follows the member.
-	held bool
 	// naming: the member's own AS number names one of its lists.
 	naming bool
 	// waits: naming, and the filter does not follow that list.
@@ -291,9 +297,6 @@ func (snap *irrSnapshot) memberOf(s session) snapshotMember {
 	}
 	if s.asn == 0 {
 		return snapshotMember{} // no OPEN has named its AS number: not a member yet
-	}
-	if _, held := snap.members[s]; held {
-		return snapshotMember{ranged: true, held: true}
 	}
 	var known snapshotMember
 	for i := range snap.configs {

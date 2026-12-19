@@ -16,11 +16,12 @@ import (
 
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/textbuf"
-	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 var (
-	errReadmitPeerAbsent   = errors.New("the peer detail answer does not name the peer")
+	// errReadmitPeerAbsent: the engine shows this plugin no such peer. A bus filter
+	// that hides the peer from the plugin reads the same as a peer that is gone.
+	errReadmitPeerAbsent   = errors.New("ze shows no such peer")
 	errReadmitNotDone      = errors.New("the engine did not complete the command")
 	errReadmitAnswerShape  = errors.New("show bgp peer answered neither a list of peer rows nor a piped data/pipe envelope")
 	errReadmitRowNoAddress = errors.New("a show bgp peer row has no address")
@@ -46,6 +47,12 @@ const (
 	// TestUnsettledTextIsTheEnginesOwn compares the two.
 	peersUnsettledText = "peer inspection refused for now: "
 
+	// peerAbsentText opens the engine's refusal of a `| limit peer` that selects no
+	// peer the caller may see: the command never answers it with no rows. It is the
+	// problem of unmatchedSelectorResponse in bgp/plugins/cmd/peer/selector_refusal.go.
+	// TestAbsentTextIsTheEnginesOwn compares the two.
+	peerAbsentText = "no BGP peer matches "
+
 	dispatchStatusDone = "done"
 	peerStateUp        = "established"
 
@@ -60,7 +67,13 @@ const (
 // peer's bus filter allowing bgp:refresh from /bus/endpoint/bgp-filter-irr,
 // like any other endpoint's.
 type dispatchEngine struct {
-	plugin *sdk.Plugin
+	plugin commandDispatcher
+}
+
+// commandDispatcher runs one command in the engine. The production value is the SDK's
+// *sdk.Plugin. A command the engine refuses is the error.
+type commandDispatcher interface {
+	DispatchCommand(ctx context.Context, command string) (status string, data json.RawMessage, err error)
 }
 
 // peerDetailRow is the part of one `show bgp peer` row the worker reads. Each
@@ -85,7 +98,7 @@ func (e dispatchEngine) session(ctx context.Context, peer netip.Addr) (peerSessi
 	command := tb.Str("show bgp peer | limit peer ").Str(peer.String()).Str(" | recursive").String()
 	data, err := e.show(ctx, command)
 	if err != nil {
-		return peerSession{}, err
+		return peerSession{}, absentOr(err)
 	}
 	return sessionFromPeerAnswer(data, peer)
 }
@@ -116,6 +129,15 @@ func (e dispatchEngine) show(ctx context.Context, command string) (json.RawMessa
 func unsettledOr(err error) error {
 	if strings.Contains(err.Error(), peersUnsettledText) {
 		return fmt.Errorf("%w: %w", errReadmitUnsettled, err)
+	}
+	return err
+}
+
+// absentOr marks the engine's refusal of an address that no peer it shows has, and
+// answers any other error as it is.
+func absentOr(err error) error {
+	if strings.Contains(err.Error(), peerAbsentText) {
+		return fmt.Errorf("%w: %w", errReadmitPeerAbsent, err)
 	}
 	return err
 }

@@ -76,7 +76,7 @@ func (r rangeUnderTest) sweep() {
 // number enters the interest, and the routes are due once the set PeeringDB binds
 // to it is read. Another AS from the same address is judged by its own set from its
 // first UPDATE and replaces the first at once. An ended member is dropped with its
-// AS number, a failed read drops nothing, and one that still holds prefixes stays.
+// AS number and what it held, and a failed read drops nothing.
 // PREVENTS: a listen range that rejects every route of its members, one AS judged
 // by the list of the AS that held the address before, and an interest that grows
 // with every AS number that ever connected.
@@ -110,24 +110,24 @@ func TestDynamicMemberLearnedAndForgotten(t *testing.T) {
 	ix.engine.err = errors.New("no answer")
 	ix.sweep()
 	assert.Len(t, ix.plug.members, 1, "a read that failed says nothing about the session")
+	assert.Equal(t, 1, ix.plug.readmit.heldCount(), "nor about what it holds")
 	ix.engine.err = nil
-	ix.sweep()
-	assert.Len(t, ix.plug.members, 1, "the member still holds a prefix")
-	ix.plug.readmit.dropPeer(netip.MustParseAddr(address))
 	ix.engine.live = map[session]netip.Addr{second: netip.MustParseAddr(address)}
 	ix.sweep()
 	assert.Len(t, ix.plug.members, 1, "its session is up")
+	assert.Equal(t, 1, ix.plug.readmit.heldCount())
 	ix.engine.live = nil
 	ix.sweep()
 	assert.Empty(t, ix.plug.members)
 	assert.Empty(t, asns())
+	assert.Zero(t, ix.plug.readmit.heldCount(), "nobody can be asked for the routes of an ended session")
 }
 
 // VALIDATES: AC-32 -- what a member held is dropped by the sweep once another
 // session holds its address, and what the new session holds stays.
 // PREVENTS: a hold no list can release, and a ROUTE-REFRESH to one AS for the
 // routes of another.
-// MUTATION: skip dropReplaced in memberWatch.sweep.
+// MUTATION: skip dropEndedMembers in memberWatch.sweep.
 func TestSweepDropsWhatAReplacedMemberHeld(t *testing.T) {
 	const address = "198.51.100.10"
 	ix := rangeOn(t, twoSets(t), ranges(map[string]map[string]any{"ix": listenRange("")}))
@@ -169,7 +169,7 @@ func TestMemberCapRejectsAndHoldsNothing(t *testing.T) {
 	assert.Equal(t, uint64(1), ix.plug.memberRefused.Load())
 
 	gone := memberAt(addressOf(0), 70000)
-	ix.plug.readmit.dropPeer(netip.MustParseAddr(addressOf(0)))
+	ix.plug.readmit.dropPeer(netip.MustParseAddr(addressOf(0)), ix.plug.readmit.mark())
 	for member, address := range ix.plug.members {
 		if member != gone {
 			ix.engine.live[member] = address
@@ -212,7 +212,7 @@ func TestEveryFilteredMemberIsFollowed(t *testing.T) {
 	assert.Len(t, ix.plug.members, 4)
 	assert.Equal(t, []uint32{65010}, ix.plug.interest().ASNs, "only an AS number that names a list is asked about")
 
-	ix.plug.readmit.dropPeer(netip.MustParseAddr("198.51.100.1"))
+	ix.plug.readmit.dropPeer(netip.MustParseAddr("198.51.100.1"), ix.plug.readmit.mark())
 	ix.engine.live = map[session]netip.Addr{late: netip.MustParseAddr("198.51.100.4")}
 	ix.sweep()
 	assert.Len(t, ix.plug.members, 1)
