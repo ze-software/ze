@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-19 |
 
 Split out of `spec-rfc7947-adj-rib-in-accepts-filtered-updates`
 on 2026-11-22 (owner approval) so RFC 7947 Section 2.1 pre-policy Adj-RIB-In
@@ -62,6 +62,22 @@ destination-key invalidation through final `writeMu` + `adjOut.mu` admission,
 exact-identity ticket cleanup, truthful explicit outcomes (`applied`,
 `superseded`, `refused`, `canceled`), and a dedicated coalescing joined
 validation worker in `bgp-rs`.
+
+**A new UPDATE that exports the same route (added 2026-12-19).** The final
+writer keeps a digest of what it wrote for a received route.
+`adjOutWrite.holdsReceived` (`session_ownership_received.go` in the reactor)
+compares it only within one received UPDATE. A source can send a new UPDATE
+that changes only what export policy strips, such as a community. The peer is
+then sent the same route again. RFC 4271 Section 9.2 says: "A BGP speaker
+SHOULD NOT advertise a given feasible BGP route from its Adj-RIB-Out if it
+would produce an UPDATE message containing the same BGP route as was previously
+advertised." Local routes are compared on their bytes alone (`holdsLocal`).
+
+To be designed: when nothing is written, the destination slot and the sent
+inventory of `bgp-rib` still have to take the revision of the new source
+UPDATE, and today only a write and its sent event move them. The tickets of
+this spec concern the same slot, so the two are designed together. AC-8 states
+the result, and its tests are named by that design.
 
 ## Required Reading
 
@@ -316,6 +332,7 @@ validation worker in `bgp-rs`.
 | AC-5 | Single-path replay query is paused at the receive store (both in `bgp-rs` coalescing validation worker and in `reactor.ReplayPath`) | Unrelated destination traffic, live source UPDATE forwarding on `bgp-rs`, and destination cold recovery (`recoveryWorker`) all complete promptly without waiting on the paused query, because no forward-worker placeholder or live-worker block is held | The paused query itself remains bounded by its own finite deadline while all unrelated traffic and recovery proceed normally |
 | AC-6 | Caller cancels context / hits deadline, source or destination peer retires/reconnects, receive store disconnects/reconnects or is `r.terminal != nil`, or same calling process submits a 2nd concurrent cold query | The engine returns explicit `canceled` or `refused` outcome (busy refusal for a 2nd concurrent query), performs zero late writes to `adjOut` or the wire, and unregisters only the exact ticket identity so zero stale tickets remain and any successor ticket for the same key is undisturbed | A valid earlier active ticket survives a rejected 2nd concurrent busy request from the same process, and a newly registered successor ticket survives stale cleanup of an older ticket |
 | AC-7 | The same single-path replay ordering, drain, delayed answer, cancellation, and busy-refusal scenarios run over both DirectBridge (internal plugin) and forked subprocess TLS RPC | Both transports execute the single `replayPathRequest` evaluator and produce identical `ReplayPathOutput` outcomes (`applied`, `superseded`, `refused`, `canceled`), wire output, and `adjOut` state | None: transport-specific behavioral divergence is forbidden |
+| AC-8 | A source sends a new UPDATE for a route the destination holds, and after export policy its bytes equal those last written | The slot and the sent inventory of `bgp-rib` name the new source UPDATE, so the source's later withdrawal reaches the destination, and a delayed replay of the earlier UPDATE answers `superseded`. Nothing is written to the destination | An UPDATE whose bytes after export differ is written once. A route refresh writes the route again, because the peer asked for it |
 
 ## End-to-End User Stories
 
@@ -504,7 +521,7 @@ none
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-1..AC-7 has a concrete implementation at file:line and a non-vacuous test |
+| Completeness | Every AC-1..AC-8 has a concrete implementation at file:line and a non-vacuous test |
 | Feature completeness | All 4 user stories execute end-to-end across DirectBridge and forked RPC with no broken link |
 | Correctness | Lock order strictly preserved (`aigp.dispatch` before `validationForwardMu`; `writeMu` before `adjOut.mu`; no locks held across `receiveCut().wait`, `drainReceiveStore`, or `ForwardToPlugin`); `acceptedReceive` always precedes source-ticket invalidation; sticky destination invalidation catches `absent → announce → withdraw → absent` ABA |
 | Naming | YANG/JSON fields kebab-case (`destination-owner`, `destination-session`, `source-owner`, `source-connection-id`, `path-id`, `deadline-ms`, `completed`, `outcome`, `reason`); explicit outcomes `applied`/`superseded`/`refused`/`canceled` |
@@ -549,6 +566,7 @@ none
 ## Owned journal rows
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
+| `guard-added-to-one-half-of-a-pair.md` | 2026-12-18 | `adjOutWrite.holdsReceived` compares within one received UPDATE only |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
@@ -590,7 +608,7 @@ none
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-7 all demonstrated
+- [ ] AC-1..AC-8 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests (`./le test unit pkg path ...`), `./le test functional plugin`, `./le plugin boundary check`, `./le plugin declarations check`, `./le arch tier check`, and `./le doc check all`
