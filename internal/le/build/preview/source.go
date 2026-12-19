@@ -79,19 +79,11 @@ func captureSource(ctx context.Context, root string) (Source, error) {
 	if err != nil {
 		return Source{}, err
 	}
-	date, err := git("show", "-s", "--format=%cI", "HEAD")
-	if err != nil {
-		return Source{}, err
-	}
-	stamp, err := time.Parse(time.RFC3339, date)
-	if err != nil {
-		return Source{}, err
-	}
 	dirty, err := git("status", "--porcelain", "--untracked-files=normal")
 	if err != nil {
 		return Source{}, err
 	}
-	return Source{Commit: commit, Dirty: dirty != "", Digest: sourceDigest(digest, pin, tags), BuildDate: stamp.UTC().Format(time.RFC3339), Toolchain: pin, Tags: tags, Inputs: inputs}, nil
+	return Source{Commit: commit, Dirty: dirty != "", Digest: sourceDigest(digest, pin, tags), Toolchain: pin, Tags: tags, Inputs: inputs}, nil
 }
 
 // Pin and tags influence selection and belong to the same source identity.

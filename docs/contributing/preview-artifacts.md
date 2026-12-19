@@ -10,13 +10,15 @@ with `R`, the build's digit within that day, followed by
 which lies in ISO week 53 of 2026, is `nightly-26.53.50`. The commit is not
 part of the version: the linker stamps it into the binary beside the version
 and build date, so `ze version --extended` names it on its `commit:` line,
-and the manifest's source identity records it with the input digest. The commit, dirty flag and build date describe the checkout
-at preparation's start. A concurrent commit or generated output does not change
-that captured identity when the selected input bytes, population, tags and
-toolchain remain identical through native compilation and archive creation.
-Preparing it does
-not publish a release or make a download
-available on the website.
+and the manifest's source identity records it with the input digest.
+The build date is the UTC time when preparation starts. For example, the
+first build on 19 December 2026 is `nightly-26.51.60` even if the commit
+was made on 18 December. Both binaries and the manifest keep that start
+time if the build crosses midnight. A concurrent commit or generated output
+does not change the captured commit or dirty flag when the selected input
+bytes, population, tags and toolchain remain identical through native
+compilation and archive creation. Preparing a preview does not publish a
+release or make a download available on the website.
 <!-- source: internal/le/build/preview/preview.go -- Manifest and prepare -->
 
 From the main checkout, choose a new output directory:

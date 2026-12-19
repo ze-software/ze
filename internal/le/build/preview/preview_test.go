@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func put(t *testing.T, root, name, body string) {
@@ -67,9 +68,11 @@ func fixture(t *testing.T) (string, dependencies) {
 	t.Helper()
 	root := t.TempDir()
 	put(t, root, "LICENSE", "GPL source license")
-	source := Source{Commit: strings.Repeat("a", 40), Dirty: true, BuildDate: "2026-11-11T00:00:00Z", Toolchain: "go1.27.2", Tags: []string{"ze_core", "ze_distro", "ze_bgp"}, Inputs: []Input{{Path: "cmd/ze/main.go", SHA256: strings.Repeat("b", 64)}}}
+	start := time.Date(2026, time.November, 11, 0, 0, 0, 0, time.UTC)
+	source := Source{Commit: strings.Repeat("a", 40), Dirty: true, BuildDate: start.Format(time.RFC3339), Toolchain: "go1.27.2", Tags: []string{"ze_core", "ze_distro", "ze_bgp"}, Inputs: []Input{{Path: "cmd/ze/main.go", SHA256: strings.Repeat("b", 64)}}}
 	source.Digest = sourceDigest(inputDigest(source.Inputs), source.Toolchain, source.Tags)
 	deps := dependencies{
+		now:    func() time.Time { return start },
 		source: func(context.Context, string) (Source, error) { return source, nil },
 		build: func(_ context.Context, _, arch, output, version, commit, date string) error {
 			// 2026-11-11 is Wednesday of ISO week 46: the day's first nightly.

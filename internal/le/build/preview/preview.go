@@ -44,6 +44,7 @@ type Manifest struct {
 }
 
 type dependencies struct {
+	now     func() time.Time
 	source  func(context.Context, string) (Source, error)
 	build   func(context.Context, string, string, string, string, string, string) error
 	inspect func(string, string, Source, string) error
@@ -51,7 +52,7 @@ type dependencies struct {
 }
 
 func realDependencies() dependencies {
-	return dependencies{source: captureSource, build: buildcompile.BuildDaemon, inspect: inspectBinary, images: prepareImages}
+	return dependencies{now: time.Now, source: captureSource, build: buildcompile.BuildDaemon, inspect: inspectBinary, images: prepareImages}
 }
 
 // nightlyPrefix opens every version the producer names.
@@ -105,6 +106,9 @@ func versionIndex(name string) (int, error) {
 // request removes only that directory; no existing output is overwritten.
 // index is the release digit of the build day the version carries.
 func prepare(ctx context.Context, root, output string, images bool, index int, deps dependencies) (manifest Manifest, err error) {
+	// The caller chose a digit for the UTC build day. The commit can be
+	// older, and reading the inputs can take us past midnight.
+	start := deps.now().UTC()
 	output, err = filepath.Abs(output)
 	if err != nil {
 		return manifest, err
@@ -119,6 +123,7 @@ func prepare(ctx context.Context, root, output string, images bool, index int, d
 	if len(source.Commit) != 40 || len(source.Digest) != 64 {
 		return manifest, fmt.Errorf("preview source identity is incomplete")
 	}
+	source.BuildDate = start.Format(time.RFC3339)
 	version, err := previewVersion(source, index)
 	if err != nil {
 		return manifest, err
