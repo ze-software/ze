@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | bgp |
@@ -667,7 +667,7 @@ longer share a list by accident.
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
 | C-1 | The numeric reference after this work | (a) keep it with a commit warning, and remove it later; (b) remove it now and convert the repository; (c) keep it for good | (b). Thomas, 2026-12-19: "NOT release do not need warning and shit - change the repo - be done !" |
-| C-2 | One UPDATE can cross a commit inside a slow, separate-process filter and pass although neither configuration accepts it (R-6). Every filter a plugin judges from its own configuration has this gap today | (a) recommended: accept it here, document it, and fix it for all those filters in a spec of its own, written before this one closes; (b) make BGP wait, in this work, for import evaluations that began on a replaced chain before a commit completes | |
+| C-2 | One UPDATE can cross a commit inside a slow, separate-process filter and pass although neither configuration accepts it (R-6). Every filter a plugin judges from its own configuration has this gap today | (a) recommended: accept it here, document it, and fix it for all those filters in a spec of its own, written before this one closes; (b) make BGP wait, in this work, for import evaluations that began on a replaced chain before a commit completes | (a). Thomas, 2026-12-19: "approved, number form removed now, C-2 option a" |
 
 ## Implementation Steps
 
