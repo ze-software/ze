@@ -1,17 +1,23 @@
 Ze-Reviewed-Against: github.com/opencontainers/runc v1.5.3
 
-H-3 of the runc series: newSetnsProcess refuses. Starting a process inside a
-running container joins that container's namespaces, which the standard
-library cannot do at clone and which upstream leaves to the C stage
-(libcontainer/nsenter). A ze binary is built with cgo off and has no C stage,
-so the call would hang on a protocol nobody speaks. It answers an error that
-names the missing join instead.
+H-3 (rewritten) of the runc series: newSetnsProcess prepares a second process
+to enter a running container with no C stage (libcontainer/nsenter) in front of
+the Go init. Earlier in the runtime work this patch refused setns because no
+namespace join existed; under entry design A1 the join lives in Ze code behind
+the seam in runc-07-second-process-start.patch.
 
-The upstream body is kept, unchanged, under the name newSetnsProcessWithJoin,
-which nothing calls. The patch that brings a namespace join restores it.
+It sets _LIBCONTAINER_INITTYPE=setns, enables Setsid so system.Setctty() can
+acquire a controlling terminal when a console is allocated, builds no bootstrap
+data, verifies state.InitProcessPid is positive, opens
+/proc/<initPid>/ns/mnt (O_RDONLY|O_CLOEXEC), keeps it in p.clonedExes so
+Container.start closes the parent's copy after spawn, appends it to
+cmd.ExtraFiles, and passes its inherited descriptor number in
+_ZE_CONTAINER_MNTNS_FD for the early role to join before calling
+libcontainer.Init.
 
-Needs runc-01-direct-init.patch: both change container_linux.go, and this
-hunk's line numbers follow that patch.
+Needs runc-01-direct-init.patch (both change container_linux.go, and this
+hunk's line numbers follow that patch) and runc-07-second-process-start.patch
+at run time.
 
 No upstream pull request is opened for this change: upstream keeps its C
 stage, and the change is specific to a build with cgo off. The design is
@@ -20,23 +26,53 @@ docs/architecture/container/runtime.md.
 Delete this series when Ze no longer vendors the runtime.
 
 diff --git a/vendor/github.com/opencontainers/runc/libcontainer/container_linux.go b/vendor/github.com/opencontainers/runc/libcontainer/container_linux.go
-index 0bc420344e..394acd2bcb 100644
 --- a/vendor/github.com/opencontainers/runc/libcontainer/container_linux.go
 +++ b/vendor/github.com/opencontainers/runc/libcontainer/container_linux.go
-@@ -683,6 +683,16 @@ func (c *Container) newInitProcess(p *Process, cmd *exec.Cmd, comm *processComm)
+@@ -683,23 +683,34 @@ func (c *Container) newInitProcess(p *Process, cmd *exec.Cmd, comm *processComm)
  }
  
  func (c *Container) newSetnsProcess(p *Process, cmd *exec.Cmd, comm *processComm) (*setnsProcess, error) {
-+	// ze patch (runc-03-refuse-setns): entering a running container means
-+	// joining its namespaces, which the standard library cannot do at clone
-+	// and which upstream leaves to the C stage this build does not have.
-+	// Nothing below this return runs.
-+	return nil, errors.New("entering a running container is not supported: this build has no namespace join")
-+}
-+
-+// newSetnsProcessWithJoin is the upstream body of newSetnsProcess, kept
-+// unchanged for the patch that restores entering a container.
-+func (c *Container) newSetnsProcessWithJoin(p *Process, cmd *exec.Cmd, comm *processComm) (*setnsProcess, error) {
++	// ze patch (runc-03-refuse-setns): no C stage runs before the Go init, so
++	// no bootstrap data is built. The parent joins non-mount namespaces via a
++	// registered starter before spawning, and the child joins the mount
++	// namespace from the descriptor passed here before calling libcontainer.Init.
  	cmd.Env = append(cmd.Env, "_LIBCONTAINER_INITTYPE="+string(initSetns))
++	// Needed so system.Setctty() succeeds when a console is allocated.
++	cmd.SysProcAttr.Setsid = true
  	state := c.currentState()
- 	// for setns process, we don't have to set cloneflags as the process namespaces
+-	// for setns process, we don't have to set cloneflags as the process namespaces
+-	// will only be set via setns syscall
+-	data, err := c.bootstrapData(0, state.NamespacePaths)
+-	if err != nil {
+-		return nil, err
+-	}
++	if state.InitProcessPid <= 0 {
++		return nil, errors.New("cannot enter a container without a running init process")
++	}
++	mntNS, err := os.OpenFile("/proc/"+strconv.Itoa(state.InitProcessPid)+"/ns/mnt", os.O_RDONLY|unix.O_CLOEXEC, 0)
++	if err != nil {
++		return nil, fmt.Errorf("unable to open container mount namespace: %w", err)
++	}
++	// The descriptor MUST stay open until the second process is spawned.
++	// closeClonedExes closes the parent's copy right after start returns.
++	p.clonedExes = append(p.clonedExes, mntNS)
++	cmd.ExtraFiles = append(cmd.ExtraFiles, mntNS)
++	cmd.Env = append(cmd.Env, "_ZE_CONTAINER_MNTNS_FD="+strconv.Itoa(stdioFdCount+len(cmd.ExtraFiles)-1))
+ 	proc := &setnsProcess{
+ 		containerProcess: containerProcess{
+-			cmd:           cmd,
+-			comm:          comm,
+-			manager:       c.cgroupManager,
+-			config:        c.newInitConfig(p),
+-			process:       p,
+-			bootstrapData: data,
+-			container:     c,
++			cmd:       cmd,
++			comm:      comm,
++			manager:   c.cgroupManager,
++			config:    c.newInitConfig(p),
++			process:   p,
++			container: c,
+ 		},
+ 		rootlessCgroups: c.config.RootlessCgroups,
+ 		intelRdtPath:    state.IntelRdtPath,

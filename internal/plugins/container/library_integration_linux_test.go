@@ -77,7 +77,7 @@ func cleanupContainer(t *testing.T, c *libcontainer.Container, name string) {
 	closeDeviceFilter(filepath.Join(cgroupMount, cgroupParent, name))
 }
 
-func createStartedIntegrationContainer(t *testing.T, suffix string) (*libcontainer.Container, *libcontainer.Process, string) {
+func createStartedIntegrationContainer(t *testing.T, suffix string) (*libcontainer.Process, string) {
 	t.Helper()
 	name := fmt.Sprintf("ze-int-%s-%d", suffix, os.Getpid())
 	stateRoot := t.TempDir()
@@ -96,7 +96,7 @@ func createStartedIntegrationContainer(t *testing.T, suffix string) (*libcontain
 	if err := c.Start(proc); err != nil {
 		t.Fatalf("container.Start(%s): %v", name, err)
 	}
-	return c, proc, name
+	return proc, name
 }
 
 // TestPatchedLibraryRefusesAParentDeathSignal validates H-1: a container whose
@@ -132,22 +132,78 @@ func TestPatchedLibraryRefusesAParentDeathSignal(t *testing.T) {
 	}
 }
 
-// TestPatchedLibraryRefusesToEnterAContainer validates H-3: starting a
-// non-init process (Init=false) inside an existing container is refused with
-// the missing namespace-join error.
-func TestPatchedLibraryRefusesToEnterAContainer(t *testing.T) {
+// TestPatchedLibraryStartsSecondProcessInContainer validates H-3 and H-7:
+// starting a non-init process (Init=false) inside an existing container
+// succeeds, places the entering process in the container's non-mount
+// namespaces, and exits cleanly with status 0.
+func TestPatchedLibraryStartsSecondProcessInContainer(t *testing.T) {
 	requireRootCgroupV2(t)
 
-	c, _, _ := createStartedIntegrationContainer(t, "setns")
-	err := c.Start(&libcontainer.Process{
-		Args: []string{"/entry"},
-		Init: false,
-	})
-	if err == nil {
-		t.Fatal("patched library allowed entering an existing container, want refusal")
+	name := fmt.Sprintf("ze-int-setns-%d", os.Getpid())
+	stateRoot := t.TempDir()
+	rootfs := t.TempDir()
+	copySelfAsEntry(t, rootfs)
+	inst := minimalIntegrationInstance(name)
+	cfg := describeContainer(&inst, rootfs, nil, nil, nil)
+	c, err := libcontainer.Create(stateRoot, name, cfg)
+	if err != nil {
+		t.Fatalf("libcontainer.Create(%s): %v", name, err)
 	}
-	if !strings.Contains(err.Error(), "namespace join") {
-		t.Fatalf("Start(Init=false) error %q does not mention namespace join", err.Error())
+	t.Cleanup(func() { cleanupContainer(t, c, name) })
+
+	initProc := &libcontainer.Process{Args: []string{"/entry", "-test.run=^$"}, Init: true}
+	if err := c.Start(initProc); err != nil {
+		t.Fatalf("container.Start(Init=true): %v", err)
+	}
+	initPid, err := initProc.Pid()
+	if err != nil {
+		t.Fatalf("initProc.Pid(): %v", err)
+	}
+
+	namespaces := []string{"net", "ipc", "uts", "cgroup", "pid"}
+	wantNS := make(map[string]string, len(namespaces))
+	for _, ns := range namespaces {
+		target, readErr := os.Readlink("/proc/" + strconv.Itoa(initPid) + "/ns/" + ns)
+		if readErr != nil {
+			t.Fatalf("readlink init ns %s: %v", ns, readErr)
+		}
+		wantNS[ns] = target
+	}
+
+	observedCh := make(chan []string, 1)
+	obs := func(pid int) {
+		var diffs []string
+		for _, ns := range namespaces {
+			got, readErr := os.Readlink("/proc/" + strconv.Itoa(pid) + "/ns/" + ns)
+			if readErr != nil {
+				diffs = append(diffs, fmt.Sprintf("ns=%s readlink=%v", ns, readErr))
+				continue
+			}
+			if got != wantNS[ns] {
+				diffs = append(diffs, fmt.Sprintf("ns=%s got=%s want=%s", ns, got, wantNS[ns]))
+			}
+		}
+		observedCh <- diffs
+	}
+	secondProcessObserver.Store(&obs)
+	t.Cleanup(func() { secondProcessObserver.Store(nil) })
+
+	second := &libcontainer.Process{
+		Args: []string{"/entry", "-test.run=^$"},
+		Init: false,
+	}
+	if err := c.Start(second); err != nil {
+		t.Fatalf("container.Start(Init=false): %v", err)
+	}
+	state, err := second.Wait()
+	if err != nil {
+		t.Fatalf("second.Wait(): %v", err)
+	}
+	if state == nil || !state.Success() {
+		t.Fatalf("second process exited unsuccessfully: state=%v", state)
+	}
+	if diffs := <-observedCh; len(diffs) > 0 {
+		t.Fatalf("second process did not share container non-mount namespaces: %v", diffs)
 	}
 }
 
@@ -166,7 +222,7 @@ func TestContainerInitRunsFromASealedBinary(t *testing.T) {
 		t.Fatalf("stat %s: %v", selfExe, err)
 	}
 
-	_, proc, _ := createStartedIntegrationContainer(t, "seal")
+	proc, _ := createStartedIntegrationContainer(t, "seal")
 	pid, err := proc.Pid()
 	if err != nil {
 		t.Fatalf("proc.Pid(): %v", err)
@@ -193,7 +249,7 @@ func TestContainerInitRunsFromASealedBinary(t *testing.T) {
 func TestContainerInitFootprintIsBelowTheMemoryFloor(t *testing.T) {
 	requireRootCgroupV2(t)
 
-	_, _, name := createStartedIntegrationContainer(t, "mem")
+	_, name := createStartedIntegrationContainer(t, "mem")
 	peakPath := filepath.Join(cgroupMount, cgroupParent, name, "memory.peak")
 	raw, err := os.ReadFile(peakPath) //nolint:gosec // fixed cgroup v2 path constructed from test container name
 	if err != nil {

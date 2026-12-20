@@ -429,11 +429,32 @@ fail:
 	return nil, fmt.Errorf("can't open cgroup: %w", err)
 }
 
+// ze patch (runc-07-second-process-start): entering a running container joins
+// its namespaces in Go code in the caller's tree, so that code is linted and
+// tested there. That code registers its starter here, and setnsProcess calls
+// it in place of cmd.Start.
+var registeredSecondProcessStarter func(initPid int, cmd *exec.Cmd) error
+
+// RegisterSecondProcessStarter registers the function setnsProcess calls to
+// start a second process inside the namespaces of initPid. It MUST be called
+// from a package init function, once: a nil function or a second registration
+// is a programming error and panics, so nothing replaces the starter later.
+func RegisterSecondProcessStarter(fn func(initPid int, cmd *exec.Cmd) error) {
+	if fn == nil || registeredSecondProcessStarter != nil {
+		panic("BUG: libcontainer: RegisterSecondProcessStarter needs one non-nil function, registered once")
+	}
+	registeredSecondProcessStarter = fn
+}
+
 // startWithCgroupFD starts a process via clone3 with CLONE_INTO_CGROUP,
 // with a fallback if it fails (e.g. not available).
 func (p *setnsProcess) startWithCgroupFD() error {
 	// Close the child side of the pipes.
 	defer p.comm.closeChild()
+
+	if registeredSecondProcessStarter == nil {
+		return errors.New("entering a running container is not supported: no second-process starter is registered")
+	}
 
 	fd, err := p.prepareCgroupFD()
 	if err != nil {
@@ -444,14 +465,14 @@ func (p *setnsProcess) startWithCgroupFD() error {
 	}
 
 	cmdCopy := cloneCmd(p.cmd)
-	err = p.startWithCPUAffinity()
+	err = registeredSecondProcessStarter(p.initProcessPid, p.cmd)
 	if err != nil && p.cmd.SysProcAttr.UseCgroupFD {
 		logrus.Debugf("exec with CLONE_INTO_CGROUP failed: %v; retrying without", err)
 		// SysProcAttr.CgroupFD is never used when UseCgroupFD is unset.
 		cmdCopy.SysProcAttr.UseCgroupFD = false
 		// Must not reuse exec.Cmd.
 		p.cmd = cmdCopy
-		err = p.startWithCPUAffinity()
+		err = registeredSecondProcessStarter(p.initProcessPid, p.cmd)
 	}
 
 	return err
@@ -466,6 +487,10 @@ func (p *setnsProcess) start() (retErr error) {
 	if err := p.startWithCgroupFD(); err != nil {
 		return fmt.Errorf("error starting setns process: %w", err)
 	}
+	// ze patch (runc-07-second-process-start): no C stage reads bootstrap
+	// data, forks or sends a child pid. The process started above is the
+	// session's process itself.
+	p.process.ops = p
 
 	defer func() {
 		if retErr != nil {
@@ -480,13 +505,10 @@ func (p *setnsProcess) start() (retErr error) {
 		}
 	}()
 
-	if p.bootstrapData != nil {
-		if _, err := io.Copy(p.comm.initSockParent, p.bootstrapData); err != nil {
-			return fmt.Errorf("error copying bootstrap data to pipe: %w", err)
+	if adj := p.container.config.OomScoreAdj; adj != nil {
+		if err := os.WriteFile("/proc/"+strconv.Itoa(p.pid())+"/oom_score_adj", []byte(strconv.Itoa(*adj)), 0o644); err != nil {
+			return fmt.Errorf("unable to set the oom score adjustment of setns process: %w", err)
 		}
-	}
-	if err := p.execSetns(); err != nil {
-		return fmt.Errorf("error executing setns process: %w", err)
 	}
 	if err := p.addIntoCgroup(); err != nil {
 		return err

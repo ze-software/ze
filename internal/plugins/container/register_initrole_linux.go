@@ -1,10 +1,13 @@
 // Design: docs/architecture/container/runtime.md -- the container init role, selected before command dispatch
 // Related: initrole_linux.go -- runLibraryInit, the call into the runtime library
+// Related: shell_join_linux.go -- startSecondProcess, the second-process starter seam
 // Related: register.go -- the plugin registration
 
 package container
 
 import (
+	"github.com/opencontainers/runc/libcontainer"
+
 	"github.com/ze-software/ze/internal/core/earlyrole"
 
 	// The filter package registers the loader the library's init calls for a
@@ -28,6 +31,7 @@ const libraryInitExitCode = 255
 //nolint:gochecknoinits // registration: the always-on early-role leaf names no feature, so the role's owner registers it
 func init() {
 	earlyrole.Register(libraryInitKey, runInitRole)
+	libcontainer.RegisterSecondProcessStarter(startSecondProcess)
 }
 
 // runInitRole is the whole run of a process the library started as a

@@ -14,6 +14,7 @@ var runcDirectInitSeries = []string{
 	"runc-04-cgroup-v2-manager.patch",
 	"runc-05-criu-constraint.patch",
 	"runc-06-seccomp-seam.patch",
+	"runc-07-second-process-start.patch",
 }
 
 // TestRuncDirectInitPatchApplied keeps a re-vendor or a deletion from dropping

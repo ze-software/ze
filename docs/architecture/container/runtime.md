@@ -602,11 +602,11 @@ init role:
 | Test | Verifies |
 |------|----------|
 | `TestPatchedLibraryRefusesAParentDeathSignal` | H-1 refuses a container config with `ParentDeathSignal` set |
-| `TestPatchedLibraryRefusesToEnterAContainer` | H-3 refuses starting a non-init process (`Init: false`) inside an existing container |
+| `TestPatchedLibraryStartsSecondProcessInContainer` | H-3 and H-7 start a non-init process (`Init: false`) inside an existing container in its non-mount namespaces |
 | `TestContainerInitRunsFromASealedBinary` | At the created call (before `Exec`), init's `/proc/<pid>/exe` neither resolves to nor matches the on-disk test binary |
 | `TestContainerInitFootprintIsBelowTheMemoryFloor` | Init's cgroup v2 `memory.peak` before `Exec` stays below the 64 MiB memory floor |
 
-<!-- test: internal/plugins/container/library_integration_linux_test.go TestPatchedLibraryRefusesAParentDeathSignal, TestPatchedLibraryRefusesToEnterAContainer, TestContainerInitRunsFromASealedBinary, TestContainerInitFootprintIsBelowTheMemoryFloor -->
+<!-- test: internal/plugins/container/library_integration_linux_test.go TestPatchedLibraryRefusesAParentDeathSignal, TestPatchedLibraryStartsSecondProcessInContainer, TestContainerInitRunsFromASealedBinary, TestContainerInitFootprintIsBelowTheMemoryFloor -->
 
 ### Runtime checks
 

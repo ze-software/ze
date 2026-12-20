@@ -683,33 +683,34 @@ func (c *Container) newInitProcess(p *Process, cmd *exec.Cmd, comm *processComm)
 }
 
 func (c *Container) newSetnsProcess(p *Process, cmd *exec.Cmd, comm *processComm) (*setnsProcess, error) {
-	// ze patch (runc-03-refuse-setns): entering a running container means
-	// joining its namespaces, which the standard library cannot do at clone
-	// and which upstream leaves to the C stage this build does not have.
-	// Nothing below this return runs.
-	return nil, errors.New("entering a running container is not supported: this build has no namespace join")
-}
-
-// newSetnsProcessWithJoin is the upstream body of newSetnsProcess, kept
-// unchanged for the patch that restores entering a container.
-func (c *Container) newSetnsProcessWithJoin(p *Process, cmd *exec.Cmd, comm *processComm) (*setnsProcess, error) {
+	// ze patch (runc-03-refuse-setns): no C stage runs before the Go init, so
+	// no bootstrap data is built. The parent joins non-mount namespaces via a
+	// registered starter before spawning, and the child joins the mount
+	// namespace from the descriptor passed here before calling libcontainer.Init.
 	cmd.Env = append(cmd.Env, "_LIBCONTAINER_INITTYPE="+string(initSetns))
+	// Needed so system.Setctty() succeeds when a console is allocated.
+	cmd.SysProcAttr.Setsid = true
 	state := c.currentState()
-	// for setns process, we don't have to set cloneflags as the process namespaces
-	// will only be set via setns syscall
-	data, err := c.bootstrapData(0, state.NamespacePaths)
-	if err != nil {
-		return nil, err
+	if state.InitProcessPid <= 0 {
+		return nil, errors.New("cannot enter a container without a running init process")
 	}
+	mntNS, err := os.OpenFile("/proc/"+strconv.Itoa(state.InitProcessPid)+"/ns/mnt", os.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, fmt.Errorf("unable to open container mount namespace: %w", err)
+	}
+	// The descriptor MUST stay open until the second process is spawned.
+	// closeClonedExes closes the parent's copy right after start returns.
+	p.clonedExes = append(p.clonedExes, mntNS)
+	cmd.ExtraFiles = append(cmd.ExtraFiles, mntNS)
+	cmd.Env = append(cmd.Env, "_ZE_CONTAINER_MNTNS_FD="+strconv.Itoa(stdioFdCount+len(cmd.ExtraFiles)-1))
 	proc := &setnsProcess{
 		containerProcess: containerProcess{
-			cmd:           cmd,
-			comm:          comm,
-			manager:       c.cgroupManager,
-			config:        c.newInitConfig(p),
-			process:       p,
-			bootstrapData: data,
-			container:     c,
+			cmd:       cmd,
+			comm:      comm,
+			manager:   c.cgroupManager,
+			config:    c.newInitConfig(p),
+			process:   p,
+			container: c,
 		},
 		rootlessCgroups: c.config.RootlessCgroups,
 		intelRdtPath:    state.IntelRdtPath,
