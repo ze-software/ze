@@ -57,7 +57,7 @@ func TestContainerListIsDeclaredOnEverySurface(t *testing.T) {
 	if decl.Shape != shapeTable {
 		t.Errorf("the listing declares shape %q, want rows (%q)", decl.Shape, shapeTable)
 	}
-	wantColumns := []string{"name", "state", "reason", "image", "digest", "since"}
+	wantColumns := []string{"name", "state", "reason", "image", "digest", "restart-count", "last-exit-status", "since"}
 	if !slices.Equal(decl.Columns, wantColumns) {
 		t.Errorf("the listing declares columns %v, want %v", decl.Columns, wantColumns)
 	}
@@ -188,7 +188,7 @@ func TestContainerRowKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the running row does not encode: %v", err)
 	}
-	wantRunning := `{"name":"web","state":"running","image":"` + listedImage + `","digest":"sha256:01","since":"2026-11-17T09:30:00Z"}`
+	wantRunning := `{"name":"web","state":"running","image":"` + listedImage + `","digest":"sha256:01","restart-count":0,"since":"2026-11-17T09:30:00Z"}`
 	if string(running) != wantRunning {
 		t.Errorf("the running row encodes as %s, want %s", running, wantRunning)
 	}
@@ -196,7 +196,7 @@ func TestContainerRowKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the disabled row does not encode: %v", err)
 	}
-	wantDisabled := `{"name":"off","state":"disabled","image":"` + listedImage + `"}`
+	wantDisabled := `{"name":"off","state":"disabled","image":"` + listedImage + `","restart-count":0}`
 	if string(disabled) != wantDisabled {
 		t.Errorf("the disabled row encodes as %s, want %s", disabled, wantDisabled)
 	}

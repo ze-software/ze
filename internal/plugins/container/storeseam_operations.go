@@ -77,6 +77,25 @@ type StoreChecker interface {
 	CheckStoreSpace() error
 }
 
+// StoreInstanceDetail holds store-owned facts for one container's
+// `show container list | extensive` detail view.
+type StoreInstanceDetail struct {
+	PreviousDigest string      `json:"previous-digest,omitempty"`
+	StorageUsed    uint64      `json:"storage-used"`
+	Volumes        []VolumeRow `json:"volumes"`
+}
+
+// StoreDetail is what `show container list | extensive` asks of the store. A
+// Store the factory built MAY also implement StoreDetail: tests with mock or
+// fixture stores omit it cleanly.
+type StoreDetail interface {
+	// InstanceStoreDetail returns the previous digest, total writable-layer
+	// bytes used, and volume rows (in-use and orphan) for instance. Missing
+	// layer or volume directories report 0 and an empty slice rather than an
+	// error. Safe for concurrent use.
+	InstanceStoreDetail(ctx context.Context, instance string) (StoreInstanceDetail, error)
+}
+
 // ImageState is the state of one row of the image listing. Zero is
 // ImageStateUnspecified, which no row carries.
 type ImageState uint8

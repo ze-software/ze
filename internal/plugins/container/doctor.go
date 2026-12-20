@@ -7,11 +7,17 @@
 package container
 
 import (
+	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // The doctor codes this plugin owns, one per problem class. Every container
@@ -30,7 +36,45 @@ const (
 	codeCleanupIncomplete = "doctor-container-cleanup-incomplete"
 	codeFailed            = "doctor-container-failed"
 	codeStopped           = "doctor-container-stopped"
+	codeImageAbsent       = "doctor-container-image-absent"
+	codeRestarting        = "doctor-container-restarting"
+	codeStoreOrphan       = "doctor-container-store-orphan"
 )
+
+// restartingDoctorThreshold is the number of restarts since the last 60-second
+// stable run at which container-restarting begins reporting a warning.
+const restartingDoctorThreshold uint64 = 3
+
+// Orders of the spanning runtime doctor checks (spec-container-4-operator-surface
+// table D-1), following the network checks (798 to 805).
+const (
+	orderImageAbsent = 806
+	orderRestarting  = 807
+	orderStoreOrphan = 808
+)
+
+// issueReporter is the minimal subset of EngineClient used to raise and clear
+// spanning container issues on the daemon's report bus.
+type issueReporter interface {
+	RaiseIssue(ctx context.Context, issue sdk.Issue) error
+	ClearIssue(ctx context.Context, code, subject string) error
+}
+
+// issueKey identifies one active report-bus issue owned by the supervisor.
+type issueKey struct {
+	code    string
+	subject string
+}
+
+// pendingIssue describes one state transition (raise or clear) to log and
+// forward to the report bus after releasing supervisor.mu.
+type pendingIssue struct {
+	code    string
+	subject string
+	message string
+	fix     string
+	raise   bool
+}
 
 // The pair of codes of each kernel capability this plugin enrolls
 // (kernelcap_linux.go). A capability is named container-NAME, and its codes
@@ -174,6 +218,367 @@ func restartCommand(name string) string {
 	return "ze " + cmdRequestRestart + " " + name
 }
 
+// logCommand answers the command that reads the named container's log buffer.
+func logCommand(name string) string {
+	return "ze " + cmdShowLog + " | " + pipeOpLimit + " " + leafName + " " + name
+}
+
+// clearLayerCommand answers the command that clears the named container's
+// writable layer.
+func clearLayerCommand(name string) string {
+	return "ze " + cmdClearLayer + " " + name
+}
+
+// deleteVolumeCommand answers the command that deletes volume of instance.
+func deleteVolumeCommand(volume, instance string) string {
+	return "ze " + cmdDeleteVolume + " " + volume + " " + instanceKeyword + " " + instance
+}
+
+// spanningDoctorCheck is a runtime doctor check that spans the runtime, image
+// store, and operator-surface state (table D-1 rows 1, 2, and 5).
+type spanningDoctorCheck struct {
+	decl   rpc.DoctorCheckDecl
+	answer func(s *supervisor) ([]rpc.DoctorCheckDiagnostic, error)
+}
+
+// spanningDoctorChecks holds the three spanning runtime doctor checks declared
+// beside runtimeDoctorChecks and storeDoctorChecks.
+var spanningDoctorChecks = []spanningDoctorCheck{
+	{
+		decl:   rpc.DoctorCheckDecl{Name: "container-image-absent", Phase: rpc.DoctorPhaseRuntime, Order: orderImageAbsent, Codes: []string{codeImageAbsent}},
+		answer: (*supervisor).answerImageAbsent,
+	},
+	{
+		decl:   rpc.DoctorCheckDecl{Name: "container-restarting", Phase: rpc.DoctorPhaseRuntime, Order: orderRestarting, Codes: []string{codeRestarting}},
+		answer: (*supervisor).answerRestarting,
+	},
+	{
+		decl:   rpc.DoctorCheckDecl{Name: "container-store-orphan", Phase: rpc.DoctorPhaseRuntime, Order: orderStoreOrphan, Codes: []string{codeStoreOrphan}},
+		answer: (*supervisor).answerStoreOrphan,
+	},
+}
+
+// spanningDoctorCheckNamed answers the spanning check named name, or nil when
+// none matches.
+func spanningDoctorCheckNamed(name string) *spanningDoctorCheck {
+	for i := range spanningDoctorChecks {
+		if spanningDoctorChecks[i].decl.Name == name {
+			return &spanningDoctorChecks[i]
+		}
+	}
+	return nil
+}
+
+// imageAbsentMessage formats the doctor-container-image-absent message.
+func imageAbsentMessage(name, imageRef string) string {
+	var tb textbuf.Buffer
+	return tb.Str("container ").Str(name).Str(" is not running: its image ").Str(imageRef).
+		Str(" is not in the image store, and Ze fetches an image only on request").String()
+}
+
+// restartingMessage formats the doctor-container-restarting message.
+func restartingMessage(name string, count uint64, exitStatus *int) string {
+	var tb textbuf.Buffer
+	tb.Str("container ").Str(name).Str(" keeps exiting: ").Uint(count).
+		Str(" restarts, last exit status ")
+	if exitStatus != nil {
+		tb.Int(int64(*exitStatus))
+	} else {
+		tb.Str("unknown")
+	}
+	return tb.String()
+}
+
+// orphanLayerMessage formats the doctor-container-store-orphan message for an
+// orphaned writable layer.
+func orphanLayerMessage(instance string, used uint64) string {
+	var tb textbuf.Buffer
+	return tb.Str("the image store holds ").Str(formatBytes(used)).Str(" for ").Str(instance).
+		Str(", which the configuration no longer declares").String()
+}
+
+// orphanVolumeMessage formats the doctor-container-store-orphan message for an
+// orphaned volume.
+func orphanVolumeMessage(instance, volume string, used uint64) string {
+	var tb textbuf.Buffer
+	return tb.Str("the image store holds ").Str(formatBytes(used)).Str(" for volume ").Str(volume).
+		Str(" of instance ").Str(instance).Str(", which the configuration no longer declares").String()
+}
+
+// formatBytes renders a byte count in human-readable binary units.
+func formatBytes(n uint64) string {
+	const (
+		kib = 1 << 10
+		mib = 1 << 20
+		gib = 1 << 30
+	)
+	switch {
+	case n >= gib:
+		return formatScaledBytes(n, gib, "GiB")
+	case n >= mib:
+		return formatScaledBytes(n, mib, "MiB")
+	case n >= kib:
+		return formatScaledBytes(n, kib, "KiB")
+	case n == 1:
+		return "1 byte"
+	default:
+		var tb textbuf.Buffer
+		return tb.Uint(n).Str(" bytes").String()
+	}
+}
+
+func formatScaledBytes(n, unit uint64, suffix string) string {
+	var tb textbuf.Buffer
+	whole := n / unit
+	rem := n % unit
+	if rem == 0 {
+		return tb.Uint(whole).Byte(' ').Str(suffix).String()
+	}
+	tenths := (rem*10 + unit/2) / unit
+	if tenths >= 10 {
+		return tb.Uint(whole + 1).Byte(' ').Str(suffix).String()
+	}
+	return tb.Uint(whole).Byte('.').Uint(tenths).Byte(' ').Str(suffix).String()
+}
+
+// answerImageAbsent reports every configured container currently in
+// StateWaitingImage, sorted by name, naming its image reference and fetch fix.
+func (s *supervisor) answerImageAbsent() ([]rpc.DoctorCheckDiagnostic, error) {
+	type waitingEntry struct {
+		name      string
+		absentRef string
+		cfgImage  string
+	}
+	s.mu.Lock()
+	entries := make([]waitingEntry, 0, len(s.states))
+	for name, state := range s.states {
+		if state != StateWaitingImage {
+			continue
+		}
+		inst, configured := s.desired[name]
+		if !configured {
+			continue
+		}
+		absent := s.waiting[name]
+		entries = append(entries, waitingEntry{
+			name:      name,
+			absentRef: absent.Reference,
+			cfgImage:  inst.image,
+		})
+	}
+	s.mu.Unlock()
+
+	slices.SortFunc(entries, func(a, b waitingEntry) int {
+		return strings.Compare(a.name, b.name)
+	})
+	findings := make([]rpc.DoctorCheckDiagnostic, 0, len(entries))
+	for _, entry := range entries {
+		imageRef := entry.absentRef
+		if imageRef == "" {
+			if whole, err := wholeReference(entry.cfgImage); err == nil {
+				imageRef = whole
+			} else {
+				imageRef = entry.cfgImage
+			}
+		}
+		findings = append(findings, rpc.DoctorCheckDiagnostic{
+			Code:     codeImageAbsent,
+			Severity: severityWarning,
+			Message:  imageAbsentMessage(entry.name, imageRef),
+			Fix:      FixFetch(imageRef),
+		})
+	}
+	return findings, nil
+}
+
+// answerRestarting reports every configured container that restarted three or
+// more times since its last 60-second stable run, sorted by name.
+func (s *supervisor) answerRestarting() ([]rpc.DoctorCheckDiagnostic, error) {
+	type restartEntry struct {
+		name       string
+		count      uint64
+		exitStatus *int
+	}
+	now := s.now()
+	var (
+		entries []restartEntry
+		clears  []pendingIssue
+	)
+	s.mu.Lock()
+	for name := range s.desired {
+		m, ok := s.meta[name]
+		if !ok {
+			continue
+		}
+		if running, isRunning := s.running[name]; isRunning {
+			if now.Sub(running.since) >= restartStableRun {
+				m.restartsSinceStable = 0
+				m.backoffDelay = 0
+				if change, changed := s.queueIssueClearLocked(codeRestarting, name); changed {
+					clears = append(clears, change)
+				}
+				continue
+			}
+		}
+		if m.restartsSinceStable < restartingDoctorThreshold {
+			continue
+		}
+		entries = append(entries, restartEntry{
+			name:       name,
+			count:      m.restartsSinceStable,
+			exitStatus: copyExitStatus(m.lastExitStatus),
+		})
+	}
+	s.mu.Unlock()
+	s.dispatchIssueChanges(clears)
+
+	slices.SortFunc(entries, func(a, b restartEntry) int {
+		return strings.Compare(a.name, b.name)
+	})
+	findings := make([]rpc.DoctorCheckDiagnostic, 0, len(entries))
+	for _, entry := range entries {
+		findings = append(findings, rpc.DoctorCheckDiagnostic{
+			Code:     codeRestarting,
+			Severity: severityWarning,
+			Message:  restartingMessage(entry.name, entry.count, entry.exitStatus),
+			Fix:      logCommand(entry.name),
+		})
+	}
+	return findings, nil
+}
+
+// answerStoreOrphan inspects the image store for writable layers and volumes
+// belonging to instances or volumes the configuration no longer declares.
+// Findings are ordered with layers sorted by instance, then volumes sorted by
+// instance and volume name.
+func (s *supervisor) answerStoreOrphan() ([]rpc.DoctorCheckDiagnostic, error) {
+	if s.store == nil {
+		// refuse-by-default: guards runContainerEngine -- test supervisors and builds without a store have no store orphans to inspect
+		return []rpc.DoctorCheckDiagnostic{}, nil
+	}
+	ops, ok := s.store.(ImageOperations)
+	// refuse-by-default: guards ImageOperations -- fixture stores that do not implement ImageOperations hold no layers or volumes to inspect
+	if !ok {
+		return []rpc.DoctorCheckDiagnostic{}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), participantCallTimeout)
+	defer cancel()
+
+	totals, err := ops.StoreTotals(ctx)
+	if err != nil {
+		return nil, err
+	}
+	volumes, err := ops.ListVolumes(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	configured := make(map[string]struct{}, len(s.desired))
+	for name := range s.desired {
+		configured[name] = struct{}{}
+	}
+	s.mu.Unlock()
+
+	orphanLayerBytes := make(map[string]uint64)
+	for _, layer := range totals.Layers {
+		if _, exists := configured[layer.Instance]; exists {
+			continue
+		}
+		orphanLayerBytes[layer.Instance] += layer.Used
+	}
+	orphanLayerNames := slices.Sorted(maps.Keys(orphanLayerBytes))
+
+	orphanVols := make([]VolumeRow, 0)
+	for _, vol := range volumes {
+		if vol.State != VolumeStateOrphan {
+			continue
+		}
+		orphanVols = append(orphanVols, vol)
+	}
+	slices.SortFunc(orphanVols, func(a, b VolumeRow) int {
+		if c := strings.Compare(a.Instance, b.Instance); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+
+	findings := make([]rpc.DoctorCheckDiagnostic, 0, len(orphanLayerNames)+len(orphanVols))
+	activeSubjects := make(map[string]pendingIssue, len(orphanLayerNames)+len(orphanVols))
+	for _, inst := range orphanLayerNames {
+		msg := orphanLayerMessage(inst, orphanLayerBytes[inst])
+		fix := clearLayerCommand(inst)
+		findings = append(findings, rpc.DoctorCheckDiagnostic{
+			Code:     codeStoreOrphan,
+			Severity: severityWarning,
+			Message:  msg,
+			Fix:      fix,
+		})
+		subject := "layer:" + inst
+		activeSubjects[subject] = pendingIssue{
+			code:    codeStoreOrphan,
+			subject: subject,
+			message: msg,
+			fix:     fix,
+			raise:   true,
+		}
+	}
+	for _, vol := range orphanVols {
+		msg := orphanVolumeMessage(vol.Instance, vol.Name, vol.Used)
+		fix := deleteVolumeCommand(vol.Name, vol.Instance)
+		findings = append(findings, rpc.DoctorCheckDiagnostic{
+			Code:     codeStoreOrphan,
+			Severity: severityWarning,
+			Message:  msg,
+			Fix:      fix,
+		})
+		subject := "volume:" + vol.Instance + "/" + vol.Name
+		activeSubjects[subject] = pendingIssue{
+			code:    codeStoreOrphan,
+			subject: subject,
+			message: msg,
+			fix:     fix,
+			raise:   true,
+		}
+	}
+	s.syncOrphanIssues(activeSubjects)
+	return findings, nil
+}
+
+// syncOrphanIssues updates supervisor.raisedIssues for codeStoreOrphan without
+// holding s.mu across report-bus IPC calls.
+func (s *supervisor) syncOrphanIssues(active map[string]pendingIssue) {
+	var changes []pendingIssue
+	s.mu.Lock()
+	for subject, issue := range active {
+		if change, changed := s.queueIssueRaiseLocked(issue.code, subject, issue.message, issue.fix); changed {
+			changes = append(changes, change)
+		}
+	}
+	for key := range s.raisedIssues {
+		if key.code != codeStoreOrphan {
+			continue
+		}
+		if _, stillActive := active[key.subject]; stillActive {
+			continue
+		}
+		delete(s.raisedIssues, key)
+		changes = append(changes, pendingIssue{code: key.code, subject: key.subject})
+	}
+	s.mu.Unlock()
+	s.dispatchIssueChanges(changes)
+}
+
+// registerSpanningEventCodes declares the spanning doctor codes raised on the
+// report bus so recent-events and doctor-coverage see them.
+func registerSpanningEventCodes() error {
+	return errors.Join(
+		diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeImageAbsent}),
+		diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeRestarting}),
+		diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeStoreOrphan}),
+	)
+}
+
 // setInstanceStatement answers the config statement that sets leaf of the
 // named container. value is the upper-case word that stands for the larger
 // value the operator chooses.
@@ -183,14 +588,18 @@ func setInstanceStatement(name, leaf, value string) string {
 
 // runtimeDoctorCheckDecls answers the declarations the plugin sends at Stage
 // 1: the checks over the supervisor's records, then the checks over the
-// image store (storeDoctorChecks), then each sibling's (sibling.go).
+// image store (storeDoctorChecks), then the spanning checks
+// (spanningDoctorChecks), then each sibling's (sibling.go).
 func runtimeDoctorCheckDecls() []rpc.DoctorCheckDecl {
-	decls := make([]rpc.DoctorCheckDecl, 0, len(runtimeDoctorChecks)+len(storeDoctorChecks))
+	decls := make([]rpc.DoctorCheckDecl, 0, len(runtimeDoctorChecks)+len(storeDoctorChecks)+len(spanningDoctorChecks))
 	for i := range runtimeDoctorChecks {
 		decls = append(decls, runtimeDoctorChecks[i].decl)
 	}
 	for i := range storeDoctorChecks {
 		decls = append(decls, storeDoctorChecks[i].decl)
+	}
+	for i := range spanningDoctorChecks {
+		decls = append(decls, spanningDoctorChecks[i].decl)
 	}
 	// The siblings' checks are read here, at the engine entry, after every
 	// sibling registered (sibling.go).
@@ -240,6 +649,9 @@ func (s *supervisor) answerDoctorCheck(name string) ([]rpc.DoctorCheckDiagnostic
 	if check := storeDoctorCheckNamed(name); check != nil {
 		return check.answer(s.store)
 	}
+	if check := spanningDoctorCheckNamed(name); check != nil {
+		return check.answer(s)
+	}
 	if check, ok := s.siblings.doctorCheck(name); ok {
 		return check.Answer()
 	}
@@ -250,6 +662,10 @@ func (s *supervisor) answerDoctorCheck(name string) ([]rpc.DoctorCheckDiagnostic
 // exampleShowDoctor is the daemon's doctor answer, where a finding under one
 // of these codes is read.
 const exampleShowDoctor = "ze show doctor"
+
+// exampleShowContainerStore is the image store listing command cited by store
+// and orphan diagnostic examples.
+const exampleShowContainerStore = "ze show container store"
 
 // containerDiagnosticCodes is the explanation of each code. It is registered
 // from register.go, so a build without the plugin holds none of them.
@@ -310,6 +726,24 @@ var containerDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "A container ended on its own with a failure",
 		Description: "The entrypoint of a container exited by itself with a status other than 0, so the container holds the stopped state and runs nothing; Ze does not start it again by itself. The finding names the container, its exit status and the last lines it wrote to its standard output and standard error, which usually say why it ended. Fix what those lines name, then run ze request container restart name NAME.",
 		Examples:    []string{exampleShowDoctor, "ze show diagnostic " + codeStopped},
+	},
+	{
+		Code:        codeImageAbsent,
+		Title:       "A container is waiting for an image that is not in the store",
+		Description: "The image a configured container names is not in the local image store, so the container holds the waiting-image state and does not run. Ze fetches images only on explicit request. Fetch the image with ze create container image reference REFERENCE; waiting containers start automatically once the fetch finishes.",
+		Examples:    []string{exampleShowDoctor, exampleFetchImage, "ze show diagnostic " + codeImageAbsent},
+	},
+	{
+		Code:        codeRestarting,
+		Title:       "A container keeps exiting and restarting",
+		Description: "A container restarted three or more times since it last ran continuously for 60 seconds. Ze applies exponential backoff between restarts up to 30 seconds and resets the count after a 60-second stable run, a clean stop, disabling, or removing the container. Inspect the container output with ze show container log | limit name NAME.",
+		Examples:    []string{exampleShowDoctor, "ze show container log | limit name NAME", "ze show diagnostic " + codeRestarting},
+	},
+	{
+		Code:        codeStoreOrphan,
+		Title:       "The image store holds layers or volumes no longer in the configuration",
+		Description: "The container image store retains a writable layer or persistent volume belonging to a container or volume that the configuration no longer declares. Clear unused layers with ze clear container layer name NAME, or delete unused volumes with ze delete container volume name VOLUME instance NAME.",
+		Examples:    []string{exampleShowDoctor, exampleShowContainerStore, "ze show container volume list", "ze show diagnostic " + codeStoreOrphan},
 	},
 	{
 		Code:         codeKernelCPULimitUnavailable,

@@ -127,12 +127,12 @@ func imageCommandRPCs() []pluginserver.RPCRegistration {
 		{WireMethod: wireShowStore, Handler: forwardToPlugin(cmdShowStore), PluginCommand: cmdShowStore},
 		{WireMethod: wireShowVolumeList, Handler: forwardToPlugin(cmdShowVolumeList), PluginCommand: cmdShowVolumeList},
 		{WireMethod: wireCreateImage, Handler: forwardLeaves(cmdCreateImage, leafReference), PluginCommand: cmdCreateImage},
-		{WireMethod: wireUpdateImage, Handler: forwardLeaves(cmdUpdateImage, leafName), PluginCommand: cmdUpdateImage},
-		{WireMethod: wireUpdateImageRollback, Handler: forwardLeaves(cmdUpdateImageRollback, leafName), PluginCommand: cmdUpdateImageRollback},
+		{WireMethod: wireUpdateImage, Handler: forwardLeaves(cmdUpdateImage, leafName), PluginCommand: cmdUpdateImage, Complete: completeContainerName},
+		{WireMethod: wireUpdateImageRollback, Handler: forwardLeaves(cmdUpdateImageRollback, leafName), PluginCommand: cmdUpdateImageRollback, Complete: completeContainerName},
 		{WireMethod: wireDeleteImage, Handler: forwardLeaves(cmdDeleteImage, leafDigest), PluginCommand: cmdDeleteImage},
 		{WireMethod: wireDeleteImageAll, Handler: forwardToPlugin(cmdDeleteImageAll), PluginCommand: cmdDeleteImageAll},
 		{WireMethod: wireDeleteVolume, Handler: forwardLeaves(cmdDeleteVolume, leafName), PluginCommand: cmdDeleteVolume},
-		{WireMethod: wireClearLayer, Handler: forwardLeaves(cmdClearLayer, leafName), PluginCommand: cmdClearLayer},
+		{WireMethod: wireClearLayer, Handler: forwardLeaves(cmdClearLayer, leafName), PluginCommand: cmdClearLayer, Complete: completeContainerName},
 	}
 }
 

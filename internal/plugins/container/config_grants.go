@@ -132,7 +132,10 @@ const (
 )
 
 // capabilityAddNames maps each YANG capability enum word to its Linux
-// capability constant name.
+// capability constant name. The model decides which words an operator can type
+// and this table decides which kernel capability each grants, so
+// `./le arch enumeration check` compares its keys with the leaf both ways.
+// enumeration: yang ze-container-conf/container/instance/capability
 var capabilityAddNames = map[string]string{
 	"chown":            capChown,
 	"mknod":            capMknod,
@@ -144,6 +147,50 @@ var capabilityAddNames = map[string]string{
 	"sys-nice":         "CAP_SYS_NICE",
 	"sys-rawio":        "CAP_SYS_RAWIO",
 	"sys-time":         "CAP_SYS_TIME",
+}
+
+// defaultCapabilities are the fourteen capabilities a container holds by
+// default (the owner's ruling), including CAP_MKNOD now that the cgroup v2
+// eBPF device allowlist (devices_linux.go) enforces default-deny.
+var defaultCapabilities = []string{
+	"CAP_AUDIT_WRITE",
+	capChown,
+	"CAP_DAC_OVERRIDE",
+	"CAP_FOWNER",
+	"CAP_FSETID",
+	"CAP_KILL",
+	capMknod,
+	capNetBindService,
+	capNetRaw,
+	"CAP_SETFCAP",
+	"CAP_SETGID",
+	capSetpcap,
+	"CAP_SETUID",
+	"CAP_SYS_CHROOT",
+}
+
+// effectiveCapabilities computes the sorted capability set for instance:
+// start from the fourteen defaults, clear all if capability-drop includes all
+// (else remove each dropped capability), then add each configured capability.
+func effectiveCapabilities(instance *instanceConfig) []string {
+	set := make(map[string]struct{}, len(defaultCapabilities)+len(instance.capabilities))
+	if !instance.capabilityDropAll {
+		for _, c := range defaultCapabilities {
+			set[c] = struct{}{}
+		}
+		for _, drop := range instance.capabilityDrops {
+			delete(set, drop)
+		}
+	}
+	for _, add := range instance.capabilities {
+		set[add] = struct{}{}
+	}
+	out := make([]string, 0, len(set))
+	for c := range set {
+		out = append(out, c)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // capabilityDropNames maps each YANG capability-drop enum word (excluding

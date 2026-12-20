@@ -185,15 +185,17 @@ func (s *supervisor) loadSavedStates() {
 // ever re-adopting a running container.
 func (s *supervisor) applySavedState(name string, rec *containerStateRecord) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	instance, configured := s.desired[name]
 	if !configured {
+		s.mu.Unlock()
 		return
 	}
 	if !instance.enabled {
+		s.mu.Unlock()
 		return
 	}
 	if _, running := s.running[name]; running {
+		s.mu.Unlock()
 		return
 	}
 	m := s.metaLocked(name)
@@ -209,6 +211,9 @@ func (s *supervisor) applySavedState(name string, rec *containerStateRecord) {
 		m.restartCount = rec.RestartCount
 		m.haltedByPolicy = true
 	}
+	counts, snaps := s.metricSnapshotLocked()
+	s.mu.Unlock()
+	syncStateMetrics(counts, snaps)
 }
 
 // containerFacts answers the runtime facts for one configured container.

@@ -18,8 +18,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // State is a container's state as an operator sees it. The six named values
@@ -127,14 +129,15 @@ func shouldRestartAfterExit(policy restartPolicy, exitRead bool, exitCode int, s
 // containerMeta holds per-container retry, backoff, and exit facts. Guarded
 // by supervisor.mu.
 type containerMeta struct {
-	restartCount   uint64
-	failedStarts   int
-	backoffDelay   time.Duration
-	nextRetryAt    time.Time
-	lastExitStatus *int
-	lastExitTime   time.Time
-	lastCause      string
-	retryTimer     timerHandle
+	restartCount        uint64
+	restartsSinceStable uint64
+	failedStarts        int
+	backoffDelay        time.Duration
+	nextRetryAt         time.Time
+	lastExitStatus      *int
+	lastExitTime        time.Time
+	lastCause           string
+	retryTimer          timerHandle
 	// retryGen increments on every schedule or cancel so a timer callback that
 	// raced with cancellation becomes a no-op.
 	retryGen uint64
@@ -295,6 +298,9 @@ type supervisor struct {
 	// stateEngine persists container state records under meta/container/state/{name}.
 	// Nil in unit tests that do not attach a state store.
 	stateEngine stateStore
+	// reportEngine raises and clears spanning container issues on the daemon's
+	// report bus. Nil in unit tests that do not attach an engine client.
+	reportEngine issueReporter
 	// now and afterFunc are injectable clock/timer seams for deterministic
 	// backoff and stable-run unit tests.
 	now       func() time.Time
@@ -350,6 +356,9 @@ type supervisor struct {
 	// meta holds per-container restart count, backoff, exit status/time, and
 	// retry timer state.
 	meta map[string]*containerMeta
+	// raisedIssues tracks spanning doctor issues currently raised so warnings
+	// and report-bus calls fire only on state transitions.
+	raisedIssues map[issueKey]struct{}
 	// restartPending marks running containers whose config changed on reload
 	// so their worker stops and restarts only those containers (AC-18).
 	restartPending map[string]bool
@@ -387,6 +396,7 @@ func newSupervisor(log *slog.Logger, library runtimeLibrary, buildStore StoreFac
 		lifecycles:     map[string]*sync.Mutex{},
 		workers:        map[string]chan struct{}{},
 		meta:           map[string]*containerMeta{},
+		raisedIssues:   map[issueKey]struct{}{},
 		restartPending: map[string]bool{},
 		now:            time.Now,
 		afterFunc: func(d time.Duration, fn func()) timerHandle {
@@ -409,7 +419,10 @@ func (s *supervisor) install(cfg containerConfig) error {
 	states := make(map[string]State, len(cfg.instances))
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var (
+		removed []string
+		clears  []pendingIssue
+	)
 	previousDesired := s.desired
 	for i := range cfg.instances {
 		instance := cfg.instances[i]
@@ -421,6 +434,13 @@ func (s *supervisor) install(cfg containerConfig) error {
 				m.haltedByPolicy = false
 				m.failedStarts = 0
 				m.backoffDelay = 0
+				m.restartsSinceStable = 0
+			}
+			if change, changed := s.queueIssueClearLocked(codeRestarting, instance.name); changed {
+				clears = append(clears, change)
+			}
+			if change, changed := s.queueIssueClearLocked(codeImageAbsent, instance.name); changed {
+				clears = append(clears, change)
 			}
 			delete(s.restartPending, instance.name)
 			states[instance.name] = StateDisabled
@@ -441,6 +461,10 @@ func (s *supervisor) install(cfg containerConfig) error {
 				m.haltedByPolicy = false
 				m.failedStarts = 0
 				m.backoffDelay = 0
+				m.restartsSinceStable = 0
+			}
+			if change, changed := s.queueIssueClearLocked(codeRestarting, instance.name); changed {
+				clears = append(clears, change)
 			}
 			delete(s.restartPending, instance.name)
 			continue
@@ -453,6 +477,10 @@ func (s *supervisor) install(cfg containerConfig) error {
 				m.haltedByPolicy = false
 				m.failedStarts = 0
 				m.backoffDelay = 0
+				m.restartsSinceStable = 0
+			}
+			if change, changed := s.queueIssueClearLocked(codeRestarting, instance.name); changed {
+				clears = append(clears, change)
 			}
 			if _, isRunning := s.running[instance.name]; isRunning {
 				s.restartPending[instance.name] = true
@@ -473,10 +501,18 @@ func (s *supervisor) install(cfg containerConfig) error {
 		states[instance.name] = previous
 	}
 	for name := range previousDesired {
-		if _, configured := desired[name]; !configured {
-			s.cancelRetryLocked(name)
-			delete(s.meta, name)
-			delete(s.restartPending, name)
+		if _, configured := desired[name]; configured {
+			continue
+		}
+		s.cancelRetryLocked(name)
+		delete(s.meta, name)
+		delete(s.restartPending, name)
+		removed = append(removed, name)
+		if change, changed := s.queueIssueClearLocked(codeRestarting, name); changed {
+			clears = append(clears, change)
+		}
+		if change, changed := s.queueIssueClearLocked(codeImageAbsent, name); changed {
+			clears = append(clears, change)
 		}
 	}
 	for name := range s.restartPending {
@@ -513,10 +549,18 @@ func (s *supervisor) install(cfg containerConfig) error {
 		// one no longer: its worker's next converge resolves the new one.
 		if instance.image != s.desired[name].image {
 			delete(s.waiting, name)
+			if change, changed := s.queueIssueClearLocked(codeImageAbsent, name); changed {
+				clears = append(clears, change)
+			}
 		}
 	}
 	s.desired, s.states = desired, states
 	s.outputs.keepOnly(desired)
+	counts, snaps := s.metricSnapshotLocked()
+	s.mu.Unlock()
+	deleteInstanceMetrics(removed)
+	syncStateMetrics(counts, snaps)
+	s.dispatchIssueChanges(clears)
 	s.log.Debug("container: desired set installed", "containers", len(desired))
 	return nil
 }
@@ -828,7 +872,14 @@ func (s *supervisor) recordStartFailure(name string, err error) {
 		s.states[name] = StateFailed
 		s.problems[problemRecord{name: name, kind: problemFailed}] = detail
 		attempts := m.failedStarts
+		var changes []pendingIssue
+		if change, changed := s.queueIssueClearLocked(codeImageAbsent, name); changed {
+			changes = append(changes, change)
+		}
+		counts, snaps := s.metricSnapshotLocked()
 		s.mu.Unlock()
+		syncStateMetrics(counts, snaps)
+		s.dispatchIssueChanges(changes)
 		s.log.Warn("container: the start failed and retries stopped",
 			"name", name, "failed-starts", attempts,
 			"error", err, "fix", detail.fix, "code", codeFailed)
@@ -837,7 +888,14 @@ func (s *supervisor) recordStartFailure(name string, err error) {
 	}
 	delay, retryAt := s.scheduleRetryLocked(name)
 	attempts := m.failedStarts
+	var changes []pendingIssue
+	if change, changed := s.queueIssueClearLocked(codeImageAbsent, name); changed {
+		changes = append(changes, change)
+	}
+	counts, snaps := s.metricSnapshotLocked()
 	s.mu.Unlock()
+	syncStateMetrics(counts, snaps)
+	s.dispatchIssueChanges(changes)
 	s.log.Warn("container: the start failed; scheduling retry",
 		"name", name, "failed-starts", attempts,
 		"retry-in", delay.String(), "retry-at", retryAt.UTC().Format(time.RFC3339),
@@ -896,19 +954,133 @@ func (s *supervisor) lifecycle(name string) *sync.Mutex {
 	return lock
 }
 
+// metricSnapshotLocked builds the state counts and per-instance metric rows
+// from current supervisor state. Caller MUST hold s.mu.
+func (s *supervisor) metricSnapshotLocked() ([len(allContainerStates)]int, []instanceMetricSnapshot) {
+	var counts [len(allContainerStates)]int
+	snaps := make([]instanceMetricSnapshot, 0, len(s.desired))
+	for name := range s.desired {
+		state := s.states[name]
+		if state == StateUnspecified {
+			state = StateStopped
+		}
+		counts[stateMetricIndex(state)]++
+		snap := instanceMetricSnapshot{name: name, state: state}
+		if m, ok := s.meta[name]; ok && m.lastExitStatus != nil {
+			snap.hasExitStatus = true
+			snap.lastExitStatus = *m.lastExitStatus
+		}
+		snaps = append(snaps, snap)
+	}
+	return counts, snaps
+}
+
+// queueIssueRaiseLocked records key as active and returns the pending issue
+// transition if it was not already active. Caller MUST hold s.mu.
+func (s *supervisor) queueIssueRaiseLocked(code, subject, message, fix string) (pendingIssue, bool) {
+	key := issueKey{code: code, subject: subject}
+	if _, already := s.raisedIssues[key]; already {
+		return pendingIssue{}, false
+	}
+	s.raisedIssues[key] = struct{}{}
+	return pendingIssue{
+		code:    code,
+		subject: subject,
+		message: message,
+		fix:     fix,
+		raise:   true,
+	}, true
+}
+
+// queueIssueClearLocked removes key from active issues and returns the pending
+// clear transition if it had been raised. Caller MUST hold s.mu.
+func (s *supervisor) queueIssueClearLocked(code, subject string) (pendingIssue, bool) {
+	key := issueKey{code: code, subject: subject}
+	if _, already := s.raisedIssues[key]; !already {
+		return pendingIssue{}, false
+	}
+	delete(s.raisedIssues, key)
+	return pendingIssue{code: code, subject: subject}, true
+}
+
+// dispatchIssueChanges logs newly raised issues and forwards raise/clear
+// transitions to the engine report bus when wired and started.
+func (s *supervisor) dispatchIssueChanges(changes []pendingIssue) {
+	if len(changes) == 0 {
+		return
+	}
+	s.mu.Lock()
+	eng := s.reportEngine
+	started := s.started
+	s.mu.Unlock()
+	for _, change := range changes {
+		if change.raise {
+			switch change.code {
+			case codeImageAbsent:
+				s.log.Warn(change.message, "subject", change.subject, "fix", change.fix, "code", codeImageAbsent)
+			case codeRestarting:
+				s.log.Warn(change.message, "subject", change.subject, "fix", change.fix, "code", codeRestarting)
+			case codeStoreOrphan:
+				s.log.Warn(change.message, "subject", change.subject, "fix", change.fix, "code", codeStoreOrphan)
+			default:
+				s.log.Warn(change.message, "subject", change.subject, "fix", change.fix, "code", diagnostic.CodeDoctorInternalDefect)
+			}
+		}
+		if eng == nil {
+			continue
+		}
+		if !started {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), participantCallTimeout)
+		if change.raise {
+			if err := eng.RaiseIssue(ctx, sdk.Issue{
+				Severity: rpc.ReportWarning,
+				Code:     change.code,
+				Subject:  change.subject,
+				Message:  change.message,
+				Fix:      change.fix,
+			}); err != nil {
+				s.log.Warn("container: failed to raise issue on report bus",
+					"code", diagnostic.CodeDoctorInternalDefect, "issue", change.code, "subject", change.subject, "error", err)
+			}
+		} else {
+			if err := eng.ClearIssue(ctx, change.code, change.subject); err != nil {
+				s.log.Warn("container: failed to clear issue on report bus",
+					"code", diagnostic.CodeDoctorInternalDefect, "issue", change.code, "subject", change.subject, "error", err)
+			}
+		}
+		cancel()
+	}
+}
+
 // setState records state for a configured container. A container that left
 // the config keeps no state. A container that leaves the failed state, by a
 // start that went as far as running or waiting for its image, loses its
 // failed record with it.
 func (s *supervisor) setState(name string, state State) {
+	var (
+		changes   []pendingIssue
+		absentRef string
+		cfgImage  string
+		raiseWait bool
+	)
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, configured := s.desired[name]; !configured {
+	inst, configured := s.desired[name]
+	if !configured {
+		s.mu.Unlock()
 		return
 	}
 	s.states[name] = state
-	if state != StateWaitingImage {
+	if state == StateWaitingImage {
+		absentRef = s.waiting[name].Reference
+		cfgImage = inst.image
+		raiseWait = true
+	} else {
 		delete(s.waiting, name)
+		if change, changed := s.queueIssueClearLocked(codeImageAbsent, name); changed {
+			changes = append(changes, change)
+		}
 	}
 	if state != StateFailed {
 		delete(s.problems, problemRecord{name: name, kind: problemFailed})
@@ -921,6 +1093,28 @@ func (s *supervisor) setState(name string, state State) {
 	if state == StateRunning {
 		delete(s.leftovers, name)
 	}
+	counts, snaps := s.metricSnapshotLocked()
+	s.mu.Unlock()
+
+	if raiseWait {
+		imageRef := absentRef
+		if imageRef == "" {
+			if whole, err := wholeReference(cfgImage); err == nil {
+				imageRef = whole
+			} else {
+				imageRef = cfgImage
+			}
+		}
+		s.mu.Lock()
+		if s.states[name] == StateWaitingImage {
+			if change, changed := s.queueIssueRaiseLocked(codeImageAbsent, name, imageAbsentMessage(name, imageRef), FixFetch(imageRef)); changed {
+				changes = append(changes, change)
+			}
+		}
+		s.mu.Unlock()
+	}
+	syncStateMetrics(counts, snaps)
+	s.dispatchIssueChanges(changes)
 }
 
 // setFailed records a failed start of a configured container: the failed
@@ -928,18 +1122,27 @@ func (s *supervisor) setState(name string, state State) {
 // failed, its cause and its fix. A container the config disabled or removed
 // meanwhile keeps the state the config gave it.
 func (s *supervisor) setFailed(name string, err error) {
+	var changes []pendingIssue
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	instance, configured := s.desired[name]
 	if !configured {
+		s.mu.Unlock()
 		return
 	}
 	if !instance.enabled {
+		s.mu.Unlock()
 		return
 	}
 	detail := failureDetail(name, err)
 	s.states[name] = StateFailed
 	s.problems[problemRecord{name: name, kind: problemFailed}] = detail
+	if change, changed := s.queueIssueClearLocked(codeImageAbsent, name); changed {
+		changes = append(changes, change)
+	}
+	counts, snaps := s.metricSnapshotLocked()
+	s.mu.Unlock()
+	syncStateMetrics(counts, snaps)
+	s.dispatchIssueChanges(changes)
 	s.log.Warn("container: the start failed", "name", name, "error", err, "fix", detail.fix, "code", codeFailed)
 }
 
@@ -1244,12 +1447,14 @@ func (s *supervisor) watch(name string, running *runningContainer) {
 	runDuration := exitedAt.Sub(running.since)
 
 	var (
-		recorded   bool
-		restarting bool
-		shouldSave bool
-		retryDelay time.Duration
-		retryAt    time.Time
-		restarts   uint64
+		recorded     bool
+		restarting   bool
+		didRestart   bool
+		shouldSave   bool
+		retryDelay   time.Duration
+		retryAt      time.Time
+		restarts     uint64
+		issueChanges []pendingIssue
 	)
 	s.mu.Lock()
 	delete(s.running, name)
@@ -1266,6 +1471,7 @@ func (s *supervisor) watch(name string, running *runningContainer) {
 		m.lastCause = cause
 		if runDuration >= restartStableRun {
 			m.backoffDelay = 0
+			m.restartsSinceStable = 0
 		}
 		// Never overwrite state or halt a container during a requested stop
 		// or daemon shutdown so a clean restart starts it again fresh (AC-20).
@@ -1273,21 +1479,45 @@ func (s *supervisor) watch(name string, running *runningContainer) {
 			shouldSave = true
 			if shouldRestartAfterExit(instance.restart, err == nil, code, stopRequested) {
 				m.restartCount++
+				m.restartsSinceStable++
 				m.haltedByPolicy = false
 				restarts = m.restartCount
+				didRestart = true
 				retryDelay, retryAt = s.scheduleRetryLocked(name)
 				restarting = true
+				if m.restartsSinceStable >= restartingDoctorThreshold {
+					msg := restartingMessage(name, m.restartsSinceStable, m.lastExitStatus)
+					if change, changed := s.queueIssueRaiseLocked(codeRestarting, name, msg, logCommand(name)); changed {
+						issueChanges = append(issueChanges, change)
+					}
+				} else if change, changed := s.queueIssueClearLocked(codeRestarting, name); changed {
+					issueChanges = append(issueChanges, change)
+				}
 			} else {
+				m.restartsSinceStable = 0
 				s.states[name] = StateStopped
 				m.haltedByPolicy = true
 				recorded = s.recordFailedExitLocked(name, running, err == nil, code, cause)
+				if change, changed := s.queueIssueClearLocked(codeRestarting, name); changed {
+					issueChanges = append(issueChanges, change)
+				}
 			}
 		} else if !stopRequested && !s.stopping {
+			m.restartsSinceStable = 0
 			s.states[name] = StateStopped
 			recorded = s.recordFailedExitLocked(name, running, err == nil, code, cause)
+			if change, changed := s.queueIssueClearLocked(codeRestarting, name); changed {
+				issueChanges = append(issueChanges, change)
+			}
 		}
 	}
+	counts, snaps := s.metricSnapshotLocked()
 	s.mu.Unlock()
+	if didRestart {
+		incRestarts(name)
+	}
+	syncStateMetrics(counts, snaps)
+	s.dispatchIssueChanges(issueChanges)
 	if shouldSave {
 		s.persistState(name)
 	}
@@ -1586,14 +1816,20 @@ func (s *supervisor) restart(ctx context.Context, name string) (State, error) {
 			"ze create container image reference "+ref,
 		)
 	}
+	var clears []pendingIssue
 	s.mu.Lock()
 	m := s.metaLocked(name)
 	m.failedStarts = 0
 	m.backoffDelay = 0
+	m.restartsSinceStable = 0
 	m.haltedByPolicy = false
 	s.cancelRetryLocked(name)
 	delete(s.restartPending, name)
+	if change, changed := s.queueIssueClearLocked(codeRestarting, name); changed {
+		clears = append(clears, change)
+	}
 	s.mu.Unlock()
+	s.dispatchIssueChanges(clears)
 	state, err := s.stopThenStart(ctx, name)
 	if err != nil {
 		s.setFailed(name, err)

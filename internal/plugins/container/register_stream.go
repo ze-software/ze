@@ -1,0 +1,178 @@
+// Design: docs/architecture/api/commands.md -- One-shot answer of a streaming command
+// Related: command_log.go -- show container log, which this stream forwards to
+// Related: internal/component/iface/cmd/register_rate.go -- reference streaming registration pattern
+
+package container
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+const (
+	cmdMonitorLog          = "monitor container log"
+	wireMonitorLog         = "ze-container:monitor-log"
+	monitorLogPollInterval = 250 * time.Millisecond
+)
+
+//nolint:gochecknoinits // registration: the streaming handler and its one-shot RPC are discovered through registries
+func init() {
+	command.RegisterShape([]string{cmdMonitorLog}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdMonitorLog}, command.ColumnOrder{"sequence", "time", "stream", "line"})
+	command.RegisterAddressFields([]string{cmdMonitorLog})
+	command.RegisterPipeFilters([]string{cmdMonitorLog}, command.PipeFilter{
+		Name:        pipeOpLimit,
+		Description: "Stream live log rows for one container",
+		Argument:    command.ArgText,
+		Keys:        []string{leafName},
+		KeyKinds:    map[string]string{leafName: command.ValueKindName},
+	})
+	command.RegisterDefaultSelector([]string{cmdMonitorLog}, command.SelectByKey(leafName))
+
+	pluginserver.RegisterPluginStreamingHandler(cmdMonitorLog, pluginserver.OneShotSample, cmdShowLog, streamContainerLog)
+	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
+		WireMethod: wireMonitorLog,
+		Handler:    handleMonitorContainerLog,
+	})
+}
+
+// errNoLogDispatcher refuses a log forward when no command dispatcher reaches
+// the container plugin process.
+var errNoLogDispatcher = errors.New("no command dispatcher reaches the container plugin")
+
+// forwardContainerLog forwards a log query to cmdShowLog inside the plugin
+// process. Tests replace it to exercise one-shot and streaming behavior without
+// starting a plugin subprocess.
+var forwardContainerLog = func(ctx *pluginserver.CommandContext, name string, args []string) (*plugin.Response, error) {
+	if ctx == nil {
+		return nil, errNoLogDispatcher
+	}
+	d := ctx.Dispatcher()
+	if d == nil {
+		return nil, errNoLogDispatcher
+	}
+	pipe := []command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, name}}}
+	return d.ForwardToPluginWithPipe(ctx, cmdShowLog, args, pipe, ctx.PeerSelector())
+}
+
+// monitorLogName validates that exactly one `| limit name <name>` filter is
+// present on monitor container log.
+func monitorLogName(args command.ValidatedArgs) (string, *opererr.Error) {
+	names := command.PipeKeyValues(args.PipeOperations(), pipeOpLimit, leafName)
+	if len(names) == 0 {
+		return "", opererr.New(
+			cmdMonitorLog+" requires a container name",
+			cmdMonitorLog+" streams output from one container at a time",
+			command.LimitFix(cmdMonitorLog, leafName),
+		)
+	}
+	if len(names) > 1 {
+		return "", opererr.New(
+			cmdMonitorLog+": multiple limit name filters are not supported",
+			cmdMonitorLog+" narrows to one container name at a time",
+			command.LimitFix(cmdMonitorLog, leafName),
+		)
+	}
+	return names[0], nil
+}
+
+// handleMonitorContainerLog answers the one-shot sample of monitor container
+// log on non-streaming surfaces (MCP, REST, gRPC, web admin).
+func handleMonitorContainerLog(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	name, refusal := monitorLogName(validated)
+	if refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), nil
+	}
+	return forwardContainerLog(ctx, name, nil)
+}
+
+func fetchContainerLogRows(ctx *pluginserver.CommandContext, name string, args []string) ([]LogRow, error) {
+	resp, err := forwardContainerLog(ctx, name, args)
+	if err != nil {
+		return nil, err
+	}
+	if resp.Status == plugin.StatusError {
+		return nil, errors.New(resp.Error)
+	}
+	var payload struct {
+		Rows []LogRow `json:"rows"`
+	}
+	switch data := resp.Data.(type) {
+	case plugin.RawJSON:
+		if err := json.Unmarshal([]byte(data), &payload); err != nil {
+			return nil, fmt.Errorf("monitor container log: could not decode plugin answer: %w", err)
+		}
+	case plugin.Map:
+		encoded, err := json.Marshal(data)
+		if err != nil {
+			return nil, fmt.Errorf("monitor container log: could not encode plugin answer: %w", err)
+		}
+		if err := json.Unmarshal(encoded, &payload); err != nil {
+			return nil, fmt.Errorf("monitor container log: could not decode plugin answer: %w", err)
+		}
+	default:
+		return nil, errors.New("monitor container log: the container plugin answered no log document")
+	}
+	return payload.Rows, nil
+}
+
+// streamContainerLog polls show container log via ForwardToPluginWithPipe so
+// both internal and forked plugin modes read state inside the plugin process.
+// It runs until ctx is canceled.
+func streamContainerLog(ctx context.Context, server *pluginserver.Server, w io.Writer, _ string, args command.ValidatedArgs) error {
+	name, refusal := monitorLogName(args)
+	if refusal != nil {
+		return refusal
+	}
+	cmdCtx := &pluginserver.CommandContext{Server: server, RequestContext: ctx, Sender: plugin.OperatorSender()}
+
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+
+	var lastSeq uint64
+	initial, err := fetchContainerLogRows(cmdCtx, name, nil)
+	if err != nil {
+		return err
+	}
+	for _, row := range initial {
+		if err := enc.Encode(row); err != nil {
+			return err
+		}
+		if row.Sequence > lastSeq {
+			lastSeq = row.Sequence
+		}
+	}
+
+	ticker := time.NewTicker(monitorLogPollInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			rows, pollErr := fetchContainerLogRows(cmdCtx, name, []string{leafAfter, textbuf.StringUint(lastSeq)})
+			if pollErr != nil {
+				continue
+			}
+			for _, row := range rows {
+				if err := enc.Encode(row); err != nil {
+					return err
+				}
+				if row.Sequence > lastSeq {
+					lastSeq = row.Sequence
+				}
+			}
+		}
+	}
+}

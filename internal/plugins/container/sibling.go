@@ -10,6 +10,7 @@ package container
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -43,6 +44,18 @@ type siblingRegistry struct {
 	commands  []SiblingCommand
 	checks    []SiblingDoctorCheck
 	receivers []func(EngineClient)
+	details   []detailContributor
+}
+
+// DetailContributor enriches `show container list | extensive` for one
+// configured instance inside the plugin process. Contributors MUST only read.
+// Returned keys are merged into the row map when not already populated by the
+// runtime.
+type DetailContributor func(ctx context.Context, instance string) map[string]any
+
+type detailContributor struct {
+	name       string
+	contribute DetailContributor
 }
 
 // registeredSiblings is what the siblings of this build registered.
@@ -283,7 +296,10 @@ func isRuntimeOrStoreCheck(name string) bool {
 			return true
 		}
 	}
-	return storeDoctorCheckNamed(name) != nil
+	if storeDoctorCheckNamed(name) != nil {
+		return true
+	}
+	return spanningDoctorCheckNamed(name) != nil
 }
 
 // doctorCheck answers the sibling check named name.
@@ -329,4 +345,45 @@ func (set *siblingRegistry) handEngine(client EngineClient) {
 	for _, receive := range set.receivers {
 		receive(client)
 	}
+}
+
+// RegisterDetailContributor adds a sibling callback that enriches
+// `show container list | extensive` for one configured instance inside the
+// plugin process. It MUST be called from a package init function. An empty
+// name, a nil callback, and a duplicate name are Ze defects and panic.
+func RegisterDetailContributor(name string, contribute DetailContributor) {
+	registeredSiblings.addDetail(name, contribute)
+}
+
+func (set *siblingRegistry) addDetail(name string, contribute DetailContributor) {
+	if name == "" {
+		panic("BUG: container detail contributor registered with an empty name")
+	}
+	if contribute == nil {
+		panic("BUG: container detail contributor " + name + " registered as nil")
+	}
+	for _, existing := range set.details {
+		if existing.name == name {
+			panic("BUG: container detail contributor " + name + " registered twice")
+		}
+	}
+	set.details = append(set.details, detailContributor{name: name, contribute: contribute})
+}
+
+// collectDetails merges all registered detail contributors' maps for instance.
+// Safe when set is nil.
+func (set *siblingRegistry) collectDetails(ctx context.Context, instance string) map[string]any {
+	if set == nil {
+		// refuse-by-default: guards buildDetailRows -- test supervisors may have no sibling registry
+		return nil
+	}
+	if len(set.details) == 0 {
+		// refuse-by-default: guards buildDetailRows -- builds without detail-contributing siblings omit extra keys
+		return nil
+	}
+	out := make(map[string]any)
+	for _, entry := range set.details {
+		maps.Copy(out, entry.contribute(ctx, instance))
+	}
+	return out
 }

@@ -132,6 +132,7 @@ func runContainerEngine(conn net.Conn) int {
 		// calls. It refuses every request until the engine started the plugin.
 		eng := &startedEngine{engine: p}
 		s.stateEngine = eng
+		s.reportEngine = eng
 		registeredSiblings.handEngine(eng)
 
 		// What a previous run left, a killed daemon's containers among them, is
@@ -201,7 +202,7 @@ func runContainerEngine(conn net.Conn) int {
 		return s.drain(drainCtx, input)
 	})
 
-	p.OnExecuteCommand(func(_ string, command string, args []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
+	p.OnExecuteCommand(func(_ string, command string, args []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
 		s := currentSupervisor()
 		if s == nil {
 			return rpc.StatusError, nil, opererr.New(
@@ -210,7 +211,7 @@ func runContainerEngine(conn net.Conn) int {
 				exampleShowDoctor,
 			)
 		}
-		return handleCommand(ctx, s, command, args)
+		return handleCommandWithPipe(ctx, s, command, args, pipe)
 	})
 
 	// The supervisor's records live in this process, internal and forked
@@ -246,6 +247,7 @@ func engineRegistration() *sdk.Registration {
 	return &sdk.Registration{
 		WantsConfig:   []string{configRoot},
 		Commands:      commandDecls(),
+		Pipes:         containerPipeDecls(),
 		Sends:         containerSends(),
 		DrainBudget:   drainBudgetSeconds,
 		FailurePolicy: rpc.FailureRestart,
@@ -254,26 +256,36 @@ func engineRegistration() *sdk.Registration {
 }
 
 // commandDecls are the commands this plugin answers (SDK Stage 1): the
-// restart, the container listing (list_cmd.go), then the image commands
-// (image_cmd.go), then each sibling's (sibling.go). The registration and the engine entry declare the same list
-// from this function. The registration calls it from this package's init,
-// before any sibling registered, so the registry's copy holds no sibling
+// restart, the container listing (list_cmd.go), the container log
+// (command_log.go), then the image commands (image_cmd.go), then each
+// sibling's (sibling.go). The registration and the engine entry declare the
+// same list from this function. The registration calls it from this package's
+// init, before any sibling registered, so the registry's copy holds no sibling
 // command: a sibling command reaches the daemon at Stage 1 only.
 func commandDecls() []sdk.CommandDecl {
 	decls := append([]sdk.CommandDecl{
 		{Name: cmdRequestRestart},
 		listCommandDecl(),
+		logCommandDecl(),
 	}, imageCommandDecls()...)
 	return append(decls, registeredSiblings.commandDecls()...)
 }
 
-// handleCommand answers one command from the engine side. The container
-// listing is answered from the supervisor's records; an image command is
-// looked up in its table, then a sibling's command in the siblings'; the
-// restart is the one command left.
+// handleCommand answers one command from the engine side with no pipe
+// operations.
 func handleCommand(ctx context.Context, sup *supervisor, command string, args []string) (string, any, error) {
+	return handleCommandWithPipe(ctx, sup, command, args, nil)
+}
+
+// handleCommandWithPipe answers one command from the engine side, passing
+// declared pipe operations to handlers that consume them (show container list
+// and show container log).
+func handleCommandWithPipe(ctx context.Context, sup *supervisor, command string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
 	if command == cmdShowList {
-		return answerContainerList(sup)
+		return answerContainerList(ctx, sup, pipe)
+	}
+	if command == cmdShowLog {
+		return answerContainerLog(sup, args, pipe)
 	}
 	if handler, ok := imageCommandHandlers[command]; ok {
 		return runImageCommand(ctx, sup, command, handler, args)

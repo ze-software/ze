@@ -14,4 +14,30 @@ func init() {
 	if err := command.RegisterDeclaredShapes(commandDecls()); err != nil {
 		panic("BUG: container: answer shapes: " + err.Error())
 	}
+	command.RegisterPipeFilters([]string{cmdShowList},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Show one configured container by name",
+			Argument:    command.ArgText,
+			Keys:        []string{leafName},
+			KeyKinds:    map[string]string{leafName: command.ValueKindName},
+		},
+		command.PipeFilter{
+			Name:        pipeOpExtensive,
+			Description: "Include process id, previous digest, limits, storage, capabilities, environment names, attachments, ports, and volumes",
+			Argument:    command.ArgNone,
+		},
+	)
+	command.RegisterDefaultSelector([]string{cmdShowList}, command.SelectByKey(leafName))
+
+	command.RegisterPipeFilters([]string{cmdShowLog},
+		command.PipeFilter{
+			Name:        pipeOpLimit,
+			Description: "Show log rows for one configured container",
+			Argument:    command.ArgText,
+			Keys:        []string{leafName},
+			KeyKinds:    map[string]string{leafName: command.ValueKindName},
+		},
+	)
+	command.RegisterDefaultSelector([]string{cmdShowLog}, command.SelectByKey(leafName))
 }

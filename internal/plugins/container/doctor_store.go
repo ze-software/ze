@@ -189,7 +189,7 @@ var storeDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeStoreUnwritable,
 		Title:       "The container image store cannot be written",
 		Description: "The store folder under the data directory is absent, cannot be written, or is open to group or others. Ze keeps every image, writable layer and volume there, so no image can be fetched and no container can start on a new image. A store open to others would let a local user reach a set-user file of an image. On a distribution, give the folder to root with mode 0700. On the appliance, the persistent partition did not mount read-write: read the kernel log with ze show system kernel-log.",
-		Examples:    []string{exampleShowDoctor, "ze show container store", "ze show diagnostic " + codeStoreUnwritable},
+		Examples:    []string{exampleShowDoctor, exampleShowContainerStore, "ze show diagnostic " + codeStoreUnwritable},
 		HostVerdict: true,
 	},
 	{
@@ -232,7 +232,7 @@ var storeDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeFetchNoSpace,
 		Title:       "A fetch was refused for lack of space",
 		Description: "The image needs more space than the data directory's filesystem holds above the store's reserve, so the fetch was refused before any blob was downloaded. Delete the images no container holds.",
-		Examples:    []string{exampleDeleteAllImages, "ze show container store", "ze show diagnostic " + codeFetchNoSpace},
+		Examples:    []string{exampleDeleteAllImages, exampleShowContainerStore, "ze show diagnostic " + codeFetchNoSpace},
 	},
 }
 

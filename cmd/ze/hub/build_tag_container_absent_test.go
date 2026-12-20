@@ -19,7 +19,11 @@ import (
 	"testing"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginreg "github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
 func TestBuildTag_Container_Absent(t *testing.T) {
@@ -50,5 +54,66 @@ func TestBuildTag_Container_AbsentRejectsContainerConfig(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "ze_container") {
 		t.Fatalf("container config rejection = %v, want it to name the build tag ze_container", err)
+	}
+}
+
+// TestContainerRootRefusedWithoutTheGate proves AC-7 of
+// spec-container-4-operator-surface: in a build without ze_container, the
+// container config root is refused with the missing-plugin hint naming
+// ze_container, show container list is refused as an unknown command on a
+// populated dispatcher, and no doctor-container-* diagnostic code is
+// registered.
+func TestContainerRootRefusedWithoutTheGate(t *testing.T) {
+	const cfg = `container {
+	instance web {
+		enabled false;
+	}
+}
+`
+	if _, err := zeconfig.ParseTreeWithYANG(cfg, nil); err == nil {
+		t.Fatal("non-ze_container build unexpectedly accepted a container config")
+	} else {
+		msg := err.Error()
+		if !strings.Contains(msg, "unknown") {
+			t.Fatalf("container config rejection = %q, want it to report an unknown keyword", msg)
+		}
+		if !strings.Contains(msg, "ze_container") {
+			t.Fatalf("container config rejection = %q, want it to name build tag ze_container", msg)
+		}
+	}
+
+	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	if err != nil {
+		t.Fatalf("create plugin server: %v", err)
+	}
+	t.Cleanup(srv.Stop)
+
+	d := srv.Dispatcher()
+	for _, r := range pluginreg.All() {
+		if len(r.Commands) == 0 {
+			continue
+		}
+		defs := make([]pluginserver.CommandDef, 0, len(r.Commands))
+		for i := range r.Commands {
+			defs = append(defs, pluginserver.CommandDef{Name: r.Commands[i].Name})
+		}
+		d.Registry().Register(process.NewProcess(plugin.PluginConfig{Name: r.Name}), defs)
+	}
+	if len(d.Registry().All()) == 0 {
+		t.Fatal("dispatcher registry is empty; cannot validate absence of show container list")
+	}
+	if d.RecognizesCommand("show container list") {
+		t.Fatal("non-ze_container build unexpectedly recognizes show container list")
+	}
+	if _, err := d.Dispatch(&pluginserver.CommandContext{}, "show container list"); err == nil {
+		t.Fatal("non-ze_container build unexpectedly dispatched show container list")
+	} else if !strings.Contains(strings.ToLower(err.Error()), "unknown") {
+		t.Fatalf("show container list error = %q, want unknown command refusal", err.Error())
+	}
+
+	for _, code := range diagnostic.AllCodes() {
+		if strings.HasPrefix(code, "doctor-container-") {
+			t.Fatalf("non-ze_container build unexpectedly registered diagnostic code %q", code)
+		}
 	}
 }

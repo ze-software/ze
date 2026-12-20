@@ -6,10 +6,12 @@
 package container
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -36,15 +38,45 @@ const (
 )
 
 // listCommandDecl is the listing's Stage 1 declaration: rows, in the column
-// order of the operator surface's command table. The table also names
-// restart-count and last-exit-status: no restart policy and no exit record
-// exist yet, so the rows carry neither.
+// order of the operator surface's command table, with `| limit name` (and
+// default selector `name`) and `| extensive`.
 func listCommandDecl() sdk.CommandDecl {
 	return sdk.CommandDecl{
 		Name: cmdShowList,
 		// The rows are under "containers" (answerContainerList).
-		Shape:   shapeTable,
-		Columns: []string{keyName, keyState, "reason", "image", "digest", "since"},
+		Shape:           shapeTable,
+		Columns:         []string{keyName, keyState, "reason", "image", "digest", "restart-count", "last-exit-status", "since"},
+		AddressFields:   []string{"address"},
+		DefaultSelector: leafName,
+	}
+}
+
+// containerPipeDecls returns the Stage 1 pipe declarations owned by this
+// package (show container list and show container log).
+func containerPipeDecls() []sdk.PipeDecl {
+	return []sdk.PipeDecl{
+		{
+			Command:     cmdShowList,
+			Name:        pipeOpLimit,
+			Description: "Show one configured container by name",
+			Argument:    pipeArgText,
+			Keys:        []string{leafName},
+			KeyValues:   []rpc.KeyValueDecl{{Key: leafName, Kind: command.ValueKindName}},
+		},
+		{
+			Command:     cmdShowList,
+			Name:        pipeOpExtensive,
+			Description: "Include process id, previous digest, limits, storage, capabilities, environment names, attachments, ports, and volumes",
+			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowLog,
+			Name:        pipeOpLimit,
+			Description: "Show log rows for one configured container",
+			Argument:    pipeArgText,
+			Keys:        []string{leafName},
+			KeyValues:   []rpc.KeyValueDecl{{Key: leafName, Kind: command.ValueKindName}},
+		},
 	}
 }
 
@@ -65,16 +97,46 @@ type ContainerRow struct {
 	Image string `json:"image"`
 	// Digest and Since are the image a running container runs and when its
 	// entrypoint was released. No other state carries them.
-	Digest string    `json:"digest,omitempty"`
-	Since  time.Time `json:"since,omitzero"`
+	Digest string `json:"digest,omitempty"`
+	// RestartCount counts starts after the first (0 when never restarted).
+	RestartCount uint64 `json:"restart-count"`
+	// LastExitStatus is the most recent exit code, nil when no exit occurred.
+	LastExitStatus *int      `json:"last-exit-status,omitempty"`
+	Since          time.Time `json:"since,omitzero"`
 }
 
 // answerContainerList answers show container list: one row for each
-// configured container, sorted by name.
-func answerContainerList(sup *supervisor) (string, any, error) {
+// configured container, sorted by name. Honors `| limit name <name>` and
+// `| extensive`.
+func answerContainerList(ctx context.Context, sup *supervisor, pipe []sdk.PipeOperation) (string, any, error) {
+	limitName, hasName, refusal := extractSingleLimitName(cmdShowList, pipe)
+	if refusal != nil {
+		return rpc.StatusError, nil, refusal
+	}
 	rows, err := sup.containerRows()
 	if err != nil {
 		return rpc.StatusError, nil, err
+	}
+	if hasName {
+		selected := make([]ContainerRow, 0, 1)
+		configured := make([]string, 0, len(rows))
+		for i := range rows {
+			configured = append(configured, rows[i].Name)
+			if rows[i].Name == limitName {
+				selected = append(selected, rows[i])
+			}
+		}
+		if len(selected) == 0 {
+			return rpc.StatusError, nil, unknownContainerError(limitName, configured)
+		}
+		rows = selected
+	}
+	if hasPipeOp(pipe, pipeOpExtensive) {
+		detailRows, detailErr := buildDetailRows(ctx, sup, rows)
+		if detailErr != nil {
+			return rpc.StatusError, nil, detailErr
+		}
+		return rpc.StatusDone, map[string]any{keyContainers: detailRows}, nil
 	}
 	return rpc.StatusDone, map[string]any{keyContainers: rows}, nil
 }
@@ -115,6 +177,10 @@ func (s *supervisor) containerRows() ([]ContainerRow, error) {
 // detail its state carries, with no image. MUST be called with s.mu held.
 func (s *supervisor) containerRowLocked(name string) ContainerRow {
 	row := ContainerRow{Name: name}
+	if m, recorded := s.meta[name]; recorded {
+		row.RestartCount = m.restartCount
+		row.LastExitStatus = copyExitStatus(m.lastExitStatus)
+	}
 	state, known := s.states[name]
 	if !known {
 		// An enabled container no start ended for has left no state, and it

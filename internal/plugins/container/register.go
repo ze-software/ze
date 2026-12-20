@@ -45,8 +45,9 @@ func registerContainer() {
 	// Each YANG command node binds a wire method, and its proxy forwards it
 	// to this plugin's process, internal or forked.
 	pluginserver.RegisterRPCs(append([]pluginserver.RPCRegistration{
-		{WireMethod: wireRequestRestart, Handler: forwardLeaves(cmdRequestRestart, leafName), PluginCommand: cmdRequestRestart},
+		{WireMethod: wireRequestRestart, Handler: forwardLeaves(cmdRequestRestart, leafName), PluginCommand: cmdRequestRestart, Complete: completeContainerName},
 		listCommandRPC(),
+		logCommandRPC(),
 	}, imageCommandRPCs()...)...)
 
 	reg := registry.Registration{
@@ -68,6 +69,7 @@ func registerContainer() {
 		Sends:      containerSends(),
 		RunEngine:  runContainerEngine,
 		Commands:   commandDecls(),
+		Pipes:      containerPipeDecls(),
 		// `ze config validate` never calls a live verify callback. The static
 		// verifier is the same rule set the reload's verify and the boot
 		// configure run, so what validate accepts is what starts.
@@ -118,6 +120,9 @@ func registerContainerDiagnosticCodes() {
 	}
 	if err := registerStoreEventCodes(); err != nil {
 		panic("BUG: container: event code registration failed: " + err.Error())
+	}
+	if err := registerSpanningEventCodes(); err != nil {
+		panic("BUG: container: spanning event code registration failed: " + err.Error())
 	}
 }
 

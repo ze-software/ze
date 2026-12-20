@@ -55,6 +55,7 @@ func init() {
 		WireMethod: wireShowInterfaceList,
 		Handle:     registered.handleShowInterfaceList,
 	})
+	container.RegisterDetailContributor(participantName, instanceNetworkDetail)
 	// The code is explained before the check that names it is declared.
 	for _, meta := range diagnosticCodes {
 		if err := diagnostic.Register(meta); err != nil {

@@ -175,6 +175,35 @@ func TestPortBlockedFindingNamesTheTermToAdd(t *testing.T) {
 	}
 }
 
+// TestPortBlockedFindingNamesTheTerm validates spec-container-4-operator-surface
+// Table D-1 row 6: doctor-container-port-blocked names the container, protocol,
+// port, and the set line of the firewall term that accepts the forwarded traffic.
+func TestPortBlockedFindingNamesTheTerm(t *testing.T) {
+	findings := portFindings(t, webContainer, forwardPolicy(policyDrop, ""))
+	if len(findings) != 1 {
+		t.Fatalf("%d findings %+v, want one", len(findings), findings)
+	}
+	finding := findings[0]
+	if finding.Code != codePortBlocked {
+		t.Fatalf("code = %q, want %q", finding.Code, codePortBlocked)
+	}
+	for _, want := range []string{"container web", "tcp", "port 80"} {
+		if !strings.Contains(finding.Message, want) {
+			t.Errorf("message %q does not contain %q", finding.Message, want)
+		}
+	}
+	for _, want := range []string{
+		"set firewall table wan chain forward term container_web_http when protocol tcp",
+		"set firewall table wan chain forward term container_web_http when destination-port 80",
+		"set firewall table wan chain forward term container_web_http when output-interface zcn-lan",
+		"set firewall table wan chain forward term container_web_http then accept",
+	} {
+		if !strings.Contains(finding.Fix, want) {
+			t.Errorf("fix %q does not contain %q", finding.Fix, want)
+		}
+	}
+}
+
 // TestPortBlockedFixLinesParse: the set lines of the fix are statements the
 // config parser accepts under the firewall schema, after the lines that
 // declare the chain they extend.

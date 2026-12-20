@@ -86,6 +86,14 @@ func InstanceNetworkSummary(instance string) NetworkSummary {
 	return registered.instanceSummary(instance)
 }
 
+func instanceNetworkDetail(_ context.Context, instance string) map[string]any {
+	summary := InstanceNetworkSummary(instance)
+	return map[string]any{
+		"attachments": summary.Attachments,
+		"ports":       summary.Ports,
+	}
+}
+
 func (m *manager) handleShowNetworkList(_ context.Context, _ []string) (any, error) {
 	return map[string]any{keyNetworks: m.networkRows()}, nil
 }

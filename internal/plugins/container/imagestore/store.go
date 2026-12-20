@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +30,7 @@ var (
 	_ container.Store           = (*Store)(nil)
 	_ container.ImageOperations = (*Store)(nil)
 	_ container.StoreChecker    = (*Store)(nil)
+	_ container.StoreDetail     = (*Store)(nil)
 )
 
 // storeLog is the store's logger. It reports what no caller is waiting for:
@@ -372,6 +374,91 @@ func (s *Store) ListImages(ctx context.Context) ([]container.ImageRow, error) {
 		rows = append(rows, queued[i].row)
 	}
 	return rows, nil
+}
+
+// InstanceStoreDetail returns the previous digest, writable-layer disk usage,
+// and volume rows for instance. Missing layer or volume directories report 0
+// and an empty slice rather than an error.
+func (s *Store) InstanceStoreDetail(ctx context.Context, instance string) (container.StoreInstanceDetail, error) {
+	detail := container.StoreInstanceDetail{
+		Volumes: []container.VolumeRow{},
+	}
+	if s.pathErr != nil {
+		return detail, s.pathErr
+	}
+	engine, err := s.engine.engine()
+	if err != nil {
+		return detail, err
+	}
+	gen, recorded, err := readGeneration(ctx, engine, instance)
+	if err != nil {
+		return detail, err
+	}
+	if recorded && gen.hasPrevious {
+		detail.PreviousDigest = gen.previous.String()
+	}
+	configured := map[string]configuredVolume{}
+	if inst, ok := s.config.configuredInstanceByName(instance); ok {
+		maps.Copy(configured, inst.volumes)
+	}
+	err = s.withRoot(func(root *storeRoot) error {
+		digestNames, dErr := readSubdirNames(root, filepath.Join(layersFolder, instance))
+		if dErr != nil {
+			return dErr
+		}
+		for _, name := range digestNames {
+			used, sizeErr := dirSize(root, filepath.Join(layersFolder, instance, name))
+			if sizeErr != nil {
+				return sizeErr
+			}
+			detail.StorageUsed += used
+		}
+		volNames, vErr := readSubdirNames(root, filepath.Join(volumesFolder, instance))
+		if vErr != nil {
+			return vErr
+		}
+		for _, vol := range volNames {
+			used, sizeErr := dirSize(root, filepath.Join(volumesFolder, instance, vol))
+			if sizeErr != nil {
+				return sizeErr
+			}
+			if cfg, declared := configured[vol]; declared {
+				detail.Volumes = append(detail.Volumes, container.VolumeRow{
+					Instance: instance,
+					Name:     vol,
+					Size:     uint64(cfg.sizeMebibytes) << 20,
+					Used:     used,
+					State:    container.VolumeStateInUse,
+				})
+				delete(configured, vol)
+				continue
+			}
+			detail.Volumes = append(detail.Volumes, container.VolumeRow{
+				Instance: instance,
+				Name:     vol,
+				Size:     0,
+				Used:     used,
+				State:    container.VolumeStateOrphan,
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return container.StoreInstanceDetail{}, err
+	}
+	for name, cfg := range configured {
+		detail.Volumes = append(detail.Volumes, container.VolumeRow{
+			Instance: instance,
+			Name:     name,
+			Size:     uint64(cfg.sizeMebibytes) << 20,
+			Used:     0,
+			State:    container.VolumeStateInUse,
+		})
+	}
+	slices.SortFunc(detail.Volumes, func(a, b container.VolumeRow) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	return detail, nil
 }
 
 // mergeHolders merges active runtime holders and generation holders into a

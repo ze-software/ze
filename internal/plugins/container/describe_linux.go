@@ -8,7 +8,6 @@ package container
 
 import (
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/opencontainers/cgroups"
@@ -33,26 +32,6 @@ const (
 	cpuPeriodMicros    uint64 = 100000
 	cpuQuotaPerPercent int64  = 1000
 )
-
-// defaultCapabilities are the fourteen capabilities a container holds by
-// default (the owner's ruling), including CAP_MKNOD now that the cgroup v2
-// eBPF device allowlist (devices_linux.go) enforces default-deny.
-var defaultCapabilities = []string{
-	"CAP_AUDIT_WRITE",
-	capChown,
-	"CAP_DAC_OVERRIDE",
-	"CAP_FOWNER",
-	"CAP_FSETID",
-	"CAP_KILL",
-	capMknod,
-	capNetBindService,
-	capNetRaw,
-	"CAP_SETFCAP",
-	"CAP_SETGID",
-	capSetpcap,
-	"CAP_SETUID",
-	"CAP_SYS_CHROOT",
-}
 
 // The masked and read-only paths of the runtime library's default
 // description (upstream specconv.Example at v1.5.3): kernel files a
@@ -211,30 +190,6 @@ func describeNamespaces(shared hostNamespaceSet) configs.Namespaces {
 		ns = append(ns, configs.Namespace{Type: configs.NEWCGROUP})
 	}
 	return configs.Namespaces(ns)
-}
-
-// effectiveCapabilities computes the sorted capability set for instance:
-// start from the fourteen defaults, clear all if capability-drop includes all
-// (else remove each dropped capability), then add each configured capability.
-func effectiveCapabilities(instance *instanceConfig) []string {
-	set := make(map[string]struct{}, len(defaultCapabilities)+len(instance.capabilities))
-	if !instance.capabilityDropAll {
-		for _, c := range defaultCapabilities {
-			set[c] = struct{}{}
-		}
-		for _, drop := range instance.capabilityDrops {
-			delete(set, drop)
-		}
-	}
-	for _, add := range instance.capabilities {
-		set[add] = struct{}{}
-	}
-	out := make([]string, 0, len(set))
-	for c := range set {
-		out = append(out, c)
-	}
-	slices.Sort(out)
-	return out
 }
 
 // filesystemTmpfs is the memory-backed filesystem type of the device

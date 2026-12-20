@@ -7,14 +7,17 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // TestContainerDiagnosticCodesRegisterFromThePlugin proves every code of the
@@ -38,6 +41,9 @@ func TestContainerDiagnosticCodesRegisterFromThePlugin(t *testing.T) {
 		codeCleanupIncomplete,
 		codeFailed,
 		codeStopped,
+		codeImageAbsent,
+		codeRestarting,
+		codeStoreOrphan,
 		codeKernelCPULimitUnavailable,
 		codeKernelCPULimitUnknown,
 	}
@@ -80,11 +86,11 @@ func TestContainerDoctorChecksAnswerThroughTheCallback(t *testing.T) {
 	for _, decl := range engineRegistration().DoctorChecks {
 		declared[decl.Name] = decl
 	}
-	// The image store's checks are declared beside these, and proven by
-	// TestStoreDoctorCheckAnswersTheStoresRefusal.
-	if len(declared) != len(runtimeDoctorChecks)+len(storeDoctorChecks) {
-		t.Fatalf("the Stage 1 registration declares %d doctor checks, want the %d runtime checks and the %d store checks",
-			len(declared), len(runtimeDoctorChecks), len(storeDoctorChecks))
+	// The image store's checks and spanning checks are declared beside these.
+	wantCount := len(runtimeDoctorChecks) + len(storeDoctorChecks) + len(spanningDoctorChecks)
+	if len(declared) != wantCount {
+		t.Fatalf("the Stage 1 registration declares %d doctor checks, want %d (%d runtime, %d store, %d spanning)",
+			len(declared), wantCount, len(runtimeDoctorChecks), len(storeDoctorChecks), len(spanningDoctorChecks))
 	}
 
 	sup := newSupervisor(slogutil.DiscardLogger(), nil, nil, nil)
@@ -395,6 +401,404 @@ func TestHostCodesAreMarkedAsHostVerdicts(t *testing.T) {
 	for _, meta := range containerDiagnosticCodes {
 		if meta.HostVerdict != host[meta.Code] {
 			t.Errorf("code %s has HostVerdict %v, want %v", meta.Code, meta.HostVerdict, host[meta.Code])
+		}
+	}
+}
+
+// fakeIssueReporter records RaiseIssue and ClearIssue calls made by supervisor.
+type fakeIssueReporter struct {
+	mu      sync.Mutex
+	raised  []sdk.Issue
+	cleared []issueKey
+}
+
+func (f *fakeIssueReporter) RaiseIssue(_ context.Context, issue sdk.Issue) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.raised = append(f.raised, issue)
+	return nil
+}
+
+func (f *fakeIssueReporter) ClearIssue(_ context.Context, code, subject string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cleared = append(f.cleared, issueKey{code: code, subject: subject})
+	return nil
+}
+
+func (f *fakeIssueReporter) raisedCodes() []issueKey {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]issueKey, 0, len(f.raised))
+	for _, iss := range f.raised {
+		out = append(out, issueKey{code: iss.Code, subject: iss.Subject})
+	}
+	return out
+}
+
+func (f *fakeIssueReporter) clearedCodes() []issueKey {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.cleared)
+}
+
+// orphanFakeStore implements Store and ImageOperations for orphan doctor tests.
+type orphanFakeStore struct {
+	mu        sync.Mutex
+	totals    StoreTotals
+	totalsErr error
+	volumes   []VolumeRow
+	volErr    error
+}
+
+func (f *orphanFakeStore) Resolve(context.Context, ResolveRequest) (Resolution, error) {
+	return nil, errors.New("orphanFakeStore resolves nothing")
+}
+func (f *orphanFakeStore) Hold(string, Ready) func() { return func() {} }
+func (f *orphanFakeStore) FetchImage(context.Context, string) (FetchAnswer, error) {
+	return FetchAnswer{}, errors.New("unused")
+}
+func (f *orphanFakeStore) ListImages(context.Context) ([]ImageRow, error) { return nil, nil }
+func (f *orphanFakeStore) StoreTotals(context.Context) (StoreTotals, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.totals, f.totalsErr
+}
+func (f *orphanFakeStore) ListVolumes(context.Context) ([]VolumeRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.volumes), f.volErr
+}
+func (f *orphanFakeStore) UpdateImage(context.Context, string) (UpdateAnswer, error) {
+	return UpdateAnswer{}, errors.New("unused")
+}
+func (f *orphanFakeStore) RollbackImage(context.Context, string) (RollbackAnswer, error) {
+	return RollbackAnswer{}, errors.New("unused")
+}
+func (f *orphanFakeStore) DeleteImage(context.Context, string) (DeleteAnswer, error) {
+	return DeleteAnswer{}, errors.New("unused")
+}
+func (f *orphanFakeStore) DeleteAllImages(context.Context) (DeleteAnswer, error) {
+	return DeleteAnswer{}, errors.New("unused")
+}
+func (f *orphanFakeStore) DeleteVolume(context.Context, string, string) (VolumeDeleteAnswer, error) {
+	return VolumeDeleteAnswer{}, errors.New("unused")
+}
+func (f *orphanFakeStore) ClearLayer(context.Context, string) (ClearAnswer, error) {
+	return ClearAnswer{}, errors.New("unused")
+}
+
+// TestDoctorImageAbsentNamesTheFetchCommand validates table D-1 row 1: a
+// waiting-image container reports doctor-container-image-absent as a warning
+// naming the image reference and the fetch command fix, logs at Warn, raises on
+// the report bus, and clears once the container starts running.
+func TestDoctorImageAbsentNamesTheFetchCommand(t *testing.T) {
+	const ref = "docker.io/library/redis:7"
+	var logged bytes.Buffer
+	reporter := &fakeIssueReporter{}
+	store := &fakeStore{}
+	store.setAnswer(Absent{Reference: ref, Reason: AbsentNeverFetched})
+	lib := &fakeLibrary{events: &eventLog{}, initProcess: 5151}
+	sup := newSupervisor(slog.New(slog.NewTextHandler(&logged, nil)), lib, storeFactoryOf(store), nil)
+	sup.reportEngine = reporter
+	sup.started = true
+	t.Cleanup(sup.close)
+
+	if err := sup.install(configOf(instanceConfig{name: "cache", image: "redis:7", enabled: true})); err != nil {
+		t.Fatalf("install failed: %v", err)
+	}
+	ctx := context.Background()
+	state, err := sup.start(ctx, "cache")
+	if err != nil {
+		t.Fatalf("start returned error for absent image: %v", err)
+	}
+	if state != StateWaitingImage {
+		t.Fatalf("state = %s, want %s", state, StateWaitingImage)
+	}
+
+	findings, err := sup.answerDoctorCheck("container-image-absent")
+	if err != nil {
+		t.Fatalf("answerDoctorCheck failed: %v", err)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("got %d findings %+v, want 1", len(findings), findings)
+	}
+	got := findings[0]
+	wantMsg := "container cache is not running: its image " + ref + " is not in the image store, and Ze fetches an image only on request"
+	wantFix := "ze create container image reference " + ref
+	if got.Code != codeImageAbsent {
+		t.Errorf("code = %q, want %q", got.Code, codeImageAbsent)
+	}
+	if got.Severity != severityWarning {
+		t.Errorf("severity = %q, want %q", got.Severity, severityWarning)
+	}
+	if got.Message != wantMsg {
+		t.Errorf("message = %q, want %q", got.Message, wantMsg)
+	}
+	if got.Fix != wantFix {
+		t.Errorf("fix = %q, want %q", got.Fix, wantFix)
+	}
+	if !strings.Contains(logged.String(), "code="+codeImageAbsent) {
+		t.Errorf("log %q does not contain code=%s", logged.String(), codeImageAbsent)
+	}
+	wantKey := issueKey{code: codeImageAbsent, subject: "cache"}
+	if !slices.Contains(reporter.raisedCodes(), wantKey) {
+		t.Errorf("raised issues %v do not contain %v", reporter.raisedCodes(), wantKey)
+	}
+
+	store.setAnswer(readyImage())
+	if started := sup.ImagePresent(ctx, ref); !slices.Equal(started, []string{"cache"}) {
+		t.Fatalf("ImagePresent started %v, want [cache]", started)
+	}
+	findings, err = sup.answerDoctorCheck("container-image-absent")
+	if err != nil {
+		t.Fatalf("answerDoctorCheck after ImagePresent failed: %v", err)
+	}
+	if len(findings) != 0 {
+		t.Fatalf("expected no findings after image arrived, got %+v", findings)
+	}
+	if !slices.Contains(reporter.clearedCodes(), wantKey) {
+		t.Errorf("cleared issues %v do not contain %v", reporter.clearedCodes(), wantKey)
+	}
+	if err := sup.stop(ctx, "cache"); err != nil {
+		t.Fatalf("stop failed: %v", err)
+	}
+}
+
+// TestDoctorRestartingAtThreeRestarts validates table D-1 row 2: a container
+// reports doctor-container-restarting starting at 3 restarts since its last
+// 60-second stable run, with the pipe log fix, and clears after a 60-second
+// stable run, a clean exit, disabling, or removal.
+func TestDoctorRestartingAtThreeRestarts(t *testing.T) {
+	clock := newFakeClock()
+	lib := &talkingLibrary{}
+	store := &fakeStore{}
+	store.setAnswer(readyImage())
+	var logged bytes.Buffer
+	reporter := &fakeIssueReporter{}
+	sup := newSupervisor(slog.New(slog.NewTextHandler(&logged, nil)), lib, storeFactoryOf(store), nil)
+	sup.now = clock.current
+	sup.afterFunc = clock.after
+	sup.reportEngine = reporter
+	sup.started = true
+	t.Cleanup(sup.close)
+
+	cfg := configOf(instanceConfig{name: "flapper", enabled: true, restart: restartPolicyOnFailure})
+	if err := sup.install(cfg); err != nil {
+		t.Fatalf("install failed: %v", err)
+	}
+	ctx := context.Background()
+
+	// Restarts 1 and 2 must not trigger container-restarting.
+	for i := 1; i <= 2; i++ {
+		if _, err := sup.start(ctx, "flapper"); err != nil {
+			t.Fatalf("start %d failed: %v", i, err)
+		}
+		clock.advance(5 * time.Second)
+		endWithin(t, sup, "flapper", lib.last(), 3)
+		findings, err := sup.answerDoctorCheck("container-restarting")
+		if err != nil {
+			t.Fatalf("check failed after restart %d: %v", i, err)
+		}
+		if len(findings) != 0 {
+			t.Fatalf("restart %d unexpectedly reported %+v", i, findings)
+		}
+	}
+
+	// Restart 3 triggers container-restarting with count 3 and exit status 3.
+	if _, err := sup.start(ctx, "flapper"); err != nil {
+		t.Fatalf("start 3 failed: %v", err)
+	}
+	clock.advance(5 * time.Second)
+	endWithin(t, sup, "flapper", lib.last(), 3)
+	findings, err := sup.answerDoctorCheck("container-restarting")
+	if err != nil {
+		t.Fatalf("check failed after restart 3: %v", err)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("got %d findings %+v after 3 restarts, want 1", len(findings), findings)
+	}
+	got := findings[0]
+	wantMsg := "container flapper keeps exiting: 3 restarts, last exit status 3"
+	wantFix := "ze show container log | limit name flapper"
+	if got.Code != codeRestarting || got.Severity != severityWarning || got.Message != wantMsg || got.Fix != wantFix {
+		t.Fatalf("got finding %+v, want code=%s severity=%s message=%q fix=%q", got, codeRestarting, severityWarning, wantMsg, wantFix)
+	}
+	if !strings.Contains(logged.String(), "code="+codeRestarting) {
+		t.Errorf("log %q does not contain code=%s", logged.String(), codeRestarting)
+	}
+	wantKey := issueKey{code: codeRestarting, subject: "flapper"}
+	if !slices.Contains(reporter.raisedCodes(), wantKey) {
+		t.Errorf("raised issues %v do not contain %v", reporter.raisedCodes(), wantKey)
+	}
+
+	// Running stably for >= 60s clears the finding even before exiting.
+	if _, err := sup.start(ctx, "flapper"); err != nil {
+		t.Fatalf("start 4 failed: %v", err)
+	}
+	clock.advance(restartStableRun)
+	findings, err = sup.answerDoctorCheck("container-restarting")
+	if err != nil {
+		t.Fatalf("check failed after stable run: %v", err)
+	}
+	if len(findings) != 0 {
+		t.Fatalf("expected no findings after 60s stable run, got %+v", findings)
+	}
+	if !slices.Contains(reporter.clearedCodes(), wantKey) {
+		t.Errorf("cleared issues %v do not contain %v", reporter.clearedCodes(), wantKey)
+	}
+
+	// Clean exit resets count after exiting; quick exits after stable run start at 1 again.
+	endWithin(t, sup, "flapper", lib.last(), 3)
+	findings, _ = sup.answerDoctorCheck("container-restarting")
+	if len(findings) != 0 {
+		t.Fatalf("expected no findings for restart 1 after stable run, got %+v", findings)
+	}
+
+	// Re-trigger 3 restarts, then disable to prove clearing on disable.
+	for i := 1; i <= 2; i++ {
+		if _, err := sup.start(ctx, "flapper"); err != nil {
+			t.Fatalf("restart-again start %d failed: %v", i, err)
+		}
+		clock.advance(5 * time.Second)
+		endWithin(t, sup, "flapper", lib.last(), 4)
+	}
+	if findings, _ := sup.answerDoctorCheck("container-restarting"); len(findings) != 1 {
+		t.Fatalf("expected finding after 3 restarts again, got %+v", findings)
+	}
+	if err := sup.install(configOf(instanceConfig{name: "flapper", enabled: false, restart: restartPolicyOnFailure})); err != nil {
+		t.Fatalf("disable install failed: %v", err)
+	}
+	if findings, _ := sup.answerDoctorCheck("container-restarting"); len(findings) != 0 {
+		t.Fatalf("expected finding cleared on disable, got %+v", findings)
+	}
+}
+
+// TestDoctorStoreOrphanReportsLayersAndVolumes validates table D-1 row 5:
+// orphan writable layers and orphan volumes are reported deterministically
+// (layers sorted by instance, volumes sorted by instance then name) with their
+// exact messages and fixes, while configured layers and in-use volumes are
+// ignored.
+func TestDoctorStoreOrphanReportsLayersAndVolumes(t *testing.T) {
+	store := &orphanFakeStore{
+		totals: StoreTotals{
+			Layers: []LayerRow{
+				{Instance: "web", Digest: "sha256:aaa", Used: 4096},
+				{Instance: "zeta", Digest: "sha256:bbb", Used: 2048},
+				{Instance: "alpha", Digest: "sha256:ccc", Used: 1024},
+				{Instance: "alpha", Digest: "sha256:ddd", Used: 512},
+			},
+		},
+		volumes: []VolumeRow{
+			{Instance: "web", Name: "data", Used: 1024, State: VolumeStateInUse},
+			{Instance: "oldb", Name: "zvol", Used: 512, State: VolumeStateOrphan},
+			{Instance: "olda", Name: "bvol", Used: 1 << 20, State: VolumeStateOrphan},
+			{Instance: "olda", Name: "avol", Used: 1, State: VolumeStateOrphan},
+		},
+	}
+	reporter := &fakeIssueReporter{}
+	sup := newSupervisor(slogutil.DiscardLogger(), nil, storeFactoryOf(store), nil)
+	sup.reportEngine = reporter
+	sup.started = true
+	if err := sup.install(configOf(instanceConfig{name: "web", enabled: true})); err != nil {
+		t.Fatalf("install failed: %v", err)
+	}
+
+	findings, err := sup.answerDoctorCheck("container-store-orphan")
+	if err != nil {
+		t.Fatalf("answerDoctorCheck failed: %v", err)
+	}
+	want := []rpc.DoctorCheckDiagnostic{
+		{
+			Code:     codeStoreOrphan,
+			Severity: severityWarning,
+			Message:  "the image store holds 1.5 KiB for alpha, which the configuration no longer declares",
+			Fix:      "ze clear container layer name alpha",
+		},
+		{
+			Code:     codeStoreOrphan,
+			Severity: severityWarning,
+			Message:  "the image store holds 2 KiB for zeta, which the configuration no longer declares",
+			Fix:      "ze clear container layer name zeta",
+		},
+		{
+			Code:     codeStoreOrphan,
+			Severity: severityWarning,
+			Message:  "the image store holds 1 byte for volume avol of instance olda, which the configuration no longer declares",
+			Fix:      "ze delete container volume name avol instance olda",
+		},
+		{
+			Code:     codeStoreOrphan,
+			Severity: severityWarning,
+			Message:  "the image store holds 1 MiB for volume bvol of instance olda, which the configuration no longer declares",
+			Fix:      "ze delete container volume name bvol instance olda",
+		},
+		{
+			Code:     codeStoreOrphan,
+			Severity: severityWarning,
+			Message:  "the image store holds 512 bytes for volume zvol of instance oldb, which the configuration no longer declares",
+			Fix:      "ze delete container volume name zvol instance oldb",
+		},
+	}
+	if !slices.Equal(findings, want) {
+		t.Fatalf("got findings:\n%+v\nwant:\n%+v", findings, want)
+	}
+
+	// Clearing orphans removes findings and clears issues on the report bus.
+	store.mu.Lock()
+	store.totals.Layers = nil
+	store.volumes = nil
+	store.mu.Unlock()
+	findings, err = sup.answerDoctorCheck("container-store-orphan")
+	if err != nil {
+		t.Fatalf("answerDoctorCheck after clear failed: %v", err)
+	}
+	if len(findings) != 0 {
+		t.Fatalf("expected no findings after clearing orphans, got %+v", findings)
+	}
+	if len(reporter.clearedCodes()) != len(want) {
+		t.Errorf("cleared %d issues %v, want %d", len(reporter.clearedCodes()), reporter.clearedCodes(), len(want))
+	}
+
+	// Nil store guard returns empty findings cleanly.
+	nilSup := newSupervisor(slogutil.DiscardLogger(), nil, nil, nil)
+	none, err := nilSup.answerDoctorCheck("container-store-orphan")
+	if err != nil {
+		t.Fatalf("nil store check failed: %v", err)
+	}
+	if len(none) != 0 {
+		t.Fatalf("nil store returned %+v, want empty", none)
+	}
+}
+
+// TestDoctorChecksAreRuntimePhase proves every check declared by
+// engineRegistration().DoctorChecks runs in DoctorPhaseRuntime, has a unique
+// order, and declares only registered doctor codes starting with
+// doctor-container-.
+func TestDoctorChecksAreRuntimePhase(t *testing.T) {
+	decls := engineRegistration().DoctorChecks
+	if len(decls) == 0 {
+		t.Fatal("engineRegistration declares no doctor checks")
+	}
+	orders := make(map[int]string, len(decls))
+	for _, decl := range decls {
+		if decl.Phase != rpc.DoctorPhaseRuntime {
+			t.Errorf("check %s has phase %q, want %q", decl.Name, decl.Phase, rpc.DoctorPhaseRuntime)
+		}
+		if prev, dup := orders[decl.Order]; dup {
+			t.Errorf("check %s shares order %d with %s", decl.Name, decl.Order, prev)
+		}
+		orders[decl.Order] = decl.Name
+		if len(decl.Codes) == 0 {
+			t.Errorf("check %s declares no codes", decl.Name)
+		}
+		for _, code := range decl.Codes {
+			if !strings.HasPrefix(code, "doctor-container-") {
+				t.Errorf("check %s declares code %q without doctor-container- prefix", decl.Name, code)
+			}
+			if diagnostic.Lookup(code) == nil {
+				t.Errorf("check %s declares unregistered code %q", decl.Name, code)
+			}
 		}
 	}
 }
