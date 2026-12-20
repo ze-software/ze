@@ -33,6 +33,7 @@ No root Go package; all runner, mock, fixture, and test-plugin packages live in 
 - `cli` — Shared `.ci` runner CLI commands, engine-step executors, and ExaBGP predecessor runners.
 - `commandflag` — Flag-result helpers for mock servers and forwarded test commands.
 - `containerprobe` — Standalone probe binary (`package main`) verifying container runtime confinement, networking, and firewall policy.
+- `containerprobe/shellprobe` — Root kernel probe binary verifying container-5 shell entry assumptions (A-1 through A-8).
 - `decode` — Shared BGP message and attribute decode helpers for test display.
 - `dhcpprobe` — DHCPv4 client probe driven by functional tests against Ze's DHCP server.
 - `dnsquery` — DNS query client behind `le dns query` for functional tests.
