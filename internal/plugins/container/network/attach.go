@@ -35,11 +35,10 @@ func (p *participant) Name() string {
 	return participantName
 }
 
-// Contribute implements container.Participant. The network package mounts
-// nothing in this slice: the resolver file is the name resolution part of
-// the network design, which is not built yet.
-func (p *participant) Contribute(_ context.Context, _ string) ([]container.FileMount, error) {
-	return []container.FileMount{}, nil
+// Contribute implements container.Participant: it writes the instance's
+// resolver file and returns it as a read-only /etc/resolv.conf mount.
+func (p *participant) Contribute(_ context.Context, instance string) ([]container.FileMount, error) {
+	return p.manager.contribute(instance)
 }
 
 // Created implements container.Participant: it makes the instance's links.
@@ -76,6 +75,7 @@ func (m *manager) created(ctx context.Context, call container.CreatedCall) error
 	if err != nil {
 		return refuseAttach(call.Instance, "its network namespace could not be read", err)
 	}
+	created := make([]liveLink, 0, len(plans))
 	for _, plan := range plans {
 		input := &rpc.OwnedLinkCreateInput{
 			Key:             call.Instance,
@@ -89,13 +89,19 @@ func (m *manager) created(ctx context.Context, call container.CreatedCall) error
 			Addresses:       plan.addresses,
 			Gateways:        plan.gateways,
 		}
-		if _, err := client.OwnedLinkCreate(ctx, input); err != nil {
+		out, err := client.OwnedLinkCreate(ctx, input)
+		if err != nil {
 			return refuseAttach(call.Instance, "its link on network "+plan.network+" could not be made",
 				errors.Join(err, removeAfterFailure(ctx, client, call.Instance)))
 		}
+		hostEnd := ""
+		if out != nil {
+			hostEnd = out.HostEnd
+		}
+		created = append(created, liveLink{plan: plan, hostEnd: hostEnd})
 	}
 	m.mu.Lock()
-	m.live[call.Instance] = plans
+	m.live[call.Instance] = created
 	m.mu.Unlock()
 	return nil
 }
@@ -109,17 +115,21 @@ func removeAfterFailure(ctx context.Context, client container.EngineClient, inst
 	return err
 }
 
-// ended removes the instance's links. Only an instance whose created call
-// made links has any: the guard on live is what keeps the start-up sweep,
-// which runs before the engine answers, from sending a request. It releases
+// ended removes the instance's resolver file and links. Resolver files are
+// removed even when no link was created (host-network and unattached instances
+// still receive one). The guard on live keeps the start-up sweep, which runs
+// before the engine answers, from sending a link-removal request. It releases
 // no address: an address is released only when the config drops the
 // attachment.
 func (m *manager) ended(ctx context.Context, instance string) {
 	m.mu.Lock()
 	_, made := m.live[instance]
 	delete(m.live, instance)
+	delete(m.emptyResolvers, instance)
 	client := m.client
 	m.mu.Unlock()
+
+	removeResolverFile(instance)
 
 	if !made {
 		return

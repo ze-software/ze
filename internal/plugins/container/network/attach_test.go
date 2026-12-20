@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,10 +16,8 @@ import (
 )
 
 // TestNetworkParticipantIsRegistered: the package's init registered its
-// participant and its config sibling with the container plugin. The runtime
-// keeps both registries private, so the test registers a second entry under
-// the same name and expects the duplicate refusal, which only an existing
-// registration produces.
+// participant and its config sibling with the container plugin, and the
+// participant contributes a read-only /etc/resolv.conf mount.
 func TestNetworkParticipantIsRegistered(t *testing.T) {
 	expectDuplicate := func(what string, register func()) {
 		defer func() {
@@ -41,6 +40,36 @@ func TestNetworkParticipantIsRegistered(t *testing.T) {
 		container.RegisterConfigSibling(participantName, func([]sdk.ConfigSection) (Config, error) { return Config{}, nil },
 			func(context.Context, Config) error { return nil })
 	})
+
+	prevDir, prevHost := resolvBaseDir, hostResolvPath
+	resolvBaseDir = t.TempDir()
+	hostResolvPath = filepath.Join(t.TempDir(), "resolv.conf")
+	t.Cleanup(func() {
+		resolvBaseDir = prevDir
+		hostResolvPath = prevHost
+	})
+	if err := os.WriteFile(hostResolvPath, []byte("nameserver 192.0.2.53\n"), 0o644); err != nil {
+		t.Fatalf("write fake host resolv.conf: %v", err)
+	}
+	p := &participant{manager: newManager()}
+	mounts, err := p.Contribute(context.Background(), "web")
+	if err != nil {
+		t.Fatalf("contribute: %v", err)
+	}
+	if len(mounts) != 1 || mounts[0].ContainerPath != "/etc/resolv.conf" {
+		t.Fatalf("contribute mounts = %+v, want one /etc/resolv.conf mount", mounts)
+	}
+	content, err := os.ReadFile(mounts[0].HostPath)
+	if err != nil {
+		t.Fatalf("read contributed resolver file: %v", err)
+	}
+	if string(content) != "nameserver 192.0.2.53\n" {
+		t.Fatalf("resolver content = %q, want %q", string(content), "nameserver 192.0.2.53\n")
+	}
+	p.Ended(context.Background(), "web")
+	if _, err := os.Stat(mounts[0].HostPath); !os.IsNotExist(err) {
+		t.Fatalf("resolver file still exists after Ended: %v", err)
+	}
 }
 
 // TestParticipantSkipsUnattachedInstances: an instance with no network entry
@@ -60,6 +89,65 @@ func TestParticipantSkipsUnattachedInstances(t *testing.T) {
 	p.Ended(context.Background(), "lone")
 	if len(engine.created) != 0 || len(engine.removed) != 0 {
 		t.Fatalf("an unattached instance sent requests: created %v, removed %v", engine.created, engine.removed)
+	}
+}
+
+// TestParticipantSkipsHostAndUnattachedInstances: neither an instance with no
+// network entry nor one sharing the host's network namespace sends link
+// requests at Created or Ended, while both still get and clean up a resolver file.
+func TestParticipantSkipsHostAndUnattachedInstances(t *testing.T) {
+	prevDir, prevHost := resolvBaseDir, hostResolvPath
+	resolvBaseDir = t.TempDir()
+	hostResolvPath = filepath.Join(t.TempDir(), "resolv.conf")
+	t.Cleanup(func() {
+		resolvBaseDir = prevDir
+		hostResolvPath = prevHost
+	})
+	if err := os.WriteFile(hostResolvPath, []byte("nameserver 192.0.2.53\n"), 0o644); err != nil {
+		t.Fatalf("write fake host resolv.conf: %v", err)
+	}
+
+	engine := newFakeEngine()
+	m := newManager()
+	m.receive(engine)
+	cfg := mustParse(t, `{"network":{"lan":{"prefix":["10.88.0.0/24"]}},"instance":{"web":{"network":[{"name":"lan"}]},"lone":{},"host":{"host-namespace":["network"],"name-server":["198.51.100.53"]}}}`)
+	if err := m.apply(context.Background(), cfg); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	p := &participant{manager: m}
+	for _, tc := range []struct {
+		instance string
+		want     string
+	}{
+		{instance: "lone", want: "nameserver 192.0.2.53\n"},
+		{instance: "host", want: "nameserver 198.51.100.53\n"},
+	} {
+		t.Run(tc.instance, func(t *testing.T) {
+			mounts, err := p.Contribute(context.Background(), tc.instance)
+			if err != nil {
+				t.Fatalf("contribute: %v", err)
+			}
+			if len(mounts) != 1 || mounts[0].ContainerPath != "/etc/resolv.conf" {
+				t.Fatalf("mounts = %+v, want one /etc/resolv.conf mount", mounts)
+			}
+			content, err := os.ReadFile(mounts[0].HostPath)
+			if err != nil {
+				t.Fatalf("read resolver file: %v", err)
+			}
+			if string(content) != tc.want {
+				t.Fatalf("resolver content = %q, want %q", string(content), tc.want)
+			}
+			if err := p.Created(context.Background(), container.CreatedCall{Instance: tc.instance, InitProcessID: os.Getpid()}); err != nil {
+				t.Fatalf("created: %v", err)
+			}
+			p.Ended(context.Background(), tc.instance)
+			if _, err := os.Stat(mounts[0].HostPath); !os.IsNotExist(err) {
+				t.Fatalf("resolver file still exists after Ended: %v", err)
+			}
+		})
+	}
+	if len(engine.created) != 0 || len(engine.removed) != 0 {
+		t.Fatalf("host/unattached instances sent requests: created %v, removed %v", engine.created, engine.removed)
 	}
 }
 

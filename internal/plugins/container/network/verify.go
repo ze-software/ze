@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
@@ -19,23 +21,29 @@ import (
 )
 
 // The config words this package reads, as the container schema and the
-// interface and firewall schemas spell them.
+// interface, firewall, policy, and system schemas spell them.
 const (
-	containerRoot  = "container"
-	interfaceRoot  = "interface"
-	firewallRoot   = "firewall"
-	policyRoot     = "policy"
-	listNetwork    = "network"
-	listInstance   = "instance"
-	leafName       = "name"
-	leafPrefix     = "prefix"
-	leafGateway    = "gateway"
-	leafMTU        = "mtu"
-	leafMasquerade = "masquerade"
-	leafAddress    = "address"
-	leafHardware   = "mac-address"
-	leafBackend    = "backend"
-	leafEnabled    = "enabled"
+	containerRoot     = "container"
+	interfaceRoot     = "interface"
+	firewallRoot      = "firewall"
+	policyRoot        = "policy"
+	systemRoot        = "system"
+	listNetwork       = "network"
+	listInstance      = "instance"
+	listSysctl        = "sysctl"
+	leafName          = "name"
+	leafPrefix        = "prefix"
+	leafGateway       = "gateway"
+	leafMTU           = "mtu"
+	leafMasquerade    = "masquerade"
+	leafAddress       = "address"
+	leafHardware      = "mac-address"
+	leafBackend       = "backend"
+	leafEnabled       = "enabled"
+	leafHostNamespace = "host-namespace"
+	leafNameServer    = "name-server"
+	nsNetwork         = "network"
+	netSysctlPrefix   = "net."
 )
 
 // enabledDefault is the YANG default of an instance's enabled leaf, which a
@@ -72,6 +80,14 @@ type Config struct {
 	// holding them here makes a commit that changes only the firewall policy
 	// a new config, so the apply records it.
 	Forward []ForwardChain
+	// SystemNameServers are the addresses configured under system name-server,
+	// in config order.
+	SystemNameServers []netip.Addr
+	// Resolvers maps each instance that configures name-server (including
+	// unattached and host-network instances) to its configured addresses.
+	// Keeping this separate from Instances ensures apply, tables, and listings
+	// iterate only attached instances.
+	Resolvers map[string][]netip.Addr
 }
 
 // Network is one entry of the container network list.
@@ -94,7 +110,14 @@ type Instance struct {
 	// Enabled is the instance's enabled leaf. A disabled instance keeps its
 	// attachments and its addresses, so enabling it again gives it the same
 	// address, and has no translation (publishedTerms).
-	Enabled     bool
+	Enabled bool
+	// HostNetwork reports whether the instance shares the host's network
+	// namespace. Such instances are excluded from Instances, so this stays
+	// false for attached entries.
+	HostNetwork bool
+	// NameServers holds the instance's configured name-server addresses, in
+	// config order.
+	NameServers []netip.Addr
 	Attachments []Attachment
 	// Ports are the instance's published ports, sorted by name. Each is
 	// translated to the instance's address on its first attachment's network.
@@ -126,14 +149,15 @@ type delivery struct {
 	container    map[string]any
 	interfaces   map[string]any
 	firewall     map[string]any
+	system       map[string]any
 	policy       policygroup.Lookup
 	hasInterface bool
 	hasFirewall  bool
 }
 
 // parseSections reads and judges the network part of the delivered config:
-// the container root, and the interface, firewall, and policy roots the
-// package reads. It is the network sibling's parse, so it runs at `ze config
+// the container root, and the interface, firewall, policy, and system roots
+// the package reads. It is the network sibling's parse, so it runs at `ze config
 // validate`, at a reload's verify and at the boot configure, and changes no
 // state. Every refusal is an opererr.Error.
 func parseSections(sections []sdk.ConfigSection) (Config, error) {
@@ -145,9 +169,17 @@ func parseSections(sections []sdk.ConfigSection) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	systemNS, err := parseSystemNameServers(read.system)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.SystemNameServers = systemNS
 	if len(cfg.Networks) == 0 {
-		// No network: an attachment can only name an unknown one.
-		return cfg, refuseAttachmentsWithoutNetwork(read.container)
+		// No network: still check V-1, V-18, unknown attachments, and name-server.
+		if err := parseInstancesWithoutNetwork(read.container, &cfg); err != nil {
+			return Config{}, err
+		}
+		return cfg, nil
 	}
 	if err := checkComponents(read); err != nil {
 		return Config{}, err
@@ -155,11 +187,12 @@ func parseSections(sections []sdk.ConfigSection) (Config, error) {
 	if err := checkInterfaceConfig(cfg, read.interfaces); err != nil {
 		return Config{}, err
 	}
-	instances, err := parseInstances(cfg, read.container)
+	instances, resolvers, err := parseInstances(cfg, read.container)
 	if err != nil {
 		return Config{}, err
 	}
 	cfg.Instances = instances
+	cfg.Resolvers = resolvers
 	// After the instances: a published port needs the translation backend too.
 	if err := checkBackends(read, cfg); err != nil {
 		return Config{}, err
@@ -217,6 +250,12 @@ func readDelivery(sections []sdk.ConfigSection) (delivery, error) {
 				body = map[string]any{}
 			}
 			read.policy = policygroup.FromSection(body)
+		case systemRoot:
+			body, _, err := unwrapSection(section)
+			if err != nil {
+				return delivery{}, err
+			}
+			read.system = body
 		}
 	}
 	return read, nil
@@ -456,23 +495,114 @@ func refuseOverlap(network, other Network) error {
 	return nil
 }
 
-// refuseAttachmentsWithoutNetwork refuses an instance attached to a network
-// when the config declares none.
-func refuseAttachmentsWithoutNetwork(container map[string]any) error {
+// parseInstancesWithoutNetwork checks V-1, unknown attachments, V-18, and
+// parses per-instance name-server values when the config declares no network.
+func parseInstancesWithoutNetwork(container map[string]any, cfg *Config) error {
+	var resolvers map[string][]netip.Addr
 	for _, entry := range configvalue.ListEntries(container[listInstance]) {
 		attachments, err := configorder.Entries(entry.Fields, listNetwork, leafName)
 		if err != nil {
 			return refuseUnreadable(entry.Key, err)
 		}
-		if len(attachments) > 0 {
-			return refuseUnknownNetwork(entry.Key, attachments[0].Key)
+		if hasHostNetwork(entry.Fields) {
+			if err := checkHostNetworkConflict(entry.Key, entry.Fields, attachments); err != nil {
+				return err
+			}
+		} else {
+			if len(attachments) > 0 {
+				return refuseUnknownNetwork(entry.Key, attachments[0].Key)
+			}
+			// V-18: with no network configured, no instance has an attachment.
+			if ports := configvalue.ListEntries(entry.Fields[listPort]); len(ports) > 0 {
+				return refusePortWithoutNetwork(entry.Key, ports[0].Key)
+			}
 		}
-		// V-18: with no network configured, no instance has an attachment.
-		if ports := configvalue.ListEntries(entry.Fields[listPort]); len(ports) > 0 {
-			return refusePortWithoutNetwork(entry.Key, ports[0].Key)
+		ns, err := parseNameServers(entry.Key, entry.Fields[leafNameServer])
+		if err != nil {
+			return err
+		}
+		if len(ns) > 0 {
+			if resolvers == nil {
+				resolvers = make(map[string][]netip.Addr)
+			}
+			resolvers[entry.Key] = ns
+		}
+	}
+	cfg.Resolvers = resolvers
+	return nil
+}
+
+// hasHostNetwork reports whether an instance configures host-namespace network.
+func hasHostNetwork(fields map[string]any) bool {
+	return slices.Contains(configvalue.LeafList(fields[leafHostNamespace]), nsNetwork)
+}
+
+// checkHostNetworkConflict enforces rule V-1: an instance sharing the host's
+// network namespace cannot also have a network attachment, a published port,
+// or a net.* sysctl.
+func checkHostNetworkConflict(instance string, fields map[string]any, attachments []configorder.Entry) error {
+	if len(attachments) > 0 {
+		return refuseHostNetworkConflict(instance, "network "+attachments[0].Key)
+	}
+	if ports := configvalue.ListEntries(fields[listPort]); len(ports) > 0 {
+		return refuseHostNetworkConflict(instance, "port "+ports[0].Key)
+	}
+	for _, sysctl := range configvalue.ListEntries(fields[listSysctl]) {
+		if strings.HasPrefix(sysctl.Key, netSysctlPrefix) {
+			return refuseHostNetworkConflict(instance, "sysctl "+sysctl.Key)
 		}
 	}
 	return nil
+}
+
+func refuseHostNetworkConflict(instance, target string) error {
+	return opererr.New(
+		"container "+instance+" shares the host's network and also has a network, a published port or a network setting",
+		"a container in the host's network namespace has no link, address or port of its own",
+		"delete container instance "+instance+" "+target,
+	)
+}
+
+// parseSystemNameServers reads system name-server entries in config order.
+func parseSystemNameServers(system map[string]any) ([]netip.Addr, error) {
+	values := configvalue.LeafList(system[leafNameServer])
+	if len(values) == 0 {
+		return nil, nil
+	}
+	servers := make([]netip.Addr, 0, len(values))
+	for _, value := range values {
+		address, err := netip.ParseAddr(value)
+		if err != nil {
+			return nil, opererr.New(
+				"system name-server "+value+" is not an IP address",
+				"containers inherit the router's system name-server addresses when they configure none of their own",
+				"set system name-server 192.0.2.53",
+			)
+		}
+		servers = append(servers, address.Unmap())
+	}
+	return servers, nil
+}
+
+// parseNameServers reads an instance's name-server entries in config order.
+func parseNameServers(instance string, raw any) ([]netip.Addr, error) {
+	values := configvalue.LeafList(raw)
+	if len(values) == 0 {
+		return nil, nil
+	}
+	servers := make([]netip.Addr, 0, len(values))
+	for _, value := range values {
+		address, err := netip.ParseAddr(value)
+		if err != nil {
+			return nil, opererr.New(
+				"container "+instance+": name-server "+value+" is not an IP address",
+				"each name-server value is written into the container's resolver file",
+				"set container instance "+instance+" name-server 192.0.2.53",
+			)
+		}
+		servers = append(servers, address.Unmap())
+	}
+	return servers, nil
 }
 
 // checkComponents refuses a network when the interface or firewall component
@@ -548,42 +678,64 @@ func collectAddresses(node map[string]any, depth int, addresses *[]netip.Addr) {
 	}
 }
 
-// parseInstances reads every instance's attachments, in the order the
-// operator wrote them.
-func parseInstances(cfg Config, container map[string]any) ([]Instance, error) {
+// parseInstances reads every instance's attachments in the order the operator
+// wrote them, enforces V-1 on host-network instances, and records per-instance
+// name-server values for every instance (including unattached and host-network
+// ones).
+func parseInstances(cfg Config, container map[string]any) ([]Instance, map[string][]netip.Addr, error) {
 	var instances []Instance
+	var resolvers map[string][]netip.Addr
 	count := 0
 	for _, entry := range configvalue.ListEntries(container[listInstance]) {
 		attachments, err := configorder.Entries(entry.Fields, listNetwork, leafName)
 		if err != nil {
-			return nil, refuseUnreadable(entry.Key, err)
+			return nil, nil, refuseUnreadable(entry.Key, err)
+		}
+		hostNet := hasHostNetwork(entry.Fields)
+		if hostNet {
+			if err := checkHostNetworkConflict(entry.Key, entry.Fields, attachments); err != nil {
+				return nil, nil, err
+			}
+		}
+		ns, err := parseNameServers(entry.Key, entry.Fields[leafNameServer])
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(ns) > 0 {
+			if resolvers == nil {
+				resolvers = make(map[string][]netip.Addr)
+			}
+			resolvers[entry.Key] = ns
+		}
+		if hostNet {
+			continue
 		}
 		ports, err := parsePorts(entry.Key, entry.Fields)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if len(attachments) == 0 {
 			// V-18: a published port needs an address to reach.
 			if len(ports) > 0 {
-				return nil, refusePortWithoutNetwork(entry.Key, ports[0].Name)
+				return nil, nil, refusePortWithoutNetwork(entry.Key, ports[0].Name)
 			}
 			continue
 		}
 		enabled, err := parseEnabled(entry)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		instance := Instance{Name: entry.Key, Enabled: enabled, Ports: ports}
+		instance := Instance{Name: entry.Key, Enabled: enabled, NameServers: ns, Ports: ports}
 		for _, attachment := range attachments {
 			parsed, err := parseAttachment(cfg, entry.Key, attachment)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			instance.Attachments = append(instance.Attachments, parsed)
 		}
 		count += len(instance.Attachments)
 		if count > attachmentsMax {
-			return nil, opererr.New(
+			return nil, nil, opererr.New(
 				"the config attaches containers to networks more than "+strconv.Itoa(attachmentsMax)+" times",
 				"each attachment is a link ze asks the interface component for, and one owner holds at most "+strconv.Itoa(attachmentsMax),
 				"delete container instance NAME network NET for the attachments no container needs",
@@ -591,7 +743,7 @@ func parseInstances(cfg Config, container map[string]any) ([]Instance, error) {
 		}
 		instances = append(instances, instance)
 	}
-	return instances, nil
+	return instances, resolvers, nil
 }
 
 // parseEnabled reads an instance's enabled leaf, as the runtime reads it: an

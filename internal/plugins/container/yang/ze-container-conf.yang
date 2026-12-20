@@ -307,6 +307,14 @@ module ze-container-conf {
                 ze:help "Host namespace the container shares in place of its own.";
             }
 
+            leaf-list name-server {
+                type zt:ip-address;
+                description "Resolver addresses written into the container's resolv.conf. When
+                             absent, the container receives the router's non-loopback resolver
+                             addresses at start.";
+                ze:help "Resolver address written into the container's resolv.conf.";
+            }
+
             leaf user {
                 type uint32 {
                     range "0..65535";

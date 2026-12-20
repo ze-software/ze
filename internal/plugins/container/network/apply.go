@@ -24,11 +24,23 @@ import (
 type manager struct {
 	mu     sync.Mutex
 	client container.EngineClient
+	// cfg and records are the last applied configuration and address records,
+	// retained for resolver resolution, listings, and detail summaries.
+	cfg     Config
+	records map[string]addressRecord
 	// plans are the links each instance's start makes, by instance name, in
 	// the order of its network list.
 	plans map[string][]linkPlan
-	// live are the links made for each instance that has not ended.
-	live map[string][]linkPlan
+	// live are the links made for each instance that has not ended, with the
+	// host-end interface name returned by the interface component.
+	live map[string][]liveLink
+	// emptyResolvers tracks instances whose resolved nameserver list was empty
+	// at start (AC-17).
+	emptyResolvers map[string]bool
+	// sweepPending and resolversSwept ensure the production manager sweeps
+	// stale resolver files from resolvBaseDir once on its first apply.
+	sweepPending   bool
+	resolversSwept bool
 	// bridgesSent and tablesSent say whether the last set sent was not
 	// empty, so an empty set is sent once to withdraw it and never to a
 	// component a config with no network may not load.
@@ -59,8 +71,19 @@ type linkPlan struct {
 	gateways  []netip.Addr
 }
 
+// liveLink is one created link along with the host-end device name returned
+// by the interface component.
+type liveLink struct {
+	plan    linkPlan
+	hostEnd string
+}
+
 func newManager() *manager {
-	return &manager{plans: map[string][]linkPlan{}, live: map[string][]linkPlan{}}
+	return &manager{
+		plans:          map[string][]linkPlan{},
+		live:           map[string][]liveLink{},
+		emptyResolvers: map[string]bool{},
+	}
 }
 
 // receive stores the engine client the container plugin hands each run.
@@ -78,6 +101,7 @@ func (m *manager) receive(client container.EngineClient) {
 // only when the families the networks use change. A config with no network
 // sends nothing unless a previous set or claim must be withdrawn.
 func (m *manager) apply(ctx context.Context, cfg Config) error {
+	m.sweepResolversOnce()
 	m.mu.Lock()
 	client := m.client
 	sendBridges := len(cfg.Networks) > 0 || m.bridgesSent
@@ -89,8 +113,9 @@ func (m *manager) apply(ctx context.Context, cfg Config) error {
 
 	requests := sendBridges || sendTables || wanted != claimed
 	if !requests {
-		// Nothing is translated, so no port is judged.
-		m.install(map[string][]linkPlan{}, false, false, portPolicy{})
+		// Nothing is translated, so no port is judged. Keep cfg so resolver
+		// settings for unattached or host-network instances still apply.
+		m.install(cfg, nil, map[string][]linkPlan{}, false, false, portPolicy{})
 		return nil
 	}
 	if client == nil {
@@ -130,15 +155,17 @@ func (m *manager) apply(ctx context.Context, cfg Config) error {
 		return err
 	}
 	policy := portPolicy{ports: publishedPorts(cfg, records), chains: cfg.Forward}
-	m.install(planLinks(cfg, records), len(cfg.Networks) > 0, hasTables(cfg), policy)
+	m.install(cfg, records, planLinks(cfg, records), len(cfg.Networks) > 0, hasTables(cfg), policy)
 	return nil
 }
 
 // install records what an apply made, and what the port-blocked doctor
-// check judges from then on.
-func (m *manager) install(plans map[string][]linkPlan, bridgesSent, tablesSent bool, policy portPolicy) {
+// check and listings read from then on.
+func (m *manager) install(cfg Config, records map[string]addressRecord, plans map[string][]linkPlan, bridgesSent, tablesSent bool, policy portPolicy) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.cfg = cfg
+	m.records = records
 	m.policy = policy
 	m.plans = plans
 	m.bridgesSent = bridgesSent
@@ -146,10 +173,10 @@ func (m *manager) install(plans map[string][]linkPlan, bridgesSent, tablesSent b
 }
 
 // copyLive copies the live links, so the apply reads them without the lock.
-func copyLive(live map[string][]linkPlan) map[string][]linkPlan {
-	copied := make(map[string][]linkPlan, len(live))
+func copyLive(live map[string][]liveLink) map[string][]liveLink {
+	copied := make(map[string][]liveLink, len(live))
 	for instance, links := range live {
-		copied[instance] = append([]linkPlan(nil), links...)
+		copied[instance] = append([]liveLink(nil), links...)
 	}
 	return copied
 }
@@ -171,7 +198,7 @@ func bridgeSet(cfg Config) []rpc.OwnedBridge {
 // assignAll reads each network's record, assigns its attachments and writes
 // the record back when it changed. A network that left the config keeps its
 // record, which the next config holding it reads again.
-func assignAll(ctx context.Context, client container.EngineClient, cfg Config, live map[string][]linkPlan) (map[string]addressRecord, error) {
+func assignAll(ctx context.Context, client container.EngineClient, cfg Config, live map[string][]liveLink) (map[string]addressRecord, error) {
 	records := make(map[string]addressRecord, len(cfg.Networks))
 	for _, network := range cfg.Networks {
 		key := zefs.KeyContainerNetworkAddress.Key(network.Name)
@@ -219,7 +246,7 @@ func membersOf(cfg Config, network string) []attached {
 
 // heldBy answers the addresses on network that links of instances no longer
 // attached to it still carry: those containers have not ended yet.
-func heldBy(live map[string][]linkPlan, members []attached, network string) []netip.Addr {
+func heldBy(live map[string][]liveLink, members []attached, network string) []netip.Addr {
 	attachedNow := make(map[string]bool, len(members))
 	for _, member := range members {
 		attachedNow[member.instance] = true
@@ -230,10 +257,10 @@ func heldBy(live map[string][]linkPlan, members []attached, network string) []ne
 			continue
 		}
 		for _, link := range links {
-			if link.network != network {
+			if link.plan.network != network {
 				continue
 			}
-			for _, address := range link.addresses {
+			for _, address := range link.plan.addresses {
 				held = append(held, address.Addr())
 			}
 		}

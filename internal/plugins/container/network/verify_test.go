@@ -217,3 +217,93 @@ func TestVerifyRefusesUnsupportedBackend(t *testing.T) {
 		t.Fatalf("a network with schema-default firewall backend was refused: %v", err)
 	}
 }
+
+// TestVerifyRefusesHostNetworkWithNetworkSettings enforces rule V-1: an
+// instance sharing the host's network namespace cannot also configure a
+// network attachment, a published port, or a net.* sysctl (whether or not any
+// container network is configured), while name-server and non-network sysctl
+// entries remain accepted.
+func TestVerifyRefusesHostNetworkWithNetworkSettings(t *testing.T) {
+	const (
+		wantProblem = "container host shares the host's network and also has a network, a published port or a network setting"
+		wantWhy     = "a container in the host's network namespace has no link, address or port of its own"
+	)
+	cases := []struct {
+		name     string
+		sections []sdk.ConfigSection
+		wantFix  string
+	}{
+		{
+			name:     "network with networks configured",
+			sections: sections(`{` + lanNetwork + `,"instance":{"host":{"host-namespace":["network"],"network":[{"name":"lan"}]}}}`),
+			wantFix:  "delete container instance host network lan",
+		},
+		{
+			name:     "network without networks configured",
+			sections: []sdk.ConfigSection{{Root: containerRoot, Data: `{"container":{"instance":{"host":{"host-namespace":["network"],"network":[{"name":"lan"}]}}}}`}},
+			wantFix:  "delete container instance host network lan",
+		},
+		{
+			name:     "port with networks configured",
+			sections: sections(`{` + lanNetwork + `,"instance":{"host":{"host-namespace":["network"],"port":{"http":{"public-port":"8080","container-port":"80"}}}}}`),
+			wantFix:  "delete container instance host port http",
+		},
+		{
+			name:     "port without networks configured",
+			sections: []sdk.ConfigSection{{Root: containerRoot, Data: `{"container":{"instance":{"host":{"host-namespace":["network"],"port":{"http":{"public-port":"8080","container-port":"80"}}}}}}`}},
+			wantFix:  "delete container instance host port http",
+		},
+		{
+			name:     "net sysctl with networks configured",
+			sections: sections(`{` + lanNetwork + `,"instance":{"host":{"host-namespace":["network"],"sysctl":{"net.ipv4.ip_local_port_range":{"value":"20000 30000"}}}}}`),
+			wantFix:  "delete container instance host sysctl net.ipv4.ip_local_port_range",
+		},
+		{
+			name:     "net sysctl without networks configured",
+			sections: []sdk.ConfigSection{{Root: containerRoot, Data: `{"container":{"instance":{"host":{"host-namespace":["network"],"sysctl":{"net.ipv4.ip_local_port_range":{"value":"20000 30000"}}}}}}`}},
+			wantFix:  "delete container instance host sysctl net.ipv4.ip_local_port_range",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parseSections(tc.sections)
+			if err == nil {
+				t.Fatal("the config was accepted")
+			}
+			refusal, ok := errors.AsType[*opererr.Error](err)
+			if !ok {
+				t.Fatalf("the refusal is not an operator error: %v", err)
+			}
+			if refusal.Problem() != wantProblem {
+				t.Fatalf("problem = %q, want %q", refusal.Problem(), wantProblem)
+			}
+			if refusal.Why() != wantWhy {
+				t.Fatalf("why = %q, want %q", refusal.Why(), wantWhy)
+			}
+			if refusal.Fix() != tc.wantFix {
+				t.Fatalf("fix = %q, want %q", refusal.Fix(), tc.wantFix)
+			}
+		})
+	}
+	// Positive control: host-namespace network with name-server and a
+	// non-network sysctl is accepted both with and without configured networks.
+	withoutNet, err := parseSections([]sdk.ConfigSection{
+		{Root: containerRoot, Data: `{"container":{"instance":{"host":{"host-namespace":["network"],"name-server":["192.0.2.53"],"sysctl":{"kernel.hostname":{"value":"router-host"}}}}}}`},
+	})
+	if err != nil {
+		t.Fatalf("host-network instance with name-server and non-network sysctl was refused without networks: %v", err)
+	}
+	if len(withoutNet.Resolvers["host"]) != 1 {
+		t.Fatalf("host resolvers = %v, want [192.0.2.53]", withoutNet.Resolvers["host"])
+	}
+	if len(withoutNet.Instances) != 0 {
+		t.Fatalf("host-network instance appeared in attached Instances: %+v", withoutNet.Instances)
+	}
+	withNet := mustParse(t, `{`+lanNetwork+`,"instance":{"host":{"host-namespace":["network"],"name-server":["198.51.100.53"],"sysctl":{"kernel.hostname":{"value":"router-host"}}}}}`)
+	if len(withNet.Resolvers["host"]) != 1 {
+		t.Fatalf("host resolvers with networks = %v, want [198.51.100.53]", withNet.Resolvers["host"])
+	}
+	if len(withNet.Instances) != 0 {
+		t.Fatalf("host-network instance appeared in attached Instances with networks: %+v", withNet.Instances)
+	}
+}

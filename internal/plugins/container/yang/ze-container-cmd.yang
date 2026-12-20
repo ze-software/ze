@@ -70,9 +70,9 @@ It is typed after the name keyword, which the leaf repeats.";
 
         container container {
             config false;
-            description "What the container plugin holds: its containers, its images, its store and
-its volumes.";
-            ze:help "Show the containers, their images, store and volumes.";
+            description "What the container plugin holds: its containers, its images, its store,
+its volumes, its networks and its interfaces.";
+            ze:help "Show containers, images, store, volumes, networks and interfaces.";
 
             container list {
                 config false;
@@ -124,6 +124,36 @@ for each writable layer with its cap and its use.";
                     description "One row for each stored volume: the container, the volume, its cap, its
 use, and whether the configuration still declares it (in-use) or not (orphan).";
                     ze:help "Show the stored volumes, their size and their use.";
+                }
+            }
+
+            container network {
+                config false;
+                description "The networks of the container plugin: list.";
+                ze:help "Show the container networks.";
+
+                container list {
+                    config false;
+                    ze:command "ze-container:show-network-list";
+                    description "One row for each configured container network: its name, its
+prefixes, its gateways, the bridge interface name, its MTU, whether outbound
+traffic is masqueraded, and how many container instances attach to it.";
+                    ze:help "Show every configured container network and its attachment count.";
+                }
+            }
+
+            container interface {
+                config false;
+                description "The network attachments of the containers: list.";
+                ze:help "Show the container network attachments.";
+
+                container list {
+                    config false;
+                    ze:command "ze-container:show-interface-list";
+                    description "One row for each configured container network attachment: the
+instance, the network, the host-end interface name while running, the assigned
+addresses, the hardware address, and the link state (up or stopped).";
+                    ze:help "Show every container attachment, its address and its link state.";
                 }
             }
         }

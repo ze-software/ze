@@ -32,15 +32,28 @@ func init() {
 	iface.MustGrantOwnedDeviceNames(container.PluginName, devicePrefix)
 	// The address record of each network is runtime state of the plugin.
 	statestore.RegisterPluginKeys(container.PluginName, zefs.KeyContainerNetworkAddress)
-	// The rules read the interface, firewall, and policy config: a bridge name
-	// or an address the interface config holds, the two backend leaves, and
-	// policy groups referenced by forward-chain terms.
+	// The rules read the interface, firewall, policy, and system config: a
+	// bridge name or an address the interface config holds, the two backend
+	// leaves, policy groups referenced by forward-chain terms, and system
+	// name-server entries inherited by containers.
 	container.RegisterSiblingConfigRead(interfaceRoot)
 	container.RegisterSiblingConfigRead(firewallRoot)
 	container.RegisterSiblingConfigRead(policyRoot)
+	container.RegisterSiblingConfigRead(systemRoot)
+	registered.sweepPending = true
 	container.RegisterConfigSibling(participantName, parseSections, registered.apply)
 	container.RegisterEngineClientReceiver(registered.receive)
 	container.RegisterParticipant(&participant{manager: registered})
+	container.RegisterSiblingCommand(&container.SiblingCommand{
+		Decl:       networkListDecl(),
+		WireMethod: wireShowNetworkList,
+		Handle:     registered.handleShowNetworkList,
+	})
+	container.RegisterSiblingCommand(&container.SiblingCommand{
+		Decl:       interfaceListDecl(),
+		WireMethod: wireShowInterfaceList,
+		Handle:     registered.handleShowInterfaceList,
+	})
 	// The code is explained before the check that names it is declared.
 	for _, meta := range diagnosticCodes {
 		if err := diagnostic.Register(meta); err != nil {

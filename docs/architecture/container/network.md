@@ -8,11 +8,12 @@ components only through the engine client, so it behaves the same whether the
 plugin runs internal or forked. The container package never imports it: it
 fills the plugin's seams from its own `init()`.
 
-This page describes what exists after slices 4a and 4b of
-`plan/post-release/features/spec-container-3-network.md`, with the forwarding
-defaults and the `enabled` rule of the tables. Name resolution, the listings,
-the conflict check against Ze's own listeners, the kernel enrolments and the
-doctor checks are not built yet.
+This page describes what exists after slices 4a, 4b, and 4c of
+`plan/post-release/features/spec-container-3-network.md`, with V-1, name
+resolution, the two network listings, the forwarding defaults, and the
+`enabled` rule of the tables. The conflict check against Ze's own listeners,
+the kernel enrolments, and the remaining network doctor checks are not built
+yet.
 
 ## Config
 
@@ -24,6 +25,8 @@ doctor checks are not built yet.
 | `mtu` | `container network` | 68 to 16000, default 1500, at least 1280 with an IPv6 prefix. Set on the bridge and on both ends of every link |
 | `masquerade` | `container network` | Default true: outbound traffic is source-translated |
 | `network NAME`, `address`, `mac-address` | `container instance` | An attachment, `ordered-by user`: the first entry is `eth0` inside the container |
+| `host-namespace network` | `container instance` | Shares the host network namespace. Refused beside `network`, `port`, or a `net.*` `sysctl` (V-1), with or without configured networks; `name-server` remains allowed |
+| `name-server` | `container instance` | Resolver addresses written into the container's `/etc/resolv.conf`; when absent, inherits `system name-server` followed by non-loopback `nameserver` entries from `/etc/resolv.conf`, deduplicated |
 | `enabled` | `container instance` | Default true, read as the runtime reads it. A disabled instance keeps its attachments and its addresses, and its ports are judged at verify but not translated |
 | `port NAME`: `protocol`, `public-address`, `public-port`, `container-port` | `container instance` | A published port: `protocol` tcp (the default) or udp; `public-address`, at most 16, the router addresses it is published on, none meaning every address in each family the instance's first network has a prefix of; `public-port` and `container-port`, one port or a first-last range from 1 to 65535, mandatory. At most 256 ports in one config |
 
@@ -36,11 +39,12 @@ package's rules refuse a name the network list does not hold. It is neither a
 `parseSections` is the network sibling's parse (`RegisterConfigSibling`), so
 the same rules run at `ze config validate`, at a reload's verify and at the
 boot configure. Every refusal is an operator error with the line that fixes it.
-The rules are V-4, V-5, V-13 to V-17 and V-19 of the operator surface spec's
+The rules are V-1, V-4, V-5, V-13 to V-17 and V-19 of the operator surface spec's
 table V-1, and one more: a config with a container network and no `interface`
 section, or no `firewall` section, is refused naming the section to add,
 because the bridge, link and table requests are refused while the component
-is not loaded, and its section is what loads it.
+is not loaded, and its section is what loads it. V-1 and `name-server` run on
+every instance even when no container network is configured.
 
 For V-19, the config component's engine-owned `ze:backend` walk judges the
 container network list's `ze:backend "kernel"` annotation against the primary
@@ -188,17 +192,30 @@ sources and keeps it on until both withdrew.
 | Withdrawal | When no network uses a family any more, the apply clears its source, and the sysctl plugin restores the kernel's value once no source claims the key. The daemon's stop restores every original value |
 | Idempotence | A claim is emitted once when a family becomes used, and withdrawn once when it stops being used. A second apply of the same config emits nothing, and a config that never had a network emits nothing |
 
+## Listings and detail summary
+
+The package registers two commands in the container plugin's command module:
+
+- `show container network list` (`ze-container:show-network-list`): rows under `networks` with columns `name`, `prefix`, `gateway`, `interface`, `mtu`, `masquerade`, `attached`.
+- `show container interface list` (`ze-container:show-interface-list`): rows under `interfaces` with columns `instance`, `network`, `interface`, `address`, `mac-address`, `state` (`address` declared as an address field). Stopped attachments show their assigned address, empty `interface`, and state `stopped`; running attachments show the host-end name returned by `OwnedLinkCreate` and state `up`.
+
+`InstanceNetworkSummary(instance)` exposes one instance's attachment rows and published port summaries from the last applied configuration and live link state for `show container detail name`.
+
 ## The participant
 
 | Call | What it does |
 |------|--------------|
-| Contribute | Nothing yet: the resolver file is not built |
-| Created | For an attached instance: removes any link still recorded under the instance's name, reads the inode of `/proc/PID/ns/net`, then asks for one link per attachment in order (bridge, slot, process id, inode, `ethN`, hardware address, mtu, addresses with the prefix length, gateways). A refusal removes what it made, on a context of its own, and fails the start. An instance with no attachment returns at once |
-| Ended | Removes the links of an instance whose created call made them. A refused removal is logged at info: the kernel removes a pair with its namespace and the next start removes the record first. No address is released |
+| Contribute | Validates the instance name, resolves its nameservers (configured `name-server`, else `system name-server` followed by non-loopback entries from `/etc/resolv.conf`, deduplicated; empty writes `# no resolvers configured` and records `emptyResolvers`), atomically writes `/run/ze-container/resolv/<instance>.conf`, and returns it as a read-only `/etc/resolv.conf` mount |
+| Created | For an attached instance: removes any link still recorded under the instance's name, reads the inode of `/proc/PID/ns/net`, then asks for one link per attachment in order (bridge, slot, process id, inode, `ethN`, hardware address, mtu, addresses with the prefix length, gateways), keeping each returned host-end name in `live`. A refusal removes what it made, on a context of its own, and fails the start. An instance with no attachment returns at once |
+| Ended | Always removes `/run/ze-container/resolv/<instance>.conf` and clears its `emptyResolvers` entry (host-network and unattached instances included). Removes the links of an instance whose created call made them. A refused removal is logged at info: the kernel removes a pair with its namespace and the next start removes the record first. No address is released |
+
+The production manager sweeps stale `.conf` and `.tmp` files from `/run/ze-container/resolv` once on its first `apply`.
 
 <!-- source: internal/plugins/container/network/register.go -- init, registered -->
 <!-- source: internal/plugins/container/network/register_tables.go -- init -->
-<!-- source: internal/plugins/container/network/verify.go -- parseSections, Config, Network, Instance, Attachment, checkComponents, checkInterfaceConfig, checkNetworkAttachments -->
+<!-- source: internal/plugins/container/network/verify.go -- parseSections, parseInstancesWithoutNetwork, checkHostNetworkConflict, parseSystemNameServers, parseNameServers, Config, Network, Instance, Attachment, checkComponents, checkInterfaceConfig, checkNetworkAttachments -->
+<!-- source: internal/plugins/container/network/resolver.go -- manager.contribute, resolveNameservers, readHostResolvers, writeResolverFile, removeResolverFile, sweepResolversOnce, checkInstanceName -->
+<!-- source: internal/plugins/container/network/command.go -- networkListDecl, interfaceListDecl, InstanceNetworkSummary, manager.handleShowNetworkList, manager.handleShowInterfaceList -->
 <!-- source: internal/plugins/container/network/backend.go -- checkBackends, resolveFirewallBackend -->
 <!-- source: internal/plugins/container/network/address.go -- assign, lowestFree, addressRecord, decodeRecord -->
 <!-- source: internal/plugins/container/network/name.go -- bridgeName, derivedHardwareAddress, containerLinkName -->
