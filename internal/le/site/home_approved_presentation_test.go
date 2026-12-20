@@ -54,7 +54,7 @@ func TestHomepageSectionSpacing(t *testing.T) {
 			managementFlush = approvedStyleDeclaration(rule.body, "padding") == "0"
 		}
 		for _, selector := range rule.selectors {
-			if selector != sections && selector != framed && !(strings.Contains(selector, ".site-home ") && panelSelector.MatchString(selector)) {
+			if selector != sections && selector != framed && (!strings.Contains(selector, ".site-home ") || !panelSelector.MatchString(selector)) {
 				continue
 			}
 			for _, decl := range cssDeclarations(rule.body) {
@@ -87,7 +87,7 @@ func TestHeroKeyPointsUseApprovedTicks(t *testing.T) {
 	points := regexp.MustCompile(`<span>([^<]*)</span>`).FindAllStringSubmatch(row, -1)
 	want := []string{"Self-contained", "YANG-defined configuration", "Built-in SSH", "Extend with plugins", "Appliance option", "ExaBGP compatible", "AI-friendly"}
 	if strings.Count(row, "<span>") != 8 || !strings.HasSuffix(strings.TrimSpace(row), `<span><a href="features/">And more <b aria-hidden="true">↗</b></a></span>`) {
-		t.Error("the eighth point must link to the feature catalogue")
+		t.Error("the eighth point must link to the feature catalog")
 	}
 	var got []string
 	for _, point := range points {
@@ -207,7 +207,7 @@ func TestHomepageCapabilitiesRetainGeneratedDestinations(t *testing.T) {
 }
 
 // The four reasons to choose Ze appear once, directly between the hero and
-// the countdown. Each card keeps its approved label, title, copy and link.
+// Getting started. Each card keeps its approved label, title, copy and link.
 func TestWhyZeCardsCarryApprovedArguments(t *testing.T) {
 	const opening = `<section id="reasons-to-choose-ze" class="cards usp-grid reveal" aria-label="Reasons to choose Ze">`
 	row := sliceBetween(t, homeTemplate, opening, "</section>")
@@ -241,9 +241,20 @@ func TestWhyZeCardsCarryApprovedArguments(t *testing.T) {
 	if previous != hero {
 		t.Error("reason cards must immediately follow the hero")
 	}
+	// Since the owner's redesign of 2026-12-19 the countdown sits directly
+	// before recent updates (website/AI.md, Owner rulings, pinned by
+	// TestHomepageCountdownPrecedesUpdates), so "Getting started with Ze."
+	// follows the reason cards.
+	started := metricNodeWithClass(doc, "home-section-panel-try")
+	if started == nil || started.Parent != home {
+		t.Fatal("Getting started must be a direct child of the homepage")
+	}
 	next := reasons.NextSibling
-	if next == nil || next.Type != xhtml.TextNode || strings.TrimSpace(next.Data) != "{release_progress}" {
-		t.Error("release countdown must immediately follow the reason cards")
+	for next != nil && next.Type == xhtml.TextNode && strings.TrimSpace(next.Data) == "" {
+		next = next.NextSibling
+	}
+	if next != started {
+		t.Error("Getting started must immediately follow the reason cards")
 	}
 	cards := regexp.MustCompile(`(?s)<span class="cat">([^<]*)</span>\s*<h3><a href="([^"]*)">([^<]*)</a></h3>`).FindAllStringSubmatch(row, -1)
 	want := [][3]string{

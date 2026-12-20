@@ -187,6 +187,7 @@
 /project/changes/2026-08-03/
 /project/changes/2026-08-10/
 /project/changes/2026-08-17/
+/project/first-release/
 /project/history/
 /project/milestones/
 /project/roadmap/

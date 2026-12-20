@@ -585,8 +585,9 @@ pre-installed network functions, shared management model and deployment options,
 with links on the technical terms. The primary introduction describes a Linux
 daemon or an immutable OS and links the latter to the appliance guide. The
 duplicate secondary configuration paragraph is removed. The four reasons to choose Ze sit directly below
-the hero, followed by the release countdown, Getting started, Choose how to try
-Ze, the management walkthrough and the testing evidence. The evidence section states
+the hero, followed by Getting started, Choose how to try Ze, the management
+walkthrough and the testing evidence; the release countdown follows the
+evidence, directly before the recent development updates. The evidence section states
 RFC populations and counting history in one full-width card, scenario counts
 by primary protocol in a second, which also holds the bounded list of 13 test
 images, and the other test layers, each over a graph of its count per day of
@@ -1131,8 +1132,10 @@ Do not refresh a prose snapshot to make a source edit pass.
 
 The labs parity test uses captured content with a deliberately stale sidebar
 as its authored input. It retains exact visible-text, ordered-link and Markdown
-comparisons while allowing the current labs introduction to change.
-<!-- source: internal/le/site/authored_test.go -- TestTheLabsIndexPageReadsAsThePublishedPage, assertAuthoredPageContentParity -->
+comparisons while allowing the current labs introduction to change. The
+Zeledon parity test takes its captured page as input the same way, so the
+editorial Zeledon page can change while the shell's parity stays proven.
+<!-- source: internal/le/site/authored_test.go -- TestTheLabsIndexPageReadsAsThePublishedPage, TestTheZeledonPageReadsAsThePublishedPage, assertAuthoredPageContentParity -->
 
 Check the painted page as well as its DOM text. The shared reveal animation
 starts on any viewport intersection: a long command reference cannot expose a
@@ -1174,7 +1177,9 @@ the source repair and rebuild command.
 
 The canonical-artifact markup browser tests serve `../gh-pages` after its native
 build. They check BFD metadata-card contrast in both themes and at desktop and
-phone widths, and verify that the firewall and command-reference guides publish
+phone widths. A translucent card surface laid over black and over white bounds
+the luminance a reader can see behind a text: a text inside that range fails,
+and one outside it is judged against the nearer bound. They also verify that the firewall and command-reference guides publish
 table headers and data cells without raw table-row paragraphs.
 <!-- source: internal/le/site/browsertest/markup_test.go -- TestPublishedBFDDetailCardContrast, TestPublishedGuideTablesAreTables, markupBrowser -->
 
@@ -1303,8 +1308,8 @@ roadmap with JavaScript disabled and a narrow viewport.
 
 The homepage section "Road to the first release." counts down the specs left
 to the first release. `homeReleaseProgress` renders it into the
-`{release_progress}` slot of `homeTemplate`, directly before "Getting started
-with Ze.". The section shows:
+`{release_progress}` slot of `homeTemplate`, directly before "Recent
+development updates.". The section shows:
 
 - the number of release specs open at committed `HEAD`, read through the same
   spec collector as the release roadmap, and the last spec closed. Its button

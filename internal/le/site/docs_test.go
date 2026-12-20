@@ -204,8 +204,8 @@ func publishedArtifactRoutes(t *testing.T) []string {
 	t.Helper()
 	content := readTestdata(t, "published-routes.txt")
 	routes := strings.Split(strings.TrimSpace(content), "\n")
-	if len(routes) != 723 {
-		t.Fatalf("the published route fixture holds %d routes, want the 712 at 2fa8fa2ad plus /legal/, /project/ai-development/, /guides/docker/, /guides/netlab/, /guides/ai-agent/, the 5 non-BGP use-case routes, and /guides/dataplane-features/", len(routes))
+	if len(routes) != 724 {
+		t.Fatalf("the published route fixture holds %d routes, want the 712 at 2fa8fa2ad plus /legal/, /project/ai-development/, /guides/docker/, /guides/netlab/, /guides/ai-agent/, the 5 non-BGP use-case routes, /guides/dataplane-features/ and /project/first-release/", len(routes))
 	}
 	return routes
 }

@@ -161,7 +161,7 @@ func TestCheckRefusesAPublishedRouteWithNoProducer(t *testing.T) {
 	if !coverage.Red() {
 		t.Fatal("an unclaimed route left the coverage green")
 	}
-	if exit := (checkReport{Coverage: coverage}).exit(); exit == 0 {
+	if exit := (&checkReport{Coverage: coverage}).exit(); exit == 0 {
 		t.Fatal("a check with an unclaimed route exited zero")
 	}
 }
@@ -196,7 +196,7 @@ func TestCheckRefusesARouteTwoProducersWrote(t *testing.T) {
 	if !coverage.Red() {
 		t.Fatal("a doubly claimed route left the coverage green")
 	}
-	if exit := (checkReport{Coverage: coverage}).exit(); exit == 0 {
+	if exit := (&checkReport{Coverage: coverage}).exit(); exit == 0 {
 		t.Fatal("a check with a doubly claimed route exited zero")
 	}
 }
@@ -328,7 +328,7 @@ func TestCheckRefusesAMissingNamedArtifact(t *testing.T) {
 		}
 		// Naming the file in a report is not refusing the artifact. The check
 		// must exit non-zero for it, which is what a caller acts on.
-		if exit := (checkReport{MissingArtifacts: missing}).exit(); exit == 0 {
+		if exit := (&checkReport{MissingArtifacts: missing}).exit(); exit == 0 {
 			t.Errorf("a check missing %s exited zero", name)
 		}
 		if err := writeNamedArtifact(output, name, "content\n"); err != nil {

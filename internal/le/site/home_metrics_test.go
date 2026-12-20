@@ -293,7 +293,7 @@ func TestHomeMilestoneAndNightly(t *testing.T) {
 	for _, group := range []string{"anniversary-links", "hero-outcome-links"} {
 		links := sliceBetween(t, project, `<div class="`+group+`"`, "</div>")
 		if n := strings.Count(links, "<a "); n == 0 || n != strings.Count(links, `class="point-icon" viewBox="0 0 24 24" aria-hidden="true"`) {
-			t.Errorf("%s needs a decorative icon for each labelled link", group)
+			t.Errorf("%s needs a decorative icon for each labeled link", group)
 		}
 	}
 }

@@ -216,7 +216,7 @@ type checkReport struct {
 }
 
 // refusals answers every refusal the check reports as an operator error.
-func (report checkReport) refusals() []artifactRefusal {
+func (report *checkReport) refusals() []artifactRefusal {
 	return slices.Concat(report.Replay, report.Nightly, report.InvalidExamples)
 }
 
@@ -228,7 +228,7 @@ func (report checkReport) refusals() []artifactRefusal {
 // homepage names a nightly base other than the declared one, and when a
 // published route has no producer or has two. Before publication, any
 // refused configuration example also blocks the artifact.
-func (report checkReport) exit() int {
+func (report *checkReport) exit() int {
 	if len(report.Replay) != 0 {
 		return 1
 	}

@@ -2,6 +2,7 @@
 package site
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,10 +11,13 @@ import (
 
 // TestHomepagePutsManagementBeforeEvidence follows the complete rendered page
 // to ensure getting started precedes management, which precedes evidence.
+// The capability tour (features-summary) leads the page, above the browser
+// lab, since the owner's homepage redesign of 2026-12-19 ("Lead with what Ze
+// can do", commit 50238f36e4).
 func TestHomepagePutsManagementBeforeEvidence(t *testing.T) {
 	page, _ := renderHomeFixture(t)
 	previous := -1
-	for _, marker := range []string{`class="hero"`, `id="try"`, `id="why-ze"`, `id="proof"`, `id="features-summary"`} {
+	for _, marker := range []string{`id="features-summary"`, `class="hero"`, `id="try"`, `id="why-ze"`, `id="proof"`} {
 		at := strings.Index(page, marker)
 		if at < 0 {
 			t.Fatalf("homepage lacks %s", marker)
@@ -31,8 +35,18 @@ func TestHomepagePutsManagementBeforeEvidence(t *testing.T) {
 // TestHomepageRunChoicesKeepFiveRows checks direct element children rather
 // than CSS output: every authored choice keeps its badge, title, description,
 // success check and action in the same row positions.
+// Method: render the real authored choices (website/data/audience.json), as
+// TestHomepageDeploymentChoicesUseApprovedPaths does, so each destination is
+// checked where the published page carries it: labs/netlab/ is the
+// Containerlab card's second link, not a template link.
 func TestHomepageRunChoicesKeepFiveRows(t *testing.T) {
-	page, _ := renderHomeFixture(t)
+	paths := homeFixture(t)
+	copyFixture(t, filepath.Join(repositoryRoot(t), "website", "data", audienceDataFile),
+		filepath.Join(paths.Source, "data", audienceDataFile))
+	if _, err := renderHome(paths); err != nil {
+		t.Fatal(err)
+	}
+	page := readArtifact(t, paths.Output, homeDest)
 	root, err := xhtml.Parse(strings.NewReader(page))
 	if err != nil {
 		t.Fatal(err)

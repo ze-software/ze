@@ -66,11 +66,11 @@ The detector records confirmations, so the ring says when each incident started 
 
 The `anomaly-observe` plugin keeps the other half: it opens a record when an incident is confirmed and closes it with an end time when the incident clears, so a finished incident has a readable duration.
 
-```text
+```ze
 anomaly {
     observe {
-        incident-ring-size 1000;        // incidents retained in memory
-        stale-incident-timeout 3600;    // seconds before an open incident is closed anyway
+        incident-ring-size 1000;        # incidents retained in memory
+        stale-incident-timeout 3600;    # seconds before an open incident is closed anyway
     }
 }
 ```
@@ -94,7 +94,7 @@ The output reports whether the plugin is running, how many incidents are still a
 The `anomaly-shape` responder can act on confirmed source incidents. Destination and port incidents remain available for investigation. It defaults to shadow mode, where it logs the action it would take and installs nothing. Set it explicitly to `armed` before it can alter traffic.
 <!-- source: internal/plugins/anomaly/shape/responder.go -- actsOn, onDetected -->
 
-```text
+```ze
 policy {
     address-group protected {
         cidr [ 192.0.2.0/24 2001:db8:5::/48 ];
@@ -103,8 +103,8 @@ policy {
 }
 anomaly {
     shape {
-        mode shadow;        // default; armed installs live per-source rules
-        action limit;       // rate-limit (default) or drop
+        mode shadow;        # default; armed installs live per-source rules
+        action limit;       # rate-limit (default) or drop
         limit-rate 1000;
         limit-unit second;
         auto-revert-ttl 300;

@@ -145,12 +145,17 @@ const homeGeometry = `
     }
 `
 
+// The opening is the owner's redesign of 2026-12-19 ("Lead with what Ze can
+// do and take visitors directly to the live browser lab", website/AI.md and
+// the style guide's reading order): the proposition, its lead paragraph and the
+// two opening actions, "Try Ze in your browser" and the nightly build, fill
+// the first viewport. The longer explanation ("How Ze works") and the lab's
+// own links sit below the lab.
 const readHomeOpening = `(() => {` + homeGeometry + `
-    inViewport(document.querySelector('#hero-title'), 'product heading');
-    inViewport(document.querySelector('.hero-intro'), 'product explanation');
-    inViewport(document.querySelector('.hero-actions a.primary'), 'quickstart action');
-    const watch = Array.from(document.querySelectorAll('.hero-actions a')).find(link => /watch/i.test(link.textContent));
-    inViewport(watch, 'watch action');
+    inViewport(document.querySelector('.home-opening #hero-title'), 'product heading');
+    inViewport(document.querySelector('.home-opening .home-lead'), 'product explanation');
+    inViewport(document.querySelector('.opening-actions a[href="#browser-lab"]'), 'browser lab action');
+    inViewport(document.querySelector('.opening-actions a[href="#nightly"]'), 'nightly build action');
     visible(document.querySelector('#router-lab-start'), 'live lab action');
     if (document.documentElement.scrollWidth > innerWidth + 1) issues.push('page overflows horizontally');
     if (window.scrollY !== 0) issues.push('page scrolled before opening inspection');

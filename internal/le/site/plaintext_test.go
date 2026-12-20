@@ -57,7 +57,7 @@ func TestSiteCheckRefusesAPublishedValueOutsideItsMarker(t *testing.T) {
 	if !slices.Equal(findings, want) {
 		t.Errorf("the check found\n%v\nwant\n%v", findings, want)
 	}
-	if (checkReport{PlainFigures: findings}).exit() != 1 {
+	if (&checkReport{PlainFigures: findings}).exit() != 1 {
 		t.Error("a page showing a plain published value must fail the site check")
 	}
 
@@ -78,7 +78,7 @@ func TestSiteCheckRefusesAPublishedValueOutsideItsMarker(t *testing.T) {
 	if len(findings) != 0 {
 		t.Errorf("a page with every figure marked was refused: %v", findings)
 	}
-	if (checkReport{PlainFigures: findings}).exit() != 0 {
+	if (&checkReport{PlainFigures: findings}).exit() != 0 {
 		t.Error("a page with every figure marked must pass the site check")
 	}
 }
@@ -175,7 +175,7 @@ func TestSiteCheckHonoursAndShrinksTheRFCRatchet(t *testing.T) {
 	if report.exit() != 1 {
 		t.Error("an unlisted RFC page with a plain figure, or a stale entry, must fail the site check")
 	}
-	if (checkReport{StaleRatchet: check.StaleRatchet}).exit() != 1 {
+	if (&checkReport{StaleRatchet: check.StaleRatchet}).exit() != 1 {
 		t.Error("a stale ratchet entry alone must fail the site check")
 	}
 	written, err := os.ReadFile(filepath.Join(source, filepath.FromSlash(plainFigureRatchetFile)))
@@ -197,7 +197,7 @@ func TestSiteCheckHonoursAndShrinksTheRFCRatchet(t *testing.T) {
 	if len(check.StaleRatchet) != 0 {
 		t.Errorf("a listed page that still carries a plain figure was called stale: %v", check.StaleRatchet)
 	}
-	if (checkReport{PlainFigures: check.Figures, StaleRatchet: check.StaleRatchet}).exit() != 0 {
+	if (&checkReport{PlainFigures: check.Figures, StaleRatchet: check.StaleRatchet}).exit() != 0 {
 		t.Error("an artifact whose only plain figures sit on listed RFC pages must pass the site check")
 	}
 
@@ -256,7 +256,7 @@ func TestSiteCheckAcceptsTheRFCMarker(t *testing.T) {
 	if len(check.Figures) != 0 {
 		t.Errorf("figures inside data-ze-rfc were refused: %v", check.Figures)
 	}
-	if (checkReport{PlainFigures: check.Figures, StaleRatchet: check.StaleRatchet}).exit() != 0 {
+	if (&checkReport{PlainFigures: check.Figures, StaleRatchet: check.StaleRatchet}).exit() != 0 {
 		t.Error("a page whose figures sit inside data-ze-rfc must pass the site check")
 	}
 

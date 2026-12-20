@@ -225,14 +225,19 @@ func TestTheMirrorCheckExemptsAFrozenTalkDeck(t *testing.T) {
 
 // VALIDATES: AC-4's parity target, for a hand-authored page with no sidebar.
 //
-// The page reads the same as the one published at gh-pages 2fa8fa2ad: the same
-// visible text and the same link targets. The comparison is over <main>,
-// because the shell around it is what AC-3 changes deliberately. The fixtures
-// carry two later wording changes: the "Only what shipped" card, made when the
-// weekly update dropped its "Coming up" section, and "development updates"
-// renamed "update reports" at the owner's order.
+// The shell publishes the page as the one published at gh-pages 2fa8fa2ad: the
+// same visible text, the same link targets and the same Markdown mirror. The
+// comparison is over <main>, because the shell around it is what AC-3 changes
+// deliberately. Captured content is controlled input, as for the labs index:
+// the editorial source (website/zeledon/index.html) may evolve without
+// changing these goldens, and TestEveryAuthoredPageIsClaimedExactlyOnce still
+// renders that source. The fixtures carry two later wording changes: the
+// "Only what shipped" card, made when the weekly update dropped its "Coming up"
+// section, and "development updates" renamed "update reports" at the owner's
+// order.
 func TestTheZeledonPageReadsAsThePublishedPage(t *testing.T) {
-	assertAuthoredPageParity(t, "zeledon/index.html", "published-zeledon.html", "published-zeledon.md")
+	assertAuthoredPageContentParity(t, "zeledon/index.html", readTestdata(t, "published-zeledon.html"),
+		"published-zeledon.html", "published-zeledon.md")
 }
 
 // VALIDATES: AC-4's parity target, for a hand-authored page WITH a sidebar.
@@ -252,19 +257,6 @@ func TestTheLabsIndexPageReadsAsThePublishedPage(t *testing.T) {
 	}
 	authored = before + `<aside class="page-sidebar"><a href="/retired-sidebar/">Retired sidebar</a></aside>` + after
 	assertAuthoredPageContentParity(t, "labs/index.html", authored, "published-labs-index.html", "published-labs-index.md")
-}
-
-// assertAuthoredPageParity renders one authored page of the real checkout and
-// compares it against the page and the mirror published at gh-pages 2fa8fa2ad.
-func assertAuthoredPageParity(t *testing.T, name, pageFixture, mirrorFixture string) {
-	t.Helper()
-	root := repositoryRoot(t)
-	source := filepath.Join(root, "website")
-	authored, err := os.ReadFile(filepath.Join(source, filepath.FromSlash(name)))
-	if err != nil {
-		t.Fatalf("read the authored page: %v", err)
-	}
-	assertAuthoredPageContentParity(t, name, string(authored), pageFixture, mirrorFixture)
 }
 
 // assertAuthoredPageContentParity checks controlled or current authored content

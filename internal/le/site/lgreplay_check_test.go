@@ -59,7 +59,7 @@ func lgReplayCheckedRefusal(t *testing.T, refusals []artifactRefusal, fix string
 	if !strings.HasSuffix(refusal.Error(), "\nfix: "+fix) {
 		t.Errorf("the fix %q is not the refusal's last line:\n%v", fix, refusal)
 	}
-	if exit := (checkReport{Replay: refusals}).exit(); exit != 1 {
+	if exit := (&checkReport{Replay: refusals}).exit(); exit != 1 {
 		t.Errorf("a check with a replay refusal exits %d, want 1", exit)
 	}
 	return refusal
@@ -179,7 +179,7 @@ func TestSiteCheckPassesACommittedRecording(t *testing.T) {
 			if len(refusals) != 0 {
 				t.Fatalf("the check refused a committed recording of %s: %+v", name, refusals)
 			}
-			if exit := (checkReport{Replay: refusals}).exit(); exit != 0 {
+			if exit := (&checkReport{Replay: refusals}).exit(); exit != 0 {
 				t.Fatalf("a check with no replay refusal and nothing else wrong exits %d", exit)
 			}
 		})

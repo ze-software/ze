@@ -319,8 +319,8 @@ func parseTape(path, root string) (terminalTape, error) {
 		word, argument, _ := strings.Cut(line.text, " ")
 		// Select presentation actions after expanding Source. Both recordings
 		// still drive the same configuration files and operational commands.
-		if word == "Chaptered" || word == "Compact" {
-			if (word == "Chaptered") != tape.settings.chaptered {
+		if word == tapeChapteredPresentation || word == tapeCompactPresentation {
+			if (word == tapeChapteredPresentation) != tape.settings.chaptered {
 				continue
 			}
 			word, argument, _ = strings.Cut(argument, " ")
@@ -426,15 +426,22 @@ func tapeLines(path, root string, seen map[string]bool) ([]tapeLine, error) {
 	return lines, nil
 }
 
+// The two presentations a tape selects with `Set Presentation`. Each word also prefixes a
+// tape line that only the recording of that presentation runs.
+const (
+	tapeChapteredPresentation = "Chaptered"
+	tapeCompactPresentation   = "Compact"
+)
+
 func applyTapeSetting(settings *tapeSettings, argument string) error {
 	key, value, _ := strings.Cut(strings.TrimSpace(argument), " ")
 	value = strings.TrimSpace(value)
 	switch key {
 	case "Presentation":
-		if value != "Chaptered" && value != "Compact" {
+		if value != tapeChapteredPresentation && value != tapeCompactPresentation {
 			return fmt.Errorf("unknown presentation %q, want Chaptered or Compact", value)
 		}
-		settings.chaptered = value == "Chaptered"
+		settings.chaptered = value == tapeChapteredPresentation
 		return nil
 	case "FontFamily", "Framerate", "Theme":
 		return nil

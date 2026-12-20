@@ -14,7 +14,7 @@ import (
 // PREVENTS: leaving an unusable binary beside the next download on a tmpfs
 // that fits only one unpacked Ze.
 func TestRouterLabInstallRetry(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(nightlyRoot(t), "third_party/unkernel/ze-lab.sh")) //nolint:gosec // checkout source
+	data, err := os.ReadFile(filepath.Join(nightlyRoot(t), "third_party", "unkernel", "ze-lab.sh")) //nolint:gosec // checkout source
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ download() { cp "$1" "$download_dir/$1"; }
 verify() { echo "$1" > "$download_dir/$1.sha256"; }
 unpack_failed() {`
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "usr/bin"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "usr", "bin"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	nightlyExecutable(t, filepath.Join(root, "ze"), `#!/bin/sh

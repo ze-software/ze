@@ -20,8 +20,8 @@ func TestSiteExamplesRefuseRenderedSyntax(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFixtureFile(t, filepath.Join(root, "lab/index.html"), body)
-	writeFixtureFile(t, filepath.Join(root, "tmp/skip.html"), body)
+	writeFixtureFile(t, filepath.Join(root, "lab", "index.html"), body)
+	writeFixtureFile(t, filepath.Join(root, "tmp", "skip.html"), body)
 	run := func(_ context.Context, _ string, samples []string) ([]string, error) {
 		if len(samples) != 2 || !strings.Contains(samples[0], "final reject;") || !strings.Contains(samples[1], "a&b") {
 			t.Fatalf("rendered inputs: %q", samples)

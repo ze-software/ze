@@ -124,7 +124,7 @@ func checkSiteExamples(ctx context.Context, paths Paths, required map[string]int
 		return 0, nil, fmt.Errorf("cannot validate website configuration examples: %w", err)
 	}
 	if len(diagnostics) != len(inputs) {
-		return 0, nil, fmt.Errorf("Ze answered for %d of %d website examples", len(diagnostics), len(inputs))
+		return 0, nil, fmt.Errorf("the Ze validator answered for %d of %d website examples", len(diagnostics), len(inputs))
 	}
 	for i, problem := range diagnostics {
 		if problem != "" {
@@ -173,7 +173,7 @@ func walkExampleBlocks(data []byte, visit func(string, string)) error {
 				if attr.Key != "class" {
 					continue
 				}
-				for _, class := range strings.Fields(attr.Val) {
+				for class := range strings.FieldsSeq(attr.Val) {
 					label, _ := strings.CutPrefix(class, "language-")
 					if label == "ze" || strings.HasPrefix(label, "ze-") {
 						if kind != "" {
@@ -202,7 +202,7 @@ func walkExampleBlocks(data []byte, visit func(string, string)) error {
 }
 
 // Keep existing coverage if a fence accidentally loses its language label.
-// Newly labelled blocks are checked even before their page joins this list.
+// Newly labeled blocks are checked even before their page joins this list.
 var requiredSiteExamples = map[string]int{
 	"architecture/system-architecture/index.html":  4,
 	"architecture/testing/ci-format/index.html":    5,
