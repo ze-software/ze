@@ -146,6 +146,9 @@ func (installer *Installer) seedInterruptedImport(ctx context.Context, work, dis
 	}
 	for _, command := range []string{
 		"mkdir /ze/database.import-tmp-interrupted",
+		// debugfs mkdir defaults to 0755, while storage.makeStage creates 0700
+		// stages and storage.removeStaleStages enforces 0700 via secureNode.
+		"set_inode_field /ze/database.import-tmp-interrupted mode 040700",
 		fmt.Sprintf("write %q /ze/database.import-tmp-interrupted/partial", partial),
 	} {
 		if err := installer.storageDebugFS(ctx, perm, command, true); err != nil {
