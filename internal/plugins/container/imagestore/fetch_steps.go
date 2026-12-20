@@ -214,9 +214,10 @@ func (s *Store) checkSpace(root *storeRoot, reference registry.Reference, needed
 }
 
 // storeSpace is one read of the store's filesystem under the free-space
-// rule: the bytes an unprivileged writer can use, and the reserve the rule
-// keeps of them.
+// rule: the total bytes, the bytes an unprivileged writer can use, and the
+// reserve the rule keeps of them.
 type storeSpace struct {
+	total   uint64
 	free    uint64
 	reserve uint64
 }
@@ -246,7 +247,7 @@ func (s *Store) readSpace(path string) (storeSpace, error) {
 	if err != nil {
 		return storeSpace{}, err
 	}
-	return storeSpace{free: free, reserve: storeReserve(total)}, nil
+	return storeSpace{total: total, free: free, reserve: storeReserve(total)}, nil
 }
 
 // storeReserve answers the free space a fetch leaves on a filesystem of total

@@ -1777,6 +1777,33 @@ func (s *supervisor) StopThenStart(ctx context.Context, name string) error {
 	return err
 }
 
+// WithStoppedInstance stops name if it is running (waiting for cleanup and
+// Hold release), runs work, and restarts name only if it was running before
+// and work returned nil. A failed work never restarts the container on a
+// half-moved layer.
+func (s *supervisor) WithStoppedInstance(ctx context.Context, name string, work func() error) (bool, error) {
+	lifecycle := s.lifecycle(name)
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	s.mu.Lock()
+	_, wasRunning := s.running[name]
+	s.mu.Unlock()
+	if err := s.stopLocked(ctx, name); err != nil {
+		return false, err
+	}
+	if err := work(); err != nil {
+		return false, err
+	}
+	if !wasRunning {
+		return false, nil
+	}
+	state, err := s.startLocked(ctx, name)
+	if err != nil {
+		return false, err
+	}
+	return state == StateRunning, nil
+}
+
 // runningConfigCommand prints the configuration the daemon runs, where the
 // configured containers are read.
 const runningConfigCommand = "ze show config running"

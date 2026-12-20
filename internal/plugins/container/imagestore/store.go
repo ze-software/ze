@@ -7,6 +7,7 @@ package imagestore
 import (
 	"context"
 	"errors"
+	"maps"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -35,27 +36,30 @@ var storeLog = slogutil.LazyLogger("container.store")
 
 // Store is the image store of one run of the container plugin.
 //
-// The store lands in phases. In place: the store root under the data
-// directory, its folders and modes, staging emptied at start, the fetch on
-// one worker with its queue, its kept blobs and its free-space rule, layer
-// application, publication by one rename and the binding of the reference,
-// the image listing with the fetches in flight and the failed ones, and the
-// resolve of a container to its image, its writable folder and its current
-// generation. Every other operation answers that it is not implemented in
-// this build.
+// In place: the store root under the data directory, its folders and modes,
+// staging emptied at start, the fetch on one worker with its queue, its kept
+// blobs and its free-space rule, layer application, publication by one rename
+// and the binding of the reference, the image listing with fetches in flight,
+// failed fetches and previous generations, resolve with uncapped volumes,
+// image update and rollback, layer retention and clear, image and volume
+// deletion, volume listing, and store totals (with caps not yet enforced).
 //
 // No handle is kept between operations: each opens the store root, checks
 // it, and closes it, so a store root that changed mode or owner while Ze ran
 // is refused at the next operation. Safe for concurrent use.
 type Store struct {
 	// notices is what the store tells the runtime: an image present, a
-	// restart on a new generation. A fetch sends the first.
+	// restart on a new generation, or a stop-work-restart sequence.
 	notices container.StoreNotices
 	// engine is the link to the engine's state store, which holds the
 	// bindings and the generation records. It is the process's link, set at
 	// construction and never changed; a field so the package's tests can hand
 	// the store a fake engine.
 	engine *engineLink
+	// config holds the running snapshot of configured instances and declared
+	// volumes. Set at construction to &appliedConfig; a field so tests can
+	// isolate their own snapshot.
+	config *appliedConfigSnapshot
 	// fetches is the queue of the one worker that runs every fetch.
 	fetches fetchQueue
 	// clientConfig answers how the registry a reference names is reached.
@@ -99,6 +103,7 @@ func openStore(dataDir string, notices container.StoreNotices) *Store {
 	s := &Store{
 		notices:      notices,
 		engine:       &receivedEngine,
+		config:       &appliedConfig,
 		clientConfig: engineClientConfig,
 		space:        diskspace.Stat,
 		answerWait:   fetchAnswerWaitDefault,
@@ -215,22 +220,9 @@ func (s *Store) CheckStoreSpace() error {
 	return nil
 }
 
-// notImplemented is the refusal of every operation a later phase of the
-// store brings.
-func notImplemented(operation string) error {
-	return opererr.New(
-		operation+" was not run: this operation of the image store is not implemented in this build",
-		"this build holds the store's layout and its image listing, and not yet this operation",
-		"ze show doctor",
-	)
-}
-
 // Hold records that instance holds the image of resolved, for the listing's
-// used-by column, until the release it answers is called. It protects
-// nothing from removal, which is safe only while no operation of the store
-// removes an image, a writable layer or a volume: delete, clear, update and
-// rollback each answer "not implemented in this build". The first of them to
-// land MUST refuse to remove what a hold names.
+// used-by column and delete/clear/volume protection, until the release it
+// answers is called.
 func (s *Store) Hold(instance string, resolved container.Ready) func() {
 	s.heldMu.Lock()
 	defer s.heldMu.Unlock()
@@ -252,6 +244,21 @@ func (s *Store) Hold(instance string, resolved container.Ready) func() {
 	}
 }
 
+// isInstanceHeld reports whether instance holds any active runtime Hold.
+func (s *Store) isInstanceHeld(instance string) bool {
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	_, held := s.held[instance]
+	return held
+}
+
+// isLayerHeld reports whether instance actively holds digest.
+func (s *Store) isLayerHeld(instance, digest string) bool {
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	return s.held[instance] == digest
+}
+
 // holders answers the containers that hold digest, sorted.
 func (s *Store) holders(digest string) []string {
 	s.heldMu.Lock()
@@ -266,15 +273,52 @@ func (s *Store) holders(digest string) []string {
 	return names
 }
 
-// ListImages answers one row for each published image, present, then one for
-// each fetch in flight, fetching with the bytes it received, and one for the
-// last failed fetch of each reference, failed with its sentence and its code.
-func (s *Store) ListImages(context.Context) ([]container.ImageRow, error) {
+// heldCopy returns a snapshot of the active Hold map.
+func (s *Store) heldCopy() map[string]string {
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	out := make(map[string]string, len(s.held))
+	maps.Copy(out, s.held)
+	return out
+}
+
+// ListImages answers one row for each published image (present or previous),
+// then one for each fetch in flight, fetching with the bytes it received, and
+// one for the last failed fetch of each reference, failed with its sentence
+// and its code.
+func (s *Store) ListImages(ctx context.Context) ([]container.ImageRow, error) {
 	// The queue is read before the folders. A fetch publishes its image and
 	// only then ends, so a fetch read as in flight is either not published
 	// yet or published by the time the folders are read, and its row is
 	// dropped then: the image shows once, never twice and never not at all.
 	queued := s.fetches.rows()
+	configured := s.config.configuredInstances()
+	currentDigests := map[string]struct{}{}
+	previousDigests := map[string]struct{}{}
+	genHolders := map[string][]string{}
+	if len(configured) > 0 {
+		engine, err := s.engine.engine()
+		if err != nil {
+			return nil, err
+		}
+		for _, inst := range configured {
+			gen, recorded, err := readGeneration(ctx, engine, inst.name)
+			if err != nil {
+				return nil, err
+			}
+			if !recorded {
+				continue
+			}
+			cur := gen.current.String()
+			currentDigests[cur] = struct{}{}
+			genHolders[cur] = append(genHolders[cur], inst.name)
+			if gen.hasPrevious {
+				prev := gen.previous.String()
+				previousDigests[prev] = struct{}{}
+				genHolders[prev] = append(genHolders[prev], inst.name)
+			}
+		}
+	}
 	var rows []container.ImageRow
 	err := s.withRoot(func(root *storeRoot) error {
 		var listErr error
@@ -286,8 +330,19 @@ func (s *Store) ListImages(context.Context) ([]container.ImageRow, error) {
 	}
 	published := make(map[string]struct{}, len(rows))
 	for i := range rows {
-		published[rows[i].Digest] = struct{}{}
-		rows[i].UsedBy = s.holders(rows[i].Digest)
+		digest := rows[i].Digest
+		published[digest] = struct{}{}
+		active := s.holders(digest)
+		rows[i].UsedBy = mergeHolders(active, genHolders[digest])
+		if len(active) > 0 {
+			continue
+		}
+		if _, isCurrent := currentDigests[digest]; isCurrent {
+			continue
+		}
+		if _, isPrevious := previousDigests[digest]; isPrevious {
+			rows[i].State = container.ImageStatePrevious
+		}
 	}
 	for i := range queued {
 		if _, ok := published[queued[i].resolved]; ok {
@@ -298,37 +353,15 @@ func (s *Store) ListImages(context.Context) ([]container.ImageRow, error) {
 	return rows, nil
 }
 
-// StoreTotals is not answered yet: its caps-enforced field needs the quota
-// probe of the capped-storage phase, and a guessed false would read as a
-// fact about the filesystem.
-func (s *Store) StoreTotals(context.Context) (container.StoreTotals, error) {
-	return container.StoreTotals{}, notImplemented("show container store")
-}
-
-func (s *Store) ListVolumes(context.Context) ([]container.VolumeRow, error) {
-	return nil, notImplemented("show container volume list")
-}
-
-func (s *Store) UpdateImage(context.Context, string) (container.UpdateAnswer, error) {
-	return container.UpdateAnswer{}, notImplemented("update container image")
-}
-
-func (s *Store) RollbackImage(context.Context, string) (container.RollbackAnswer, error) {
-	return container.RollbackAnswer{}, notImplemented("update container image rollback")
-}
-
-func (s *Store) DeleteImage(context.Context, string) (container.DeleteAnswer, error) {
-	return container.DeleteAnswer{}, notImplemented("delete container image")
-}
-
-func (s *Store) DeleteAllImages(context.Context) (container.DeleteAnswer, error) {
-	return container.DeleteAnswer{}, notImplemented("delete container image all")
-}
-
-func (s *Store) DeleteVolume(context.Context, string, string) (container.VolumeDeleteAnswer, error) {
-	return container.VolumeDeleteAnswer{}, notImplemented("delete container volume")
-}
-
-func (s *Store) ClearLayer(context.Context, string) (container.ClearAnswer, error) {
-	return container.ClearAnswer{}, notImplemented("clear container layer")
+// mergeHolders merges active runtime holders and generation holders into a
+// sorted, deduplicated non-nil slice.
+func mergeHolders(active, fromGen []string) []string {
+	if len(active) == 0 && len(fromGen) == 0 {
+		return []string{}
+	}
+	merged := make([]string, 0, len(active)+len(fromGen))
+	merged = append(merged, active...)
+	merged = append(merged, fromGen...)
+	slices.Sort(merged)
+	return slices.Compact(merged)
 }

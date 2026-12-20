@@ -694,3 +694,116 @@ func TestStoreResolutionIsHeldUntilCleanupEnds(t *testing.T) {
 		}
 	})
 }
+
+// TestWithStoppedInstance proves WithStoppedInstance stops a running
+// container and releases its hold before running work, restarts it only when
+// it was running beforehand and work succeeded, and leaves a stopped container
+// stopped.
+func TestWithStoppedInstance(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("running instance stopped, work runs after release-hold, restarted", func(t *testing.T) {
+		events := &eventLog{}
+		store := &holdRecordingStore{events: events, ready: readyImage()}
+		library := &fakeLibrary{events: events, initProcess: 201}
+		sup := newSupervisor(slogutil.DiscardLogger(), library, storeFactoryOf(store), nil)
+		if err := sup.install(configOf(instanceConfig{name: "web", enabled: true})); err != nil {
+			t.Fatalf("install failed: %v", err)
+		}
+		if _, err := sup.start(ctx, "web"); err != nil {
+			t.Fatalf("start failed: %v", err)
+		}
+		restarted, err := sup.WithStoppedInstance(ctx, "web", func() error {
+			events.add("work")
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("WithStoppedInstance failed: %v", err)
+		}
+		if !restarted {
+			t.Fatal("restarted = false, want true")
+		}
+		if !sup.isRunning("web") {
+			t.Fatal("container is not running after WithStoppedInstance")
+		}
+		want := []string{
+			"hold web",
+			"create web",
+			"release web",
+			"destroy web",
+			"release-hold web",
+			"work",
+			"hold web",
+			"create web",
+			"release web",
+		}
+		if got := events.all(); !slices.Equal(got, want) {
+			t.Fatalf("events = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("stopped instance runs work and stays stopped", func(t *testing.T) {
+		events := &eventLog{}
+		store := &holdRecordingStore{events: events, ready: readyImage()}
+		library := &fakeLibrary{events: events, initProcess: 202}
+		sup := newSupervisor(slogutil.DiscardLogger(), library, storeFactoryOf(store), nil)
+		if err := sup.install(configOf(instanceConfig{name: "web", enabled: true})); err != nil {
+			t.Fatalf("install failed: %v", err)
+		}
+		restarted, err := sup.WithStoppedInstance(ctx, "web", func() error {
+			events.add("work")
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("WithStoppedInstance failed: %v", err)
+		}
+		if restarted {
+			t.Fatal("restarted = true, want false")
+		}
+		if sup.isRunning("web") {
+			t.Fatal("stopped container was started unexpectedly")
+		}
+		want := []string{"work"}
+		if got := events.all(); !slices.Equal(got, want) {
+			t.Fatalf("events = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("failed work does not restart running instance", func(t *testing.T) {
+		events := &eventLog{}
+		store := &holdRecordingStore{events: events, ready: readyImage()}
+		library := &fakeLibrary{events: events, initProcess: 203}
+		sup := newSupervisor(slogutil.DiscardLogger(), library, storeFactoryOf(store), nil)
+		if err := sup.install(configOf(instanceConfig{name: "web", enabled: true})); err != nil {
+			t.Fatalf("install failed: %v", err)
+		}
+		if _, err := sup.start(ctx, "web"); err != nil {
+			t.Fatalf("start failed: %v", err)
+		}
+		workErr := noRuntime("web")
+		restarted, err := sup.WithStoppedInstance(ctx, "web", func() error {
+			events.add("work-fail")
+			return workErr
+		})
+		if err == nil {
+			t.Fatal("WithStoppedInstance succeeded unexpectedly when work failed")
+		}
+		if restarted {
+			t.Fatal("restarted = true after failed work, want false")
+		}
+		if sup.isRunning("web") {
+			t.Fatal("container restarted after failed work")
+		}
+		want := []string{
+			"hold web",
+			"create web",
+			"release web",
+			"destroy web",
+			"release-hold web",
+			"work-fail",
+		}
+		if got := events.all(); !slices.Equal(got, want) {
+			t.Fatalf("events = %v, want %v", got, want)
+		}
+	})
+}

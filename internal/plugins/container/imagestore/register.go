@@ -26,6 +26,9 @@ func init() {
 	// parse judges it at every verify and the apply makes it the list each
 	// fetch reads.
 	container.RegisterConfigSibling(registrySiblingName, parseRegistrySections, appliedRegistries.apply)
+	// The config snapshot tracks configured instances and declared volumes for
+	// updates, rollbacks, deletions, layer clears, volume listings and totals.
+	container.RegisterConfigSibling(configSnapshotSiblingName, parseConfigSnapshotSections, appliedConfig.apply)
 	// The plugin persists its bindings, generations and project-id counter
 	// through the SDK state calls, which the daemon answers only for keys its
 	// owner was granted.

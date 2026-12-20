@@ -51,6 +51,10 @@ func (n *recordedNotices) StopThenStart(context.Context, string) error {
 	return errors.New("a fetch sends no stop and start")
 }
 
+func (n *recordedNotices) WithStoppedInstance(context.Context, string, func() error) (bool, error) {
+	return false, errors.New("a fetch sends no stop for work")
+}
+
 func (n *recordedNotices) presented() []string {
 	n.mu.Lock()
 	defer n.mu.Unlock()

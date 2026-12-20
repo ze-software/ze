@@ -271,6 +271,16 @@ func failedRow(reference string, err error) container.ImageRow {
 	return row
 }
 
+// idle reports whether no fetch is running or waiting.
+func (q *fetchQueue) idle() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.running != nil {
+		return false
+	}
+	return len(q.waiting) == 0
+}
+
 // rows answers the rows of the fetches in flight, the running one with the
 // bytes it received, and the rows of the fetches that failed.
 func (q *fetchQueue) rows() []queuedRow {

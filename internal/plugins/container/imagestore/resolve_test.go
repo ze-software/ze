@@ -244,7 +244,7 @@ func TestResolveAbsentReasons(t *testing.T) {
 
 // TestResolveRefusesRequest proves a request the store cannot answer is an
 // operator error naming the container and its fix: no image, a reference
-// that does not complete, volumes this build does not create, and a name
+// that does not complete, a volume name that cannot be a folder, and a name
 // that cannot be a folder.
 //
 // Method: resolve each request on an empty store.
@@ -259,7 +259,7 @@ func TestResolveRefusesRequest(t *testing.T) {
 	}{
 		{"no image", container.ResolveRequest{Instance: testInstance}, "names no image", setImage},
 		{"malformed", container.ResolveRequest{Instance: testInstance, Reference: "Redis"}, "is not one the store can complete", setImage},
-		{"volumes", container.ResolveRequest{Instance: testInstance, Reference: "redis", Volumes: []container.VolumeRequest{{Name: "data", Destination: "/data", SizeMebibytes: 64}}}, "not implemented in this build", container.FixShowDoctor},
+		{"bad volume name", container.ResolveRequest{Instance: testInstance, Reference: "redis", Volumes: []container.VolumeRequest{{Name: "a/b", Destination: "/data", SizeMebibytes: 64}}}, "cannot name its volume folder", "delete container instance web volume a/b"},
 		{"no name", container.ResolveRequest{Reference: "redis"}, "cannot name its writable layer", ""},
 		{"separator", container.ResolveRequest{Instance: "a/b", Reference: "redis"}, "cannot name its writable layer", ""},
 		{"dots", container.ResolveRequest{Instance: "a..b", Reference: "redis"}, "cannot name its writable layer", ""},

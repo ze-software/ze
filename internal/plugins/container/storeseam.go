@@ -147,6 +147,11 @@ type StoreNotices interface {
 	// StopThenStart stops the container, then starts it again, for the
 	// store's clear command. It answers as RestartOnNewGeneration does.
 	StopThenStart(ctx context.Context, instance string) error
+	// WithStoppedInstance stops the container if it is running, waits for its
+	// cleanup and Hold release, runs work, and restarts it only when it was
+	// running beforehand and work returned nil. It answers whether the
+	// container is running afterwards.
+	WithStoppedInstance(ctx context.Context, instance string, work func() error) (restarted bool, err error)
 }
 
 // StoreFactory builds the store for one run of the plugin. It receives the

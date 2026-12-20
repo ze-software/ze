@@ -12,8 +12,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/container"
@@ -115,13 +117,34 @@ func readBinding(ctx context.Context, engine container.EngineClient, reference r
 	return digest, true, nil
 }
 
+// generationEventsMax bounds the history kept in one generation record.
+const generationEventsMax = 20
+
+// Generation event actions recorded in meta/container/generation/{container}.
+const (
+	generationActionStart    = "start"
+	generationActionUpdate   = "update"
+	generationActionRollback = "rollback"
+	generationActionSwitch   = "switch"
+)
+
+// generationEvent records one generation transition in a container's history.
+type generationEvent struct {
+	Time      time.Time `json:"time"`
+	Action    string    `json:"action"`
+	From      string    `json:"from,omitempty"`
+	To        string    `json:"to"`
+	Reference string    `json:"reference"`
+}
+
 // generationRecord is the value of a generation key: the reference the
-// container's config named at its first start on its current digest, and
-// that digest. The previous generation and the events land with the update
-// and rollback commands.
+// container's config named, the current digest, the optional retained previous
+// digest, and the newest generationEventsMax transition events.
 type generationRecord struct {
-	Reference string `json:"reference"`
-	Current   string `json:"current"`
+	Reference string            `json:"reference"`
+	Current   string            `json:"current"`
+	Previous  string            `json:"previous,omitempty"`
+	Events    []generationEvent `json:"events,omitempty"`
 }
 
 // generationKey answers the generation key of instance. The caller MUST have
@@ -131,14 +154,31 @@ func generationKey(instance string) string {
 }
 
 // recordedGeneration is a generation record read back: the reference it was
-// recorded for and the digest it decides.
+// recorded for, the current digest, the optional previous digest, and the
+// transition history.
 type recordedGeneration struct {
-	reference string
-	current   registry.Digest
+	reference   string
+	current     registry.Digest
+	previous    registry.Digest
+	hasPrevious bool
+	events      []generationEvent
+}
+
+// appendGenerationEvent appends ev to events and retains at most the newest
+// generationEventsMax entries.
+func appendGenerationEvent(events []generationEvent, ev generationEvent) []generationEvent {
+	updated := make([]generationEvent, len(events), len(events)+1)
+	copy(updated, events)
+	updated = append(updated, ev)
+	if len(updated) > generationEventsMax {
+		updated = updated[len(updated)-generationEventsMax:]
+	}
+	return updated
 }
 
 // readGeneration answers the generation record of instance, and false when
-// the container never started on a digest of the store.
+// the container never started on a digest of the store. Old records without
+// previous or events decode cleanly with hasPrevious false.
 func readGeneration(ctx context.Context, engine container.EngineClient, instance string) (recordedGeneration, bool, error) {
 	key := generationKey(instance)
 	content, found, err := engine.StateGet(ctx, key)
@@ -159,25 +199,60 @@ func readGeneration(ctx context.Context, engine container.EngineClient, instance
 	if err != nil {
 		return recordedGeneration{}, false, stateMalformed(key, err)
 	}
-	return recordedGeneration{reference: record.Reference, current: current}, true, nil
+	var (
+		previous    registry.Digest
+		hasPrevious bool
+	)
+	if record.Previous != "" {
+		previous, err = registry.ParseDigest(record.Previous)
+		if err != nil {
+			return recordedGeneration{}, false, stateMalformed(key, err)
+		}
+		hasPrevious = true
+	}
+	return recordedGeneration{
+		reference:   record.Reference,
+		current:     current,
+		previous:    previous,
+		hasPrevious: hasPrevious,
+		events:      slices.Clone(record.Events),
+	}, true, nil
 }
 
-// writeGeneration records digest as the current generation of instance, for
-// reference.
-func writeGeneration(ctx context.Context, engine container.EngineClient, instance string, reference registry.Reference, digest registry.Digest) error {
-	content, err := json.Marshal(generationRecord{Reference: reference.String(), Current: digest.String()})
+// writeFullGeneration writes record to instance's generation key, capping its
+// event history to the newest generationEventsMax entries.
+func writeFullGeneration(ctx context.Context, engine container.EngineClient, instance string, record generationRecord) error {
+	if len(record.Events) > generationEventsMax {
+		record.Events = record.Events[len(record.Events)-generationEventsMax:]
+	}
+	content, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}
 	key := generationKey(instance)
 	if err := engine.StatePut(ctx, key, content); err != nil {
 		return opererr.Wrap(err,
-			"container "+instance+" was not started: its generation could not be recorded under "+key,
-			"the recorded digest decides what the container runs at its next start, so it is recorded before the first",
+			"container "+instance+": its generation could not be recorded under "+key,
+			"the recorded digest decides what the container runs at its next start, so it is recorded before the container starts or restarts",
 			container.FixShowDoctor,
 		)
 	}
 	return nil
+}
+
+// writeGeneration records digest as the current generation of instance, for
+// reference, with an initial start event.
+func writeGeneration(ctx context.Context, engine container.EngineClient, instance string, reference registry.Reference, digest registry.Digest) error {
+	return writeFullGeneration(ctx, engine, instance, generationRecord{
+		Reference: reference.String(),
+		Current:   digest.String(),
+		Events: []generationEvent{{
+			Time:      time.Now().UTC(),
+			Action:    generationActionStart,
+			To:        digest.String(),
+			Reference: reference.String(),
+		}},
+	})
 }
 
 // decodeStateRecord decodes one record of the store's keys, bounded, with no
