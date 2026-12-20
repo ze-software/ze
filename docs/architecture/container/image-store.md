@@ -325,8 +325,8 @@ included (`delete container volume name`): the daemon judges the forwarded
 words again, against the leaves the model declares for the plugin command,
 before it asks the process, and a path short of the keyword names a node that
 declares no leaf, where every forwarded word would be refused.
-The words and the answer shapes are table C-1 of
-`plan/post-release/features/spec-container-4-operator-surface.md`.
+The words and the answer shapes are summarized in
+`docs/architecture/container/operator-surface.md`.
 
 | Command | Wire method | Answer |
 |---------|-------------|--------|

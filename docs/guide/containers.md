@@ -106,8 +106,8 @@ commands require read authorization; mutating verbs require edit authorization.
 |---------|---------|
 | `show container list` | List every configured container (`name`, `state`, `reason`, `image`, `digest`, `restart-count`, `last-exit-status`, `since`) |
 | `show container list \| limit name <name> \| extensive` | Full detail for one container, adding `process-id`, `previous-digest`, `description`, `limits`, `storage-used`, `capabilities`, `environment` (names only), `attachments`, `ports`, and `volumes`. `show container list <name> \| extensive` also works |
-| `show container log [lines <1..10000>] [after <seq>] \| limit name <name>` | Read sanitized stdout/stderr rows (`sequence`, `time`, `stream`, `line`), newest last (default `lines 100`). `show container log <name>` also works |
-| `monitor container log \| limit name <name>` | Stream new log rows as they arrive over SSH/CLI. Returns a one-shot sample of the newest 100 rows on REST, gRPC, MCP, and web |
+| `show container log [lines <1..10000>] [after <seq>] [\| limit name <name>]` | Read sanitized stdout/stderr rows (`name`, `sequence`, `time`, `stream`, `line`), newest last (default `lines 100`). Omit `\| limit name` to merge newest rows across all containers that retain output; `after` requires `\| limit name <name>`. `show container log <name>` also works |
+| `monitor container log [\| limit name <name>]` | Stream new log rows as they arrive over SSH/CLI (all containers retaining output when `\| limit name` is omitted). Returns a one-shot sample of the newest 100 rows on REST, gRPC, MCP, and web |
 | `request container restart name <name>` | Stop and start a `running` container (resetting backoff), or start a `stopped`/`failed` container. Refuses `disabled` and `waiting-image` |
 
 <!-- source: internal/plugins/container/list_cmd.go -- listCommandDecl, answerContainerList -->
@@ -169,10 +169,11 @@ Each container's `log` setting controls stdout and stderr capture:
   `set container instance <name> log buffer`.
 
 The ring buffer lives in memory, so a daemon restart clears it. On SSH and the
-CLI, `monitor container log | limit name <name>` polls the buffer every 250 ms
-using `after <seq>` and streams new rows as JSON lines until interrupted. On
-REST, gRPC, MCP, and the web admin tree, it returns a one-shot sample of the
-newest 100 rows.
+CLI, `monitor container log` polls the buffer every 250 ms (using `after <seq>`
+when narrowed with `| limit name <name>`, or per-container sequences when
+omitted) and streams new rows as JSON lines until interrupted. On REST, gRPC,
+MCP, and the web admin tree, it returns a one-shot sample of the newest 100
+rows.
 
 <!-- source: internal/plugins/container/output.go -- outputBuffer, outputText -->
 <!-- source: internal/plugins/container/command_log.go -- answerContainerLog, parseLogArgs -->

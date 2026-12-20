@@ -6,6 +6,8 @@
 package container
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -32,6 +34,7 @@ const (
 
 // LogRow is one row of show container log and monitor container log.
 type LogRow struct {
+	Name     string    `json:"name"`
 	Sequence uint64    `json:"sequence"`
 	Time     time.Time `json:"time"`
 	Stream   string    `json:"stream"`
@@ -43,7 +46,7 @@ func logCommandDecl() sdk.CommandDecl {
 	return sdk.CommandDecl{
 		Name:            cmdShowLog,
 		Shape:           shapeTable,
-		Columns:         []string{"sequence", "time", "stream", "line"},
+		Columns:         []string{"name", "sequence", "time", "stream", "line"},
 		DefaultSelector: leafName,
 	}
 }
@@ -71,22 +74,26 @@ func forwardLog(ctx *pluginserver.CommandContext, validated command.ValidatedArg
 }
 
 // answerContainerLog reads rows from one configured container's bounded
-// in-memory output buffer inside the plugin process.
+// in-memory output buffer, or merges the newest rows across all configured
+// containers (skipping log none) when no | limit name filter is given.
 func answerContainerLog(sup *supervisor, args []string, pipe []sdk.PipeOperation) (string, any, error) {
 	name, present, refusal := extractSingleLimitName(cmdShowLog, pipe)
 	if refusal != nil {
 		return rpc.StatusError, nil, refusal
 	}
-	if !present {
-		return rpc.StatusError, nil, opererr.New(
-			cmdShowLog+" requires a container name",
-			"the command reads output from one container's log buffer at a time",
-			command.LimitFix(cmdShowLog, leafName),
-		)
-	}
 	lines, afterSeq, hasAfter, err := parseLogArgs(name, args)
 	if err != nil {
 		return rpc.StatusError, nil, err
+	}
+	if !present {
+		if hasAfter {
+			return rpc.StatusError, nil, opererr.New(
+				cmdShowLog+": after requires a container name",
+				"sequence numbers are per container, so after cannot span multiple containers",
+				command.LimitFix(cmdShowLog, leafName),
+			)
+		}
+		return answerAllContainerLogs(sup, lines)
 	}
 	inst, configured := sup.instance(name)
 	if !configured {
@@ -114,6 +121,7 @@ func answerContainerLog(sup *supervisor, args []string, pipe []sdk.PipeOperation
 	rows := make([]LogRow, 0, len(rawRows))
 	for _, r := range rawRows {
 		rows = append(rows, LogRow{
+			Name:     name,
 			Sequence: r.sequence,
 			Time:     r.time,
 			Stream:   r.stream.String(),
@@ -121,6 +129,45 @@ func answerContainerLog(sup *supervisor, args []string, pipe []sdk.PipeOperation
 		})
 	}
 	return rpc.StatusDone, map[string]any{keyRows: rows}, nil
+}
+
+// answerAllContainerLogs merges the newest rows across every configured
+// container whose log mode retains output, ordered oldest first.
+func answerAllContainerLogs(sup *supervisor, lines int) (string, any, error) {
+	rows := make([]LogRow, 0)
+	for _, cName := range sup.configuredNames() {
+		inst, ok := sup.instance(cName)
+		if !ok {
+			continue
+		}
+		if inst.log == logModeNone {
+			continue
+		}
+		for _, r := range sup.outputs.of(cName).newest(lines) {
+			rows = append(rows, LogRow{
+				Name:     cName,
+				Sequence: r.sequence,
+				Time:     r.time,
+				Stream:   r.stream.String(),
+				Line:     r.line,
+			})
+		}
+	}
+	slices.SortFunc(rows, compareLogRows)
+	if len(rows) > lines {
+		rows = rows[len(rows)-lines:]
+	}
+	return rpc.StatusDone, map[string]any{keyRows: rows}, nil
+}
+
+func compareLogRows(a, b LogRow) int {
+	if c := a.Time.Compare(b.Time); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.Name, b.Name); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.Sequence, b.Sequence)
 }
 
 // parseLogArgs reads optional `lines <n>` and `after <seq>` keyword pairs.
@@ -152,10 +199,14 @@ func parseLogArgs(name string, args []string) (lines int, afterSeq uint64, hasAf
 		case leafAfter:
 			parsed, parseErr := strconv.ParseUint(val, 10, 64)
 			if parseErr != nil {
+				fixName := name
+				if fixName == "" {
+					fixName = "NAME"
+				}
 				return 0, 0, false, opererr.New(
 					"show container log: after value "+val+" is not a sequence number",
 					"after expects an unsigned integer cursor from a previous row's sequence field",
-					"ze show container log | limit name "+name,
+					"ze show container log | limit name "+fixName,
 				)
 			}
 			afterSeq = parsed

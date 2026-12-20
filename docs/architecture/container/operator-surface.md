@@ -195,19 +195,19 @@ and at daemon start/reload. In addition, operator-surface commands emit:
 
 | Trigger | Problem | Fix |
 |---------|---------|-----|
-| `show container log` without container name | `show container log requires a container name` | `ze show container log \| limit name <name>` |
+| `show container log` with `after` and no container name | `show container log: after requires a container name` | `ze show container log \| limit name <name>` |
 | `show container log` with multiple `\| limit name` filters | `show container log: multiple limit name filters are not supported` | `ze show container log \| limit name <name>` |
 | `show container log` when `log` is `none` | `container NAME keeps no output: its log setting is none` | `set container instance NAME log buffer` |
 | `show container log` with `lines` outside `1..10000` | `show container log: lines VAL must be between 1 and 10000` | `ze show container log lines 100 \| limit name NAME` |
 | `show container log` with invalid `after` | `show container log: after value VAL is not a sequence number` | `ze show container log \| limit name NAME` |
-| `monitor container log` without container name | `monitor container log requires a container name` | `ze monitor container log \| limit name <name>` |
+| `monitor container log` with multiple `\| limit name` filters | `monitor container log: multiple limit name filters are not supported` | `ze monitor container log \| limit name <name>` |
 | Unknown container name in any command | `no container named NAME is configured` (with closest match) | `ze show container list` |
 | `request container restart name` on `disabled` | `container NAME is disabled in the configuration` | `set container instance NAME enabled true` |
 | `request container restart name` on `waiting-image` | `container NAME is waiting for its image` | `ze create container image reference REF` |
 
 <!-- source: internal/plugins/container/state_view.go -- unknownContainerError, extractSingleLimitName -->
-<!-- source: internal/plugins/container/command_log.go -- answerContainerLog, parseLogArgs, refuseLogLines -->
-<!-- source: internal/plugins/container/register_stream.go -- monitorLogName -->
+<!-- source: internal/plugins/container/command_log.go -- answerContainerLog, answerAllContainerLogs, parseLogArgs, refuseLogLines -->
+<!-- source: internal/plugins/container/register_stream.go -- monitorLogFilter -->
 
 ## State metrics (Table M-1)
 

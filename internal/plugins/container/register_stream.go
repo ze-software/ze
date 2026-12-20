@@ -28,7 +28,7 @@ const (
 //nolint:gochecknoinits // registration: the streaming handler and its one-shot RPC are discovered through registries
 func init() {
 	command.RegisterShape([]string{cmdMonitorLog}, command.ShapeTab)
-	command.RegisterColumns([]string{cmdMonitorLog}, command.ColumnOrder{"sequence", "time", "stream", "line"})
+	command.RegisterColumns([]string{cmdMonitorLog}, command.ColumnOrder{"name", "sequence", "time", "stream", "line"})
 	command.RegisterAddressFields([]string{cmdMonitorLog})
 	command.RegisterPipeFilters([]string{cmdMonitorLog}, command.PipeFilter{
 		Name:        pipeOpLimit,
@@ -61,35 +61,34 @@ var forwardContainerLog = func(ctx *pluginserver.CommandContext, name string, ar
 	if d == nil {
 		return nil, errNoLogDispatcher
 	}
-	pipe := []command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, name}}}
+	var pipe []command.PipeOperation
+	if name != "" {
+		pipe = []command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafName, name}}}
+	}
 	return d.ForwardToPluginWithPipe(ctx, cmdShowLog, args, pipe, ctx.PeerSelector())
 }
 
-// monitorLogName validates that exactly one `| limit name <name>` filter is
+// monitorLogFilter validates that at most one `| limit name <name>` filter is
 // present on monitor container log.
-func monitorLogName(args command.ValidatedArgs) (string, *opererr.Error) {
+func monitorLogFilter(args command.ValidatedArgs) (string, bool, *opererr.Error) {
 	names := command.PipeKeyValues(args.PipeOperations(), pipeOpLimit, leafName)
 	if len(names) == 0 {
-		return "", opererr.New(
-			cmdMonitorLog+" requires a container name",
-			cmdMonitorLog+" streams output from one container at a time",
-			command.LimitFix(cmdMonitorLog, leafName),
-		)
+		return "", false, nil
 	}
 	if len(names) > 1 {
-		return "", opererr.New(
+		return "", false, opererr.New(
 			cmdMonitorLog+": multiple limit name filters are not supported",
 			cmdMonitorLog+" narrows to one container name at a time",
 			command.LimitFix(cmdMonitorLog, leafName),
 		)
 	}
-	return names[0], nil
+	return names[0], true, nil
 }
 
 // handleMonitorContainerLog answers the one-shot sample of monitor container
 // log on non-streaming surfaces (MCP, REST, gRPC, web admin).
 func handleMonitorContainerLog(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	name, refusal := monitorLogName(validated)
+	name, _, refusal := monitorLogFilter(validated)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
@@ -139,7 +138,7 @@ func fetchContainerLogRows(ctx *pluginserver.CommandContext, name string, args [
 // both internal and forked plugin modes read state inside the plugin process.
 // It runs until ctx is canceled.
 func streamContainerLog(ctx context.Context, server *pluginserver.Server, w io.Writer, _ string, args command.ValidatedArgs) error {
-	name, refusal := monitorLogName(args)
+	name, present, refusal := monitorLogFilter(args)
 	if refusal != nil {
 		return refusal
 	}
@@ -148,6 +147,13 @@ func streamContainerLog(ctx context.Context, server *pluginserver.Server, w io.W
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 
+	if present {
+		return streamOneContainerLog(ctx, cmdCtx, enc, name)
+	}
+	return streamAllContainerLogs(ctx, cmdCtx, enc)
+}
+
+func streamOneContainerLog(ctx context.Context, cmdCtx *pluginserver.CommandContext, enc *json.Encoder, name string) error {
 	var lastSeq uint64
 	initial, err := fetchContainerLogRows(cmdCtx, name, nil)
 	if err != nil {
@@ -184,6 +190,49 @@ func streamContainerLog(ctx context.Context, server *pluginserver.Server, w io.W
 				if row.Sequence > lastSeq {
 					lastSeq = row.Sequence
 				}
+			}
+		}
+	}
+}
+
+func streamAllContainerLogs(ctx context.Context, cmdCtx *pluginserver.CommandContext, enc *json.Encoder) error {
+	lastSeqByName := make(map[string]uint64)
+	initial, err := fetchContainerLogRows(cmdCtx, "", nil)
+	if err != nil {
+		return err
+	}
+	for _, row := range initial {
+		if err := enc.Encode(row); err != nil {
+			return err
+		}
+		if row.Sequence > lastSeqByName[row.Name] {
+			lastSeqByName[row.Name] = row.Sequence
+		}
+	}
+
+	ticker := time.NewTicker(monitorLogPollInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			rows, pollErr := fetchContainerLogRows(cmdCtx, "", nil)
+			if pollErr != nil {
+				if _, ok := errors.AsType[*streamRefusedError](pollErr); ok {
+					return pollErr
+				}
+				continue
+			}
+			for _, row := range rows {
+				if row.Sequence <= lastSeqByName[row.Name] {
+					continue
+				}
+				if err := enc.Encode(row); err != nil {
+					return err
+				}
+				lastSeqByName[row.Name] = row.Sequence
 			}
 		}
 	}

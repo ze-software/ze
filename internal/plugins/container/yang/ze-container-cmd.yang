@@ -100,10 +100,12 @@ attachments, published ports, volumes and environment variable names.";
             container log {
                 config false;
                 ze:command "ze-container:show-log";
-                description "Recent output rows from a container's bounded in-memory log buffer:
-sequence, time, stream (stdout or stderr), and sanitized line, newest last.
+                description "Recent output rows from containers' bounded in-memory log buffers:
+name, sequence, time, stream (stdout or stderr), and sanitized line, newest last.
 Use | limit name <name> (or the container name as the default key) to select
-one container. Refused when the container's log setting is none.";
+one container; omit it to merge the newest rows across all containers that
+retain output. The after cursor requires | limit name <name>. Refused when a
+selected container's log setting is none.";
                 ze:help "Show recent stdout and stderr rows from a container's log buffer.";
 
                 leaf lines {
@@ -440,10 +442,11 @@ It is typed after the name keyword, which the leaf repeats.";
                 config false;
                 ze:command "ze-container:monitor-log";
                 ze:task-support required;
-                description "Streams new stdout and stderr rows from a container's bounded log
-buffer as they arrive. Use | limit name <name> (or the container name as the
-default key) to select one container. One-shot surfaces return the newest 100
-rows.";
+                description "Streams new stdout and stderr rows from containers' bounded log
+buffers as they arrive: name, sequence, time, stream, and sanitized line. Use
+| limit name <name> (or the container name as the default key) to select one
+container; omit it to follow all containers that retain output. One-shot
+surfaces return the newest 100 rows.";
                 ze:help "Stream live stdout and stderr rows from a container.";
             }
         }

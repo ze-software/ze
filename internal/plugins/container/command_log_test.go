@@ -107,9 +107,63 @@ func TestLogLinesBounds(t *testing.T) {
 		t.Fatalf("lines=2 got %+v, want newest 2 (seq 4,5)", rows)
 	}
 
-	// Missing | limit name must be refused.
-	if status, _, err := handleCommandWithPipe(context.Background(), sup, cmdShowLog, nil, nil); status != rpc.StatusError || err == nil {
-		t.Fatalf("missing limit name accepted: status=%s err=%v", status, err)
+	// Missing | limit name with one container returns that container's rows tagged with Name.
+	status, answer, err = handleCommandWithPipe(context.Background(), sup, cmdShowLog, []string{leafLines, "2"}, nil)
+	if err != nil || status != rpc.StatusDone {
+		t.Fatalf("missing limit name failed: status=%s err=%v", status, err)
+	}
+	if rows := decodeLogRows(t, answer); len(rows) != 2 || rows[0].Name != "web" || rows[0].Sequence != 4 || rows[1].Sequence != 5 {
+		t.Fatalf("missing limit name got %+v, want newest 2 for web (seq 4,5)", rows)
+	}
+
+	// after without | limit name must be refused because sequences are per container.
+	if status, _, err := handleCommandWithPipe(context.Background(), sup, cmdShowLog, []string{leafAfter, "1"}, nil); status != rpc.StatusError || err == nil {
+		t.Fatalf("after without limit name accepted: status=%s err=%v", status, err)
+	}
+}
+
+// TestLogAllContainersMergesAndSkipsNone proves omitting | limit name returns
+// newest rows across all containers tagged with Name, skips log none, and
+// returns an empty slice when no containers are configured.
+func TestLogAllContainersMergesAndSkipsNone(t *testing.T) {
+	emptySup := newSupervisor(slogutil.DiscardLogger(), &fakeLibrary{events: &eventLog{}}, storeFactoryOf(&fakeStore{}), nil)
+	status, answer, err := handleCommandWithPipe(context.Background(), emptySup, cmdShowLog, nil, nil)
+	if err != nil || status != rpc.StatusDone {
+		t.Fatalf("empty show log: status=%s err=%v", status, err)
+	}
+	if rows := decodeLogRows(t, answer); len(rows) != 0 {
+		t.Fatalf("empty show log got %+v, want []", rows)
+	}
+
+	sup := newSupervisor(slogutil.DiscardLogger(), &fakeLibrary{events: &eventLog{}}, storeFactoryOf(&fakeStore{}), nil)
+	err = sup.install(configOf(
+		instanceConfig{name: "alpha", image: "redis", log: logModeBuffer},
+		instanceConfig{name: "beta", image: "redis", log: logModeBuffer},
+		instanceConfig{name: "quiet", image: "redis", log: logModeNone},
+	))
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	sup.outputs.of("alpha").add(outputStreamStdout, "a1")
+	time.Sleep(time.Millisecond)
+	sup.outputs.of("beta").add(outputStreamStderr, "b1")
+	time.Sleep(time.Millisecond)
+	sup.outputs.of("alpha").add(outputStreamStdout, "a2")
+	sup.outputs.of("quiet").add(outputStreamStdout, "q-hidden")
+
+	status, answer, err = handleCommandWithPipe(context.Background(), sup, cmdShowLog, []string{leafLines, "2"}, nil)
+	if err != nil || status != rpc.StatusDone {
+		t.Fatalf("merged show log: status=%s err=%v", status, err)
+	}
+	rows := decodeLogRows(t, answer)
+	if len(rows) != 2 {
+		t.Fatalf("merged show log got %d rows: %+v", len(rows), rows)
+	}
+	if rows[0].Name != "beta" || rows[0].Line != "b1" {
+		t.Errorf("row 0 = %+v, want beta/b1", rows[0])
+	}
+	if rows[1].Name != "alpha" || rows[1].Line != "a2" {
+		t.Errorf("row 1 = %+v, want alpha/a2", rows[1])
 	}
 }
 
@@ -232,6 +286,82 @@ func TestMonitorLogOneShotAndStream(t *testing.T) {
 	}
 	if !strings.Contains(lines[0], `"boot"`) || !strings.Contains(lines[1], `"ready"`) {
 		t.Fatalf("unexpected streamed lines: %q", out.String())
+	}
+}
+
+// TestMonitorLogAllContainersOneShotAndStream proves omitting | limit name
+// answers an empty slice when no containers exist and streams new rows across
+// multiple containers tagged with Name without duplicates.
+func TestMonitorLogAllContainersOneShotAndStream(t *testing.T) {
+	emptySup := newSupervisor(slogutil.DiscardLogger(), &fakeLibrary{events: &eventLog{}}, storeFactoryOf(&fakeStore{}), nil)
+	prevForward := forwardContainerLog
+	forwardContainerLog = func(_ *pluginserver.CommandContext, name string, args []string) (*plugin.Response, error) {
+		var pipe []sdk.PipeOperation
+		if name != "" {
+			pipe = logPipe(name)
+		}
+		status, data, err := answerContainerLog(emptySup, args, pipe)
+		if err != nil {
+			return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // plugin command refusals return StatusError with nil transport error
+		}
+		encoded, marshalErr := json.Marshal(data)
+		if marshalErr != nil {
+			return nil, marshalErr
+		}
+		return &plugin.Response{Status: status, Data: plugin.RawJSON(encoded)}, nil
+	}
+	t.Cleanup(func() { forwardContainerLog = prevForward })
+
+	resp, err := handleMonitorContainerLog(&pluginserver.CommandContext{}, command.ValidatedArgs{})
+	if err != nil || resp.Status != plugin.StatusDone {
+		t.Fatalf("empty one-shot: resp=%+v err=%v", resp, err)
+	}
+	if rows := decodeLogRows(t, resp.Data); len(rows) != 0 {
+		t.Fatalf("empty one-shot rows = %+v, want []", rows)
+	}
+
+	sup := newSupervisor(slogutil.DiscardLogger(), &fakeLibrary{events: &eventLog{}}, storeFactoryOf(&fakeStore{}), nil)
+	if err := sup.install(configOf(
+		instanceConfig{name: "alpha", image: "redis", log: logModeBuffer},
+		instanceConfig{name: "beta", image: "redis", log: logModeBuffer},
+	)); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	emptySup = sup
+	sup.outputs.of("alpha").add(outputStreamStdout, "a-boot")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var out syncBuffer
+	done := make(chan error, 1)
+	go func() {
+		done <- streamContainerLog(ctx, nil, &out, "op", command.ValidatedArgs{})
+	}()
+
+	time.AfterFunc(80*time.Millisecond, func() {
+		sup.outputs.of("beta").add(outputStreamStderr, "b-ready")
+	})
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(out.String(), `"b-ready"`) {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	cancel()
+	if streamErr := <-done; streamErr != nil {
+		t.Fatalf("streamContainerLog returned %v", streamErr)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("stream wrote %d lines, want 2: %q", len(lines), out.String())
+	}
+	if !strings.Contains(lines[0], `"name":"alpha"`) || !strings.Contains(lines[0], `"a-boot"`) {
+		t.Errorf("line 0 = %q, want alpha/a-boot", lines[0])
+	}
+	if !strings.Contains(lines[1], `"name":"beta"`) || !strings.Contains(lines[1], `"b-ready"`) {
+		t.Errorf("line 1 = %q, want beta/b-ready", lines[1])
 	}
 }
 
