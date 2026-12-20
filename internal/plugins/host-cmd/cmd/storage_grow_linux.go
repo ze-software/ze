@@ -100,7 +100,7 @@ func handleStorageGrow(_ *pluginserver.CommandContext, _ command.ValidatedArgs) 
 	}
 	if err != nil {
 		return plugin.OperatorErrorResponse(opererr.Wrap(err,
-			"cannot grow the persistent storage: "+err.Error(),
+			"cannot grow the persistent storage: persistent mount could not be resolved",
 			"Ze could not resolve the persistent partition and its parent disk",
 			fixStorageShow)), nil
 	}

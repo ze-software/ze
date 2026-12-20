@@ -35,6 +35,9 @@ func ResizeInKernel(disk *os.File, growth Growth) error {
 	if growth.PartitionBytesAfter == growth.PartitionBytesBefore {
 		return nil
 	}
+	if growth.PartitionBytesAfter < growth.PartitionBytesBefore {
+		return fmt.Errorf("refuse to shrink partition %d from %d to %d bytes", growth.Partition, growth.PartitionBytesBefore, growth.PartitionBytesAfter)
+	}
 	if growth.Partition <= 0 {
 		return errors.New("BUG: gptdisk: ResizeInKernel was given a growth with no partition number")
 	}
