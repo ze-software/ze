@@ -117,6 +117,14 @@ func (f *fakeEngine) dispatched() []string {
 	return append([]string(nil), f.dispatchCalls...)
 }
 
+func (f *fakeEngine) RaiseIssue(context.Context, sdk.Issue) error {
+	return nil
+}
+
+func (f *fakeEngine) ClearIssue(context.Context, string, string) error {
+	return nil
+}
+
 // sections wraps a container section body with an interface and a firewall
 // section, as the plugin receives them.
 func sections(container string) []sdk.ConfigSection {

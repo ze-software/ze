@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/plugins/container"
 )
 
 // TestStoreRootOpenToOthersRefused proves a store root that group or others
@@ -76,5 +77,53 @@ func TestStoreRootOpenToOthersRefused(t *testing.T) {
 				t.Errorf("the store root closed to group and others was not prepared: %v", err)
 			}
 		})
+	}
+}
+
+// TestCheckStoreDetectsReadOnlyAndUnwritableRoot proves CheckStore invokes
+// the non-mutating writability probe and returns the read-only and
+// not-writable operator errors with their distinct fixes.
+func TestCheckStoreDetectsReadOnlyAndUnwritableRoot(t *testing.T) {
+	dataDir := t.TempDir()
+	store := openStore(dataDir, nil)
+	if err := store.CheckStore(); err != nil {
+		t.Fatalf("healthy store CheckStore: %v", err)
+	}
+
+	called := false
+	store.checkWritable = func(_ *os.File, path string) error {
+		called = true
+		return storeReadOnly(path)
+	}
+	err := store.CheckStore()
+	if !called {
+		t.Fatal("CheckStore did not invoke checkWritable")
+	}
+	roRefusal, ok := errors.AsType[*opererr.Error](err)
+	if !ok {
+		t.Fatalf("read-only error = %T (%v), want *opererr.Error", err, err)
+	}
+	if !strings.Contains(roRefusal.Problem(), "read-only filesystem") {
+		t.Errorf("read-only problem = %q, want read-only filesystem", roRefusal.Problem())
+	}
+	if roRefusal.Fix() != container.FixShowKernelLog {
+		t.Errorf("read-only fix = %q, want %q", roRefusal.Fix(), container.FixShowKernelLog)
+	}
+
+	cause := errors.New("permission denied")
+	store.checkWritable = func(_ *os.File, path string) error {
+		return storeNotWritable(path, cause)
+	}
+	err = store.CheckStore()
+	nwRefusal, ok := errors.AsType[*opererr.Error](err)
+	if !ok {
+		t.Fatalf("not-writable error = %T (%v), want *opererr.Error", err, err)
+	}
+	if !strings.Contains(nwRefusal.Problem(), "not writable") {
+		t.Errorf("not-writable problem = %q, want not writable", nwRefusal.Problem())
+	}
+	wantChmod := "chmod 0700 " + store.path
+	if nwRefusal.Fix() != wantChmod {
+		t.Errorf("not-writable fix = %q, want %q", nwRefusal.Fix(), wantChmod)
 	}
 }

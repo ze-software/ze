@@ -398,3 +398,58 @@ func TestSchemaRefusesMalformedRegistryEntry(t *testing.T) {
 		}
 	}
 }
+
+// TestRegistryTrustAnchorUnknownCARefused proves trust-anchor refuses invalid
+// names, a missing pki section, and a missing pki ca entry with operator
+// errors naming trust-anchor and the exact fix.
+func TestRegistryTrustAnchorUnknownCARefused(t *testing.T) {
+	cases := []struct {
+		name     string
+		sections []sdk.ConfigSection
+		wantSub  string
+		wantFix  string
+	}{
+		{
+			name:     "invalid syntax",
+			sections: registrySections(registryBody(`{"registry.example":{"trust-anchor":"bad/ca"}}`)),
+			wantSub:  "trust-anchor",
+			wantFix:  "set container registry registry.example trust-anchor CA",
+		},
+		{
+			name:     "missing pki section",
+			sections: registrySections(registryBody(`{"registry.example":{"trust-anchor":"corp-ca"}}`)),
+			wantSub:  "corp-ca",
+			wantFix:  "set pki ca corp-ca certificate PEM",
+		},
+		{
+			name: "missing pki ca entry",
+			sections: []sdk.ConfigSection{
+				{Root: containerRoot, Data: registryBody(`{"registry.example":{"trust-anchor":"corp-ca"}}`)},
+				{Root: pkiRoot, Data: `{"pki":{}}`},
+			},
+			wantSub: "corp-ca",
+			wantFix: "set pki ca corp-ca certificate PEM",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parseRegistrySections(tc.sections)
+			if err == nil {
+				t.Fatalf("%s: accepted, want refusal", tc.name)
+			}
+			refusal, ok := errors.AsType[*opererr.Error](err)
+			if !ok {
+				t.Fatalf("%s: got %T (%v), want *opererr.Error", tc.name, err, err)
+			}
+			if !strings.Contains(refusal.Problem(), "trust-anchor") {
+				t.Errorf("problem %q does not name trust-anchor", refusal.Problem())
+			}
+			if !strings.Contains(refusal.Problem(), tc.wantSub) {
+				t.Errorf("problem %q does not contain %q", refusal.Problem(), tc.wantSub)
+			}
+			if refusal.Fix() != tc.wantFix {
+				t.Errorf("fix = %q, want %q", refusal.Fix(), tc.wantFix)
+			}
+		})
+	}
+}

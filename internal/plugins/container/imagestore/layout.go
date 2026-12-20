@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/plugins/container"
 )
 
 // The store layout under the data directory. The names are the field
@@ -235,5 +236,25 @@ func storeChanged(path string) error {
 		"the container store "+path+" changed while ze opened it",
 		"every call of the store MUST reach the one folder it checked",
 		"ze show doctor",
+	)
+}
+
+// storeReadOnly is the refusal of a store root mounted on a read-only
+// filesystem.
+func storeReadOnly(path string) error {
+	return opererr.New(
+		"the container store "+path+" is on a read-only filesystem",
+		"images, layers and volumes must be written there; on the appliance the persistent partition may not have mounted read-write",
+		container.FixShowKernelLog,
+	)
+}
+
+// storeNotWritable is the refusal of a store root that refuses writes by the
+// user Ze runs as.
+func storeNotWritable(path string, cause error) error {
+	return opererr.Wrap(cause,
+		"the container store "+path+" is not writable",
+		"images, layers and volumes are written there by the user ze runs as",
+		"chmod 0700 "+path,
 	)
 }

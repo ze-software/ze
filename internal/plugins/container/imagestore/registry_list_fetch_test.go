@@ -7,10 +7,16 @@ package imagestore
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net"
+	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/internal/test/ociregistry"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // applyRegistries makes the registry list of entries, the JSON object of the
@@ -147,4 +153,103 @@ func TestRegistryCredentialsReachTheRegistryNeverItsMirror(t *testing.T) {
 	if !sent {
 		t.Error("the registry never received the configured credentials")
 	}
+}
+
+// TestRegistryTrustAnchorResolvedFromPKI proves a TLS fetch succeeds when the
+// registry's trust-anchor resolves from the delivered pki ca section, and
+// fails with CodeRegistryUnreachable and the trust-anchor fix without it.
+func TestRegistryTrustAnchorResolvedFromPKI(t *testing.T) {
+	f := newConfiguredFetchFixture(t, ociregistry.Options{Auth: ociregistry.AuthNone, TLS: true})
+	image := f.put(t, "team/tlsapp", "1", "tls payload\n")
+	cert := f.registry.Certificate()
+	if cert == nil {
+		t.Fatal("TLS registry returned nil certificate")
+	}
+
+	// Without trust-anchor, TLS verification fails with trust-anchor fix.
+	_, err := f.store.FetchImage(f.ctx, image.reference)
+	f.requireFailure(t, image.reference, err, container.CodeRegistryUnreachable,
+		"set container registry "+f.registry.Host()+" trust-anchor CA")
+
+	// With trust-anchor resolved from pki ca, TLS fetch succeeds.
+	b64Cert := base64.StdEncoding.EncodeToString(cert.Raw)
+	sections := []sdk.ConfigSection{
+		{Root: containerRoot, Data: registryBody(`{"` + f.registry.Host() + `":{"transport":"https","trust-anchor":"test-ca"}}`)},
+		{Root: pkiRoot, Data: `{"pki":{"ca":{"test-ca":{"certificate":"` + b64Cert + `"}}}}`},
+	}
+	list, err := parseRegistrySections(sections)
+	if err != nil {
+		t.Fatalf("parseRegistrySections with pki ca: %v", err)
+	}
+	if err := appliedRegistries.apply(context.Background(), list); err != nil {
+		t.Fatalf("apply registry list: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = appliedRegistries.apply(context.Background(), registryList{})
+	})
+
+	answer, err := f.store.FetchImage(f.ctx, image.reference)
+	if err != nil {
+		t.Fatalf("fetch with trust-anchor failed: %v", err)
+	}
+	if answer.Digest != image.digest {
+		t.Errorf("digest = %s, want %s", answer.Digest, image.digest)
+	}
+}
+
+// TestLargestImageConfigApplied proves store largest-image accepts 1..65536
+// MiB, defaults empty config to 1024 MiB (zero configSnapshot), refuses 0 and
+// 65537 with container.FixLargestImage, and enforces a lowered limit on fetch.
+func TestLargestImageConfigApplied(t *testing.T) {
+	empty, err := parseConfigSnapshotSections(registrySections(`{"container":{}}`))
+	if err != nil {
+		t.Fatalf("empty container config refused: %v", err)
+	}
+	if !reflect.DeepEqual(empty, configSnapshot{}) {
+		t.Fatalf("empty config = %#v, want zero configSnapshot", empty)
+	}
+	var snap appliedConfigSnapshot
+	if got := snap.largestImageBytes(); got != largestImageDefault {
+		t.Errorf("default largestImageBytes = %d, want %d", got, largestImageDefault)
+	}
+
+	for _, okVal := range []string{"1", "65536"} {
+		parsed, parseErr := parseConfigSnapshotSections(registrySections(`{"container":{"store":{"largest-image":"` + okVal + `"}}}`))
+		if parseErr != nil {
+			t.Errorf("largest-image %s refused: %v", okVal, parseErr)
+		}
+		if err := snap.apply(context.Background(), parsed); err != nil {
+			t.Fatalf("apply %s: %v", okVal, err)
+		}
+	}
+	if got, want := snap.largestImageBytes(), uint64(65536)<<20; got != want {
+		t.Errorf("largestImageBytes for 65536 = %d, want %d", got, want)
+	}
+
+	for _, badVal := range []string{"0", "65537"} {
+		_, badErr := parseConfigSnapshotSections(registrySections(`{"container":{"store":{"largest-image":"` + badVal + `"}}}`))
+		refusal, ok := errors.AsType[*opererr.Error](badErr)
+		if !ok {
+			t.Errorf("largest-image %s got %v, want *opererr.Error", badVal, badErr)
+			continue
+		}
+		if refusal.Fix() != container.FixLargestImage {
+			t.Errorf("largest-image %s fix = %q, want %q", badVal, refusal.Fix(), container.FixLargestImage)
+		}
+	}
+
+	// Lowered limit (1 MiB) refuses an image whose expanded layer exceeds 1 MiB.
+	f := newFetchFixture(t, ociregistry.Options{Auth: ociregistry.AuthNone})
+	cfg := &appliedConfigSnapshot{}
+	f.store.config = cfg
+	low, err := parseConfigSnapshotSections(registrySections(`{"container":{"store":{"largest-image":"1"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.apply(context.Background(), low); err != nil {
+		t.Fatal(err)
+	}
+	tooBig := f.put(t, "team/big", "1", strings.Repeat("x", (1<<20)+4096))
+	_, err = f.store.FetchImage(f.ctx, tooBig.reference)
+	f.requireFailure(t, tooBig.reference, err, container.CodeImageRefused, container.FixLargestImage)
 }

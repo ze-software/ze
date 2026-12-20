@@ -17,19 +17,29 @@ import (
 	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/internal/plugins/container/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // errFakeEngine is the answer of a fake engine to every call a store makes
 // no use of, and of a state write it was told to refuse.
 var errFakeEngine = errors.New("the fake engine refuses this call")
 
+// recordedClear records one ClearIssue call sent to fakeEngine.
+type recordedClear struct {
+	code    string
+	subject string
+}
+
 // fakeEngine is the engine client a store's test hands it: a map of state
-// keys, and a switch that makes it refuse every state write.
+// keys, a switch that makes it refuse every state write, and recorded
+// report-bus issues raised and cleared.
 type fakeEngine struct {
 	mu          sync.Mutex
 	state       map[string][]byte
 	refusePuts  bool
 	putsRefused int
+	raised      []sdk.Issue
+	cleared     []recordedClear
 }
 
 func newFakeEngine() *fakeEngine {
@@ -63,6 +73,34 @@ func (f *fakeEngine) EmitEvent(context.Context, string, string, string, string, 
 
 func (f *fakeEngine) DispatchCommand(context.Context, string) (string, json.RawMessage, error) {
 	return "", nil, errFakeEngine
+}
+
+func (f *fakeEngine) RaiseIssue(_ context.Context, issue sdk.Issue) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.raised = append(f.raised, issue)
+	return nil
+}
+
+func (f *fakeEngine) ClearIssue(_ context.Context, code, subject string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cleared = append(f.cleared, recordedClear{code: code, subject: subject})
+	return nil
+}
+
+// raisedIssues returns a copy of the issues raised so far.
+func (f *fakeEngine) raisedIssues() []sdk.Issue {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.raised)
+}
+
+// clearedIssues returns a copy of the issues cleared so far.
+func (f *fakeEngine) clearedIssues() []recordedClear {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.cleared)
 }
 
 func (f *fakeEngine) StateGet(_ context.Context, key string) ([]byte, bool, error) {

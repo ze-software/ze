@@ -12,9 +12,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/internal/plugins/container/registry"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // The bounds of the fetch queue and of the listing's failed rows (the
@@ -171,7 +174,79 @@ func (s *Store) enqueueFetch(ctx context.Context, reference registry.Reference) 
 func (s *Store) runFetches(job *fetchJob) {
 	for job != nil {
 		answer, err := s.fetch(job)
-		job = s.fetches.finish(job, answer, err)
+		ctx := job.ctx
+		ref := job.reference.String()
+		next, prevCode := s.fetches.finish(job, answer, err)
+		s.reportFetchOutcome(ctx, ref, prevCode, err)
+		job = next
+	}
+}
+
+// isFetchEventCode reports whether code is one of the six registered event
+// codes raised on the report bus for fetch outcomes.
+func isFetchEventCode(code string) bool {
+	switch code {
+	case container.CodeRegistryUnreachable,
+		container.CodeRegistryAuthRefused,
+		container.CodeImageNotFound,
+		container.CodeImageDigestMismatch,
+		container.CodeImageRefused,
+		container.CodeFetchNoSpace:
+		return true
+	}
+	return false
+}
+
+// reportFetchOutcome raises or clears fetch issues on the engine's report bus
+// after a fetch ends. Issue-call errors are logged at Warn without a doctor
+// code key so they do not recurse into doctor diagnostics.
+func (s *Store) reportFetchOutcome(ctx context.Context, ref, prevCode string, err error) {
+	if err == nil {
+		if prevCode == "" {
+			return
+		}
+		if !isFetchEventCode(prevCode) {
+			return
+		}
+		engine, engErr := s.engine.engine()
+		if engErr != nil {
+			return
+		}
+		if clearErr := engine.ClearIssue(ctx, prevCode, ref); clearErr != nil {
+			storeLog().Warn("container: failed to clear fetch issue on report bus",
+				"code", diagnostic.CodeDoctorInternalDefect, "issue", prevCode, "reference", ref, "error", clearErr)
+		}
+		return
+	}
+	fe, ok := errors.AsType[*fetchError](err)
+	if !ok {
+		return
+	}
+	if !isFetchEventCode(fe.code) {
+		return
+	}
+	engine, engErr := s.engine.engine()
+	if engErr != nil {
+		return
+	}
+	if prevCode != "" && prevCode != fe.code {
+		if isFetchEventCode(prevCode) {
+			if clearErr := engine.ClearIssue(ctx, prevCode, ref); clearErr != nil {
+				storeLog().Warn("container: failed to clear previous fetch issue on report bus",
+					"code", diagnostic.CodeDoctorInternalDefect, "issue", prevCode, "reference", ref, "error", clearErr)
+			}
+		}
+	}
+	issue := sdk.Issue{
+		Severity: rpc.ReportWarning,
+		Code:     fe.code,
+		Subject:  ref,
+		Message:  fe.err.Problem(),
+		Fix:      fe.err.Fix(),
+	}
+	if raiseErr := engine.RaiseIssue(ctx, issue); raiseErr != nil {
+		storeLog().Warn("container: failed to raise fetch issue on report bus",
+			"code", diagnostic.CodeDoctorInternalDefect, "issue", fe.code, "reference", ref, "error", raiseErr)
 	}
 }
 
@@ -209,35 +284,47 @@ func (q *fetchQueue) standing(reference registry.Reference) (container.Absent, b
 }
 
 // finish records the end of job, wakes its callers, and answers the next
-// fetch to run, or nil when none waits, which ends the worker.
-func (q *fetchQueue) finish(job *fetchJob, answer container.FetchAnswer, err error) *fetchJob {
+// fetch to run (or nil when none waits, which ends the worker) together with
+// the doctor code of any previous failed row for the same reference.
+func (q *fetchQueue) finish(job *fetchJob, answer container.FetchAnswer, err error) (*fetchJob, string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.forgetFailure(job.reference.String())
+	ref := job.reference.String()
+	prevCode := q.forgetFailure(ref)
 	if err != nil {
-		q.rememberFailure(failedRow(job.reference.String(), err))
+		q.rememberFailure(failedRow(ref, err))
 	}
 	job.answer, job.err = answer, err
 	close(job.done)
 	if len(q.waiting) == 0 {
 		q.running = nil
-		return nil
+		return nil, prevCode
 	}
 	next := q.waiting[0]
 	q.waiting = q.waiting[1:]
 	q.running = next
-	return next
+	return next, prevCode
 }
 
-// forgetFailure removes the failed row of reference: a fetch of it ended. The
-// caller MUST hold q.mu.
-func (q *fetchQueue) forgetFailure(reference string) {
+// forgetFailureForRef removes any failed row for reference and returns its
+// previous doctor code, or empty string when none existed.
+func (q *fetchQueue) forgetFailureForRef(reference string) string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.forgetFailure(reference)
+}
+
+// forgetFailure removes the failed row of reference and returns its doctor
+// code, or empty string when none existed. The caller MUST hold q.mu.
+func (q *fetchQueue) forgetFailure(reference string) string {
 	for i, row := range q.failed {
 		if row.Reference == reference {
+			code := row.Code
 			q.failed = append(q.failed[:i], q.failed[i+1:]...)
-			return
+			return code
 		}
 	}
+	return ""
 }
 
 // rememberFailure keeps row, dropping the oldest failed row past the bound.

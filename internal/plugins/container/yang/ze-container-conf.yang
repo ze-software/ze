@@ -15,7 +15,8 @@ module ze-container-conf {
     revision 2026-12-20 {
         description "Resource limit leaves (memory, shared-memory, cpu, process-limit),
                      Phase 6 execution, grant, sysctl, device, tmpfs and volume nodes,
-                     and Phase 7 restart and log leaves.";
+                     Phase 7 restart and log leaves, registry trust-anchor, and store
+                     largest-image.";
     }
 
     revision 2026-11-17 {
@@ -663,6 +664,18 @@ module ze-container-conf {
                 ze:help "Protocol Ze speaks to the registry and to its mirror.";
             }
 
+            leaf trust-anchor {
+                ze:reference "pki-ca";
+                type string {
+                    length "1..255";
+                    pattern '[A-Za-z0-9._-]+';
+                }
+                description "Names a pki ca entry trusted exclusively in place of the
+                             system roots when verifying the registry's TLS certificate.
+                             When absent, the system root certificates are used.";
+                ze:help "Authority that signs the registry's certificate.";
+            }
+
             container mirror {
                 presence "Ask a mirror before the registry.";
                 description "One mirror for the registry. Every manifest and blob is asked of
@@ -736,6 +749,24 @@ module ze-container-conf {
                 }
                 description "Free text for the operator. Ze does not interpret it.";
                 ze:help "Free text shown with the registry.";
+            }
+        }
+
+        container store {
+            description "Settings that govern the container image store across every
+                         image fetch and container instance.";
+            ze:help "Settings for the container image store.";
+
+            leaf largest-image {
+                type uint32 {
+                    range "1..65536";
+                }
+                units "mebibytes";
+                default 1024;
+                description "Caps the expanded bytes of one image that the store accepts
+                             while applying its layers. A fetch whose expanded layers
+                             exceed this bound is refused before publication.";
+                ze:help "Largest image the store accepts, measured unpacked.";
             }
         }
     }

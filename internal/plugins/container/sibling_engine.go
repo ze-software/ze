@@ -48,6 +48,11 @@ type EngineClient interface {
 	// command dispatcher (such as `show firewall applied-destinations`) and
 	// returns its status and JSON payload.
 	DispatchCommand(ctx context.Context, command string) (status string, data json.RawMessage, err error)
+	// RaiseIssue raises an active warning or error on the engine's report bus.
+	RaiseIssue(ctx context.Context, issue sdk.Issue) error
+	// ClearIssue clears an active issue of code and subject on the engine's
+	// report bus.
+	ClearIssue(ctx context.Context, code, subject string) error
 }
 
 // The plugin's own connection answers every call of the client.
@@ -137,4 +142,18 @@ func (e *startedEngine) DispatchCommand(ctx context.Context, command string) (st
 		return "", nil, err
 	}
 	return e.engine.DispatchCommand(ctx, command)
+}
+
+func (e *startedEngine) RaiseIssue(ctx context.Context, issue sdk.Issue) error {
+	if err := e.refuseBeforeOpen("the " + issue.Code + " issue"); err != nil {
+		return err
+	}
+	return e.engine.RaiseIssue(ctx, issue)
+}
+
+func (e *startedEngine) ClearIssue(ctx context.Context, code, subject string) error {
+	if err := e.refuseBeforeOpen("clearing the " + code + " issue"); err != nil {
+		return err
+	}
+	return e.engine.ClearIssue(ctx, code, subject)
 }

@@ -442,6 +442,16 @@ func (f *fakeEngine) DispatchCommand(_ context.Context, command string) (string,
 	return "done", json.RawMessage(`{}`), nil
 }
 
+func (f *fakeEngine) RaiseIssue(_ context.Context, issue sdk.Issue) error {
+	f.requests = append(f.requests, "raise "+issue.Code+" "+issue.Subject)
+	return nil
+}
+
+func (f *fakeEngine) ClearIssue(_ context.Context, code, subject string) error {
+	f.requests = append(f.requests, "clear "+code+" "+subject)
+	return nil
+}
+
 // TestEngineClientIsHandedAndRefusesUntilStarted proves a sibling receives
 // the engine client, that a request made before the engine started the
 // plugin (an ended call of the start-up sweep) is refused at once and never
@@ -469,7 +479,9 @@ func TestEngineClientIsHandedAndRefusesUntilStarted(t *testing.T) {
 		_, _, get := received.StateGet(ctx, "meta/container-network/lan")
 		put := received.StatePut(ctx, "meta/container-network/lan", []byte("x"))
 		_, emit := received.EmitEvent(ctx, "sysctl", "default", "", "", `{"key":"k","value":"1","source":"s"}`)
-		return []error{bridges, create, remove, tables, get, put, emit}
+		raise := received.RaiseIssue(ctx, sdk.Issue{Severity: rpc.ReportWarning, Code: codeRegistryUnreachable, Subject: "redis"})
+		clearIssue := received.ClearIssue(ctx, codeRegistryUnreachable, "redis")
+		return []error{bridges, create, remove, tables, get, put, emit, raise, clearIssue}
 	}
 
 	for i, err := range requests() {
@@ -487,7 +499,11 @@ func TestEngineClientIsHandedAndRefusesUntilStarted(t *testing.T) {
 			t.Errorf("request %d after the start was refused: %v", i, err)
 		}
 	}
-	want := []string{"bridges", "link-create", "link-remove", "tables", "get meta/container-network/lan", "put meta/container-network/lan", "emit sysctl default"}
+	want := []string{
+		"bridges", "link-create", "link-remove", "tables",
+		"get meta/container-network/lan", "put meta/container-network/lan", "emit sysctl default",
+		"raise " + codeRegistryUnreachable + " redis", "clear " + codeRegistryUnreachable + " redis",
+	}
 	if !slices.Equal(inner.requests, want) {
 		t.Fatalf("the engine received %v, want %v", inner.requests, want)
 	}

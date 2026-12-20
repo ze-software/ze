@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -63,15 +64,18 @@ type Store struct {
 	// fetches is the queue of the one worker that runs every fetch.
 	fetches fetchQueue
 	// clientConfig answers how the registry a reference names is reached.
-	// space answers the space of the store's filesystem. answerWait bounds
-	// how long the fetch command waits for its fetch. largestImage bounds
-	// the expanded bytes of one image. Each is set at construction and never
-	// changes; they are fields so the package's tests can point them at a
-	// test registry, a filesystem of a chosen size and a shorter wait.
-	clientConfig func(registry.Reference) (registry.Config, error)
-	space        func(path string) (diskspace.Blocks, error)
-	answerWait   time.Duration
-	largestImage uint64
+	// space answers the space of the store's filesystem. checkWritable probes
+	// whether the store root is writable without mutating it. answerWait bounds
+	// how long the fetch command waits for its fetch. largestImage overrides
+	// the configured expanded-bytes bound of one image when non-zero. Each is
+	// set at construction and never changes; they are fields so the package's
+	// tests can point them at a test registry, a filesystem of a chosen size,
+	// a simulated read-only root and a shorter wait.
+	clientConfig  func(registry.Reference) (registry.Config, error)
+	space         func(path string) (diskspace.Blocks, error)
+	checkWritable func(dir *os.File, path string) error
+	answerWait    time.Duration
+	largestImage  uint64
 	// path is the absolute path of the store root. pathErr replaces it when
 	// no data directory resolved. Both are set at construction, exactly one
 	// of them, and never change.
@@ -101,13 +105,14 @@ func newStore(notices container.StoreNotices) container.Store {
 // every operation tries again and answers the refusal it meets.
 func openStore(dataDir string, notices container.StoreNotices) *Store {
 	s := &Store{
-		notices:      notices,
-		engine:       &receivedEngine,
-		config:       &appliedConfig,
-		clientConfig: engineClientConfig,
-		space:        diskspace.Stat,
-		answerWait:   fetchAnswerWaitDefault,
-		largestImage: largestImageDefault,
+		notices:       notices,
+		engine:        &receivedEngine,
+		config:        &appliedConfig,
+		clientConfig:  engineClientConfig,
+		space:         diskspace.Stat,
+		checkWritable: checkStoreWritable,
+		answerWait:    fetchAnswerWaitDefault,
+		largestImage:  0,
 	}
 	s.path, s.pathErr = storePath(dataDir)
 	if err := s.withRoot(func(*storeRoot) error { return nil }); err != nil {
@@ -173,6 +178,16 @@ func (s *Store) openRoot() (*storeRoot, error) {
 	return root, nil
 }
 
+// largestImageLimit answers the expanded-bytes bound for one image: the test
+// override when non-zero, otherwise the running config's store largest-image
+// value (defaulting to 1024 MiB).
+func (s *Store) largestImageLimit() uint64 {
+	if s.largestImage != 0 {
+		return s.largestImage
+	}
+	return s.config.largestImageBytes()
+}
+
 // CheckStore answers whether the store root can be used now, for the doctor
 // check container-store: the refusal the next operation would meet, or nil.
 // It opens and checks the root and changes nothing: unlike an operation, it
@@ -183,6 +198,12 @@ func (s *Store) CheckStore() error {
 	}
 	root, err := openStoreRoot(s.path)
 	if err != nil {
+		return err
+	}
+	if err := s.checkWritable(root.dir, s.path); err != nil {
+		if closeErr := root.close(); closeErr != nil {
+			return errors.Join(err, storeCannotOpen(s.path, closeErr))
+		}
 		return err
 	}
 	if err := root.close(); err != nil {

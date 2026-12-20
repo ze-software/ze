@@ -14,6 +14,8 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/internal/plugins/container/registry"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -32,6 +34,10 @@ const (
 	listVolume                   = "volume"
 	leafDestination              = "destination"
 	leafSize                     = "size"
+	nodeStore                    = "store"
+	leafLargestImage             = "largest-image"
+	largestImageMiBMin           = 1
+	largestImageMiBMax           = 65536
 	storageSizeMiBDefault uint32 = 256
 	volumeSizeMiBDefault  uint32 = 64
 )
@@ -58,6 +64,10 @@ type configSnapshot struct {
 	// instances are sorted by name and nil when empty so an empty config
 	// equals the zero value.
 	instances []configuredInstance
+	// largestImageMiB holds the configured store largest-image limit in MiB.
+	// Zero means the default (1024 MiB) so an empty config equals the zero
+	// value.
+	largestImageMiB uint32
 }
 
 // appliedConfigSnapshot stores the latest applied configSnapshot for concurrent
@@ -111,6 +121,17 @@ func (a *appliedConfigSnapshot) configuredInstanceByName(name string) (configure
 	return configuredInstance{}, false
 }
 
+// largestImageBytes answers the configured expanded-bytes limit per image,
+// or largestImageDefault (1024 MiB) when unset.
+func (a *appliedConfigSnapshot) largestImageBytes() uint64 {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.snapshot.largestImageMiB == 0 {
+		return largestImageDefault
+	}
+	return uint64(a.snapshot.largestImageMiB) << 20
+}
+
 // isVolumeDeclared reports whether instance declares volume in the running
 // config snapshot.
 func (a *appliedConfigSnapshot) isVolumeDeclared(instance, volume string) bool {
@@ -139,25 +160,80 @@ func parseConfigSnapshotSections(sections []sdk.ConfigSection) (configSnapshot, 
 		if err := json.Unmarshal([]byte(section.Data), &delivered); err != nil {
 			return configSnapshot{}, err
 		}
-		return parseConfigSnapshot(configvalue.Section(containerRoot, delivered)), nil
+		return parseConfigSnapshot(configvalue.Section(containerRoot, delivered))
 	}
 	return configSnapshot{}, nil
 }
 
 // parseConfigSnapshot builds a sorted configSnapshot from the container root body.
-func parseConfigSnapshot(body map[string]any) configSnapshot {
+func parseConfigSnapshot(body map[string]any) (configSnapshot, error) {
+	parsedLimit, set, err := parseLargestImageMiB(body)
+	if err != nil {
+		return configSnapshot{}, err
+	}
+	var largestImageMiB uint32
+	if set {
+		largestImageMiB = parsedLimit
+	}
 	entries := configvalue.ListEntries(body[listInstance])
-	if len(entries) == 0 {
-		return configSnapshot{}
+	if len(entries) == 0 && !set {
+		return configSnapshot{}, nil
 	}
-	instances := make([]configuredInstance, 0, len(entries))
-	for _, entry := range entries {
-		instances = append(instances, parseConfiguredInstance(entry))
+	var instances []configuredInstance
+	if len(entries) > 0 {
+		instances = make([]configuredInstance, 0, len(entries))
+		for _, entry := range entries {
+			instances = append(instances, parseConfiguredInstance(entry))
+		}
+		slices.SortFunc(instances, func(a, b configuredInstance) int {
+			return strings.Compare(a.name, b.name)
+		})
 	}
-	slices.SortFunc(instances, func(a, b configuredInstance) int {
-		return strings.Compare(a.name, b.name)
-	})
-	return configSnapshot{instances: instances}
+	return configSnapshot{instances: instances, largestImageMiB: largestImageMiB}, nil
+}
+
+// parseLargestImageMiB reads store largest-image from body, returning
+// (0, false, nil) when absent or refusing values outside 1..65536 MiB.
+func parseLargestImageMiB(body map[string]any) (uint32, bool, error) {
+	rawStore, present := body[nodeStore]
+	if !present {
+		return 0, false, nil
+	}
+	storeMap, isMap := rawStore.(map[string]any)
+	if !isMap {
+		return 0, false, opererr.New(
+			"container store is not a group of statements",
+			"the store container holds image-store settings such as largest-image",
+			container.FixLargestImage,
+		)
+	}
+	rawLimit, hasLimit := storeMap[leafLargestImage]
+	if !hasLimit {
+		return 0, false, nil
+	}
+	size, ok := configvalue.Int(rawLimit)
+	if !ok {
+		return 0, false, opererr.New(
+			"container store largest-image is not a whole number",
+			"largest-image caps the expanded bytes of one image in mebibytes (1 to 65536)",
+			container.FixLargestImage,
+		)
+	}
+	if size < largestImageMiBMin {
+		return 0, false, opererr.New(
+			"container store largest-image is below 1 mebibyte",
+			"largest-image caps the expanded bytes of one image in mebibytes (1 to 65536)",
+			container.FixLargestImage,
+		)
+	}
+	if size > largestImageMiBMax {
+		return 0, false, opererr.New(
+			"container store largest-image is above 65536 mebibytes",
+			"largest-image caps the expanded bytes of one image in mebibytes (1 to 65536)",
+			container.FixLargestImage,
+		)
+	}
+	return uint32(size), true, nil
 }
 
 // parseConfiguredInstance reads one instance entry into a configuredInstance.

@@ -41,6 +41,9 @@ const (
 	// containerRegistryRedisWord is the second word of the fixture's command
 	// line, written by a test that fetches the published Redis image.
 	containerRegistryRedisWord = "redis"
+	// containerRegistryV2Word is the optional second word that publishes a
+	// second revision of library/probe:latest with a distinct digest.
+	containerRegistryV2Word = "v2"
 	// containerRegistrySeedFix is how every refusal about the seed ends: the
 	// reason the copy matters, and the command that writes it.
 	containerRegistrySeedFix = ": the test fetches the published image from this registry, and the machine holds no usable copy of it. Run: " + ociregistry.SeedCommand
@@ -75,9 +78,11 @@ func init() {
 // The Redis image is served when the checkout holds its seed. A test that
 // fetches it writes the word redis after the port: the fixture then refuses to
 // start without the seed, naming the command that writes it, so the test fails
-// rather than fetch from a registry that does not hold the image.
+// rather than fetch from a registry that does not hold the image. Passing v2
+// adds ZE_PROBE_GEN=v2 to library/probe:latest so it has a distinct manifest
+// digest while still running ze-containerprobe.
 func containerRegistry(ctx context.Context, args []string) error {
-	redisRequired, err := containerRegistryWords(args)
+	redisRequired, probeV2, err := containerRegistryWords(args)
 	if err != nil {
 		return err
 	}
@@ -99,7 +104,7 @@ func containerRegistry(ctx context.Context, args []string) error {
 	if err := containerRegistryImage(server); err != nil {
 		return err
 	}
-	if err := containerRegistryProbeImage(server); err != nil {
+	if err := containerRegistryProbeImage(server, probeV2); err != nil {
 		return err
 	}
 	if err := containerRegistryRedisImage(server, redisRequired); err != nil {
@@ -113,19 +118,23 @@ func containerRegistry(ctx context.Context, args []string) error {
 }
 
 // containerRegistryWords reads the fixture's command line, <port> or
-// <port> redis, and answers whether the test requires the Redis image.
-func containerRegistryWords(args []string) (bool, error) {
-	usage := errors.New("container/registry: usage: le test fixture container/registry <port> [" + containerRegistryRedisWord + "]")
+// <port> [redis|v2], and answers whether the test requires the Redis image and
+// whether library/probe:latest carries the v2 environment marker.
+func containerRegistryWords(args []string) (redisRequired, probeV2 bool, err error) {
+	usage := errors.New("container/registry: usage: le test fixture container/registry <port> [" + containerRegistryRedisWord + "|" + containerRegistryV2Word + "]")
 	if len(args) == 1 {
-		return false, nil
+		return false, false, nil
 	}
 	if len(args) != 2 {
-		return false, usage
+		return false, false, usage
 	}
-	if args[1] != containerRegistryRedisWord {
-		return false, usage
+	switch args[1] {
+	case containerRegistryRedisWord:
+		return true, false, nil
+	case containerRegistryV2Word:
+		return false, true, nil
 	}
-	return true, nil
+	return false, false, usage
 }
 
 // containerRegistryImage stores library/hello:latest: one text file, and a
@@ -181,7 +190,7 @@ func containerRegistryRedisImage(server *ociregistry.Registry, required bool) er
 // container of this image runs the probe's run mode and writes its report in
 // its writable layer. The program is static (every build has CGO off), so the
 // image needs nothing else.
-func containerRegistryProbeImage(server *ociregistry.Registry) error {
+func containerRegistryProbeImage(server *ociregistry.Registry, v2 bool) error {
 	path, err := exec.LookPath(containerRegistryProbeBinary)
 	if err != nil {
 		return fmt.Errorf("container/registry: the probe image needs %s on the PATH, built beside ze by the functional harness: %w",
@@ -191,11 +200,15 @@ func containerRegistryProbeImage(server *ociregistry.Registry) error {
 	if err != nil {
 		return fmt.Errorf("container/registry: probe program: %w", err)
 	}
+	env := []string{"PATH=/"}
+	if v2 {
+		env = append(env, "ZE_PROBE_GEN=v2")
+	}
 	file := containerRegistryLayerFile{name: containerRegistryProbeBinary, mode: 0o755, content: program}
 	process := map[string]any{
 		"Entrypoint": []string{"/" + containerRegistryProbeBinary},
 		"Cmd":        []string{"run"},
-		"Env":        []string{"PATH=/"},
+		"Env":        env,
 		"WorkingDir": "/",
 	}
 	return containerRegistryPut(server, containerRegistryProbeRepository, file, process)

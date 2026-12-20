@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/internal/plugins/container/registry"
@@ -182,12 +183,14 @@ func (s *Store) DeleteImage(ctx context.Context, digestText string) (container.D
 		)
 	}
 	var size uint64
+	var boundRef string
 	err = s.withRoot(func(root *storeRoot) error {
 		rel := filepath.Join(imagesFolder, digestFolder(digest))
 		mark, markErr := root.readMark(digest)
 		switch {
 		case markErr == nil:
 			size = mark.ExpandedBytes
+			boundRef = mark.Reference
 		case errors.Is(markErr, errNoMark):
 			if _, statErr := root.root.Lstat(rel); errors.Is(statErr, fs.ErrNotExist) {
 				return imageNotFound(digest.String())
@@ -216,6 +219,9 @@ func (s *Store) DeleteImage(ctx context.Context, digestText string) (container.D
 	if err != nil {
 		return container.DeleteAnswer{}, err
 	}
+	if boundRef != "" {
+		s.clearDeletedImageIssue(ctx, boundRef)
+	}
 	return container.DeleteAnswer{
 		Deleted: []container.DeletedImage{{Digest: digest.String(), Size: size}},
 		Kept:    []container.KeptImage{},
@@ -235,6 +241,7 @@ func (s *Store) DeleteAllImages(ctx context.Context) (container.DeleteAnswer, er
 		Deleted: []container.DeletedImage{},
 		Kept:    []container.KeptImage{},
 	}
+	var deletedRefs []string
 	err = s.withRoot(func(root *storeRoot) error {
 		rows, listErr := root.images()
 		if listErr != nil {
@@ -262,6 +269,9 @@ func (s *Store) DeleteAllImages(ctx context.Context) (container.DeleteAnswer, er
 					Digest: row.Digest,
 					Size:   row.Size,
 				})
+				if row.Reference != "" {
+					deletedRefs = append(deletedRefs, row.Reference)
+				}
 			}
 		}
 		if s.fetches.idle() {
@@ -274,7 +284,27 @@ func (s *Store) DeleteAllImages(ctx context.Context) (container.DeleteAnswer, er
 	if err != nil {
 		return container.DeleteAnswer{}, err
 	}
+	for _, ref := range deletedRefs {
+		s.clearDeletedImageIssue(ctx, ref)
+	}
 	return answer, nil
+}
+
+// clearDeletedImageIssue drops any failed fetch row for reference and clears
+// its active report-bus issue when the failure carried a fetch event code.
+func (s *Store) clearDeletedImageIssue(ctx context.Context, reference string) {
+	prevCode := s.fetches.forgetFailureForRef(reference)
+	if !isFetchEventCode(prevCode) {
+		return
+	}
+	engine, err := s.engine.engine()
+	if err != nil {
+		return
+	}
+	if clearErr := engine.ClearIssue(ctx, prevCode, reference); clearErr != nil {
+		storeLog().Warn("container: failed to clear deleted image fetch issue on report bus",
+			"code", diagnostic.CodeDoctorInternalDefect, "issue", prevCode, "reference", reference, "error", clearErr)
+	}
 }
 
 // emptyBlobsViaStaging removes every entry under blobs/ by renaming it into

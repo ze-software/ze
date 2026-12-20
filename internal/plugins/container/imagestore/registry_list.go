@@ -7,13 +7,16 @@ package imagestore
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/container"
@@ -29,8 +32,10 @@ const registrySiblingName = "image-store"
 // (../yang/ze-container-conf.yang).
 const (
 	containerRoot      = "container"
+	pkiRoot            = "pki"
 	listRegistry       = "registry"
 	leafTransport      = "transport"
+	leafTrustAnchor    = "trust-anchor"
 	nodeMirror         = "mirror"
 	leafAddress        = "address"
 	leafPort           = "port"
@@ -73,6 +78,11 @@ type registryEntry struct {
 	// host is the registry as a reference completes it: the list's key.
 	host      string
 	transport registry.Transport
+	// trustAnchor is the pki ca entry name when configured, and trustAnchorDER
+	// is a copy of that CA certificate's DER bytes. Keeping DER bytes rather
+	// than *x509.CertPool keeps registryList comparable with reflect.DeepEqual.
+	trustAnchor    string
+	trustAnchorDER []byte
 	// mirror is host:port of the registry's mirror, and empty when the entry
 	// names none. mirrorPath is the path the mirror serves under, set with
 	// mirror only.
@@ -95,15 +105,29 @@ func (l registryList) entry(host string) (registryEntry, bool) {
 }
 
 // clientConfig answers base as the entry changes it. The entry states the
-// whole of how its registry is reached: its transport, its mirror or none,
-// its credentials or none. The credentials go into the client's registry
-// field alone, which the client never sends to the mirror (registry.New).
-func (e registryEntry) clientConfig(base registry.Config) registry.Config {
+// whole of how its registry is reached: its transport, its trust anchor or
+// system roots, its mirror or none, and its credentials or none. The
+// credentials go into the client's registry field alone, which the client
+// never sends to the mirror (registry.New).
+func (e registryEntry) clientConfig(base registry.Config) (registry.Config, error) {
 	base.Transport = e.transport
 	base.Mirror = e.mirror
 	base.MirrorPath = e.mirrorPath
 	base.Credentials = e.credentials
-	return base
+	if len(e.trustAnchorDER) > 0 {
+		cert, err := x509.ParseCertificate(e.trustAnchorDER)
+		if err != nil {
+			return registry.Config{}, opererr.Wrap(err,
+				registryProblem(e.host, "the configured trust-anchor certificate could not be parsed"),
+				"the registry client verifies TLS certificates against the configured pki ca entry",
+				setRegistryStatement(e.host, leafTrustAnchor+" CA"),
+			)
+		}
+		pool := x509.NewCertPool()
+		pool.AddCert(cert)
+		base.TrustAnchor = pool
+	}
+	return base, nil
 }
 
 // listedClientConfig answers how the registry reference names is reached
@@ -119,7 +143,11 @@ func listedClientConfig(list registryList, reference registry.Reference) (regist
 	if !listed {
 		return config, false, nil
 	}
-	return entry.clientConfig(config), true, nil
+	configured, err := entry.clientConfig(config)
+	if err != nil {
+		return registry.Config{}, true, err
+	}
+	return configured, true, nil
 }
 
 // appliedRegistryList holds the registry list of the running config. The
@@ -158,22 +186,92 @@ func (a *appliedRegistryList) current() registryList {
 // configure, and changes no state. Every refusal is an opererr.Error.
 // Whether a registry answers is not judged here: the fetch reports it.
 func parseRegistrySections(sections []sdk.ConfigSection) (registryList, error) {
+	var containerData string
+	hasContainer := false
 	for _, section := range sections {
 		if section.Root != containerRoot {
 			continue
 		}
-		var delivered map[string]any
-		if err := json.Unmarshal([]byte(section.Data), &delivered); err != nil {
-			return registryList{}, opererr.Wrap(err,
-				"the registry list could not be read: the delivered container section is not a JSON object",
-				"the image store reads how each registry is reached from that section",
+		containerData = section.Data
+		hasContainer = true
+		break
+	}
+	if !hasContainer {
+		return registryList{}, nil
+	}
+	var delivered map[string]any
+	if err := json.Unmarshal([]byte(containerData), &delivered); err != nil {
+		return registryList{}, opererr.Wrap(err,
+			"the registry list could not be read: the delivered container section is not a JSON object",
+			"the image store reads how each registry is reached from that section",
+			"ze config validate",
+		)
+	}
+	// A removed root unwraps to a nil body, which holds no entry.
+	list, err := parseRegistryList(configvalue.Section(containerRoot, delivered))
+	if err != nil {
+		return registryList{}, err
+	}
+	if err := resolveTrustAnchors(&list, sections); err != nil {
+		return registryList{}, err
+	}
+	return list, nil
+}
+
+// resolveTrustAnchors populates trustAnchorDER for every entry that names a
+// trust-anchor from the delivered pki config section. It parses the pki
+// section only when at least one entry sets trust-anchor.
+func resolveTrustAnchors(list *registryList, sections []sdk.ConfigSection) error {
+	needsPKI := false
+	for i := range list.entries {
+		if list.entries[i].trustAnchor != "" {
+			needsPKI = true
+			break
+		}
+	}
+	if !needsPKI {
+		return nil
+	}
+	pkiStore := &pki.PKIConfig{}
+	for _, section := range sections {
+		if section.Root != pkiRoot {
+			continue
+		}
+		parsed, err := pki.ParseJSON(section.Data)
+		if err != nil {
+			return opererr.Wrap(err,
+				"container registry: trust-anchor could not be resolved because the pki configuration failed to parse",
+				"each registry trust-anchor names a pki ca entry trusted in place of system roots",
 				"ze config validate",
 			)
 		}
-		// A removed root unwraps to a nil body, which holds no entry.
-		return parseRegistryList(configvalue.Section(containerRoot, delivered))
+		pkiStore = parsed
+		break
 	}
-	return registryList{}, nil
+	for i := range list.entries {
+		anchor := list.entries[i].trustAnchor
+		if anchor == "" {
+			continue
+		}
+		host := list.entries[i].host
+		ca := pkiStore.CACerts[anchor]
+		if ca == nil {
+			return missingTrustAnchor(host, anchor)
+		}
+		if ca.Certificate == nil {
+			return missingTrustAnchor(host, anchor)
+		}
+		list.entries[i].trustAnchorDER = slices.Clone(ca.Certificate.Raw)
+	}
+	return nil
+}
+
+func missingTrustAnchor(host, anchor string) error {
+	return opererr.New(
+		registryProblem(host, "trust-anchor "+anchor+" names a pki ca entry that does not exist"),
+		"the registry trusts the named pki ca entry exclusively in place of system roots",
+		"set pki ca "+anchor+" certificate PEM",
+	)
 }
 
 // parseRegistryList reads the entries of the container root's body.
@@ -199,6 +297,12 @@ func parseRegistryEntry(entry configvalue.ListEntry) (registryEntry, error) {
 	parsed.transport, err = parseTransport(entry)
 	if err != nil {
 		return registryEntry{}, err
+	}
+	if _, present := entry.Fields[leafTrustAnchor]; present {
+		parsed.trustAnchor, err = parseTrustAnchor(entry.Key, entry.Fields)
+		if err != nil {
+			return registryEntry{}, err
+		}
 	}
 	if raw, present := entry.Fields[nodeMirror]; present {
 		parsed.mirror, parsed.mirrorPath, err = parseMirror(entry.Key, raw)
@@ -280,6 +384,39 @@ func refuseTransport(name string) error {
 		"the leaf names the protocol Ze speaks to the registry and to its mirror, so Ze refuses a value it cannot read rather than pick one",
 		setRegistryStatement(name, leafTransport+" "+wordHTTPS),
 	)
+}
+
+// parseTrustAnchor reads and validates the syntax of the trust-anchor leaf.
+func parseTrustAnchor(name string, fields map[string]any) (string, error) {
+	const why = "the trust-anchor leaf names a pki ca entry using 1 to 255 letters, digits, dots, underscores or hyphens"
+	fix := setRegistryStatement(name, leafTrustAnchor+" CA")
+	anchor, err := boundedText(fields, leafTrustAnchor, registryTextLengthMax)
+	if err != nil {
+		return "", opererr.Wrap(err, registryProblem(name, "trust-anchor is not 1 to 255 characters of text"), why, fix)
+	}
+	for i := range len(anchor) {
+		if !isTrustAnchorByte(anchor[i]) {
+			return "", opererr.New(registryProblem(name, "trust-anchor "+anchor+" holds a character outside [A-Za-z0-9._-]"), why, fix)
+		}
+	}
+	return anchor, nil
+}
+
+func isTrustAnchorByte(b byte) bool {
+	if b >= 'A' && b <= 'Z' {
+		return true
+	}
+	if b >= 'a' && b <= 'z' {
+		return true
+	}
+	if b >= '0' && b <= '9' {
+		return true
+	}
+	switch b {
+	case '.', '_', '-':
+		return true
+	}
+	return false
 }
 
 // parseMirror reads the mirror node of one entry and answers the mirror as

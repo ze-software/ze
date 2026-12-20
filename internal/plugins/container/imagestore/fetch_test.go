@@ -656,3 +656,76 @@ func TestFetchBindingRefusedKeepsImage(t *testing.T) {
 		t.Errorf("the failed row stayed after the fetch that bound the image")
 	}
 }
+
+// TestFetchFailureRaisesAndClearsReportBusIssue proves fetch failures raise
+// report-bus issues under their doctor event code, a later failure with a
+// different code clears the previous code before raising the new one, a
+// successful fetch clears the active issue, and deleting an image clears the
+// active issue of its bound reference.
+func TestFetchFailureRaisesAndClearsReportBusIssue(t *testing.T) {
+	f := newFetchFixture(t, ociregistry.Options{Auth: ociregistry.AuthBasic, Username: "u", Password: "p"})
+	ref := f.registry.Host() + "/team/app:v1"
+
+	// First failure: auth refused -> raises CodeRegistryAuthRefused.
+	if _, err := f.store.FetchImage(f.ctx, ref); err == nil {
+		t.Fatal("fetch without credentials succeeded")
+	}
+	raised := f.engine.raisedIssues()
+	if len(raised) != 1 || raised[0].Code != container.CodeRegistryAuthRefused || raised[0].Subject != ref {
+		t.Fatalf("after auth failure, raised = %+v, want [%s %s]", raised, container.CodeRegistryAuthRefused, ref)
+	}
+
+	// Second store sharing f.engine against an anonymous registry:
+	// a failure with a different code clears the previous code before raising the new one.
+	f2 := newFetchFixture(t, ociregistry.Options{Auth: ociregistry.AuthNone})
+	f2.store.engine = f.engine.link()
+	refSame := f2.registry.Host() + "/team/switch:v1"
+	f2.store.fetches.mu.Lock()
+	f2.store.fetches.rememberFailure(container.ImageRow{
+		Reference: refSame,
+		State:     container.ImageStateFailed,
+		Code:      container.CodeRegistryAuthRefused,
+		Error:     "auth refused",
+		UsedBy:    []string{},
+	})
+	f2.store.fetches.mu.Unlock()
+	if _, err := f2.store.FetchImage(f2.ctx, refSame); err == nil {
+		t.Fatal("fetch missing switch image succeeded")
+	}
+	cleared := f.engine.clearedIssues()
+	if len(cleared) != 1 || cleared[0].code != container.CodeRegistryAuthRefused || cleared[0].subject != refSame {
+		t.Fatalf("after code change, cleared = %+v, want [%s %s]", cleared, container.CodeRegistryAuthRefused, refSame)
+	}
+	raised = f.engine.raisedIssues()
+	if len(raised) != 2 || raised[1].Code != container.CodeImageNotFound || raised[1].Subject != refSame {
+		t.Fatalf("after code change, raised = %+v, want second [%s %s]", raised, container.CodeImageNotFound, refSame)
+	}
+
+	// Successful fetch clears the active issue.
+	image := f2.put(t, "team/switch", "v1", "now present\n")
+	if _, err := f2.store.FetchImage(f2.ctx, refSame); err != nil {
+		t.Fatalf("fetch now-present image: %v", err)
+	}
+	cleared = f.engine.clearedIssues()
+	if len(cleared) != 2 || cleared[1].code != container.CodeImageNotFound || cleared[1].subject != refSame {
+		t.Fatalf("after success, cleared = %+v, want second [%s %s]", cleared, container.CodeImageNotFound, refSame)
+	}
+
+	// Deleting an image clears a failed fetch issue for its mark reference.
+	f2.store.fetches.mu.Lock()
+	f2.store.fetches.rememberFailure(container.ImageRow{
+		Reference: image.reference,
+		State:     container.ImageStateFailed,
+		Code:      container.CodeRegistryUnreachable,
+		Error:     "unreachable",
+		UsedBy:    []string{},
+	})
+	f2.store.fetches.mu.Unlock()
+	if _, err := f2.store.DeleteImage(f2.ctx, image.digest); err != nil {
+		t.Fatalf("DeleteImage: %v", err)
+	}
+	cleared = f.engine.clearedIssues()
+	if len(cleared) != 3 || cleared[2].code != container.CodeRegistryUnreachable || cleared[2].subject != image.reference {
+		t.Fatalf("after delete, cleared = %+v, want third [%s %s]", cleared, container.CodeRegistryUnreachable, image.reference)
+	}
+}

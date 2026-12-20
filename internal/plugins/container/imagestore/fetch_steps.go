@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -83,6 +84,7 @@ func (s *Store) fetchInto(root *storeRoot, job *fetchJob) (container.FetchAnswer
 	job.resolved.Store(&resolved)
 	mark, err := root.readMark(digest)
 	if err == nil {
+		warnMirrorFailure(reference, client)
 		return s.present(job, digest, mark.ExpandedBytes, false)
 	}
 	if !errors.Is(err, errNoMark) {
@@ -97,6 +99,7 @@ func (s *Store) fetchInto(root *storeRoot, job *fetchJob) (container.FetchAnswer
 	if err := s.download(root, job, client, image); err != nil {
 		return container.FetchAnswer{}, err
 	}
+	warnMirrorFailure(reference, client)
 	staged := stagedImagePrefix + digestFolder(digest)
 	if err := s.stage(root, staged, reference, image, &facts); err != nil {
 		return container.FetchAnswer{}, errors.Join(err, root.removeStaged(staged))
@@ -457,7 +460,7 @@ func (s *Store) stage(root *storeRoot, staged string, reference registry.Referen
 	if err := root.removeStaged(staged); err != nil {
 		return err
 	}
-	if err := applyLayers(root, staged, reference, layers, digests, s.largestImage, facts); err != nil {
+	if err := applyLayers(root, staged, reference, layers, digests, s.largestImageLimit(), facts); err != nil {
 		return err
 	}
 	if err := root.writeFetched(staged, manifestName, image.Manifest()); err != nil {
@@ -492,8 +495,8 @@ func (r *storeRoot) removeStaged(staged string) error {
 // defaultClientConfig answers how the registry reference names is reached
 // when the registry list holds no entry for it: over verified TLS through
 // the system roots, anonymously, with no mirror. The public hub needs no
-// more. An entry of the list changes the transport, the mirror and the
-// credentials (registry_list.go); the trust anchor waits for its node.
+// more. An entry of the list changes the transport, the trust anchor, the
+// mirror and the credentials (registry_list.go).
 func defaultClientConfig(reference registry.Reference) (registry.Config, error) {
 	architecture, err := registry.RunningArchitecture()
 	if err != nil {
@@ -504,6 +507,15 @@ func defaultClientConfig(reference registry.Reference) (registry.Config, error) 
 		)}
 	}
 	return registry.Config{Registry: reference.Registry(), Transport: registry.TransportHTTPS, Architecture: architecture}, nil
+}
+
+// warnMirrorFailure logs a mirror failure once the upstream registry has
+// answered the fetch.
+func warnMirrorFailure(reference registry.Reference, client *registry.Client) {
+	if mirrorErr := client.LastMirrorFailure(); mirrorErr != nil {
+		storeLog().Warn("container: registry mirror failed; fetched from upstream registry",
+			"registry", reference.Registry(), "error", mirrorErr, "code", container.CodeRegistryUnreachable)
+	}
 }
 
 // registryFailed maps a failed request of the registry client to the doctor
@@ -520,6 +532,9 @@ func registryFailed(reference registry.Reference, err error) error {
 	switch failure.Failure() {
 	case registry.FailureUnreachable:
 		code, why, fix = container.CodeRegistryUnreachable, "registry "+host+" could not be reached, and the blobs checked so far stay for the next attempt", container.FixFetch(text)
+		if strings.Contains(failure.Error(), "does not chain to a trusted authority") {
+			fix = setRegistryStatement(host, leafTrustAnchor+" CA")
+		}
 	case registry.FailureAuthRefused:
 		code, why, fix = container.CodeRegistryAuthRefused, "registry "+host+" refused the credentials or the access", container.FixRegistryCredentials(host)
 	case registry.FailureNotFound:

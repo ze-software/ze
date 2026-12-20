@@ -24,7 +24,8 @@ func init() {
 	container.RegisterEngineClientReceiver(receivedEngine.receive)
 	// The registry list is the store's part of the container config: the
 	// parse judges it at every verify and the apply makes it the list each
-	// fetch reads.
+	// fetch reads. Trust anchors are resolved from the pki root.
+	container.RegisterSiblingConfigRead(pkiRoot)
 	container.RegisterConfigSibling(registrySiblingName, parseRegistrySections, appliedRegistries.apply)
 	// The config snapshot tracks configured instances and declared volumes for
 	// updates, rollbacks, deletions, layer clears, volume listings and totals.
