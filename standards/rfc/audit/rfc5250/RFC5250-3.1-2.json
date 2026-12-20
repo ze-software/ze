@@ -1,15 +1,15 @@
 {
-  "note": "Forbidden: a Type 10 flooded to or read from an area other than its own. TestOpaqueType10ConfinedToItsArea fatals if the LSA is readable (LookupLSA or Lookup) from area 0.0.0.2, if floodExcept emits anything but exactly one send, on eth0, which also refuses any acknowledgement out the other area interface, or if the eth1 neighbor is queued to retransmit it.",
+  "note": "Rejudged 2026-12-20 after e0de4f1371 (OSPF received-LSA steps shared across scopes) replaced db.floodExcept(empty interface, zero RouterID, area, key) with db.floodStored(area, key) in the tagged unit and renamed that producer in its claim; floodStored (flooding.go) reads the stored entry and calls floodEntry(empty interface, zero RouterID, area, entry), exactly the constants every caller of floodExcept passed, so the same flood is driven and every input and assertion is unchanged (RFC-approved in that commit, records re-taken). Re-read RFC 5250 Section 3.1: a type-10 Opaque LSA whose area is not the target interface's area 'MUST be discarded and not acknowledged'. TestOpaqueType10ConfinedToItsArea fatals if the LSA is readable (LookupLSA or Lookup) from area 0.0.0.2, if the flood emits anything but exactly one send on eth0 (which also refuses an acknowledgement out the other area's interface), or if the eth1 neighbor is queued to retransmit it.",
   "requirement_sha": "58e2c5a72b4ea3b0",
   "tests": {
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueScopeRouting": "458b73167251be99",
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType10ConfinedToItsArea": "458b73167251be99",
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType10ConfinedToItsArea#2": "458b73167251be99"
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueScopeRouting": "d87b704f74a6c802",
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType10ConfinedToItsArea": "d87b704f74a6c802",
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType10ConfinedToItsArea#2": "d87b704f74a6c802"
   },
   "units": {
     "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueScopeRouting": "683f71e010417287",
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType10ConfinedToItsArea": "473710695596ac44",
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType10ConfinedToItsArea#2": "473710695596ac44"
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType10ConfinedToItsArea": "cc7f43b46f8adeaa",
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType10ConfinedToItsArea#2": "cc7f43b46f8adeaa"
   },
   "verdict": "enforced"
 }

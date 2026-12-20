@@ -1,13 +1,13 @@
 {
-  "note": "First verdict 2026-10-21 (round 4 judge). Split from 13.3-3. A queued delayed ack on the NBMA interface flushes as exactly one LS Ack unicast to each of 10.0.0.2 (Full) and 10.0.0.3 (Exchange); nothing goes to AllSPFRouters, AllDRouters or the 2-Way 10.0.0.4. Records on flooding.go::FlushDelayedAcks.",
+  "note": "Rejudged 2026-12-20 after e0de4f1371 (OSPF received-LSA steps shared across scopes) replaced db.floodExcept(empty interface, zero RouterID, area, key) with db.floodStored(area, key) in the tagged unit and renamed that producer in its claim; floodStored (flooding.go) reads the stored entry and calls floodEntry(empty interface, zero RouterID, area, entry), exactly the constants every caller of floodExcept passed, so the same flood is driven and every input and assertion is unchanged (RFC-approved in that commit, records re-taken). Re-read RFC 2328 Section 13.5: on non-broadcast networks delayed Link State Acknowledgment packets must be unicast separately over each adjacency (state >= Exchange). The ack half of both units is unchanged: a queued delayed ack on the NBMA interface flushes as exactly one LS Ack unicast to each of 10.0.0.2 (Full) and 10.0.0.3 (Exchange), and nothing goes to AllSPFRouters, AllDRouters or the 2-Way 10.0.0.4. Records on FlushDelayedAcks.",
   "requirement_sha": "eb9ba0e45552f303",
   "tests": {
-    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NBMANeverMulticastsNorReachesTwoWay": "96ff713138299abf",
-    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NBMAUnicastsToEachAdjacency": "96ff713138299abf"
+    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NBMANeverMulticastsNorReachesTwoWay": "ab4645d382913045",
+    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NBMAUnicastsToEachAdjacency": "ab4645d382913045"
   },
   "units": {
-    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NBMANeverMulticastsNorReachesTwoWay": "c2c151cec040a5e5",
-    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NBMAUnicastsToEachAdjacency": "fdc75d0bc00d67f4"
+    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NBMANeverMulticastsNorReachesTwoWay": "fa2772cc51de9460",
+    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NBMAUnicastsToEachAdjacency": "f4c8fea8bfb47b28"
   },
   "verdict": "enforced"
 }

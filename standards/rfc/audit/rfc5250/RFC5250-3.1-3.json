@@ -1,13 +1,18 @@
 {
-  "note": "Clause 1 forbidden: a Type 11 flooded out a stub interface; TestOpaqueType11StubDiscarded fatals if floodExcept sends on eth0 (stub). Clause 2 forbidden: a Type 11 received on a stub interface installed or acknowledged; the same test fatals if it is found in the store or if any packet at all is sent (len(tx.sends) != 0, which covers an LSAck).",
+  "note": "Raised from weak on 2026-12-20 after TestOpaqueType11NSSADiscarded (rfc5250_opaque_scope_test.go) was added with both polarities tagged. Re-read RFC 5250 Section 3.1: a type-11 Opaque LSA 'MUST NOT be flooded out' an interface 'associated with a stub area or NSSA', and one 'received on an interface associated with a stub area or NSSA MUST be discarded and not acknowledged'. Stub half (unchanged): TestOpaqueType11StubDiscarded fatals if a Type 11 received on the stub eth0 is stored or any packet, an LSAck included, is sent, and if the stored LSA is flooded out eth0. NSSA half (new): with eth2 in NSSA 0.0.0.8 (AreaTypeNSSA) and eth3 in the backbone, a Type 11 received on eth2 must not be installed and must produce no packet; the same LSA received on eth3 must be installed, which isolates the discard to the area rule; floodStored must send nothing on eth2 and must send a Link State Update on eth3, so the flood check cannot pass vacuously. Its two tags carry revert-route records observed red: the negative on flooding.go::shouldDropByArea, the positive on flooding.go::eligibleInterface.",
   "requirement_sha": "66768c505c4a5174",
   "tests": {
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11StubDiscarded": "458b73167251be99",
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11StubDiscarded#2": "458b73167251be99"
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11NSSADiscarded": "cf3717a5bdc4fc4b",
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11NSSADiscarded#2": "cf3717a5bdc4fc4b",
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11StubDiscarded": "cf3717a5bdc4fc4b",
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11StubDiscarded#2": "cf3717a5bdc4fc4b"
   },
   "units": {
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11StubDiscarded": "ff37aa2326f87d61",
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11StubDiscarded#2": "ff37aa2326f87d61"
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11NSSADiscarded": "b381ec0fa59715f4",
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11NSSADiscarded#2": "b381ec0fa59715f4",
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11StubDiscarded": "450d3014f01b1b93",
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType11StubDiscarded#2": "450d3014f01b1b93"
   },
+  "upgrade_reason": "The weak verdict of 2026-12-20 rested on the absence of any NSSA case: TestOpaqueType11StubDiscarded builds a stub area alone, so both NSSA halves of the sentence could break with it green. TestOpaqueType11NSSADiscarded now proves both NSSA halves on the receive and flood paths, with a backbone control for each, and both its tags carry revert-route records observed red (negative on shouldDropByArea, positive on eligibleInterface).",
   "verdict": "enforced"
 }

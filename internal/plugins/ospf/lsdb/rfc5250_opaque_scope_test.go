@@ -171,6 +171,82 @@ func TestOpaqueType11StubDiscarded(t *testing.T) {
 	}
 }
 
+// opaqueNSSATopology puts eth2 in NSSA 0.0.0.8 and eth3 in the backbone, so a Type-11
+// opaque LSA has exactly one eligible interface (eth3) and a send on eth2 is the NSSA leak.
+func opaqueNSSATopology() []InterfaceInfo {
+	return []InterfaceInfo{
+		{
+			Name: "eth2", AreaID: area("0.0.0.8"), AreaType: types.AreaTypeNSSA,
+			NetworkType: types.NetworkPointToPoint, State: InterfaceStateDR, RouterID: rid("1.1.1.1"), TransmitDelay: 1,
+			Neighbors: []NeighborInfo{{RouterID: rid("4.4.4.4"), Address: naddr4("10.0.2.4"), State: NeighborStateFull, OpaqueCapable: true}},
+		},
+		{
+			Name: "eth3", AreaID: types.BackboneArea, AreaType: types.AreaTypeNormal,
+			NetworkType: types.NetworkPointToPoint, State: InterfaceStateDR, RouterID: rid("1.1.1.1"), TransmitDelay: 1,
+			Neighbors: []NeighborInfo{{RouterID: rid("5.5.5.5"), Address: naddr4("10.0.3.5"), State: NeighborStateFull, OpaqueCapable: true}},
+		},
+	}
+}
+
+// TestOpaqueType11NSSADiscarded drives the NSSA half of the Type-11 flooding scope, which
+// TestOpaqueType11StubDiscarded leaves unproven because it builds a stub area alone.
+// RFC 5250 Section 3.1: "If the Opaque LSA is type-11 (the LSA is flooded throughout the
+// AS) and the target interface is associated with a stub area or NSSA, the Opaque LSA MUST
+// NOT be flooded out the interface. A type-11 Opaque LSA that is received on an interface
+// associated with a stub area or NSSA MUST be discarded and not acknowledged (the
+// neighboring router has flooded the LSA in error)."
+//
+// VALIDATES: a Type-11 received on an NSSA interface is neither installed nor acknowledged,
+// while the same LSA received on a backbone interface is installed; a stored Type-11 is
+// flooded out the backbone interface and never out the NSSA one.
+// PREVENTS: an NSSA treated as a normal area for AS-scope opaque LSAs, on receive or flood.
+// MUTATION: drop types.AreaTypeNSSA from stubLike in shouldDropByArea (flooding.go): the
+// NSSA receive installs and acknowledges the LSA. Drop it from stubLike in eligibleInterface
+// (flooding.go): the flood sends on eth2.
+//
+// RFC requirement: RFC5250-3.1-3 negative -- a Type 11 opaque LSA received on an NSSA interface is discarded: it is not installed and nothing, an LS Acknowledgment included, is sent; and a stored Type 11 is flooded out no NSSA interface.
+// RFC requirement: RFC5250-3.1-3 positive -- the same Type 11 opaque LSA received on a backbone interface is installed, and the stored LSA is flooded in a Link State Update out that backbone interface.
+func TestOpaqueType11NSSADiscarded(t *testing.T) {
+	db := newTestDB(&fakeClock{now: time.Unix(0, 0)})
+	tx := &txRecorder{}
+	db.SetTx(tx.Send)
+	nssa := area("0.0.0.8")
+	db.SetAreaTypes(map[types.AreaID]string{nssa: types.AreaTypeNSSA})
+	db.SetTopology(opaqueNSSATopology)
+	lsa11 := opaqueLSA(t, types.LSTypeOpaqueAS, 4, 0x50, rid("4.4.4.4"), types.InitialSequenceNumber, []byte{1, 2, 3, 4})
+	key := lsa11.Header.Key()
+
+	db.ReceiveUpdate(ReceiveInput{Interface: "eth2", AreaID: nssa, RouterID: rid("4.4.4.4"), Src: netip.MustParseAddr("10.0.2.4"), Update: packet.LSUpdate{LSAs: []packet.LSA{lsa11}}})
+	if _, ok := db.LookupLSA(types.BackboneArea, key); ok {
+		t.Fatalf("Type 11 opaque installed despite arriving on an NSSA interface")
+	}
+	if len(tx.sends) != 0 {
+		t.Fatalf("Type 11 on an NSSA interface produced traffic (should be silently discarded): %+v", tx.sends)
+	}
+
+	// The same LSA arriving on the backbone interface is installed, so the discard above is
+	// the NSSA rule and not a refusal of the LSA itself.
+	db.ReceiveUpdate(ReceiveInput{Interface: "eth3", AreaID: types.BackboneArea, RouterID: rid("5.5.5.5"), Src: netip.MustParseAddr("10.0.3.5"), Update: packet.LSUpdate{LSAs: []packet.LSA{lsa11}}})
+	if _, ok := db.LookupLSA(types.BackboneArea, key); !ok {
+		t.Fatalf("Type 11 opaque received on a backbone interface was not installed")
+	}
+
+	tx.sends = nil
+	db.floodStored(types.BackboneArea, key)
+	flooded := false
+	for _, s := range tx.sends {
+		if s.iface == "eth2" {
+			t.Fatalf("Type 11 opaque flooded out an NSSA interface: %+v", tx.sends)
+		}
+		if s.iface == "eth3" && s.pkt.LSUpdate != nil {
+			flooded = true
+		}
+	}
+	if !flooded {
+		t.Fatalf("Type 11 opaque was not flooded out the backbone interface eth3: %+v", tx.sends)
+	}
+}
+
 // opaqueTwoAreaTopology puts eth0 in area 0.0.0.0 and eth1 in area 0.0.0.2, so an
 // area-scoped LSA has exactly one eligible outgoing interface and a cross-area leak is
 // visible as a send on the wrong interface.

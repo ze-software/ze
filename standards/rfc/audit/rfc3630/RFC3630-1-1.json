@@ -1,13 +1,13 @@
 {
-  "note": "Judged 2026-10-21 over current tags, units and records. Row text correction only (trailing implementation note dropped, rfc/corrections/rfc3630.md); the quoted sentence 'they MUST flood TE LSAs as any other type 10 (area-local scope) Opaque LSAs' is unchanged and the units are unchanged: the TE Type-10 LSA reaches the same-area retransmit list and is not flooded outside the area.",
+  "note": "Rejudged 2026-12-20 after e0de4f1371 (OSPF received-LSA steps shared across scopes) replaced db.floodExcept(empty interface, zero RouterID, area, key) with db.floodStored(area, key) in the tagged unit and renamed that producer in its claim; floodStored (flooding.go) reads the stored entry and calls floodEntry(empty interface, zero RouterID, area, entry), exactly the constants every caller of floodExcept passed, so the same flood is driven and every input and assertion is unchanged (RFC-approved in that commit, records re-taken). Re-read RFC 3630 Section 1: non-TE-capable nodes 'MUST flood TE LSAs as any other type 10 (area-local scope) Opaque LSAs'. TestRFC3630NonTECapableFloodsTELSAByScope still requires the TE Type-10 LSA on the same-area neighbor's retransmit list and not flooded outside its area, with no consumer registry consulted.",
   "requirement_sha": "af9f003a702124ca",
   "tests": {
-    "internal/plugins/ospf/lsdb/rfc3630_te_test.go::TestRFC3630NonTECapableFloodsTELSAByScope": "7a662c61eda921dd",
-    "internal/plugins/ospf/lsdb/rfc3630_te_test.go::TestRFC3630NonTECapableFloodsTELSAByScope#2": "7a662c61eda921dd"
+    "internal/plugins/ospf/lsdb/rfc3630_te_test.go::TestRFC3630NonTECapableFloodsTELSAByScope": "a319deda9e133da6",
+    "internal/plugins/ospf/lsdb/rfc3630_te_test.go::TestRFC3630NonTECapableFloodsTELSAByScope#2": "a319deda9e133da6"
   },
   "units": {
-    "internal/plugins/ospf/lsdb/rfc3630_te_test.go::TestRFC3630NonTECapableFloodsTELSAByScope": "b0a8ec69b49a6d50",
-    "internal/plugins/ospf/lsdb/rfc3630_te_test.go::TestRFC3630NonTECapableFloodsTELSAByScope#2": "b0a8ec69b49a6d50"
+    "internal/plugins/ospf/lsdb/rfc3630_te_test.go::TestRFC3630NonTECapableFloodsTELSAByScope": "10b405456cdfe1b6",
+    "internal/plugins/ospf/lsdb/rfc3630_te_test.go::TestRFC3630NonTECapableFloodsTELSAByScope#2": "10b405456cdfe1b6"
   },
   "verdict": "enforced"
 }

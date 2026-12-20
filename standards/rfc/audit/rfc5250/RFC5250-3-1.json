@@ -5,8 +5,8 @@
     "internal/plugins/ospf/lsdb/rfc5250_opaque_format_flood_test.go::TestRFC5250AlignedOpaqueStoredAndFlooded": "5770eaebb772163b",
     "internal/plugins/ospf/lsdb/rfc5250_opaque_format_flood_test.go::TestRFC5250DuplicateOpaqueNotReflooded": "5770eaebb772163b",
     "internal/plugins/ospf/lsdb/rfc5250_opaque_format_flood_test.go::TestRFC5250UnalignedOpaqueBodyDiscarded": "5770eaebb772163b",
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueScopeRouting": "458b73167251be99",
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueScopeRouting#2": "458b73167251be99",
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueScopeRouting": "d87b704f74a6c802",
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueScopeRouting#2": "d87b704f74a6c802",
     "internal/plugins/ospf/types/rfc5250_lstype_test.go::TestLSTypeKnownValues": "7a2e79b1c9360264",
     "internal/plugins/ospf/types/rfc5250_lstype_test.go::TestLSTypeKnownValues#2": "7a2e79b1c9360264"
   },

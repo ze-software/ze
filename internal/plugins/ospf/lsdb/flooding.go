@@ -435,8 +435,10 @@ func (d *LSDB) topologySnapshot() []InterfaceInfo {
 // floodStored floods the database copy of key out of every eligible interface, as floodEntry
 // does for an LSA that arrived on no interface from no neighbor, and floods nothing when there
 // is none. A caller that installed an LSA at MaxAge MUST call floodEntry instead, because the
-// copy can be gone by now.
-func (d *LSDB) floodStored(area types.AreaID, key types.LSAKey) bool {
+// copy can be gone by now. It reports nothing: floodEntry's result says whether the LSA went
+// back out the interface it was received on, and a stored copy flooded from here was received
+// on none, so there is no acknowledgment to suppress.
+func (d *LSDB) floodStored(area types.AreaID, key types.LSAKey) {
 	var entry *Entry
 	d.mu.RLock()
 	store := d.dbForReadLocked(area, key)
@@ -445,9 +447,9 @@ func (d *LSDB) floodStored(area types.AreaID, key types.LSAKey) bool {
 	}
 	d.mu.RUnlock()
 	if entry == nil {
-		return false
+		return
 	}
-	return d.floodEntry("", types.RouterID{}, area, entry)
+	d.floodEntry("", types.RouterID{}, area, entry)
 }
 
 // keyOf returns the key of entry, an entry of this database. Entry.Key copies the whole header, and

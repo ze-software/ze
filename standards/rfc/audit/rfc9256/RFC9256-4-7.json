@@ -1,9 +1,9 @@
 {
   "code": {
     "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildSegmentSubSubTLV": "06f199ddc509585d",
-    "internal/component/bgp/plugins/nlri/srpolicy/config.go::parseSegmentList": "0915ea010d5f4dc4"
+    "internal/component/bgp/plugins/nlri/srpolicy/config.go::parseSegmentList": "5cfed240b8185682"
   },
-  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9256 Section 4: \"The SR Algorithm ..., the SRv6 SID behavior ..., and structure ... MAY also be provided.\" for segment types I, J and K. Stale only because 67446a79db made parseSegmentList validate the type-b SRv6 SID through the shared parseSRv6SID (unzoned 128-bit IPv6, not IPv4-mapped) and 77c8838f90 repointed header paths. parseSegmentList still accepts only type-a and type-b and buildSegmentSubSubTLV still emits only Types A and B, so the optional fields of types I, J and K are still not produced. No tag. The {gap} stands. Verdict remains unimplemented.",
+  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9256 Section 4: \"The SR Algorithm ..., the SRv6 SID behavior ..., and structure ... MAY also be provided.\" for segment types I, J and K. Stale only because 664e7c6189 changed parseSegmentList mechanically: the type-a and type-b guards were split from one compound condition into a length check and a keyword check with the same error text, and the literals \"mpls\" and \"srv6\" became dataplaneMPLS and dataplaneSRv6 (payload.go, same values). parseSegmentList still accepts only type-a and type-b and refuses any other word with 'unknown segment type', and buildSegmentSubSubTLV still emits only Types A and B, so the optional SR Algorithm, SRv6 SID behavior and structure of types I, J and K are still not produced. Type B endpoint-behavior and SID structure support is RFC9256-4-2, not evidence here. No tag. The {gap} stands. Verdict remains unimplemented.",
   "requirement_sha": "4cf8ed5d1c30a0a8",
   "verdict": "unimplemented"
 }
