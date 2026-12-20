@@ -3,15 +3,15 @@
     "internal/component/bgp/plugins/gr/gr.go::forgetGRCapability": "881090e441f66c11",
     "internal/component/bgp/plugins/gr/gr.go::handleOpenEvent": "54bf4e9041d29360"
   },
-  "note": "Independent re-audit against RFC 9494 Section 4.5 ('If the LLGR Capability is received without an accompanying GR Capability, the LLGR Capability MUST be ignored, that is, the implementation MUST behave as though no LLGR Capability has been received') after handleOpenEvent added unreadable-code warning skip and clearOpenDecodeFailure tracking. When code 64 is absent, foundGR remains false and handleOpenEvent still calls forgetGRCapability(source), removing any decoded code 71 entry. Both tagged JSON OPEN tests (TestHandleEventOpenLLGR_NoGR positive, TestHandleEventOpenLLGR negative) are unchanged and verify exact absence of GR/LLGR entries without code 64 and exact decoded GR+LLGR values when both are present.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 9494 Section 4.5 (\"If the LLGR Capability is received without an accompanying GR Capability, the LLGR Capability MUST be ignored, that is, the implementation MUST behave as though no LLGR Capability has been received\"). TestHandleEventOpenLLGR_NoGR (positive) and TestHandleEventOpenLLGR (negative) only call grEventFixture with its new signature; their JSON OPEN events and assertions are unchanged. handleOpenEvent still calls forgetGRCapability when no code 64 is found.",
   "requirement_sha": "cbb5de307607c9dd",
   "tests": {
-    "internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleEventOpenLLGR": "393a4c61833e66b4",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleEventOpenLLGR_NoGR": "393a4c61833e66b4"
+    "internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleEventOpenLLGR": "a40755dee0b7eb81",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleEventOpenLLGR_NoGR": "a40755dee0b7eb81"
   },
   "units": {
-    "internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleEventOpenLLGR": "b101d8747af22111",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleEventOpenLLGR_NoGR": "2f39f2b88c1d2d60"
+    "internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleEventOpenLLGR": "df564b7684d39981",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleEventOpenLLGR_NoGR": "a40b9312ba1d4c4f"
   },
   "verdict": "enforced"
 }

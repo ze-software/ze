@@ -1,20 +1,20 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks": "5d9f65046fcdd483",
+    "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks": "2d2a2105e2a84b9b",
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.removeNoLLGR": "d0b6bcfd4989d70a",
-    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.restalePreservedLLGR": "076938ee56ae28ce",
-    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive": "8ef02ae15d4744a2",
-    "internal/component/bgp/plugins/rib/rib_source_commands.go::deletePhysicalSourceCommunityCommand": "390197edf5bb14a7",
-    "internal/component/bgp/plugins/rib/rib_source_mutation.go::removePhysicalSource": "bddd03a71aee7383"
+    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.restalePreservedLLGR": "8960e4806c38790b",
+    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive": "004c22aadea40be6",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::deletePhysicalSourceCommunityCommand": "257995fcf44c5984",
+    "internal/component/bgp/plugins/rib/rib_source_mutation.go::removePhysicalSource": "5019275f34ee16fb"
   },
-  "note": "Independent re-audit against RFC 9494 Section 4.2 ('If any of the routes from the peer have been marked with the NO_LLGR community, either as sent by the peer or as the result of a configured policy, they MUST NOT be retained and MUST be removed as per the normal operation of [RFC4271]') after removePhysicalSource added retired refresh-stage cancellation/join and test/plugin/llgr-import-no-llgr.ci migrated from removed bgp-filter-modify to policy statement NO-LLGR (community-add [ 65535:7 ]). removePhysicalSource still removes matching received entries, withdraws sent copies, and publishes normal best-path Withdraws. The functional .ci test still proves import-policy-added NO_LLGR removes marked routes on real TCP loss while the unmodified plain peer survives with LLGR_STALE, alongside the unchanged Go tests covering received NO_LLGR removal, reconnect-during-entry, best-path Withdraw, and exact community isolation.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 9494 Section 4.2 (\"If any of the routes from the peer have been marked with the NO_LLGR community, either as sent by the peer or as the result of a configured policy, they MUST NOT be retained and MUST be removed as per the normal operation of [RFC4271].\"). deletePhysicalSourceCommunityCommand now passes removalKeepState, the former (nil, false); removePhysicalSource is split into beginPhysicalRemoval and a join performing the same removal, sent-copy withdrawal and best-path publication; restalePreservedLLGR, llgrFamilyActive and wireStateCallbacks changed as noted for RFC9494-4.2-4. All tagged tests are unchanged and prove NO_LLGR routes are removed on TCP loss while unmarked ones survive with LLGR_STALE.",
   "requirement_sha": "fac8847e101227fd",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod": "58294aabb20b976d",
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryStillRemovesNoLLGRRoutes": "396b8cbadaf32204",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryStillRemovesNoLLGRRoutes": "6bb211dfe5dd6bff",
     "internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go::TestRFC9494NoLLGRSweepWithdrawsTheBestPath": "6db9a071c8149288",
     "internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go::TestRFC9494SweepKeepsTheBestPathWithoutNoLLGR": "6db9a071c8149288",
-    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestDeleteWithCommunity": "9d77fa5c3d1c824b",
+    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestDeleteWithCommunity": "fd75df980f377372",
     "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_StaleRouteWithoutNoLLGRRetained": "697c85fcb4c13cb2",
     "test/plugin/llgr-import-no-llgr.ci": "e58f9449af444b77",
     "test/plugin/llgr-import-no-llgr.ci#2": "e58f9449af444b77"

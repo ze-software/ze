@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "c58269e528b87b32",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "2277a4e7f64cdb18",
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "d8b9088538d543c1"
   },
-  "note": "Re-judged against RFC 4724 Section 4.1 ('When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST mark them as stale.') after commit e861e1c4a9 replaced context.WithCancel(context.Background()) + defer cancel() with t.Context() for sweepCtx in TestRFC4724RestartingSpeakerForwardingState (modernize/testingcontext lint fix). Read standards/rfc/full/rfc4724.txt Section 4.1, standards/rfc/short/rfc4724.md, and TestRFC4724RestartingSpeakerForwardingState in full. All assertions are unchanged: startupSweep records both surviving routes in fib.retained and fib.staleTables with zero deletes (positive), refreshing 198.51.100.0/24 via processEvent clears its staleTables mark and newly installed 198.18.0.0/24 is never marked stale (negative), and post-selection sweep removes only unrefreshed 203.0.113.0/24.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 4724 Section 4.1 (\"When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST mark them as stale.\"). fibKernel.processEvent now works on a copy of each change with TableID normalised through forwardingTable (main table 254 read as 0, as startupSweep lists it), so a refreshed route owns its retained slot instead of meeting EEXIST; this makes the refresh that clears a stale mark reach the retained route. startupSweep is unchanged. TestRFC4724RestartingSpeakerForwardingState is unchanged: both surviving routes are retained and marked stale with zero deletes, the refreshed route loses its mark, a new route is never marked, and the sweep removes only the unrefreshed one.",
   "requirement_sha": "b6752ce2c70f05c9",
   "tests": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "47545d7bd6c0edc6",

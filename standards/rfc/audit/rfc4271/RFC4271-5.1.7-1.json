@@ -1,14 +1,14 @@
 {
-  "note": "Re-audited against RFC 4271 Section 5.1.7 (\"A BGP speaker that performs route aggregation MAY add the AGGREGATOR attribute, which SHALL contain its own AS number and IP address.\") after commit 639ee524cb passed &batch4/&batch4ByteAS/&batch6 to buildBatchAnnounceUpdate in TestRFC4271AggregateWireEncodingFor2Byte4ByteEBGPAndIPv6 and commit 17c7c79558 converted helper reverse loops to slices.Backward in rfc4271_aggregate_test.go. All assertions are intact: RIB TestRFC4271RouteAggregationNextHopAtomicAndAggregator proves aggregator=true emits speaker-own (65000, 198.51.100.1) distinct from localIFv4 and contributor AGGREGATORs while aggregator=false or missing speaker identity emits none; reactor TestRFC4271AggregateWireEncodingFor2Byte4ByteEBGPAndIPv6 proves both wire-backed and Builder-backed aggregate announces emit 8-byte AGGREGATOR to 4-byte peers and 6-byte AGGREGATOR (+ AS4_AGGREGATOR for 32-bit ASN) to 2-byte peers.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 4271 Section 5.1.7 (\"A BGP speaker that performs route aggregation MAY add the AGGREGATOR attribute, which SHALL contain its own AS number and IP address.\"). 64cfbe2ee4 (lint) removed insertSelectedRoute's localAS parameter in favour of the constant aggTestLocalAS=65000, the value every caller passed, replaced a reverse loop with slices.Backward in aggCapture.lastChangeFor, and turned rawSetPath into a literal. TestRFC4271RouteAggregationNextHopAtomicAndAggregator keeps every assertion: aggregator=true emits exactly one speaker-own AGGREGATOR (65000, 198.51.100.1), distinct from the interface address and the contributors' AGGREGATORs, and aggregator=false or a missing speaker identity emits none.",
   "requirement_sha": "6c77ddbfc979868e",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "df47c9608b16db8f",
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "df47c9608b16db8f",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "e7ea254da01e469f",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "e7ea254da01e469f",
     "internal/component/bgp/reactor/rfc4271_aggregate_wire_test.go::TestRFC4271AggregateWireEncodingFor2Byte4ByteEBGPAndIPv6": "439d2e717397294f"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "2c8ac6d69a3ea075",
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "2c8ac6d69a3ea075",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "db4bd651a173ae0c",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "db4bd651a173ae0c",
     "internal/component/bgp/reactor/rfc4271_aggregate_wire_test.go::TestRFC4271AggregateWireEncodingFor2Byte4ByteEBGPAndIPv6": "1ee59c08afc38920"
   },
   "verdict": "enforced"

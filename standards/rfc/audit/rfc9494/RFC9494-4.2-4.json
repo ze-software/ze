@@ -1,20 +1,20 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks": "5d9f65046fcdd483",
-    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.attachLLGRStale": "f71f116a5b5bf2e5",
-    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.restalePreservedLLGR": "076938ee56ae28ce",
-    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive": "8ef02ae15d4744a2",
+    "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks": "2d2a2105e2a84b9b",
+    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.attachLLGRStale": "e1925871a63e4a74",
+    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.restalePreservedLLGR": "8960e4806c38790b",
+    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive": "004c22aadea40be6",
     "internal/component/bgp/plugins/rib/rib_commands_community.go::attachCommunity": "7d14e49896417036",
     "internal/component/bgp/plugins/rib/rib_source_commands.go::attachPhysicalSourceCommunityCommand": "3a77109a4ff2fe2f"
   },
-  "note": "Independent re-audit against RFC 9494 Section 4.2 ('The helper router MUST attach the LLGR_STALE community to the stale routes being retained') after attachPhysicalSourceCommunityCommand migrated sent-route iteration to r.ribOut.UpdateAll and structured partial-failure reporting via communityAttachIncomplete while still attaching communities, setting StaleLevel to DepreferenceThreshold, and calling reelectAdvertiseStale for all decorated routes. All 6 tagged tests (single restart, consecutive restart, reconnect-during-entry positive/negative, TestAttachCommunity, TestRFC9494_FreshRoutesDoNotGetLLGRStale) remain unchanged in body and assert exact 0xffff0006 presence at stale level 2 on retained routes and absence on fresh routes.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 9494 Section 4.2 (\"The helper router MUST attach the LLGR_STALE community to the stale routes being retained.\"). attachLLGRStale changed its comment only; restalePreservedLLGR passes the family to markLLGRStale, which now sends the running LLST deadline; llgrFamilyActive delegates to llgrDeadline with the same answer; wireStateCallbacks as for RFC9494-4.2-1. attach-community of 0xffff0006 on every retained connection is unchanged. All tagged tests are unchanged and assert 0xffff0006 at stale level 2 on retained routes and its absence on fresh ones.",
   "requirement_sha": "22bb80e0584de1a8",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartMarksTheLaterConnectionsRoutes": "dbf2211c45e2d485",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod": "58294aabb20b976d",
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryLeavesTheNewConnectionsRouteFresh": "396b8cbadaf32204",
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryStillAttachesLLGRStale": "396b8cbadaf32204",
-    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestAttachCommunity": "9d77fa5c3d1c824b",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryLeavesTheNewConnectionsRouteFresh": "6bb211dfe5dd6bff",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryStillAttachesLLGRStale": "6bb211dfe5dd6bff",
+    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestAttachCommunity": "fd75df980f377372",
     "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_FreshRoutesDoNotGetLLGRStale": "697c85fcb4c13cb2"
   },
   "units": {

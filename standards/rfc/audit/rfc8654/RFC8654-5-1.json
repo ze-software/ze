@@ -2,11 +2,11 @@
   "code": {
     "internal/component/bgp/reactor/session_coalesce.go::readAndProcessCoalesced": "aa4e42cd2702861e",
     "internal/component/bgp/reactor/session_negotiate.go::prepareNegotiation": "677fd4798e92618c",
-    "internal/component/bgp/reactor/session_negotiate.go::publishNegotiation": "444cc80512736299",
+    "internal/component/bgp/reactor/session_negotiate.go::publishNegotiation": "e6a9a73a74b152b8",
     "internal/component/bgp/reactor/session_read.go::readFrame": "88a21212d4223c82",
     "internal/core/bgp/capability/negotiated.go::Negotiate": "a5e816d5c1e28c2a"
   },
-  "note": "Independent re-judgment against RFC 8654 Section 5 (\"A BGP speaker that has the ability to use BGP Extended Messages but has not advertised the BGP Extended Message Capability, presumably due to configuration, MUST NOT accept a BGP Extended Message.\"). Re-read standards/rfc/full/rfc8654.txt Section 5 and reviewed diffs across all 5 producers and all 6 tagged test entries since the prior verdict. Producer diffs in session_coalesce.go::readAndProcessCoalesced and session_read.go::readFrame only factored observeReceivedFrame and beginFrameAdmission without changing the ExtendedMessageRecv / MaxMessageLen guard; session_negotiate.go added OPEN 4096-octet validation and ADD-PATH coalescing without altering Extended Message negotiation; capability.Negotiate only added FQDN sanitization. All tagged test units are unchanged (header comment path only). All five producer guard keys retained. Verdict unchanged: enforced.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 8654 Section 5 (\"A BGP speaker that has the ability to use BGP Extended Messages but has not advertised the BGP Extended Message Capability, presumably due to configuration, MUST NOT accept a BGP Extended Message.\"). Since 78fbc2ba97 Session.publishNegotiation takes writeMu before mu and publishes peerOpen under both; the Extended Message negotiation and the receive limit it publishes are unchanged, and readFrame and readAndProcessCoalesced still refuse a frame above the negotiated maximum. All tagged units are unchanged.",
   "requirement_sha": "2f0a7ba066004af5",
   "tests": {
     "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax": "4eb31663a97bb3a8",

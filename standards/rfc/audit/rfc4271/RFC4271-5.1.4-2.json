@@ -1,21 +1,21 @@
 {
-  "note": "Re-audited against RFC 4271 Section 5.1.4 (\"If a BGP speaker is configured to remove the MULTI_EXIT_DISC attribute from a route, then this removal MUST be done prior to determining the degree of preference of the route and prior to performing route selection (Decision Process phases 1 and 2).\") after commit ce33b20113 retired bgp-filter-modify and migrated configured MED removal to policy statements. TestStatementMEDRemoveIsImportOnly (policychain/rfc4271_statement_modify_test.go) proves both polarities: import chains with del { med; } compile and emit AttrMED AttrModSuppress (alone or paired with local-preference), while export chains refuse del { med; } at compile time citing RFC 4271 Section 5.1.4. test/plugin/med-removal-before-decision.ci verifies MED is removed in Adj-RIB-In (input to Phase 1/2) while ORIGIN, AS_PATH, and COMMUNITIES survive; test/plugin/med-removal-configured.ci verifies byte-exact MED removal on a route-server client exempt from automatic MED strip; test/plugin/med-removal-export-refused.ci verifies startup refusal (exit 1) when del { med; } is attached to an export chain.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 4271 Section 5.1.4 (\"If a BGP speaker is configured to remove the MULTI_EXIT_DISC attribute from a route, then this removal MUST be done prior to determining the degree of preference of the route and prior to performing route selection (Decision Process phases 1 and 2).\"). Since a530c29fcf med-removal-configured.ci only gained option=linger:value=true. med-removal-export-refused.ci (negative) was rewritten for Ze always starting: `ze config validate` exits 1 naming the statement, the export-chain rule, RFC 4271 Section 5.1.4 and 9.1.2.2 and the fix; `ze start` leaves rs-client-receiver unstarted with doctor-service-not-started while source-peer runs; `show bgp peer` lists source-peer and not rs-client-receiver; `ze doctor` reports the refusal; and delta=med-remove is still rejected. The input still violates exactly this requirement (del { med; } on an export chain, after selection) and the test asserts that no such removal is served. The positive TestStatementMEDRemoveIsImportOnly and med-removal-before-decision.ci are unchanged. Enforcement is unchanged.",
   "requirement_sha": "ccf89bedacdc9dd9",
   "tests": {
     "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveIsImportOnly": "55eb459d1d812fbb",
     "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveIsImportOnly#2": "55eb459d1d812fbb",
     "test/plugin/med-removal-before-decision.ci": "0470cb1c9696f752",
     "test/plugin/med-removal-before-decision.ci#2": "0470cb1c9696f752",
-    "test/plugin/med-removal-configured.ci": "1377329891c63feb",
-    "test/plugin/med-removal-export-refused.ci": "69986ef5aa8cb233"
+    "test/plugin/med-removal-configured.ci": "c63ff79affea72fa",
+    "test/plugin/med-removal-export-refused.ci": "270455db6d2a8d61"
   },
   "units": {
     "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveIsImportOnly": "751c7b5480e32620",
     "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveIsImportOnly#2": "751c7b5480e32620",
     "test/plugin/med-removal-before-decision.ci": "0470cb1c9696f752",
     "test/plugin/med-removal-before-decision.ci#2": "0470cb1c9696f752",
-    "test/plugin/med-removal-configured.ci": "1377329891c63feb",
-    "test/plugin/med-removal-export-refused.ci": "69986ef5aa8cb233"
+    "test/plugin/med-removal-configured.ci": "c63ff79affea72fa",
+    "test/plugin/med-removal-export-refused.ci": "270455db6d2a8d61"
   },
   "verdict": "enforced"
 }

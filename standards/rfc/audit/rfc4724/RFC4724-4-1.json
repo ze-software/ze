@@ -1,17 +1,17 @@
 {
-  "note": "Independent re-audit against RFC 4724 Section 4 ('The End-of-RIB marker MUST be sent by a BGP speaker to its peer once it completes the initial routing update (including the case when there is no update to send) for an address family after the BGP session is established') after TestPredecessorSyncWritesNothingOnSuccessor updated QueueAnnounce's third argument from false to bgptypes.ReplayNone (typed enum equivalent for non-replay) and peer_initial_sync_test.go shifted outside its tagged units. All 10 tagged units retain exact assertions: TestPredecessorSyncWritesNothingOnSuccessor still verifies the successor connection writes exactly one UPDATE for 192.0.2.0/24 followed by exact IPv4 unicast End-of-RIB bytes and no UPDATE during syncJoinProbe; peer_initial_sync_test.go positives prove per-family EOR, silent family, no-MP, no-process wait, and queue-gate semantics; checkNoFamilyEndOfRIB proves FRR interop EOR decode; and negative TestRFC4724EndOfRIBNotSentBeforeTheInitialUpdateCompletes proves nothing is written (EORSent=0) before initial-update completion.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 4724 Section 4 (\"The End-of-RIB marker MUST be sent by a BGP speaker to its peer once it completes the initial routing update (including the case when there is no update to send) for an address family after the BGP session is established.\"). TestPredecessorSyncWritesNothingOnSuccessor now takes the second static-phase hold after the first session's run loop entered its reconnect wait (after clearStaticWire released staticMu), instead of before the backoff cease; a test-ordering fix. Its assertions are unchanged: the successor connection writes exactly one UPDATE for 192.0.2.0/24 then the exact IPv4 unicast End-of-RIB, and nothing during syncJoinProbe. The other tagged units are unchanged.",
   "requirement_sha": "3b50556b505890d9",
   "tests": {
     "internal/component/bgp/message/rfc4724_eor_test.go::TestBuildEOR_IPv4Unicast": "4a9dd7a5b4b0c878",
     "internal/component/bgp/message/rfc4724_eor_test.go::TestIsEndOfRIBAnyFamily": "4a9dd7a5b4b0c878",
-    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestInitialSyncEORReachesTheSilentFamilyToo": "ea966303694dd8ae",
-    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestInitialSyncEORSentWhenNeitherSideDeclaredAFamily": "ea966303694dd8ae",
-    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestInitialSyncMarkerWaitsForNoProcess": "ea966303694dd8ae",
-    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestInitialSyncShutsTheQueueGateAndFreesTheRailsWithTheMarker": "ea966303694dd8ae",
-    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestRoutePushingBindingsCountBothRails": "ea966303694dd8ae",
-    "internal/component/bgp/reactor/rfc4724_rapid_reconnect_test.go::TestPredecessorSyncWritesNothingOnSuccessor": "680a87847bc5c146",
+    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestInitialSyncEORReachesTheSilentFamilyToo": "ce06ce5aa8a36c50",
+    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestInitialSyncEORSentWhenNeitherSideDeclaredAFamily": "ce06ce5aa8a36c50",
+    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestInitialSyncMarkerWaitsForNoProcess": "ce06ce5aa8a36c50",
+    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestInitialSyncShutsTheQueueGateAndFreesTheRailsWithTheMarker": "ce06ce5aa8a36c50",
+    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestRoutePushingBindingsCountBothRails": "ce06ce5aa8a36c50",
+    "internal/component/bgp/reactor/rfc4724_rapid_reconnect_test.go::TestPredecessorSyncWritesNothingOnSuccessor": "1ef0f074ac620eba",
     "internal/component/bgp/reactor/rfc4724_reactor_b_test.go::TestRFC4724EndOfRIBNotSentBeforeTheInitialUpdateCompletes": "41a16348663403ff",
-    "internal/le/interoplab/bgp/check_rfc.go::checkNoFamilyEndOfRIB": "7aa0ef34755a56dc"
+    "internal/le/interoplab/bgp/check_rfc.go::checkNoFamilyEndOfRIB": "f011d1886f914560"
   },
   "units": {
     "internal/component/bgp/message/rfc4724_eor_test.go::TestBuildEOR_IPv4Unicast": "7abbe50b86d5a9cc",
@@ -21,7 +21,7 @@
     "internal/component/bgp/reactor/peer_initial_sync_test.go::TestInitialSyncMarkerWaitsForNoProcess": "5dabed29fa188c4a",
     "internal/component/bgp/reactor/peer_initial_sync_test.go::TestInitialSyncShutsTheQueueGateAndFreesTheRailsWithTheMarker": "c7e7bb034ee6bc77",
     "internal/component/bgp/reactor/peer_initial_sync_test.go::TestRoutePushingBindingsCountBothRails": "d3876312b170a9e3",
-    "internal/component/bgp/reactor/rfc4724_rapid_reconnect_test.go::TestPredecessorSyncWritesNothingOnSuccessor": "e7c5897eeeb18518",
+    "internal/component/bgp/reactor/rfc4724_rapid_reconnect_test.go::TestPredecessorSyncWritesNothingOnSuccessor": "94fdfec0339b0a90",
     "internal/component/bgp/reactor/rfc4724_reactor_b_test.go::TestRFC4724EndOfRIBNotSentBeforeTheInitialUpdateCompletes": "cf71c40f8c185cf7",
     "internal/le/interoplab/bgp/check_rfc.go::checkNoFamilyEndOfRIB": "f0cfc26b09313ddd"
   },

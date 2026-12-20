@@ -1,33 +1,33 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::handleStateEvent": "e7cb0b130901d0f5",
-    "internal/component/bgp/plugins/gr/gr.go::handleStructuredState": "c60d21b8d91fcbe0",
+    "internal/component/bgp/plugins/gr/gr.go::handleStateEvent": "fe01d151a4782513",
+    "internal/component/bgp/plugins/gr/gr.go::handleStructuredState": "9742dda7e52ec1de",
     "internal/component/bgp/plugins/gr/gr.go::retainPeerFamilies": "067a99a6c2d18758",
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.recordEarlierRetained": "4d59a71ee6a4b6d0",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "63d1b930d371e8ca",
-    "internal/component/bgp/plugins/rib/rib_source_commands.go::markPhysicalSourceCommand": "0248e73a5e7fb227",
-    "internal/component/bgp/plugins/rib/rib_source_commands.go::retainPhysicalSourceCommand": "a0a8db48c182188e"
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "1d4e8b8b90b22df3",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::markPhysicalSourceCommand": "2decff35511729ca",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::retainPhysicalSourceCommand": "b5908464d5a37d7d"
   },
-  "note": "Independent re-audit against RFC 4724 Section 4.2 ('When the Receiving Speaker detects termination of the TCP session for a BGP session with a peer that has advertised the Graceful Restart Capability, it MUST retain the routes received from the peer for all the address families that were previously received in the Graceful Restart Capability and MUST mark them as stale routing information.') after onSessionDownPlan replaced append(newGRFamilies, immediate...) with slices.Concat(newGRFamilies, immediate). The refactor produces the identical markStaleFams slice without mutating newGRFamilies, leaving retention, family allowlisting, and stale marking unchanged across GR and RIB. All 7 tagged tests (gr-retained-count-on-tcp-loss.ci, gr-notification-retains-no-route.ci, rfc4724_retention_test.go, gr_state_test.go) remain unchanged and prove exact advertised-family retention with stale-level=1 on TCP loss vs deletion on NOTIFICATION or absent GR capability.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 4724 Section 4.2 (\"When the Receiving Speaker detects termination of the TCP session for a BGP session with a peer that has advertised the Graceful Restart Capability, it MUST retain the routes received from the peer for all the address families that were previously received in the Graceful Restart Capability and MUST mark them as stale routing information.\"). Producer changes since e861e1c4a9: handleStructuredState marks per family when immediate-LLGR families exist (GR families at cap.RestartTime, omitted ones at 0); handleStateEvent sends a never-established session's down to handleNegotiatedOnlyDown (no new cycle, the earlier one runs on); markPhysicalSourceCommand keeps per-family deadlines (familyExpiry), accepts long-lived-remaining for level-2 marks and still marks every matchesReceived route of the selected families stale; retainPhysicalSourceCommand passes the families so a running LLST deadline is carried. Retention of the advertised families with stale-level 1 on TCP loss, and deletion on NOTIFICATION or without GR, are unchanged. All tagged tests are unchanged.",
   "requirement_sha": "3a8fbfa725f71668",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerNoGRCapability": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRouteRetention": "9f3429deeea442b3",
-    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724RetentionCoversEveryAdvertisedFamily": "398743d2d03dc53d",
-    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownRetainsAndMarksRoutesStale": "398743d2d03dc53d",
-    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownWithoutCapabilityRetainsNothing": "398743d2d03dc53d",
-    "test/plugin/gr-notification-retains-no-route.ci": "0ae59e7431f76b2f",
-    "test/plugin/gr-retained-count-on-tcp-loss.ci": "cc9ffb5f3d48c7e1"
+    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724RetentionCoversEveryAdvertisedFamily": "e137aefc043ab63e",
+    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownRetainsAndMarksRoutesStale": "e137aefc043ab63e",
+    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownWithoutCapabilityRetainsNothing": "e137aefc043ab63e",
+    "test/plugin/gr-notification-retains-no-route.ci": "fc88bbdade43c22c",
+    "test/plugin/gr-retained-count-on-tcp-loss.ci": "8d57ddb3e9e3719e"
   },
   "units": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerNoGRCapability": "c9bfe623166ef6b5",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRouteRetention": "5ec332dd16d3b2f6",
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724RetentionCoversEveryAdvertisedFamily": "61d8e50836407665",
-    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownRetainsAndMarksRoutesStale": "9ecfff84c4bac597",
+    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownRetainsAndMarksRoutesStale": "585a8535dc6c5a3c",
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownWithoutCapabilityRetainsNothing": "ed8dd249f2c03168",
-    "test/plugin/gr-notification-retains-no-route.ci": "0ae59e7431f76b2f",
-    "test/plugin/gr-retained-count-on-tcp-loss.ci": "cc9ffb5f3d48c7e1"
+    "test/plugin/gr-notification-retains-no-route.ci": "fc88bbdade43c22c",
+    "test/plugin/gr-retained-count-on-tcp-loss.ci": "8d57ddb3e9e3719e"
   },
   "verdict": "enforced"
 }

@@ -1,12 +1,12 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::handleStateEvent": "e7cb0b130901d0f5",
-    "internal/component/bgp/plugins/gr/gr.go::handleStructuredState": "c60d21b8d91fcbe0",
+    "internal/component/bgp/plugins/gr/gr.go::handleStateEvent": "fe01d151a4782513",
+    "internal/component/bgp/plugins/gr/gr.go::handleStructuredState": "9742dda7e52ec1de",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "63d1b930d371e8ca",
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "1d4e8b8b90b22df3",
     "internal/component/bgp/reactor/peer_close.go::sessionCloseFor": "77c4c0befb43a191"
   },
-  "note": "Independent re-audit against RFC 4724 Section 4 ('It is noted that the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message.') after onSessionDownPlan replaced append(newGRFamilies, immediate...) with slices.Concat(newGRFamilies, immediate). The NOTIFICATION guard (cap == nil || wasNotification) and rpc.ReasonForbidsRetention checks in handleStructuredState, handleStateEvent, onSessionDownPlan, and sessionCloseFor are untouched and dispatch no retain-routes or mark-stale commands on NOTIFICATION. All 6 tagged tests (gr_state_test.go, rfc4724_close_reason_test.go, peer_close_test.go) remain unchanged and prove zero retention and ReasonNotification/Event 25 on NOTIFICATION vs exact source-scoped retain-routes + mark-stale and ReasonTCPFailure/Event 18 on transport loss.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 4724 Section 4 (\"It is noted that the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message.\"). Producers changed since e861e1c4a9: handleStateEvent routes a negotiated-only down (a session that never came up) to handleNegotiatedOnlyDown, which starts no cycle; handleStructuredState marks per family when immediate-LLGR families exist, with omitted-GR families at Restart Time 0; onSessionDownPlan sets markStaleFams to the new GR families and lists immediate-LLGR families apart. The NOTIFICATION guard (cap == nil || wasNotification, rpc.ReasonForbidsRetention) and sessionCloseFor are untouched, so a NOTIFICATION close still dispatches no retain-routes or mark-stale. All tagged tests are unchanged and prove zero retention with ReasonNotification versus source-scoped retention on transport loss.",
   "requirement_sha": "27edc6747b36ca46",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerNotificationBypass": "9f3429deeea442b3",

@@ -1,13 +1,13 @@
 {
   "code": {
     "internal/component/bgp/policychain/match_rpki.go::compileBGPRPKIValidationState": "d6594cad06eda0c0",
-    "internal/component/policy/match_route.go::ParseRPKIValidationStates": "91e6be84f919a319",
+    "internal/component/policy/match_route.go::ParseRPKIValidationStates": "f0ec23fedca018d7",
     "internal/component/policy/match_route.go::compileRouteRPKIValidationState": "a56b4d3852c312f1",
     "internal/core/rib/policy/rpki.go::SetLocalOriginAS": "3ddab5855b882e04",
     "internal/plugins/redistribute/redistribute.go::applyBatchOriginAS": "10594c375b1eefe8",
     "internal/plugins/redistribute/redistribute.go::redistRoute": "8540c6d4c2e95d16"
   },
-  "note": "Independent re-audit against RFC 8893 Section 3 ('BGP implementations supporting RPKI-based origin validation MUST provide the same policy configuration primitives for decisions based on the validation state available for use in ingress, redistribution, and egress policies') after unified policy statements replaced MatchFilterType with StatementFilterType across BGP import, redistribute import, and BGP export. compileBGPRPKIValidationState removed its dead Withdraw branch (statements only evaluate announced prefixes), while ParseRPKIValidationStates, compileRouteRPKIValidationState, SetLocalOriginAS, applyBatchOriginAS, and redistRoute remain unchanged. All four tagged tests (TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress, TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator, TestRFC8893RedistributePolicyFiltersByRPKIValidationState, TestRFC8893RedistributeInactiveValidatorRefusesValidMatch) compile the identical rpki-validation-state statement config across bgp import, route/redistribute import (including handleBatch for BGP and static sources), and bgp export, proving Valid/NotFound acceptance, Invalid rejection, unknown/empty state refusal, and fail-closed rejection with no active validator.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 8893 Section 3 (\"BGP implementations supporting RPKI-based origin validation MUST provide the same policy configuration primitives for decisions based on the validation state available for use in ingress, redistribution, and egress policies\"). ParseRPKIValidationStates changed since a530c29fcf only by an `enumeration: yang` comment naming its YANG leaf; the accepted states and refusals are unchanged. The four tagged tests are unchanged and compile the same rpki-validation-state statement across BGP import, redistribute import and BGP export.",
   "requirement_sha": "0e0937b7f269de82",
   "tests": {
     "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress": "0349f0cf05925bf6",

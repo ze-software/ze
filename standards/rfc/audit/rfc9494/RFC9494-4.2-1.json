@@ -1,16 +1,16 @@
 {
   "code": {
     "internal/component/bgp/plugins/gr/gr.go::grPlugin.retainPeerFamilies": "067a99a6c2d18758",
-    "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks": "5d9f65046fcdd483",
+    "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks": "2d2a2105e2a84b9b",
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.dispatchRetained": "5f8ba62080bee34d",
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.recordEarlierRetained": "4d59a71ee6a4b6d0",
-    "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked": "0f14d0d456655fe9",
-    "internal/component/bgp/plugins/gr/gr_state.go::handleLLSTExpired": "b3e02445bfc026d0",
-    "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired": "bfa3a92d9cb60d38",
+    "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked": "d37c1d85c23fb0de",
+    "internal/component/bgp/plugins/gr/gr_state.go::handleLLSTExpired": "8a3d58fa11dd22b8",
+    "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired": "c2441b59573d46c2",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "63d1b930d371e8ca"
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "1d4e8b8b90b22df3"
   },
-  "note": "Independent re-audit against RFC 9494 Section 4.2 (\"After the session goes down, and before the session is re-established, the stale routes for an AFI/SAFI MUST be retained.\") after lint unparam cleanup (64cfbe2ee4, realGRRIB.receivedIPv6() inlining constant grReceivedAttrs) and route-row JSON shape updates reading stale-level from the attributes map in TestRFC9494RestartTimeThenLongLivedStaleTime and TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry. All 9 cited GR producers are unchanged and all 10 tagged tests (7 positive, 3 negative across gr_state_test.go, rfc9494_llgr_entry_test.go, and rfc9494_omitted_gr_family_test.go) preserve exact stale-level, LLGR_STALE community, and 1ns deadline assertions across zero-GR, serial GR+LLGR, delayed-DOWN, and omitted-GR families, with negative controls requiring removal when LLGR is absent, both times are zero, or an omitted family lacks exchanged nonzero LLST. Verdict remains enforced.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 9494 Section 4.2 (\"After the session goes down, and before the session is re-established, the stale routes for an AFI/SAFI MUST be retained.\"). Producer changes since 2cb19200b4: wireStateCallbacks' markLLGRStale now passes the family's original LLST expiry as long-lived-remaining so the RIB keeps the same deadline; enterLLGRLocked stores that deadline with each timer; handleTimerExpired and handleLLSTExpired bracket their work with beginExpiryLocked; onSessionDownPlan lists omitted-GR families apart (immediateLLGRFams) and handleStructuredState marks them at Restart Time 0, as Section 4.2 deems for unlisted families. Retention between DOWN and re-establishment is unchanged and now also held by the RIB's per-family timer. All tagged tests are unchanged.",
   "requirement_sha": "8760148f130249ac",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestLLSTTimerExpiry_LastFamily": "9f3429deeea442b3",
@@ -19,10 +19,10 @@
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494DelayedDownPreservesLLSTDeadlines": "58294aabb20b976d",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494RestartTimeThenLongLivedStaleTime": "58294aabb20b976d",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod": "58294aabb20b976d",
-    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry": "76ed69c884ff111d",
-    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyRetainsRealRIB": "76ed69c884ff111d",
-    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyTimerSurvivesConventionalEntry": "76ed69c884ff111d",
-    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyWithoutLLSTIsRemoved": "76ed69c884ff111d"
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry": "6ace69b59121ba20",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyRetainsRealRIB": "6ace69b59121ba20",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyTimerSurvivesConventionalEntry": "6ace69b59121ba20",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyWithoutLLSTIsRemoved": "6ace69b59121ba20"
   },
   "units": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestLLSTTimerExpiry_LastFamily": "04e533e184207c28",
@@ -31,10 +31,10 @@
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494DelayedDownPreservesLLSTDeadlines": "b49f96e1f452d077",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494RestartTimeThenLongLivedStaleTime": "91da4f0da04bef13",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod": "e54a5a7f3e8ee0b4",
-    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry": "8ff10f2987c4b4fe",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry": "5c7605d4c237976e",
     "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyRetainsRealRIB": "c4ad25a08a4ca34d",
     "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyTimerSurvivesConventionalEntry": "9dc84597b84d2f48",
-    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyWithoutLLSTIsRemoved": "8d75c3c2399b0683"
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyWithoutLLSTIsRemoved": "997ab9f407f6cb04"
   },
   "verdict": "enforced"
 }

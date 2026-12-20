@@ -1,17 +1,17 @@
 {
-  "note": "Independent re-judgment against RFC 4456 Section 9 (standards/rfc/full/rfc4456.txt: \"In addition, the following rule SHOULD be inserted between Steps f) and g): a BGP Speaker SHOULD prefer a route with the shorter CLUSTER_LIST length. The CLUSTER_LIST length is zero if a route does not carry the CLUSTER_LIST attribute.\") and standards/rfc/short/rfc4456.md after Stage 3 CLI command rationalization edits. Inspected git diff on internal/le/interoplab/bgp/check_rfc4456.go and verified the producing pipeline in internal/component/bgp/plugins/rib/rib_pipeline.go (showPipeline) and rib_pipeline_best.go (parseBestPipelineOperations, bestReasonTerminal): the sole functional change in checkClusterListLengthTieBreak is updating Assertion 10's CLI query from \"show bgp rib best | prefix \" + clusterListPrefix + \" | reason\" to \"show bgp rib | best | limit prefix \" + clusterListPrefix + \" | reason\" (plus two comment lines). Verified showPipeline routes | best | limit prefix <prefix> | reason into bestReasonTerminal emitting the exact winner-peer and step fields decoded by clusterListDecision. All 13 assertions in checkClusterListLengthTieBreak (BIRD/Ze agreement, agreed winner is the direct path with no CLUSTER_LIST, Ze deciding at step cluster-list-length) are untouched, and unit tests TestBestPath_ClusterListLength (positive/negative over SelectBest and SelectBestExplain with verified discrimination records) and TestClusterListEntries in bestpath_test.go are completely unchanged. Verdict remains enforced.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 4456 Section 9 (\"a BGP Speaker SHOULD prefer a route with the shorter CLUSTER_LIST length. The CLUSTER_LIST length is zero if a route does not carry the CLUSTER_LIST attribute.\"). Since 2cb19200b4, checkClusterListLengthTieBreak changed only its ze query from `show bgp rib | best | limit prefix P | reason` to `show rib bgp | limit prefix P | best | reason`, following e78b5dc8b7 moving the BGP RIB onto show rib; the reason terminal (bestTerminalReason, rib_pipeline_best.go) still answers winner-peer and step, which clusterListDecision decodes unchanged. All assertions (BIRD and Ze agree, the winner is the direct path with no CLUSTER_LIST, Ze decides at step cluster-list-length) are untouched, as are the unit tests over SelectBest. Enforcement is unchanged.",
   "requirement_sha": "faa27e8e903e22c1",
   "tests": {
     "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_ClusterListLength": "ae729071cdaf7dce",
     "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_ClusterListLength#2": "ae729071cdaf7dce",
     "internal/component/bgp/plugins/rib/bestpath_test.go::TestClusterListEntries": "ae729071cdaf7dce",
-    "internal/le/interoplab/bgp/check_rfc4456.go::checkClusterListLengthTieBreak": "9bfaef63cb8cffd7"
+    "internal/le/interoplab/bgp/check_rfc4456.go::checkClusterListLengthTieBreak": "8ec928c3cb973c36"
   },
   "units": {
     "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_ClusterListLength": "711ff3bcf17af982",
     "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_ClusterListLength#2": "711ff3bcf17af982",
     "internal/component/bgp/plugins/rib/bestpath_test.go::TestClusterListEntries": "16699490f03b9f9a",
-    "internal/le/interoplab/bgp/check_rfc4456.go::checkClusterListLengthTieBreak": "2c874bfb88740e86"
+    "internal/le/interoplab/bgp/check_rfc4456.go::checkClusterListLengthTieBreak": "9bf44493b831264e"
   },
   "verdict": "enforced"
 }

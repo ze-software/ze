@@ -5,12 +5,12 @@
     "internal/core/bgp/ribevents/ribevents.go::ActiveSelectionDeferral": "c46dd4e344976104",
     "internal/core/bgp/ribevents/ribevents.go::ClearSelectionDeferred": "6ec7bef1e00a5345",
     "internal/core/bgp/ribevents/ribevents.go::NoteSelectionDeferred": "6fd3b85a58a779cb",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "c58269e528b87b32",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "2277a4e7f64cdb18",
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.sweepStale": "01e340f2eaede1d3",
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.waitAndSweepStale": "cfa0b9d52157932e",
-    "internal/plugins/fib/kernel/register.go::runFIBKernelPlugin": "1c38817afdd712dd"
+    "internal/plugins/fib/kernel/register.go::runFIBKernelPlugin": "472c86f29585f624"
   },
-  "note": "Re-judged against RFC 4724 Section 4.1 ('After the BGP speaker performs route selection, the forwarding state of the speaker MUST be updated and any previously marked stale information MUST be removed.') after commit e861e1c4a9 replaced context.WithCancel(context.Background()) + defer cancel() with t.Context() for sweepCtx in TestRFC4724RestartingSpeakerForwardingState (modernize/testingcontext lint fix; identical context lifetime canceling at test cleanup after waitAndSweepStale has already completed on SelectionComplete). Read standards/rfc/full/rfc4724.txt Section 4.1, standards/rfc/short/rfc4724.md, and TestRFC4724RestartingSpeakerForwardingState in full. All assertions are unchanged: Stage 2 -> Stage 5 deferral ordering, hold past 25ms fallback SweepDelay, forwarding update of 198.51.100.0/24 and add of 198.18.0.0/24, immediate post-SelectionComplete removal of unrefreshed stale 203.0.113.0/24 (positive), preservation of refreshed and fresh routes (negative), and empty fib.staleTables.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 4724 Section 4.1 (\"After the BGP speaker performs route selection, the forwarding state of the speaker MUST be updated and any previously marked stale information MUST be removed.\"). fibKernel.processEvent now normalises the change's TableID on a copy (main table 254 read as 0) so refreshes match retained routes; runFIBKernelPlugin refuses to run outside the daemon (RunsInProcessOnly) and the registration starts after bgp-rib; the show command moved to YANG. waitAndSweepStale, sweepStale and the selection-deferral events are unchanged. TestRFC4724RestartingSpeakerForwardingState is unchanged: the sweep waits for SelectionComplete past the fallback delay, removes the unrefreshed stale route and keeps the refreshed and fresh ones.",
   "requirement_sha": "702f26d8a1c2ef0b",
   "tests": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "47545d7bd6c0edc6",

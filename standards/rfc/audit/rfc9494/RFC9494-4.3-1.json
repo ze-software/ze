@@ -1,16 +1,16 @@
 {
   "code": {
-    "internal/component/bgp/config/filter_insertion.go::insertForPeer": "e0e96e827df36dbe",
+    "internal/component/bgp/config/filter_insertion.go::insertForPeer": "e79a6444ca22253e",
     "internal/component/bgp/plugins/gr/gr_filter.go::evaluateLLGRIngress": "e96cb9047fb502d6",
     "internal/component/bgp/plugins/gr/gr_ingress.go::llgrStaleFromSource": "4ec73588124fe3c5",
     "internal/component/bgp/plugins/rib/bestpath.go::compareBeforeMED": "e475cbde55db8cc0",
     "internal/component/bgp/plugins/rib/rib_commands_community.go::attachCommunityCommand": "e26d44e3674174c3",
     "internal/component/bgp/plugins/rib/rib_structured.go::receivedLLGRStaleFromMeta": "644fbb441941e7fd",
     "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyMessageReceiverFrom": "fa937fb23e43c13d",
-    "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyOneMessage": "281b26b6ad7e1e91",
+    "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyOneMessage": "c204ed425305ad8b",
     "internal/component/bgp/reactor/session_negotiate.go::negotiateWith": "e57fad37a400239c"
   },
-  "note": "Independent re-judgment against RFC 9494 Sections 4.3-4.4 (treating received or self-attached LLGR_STALE routes as least preferred in route selection) after commit e253ef741d. Read standards/rfc/full/rfc9494.txt Sections 4.3-4.4, standards/rfc/short/rfc9494.md, standards/rfc/requirements/rfc9494.md, and Reactor.notifyOneMessage (reactor_notify.go). Commit e253ef741d added a single line `msg.DirectOrigin = origin.DirectOrigin` inside the non-UPDATE/DirectionSent branch of notifyOneMessage; the DirectionReceived UPDATE branch (lines 787-816), localLLGR loading, ingress filter evaluation, msg.Meta propagation, and bestpath selection are completely untouched. All 16 tagged test entries remain unchanged and enforce received and self-attached LLGR_STALE least-preferred selection.",
+  "note": "Independent re-judgment 2026-12-20 against RFC 9494 Sections 4.3-4.4 (LLGR_STALE routes, received or self-attached, are treated as least preferred in route selection). insertForPeer now collects chain-name errors (validateChainNamesCollected, peerOrGroupLabel) without changing which insertions it attaches, so the LLGR ingress step is still inserted; Reactor.notifyOneMessage factored the ingress-body adoption into adoptIngressBody, added the off-link link-local next-hop refusal, reads the peer AS through peerASOn and puts only UPDATEs on the bus, leaving localLLGR, the ingress filters and msg.Meta propagation untouched. All tagged tests are unchanged.",
   "requirement_sha": "1168b7e095abe221",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_gr_ingress_test.go::TestLLGRIngressFilter_MarksReceivedStale": "ea2f659586e8319e",
