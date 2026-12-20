@@ -45,7 +45,7 @@ const (
 )
 
 // antigravityReadHeaders match the two line headers read_file writes before
-// numbered file lines in transcript_full.jsonl.
+// file lines (numbered or unnumbered) in transcript_full.jsonl.
 var (
 	agyShowingLinesPattern = regexp.MustCompile(`^Showing lines (\d+)-(\d+) of (\d+)$`)
 	agyPartialReadPattern  = regexp.MustCompile(`^Partial read \(lines (\d+)-(\d+) of (\d+)\)\. Showing bytes (\d+)-(\d+) of (\d+)`)
@@ -324,7 +324,7 @@ func collectAntigravityChunks(docPath, content string, partials map[agyPartialKe
 		if !valid {
 			return
 		}
-		extracted, _, _, valid := parseNumberedLines(start, end, total, strings.Split(rawBody, "\n"))
+		extracted, _, _, valid := parseRangeLines(start, end, total, strings.Split(rawBody, "\n"))
 		if !valid {
 			return
 		}
@@ -333,7 +333,8 @@ func collectAntigravityChunks(docPath, content string, partials map[agyPartialKe
 }
 
 // recordStitchedPartials stitches contiguous Partial read byte-offset chains
-// covering [0, byteTotal) back into complete numbered line ranges.
+// covering [0, byteTotal) back into complete file line ranges (numbered or
+// unnumbered).
 func recordStitchedPartials(reads *antigravityReads, partials map[agyPartialKey]map[int]agyPartialChunk, lineRuns map[agyLineFileKey]map[int]string) {
 	for key, byOffset := range partials {
 		var stitched strings.Builder
@@ -352,7 +353,7 @@ func recordStitchedPartials(reads *antigravityReads, partials map[agyPartialKey]
 		if pos != key.byteTotal {
 			continue
 		}
-		extracted, whole, reachesEnd, valid := parseNumberedLines(key.start, key.end, key.total, strings.Split(stitched.String(), "\n"))
+		extracted, whole, reachesEnd, valid := parseRangeLines(key.start, key.end, key.total, strings.Split(stitched.String(), "\n"))
 		if !valid {
 			continue
 		}
@@ -533,11 +534,33 @@ func parseShowingLinesList(match, body []string) (firstLine int, extracted []str
 	if !valid {
 		return 0, nil, false, false, false
 	}
-	extracted, whole, reachesEnd, valid = parseNumberedLines(start, end, total, body)
+	extracted, whole, reachesEnd, valid = parseRangeLines(start, end, total, body)
 	if !valid {
 		return 0, nil, false, false, false
 	}
 	return start, extracted, whole, reachesEnd, true
+}
+
+// parseRangeLines accepts either numbered "<n>: " lines or raw unnumbered lines
+// matching start..end (allowing a single trailing empty element from a final
+// newline on stitched chunks).
+func parseRangeLines(start, end, total int, body []string) (extracted []string, whole, reachesEnd, ok bool) {
+	if extracted, whole, reachesEnd, ok = parseNumberedLines(start, end, total, body); ok {
+		return extracted, whole, reachesEnd, true
+	}
+	count := end - start + 1
+	if len(body) < count {
+		return nil, false, false, false
+	}
+	if len(body) > count {
+		if len(body) != count+1 {
+			return nil, false, false, false
+		}
+		if body[count] != "" {
+			return nil, false, false, false
+		}
+	}
+	return slices.Clone(body[:count]), start == 1 && end == total, end == total, true
 }
 
 // parseNumberedLines validates that body starts with exact "<n>: " lines for
@@ -564,15 +587,7 @@ func parseNumberedLines(start, end, total int, body []string) (extracted []strin
 // and complete verified lines. A truncated tail line is dropped so a mid-line
 // byte cut never counts as a complete line.
 func parsePartialReadLines(match, body []string) (firstLine int, extracted []string, whole, reachesEnd, ok bool) {
-	start, valid := parseIntAtLeast(match[1], 1)
-	if !valid {
-		return 0, nil, false, false, false
-	}
-	end, valid := parseIntAtLeast(match[2], start)
-	if !valid {
-		return 0, nil, false, false, false
-	}
-	total, valid := parseIntAtLeast(match[3], end)
+	start, end, total, valid := parseLineBounds(match)
 	if !valid {
 		return 0, nil, false, false, false
 	}
@@ -589,6 +604,42 @@ func parsePartialReadLines(match, body []string) (firstLine int, extracted []str
 		return 0, nil, false, false, false
 	}
 
+	if firstLine, extracted, ok = parseNumberedPartialLines(start, end, byteStart, byteEnd, byteTotal, body); ok {
+		completeBytes := byteStart == 0 && byteEnd == byteTotal
+		return firstLine, extracted,
+			completeBytes && start == 1 && end == total,
+			byteEnd == byteTotal && end == total,
+			true
+	}
+	if byteStart > 0 {
+		// Unnumbered continuation chunks have no starting line marker in isolation;
+		// recordStitchedPartials handles contiguous [0, byteTotal) chains.
+		return 0, nil, false, false, false
+	}
+	if byteEnd == byteTotal {
+		extracted, whole, reachesEnd, ok = parseRangeLines(start, end, total, body)
+		if !ok {
+			return 0, nil, false, false, false
+		}
+		return start, extracted, whole, reachesEnd, true
+	}
+	count := end - start + 1
+	if len(body) == 0 {
+		return 0, nil, false, false, false
+	}
+	if len(body) > count {
+		return 0, nil, false, false, false
+	}
+	lines := body[:len(body)-1]
+	if len(lines) == 0 {
+		return 0, nil, false, false, false
+	}
+	return start, slices.Clone(lines), false, false, true
+}
+
+// parseNumberedPartialLines decodes numbered "<n>: " lines from a byte-windowed
+// Partial read response, dropping any truncated final line when byteEnd < byteTotal.
+func parseNumberedPartialLines(start, end, byteStart, byteEnd, byteTotal int, body []string) (firstLine int, extracted []string, ok bool) {
 	lineIndex := 0
 	lineNum := start
 	if byteStart > 0 {
@@ -603,7 +654,7 @@ func parsePartialReadLines(match, body []string) (firstLine int, extracted []str
 			lineIndex++
 		}
 		if !foundStart {
-			return 0, nil, false, false, false
+			return 0, nil, false
 		}
 	}
 
@@ -622,13 +673,9 @@ func parsePartialReadLines(match, body []string) (firstLine int, extracted []str
 		extracted = extracted[:len(extracted)-1]
 	}
 	if len(extracted) == 0 {
-		return 0, nil, false, false, false
+		return 0, nil, false
 	}
-	completeBytes := byteStart == 0 && byteEnd == byteTotal
-	return firstLine, extracted,
-		completeBytes && start == 1 && end == total,
-		byteEnd == byteTotal && end == total,
-		true
+	return firstLine, extracted, true
 }
 
 // leadingLineNumber parses a leading "<digits>: " prefix from one read_file

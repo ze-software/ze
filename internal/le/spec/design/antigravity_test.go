@@ -69,6 +69,35 @@ func agyFormatWhole(text string) string {
 	return agyFormatShowing(text, 1, len(lines), len(lines))
 }
 
+// agyFormatShowingUnnumbered formats text lines as current Antigravity
+// read_file output without "<n>: " line prefixes.
+func agyFormatShowingUnnumbered(text string, start, end, total int) string {
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	var out strings.Builder
+	out.WriteString("Created At: 2026-12-20T20:00:00Z\nCompleted At: 2026-12-20T20:00:01Z\n")
+	out.WriteString("Showing lines ")
+	out.WriteString(strconv.Itoa(start))
+	out.WriteByte('-')
+	out.WriteString(strconv.Itoa(end))
+	out.WriteString(" of ")
+	out.WriteString(strconv.Itoa(total))
+	out.WriteByte('\n')
+	for lineNum := start; lineNum <= end; lineNum++ {
+		out.WriteString(lines[lineNum-1])
+		if lineNum < end {
+			out.WriteByte('\n')
+		}
+	}
+	return out.String()
+}
+
+// agyFormatWholeUnnumbered formats a whole file as current Antigravity
+// read_file output without "<n>: " line prefixes.
+func agyFormatWholeUnnumbered(text string) string {
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	return agyFormatShowingUnnumbered(text, 1, len(lines), len(lines))
+}
+
 // writeAgyTranscript writes a transcript file (name is transcript_full.jsonl
 // or transcript.jsonl) holding one PLANNER_RESPONSE followed by its GENERIC
 // results in exact Antigravity step order.
@@ -535,5 +564,186 @@ func TestAntigravityJudgeResolvesWithInheritedClaudeSession(t *testing.T) {
 			t.Fatalf("read judge record: %v", err)
 		}
 		requireContains(t, "judge fingerprint", string(body), "Judge: antigravity+"+agyConvID)
+	})
+}
+
+// TestAntigravityJudgeUnnumberedReadFileOutput proves that current Antigravity
+// read_file output (raw unnumbered lines after the header) verifies whole
+// reads, contiguous line-range stitching, byte-offset Partial read stitching,
+// single byte-truncated Partial reads, and keeps refusing gaps, stale doors
+// and mismatched line counts.
+func TestAntigravityJudgeUnnumberedReadFileOutput(t *testing.T) {
+	root := widgetRoot(t)
+	writeTree(t, root, map[string]string{widgetSpec: completeSpecText})
+
+	doorText, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(widgetDoor)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageLines := strings.Split(strings.TrimSuffix(widgetPageText, "\n"), "\n")
+	rawPage := strings.Join(pageLines, "\n")
+	splitAt := strings.Index(rawPage, widgetDecision) + 12
+	byteTotal := len(rawPage)
+	formatPartial := func(b0, b1 int) string {
+		return "Created At: 2026-12-20T20:00:00Z\nCompleted At: 2026-12-20T20:00:01Z\n" +
+			"Partial read (lines 1-" + strconv.Itoa(len(pageLines)) + " of " + strconv.Itoa(len(pageLines)) + "). " +
+			"Showing bytes " + strconv.Itoa(b0) + "-" + strconv.Itoa(b1) + " of " + strconv.Itoa(byteTotal) + " in this line range.\n" +
+			rawPage[b0:b1]
+	}
+
+	t.Run("whole unnumbered Showing lines approves", func(t *testing.T) {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(judgedRecord)))
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(string(doorText))},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: agyFormatWholeUnnumbered(widgetPageText)},
+		}, false)
+
+		digest := specdesign.DesignDigest(completeSpecText)
+		text, code := runJudge(t, "approve", "every verdict holds against its section")
+		if code != 0 {
+			t.Fatalf("unnumbered whole read answered %d, want 0:\n%s", code, text)
+		}
+		record := readRecord(t, root)
+		requireContains(t, "the judge record", record,
+			"Digest: "+digest, "Verdict: approve", "Judge: antigravity+"+agyConvID)
+	})
+
+	t.Run("contiguous unnumbered Showing lines stitch cleanly", func(t *testing.T) {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(judgedRecord)))
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(string(doorText))},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: agyFormatShowingUnnumbered(widgetPageText, 5, 8, len(pageLines))},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: agyFormatShowingUnnumbered(widgetPageText, 9, 11, len(pageLines))},
+		}, false)
+
+		text, code := runJudge(t, "approve", "every verdict holds against its section")
+		if code != 0 {
+			t.Fatalf("contiguous unnumbered Showing lines answered %d, want 0:\n%s", code, text)
+		}
+	})
+
+	t.Run("gapped unnumbered Showing lines are refused", func(t *testing.T) {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(judgedRecord)))
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(string(doorText))},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: agyFormatShowingUnnumbered(widgetPageText, 5, 7, len(pageLines))},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: agyFormatShowingUnnumbered(widgetPageText, 9, 11, len(pageLines))},
+		}, false)
+
+		text, code := runJudge(t, "approve", "every verdict holds")
+		if code != 2 {
+			t.Fatalf("gapped unnumbered Showing lines answered %d, want 2:\n%s", code, text)
+		}
+		requireContains(t, "gapped unnumbered refusal", text, widgetPage+", Design decisions")
+		requireAbsent(t, root, judgedRecord)
+	})
+
+	t.Run("contiguous unnumbered Partial read chunks stitch cleanly", func(t *testing.T) {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(judgedRecord)))
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(string(doorText))},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: formatPartial(0, splitAt)},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: formatPartial(splitAt, byteTotal)},
+		}, false)
+
+		text, code := runJudge(t, "approve", "every verdict holds against its section")
+		if code != 0 {
+			t.Fatalf("contiguous unnumbered Partial read answered %d, want 0:\n%s", code, text)
+		}
+	})
+
+	t.Run("gapped unnumbered Partial read chunks are refused", func(t *testing.T) {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(judgedRecord)))
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(string(doorText))},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: formatPartial(0, splitAt)},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: formatPartial(splitAt+5, byteTotal)},
+		}, false)
+
+		text, code := runJudge(t, "approve", "every verdict holds")
+		if code != 2 {
+			t.Fatalf("gapped unnumbered Partial read answered %d, want 2:\n%s", code, text)
+		}
+		requireContains(t, "gapped partial refusal", text, widgetPage+", Design decisions")
+		requireAbsent(t, root, judgedRecord)
+	})
+
+	t.Run("single unnumbered Partial read truncated before close is refused", func(t *testing.T) {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(judgedRecord)))
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(string(doorText))},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: formatPartial(0, splitAt)},
+		}, false)
+
+		text, code := runJudge(t, "approve", "every verdict holds")
+		if code != 2 {
+			t.Fatalf("unnumbered truncated-before-close answered %d, want 2:\n%s", code, text)
+		}
+		requireContains(t, "truncated before close refusal", text, widgetPage+", Design decisions")
+		requireAbsent(t, root, judgedRecord)
+	})
+
+	t.Run("single unnumbered Partial read truncated after close approves", func(t *testing.T) {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(judgedRecord)))
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		afterClose := strings.Index(rawPage, "## Wire format") + len("## Wire format\n\n")
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(string(doorText))},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: formatPartial(0, afterClose)},
+		}, false)
+
+		text, code := runJudge(t, "approve", "every verdict holds")
+		if code != 0 {
+			t.Fatalf("unnumbered truncated-after-close answered %d, want 0:\n%s", code, text)
+		}
+	})
+
+	t.Run("unnumbered Showing lines with extra non-empty line is refused", func(t *testing.T) {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(judgedRecord)))
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		extraBody := agyFormatShowingUnnumbered(widgetPageText, 5, 11, len(pageLines)) + "\nextra line"
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(string(doorText))},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: extraBody},
+		}, false)
+
+		text, code := runJudge(t, "approve", "every verdict holds")
+		if code != 2 {
+			t.Fatalf("extra non-empty line answered %d, want 2:\n%s", code, text)
+		}
+		requireContains(t, "extra line refusal", text, widgetPage+", Design decisions")
+		requireAbsent(t, root, judgedRecord)
+	})
+
+	t.Run("stale unnumbered door read is refused", func(t *testing.T) {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(judgedRecord)))
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWholeUnnumbered(string(doorText))},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: agyFormatWholeUnnumbered(widgetPageText)},
+		}, false)
+		writeTree(t, root, map[string]string{widgetDoor: string(doorText) + "\nAdded constraint.\n"})
+
+		text, code := runJudge(t, "approve", "every verdict holds")
+		if code != 2 {
+			t.Fatalf("stale unnumbered door answered %d, want 2:\n%s", code, text)
+		}
+		requireContains(t, "stale door refusal", text, widgetDoor+": Read the whole door")
+		requireAbsent(t, root, judgedRecord)
 	})
 }
