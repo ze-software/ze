@@ -1,8 +1,8 @@
 {
   "code": {
-    "internal/component/config/yang/validator.go::walkTree": "3dd057e51eaf4d03"
+    "internal/component/config/yang/validator.go::walkTree": "ed94019f07c1ec37"
   },
-  "note": "RFC 7950 Section 8.1 requires valid data trees to satisfy the constraints applicable to them. The compiled walk uses DataChild and checks values, keys, mandatory children and cardinality. A whole-config walk also checks instance references. The walk does not evaluate when, unique or choice exclusivity, so config validation cannot ensure every applicable constraint holds. The missing coverage and behavior remain with spec-config-yang-when-unique-choice.",
+  "note": "Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.1 and walkTree at HEAD. The list branch of walkTree moved into walkList (the same per-entry key validation, recursive walk and max-elements cardinality, an entry now reported by its written key), and ValidateTreeAllModules can start that walk at a top-level list. A search of validator*.go, validate_sections.go, cli/validator.go and cli/editor_commit.go finds no evaluation of when, unique or choice exclusivity, so the walk still cannot ensure every applicable constraint holds. Unimplemented stands. Earlier judgement follows. RFC 7950 Section 8.1 requires valid data trees to satisfy the constraints applicable to them. The compiled walk uses DataChild and checks values, keys, mandatory children and cardinality. A whole-config walk also checks instance references. The walk does not evaluate when, unique or choice exclusivity, so config validation cannot ensure every applicable constraint holds. The missing coverage and behavior remain with spec-config-yang-when-unique-choice.",
   "requirement_sha": "1ae9176c1fd50674",
   "verdict": "unimplemented"
 }

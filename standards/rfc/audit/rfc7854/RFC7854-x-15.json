@@ -1,13 +1,13 @@
 {
-  "note": "statistics-timeout 1 through the reload rail yields two reports about one interval apart; statistics-timeout 0 yields none",
+  "note": "Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7854 Section 3.3 (\"It MAY periodically send Stats Reports ... according to configuration\") and the stale unit(s) at HEAD against the diff from the stamped revision. The plugin type was renamed BMPPlugin -> bmpPlugin; TestRFC7854StatisticsTimeoutSendsPeriodicReports and TestRFC7854StatisticsTimeoutZeroSendsNoReport changed only in that composite-literal type name; every input byte, call and assertion is otherwise identical, so the earlier judgement below still answers all four questions. Verdict unchanged. Earlier judgement follows. statistics-timeout 1 through the reload rail yields two reports about one interval apart; statistics-timeout 0 yields none",
   "requirement_sha": "c7b3a8b791f08c80",
   "tests": {
-    "internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutSendsPeriodicReports": "709bd9224d633a64",
-    "internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutZeroSendsNoReport": "709bd9224d633a64"
+    "internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutSendsPeriodicReports": "495fc8971fc76f3b",
+    "internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutZeroSendsNoReport": "495fc8971fc76f3b"
   },
   "units": {
-    "internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutSendsPeriodicReports": "2f9d56002245fca9",
-    "internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutZeroSendsNoReport": "ae40846adaf8ed47"
+    "internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutSendsPeriodicReports": "184c5743dce35196",
+    "internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutZeroSendsNoReport": "3bcab16b63b199d1"
   },
   "verdict": "enforced"
 }

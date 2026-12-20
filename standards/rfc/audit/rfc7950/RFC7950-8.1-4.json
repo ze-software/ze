@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/component/config/yang/validator.go::walkTree": "3dd057e51eaf4d03",
+    "internal/component/config/yang/validator.go::walkTree": "ed94019f07c1ec37",
     "internal/component/config/yang/validator_mandatory.go::requireMandatoryInPresentCases": "da0c1d696bd12c3c"
   },
-  "note": "RFC 7950 Section 8.1 permits data nodes from at most one branch of a choice. The compiled validator traverses every provided data key and checks mandatory children of each populated case without counting populated cases or refusing the second case. CaseInEffect suppresses defaults with multiple populated cases but does not return a validation error. Link-time rejection of duplicate schema children checks ownership of the schema and does not reject distinct data nodes belonging to two cases of one choice. The behavior remains with spec-config-yang-when-unique-choice.",
+  "note": "Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.1 and walkTree at HEAD. The only change is that list entries are walked by the new walkList, which validates each entry's key and children and counts entries for max-elements; neither it nor walkTree counts populated cases of a choice or refuses a second one, and requireMandatoryInPresentCases is unchanged. Unimplemented stands. Earlier judgement follows. RFC 7950 Section 8.1 permits data nodes from at most one branch of a choice. The compiled validator traverses every provided data key and checks mandatory children of each populated case without counting populated cases or refusing the second case. CaseInEffect suppresses defaults with multiple populated cases but does not return a validation error. Link-time rejection of duplicate schema children checks ownership of the schema and does not reject distinct data nodes belonging to two cases of one choice. The behavior remains with spec-config-yang-when-unique-choice.",
   "requirement_sha": "db7a7bd15882fa47",
   "verdict": "unimplemented"
 }

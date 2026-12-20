@@ -1,15 +1,15 @@
 {
-  "note": "Re-read 2026-09-27. Forbidden: a behaviour-altering change (the RFC's i.e.: filtering, table names) without a Peer Down/Peer Up per peer. Filtering: TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession fails unless each of two peers gets exactly one Peer Down then one Peer Up after a route-monitoring-policy change through the engine reload rail. Table names: the Loc-RIB table name is the constant locRIBTableName, so no change can occur. Negatives: TestRFC8671UnrelatedBGPChangeBouncesNothing, TestRFC8671RemovingEveryCollectorBouncesTheSession. Not asserted: that other behavior leaves (route-mirroring, loc-rib) also bounce.",
+  "note": "Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 8671 Section 7.2 (\"the session MUST be bounced with a Peer Down/Peer Up sequence\") and the stale unit(s) at HEAD against the diff from the stamped revision. The plugin type was renamed BMPPlugin -> bmpPlugin; TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession, TestRFC8671UnrelatedBGPChangeBouncesNothing and TestRFC8671RemovingEveryCollectorBouncesTheSession changed only in that composite-literal type name; every input byte, call and assertion is otherwise identical, so the earlier judgement below still answers all four questions. Verdict unchanged. Earlier judgement follows. Re-read 2026-09-27. Forbidden: a behaviour-altering change (the RFC's i.e.: filtering, table names) without a Peer Down/Peer Up per peer. Filtering: TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession fails unless each of two peers gets exactly one Peer Down then one Peer Up after a route-monitoring-policy change through the engine reload rail. Table names: the Loc-RIB table name is the constant locRIBTableName, so no change can occur. Negatives: TestRFC8671UnrelatedBGPChangeBouncesNothing, TestRFC8671RemovingEveryCollectorBouncesTheSession. Not asserted: that other behavior leaves (route-mirroring, loc-rib) also bounce.",
   "requirement_sha": "185f8cbb8c34166b",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession": "0c35d54f611b56a2",
-    "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671RemovingEveryCollectorBouncesTheSession": "0c35d54f611b56a2",
-    "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671UnrelatedBGPChangeBouncesNothing": "0c35d54f611b56a2"
+    "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession": "4897ff3d817591a9",
+    "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671RemovingEveryCollectorBouncesTheSession": "4897ff3d817591a9",
+    "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671UnrelatedBGPChangeBouncesNothing": "4897ff3d817591a9"
   },
   "units": {
-    "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession": "4c68d1d9d70417f6",
-    "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671RemovingEveryCollectorBouncesTheSession": "7562173fb793e19c",
-    "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671UnrelatedBGPChangeBouncesNothing": "946ffa03c1ddd70b"
+    "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession": "3fcbb6bc24bf8837",
+    "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671RemovingEveryCollectorBouncesTheSession": "c254ec40575b41c6",
+    "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671UnrelatedBGPChangeBouncesNothing": "3a85fa73cd880021"
   },
   "verdict": "enforced"
 }

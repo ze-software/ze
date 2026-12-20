@@ -1,13 +1,13 @@
 {
-  "note": "receiver closes after reading a Termination with the router end held open (well under the read deadline) and drops the router; without a Termination two valid messages leave the session open",
+  "note": "Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7854 Section 4.5 (\"the monitoring station MUST close the TCP session after receiving a termination message\") and the stale unit(s) at HEAD against the diff from the stamped revision. The plugin type was renamed BMPPlugin -> bmpPlugin; TestBMPReceiverClosesAfterTermination and TestBMPReceiverKeepsSessionWithoutTermination changed only in that composite-literal type name; every input byte, call and assertion is otherwise identical, so the earlier judgement below still answers all four questions. Verdict unchanged. Earlier judgement follows. receiver closes after reading a Termination with the router end held open (well under the read deadline) and drops the router; without a Termination two valid messages leave the session open",
   "requirement_sha": "f36f60f6f7d09a41",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc7854_termination_absent_test.go::TestBMPReceiverKeepsSessionWithoutTermination": "ed236b6be6cca946",
-    "internal/component/bgp/plugins/bmp/rfc7854_termination_close_test.go::TestBMPReceiverClosesAfterTermination": "6de2c420371e9ffc"
+    "internal/component/bgp/plugins/bmp/rfc7854_termination_absent_test.go::TestBMPReceiverKeepsSessionWithoutTermination": "95c8f5493032e483",
+    "internal/component/bgp/plugins/bmp/rfc7854_termination_close_test.go::TestBMPReceiverClosesAfterTermination": "c9c4fcdbb7f0a895"
   },
   "units": {
-    "internal/component/bgp/plugins/bmp/rfc7854_termination_absent_test.go::TestBMPReceiverKeepsSessionWithoutTermination": "d5890bbacbfdeccb",
-    "internal/component/bgp/plugins/bmp/rfc7854_termination_close_test.go::TestBMPReceiverClosesAfterTermination": "d063e84b94592b08"
+    "internal/component/bgp/plugins/bmp/rfc7854_termination_absent_test.go::TestBMPReceiverKeepsSessionWithoutTermination": "304febd6a5f07022",
+    "internal/component/bgp/plugins/bmp/rfc7854_termination_close_test.go::TestBMPReceiverClosesAfterTermination": "f6c8020e62989188"
   },
   "verdict": "enforced"
 }

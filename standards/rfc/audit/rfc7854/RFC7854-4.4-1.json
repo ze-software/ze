@@ -1,17 +1,17 @@
 {
-  "note": "Initiation and Peer Up strings reach the command output in transmitted order, with duplicates kept",
+  "note": "Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7854 Section 4.4 (\"If multiple strings are included, their ordering MUST be preserved when they are reported\") and the stale unit(s) at HEAD against the diff from the stamped revision. The plugin type was renamed BMPPlugin -> bmpPlugin; TestRFC7854InitiationStringsReportedInOrder, TestRFC7854InitiationStringsKeepDuplicates, TestRFC7854PeerUpStringsReportedInOrder and TestRFC7854PeerUpStringsKeepDuplicates changed only in that composite-literal type name. Their untagged read-back helpers now call handleCommand(cmdShowBMP, nil, bmpBranchPipe(\"sessions\"/\"peers\")), the pipe form of the same show command, so the strings are still read through the operator command and compared with slices.Equal, exact order and duplicates included; every input byte, call and assertion is otherwise identical, so the earlier judgement below still answers all four questions. Verdict unchanged. Earlier judgement follows. Initiation and Peer Up strings reach the command output in transmitted order, with duplicates kept",
   "requirement_sha": "d1ec739db0d1af23",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationStringsKeepDuplicates": "a2bb096767c14b84",
-    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationStringsReportedInOrder": "a2bb096767c14b84",
-    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854PeerUpStringsKeepDuplicates": "a2bb096767c14b84",
-    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854PeerUpStringsReportedInOrder": "a2bb096767c14b84"
+    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationStringsKeepDuplicates": "e632ff1d0cf5f6ae",
+    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationStringsReportedInOrder": "e632ff1d0cf5f6ae",
+    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854PeerUpStringsKeepDuplicates": "e632ff1d0cf5f6ae",
+    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854PeerUpStringsReportedInOrder": "e632ff1d0cf5f6ae"
   },
   "units": {
-    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationStringsKeepDuplicates": "c92d41b99a380bf1",
-    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationStringsReportedInOrder": "30d59f758c823f24",
-    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854PeerUpStringsKeepDuplicates": "e9494ae0ad34c782",
-    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854PeerUpStringsReportedInOrder": "439350796217327c"
+    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationStringsKeepDuplicates": "3a2f6f3eb7c7a26a",
+    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationStringsReportedInOrder": "461d131bb7349fa3",
+    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854PeerUpStringsKeepDuplicates": "8433c21fae2195a7",
+    "internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854PeerUpStringsReportedInOrder": "850dc73239dd0423"
   },
   "verdict": "enforced"
 }

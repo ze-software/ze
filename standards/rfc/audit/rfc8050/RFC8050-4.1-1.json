@@ -1,9 +1,9 @@
 {
-  "note": "Independent re-audit at HEAD against RFC 8050 Section 4.1 (Figure 1 RIB Entries adding a 4-byte Path Identifier between Originated Time and Attribute Length for subtypes 8-11). In e9e40a0d87, TestRFC8050DumpV2AddPathStoresPathID added t.Parallel() to its independent per-family subtests without altering any input or assertion. All nine tagged test entries across internal/mrt, internal/plugins/mrt, and internal/component/bgp/plugins/rib continue to prove exact Figure 1 layout, subtypes 8-11 (+4 bytes, PathIDs 7/42) vs base subtypes 2-5 on default configuration across all four AFI/SAFI pairs, and mixed per-peer/per-family ADD-PATH dumping. Verdict remains enforced.",
+  "note": "Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 8050 Section 4.1 (Figure 1, the 4-octet Path Identifier in RIB entries of subtypes 8-11) and TestRFC8050MRTSnapshotPreservesPathIDs at HEAD. The only change is t.Parallel() at the top of each per-family subtest. Every assertion of both tags (the OnRouteAddPath positive with exact PathIDs 7 and 42 decoded back through DecodeRIBRecord for each ADD-PATH subtype, and the OnRoute negative for the plain peer) sits inside the subtest, and each subtest builds its own RIB manager and peer RIBs, so running the subtests in parallel moves no assertion and shares no state the assertions read. Verdict unchanged. Earlier judgement follows. Independent re-audit at HEAD against RFC 8050 Section 4.1 (Figure 1 RIB Entries adding a 4-byte Path Identifier between Originated Time and Attribute Length for subtypes 8-11). In e9e40a0d87, TestRFC8050DumpV2AddPathStoresPathID added t.Parallel() to its independent per-family subtests without altering any input or assertion. All nine tagged test entries across internal/mrt, internal/plugins/mrt, and internal/component/bgp/plugins/rib continue to prove exact Figure 1 layout, subtypes 8-11 (+4 bytes, PathIDs 7/42) vs base subtypes 2-5 on default configuration across all four AFI/SAFI pairs, and mixed per-peer/per-family ADD-PATH dumping. Verdict remains enforced.",
   "requirement_sha": "0e4e298f95ef5404",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go::TestRFC8050MRTSnapshotPreservesPathIDs": "99508052a6dfd19e",
-    "internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go::TestRFC8050MRTSnapshotPreservesPathIDs#2": "99508052a6dfd19e",
+    "internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go::TestRFC8050MRTSnapshotPreservesPathIDs": "8485ad3c890c365f",
+    "internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go::TestRFC8050MRTSnapshotPreservesPathIDs#2": "8485ad3c890c365f",
     "internal/component/bgp/plugins/rib/rfc8050_mrt_dump_path_test.go::TestRFC8050MRTDumpDefaultConfigKeepsPathIDs": "1af77f7e04304d42",
     "internal/component/bgp/plugins/rib/rfc8050_mrt_dump_path_test.go::TestRFC8050MRTDumpMixedAddPathState": "1af77f7e04304d42",
     "internal/mrt/mrt_test.go::TestRIBRecordAddPathRoundTrip": "fb2e8a7edf55af3c",
@@ -13,8 +13,8 @@
     "internal/plugins/mrt/rfc8050_dump_addpath_test.go::TestRFC8050DumpV2AddPathStoresPathID#2": "7436859d0a6131b0"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go::TestRFC8050MRTSnapshotPreservesPathIDs": "232fc11d0148fab6",
-    "internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go::TestRFC8050MRTSnapshotPreservesPathIDs#2": "232fc11d0148fab6",
+    "internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go::TestRFC8050MRTSnapshotPreservesPathIDs": "819ccc63efd841c9",
+    "internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go::TestRFC8050MRTSnapshotPreservesPathIDs#2": "819ccc63efd841c9",
     "internal/component/bgp/plugins/rib/rfc8050_mrt_dump_path_test.go::TestRFC8050MRTDumpDefaultConfigKeepsPathIDs": "e7c20c3ee6dbdf4b",
     "internal/component/bgp/plugins/rib/rfc8050_mrt_dump_path_test.go::TestRFC8050MRTDumpMixedAddPathState": "cdd8c47fe6e5d63d",
     "internal/mrt/mrt_test.go::TestRIBRecordAddPathRoundTrip": "8e03d227ce4c4eb5",

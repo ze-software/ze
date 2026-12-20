@@ -1,11 +1,11 @@
 {
-  "note": "receiver loop driven with Initiation and Termination writes zero bytes toward the router end; single-polarity marker",
+  "note": "Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7854 Section 3.2 (\"No BMP message is ever sent from the monitoring station to the monitored router\") and the stale unit(s) at HEAD against the diff from the stamped revision. The plugin type was renamed BMPPlugin -> bmpPlugin; TestBMPReceiverUnidirectional changed only in that composite-literal type name. Re-read for question 2: net.Pipe is synchronous and the router-end reader is already blocked in Read, so a reply to the Initiation is read as n>0 before the Termination write can complete; only a write issued after the Termination could race the router end's Close; every input byte, call and assertion is otherwise identical, so the earlier judgement below still answers all four questions. Verdict unchanged. Earlier judgement follows. receiver loop driven with Initiation and Termination writes zero bytes toward the router end; single-polarity marker",
   "requirement_sha": "915aa12927b2f3e2",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc7854_session_test.go::TestBMPReceiverUnidirectional": "3c92f5bc82c93a53"
+    "internal/component/bgp/plugins/bmp/rfc7854_session_test.go::TestBMPReceiverUnidirectional": "6eae7a5d87659c32"
   },
   "units": {
-    "internal/component/bgp/plugins/bmp/rfc7854_session_test.go::TestBMPReceiverUnidirectional": "0de52d2b66207b7c"
+    "internal/component/bgp/plugins/bmp/rfc7854_session_test.go::TestBMPReceiverUnidirectional": "18462f4a606c8a22"
   },
   "verdict": "enforced"
 }
