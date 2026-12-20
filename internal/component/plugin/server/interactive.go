@@ -385,6 +385,7 @@ type interactiveRegistration struct {
 	handler       InteractiveHandler
 	oneShot       InteractiveOneShotForm
 	pluginCommand string
+	pluginName    string
 }
 
 var (
@@ -396,7 +397,7 @@ var (
 // prefix. oneShot MUST be InteractiveOneShotBounded; empty or unknown forms
 // are refused with an error.
 func RegisterInteractiveHandler(prefix string, oneShot InteractiveOneShotForm, h InteractiveHandler) error {
-	return registerInteractive(prefix, oneShot, "", h)
+	return registerInteractive(prefix, oneShot, "", "", h)
 }
 
 // RegisterPluginInteractiveHandler registers an interactive command whose
@@ -405,10 +406,10 @@ func RegisterPluginInteractiveHandler(prefix string, oneShot InteractiveOneShotF
 	if strings.TrimSpace(pluginCommand) == "" {
 		return fmt.Errorf("interactive command %q: plugin command is empty", prefix)
 	}
-	return registerInteractive(prefix, oneShot, strings.TrimSpace(pluginCommand), h)
+	return registerInteractive(prefix, oneShot, strings.TrimSpace(pluginCommand), "", h)
 }
 
-func registerInteractive(prefix string, oneShot InteractiveOneShotForm, pluginCommand string, h InteractiveHandler) error {
+func registerInteractive(prefix string, oneShot InteractiveOneShotForm, pluginCommand, pluginName string, h InteractiveHandler) error {
 	trimmed := strings.TrimSpace(prefix)
 	if trimmed == "" {
 		return errors.New("interactive command prefix is empty")
@@ -429,6 +430,7 @@ func registerInteractive(prefix string, oneShot InteractiveOneShotForm, pluginCo
 		handler:       h,
 		oneShot:       oneShot,
 		pluginCommand: pluginCommand,
+		pluginName:    pluginName,
 	}
 	return nil
 }

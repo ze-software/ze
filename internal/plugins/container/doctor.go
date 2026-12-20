@@ -27,18 +27,20 @@ import (
 // landed with the output capture its finding quotes); the other codes that
 // follow a container's state are the operator surface package's.
 const (
-	codeNotPrivileged     = "doctor-container-not-privileged"
-	codeCgroupUnavailable = "doctor-container-cgroup-unavailable"
-	codeSealCopiesBinary  = "doctor-container-seal-copies-binary"
-	codeOutOfMemory       = "doctor-container-out-of-memory"
-	codeProcessLimit      = "doctor-container-process-limit"
-	codeStopKilled        = "doctor-container-stop-killed"
-	codeCleanupIncomplete = "doctor-container-cleanup-incomplete"
-	codeFailed            = "doctor-container-failed"
-	codeStopped           = "doctor-container-stopped"
-	codeImageAbsent       = "doctor-container-image-absent"
-	codeRestarting        = "doctor-container-restarting"
-	codeStoreOrphan       = "doctor-container-store-orphan"
+	codeNotPrivileged          = "doctor-container-not-privileged"
+	codeCgroupUnavailable      = "doctor-container-cgroup-unavailable"
+	codeSealCopiesBinary       = "doctor-container-seal-copies-binary"
+	codeOutOfMemory            = "doctor-container-out-of-memory"
+	codeProcessLimit           = "doctor-container-process-limit"
+	codeStopKilled             = "doctor-container-stop-killed"
+	codeCleanupIncomplete      = "doctor-container-cleanup-incomplete"
+	codeFailed                 = "doctor-container-failed"
+	codeStopped                = "doctor-container-stopped"
+	codeImageAbsent            = "doctor-container-image-absent"
+	codeRestarting             = "doctor-container-restarting"
+	codeStoreOrphan            = "doctor-container-store-orphan"
+	codeSessionProcessSurvived = "doctor-container-session-process-survived"
+	codeTerminalRefused        = "doctor-container-terminal-refused"
 )
 
 // restartingDoctorThreshold is the number of restarts since the last 60-second
@@ -46,11 +48,13 @@ const (
 const restartingDoctorThreshold uint64 = 3
 
 // Orders of the spanning runtime doctor checks (spec-container-4-operator-surface
-// table D-1), following the network checks (798 to 805).
+// table D-1 and spec-container-5-shell), following the network checks (798 to 805).
 const (
-	orderImageAbsent = 806
-	orderRestarting  = 807
-	orderStoreOrphan = 808
+	orderImageAbsent            = 806
+	orderRestarting             = 807
+	orderStoreOrphan            = 808
+	orderSessionProcessSurvived = 809
+	orderTerminalRefused        = 810
 )
 
 // issueReporter is the minimal subset of EngineClient used to raise and clear
@@ -255,6 +259,14 @@ var spanningDoctorChecks = []spanningDoctorCheck{
 	{
 		decl:   rpc.DoctorCheckDecl{Name: "container-store-orphan", Phase: rpc.DoctorPhaseRuntime, Order: orderStoreOrphan, Codes: []string{codeStoreOrphan}},
 		answer: (*supervisor).answerStoreOrphan,
+	},
+	{
+		decl:   rpc.DoctorCheckDecl{Name: "container-session-process-survived", Phase: rpc.DoctorPhaseRuntime, Order: orderSessionProcessSurvived, Codes: []string{codeSessionProcessSurvived}},
+		answer: (*supervisor).answerSessionProcessSurvived,
+	},
+	{
+		decl:   rpc.DoctorCheckDecl{Name: "container-terminal-refused", Phase: rpc.DoctorPhaseRuntime, Order: orderTerminalRefused, Codes: []string{codeTerminalRefused}},
+		answer: (*supervisor).answerTerminalRefused,
 	},
 }
 
@@ -569,6 +581,26 @@ func (s *supervisor) syncOrphanIssues(active map[string]pendingIssue) {
 	s.dispatchIssueChanges(changes)
 }
 
+// answerSessionProcessSurvived reports any shell session process that survived
+// kill after its session ended (spec-container-5-shell AC-22).
+func (s *supervisor) answerSessionProcessSurvived() ([]rpc.DoctorCheckDiagnostic, error) {
+	if s.sessions == nil {
+		// refuse-by-default: guards answerDoctorCheck -- supervisors without a session table track no surviving session processes
+		return []rpc.DoctorCheckDiagnostic{}, nil
+	}
+	return s.sessions.survivedFindings(), nil
+}
+
+// answerTerminalRefused reports terminal descriptors refused during container
+// shell setup (spec-container-5-shell AC-21).
+func (s *supervisor) answerTerminalRefused() ([]rpc.DoctorCheckDiagnostic, error) {
+	if s.sessions == nil {
+		// refuse-by-default: guards answerDoctorCheck -- supervisors without a session table track no refused terminal descriptors
+		return []rpc.DoctorCheckDiagnostic{}, nil
+	}
+	return s.sessions.terminalRefusedFindings(), nil
+}
+
 // registerSpanningEventCodes declares the spanning doctor codes raised on the
 // report bus so recent-events and doctor-coverage see them.
 func registerSpanningEventCodes() error {
@@ -576,6 +608,8 @@ func registerSpanningEventCodes() error {
 		diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeImageAbsent}),
 		diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeRestarting}),
 		diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeStoreOrphan}),
+		diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeSessionProcessSurvived}),
+		diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeTerminalRefused}),
 	)
 }
 
@@ -747,6 +781,18 @@ var containerDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "The image store holds layers or volumes no longer in the configuration",
 		Description: "The container image store retains a writable layer or persistent volume belonging to a container or volume that the configuration no longer declares. Clear unused layers with ze clear container layer name NAME, or delete unused volumes with ze delete container volume name VOLUME instance NAME.",
 		Examples:    []string{exampleShowDoctor, exampleShowContainerStore, "ze show container volume list", "ze show diagnostic " + codeStoreOrphan},
+	},
+	{
+		Code:        codeSessionProcessSurvived,
+		Title:       "A container shell session process survived termination",
+		Description: "A shell session ended and Ze sent a hang-up followed by SIGKILL to the session process, yet the process remained alive inside the container. Restart the container to kill all remaining processes through its control group.",
+		Examples:    []string{exampleShowDoctor, "ze request container restart name NAME", "ze show diagnostic " + codeSessionProcessSurvived},
+	},
+	{
+		Code:        codeTerminalRefused,
+		Title:       "A container sent an invalid terminal descriptor",
+		Description: "While opening an interactive shell session, the process inside the container sent a descriptor over the console socket that was not a verified PTY master device. Ze closed the descriptor, killed the entering process, and refused the session. Inspect the container image and logs before retrying.",
+		Examples:    []string{exampleShowDoctor, "ze show container log | limit name NAME", "ze show diagnostic " + codeTerminalRefused},
 	},
 	{
 		Code:         codeKernelCPULimitUnavailable,

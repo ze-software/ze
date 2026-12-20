@@ -1,0 +1,27 @@
+//go:build !linux
+
+// Design: docs/architecture/container/runtime.md -- non-Linux container shell refusal stub
+// Related: shell.go -- session open and preconditions
+
+package container
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/ze-software/ze/internal/core/opererr"
+)
+
+type otherShellLauncher struct{}
+
+func newShellLauncher(_ *slog.Logger) shellLauncher {
+	return otherShellLauncher{}
+}
+
+func (otherShellLauncher) start(_ context.Context, spec shellLaunchSpec) (shellProcess, error) {
+	return nil, opererr.New(
+		"container "+spec.container+": container shells run on Linux only",
+		"entering a container requires Linux namespaces, control groups, and pseudo-terminals",
+		"run Ze on Linux to open a shell inside a container",
+	)
+}

@@ -46,9 +46,15 @@ func registerContainer() {
 	// to this plugin's process, internal or forked.
 	pluginserver.RegisterRPCs(append([]pluginserver.RPCRegistration{
 		{WireMethod: wireRequestRestart, Handler: forwardLeaves(cmdRequestRestart, leafName), PluginCommand: cmdRequestRestart, Complete: completeContainerName},
+		{WireMethod: wireRequestShell, Handler: forwardShell, PluginCommand: cmdRequestShell, Complete: completeContainerName},
+		{WireMethod: wireShowSessionList, Handler: forwardToPlugin(cmdShowSessionList), PluginCommand: cmdShowSessionList},
+		{WireMethod: wireDeleteSession, Handler: forwardLeaves(cmdDeleteSession, leafID), PluginCommand: cmdDeleteSession},
 		listCommandRPC(),
 		logCommandRPC(),
 	}, imageCommandRPCs()...)...)
+	if err := pluginserver.RegisterPluginInteractiveProxy(pluginName, cmdRequestShell, pluginserver.InteractiveOneShotBounded); err != nil {
+		panic("BUG: container: interactive shell proxy registration failed: " + err.Error())
+	}
 
 	reg := registry.Registration{
 		Name:        pluginName,

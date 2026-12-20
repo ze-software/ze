@@ -21,18 +21,71 @@ import (
 // The words of the container config root, as the plugin's YANG module spells
 // them (yang/ze-container-conf.yang).
 const (
-	configRoot       = "container"
-	listInstance     = "instance"
-	leafEnabled      = "enabled"
-	leafImage        = "image"
-	leafMemory       = "memory"
-	leafSharedMemory = "shared-memory"
-	leafCPU          = "cpu"
-	leafProcessLimit = "process-limit"
-	leafRestart      = "restart"
-	leafLog          = "log"
-	leafDescription  = "description"
+	configRoot          = "container"
+	listInstance        = "instance"
+	containerShell      = "shell"
+	leafEnabled         = "enabled"
+	leafImage           = "image"
+	leafMemory          = "memory"
+	leafSharedMemory    = "shared-memory"
+	leafCPU             = "cpu"
+	leafProcessLimit    = "process-limit"
+	leafRestart         = "restart"
+	leafLog             = "log"
+	leafDescription     = "description"
+	leafIdleTimeout     = "idle-timeout"
+	leafAbsoluteTimeout = "absolute-timeout"
+	leafSessionLimit    = "session-limit"
 )
+
+// The ranges and defaults of the shell limit leaves (yang/ze-container-conf.yang
+// and spec-container-5-shell.md O-8).
+const (
+	shellIdleTimeoutSecondsMin     uint32 = 30
+	shellIdleTimeoutSecondsMax     uint32 = 86400
+	shellIdleTimeoutSecondsDefault uint32 = 900
+
+	shellAbsoluteTimeoutSecondsMin     uint32 = 60
+	shellAbsoluteTimeoutSecondsMax     uint32 = 86400
+	shellAbsoluteTimeoutSecondsDefault uint32 = 28800
+
+	shellSessionLimitMin     uint8 = 1
+	shellSessionLimitMax     uint8 = 16
+	shellSessionLimitDefault uint8 = 4
+
+	shellDaemonSessionCap = 16
+)
+
+// shellConfig holds the parsed container shell limits.
+type shellConfig struct {
+	idleTimeout     time.Duration
+	absoluteTimeout time.Duration
+	sessionLimit    int
+}
+
+// defaultShellConfig returns the schema defaults for container shell limits.
+func defaultShellConfig() shellConfig {
+	return shellConfig{
+		idleTimeout:     time.Duration(shellIdleTimeoutSecondsDefault) * time.Second,
+		absoluteTimeout: time.Duration(shellAbsoluteTimeoutSecondsDefault) * time.Second,
+		sessionLimit:    int(shellSessionLimitDefault),
+	}
+}
+
+// effectiveShellConfig returns cfg when initialized, else defaultShellConfig.
+// Tests constructing containerConfig literals without shell inherit defaults.
+func effectiveShellConfig(cfg shellConfig) shellConfig {
+	if cfg.idleTimeout <= 0 {
+		return defaultShellConfig()
+	}
+	if cfg.absoluteTimeout <= 0 {
+		return defaultShellConfig()
+	}
+	if cfg.sessionLimit <= 0 {
+		return defaultShellConfig()
+	}
+	return cfg
+}
 
 // restartPolicy is the typed restart leaf value (yang/ze-container-conf.yang
 // and spec-container-4-operator-surface.md table S-1). Zero is reserved so an
@@ -310,6 +363,7 @@ func instanceGrantsEqual(a, b *instanceGrants) bool {
 // sibling's parse of the empty root.
 type containerConfig struct {
 	instances []instanceConfig
+	shell     shellConfig
 	siblings  []siblingValue
 }
 
@@ -365,9 +419,16 @@ func parseContainerConfig(data string) (containerConfig, error) {
 	}
 	// A nil body (a removed root) indexes to nil, and no entry is read.
 	body := configvalue.Section(configRoot, delivered)
+	shell, err := parseShellConfig(body[containerShell])
+	if err != nil {
+		return containerConfig{}, err
+	}
 	entries := configvalue.ListEntries(body[listInstance])
 
-	cfg := containerConfig{instances: make([]instanceConfig, 0, len(entries))}
+	cfg := containerConfig{
+		instances: make([]instanceConfig, 0, len(entries)),
+		shell:     shell,
+	}
 	for _, entry := range entries {
 		instance, err := parseInstance(entry)
 		if err != nil {
@@ -376,6 +437,88 @@ func parseContainerConfig(data string) (containerConfig, error) {
 		cfg.instances = append(cfg.instances, instance)
 	}
 	return cfg, nil
+}
+
+// parseShellConfig reads and validates the optional container shell block.
+// Changing these limits never restarts running containers or ends existing
+// sessions.
+func parseShellConfig(raw any) (shellConfig, error) {
+	cfg := defaultShellConfig()
+	// refuse-by-default: guards parseContainerConfig -- absent optional container shell block takes schema defaults
+	if raw == nil {
+		return cfg, nil
+	}
+	obj, ok := raw.(map[string]any)
+	if !ok {
+		return shellConfig{}, opererr.New(
+			"container shell configuration is not an object",
+			"shell limits are configured under container shell as idle-timeout, absolute-timeout, and session-limit",
+			"set container shell idle-timeout 900",
+		)
+	}
+	if value, present := obj[leafIdleTimeout]; present {
+		sec, err := parseShellUint32Leaf(leafIdleTimeout, value, shellIdleTimeoutSecondsMin, shellIdleTimeoutSecondsMax, "seconds", "900")
+		if err != nil {
+			return shellConfig{}, err
+		}
+		cfg.idleTimeout = time.Duration(sec) * time.Second
+	}
+	if value, present := obj[leafAbsoluteTimeout]; present {
+		sec, err := parseShellUint32Leaf(leafAbsoluteTimeout, value, shellAbsoluteTimeoutSecondsMin, shellAbsoluteTimeoutSecondsMax, "seconds", "28800")
+		if err != nil {
+			return shellConfig{}, err
+		}
+		cfg.absoluteTimeout = time.Duration(sec) * time.Second
+	}
+	if value, present := obj[leafSessionLimit]; present {
+		limit, err := parseShellUint32Leaf(leafSessionLimit, value, uint32(shellSessionLimitMin), uint32(shellSessionLimitMax), "sessions", "4")
+		if err != nil {
+			return shellConfig{}, err
+		}
+		cfg.sessionLimit = int(limit)
+	}
+	if cfg.idleTimeout > cfg.absoluteTimeout {
+		var problem textbuf.Buffer
+		problem.Str("container shell idle-timeout ").Uint(uint64(cfg.idleTimeout / time.Second)).
+			Str(" exceeds absolute-timeout ").Uint(uint64(cfg.absoluteTimeout / time.Second))
+		var fix textbuf.Buffer
+		fix.Str("set container shell idle-timeout ").Uint(uint64(cfg.absoluteTimeout / time.Second))
+		return shellConfig{}, opererr.New(
+			problem.String(),
+			"a session cannot stay idle longer than its maximum lifetime",
+			fix.String(),
+		)
+	}
+	return cfg, nil
+}
+
+func parseShellUint32Leaf(leaf string, raw any, minVal, maxVal uint32, unit, example string) (uint32, error) {
+	value, ok := configvalue.Int(raw)
+	if !ok {
+		return 0, refuseShellLimit(leaf, minVal, maxVal, unit, example, "it is not a whole number")
+	}
+	if value < int64(minVal) {
+		var defect textbuf.Buffer
+		defect.Int(value).Str(" is below ").Uint32(minVal)
+		return 0, refuseShellLimit(leaf, minVal, maxVal, unit, example, defect.String())
+	}
+	if value > int64(maxVal) {
+		var defect textbuf.Buffer
+		defect.Int(value).Str(" is above ").Uint32(maxVal)
+		return 0, refuseShellLimit(leaf, minVal, maxVal, unit, example, defect.String())
+	}
+	return uint32(value), nil
+}
+
+func refuseShellLimit(leaf string, minVal, maxVal uint32, unit, example, defect string) error {
+	var problem textbuf.Buffer
+	problem.Str("container shell ").Str(leaf).Str(" must be between ").
+		Uint32(minVal).Str(" and ").Uint32(maxVal).Byte(' ').Str(unit).Str(": ").Str(defect)
+	return opererr.New(
+		problem.String(),
+		"every container shell limit carries an explicit inclusive bound",
+		"set container shell "+leaf+" "+example,
+	)
 }
 
 // parseInstance reads one entry of the instance list. The schema refuses the

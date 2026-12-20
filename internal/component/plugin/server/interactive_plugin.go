@@ -40,6 +40,24 @@ type pluginInteractiveState struct {
 	active  map[string]*pluginInteractiveHandle
 }
 
+// RegisterPluginInteractiveProxy registers a static proxy for an interactive
+// command served by pluginName so ze cli -c and surface parity checks see the
+// command before Stage 1 completes, while Stage 1 restatement from the same
+// plugin remains idempotent.
+func RegisterPluginInteractiveProxy(pluginName, commandPrefix string, oneShot InteractiveOneShotForm) error {
+	owner := strings.TrimSpace(pluginName)
+	if owner == "" {
+		return errors.New("interactive command plugin name is empty")
+	}
+	prefix := strings.TrimSpace(commandPrefix)
+	if prefix == "" {
+		return fmt.Errorf("plugin %q: interactive command prefix is empty", owner)
+	}
+	return registerInteractive(prefix, oneShot, prefix, owner, func(ctx context.Context, srv *Server, req InteractiveRequest, ioSink InteractiveSessionIO) (InteractiveSessionHandle, error) {
+		return openPluginInteractiveSession(ctx, srv, owner, prefix, req, ioSink)
+	})
+}
+
 // RegisterDynamicPluginInteractive registers commandPrefix for pluginName on
 // this server's session manager. oneShot MUST be InteractiveOneShotBounded.
 func (m *SessionManager) RegisterDynamicPluginInteractive(pluginName, commandPrefix string, oneShot InteractiveOneShotForm) error {
@@ -61,9 +79,12 @@ func (m *SessionManager) RegisterDynamicPluginInteractive(pluginName, commandPre
 	key := strings.ToLower(prefix)
 
 	interactiveHandlersMu.RLock()
-	_, staticExists := interactiveHandlers[key]
+	staticReg, staticExists := interactiveHandlers[key]
 	interactiveHandlersMu.RUnlock()
 	if staticExists {
+		if staticReg.pluginName != "" && staticReg.pluginName == owner && staticReg.oneShot == oneShot {
+			return nil
+		}
 		return fmt.Errorf("interactive command %q is already registered as a built-in", prefix)
 	}
 

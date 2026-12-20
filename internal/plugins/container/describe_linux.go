@@ -208,11 +208,13 @@ func shmMountData(sizeMiB uint32) string {
 // proc, a device directory with its pseudo-terminals, shared memory sized to
 // sharedMemoryMiB and message queues, sysfs and the container's own cgroup
 // tree, both read-only.
+const mountDeviceDevpts = "devpts"
+
 func defaultMounts(sharedMemoryMiB uint32) []*configs.Mount {
 	return []*configs.Mount{
 		{Source: "proc", Destination: "/proc", Device: "proc", Flags: defaultMountFlags},
 		{Source: filesystemTmpfs, Destination: "/dev", Device: filesystemTmpfs, Flags: unix.MS_NOSUID | unix.MS_STRICTATIME, Data: "mode=755,size=65536k"},
-		{Source: "devpts", Destination: "/dev/pts", Device: "devpts", Flags: unix.MS_NOSUID | unix.MS_NOEXEC, Data: "newinstance,ptmxmode=0666,mode=0620,gid=5"},
+		{Source: mountDeviceDevpts, Destination: "/dev/pts", Device: mountDeviceDevpts, Flags: unix.MS_NOSUID | unix.MS_NOEXEC, Data: "newinstance,ptmxmode=0666,mode=0620,gid=5"},
 		{Source: "shm", Destination: "/dev/shm", Device: filesystemTmpfs, Flags: defaultMountFlags, Data: shmMountData(sharedMemoryMiB)},
 		{Source: "mqueue", Destination: "/dev/mqueue", Device: "mqueue", Flags: defaultMountFlags},
 		{Source: "sysfs", Destination: "/sys", Device: "sysfs", Flags: defaultMountFlags | unix.MS_RDONLY},

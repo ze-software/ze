@@ -214,6 +214,18 @@ func runContainerEngine(conn net.Conn) int {
 		return handleCommandWithPipe(ctx, s, command, args, pipe)
 	})
 
+	p.OnInteractiveOpen(func(openCtx context.Context, session *sdk.InteractiveSession, req sdk.InteractiveRequest) (sdk.InteractiveLimits, error) {
+		s := currentSupervisor()
+		if s == nil {
+			return sdk.InteractiveLimits{}, opererr.New(
+				"the container plugin has not finished starting yet",
+				"the container supervisor initializes during Stage 2 configuration and cannot open shell sessions before then",
+				exampleShowDoctor,
+			)
+		}
+		return handleShellOpen(openCtx, s, newShellLauncher(log), session, req)
+	})
+
 	// The supervisor's records live in this process, internal and forked
 	// alike, so show doctor asks it for the runtime checks declared below.
 	p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
@@ -265,6 +277,9 @@ func engineRegistration() *sdk.Registration {
 func commandDecls() []sdk.CommandDecl {
 	decls := append([]sdk.CommandDecl{
 		{Name: cmdRequestRestart},
+		shellCommandDecl(),
+		sessionListCommandDecl(),
+		deleteSessionCommandDecl(),
 		listCommandDecl(),
 		logCommandDecl(),
 	}, imageCommandDecls()...)
@@ -286,6 +301,12 @@ func handleCommandWithPipe(ctx context.Context, sup *supervisor, command string,
 	}
 	if command == cmdShowLog {
 		return answerContainerLog(sup, args, pipe)
+	}
+	if command == cmdShowSessionList {
+		return answerSessionList(sup)
+	}
+	if command == cmdDeleteSession {
+		return answerDeleteSession(sup, args)
 	}
 	if handler, ok := imageCommandHandlers[command]; ok {
 		return runImageCommand(ctx, sup, command, handler, args)

@@ -1927,8 +1927,13 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 
 		// Authorization check, after command resolution, before execution.
 		// Interactive commands are state-changing sessions and always authorize
-		// with readOnly=false.
+		// with readOnly=false. Check both static and dynamic Stage 1
+		// interactive registrations so internal and external plugins route alike.
 		_, isInteractive := InteractiveOneShot(matchedCmd.Name)
+		if !isInteractive && d.sessions != nil {
+			_, dynPrefix := d.sessions.matchDynamicInteractive(matchedCmd.Name)
+			isInteractive = dynPrefix != ""
+		}
 		authzReadOnly := matchedCmd.ReadOnly
 		if isInteractive {
 			authzReadOnly = false

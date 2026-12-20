@@ -12,10 +12,12 @@ module ze-container-cmd {
          the plugin adds the commands it realizes to this module.";
 
     revision 2026-12-20 {
-        description "Add show container log (with optional lines and after leaves) and
-monitor container log, update show container list for | limit name, | extensive,
-restart-count and last-exit-status, and mark create container image reference,
-update container image name and monitor container log with ze:task-support required.";
+        description "Add show container log (with optional lines and after leaves),
+monitor container log, request container shell name, show container session list,
+and delete container session id; update show container list for | limit name,
+| extensive, restart-count and last-exit-status; and mark create container image
+reference, update container image name and monitor container log with
+ze:task-support required.";
     }
 
     revision 2026-12-12 {
@@ -66,6 +68,62 @@ its image are refused, with the statement or command that lets it run.";
                         description "The name of a configured container, as its instance entry spells it.
 It is typed after the name keyword, which the leaf repeats.";
                         ze:help "Name of the container.";
+                    }
+                }
+            }
+
+            container shell {
+                config false;
+                description "Open an interactive shell or run one program inside a running
+container: request container shell name <container>.";
+                ze:help "Open a shell or run a program in a running container: name <container>.";
+
+                container name {
+                    config false;
+                    ze:command "ze-container:request-shell";
+                    description "Opens a live session on terminal surfaces (SSH, ze cli, gRPC
+stream) or runs one bounded command on one-shot surfaces (REST, MCP, web, gRPC
+Execute). Defaults to /bin/sh when command is omitted. Refuses stopped, disabled,
+waiting-image, missing-program, missing-pts (when a terminal is requested), and
+trace-capable containers.";
+                    ze:help "Run a shell or command inside the named running container.";
+
+                    leaf name {
+                        type string {
+                            length "1..63";
+                            pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
+                        }
+                        mandatory true;
+                        description "The name of a running container, typed after the name keyword.";
+                        ze:help "Name of the container.";
+                    }
+
+                    leaf command {
+                        type string {
+                            length "1..4096";
+                        }
+                        description "Program and arguments to run directly inside the container,
+split by Ze's quoted-word grammar without invoking a shell wrapper.";
+                        ze:help "Program and arguments to execute directly.";
+                    }
+
+                    leaf input {
+                        type string {
+                            length "0..65536";
+                        }
+                        description "Input text delivered to the program's standard input before
+closing input on bounded one-shot surfaces.";
+                        ze:help "Input sent to the program on bounded runs.";
+                    }
+
+                    leaf timeout {
+                        type uint16 {
+                            range "1..600";
+                        }
+                        units "seconds";
+                        default 30;
+                        description "Time bound for bounded one-shot runs, in seconds (1 to 600).";
+                        ze:help "Timeout in seconds for bounded runs (default 30).";
                     }
                 }
             }
@@ -193,6 +251,20 @@ traffic is masqueraded, and how many container instances attach to it.";
 instance, the network, the host-end interface name while running, the assigned
 addresses, the hardware address, and the link state (up or stopped).";
                     ze:help "Show every container attachment, its address and its link state.";
+                }
+            }
+
+            container session {
+                config false;
+                description "The open interactive shell sessions: list.";
+                ze:help "Show open container shell sessions.";
+
+                container list {
+                    config false;
+                    ze:command "ze-container:show-session-list";
+                    description "One row for each open container shell session: id, container,
+user, surface, remote-address, started-at, and idle-seconds.";
+                    ze:help "List open shell sessions across containers.";
                 }
             }
         }
@@ -387,6 +459,32 @@ volume of the same name. It is typed after the instance keyword and never by
 position, so a word typed after the volume with no keyword in front of it is
 refused rather than taken for the container.";
                         ze:help "Name of the container.";
+                    }
+                }
+            }
+
+            container session {
+                config false;
+                description "Force-close one open container shell session by id:
+delete container session id <id>.";
+                ze:help "Close one open shell session: id <id>.";
+
+                container id {
+                    config false;
+                    ze:command "ze-container:delete-session";
+                    description "Closes only the named shell session with reason operator-closed,
+leaving all other sessions and the container running. An unknown id is refused
+with ze show container session list.";
+                    ze:help "Close the shell session with the given id.";
+
+                    leaf id {
+                        type uint32 {
+                            range "1..4294967295";
+                        }
+                        mandatory true;
+                        description "Numeric identifier of an open shell session, as shown by
+show container session list.";
+                        ze:help "Identifier of the shell session to close.";
                     }
                 }
             }

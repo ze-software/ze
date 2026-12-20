@@ -16,7 +16,8 @@ module ze-container-conf {
         description "Resource limit leaves (memory, shared-memory, cpu, process-limit),
                      Phase 6 execution, grant, sysctl, device, tmpfs and volume nodes,
                      Phase 7 restart and log leaves, registry trust-anchor, store
-                     largest-image, and description leaves on instance and network.";
+                     largest-image, shell limit leaves (idle-timeout, absolute-timeout,
+                     session-limit), and description leaves on instance and network.";
     }
 
     revision 2026-11-17 {
@@ -785,6 +786,46 @@ module ze-container-conf {
                              while applying its layers. A fetch whose expanded layers
                              exceed this bound is refused before publication.";
                 ze:help "Largest image the store accepts, measured unpacked.";
+            }
+        }
+
+        container shell {
+            description "Limits for interactive shell sessions and bounded command runs
+                         inside running containers. Changing these values does not
+                         restart running containers or end existing sessions.";
+            ze:help "Limits for container shell sessions.";
+
+            leaf idle-timeout {
+                type uint32 {
+                    range "30..86400";
+                }
+                units "seconds";
+                default 900;
+                description "Ends a shell session after this many seconds with no input
+                             and no output. Must not exceed absolute-timeout.";
+                ze:help "Idle time before a container shell session closes.";
+            }
+
+            leaf absolute-timeout {
+                type uint32 {
+                    range "60..86400";
+                }
+                units "seconds";
+                default 28800;
+                description "Ends a shell session after this total duration regardless
+                             of activity. Must be greater than or equal to idle-timeout.";
+                ze:help "Maximum lifetime of a container shell session.";
+            }
+
+            leaf session-limit {
+                type uint8 {
+                    range "1..16";
+                }
+                default 4;
+                description "Maximum number of concurrent shell sessions allowed inside
+                             one container. The daemon also enforces a global cap of 16
+                             sessions across all containers.";
+                ze:help "Maximum open shell sessions per container (daemon cap 16).";
             }
         }
     }

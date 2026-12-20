@@ -117,3 +117,51 @@ func TestContainerRootRefusedWithoutTheGate(t *testing.T) {
 		}
 	}
 }
+
+// TestShellAbsentWithoutContainerGate proves AC-20 of spec-container-5-shell:
+// in a build without ze_container, none of the container shell commands are
+// recognized or dispatched and the interactive command registry holds no
+// container prefix.
+func TestShellAbsentWithoutContainerGate(t *testing.T) {
+	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	if err != nil {
+		t.Fatalf("create plugin server: %v", err)
+	}
+	t.Cleanup(srv.Stop)
+
+	d := srv.Dispatcher()
+	for _, r := range pluginreg.All() {
+		if len(r.Commands) == 0 {
+			continue
+		}
+		defs := make([]pluginserver.CommandDef, 0, len(r.Commands))
+		for i := range r.Commands {
+			defs = append(defs, pluginserver.CommandDef{Name: r.Commands[i].Name})
+		}
+		d.Registry().Register(process.NewProcess(plugin.PluginConfig{Name: r.Name}), defs)
+	}
+
+	shellCommands := []string{
+		"request container shell name web",
+		"show container session list",
+		"delete container session id 1",
+	}
+	for _, cmd := range shellCommands {
+		if d.RecognizesCommand(cmd) {
+			t.Fatalf("non-ze_container build unexpectedly recognizes %q", cmd)
+		}
+		if pluginserver.IsInteractiveCommand(cmd) {
+			t.Fatalf("non-ze_container build unexpectedly marks %q as interactive", cmd)
+		}
+		if _, err := d.Dispatch(&pluginserver.CommandContext{}, cmd); err == nil {
+			t.Fatalf("non-ze_container build unexpectedly dispatched %q", cmd)
+		} else if !strings.Contains(strings.ToLower(err.Error()), "unknown") {
+			t.Fatalf("%q error = %q, want unknown command refusal", cmd, err.Error())
+		}
+	}
+	for _, prefix := range pluginserver.InteractivePrefixes() {
+		if strings.Contains(strings.ToLower(prefix), "container") {
+			t.Fatalf("non-ze_container build unexpectedly registered interactive prefix %q", prefix)
+		}
+	}
+}

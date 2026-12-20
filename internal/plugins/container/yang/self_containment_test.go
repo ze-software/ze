@@ -81,6 +81,9 @@ func TestContainerCmdSchemaOwnsItsCommands(t *testing.T) {
 		"delete/container/volume/name":         "ze-container:delete-volume",
 		"clear/container/layer/name":           "ze-container:clear-layer",
 		"request/container/restart/name":       "ze-container:request-restart",
+		"request/container/shell/name":         "ze-container:request-shell",
+		"show/container/session/list":          "ze-container:show-session-list",
+		"delete/container/session/id":          "ze-container:delete-session",
 	}
 	for path, wantCmd := range want {
 		gotCmd, ok := commands[path]

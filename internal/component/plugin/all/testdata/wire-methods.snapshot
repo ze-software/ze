@@ -215,14 +215,17 @@ ze-container:clear-layer
 ze-container:create-image
 ze-container:delete-image
 ze-container:delete-image-all
+ze-container:delete-session
 ze-container:delete-volume
 ze-container:monitor-log
 ze-container:request-restart
+ze-container:request-shell
 ze-container:show-image-list
 ze-container:show-interface-list
 ze-container:show-list
 ze-container:show-log
 ze-container:show-network-list
+ze-container:show-session-list
 ze-container:show-store
 ze-container:show-volume-list
 ze-container:update-image

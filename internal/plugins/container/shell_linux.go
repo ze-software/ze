@@ -1,0 +1,488 @@
+//go:build linux
+
+// Design: docs/architecture/container/runtime.md -- Linux libcontainer second-process shell launcher
+// Related: shell.go -- session open and preconditions
+// Related: shell_join_linux.go -- namespace join hook registered into libcontainer
+// Related: shell_terminal_linux.go -- console socket, PTY master verification, and resize
+
+package container
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"os/exec"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/opencontainers/runc/libcontainer"
+	"golang.org/x/sys/unix"
+
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+const (
+	shellConsoleTimeout = 5 * time.Second
+	shellKillWaitGrace  = 1 * time.Second
+)
+
+type linuxShellLauncher struct {
+	log *slog.Logger
+}
+
+func newShellLauncher(log *slog.Logger) shellLauncher {
+	return linuxShellLauncher{log: log}
+}
+
+func (l linuxShellLauncher) start(_ context.Context, spec shellLaunchSpec) (shellProcess, error) {
+	ctr, ok := spec.containerHandle.(*libcontainer.Container)
+	if !ok {
+		return nil, noRuntimeHandleError(spec.container)
+	}
+	if ctr == nil {
+		return nil, noRuntimeHandleError(spec.container)
+	}
+	env := spec.env
+	if spec.wantTTY && spec.term != "" {
+		env = setEnvValue(env, "TERM", spec.term)
+	}
+	proc := &libcontainer.Process{
+		Args: spec.argv,
+		Env:  env,
+		Cwd:  spec.cwd,
+		UID:  int(spec.uid),
+		GID:  int(spec.gid),
+		Init: false,
+	}
+	if spec.wantTTY {
+		return l.startTTY(ctr, proc, spec)
+	}
+	return l.startPiped(ctr, proc, spec)
+}
+
+func noRuntimeHandleError(name string) *opererr.Error {
+	return opererr.New(
+		"container "+name+" has no active runtime handle",
+		"a shell can only enter a container created by the Linux runtime library",
+		restartCommand(name),
+	)
+}
+
+func (l linuxShellLauncher) startTTY(ctr *libcontainer.Container, proc *libcontainer.Process, spec shellLaunchSpec) (shellProcess, error) {
+	ln, sockPath, cleanup, err := listenConsoleSocket()
+	if err != nil {
+		return nil, opererr.Wrap(
+			err,
+			"container "+spec.container+": cannot prepare console socket",
+			"interactive shell sessions require a private Unix socket to receive the terminal descriptor",
+			restartCommand(spec.container),
+		)
+	}
+	defer cleanup()
+
+	clientConn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: sockPath, Net: "unix"})
+	if err != nil {
+		return nil, opererr.Wrap(
+			err,
+			"container "+spec.container+": cannot connect console socket",
+			"interactive shell sessions require a connected console socket for terminal handoff",
+			restartCommand(spec.container),
+		)
+	}
+	consoleFile, err := clientConn.File()
+	//nolint:errcheck // closing Go wrapper after duplicating fd into consoleFile
+	_ = clientConn.Close()
+	if err != nil {
+		return nil, opererr.Wrap(
+			err,
+			"container "+spec.container+": cannot duplicate console socket descriptor",
+			"interactive shell sessions pass the console socket descriptor to the container runtime",
+			restartCommand(spec.container),
+		)
+	}
+	proc.ConsoleSocket = consoleFile
+	if spec.cols >= terminalDimensionMin && spec.cols <= terminalDimensionMax {
+		proc.ConsoleWidth = uint16(spec.cols) //nolint:gosec // bounded above to [1, 1000]
+	}
+	if spec.rows >= terminalDimensionMin && spec.rows <= terminalDimensionMax {
+		proc.ConsoleHeight = uint16(spec.rows) //nolint:gosec // bounded above to [1, 1000]
+	}
+
+	startErr := ctr.Start(proc)
+	//nolint:errcheck // parent closes its copy of console socket immediately after Start
+	_ = consoleFile.Close()
+	if startErr != nil {
+		return nil, opererr.Wrap(
+			startErr,
+			"container "+spec.container+": shell process did not start",
+			"the runtime library could not spawn the second process inside the container",
+			restartCommand(spec.container),
+		)
+	}
+
+	master, recvErr := receiveConsoleMaster(ln, shellConsoleTimeout)
+	if recvErr != nil {
+		killProcessImmediate(proc)
+		_, _ = proc.Wait() //nolint:errcheck // reap rejected process before returning refusal
+		return nil, opererr.Wrap(
+			recvErr,
+			"container "+spec.container+": "+codeTerminalRefused+": refused terminal descriptor",
+			"the descriptor received from the container was not a verified PTY master, so the entering process was killed",
+			logCommand(spec.container),
+		)
+	}
+
+	if spec.cols >= terminalDimensionMin && spec.rows >= terminalDimensionMin {
+		if resizeErr := resizeTerminal(int(master.Fd()), spec.cols, spec.rows); resizeErr != nil {
+			l.log.Warn("container: initial PTY resize failed", "name", spec.container, "error", resizeErr, "code", codeTerminalRefused)
+		}
+	}
+
+	pid, _ := proc.Pid() //nolint:errcheck // pidfd fallback handles zero pid safely
+	lp := &linuxShellProcess{
+		proc:      proc,
+		processID: pid,
+		pidfd:     openPidfd(pid),
+		ptyMaster: master,
+		stdin:     master,
+		onOutput:  spec.onOutput,
+		done:      make(chan struct{}),
+	}
+	lp.startRelay("pty", master)
+	return lp, nil
+}
+
+func (l linuxShellLauncher) startPiped(ctr *libcontainer.Container, proc *libcontainer.Process, spec shellLaunchSpec) (shellProcess, error) {
+	stdinR, stdinW, err := os.Pipe()
+	if err != nil {
+		return nil, opererr.Wrap(err, "container "+spec.container+": cannot create stdin pipe", "piped shell sessions require OS pipes", restartCommand(spec.container))
+	}
+	stdoutR, stdoutW, err := os.Pipe()
+	if err != nil {
+		closeFiles(stdinR, stdinW)
+		return nil, opererr.Wrap(err, "container "+spec.container+": cannot create stdout pipe", "piped shell sessions require OS pipes", restartCommand(spec.container))
+	}
+	stderrR, stderrW, err := os.Pipe()
+	if err != nil {
+		closeFiles(stdinR, stdinW, stdoutR, stdoutW)
+		return nil, opererr.Wrap(err, "container "+spec.container+": cannot create stderr pipe", "piped shell sessions require OS pipes", restartCommand(spec.container))
+	}
+	proc.Stdin = stdinR
+	proc.Stdout = stdoutW
+	proc.Stderr = stderrW
+
+	startErr := ctr.Start(proc)
+	closeFiles(stdinR, stdoutW, stderrW)
+	if startErr != nil {
+		closeFiles(stdinW, stdoutR, stderrR)
+		return nil, opererr.Wrap(
+			startErr,
+			"container "+spec.container+": shell process did not start",
+			"the runtime library could not spawn the second process inside the container",
+			restartCommand(spec.container),
+		)
+	}
+
+	pid, _ := proc.Pid() //nolint:errcheck // pidfd fallback handles zero pid safely
+	lp := &linuxShellProcess{
+		proc:      proc,
+		processID: pid,
+		pidfd:     openPidfd(pid),
+		stdin:     stdinW,
+		stdout:    stdoutR,
+		stderr:    stderrR,
+		onOutput:  spec.onOutput,
+		done:      make(chan struct{}),
+	}
+	lp.startRelay("stdout", stdoutR)
+	lp.startRelay("stderr", stderrR)
+	return lp, nil
+}
+
+type linuxShellProcess struct {
+	proc      *libcontainer.Process
+	processID int
+	pidfd     int
+	ptyMaster *os.File
+	stdin     *os.File
+	stdout    *os.File
+	stderr    *os.File
+	onOutput  func(stream string, data []byte) error
+	relayWG   sync.WaitGroup
+	done      chan struct{}
+	closeMu   sync.Mutex
+	inClosed  bool
+}
+
+func (p *linuxShellProcess) pid() int { return p.processID }
+
+// startRelay starts one session-owned relay goroutine for stream, joined by
+// wait() after the child exits and the stream descriptor is closed.
+func (p *linuxShellProcess) startRelay(stream string, r *os.File) {
+	p.relayWG.Add(1)
+	go p.relayLoop(stream, r)
+}
+
+func (p *linuxShellProcess) relayLoop(stream string, r *os.File) {
+	defer p.relayWG.Done()
+	buf := make([]byte, rpc.InteractiveChunkMaxBytes)
+	for {
+		n, err := r.Read(buf)
+		if n > 0 && p.onOutput != nil {
+			chunk := make([]byte, n)
+			copy(chunk, buf[:n])
+			if outErr := p.onOutput(stream, chunk); outErr != nil {
+				return
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return
+			}
+			if errors.Is(err, os.ErrClosed) {
+				return
+			}
+			return
+		}
+	}
+}
+
+func (p *linuxShellProcess) writeInput(data []byte) error {
+	p.closeMu.Lock()
+	defer p.closeMu.Unlock()
+	if p.inClosed {
+		return nil
+	}
+	if p.stdin == nil {
+		return nil
+	}
+	_, err := p.stdin.Write(data)
+	return err
+}
+
+func (p *linuxShellProcess) closeInput() error {
+	p.closeMu.Lock()
+	defer p.closeMu.Unlock()
+	if p.inClosed {
+		return nil
+	}
+	p.inClosed = true
+	if p.ptyMaster != nil {
+		// Closing a PTY master would terminate output too; wait for child exit.
+		return nil
+	}
+	if p.stdin == nil {
+		return nil
+	}
+	return p.stdin.Close()
+}
+
+func (p *linuxShellProcess) resize(cols, rows int) error {
+	if p.ptyMaster == nil {
+		return nil
+	}
+	return resizeTerminal(int(p.ptyMaster.Fd()), cols, rows)
+}
+
+func (p *linuxShellProcess) signal(sig string) error {
+	sysSig, ok := mapShellSignal(sig)
+	if !ok {
+		return fmt.Errorf("unsupported shell signal %q", sig)
+	}
+	return p.sendSignal(sysSig)
+}
+
+func (p *linuxShellProcess) sendSignal(sig syscall.Signal) error {
+	if p.pidfd >= 0 {
+		if err := unix.PidfdSendSignal(p.pidfd, sig, nil, 0); err == nil {
+			return nil
+		}
+	}
+	return p.proc.Signal(sig)
+}
+
+func (p *linuxShellProcess) terminate(_ string, grace time.Duration) bool {
+	if err := p.sendSignal(unix.SIGHUP); err != nil && !errors.Is(err, unix.ESRCH) {
+		_ = err // Fall through to wait and SIGKILL check.
+	}
+	if p.ptyMaster != nil {
+		//nolint:errcheck // closing PTY master delivers hang-up to controlling session
+		_ = p.ptyMaster.Close()
+	}
+	if p.waitWithTimeout(grace) {
+		return false
+	}
+	if err := p.sendSignal(unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
+		_ = err
+	}
+	return !p.waitWithTimeout(shellKillWaitGrace)
+}
+
+func (p *linuxShellProcess) waitWithTimeout(timeout time.Duration) bool {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-p.done:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+func (p *linuxShellProcess) wait() shellExitResult {
+	state, err := p.proc.Wait()
+	close(p.done)
+	closeFiles(p.stdout, p.stderr)
+	if p.ptyMaster != nil {
+		//nolint:errcheck // closing PTY master stops relay goroutine after child exit
+		_ = p.ptyMaster.Close()
+	} else {
+		p.closeMu.Lock()
+		if !p.inClosed && p.stdin != nil {
+			p.inClosed = true
+			//nolint:errcheck // closing write end on child exit
+			_ = p.stdin.Close()
+		}
+		p.closeMu.Unlock()
+	}
+	p.relayWG.Wait()
+	if p.pidfd >= 0 {
+		//nolint:errcheck // closing pidfd after wait completes
+		_ = unix.Close(p.pidfd)
+		p.pidfd = -1
+	}
+
+	if state == nil {
+		if err != nil {
+			return shellExitResult{reason: shellEndReasonError}
+		}
+		status := 0
+		return shellExitResult{exitStatus: &status, reason: shellEndReasonExited}
+	}
+	var exitErr *exec.ExitError
+	if err != nil && !errors.As(err, &exitErr) {
+		return shellExitResult{reason: shellEndReasonError}
+	}
+	ws, ok := state.Sys().(syscall.WaitStatus)
+	if ok && ws.Signaled() {
+		return shellExitResult{signal: signalNameOf(ws.Signal()), reason: shellEndReasonSignaled}
+	}
+	code := state.ExitCode()
+	return shellExitResult{exitStatus: &code, reason: shellEndReasonExited}
+}
+
+func openPidfd(pid int) int {
+	if pid <= 0 {
+		return -1
+	}
+	fd, err := unix.PidfdOpen(pid, 0)
+	if err != nil {
+		return -1
+	}
+	return fd
+}
+
+func killProcessImmediate(proc *libcontainer.Process) {
+	if pid, err := proc.Pid(); err == nil && pid > 0 {
+		if pidfd, openErr := unix.PidfdOpen(pid, 0); openErr == nil {
+			//nolint:errcheck // best-effort kill of rejected process
+			_ = unix.PidfdSendSignal(pidfd, unix.SIGKILL, nil, 0)
+			//nolint:errcheck // close pidfd immediately
+			_ = unix.Close(pidfd)
+			return
+		}
+	}
+	//nolint:errcheck // best-effort kill of rejected process
+	_ = proc.Signal(unix.SIGKILL)
+}
+
+func closeFiles(files ...*os.File) {
+	for _, f := range files {
+		if f != nil {
+			//nolint:errcheck // best-effort close during cleanup
+			_ = f.Close()
+		}
+	}
+}
+
+func setEnvValue(env []string, key, value string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+	replaced := false
+	for _, entry := range env {
+		if len(entry) >= len(prefix) && entry[:len(prefix)] == prefix {
+			out = append(out, prefix+value)
+			replaced = true
+			continue
+		}
+		out = append(out, entry)
+	}
+	if !replaced {
+		out = append(out, prefix+value)
+	}
+	return out
+}
+
+const shellSigTerm = "TERM"
+
+func mapShellSignal(name string) (syscall.Signal, bool) {
+	switch name {
+	case "HUP":
+		return unix.SIGHUP, true
+	case "INT":
+		return unix.SIGINT, true
+	case "QUIT":
+		return unix.SIGQUIT, true
+	case shellSigTerm:
+		return unix.SIGTERM, true
+	case "KILL":
+		return unix.SIGKILL, true
+	case "USR1":
+		return unix.SIGUSR1, true
+	case "USR2":
+		return unix.SIGUSR2, true
+	case "WINCH":
+		return unix.SIGWINCH, true
+	case "STOP":
+		return unix.SIGSTOP, true
+	case "CONT":
+		return unix.SIGCONT, true
+	default:
+		return 0, false
+	}
+}
+
+func signalNameOf(sig syscall.Signal) string {
+	// Only shell-control signals are named; other signals fall back to TERM.
+	//exhaustive:ignore
+	switch sig {
+	case unix.SIGHUP:
+		return "HUP"
+	case unix.SIGINT:
+		return "INT"
+	case unix.SIGQUIT:
+		return "QUIT"
+	case unix.SIGTERM:
+		return shellSigTerm
+	case unix.SIGKILL:
+		return "KILL"
+	case unix.SIGUSR1:
+		return "USR1"
+	case unix.SIGUSR2:
+		return "USR2"
+	case unix.SIGWINCH:
+		return "WINCH"
+	case unix.SIGSTOP:
+		return "STOP"
+	case unix.SIGCONT:
+		return "CONT"
+	default:
+		return shellSigTerm
+	}
+}

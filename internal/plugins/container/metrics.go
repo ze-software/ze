@@ -11,13 +11,19 @@ import (
 )
 
 // Metric names owned by the container runtime plugin (spec-container-4-operator-surface
-// table M-1 plus resource-limit OOM kills).
+// table M-1, resource-limit OOM kills, and spec-container-5-shell session metrics).
 const (
-	metricOOMKillsTotal          = "ze_container_instance_oom_kills_total"
-	metricInstances              = "ze_container_instances"
-	metricInstanceRunning        = "ze_container_instance_running"
-	metricInstanceRestartsTotal  = "ze_container_instance_restarts_total"
-	metricInstanceLastExitStatus = "ze_container_instance_last_exit_status"
+	metricOOMKillsTotal             = "ze_container_instance_oom_kills_total"
+	metricInstances                 = "ze_container_instances"
+	metricInstanceRunning           = "ze_container_instance_running"
+	metricInstanceRestartsTotal     = "ze_container_instance_restarts_total"
+	metricInstanceLastExitStatus    = "ze_container_instance_last_exit_status"
+	metricShellSessionsOpen         = "ze_container_shell_sessions_open"
+	metricShellSessionsStartedTotal = "ze_container_shell_sessions_started_total"
+	metricShellSessionsEndedTotal   = "ze_container_shell_sessions_ended_total"
+	metricShellBytesInTotal         = "ze_container_shell_bytes_in_total"
+	metricShellBytesOutTotal        = "ze_container_shell_bytes_out_total"
+	labelReason                     = "reason"
 )
 
 // allContainerStates lists the six operator-visible states from table T-1 so
@@ -43,11 +49,16 @@ type instanceMetricSnapshot struct {
 // containerMetrics holds the Prometheus instruments owned by the container
 // runtime plugin.
 type containerMetrics struct {
-	oomKills       metrics.CounterVec
-	instances      metrics.GaugeVec
-	running        metrics.GaugeVec
-	restartsTotal  metrics.CounterVec
-	lastExitStatus metrics.GaugeVec
+	oomKills           metrics.CounterVec
+	instances          metrics.GaugeVec
+	running            metrics.GaugeVec
+	restartsTotal      metrics.CounterVec
+	lastExitStatus     metrics.GaugeVec
+	shellSessionsOpen  metrics.GaugeVec
+	shellSessionsStart metrics.CounterVec
+	shellSessionsEnded metrics.CounterVec
+	shellBytesInTotal  metrics.CounterVec
+	shellBytesOutTotal metrics.CounterVec
 }
 
 var containerMetricsPtr atomic.Pointer[containerMetrics]
@@ -85,7 +96,78 @@ func bindMetrics(reg metrics.Registry) {
 			"Last recorded exit code for each container, or 128 plus the signal number when ended by a signal.",
 			[]string{keyName},
 		),
+		shellSessionsOpen: reg.GaugeVec(
+			metricShellSessionsOpen,
+			"Number of currently open shell sessions for each container.",
+			[]string{keyName},
+		),
+		shellSessionsStart: reg.CounterVec(
+			metricShellSessionsStartedTotal,
+			"Total number of shell sessions started for each container.",
+			[]string{keyName},
+		),
+		shellSessionsEnded: reg.CounterVec(
+			metricShellSessionsEndedTotal,
+			"Total number of shell sessions ended across containers, by end reason.",
+			[]string{labelReason},
+		),
+		shellBytesInTotal: reg.CounterVec(
+			metricShellBytesInTotal,
+			"Total input bytes relayed into shell sessions for each container.",
+			[]string{keyName},
+		),
+		shellBytesOutTotal: reg.CounterVec(
+			metricShellBytesOutTotal,
+			"Total output bytes relayed out of shell sessions for each container.",
+			[]string{keyName},
+		),
 	})
+}
+
+// setShellSessionsOpen sets the open shell session gauge for container name.
+// Safe to call before bindMetrics runs.
+func setShellSessionsOpen(name string, open int) {
+	if m := containerMetricsPtr.Load(); m != nil {
+		m.shellSessionsOpen.With(name).Set(float64(open))
+	}
+}
+
+// incShellSessionsStarted increments the started shell session counter for
+// container name. Safe to call before bindMetrics runs.
+func incShellSessionsStarted(name string) {
+	if m := containerMetricsPtr.Load(); m != nil {
+		m.shellSessionsStart.With(name).Inc()
+	}
+}
+
+// incShellSessionsEnded increments the ended shell session counter for reason.
+// Safe to call before bindMetrics runs.
+func incShellSessionsEnded(reason string) {
+	if m := containerMetricsPtr.Load(); m != nil {
+		m.shellSessionsEnded.With(reason).Inc()
+	}
+}
+
+// addShellBytesIn adds n input bytes for container name. Safe to call before
+// bindMetrics runs.
+func addShellBytesIn(name string, n int) {
+	if n <= 0 {
+		return
+	}
+	if m := containerMetricsPtr.Load(); m != nil {
+		m.shellBytesInTotal.With(name).Add(float64(n))
+	}
+}
+
+// addShellBytesOut adds n output bytes for container name. Safe to call before
+// bindMetrics runs.
+func addShellBytesOut(name string, n int) {
+	if n <= 0 {
+		return
+	}
+	if m := containerMetricsPtr.Load(); m != nil {
+		m.shellBytesOutTotal.With(name).Add(float64(n))
+	}
 }
 
 // addOOMKills adds count newly observed OOM kills for instance name. It is safe
@@ -166,5 +248,9 @@ func deleteInstanceMetrics(names []string) {
 		m.running.Delete(name)
 		m.restartsTotal.Delete(name)
 		m.lastExitStatus.Delete(name)
+		m.shellSessionsOpen.Delete(name)
+		m.shellSessionsStart.Delete(name)
+		m.shellBytesInTotal.Delete(name)
+		m.shellBytesOutTotal.Delete(name)
 	}
 }

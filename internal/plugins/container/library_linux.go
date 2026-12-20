@@ -121,6 +121,51 @@ type libraryContainer struct {
 
 func (c *libraryContainer) initProcessID() int { return c.pid }
 
+// shellRootfs returns the mounted overlay root path for shell pre-open checks.
+func (c *libraryContainer) shellRootfs() string { return c.rootfs }
+
+// shellHasPTSMount reports whether the container configuration mounts devpts
+// at /dev/pts (spec-container-5-shell AC-17).
+func (c *libraryContainer) shellHasPTSMount() bool {
+	if c.container == nil {
+		return false
+	}
+	cfg := c.container.Config()
+	for _, mount := range cfg.Mounts {
+		if mount.Destination != "/dev/pts" {
+			continue
+		}
+		if mount.Device == mountDeviceDevpts {
+			return true
+		}
+		if mount.Source == mountDeviceDevpts {
+			return true
+		}
+	}
+	return false
+}
+
+// shellProcessDefaults returns the container's effective environment, cwd,
+// UID, and GID captured from the entrypoint libcontainer.Process.
+func (c *libraryContainer) shellProcessDefaults(fallbackEnv []string, fallbackCwd string) (env []string, cwd string, uid, gid uint32) {
+	if c.process == nil {
+		return fallbackEnv, fallbackCwd, 0, 0
+	}
+	env = c.process.Env
+	if len(env) == 0 {
+		env = fallbackEnv
+	}
+	cwd = c.process.Cwd
+	if cwd == "" {
+		cwd = fallbackCwd
+	}
+	return env, cwd, uint32(c.process.UID), uint32(c.process.GID) //nolint:gosec // Linux UID/GID fit in uint32
+}
+
+// shellHandle exposes the underlying libcontainer.Container handle to
+// shell_linux.go.
+func (c *libraryContainer) shellHandle() any { return c.container }
+
 // networkNamespacePath names the network namespace of init, or empty when the
 // container shares the host's network namespace.
 func (c *libraryContainer) networkNamespacePath() string {

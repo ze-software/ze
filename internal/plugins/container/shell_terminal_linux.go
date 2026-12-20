@@ -16,11 +16,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// codeTerminalRefused is registered into diagnostic/codes.go and doctor.go in
-// Wave 4B; kept as a local constant here so refusal errors already carry the
-// canonical code.
-const codeTerminalRefused = "doctor-container-terminal-refused"
-
 const (
 	consoleSocketDirPrefix = "ze-con-"
 	consoleSocketFilename  = "console.sock"

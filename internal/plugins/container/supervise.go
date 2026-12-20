@@ -256,6 +256,14 @@ type runningContainer struct {
 	// its watcher tells an end Ze asked for from one the entrypoint made on
 	// its own.
 	stopRequested atomic.Bool
+	// rootfs, hasPTSMount, and shell* capture the runtime metadata used to
+	// validate and launch shell sessions inside this running container.
+	rootfs      string
+	hasPTSMount bool
+	shellEnv    []string
+	shellCwd    string
+	shellUID    uint32
+	shellGID    uint32
 	// ended is closed by the watcher once the cleanup ended.
 	ended chan struct{}
 }
@@ -314,6 +322,12 @@ type supervisor struct {
 	claimed bool
 
 	mu sync.Mutex
+	// shell holds the active container shell session limits. Updating it on
+	// reload never restarts running containers or ends open sessions.
+	shell shellConfig
+	// sessions tracks open shell sessions, surviving processes, and refused
+	// terminal descriptors across running containers.
+	sessions *shellSessionTable
 	// desired holds the config of every configured container, by name.
 	desired map[string]instanceConfig
 	// states holds the state of each container that has one. An enabled
@@ -387,6 +401,7 @@ func newSupervisor(log *slog.Logger, library runtimeLibrary, buildStore StoreFac
 		library:        library,
 		participants:   participants,
 		siblings:       &siblingRegistry{},
+		shell:          defaultShellConfig(),
 		desired:        map[string]instanceConfig{},
 		states:         map[string]State{},
 		waiting:        map[string]Absent{},
@@ -403,6 +418,7 @@ func newSupervisor(log *slog.Logger, library runtimeLibrary, buildStore StoreFac
 			return time.AfterFunc(d, fn)
 		},
 	}
+	s.sessions = newShellSessionTable(log, func() time.Time { return s.now() })
 	if buildStore != nil {
 		s.store = buildStore(s)
 	}
@@ -561,9 +577,13 @@ func (s *supervisor) install(cfg containerConfig) error {
 		}
 	}
 	s.desired, s.states = desired, states
+	s.shell = effectiveShellConfig(cfg.shell)
 	s.outputs.keepOnly(desired)
 	counts, snaps := s.metricSnapshotLocked()
 	s.mu.Unlock()
+	for _, name := range removed {
+		s.sessions.clearContainer(name)
+	}
 	deleteInstanceMetrics(removed)
 	syncStateMetrics(counts, snaps)
 	s.dispatchIssueChanges(clears)
@@ -1323,6 +1343,19 @@ func (s *supervisor) run(ctx context.Context, instance *instanceConfig, ready Re
 			"ze request container restart name "+name,
 		)
 	}
+	hasPTSMount := true
+	var rootfs string
+	shellEnv := ready.Environment
+	shellCwd := ready.WorkingDirectory
+	if shellCwd == "" {
+		shellCwd = "/"
+	}
+	var shellUID, shellGID uint32
+	if info, ok := created.(shellContainerInfo); ok {
+		rootfs = info.shellRootfs()
+		hasPTSMount = info.shellHasPTSMount()
+		shellEnv, shellCwd, shellUID, shellGID = info.shellProcessDefaults(shellEnv, shellCwd)
+	}
 	running := &runningContainer{
 		created:     created,
 		releaseHold: releaseHold,
@@ -1331,6 +1364,12 @@ func (s *supervisor) run(ctx context.Context, instance *instanceConfig, ready Re
 		output:      request.output,
 		digest:      ready.Digest,
 		since:       s.now(),
+		rootfs:      rootfs,
+		hasPTSMount: hasPTSMount,
+		shellEnv:    shellEnv,
+		shellCwd:    shellCwd,
+		shellUID:    shellUID,
+		shellGID:    shellGID,
 		ended:       make(chan struct{}),
 	}
 	s.mu.Lock()
@@ -1340,6 +1379,7 @@ func (s *supervisor) run(ctx context.Context, instance *instanceConfig, ready Re
 	m.haltedByPolicy = false
 	s.cancelRetryLocked(name)
 	s.mu.Unlock()
+	s.sessions.clearSurvived(name)
 	s.setState(name, StateRunning)
 	s.persistState(name)
 	s.log.Info("container: running", "name", name, "pid", created.initProcessID(), "digest", ready.Digest)
@@ -1442,6 +1482,11 @@ func (s *supervisor) created(ctx context.Context, participant Participant, call 
 func (s *supervisor) watch(name string, running *runningContainer) {
 	code, err := running.created.wait()
 	exitedAt := s.now()
+	// End any shell sessions still attached to this container without blocking
+	// state transitions or restarts (spec-container-5-shell AC-13).
+	if s.sessions != nil {
+		s.sessions.endForContainer(name, shellEndReasonContainerStopped)
+	}
 	if err != nil {
 		s.log.Warn("container: its exit could not be read", "name", name, "error", err, "code", codeCleanupIncomplete)
 	}
@@ -1706,6 +1751,9 @@ const (
 func (s *supervisor) stopTogether(ctx context.Context, targets []stopTarget) error {
 	signaled := time.Now()
 	for _, target := range targets {
+		if s.sessions != nil {
+			s.sessions.endForContainer(target.name, shellEndReasonContainerStopped)
+		}
 		target.running.stopRequested.Store(true)
 		// refuse-by-default: guards awaitEnd -- awaitEnd immediately observes container exit or kills the cgroup after timeout
 		if err := target.running.created.signal(target.running.stopSignal); err != nil {
@@ -1877,6 +1925,11 @@ func (s *supervisor) drain(ctx context.Context, _ rpc.DrainInput) error {
 		names = append(names, name)
 	}
 	s.mu.Unlock()
+	// End open shell sessions FIRST, before stopping containers, within the
+	// 2s grace reserved in drainBudgetSeconds (spec-container-5-shell AC-14).
+	if s.sessions != nil {
+		s.sessions.drainAll(ctx, shellDrainGrace)
+	}
 	slices.Sort(names)
 	// The locks are taken in name order, and every other sequence holds one
 	// lock at a time, so no two holders wait for each other.
