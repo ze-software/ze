@@ -3,6 +3,10 @@
 package testqemu
 
 import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -199,4 +203,83 @@ func TestDecodeRebootMarkers(t *testing.T) {
 	if _, err := decodeHostUptime(`{"uptime-seconds":42} extra`); err == nil {
 		t.Fatal("expected trailing data error from decodeHostUptime")
 	}
+}
+
+// VALIDATES: replayPermJournal invokes e2fsck with -E journal_only -y <perm>,
+// accepts exit codes 0 and 1, fails on other exit codes with the exit code and
+// command output, and fails when e2fsck is missing.
+func TestReplayPermJournal(t *testing.T) {
+	const (
+		perm         = "/tmp/import-perm.img"
+		e2fsckName   = "e2fsck"
+		e2fsckPath   = "/sbin/e2fsck"
+		notFoundText = "not found"
+	)
+	wantArgs := []string{"-E", "journal_only", "-y", perm}
+	lookE2fsck := func(name string) (string, error) {
+		if name == e2fsckName {
+			return e2fsckPath, nil
+		}
+		return "", errors.New(notFoundText)
+	}
+
+	for _, code := range []int{0, 1} {
+		t.Run("exit-"+strconv.Itoa(code), func(t *testing.T) {
+			installer := installTestInstaller(t, InstallKindHTTP)
+			installer.ops.Look = lookE2fsck
+			var gotSpec commandSpec
+			installer.ops.Run = func(_ context.Context, spec commandSpec) (commandResult, error) {
+				gotSpec = spec
+				return commandResult{Code: code}, nil
+			}
+			if err := installer.replayPermJournal(context.Background(), perm); err != nil {
+				t.Fatalf("replayPermJournal(exit %d): %v", code, err)
+			}
+			if gotSpec.Name != e2fsckPath {
+				t.Fatalf("tool = %q, want %s", gotSpec.Name, e2fsckPath)
+			}
+			if !slices.Equal(gotSpec.Args, wantArgs) {
+				t.Fatalf("args = %v, want %v", gotSpec.Args, wantArgs)
+			}
+		})
+	}
+
+	t.Run("exit-4", func(t *testing.T) {
+		installer := installTestInstaller(t, InstallKindHTTP)
+		installer.ops.Look = lookE2fsck
+		var gotSpec commandSpec
+		installer.ops.Run = func(_ context.Context, spec commandSpec) (commandResult, error) {
+			gotSpec = spec
+			return commandResult{Code: 4, Stdout: "out:", Stderr: "bad superblock"}, nil
+		}
+		err := installer.replayPermJournal(context.Background(), perm)
+		if err == nil {
+			t.Fatal("expected error for exit code 4, got nil")
+		}
+		if !slices.Equal(gotSpec.Args, wantArgs) {
+			t.Fatalf("args = %v, want %v", gotSpec.Args, wantArgs)
+		}
+		for _, want := range []string{"exit 4", "out:", "bad superblock"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("error = %q, want substring %q", err.Error(), want)
+			}
+		}
+	})
+
+	t.Run("missing-e2fsck", func(t *testing.T) {
+		installer := installTestInstaller(t, InstallKindHTTP)
+		installer.ops.Getenv = func(string) string { return "" }
+		installer.ops.Look = func(string) (string, error) { return "", errors.New(notFoundText) }
+		installer.ops.Run = func(context.Context, commandSpec) (commandResult, error) {
+			t.Fatal("unexpected command execution when e2fsck is missing")
+			return commandResult{}, nil
+		}
+		err := installer.replayPermJournal(context.Background(), perm)
+		if err == nil {
+			t.Fatal("expected error for missing e2fsck, got nil")
+		}
+		if !strings.Contains(err.Error(), e2fsckName) {
+			t.Fatalf("error = %q, want mention of %s", err.Error(), e2fsckName)
+		}
+	})
 }

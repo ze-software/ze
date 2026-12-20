@@ -109,13 +109,28 @@ func installPerm(disk, target string) (offset, size int64, resultErr error) {
 	return offset, size, err
 }
 
-func (installer *Installer) storageDebugFS(ctx context.Context, perm, command string, writable bool) error {
-	tool, err := installer.ops.Look("debugfs")
-	if err != nil {
-		tool = installer.brewDebugfs()
-		if tool == "" {
-			return errors.New("appliance storage proof requires debugfs (install e2fsprogs)")
+func (installer *Installer) storageE2fsTool(name string) (string, error) {
+	tool, err := installer.ops.Look(name)
+	if err == nil {
+		return tool, nil
+	}
+	for _, dir := range installer.brewKegDirs("e2fsprogs", "sbin") {
+		candidate := filepath.Join(dir, name)
+		info, statErr := installer.ops.FS.Stat(candidate)
+		if statErr != nil {
+			continue
 		}
+		if info.Mode().IsRegular() {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("appliance storage proof requires %s (install e2fsprogs)", name)
+}
+
+func (installer *Installer) storageDebugFS(ctx context.Context, perm, command string, writable bool) error {
+	tool, err := installer.storageE2fsTool("debugfs")
+	if err != nil {
+		return err
 	}
 	args := []string{"-R", command, perm}
 	if writable {
@@ -129,6 +144,33 @@ func (installer *Installer) storageDebugFS(ctx context.Context, perm, command st
 		return fmt.Errorf("debugfs %s: %s%s", command, result.Stdout, result.Stderr)
 	}
 	return nil
+}
+
+// replayPermJournal replays committed ext4 journal transactions into the /perm
+// image copy before debugfs reads it. bootTargetSSHWithCheck stops QEMU via
+// SIGINT without unmounting /perm, so committed fsync metadata sits in the
+// ext4 journal un-checkpointed and debugfs does not replay the journal;
+// -E journal_only replays only committed journal transactions and performs no
+// repairs.
+func (installer *Installer) replayPermJournal(ctx context.Context, perm string) error {
+	tool, err := installer.storageE2fsTool("e2fsck")
+	if err != nil {
+		return err
+	}
+	result, err := installer.run(ctx, commandSpec{
+		Name: tool,
+		Args: []string{"-E", "journal_only", "-y", perm},
+		Env:  installer.ops.Environ(),
+	})
+	if err != nil {
+		return err
+	}
+	switch result.Code {
+	case 0, 1:
+		return nil
+	default:
+		return fmt.Errorf("e2fsck -E journal_only -y %s (exit %d): %s%s", perm, result.Code, result.Stdout, result.Stderr)
+	}
 }
 
 // seedInterruptedImport places an unfinished staging tree beside the real seed.
@@ -203,6 +245,9 @@ func (installer *Installer) assertImportedSeed(ctx context.Context, work, disk, 
 	}
 	perm := filepath.Join(work, "import-perm.img")
 	if _, _, err := installPerm(disk, perm); err != nil {
+		return err
+	}
+	if err := installer.replayPermJournal(ctx, perm); err != nil {
 		return err
 	}
 	extracted := filepath.Join(work, "import-result")
