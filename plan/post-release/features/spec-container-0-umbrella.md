@@ -241,6 +241,19 @@ specs of "Child specs" above.
 | Overlay over the read-only root | `internal/appliance/dockerhost/boot.go` `writableOverlays` | In the lab Docker host image, mounts an overlay with the read-only system image below and a memory filesystem above | Model: the same mount shape is the container root. Not extended as code, because it lives in another program |
 | Register of external programs Ze may run | `ai/allowed-system-commands.md`; `ai/rules/go-standards.md` | Lists every program outside Ze that shipped code may execute. The default is no, and only the owner adds a row | Extends, by the owner: the row for a container's entrypoint was authorised on 2026-11-16 (O-4) and lands in the commit that adds the code it names. A program an operator names for a shell is a second use, authorised on 2026-11-16, and its row lands with the shell child's code (Owner decisions) |
 
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/address-group-owner.md` | Design decisions | `pkg/zefs/keys.go`, `internal/plugins/container/register.go` (anchored) | "Replace `firewall domain-group` with an address group" | agrees | Orthogonal: this umbrella defines Ze's container runtime architecture and does not keep, add, or reference `firewall domain-group`. |
+| `docs/architecture/address-group-owner.md` | Design decisions | `pkg/zefs/keys.go`, `internal/plugins/container/register.go` (anchored) | "Move the bounded change log for sourced address groups from `<config-dir>/firewall-domain-group.dns.jsonl` into managed `statestore`" | agrees | Orthogonal: this umbrella defines no address-group change log and creates no raw-disk path or `fspersistence.go` exemption for address-group history. |
+| `docs/architecture/fleet-alarms.md` | Design decisions | `pkg/zefs/keys.go` (anchored) | "For a declared device that has never connected, Thomas chose “After the configured offline grace period from declaration”." | agrees | Orthogonal: this umbrella does not alter fleet hub alarm timers or `device-offline` grace periods. |
+| `docs/architecture/fleet-config.md` | Design decisions | `pkg/zefs/keys.go` (anchored) | "A reload that changes the certificate a serving hub's managed listener presents installs it on the running listener at that reload" | agrees | Orthogonal: this umbrella does not change managed hub listener TLS reload or certificate placement in `pki`. |
+| `docs/architecture/fleet-config.md` | Design decisions | `pkg/zefs/keys.go` (anchored) | "Allow first provisioning and later edits from the device’s web Config tab" | agrees | Orthogonal: this umbrella does not restrict or alter post-release fleet web configuration editing for offline devices. |
+| `docs/architecture/storage-backends.md` | Design decisions | `pkg/zefs/keys.go` (anchored) | "Configuration restore uses the active saved filter records in an existing backup." | agrees | Orthogonal: this umbrella does not alter configuration backup/restore handling of saved filter records. |
+| `docs/architecture/storage-backends.md` | Design decisions | `pkg/zefs/keys.go` (anchored) | "During a live configuration restore, stage the selected configuration with its filter inputs." | agrees | Orthogonal: this umbrella does not change live configuration restore staging or BGP evaluation holds. |
+| `docs/architecture/storage-backends.md` | Design decisions | `pkg/zefs/keys.go` (anchored) | "Keep the BGP graceful-restart marker beside the database" | agrees | Orthogonal: this umbrella does not move the BGP graceful-restart marker into the restorable store key space. |
+
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
@@ -462,6 +475,36 @@ This spec changes no page of its own. Each row names the child whose checklist h
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | Each child's own row |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | `docs/architecture/zefs-format.md`, declared by `pkg/zefs/keys.go`: the runtime, image store and network children each add their keys to its key registry. The rest is derived by each child with `./le spec citation anchors` on its own spec |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | The operator surface child (`docs/guide/docker.md`) and the network child (`docs/guide/firewall.md`) |
+
+## Design presentation
+
+### What changes
+
+This umbrella coordinates Ze's built-in OCI container feature across child specs: a single `ze` binary runs unpacked OCI images behind a compile-time gate (on in daemon builds), using the upstream runtime library with a minimal pure-Go build-time patch, overlay root filesystems with persistent per-container writable layers and Ze-managed volumes, bridge networks and published ports realized through Ze's own interface and firewall components, an interactive shell child, and a unified operator surface.
+
+### Before and after
+
+1. Running third-party workloads: before, Ze cannot run OCI container images itself and requires a separate host or Docker daemon; after, operators configure `container instance <name>` with pinned images, networks, published ports, volumes, limits, and restart policy directly in Ze.
+2. Networking and firewall ownership: before, an external container daemon creates unmanaged bridges and packet-filter rules beside Ze; after, container networks are Ze-owned bridges, container links are ordinary Ze interfaces, and published ports are enforced by Ze firewall state visible in `show firewall`.
+3. Lifecycle and storage: before, no image store or container supervisor exists in Ze; after, images are fetched explicitly by command, stored unpacked by digest with rollback support, and supervised with cgroup v2 limits, pure-Go seccomp filtering, and daemon-restart stop/start semantics.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| Shipping the Docker daemon beside Ze | Creates a second supervisor, mutable store, and competing packet-filter rules outside Ze's firewall and lifecycle ownership. |
+| Shipping a separate runtime binary beside `ze` | Violates the single-binary owner ruling. |
+| Re-implementing the entire container init and parent sequence from scratch | Duplicates thousands of lines of security-critical runtime code when a small build-time diff over the upstream library suffices with cgo off. |
+| Storing images as squashfs/EROFS files | Requires kernel options, loop devices, and a writer Ze lacks; unpacked per-digest directories reuse the persistent partition directly. |
+| Pulling images automatically at commit | Couples config commits to registry reachability; explicit fetch keeps missing images as a reported operational state. |
+
+### Documents departed from
+
+none
+
+### Choices for Thomas
+
+All umbrella owner decisions (`O-2` through `O-8`, external-program authorisations for entrypoint and shell, default registry/limits, storage cap deferral, `public-port`/`public-address`, and closing test) were recorded on 2026-11-16 and 2026-11-17 in the Owner decisions table above. No new umbrella-level choices are open; the remaining child/handover items (S7 F-1/F-2, handover open items, S3 Q-1, and S6) stay tracked in `### Decisions still open with the owner` below.
 
 ## Implementation Steps
 

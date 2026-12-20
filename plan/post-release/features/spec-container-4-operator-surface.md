@@ -135,6 +135,13 @@ Order: this spec holds the one table of config words and command words. Its desi
 | Interface and system leaf names | The interface config module (`leaf-list address`, `leaf hostname`, `leaf mtu`) and the system config module (`leaf-list name-server`, `leaf host`), read at those nodes by search | The spellings an operator already types for the same concepts | Extends: this schema uses `address`, `hostname`, `mtu` and `name-server` with the same meaning |
 | Plugin metrics hook | `ai/patterns/plugin.md` "Metrics Pattern", `Registration.ConfigureMetrics` | Hands a plugin the metrics registry | Extends: the state metrics of table M-1 |
 
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/address-group-owner.md` | Design decisions | `internal/plugins/container/register.go` (anchored) | "Replace `firewall domain-group` with an address group" | agrees | Orthogonal: this spec defines the `container` config schema, commands, state view, doctor checks, metrics, and closing test; it does not keep, add, or reference `firewall domain-group`. |
+| `docs/architecture/address-group-owner.md` | Design decisions | `internal/plugins/container/register.go` (anchored) | "Move the bounded change log for sourced address groups from `<config-dir>/firewall-domain-group.dns.jsonl` into managed `statestore`" | agrees | Orthogonal: this spec stores no address-group change log and adds no raw-disk path or `fspersistence.go` exemption for address-group history. |
+
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
@@ -749,6 +756,36 @@ No existing feature file is modified: every feature file of this child is new wi
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | The status guide and the generated inventories, for the commands |
 | 16 | Any changed source file referenced by existing doc source anchors? | No | Every source file this child changes is new with the feature. Re-derived with `./le spec citation anchors` at implementation |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/docker.md` is about Ze inside a container: one line points to the new page |
+
+## Design presentation
+
+### What changes
+
+This spec settles the single operator vocabulary for Ze containers across the three siblings (runtime, image store, network) and implements the spanning surface: the audited `container` YANG config root (`instance`, `network`, `registry`), the typed container commands (`show container list`, `show container detail`, `show container log`, `monitor container log`), the offline cross-leaf verifier shared with daemon start/reload, the joined state record, the spanning doctor checks and metrics, the absent-gate refusal test, the documentation pages, and the closing Redis functional test (`container-redis`).
+
+### Before and after
+
+1. Config schema and limits: before, each sibling would choose its own node words or zero-means-unlimited sentinels; after, one table (S-1 to S-3) governs every node with positive bounds, `mandatory true` where required, `ze:sensitive` on secrets/passwords, and `public-port`/`public-address` for published ports.
+2. Container inspection and logs: before, operators had no unified listing/detail/log surface; after, `show container list`, `show container detail name <n>`, `show container log name <n>`, and `monitor container log` (with `OneShotSample` on non-terminal surfaces) read one joined state record produced inside the plugin process.
+3. Offline validation and absent gate: before, cross-leaf rules could diverge between `ze config validate` and daemon start; after, one judging function runs from both `InProcessConfigVerifier` and the plugin's configure/verify callbacks, and a build without the container tag refuses the `container` root with the build-tag hint.
+4. End-to-end proof: before, no closing workload test proved the full stack; after, `container-redis` proves pulling a pinned Redis image, running it on a bridge network with a published port, enforcing firewall policy, surviving restart, and serving a client beyond the router.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| Using the reference model's command words and zero-means-unlimited sentinels verbatim | Breaks Ze's verb-first grammar and prevents schema-generated range refusals; keeping absence for derived values avoids commit-time config rewrites. |
+| Declaring `ze:validate` custom validators on `container` | Requires naming a gated plugin root in the always-on `validatedSections` list; native YANG constraints plus one shared verifier function avoid coupling. |
+| Putting container state reads in the daemon process | Violates the plugin process boundary; every command handler, doctor check, and metric runs inside the plugin process. |
+| Binding host paths for volumes or allowing `privileged` | Violates umbrella security rulings; volumes are Ze-managed and confinement widens only through closed keyword lists. |
+
+### Documents departed from
+
+none
+
+### Choices for Thomas
+
+All design choices for this spec were settled on 2026-11-16 and 2026-11-17 (including `instance` as the list name, `environment` for variables, default registry resolution, `capability-drop`, `masquerade` on by default, `public-port`/`public-address`, uncapped storage deferred to post-release, and `container-redis` deviations recorded in Design Insights). No new choices are open.
 
 ## Implementation Steps
 
