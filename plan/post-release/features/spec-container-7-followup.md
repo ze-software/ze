@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | strongest tier |
-| Updated | 2026-11-17 |
+| Updated | 2026-12-20 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -34,6 +34,8 @@ The goal: each item below is either built and proven, or moved by an owner rulin
 | F-5 | Every doctor fix line of the container work parses against the schema | `FixLargestImage` holds `set container store largest-image SIZE`, and the schema has no `store` container. The leaf is owned by the operator surface child (table S-3). Nothing checks that a fix line names words that exist, so the next such line is found by an operator | The leaf has an owner. The guard, one test over every fix line the plugin and its siblings declare, has none |
 | F-6 | The seed holds more than one pinned image | The seed action reads one pin, `test/interop-container/redis.pin`, and the registry fixture serves that one image. A guest test of a second image, for example one that starts as root and drops its user, needs the public registry | The image store child specifies the seed for the closing test's image only |
 | F-7 | Tooling defects found during the work | The handover (`plan/handover/42-container-support-implementation.md`, "Owed housekeeping") names two defects of the `le` tooling to be filed with an owning spec | They are not container behavior, and no spec has them |
+| F-8 | Deferred Phase 6 capped storage | Per the 2026-11-17 owner ruling, writable layers and volumes are uncapped today (`caps-enforced: false` in `show container store`), and `doctor-container-kernel-quota-{unavailable,unknown}`, `doctor-container-storage-full`, the `container-quota` capability, `projquota` enforcement, `instance storage`, AC-15, AC-16, AC-22, and `./le test qemu container-store` are not implemented yet | Gated on `plan/post-release/features/spec-appliance-perm-grows-at-install.md` landing the persistent partition format and kernel project-quota facility; moved out of `spec-container-2-image-store` at its closure so the implemented image store could land |
+| F-9 | Docker and live registry interop tests | `TestRegistryInteropDistribution`, `TestRegistryInteropRedis`, `TestRegistryLivePublicPull`, and `test/interop-container/Dockerfile.registry` are not yet written or run in this repo checkout | Require a Docker daemon or live public internet access unavailable during local container-suite verification; moved out of `spec-container-2-image-store` at its closure |
 
 Not in this spec, and why:
 
@@ -41,7 +43,7 @@ Not in this spec, and why:
 |------|-------------|
 | Spec text the code now contradicts (the closing test's suite, the restart count, the applied ruleset, the fetch answer) | Recorded as deviations in the child that holds the text, and listed in the umbrella's "Remaining work" table |
 | Every config word, command, doctor check, metric and page still to build | The child spec the umbrella's table names for it |
-| The storage cap | After the release, by the owner's ruling of 2026-11-17, recorded in the umbrella |
+| The storage cap | Deferred post-release per the owner's ruling of 2026-11-17; tracked as F-8 above and gated on `plan/post-release/features/spec-appliance-perm-grows-at-install.md` |
 
 Everything else is open and is decided at design: the order of the items, which of them an owner ruling moves into a child, and for F-2 and F-3 the shape of the plugin protocol change, which waits for the owner's work in that area to land.
 
@@ -50,7 +52,7 @@ Everything else is open and is decided at design: the order of the items, which 
 ### Architecture Docs
 - [ ] `plan/post-release/features/spec-container-0-umbrella.md` - the approved container design, the owner's rulings and the "Remaining work" table
   → Constraint: an item a child spec already owns is never restated in this spec
-- [ ] `plan/post-release/features/spec-container-2-image-store.md` - assumption A-7 and the Deviations on the command's time bound; the seed table under "The owner's closing test"
+- [ ] `spec-container-2-image-store` (`docs/architecture/container/image-store.md`) - assumption A-7 and the Deviations on the command's time bound; the seed table under "The owner's closing test"
   → Constraint: the fetch command's bound is a declaration of the command, never a constant in the engine
 - [ ] `spec-container-3-network` (`docs/architecture/container/network.md`) - "Published ports" and the judgment of `doctor-container-port-blocked`
   → Constraint: the check judges two matches only (output interface the bridge, destination the instance's address), whatever it reads them from

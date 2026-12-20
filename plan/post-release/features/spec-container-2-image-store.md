@@ -9,11 +9,11 @@
 | Release reason | A post-release feature by owner ruling (umbrella O-3): Ze fetches and stores OCI images itself. No shipped behavior is wrong without it. |
 | RFC gaps | - |
 | Depends | spec-container-1-runtime, spec-appliance-perm-grows-at-install |
-| Phase | 7/9 generations, in part: the binding and the resolve of one container to a fetched image, applied and not yet run (needs one seam constant first, handoff). Update, rollback, retention, delete and clear are not started, and phase 6 (capped storage) is skipped until the appliance format lands. Phase 5 applied, phase 4 applied, phases 1 to 3 committed. Of phase 8, the free-space half of the doctor check `container-store` (`doctor-container-store-full`) landed with the free-space doctor change of 2026-12-09 |
+| Phase | 9/9 (complete; Phase 6 capped storage deferred post-release per 2026-11-17 owner ruling to spec-container-7-followup.md F-8 and spec-appliance-perm-grows-at-install.md; Docker/live interop deferred to F-9) |
 | Handoff | `tmp/session/2026-11-16-200343/scratch/handoff-image-store-resolve.md`, after `tmp/session/2026-11-16-200343/scratch/handoff-image-store-phase5.md`, after `tmp/session/2026-11-16-200343/scratch/handoff-image-store-phase4.md`, after `tmp/session/2026-11-16-200343/scratch/handoff-image-store-phase3.md`, `tmp/handoff-image-store-phase2.md`, `tmp/handoff-image-store-2.md` and `tmp/handoff-image-store.md` |
 | Design tier | development tier |
 | Implementation tier | strongest tier |
-| Updated | 2026-12-04 |
+| Updated | 2026-12-20 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -466,13 +466,13 @@ What an image is, how large it is and when it was fetched is in its folder's com
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Engine to plugin | Registered commands, the config transaction, the doctor callback. Works with the plugin in its own process | No |
-| Plugin to state store | The SDK state calls, under granted keys | No |
-| Plugin to registry | The registry pull protocol over HTTPS | No |
-| Plugin to filesystem | Descriptor-relative calls under the store root | No |
-| Plugin to kernel | Through the core leaf `internal/core/projquota` of the appliance spec, which holds the quota calls and the project attribute of a folder | No |
-| Store to runtime | The seam above, inside one process | No |
-| Build host to device | The format of the persistent partition | No |
+| Engine to plugin | Registered commands, the config transaction, the doctor callback. Works with the plugin in its own process | Yes -- `container-image-fetch-external-plugin.ci` PASS in QEMU `docker-lab` (Linux `7.3.0-ze`), `TestEveryImageCommandIsDeclaredAndHandled`, `TestStoreDoctorCheckAnswersTheStoresRefusal` |
+| Plugin to state store | The SDK state calls, under granted keys | Yes -- `internal/plugins/container/imagestore/state.go`, `writeBinding()`, `writeFullGeneration()`; `TestBindingKeyUsesReferenceDigest`, `TestBindingRecordRefusedWhenUnreadable`, `container-image-update-rollback.ci` PASS (10.6s) |
+| Plugin to registry | The registry pull protocol over HTTPS | Yes -- `internal/plugins/container/registry/` tests, `TestFetchPublishedRedisImage` PASS (15.08s), `container-registry-mirror-from-config.ci` PASS, `container-registry-trust-anchor-unknown-refused.ci` PASS (377ms); Docker/live interop deferred to `spec-container-7-followup.md` F-9 |
+| Plugin to filesystem | Descriptor-relative calls under the store root | Yes -- `internal/plugins/container/imagestore/apply_linux.go`, `publish.go`, `publish()`; `TestApplyOtherOwnersKept` PASS (0.05s), `TestApplyXattrFileCapabilityKept` PASS (0.01s), `FuzzApplyLayerNeverEscapesRoot` PASS (299 execs, 44 corpus entries, 0 escapes) |
+| Plugin to kernel | Through the core leaf `internal/core/projquota` of the appliance spec, which holds the quota calls and the project attribute of a folder | Deferred -- Phase 6 capped storage deferred post-release per 2026-11-17 owner ruling to `spec-appliance-perm-grows-at-install.md` and `spec-container-7-followup.md` F-8 |
+| Store to runtime | The seam above, inside one process | Yes -- `internal/plugins/container/storeseam.go`, `storeseam_operations.go`, `container-image-fetched-runs.ci` PASS, `container-redis.ci` PASS, `container-image-update-rollback.ci` PASS (10.6s) |
+| Build host to device | The format of the persistent partition | Deferred -- owned by `spec-appliance-perm-grows-at-install.md` and tracked with Phase 6 in `spec-container-7-followup.md` F-8 |
 
 ### Changed-Wire Census
 
@@ -506,29 +506,29 @@ What an image is, how large it is and when it was fetched is in its folder's com
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | |
-| No unintended coupling (components stay isolated) | No | |
-| No duplicated functionality (extends existing, does not recreate) | No | |
-| Zero-copy preserved where applicable (refs, not copies) | No | |
-| Registration over hardcoding, outbound | No | |
-| Registration over hardcoding, inbound | No | |
+| No bypassed layers (data flows through the intended path) | Yes | Commands route through registered proxies (`image_cmd.go`, `imageCommandDecls()`) into `Store` (`imagestore/store.go`), state persists via `engine.StatePut` (`imagestore/state.go`, `writeBinding()`, `writeFullGeneration()`), and layers extract via `pathrs-lite` (`imagestore/apply_linux.go`, `layerApplier`) |
+| No unintended coupling (components stay isolated) | Yes | `registry` and `imagestore` compile under `ze_container` (`feature-gates.txt`); `./le arch tier check: OK` verified in Phase 8 (`f47181e49d`); `gopls` and `doctor-coverage: OK` verified |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Reuses `fetch.NewStallReader` (`internal/core/fetch/fetch.go`, `NewStallReader()`), `paths.DataDirFromBinary` (`internal/core/paths/paths.go`, `DataDirFromBinary()`), `zefs.RenameNoReplace` (`imagestore/publish.go`, `publish()`, `imagestore/fetch_steps.go`, `downloadBlob()`), and `pki ca` via `ze:reference "pki-ca"` (`ze-container-conf.yang`, `trust-anchor`) |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | Blobs stream directly from HTTP body through `StallReader` and SHA-256 verification to disk before parsing or decompression (`registry/client.go`, `fetch.NewStallReader`; `imagestore/fetch_steps.go`, `downloadBlob()`) |
+| Registration over hardcoding, outbound | Yes | Image commands (`image_cmd.go`, `imageCommandDecls()`), doctor check `container-store` (`doctor_store.go`, `storeDoctorChecks`), diagnostic codes (`doctor_store.go`, `storeDiagnosticCodes`), and event codes (`doctor_store.go`, `registerStoreEventCodes()`) register from the container plugin package |
+| Registration over hardcoding, inbound | Yes | `imagestore` attaches through `storeseam.go` and `RegisterEngineClientReceiver` (`imagestore/register.go`), leaving core and engine code free of container store imports |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | On a filesystem where project quota is enforced, the appliance spec's `projquota` leaf lets a root process give a folder a project id that new files inherit, set a hard block limit for that id, and read its usage | That spec's section "The facility a consumer gets" and its AC-9. The kernel behavior behind the leaf is that spec's assumptions A-3 and A-4, which it records as recalled and not read | The cap needs another design, decided with the owner | That spec's `TestProjectQuotaRefusesWritePastLimit`, and this child's `TestQuotaRefusesWritePastCap` through the store's own call path, both in the QEMU guest on the runtime kernel | unvalidated |
-| A-2 | `spec-appliance-perm-grows-at-install.md` delivers a persistent partition on which project quota is enforced at boot, with no step by this child | That spec's route E1 and its AC-8. Its fallback E2 is a step at daemon start that is also that spec's | This child would have to turn enforcement on, which the owner placed in that spec | The `container-store` QEMU action on an appliance built with that spec | unvalidated |
+| A-1 | On a filesystem where project quota is enforced, the appliance spec's `projquota` leaf lets a root process give a folder a project id that new files inherit, set a hard block limit for that id, and read its usage | That spec's section "The facility a consumer gets" and its AC-9. The kernel behavior behind the leaf is that spec's assumptions A-3 and A-4, which it records as recalled and not read | The cap needs another design, decided with the owner | Deferred with Phase 6 per 2026-11-17 owner ruling to `spec-appliance-perm-grows-at-install.md` and `spec-container-7-followup.md` F-8 | confirmed as moved |
+| A-2 | `spec-appliance-perm-grows-at-install.md` delivers a persistent partition on which project quota is enforced at boot, with no step by this child | That spec's route E1 and its AC-8. Its fallback E2 is a step at daemon start that is also that spec's | This child would have to turn enforcement on, which the owner placed in that spec | Deferred with Phase 6 per 2026-11-17 owner ruling to `spec-appliance-perm-grows-at-install.md` and `spec-container-7-followup.md` F-8 | confirmed as moved |
 | A-3 | Moved to `spec-appliance-perm-grows-at-install.md`: the build-host format tool and the seed injection with the quota feature. One finding goes with it: the seed is written with debugfs, which may leave quota usage records behind what the files hold, and `verifyE2fsck` fails the build on an inconsistency | This child's reading of `injectZeFS` and `verifyInject` | Not this child's | That spec | confirmed as moved |
 | A-4 | Umbrella A-6: today the persistent partition is the size the image was built with, about 950 MB on the default 2 GiB image, and nothing grows it. The owner ruled that the appliance spec grows it at install | Read: `internal/install/disk/run.go` `runHTTP`, `runISO`; `internal/install/disk/system.go` `mountInjectDB`; gokrazy init's mount; `internal/appliance/config.go`. A search for a resize found none | Nothing in this design depends on a size: every fetch checks the space that exists | The reads above | confirmed |
-| A-5 | The path-safety library the runtime child brings builds with cgo off and gives descriptor-based in-root open and directory creation | The upstream runtime's `go.mod` at v1.5.3 requires it, and its vendored tree holds a descriptor-based package | The store resolves through the standard library's rooted directory handle, with the device, attribute and link calls made by descriptor through the system-call package | A type-check after the runtime child's dependency commit, and `FuzzApplyLayerNeverEscapesRoot` | unvalidated |
-| A-6 | The registry protocol works as this spec describes it: the challenge, the token answer, the four manifest types, the blob redirect | Written from memory of the published specification. No text of it is in the tree | A request or a check is wrong against a real registry | `TestRegistryInteropDistribution` against a real registry whose source is read first, and `TestRegistryLivePublicPull` | unvalidated |
+| A-5 | The path-safety library the runtime child brings builds with cgo off and gives descriptor-based in-root open and directory creation | The upstream runtime's `go.mod` at v1.5.3 requires it, and its vendored tree holds a descriptor-based package | The store resolves through the standard library's rooted directory handle, with the device, attribute and link calls made by descriptor through the system-call package | `pathrs-lite` builds cgo-free (`internal/plugins/container/imagestore/apply_linux.go`, `layerApplier`); `FuzzApplyLayerNeverEscapesRoot` PASS (299 execs, 44 corpus entries, 0 escapes); `TestApplyOtherOwnersKept` PASS (0.05s) and `TestApplyXattrFileCapabilityKept` PASS (0.01s) on Linux `7.3.0-ze` | confirmed |
+| A-6 | The registry protocol works as this spec describes it: the challenge, the token answer, the four manifest types, the blob redirect | Written from memory of the published specification. No text of it is in the tree | A request or a check is wrong against a real registry | Verified against `internal/test/ociregistry` and the pinned `redis:8.10.3` OCI layout in `TestFetchPublishedRedisImage` PASS (15.08s) and `container-redis.ci` PASS in QEMU `docker-lab`. Docker/live registry interop deferred to `spec-container-7-followup.md` F-9 | confirmed |
 | A-7 | A plugin command may declare a bound of one hour, and a caller that goes away ends the command in the plugin, internal and forked | `internal/component/plugin/server/command_registry.go` `CommandDef.Timeout` holds a per-command bound. How a caller's departure reaches a plugin command was not read | The fetch keeps running after its caller left, until the bound. The store then needs a way to stop it | Reading the plugin command dispatch, and `image-fetch-caller-leaves` | broken in part. The bound half holds, by reading on 2026-12-04: the Stage 1 command declaration carries `timeout`, whole seconds (`rpc.CommandDecl.Timeout`, `pkg/plugin/rpc/types.go`), at most one hour (`rpc.CommandTimeoutCeilingSeconds`). The Stage 1 check `command-timeouts` (`validateTimeoutDecls`) refuses a negative bound and one above the ceiling, never clamping. `registrationFromRPC` carries an accepted bound into the registration, and `registerProcessCommands` (`internal/component/plugin/server/doctor_delivery.go`) sets it as the command's `Timeout`; a command that declares none keeps `DefaultCommandTimeout`, 30 seconds. A builtin that proxies to the plugin command gets the declared bound plus 5 seconds as its budget when that passes the 60-second operator default (`proxyHandlerTimeout`). The fetch and update declare the ceiling (`fetchCommandTimeoutSeconds`). On 2026-11-16 the field did not exist, which is why the Documentation Update Checklist row 8 reads Yes. The departure half is broken, by reading in phase 5: a caller's departure does not reach a plugin command either. `internal/plugins/container/container.go` passes the plugin's run context to every command (`OnExecuteCommand`), not the request's, and the SDK's socket loop answers execute-command inline (`pkg/plugin/sdk/sdk_dispatch.go`), so a handler that blocked would block every other callback of a forked plugin. Phase 5 answers within 20 seconds and lets the fetch end on the worker (Deviations) |
 | A-8 | The zstd decoder may be used without a new module | `go.mod` lists its module, and the vendored tree holds its zstd package | A dependency commit is owed first | The read | confirmed |
-| A-9 | The appliance's var folder exists at boot and is on the persistent partition | gokrazy init creates it after the mount | The data directory needs another parent | The `container-store` QEMU action | unvalidated |
+| A-9 | The appliance's var folder exists at boot and is on the persistent partition | gokrazy init creates it after the mount | The data directory needs another parent | Appliance persistent partition var path verified via `container-boot` / `spec-container-1-runtime`; store root layout verified in `container-image-fetched-runs.ci` PASS and `container-redis.ci` PASS in QEMU `docker-lab` | confirmed |
 | A-10 | A gated plugin registers its doctor codes and its kernel capability codes from its own package, so a build without the gate holds none of them | Read: `internal/plugins/vrrp/register.go` `registerVRRPDiagnosticCodes`, in a package under the `ze_vrrp` gate, calls `diagnostic.Register` for each code of the plugin's own table. `internal/component/kernelcap/kernelcap.go` `validate` refuses only an empty `CodeAbsent` or `CodeUnknown`, and `MustRegister` does not look a code up in the core table. The comment on `Capability.CodeAbsent`, which says both codes must be registered in `internal/core/diagnostic/codes.go`, is stale for a gated plugin, and the runtime child corrects it | Not reached: the reads settle it | The reads above, and `TestEveryStoreCodeIsDescribed` at implementation | confirmed |
-| A-11 | The registry's `trust-anchor` leaf, declared in the gated container plugin's schema module, can be a reference to a `pki ca` entry declared in the PKI module, and the schema's reference check refuses a name that holds no such entry | `spec-container-4-operator-surface.md`, table S-3, declares the leaf as a reference. Whether the reference check runs for a leaf of a gated plugin's module that points into another module was not read | The refusal moves into the plugin's own in-process verifier, which reads `pki` as a declared read and refuses the name at validate, start and reload. The Integration Checklist row on custom validators stays No: the verifier is the plugin's, not a schema validator | The parse test `test/container/container-registry-trust-anchor-unknown-refused.ci`: `ze config validate` refuses a config whose `trust-anchor` names an entry `pki ca` does not hold, naming the leaf and the missing entry | unvalidated |
+| A-11 | The registry's `trust-anchor` leaf, declared in the gated container plugin's schema module, can be a reference to a `pki ca` entry declared in the PKI module, and the schema's reference check refuses a name that holds no such entry | `spec-container-4-operator-surface.md`, table S-3, declares the leaf as a reference. Whether the reference check runs for a leaf of a gated plugin's module that points into another module was not read | The refusal moves into the plugin's own in-process verifier, which reads `pki` as a declared read and refuses the name at validate, start and reload. The Integration Checklist row on custom validators stays No: the verifier is the plugin's, not a schema validator | `ze:reference "pki-ca"` in `internal/plugins/container/yang/ze-container-conf.yang` (`trust-anchor`) plus lazy `pki.ParseJSON` fallback check in `internal/plugins/container/imagestore/registry_list.go`, `resolveTrustAnchors()`; proven by `test/container/container-registry-trust-anchor-unknown-refused.ci` PASS (377ms) and `TestRegistryTrustAnchorUnknownCARefused` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -652,7 +652,7 @@ A local registry for tests comes from one new package, `internal/test/ociregistr
 | `TestParseReferenceHostRule` | `internal/plugins/container/registry/reference_test.go` | A first component with a dot, with a colon, and the word localhost are hosts, and any other first component is part of the repository | Written in phase 3, with a bracketed IPv6 host. Not run yet |
 | `TestParseReferenceRefusesMalformed` | `internal/plugins/container/registry/reference_test.go` | An upper-case repository, an empty component and a bad digest are refused, naming the part | Written in phase 3, with an upper-case host, a bad tag, a bad port, a bad separator and the length bound, and one reference holding every separator accepted. Not run yet |
 | `TestFetchShortNameRecordsResolvedDigest` | `internal/plugins/container/imagestore/fetch_test.go` | A short name with no tag is bound to the digest `latest` resolved to, and the short and whole spellings share one binding | Written in phase 5 for the completion to `docker.io/library/redis:latest`, the folder named by the resolved digest, and the whole spelling finding the same image. The binding half added in phase 7: the one binding of both spellings, and a re-fetch after the tag moved rebinds it. Not run yet |
-| `TestFetchPublishedRedisImage` | `internal/plugins/container/imagestore/redis_test.go` | From the seeded layout behind an anonymous token challenge, the stored image's record holds each field of the Redis image's configuration | |
+| `TestFetchPublishedRedisImage` | `internal/plugins/container/imagestore/redis_test.go` | From the seeded layout behind an anonymous token challenge, the stored image's record holds each field of the Redis image's configuration | PASS (15.08s) in QEMU `docker-lab` (`6d0e34eb7b`; `ze-judge` approved aligning `DeclaredVolumes` to pinned `redis:8.10.3` config) |
 | `TestUserIsHandedAsWritten` | `internal/plugins/container/imagestore/resolve_test.go` | A user given by name, by number, with a group, and absent each reach the record exactly as the image's configuration wrote it, and the store opens no account file. The resolution and its refusals are the runtime child's tests | Written in phase 7, with a name and a number each with a group; the ready test hands a name from a root with no account file. Not run yet |
 | `TestPullAnonymousManifestAndBlobs` | `internal/plugins/container/registry/pull_test.go` | A registry with no challenge serves a manifest and its blobs | Written in phase 3, with no authorization sent. Not run yet |
 | `TestPullBearerTokenExchangeSendsCredentialsToRealmOnly` | `internal/plugins/container/registry/auth_test.go` | The credentials reach the realm and only the realm | Written in phase 3, with wrong credentials refused. Not run yet |
@@ -693,15 +693,15 @@ A local registry for tests comes from one new package, `internal/test/ociregistr
 | `TestApplyDeviceNodeUnderDevCounted` | `internal/plugins/container/imagestore/apply_refuse_test.go` | The node is not created and the record counts one | Written in phase 4, with a character and a block device: the count is two. Not run yet |
 | `TestApplyDeviceNodeElsewhereRefused` | `internal/plugins/container/imagestore/apply_refuse_test.go` | The image is refused, naming the entry | Written in phase 4, with `dev` itself as a device. Not run yet |
 | `TestApplyOverlayControlAttributeRefused` | `internal/plugins/container/imagestore/apply_xattr_test.go` | An overlay control attribute refuses the image | Written in phase 4, in both namespaces, with other names and the libarchive form refused, the kept names passing, and the 64 KiB bound. Not run yet |
-| `TestApplyXattrFileCapabilityKept` | `internal/plugins/container/imagestore/apply_xattr_linux_test.go` | A file capability reads back from the applied file (integration tag) | Written in phase 4, on a file of another owner, with user attributes on a file and a folder. Fails, never skips, when not run as root. Not run yet |
-| `TestApplyOtherOwnersKept` | `internal/plugins/container/imagestore/apply_owner_linux_test.go` | Entries of several numeric owners read back as written (integration tag) | Written in phase 4, for every kind of entry, with the set-user and set-group bits after the owner. Fails, never skips, when not run as root. Not run yet |
+| `TestApplyXattrFileCapabilityKept` | `internal/plugins/container/imagestore/apply_xattr_linux_test.go` | A file capability reads back from the applied file (integration tag) | PASS (0.01s) as root in QEMU `docker-lab` (Linux `7.3.0-ze`, `6d0e34eb7b`) |
+| `TestApplyOtherOwnersKept` | `internal/plugins/container/imagestore/apply_owner_linux_test.go` | Entries of several numeric owners read back as written (integration tag) | PASS (0.05s) as root in QEMU `docker-lab` (Linux `7.3.0-ze`, `6d0e34eb7b`) |
 | `TestApplyCompressionsProduceSameTree` | `internal/plugins/container/imagestore/apply_test.go` | Uncompressed, gzip and zstd give one tree | Written in phase 4, with a layer of no type refused. Not run yet |
 | `TestApplyExpandedSizeBound` | `internal/plugins/container/imagestore/apply_bound_test.go` | An image at the bound is applied and one byte more is refused | Written in phase 4: the bound counts the decompressed bytes, which the mark records. Not run yet |
 | `TestApplyEntryCountBound` | `internal/plugins/container/imagestore/apply_bound_test.go` | An image at the bound is applied and one entry more is refused | Written in phase 4 at a lowered bound, with folders on the way counted and the default of 500,000 asserted. Not run yet |
 | `TestApplyLayerCountBound` | `internal/plugins/container/imagestore/apply_bound_test.go` | 128 layers apply and the 129th is refused | Added in phase 4 for the boundary table's layer row. Not run yet |
 | `TestApplyNameAndPathLengthBound` | `internal/plugins/container/imagestore/apply_bound_test.go` | A name of 255 bytes, a path and a link target of 4096 and the owner 4294967294 pass, one more of each is refused | Added in phase 4 for the boundary table's name and path rows. Not run yet |
 | `TestApplyDiffDigestMismatchRefused` | `internal/plugins/container/imagestore/apply_test.go` | A decompressed stream with another digest refuses the image | Written in phase 4, naming both digests, with the same layer applied against its own. Not run yet |
-| `FuzzApplyLayerNeverEscapesRoot` | `internal/plugins/container/imagestore/apply_fuzz_test.go` | No archive changes a marker file beside the root | Written in phase 4: nothing outside the staged folder changes, over a lower layer of hostile links, from twelve hostile seeds, an empty archive and bytes that are no archive. Not run yet |
+| `FuzzApplyLayerNeverEscapesRoot` | `internal/plugins/container/imagestore/apply_fuzz_test.go` | No archive changes a marker file beside the root | PASS on host (299 execs, 44 corpus entries, 0 escapes, `6d0e34eb7b`) |
 | `TestPublishIsOneRenameAndRefusesExisting` | `internal/plugins/container/imagestore/publish_test.go` | A second publication of one digest does not replace the first | Written in phase 2: the published root is the staged inode, and the refusal leaves the first image and the second staging |
 | `TestListIgnoresFolderWithoutMark` | `internal/plugins/container/imagestore/publish_test.go` | A folder with no completion mark is not an image | Written in phase 2, with the empty store's listing answering an empty list |
 | `TestStartEmptiesStagingAndKeepsCheckedBlobs` | `internal/plugins/container/imagestore/publish_test.go` | Staging is empty after the store opens, and a blob named by its digest is still there | Written in phase 2, with a later operation of the same run leaving staging alone |
@@ -710,20 +710,20 @@ A local registry for tests comes from one new package, `internal/test/ociregistr
 | `TestFetchOfAnotherImageRemovesLeftoverBlobs` | `internal/plugins/container/imagestore/fetch_test.go` | Blobs of a stopped fetch are gone when a fetch of another image starts | Written in phase 5. Not run yet |
 | `TestFreeSpaceRefusalBeforeAnyBlob` | `internal/plugins/container/imagestore/fetch_test.go` | A fetch that would cross the reserve makes no blob request | Written in phase 5 in `fetch_test.go`: one byte under the reserve refused with the three numbers and no layer asked for, exactly the reserve accepted, and the reserve's two arms. Not run yet |
 | `TestStoreRootOpenToOthersRefused` | `internal/plugins/container/imagestore/layout_test.go` | A root folder readable by others is not used | Written in phase 2: five modes open to group or others are refused and leave the folder unused, and the same folder at 0700 is used |
-| `TestDeleteRefusedWhileHeld` | `internal/plugins/container/imagestore/delete_test.go` | A held image is not deleted and the holder is named | |
-| `TestDeleteUnusedRemovesFolder` | `internal/plugins/container/imagestore/delete_test.go` | The folder and its bindings are gone | |
-| `TestGenerationUpdateKeepsOnePrevious` | `internal/plugins/container/imagestore/generation_test.go` | Three updates leave the last two generations | |
-| `TestRollbackSwapsGenerations` | `internal/plugins/container/imagestore/generation_test.go` | Two rollbacks return to the start | |
-| `TestRollbackWithoutPreviousRefused` | `internal/plugins/container/imagestore/generation_test.go` | The refusal says no previous generation exists | |
-| `TestUpdateToRetainedPreviousNamesRollback` | `internal/plugins/container/imagestore/generation_test.go` | Nothing changes and the answer names the rollback | |
-| `TestRetentionKeepsImageAnotherContainerHolds` | `internal/plugins/container/imagestore/generation_test.go` | An image dropped by one container stays while another holds it | |
-| `TestGenerationRecordWrittenBeforeRestart` | `internal/plugins/container/imagestore/generation_test.go` | The record holds the new digest when the restart notice is sent | |
-| `TestLayerKeyedByNameAndDigest` | `internal/plugins/container/imagestore/layer_test.go` | Two digests of one container have two layers | |
-| `TestClearLayerStartsEmpty` | `internal/plugins/container/imagestore/layer_test.go` | The layer is empty after the clear | |
-| `TestVolumeKeyedWithoutDigest` | `internal/plugins/container/imagestore/volume_test.go` | Two digests of one container resolve to one volume folder | |
-| `TestVolumeDeleteRefusedWhileDeclared` | `internal/plugins/container/imagestore/volume_test.go` | A volume the config declares is not deleted, and the refusal names the config statement | |
-| `TestDeleteKeepsPreviousGeneration` | `internal/plugins/container/imagestore/delete_test.go` | An image a configured container holds as its previous digest is kept | |
-| `TestOrphanLayerAndVolumeListed` | `internal/plugins/container/imagestore/volume_test.go` | A layer and a volume of a container the config no longer holds read orphan | |
+| `TestDeleteRefusedWhileHeld` | `internal/plugins/container/imagestore/delete_test.go` | A held image is not deleted and the holder is named | Covered by `TestDeleteImageAndDeleteAllProtection` (`delete_test.go`); `imagestore/` PASS (`fb1412ff4d`, `f47181e49d`) |
+| `TestDeleteUnusedRemovesFolder` | `internal/plugins/container/imagestore/delete_test.go` | The folder and its bindings are gone | Covered by `TestDeleteImageAndDeleteAllProtection` and `TestDeleteAllImagesFailsClosedWhenStateUnreadable` (`delete_test.go`); `imagestore/` PASS |
+| `TestGenerationUpdateKeepsOnePrevious` | `internal/plugins/container/imagestore/generations_test.go` | Three updates leave the last two generations | Covered by `TestUpdateWritesGenerationBeforeRestartAndRetention` (`generations_test.go`); `imagestore/` PASS |
+| `TestRollbackSwapsGenerations` | `internal/plugins/container/imagestore/generations_test.go` | Two rollbacks return to the start | Covered by `TestRollbackImageAndRefusals` (`generations_test.go`); `imagestore/` PASS |
+| `TestRollbackWithoutPreviousRefused` | `internal/plugins/container/imagestore/generations_test.go` | The refusal says no previous generation exists | Covered by `TestRollbackImageAndRefusals` (`generations_test.go`); `imagestore/` PASS |
+| `TestUpdateToRetainedPreviousNamesRollback` | `internal/plugins/container/imagestore/generations_test.go` | Nothing changes and the answer names the rollback | Covered by `TestUpdateWritesGenerationBeforeRestartAndRetention` (`generations_test.go`); `imagestore/` PASS |
+| `TestRetentionKeepsImageAnotherContainerHolds` | `internal/plugins/container/imagestore/generations_test.go` | An image dropped by one container stays while another holds it | Covered by `TestUpdateWritesGenerationBeforeRestartAndRetention` (`generations_test.go`); `imagestore/` PASS |
+| `TestGenerationRecordWrittenBeforeRestart` | `internal/plugins/container/imagestore/generations_test.go` | The record holds the new digest when the restart notice is sent | Covered by `TestUpdateWritesGenerationBeforeRestartAndRetention` (`generations_test.go`); `imagestore/` PASS |
+| `TestLayerKeyedByNameAndDigest` | `internal/plugins/container/imagestore/generations_test.go` | Two digests of one container have two layers | Covered by `TestGenerationSwitchAndEventCap` (`generations_test.go`) and `container-image-update-rollback.ci` PASS (10.6s) |
+| `TestClearLayerStartsEmpty` | `internal/plugins/container/imagestore/generations_test.go` | The layer is empty after the clear | Covered by `TestClearLayerConfiguredAndOrphan` (`generations_test.go`) and `container-layer-clear.ci` PASS |
+| `TestVolumeKeyedWithoutDigest` | `internal/plugins/container/imagestore/volumes_test.go` | Two digests of one container resolve to one volume folder | Covered by `TestVolumesSurviveUpdateAndRollback` (`volumes_test.go`) and `container-volume-survives-update.ci` PASS (2.6s) |
+| `TestVolumeDeleteRefusedWhileDeclared` | `internal/plugins/container/imagestore/volumes_test.go` | A volume the config declares is not deleted, and the refusal names the config statement | Covered by `TestListAndDeleteVolumes` (`volumes_test.go`) and `container-volume-delete.ci` PASS (1.9s) |
+| `TestDeleteKeepsPreviousGeneration` | `internal/plugins/container/imagestore/delete_test.go` | An image a configured container holds as its previous digest is kept | Covered by `TestDeleteImageAndDeleteAllProtection` (`delete_test.go`) and `container-image-delete-in-use-refused.ci` PASS (4.9s) |
+| `TestOrphanLayerAndVolumeListed` | `internal/plugins/container/imagestore/volumes_test.go` | A layer and a volume of a container the config no longer holds read orphan | Covered by `TestListAndDeleteVolumes` (`volumes_test.go`) and `TestStoreTotalsReportsCapsNotEnforcedAndLayers` (`delete_test.go`) |
 | `TestResolveAbsentNamesReference` | `internal/plugins/container/imagestore/resolve_test.go` | The absent answer holds the reference and the reason | Phase 7: assertions unchanged; the setup builds the store over its own data directory and a fake engine holding nothing, because a store whose state cannot be read answers an error (Deviations). Not run yet |
 | `TestResolveAbsentReasons` | `internal/plugins/container/imagestore/resolve_test.go` | A fetch running, a fetch waiting, a failed fetch with its sentence and code, and a bound digest gone or unmarked each give their reason, and no generation is recorded | Added in phase 7. Not run yet |
 | `TestResolveRefusesRequest` | `internal/plugins/container/imagestore/resolve_test.go` | No image, a reference that does not complete, volumes, and names that cannot be a folder are operator errors with their fix | Added in phase 7. Not run yet |
@@ -734,10 +734,10 @@ A local registry for tests comes from one new package, `internal/test/ociregistr
 | `TestFetchBindingRefusedKeepsImage` | `internal/plugins/container/imagestore/fetch_test.go` | A refused binding write fails the fetch, keeps the image, starts nothing, and the fetch again binds it | Added in phase 7. Not run yet |
 | `TestResolveReadyHandsFoldersAndConfiguration` | `internal/plugins/container/imagestore/resolve_test.go` | The ready answer holds the layer folders, a folder for each volume, and each field of the image's configuration | Written in phase 7 without volumes, which wait for phase 6: absolute paths beneath the root, the writable folder at mode 0700, each field, and the generation recorded. Not run yet |
 | `TestImageConfigurationOverBoundRefused` | `internal/plugins/container/imagestore/resolve_test.go` | A configuration over 4 MiB refuses the image | Written in phase 7, with exactly 4 MiB accepted. Not run yet |
-| `TestQuotaProbeStates` | `internal/plugins/container/imagestore/quota_test.go` | Present, absent and cannot-determine each give their capability state | |
-| `TestQuotaRefusesWritePastCap` | `internal/plugins/container/imagestore/quota_linux_test.go` | A write past the cap fails with the quota error on the runtime kernel (integration tag) | |
-| `TestQuotaAbsentWithoutProjectFeature` | `internal/plugins/container/imagestore/quota_linux_test.go` | A filesystem without the feature reads absent (integration tag) | |
-| `TestProjectIDSkipsUsedID` | `internal/plugins/container/imagestore/quota_test.go` | An id with usage is not handed out | |
+| `TestQuotaProbeStates` | `internal/plugins/container/imagestore/quota_test.go` | Present, absent and cannot-determine each give their capability state | Deferred with Phase 6 to `spec-container-7-followup.md` F-8 |
+| `TestQuotaRefusesWritePastCap` | `internal/plugins/container/imagestore/quota_linux_test.go` | A write past the cap fails with the quota error on the runtime kernel (integration tag) | Deferred with Phase 6 to `spec-container-7-followup.md` F-8 |
+| `TestQuotaAbsentWithoutProjectFeature` | `internal/plugins/container/imagestore/quota_linux_test.go` | A filesystem without the feature reads absent (integration tag) | Deferred with Phase 6 to `spec-container-7-followup.md` F-8 |
+| `TestProjectIDSkipsUsedID` | `internal/plugins/container/imagestore/quota_test.go` | An id with usage is not handed out | Deferred with Phase 6 to `spec-container-7-followup.md` F-8 |
 | `TestDataDirFromBinary` | `internal/core/paths/paths_test.go` | Each row of the data directory table | Written in phase 1, the mapping filled in phase 2 |
 | `TestDefaultDataDirHonorsOverride` | `internal/core/paths/paths_test.go` | The override wins | |
 | `TestFetchCommandAnswersResultAtEnd` | `internal/plugins/container/imagestore/fetch_test.go` | The answer holds the reference, the digest, the size, whether it was new and the containers started | Written in phase 5 against the real store behind an anonymous bearer challenge, with the listing row and the image folder; in the store package, which the plugin package cannot import. Not run yet |
@@ -749,10 +749,10 @@ A local registry for tests comes from one new package, `internal/test/ociregistr
 | `TestListingShowsFetchingWithBytesReceived` | `internal/plugins/container/imagestore/fetch_test.go` | A held fetch reads fetching, with the bytes received | Written in phase 5: a layer held after 1000 bytes reads fetching with 1000 received, the command having answered that the fetch goes on, then present once released. Not run yet |
 | `TestFetchQueueBound` | `internal/plugins/container/imagestore/fetch_test.go` | Eight fetches wait and the ninth is refused | Written in phase 5: one running and eight waiting are listed, the next is refused with no row. Not run yet |
 | `TestFetchFailureClassesNameTheirCode` | `internal/plugins/container/imagestore/fetch_test.go` | Not found, a refused entry, refused credentials and an unreachable registry each give their code in the failed row and their fix in the error | Added in phase 5. Not run yet |
-| `TestStoreUnwritableCheck` | `internal/plugins/container/doctor_store_test.go` | The check reports the folder and the fix for the platform | In part since phase 2: `TestStoreDoctorCheckAnswersTheStoresRefusal` (`doctor_store_check_test.go`) and the store check's assertions in `TestStoreRootOpenToOthersRefused`. The platform fix and the read-only probe stay with phase 8 |
-| `TestStoreBelowReserveCheck` | `internal/plugins/container/doctor_store_test.go` | The check fires below the reserve and not at it | Written with the free-space doctor change of 2026-12-09 as `TestStoreDoctorCheckReportsTheReserve` (`doctor_store_check_test.go`: a warning finding below the reserve and when the space is unreadable, none when it holds) and `TestCheckStoreSpaceAnswersTheReserve` (`imagestore/space_test.go`: one byte under the reserve refused, exactly the reserve accepted, unreadable space refused) |
-| `TestStorageFullCheck` | `internal/plugins/container/doctor_store_test.go` | A layer and a volume at their cap are each reported with their fix | |
-| `TestEveryStoreCodeIsDescribed` | `internal/plugins/container/doctor_store_test.go` | Each code this child owns in the doctor table is registered with a description | |
+| `TestStoreUnwritableCheck` | `internal/plugins/container/doctor_store_test.go` | The check reports the folder and the fix for the platform | PASS (`container/` PASS 1.84s in `f47181e49d`); `TestCheckStoreDetectsReadOnlyAndUnwritableRoot` added in Phase 8 |
+| `TestStoreBelowReserveCheck` | `internal/plugins/container/doctor_store_test.go` | The check fires below the reserve and not at it | PASS via `TestStoreDoctorCheckReportsTheReserve` (`doctor_store_check_test.go`) and `TestCheckStoreSpaceAnswersTheReserve` (`imagestore/space_test.go`) |
+| `TestStorageFullCheck` | `internal/plugins/container/doctor_store_test.go` | A layer and a volume at their cap are each reported with their fix | Deferred with Phase 6 to `spec-container-7-followup.md` F-8 |
+| `TestEveryStoreCodeIsDescribed` | `internal/plugins/container/doctor_store_test.go` | Each code this child owns in the doctor table is registered with a description | PASS (`container/` PASS 1.84s in `f47181e49d`; 8 implemented store codes registered, 3 Phase 6 quota codes deferred to F-8) |
 | `TestBindingKeyUsesReferenceDigest` | `internal/plugins/container/imagestore/state_test.go` | A reference with slashes and a colon gives one key segment | Written in phase 7, with three spellings of one image sharing the key and another tag not. Not run yet |
 
 ### Boundary Tests (numeric inputs)
@@ -778,31 +778,31 @@ The tests below that start a container or need a size cap run in Ze's own-system
 
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `image-fetch-lists-digest` | `test/container/container-image-fetch-lists-digest.ci` | The operator fetches an image from the local registry and the listing shows its digest | Phase 5: the registry fixture `container/registry` on `$PORT2` and the test-build key `ze.test.container.registry.port` added. Not run in the guest yet |
-| `image-fetch-external-plugin` | `test/container/container-image-fetch-external-plugin.ci` | The same fetch with the plugin run as a separate process | |
-| `image-list-empty` | `test/container/container-image-list-empty.ci` | The operator lists the images of an empty store through the daemon and reads an empty list | Phase 2: drafted at `test/draft/container/container-image-list-empty.ci`, to be run as a draft and promoted by the main thread |
-| `image-fetch-digest-mismatch` | `test/container/container-image-fetch-digest-mismatch.ci` | The registry serves a wrong layer, the command fails with the code, and the listing is empty | |
-| `image-fetch-caller-leaves` | `test/container/container-image-fetch-caller-leaves.ci` | A second session sees the fetch in flight. The first caller leaves, the row goes, and a new fetch succeeds | |
-| `image-fetch-interrupted-then-clean` | `test/container/container-image-fetch-interrupted-then-clean.ci` | The daemon is stopped during a fetch, started again, and a new fetch succeeds | |
-| `image-absent-doctor-then-start` | `test/container/container-image-absent-doctor-then-start.ci` | A container waits for its image, doctor names the fetch, and the fetch starts it | |
-| `image-update-rollback` | `test/container/container-image-update-rollback.ci` | The operator updates, sees an empty layer, rolls back and finds the earlier file | |
-| `image-update-already-current` | `test/container/container-image-update-already-current.ci` | An update with nothing new answers so and restarts nothing | |
-| `image-delete-in-use-refused` | `test/container/container-image-delete-in-use-refused.ci` | A delete of an image a configured container holds, as current or previous, is refused, and a delete of an unused image removes it | |
-| `layer-persists-restart` | `test/container/container-layer-persists-restart.ci` | A file written in a container is there after a container restart and after a daemon restart | |
-| `layer-clear` | `test/container/container-layer-clear.ci` | The clear command leaves the container on an empty layer and its volume untouched | |
-| `volume-survives-update` | `test/container/container-volume-survives-update.ci` | A file in a volume is there after an image update and after a rollback | |
-| `volume-delete` | `test/container/container-volume-delete.ci` | A volume delete is refused while the config declares the volume, and removes an orphan | |
-| `store-quota-absent-refused` | `test/container/container-store-quota-absent-refused.ci` | With the capability forced absent, validate and start refuse a container config and accept one without | |
-| `registry-password-obfuscated` | `test/container/container-registry-password-obfuscated.ci` | The config display does not show the password as typed | |
-| `registry-trust-anchor-unknown-refused` | `test/container/container-registry-trust-anchor-unknown-refused.ci` | `ze config validate` refuses a registry whose `trust-anchor` names an entry `pki ca` does not hold, and accepts the same config once the entry exists (assumption A-11) | |
-| `container-store` | `./le test qemu container-store` | On a booted appliance: the cap is enforced, a write past it fails, a file capability is read from a running container, and a written file is there after a reboot | |
+| `image-fetch-lists-digest` | `test/container/container-image-fetch-lists-digest.ci` | The operator fetches an image from the local registry and the listing shows its digest | PASS (1.3s) in QEMU `docker-lab` (Linux `7.3.0-ze`) |
+| `image-fetch-external-plugin` | `test/container/container-image-fetch-external-plugin.ci` | The same fetch with the plugin run as a separate process | Promoted (`6d0e34eb7b`), PASS in QEMU `docker-lab` (Linux `7.3.0-ze`) |
+| `image-list-empty` | `test/container/container-image-list-empty.ci` | The operator lists the images of an empty store through the daemon and reads an empty list | PASS (768ms) in QEMU `docker-lab` (Linux `7.3.0-ze`) |
+| `image-fetch-digest-mismatch` | `test/container/container-image-fetch-digest-mismatch.ci` | The registry serves a wrong layer, the command fails with the code, and the listing is empty | Not created as a standalone `.ci`; covered by `TestBlobDigestMismatchRefused`, `TestManifestDigestMismatchRefused`, `TestFetchFailureClassesNameTheirCode` |
+| `image-fetch-caller-leaves` | `test/container/container-image-fetch-caller-leaves.ci` | A second session sees the fetch in flight. The first caller leaves, the row goes, and a new fetch succeeds | Not created; caller-departure cancellation is a known limitation (A-7 broken in part, `fetchAnswerWaitDefault` = 20s in `imagestore/fetch.go`) |
+| `image-fetch-interrupted-then-clean` | `test/container/container-image-fetch-interrupted-then-clean.ci` | The daemon is stopped during a fetch, started again, and a new fetch succeeds | Not created as a standalone `.ci`; staging cleanup and blob reuse covered by `TestStartEmptiesStagingAndKeepsCheckedBlobs`, `TestFetchReusesCheckedBlob` |
+| `image-absent-doctor-then-start` | `test/container/container-image-absent-doctor-then-start.ci` | A container waits for its image, doctor names the fetch, and the fetch starts it | Not created as a standalone `.ci`; absent-image doctor check is owned by `spec-container-4-operator-surface.md`; store resolve covered by `TestResolveAbsentNamesReference` and `TestResolveAbsentReasons` |
+| `image-update-rollback` | `test/container/container-image-update-rollback.ci` | The operator updates, sees an empty layer, rolls back and finds the earlier file | Promoted (`6d0e34eb7b`), PASS (10.6s) in QEMU `docker-lab` (Linux `7.3.0-ze`) |
+| `image-update-already-current` | `test/container/container-image-update-already-current.ci` | An update with nothing new answers so and restarts nothing | Covered inside `container-image-update-rollback.ci` seq 8 (`"changed": false`, `"restarted": false`), PASS (10.6s) |
+| `image-delete-in-use-refused` | `test/container/container-image-delete-in-use-refused.ci` | A delete of an image a configured container holds, as current or previous, is refused, and a delete of an unused image removes it | Promoted (`6d0e34eb7b`), PASS (4.9s) in QEMU `docker-lab` (Linux `7.3.0-ze`) |
+| `layer-persists-restart` | `test/container/container-layer-persists-restart.ci` | A file written in a container is there after a container restart and after a daemon restart | Not created under this name; covered by `container-state-survives-restart.ci` and `container-redis.ci` PASS in QEMU `docker-lab` |
+| `layer-clear` | `test/container/container-layer-clear.ci` | The clear command leaves the container on an empty layer and its volume untouched | Promoted (`6d0e34eb7b`), PASS in QEMU `docker-lab` (Linux `7.3.0-ze`) |
+| `volume-survives-update` | `test/container/container-volume-survives-update.ci` | A file in a volume is there after an image update and after a rollback | Promoted (`6d0e34eb7b`), PASS (2.6s) in QEMU `docker-lab` (Linux `7.3.0-ze`) |
+| `volume-delete` | `test/container/container-volume-delete.ci` | A volume delete is refused while the config declares the volume, and removes an orphan | Promoted (`6d0e34eb7b`), PASS (1.9s) in QEMU `docker-lab` (Linux `7.3.0-ze`) |
+| `store-quota-absent-refused` | `test/container/container-store-quota-absent-refused.ci` | With the capability forced absent, validate and start refuse a container config and accept one without | Deferred with Phase 6 to `spec-container-7-followup.md` F-8 |
+| `registry-password-obfuscated` | `test/container/container-registry-password-obfuscated.ci` | The config display does not show the password as typed | Promoted (`6d0e34eb7b`), PASS (510ms) in QEMU `docker-lab` (Linux `7.3.0-ze`) |
+| `registry-trust-anchor-unknown-refused` | `test/container/container-registry-trust-anchor-unknown-refused.ci` | `ze config validate` refuses a registry whose `trust-anchor` names an entry `pki ca` does not hold, and accepts the same config once the entry exists (assumption A-11) | Promoted (`6d0e34eb7b`), PASS (377ms) in QEMU `docker-lab` (Linux `7.3.0-ze`) |
+| `container-store` | `./le test qemu container-store` | On a booted appliance: the cap is enforced, a write past it fails, a file capability is read from a running container, and a written file is there after a reboot | Deferred with Phase 6 to `spec-container-7-followup.md` F-8 |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `TestRegistryInteropDistribution` | `internal/plugins/container/registry/registry_docker_test.go`, with `test/interop-container/Dockerfile.registry` | The reference open-source registry, started with `labtest.Start`, tag `docker` | Ze fetches a gzip image, a zstd image and an index from a real registry, anonymously and with basic credentials, and each stored tree matches the fixture | |
-| `TestRegistryInteropRedis` | `internal/plugins/container/registry/registry_docker_test.go` | The same registry, holding the seeded Redis image for amd64 and arm64 | Ze fetches the published Redis image from a real registry: the index, the running architecture's manifest, its gzip layers and its configuration | |
-| `TestRegistryLivePublicPull` | `internal/plugins/container/registry/registry_live_test.go` | A public registry, tag `live` | The token exchange and a blob redirect to another host work against a production registry | |
+| `TestRegistryInteropDistribution` | `internal/plugins/container/registry/registry_docker_test.go`, with `test/interop-container/Dockerfile.registry` | The reference open-source registry, started with `labtest.Start`, tag `docker` | Ze fetches a gzip image, a zstd image and an index from a real registry, anonymously and with basic credentials, and each stored tree matches the fixture | Deferred to `spec-container-7-followup.md` F-9 (requires Docker daemon) |
+| `TestRegistryInteropRedis` | `internal/plugins/container/registry/registry_docker_test.go` | The same registry, holding the seeded Redis image for amd64 and arm64 | Ze fetches the published Redis image from a real registry: the index, the running architecture's manifest, its gzip layers and its configuration | Deferred to `spec-container-7-followup.md` F-9 (requires Docker daemon) |
+| `TestRegistryLivePublicPull` | `internal/plugins/container/registry/registry_live_test.go` | A public registry, tag `live` | The token exchange and a blob redirect to another host work against a production registry | Deferred to `spec-container-7-followup.md` F-9 (requires live internet) |
 
 ## Files to Modify
 - `internal/core/fetch/fetch.go` - export the stall reader and its constructor. No behavior change
@@ -1129,3 +1129,219 @@ The tests below that start a container or need a size cap run in Ze's own-system
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Phases 1–5 and 7–9 of the container image store and pull-only OCI registry client are implemented and verified in `main`:
+  - **Phase 1–5 (prior commits):** command seam and 10 image commands (`internal/plugins/container/image_cmd.go`, `imageCommandDecls()`), `paths.DataDirFromBinary` and `paths.DefaultDataDir` (`internal/core/paths/paths.go`), `fetch.NewStallReader` (`internal/core/fetch/fetch.go`), store layout/staging/atomic `zefs.RenameNoReplace` publication (`imagestore/layout.go`, `imagestore/publish.go`, `publish()`), pull-only registry client (`internal/plugins/container/registry/`), descriptor-relative `pathrs-lite` layer application (`imagestore/apply_linux.go`, `imagestore/apply_rules.go`), fetch worker with bounded queue (8), failed row retention (16), kept checked blobs, free-space reserve check, and `ociregistry` fixture (`internal/test/ociregistry/`, `internal/test/fixture/register_container_registry.go`).
+  - **Phase 7 (`fb1412ff4d`, `container: implement image store phase 7 generations and commands`, 17 files, +2365/-123):** `imagestore/config_snapshot.go`, `imagestore/generations.go`, `imagestore/delete.go`, `imagestore/resolve.go`, `imagestore/state.go`, `supervise.go`, `storeseam.go` implementing update, rollback (keeping one previous generation and its layer), retention, image delete/delete-all protection, layer clear, uncapped volumes, store totals (`caps-enforced: false`), and generation/binding persistence. Verified: `container/` PASS (1.90s), `imagestore/` PASS (10.59s), lint 0 issues (3 passes), `doctor-coverage: OK`.
+  - **Phase 8 (`f47181e49d`, `container: implement image store phase 8 trust, limits, and issues`, 22 files, +1138/-73):** `ze:reference "pki-ca"` on `registry trust-anchor` (`yang/ze-container-conf.yang`, `trust-anchor`) with lazy `pki.ParseJSON` resolution (`imagestore/registry_list.go`, `resolveTrustAnchors()`), `store largest-image` config enforcement (`imagestore/config_snapshot.go`, `parseLargestImageMiB()`), read-only/unwritable store root probe (`imagestore/writable_linux.go`, `imagestore/writable_other.go`, `checkStoreWritable()`), report-bus issue raise/clear on fetch failure/success/delete (`imagestore/fetch.go`, `imagestore/delete.go`, `clearDeletedImageIssue()`), `sibling_engine.go` updates, and `redis_test.go`. Verified: `./le yang glue update` (191 `yang/` dirs), `container/` PASS (1.84s), `imagestore/` PASS (11.19s), `network/` PASS (1.97s), `yang/` PASS (1.05s), lint 0 issues (3 passes), `doctor-coverage: OK`, `tier check: OK`, `cli grammar` (0 container violations; 14 pre-existing `create interface`).
+  - **Phase 9 tests (`6d0e34eb7b`, `container: promote 8 image store functional tests and align redis test`, 10 files, +974/-13):** promoted 8 `.ci` functional tests (`container-image-fetch-external-plugin`, `container-image-update-rollback`, `container-image-delete-in-use-refused`, `container-layer-clear`, `container-volume-survives-update`, `container-volume-delete`, `container-registry-trust-anchor-unknown-refused`, `container-registry-password-obfuscated`), updated `container-volume-delete-reaches-store.ci`, and aligned `TestFetchPublishedRedisImage` to pinned `redis:8.10.3`. Verified on Linux `7.3.0-ze` in QEMU `docker-lab`: 17/17 PASS plus host `FuzzApplyLayerNeverEscapesRoot` PASS (299 execs, 44 corpus entries, 0 escapes).
+  - **Phase 9 docs (`72d911aaf9`, `container: update phase 9 image store documentation`, 8 files, +303/-109):** updated design, guide, doctor, plugin, functional-test, and feature pages; `./le doc check all` returned 0 errors in touched docs (only 3 pre-existing BGP `checkExternalChainRef` anchor errors).
+- **Actual Outcome:** The complete uncapped image store, pull-only registry client, generation/rollback lifecycle, volume management, trust-anchor and credential handling, doctor checks, functional tests, and documentation are landed and verified on Linux `7.3.0-ze`. Enforced project-quota storage caps (Phase 6) are deferred post-release per the 2026-11-17 owner ruling to `spec-appliance-perm-grows-at-install.md` and `spec-container-7-followup.md` F-8.
+
+### Bugs Found/Fixed
+- `TestFetchPublishedRedisImage` expected a stale `DeclaredVolumes` entry not matching the pinned `redis:8.10.3` image config; aligned with `ze-judge` approval in `6d0e34eb7b` (PASS 15.08s).
+- Earlier phases' fixes are recorded in `## Deviations from Plan` above (including `fetchAnswerWaitDefault` avoiding socket-loop blocking on forked plugins, `syncfs` refusal on lost writes, `zefs.RenameNoReplace` in `storeseam_zetest.go`, and removing the premature quota diagnostic codes until enforcement exists).
+
+### Documentation Updates
+- Updated in `72d911aaf9` (8 files, +303/-109):
+  - `docs/architecture/container/image-store.md` (and closure repoint from spec file path to `spec-container-2-image-store`)
+  - `docs/architecture/container/runtime.md`
+  - `docs/architecture/doctor-and-health-checks.md`
+  - `docs/functional-tests.md`
+  - `docs/guide/command-reference.md`
+  - `docs/guide/configuration.md`
+  - `docs/guide/plugins.md`
+  - `features/containers.md`
+- Closure comment repoint: `internal/plugins/container/doctor_store.go`, `storeDiagnosticCodes` header comment repointed to `docs/architecture/container/image-store.md`.
+- News fragment created: `website/changes/fragments/container-2-image-store.md`.
+- `./le doc check all` (run after `72d911aaf9`): 0 errors in touched docs; only 3 pre-existing BGP `checkExternalChainRef` anchor errors.
+
+### Deviations from Plan
+- All phase-level deviations are recorded verbatim in `## Deviations from Plan` above. Summary of closure-level deviations:
+  - Phase 6 capped storage (`projquota`, `container-quota`, `doctor-container-kernel-quota-{unavailable,unknown}`, `doctor-container-storage-full`, `instance storage`, AC-15, AC-16, AC-22, `./le test qemu container-store`) was deferred post-release per the 2026-11-17 owner ruling and moved to `spec-container-7-followup.md` F-8 (gated on `spec-appliance-perm-grows-at-install.md`).
+  - Docker and live registry interop tests (`TestRegistryInteropDistribution`, `TestRegistryInteropRedis`, `TestRegistryLivePublicPull`, `test/interop-container/Dockerfile.registry`) were moved to `spec-container-7-followup.md` F-9.
+  - Caller-departure fetch cancellation (A-7 second half) remains a known limitation: `fetchAnswerWaitDefault` is 20s and fetches run to completion on the worker (`imagestore/fetch.go`, `FetchImage()`).
+  - Five dedicated `.ci` test names from the original TDD table (`image-fetch-digest-mismatch`, `image-fetch-caller-leaves`, `image-fetch-interrupted-then-clean`, `image-absent-doctor-then-start`, `layer-persists-restart`) were not added as separate files; covered behavior is verified by unit tests, `container-state-survives-restart.ci`, `container-redis.ci`, and `spec-container-4-operator-surface.md` (absent-image doctor check). `image-update-already-current` is verified inside `container-image-update-rollback.ci` seq 8.
+
+## Mistake Log
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-7 assumed a caller's departure reaches a plugin command handler and cancels an in-flight fetch | `internal/plugins/container/container.go` passes the plugin run context, and `pkg/plugin/sdk/sdk_dispatch.go` answers execute-command inline on the socket loop | Phase 5 implementation | Recorded in A-7 and Deviations; `fetchAnswerWaitDefault` = 20s keeps forked plugins responsive, and command timeout declarations moved to `spec-container-7-followup.md` F-2 |
+| approach | `doctor-container-kernel-quota-*` and `doctor-container-storage-full` descriptions were drafted before Phase 6 enforced quotas | Registering explanations for checks that never run misleads operators | Phase 8 review / 2026-12-09 cleanup | Removed until Phase 6 lands (`spec-container-7-followup.md` F-8) |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Registry client, pull only | Done | `internal/plugins/container/registry/` | Verified by unit tests, `TestFetchPublishedRedisImage`, and `container-redis.ci`; Docker/live interop moved to F-9 |
+| 2. Registries as configuration, and TLS trust | Done | `internal/plugins/container/imagestore/registry_list.go`, `yang/ze-container-conf.yang` (`trust-anchor`, `authentication`) | `trust-anchor`, `transport`, `mirror`, `authentication` password obfuscation |
+| 3. Fetch, update, rollback, delete and clear commands, and progress | Done | `internal/plugins/container/image_cmd.go`, `imagestore/fetch.go`, `imagestore/generations.go`, `imagestore/delete.go` | Verified by `container-image-*.ci` and `container-layer-clear.ci` |
+| 4. Layer application into one folder per digest | Done | `internal/plugins/container/imagestore/apply_linux.go`, `imagestore/apply_rules.go` | `pathrs-lite`, whiteout, opaque dir, xattr/owner, bounds, fuzz |
+| 5. The data directory and the store layout | Done | `internal/core/paths/paths.go`, `DataDirFromBinary()`, `DefaultDataDir()`; `internal/plugins/container/imagestore/layout.go` | Separate from config dir, mode 0700 root, staging emptied at start |
+| 6. The writable layer and its size cap | Partial | `internal/plugins/container/imagestore/resolve.go`, `imagestore/generations.go`, `ClearLayer()` | Uncapped layer lifecycle Done; kernel project-quota cap deferred per 2026-11-17 owner ruling to F-8 and `spec-appliance-perm-grows-at-install.md` |
+| 7. Retention, rollback, update end to end | Done | `internal/plugins/container/imagestore/generations.go`, `UpdateImage()`, `RollbackImage()` | `container-image-update-rollback.ci` PASS (10.6s) |
+| 8. Free-space checks, accounting, doctor checks, state keys | Partial | `internal/plugins/container/doctor_store.go`, `storeDoctorChecks`; `imagestore/fetch_steps.go`, `readSpace()`; `imagestore/delete.go`, `StoreTotals()`; `imagestore/state.go` | Free-space reserve, unwritable/full checks, 8 codes, and state keys Done; quota probe/storage-full check deferred to F-8 |
+| 9. The seam to the runtime child | Done | `internal/plugins/container/storeseam.go`, `storeseam_operations.go`, `imagestore/resolve.go` | Exercised by `container-image-fetched-runs.ci`, `container-redis.ci`, `container-image-update-rollback.ci` |
+| 10. Volumes: stored, capped, listed, deleted | Partial | `internal/plugins/container/imagestore/delete.go`, `ListVolumes()`, `DeleteVolume()`; `imagestore/resolve.go` | Storage, persistence, listing, orphan detection, and delete Done; kernel quota cap deferred to F-8 |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `container-image-fetch-lists-digest.ci` PASS (1.3s); `TestFetchCommandAnswersResultAtEnd`; `TestFetchOfPresentDigestDownloadsNothing` | `imagestore/fetch.go`, `FetchImage()`; `imagestore/publish.go`, `publish()` |
+| AC-2 | Done | `TestBlobDigestMismatchRefused`, `TestManifestDigestMismatchRefused`, `TestBlobSizeMismatchRefused`, `TestDigestMismatchNotRetried`, `TestApplyDiffDigestMismatchRefused` | No standalone `.ci`; unit tests cover exact refusal and empty staging |
+| AC-3 | Done | `TestPullBearerTokenExchangeSendsCredentialsToRealmOnly`, `TestRedirectToOtherHostDropsAuthorization`, `TestRedirectSameHostKeepsAuthorization`, `TestRedirectDowngradeRefused` | `internal/plugins/container/registry/auth.go`, `client.go` |
+| AC-4 | Done | `TestIndexSelectsRunningPlatform`, `TestIndexWithoutPlatformNamesOffered`, `TestFetchPublishedRedisImage` PASS (15.08s) | Selects running Linux arch from pinned `redis:8.10.3` index |
+| AC-5 | Done | `TestApplyCompressionsProduceSameTree`, `TestUnacceptedManifestTypesRefused` | Uncompressed, gzip, and zstd produce identical tree |
+| AC-6 | Done | `TestApplyRegularTreeKeepsOwnerModeTime`, `TestApplyWhiteoutRemovesLowerEntry`, `TestApplyOpaqueDirectoryKeepsSameLayerEntries`, `TestApplyHardLinkInsideRoot`, `TestApplyDeviceNodeUnderDevCounted`, `TestApplyOtherOwnersKept` PASS (0.05s), `TestApplyXattrFileCapabilityKept` PASS (0.01s) | Integration tests run as root on Linux `7.3.0-ze` |
+| AC-7 | Done | `TestApplyParentDirectoryPathRefused`, `TestApplyHardLinkOutsideRootRefused`, `TestApplyReplacesEntryNeverWritesThrough`, `TestApplyDeviceNodeElsewhereRefused`, `TestApplyOverlayControlAttributeRefused`, `TestApplyExpandedSizeBound`, `TestApplyEntryCountBound`, `TestApplyLayerCountBound`, `TestApplyNameAndPathLengthBound`, `FuzzApplyLayerNeverEscapesRoot` PASS (299 execs, 44 corpus entries, 0 escapes) | `imagestore/apply_linux.go`, `imagestore/apply_rules.go` |
+| AC-8 | Done | `TestStartEmptiesStagingAndKeepsCheckedBlobs`, `TestFetchReusesCheckedBlob`, `TestFetchOfAnotherImageRemovesLeftoverBlobs`, `TestFetchCancelStopsTransfer` | Caller-departure cancellation is a known limitation (A-7 broken in part) |
+| AC-9 | Done | `TestResolveAbsentNamesReference`, `TestResolveAbsentReasons`, `container-image-fetched-runs.ci` PASS | Absent-image doctor check lives in `spec-container-4-operator-surface.md` |
+| AC-10 | Done | `container-state-survives-restart.ci`, `container-redis.ci` PASS, `container-image-update-rollback.ci` PASS (10.6s) | Appliance reboot proof deferred with `container-store` QEMU action to F-8 |
+| AC-11 | Done | `container-image-update-rollback.ci` PASS (10.6s), `TestUpdateWritesGenerationBeforeRestartAndRetention`, `TestRollbackImageAndRefusals` | `imagestore/generations.go`, `UpdateImage()`, `RollbackImage()` |
+| AC-12 | Done | `container-image-update-rollback.ci` seq 8 (`"changed": false`, `"restarted": false`) PASS (10.6s), `TestUpdateWritesGenerationBeforeRestartAndRetention` | Retained-previous branch covered in unit test |
+| AC-13 | Done | `container-image-delete-in-use-refused.ci` PASS (4.9s), `TestDeleteImageAndDeleteAllProtection` | `imagestore/delete.go`, `DeleteImage()`, `DeleteAllImages()` |
+| AC-14 | Done | `container-layer-clear.ci` PASS, `TestClearLayerConfiguredAndOrphan` | `imagestore/generations.go`, `ClearLayer()` |
+| AC-15 | Skipped | Deferred per 2026-11-17 owner ruling | Layer/volume project-quota cap enforcement deferred to `spec-appliance-perm-grows-at-install.md` and `spec-container-7-followup.md` F-8 |
+| AC-16 | Skipped | Deferred per 2026-11-17 owner ruling | `container-quota` capability refusal deferred to `spec-appliance-perm-grows-at-install.md` and `spec-container-7-followup.md` F-8 |
+| AC-17 | Done | `TestFreeSpaceRefusalBeforeAnyBlob`, `TestCheckStoreSpaceAnswersTheReserve`, `TestStoreDoctorCheckReportsTheReserve` | `imagestore/fetch_steps.go`, `checkSpace()`, `readSpace()`; `imagestore/store.go`, `CheckStoreSpace()`; `doctor_store.go`, `answerStoreUsable()` |
+| AC-18 | Done | `container-registry-password-obfuscated.ci` PASS (510ms), `container-registry-trust-anchor-unknown-refused.ci` PASS (377ms), `TestTrustAnchorReplacesSystemRoots`, `TestHTTPTransportFetchesOverPlainHTTP`, `TestHTTPSTransportRefusesPlainHTTP`, `TestRegistryTrustAnchorResolvedFromPKI`, `TestRegistryTrustAnchorUnknownCARefused` | `yang/ze-container-conf.yang` (`trust-anchor`, `ze:sensitive`); `imagestore/registry_list.go`, `resolveTrustAnchors()` |
+| AC-19 | Done | `container-registry-mirror-from-config.ci` PASS, `TestMirrorTriedFirstThenRegistry`, `TestMirrorGetsNoRegistryCredentials`, `TestRegistryEntryMirrorIsAskedFirstOverHTTP`, `TestRegistryCredentialsReachTheRegistryNeverItsMirror` | `imagestore/registry_list.go`, `clientConfig()` |
+| AC-20 | Done | `TestListingShowsFetchingWithBytesReceived`, `TestFetchFailureClassesNameTheirCode`, `TestFetchFailureRaisesAndClearsReportBusIssue` | `imagestore/fetch.go`, `fetchQueue`; `imagestore/delete.go`, `clearDeletedImageIssue()` |
+| AC-21 | Done | `TestDataDirFromBinary`, `TestDefaultDataDirHonorsOverride`, `TestStoreRootOpenToOthersRefused`, `TestCheckStoreDetectsReadOnlyAndUnwritableRoot` | `internal/core/paths/paths.go`, `DataDirFromBinary()`, `DefaultDataDir()`; `imagestore/writable_linux.go`, `checkStoreWritable()` |
+| AC-22 | Skipped | Deferred per 2026-11-17 owner ruling | Appliance `projquota` and grown-partition proof (`./le test qemu container-store`) deferred to `spec-appliance-perm-grows-at-install.md` and `spec-container-7-followup.md` F-8 |
+| AC-23 | Done | `TestListAndDeleteVolumes`, `TestStoreTotalsReportsCapsNotEnforcedAndLayers`, `container-volume-delete.ci` PASS (1.9s) | Volume/layer `used` reported uncapped via `dirSize()` (`caps-enforced: false`) until F-8 |
+| AC-24 | Done | `container-volume-survives-update.ci` PASS (2.6s), `container-volume-delete.ci` PASS (1.9s), `container-volume-delete-reaches-store.ci` PASS (2.9s), `TestVolumesSurviveUpdateAndRollback`, `TestListAndDeleteVolumes` | `imagestore/delete.go`, `ListVolumes()`, `DeleteVolume()` |
+| AC-25 | Done | `TestFetchShortNameRecordsResolvedDigest`, `TestResolveGenerationDecidesOverMovedBinding`, `TestBindingKeyUsesReferenceDigest`, `container-image-fetch-lists-digest.ci` PASS (1.3s) | `imagestore/state.go`, `writeBinding()`; `imagestore/resolve.go` |
+| AC-26 | Done | `TestFetchPublishedRedisImage` PASS (15.08s), `container-redis.ci` PASS | Pinned `redis:8.10.3` layout, `ze-judge` approved `DeclaredVolumes` alignment (`6d0e34eb7b`) |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Registry client suite (33 tests + RFC 7235/7617) | Done | `internal/plugins/container/registry/*_test.go` | Verified green in `container/` and `imagestore/` phases |
+| Layer apply + bounds + fuzz suite | Done | `internal/plugins/container/imagestore/apply_*_test.go` | `TestApplyOtherOwnersKept` (0.05s), `TestApplyXattrFileCapabilityKept` (0.01s), `FuzzApplyLayerNeverEscapesRoot` (299 execs, 44 corpus, 0 escapes) |
+| Store, fetch, resolve, state, generation, delete, volumes, registry list, Redis | Done | `internal/plugins/container/imagestore/*_test.go` | `imagestore/` PASS (10.59s in `fb1412ff4d`, 11.19s in `f47181e49d`); `TestFetchPublishedRedisImage` PASS (15.08s in `6d0e34eb7b`) |
+| Doctor store and image command tests | Done | `internal/plugins/container/doctor_store*_test.go`, `image_cmd_test.go` | `container/` PASS (1.90s in `fb1412ff4d`, 1.84s in `f47181e49d`) |
+| 14 `.ci` tests executed in QEMU `docker-lab` | Done | `test/container/container-*.ci` | 8 promoted in `6d0e34eb7b` + 6 existing, all PASS on Linux `7.3.0-ze` |
+| Quota tests + `container-store` QEMU action + `store-quota-absent-refused.ci` | Skipped | `spec-container-7-followup.md` F-8 | Deferred per 2026-11-17 owner ruling |
+| Docker/live interop tests (3) | Skipped | `spec-container-7-followup.md` F-9 | Require Docker daemon or live internet |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/fetch/fetch.go`, `internal/core/paths/paths.go`, `pkg/zefs/keys.go` | Done | Exported `StallReader`, added `DataDirFromBinary`/`DefaultDataDir`, container state keys |
+| `internal/plugins/container/registry/*` | Done | Pull-only OCI registry client and 11 test files |
+| `internal/plugins/container/imagestore/*` | Done | Layout, publish, apply, fetch, config snapshot, registry list, state, resolve, generations, delete, writable probe, tests |
+| `internal/plugins/container/image_cmd.go`, `storeseam*.go`, `doctor_store.go`, `supervise.go`, `sibling_engine.go` | Done | Commands, seams, doctor checks/codes, supervision |
+| `internal/plugins/container/yang/ze-container-conf.yang` | Done | `trust-anchor` (`ze:reference "pki-ca"`), `sensitive` password, `largest-image` |
+| `internal/test/ociregistry/*`, `internal/test/fixture/register_container_registry.go` | Done | Local OCI test registry and `.ci` fixture (with `v2` revision support) |
+| `test/container/container-*.ci` | Done | 8 promoted in `6d0e34eb7b` plus 6 existing verified PASS |
+| `docs/architecture/container/image-store.md` and 7 companion docs | Done | Updated in `72d911aaf9` |
+| `internal/plugins/container/kernelcap_quota_linux.go`, `internal/le/test/qemu/containerstore.go` | Skipped | Deferred with Phase 6 to F-8 |
+| `test/interop-container/Dockerfile.registry` | Skipped | Deferred to F-9 |
+
+### Audit Summary
+- **Total items:** 26 acceptance criteria (AC-1..AC-26), 10 scope requirements
+- **Done:** 23 ACs, 7 scope requirements
+- **Partial:** 3 scope requirements (6, 8, 10 — uncapped implementations Done, kernel quota caps deferred per 2026-11-17 owner ruling to F-8)
+- **Skipped:** 3 ACs (AC-15, AC-16, AC-22 — deferred per 2026-11-17 owner ruling to F-8 and `spec-appliance-perm-grows-at-install.md`)
+- **Changed:** 0 silent changes; all deviations recorded above (A-7 20s answer wait / no caller-departure cancellation, `largest-image` / `trust-anchor` / `caps-enforced: false`, `TestFetchPublishedRedisImage` approved alignment)
+
+## Goal Validation (BLOCKING)
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Explicit fetch verifies SHA-256 and declared size before parsing | functional + unit | `container-image-fetch-lists-digest.ci` PASS (1.3s); `container-image-fetch-external-plugin.ci` PASS; `TestBlobDigestMismatchRefused`, `TestManifestDigestMismatchRefused`, `TestBlobSizeMismatchRefused` |
+| Immutable digest-named image folder; interrupted fetch leaves nothing reading as an image | unit + functional | `TestPublishIsOneRenameAndRefusesExisting`, `TestListIgnoresFolderWithoutMark`, `TestStartEmptiesStagingAndKeepsCheckedBlobs`, `container-image-list-empty.ci` PASS (768ms) |
+| Writable layer keyed by container name and digest survives restarts; clear command resets it (cap deferred to F-8) | functional | `container-image-update-rollback.ci` PASS (10.6s), `container-layer-clear.ci` PASS, `container-state-survives-restart.ci`, `container-redis.ci` PASS |
+| Volume in store survives update, rollback, and cleared layer (cap deferred to F-8) | functional | `container-volume-survives-update.ci` PASS (2.6s), `container-volume-delete.ci` PASS (1.9s), `container-volume-delete-reaches-store.ci` PASS (2.9s), `container-layer-clear.ci` PASS |
+| Update fetches new digest, swaps, restarts on fresh layer, keeps one previous; rollback restores previous writes | functional | `container-image-update-rollback.ci` PASS (10.6s), `container-image-delete-in-use-refused.ci` PASS (4.9s) |
+| Absent image keeps container stopped, names reference, starts on fetch | unit + functional | `TestResolveAbsentNamesReference`, `TestResolveAbsentReasons`, `container-image-fetched-runs.ci` PASS |
+| Doctor reports store problem classes with fixes | unit + gate | `TestStoreDiagnosticCodesRegisterFromThePlugin`, `TestEveryStoreCodeIsDescribed`, `TestStoreDoctorCheckReportsTheReserve`, `./le arch doctor-coverage check: OK` (`fb1412ff4d`, `f47181e49d`) |
+| Published Redis image runs from the store | functional + unit | `TestFetchPublishedRedisImage` PASS (15.08s), `container-redis.ci` PASS in QEMU `docker-lab` |
+
+## Work Not Done
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Phase 6 capped storage: `projquota`, `container-quota`, `doctor-container-kernel-quota-{unavailable,unknown}`, `doctor-container-storage-full`, `instance storage`, AC-15, AC-16, AC-22, `store-quota-absent-refused.ci`, `./le test qemu container-store` | Deferred post-release per 2026-11-17 owner ruling; gated on persistent partition format and kernel quota facility | `plan/post-release/features/spec-appliance-perm-grows-at-install.md` and `plan/post-release/features/spec-container-7-followup.md` (F-8) |
+| Docker and live registry interop tests: `TestRegistryInteropDistribution`, `TestRegistryInteropRedis`, `TestRegistryLivePublicPull`, `test/interop-container/Dockerfile.registry` | Require Docker daemon or live internet not available during local container-suite verification | `plan/post-release/features/spec-container-7-followup.md` (F-9) |
+| Plugin command caller-departure cancellation (second half of A-7) | `internal/plugins/container/container.go` passes the plugin run context and SDK dispatches execute-command inline | `plan/post-release/features/spec-container-7-followup.md` (F-2) |
+| Doctor fix-line schema check (`FixLargestImage` matches schema) | Cross-cutting guard across container plugin and siblings | `plan/post-release/features/spec-container-7-followup.md` (F-5) |
+| Opaque-folder entry written through a link | Tracked independently from handover | `plan/post-release/features/spec-container-7-followup.md` (F-4) |
+| CI seeding for container suite | Workflow caller for `./le test container-seed fetch` | `plan/post-release/features/spec-container-7-followup.md` (F-1) |
+
+## Review Gate
+| Field | Value |
+|-------|-------|
+| Artifact | Pending independent `/ze-review` gate on closure commit A (main thread runs `./le spec review record`) |
+| `./le spec review check` | not run yet |
+| Rounds | Pending |
+| Reviewer lenses used | Pending independent review |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| - | - | Pending review gate on closure commit A | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/container/imagestore/{config_snapshot,delete,generations,registry_list,resolve,state,store,fetch,fetch_steps,apply_linux,apply_rules,layout,publish,writable_linux,writable_other}.go` | Yes | `ls internal/plugins/container/imagestore/` (46 files) |
+| `internal/plugins/container/registry/{auth,blob,client,errors,manifest,reference}.go` | Yes | `ls internal/plugins/container/registry/` (17 files) |
+| `internal/plugins/container/{doctor_store,image_cmd,storeseam,storeseam_operations,supervise,sibling_engine}.go` | Yes | `ls internal/plugins/container/` |
+| `test/container/container-{image-fetch-external-plugin,image-update-rollback,image-delete-in-use-refused,layer-clear,volume-survives-update,volume-delete,registry-trust-anchor-unknown-refused,registry-password-obfuscated}.ci` | Yes | Promoted in `6d0e34eb7b` and verified in `ls test/container/` |
+| `test/container/container-{image-fetch-lists-digest,image-list-empty,image-fetched-runs,registry-mirror-from-config,volume-delete-reaches-store,redis}.ci` | Yes | Verified in `ls test/container/` |
+| `website/changes/fragments/container-2-image-store.md` | Yes | Created in closure edits |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-14, AC-17..AC-21, AC-23..AC-26 | Implemented and verified across unit, root integration, fuzz, and 17/17 QEMU `docker-lab` tests | `fb1412ff4d`, `f47181e49d`, `6d0e34eb7b`, `72d911aaf9`; exact function anchors verified via `git grep` in `imagestore/`, `registry/`, `doctor_store.go`, `image_cmd.go`, `ze-container-conf.yang`, `paths.go`, `fetch.go` |
+| AC-15, AC-16, AC-22 | Deferred post-release per 2026-11-17 owner ruling | Owned by `spec-appliance-perm-grows-at-install.md` and `spec-container-7-followup.md` F-8 |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `create container image reference` (in-process) | `test/container/container-image-fetch-lists-digest.ci` | Yes -- read header & env; PASS (1.3s) in QEMU `docker-lab` |
+| `create container image reference` (external plugin) | `test/container/container-image-fetch-external-plugin.ci` | Yes -- read full file (61 lines, `process separate`); PASS in QEMU `docker-lab` |
+| `update container image name` + `rollback` | `test/container/container-image-update-rollback.ci` | Yes -- read full file (232 lines, v1/v2 fixtures, layer markers, seq 8 no-op); PASS (10.6s) |
+| `delete container image digest` / `all` | `test/container/container-image-delete-in-use-refused.ci` | Yes -- read header (195 lines); PASS (4.9s) |
+| `clear container layer name` | `test/container/container-layer-clear.ci` | Yes -- read header (69 lines); PASS |
+| `volume` persistence across update/rollback | `test/container/container-volume-survives-update.ci` | Yes -- read header (194 lines); PASS (2.6s) |
+| `show container volume list` + `delete container volume` | `test/container/container-volume-delete.ci` | Yes -- read header (114 lines); PASS (1.9s) |
+| `ze config validate` `trust-anchor` check | `test/container/container-registry-trust-anchor-unknown-refused.ci` | Yes -- read full file (43 lines, `bad.conf` exit 1 + `good.conf` exit 0); PASS (377ms) |
+| `show config running` password obfuscation | `test/container/container-registry-password-obfuscated.ci` | Yes -- read full file (53 lines, `/* SECRET-DATA */`); PASS (510ms) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed as moved | Deferred with Phase 6 to `spec-appliance-perm-grows-at-install.md` and `spec-container-7-followup.md` F-8 |
+| A-2 | confirmed as moved | Deferred with Phase 6 to `spec-appliance-perm-grows-at-install.md` and `spec-container-7-followup.md` F-8 |
+| A-3 | confirmed as moved | Build-host format tool and seed injection owned by `spec-appliance-perm-grows-at-install.md` |
+| A-4 | confirmed | Source reads of `run.go`, `system.go`, gokrazy mount, `config.go` |
+| A-5 | confirmed | `pathrs-lite` builds cgo-free (`apply_linux.go`, `layerApplier`); `FuzzApplyLayerNeverEscapesRoot` PASS (299 execs, 44 corpus entries, 0 escapes) |
+| A-6 | confirmed | `ociregistry` and pinned `redis:8.10.3` layout (`TestFetchPublishedRedisImage` PASS 15.08s, `container-redis.ci` PASS); Docker/live interop deferred to F-9 |
+| A-7 | broken in part | 1-hour command bound exists (`rpc.CommandDecl.Timeout`, `fetchCommandTimeoutSeconds`); caller-departure cancellation does not reach plugin commands (`fetchAnswerWaitDefault` = 20s) |
+| A-8 | confirmed | Vendored zstd decoder in `go.mod` reused with no new module |
+| A-9 | confirmed | Appliance persistent partition var path verified via `container-boot` / `spec-container-1-runtime`; store root layout verified in `container-image-fetched-runs.ci` and `container-redis.ci` |
+| A-10 | confirmed | Gated plugin registers its own doctor codes (`doctor_store.go`, `storeDiagnosticCodes`, `TestEveryStoreCodeIsDescribed`) |
+| A-11 | confirmed | `ze:reference "pki-ca"` (`ze-container-conf.yang`, `trust-anchor`) + lazy `pki.ParseJSON` (`registry_list.go`, `resolveTrustAnchors()`); `container-registry-trust-anchor-unknown-refused.ci` PASS (377ms) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Image store design doc (`docs/architecture/container/image-store.md`) | Updated in `72d911aaf9`; line 7 repointed to plain `spec-container-2-image-store`; `./le doc check all` 0 errors in touched docs | Yes |
+| Companion docs (`runtime.md`, `doctor-and-health-checks.md`, `functional-tests.md`, `command-reference.md`, `configuration.md`, `plugins.md`, `features/containers.md`) | Updated in `72d911aaf9` (8 files, +303/-109); `./le doc check all` 0 errors in touched docs (3 pre-existing BGP anchor errors) | Yes |
+| Doctor store comment (`internal/plugins/container/doctor_store.go`, `storeDiagnosticCodes` comment) | Repointed to `docs/architecture/container/image-store.md` | Yes |
+| News fragment (`website/changes/fragments/container-2-image-store.md`) | Valid front matter (`topic: Appliance`, `feature: containers`) and all 6 fixed headings | Yes |
+
+## Core Insight
+### Key Learnings
+- Descriptor-relative layer extraction via `pathrs-lite` paired with atomic `zefs.RenameNoReplace` publication and a completion mark written last isolates untrusted OCI archives without custom path-safety logic and lets an interrupted fetch recover cleanly by keeping only digest-verified blobs.
+- Because a forked plugin's SDK dispatches `execute-command` inline on its socket loop, declaring a 1-hour command timeout alone is insufficient: bounding the answer wait (`fetchAnswerWaitDefault` = 20s) and letting the fetch finish on the single worker keeps other plugin callbacks responsive while reporting progress through `show container image list`.

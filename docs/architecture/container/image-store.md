@@ -4,7 +4,7 @@ The image store is the part of the container plugin that puts an image on
 disk: it fetches an OCI image from a registry, keeps it in one folder named
 by its digest, and gives each container a writable layer and its volumes
 above it. The runtime ([runtime.md](runtime.md)) starts a container from what
-the store answers. The design is `plan/post-release/features/spec-container-2-image-store.md`;
+the store answers. The design originated in `spec-container-2-image-store`;
 this page describes what the tree holds today.
 
 ## Where it is today

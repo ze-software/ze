@@ -13,7 +13,7 @@ import (
 )
 
 // The doctor codes of the image store, one per problem class of its doctor
-// table (plan/post-release/features/spec-container-2-image-store.md, "Doctor
+// table (docs/architecture/container/image-store.md, "Doctor
 // checks and codes"). The image-absent and store-orphan codes are the
 // operator surface package's, so they are not here. The codes of the storage
 // cap (the kernel capability container-quota and the runtime check
