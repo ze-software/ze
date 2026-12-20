@@ -44,6 +44,11 @@ const (
 	ValueKindPeerIP = "peer-ip"
 )
 
+// examplePeerAddress is the Example the kinds naming a peer by its address
+// share: one documentation address (RFC 5737 TEST-NET-1), so their help names
+// the same peer.
+const examplePeerAddress = "192.0.2.1"
+
 func init() {
 	command.RegisterValueKind(command.ValueKind{
 		Name: ValueKindIPPrefix, Check: checkIPPrefix,
@@ -68,7 +73,7 @@ func init() {
 		Str(" bytes").String()
 	command.RegisterValueKind(command.ValueKind{
 		Name: ValueKindPeerSelector, Check: checkPeerSelector,
-		Noun: "peer", Plural: "peers", Example: "192.0.2.1",
+		Noun: "peer", Plural: "peers", Example: examplePeerAddress,
 		Form: "A peer is one peer's IP address, such as 192.0.2.1, or its configured name; " +
 			"*, a list, an exclusion, as<N> and a glob select more than one peer; " +
 			peerNameForm,
@@ -82,13 +87,13 @@ func init() {
 	})
 	command.RegisterValueKind(command.ValueKind{
 		Name: ValueKindPeerIP, Check: checkPeerIP,
-		Noun: "IP address", Plural: "IP addresses", Example: "192.0.2.1",
+		Noun: "IP address", Plural: "IP addresses", Example: examplePeerAddress,
 		Form: "Use a remote IP address, a comma-separated list of addresses, an IPv4 pattern " +
 			"such as 192.0.2.*, or * for every peer. Use ! to exclude an address or pattern",
 	})
 	command.RegisterValueKind(command.ValueKind{
 		Name: ValueKindPeerSelection, Check: checkPeerSelection,
-		Noun: "peer selector", Plural: "peer selectors", Example: "192.0.2.1",
+		Noun: "peer selector", Plural: "peer selectors", Example: examplePeerAddress,
 		Form: "A peer selector is *, an IP address, a comma-separated list of addresses, as<N>, " +
 			"a glob such as 192.0.2.*, a peer name, or one of those after ! to exclude it; " +
 			peerNameForm,

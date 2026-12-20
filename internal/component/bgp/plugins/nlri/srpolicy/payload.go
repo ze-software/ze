@@ -30,6 +30,13 @@ const (
 	endpointBehavior = "endpoint-behavior"
 )
 
+// The dataplane a binding SID or a segment is written for: the word after
+// binding-sid and after a segment type, and the leaf names of a segment.
+const (
+	dataplaneMPLS = "mpls"
+	dataplaneSRv6 = "srv6"
+)
+
 var sidLengths = [...]string{"block-length", "node-length", "function-length", "argument-length"}
 
 // parsePayload delegates the variable-length part of the grammar to the same
@@ -72,11 +79,11 @@ func parsePayload(words []string) (*config.Tree, error) {
 			switch value {
 			case "null":
 				key, value = bindingNull, "true"
-			case "mpls", "srv6":
+			case dataplaneMPLS, dataplaneSRv6:
 				if len(words) == 0 {
 					return nil, fmt.Errorf("missing binding-sid %s value", value)
 				}
-				if value == "srv6" {
+				if value == dataplaneSRv6 {
 					key = bindingAddress
 					if _, err := parseBindingSIDSRv6(words[0]); err != nil {
 						return nil, err
@@ -114,9 +121,9 @@ func pathTree(path srpSegmentList, weighted bool) *config.Tree {
 	for i, hop := range path.segments {
 		entry := config.NewTree()
 		if hop.typeA {
-			entry.Set("mpls", b.Reset().Uint32(hop.mplsLabel).String())
+			entry.Set(dataplaneMPLS, b.Reset().Uint32(hop.mplsLabel).String())
 		} else {
-			entry.Set("srv6", hop.srv6SID.String())
+			entry.Set(dataplaneSRv6, hop.srv6SID.String())
 			if hop.hasEndpointBehavior {
 				entry.Set(endpointBehavior, b.Reset().Uint16(hop.endpointBehavior).String())
 				for j, name := range sidLengths {
@@ -153,9 +160,9 @@ func formatPayload(tree *config.Tree) ([]string, error) {
 		case bindingNull:
 			words = append(words, bindingSID, "null")
 		case bindingLabel:
-			words = append(words, bindingSID, "mpls", value)
+			words = append(words, bindingSID, dataplaneMPLS, value)
 		case bindingAddress:
-			words = append(words, bindingSID, "srv6", value)
+			words = append(words, bindingSID, dataplaneSRv6, value)
 		default:
 			words = append(words, key, value)
 		}
@@ -189,18 +196,18 @@ func segmentWords(tree *config.Tree) ([]string, error) {
 	if err := nlriconfig.CheckChildren(tree, segmentSchema); err != nil {
 		return nil, err
 	}
-	label, mpls := tree.Get("mpls")
-	sid, srv6 := tree.Get("srv6")
+	label, mpls := tree.Get(dataplaneMPLS)
+	sid, srv6 := tree.Get(dataplaneSRv6)
 	if mpls == srv6 {
 		return nil, fmt.Errorf("specify one MPLS label or SRv6 SID")
 	}
 	behavior, present := tree.Get(endpointBehavior)
-	words := []string{segmentField, "type-b", "srv6", sid}
+	words := []string{segmentField, "type-b", dataplaneSRv6, sid}
 	if mpls {
 		if present {
 			return nil, fmt.Errorf("endpoint-behavior requires an SRv6 SID")
 		}
-		words = []string{segmentField, "type-a", "mpls", label}
+		words = []string{segmentField, "type-a", dataplaneMPLS, label}
 	}
 	if present {
 		words = append(words, endpointBehavior, behavior)

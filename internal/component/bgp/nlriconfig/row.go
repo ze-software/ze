@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 )
@@ -52,7 +53,6 @@ const (
 	ipv4Prefix = "ipv4-prefix"
 	ipv6Prefix = "ipv6-prefix"
 	operation  = "operation"
-	eor        = "eor"
 )
 
 func prefixField(family string) (string, error) {
@@ -79,7 +79,7 @@ func splitOperation(words []string) (op string, preQuals, postBody []string, err
 	}
 	if i < len(words) {
 		switch words[i] {
-		case "add", "del", eor:
+		case textparse.KWAdd, textparse.KWDel, textparse.KWEOR:
 			return words[i], words[:i], words[i+1:], nil
 		}
 	}
@@ -95,7 +95,7 @@ func Parse(family string, words []string) (*config.Tree, error) {
 	entry := config.NewTree()
 	entry.Set(operation, op)
 	switch {
-	case op == eor:
+	case op == textparse.KWEOR:
 		// A VPN marker may be scoped by the RD written before eor.
 		if len(postBody) != 0 {
 			return nil, errors.New("eor takes no routes; remove the payload")
@@ -176,7 +176,7 @@ func Read(family string, entry *config.Tree) (Route, error) {
 	r.RD, _ = entry.Get("rd")
 	r.Label, _ = entry.Get("label")
 	switch r.Operation {
-	case "add", "del", eor:
+	case textparse.KWAdd, textparse.KWDel, textparse.KWEOR:
 	default:
 		return Route{}, fmt.Errorf("missing or invalid operation %q for %s; use add, del or eor", r.Operation, family)
 	}
@@ -193,7 +193,7 @@ func Read(family string, entry *config.Tree) (Route, error) {
 	v4, v6 := entry.GetSlice(ipv4Prefix), entry.GetSlice(ipv6Prefix)
 	prefixCount := len(v4) + len(v6)
 	containers := entry.ContainerNames()
-	if r.Operation == eor {
+	if r.Operation == textparse.KWEOR {
 		// A marker has no payload to select and check its family.
 		if _, known := config.LookupConfigFamily(family); !known {
 			return Route{}, fmt.Errorf("invalid family: %s", family)
@@ -293,8 +293,8 @@ func Format(family string, entry *config.Tree) ([]string, error) {
 		}
 		return append([]string{r.Operation}, r.Payload...), nil
 	}
-	if r.Operation == eor && r.RD != "" {
-		return []string{"rd", r.RD, eor}, nil
+	if r.Operation == textparse.KWEOR && r.RD != "" {
+		return []string{"rd", r.RD, textparse.KWEOR}, nil
 	}
 	words := []string{r.Operation}
 	if r.RD != "" {

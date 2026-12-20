@@ -35,7 +35,10 @@ const (
 	overlayIndexGatewayIP
 )
 
-// Keyword values of the overlay-index route keyword.
+// Keyword values of the overlay-index route keyword. A configured row's
+// overlay-index leaf is written as this keyword's value, so
+// `./le arch enumeration check` holds the two sets equal.
+// enumeration: yang ze-bgp-conf/bgp/update/nlri/payload/evpn/evpn/overlay-index
 const (
 	overlayIndexNameNone      = "none"
 	overlayIndexNameESI       = "esi"

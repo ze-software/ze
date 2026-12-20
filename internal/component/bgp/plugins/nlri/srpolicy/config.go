@@ -139,7 +139,7 @@ func parseConfigRoute(req registry.ConfigRouteRequest) (registry.PluginRoute, er
 				return registry.PluginRoute{}, fmt.Errorf("missing value for binding-sid")
 			}
 			switch content[i+1] {
-			case "mpls":
+			case dataplaneMPLS:
 				if i+2 >= len(content) {
 					return registry.PluginRoute{}, fmt.Errorf("expected 'binding-sid mpls <label>'")
 				}
@@ -156,7 +156,7 @@ func parseConfigRoute(req registry.ConfigRouteRequest) (registry.PluginRoute, er
 			case "null":
 				bsidNull = true
 				i += 2
-			case "srv6":
+			case dataplaneSRv6:
 				// The backward-compatible type-13 form of an SRv6 BSID. The operator
 				// names it explicitly: srv6-binding-sid (type 20) stays the default.
 				if i+2 >= len(content) {
@@ -343,7 +343,10 @@ func parseSegmentList(tokens []string) (srpSegmentList, int, error) {
 		var seg srpSegment
 		switch segType {
 		case "type-a":
-			if i+1 >= len(tokens) || tokens[i] != "mpls" {
+			if i+1 >= len(tokens) {
+				return sl, 0, fmt.Errorf("expected 'type-a mpls <label>'")
+			}
+			if tokens[i] != dataplaneMPLS {
 				return sl, 0, fmt.Errorf("expected 'type-a mpls <label>'")
 			}
 			label, err := strconv.ParseUint(tokens[i+1], 10, 32)
@@ -361,7 +364,10 @@ func parseSegmentList(tokens []string) (srpSegmentList, int, error) {
 			i += 2
 
 		case "type-b":
-			if i+1 >= len(tokens) || tokens[i] != "srv6" {
+			if i+1 >= len(tokens) {
+				return sl, 0, fmt.Errorf("expected 'type-b srv6 <sid>'")
+			}
+			if tokens[i] != dataplaneSRv6 {
 				return sl, 0, fmt.Errorf("expected 'type-b srv6 <sid>'")
 			}
 			addr, err := parseSRv6SID("type-b srv6", tokens[i+1])

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 )
 
@@ -74,7 +75,8 @@ func vplsArgsFromContent(content []string) ([]string, error) {
 	var rd, veID, offset, size, base string
 	for i := 0; i < len(content); {
 		tok := content[i]
-		if tok == "add" || tok == "del" || tok == "eor" {
+		switch tok {
+		case textparse.KWAdd, textparse.KWDel, textparse.KWEOR:
 			i++
 			continue
 		}

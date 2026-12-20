@@ -79,13 +79,13 @@ func EncodeNLRIHex(family string, args []string) (string, error) {
 				return "", errRdRequiresValue
 			}
 			spec.RD = args[i]
-		case "prefix":
+		case kwPrefix:
 			i++
 			if i >= len(args) {
 				return "", errPrefixRequiresValue
 			}
 			spec.Prefix = args[i]
-		case "address":
+		case kwAddress:
 			i++
 			if i >= len(args) {
 				return "", errAddressRequiresValue

@@ -50,13 +50,19 @@ const (
 	// KWConnectionID is immutable physical-session provenance in an event header.
 	KWConnectionID = "connection-id"
 
-	// Action keywords (NLRI-only: MP_REACH vs MP_UNREACH).
+	// Value keywords.
+	KWSelf = "self"
+)
+
+// Action keywords (NLRI-only): add is MP_REACH, del is MP_UNREACH, eor is the
+// End-of-RIB marker. A configured update row's operation leaf is written into
+// the text these keywords start, so `./le arch enumeration check` holds the
+// two sets equal.
+// enumeration: yang ze-bgp-conf/bgp/update/nlri/operation
+const (
 	KWAdd = "add"
 	KWDel = "del"
 	KWEOR = "eor"
-
-	// Value keywords.
-	KWSelf = "self"
 )
 
 // Short forms for API output (compact wire format).
@@ -198,18 +204,35 @@ func IsTopLevelKeyword(token string) bool {
 
 // NLRITypeKeywords are NLRI type keywords that start a new NLRI entry.
 // Used for keyword-boundary format: "nlri add prefix <a> prefix <b>".
-var NLRITypeKeywords = map[string]bool{
-	"prefix":           true,
-	"rd":               true,
-	"reachability":     true,
-	"node":             true,
-	"link":             true,
-	"srv6-sid":         true,
-	"ethernet-ad":      true,
-	"mac-ip":           true,
-	"multicast":        true,
-	"ethernet-segment": true,
-	"ip-prefix":        true,
-	"flow":             true,
-	"flow-vpn":         true,
+var NLRITypeKeywords = nlriTypeKeywords()
+
+// evpnRouteTypeKeywords are the EVPN route types, each of which starts an EVPN
+// NLRI entry. A configured EVPN row's route-type leaf is written into that
+// text, so `./le arch enumeration check` holds the two sets equal.
+// enumeration: yang ze-bgp-conf/bgp/update/nlri/payload/evpn/evpn/route-type
+var evpnRouteTypeKeywords = [...]string{
+	"ethernet-ad",
+	"mac-ip",
+	"multicast",
+	"ethernet-segment",
+	"ip-prefix",
+}
+
+// nlriTypeKeywords builds NLRITypeKeywords from the keywords of the other
+// families and the EVPN route types.
+func nlriTypeKeywords() map[string]bool {
+	keywords := map[string]bool{
+		"prefix":       true,
+		"rd":           true,
+		"reachability": true,
+		"node":         true,
+		"link":         true,
+		"srv6-sid":     true,
+		"flow":         true,
+		"flow-vpn":     true,
+	}
+	for _, keyword := range evpnRouteTypeKeywords {
+		keywords[keyword] = true
+	}
+	return keywords
 }

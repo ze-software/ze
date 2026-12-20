@@ -55,6 +55,9 @@ func parseMVPNFields(content []string, isIPv6 bool) (mvpnFields, error) {
 	}
 
 	var f mvpnFields
+	// A configured row's route-type leaf is written as the first content token,
+	// so `./le arch enumeration check` holds these cases equal to it.
+	// enumeration: yang ze-bgp-conf/bgp/update/nlri/payload/mvpn/mvpn/route-type
 	switch content[0] {
 	case "source-ad":
 		f.routeType = byte(MVPNSourceActive)

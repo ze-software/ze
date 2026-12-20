@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
+	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -183,7 +184,7 @@ func flowSpecCriteriaFromContent(content []string) (string, map[string][]string,
 			rd = content[i+1]
 			i += 2
 			continue
-		case tok == "add" || tok == "del" || tok == "eor":
+		case tok == textparse.KWAdd || tok == textparse.KWDel || tok == textparse.KWEOR:
 			i++
 			continue
 		}

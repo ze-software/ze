@@ -27,7 +27,9 @@ var (
 	errMissingBgpPrefixSidSrv6Value    = errors.New("missing bgp-prefix-sid-srv6 value")
 )
 
-// MUP route type constants.
+// MUP route type constants. They are the words a configured row's route-type
+// leaf holds, so `./le arch enumeration check` holds the two sets equal.
+// enumeration: yang ze-bgp-conf/bgp/update/nlri/payload/mup/mup/route-type
 const (
 	MUPRouteTypeISD  = "mup-isd"  // Interwork Segment Discovery
 	MUPRouteTypeDSD  = "mup-dsd"  // Direct Segment Discovery

@@ -130,12 +130,13 @@ const (
 	kwPathInfo          = "path-information" // ADD-PATH path-id keyword.
 )
 
-// UpdateText action keywords (NLRI-only: add=MP_REACH, del=MP_UNREACH).
+// UpdateText action keywords (NLRI-only: add=MP_REACH, del=MP_UNREACH). The
+// YANG nlri operation words are textparse's, which declares them once.
 const (
-	kwAdd = "add"
-	kwDel = "del"
-	kwSet = "set" // Rejected with migration hint — kept for detection only.
-	kwEOR = "eor" // End-of-RIB marker (RFC 4724).
+	kwAdd = textparse.KWAdd
+	kwDel = textparse.KWDel
+	kwSet = "set"           // Rejected with migration hint — kept for detection only.
+	kwEOR = textparse.KWEOR // End-of-RIB marker (RFC 4724).
 )
 
 // Attribute keywords for per-attribute syntax.

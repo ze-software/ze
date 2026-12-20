@@ -56,6 +56,14 @@ const (
 	kwRouteType = "route-type"
 )
 
+// The two fields a MUP route type names after itself, in the argument list
+// and as YANG leaves: a prefix for interwork and type 1 session routes, an
+// address for direct and type 2 session routes.
+const (
+	kwPrefix  = "prefix"
+	kwAddress = "address"
+)
+
 var logger = slogutil.DiscardLogger()
 
 // SetLogger sets the package-level logger.

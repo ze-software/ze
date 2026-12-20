@@ -917,6 +917,11 @@ func takeDelimited(parts []string, start int, open, close byte) (string, int, er
 // prefix>` and `mup-t2st <endpoint address>` (the grammar comments above each
 // reader in configuration/static/mpls.py, 5.0.1), and ze's encoder reads those
 // fields as `prefix` and `address` (nlri/mup/encode.go, EncodeNLRIHex).
+//
+// Each key is passed to ze unchanged as the route-type value, so
+// `./le arch enumeration check` holds the keys equal to ze's route types: a
+// ze route type renamed or added fails the check until this table answers it.
+// enumeration: yang ze-bgp-conf/bgp/update/nlri/payload/mup/mup/route-type
 var bridgeMUPRouteTypes = map[string]string{
 	"mup-isd": mupFieldPrefix, "mup-dsd": mupFieldAddress, "mup-t1st": mupFieldPrefix, "mup-t2st": mupFieldAddress,
 }

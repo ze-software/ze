@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/flowspec"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/exabgp/bridge"
 )
@@ -29,6 +30,14 @@ const (
 	routeAttributeOriginatorID      = "originator-id"
 	routeAttributeASPath            = "as-path"
 	routeAttributeClusterList       = "cluster-list"
+)
+
+// ExaBGP's FlowSpec match words for a prefix component. They name no address
+// family: the migration qualifies each one with the route's AFI, into Ze's
+// source-ipv4, source-ipv6, destination-ipv4 or destination-ipv6.
+const (
+	exabgpFlowSource      = "source"
+	exabgpFlowDestination = "destination"
 )
 
 // flexAttrKeywords lists path attribute keywords that go in the attribute block
@@ -317,7 +326,7 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult, ledger *
 		if rd != "" {
 			words = append(words, "rd", rd)
 		}
-		words = append(words, "add")
+		words = append(words, textparse.KWAdd)
 		words = append(words, nlriCriteria...)
 
 		// Build update block.
@@ -426,7 +435,7 @@ func convertNamedVPLSToUpdate(vpls, dst *config.Tree, ledger *consumptionLedger)
 		ledger.markValue(vpls, "rd")
 		nlriParts = append(nlriParts, "rd", v)
 	}
-	nlriParts = append(nlriParts, "add")
+	nlriParts = append(nlriParts, textparse.KWAdd)
 	for _, field := range []string{"endpoint", "ve-id", "base", "offset", "ve-block-offset", "size", "ve-block-size"} {
 		if v, ok := vpls.Get(field); ok {
 			ledger.markValue(vpls, field)
@@ -434,7 +443,7 @@ func convertNamedVPLSToUpdate(vpls, dst *config.Tree, ledger *consumptionLedger)
 		}
 	}
 
-	if err := addNLRI(update, "l2vpn/vpls", nlriParts); err != nil {
+	if err := addNLRI(update, familyL2VPNVPLS.String(), nlriParts); err != nil {
 		return err
 	}
 
@@ -569,57 +578,71 @@ func bracketMultiWord(v string) string {
 	return tb.Byte('[').Str(v).Byte(']').String()
 }
 
+// familyL2VPNVPLS and familyL2VPNEVPN are the two families whose ExaBGP field
+// names addNLRI translates. They are values, never names: the registry renders
+// the name each one is written under (family.MustRegister in the vpls and evpn
+// plugins).
+var (
+	familyL2VPNVPLS = family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIVPLS}
+	familyL2VPNEVPN = family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN}
+)
+
 // addNLRI gives imported rows the same family fields and validation as native rows.
-func addNLRI(update *config.Tree, family string, words []string) error {
+func addNLRI(update *config.Tree, familyName string, words []string) error {
 	// Translate ExaBGP field names at the import boundary without mutating the
 	// caller's slice. Both inline VPLS announcements and named or anonymous
 	// blocks pass through here.
 	words = slices.Clone(words)
-	switch family {
-	case "l2vpn/vpls":
-		for i := 0; i < len(words); {
-			switch words[i] {
-			case "add", "del", "eor":
-				i++
-				continue
-			case "route-distinguisher":
-				words[i] = "rd"
-			case "endpoint":
-				words[i] = "ve-id"
-			case "base":
-				words[i] = "label-base"
-			case "offset":
-				words[i] = "ve-block-offset"
-			case "size":
-				words[i] = "ve-block-size"
+	// A name no linked plugin registers carries no ExaBGP field names to
+	// translate: it is passed on as written, for nlriconfig.Parse to judge.
+	if fam, registered := family.LookupFamily(familyName); registered {
+		// Every other family's NLRI fields are written in Ze's words already.
+		switch fam {
+		case familyL2VPNVPLS:
+			for i := 0; i < len(words); {
+				switch words[i] {
+				case textparse.KWAdd, textparse.KWDel, textparse.KWEOR:
+					i++
+					continue
+				case "route-distinguisher":
+					words[i] = "rd"
+				case "endpoint":
+					words[i] = "ve-id"
+				case "base":
+					words[i] = "label-base"
+				case "offset":
+					words[i] = "ve-block-offset"
+				case "size":
+					words[i] = "ve-block-size"
+				}
+				if i+1 >= len(words) {
+					break
+				}
+				i += 2
 			}
-			if i+1 >= len(words) {
-				break
-			}
-			i += 2
-		}
-	case "l2vpn/evpn":
-		if len(words) > 1 {
-			switch strings.ToLower(words[1]) {
-			case "ethernet-auto-discovery":
-				words[1] = "ethernet-ad"
-			case "mac-advertisement", "mac-ip-advertisement":
-				words[1] = "mac-ip"
-			case "multicast-etag":
-				words[1] = "multicast"
+		case familyL2VPNEVPN:
+			if len(words) > 1 {
+				switch strings.ToLower(words[1]) {
+				case "ethernet-auto-discovery":
+					words[1] = "ethernet-ad"
+				case "mac-advertisement", "mac-ip-advertisement":
+					words[1] = "mac-ip"
+				case "multicast-etag":
+					words[1] = "multicast"
+				}
 			}
 		}
 	}
-	entry, err := nlriconfig.Parse(family, words)
+	entry, err := nlriconfig.Parse(familyName, words)
 	if err != nil {
-		return fmt.Errorf("migrating %s route: %w", family, err)
+		return fmt.Errorf("migrating %s route: %w", familyName, err)
 	}
-	update.AddListEntry("nlri", family, entry)
+	update.AddListEntry("nlri", familyName, entry)
 	return nil
 }
 
 func prefixWords(prefix string, attrTree *config.Tree, ledger *consumptionLedger) []string {
-	words := []string{"add"}
+	words := []string{textparse.KWAdd}
 	for _, qualifier := range []string{"rd", "label"} {
 		if value, ok := attrTree.Get(qualifier); ok {
 			ledger.markValue(attrTree, qualifier)
@@ -652,7 +675,7 @@ func copyRouteWatchdog(attrTree, update *config.Tree, ledger *consumptionLedger)
 // isIPv6FlowCriterion reports whether a FlowSpec match criterion implies IPv6.
 func isIPv6FlowCriterion(criterion, value string) bool {
 	switch criterion {
-	case "source", "destination":
+	case exabgpFlowSource, exabgpFlowDestination:
 		return strings.Contains(value, ":")
 	case "source-ipv6", "destination-ipv6",
 		flowspec.KwFlowLabel, flowspec.KwNextHeader, flowspec.KwTrafficClass:
@@ -782,7 +805,8 @@ func parseFlowMatchEntry(key, val string) (string, string) {
 // flowCriterionWithValues splits the ExaBGP freeform match at its source.
 // Leave each term separate, including the brackets of a multi-term match.
 func flowCriterionWithValues(criterion, value string, isIPv6 bool) []string {
-	if criterion == "source" || criterion == "destination" {
+	switch criterion {
+	case exabgpFlowSource, exabgpFlowDestination:
 		if isIPv6 {
 			criterion += "-ipv6"
 		} else {
@@ -822,7 +846,7 @@ func convertFlexToUpdate(afi, safi string, values []string, dst *config.Tree) er
 
 		// Build nlri block with add operation keyword.
 		nlriWords := normalizeFlexNLRIParts(afi, safi, nlriParts)
-		if err := addNLRI(update, fam, append([]string{"add"}, nlriWords...)); err != nil {
+		if err := addNLRI(update, fam, append([]string{textparse.KWAdd}, nlriWords...)); err != nil {
 			return err
 		}
 
@@ -892,7 +916,7 @@ func isFlowSAFI(safi string) bool {
 
 func qualifyFlowPrefixKeyword(afi, keyword string) string {
 	switch keyword {
-	case "source", "destination":
+	case exabgpFlowSource, exabgpFlowDestination:
 		switch afi {
 		case afiIPv4:
 			return keyword + "-ipv4"

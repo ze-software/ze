@@ -28,9 +28,9 @@ func destinationField(kind string) (string, error) {
 	}
 	switch route {
 	case MUPISD, MUPT1ST:
-		return "prefix", nil
+		return kwPrefix, nil
 	case MUPDSD, MUPT2ST:
-		return "address", nil
+		return kwAddress, nil
 	}
 	return "", fmt.Errorf("unknown MUP route type %q", kind)
 }
@@ -106,7 +106,7 @@ func formatPayload(tree *config.Tree) ([]string, error) {
 		switch key {
 		case kwRouteType, tunnelWidth, field:
 			continue
-		case "prefix", "address":
+		case kwPrefix, kwAddress:
 			return nil, fmt.Errorf("%s takes %s instead of %s", kind, field, key)
 		case tunnelID:
 			if hasBits {

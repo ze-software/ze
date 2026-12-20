@@ -87,11 +87,14 @@ func mupArgsFromContent(content []string) ([]string, error) {
 
 	// The token after the route type is the prefix (ISD/T1ST) or address (DSD/T2ST).
 	if len(content) > 1 {
+		// A configured row's route-type leaf is written as the first content
+		// token, so `./le arch enumeration check` holds these cases equal to it.
+		// enumeration: yang ze-bgp-conf/bgp/update/nlri/payload/mup/mup/route-type
 		switch routeType {
 		case "mup-isd", "mup-t1st":
-			args = append(args, "prefix", content[1])
+			args = append(args, kwPrefix, content[1])
 		case "mup-dsd", "mup-t2st":
-			args = append(args, "address", content[1])
+			args = append(args, kwAddress, content[1])
 		default:
 			return nil, fmt.Errorf("unknown MUP route type %q", routeType)
 		}
