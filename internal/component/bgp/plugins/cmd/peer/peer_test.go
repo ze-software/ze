@@ -460,6 +460,51 @@ func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
 	}
 }
 
+// TestPeerLimitSelectorsFailClosed verifies peerLimitSelectors skips family
+// limits and non-limit pipe operations while failing closed on malformed
+// argument counts, unknown limit keys, and invalid values.
+//
+// VALIDATES: peerLimitSelectors accepts name/ip/asn, skips family, and refuses
+// len(Args) != 2 or unknown keys with a defect opererr.Error.
+// PREVENTS: an unexpected limit key or malformed limit argument silently
+// widening a query to all peers.
+func TestPeerLimitSelectorsFailClosed(t *testing.T) {
+	t.Run("skips_family_and_non_limit_ops", func(t *testing.T) {
+		limits, fault := peerLimitSelectors([]command.PipeOperation{
+			{Name: pipeOpHistory},
+			{Name: pipeOpLimit, Args: []string{limitKeyFamily, "ipv4/unicast"}},
+			{Name: pipeOpLimit, Args: []string{limitKeyName, "edge-1"}},
+		})
+		require.Nil(t, fault)
+		require.Len(t, limits, 1)
+		assert.Equal(t, "edge-1", limits[0].value)
+	})
+
+	refusalCases := []struct {
+		name string
+		op   command.PipeOperation
+	}{
+		{"no_args", command.PipeOperation{Name: pipeOpLimit}},
+		{"one_arg", command.PipeOperation{Name: pipeOpLimit, Args: []string{limitKeyName}}},
+		{"three_args", command.PipeOperation{Name: pipeOpLimit, Args: []string{limitKeyName, "edge-1", "extra"}}},
+		{"unknown_key_peer", command.PipeOperation{Name: pipeOpLimit, Args: []string{"peer", "edge-1"}}},
+		{"unknown_key_bogus", command.PipeOperation{Name: pipeOpLimit, Args: []string{"bogus", "value"}}},
+		{"empty_key", command.PipeOperation{Name: pipeOpLimit, Args: []string{"", "edge-1"}}},
+		{"invalid_name_value", command.PipeOperation{Name: pipeOpLimit, Args: []string{limitKeyName, "192.0.2.1"}}},
+		{"invalid_ip_value", command.PipeOperation{Name: pipeOpLimit, Args: []string{limitKeyIP, "edge-1"}}},
+		{"invalid_asn_value", command.PipeOperation{Name: pipeOpLimit, Args: []string{limitKeyASN, "as65001"}}},
+	}
+	for _, tc := range refusalCases {
+		t.Run(tc.name, func(t *testing.T) {
+			limits, fault := peerLimitSelectors([]command.PipeOperation{tc.op})
+			require.NotNil(t, fault, "expected defect refusal for %+v", tc.op)
+			assert.Nil(t, limits)
+			assert.Contains(t, fault.Problem(), "invalid limit")
+			assert.Equal(t, cmdBgpPeer, fault.Fix())
+		})
+	}
+}
+
 // The peer-save tests live in save_test.go, beside the handler. Six comment
 // blocks stood here describing tests that no bodies followed: they were left
 // when `set bgp peer <sel> save` was removed in 6c19edc321, and the command

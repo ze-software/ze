@@ -5009,14 +5009,15 @@ The command owes no `wire-methods.snapshot` row, because it registers no RPC.
 
 ### Display pipe narrowing (`test/ui/limit-*.ci`)
 
-Six UI functional tests cover operational display narrowing through `| limit <key> <value>` and `| extensive` end to end through the live daemon:
+Seven UI functional tests cover operational display narrowing through `| limit <key> <value>` and `| extensive` end to end through the live daemon:
 
 | Scenario | What it proves |
 |----------|----------------|
 | `test/ui/limit-bare-peer-answers-all.ci` | Bare `show bgp peer` returns peer rows for every configured peer and keeps lazy branches summarized |
-| `test/ui/limit-narrows-to-one-peer.ci` | `show bgp peer` narrows the raw response by `name` or remote `ip` before serialization. The daemon refuses a name under `ip` and the retired `peer` key. |
-| `test/ui/limit-then-shape-chains.ci` | `show bgp peer \| limit name <sel>` works with `\| capabilities`, `\| statistics` and `\| json`. Ze refuses a limit after the format. |
-| `test/ui/limit-completes-after-pipe.ci` | Interactive Tab completion over SSH offers the peer views after `show bgp peer \|` and the registered keys after `\| limit `, including `name`, `ip` and `family` on `show bgp peer` and `peer` on `show rib bgp`. |
+| `test/ui/limit-narrows-to-one-peer.ci` | `show bgp peer` narrows the raw response by `name`, remote `ip`, or remote `asn` (including name and IP shorthand) before serialization, keeps AS-shaped names literal under `name`, and refuses a misplaced IP under `name`, a name under `ip`, `as<N>` under `asn`, and the retired `peer` key. |
+| `test/ui/limit-peer-combinations.ci` | `show bgp peer` composes `name`, `ip`, `asn`, and `family` limits (AS-shaped literal names, dotted ASNs, canonical IPv6, IPv4 globs, comma lists, `!` exclusions, four-key intersections, `\| session-facts`, and `\| history`) over SSH and refuses invalid exclusions, host:port under `ip`, and unmatched ASNs. |
+| `test/ui/limit-then-shape-chains.ci` | `show bgp peer \| limit name <name>` works with `\| capabilities`, `\| statistics` and `\| json`. Ze refuses a limit after the format. |
+| `test/ui/limit-completes-after-pipe.ci` | Interactive Tab completion over SSH offers the peer views after `show bgp peer \|` and the registered keys after `\| limit `, including `name`, `ip`, `asn` and `family` on `show bgp peer` and `peer` on `show rib bgp`. |
 | `test/ui/limit-class-k-and-rib.ci` | `show rib bgp \| limit peer <sel>` across the `bgp-rib` bus and Class K commands (`show bfd profile`, `show env get`, `show skill`, `show interface`) narrow by registered key and refuse unknown keys |
 | `test/ui/limit-old-form-is-refused.ci` | Retired display spellings (`show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> history`, `show rib bgp \| peer <sel>`, `show policy chain peer <sel>`, `show interface name <n> detail`) fail without compatibility aliases |
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, validateKeyedDeclaredArgument -->

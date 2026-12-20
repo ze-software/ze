@@ -848,7 +848,8 @@ cannot be encoded becomes a refusal carrying that same delivery action.
 
 The convenience routes in `internal/component/api/rest/server.go` (`handleConvenience`
 and the peer/RIB handlers) dispatch fixed command strings (`show bgp peer`,
-`show version`, `request reload`, `show bgp peer | limit name ...`,
+`show version`, `request reload`, `show bgp peer | limit name ...` /
+`show bgp peer | limit ip ...`,
 `show rib | limit protocol bgp | limit family ...`)
 through `APIEngine.Execute`. Any command rename must update those route handlers
 and pass `./le cli dispatch check`.

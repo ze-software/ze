@@ -1,0 +1,244 @@
+# Test: Combined and extended `show bgp peer | limit` filters narrow server-side over SSH.
+#
+# QUESTION: Through a live daemon and `ze cli -c` over SSH, with three configured peers
+# (`as65001` at `192.0.2.1` AS 65546 IPv4, `edge-2` at `192.0.2.2` AS 65001 IPv4, and
+# `edge-v6` at `2001:db8::2` AS 65001 IPv6), do combined and extended `show bgp peer | limit`
+# filters — literal AS-shaped peer names, dotted ASN (`1.10`), canonical IPv6 matching and
+# shorthand, IPv4 globs and comma-separated lists, `name` and `ip` exclusions, four-key
+# intersection, `| session-facts` and `| history` views, and negative guards (invalid
+# exclusion under `name`, host:port under `ip`, unmatched ASN) — reach the daemon and
+# serialize only the matched peer rows?
+# WHY NOT A UNIT TEST: Unit tests invoke `handleBgpPeers` and selector parsing in process
+# against a mock reactor. Only a live daemon over SSH proves that the CLI dispatcher,
+# `SelectByFirstAccepting(name, ip)` shorthand, typed `| limit` value-kind checks,
+# server-side pipe partitioning, view handlers (`| session-facts`, `| history`), and raw
+# payload serialization compose end to end without leaking unselected peers.
+#
+# Design: docs/architecture/api/commands.md
+# VALIDATES: `show bgp peer` `name`, `ip`, `asn`, and `family` limit keys, shorthand
+#   dispatch, multi-key intersection, view composition, and typed/runtime refusals.
+# PREVENTS: AS-shaped names parsed as ASNs, dotted ASNs failing to match decimal ASNs,
+#   non-canonical IPv6 spellings missing peers, globs/lists/exclusions dropping or leaking
+#   rows, multi-limit chains dropping preceding limits, views ignoring `ip`/`asn` limits,
+#   or invalid exclusions/host:port/unmatched ASNs answering empty or unfiltered rows.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze_test_bgp_port:value=$PORT2
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=peers.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 192.0.2.254;
+	session {
+		asn { local 65000; }
+	}
+	peer as65001 {
+		connection {
+			remote { ip 192.0.2.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { remote 65546; }
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+		}
+	}
+	peer edge-2 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { remote 65001; }
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+		}
+	}
+	peer edge-v6 {
+		connection {
+			remote { ip 2001:db8::2; }
+			local { ip ::1; accept false; }
+		}
+		session {
+			asn { remote 65001; }
+			family {
+				ipv6/unicast { prefix { maximum 100; } }
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start peers.conf:name=daemon:ready=Ze running.
+
+# 1. Positive AS-shaped peer name (`| limit name` and shorthand): selects as65001 alone,
+#    not the peers whose remote AS is 65001.
+cmd=foreground:seq=3:exec=ze cli -c "show bgp peer | limit name as65001 | raw":exit=0
+expect=stdout:contains="name": "as65001"
+expect=stdout:contains="address": "192.0.2.1"
+expect=stdout:contains="remote-as": 65546
+reject=stdout:contains="name": "edge-2"
+reject=stdout:contains="192.0.2.2"
+reject=stdout:contains="name": "edge-v6"
+reject=stdout:contains="2001:db8::2"
+
+cmd=foreground:seq=4:exec=ze cli -c "show bgp peer as65001 | raw":exit=0
+expect=stdout:contains="name": "as65001"
+expect=stdout:contains="address": "192.0.2.1"
+expect=stdout:contains="remote-as": 65546
+reject=stdout:contains="name": "edge-2"
+reject=stdout:contains="192.0.2.2"
+reject=stdout:contains="name": "edge-v6"
+reject=stdout:contains="2001:db8::2"
+
+# 2. Dotted ASN (`1.10` == 65546): selects as65001 alone.
+cmd=foreground:seq=5:exec=ze cli -c "show bgp peer | limit asn 1.10 | raw":exit=0
+expect=stdout:contains="name": "as65001"
+expect=stdout:contains="address": "192.0.2.1"
+expect=stdout:contains="remote-as": 65546
+reject=stdout:contains="name": "edge-2"
+reject=stdout:contains="192.0.2.2"
+reject=stdout:contains="name": "edge-v6"
+reject=stdout:contains="2001:db8::2"
+
+# 3. IPv6 canonical matching (`2001:0DB8::2`) and IPv6 shorthand (`2001:db8::2`).
+cmd=foreground:seq=6:exec=ze cli -c "show bgp peer | limit ip 2001:0DB8::2 | raw":exit=0
+expect=stdout:contains="name": "edge-v6"
+expect=stdout:contains="address": "2001:db8::2"
+reject=stdout:contains="name": "as65001"
+reject=stdout:contains="192.0.2.1"
+reject=stdout:contains="name": "edge-2"
+reject=stdout:contains="192.0.2.2"
+
+cmd=foreground:seq=7:exec=ze cli -c "show bgp peer 2001:db8::2 | raw":exit=0
+expect=stdout:contains="name": "edge-v6"
+expect=stdout:contains="address": "2001:db8::2"
+reject=stdout:contains="name": "as65001"
+reject=stdout:contains="192.0.2.1"
+reject=stdout:contains="name": "edge-2"
+reject=stdout:contains="192.0.2.2"
+
+# 4. IPv4 glob and comma-separated address list: select as65001 and edge-2, exclude edge-v6.
+cmd=foreground:seq=8:exec=ze cli -c "show bgp peer | limit ip 192.0.2.* | raw":exit=0
+expect=stdout:contains="name": "as65001"
+expect=stdout:contains="address": "192.0.2.1"
+expect=stdout:contains="name": "edge-2"
+expect=stdout:contains="address": "192.0.2.2"
+reject=stdout:contains="name": "edge-v6"
+reject=stdout:contains="2001:db8::2"
+
+cmd=foreground:seq=9:exec=ze cli -c "show bgp peer | limit ip 192.0.2.1,192.0.2.2 | raw":exit=0
+expect=stdout:contains="name": "as65001"
+expect=stdout:contains="address": "192.0.2.1"
+expect=stdout:contains="name": "edge-2"
+expect=stdout:contains="address": "192.0.2.2"
+reject=stdout:contains="name": "edge-v6"
+reject=stdout:contains="2001:db8::2"
+
+# 5. Exclusions on `name` (`!edge-2`) and `ip` (`!192.0.2.1`).
+cmd=foreground:seq=10:exec=ze cli -c "show bgp peer | limit name !edge-2 | raw":exit=0
+expect=stdout:contains="name": "as65001"
+expect=stdout:contains="address": "192.0.2.1"
+expect=stdout:contains="name": "edge-v6"
+expect=stdout:contains="address": "2001:db8::2"
+reject=stdout:contains="name": "edge-2"
+reject=stdout:contains="192.0.2.2"
+
+cmd=foreground:seq=11:exec=ze cli -c "show bgp peer | limit ip !192.0.2.1 | raw":exit=0
+expect=stdout:contains="name": "edge-2"
+expect=stdout:contains="address": "192.0.2.2"
+expect=stdout:contains="name": "edge-v6"
+expect=stdout:contains="address": "2001:db8::2"
+reject=stdout:contains="name": "as65001"
+reject=stdout:contains="192.0.2.1"
+
+# 6. Combined four-key intersection: IPv4 glob AND remote AS 65001 AND not as65001 AND ipv4/unicast.
+cmd=foreground:seq=12:exec=ze cli -c "show bgp peer | limit ip 192.0.2.* | limit asn 65001 | limit name !as65001 | limit family ipv4/unicast | raw":exit=0
+expect=stdout:contains="name": "edge-2"
+expect=stdout:contains="address": "192.0.2.2"
+expect=stdout:contains="remote-as": 65001
+reject=stdout:contains="name": "as65001"
+reject=stdout:contains="192.0.2.1"
+reject=stdout:contains="name": "edge-v6"
+reject=stdout:contains="2001:db8::2"
+
+# 7. Views with `limit ip` (`| session-facts`) and `limit asn` (`| history`).
+cmd=foreground:seq=13:exec=ze cli -c "show bgp peer | limit ip 192.0.2.2 | session-facts | raw":exit=0
+expect=stdout:contains="name": "edge-2"
+expect=stdout:contains="address": "192.0.2.2"
+expect=stdout:contains="peer-as": 65001
+reject=stdout:contains="name": "as65001"
+reject=stdout:contains="192.0.2.1"
+reject=stdout:contains="name": "edge-v6"
+reject=stdout:contains="2001:db8::2"
+
+# State barrier: wait until unfiltered `| history | raw` carries both as65001
+# and edge-2 transitions, so seq=15's exclusion of edge-2 is never vacuous
+# under load.
+cmd=foreground:seq=14:exec=le test fixture daemon/await-answer-all "show bgp peer | history | raw" '"name": "as65001"' '"address": "192.0.2.1"' '"name": "edge-2"' '"address": "192.0.2.2"':timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=15:exec=ze cli -c "show bgp peer | limit asn 1.10 | history | raw":exit=0
+expect=stdout:contains="transitions": [
+expect=stdout:contains="name": "as65001"
+expect=stdout:contains="address": "192.0.2.1"
+reject=stdout:contains=edge-2
+reject=stdout:contains=192.0.2.2
+reject=stdout:contains=edge-v6
+reject=stdout:contains=2001:db8::2
+
+# 8. Negative guards: invalid exclusion under `name`, host:port under `ip`, unmatched ASN.
+cmd=foreground:seq=16:exec=ze cli -c "show bgp peer | limit name !192.0.2.0/24 | raw":exit=1
+expect=stderr:contains=error: invalid peer name in | limit name
+reject=stderr:contains=| limit ip
+reject=stdout:contains="address":
+reject=stdout:contains="name":
+
+cmd=foreground:seq=17:exec=ze cli -c "show bgp peer | limit ip 192.0.2.1:179 | raw":exit=1
+expect=stderr:contains=error: invalid IP address in | limit ip
+reject=stdout:contains="address":
+reject=stdout:contains="name":
+
+cmd=foreground:seq=18:exec=ze cli -c "show bgp peer | limit asn 65099 | raw":exit=1
+expect=stderr:contains=no BGP peer matches "65099"
+expect=stderr:contains=fix: show bgp peer | limit name as65001
+reject=stdout:contains="address":
+reject=stdout:contains="name":
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=19:name=daemon:signal=term

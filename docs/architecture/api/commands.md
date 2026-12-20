@@ -2348,7 +2348,9 @@ A plugin sees only the peers its `cli:show bgp peer` grant admits. A missing
 peer and a peer hidden by that grant give the same refusal. It identifies
 the unmatched selector and lists up to 16 visible peers, named peers first,
 followed by the number of remaining peers. The suggested command selects the
-first visible peer or runs `show bgp peer` when none are visible.
+first visible peer (`show bgp peer | limit name <name>`, or
+`show bgp peer | limit ip <address>` when the first visible peer has no
+configured name), or runs `show bgp peer` when none are visible.
 The wildcard `*` and exclusions can return an empty list. So can selectors
 that each match a peer but have no matches in common, or a family filter
 that excludes every selected peer.

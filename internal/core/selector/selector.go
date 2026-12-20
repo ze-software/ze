@@ -20,9 +20,9 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/ze-software/ze/internal/core/bgp/asn"
-	"github.com/ze-software/ze/internal/core/stringsx"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -62,6 +62,22 @@ func (k Kind) String() string {
 	return "unknown"
 }
 
+const (
+	// multiIPMax bounds how many addresses a comma-separated IP selector may
+	// hold, so malformed or oversized input cannot drive unbounded slice or map
+	// allocations.
+	multiIPMax = 4096
+	// multiIPInitialCap is the initial slice capacity for parseMultiIP so lists
+	// grow lazily instead of pre-sizing from the raw comma count.
+	multiIPInitialCap = 8
+	// ipZoneLenMax bounds an IPv6 zone identifier accepted by ParsePeerIP.
+	ipZoneLenMax = 64
+	// multiIPElementLenMax bounds one comma-separated IP token in parseMultiIP
+	// before netip.ParseAddr or error formatting touches it (well above a max
+	// IPv6 literal plus "%" and an ipZoneLenMax-byte zone).
+	multiIPElementLenMax = 128
+)
+
 var (
 	errExpectedPeerName                     = errors.New("expected a peer name")
 	errExpectedPeerIP                       = errors.New("expected a remote IP address or address pattern")
@@ -71,6 +87,8 @@ var (
 	errInvalidSelectorEmptyExclude          = errors.New("invalid selector: empty exclude")
 	errInvalidSelectorDoubleExclude         = errors.New("invalid selector: double exclusion")
 	errInvalidSelectorEmptyIpInList         = errors.New("invalid selector: empty IP in list")
+	errInvalidSelectorTooManyIPs            = errors.New("invalid selector: too many IPs in list")
+	errInvalidSelectorInvalidIPInList       = errors.New("invalid selector: invalid IP in list")
 )
 
 // Selector represents a typed peer selection pattern.
@@ -187,13 +205,20 @@ func (sel *Selector) MatchesPeerKey(peerKey string) bool {
 //  7. contains "*" → KindGlob
 //  8. non-empty → KindName
 func Parse(s string) (*Selector, error) {
-	return parse(s, true)
+	return parse(s, true, true)
 }
 
 // ParsePeerName accepts a configured name or its exclusion. A name such
 // as as65001 is literal even when there is a session in that AS.
 func ParsePeerName(s string) (*Selector, error) {
-	sel, err := parse(s, false)
+	trimmed := strings.TrimSpace(s)
+	if len(trimmed) > PeerNameLenMax+1 {
+		return nil, errExpectedPeerName
+	}
+	if strings.ContainsRune(trimmed, ',') {
+		return nil, errExpectedPeerName
+	}
+	sel, err := parse(trimmed, false, true)
 	if err != nil {
 		return nil, err
 	}
@@ -203,30 +228,75 @@ func ParsePeerName(s string) (*Selector, error) {
 	if len(sel.name) > PeerNameLenMax {
 		return nil, errExpectedPeerName
 	}
+	for _, r := range sel.name {
+		if unicode.IsSpace(r) {
+			return nil, errExpectedPeerName
+		}
+		if unicode.IsControl(r) {
+			return nil, errExpectedPeerName
+		}
+	}
+	if _, err := netip.ParsePrefix(sel.name); err == nil {
+		return nil, errExpectedPeerName
+	}
 	return sel, nil
 }
 
 // ParsePeerIP selects remote addresses. A port must never silently broaden
 // the selection to every session on the same address.
 func ParsePeerIP(s string) (*Selector, error) {
-	sel, err := parse(s, false)
+	sel, err := parse(s, false, false)
 	if err != nil {
 		return nil, err
 	}
 	switch sel.kind {
+	case KindAll:
 	case KindAddr:
-		if _, err := netip.ParseAddr(strings.TrimPrefix(s, "!")); err != nil {
+		if !validIPZone(sel.ip) {
 			return nil, errExpectedPeerIP
 		}
-	case KindAll, KindAddrs:
+	case KindAddrs:
+		for _, ip := range sel.ips {
+			if !validIPZone(ip) {
+				return nil, errExpectedPeerIP
+			}
+		}
 	case KindGlob:
 		if !validIPv4Glob(sel.name) {
 			return nil, errExpectedPeerIP
 		}
-	default:
+	case 0, KindName, KindASN:
 		return nil, errExpectedPeerIP
+	default:
+		panic("BUG: selector: invalid kind")
 	}
 	return sel, nil
+}
+
+// validIPZone rejects unbounded or CLI-unsafe IPv6 zone identifiers that
+// netip.ParseAddr accepts verbatim (whitespace, control chars, pipe/quote
+// delimiters, or oversized strings).
+func validIPZone(addr netip.Addr) bool {
+	zone := addr.Zone()
+	if zone == "" {
+		return true
+	}
+	if len(zone) > ipZoneLenMax {
+		return false
+	}
+	for _, r := range zone {
+		if unicode.IsSpace(r) {
+			return false
+		}
+		if unicode.IsControl(r) {
+			return false
+		}
+		switch r {
+		case '|', '"', '\'', '\\', ',', ';':
+			return false
+		}
+	}
+	return true
 }
 
 // validIPv4Glob accepts four IPv4 octets with whole octets replaced by *.
@@ -247,7 +317,7 @@ func validIPv4Glob(pattern string) bool {
 	return err == nil && addr.Is4()
 }
 
-func parse(s string, allowASN bool) (*Selector, error) {
+func parse(s string, allowASN, allowAddrPort bool) (*Selector, error) {
 	s = strings.TrimSpace(s)
 
 	if s == "" {
@@ -258,14 +328,13 @@ func parse(s string, allowASN bool) (*Selector, error) {
 		return All(), nil
 	}
 
-	if s == "!*" {
-		return nil, errInvalidSelectorCannotExcludeAllPeers
-	}
-
 	if strings.HasPrefix(s, "!") {
 		rest := strings.TrimSpace(s[1:])
 		if rest == "" {
 			return nil, errInvalidSelectorEmptyExclude
+		}
+		if rest == "*" {
+			return nil, errInvalidSelectorCannotExcludeAllPeers
 		}
 		// A second ! would otherwise reach parsePositive as part of a peer
 		// name no peer carries, so `!!192.0.2.1` would exclude nothing and
@@ -276,7 +345,7 @@ func parse(s string, allowASN bool) (*Selector, error) {
 		if strings.Contains(rest, ",") {
 			return nil, errInvalidSelectorNegationWithMultiIp
 		}
-		inner, err := parsePositive(rest, allowASN)
+		inner, err := parsePositive(rest, allowASN, allowAddrPort)
 		if err != nil {
 			return nil, fmt.Errorf("invalid exclude selector %q: %w", rest, err)
 		}
@@ -288,17 +357,19 @@ func parse(s string, allowASN bool) (*Selector, error) {
 		return parseMultiIP(s)
 	}
 
-	return parsePositive(s, allowASN)
+	return parsePositive(s, allowASN, allowAddrPort)
 }
 
 // parsePositive parses a non-negated, non-comma selector.
-func parsePositive(s string, allowASN bool) (*Selector, error) {
+func parsePositive(s string, allowASN, allowAddrPort bool) (*Selector, error) {
 	if ip, err := netip.ParseAddr(s); err == nil {
 		return Addr(ip), nil
 	}
 
-	if ap, err := netip.ParseAddrPort(s); err == nil {
-		return Addr(ap.Addr()), nil
+	if allowAddrPort {
+		if ap, err := netip.ParseAddrPort(s); err == nil {
+			return Addr(ap.Addr()), nil
+		}
 	}
 
 	if allowASN {
@@ -340,19 +411,32 @@ func ParseASNSelector(s string) (uint32, bool) {
 }
 
 func parseMultiIP(s string) (*Selector, error) {
-	parts, count := stringsx.SplitCount(s, ",")
-	ips := make([]netip.Addr, 0, count)
-
-	for _, part := range parts {
+	var ips []netip.Addr
+	rest := s
+	for {
+		part, after, found := strings.Cut(rest, ",")
 		part = strings.TrimSpace(part)
 		if part == "" {
 			return nil, errInvalidSelectorEmptyIpInList
+		}
+		if len(ips) >= multiIPMax {
+			return nil, errInvalidSelectorTooManyIPs
+		}
+		if len(part) > multiIPElementLenMax {
+			return nil, errInvalidSelectorInvalidIPInList
 		}
 		ip, err := netip.ParseAddr(part)
 		if err != nil {
 			return nil, fmt.Errorf("invalid IP %q in list: %w", part, err)
 		}
+		if ips == nil {
+			ips = make([]netip.Addr, 0, multiIPInitialCap)
+		}
 		ips = append(ips, ip)
+		if !found {
+			break
+		}
+		rest = after
 	}
 
 	return multiAddr(ips), nil

@@ -262,17 +262,31 @@ func TestShowBgpUnmatchedSelectorListsOnlyGrantedPeers(t *testing.T) {
 	}
 	d := srv.Dispatcher()
 
-	for _, view := range []string{"", pipeOpHistory, pipeOpSessionFacts} {
-		hidden := dispatchRefused(t, d, scriptCtx, withView("show bgp peer | limit name other", view))
-		missing := dispatchRefused(t, d, scriptCtx, withView("show bgp peer | limit name ghost", view))
-		for _, refusal := range []string{hidden.Why(), missing.Why()} {
-			assert.Contains(t, refusal, "The peers you may see are edge-a (192.0.2.1)", "view %q", view)
-			assert.NotContains(t, refusal, "edge-b", "view %q", view)
-			assert.NotContains(t, refusal, "other", "view %q", view)
-			assert.NotContains(t, refusal, otherIP.String(), "view %q", view)
+	cases := []struct {
+		label        string
+		hiddenLimit  string
+		missingLimit string
+	}{
+		{"name", "limit name other", "limit name ghost"},
+		{"ip", "limit ip " + otherIP.String(), "limit ip 192.0.2.99"},
+		{"asn_other", "limit asn 65010", "limit asn 65099"},
+		{"asn_shared_ip", "limit asn 65002", "limit asn 65099"},
+	}
+	for _, tc := range cases {
+		for _, view := range []string{"", pipeOpHistory, pipeOpSessionFacts} {
+			hidden := dispatchRefused(t, d, scriptCtx, withView("show bgp peer | "+tc.hiddenLimit, view))
+			missing := dispatchRefused(t, d, scriptCtx, withView("show bgp peer | "+tc.missingLimit, view))
+			for _, refusal := range []string{hidden.Why(), missing.Why()} {
+				assert.Contains(t, refusal, "The peers you may see are edge-a (192.0.2.1)", "%s view %q", tc.label, view)
+				assert.NotContains(t, refusal, "edge-b", "%s view %q", tc.label, view)
+				assert.NotContains(t, refusal, "other", "%s view %q", tc.label, view)
+				assert.NotContains(t, refusal, otherIP.String(), "%s view %q", tc.label, view)
+				assert.NotContains(t, refusal, "65002", "%s view %q", tc.label, view)
+				assert.NotContains(t, refusal, "65010", "%s view %q", tc.label, view)
+			}
+			assert.Equal(t, missing.Why(), hidden.Why(), "%s view %q: a hidden peer reads as a missing one", tc.label, view)
+			assert.Equal(t, "show bgp peer | limit name edge-a", hidden.Fix(), "%s view %q", tc.label, view)
+			assert.Equal(t, "show bgp peer | limit name edge-a", missing.Fix(), "%s view %q", tc.label, view)
 		}
-		assert.Equal(t, missing.Why(), hidden.Why(), "view %q: a hidden peer reads as a missing one", view)
-		assert.Equal(t, "show bgp peer | limit name edge-a", hidden.Fix(), "view %q", view)
-		assert.Equal(t, "show bgp peer | limit name edge-a", missing.Fix(), "view %q", view)
 	}
 }

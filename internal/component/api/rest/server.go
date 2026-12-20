@@ -15,6 +15,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -571,10 +572,15 @@ func (s *RESTServer) handlePeerByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// `show bgp peer` answers the peer rows, a list, and every row carries its
-	// detail fields, so the selected peer's row is answered as the list holds
-	// it, its configured name under "name".
+	// detail fields. Configured peer names select via `| limit name` (matching
+	// each row's "name"), while remote IP addresses select via `| limit ip`
+	// (matching each row's "address").
 	var tb textbuf.Buffer
-	tb.Str("show bgp peer | limit name ")
+	if _, err := netip.ParseAddr(name); err == nil {
+		tb.Str("show bgp peer | limit ip ")
+	} else {
+		tb.Str("show bgp peer | limit name ")
+	}
 	command.WriteInvocationValue(&tb, name)
 	result, execErr := s.engine.Execute(r.Context(), &api.ExecuteRequest{Caller: s.callerIdentity(r), Command: tb.String()})
 	if errors.Is(execErr, api.ErrUnauthorized) {

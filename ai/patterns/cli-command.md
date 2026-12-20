@@ -71,8 +71,9 @@ Do not expose a user-facing `selector` keyword on any command.
 
 #### Peer Selector Mechanism
 
-- **Display peer commands** declare their `limit` keys with `command.RegisterPipeFilters`. On `show bgp peer`, the keys are `name` (peer selector), `ip` (one remote IPv4 or IPv6 address) and `family` (address family). The default key is `name`, so `show bgp peer edge1` supplies the same pipe arguments as `show bgp peer | limit name edge1`. Each row must match every limit. On `show rib bgp`, `show policy chain` and `show policy test`, `peer` selects the peer whose routes or policy to inspect. Handlers read the key and selector from `ValidatedArgs.PipeOperations()` (or `rpc.ExecuteCommandInput.Pipe` for plugins).
+- **Display peer commands** declare their `limit` keys with `command.RegisterPipeFilters`. On `show bgp peer`, the four keys are `name` (configured peer name or `!name` exclusion), `ip` (remote IPv4 or IPv6 address, comma-separated list of addresses, IPv4 glob such as `192.0.2.*`, `*`, or `!` exclusion), `asn` (remote AS number in decimal or asdot), and `family` (registered address family). The default selector uses `command.SelectByFirstAccepting(name, ip)`, so `show bgp peer edge1` runs as `show bgp peer | limit name edge1` and `show bgp peer 127.0.0.2` runs as `show bgp peer | limit ip 127.0.0.2`. Each row must match every limit. On `show rib bgp`, `show policy chain` and `show policy test`, `peer` selects the peer whose routes or policy to inspect. Handlers read the key and selector from `ValidatedArgs.PipeOperations()` (or `rpc.ExecuteCommandInput.Pipe` for plugins).
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
+<!-- source: internal/component/command/command_scope.go -- SelectByFirstAccepting -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, filterSessionFactPeers -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain -->
 
@@ -83,6 +84,7 @@ Do not expose a user-facing `selector` keyword on any command.
 show bgp peer                                       # every peer's row, with every detail field
 show bgp peer | limit name edge1                    # edge1's row alone
 show bgp peer | limit ip 192.0.2.1                  # all peers at this remote address
+show bgp peer | limit asn 65001                     # all peers in remote AS 65001
 show bgp peer | limit name edge1 | capabilities     # negotiated capabilities for edge1
 show bgp peer | limit name edge1 | history          # FSM transition history for edge1
 show rib bgp | limit peer 10.0.0.1                  # RIB routes for 10.0.0.1
@@ -94,7 +96,8 @@ send bgp 10.0.0.1 unicast 192.0.2.0/24 next-hop 10.0.0.2
 ```
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
-Accepted peer selector values (`peersel.ParseDefault`): `*` (all), `192.168.1.1` (IPv4), `10.0.0.*` (glob), `2001:db8::1` (IPv6), `10.0.0.1,10.0.0.2` (comma-separated), `!edge1` (exclusion), `as65001` (ASN), or a named peer.
+Accepted peer selector values for `peer`-keyed commands (`show rib bgp`, `show policy chain`, `show policy test`) and action peer commands (`peersel.ParseDefault`): `*` (all), `192.168.1.1` (IPv4), `10.0.0.*` (glob), `2001:db8::1` (IPv6), `10.0.0.1,10.0.0.2` (comma-separated), `!edge1` (exclusion), `as65001` (ASN), or a named peer. On `show bgp peer`, `| limit name` uses `peersel.ParsePeerName` (configured names and `!name` exclusions only; names like `as65001` stay literal), `| limit ip` uses `peersel.ParsePeerIP` (remote addresses, lists, IPv4 globs, `*`, and `!` exclusions), and `| limit asn` parses the remote AS number.
+<!-- source: internal/core/selector/selector.go -- ParseDefault, ParsePeerName, ParsePeerIP -->
 
 #### Command Classes
 
@@ -112,11 +115,12 @@ Accepted peer selector values (`peersel.ParseDefault`): `*` (all), `192.168.1.1`
 ```
 show version
 show bgp                         show bgp | summary           show bgp | status
-show bgp peer                    show bgp peer | limit name <sel>
-show bgp peer | limit ip <addr>  show bgp peer | limit family <afi/safi>
-show bgp peer | limit name <sel> | capabilities
-show bgp peer | limit name <sel> | statistics
-show bgp peer | limit name <sel> | history
+show bgp peer                    show bgp peer | limit name <name>
+show bgp peer | limit ip <addr>  show bgp peer | limit asn <number>
+show bgp peer | limit family <afi/safi>
+show bgp peer | limit name <name> | capabilities
+show bgp peer | limit name <name> | statistics
+show bgp peer | limit name <name> | history
 show rib bgp | limit peer <sel>
 show policy chain [import|export] | limit peer <sel>
 show policy test <import|export> update <hex> | limit peer <sel>
@@ -315,7 +319,7 @@ registers its YANG module. The command-contract gate
 
 | WireMethod | YANG path | Selector? |
 |------------|-----------|-----------|
-| `ze-bgp:peers` | `show bgp peer` | No. Narrow with `\| limit name <sel>`, `\| limit ip <addr>` or `\| limit family <afi/safi>`. Expand lazy branches with `\| depth <n>` or `\| recursive`. |
+| `ze-bgp:peers` | `show bgp peer` | No. Narrow with `\| limit name <name>`, `\| limit ip <addr>`, `\| limit asn <number>` or `\| limit family <afi/safi>`. Expand lazy branches with `\| depth <n>` or `\| recursive`. |
 | `ze-bgp:peer-teardown` | `request peer teardown` | Yes (`RequiresSelector: true`) |
 | `ze-cmd:show-version` | `show version` | No |
 | `ze-cmd:show-warnings` | `show warnings` | No |

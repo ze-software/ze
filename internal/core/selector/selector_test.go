@@ -1,7 +1,9 @@
 package selector
 
 import (
+	"errors"
 	"net/netip"
+	"strings"
 	"testing"
 )
 
@@ -949,4 +951,291 @@ func TestMatchesPeerNameRefusesAnotherKind(t *testing.T) {
 		}
 	}()
 	Addr(netip.MustParseAddr("192.0.2.1")).MatchesPeerName("edge-A", true)
+}
+
+// TestParsePeerName verifies ParsePeerName accepts configured peer names and
+// their exclusions while refusing addresses, ports, CIDRs, globs, lists,
+// whitespace, control characters, and oversized names.
+//
+// VALIDATES: ParsePeerName keeps literal names (including as65001, AS1.10, and
+// ipv4/unicast) and enforces length, character, CIDR, and non-name exclusions.
+// PREVENTS: addresses, prefixes, whitespace, control characters, or huge comma
+// inputs passing peer-name validation or driving unbounded allocations.
+func TestParsePeerName(t *testing.T) {
+	exactMax := strings.Repeat("a", PeerNameLenMax)
+	accepts := []struct {
+		input       string
+		wantName    string
+		wantExclude bool
+		wantString  string
+	}{
+		{"edge1", "edge1", false, "edge1"},
+		{"!edge1", "edge1", true, "!edge1"},
+		{"as65001", "as65001", false, "as65001"},
+		{"!as65001", "as65001", true, "!as65001"},
+		{"AS1.10", "AS1.10", false, "AS1.10"},
+		{"ipv4/unicast", "ipv4/unicast", false, "ipv4/unicast"},
+		{exactMax, exactMax, false, exactMax},
+		{"!" + exactMax, exactMax, true, "!" + exactMax},
+	}
+	for _, tc := range accepts {
+		sel, err := ParsePeerName(tc.input)
+		if err != nil {
+			t.Errorf("ParsePeerName(%q) unexpected error: %v", tc.input, err)
+			continue
+		}
+		if sel.SelectorKind() != KindName {
+			t.Errorf("ParsePeerName(%q) kind = %v, want KindName", tc.input, sel.SelectorKind())
+		}
+		if sel.NameValue() != tc.wantName {
+			t.Errorf("ParsePeerName(%q).NameValue() = %q, want %q", tc.input, sel.NameValue(), tc.wantName)
+		}
+		if sel.IsExclude() != tc.wantExclude {
+			t.Errorf("ParsePeerName(%q).IsExclude() = %v, want %v", tc.input, sel.IsExclude(), tc.wantExclude)
+		}
+		if sel.String() != tc.wantString {
+			t.Errorf("ParsePeerName(%q).String() = %q, want %q", tc.input, sel.String(), tc.wantString)
+		}
+	}
+
+	refuses := []string{
+		"",
+		"   ",
+		strings.Repeat("a", PeerNameLenMax+1),
+		"!" + strings.Repeat("a", PeerNameLenMax+1),
+		"two words",
+		"!two words",
+		"ctl\x01char",
+		"!foo\nbar",
+		"192.0.2.0/24",
+		"!192.0.2.0/24",
+		"2001:db8::/32",
+		"!2001:db8::/32",
+		"192.0.2.1",
+		"!192.0.2.1",
+		"2001:db8::1",
+		"192.0.2.1:179",
+		"!192.0.2.1:179",
+		"*",
+		"!*",
+		"!",
+		"192.0.2.*",
+		"192.0.2.1,192.0.2.2",
+		strings.Repeat("a,", 10000),
+	}
+	for _, input := range refuses {
+		sel, err := ParsePeerName(input)
+		if err == nil {
+			t.Errorf("ParsePeerName(%q) accepted as %v (%q), want error", input, sel.SelectorKind(), sel.String())
+		}
+	}
+}
+
+// TestParsePeerIP verifies ParsePeerIP accepts remote IP addresses, lists,
+// valid IPv4 globs, and wildcard while refusing host:port values, prefixes,
+// names, ASN selectors, and malformed globs, without changing Parse for
+// host:port inputs.
+//
+// VALIDATES: ParsePeerIP handles whitespace consistently across addresses,
+// exclusions, globs, and lists, rejects AddrPort values, and preserves Parse.
+// PREVENTS: whitespace around an IP or after `!` failing inconsistently, or a
+// port silently broadening peer-ip selection to every session on that address.
+func TestParsePeerIP(t *testing.T) {
+	accepts := []struct {
+		input       string
+		wantKind    Kind
+		wantExclude bool
+		wantString  string
+	}{
+		{"192.0.2.1", KindAddr, false, "192.0.2.1"},
+		{"2001:db8::1", KindAddr, false, "2001:db8::1"},
+		{"2001:DB8::1", KindAddr, false, "2001:db8::1"},
+		{"fe80::1%eth0", KindAddr, false, "fe80::1%eth0"},
+		{" 192.0.2.1 ", KindAddr, false, "192.0.2.1"},
+		{"! 192.0.2.1", KindAddr, true, "!192.0.2.1"},
+		{"!192.0.2.1", KindAddr, true, "!192.0.2.1"},
+		{"192.0.2.*", KindGlob, false, "192.0.2.*"},
+		{"!192.0.2.*", KindGlob, true, "!192.0.2.*"},
+		{"192.0.2.1, 192.0.2.2", KindAddrs, false, "192.0.2.1,192.0.2.2"},
+		{"*", KindAll, false, "*"},
+	}
+	for _, tc := range accepts {
+		sel, err := ParsePeerIP(tc.input)
+		if err != nil {
+			t.Errorf("ParsePeerIP(%q) unexpected error: %v", tc.input, err)
+			continue
+		}
+		if sel.SelectorKind() != tc.wantKind {
+			t.Errorf("ParsePeerIP(%q) kind = %v, want %v", tc.input, sel.SelectorKind(), tc.wantKind)
+		}
+		if sel.IsExclude() != tc.wantExclude {
+			t.Errorf("ParsePeerIP(%q).IsExclude() = %v, want %v", tc.input, sel.IsExclude(), tc.wantExclude)
+		}
+		if sel.String() != tc.wantString {
+			t.Errorf("ParsePeerIP(%q).String() = %q, want %q", tc.input, sel.String(), tc.wantString)
+		}
+	}
+
+	refuses := []string{
+		"",
+		"  ",
+		"192.0.2.1:179",
+		"!192.0.2.1:179",
+		"[2001:db8::1]:179",
+		"192.0.2.0/24",
+		"edge1",
+		"as65001",
+		"192.0.*.300",
+		"010.0.0.*",
+		"2001:db8::*",
+		"10.*.*",
+		"!*",
+		"! *",
+		"!",
+		"!192.0.2.1,192.0.2.2",
+		"fe80::1%eth0 bar",
+		"fe80::1%eth0|raw",
+		"fe80::1%eth0\"x",
+		"fe80::1%eth0'x",
+		"fe80::1%eth0\nx",
+		"fe80::1%eth0\x00",
+		"fe80::1%" + strings.Repeat("a", ipZoneLenMax+1),
+		"192.0.2.1,fe80::1%a b",
+	}
+	for _, input := range refuses {
+		sel, err := ParsePeerIP(input)
+		if err == nil {
+			t.Errorf("ParsePeerIP(%q) accepted as %v (%q), want error", input, sel.SelectorKind(), sel.String())
+		}
+	}
+
+	if _, err := Parse("! *"); !errors.Is(err, errInvalidSelectorCannotExcludeAllPeers) {
+		t.Errorf("Parse(\"! *\") err = %v, want errInvalidSelectorCannotExcludeAllPeers", err)
+	}
+
+	// Parse keeps host:port support unchanged for callers outside peer-ip.
+	apSel, err := Parse("192.0.2.1:179")
+	if err != nil {
+		t.Fatalf("Parse(192.0.2.1:179) unexpected error: %v", err)
+	}
+	if apSel.SelectorKind() != KindAddr {
+		t.Errorf("Parse(192.0.2.1:179) kind = %v, want KindAddr", apSel.SelectorKind())
+	}
+	if apSel.IP() != netip.MustParseAddr("192.0.2.1") {
+		t.Errorf("Parse(192.0.2.1:179).IP() = %v, want 192.0.2.1", apSel.IP())
+	}
+}
+
+// TestValidIPv4Glob verifies validIPv4Glob accepts only four-octet IPv4
+// patterns with whole octets replaced by `*`.
+//
+// VALIDATES: validIPv4Glob accepts well-formed IPv4 octet globs and rejects
+// out-of-range octets, leading zeros, partial octet wildcards, IPv6 globs, and
+// wrong octet counts.
+// PREVENTS: malformed glob patterns passing `| limit ip` validation and
+// matching no peer silently.
+func TestValidIPv4Glob(t *testing.T) {
+	tests := []struct {
+		pattern string
+		want    bool
+	}{
+		{"192.0.2.*", true},
+		{"*.*.*.*", true},
+		{"10.*.0.1", true},
+		{"255.255.255.*", true},
+		{"192.0.*.300", false},
+		{"010.0.0.*", false},
+		{"2001:db8::*", false},
+		{"10.*.*", false},
+		{"10.*.*.*.*", false},
+		{"192.0.2.1*", false},
+		{"192.0.2.-1", false},
+		{"*", false},
+		{"", false},
+	}
+	for _, tc := range tests {
+		if got := validIPv4Glob(tc.pattern); got != tc.want {
+			t.Errorf("validIPv4Glob(%q) = %v, want %v", tc.pattern, got, tc.want)
+		}
+	}
+}
+
+// TestParseMultiIPBoundedOnMalformedHugeInput verifies huge malformed comma
+// inputs fail immediately without pre-sizing slices to the raw comma count, and
+// that valid lists are bounded by multiIPMax.
+//
+// VALIDATES: streaming comma parsing keeps allocations bounded on 1 MB
+// malformed inputs, ParsePeerName allocates zero on huge comma lists, and
+// parseMultiIP enforces multiIPMax.
+// PREVENTS: a large comma-separated input triggering multi-megabyte slice
+// allocations before the first element is even validated.
+func TestParseMultiIPBoundedOnMalformedHugeInput(t *testing.T) {
+	hugeCommas := strings.Repeat(",", 1<<20)
+	if _, err := ParsePeerIP(hugeCommas); !errors.Is(err, errInvalidSelectorEmptyIpInList) {
+		t.Fatalf("ParsePeerIP(1MB commas) err = %v, want errInvalidSelectorEmptyIpInList", err)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		_, err := ParsePeerIP(hugeCommas)
+		if err == nil {
+			t.Fatal("expected error")
+		}
+	}); allocs != 0 {
+		t.Errorf("ParsePeerIP(1MB commas) allocs = %v, want 0", allocs)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		_, err := ParsePeerName(hugeCommas)
+		if err == nil {
+			t.Fatal("expected error")
+		}
+	}); allocs != 0 {
+		t.Errorf("ParsePeerName(1MB commas) allocs = %v, want 0", allocs)
+	}
+
+	hugeBad := strings.Repeat("bad,", 250000)
+	if _, err := ParsePeerIP(hugeBad); err == nil {
+		t.Fatal("ParsePeerIP(1MB bad list) expected error")
+	}
+	if allocs := testing.AllocsPerRun(10, func() {
+		_, err := ParsePeerIP(hugeBad)
+		if err == nil {
+			t.Fatal("expected error")
+		}
+	}); allocs > 10 {
+		t.Errorf("ParsePeerIP(1MB bad list) allocs = %v, want <= 10 (fail on element 0)", allocs)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		_, err := ParsePeerName(hugeBad)
+		if err == nil {
+			t.Fatal("expected error")
+		}
+	}); allocs != 0 {
+		t.Errorf("ParsePeerName(1MB bad list) allocs = %v, want 0", allocs)
+	}
+
+	hugeElem := strings.Repeat("a", 1<<20) + ",192.0.2.1"
+	if _, err := ParsePeerIP(hugeElem); !errors.Is(err, errInvalidSelectorInvalidIPInList) {
+		t.Fatalf("ParsePeerIP(1MB bad element) err = %v, want errInvalidSelectorInvalidIPInList", err)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		_, err := ParsePeerIP(hugeElem)
+		if err == nil {
+			t.Fatal("expected error")
+		}
+	}); allocs != 0 {
+		t.Errorf("ParsePeerIP(1MB bad element) allocs = %v, want 0", allocs)
+	}
+
+	atLimit := strings.TrimSuffix(strings.Repeat("192.0.2.1,", multiIPMax), ",")
+	sel, err := ParsePeerIP(atLimit)
+	if err != nil {
+		t.Fatalf("ParsePeerIP(%d IPs) unexpected error: %v", multiIPMax, err)
+	}
+	if len(sel.IPs()) != multiIPMax {
+		t.Errorf("ParsePeerIP(%d IPs) len = %d, want %d", multiIPMax, len(sel.IPs()), multiIPMax)
+	}
+
+	overLimit := atLimit + ",192.0.2.2"
+	if _, err := ParsePeerIP(overLimit); !errors.Is(err, errInvalidSelectorTooManyIPs) {
+		t.Errorf("ParsePeerIP(%d IPs) err = %v, want errInvalidSelectorTooManyIPs", multiIPMax+1, err)
+	}
 }

@@ -9,9 +9,10 @@ import (
 
 // TestPeerSubcommandKeywordsDisplayChildrenNotColliding proves that once a
 // display `show bgp peer` container drops its path `selector` leaf (narrowing
-// through `| limit name <sel>` instead), its children (`history`, `rib`) stay
-// in Declared and are not marked Colliding, while action `peer` containers that
-// accept a peer selector immediately after `peer` remain protected.
+// through `| limit name <name>` or `| limit ip <addr>` instead), its children
+// (`history`, `rib`) stay in Declared and are not marked Colliding, while
+// action `peer` containers that accept a peer selector immediately after `peer`
+// remain protected.
 //
 // VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-8 / R-1.
 // PREVENTS: config validation refusing ordinary peer names (`history`, `rib`)

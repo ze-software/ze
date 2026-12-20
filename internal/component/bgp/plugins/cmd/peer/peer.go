@@ -184,9 +184,9 @@ func init() {
 	// off any command another owner registers below it (`show bgp rpki`,
 	// ...), without a second inventory of commands owned by
 	// other packages. No word keeps the metadata: the dispatcher judges every
-	// word typed after either command (a child, a view, the default `name` key
-	// of `show bgp peer`, or a refusal) before the pipe chain, so no tail
-	// reaches a handler.
+	// word typed after either command (a child, a view, the default name/ip
+	// selector of `show bgp peer`, or a refusal) before the pipe chain, so no
+	// tail reaches a handler.
 	command.RegisterChildBoundary(cmdBgp)
 	command.RegisterChildBoundary(cmdBgpPeer)
 	registerColumns()
@@ -414,6 +414,15 @@ type peerLimit struct {
 	match *peersel.Selector
 }
 
+// invalidPeerLimitDefect builds the defect error when a malformed or unknown
+// `| limit` operation reaches the `show bgp peer` handler past dispatcher
+// validation.
+func invalidPeerLimitDefect() *opererr.Error {
+	return opererr.New("show bgp peer received an invalid limit after validation",
+		"the dispatcher checks each limit before the handler runs, so this is a Ze defect",
+		cmdBgpPeer)
+}
+
 // peerLimitSelectors reads the validated limits in command order. Only the
 // asn key can select a remote AS. A peer may itself be named as65001.
 func peerLimitSelectors(ops []command.PipeOperation) ([]peerLimit, *opererr.Error) {
@@ -423,7 +432,7 @@ func peerLimitSelectors(ops []command.PipeOperation) ([]peerLimit, *opererr.Erro
 			continue
 		}
 		if len(op.Args) != 2 {
-			continue
+			return nil, invalidPeerLimitDefect()
 		}
 		value := op.Args[1]
 		var match *peersel.Selector
@@ -437,13 +446,14 @@ func peerLimitSelectors(ops []command.PipeOperation) ([]peerLimit, *opererr.Erro
 			var number uint32
 			number, err = asn.Parse(value)
 			match = peersel.ASN(number)
+		case limitKeyFamily:
+			// parseLimitFamilies handles family separately.
+			continue
 		default:
-			continue // parseLimitFamilies handles family separately.
+			return nil, invalidPeerLimitDefect()
 		}
 		if err != nil {
-			return nil, opererr.New("show bgp peer received an invalid limit after validation",
-				"the dispatcher checks each limit before the handler runs, so this is a Ze defect",
-				cmdBgpPeer)
+			return nil, invalidPeerLimitDefect()
 		}
 		limits = append(limits, peerLimit{value: value, match: match})
 	}

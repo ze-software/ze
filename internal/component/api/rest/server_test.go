@@ -547,6 +547,53 @@ func TestRESTPeersConvenience(t *testing.T) {
 	assert.Equal(t, "show bgp peer | limit name edge1", peerResult.Data.Message)
 }
 
+// VALIDATES: GET /api/v1/peers/{name} routes configured peer names through
+// `| limit name` and IPv4/IPv6 peer addresses through `| limit ip`.
+// PREVENTS: looking up a peer by remote IP address over REST dispatching
+// `| limit name <ip>` and missing rows whose "name" is not the IP string.
+func TestRESTPeerByAddressRoutesToLimitIP(t *testing.T) {
+	srv := testServer(t)
+
+	cases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{
+			name: "configured name",
+			path: "/api/v1/peers/edge1",
+			want: "show bgp peer | limit name edge1",
+		},
+		{
+			name: "ipv4 address",
+			path: "/api/v1/peers/192.0.2.1",
+			want: "show bgp peer | limit ip 192.0.2.1",
+		},
+		{
+			name: "ipv6 address",
+			path: "/api/v1/peers/2001:db8::1",
+			want: "show bgp peer | limit ip 2001:db8::1",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := do(t, srv, http.MethodGet, tc.path, "")
+			assert.Equal(t, http.StatusOK, resp.Status)
+
+			var peerResult struct {
+				Status string `json:"status"`
+				Data   struct {
+					Message string `json:"message"`
+				} `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(resp.Body), &peerResult))
+			assert.Equal(t, "done", peerResult.Status)
+			assert.Equal(t, tc.want, peerResult.Data.Message)
+		})
+	}
+}
+
 // VALIDATES: AC-5 -- Config session create + set + commit.
 // PREVENTS: config lifecycle broken over REST.
 func TestRESTConfigSession(t *testing.T) {

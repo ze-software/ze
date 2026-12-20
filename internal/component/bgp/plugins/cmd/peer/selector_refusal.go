@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/commands.md — show bgp peer | limit name selection
-// Overview: summary.go — handleBgpOverview, which refuses an unmatched peer selector
+// Overview: summary.go — handleBgpPeers, which refuses an unmatched peer selector
 // Related: session_facts.go — the session-facts view, which refuses one the same way
 
 package peer

@@ -164,6 +164,20 @@ func TestDispatchPeerNameRejectsAddressSelections(t *testing.T) {
 		require.Len(t, rows, 1)
 		assert.Equal(t, "Ze2", rows[0][fieldName])
 	}
+
+	t.Run("spaced_exclude_ip_redirects_to_ip", func(t *testing.T) {
+		refusal := dispatchRefused(t, d, ctx, `show bgp peer | limit name "! 192.0.2.1"`)
+		want := "show bgp peer | limit ip !192.0.2.1"
+		assert.Equal(t, want, refusal.Fix())
+		resp, err := d.Dispatch(ctx, want)
+		require.NoError(t, err)
+		assert.Len(t, dispatchedPeerRows(t, resp), 2)
+	})
+	t.Run("excluded_cidr_refused", func(t *testing.T) {
+		refusal := dispatchRefused(t, d, ctx, "show bgp peer | limit name !192.0.2.0/24")
+		assert.NotContains(t, refusal.Fix(), "| limit ip")
+		assert.Equal(t, "show bgp peer | limit name edge1", refusal.Fix())
+	})
 }
 
 // VALIDATES: ip selects a remote IPv6 address, intersects with name and
@@ -223,7 +237,8 @@ func TestDispatchShowBGPPeerASNKey(t *testing.T) {
 		})
 	}
 	for _, value := range []string{"as65001", "edge1", "4294967296"} {
-		dispatchRefused(t, d, ctx, "show bgp peer | limit asn "+value)
+		refusal := dispatchRefused(t, d, ctx, "show bgp peer | limit asn "+value)
+		assert.Contains(t, refusal.Problem(), "invalid AS number")
 	}
 }
 
@@ -253,7 +268,7 @@ func TestDispatchShowBGPPeerConfiguredASN(t *testing.T) {
 	assert.Equal(t, `no BGP peer matches "65003"`, missing.Problem())
 }
 
-// TestDispatchShowBGPPeerDetail verifies narrowing the peer rows through `| limit name`.
+// TestDispatchShowBGPPeerDetail verifies narrowing the peer rows through `| limit ip`.
 func TestDispatchShowBGPPeerDetail(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -330,7 +345,7 @@ func pipeAnswerRows(t *testing.T, document []byte) []map[string]any {
 }
 
 // TestDispatchShowBGPPeerCapabilities verifies `| capabilities` on unified
-// `show bgp peer` (bare, `| limit family`, and `| limit name`), and that the former
+// `show bgp peer` (bare, `| limit family`, and `| limit ip`), and that the former
 // subcommand spelling gets the ordinary leftover-word refusal.
 func TestDispatchShowBGPPeerCapabilities(t *testing.T) {
 	reactor := &mockReactor{
@@ -377,7 +392,7 @@ func TestDispatchShowBGPPeerCapabilities(t *testing.T) {
 }
 
 // TestDispatchShowBGPPeerStatistics verifies `| statistics` on unified
-// `show bgp peer` (bare, `| limit family`, and `| limit name`), and that the former
+// `show bgp peer` (bare, `| limit family`, and `| limit ip`), and that the former
 // subcommand spelling gets the ordinary leftover-word refusal and conflicting
 // view pipes are refused.
 func TestDispatchShowBGPPeerStatistics(t *testing.T) {
@@ -452,7 +467,7 @@ func TestDispatchShowBGPPeerStatistics(t *testing.T) {
 	}
 }
 
-// TestDispatchShowBGPPeerHistory verifies peer history narrowed via `| limit name` and `| history`.
+// TestDispatchShowBGPPeerHistory verifies peer history narrowed via `| limit ip` and `| history`.
 func TestDispatchShowBGPPeerHistory(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{

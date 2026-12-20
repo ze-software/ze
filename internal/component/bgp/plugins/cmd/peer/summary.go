@@ -324,7 +324,7 @@ func mergeRibRouteCounts(row map[string]any, key string, counts map[string]ribRo
 // `| capabilities` and `| statistics` are pipe aliases of a `| select` over the
 // rows, expanded before the chain reaches this handler (peer.go).
 // It reads pipes only: the dispatcher judges every word typed after
-// `show bgp peer` (a view word, the default `name` key, or a refusal) and
+// `show bgp peer` (a view word, the default name/ip selector, or a refusal) and
 // every `| limit` value before this runs. A name, IP or ASN selector that
 // selects no peer the caller may see is refused here, on every view, because
 // only the handler holds the peers (selector_refusal.go).
