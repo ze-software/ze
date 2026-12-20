@@ -49985,7 +49985,7 @@
         "audited": 5,
         "discrimination-records": 113,
         "escapes": 0,
-        "stale-records": 2
+        "stale-records": 0
       },
       "requirements": [
         {
@@ -50734,17 +50734,16 @@
               "polarity": "positive",
               "unit": "test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci",
               "file": "test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci",
-              "line": 26,
+              "line": 24,
               "carrier": "functional/verify",
               "claim": "-- the destination receives 20010DB8000000000000000000000001FE800000000000000000000000000001, the global address followed by the link-local address, asserted as exact wire hex on a running daemon (Section 3).",
               "tags": 1,
               "proof": {
                 "route": "revert",
-                "state": "unit-changed",
-                "detail": "the tagged unit's behavior changed since the red was observed",
+                "state": "verified",
                 "producer": "internal/component/bgp/reactor/reactor_api_relay.go::buildRelayUpdate",
                 "break": "body of buildRelayUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
-                "verified": false,
+                "verified": true,
                 "proves": true
               }
             }
@@ -51199,17 +51198,16 @@
               "polarity": "positive",
               "unit": "test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci",
               "file": "test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci",
-              "line": 30,
+              "line": 28,
               "carrier": "functional/verify",
               "claim": "-- the Length of Next Hop Network Address octet reads 0x20 on both arrivals, which is the value Section 3 requires when a link-local address is included.",
               "tags": 1,
               "proof": {
                 "route": "revert",
-                "state": "unit-changed",
-                "detail": "the tagged unit's behavior changed since the red was observed",
+                "state": "verified",
                 "producer": "internal/component/bgp/reactor/reactor_api_relay.go::buildRelayUpdate",
                 "break": "body of buildRelayUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
-                "verified": false,
+                "verified": true,
                 "proves": true
               }
             }
@@ -383517,6 +383515,27 @@
       },
       {
         "stem": "draft-mangin-netcapstring-00",
+        "title": "",
+        "level": 0,
+        "component": [],
+        "aggregate": "",
+        "builds-on": [],
+        "updated-by": [],
+        "summary": false,
+        "profiles": [],
+        "optional-profiles": [],
+        "path": "",
+        "walked": false,
+        "mandatory-proven": 0,
+        "mandatory-total": 0,
+        "optional-proven": 0,
+        "optional-total": 0,
+        "sections": null,
+        "mandatory-by-kind": null,
+        "unmet": []
+      },
+      {
+        "stem": "iso-iec-10589",
         "title": "",
         "level": 0,
         "component": [],

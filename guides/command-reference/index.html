@@ -73,6 +73,9 @@ and <strong>runtime commands</strong> sent to the running daemon via SSH.</p>
 <li><a href="#show-plugin-declarations">show plugin declarations</a></li>
 <li><a href="#show-plugin-conformance-run">show plugin conformance run</a></li>
 <li><a href="#request-container-restart">request container restart</a></li>
+<li><a href="#show-container-network-list">show container network list</a></li>
+<li><a href="#show-container-interface-list">show container interface list</a></li>
+<li><a href="#container-image-store-commands">Container image store commands</a></li>
 <li><a href="#request-plugin-restart">request plugin restart</a></li>
 <li><a href="#request-fleet-disable">request fleet disable</a></li>
 <li><a href="#request-fleet-enable">request fleet enable</a></li>
@@ -1675,10 +1678,12 @@ with the <code>ze_container</code> tag and runs in the daemon, in the <code>cont
 runs: the command's schema makes the name mandatory.</p>
 <p>There is no start command and no stop command: the <code>enabled</code> statement of a
 container says whether it runs.</p>
-<p>For an enabled container the command stops it when it runs, then starts it
-again, and answers the container's name and the state it holds after the
-start. No shipped build holds an image store yet, so a start there is
-refused. The command answers one of these refusals:</p>
+<p>For an enabled container the command stops it when it runs (resetting its
+failed-start count and backoff), starts it when it is <code>stopped</code> or <code>failed</code>,
+and answers JSON carrying <code>name</code>, <code>state</code>, and <code>process-id</code>. The default daemon
+and appliance builds link the image store; a container whose image has not been
+fetched yet stays <code>waiting-image</code> and is refused with the fetch command. The
+command answers one of these refusals:</p>
 <table>
 <thead>
 <tr>
@@ -1704,6 +1709,11 @@ refused. The command answers one of these refusals:</p>
 <td><code>set container instance &lt;name&gt; enabled true</code></td>
 </tr>
 <tr>
+<td><code>container &lt;name&gt; is waiting for its image</code></td>
+<td>the image store does not hold the container's configured reference yet</td>
+<td><code>ze create container image reference &lt;reference&gt;</code></td>
+</tr>
+<tr>
 <td><code>container &lt;name&gt; cannot start: this build of ze holds no image store</code></td>
 <td>the container is enabled, and the build has no store to take its image from</td>
 <td><code>set container instance &lt;name&gt; enabled false</code></td>
@@ -1717,6 +1727,159 @@ refused. The command answers one of these refusals:</p>
 <td><code>container &lt;name&gt; was not created: &lt;step&gt;</code>, or another start step that failed</td>
 <td>a step of the start failed; the container was removed</td>
 <td><code>ze request container restart name &lt;name&gt;</code> once the cause is fixed</td>
+</tr>
+</tbody>
+</table>
+<h3 id="show-container-network-list">show container network list</h3>
+<p>Lists every configured container network, sorted by name, under the <code>networks</code>
+key (<code>ze-container:show-network-list</code>). The command exists in a build with the
+<code>ze_container</code> tag.</p>
+<pre><code>ze show container network list
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>Configured container network name</td>
+</tr>
+<tr>
+<td><code>prefix</code></td>
+<td>string list</td>
+<td>Configured IPv4/IPv6 prefixes for the network</td>
+</tr>
+<tr>
+<td><code>gateway</code></td>
+<td>string list</td>
+<td>Gateway addresses installed on the bridge</td>
+</tr>
+<tr>
+<td><code>interface</code></td>
+<td>string</td>
+<td>Kernel bridge device name (<code>zcn-NAME</code>)</td>
+</tr>
+<tr>
+<td><code>mtu</code></td>
+<td>uint32</td>
+<td>Configured MTU applied to the bridge and attached links</td>
+</tr>
+<tr>
+<td><code>masquerade</code></td>
+<td>bool</td>
+<td>Whether outbound traffic is source-translated</td>
+</tr>
+<tr>
+<td><code>attached</code></td>
+<td>int</td>
+<td>Number of configured container instances attached to the network</td>
+</tr>
+</tbody>
+</table>
+<h3 id="show-container-interface-list">show container interface list</h3>
+<p>Lists every configured container network attachment, sorted by instance name,
+under the <code>interfaces</code> key (<code>ze-container:show-interface-list</code>). The command
+exists in a build with the <code>ze_container</code> tag.</p>
+<pre><code>ze show container interface list
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>instance</code></td>
+<td>string</td>
+<td>Configured container instance name</td>
+</tr>
+<tr>
+<td><code>network</code></td>
+<td>string</td>
+<td>Container network name the attachment joins</td>
+</tr>
+<tr>
+<td><code>interface</code></td>
+<td>string</td>
+<td>Host-end veth device name while running; empty when stopped</td>
+</tr>
+<tr>
+<td><code>address</code></td>
+<td>string</td>
+<td>Assigned IP addresses (address field), comma-separated when dual-stack</td>
+</tr>
+<tr>
+<td><code>mac-address</code></td>
+<td>string</td>
+<td>Configured or derived hardware address</td>
+</tr>
+<tr>
+<td><code>state</code></td>
+<td>string</td>
+<td>Link state: <code>up</code> while running, or <code>stopped</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="container-image-store-commands">Container image store commands</h3>
+<p>In a build with the <code>ze_container</code> tag, ten commands manage the container
+image store, generations, writable layers, and uncapped persistent volumes
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/container/image-store.md#the-commands" target="_blank" rel="noopener">image-store.md</a>):</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show container image list</code></td>
+<td>Lists published images (<code>present</code>, <code>previous</code>), in-flight fetches (<code>fetching</code> with <code>received</code> bytes), and up to 16 failed fetches (<code>failed</code> with <code>error</code> and <code>code</code>)</td>
+</tr>
+<tr>
+<td><code>show container store</code></td>
+<td>Reports <code>path</code>, filesystem <code>total</code>, <code>free</code>, <code>reserve</code>, <code>caps-enforced</code> (<code>false</code> while capped storage is deferred post-release), and per-instance <code>layers</code></td>
+</tr>
+<tr>
+<td><code>show container volume list</code></td>
+<td>Lists declared (<code>in-use</code>) and on-disk undeclared (<code>orphan</code>) volumes with configured <code>size</code> and measured <code>used</code> bytes</td>
+</tr>
+<tr>
+<td><code>create container image reference &lt;image&gt;</code></td>
+<td>Queues a fetch of <code>&lt;image&gt;</code> on the store's serialized worker (answers within 20s; fetch continues in the worker if longer)</td>
+</tr>
+<tr>
+<td><code>update container image name &lt;container&gt;</code></td>
+<td>Re-fetches the container's configured image; no-op if unchanged, refuses matching <code>previous</code> naming rollback, writes generation record before restart, and removes the displaced third-generation writable layer</td>
+</tr>
+<tr>
+<td><code>update container image rollback name &lt;container&gt;</code></td>
+<td>Swaps <code>current</code> and <code>previous</code> generations, writes the generation record before restart, and restarts the container</td>
+</tr>
+<tr>
+<td><code>delete container image digest &lt;digest&gt;</code></td>
+<td>Removes one image via staging unless actively held or recorded as a configured container's <code>current</code> or <code>previous</code> generation; clears any associated report-bus fetch issue</td>
+</tr>
+<tr>
+<td><code>delete container image all</code></td>
+<td>Removes every unprotected image (reporting protected digests under <code>kept</code>), empties <code>blobs/</code> when no fetch is active, and clears deleted images' report-bus fetch issues</td>
+</tr>
+<tr>
+<td><code>delete container volume name &lt;volume&gt; instance &lt;container&gt;</code></td>
+<td>Removes an orphaned, unheld volume via staging; refuses a volume still declared in config naming <code>delete container instance &lt;inst&gt; volume &lt;vol&gt;</code></td>
+</tr>
+<tr>
+<td><code>clear container layer name &lt;container&gt;</code></td>
+<td>For a configured container, stops it via <code>WithStoppedInstance</code>, replaces <code>layers/&lt;container&gt;/&lt;current&gt;</code> with an empty <code>0700</code> folder leaving volumes intact, and restarts it if it was running; for an orphan, removes <code>layers/&lt;container&gt;</code> if unheld without recreating it</td>
 </tr>
 </tbody>
 </table>
@@ -7276,7 +7439,7 @@ active after enabling debug or applying a profile.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 20 December 2026 00:55 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 00:55 UTC · Updated 20 December 2026 11:18 UTC</span>
                 </div>
             </div>
         </footer>

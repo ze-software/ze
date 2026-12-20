@@ -6020,21 +6020,43 @@ container {
 | `instance <name>` | One container. The name is 1 to 63 lowercase letters, digits and hyphens, and it neither starts nor ends with a hyphen |
 | `image <reference>` | The image the container runs, mandatory. A short name is a repository on Docker Hub (one word is under `library`), a name with a registry host is taken as written, and `@sha256:` pins a digest. No tag means `latest`. A reference that cannot be completed is refused at the commit |
 | `enabled` | Whether the container runs. The default is `true`. `false` keeps the container's statements and keeps it stopped |
+| `restart <policy>` | Restart policy after exit: `never`, `on-failure` (default), or `always`. Automatic retries use exponential backoff (1s to 30s, reset after 60s running) and stop in `failed` after 5 consecutive failed starts |
+| `log <mode>` | Output destination for sanitized stdout/stderr lines: `buffer` (default, 1 MiB in-memory ring buffer), `system` (buffer plus Ze's system log), or `none` (drain without keeping output) |
 | `stop-timeout <seconds>` | Time between the stop signal and the kill, 1 to 30. The default is 10. A container still running then is killed, and `ze doctor` reports `doctor-container-stop-killed` |
 | `stop-signal <signal>` | The signal a stop sends: `term`, `int`, `quit`, `hup`, `usr1` or `usr2`. Absent, the signal the image declares is sent, or `term` when it declares none |
+| `memory <mebibytes>` | Hard memory limit with no swap, 64 to 1048576. The default is 512 |
+| `shared-memory <mebibytes>` | Size of `/dev/shm` inside the container, 1 to 1048576. The default is 64. Counted with all `tmpfs` sizes against `memory` |
+| `cpu <percent>` | Hard CPU bandwidth limit in percent of one core (`cpu.max` on a 100 ms period), 1 to 102400. The default is 100. Must not exceed 100 times the host's processors |
+| `process-limit <count>` | Maximum processes and threads (`pids.max`), 1 to 32768. The default is 256 |
+| `entrypoint <word>` | Ordered list of words replacing the image's entrypoint when non-empty |
+| `argument <word>` | Ordered list of words replacing the image's default command when non-empty |
+| `environment <name>` | Environment variable overriding the image value by name, with either `value <text>` or masked `secret <text>` |
+| `hostname <name>` | Host name inside the container's UTS namespace; defaults to the instance name |
+| `capability <name>` | Linux capability added to the default set (`chown`, `mknod`, `net-admin`, `net-bind-service`, `net-raw`, `setpcap`, `sys-admin`, `sys-nice`, `sys-rawio`, `sys-time`) |
+| `capability-drop <name>` | Linux capability dropped from the default set (`all` clears the defaults before `capability` adds back) |
+| `host-namespace <ns>` | Host namespace shared with the container: `network`, `pid`, or `cgroup` |
+| `user <uid>` / `group <gid>` | Numeric user or group ID (0 to 65535) overriding the image user/group |
+| `sysctl <name> { value <v> }` | Per-namespace kernel setting inside the container (`kernel.shm*`, `kernel.msg*`, `kernel.sem`, `kernel.hostname`, `kernel.domainname`, `fs.mqueue.*`, `net.*`) |
+| `device <name>` | Host device grant (`host-path /dev/...`, optional `container-path /...`) created in the container and allowed by its cgroup v2 eBPF device filter |
+| `tmpfs <name>` | Memory-backed mount (`destination /...`, `size <mebibytes>`) mounted `nosuid,nodev,noexec,mode=1777`; counted against `memory` |
+| `volume <name>` | Persistent volume (`destination /...`, optional `size <mebibytes>` default 64, optional `read-only` default `false`) resolved by the image store |
 
 An enabled container is accepted, and the daemon tries to start it once the
-configuration is applied: the commit never waits for the start. A container
-runs an image the store holds. `ze create container image reference
-<reference>` fetches one, and a container whose image is not in the store yet
-waits for it and starts when the fetch ends. A container keeps the digest of
-its first start: fetching the same tag again does not change what it runs.
-The container runtime is not complete: the storage of a container is not
-capped yet, and the limits, the volumes and the statements that replace what
-the image declares are not in the schema yet. The networks and the published
-ports of a container are described in `docs/architecture/container/network.md`.
+configuration is applied: the commit never waits for the start. On reload,
+unchanged running containers keep running undisturbed, changed containers
+restart, added containers start, and removed containers stop. Any enabled
+container requires effective UID 0. A container runs an image the store holds.
+`ze create container image reference <reference>` fetches one, and a container
+whose image is not in the store yet waits for it and starts when the fetch ends.
+A container keeps the digest of its first start: fetching the same tag again
+does not change what it runs until `ze update container image name <name>`
+runs. Declared `volume` entries are created under
+`volumes/<instance>/<volume>/` (mode `0700`) and mounted uncapped; Phase 6
+capped storage (`projquota`, `instance storage`) is deferred post-release. The
+networks and the published ports of a container are described in
+`docs/architecture/container/network.md`.
 <!-- source: internal/plugins/container/config.go -- parseImage -->
-<!-- source: internal/plugins/container/imagestore/resolve.go -- Resolve -->
+<!-- source: internal/plugins/container/imagestore/resolve.go -- Resolve, makeVolumeFolder -->
 <!-- source: internal/plugins/container/supervise.go -- ImagePresent -->
 
 A registry needs no statement: Ze reaches it over HTTPS, checks its
@@ -6063,16 +6085,21 @@ container {
 |-----------|---------|
 | `registry <host>` | Settings for one image registry. The name is the registry host, with its port when it has one, exactly as the image references write it. Docker Hub is `docker.io`, the registry a short name such as `redis` completes to. A name no reference can name is refused at the commit |
 | `transport <protocol>` | Protocol Ze speaks to the registry and to its mirror: `https` or `http`. The default is `https`. Over `https` the certificate is always checked |
+| `trust-anchor <ca>` | Optional name of a `pki ca` entry (`ze:reference "pki-ca"`, 1 to 255 characters matching `[A-Za-z0-9._-]+`). Trusted exclusively in place of the system roots when verifying the registry's TLS certificate |
 | `mirror` | Server Ze asks first; the registry is asked when it fails. `address` is mandatory: an IP address or a host name in lower case, and a loopback address is accepted. `port` is 1 to 65535 and defaults to 443 whatever the transport. `path` starts with one slash, never two, holds no backslash, query, fragment or space, defaults to `/`, and is placed before the `/v2/` path of every request to the mirror. The mirror is asked with no credentials, and what it serves passes the same digest and size checks |
-| `authentication` | Credentials Ze presents to the registry: `username` (1 to 255 characters) and `password` (1 to 4096 characters), both mandatory. They are sent to the registry or to the token service it names, never to the mirror. `show config` masks the password |
+| `authentication` | Credentials Ze presents to the registry: `username` (1 to 255 characters) and `password` (1 to 4096 characters), both mandatory. They are sent to the registry or to the token service it names, never to the mirror. `show config` masks the password as `/* SECRET-DATA */` |
 | `description <text>` | Free text shown with the registry, 1 to 255 characters |
 
 A change to a registry entry applies to the next fetch; nothing is restarted
-and a fetch in flight is not interrupted. A registry signed by a private
-authority cannot be reached yet: the schema has no statement that names its
-certificate authority.
-<!-- source: internal/plugins/container/yang/ze-container-conf.yang -- list registry -->
-<!-- source: internal/plugins/container/imagestore/registry_list.go -- parseRegistrySections, checkRegistryName, parseMirror, parseAuthentication, listedClientConfig -->
+and a fetch in flight is not interrupted. The store-wide `store` container
+caps the expanded bytes of any single fetched image:
+
+| Statement | Meaning |
+|-----------|---------|
+| `store largest-image <mib>` | Maximum decompressed bytes applied for one image (`uint32` `1..65536` MiB, default `1024` MiB). Persistent volumes and writable layers remain uncapped while Phase 6 capped storage is deferred post-release |
+<!-- source: internal/plugins/container/yang/ze-container-conf.yang -- list registry, leaf trust-anchor, container store, leaf largest-image -->
+<!-- source: internal/plugins/container/imagestore/registry_list.go -- parseRegistrySections, resolveTrustAnchors, checkRegistryName, parseMirror, parseAuthentication, listedClientConfig -->
+<!-- source: internal/plugins/container/imagestore/config_snapshot.go -- parseLargestImageMiB, largestImageBytes -->
 <!-- source: internal/plugins/container/registry/client.go -- New, mirrorPrefix -->
 <!-- test: internal/plugins/container/imagestore/registry_list_test.go TestRegistryListIsParsed, TestRegistryListRefusals, TestSchemaAcceptsRegistryEntry -->
 

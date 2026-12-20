@@ -252,6 +252,11 @@ is not a substitute for that kernel's modules.</p>
 <td><code>XFRM_USER</code>, <code>XFRM_INTERFACE</code>, <code>XFRM_MIGRATE</code>, <code>INET_AH</code>, <code>INET6_AH</code>, <code>WIREGUARD</code>, <code>CRYPTO_CBC</code>, <code>CRYPTO_DES</code>, <code>CRYPTO_NULL</code>, <code>CRYPTO_GCM</code>, <code>CRYPTO_CHACHA20POLY1305</code>, <code>CRYPTO_SHA1</code>, <code>CRYPTO_SHA256</code>, <code>CRYPTO_SHA512</code></td>
 <td>Every SA install (XFRM netlink messages), route-based IPsec, MOBIKE, OSPFv3 authentication, WireGuard links, and one symbol for each ESP transform Ze can install, so every cipher Ze accepts in config is carried by the kernel</td>
 </tr>
+<tr>
+<td>Container networking</td>
+<td><code>BRIDGE</code>, <code>BRIDGE_NETFILTER</code>, <code>VETH</code>, <code>NFT_FIB</code>, <code>NFT_FIB_IPV4</code>, <code>NFT_FIB_IPV6</code>, <code>NFT_FIB_INET</code>, <code>NF_NAT</code>, <code>NFT_NAT</code>, <code>NFT_MASQ</code></td>
+<td><code>zcn-NAME</code> container bridges and <code>zc-INDEX-SLOT</code> veth links, outbound masquerading and published-port translation (<code>ze_container</code>/<code>ze_container6</code>), and <code>destination-local</code> FIB address-type matching. <code>BRIDGE</code> and <code>BRIDGE_NETFILTER</code> are pinned in <code>runtime.require</code> (shared with the Docker manifest entries; bridged same-network filtering with <code>bridge-nf-call-iptables=1</code> and <code>bridge-nf-call-ip6tables=1</code> is verified on Linux <code>7.3.0-ze</code> by); <code>VETH</code> and <code>NFT_FIB</code> are pinned in <code>runtime.require</code>; <code>NFT_FIB_IPV4</code>, <code>NFT_FIB_IPV6</code>, <code>NFT_FIB_INET</code>, <code>NF_NAT</code>, <code>NFT_NAT</code>, and <code>NFT_MASQ</code> are pinned in both <code>kernel.require</code> and <code>runtime.require</code>. <span class="ev-src"><span class="ev-ref"><code>internal/plugins/container/register_network_kernelcap_linux.go</code></span><span class="ev-ref"><code>test/container/container-network-same-network-filter.ci</code></span></span></td>
+</tr>
 </tbody>
 </table>
 <p><code>CONFIG_NET_UDP_TUNNEL</code> and <code>CONFIG_TUN</code> are <code>=y</code> in the config fragment and
@@ -1318,7 +1323,7 @@ health-window rollback.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:54 UTC · Updated 20 December 2026 11:18 UTC</span>
                 </div>
             </div>
         </footer>

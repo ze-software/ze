@@ -866,6 +866,34 @@ Request full UPDATE message decoding from the engine.
 json, err := p.DecodeUpdate(ctx, hexUpdateBody, false)
 ```
 
+### OwnedBridgesReplace / OwnedLinkCreate / OwnedLinkRemove / FirewallTablesReplace
+
+Manage plugin-owned network bridges, veth links into a target network
+namespace, and contributed firewall tables through engine operations that work
+identically for internal and forked in-tree plugins:
+
+| SDK Method | Wire Method | Purpose |
+|------------|-------------|---------|
+| `OwnedBridgesReplace` | `ze-iface:owned-bridges-replace` | Replaces the caller's complete set of owned bridges (reconciled before return) |
+| `OwnedLinkCreate` | `ze-iface:owned-link-create` | Creates one veth pair from an owned bridge into a target PID/namespace inode and returns its host-end name |
+| `OwnedLinkRemove` | `ze-iface:owned-link-remove` | Removes every link recorded under one caller key |
+| `FirewallTablesReplace` | `ze-firewall:tables-replace` | Replaces the caller's complete set of contributed firewall tables (empty withdraws all) |
+
+Each call is authenticated to the calling plugin's compiled registration
+identity. Before calling them, the plugin's `init()` must grant its device-name
+prefixes with `iface.MustGrantOwnedDeviceNames` (for the bridge and link
+methods) and reserve its `ze_`-prefixed table names with
+`firewall.MustReserveTableNames` (for `FirewallTablesReplace`). Foreign
+external programs hold no grant or reservation and are refused. See
+[Owned interface devices and firewall table contribution](https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md#owned-interface-devices-and-firewall-table-contribution)
+for request/response types, rollback semantics, and process-exit cleanup.
+<!-- source: pkg/plugin/sdk/sdk_owned_devices.go -- OwnedBridgesReplace, OwnedLinkCreate, OwnedLinkRemove -->
+<!-- source: pkg/plugin/sdk/sdk_firewall_tables.go -- FirewallTablesReplace -->
+<!-- source: pkg/plugin/rpc/owned_devices.go -- MethodOwnedBridgesReplace, MethodOwnedLinkCreate, MethodOwnedLinkRemove -->
+<!-- source: pkg/plugin/rpc/firewall_tables.go -- MethodFirewallTablesReplace -->
+<!-- source: internal/component/iface/device_owner.go -- MustGrantOwnedDeviceNames -->
+<!-- source: internal/component/firewall/reservation.go -- MustReserveTableNames -->
+
 ## Error Handling
 
 Return clear, actionable errors:

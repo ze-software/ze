@@ -2434,7 +2434,13 @@
     <loc>https://ze-software.net/reference/command-equivalents/show-container-image-list/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-container-interface-list/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-container-list/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-container-network-list/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-container-store/</loc>

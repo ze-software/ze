@@ -89,6 +89,7 @@ They are registered on the <code>sdk.Plugin</code> before calling <code>Run()</c
 <li><a href="#decodenlri-encodenlri">DecodeNLRI / EncodeNLRI</a></li>
 <li><a href="#decodempreach-decodempunreach">DecodeMPReach / DecodeMPUnreach</a></li>
 <li><a href="#decodeupdate">DecodeUpdate</a></li>
+<li><a href="#ownedbridgesreplace-ownedlinkcreate-ownedlinkremove-firewalltablesreplace">OwnedBridgesReplace / OwnedLinkCreate / OwnedLinkRemove / FirewallTablesReplace</a></li>
 </ol></li>
 <li><a href="#error-handling">Error Handling</a></li>
 </ol></details></nav><div class="doc-body">
@@ -952,6 +953,49 @@ out, err := p.DecodeMPUnreach(ctx, hexAttrValue, false)
 <p>Request full UPDATE message decoding from the engine.</p>
 <pre><code class="language-go">json, err := p.DecodeUpdate(ctx, hexUpdateBody, false)
 </code></pre>
+<h3 id="ownedbridgesreplace-ownedlinkcreate-ownedlinkremove-firewalltablesreplace">OwnedBridgesReplace / OwnedLinkCreate / OwnedLinkRemove / FirewallTablesReplace</h3>
+<p>Manage plugin-owned network bridges, veth links into a target network
+namespace, and contributed firewall tables through engine operations that work
+identically for internal and forked in-tree plugins:</p>
+<table>
+<thead>
+<tr>
+<th>SDK Method</th>
+<th>Wire Method</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>OwnedBridgesReplace</code></td>
+<td><code>ze-iface:owned-bridges-replace</code></td>
+<td>Replaces the caller's complete set of owned bridges (reconciled before return)</td>
+</tr>
+<tr>
+<td><code>OwnedLinkCreate</code></td>
+<td><code>ze-iface:owned-link-create</code></td>
+<td>Creates one veth pair from an owned bridge into a target PID/namespace inode and returns its host-end name</td>
+</tr>
+<tr>
+<td><code>OwnedLinkRemove</code></td>
+<td><code>ze-iface:owned-link-remove</code></td>
+<td>Removes every link recorded under one caller key</td>
+</tr>
+<tr>
+<td><code>FirewallTablesReplace</code></td>
+<td><code>ze-firewall:tables-replace</code></td>
+<td>Replaces the caller's complete set of contributed firewall tables (empty withdraws all)</td>
+</tr>
+</tbody>
+</table>
+<p>Each call is authenticated to the calling plugin's compiled registration
+identity. Before calling them, the plugin's <code>init()</code> must grant its device-name
+prefixes with <code>iface.MustGrantOwnedDeviceNames</code> (for the bridge and link
+methods) and reserve its <code>ze_</code>-prefixed table names with
+<code>firewall.MustReserveTableNames</code> (for <code>FirewallTablesReplace</code>). Foreign
+external programs hold no grant or reservation and are refused. See
+<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md#owned-interface-devices-and-firewall-table-contribution" target="_blank" rel="noopener">Owned interface devices and firewall table contribution</a>
+for request/response types, rollback semantics, and process-exit cleanup.</p>
 <h2 id="error-handling">Error Handling</h2>
 <p>Return clear, actionable errors:</p>
 <pre><code class="language-go">// Good: tells user what's wrong and how to fix
@@ -1000,7 +1044,7 @@ return fmt.Errorf("validation failed")
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 02:38 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 02:38 UTC · Updated 20 December 2026 11:18 UTC</span>
                 </div>
             </div>
         </footer>

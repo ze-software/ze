@@ -1144,16 +1144,19 @@ runs: the command's schema makes the name mandatory.
 There is no start command and no stop command: the `enabled` statement of a
 container says whether it runs.
 
-For an enabled container the command stops it when it runs, then starts it
-again, and answers the container's name and the state it holds after the
-start. No shipped build holds an image store yet, so a start there is
-refused. The command answers one of these refusals:
+For an enabled container the command stops it when it runs (resetting its
+failed-start count and backoff), starts it when it is `stopped` or `failed`,
+and answers JSON carrying `name`, `state`, and `process-id`. The default daemon
+and appliance builds link the image store; a container whose image has not been
+fetched yet stays `waiting-image` and is refused with the fetch command. The
+command answers one of these refusals:
 
 | Refusal | When | Fix the refusal names |
 |---------|------|-----------------------|
 | `request container restart name was not run: it arrived with <n> words, not the values its proxy forwards` | the plugin's process was handed other words than the one name the daemon's proxy forwards: a Ze defect | `ze request container restart name NAME` |
 | `no container named <name> is configured` | the configuration holds no container of that name | `ze show config running` |
 | `container <name> is disabled in the configuration` | its `enabled` statement is false: a restart would start what the configuration keeps stopped | `set container instance <name> enabled true` |
+| `container <name> is waiting for its image` | the image store does not hold the container's configured reference yet | `ze create container image reference <reference>` |
 | `container <name> cannot start: this build of ze holds no image store` | the container is enabled, and the build has no store to take its image from | `set container instance <name> enabled false` |
 | `container <name> cannot start: containers run on Linux only` | the daemon runs on another platform | `set container instance <name> enabled false` |
 | `container <name> was not created: <step>`, or another start step that failed | a step of the start failed; the container was removed | `ze request container restart name <name>` once the cause is fixed |
@@ -1162,6 +1165,76 @@ refused. The command answers one of these refusals:
 <!-- source: internal/plugins/container/supervise.go -- supervisor.restart, supervisor.stopThenStart, unknownInstance, noImageStore, noRuntime -->
 <!-- source: internal/plugins/container/library_linux.go -- createFailed -->
 <!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- YANG schema -->
+
+### show container network list
+
+Lists every configured container network, sorted by name, under the `networks`
+key (`ze-container:show-network-list`). The command exists in a build with the
+`ze_container` tag.
+
+```
+ze show container network list
+```
+
+| Column | Type | Meaning |
+|--------|------|---------|
+| `name` | string | Configured container network name |
+| `prefix` | string list | Configured IPv4/IPv6 prefixes for the network |
+| `gateway` | string list | Gateway addresses installed on the bridge |
+| `interface` | string | Kernel bridge device name (`zcn-NAME`) |
+| `mtu` | uint32 | Configured MTU applied to the bridge and attached links |
+| `masquerade` | bool | Whether outbound traffic is source-translated |
+| `attached` | int | Number of configured container instances attached to the network |
+
+<!-- source: internal/plugins/container/network/command.go -- networkListDecl, NetworkRow, manager.handleShowNetworkList, manager.networkRows -->
+<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- show container network list -->
+
+### show container interface list
+
+Lists every configured container network attachment, sorted by instance name,
+under the `interfaces` key (`ze-container:show-interface-list`). The command
+exists in a build with the `ze_container` tag.
+
+```
+ze show container interface list
+```
+
+| Column | Type | Meaning |
+|--------|------|---------|
+| `instance` | string | Configured container instance name |
+| `network` | string | Container network name the attachment joins |
+| `interface` | string | Host-end veth device name while running; empty when stopped |
+| `address` | string | Assigned IP addresses (address field), comma-separated when dual-stack |
+| `mac-address` | string | Configured or derived hardware address |
+| `state` | string | Link state: `up` while running, or `stopped` |
+
+<!-- source: internal/plugins/container/network/command.go -- interfaceListDecl, InterfaceRow, manager.handleShowInterfaceList, manager.interfaceRows -->
+<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- show container interface list -->
+
+### Container image store commands
+
+In a build with the `ze_container` tag, ten commands manage the container
+image store, generations, writable layers, and uncapped persistent volumes
+([image-store.md](https://github.com/ze-software/ze/blob/main/docs/architecture/container/image-store.md#the-commands)):
+
+| Command | Effect |
+|---------|--------|
+| `show container image list` | Lists published images (`present`, `previous`), in-flight fetches (`fetching` with `received` bytes), and up to 16 failed fetches (`failed` with `error` and `code`) |
+| `show container store` | Reports `path`, filesystem `total`, `free`, `reserve`, `caps-enforced` (`false` while capped storage is deferred post-release), and per-instance `layers` |
+| `show container volume list` | Lists declared (`in-use`) and on-disk undeclared (`orphan`) volumes with configured `size` and measured `used` bytes |
+| `create container image reference <image>` | Queues a fetch of `<image>` on the store's serialized worker (answers within 20s; fetch continues in the worker if longer) |
+| `update container image name <container>` | Re-fetches the container's configured image; no-op if unchanged, refuses matching `previous` naming rollback, writes generation record before restart, and removes the displaced third-generation writable layer |
+| `update container image rollback name <container>` | Swaps `current` and `previous` generations, writes the generation record before restart, and restarts the container |
+| `delete container image digest <digest>` | Removes one image via staging unless actively held or recorded as a configured container's `current` or `previous` generation; clears any associated report-bus fetch issue |
+| `delete container image all` | Removes every unprotected image (reporting protected digests under `kept`), empties `blobs/` when no fetch is active, and clears deleted images' report-bus fetch issues |
+| `delete container volume name <volume> instance <container>` | Removes an orphaned, unheld volume via staging; refuses a volume still declared in config naming `delete container instance <inst> volume <vol>` |
+| `clear container layer name <container>` | For a configured container, stops it via `WithStoppedInstance`, replaces `layers/<container>/<current>` with an empty `0700` folder leaving volumes intact, and restarts it if it was running; for an orphan, removes `layers/<container>` if unheld without recreating it |
+
+<!-- source: internal/plugins/container/image_cmd.go -- imageCommandDecls, imageCommandRPCs, imageCommandHandlers -->
+<!-- source: internal/plugins/container/imagestore/store.go -- ListImages -->
+<!-- source: internal/plugins/container/imagestore/fetch.go -- FetchImage -->
+<!-- source: internal/plugins/container/imagestore/generations.go -- UpdateImage, RollbackImage, ClearLayer -->
+<!-- source: internal/plugins/container/imagestore/delete.go -- DeleteImage, DeleteAllImages, ListVolumes, DeleteVolume, StoreTotals -->
 
 ### request plugin restart
 

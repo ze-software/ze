@@ -6,10 +6,10 @@ The interactive graph is available on the [RFC map page](./).
 
 ## Recorded inputs
 
-RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `960e55971015729afc56c960582c9f9208d47dc6`. These inputs do not certify one release candidate.
+RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `2237527b8eb3ae08879e22ac32ffae43cf0eda59`. These inputs do not certify one release candidate.
 
-- RFC requirement ledger: `data/rfc-requirements.json`, SHA-256 `4ce1ca2fbfd1243308badf7cffc7816ff302fad1d62db788a0e0f845586e265c`
-- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `8c71aed892a150fa8a3e5c47ca995121a828481ac15ee57894a703c85c73763a`, revision `960e55971015729afc56c960582c9f9208d47dc6`
+- RFC requirement ledger: `data/rfc-requirements.json`, SHA-256 `97cc70e018d5530e361fc3dbc2aa91ce957abe9fd137771b1cda3137fe179cf7`
+- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `4610d53c4329c52055f5b09ad0b8364f56ab957069d8c277fccb90d1db9fca04`, revision `2237527b8eb3ae08879e22ac32ffae43cf0eda59`
 - Proposed release layers: `website/data/rfc-release-layers.json`, SHA-256 `4718bc1578afc15183efee2fcbadd9f52ed5434b4fb57eeb61b980dbd928ac68`
 
 ## Proposed release layers
@@ -127,6 +127,7 @@ RFC evidence revision and age are unknown where the recorded input supplies neit
 - rfc8032 (no recorded summary)
 - rfc8439 (no recorded summary)
 - draft-mangin-netcapstring-00 (no recorded summary)
+- iso-iec-10589 (no recorded summary)
 - [openconfig-gnmi-authentication](../rfc-compliance/openconfig-gnmi-authentication/) — gNMI Authentication and Encryption
 - rfc952 (no recorded summary)
 - [rfc1570](../rfc-compliance/rfc1570/) — PPP LCP Extensions

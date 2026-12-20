@@ -3259,10 +3259,79 @@ A container is a workload Ze starts from an image and confines: its own namespac
 
 - **instance <name>** `list`: A container Ze runs from an image.
   One entry is one container. Whether it runs is stated here and nowhere else: Ze has no start command and no stop command, and the enabled leaf says whether the container runs.
+  - **argument** `string[]`: Words passed to the entrypoint, replacing the image default.
+    Words passed after the entrypoint, replacing the image's default command. When absent, the command declared by the image is used.
+  - **capability** `enumeration[]`: Linux capability added to the default set.
+    Linux capability added to the container's default capability set. A capability already in the default set is accepted unchanged. Kernel module loading is excluded.
+    - `chown`
+    - `mknod`
+    - `net-admin`
+    - `net-bind-service`
+    - `net-raw`
+    - `setpcap`
+    - `sys-admin`
+    - `sys-nice`
+    - `sys-rawio`
+    - `sys-time`
+  - **capability-drop** `enumeration[]`: Linux capability removed from the default set.
+    Linux capability removed from the container's default set. The value all clears the entire default set before capability entries add back explicitly named grants.
+    - `all`
+    - `audit-write`
+    - `chown`
+    - `dac-override`
+    - `fowner`
+    - `fsetid`
+    - `kill`
+    - `mknod`
+    - `net-bind-service`
+    - `net-raw`
+    - `setfcap`
+    - `setgid`
+    - `setpcap`
+    - `setuid`
+    - `sys-chroot`
+  - **cpu** `uint32`: Hard CPU limit in percent of one core.
+    Hard CPU bandwidth limit enforced through cpu.max on a 100 ms period, expressed as a percentage of one processor (150 is one and a half cores). It must not exceed 100 times the processors on the host.
+  - **device <name>** `list`: Host device node the container opens.
+    Host device node created inside the container and permitted by its cgroup v2 device filter. Missing or non-device host paths fail container start.
+    - **container-path** `string`: Device path inside the container.
+      Absolute path of the device node inside the container. When absent, host-path is used.
+    - **host-path** `string`: Host device path under /dev.
+      Path of the character or block device on the host under /dev.
   - **enabled** `boolean`: Run this container; false keeps its config and stops it.
     The default is true. False keeps every other statement of the container in the configuration and keeps the container stopped, in the disabled state, until the leaf is true again.
+  - **entrypoint** `string[]`: Words that replace the image entrypoint.
+    Executable and leading words that replace the image's entrypoint. When absent, the entrypoint declared by the image is used.
+  - **environment <name>** `list`: An environment variable of the workload.
+    Environment variables passed into the container process. Entries override variables of the same name from the image configuration.
+    - **env-value** `choice`
+      Whether the variable value is stored plain or masked.
+      - **secret** `case`
+        - **secret** `string`: Sensitive value masked on configuration display.
+          Sensitive value passed to the container process and masked on every configuration display.
+      - **value** `case`
+        - **value** `string`: Plain text value of the environment variable.
+          Plain text value passed to the container process.
+  - **group** `uint32`: Numeric group the entrypoint runs as.
+    Numeric group ID the container entrypoint runs as, overriding the group declared by the image.
+  - **host-namespace** `enumeration[]`: Host namespace the container shares in place of its own.
+    Host namespace shared with the container instead of creating a private namespace. Sharing network omits the participant created call while keeping contributions and the ended call.
+    - `cgroup`
+    - `network`
+    - `pid`
+  - **hostname** `string`: Host name inside the container.
+    Host name set inside the container's own UTS namespace. When absent, the container instance name is used.
   - **image** `string`: Image name; a short name is looked up on Docker Hub, and no tag means latest.
     The image the container runs: a short name, which completes on the public hub with the library prefix for a one-word name, a whole reference with its registry host, or a reference by sha256 digest. A reference with no tag and no digest takes the tag latest. The image store must hold the image: create container image reference fetches it, and a container whose image is absent waits for it.
+  - **log** `enumeration`: Where the container's output goes.
+    Selects where standard output and standard error lines from the container go. buffer retains the newest 1 MiB in memory, system also emits each sanitized line to Ze's system log, and none drains both streams without keeping output.
+    - `buffer`
+    - `none`
+    - `system`
+  - **memory** `uint32`: Memory limit for the container, enforced by the kernel.
+    The container's hard memory cap, with no swap beyond it. Memory-backed mounts (shared-memory and tmpfs) count against this limit. Zero is not accepted because every container carries a mandatory bound.
+  - **name-server** `ip-address[]`: Resolver address written into the container's resolv.conf.
+    Resolver addresses written into the container's resolv.conf. When absent, the container receives the router's non-loopback resolver addresses at start.
   - **network <name>** `list`: Attachment to a container network.
     One entry attaches the container to one container network. The container gets one link per entry, named eth0, eth1 and on in the order the entries are written. An absent address is assigned and an absent mac-address is derived; neither is written to the configuration.
     - **address** `ip-address[]`: Address of the container on the network.
@@ -3281,6 +3350,15 @@ A container is a workload Ze starts from an image and confines: its own namespac
       The addresses of the router the port is published on. When none is set, every address of the router is, in each family the container has an address of on its first network.
     - **public-port** `string`: Port of the router that is published.
       One port, or a first-last range, from 1 to 65535.
+  - **process-limit** `uint32`: Most processes and threads the container holds at once.
+    Maximum number of processes and threads allowed in the container's control group (pids.max). New forks beyond this cap fail with EAGAIN while existing processes keep running.
+  - **restart** `enumeration`: When Ze starts the container again after it exits.
+    Controls whether Ze starts the container again after its entrypoint exits. never keeps it stopped, on-failure restarts after non-zero or signal exits, and always restarts after clean or failing exits. A stop requested by configuration or daemon shutdown always keeps the container stopped.
+    - `always`
+    - `never`
+    - `on-failure`
+  - **shared-memory** `uint32`: Size of the shared-memory mount, counted in the memory limit.
+    Size of the tmpfs mounted at /dev/shm inside the container. It is charged to the container's memory limit, so it and any tmpfs mounts together must not exceed memory.
   - **stop-signal** `enumeration`: Signal that asks the container to stop.
     The signal a stop sends to the container's first process. When the leaf is absent, the signal the image declares is sent, or the termination signal when the image declares none.
     - `hup`
@@ -3291,6 +3369,26 @@ A container is a workload Ze starts from an image and confines: its own namespac
     - `usr2`
   - **stop-timeout** `uint16`: Time between the stop signal and the kill.
     A stop sends the container its stop signal, then waits this long for it to end before Ze kills every process of it through its control group. The top of the range is 30 because a daemon stop gives the containers 30 seconds to obey their stop signals.
+  - **sysctl <name>** `list`: Kernel setting inside the container's own namespaces.
+    Kernel tunable written inside the container's own namespaces. Only per-namespace settings are permitted so a container cannot alter the router itself.
+    - **value** `string`: Value of the kernel setting.
+      Value written to the kernel setting inside the container.
+  - **tmpfs <name>** `list`: Memory-backed mount inside the container.
+    Memory-backed tmpfs mount inside the container, mounted with nosuid, nodev, noexec and mode 1777. Its size counts against the container's memory limit.
+    - **destination** `string`: Mount path inside the container.
+      Absolute mount path inside the container.
+    - **size** `uint32`: Size of the tmpfs mount in mebibytes.
+      Maximum size of the tmpfs mount in mebibytes. All tmpfs sizes plus shared-memory must not exceed memory.
+  - **user** `uint32`: Numeric user the entrypoint runs as.
+    Numeric user ID the container entrypoint runs as, overriding the user declared by the image and skipping account file lookup.
+  - **volume <name>** `list`: Storage that survives image updates.
+    Ze-managed persistent volume resolved by the image store and bind mounted into the container so data survives image updates.
+    - **destination** `string`: Mount path of the volume inside the container.
+      Absolute mount path of the volume inside the container.
+    - **read-only** `boolean`: Mount the volume read-only.
+      Mount the volume read-only inside the container when true.
+    - **size** `uint32`: Size cap of the volume in mebibytes.
+      Size cap of the volume in mebibytes, requested from the store.
 - **network <name>** `list`: A network that containers attach to.
   One entry is one container network: a bridge device named zcn- plus the name, holding the gateway address of each prefix. Each attached container has one link whose host end is a member of the bridge.
   - **gateway** `ip-address[]`: Address of the router on the network.
@@ -3323,6 +3421,12 @@ A container is a workload Ze starts from an image and confines: its own namespac
     The protocol applies to the registry and to its mirror. Over https the server's certificate is always verified: there is no unverified form.
     - `http`
     - `https`
+  - **trust-anchor** `string`: Authority that signs the registry's certificate.
+    Names a pki ca entry trusted exclusively in place of the system roots when verifying the registry's TLS certificate. When absent, the system root certificates are used.
+- **store** `container`: Settings for the container image store.
+  Settings that govern the container image store across every image fetch and container instance.
+  - **largest-image** `uint32`: Largest image the store accepts, measured unpacked.
+    Caps the expanded bytes of one image that the store accepts while applying its layers. A fetch whose expanded layers exceed this bound is refused before publication.
 
 ## control-plane-protection
 

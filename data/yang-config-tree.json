@@ -13553,6 +13553,142 @@
       {
         "children": [
           {
+            "description": "Words passed after the entrypoint, replacing the image's default\ncommand. When absent, the command declared by the image is used.",
+            "kind": "leaf-list",
+            "name": "argument",
+            "short-help": "Words passed to the entrypoint, replacing the image default.",
+            "source": "config",
+            "type": "string"
+          },
+          {
+            "description": "Linux capability added to the container's default capability set.\nA capability already in the default set is accepted unchanged.\nKernel module loading is excluded.",
+            "kind": "leaf-list",
+            "name": "capability",
+            "short-help": "Linux capability added to the default set.",
+            "source": "config",
+            "type": "enumeration",
+            "values": [
+              {
+                "name": "chown"
+              },
+              {
+                "name": "mknod"
+              },
+              {
+                "name": "net-admin"
+              },
+              {
+                "name": "net-bind-service"
+              },
+              {
+                "name": "net-raw"
+              },
+              {
+                "name": "setpcap"
+              },
+              {
+                "name": "sys-admin"
+              },
+              {
+                "name": "sys-nice"
+              },
+              {
+                "name": "sys-rawio"
+              },
+              {
+                "name": "sys-time"
+              }
+            ]
+          },
+          {
+            "description": "Linux capability removed from the container's default set. The\nvalue all clears the entire default set before capability entries\nadd back explicitly named grants.",
+            "kind": "leaf-list",
+            "name": "capability-drop",
+            "short-help": "Linux capability removed from the default set.",
+            "source": "config",
+            "type": "enumeration",
+            "values": [
+              {
+                "name": "all"
+              },
+              {
+                "name": "audit-write"
+              },
+              {
+                "name": "chown"
+              },
+              {
+                "name": "dac-override"
+              },
+              {
+                "name": "fowner"
+              },
+              {
+                "name": "fsetid"
+              },
+              {
+                "name": "kill"
+              },
+              {
+                "name": "mknod"
+              },
+              {
+                "name": "net-bind-service"
+              },
+              {
+                "name": "net-raw"
+              },
+              {
+                "name": "setfcap"
+              },
+              {
+                "name": "setgid"
+              },
+              {
+                "name": "setpcap"
+              },
+              {
+                "name": "setuid"
+              },
+              {
+                "name": "sys-chroot"
+              }
+            ]
+          },
+          {
+            "description": "Hard CPU bandwidth limit enforced through cpu.max on a 100 ms period,\nexpressed as a percentage of one processor (150 is one and a half\ncores). It must not exceed 100 times the processors on the host.",
+            "kind": "leaf",
+            "name": "cpu",
+            "short-help": "Hard CPU limit in percent of one core.",
+            "source": "config",
+            "type": "uint32"
+          },
+          {
+            "children": [
+              {
+                "description": "Absolute path of the device node inside the container. When\nabsent, host-path is used.",
+                "kind": "leaf",
+                "name": "container-path",
+                "short-help": "Device path inside the container.",
+                "source": "config",
+                "type": "string"
+              },
+              {
+                "description": "Path of the character or block device on the host under /dev.",
+                "kind": "leaf",
+                "name": "host-path",
+                "short-help": "Host device path under /dev.",
+                "source": "config",
+                "type": "string"
+              }
+            ],
+            "description": "Host device node created inside the container and permitted by\nits cgroup v2 device filter. Missing or non-device host paths\nfail container start.",
+            "kind": "list[name]",
+            "name": "device",
+            "short-help": "Host device node the container opens.",
+            "source": "config"
+          },
+          {
             "description": "The default is true. False keeps every other statement of the\ncontainer in the configuration and keeps the container stopped,\nin the disabled state, until the leaf is true again.",
             "kind": "leaf",
             "name": "enabled",
@@ -13561,12 +13697,137 @@
             "type": "boolean"
           },
           {
+            "description": "Executable and leading words that replace the image's entrypoint.\nWhen absent, the entrypoint declared by the image is used.",
+            "kind": "leaf-list",
+            "name": "entrypoint",
+            "short-help": "Words that replace the image entrypoint.",
+            "source": "config",
+            "type": "string"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "description": "Sensitive value passed to the container process and masked\non every configuration display.",
+                        "kind": "leaf",
+                        "name": "secret",
+                        "short-help": "Sensitive value masked on configuration display.",
+                        "source": "config",
+                        "type": "string"
+                      }
+                    ],
+                    "kind": "case",
+                    "name": "secret",
+                    "source": "config"
+                  },
+                  {
+                    "children": [
+                      {
+                        "description": "Plain text value passed to the container process.",
+                        "kind": "leaf",
+                        "name": "value",
+                        "short-help": "Plain text value of the environment variable.",
+                        "source": "config",
+                        "type": "string"
+                      }
+                    ],
+                    "kind": "case",
+                    "name": "value",
+                    "source": "config"
+                  }
+                ],
+                "description": "Whether the variable value is stored plain or masked.",
+                "kind": "choice",
+                "name": "env-value",
+                "source": "config"
+              }
+            ],
+            "description": "Environment variables passed into the container process. Entries\noverride variables of the same name from the image configuration.",
+            "kind": "list[name]",
+            "name": "environment",
+            "short-help": "An environment variable of the workload.",
+            "source": "config"
+          },
+          {
+            "description": "Numeric group ID the container entrypoint runs as, overriding the\ngroup declared by the image.",
+            "kind": "leaf",
+            "name": "group",
+            "short-help": "Numeric group the entrypoint runs as.",
+            "source": "config",
+            "type": "uint32"
+          },
+          {
+            "description": "Host namespace shared with the container instead of creating a\nprivate namespace. Sharing network omits the participant created\ncall while keeping contributions and the ended call.",
+            "kind": "leaf-list",
+            "name": "host-namespace",
+            "short-help": "Host namespace the container shares in place of its own.",
+            "source": "config",
+            "type": "enumeration",
+            "values": [
+              {
+                "name": "cgroup"
+              },
+              {
+                "name": "network"
+              },
+              {
+                "name": "pid"
+              }
+            ]
+          },
+          {
+            "description": "Host name set inside the container's own UTS namespace. When\nabsent, the container instance name is used.",
+            "kind": "leaf",
+            "name": "hostname",
+            "short-help": "Host name inside the container.",
+            "source": "config",
+            "type": "string"
+          },
+          {
             "description": "The image the container runs: a short name, which completes on the\npublic hub with the library prefix for a one-word name, a whole\nreference with its registry host, or a reference by sha256 digest.\nA reference with no tag and no digest takes the tag latest. The\nimage store must hold the image: create container image reference\nfetches it, and a container whose image is absent waits for it.",
             "kind": "leaf",
             "name": "image",
             "short-help": "Image name; a short name is looked up on Docker Hub, and no tag means latest.",
             "source": "config",
             "type": "string"
+          },
+          {
+            "description": "Selects where standard output and standard error lines from the\ncontainer go. buffer retains the newest 1 MiB in memory, system\nalso emits each sanitized line to Ze's system log, and none drains\nboth streams without keeping output.",
+            "kind": "leaf",
+            "name": "log",
+            "short-help": "Where the container's output goes.",
+            "source": "config",
+            "type": "enumeration",
+            "values": [
+              {
+                "name": "buffer"
+              },
+              {
+                "name": "none"
+              },
+              {
+                "name": "system"
+              }
+            ]
+          },
+          {
+            "description": "The container's hard memory cap, with no swap beyond it. Memory-backed\nmounts (shared-memory and tmpfs) count against this limit. Zero is\nnot accepted because every container carries a mandatory bound.",
+            "kind": "leaf",
+            "name": "memory",
+            "short-help": "Memory limit for the container, enforced by the kernel.",
+            "source": "config",
+            "type": "uint32"
+          },
+          {
+            "description": "Resolver addresses written into the container's resolv.conf. When\nabsent, the container receives the router's non-loopback resolver\naddresses at start.",
+            "kind": "leaf-list",
+            "name": "name-server",
+            "short-help": "Resolver address written into the container's resolv.conf.",
+            "source": "config",
+            "type": "ip-address"
           },
           {
             "children": [
@@ -13643,6 +13904,41 @@
             "source": "config"
           },
           {
+            "description": "Maximum number of processes and threads allowed in the container's\ncontrol group (pids.max). New forks beyond this cap fail with EAGAIN\nwhile existing processes keep running.",
+            "kind": "leaf",
+            "name": "process-limit",
+            "short-help": "Most processes and threads the container holds at once.",
+            "source": "config",
+            "type": "uint32"
+          },
+          {
+            "description": "Controls whether Ze starts the container again after its entrypoint\nexits. never keeps it stopped, on-failure restarts after non-zero\nor signal exits, and always restarts after clean or failing exits.\nA stop requested by configuration or daemon shutdown always keeps\nthe container stopped.",
+            "kind": "leaf",
+            "name": "restart",
+            "short-help": "When Ze starts the container again after it exits.",
+            "source": "config",
+            "type": "enumeration",
+            "values": [
+              {
+                "name": "always"
+              },
+              {
+                "name": "never"
+              },
+              {
+                "name": "on-failure"
+              }
+            ]
+          },
+          {
+            "description": "Size of the tmpfs mounted at /dev/shm inside the container. It is\ncharged to the container's memory limit, so it and any tmpfs mounts\ntogether must not exceed memory.",
+            "kind": "leaf",
+            "name": "shared-memory",
+            "short-help": "Size of the shared-memory mount, counted in the memory limit.",
+            "source": "config",
+            "type": "uint32"
+          },
+          {
             "description": "The signal a stop sends to the container's first process. When the\nleaf is absent, the signal the image declares is sent, or the\ntermination signal when the image declares none.",
             "kind": "leaf",
             "name": "stop-signal",
@@ -13677,6 +13973,89 @@
             "short-help": "Time between the stop signal and the kill.",
             "source": "config",
             "type": "uint16"
+          },
+          {
+            "children": [
+              {
+                "description": "Value written to the kernel setting inside the container.",
+                "kind": "leaf",
+                "name": "value",
+                "short-help": "Value of the kernel setting.",
+                "source": "config",
+                "type": "string"
+              }
+            ],
+            "description": "Kernel tunable written inside the container's own namespaces.\nOnly per-namespace settings are permitted so a container cannot\nalter the router itself.",
+            "kind": "list[name]",
+            "name": "sysctl",
+            "short-help": "Kernel setting inside the container's own namespaces.",
+            "source": "config"
+          },
+          {
+            "children": [
+              {
+                "description": "Absolute mount path inside the container.",
+                "kind": "leaf",
+                "name": "destination",
+                "short-help": "Mount path inside the container.",
+                "source": "config",
+                "type": "string"
+              },
+              {
+                "description": "Maximum size of the tmpfs mount in mebibytes. All tmpfs sizes\nplus shared-memory must not exceed memory.",
+                "kind": "leaf",
+                "name": "size",
+                "short-help": "Size of the tmpfs mount in mebibytes.",
+                "source": "config",
+                "type": "uint32"
+              }
+            ],
+            "description": "Memory-backed tmpfs mount inside the container, mounted with\nnosuid, nodev, noexec and mode 1777. Its size counts against the\ncontainer's memory limit.",
+            "kind": "list[name]",
+            "name": "tmpfs",
+            "short-help": "Memory-backed mount inside the container.",
+            "source": "config"
+          },
+          {
+            "description": "Numeric user ID the container entrypoint runs as, overriding the\nuser declared by the image and skipping account file lookup.",
+            "kind": "leaf",
+            "name": "user",
+            "short-help": "Numeric user the entrypoint runs as.",
+            "source": "config",
+            "type": "uint32"
+          },
+          {
+            "children": [
+              {
+                "description": "Absolute mount path of the volume inside the container.",
+                "kind": "leaf",
+                "name": "destination",
+                "short-help": "Mount path of the volume inside the container.",
+                "source": "config",
+                "type": "string"
+              },
+              {
+                "description": "Mount the volume read-only inside the container when true.",
+                "kind": "leaf",
+                "name": "read-only",
+                "short-help": "Mount the volume read-only.",
+                "source": "config",
+                "type": "boolean"
+              },
+              {
+                "description": "Size cap of the volume in mebibytes, requested from the store.",
+                "kind": "leaf",
+                "name": "size",
+                "short-help": "Size cap of the volume in mebibytes.",
+                "source": "config",
+                "type": "uint32"
+              }
+            ],
+            "description": "Ze-managed persistent volume resolved by the image store and bind\nmounted into the container so data survives image updates.",
+            "kind": "list[name]",
+            "name": "volume",
+            "short-help": "Storage that survives image updates.",
+            "source": "config"
           }
         ],
         "description": "One entry is one container. Whether it runs is stated here and nowhere\nelse: Ze has no start command and no stop command, and the enabled\nleaf says whether the container runs.",
@@ -13809,12 +14188,37 @@
                 "name": "https"
               }
             ]
+          },
+          {
+            "description": "Names a pki ca entry trusted exclusively in place of the\nsystem roots when verifying the registry's TLS certificate.\nWhen absent, the system root certificates are used.",
+            "kind": "leaf",
+            "name": "trust-anchor",
+            "short-help": "Authority that signs the registry's certificate.",
+            "source": "config",
+            "type": "string"
           }
         ],
         "description": "One entry holds the settings of one image registry. A registry with\nno entry is reached over HTTPS, verified through the system roots,\nwith no credentials and no mirror. The public hub needs no entry;\nan entry named docker.io gives it a mirror or credentials like any\nother registry. A change applies to the next fetch.",
         "kind": "list[name]",
         "name": "registry",
         "short-help": "Settings for one image registry.",
+        "source": "config"
+      },
+      {
+        "children": [
+          {
+            "description": "Caps the expanded bytes of one image that the store accepts\nwhile applying its layers. A fetch whose expanded layers\nexceed this bound is refused before publication.",
+            "kind": "leaf",
+            "name": "largest-image",
+            "short-help": "Largest image the store accepts, measured unpacked.",
+            "source": "config",
+            "type": "uint32"
+          }
+        ],
+        "description": "Settings that govern the container image store across every\nimage fetch and container instance.",
+        "kind": "container",
+        "name": "store",
+        "short-help": "Settings for the container image store.",
         "source": "config"
       }
     ],

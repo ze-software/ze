@@ -1,6 +1,6 @@
 # Command Equivalents
 
-541 live Ze commands. 41 have vendor CLI today. 81 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
+543 live Ze commands. 41 have vendor CLI today. 81 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
 
 ## Commands with vendor CLI
 
@@ -416,7 +416,9 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show config supplied validation` | read-only, offline | - | - | - | - | [details](show-config-supplied-validation/) |
 | `show config validation` | read-only, offline | - | - | - | - | [details](show-config-validation/) |
 | `show container image list` | Read-only | - | - | - | - | [details](show-container-image-list/) |
+| `show container interface list` | Read-only | - | - | - | - | [details](show-container-interface-list/) |
 | `show container list` | Read-only | - | - | - | - | [details](show-container-list/) |
+| `show container network list` | Read-only | - | - | - | - | [details](show-container-network-list/) |
 | `show container store` | Read-only | - | - | - | - | [details](show-container-store/) |
 | `show container volume list` | Read-only | - | - | - | - | [details](show-container-volume-list/) |
 | `show crashes` | Read-only | - | - | - | - | [details](show-crashes/) |

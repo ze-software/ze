@@ -60,7 +60,7 @@
   },
   "blog_articles": 14,
   "changes": 49,
-  "cli_commands": 541,
+  "cli_commands": 543,
   "cli_group_commands": {
     "clear-bgp": 5,
     "clear-dns": 4,
@@ -85,7 +85,7 @@
     "show-bgp": 12,
     "show-command": 4,
     "show-config": 39,
-    "show-container": 4,
+    "show-container": 6,
     "show-data": 5,
     "show-dns": 4,
     "show-event": 4,
@@ -181,7 +181,7 @@
       "show": {
         "equivalent": 28,
         "reviewed": 59,
-        "total": 288
+        "total": 290
       },
       "system": {
         "equivalent": 0,
@@ -259,13 +259,13 @@
     },
     "assert-nothing": {
       "inert": {
-        "denominator": "60494",
+        "denominator": "60561",
         "numerator": "107",
         "percent": "0.2"
       },
       "value": {
         "1": "107",
-        "2": "60494",
+        "2": "60561",
         "3": "106"
       }
     },
@@ -280,14 +280,14 @@
         "1": "6"
       },
       "detail": {
-        "1": "13264",
+        "1": "13281",
         "2": "124",
         "3": "175",
-        "4": "3859",
+        "4": "3908",
         "5": "247"
       },
       "value": {
-        "1": "60547"
+        "1": "60615"
       }
     },
     "known-failures": {
@@ -300,13 +300,13 @@
     },
     "negative-tests": {
       "overall": {
-        "denominator": "13264",
-        "numerator": "5653",
-        "percent": "42.6"
+        "denominator": "13281",
+        "numerator": "5666",
+        "percent": "42.7"
       },
       "value": {
-        "1": "5653",
-        "2": "13264"
+        "1": "5666",
+        "2": "13281"
       },
       "worst": {
         "1": {
@@ -508,7 +508,7 @@
     "targets": 14
   },
   "plugin_registrations": 98,
-  "published_at": "2026-12-20T00:52:28Z",
+  "published_at": "2026-12-20T11:15:35Z",
   "release": null,
   "repo": {
     "design_comments": 17028,
@@ -591,13 +591,13 @@
     "summaries_display": "240"
   },
   "tests": {
-    "e2e": 3859,
-    "e2e_display": "3,800+",
+    "e2e": 3908,
+    "e2e_display": "3,900+",
     "editor": 247,
     "editor_display": "240+",
     "fuzz": 124,
     "fuzz_display": "120+",
-    "unit": 60547,
-    "unit_display": "60,500+"
+    "unit": 60615,
+    "unit_display": "60,600+"
   }
 }

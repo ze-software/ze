@@ -254,6 +254,7 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_traffic_usage_ingress_bytes_total` | GaugeVec | interface, src_ip | traffic-usage (track-ip, IPv4 and IPv6) |
 | `ze_traffic_usage_egress_bytes_total` | GaugeVec | interface, dst_ip | traffic-usage (track-ip, IPv4 and IPv6) |
 | `ze_traffic_usage_map_entries` | GaugeVec | interface, map | traffic-usage (`port_*`, plus `ip_*` and `ip6_*` when track-ip is enabled) |
+| `ze_container_instance_oom_kills_total` | CounterVec | name | container: out-of-memory kills observed in each container's control group (`memory.events` `oom_kill`) <!-- source: internal/plugins/container/metrics.go -- metricOOMKillsTotal, bindMetrics, addOOMKills --> |
 | `ze_traffic_qdisc_bytes_total` | GaugeVec | interface, qdisc, handle | traffic (1s push collector): qdisc transmitted bytes (raw kernel counter) <!-- source: internal/component/traffic/metrics.go -- newStatsGaugeSet, qdiscMetricsPoller --> |
 | `ze_traffic_qdisc_packets_total` | GaugeVec | interface, qdisc, handle | traffic (1s push collector): qdisc transmitted packets (raw kernel counter) |
 | `ze_traffic_qdisc_qlen` | GaugeVec | interface, qdisc, handle | traffic (1s push collector): qdisc instantaneous queued packets |

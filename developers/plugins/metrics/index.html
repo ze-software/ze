@@ -1104,6 +1104,12 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>traffic-usage (<code>port_*</code>, plus <code>ip_*</code> and <code>ip6_*</code> when track-ip is enabled)</td>
 </tr>
 <tr>
+<td><code>ze_container_instance_oom_kills_total</code></td>
+<td>CounterVec</td>
+<td>name</td>
+<td>container: out-of-memory kills observed in each container's control group (<code>memory.events</code> <code>oom_kill</code>)</td>
+</tr>
+<tr>
 <td><code>ze_traffic_qdisc_bytes_total</code></td>
 <td>GaugeVec</td>
 <td>interface, qdisc, handle</td>
@@ -1899,7 +1905,7 @@ The publisher keeps no released label sets in its custody map.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC · Updated 20 December 2026 11:18 UTC</span>
                 </div>
             </div>
         </footer>

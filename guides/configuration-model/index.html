@@ -6873,6 +6873,14 @@ entry is one container that Ze itself runs from an OCI image:</p>
 <td>Whether the container runs. The default is <code>true</code>. <code>false</code> keeps the container's statements and keeps it stopped</td>
 </tr>
 <tr>
+<td><code>restart &lt;policy&gt;</code></td>
+<td>Restart policy after exit: <code>never</code>, <code>on-failure</code> (default), or <code>always</code>. Automatic retries use exponential backoff (1s to 30s, reset after 60s running) and stop in <code>failed</code> after 5 consecutive failed starts</td>
+</tr>
+<tr>
+<td><code>log &lt;mode&gt;</code></td>
+<td>Output destination for sanitized stdout/stderr lines: <code>buffer</code> (default, 1 MiB in-memory ring buffer), <code>system</code> (buffer plus Ze's system log), or <code>none</code> (drain without keeping output)</td>
+</tr>
+<tr>
 <td><code>stop-timeout &lt;seconds&gt;</code></td>
 <td>Time between the stop signal and the kill, 1 to 30. The default is 10. A container still running then is killed, and <code>ze doctor</code> reports <code>doctor-container-stop-killed</code></td>
 </tr>
@@ -6880,17 +6888,86 @@ entry is one container that Ze itself runs from an OCI image:</p>
 <td><code>stop-signal &lt;signal&gt;</code></td>
 <td>The signal a stop sends: <code>term</code>, <code>int</code>, <code>quit</code>, <code>hup</code>, <code>usr1</code> or <code>usr2</code>. Absent, the signal the image declares is sent, or <code>term</code> when it declares none</td>
 </tr>
+<tr>
+<td><code>memory &lt;mebibytes&gt;</code></td>
+<td>Hard memory limit with no swap, 64 to 1048576. The default is 512</td>
+</tr>
+<tr>
+<td><code>shared-memory &lt;mebibytes&gt;</code></td>
+<td>Size of <code>/dev/shm</code> inside the container, 1 to 1048576. The default is 64. Counted with all <code>tmpfs</code> sizes against <code>memory</code></td>
+</tr>
+<tr>
+<td><code>cpu &lt;percent&gt;</code></td>
+<td>Hard CPU bandwidth limit in percent of one core (<code>cpu.max</code> on a 100 ms period), 1 to 102400. The default is 100. Must not exceed 100 times the host's processors</td>
+</tr>
+<tr>
+<td><code>process-limit &lt;count&gt;</code></td>
+<td>Maximum processes and threads (<code>pids.max</code>), 1 to 32768. The default is 256</td>
+</tr>
+<tr>
+<td><code>entrypoint &lt;word&gt;</code></td>
+<td>Ordered list of words replacing the image's entrypoint when non-empty</td>
+</tr>
+<tr>
+<td><code>argument &lt;word&gt;</code></td>
+<td>Ordered list of words replacing the image's default command when non-empty</td>
+</tr>
+<tr>
+<td><code>environment &lt;name&gt;</code></td>
+<td>Environment variable overriding the image value by name, with either <code>value &lt;text&gt;</code> or masked <code>secret &lt;text&gt;</code></td>
+</tr>
+<tr>
+<td><code>hostname &lt;name&gt;</code></td>
+<td>Host name inside the container's UTS namespace; defaults to the instance name</td>
+</tr>
+<tr>
+<td><code>capability &lt;name&gt;</code></td>
+<td>Linux capability added to the default set (<code>chown</code>, <code>mknod</code>, <code>net-admin</code>, <code>net-bind-service</code>, <code>net-raw</code>, <code>setpcap</code>, <code>sys-admin</code>, <code>sys-nice</code>, <code>sys-rawio</code>, <code>sys-time</code>)</td>
+</tr>
+<tr>
+<td><code>capability-drop &lt;name&gt;</code></td>
+<td>Linux capability dropped from the default set (<code>all</code> clears the defaults before <code>capability</code> adds back)</td>
+</tr>
+<tr>
+<td><code>host-namespace &lt;ns&gt;</code></td>
+<td>Host namespace shared with the container: <code>network</code>, <code>pid</code>, or <code>cgroup</code></td>
+</tr>
+<tr>
+<td><code>user &lt;uid&gt;</code> / <code>group &lt;gid&gt;</code></td>
+<td>Numeric user or group ID (0 to 65535) overriding the image user/group</td>
+</tr>
+<tr>
+<td><code>sysctl &lt;name&gt; { value &lt;v&gt; }</code></td>
+<td>Per-namespace kernel setting inside the container (<code>kernel.shm*</code>, <code>kernel.msg*</code>, <code>kernel.sem</code>, <code>kernel.hostname</code>, <code>kernel.domainname</code>, <code>fs.mqueue.*</code>, <code>net.*</code>)</td>
+</tr>
+<tr>
+<td><code>device &lt;name&gt;</code></td>
+<td>Host device grant (<code>host-path /dev/...</code>, optional <code>container-path /...</code>) created in the container and allowed by its cgroup v2 eBPF device filter</td>
+</tr>
+<tr>
+<td><code>tmpfs &lt;name&gt;</code></td>
+<td>Memory-backed mount (<code>destination /...</code>, <code>size &lt;mebibytes&gt;</code>) mounted <code>nosuid,nodev,noexec,mode=1777</code>; counted against <code>memory</code></td>
+</tr>
+<tr>
+<td><code>volume &lt;name&gt;</code></td>
+<td>Persistent volume (<code>destination /...</code>, optional <code>size &lt;mebibytes&gt;</code> default 64, optional <code>read-only</code> default <code>false</code>) resolved by the image store</td>
+</tr>
 </tbody>
 </table>
 <p>An enabled container is accepted, and the daemon tries to start it once the
-configuration is applied: the commit never waits for the start. A container
-runs an image the store holds. <code>ze create container image reference &lt;reference&gt;</code> fetches one, and a container whose image is not in the store yet
-waits for it and starts when the fetch ends. A container keeps the digest of
-its first start: fetching the same tag again does not change what it runs.
-The container runtime is not complete: the storage of a container is not
-capped yet, and the limits, the volumes and the statements that replace what
-the image declares are not in the schema yet. The networks and the published
-ports of a container are described in <code>docs/architecture/container/network.md</code>.</p>
+configuration is applied: the commit never waits for the start. On reload,
+unchanged running containers keep running undisturbed, changed containers
+restart, added containers start, and removed containers stop. Any enabled
+container requires effective UID 0. A container runs an image the store holds.
+<code>ze create container image reference &lt;reference&gt;</code> fetches one, and a container
+whose image is not in the store yet waits for it and starts when the fetch ends.
+A container keeps the digest of its first start: fetching the same tag again
+does not change what it runs until <code>ze update container image name &lt;name&gt;</code>
+runs. Declared <code>volume</code> entries are created under
+<code>volumes/&lt;instance&gt;/&lt;volume&gt;/</code> (mode <code>0700</code>) and mounted uncapped; Phase 6
+capped storage (<code>projquota</code>, <code>instance storage</code>) is deferred post-release. The
+networks and the published ports of a container are described in
+<code>docs/architecture/container/network.md</code>.</p>
 <p>A registry needs no statement: Ze reaches it over HTTPS, checks its
 certificate against the system roots, and sends no credentials. One
 <code>registry</code> entry changes how one registry is reached:</p>
@@ -6927,12 +7004,16 @@ certificate against the system roots, and sends no credentials. One
 <td>Protocol Ze speaks to the registry and to its mirror: <code>https</code> or <code>http</code>. The default is <code>https</code>. Over <code>https</code> the certificate is always checked</td>
 </tr>
 <tr>
+<td><code>trust-anchor &lt;ca&gt;</code></td>
+<td>Optional name of a <code>pki ca</code> entry (<code>ze:reference "pki-ca"</code>, 1 to 255 characters matching <code>[A-Za-z0-9._-]+</code>). Trusted exclusively in place of the system roots when verifying the registry's TLS certificate</td>
+</tr>
+<tr>
 <td><code>mirror</code></td>
 <td>Server Ze asks first; the registry is asked when it fails. <code>address</code> is mandatory: an IP address or a host name in lower case, and a loopback address is accepted. <code>port</code> is 1 to 65535 and defaults to 443 whatever the transport. <code>path</code> starts with one slash, never two, holds no backslash, query, fragment or space, defaults to <code>/</code>, and is placed before the path of every request to the mirror. The mirror is asked with no credentials, and what it serves passes the same digest and size checks. <span class="ev-src"><span class="ev-ref"><code>/v2/</code></span></span></td>
 </tr>
 <tr>
 <td><code>authentication</code></td>
-<td>Credentials Ze presents to the registry: <code>username</code> (1 to 255 characters) and <code>password</code> (1 to 4096 characters), both mandatory. They are sent to the registry or to the token service it names, never to the mirror. <code>show config</code> masks the password</td>
+<td>Credentials Ze presents to the registry: <code>username</code> (1 to 255 characters) and <code>password</code> (1 to 4096 characters), both mandatory. They are sent to the registry or to the token service it names, never to the mirror. <code>show config</code> masks the password as <code>/* SECRET-DATA */</code></td>
 </tr>
 <tr>
 <td><code>description &lt;text&gt;</code></td>
@@ -6941,9 +7022,22 @@ certificate against the system roots, and sends no credentials. One
 </tbody>
 </table>
 <p>A change to a registry entry applies to the next fetch; nothing is restarted
-and a fetch in flight is not interrupted. A registry signed by a private
-authority cannot be reached yet: the schema has no statement that names its
-certificate authority.</p>
+and a fetch in flight is not interrupted. The store-wide <code>store</code> container
+caps the expanded bytes of any single fetched image:</p>
+<table>
+<thead>
+<tr>
+<th>Statement</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>store largest-image &lt;mib&gt;</code></td>
+<td>Maximum decompressed bytes applied for one image (<code>uint32</code> <code>1..65536</code> MiB, default <code>1024</code> MiB). Persistent volumes and writable layers remain uncapped while Phase 6 capped storage is deferred post-release</td>
+</tr>
+</tbody>
+</table>
 <!-- test: internal/plugins/container/imagestore/registry_list_test.go TestRegistryListIsParsed, TestRegistryListRefusals, TestSchemaAcceptsRegistryEntry -->
 <p>When the daemon stops, it stops every container together: each gets its stop
 signal, and each still running after its <code>stop-timeout</code> is killed. A daemon
@@ -7062,7 +7156,7 @@ match criteria, actions, reserved ranges, and CLI usage.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 20 December 2026 11:18 UTC</span>
                 </div>
             </div>
         </footer>

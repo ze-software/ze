@@ -93,7 +93,7 @@ Browse features by category or check the [maturity record](https://ze-software.n
 [Open page](https://ze-software.net/reference/configuration/)
 **Commands**
 
-**541 CLI commands** Syntax, arguments and pipe operators →
+**543 CLI commands** Syntax, arguments and pipe operators →
 
 [Open page](https://ze-software.net/reference/cli/)
 **Plugins**
@@ -205,9 +205,9 @@ Ze1 and Ze2 share a Linux kernel and loopback interface. Each has its own config
 | SSH | 127.0.0.1:2200 | 127.0.0.1:2222 |
 | HTTPS | 127.0.0.1:8443 | Off |
 
-1. **Check the session on Ze1** At the `ze>` prompt, run `show bgp`. Once connected, `Ze2` shows `established`.
-2. **Inspect Ze2 by name** Run `show bgp peer | limit name Ze2` or use the shortcut `show bgp peer Ze2`.
-3. **Find Ze2 by IP address** Run `show bgp peer | limit ip 127.0.0.2` to see the same session’s timers and messages.
+1. **Open Ze1’s CLI**At the `ze>` prompt, run `show bgp`.
+2. **Check the session**Find `Ze2`. Once the peers connect, the state reads `established`.
+3. **Inspect timers and messages**Run `show bgp peer | limit ip 127.0.0.2` on Ze1.
 
 1. **Received by Ze1**Run `show rib bgp | received`. Look for `198.51.100.0/24` from Ze2.
 2. **Advertised by Ze1**Run `show rib bgp | advertised`. Ze1 announces `192.0.2.0/24`.
@@ -571,9 +571,9 @@ Protocol or test areaScenariosWhat the cases cover
 
 ### Go tests
 
-60,500+
+60,600+
 
-+26,895 since 1 October
++26,965 since 1 October
 
 Check encoded bytes and parsed values. Verify configuration, state transitions and plugins. Mutation checks with gomu examine whether tests catch code changes.
 
@@ -581,9 +581,9 @@ Check encoded bytes and parsed values. Verify configuration, state transitions a
 
 ### End-to-end tests
 
-3,800+
+3,900+
 
-+1,743 since 1 October
++1,792 since 1 October
 
 Start sessions and exchange route updates. Run editor commands, commits and reloads. Check output, errors and saved state.
 
@@ -1108,7 +1108,7 @@ Work closed since 1 October, by component · Hover or select a component for wha
 
 [Every spec left, by priority, is on the release roadmap →](https://ze-software.net/project/roadmap/)
 
- Planned for after the first release [**VPP data plane**Partial kernel parity, unsupported27 specs](https://ze-software.net/project/roadmap/) [**Containers**8 specs](https://ze-software.net/project/roadmap/) [**Fleet**10 specs](https://ze-software.net/project/roadmap/) [**Switch data plane**1 spec](https://ze-software.net/project/roadmap/) [**Multicast**1 spec](https://ze-software.net/project/roadmap/)
+ Planned for after the first release [**VPP data plane**Partial kernel parity, unsupported27 specs](https://ze-software.net/project/roadmap/) [**Containers**5 specs](https://ze-software.net/project/roadmap/) [**Fleet**10 specs](https://ze-software.net/project/roadmap/) [**Switch data plane**1 spec](https://ze-software.net/project/roadmap/) [**Multicast**1 spec](https://ze-software.net/project/roadmap/)
 
 ## Recent development updates.
 
