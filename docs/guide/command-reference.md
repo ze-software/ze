@@ -1195,6 +1195,31 @@ ze show container interface list
 <!-- source: internal/plugins/container/network/command.go -- interfaceListDecl, InterfaceRow, manager.handleShowInterfaceList, manager.interfaceRows -->
 <!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- show container interface list -->
 
+### Container image store commands
+
+In a build with the `ze_container` tag, ten commands manage the container
+image store, generations, writable layers, and uncapped persistent volumes
+([image-store.md](../architecture/container/image-store.md#the-commands)):
+
+| Command | Effect |
+|---------|--------|
+| `show container image list` | Lists published images (`present`, `previous`), in-flight fetches (`fetching` with `received` bytes), and up to 16 failed fetches (`failed` with `error` and `code`) |
+| `show container store` | Reports `path`, filesystem `total`, `free`, `reserve`, `caps-enforced` (`false` while capped storage is deferred post-release), and per-instance `layers` |
+| `show container volume list` | Lists declared (`in-use`) and on-disk undeclared (`orphan`) volumes with configured `size` and measured `used` bytes |
+| `create container image reference <image>` | Queues a fetch of `<image>` on the store's serialized worker (answers within 20s; fetch continues in the worker if longer) |
+| `update container image name <container>` | Re-fetches the container's configured image; no-op if unchanged, refuses matching `previous` naming rollback, writes generation record before restart, and removes the displaced third-generation writable layer |
+| `update container image rollback name <container>` | Swaps `current` and `previous` generations, writes the generation record before restart, and restarts the container |
+| `delete container image digest <digest>` | Removes one image via staging unless actively held or recorded as a configured container's `current` or `previous` generation; clears any associated report-bus fetch issue |
+| `delete container image all` | Removes every unprotected image (reporting protected digests under `kept`), empties `blobs/` when no fetch is active, and clears deleted images' report-bus fetch issues |
+| `delete container volume name <volume> instance <container>` | Removes an orphaned, unheld volume via staging; refuses a volume still declared in config naming `delete container instance <inst> volume <vol>` |
+| `clear container layer name <container>` | For a configured container, stops it via `WithStoppedInstance`, replaces `layers/<container>/<current>` with an empty `0700` folder leaving volumes intact, and restarts it if it was running; for an orphan, removes `layers/<container>` if unheld without recreating it |
+
+<!-- source: internal/plugins/container/image_cmd.go -- imageCommandDecls, imageCommandRPCs, imageCommandHandlers -->
+<!-- source: internal/plugins/container/imagestore/store.go -- ListImages -->
+<!-- source: internal/plugins/container/imagestore/fetch.go -- FetchImage -->
+<!-- source: internal/plugins/container/imagestore/generations.go -- UpdateImage, RollbackImage, ClearLayer -->
+<!-- source: internal/plugins/container/imagestore/delete.go -- DeleteImage, DeleteAllImages, ListVolumes, DeleteVolume, StoreTotals -->
+
 ### request plugin restart
 
 Restarts a configured plugin without restarting ze, whether it runs or not.

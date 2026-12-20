@@ -6052,12 +6052,14 @@ container requires effective UID 0. A container runs an image the store holds.
 `ze create container image reference <reference>` fetches one, and a container
 whose image is not in the store yet waits for it and starts when the fetch ends.
 A container keeps the digest of its first start: fetching the same tag again
-does not change what it runs. The real image store refuses a container that
-declares `volume` entries at start until store volume support lands. The
+does not change what it runs until `ze update container image name <name>`
+runs. Declared `volume` entries are created under
+`volumes/<instance>/<volume>/` (mode `0700`) and mounted uncapped; Phase 6
+capped storage (`projquota`, `instance storage`) is deferred post-release. The
 networks and the published ports of a container are described in
 `docs/architecture/container/network.md`.
 <!-- source: internal/plugins/container/config.go -- parseImage -->
-<!-- source: internal/plugins/container/imagestore/resolve.go -- Resolve -->
+<!-- source: internal/plugins/container/imagestore/resolve.go -- Resolve, makeVolumeFolder -->
 <!-- source: internal/plugins/container/supervise.go -- ImagePresent -->
 
 A registry needs no statement: Ze reaches it over HTTPS, checks its
@@ -6086,16 +6088,21 @@ container {
 |-----------|---------|
 | `registry <host>` | Settings for one image registry. The name is the registry host, with its port when it has one, exactly as the image references write it. Docker Hub is `docker.io`, the registry a short name such as `redis` completes to. A name no reference can name is refused at the commit |
 | `transport <protocol>` | Protocol Ze speaks to the registry and to its mirror: `https` or `http`. The default is `https`. Over `https` the certificate is always checked |
+| `trust-anchor <ca>` | Optional name of a `pki ca` entry (`ze:reference "pki-ca"`, 1 to 255 characters matching `[A-Za-z0-9._-]+`). Trusted exclusively in place of the system roots when verifying the registry's TLS certificate |
 | `mirror` | Server Ze asks first; the registry is asked when it fails. `address` is mandatory: an IP address or a host name in lower case, and a loopback address is accepted. `port` is 1 to 65535 and defaults to 443 whatever the transport. `path` starts with one slash, never two, holds no backslash, query, fragment or space, defaults to `/`, and is placed before the `/v2/` path of every request to the mirror. The mirror is asked with no credentials, and what it serves passes the same digest and size checks |
-| `authentication` | Credentials Ze presents to the registry: `username` (1 to 255 characters) and `password` (1 to 4096 characters), both mandatory. They are sent to the registry or to the token service it names, never to the mirror. `show config` masks the password |
+| `authentication` | Credentials Ze presents to the registry: `username` (1 to 255 characters) and `password` (1 to 4096 characters), both mandatory. They are sent to the registry or to the token service it names, never to the mirror. `show config` masks the password as `/* SECRET-DATA */` |
 | `description <text>` | Free text shown with the registry, 1 to 255 characters |
 
 A change to a registry entry applies to the next fetch; nothing is restarted
-and a fetch in flight is not interrupted. A registry signed by a private
-authority cannot be reached yet: the schema has no statement that names its
-certificate authority.
-<!-- source: internal/plugins/container/yang/ze-container-conf.yang -- list registry -->
-<!-- source: internal/plugins/container/imagestore/registry_list.go -- parseRegistrySections, checkRegistryName, parseMirror, parseAuthentication, listedClientConfig -->
+and a fetch in flight is not interrupted. The store-wide `store` container
+caps the expanded bytes of any single fetched image:
+
+| Statement | Meaning |
+|-----------|---------|
+| `store largest-image <mib>` | Maximum decompressed bytes applied for one image (`uint32` `1..65536` MiB, default `1024` MiB). Persistent volumes and writable layers remain uncapped while Phase 6 capped storage is deferred post-release |
+<!-- source: internal/plugins/container/yang/ze-container-conf.yang -- list registry, leaf trust-anchor, container store, leaf largest-image -->
+<!-- source: internal/plugins/container/imagestore/registry_list.go -- parseRegistrySections, resolveTrustAnchors, checkRegistryName, parseMirror, parseAuthentication, listedClientConfig -->
+<!-- source: internal/plugins/container/imagestore/config_snapshot.go -- parseLargestImageMiB, largestImageBytes -->
 <!-- source: internal/plugins/container/registry/client.go -- New, mirrorPrefix -->
 <!-- test: internal/plugins/container/imagestore/registry_list_test.go TestRegistryListIsParsed, TestRegistryListRefusals, TestSchemaAcceptsRegistryEntry -->
 

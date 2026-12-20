@@ -32,13 +32,14 @@ remains for the operator-surface child: `show container log`,
 `monitor container log`, and the full detail state view. A build with
 `ze_container`, the default daemon build and the appliance build included, links
 the image store package, so its store answers a start; a `zetest` build answers
-with the test store instead when its key is set (below). That store fetches and
-lists images and refuses its other operations, and a container that declares
-volumes, as not implemented in this build ([image-store.md](image-store.md)).
+with the test store instead when its key is set (below). That store answers all ten image store commands, supports uncapped volumes,
+`registry trust-anchor`, `store largest-image`, report-bus fetch events, and
+non-mutating writability checks; Phase 6 capped storage is deferred
+post-release ([image-store.md](image-store.md)).
 This page states what exists and grows with the work.
 <!-- source: internal/component/plugin/all/all_ze_container.go -- imagestore import -->
 <!-- source: internal/plugins/container/storeseam_engine.go -- engineStoreFactory -->
-<!-- source: internal/plugins/container/imagestore/resolve.go -- Resolve, volumesNotImplemented -->
+<!-- source: internal/plugins/container/imagestore/resolve.go -- Resolve, makeVolumeFolder -->
 
 ## Why the library needs a diff
 

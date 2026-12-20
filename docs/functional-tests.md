@@ -705,7 +705,7 @@ Identifier or Response Authenticator does not match the request.
 
 ### The container registry fixture and the seeded Redis image
 
-`le test fixture container/registry <port>` starts the in-process test
+`le test fixture container/registry <port> [redis|v2]` starts the in-process test
 registry (`internal/test/ociregistry`) on `127.0.0.1:<port>`, with the hub's
 anonymous bearer challenge. A daemon under test reaches it as the mirror of
 every registry through `ze.test.container.registry.port`. It serves:
@@ -713,7 +713,7 @@ every registry through `ze.test.container.registry.port`. It serves:
 | Image | Content | Needs |
 |-------|---------|-------|
 | `library/hello:latest` | One text file, built by the fixture | Nothing |
-| `library/probe:latest` | The container test probe as entrypoint, built by the fixture | `ze-containerprobe` on the step's `PATH` |
+| `library/probe:latest` | The container test probe as entrypoint, built by the fixture (with optional `v2` mode adding `ZE_PROBE_GEN=v2` for a distinct manifest digest used by update/rollback/volume-survival tests) | `ze-containerprobe` on the step's `PATH` |
 | `library/redis:latest` | The published Redis image, for linux/amd64 and linux/arm64 | The seed (below) |
 
 The published image is pinned by the digest of its index in

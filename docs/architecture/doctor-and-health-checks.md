@@ -349,22 +349,36 @@ No code writes such a record yet, so the four answer no finding today
 (`docs/architecture/container/runtime.md`, "Runtime checks").
 <!-- source: internal/plugins/container/doctor.go -- runtimeDoctorChecks, supervisor.answerDoctorCheck -->
 
-A sixth runtime check reads the image store rather than the supervisor's
-records, through the store's side of the seam (`StoreChecker`):
+A sixth runtime check (`Order: 796`) reads the image store rather than the
+supervisor's records, through the store's side of the seam (`StoreChecker`),
+and the plugin also registers six fetch event codes on the report bus:
 
 | Check | Reports | Code |
 |-------|---------|------|
-| `container-store` | a store root under the data directory that cannot be used: no data directory, absent, a symbolic link, not a folder, owned by another user, or open to group or others, as an error, with the store's own fix | `doctor-container-store-unwritable` |
+| `container-store` | a store root under the data directory that cannot be used: no data directory, absent, a symbolic link, not a folder, owned by another user, open to group or others, on a read-only filesystem, or refusing writes (`checkStoreWritable`: `Fstatfs` `ST_RDONLY` + `Faccessat` `W_OK` on Linux; `Access` on non-Linux), as an error, with the store's own fix | `doctor-container-store-unwritable` |
 | `container-store` | for a usable root, a filesystem holding less free space than the store's reserve (the larger of 64 MiB and 5% of the filesystem), or whose free space cannot be read, as a warning naming the free bytes and the reserve, with the store's own fix | `doctor-container-store-full` |
 
-The check opens and checks the root and changes nothing. A store with no
-folder of its own, such as the runtime's fixture store in a functional-test
-build, answers no finding. The reserve is the one a fetch refuses on, read
-by the same store function, and is a warning because the images already in
-the store keep serving their containers
-(`docs/architecture/container/image-store.md`, "Doctor codes").
-<!-- source: internal/plugins/container/doctor_store.go -- storeDoctorChecks, answerStoreUsable, storeFinding -->
+The check opens and checks the root without creating or modifying any file. A
+store with no folder of its own, such as the runtime's fixture store in a
+functional-test build, answers no finding. The reserve is the one a fetch
+refuses on, read by the same store function, and is a warning because the
+images already in the store keep serving their containers. The six fetch event
+codes (`doctor-container-registry-unreachable`,
+`doctor-container-registry-auth-refused`, `doctor-container-image-not-found`,
+`doctor-container-image-digest-mismatch`, `doctor-container-image-refused`, and
+`doctor-container-fetch-no-space`) are raised at warning severity on the report
+bus by `reportFetchOutcome` (`imagestore/fetch.go`) with the completed reference
+as subject, and cleared on failure code change, fetch success, or image deletion
+(`clearDeletedImageIssue` in `imagestore/delete.go`). IPC failures on the
+report bus are logged at WARN under `diagnostic.CodeDoctorInternalDefect` with
+the event code in `issue` (`docs/architecture/container/image-store.md`,
+"Doctor codes").
+<!-- source: internal/plugins/container/doctor_store.go -- storeDoctorChecks, registerStoreEventCodes, answerStoreUsable, storeFinding -->
 <!-- source: internal/plugins/container/imagestore/store.go -- CheckStore, CheckStoreSpace -->
+<!-- source: internal/plugins/container/imagestore/writable_linux.go -- checkStoreWritable -->
+<!-- source: internal/plugins/container/imagestore/writable_other.go -- checkStoreWritable -->
+<!-- source: internal/plugins/container/imagestore/fetch.go -- isFetchEventCode, reportFetchOutcome -->
+<!-- source: internal/plugins/container/imagestore/delete.go -- clearDeletedImageIssue -->
 
 The plugin's network package declares eight runtime checks through the
 plugin's sibling seam (`RegisterSiblingDoctorCheck`), orders 798 to 805,
