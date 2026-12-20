@@ -1,0 +1,74 @@
+# Test: an instance with no network entry and no host-namespace starts cleanly
+#       in its own network namespace with loopback up, no zcn-* bridge, no row
+#       in show container interface list, and no container translation table.
+# Spec: spec-container-3-network, AC-13
+# VALIDATES: unattached instance handling in network/verify.go, apply.go,
+#   attach.go, and describe_linux.go (private netns with lo up only).
+# PREVENTS: creating stray bridges, interface rows, or translation tables for
+#   an unattached container, or leaving its loopback device down.
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	instance isolated {
+		image probe
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-$PORT isolated:timeout=45s:exit=0
+expect=stdout:contains=probe: the loopback device is the only device
+expect=stdout:contains=probe: the loopback device is up
+expect=stdout:contains=probe: a net namespace other than the host's
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=4:exec=ze cli -c "show container network list | json":exit=0
+reject=stdout:contains=zcn-
+
+cmd=foreground:seq=5:exec=ze cli -c "show container interface list | json":exit=0
+reject=stdout:contains=isolated
+
+cmd=foreground:seq=6:exec=ip link show:exit=0
+reject=stdout:contains=zcn-
+
+cmd=foreground:seq=7:exec=ze cli -c "show firewall ruleset | limit name container":exit=1
+expect=stderr:contains=no firewall tables have been applied
+reject=stdout:contains=outbound-
+reject=stdout:contains=port_
+
+cmd=stop:seq=8:name=daemon:signal=term
+cmd=foreground:seq=9:exec=ze-containerprobe gone /run/ze-container-test-$PORT isolated:timeout=50s:exit=0
+expect=stdout:contains=probe: its control group is gone
+reject=stdout:contains=probe: FAIL

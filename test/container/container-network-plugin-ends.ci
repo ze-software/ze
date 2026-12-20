@@ -1,0 +1,132 @@
+# Test: when the container plugin runs in a separate forked process
+#       (process separate) and is killed with SIGKILL, generation cleanup and
+#       restart leave no orphaned host-end link, no leaked duplicate bridge
+#       member, no stale error in doctor, and a clean teardown removes zcn-lan
+#       and ze_container.
+# Spec: spec-container-3-network, A-6 and AC-16
+# QUESTION: when the forked container plugin process dies unexpectedly, does
+#   generation cleanup plus plugin respawn leave the owned bridge, single link,
+#   and ze_container table healthy with no leftover devices or doctor errors?
+# VALIDATES: ownedDevicesCleanup (iface/cmd/owned_devices.go) and
+#   withdrawContributedTables (firewall/register_contribution.go) across a
+#   forked container plugin SIGKILL and respawn, matching
+#   test/container/container-plugin-killed-external.ci.
+# PREVENTS: orphaned host ends, duplicate bridge members, or stuck
+#   doctor-firewall-contributed-tables / doctor-iface-owned-device-cleanup
+#   errors after a forked container plugin crash.
+# Why not a unit test: only killing a real forked plugin subprocess against
+#   the engine and kernel verifies generation cleanup and re-declaration across
+#   the process boundary.
+#
+# Note: with FailureRestart enabled, the respawned generation re-declares
+# zcn-lan and ze_container immediately after cleanup, so asserting on the
+# post-respawn single-member state, new plugin PID, clean doctor output, and
+# final clean stop teardown avoids racing the transient withdrawal window.
+#
+# caps: sys-admin for container, net-admin for bridge/veth/nft.
+
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=240s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+bus {
+	endpoint container {
+		internal container;
+		process separate;
+		encoding json;
+	}
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance serving {
+		image probe
+		network lan {
+		}
+		port web {
+			public-port $PORT2
+			container-port 7070
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=3:exec=ze-containerprobe networked /run/ze-container-test-$PORT serving 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
+reject=stdout:contains=probe: FAIL
+
+# Confirm bridge and ze_container table exist before killing plugin.
+cmd=foreground:seq=4:exec=ip -d link show dev zcn-lan:exit=0
+expect=stdout:contains=alias ze:owned:container
+cmd=foreground:seq=5:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
+expect=stdout:contains=port_serving_web
+
+# Kill the forked container plugin process and record its PID.
+cmd=foreground:seq=6:exec=sh -c 'for p in /proc/[0-9]*; do pid="${p#/proc/}"; [ -r "$p/cmdline" ] || continue; cmd=$(tr "\0" " " < "$p/cmdline" 2>/dev/null); case "$cmd" in *" plugin container "*|*" plugin container") echo "$pid" > old-plugin-pid; kill -9 "$pid"; echo "killed container plugin pid=$pid"; exit 0;; esac; done; echo "container plugin child not found" >&2; exit 1':exit=0
+expect=stdout:contains=killed container plugin pid=
+
+# Wait for the respawned plugin generation to sweep and restart the container.
+cmd=foreground:seq=7:exec=ze-containerprobe starts /run/ze-container-test-$PORT serving 2:timeout=60s:exit=0
+expect=stdout:contains=probe: the container started 2 times
+expect=stdout:contains=probe: one process runs in its control group
+reject=stdout:contains=probe: FAIL
+
+# Verify a new plugin PID replaced the killed one.
+cmd=foreground:seq=8:exec=sh -c 'old=$(cat old-plugin-pid); for p in /proc/[0-9]*; do pid="${p#/proc/}"; [ -r "$p/cmdline" ] || continue; cmd=$(tr "\0" " " < "$p/cmdline" 2>/dev/null); case "$cmd" in *" plugin container "*|*" plugin container") if [ "$pid" != "$old" ]; then echo "respawned container plugin $old -> $pid"; exit 0; fi;; esac; done; echo "FAIL: new container plugin pid not found (old=$old)" >&2; exit 1':exit=0
+expect=stdout:contains=respawned container plugin
+
+# Bridge has exactly one member (no leaked host end), and ze_container is live.
+cmd=foreground:seq=9:exec=ze-containerprobe host-end zcn-lan container host-ends-after:exit=0
+expect=stdout:contains=probe: the bridge zcn-lan has one member
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=10:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
+expect=stdout:contains=port_serving_web
+
+# No cleanup doctor findings remain after respawn.
+cmd=foreground:seq=11:exec=ze cli -c "show doctor | json":exit=0
+reject=stdout:contains=doctor-firewall-contributed-tables
+reject=stdout:contains=doctor-iface-owned-device-cleanup
+
+# Clean daemon stop removes both owned bridge and ze_container table.
+cmd=stop:seq=12:name=daemon:signal=term
+cmd=foreground:seq=13:exec=ze-containerprobe gone /run/ze-container-test-$PORT serving:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=14:exec=ze-containerprobe unlinked host-ends-after:timeout=50s:exit=0
+expect=stdout:contains=is gone
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=15:exec=sh -c 'if /sbin/ip link show dev zcn-lan >/dev/null 2>&1; then echo "FAIL: zcn-lan still present"; exit 1; fi; echo "OK: zcn-lan removed"':exit=0
+expect=stdout:contains=OK: zcn-lan removed
+cmd=foreground:seq=16:exec=nft list tables:exit=0
+reject=stdout:contains=ze_container

@@ -1,0 +1,128 @@
+# Test: overlapping published TCP ports on the same address are refused
+#       (rule V-6), a published port colliding with Ze's SSH listener is
+#       refused naming both (rule V-9), and the same port on distinct
+#       public-address values is accepted.
+# Spec: spec-container-3-network, AC-18, V-6 and V-9
+# VALIDATES: checkPorts / refuseSharedEndpoint
+#   (internal/plugins/container/network/port.go) and containerPortEndpoints
+#   (internal/plugins/container/network/listeners.go) wired into
+#   config.FindListenerConflict, reached through ze config validate.
+# PREVENTS: two containers claiming one published port range, a container port
+#   silently shadowing a daemon listener, or false conflicts across distinct
+#   public addresses.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=60s
+
+tmpfs=port-overlap.conf:terminator=EOF_OVERLAP
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance alpha {
+		image probe
+		network lan {
+		}
+		port web {
+			public-address 192.0.2.10
+			public-port 8080-8090
+			container-port 8080-8090
+		}
+	}
+	instance beta {
+		image probe
+		network lan {
+		}
+		port web {
+			public-address 192.0.2.10
+			public-port 8085-8095
+			container-port 8085-8095
+		}
+	}
+}
+EOF_OVERLAP
+
+tmpfs=port-ssh-conflict.conf:terminator=EOF_SSH_CONFLICT
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance web {
+		image probe
+		network lan {
+		}
+		port ssh {
+			public-address 127.0.0.1
+			public-port $PORT
+			container-port 8080
+		}
+	}
+}
+EOF_SSH_CONFLICT
+
+tmpfs=port-distinct-addr.conf:terminator=EOF_DISTINCT
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance alpha {
+		image probe
+		network lan {
+		}
+		port web {
+			public-address 192.0.2.10
+			public-port 8080
+			container-port 8080
+		}
+	}
+	instance beta {
+		image probe
+		network lan {
+		}
+		port web {
+			public-address 192.0.2.11
+			public-port 8080
+			container-port 8080
+		}
+	}
+}
+EOF_DISTINCT
+
+cmd=foreground:seq=1:exec=ze config validate port-overlap.conf:exit=1
+expect=stdout:contains=both publish tcp port
+expect=stdout:contains=192.0.2.10
+
+cmd=foreground:seq=2:exec=ze config validate port-ssh-conflict.conf:exit=1
+expect=stdout:contains=listener conflict
+expect=stdout:contains=container web port ssh
+expect=stdout:contains=ssh
+
+cmd=foreground:seq=3:exec=ze config validate port-distinct-addr.conf:exit=0
+expect=stdout:contains=configuration valid: port-distinct-addr.conf

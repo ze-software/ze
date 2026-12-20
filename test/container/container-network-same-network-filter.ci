@@ -1,0 +1,189 @@
+# Test: two containers on the same network lan communicate directly, and this
+#       test records and checks whether the forward chain sees bridged
+#       same-network traffic according to net.bridge.bridge-nf-call-iptables.
+# Spec: spec-container-3-network, A-8
+# QUESTION: do two containers on network lan reach each other, and does the
+#   forward chain counter on input-interface zcn-lan / output-interface zcn-lan
+#   agree with the runtime kernel's br_netfilter setting?
+# VALIDATES: same-network bridge connectivity between two containers on
+#   zcn-lan, and empirically records A-8 on the runtime kernel
+#   (BRIDGE_NETFILTER=y / bridge-nf-call-iptables).
+# PREVENTS: assuming same-network traffic is filtered or unfiltered without
+#   measuring the actual runtime kernel behavior.
+# Why not a unit test: A-8 is a runtime Linux kernel bridge/netfilter fact
+#   that only a real bridge with two container namespaces answers.
+#
+# Probe gap note: ze-containerprobe has no mode for one container to dial
+# another container's address, so ns_exec.sh symlinks networked-a's
+# /proc/<pid>/ns/net into /var/run/netns and runs `ip netns exec ... python3 dial.py`
+# to dial serving-b at 10.88.0.3:7070.
+#
+# caps: sys-admin for the containers, net-admin for bridge/veth/nft.
+
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=240s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+	table same {
+		family inet
+		chain forward {
+			type filter
+			hook forward
+			priority 0
+			policy accept
+			term count_lan {
+				when {
+					input-interface zcn-lan
+					output-interface zcn-lan
+				}
+				then {
+					accept
+				}
+			}
+		}
+	}
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance networked-a {
+		image probe
+		network lan {
+		}
+	}
+	instance serving-b {
+		image probe
+		network lan {
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=ns_exec.sh:mode=755:terminator=EOF_NSEXEC
+#!/bin/sh
+set -eu
+cgroup_procs="$1"
+ns_name="$2"
+shift 2
+pid=$(head -n 1 "$cgroup_procs")
+if [ -z "$pid" ]; then
+    echo "FAIL: empty cgroup.procs: $cgroup_procs" >&2
+    exit 2
+fi
+mkdir -p /var/run/netns
+link="/var/run/netns/$ns_name"
+rm -f "$link"
+ln -s "/proc/$pid/ns/net" "$link"
+trap 'rm -f "$link"' EXIT INT TERM
+IP=/sbin/ip
+[ -x "$IP" ] || IP=ip
+"$IP" netns exec "$ns_name" "$@"
+EOF_NSEXEC
+
+tmpfs=dial.py:mode=755:terminator=EOF_DIAL
+import socket
+import sys
+
+target_ip = sys.argv[1]
+target_port = int(sys.argv[2])
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.settimeout(5.0)
+try:
+    sock.connect((target_ip, target_port))
+    data = sock.recv(1024).decode("utf-8", errors="replace").strip()
+    print(f"OK: same-network reply={data}")
+finally:
+    sock.close()
+EOF_DIAL
+
+tmpfs=check_br_nf.py:mode=755:terminator=EOF_BRNF
+import os
+import re
+import subprocess
+import sys
+
+sysctl_path = "/proc/sys/net/bridge/bridge-nf-call-iptables"
+if os.path.exists(sysctl_path):
+    with open(sysctl_path, "r", encoding="utf-8") as fh:
+        val = fh.read().strip()
+else:
+    val = "absent"
+
+out = subprocess.check_output(["nft", "list", "chain", "inet", "ze_same", "forward"], text=True)
+print(f"bridge-nf-call-iptables={val}")
+print(out.strip())
+
+match = re.search(r'iifname "zcn-lan" oifname "zcn-lan" counter packets ([0-9]+)', out)
+if not match:
+    print("FAIL: count_lan rule counter not found in nft output")
+    sys.exit(1)
+
+packets = int(match.group(1))
+seen = "yes" if packets > 0 else "no"
+print(f"br_netfilter-sees-same-network={seen} packets={packets}")
+
+if val == "1" and packets == 0:
+    print("FAIL: bridge-nf-call-iptables=1 yet forward counter saw 0 packets")
+    sys.exit(1)
+if val in ("0", "absent") and packets > 0:
+    print(f"FAIL: bridge-nf-call-iptables={val} yet forward counter saw {packets} packets")
+    sys.exit(1)
+print("OK: forward counter matches bridge-nf-call-iptables state")
+EOF_BRNF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Addresses are assigned in sorted instance-name order: networked-a=.2, serving-b=.3.
+cmd=foreground:seq=3:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked-a 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=4:exec=ze-containerprobe networked /run/ze-container-test-$PORT serving-b 10.88.0.3/24 10.88.0.1 1500:timeout=45s:exit=0
+expect=stdout:contains=probe: eth0 holds 10.88.0.3/24
+reject=stdout:contains=probe: FAIL
+
+# Same-network communication across zcn-lan.
+cmd=foreground:seq=5:exec=sh ns_exec.sh /sys/fs/cgroup/ze-container/networked-a/cgroup.procs zectn-$PORT-a python3 dial.py 10.88.0.3 7070:timeout=20s:exit=0
+expect=stdout:contains=OK: same-network reply=ze-containerprobe answers from inside the container
+
+# Record and assert consistency between bridge-nf-call-iptables and forward counter.
+cmd=foreground:seq=6:exec=python3 check_br_nf.py:exit=0
+expect=stdout:pattern=bridge-nf-call-iptables=(0|1|absent)
+expect=stdout:pattern=br_netfilter-sees-same-network=(yes|no) packets=[0-9]+
+expect=stdout:contains=OK: forward counter matches bridge-nf-call-iptables state
+
+cmd=stop:seq=7:name=daemon:signal=term
+cmd=foreground:seq=8:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked-a:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=9:exec=ze-containerprobe gone /run/ze-container-test-$PORT serving-b:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL

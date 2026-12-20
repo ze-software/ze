@@ -1,0 +1,221 @@
+# Test: a healthy container network reports zero container-network doctor
+#       findings; provoking an empty resolver list reports
+#       doctor-container-resolver-empty with its fix line; and provoking a
+#       pre-existing unmarked zcn-lan bridge on reload reports
+#       doctor-container-network-device-conflict with its fix line.
+# Spec: spec-container-3-network, AC-21
+# QUESTION: does `show doctor | json` stay silent for a healthy container
+#   network and emit the exact code and fix line for resolver-empty and
+#   network-device-conflict when provoked?
+# VALIDATES: runtime sibling doctor checks registered in
+#   internal/plugins/container/network/doctor.go (answerResolverEmpty and
+#   answerNetworkDeviceConflict) exposed via `show doctor | json`.
+# PREVENTS: noisy false positives on a healthy container network, or silent /
+#   fixless doctor reports when resolvers are empty or zcn-lan is occupied by
+#   an unmarked foreign bridge.
+# Why not a unit test: only a live daemon, kernel bridge, and real container
+#   start/reload path prove the doctor checks see real runtime state through
+#   `show doctor | json`.
+#
+# Notes:
+# - QEMU guest bootstrap writes nameserver 8.8.8.8 to /etc/resolv.conf, so
+#   step B temporarily replaces it with an empty comment file (backed up and
+#   restored in the test) to reliably provoke doctor-container-resolver-empty.
+# - In sibling_install.go, a bridge conflict during boot begin() fails plugin
+#   startup instead of leaving the plugin running to answer doctor; step C
+#   therefore starts Ze cleanly without network lan, creates unmarked zcn-lan,
+#   and reloads conflict.conf so the live plugin records bridgeConflictErrs
+#   and reports doctor-container-network-device-conflict.
+#
+# caps: sys-admin for container, net-admin for bridge/veth/nft.
+
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=240s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=healthy.conf:terminator=EOF_HEALTHY
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance networked {
+		image probe
+		network lan {
+		}
+		name-server 192.0.2.53
+	}
+}
+EOF_HEALTHY
+
+tmpfs=empty-ns.conf:terminator=EOF_EMPTY
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance empty-ns {
+		image probe
+	}
+}
+EOF_EMPTY
+
+tmpfs=base.conf:terminator=EOF_BASE
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	instance base {
+		image probe
+	}
+}
+EOF_BASE
+
+tmpfs=conflict.conf:terminator=EOF_CONFLICT
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance base {
+		image probe
+	}
+}
+EOF_CONFLICT
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+
+# Phase A: healthy container network has zero container-network doctor findings.
+cmd=background:seq=2:exec=ze start healthy.conf:name=healthy:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
+reject=stdout:contains=doctor-container-network-device-conflict
+reject=stdout:contains=doctor-container-network-device-state
+reject=stdout:contains=doctor-container-link-attach-failed
+reject=stdout:contains=doctor-container-address-overlap-learned
+reject=stdout:contains=doctor-container-translation-not-applied
+reject=stdout:contains=doctor-container-forwarding-disabled
+reject=stdout:contains=doctor-container-port-blocked
+reject=stdout:contains=doctor-container-port-policy-indeterminate
+reject=stdout:contains=doctor-container-resolver-empty
+
+cmd=stop:seq=5:name=healthy:signal=term
+cmd=foreground:seq=6:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+
+# Phase B: provoke doctor-container-resolver-empty.
+cmd=foreground:seq=7:exec=sh -c 'if [ -f /etc/resolv.conf ]; then cp /etc/resolv.conf /run/ze-resolv-bak-$PORT; else echo "# absent" > /run/ze-resolv-bak-$PORT.absent; fi; printf "# empty\n" > /etc/resolv.conf':exit=0
+cmd=background:seq=8:exec=ze start empty-ns.conf:name=emptyns:ready=Ze running.
+cmd=foreground:seq=9:exec=ze-containerprobe verify /run/ze-container-test-$PORT empty-ns:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=10:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-container-resolver-empty"
+expect=stdout:contains=set container instance empty-ns name-server ADDRESS
+
+cmd=stop:seq=11:name=emptyns:signal=term
+cmd=foreground:seq=12:exec=ze-containerprobe gone /run/ze-container-test-$PORT empty-ns:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=13:exec=sh -c 'if [ -f /run/ze-resolv-bak-$PORT ]; then mv /run/ze-resolv-bak-$PORT /etc/resolv.conf; else rm -f /etc/resolv.conf /run/ze-resolv-bak-$PORT.absent; fi':exit=0
+
+# Phase C: provoke doctor-container-network-device-conflict via unmarked zcn-lan.
+cmd=background:seq=14:exec=ze start base.conf:name=conflict:ready=Ze running.
+cmd=foreground:seq=15:exec=ze-containerprobe verify /run/ze-container-test-$PORT base:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=16:exec=ip link add zcn-lan type bridge:exit=0
+cmd=foreground:seq=17:exec=ip link set dev zcn-lan up:exit=0
+cmd=foreground:seq=18:exec=sh -c 'cp conflict.conf base.conf && if ze cli -c "request reload"; then echo "FAIL: reload unexpectedly succeeded"; exit 1; fi; echo "OK: reload refused as expected"':timeout=60s:exit=0
+expect=stdout:contains=OK: reload refused as expected
+
+cmd=foreground:seq=19:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-container-network-device-conflict"
+expect=stdout:contains=rename container network lan or remove device zcn-lan
+
+cmd=stop:seq=20:name=conflict:signal=term
+cmd=foreground:seq=21:exec=ze-containerprobe gone /run/ze-container-test-$PORT base:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=22:exec=ip link delete zcn-lan:exit=0

@@ -1,0 +1,213 @@
+# Test: show container network list and show container interface list return
+#       every declared Table C-1 field with exact values for two networks and
+#       two attached instances, both when container runs internal and when it
+#       runs as a separate forked process.
+# Spec: spec-container-3-network, AC-14
+# VALIDATES: networkListDecl, interfaceListDecl, networkRows, and
+#   interfaceRows (internal/plugins/container/network/command.go) both
+#   in-process and across the external plugin RPC boundary.
+# PREVENTS: missing or misnamed Table C-1 fields, wrong attached counts or
+#   bridge/address/MAC/state values, or listings that work only in-process.
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=210s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=internal.conf:terminator=EOF_INT
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+		mtu 1500
+		masquerade true
+	}
+	network dmz {
+		prefix 10.89.0.0/24
+		mtu 1400
+		masquerade false
+	}
+	instance networked-a {
+		image probe
+		network lan {
+		}
+	}
+	instance networked-b {
+		image probe
+		network dmz {
+			address 10.89.0.10
+			mac-address 02:11:22:33:44:55
+		}
+	}
+}
+EOF_INT
+
+tmpfs=forked.conf:terminator=EOF_FORK
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint container {
+		internal container;
+		process separate;
+		encoding json;
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+		mtu 1500
+		masquerade true
+	}
+	network dmz {
+		prefix 10.89.0.0/24
+		mtu 1400
+		masquerade false
+	}
+	instance networked-a {
+		image probe
+		network lan {
+		}
+	}
+	instance networked-b {
+		image probe
+		network dmz {
+			address 10.89.0.10
+			mac-address 02:11:22:33:44:55
+		}
+	}
+}
+EOF_FORK
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+
+# Phase 1: internal plugin mode.
+cmd=background:seq=2:exec=ze start internal.conf:name=internal:ready=Ze running.
+
+cmd=foreground:seq=3:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked-a 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=4:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked-b 10.89.0.10/24 10.89.0.1 1400:timeout=45s:exit=0
+expect=stdout:contains=probe: eth0 holds 10.89.0.10/24
+expect=stdout:contains=probe: eth0 has MTU 1400
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=5:exec=ze cli -c "show container network list | json":exit=0
+expect=stdout:pattern="name":\s*"dmz"
+expect=stdout:pattern="name":\s*"lan"
+expect=stdout:pattern="prefix":\s*\[\s*"10\.88\.0\.0/24"
+expect=stdout:pattern="prefix":\s*\[\s*"10\.89\.0\.0/24"
+expect=stdout:pattern="gateway":\s*\[\s*"10\.88\.0\.1"
+expect=stdout:pattern="gateway":\s*\[\s*"10\.89\.0\.1"
+expect=stdout:pattern="interface":\s*"zcn-dmz"
+expect=stdout:pattern="interface":\s*"zcn-lan"
+expect=stdout:pattern="mtu":\s*1400
+expect=stdout:pattern="mtu":\s*1500
+expect=stdout:pattern="masquerade":\s*false
+expect=stdout:pattern="masquerade":\s*true
+expect=stdout:pattern="attached":\s*1
+
+cmd=foreground:seq=6:exec=ze cli -c "show container interface list | json":exit=0
+expect=stdout:pattern="instance":\s*"networked-a"
+expect=stdout:pattern="instance":\s*"networked-b"
+expect=stdout:pattern="network":\s*"lan"
+expect=stdout:pattern="network":\s*"dmz"
+expect=stdout:pattern="interface":\s*"zc-[0-9]+-[0-9]+"
+expect=stdout:pattern="address":\s*"10\.88\.0\.2"
+expect=stdout:pattern="address":\s*"10\.89\.0\.10"
+expect=stdout:pattern="mac-address":\s*"02:11:22:33:44:55"
+expect=stdout:pattern="state":\s*"up"
+
+cmd=stop:seq=7:name=internal:signal=term
+cmd=foreground:seq=8:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked-a:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=9:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked-b:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+
+# Phase 2: external (forked) plugin mode.
+cmd=background:seq=10:exec=ze start forked.conf:name=forked:ready=Ze running.
+
+cmd=foreground:seq=11:exec=ze-containerprobe starts /run/ze-container-test-$PORT networked-a 2:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 2 times
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=12:exec=ze-containerprobe starts /run/ze-container-test-$PORT networked-b 2:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 2 times
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=13:exec=ze cli -c "show container network list | json":exit=0
+expect=stdout:pattern="name":\s*"dmz"
+expect=stdout:pattern="name":\s*"lan"
+expect=stdout:pattern="prefix":\s*\[\s*"10\.88\.0\.0/24"
+expect=stdout:pattern="prefix":\s*\[\s*"10\.89\.0\.0/24"
+expect=stdout:pattern="gateway":\s*\[\s*"10\.88\.0\.1"
+expect=stdout:pattern="gateway":\s*\[\s*"10\.89\.0\.1"
+expect=stdout:pattern="interface":\s*"zcn-dmz"
+expect=stdout:pattern="interface":\s*"zcn-lan"
+expect=stdout:pattern="mtu":\s*1400
+expect=stdout:pattern="mtu":\s*1500
+expect=stdout:pattern="masquerade":\s*false
+expect=stdout:pattern="masquerade":\s*true
+expect=stdout:pattern="attached":\s*1
+
+cmd=foreground:seq=14:exec=ze cli -c "show container interface list | json":exit=0
+expect=stdout:pattern="instance":\s*"networked-a"
+expect=stdout:pattern="instance":\s*"networked-b"
+expect=stdout:pattern="network":\s*"lan"
+expect=stdout:pattern="network":\s*"dmz"
+expect=stdout:pattern="interface":\s*"zc-[0-9]+-[0-9]+"
+expect=stdout:pattern="address":\s*"10\.88\.0\.2"
+expect=stdout:pattern="address":\s*"10\.89\.0\.10"
+expect=stdout:pattern="mac-address":\s*"02:11:22:33:44:55"
+expect=stdout:pattern="state":\s*"up"
+
+cmd=stop:seq=15:name=forked:signal=term
+cmd=foreground:seq=16:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked-a:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=17:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked-b:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL

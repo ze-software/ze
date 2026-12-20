@@ -1,0 +1,148 @@
+# Test: an attached container with no static address keeps the exact same
+#       assigned IPv4 address across container restart, config reload, and
+#       clean daemon restart.
+# Spec: spec-container-3-network, AC-3
+# VALIDATES: persistent address assignments under meta/container/address/{net}
+#   (internal/plugins/container/network/address.go assign, keepStored,
+#   decodeRecord and apply.go record persistence), observed through
+#   show container interface list | json.
+# PREVENTS: reassigning an attached container's address on restart, reload, or
+#   daemon restart.
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=180s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance networked {
+		image probe
+		network lan {
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=reloaded.conf:terminator=EOF_RELOAD
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance networked {
+		image probe
+		network lan {
+		}
+	}
+	instance extra {
+		image probe
+	}
+}
+EOF_RELOAD
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=first:ready=Ze running.
+
+cmd=foreground:seq=3:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=4:exec=ze cli -c "show container interface list | json":exit=0
+expect=stdout:pattern="instance":\s*"networked"
+expect=stdout:pattern="address":\s*"10\.88\.0\.2"
+expect=stdout:pattern="state":\s*"up"
+
+# Restart the container via RPC and verify the address is unchanged.
+cmd=foreground:seq=5:exec=ze cli -c "request container restart name networked | json":timeout=30s:exit=0
+expect=stdout:pattern="state":\s*"running"
+
+cmd=foreground:seq=6:exec=ze-containerprobe starts /run/ze-container-test-$PORT networked 2:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 2 times
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=7:exec=ze cli -c "show container interface list | json":exit=0
+expect=stdout:pattern="instance":\s*"networked"
+expect=stdout:pattern="address":\s*"10\.88\.0\.2"
+expect=stdout:pattern="state":\s*"up"
+
+# Reload config adding an unrelated instance; networked keeps its address.
+cmd=foreground:seq=8:exec=ze-containerprobe adopt running.conf reloaded.conf:timeout=60s:exit=0
+expect=stdout:contains=probe: the daemon reloaded its configuration
+
+cmd=foreground:seq=9:exec=ze-containerprobe starts /run/ze-container-test-$PORT extra 1:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=10:exec=ze cli -c "show container interface list | json":exit=0
+expect=stdout:pattern="instance":\s*"networked"
+expect=stdout:pattern="address":\s*"10\.88\.0\.2"
+expect=stdout:pattern="state":\s*"up"
+
+# Stop and restart the daemon cleanly; persisted state keeps the address.
+cmd=stop:seq=11:name=first:signal=term
+cmd=foreground:seq=12:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked:timeout=50s:exit=0
+expect=stdout:contains=probe: its control group is gone
+reject=stdout:contains=probe: FAIL
+
+cmd=background:seq=13:exec=ze start running.conf:name=second:ready=Ze running.
+cmd=foreground:seq=14:exec=ze-containerprobe starts /run/ze-container-test-$PORT networked 3:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 3 times
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=15:exec=ze cli -c "show container interface list | json":exit=0
+expect=stdout:pattern="instance":\s*"networked"
+expect=stdout:pattern="address":\s*"10\.88\.0\.2"
+expect=stdout:pattern="state":\s*"up"
+
+cmd=stop:seq=16:name=second:signal=term

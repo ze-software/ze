@@ -1,0 +1,112 @@
+# Test: a dual-stack container network carrying both an IPv4 and an IPv6 prefix
+#       assigns both addresses and gateways on the bridge, inside the container,
+#       in both container listings, and installs the IPv6 translation table.
+# Spec: spec-container-3-network, AC-4
+# VALIDATES: dual-stack prefix/gateway handling in parsePrefixes, assign,
+#   bridgeSet, planLinks, buildTables (container6), and both listing commands.
+# PREVENTS: dropping IPv6 prefixes, gateways, or the container6 table when a
+#   network carries both address families.
+#
+# Probe gap note: ze-containerprobe (internal/test/containerprobe/network.go)
+#   only checks the IPv4 default route (/proc/net/route) and dials tcp4 to the
+#   IPv4 gateway. Its observeLinks() DOES record IPv6 addresses on eth0, so
+#   this test verifies IPv6 inside the container by reading link-eth0-addresses
+#   from the container's written report after the probe barrier completes.
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=150s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix [ 10.88.0.0/24 fd88::/64 ];
+	}
+	instance networked {
+		image probe
+		network lan {
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Barrier and IPv4 checks inside the container.
+cmd=foreground:seq=3:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+expect=stdout:contains=probe: at entrypoint start the container holds eth0 and lo
+expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
+expect=stdout:contains=probe: the default route is via 10.88.0.1 dev eth0
+expect=stdout:contains=probe: the gateway answered the connection attempt
+reject=stdout:contains=probe: FAIL
+
+# IPv6 address inside the container, read from the report observeLinks() wrote.
+cmd=foreground:seq=4:exec=grep "^link-eth0-addresses=" /run/ze-container-test-$PORT/layer/networked/upper/report:exit=0
+expect=stdout:contains=10.88.0.2/24
+expect=stdout:contains=fd88::2/64
+
+# Both gateway addresses on the host bridge.
+cmd=foreground:seq=5:exec=ip -4 address show dev zcn-lan:exit=0
+expect=stdout:contains=10.88.0.1/24
+
+cmd=foreground:seq=6:exec=ip -6 address show dev zcn-lan:exit=0
+expect=stdout:contains=fd88::1/64
+
+# Both listings carry IPv4 and IPv6 prefixes, gateways, and assigned addresses.
+cmd=foreground:seq=7:exec=ze cli -c "show container network list | json":exit=0
+expect=stdout:pattern="name":\s*"lan"
+expect=stdout:contains=10.88.0.0/24
+expect=stdout:contains=fd88::/64
+expect=stdout:contains=10.88.0.1
+expect=stdout:contains=fd88::1
+
+cmd=foreground:seq=8:exec=ze cli -c "show container interface list | json":exit=0
+expect=stdout:pattern="instance":\s*"networked"
+expect=stdout:pattern="network":\s*"lan"
+expect=stdout:pattern="address":\s*"10\.88\.0\.2,\s*fd88::2"
+expect=stdout:pattern="state":\s*"up"
+
+# The IPv6 translation table exists alongside the IPv4 one.
+cmd=foreground:seq=9:exec=ze cli -c "show firewall ruleset | limit name container6":exit=0
+expect=stdout:contains=network-lan
+expect=stdout:contains=outbound-lan
+expect=stdout:contains=masquerade
+
+cmd=foreground:seq=10:exec=ze-containerprobe host-end zcn-lan container host-ends:exit=0
+expect=stdout:contains=probe: the bridge zcn-lan has one member
+reject=stdout:contains=probe: FAIL
+
+cmd=stop:seq=11:name=daemon:signal=term
+cmd=foreground:seq=12:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked:timeout=50s:exit=0
+expect=stdout:contains=probe: its control group is gone
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=13:exec=ze-containerprobe unlinked host-ends:timeout=50s:exit=0
+expect=stdout:contains=is gone
+reject=stdout:contains=probe: FAIL

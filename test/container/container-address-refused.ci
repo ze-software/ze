@@ -1,0 +1,139 @@
+# Test: container network addressing rules refuse duplicate static addresses
+#       (V-4), static addresses outside the prefix (V-4), overlapping network
+#       prefixes (V-5), and exhausted prefixes (V-15), while accepting a /30
+#       prefix with one gateway and one attached container.
+# Spec: spec-container-3-network, AC-19, V-4, V-5 and V-15
+# VALIDATES: parseAttachment, refuseOverlap, and checkNetworkAttachments
+#   (internal/plugins/container/network/verify.go), reached through
+#   ze config validate.
+# PREVENTS: colliding container addresses, out-of-prefix static addresses,
+#   overlapping network ranges, overcommitted prefixes, and off-by-one refusal
+#   of a full /30 network.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=60s
+
+tmpfs=dup-address.conf:terminator=EOF_DUP
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance alpha {
+		image probe
+		network lan {
+			address 10.88.0.10
+		}
+	}
+	instance beta {
+		image probe
+		network lan {
+			address 10.88.0.10
+		}
+	}
+}
+EOF_DUP
+
+tmpfs=outside-prefix.conf:terminator=EOF_OUTSIDE
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance alpha {
+		image probe
+		network lan {
+			address 10.99.0.10
+		}
+	}
+}
+EOF_OUTSIDE
+
+tmpfs=overlap-prefix.conf:terminator=EOF_OVERLAP
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	network dmz {
+		prefix 10.88.0.0/25
+	}
+}
+EOF_OVERLAP
+
+tmpfs=exhausted-30.conf:terminator=EOF_EXHAUSTED
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/30
+	}
+	instance alpha {
+		image probe
+		network lan {
+		}
+	}
+	instance beta {
+		image probe
+		network lan {
+		}
+	}
+}
+EOF_EXHAUSTED
+
+tmpfs=full-30.conf:terminator=EOF_FULL
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/30
+	}
+	instance alpha {
+		image probe
+		network lan {
+		}
+	}
+}
+EOF_FULL
+
+cmd=foreground:seq=1:exec=ze config validate dup-address.conf:exit=1
+expect=stdout:contains=10.88.0.10
+expect=stdout:contains=holds it
+
+cmd=foreground:seq=2:exec=ze config validate outside-prefix.conf:exit=1
+expect=stdout:contains=10.99.0.10
+expect=stdout:contains=not inside the network's prefixes
+
+cmd=foreground:seq=3:exec=ze config validate overlap-prefix.conf:exit=1
+expect=stdout:contains=overlaps network
+
+cmd=foreground:seq=4:exec=ze config validate exhausted-30.conf:exit=1
+expect=stdout:contains=10.88.0.0/30
+expect=stdout:contains=2 containers attach
+expect=stdout:contains=has 1 free addresses
+
+cmd=foreground:seq=5:exec=ze config validate full-30.conf:exit=0
+expect=stdout:contains=configuration valid: full-30.conf

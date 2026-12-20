@@ -1,0 +1,95 @@
+# Test: container networks, masquerading networks, and published ports are
+#       refused when the interface or firewall backend is vpp (rule V-19),
+#       while unattached and host-network containers validate under vpp.
+# Spec: spec-container-3-network, AC-15, V-19
+# VALIDATES: the config component's ze:backend walk for container network
+#   (internal/component/config/backend_gate.go) and the network plugin's
+#   semantic firewall backend check (internal/plugins/container/network/backend.go
+#   checkBackends, resolveFirewallBackend), reached through ze config validate.
+# PREVENTS: accepting a container bridge, masquerade chain, or published port
+#   under the vpp backend where the dataplane cannot realize it exactly.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=60s
+
+tmpfs=iface-vpp-network.conf:terminator=EOF_IFACE_VPP
+interface {
+	backend vpp
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+}
+EOF_IFACE_VPP
+
+tmpfs=fw-vpp-masquerade.conf:terminator=EOF_FW_MASQ
+interface {
+	backend kernel
+}
+firewall {
+	backend vpp
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+}
+EOF_FW_MASQ
+
+tmpfs=fw-vpp-port.conf:terminator=EOF_FW_PORT
+interface {
+	backend kernel
+}
+firewall {
+	backend vpp
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+		masquerade false
+	}
+	instance web {
+		image probe
+		network lan {
+		}
+		port http {
+			public-port 8080
+			container-port 8080
+		}
+	}
+}
+EOF_FW_PORT
+
+tmpfs=iface-vpp-no-network.conf:terminator=EOF_VPP_OK
+interface {
+	backend vpp
+}
+container {
+	instance isolated {
+		image probe
+	}
+	instance hostnet {
+		image probe
+		host-namespace [ network ];
+	}
+}
+EOF_VPP_OK
+
+cmd=foreground:seq=1:exec=ze config validate iface-vpp-network.conf:exit=1
+expect=stdout:contains=vpp
+expect=stdout:contains=kernel
+
+cmd=foreground:seq=2:exec=ze config validate fw-vpp-masquerade.conf:exit=1
+expect=stdout:contains=firewall backend vpp
+expect=stdout:contains=set firewall backend kernel
+
+cmd=foreground:seq=3:exec=ze config validate fw-vpp-port.conf:exit=1
+expect=stdout:contains=firewall backend vpp
+expect=stdout:contains=cannot carry its translation
+
+cmd=foreground:seq=4:exec=ze config validate iface-vpp-no-network.conf:exit=0
+expect=stdout:contains=configuration valid: iface-vpp-no-network.conf

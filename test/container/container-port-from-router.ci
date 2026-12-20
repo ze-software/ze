@@ -1,0 +1,346 @@
+# Test: a router-originated connection to a published container port crosses
+#       the output hook after DNAT (seeing the container address and container
+#       port, not the router address or public port) and replies cross the
+#       input hook. With output and input policy drop plus the accepting terms,
+#       the router reaches the published port; removing the output term blocks
+#       it; an unpublished port is still refused (RST), not timed out.
+# Spec: spec-container-3-network, AC-6 and A-15
+# QUESTION: does a connection opened by the router itself to a published port
+#   get translated at output before filter chains run, fail when the output
+#   accepting term for 10.88.0.2:7070 is absent, and still return RST for an
+#   unpublished port?
+# VALIDATES: the output-hook DNAT term in ze_container and the exact hook
+#   ordering documented in A-15 (spec-container-3-network "Published ports").
+# PREVENTS: missing output-hook translation, wrong filter match expectations
+#   for router-originated traffic, or silently timing out unpublished ports.
+# Why not a unit test: A-15 is a Linux netfilter hook-ordering behavior that
+#   only a real kernel with drop-policy output/input chains and a container
+#   can prove.
+#
+# Narrow loopback permits (cli_lo for $PORT and unpub_lo for $PORT3) avoid
+# matching container port 7070 so router_to_serving is strictly what permits
+# the translated router-to-container connection.
+#
+# caps: sys-admin for the container, net-admin for bridge/veth/nft.
+
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=240s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+	table hostpol {
+		family inet
+		chain output {
+			type filter
+			hook output
+			priority 0
+			policy drop
+			term replies {
+				when {
+					connection-state established,related
+				}
+				then {
+					accept
+				}
+			}
+			term cli_lo {
+				when {
+					protocol tcp
+					destination-port $PORT
+					output-interface lo
+				}
+				then {
+					accept
+				}
+			}
+			term unpub_lo {
+				when {
+					protocol tcp
+					destination-port $PORT3
+					output-interface lo
+				}
+				then {
+					accept
+				}
+			}
+			term gw_rst {
+				when {
+					output-interface zcn-lan
+					protocol tcp
+					source-port 9
+				}
+				then {
+					accept
+				}
+			}
+			term router_to_serving {
+				when {
+					protocol tcp
+					destination-address 10.88.0.2/32
+					destination-port 7070
+				}
+				then {
+					accept
+				}
+			}
+		}
+		chain input {
+			type filter
+			hook input
+			priority 0
+			policy drop
+			term replies {
+				when {
+					connection-state established,related
+				}
+				then {
+					accept
+				}
+			}
+			term cli_lo {
+				when {
+					protocol tcp
+					destination-port $PORT
+					input-interface lo
+				}
+				then {
+					accept
+				}
+			}
+			term unpub_lo {
+				when {
+					protocol tcp
+					destination-port $PORT3
+					input-interface lo
+				}
+				then {
+					accept
+				}
+			}
+			term gw_probe {
+				when {
+					input-interface zcn-lan
+					protocol tcp
+					destination-port 9
+				}
+				then {
+					accept
+				}
+			}
+		}
+	}
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance serving {
+		image probe
+		network lan {
+		}
+		port web {
+			public-port $PORT2
+			container-port 7070
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=noout.conf:terminator=EOF_NOOUT
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+	table hostpol {
+		family inet
+		chain output {
+			type filter
+			hook output
+			priority 0
+			policy drop
+			term replies {
+				when {
+					connection-state established,related
+				}
+				then {
+					accept
+				}
+			}
+			term cli_lo {
+				when {
+					protocol tcp
+					destination-port $PORT
+					output-interface lo
+				}
+				then {
+					accept
+				}
+			}
+			term unpub_lo {
+				when {
+					protocol tcp
+					destination-port $PORT3
+					output-interface lo
+				}
+				then {
+					accept
+				}
+			}
+			term gw_rst {
+				when {
+					output-interface zcn-lan
+					protocol tcp
+					source-port 9
+				}
+				then {
+					accept
+				}
+			}
+		}
+		chain input {
+			type filter
+			hook input
+			priority 0
+			policy drop
+			term replies {
+				when {
+					connection-state established,related
+				}
+				then {
+					accept
+				}
+			}
+			term cli_lo {
+				when {
+					protocol tcp
+					destination-port $PORT
+					input-interface lo
+				}
+				then {
+					accept
+				}
+			}
+			term unpub_lo {
+				when {
+					protocol tcp
+					destination-port $PORT3
+					input-interface lo
+				}
+				then {
+					accept
+				}
+			}
+			term gw_probe {
+				when {
+					input-interface zcn-lan
+					protocol tcp
+					destination-port 9
+				}
+				then {
+					accept
+				}
+			}
+		}
+	}
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance serving {
+		image probe
+		network lan {
+		}
+		port web {
+			public-port $PORT2
+			container-port 7070
+		}
+	}
+}
+EOF_NOOUT
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+
+# A local router interface address on a dummy link avoids needing an extra netns.
+cmd=foreground:seq=2:exec=ip link add zrd$PORT type dummy:exit=0
+cmd=foreground:seq=3:exec=ip address add 172.31.252.1/24 dev zrd$PORT:exit=0
+cmd=foreground:seq=4:exec=ip link set dev zrd$PORT up:exit=0
+
+cmd=background:seq=5:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=6:exec=ze-containerprobe networked /run/ze-container-test-$PORT serving 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
+reject=stdout:contains=probe: FAIL
+
+# With router_to_serving present in output, the router reaches the published port.
+cmd=foreground:seq=7:exec=ze-containerprobe published 172.31.252.1 $PORT2:timeout=60s:exit=0
+expect=stdout:contains=probe: the container answered
+reject=stdout:contains=probe: FAIL
+
+# Unpublished port is refused (RST), not timed out.
+cmd=foreground:seq=8:exec=ze-containerprobe refused 172.31.252.1 $PORT3:timeout=15s:exit=0
+expect=stdout:pattern=probe: the connection to 172\.31\.252\.1:[0-9]+ was refused
+reject=stdout:contains=probe: FAIL
+
+# Remove router_to_serving; the router can no longer reach the published port.
+cmd=foreground:seq=9:exec=ze-containerprobe adopt running.conf noout.conf:timeout=90s:exit=0
+expect=stdout:contains=probe: the daemon reloaded its configuration
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=10:exec=ze-containerprobe blocked 172.31.252.1 $PORT2:timeout=15s:exit=0
+expect=stdout:pattern=probe: the connection to 172\.31\.252\.1:[0-9]+ got no answer
+reject=stdout:contains=probe: FAIL
+
+# Unpublished port stays refused (RST).
+cmd=foreground:seq=11:exec=ze-containerprobe refused 172.31.252.1 $PORT3:timeout=15s:exit=0
+expect=stdout:pattern=probe: the connection to 172\.31\.252\.1:[0-9]+ was refused
+reject=stdout:contains=probe: FAIL
+
+cmd=stop:seq=12:name=daemon:signal=term
+cmd=foreground:seq=13:exec=ze-containerprobe gone /run/ze-container-test-$PORT serving:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=14:exec=ip link delete zrd$PORT:exit=0

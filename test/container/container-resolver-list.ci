@@ -1,0 +1,133 @@
+# Test: a container with explicit name-server writes those exact servers to
+#       its /etc/resolv.conf, and a container without name-server inherits
+#       system name-server (and any non-loopback host resolvers) with loopback
+#       addresses stripped; clean stop removes both per-instance resolver files.
+# Spec: spec-container-3-network, AC-17
+# QUESTION: do explicit name-server entries override inheritance exactly, and
+#   does inheritance strip loopback addresses from system name-server?
+# VALIDATES: resolveNameservers, writeResolverFile, and removeResolverFile
+#   (internal/plugins/container/network/resolver.go) mounted read-only into
+#   each container's /etc/resolv.conf.
+# PREVENTS: leaking host/system resolvers into an explicit-name-server
+#   container, writing unusable loopback addresses into a container's
+#   resolv.conf, or leaking stale resolver files under /run/ze-container/resolv.
+# Why not a unit test: only a real daemon and container verify that the
+#   config-delivered system name-server section and the bind-mounted
+#   /etc/resolv.conf match inside the running container namespace.
+#
+# Note: the QEMU guest bootstrap writes nameserver 8.8.8.8 to host
+# /etc/resolv.conf (internal/le/test/qemu/run.go), so inherit-ns asserts
+# exact prefix ordering [192.0.2.53, 198.51.100.53] with no loopback entry.
+#
+# caps: sys-admin for containers, net-admin for bridge/veth/nft.
+
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=240s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	name-server 192.0.2.53
+	name-server 127.0.0.1
+	name-server 198.51.100.53
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance networked-explicit {
+		image probe
+		network lan {
+		}
+		name-server 203.0.113.10
+		name-server 203.0.113.11
+	}
+	instance networked-inherit {
+		image probe
+		network lan {
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=check_resolv.py:mode=755:terminator=EOF_CHK
+import sys
+
+def read_nameservers(path):
+    with open(path, "r", encoding="utf-8") as fh:
+        return [line.strip() for line in fh if line.strip()]
+
+def read_pid(name):
+    with open(f"/sys/fs/cgroup/ze-container/{name}/cgroup.procs", "r", encoding="utf-8") as fh:
+        return fh.readline().strip()
+
+exp_host = read_nameservers("/run/ze-container/resolv/networked-explicit.conf")
+exp_cont = read_nameservers(f"/proc/{read_pid('networked-explicit')}/root/etc/resolv.conf")
+want_exp = ["nameserver 203.0.113.10", "nameserver 203.0.113.11"]
+if exp_host != want_exp or exp_cont != want_exp:
+    print(f"FAIL: networked-explicit host={exp_host} cont={exp_cont}, want {want_exp}")
+    sys.exit(1)
+print(f"OK: networked-explicit resolv.conf={exp_cont}")
+
+inh_host = read_nameservers("/run/ze-container/resolv/networked-inherit.conf")
+inh_cont = read_nameservers(f"/proc/{read_pid('networked-inherit')}/root/etc/resolv.conf")
+if inh_host != inh_cont:
+    print(f"FAIL: networked-inherit host={inh_host} != cont={inh_cont}")
+    sys.exit(1)
+want_prefix = ["nameserver 192.0.2.53", "nameserver 198.51.100.53"]
+if inh_cont[:2] != want_prefix:
+    print(f"FAIL: networked-inherit prefix={inh_cont}, want prefix {want_prefix}")
+    sys.exit(1)
+for entry in inh_cont:
+    if entry in ("nameserver 127.0.0.1", "nameserver ::1"):
+        print(f"FAIL: loopback address leaked into networked-inherit: {inh_cont}")
+        sys.exit(1)
+print(f"OK: networked-inherit resolv.conf={inh_cont}")
+EOF_CHK
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=3:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked-explicit 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=4:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked-inherit 10.88.0.3/24 10.88.0.1 1500:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=5:exec=python3 check_resolv.py:exit=0
+expect=stdout:contains=OK: networked-explicit resolv.conf=
+expect=stdout:contains=OK: networked-inherit resolv.conf=
+
+cmd=stop:seq=6:name=daemon:signal=term
+cmd=foreground:seq=7:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked-explicit:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=8:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked-inherit:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+
+# Per-instance resolver files are removed by Ended().
+cmd=foreground:seq=9:exec=sh -c 'for f in networked-explicit.conf networked-inherit.conf; do if [ -e "/run/ze-container/resolv/$f" ]; then echo "FAIL: $f still exists"; exit 1; fi; done; echo "OK: resolver files removed"':exit=0
+expect=stdout:contains=OK: resolver files removed

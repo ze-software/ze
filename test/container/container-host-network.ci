@@ -1,0 +1,93 @@
+# Test: a container configured with host-namespace network starts cleanly,
+#       shares the host network namespace, has no row in show container
+#       interface list, has no translation term in show firewall ruleset, and
+#       receives its contributed /etc/resolv.conf mount (cleaned up on stop).
+# Spec: spec-container-3-network, AC-11
+# VALIDATES: host-namespace network handling in verify.go (parseInstances skips
+#   Instances), describe_linux.go (omits netns and Created call), and
+#   resolver.go (Contribute writes and Ended removes resolv.conf).
+# PREVENTS: creating a link or translation term for a host-network container,
+#   or skipping its resolver file contribution/cleanup.
+#
+# Probe gap note: ze-containerprobe has no host-network verifier mode that
+#   checks /etc/resolv.conf from inside the container, so this test verifies
+#   the host-side contributed file /run/ze-container/resolv/hostnet.conf and
+#   compares ns-net from the container's report against /proc/self/ns/net.
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=150s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance hostnet {
+		image probe
+		host-namespace [ network ];
+		name-server [ 192.0.2.53 ];
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Barrier: wait until hostnet has started and recorded its first start.
+cmd=foreground:seq=3:exec=ze-containerprobe starts /run/ze-container-test-$PORT hostnet 1:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+expect=stdout:contains=probe: one process runs in its control group
+reject=stdout:contains=probe: FAIL
+
+# Confirm the container shares the host network namespace inode.
+cmd=foreground:seq=4:exec=sh -c 'REPORT=/run/ze-container-test-$PORT/layer/hostnet/upper/report; i=0; while [ ! -f "$REPORT" ] && [ "$i" -lt 40 ]; do i=$((i+1)); sleep 0.05; done; HOST=$(readlink /proc/self/ns/net); SEEN=$(grep "^ns-net=" "$REPORT"); test "$SEEN" = "ns-net=$HOST" && echo "shared-netns $HOST"':exit=0
+expect=stdout:contains=shared-netns net:
+
+# show container interface list holds no row for hostnet.
+cmd=foreground:seq=5:exec=ze cli -c "show container interface list | json":exit=0
+reject=stdout:contains=hostnet
+
+# show firewall ruleset holds the lan network table, with no term for hostnet.
+cmd=foreground:seq=6:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
+expect=stdout:contains=network-lan
+reject=stdout:contains=hostnet
+
+# The contributed resolver file exists with the configured nameserver.
+cmd=foreground:seq=7:exec=cat /run/ze-container/resolv/hostnet.conf:exit=0
+expect=stdout:contains=nameserver 192.0.2.53
+
+cmd=stop:seq=8:name=daemon:signal=term
+cmd=foreground:seq=9:exec=ze-containerprobe gone /run/ze-container-test-$PORT hostnet:timeout=50s:exit=0
+expect=stdout:contains=probe: its control group is gone
+reject=stdout:contains=probe: FAIL
+
+# Ended() removed the contributed resolver file on stop.
+cmd=foreground:seq=10:exec=sh -c 'test ! -e /run/ze-container/resolv/hostnet.conf && echo "resolv-removed"':exit=0
+expect=stdout:contains=resolv-removed

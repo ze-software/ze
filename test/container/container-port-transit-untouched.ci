@@ -1,0 +1,143 @@
+# Test: a published container port carries destination-local matching, so
+#       transit traffic routed through Ze to another host's address on the
+#       same port $PORT2 is NOT translated to the container, while traffic
+#       addressed to the router's own address on $PORT2 IS translated.
+# Spec: spec-container-3-network, AC-6 (survivor)
+# QUESTION: does a client in an external namespace connecting through Ze to an
+#   unowned transit address on the published port $PORT2 reach the transit
+#   server instead of the container?
+# VALIDATES: the destination-local match emitted on published port DNAT terms
+#   (internal/plugins/container/network/tables.go portMatch) and its kernel
+#   fib lowering in nftables.
+# PREVENTS: a published port hijacking transit traffic destined for other
+#   hosts on the same TCP port.
+# Why not a unit test: only a real kernel with nft fib, two external namespaces
+#   routed through Ze, and a running container prove transit packets bypass DNAT
+#   while local-router packets are translated.
+#
+# caps: sys-admin for the container and namespaces, net-admin for bridge/veth/nft.
+
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=240s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance serving {
+		image probe
+		network lan {
+		}
+		port web {
+			public-port $PORT2
+			container-port 7070
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=transit_server.py:mode=755:terminator=EOF_SRV
+import socket
+import sys
+
+host = sys.argv[1]
+port = int(sys.argv[2])
+srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind((host, port))
+srv.listen(8)
+print("LISTENING", flush=True)
+while True:
+    conn, _ = srv.accept()
+    conn.sendall(b"transit-server-ok\n")
+    conn.close()
+EOF_SRV
+
+tmpfs=dial_read.py:mode=755:terminator=EOF_DIAL
+import socket
+import sys
+
+host = sys.argv[1]
+port = int(sys.argv[2])
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.settimeout(5.0)
+try:
+    sock.connect((host, port))
+    data = sock.recv(1024).decode("utf-8", errors="replace").strip()
+    print(f"TRANSIT_REPLY: {data}")
+finally:
+    sock.close()
+EOF_DIAL
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+
+# Client namespace (172.31.240.2/24 -> router 172.31.240.1/24).
+cmd=foreground:seq=2:exec=ip netns add zetc$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link add ztco$PORT type veth peer name ztci$PORT netns zetc$PORT:exit=0
+cmd=foreground:seq=4:exec=ip address add 172.31.240.1/24 dev ztco$PORT:exit=0
+cmd=foreground:seq=5:exec=ip link set dev ztco$PORT up:exit=0
+cmd=foreground:seq=6:exec=ip -n zetc$PORT address add 172.31.240.2/24 dev ztci$PORT:exit=0
+cmd=foreground:seq=7:exec=ip -n zetc$PORT link set dev ztci$PORT up:exit=0
+cmd=foreground:seq=8:exec=ip -n zetc$PORT route add default via 172.31.240.1:exit=0
+
+# Server namespace (172.31.241.2/24 -> router 172.31.241.1/24).
+cmd=foreground:seq=9:exec=ip netns add zets$PORT:exit=0
+cmd=foreground:seq=10:exec=ip link add ztso$PORT type veth peer name ztsi$PORT netns zets$PORT:exit=0
+cmd=foreground:seq=11:exec=ip address add 172.31.241.1/24 dev ztso$PORT:exit=0
+cmd=foreground:seq=12:exec=ip link set dev ztso$PORT up:exit=0
+cmd=foreground:seq=13:exec=ip -n zets$PORT address add 172.31.241.2/24 dev ztsi$PORT:exit=0
+cmd=foreground:seq=14:exec=ip -n zets$PORT link set dev ztsi$PORT up:exit=0
+cmd=foreground:seq=15:exec=ip -n zets$PORT route add default via 172.31.241.1:exit=0
+
+cmd=background:seq=16:exec=ip netns exec zets$PORT python3 transit_server.py 172.31.241.2 $PORT2:name=transit:ready=LISTENING
+cmd=background:seq=17:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Barrier: container is attached and serving on container port 7070.
+cmd=foreground:seq=18:exec=ze-containerprobe networked /run/ze-container-test-$PORT serving 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
+reject=stdout:contains=probe: FAIL
+
+# Transit traffic to unowned address 172.31.241.2:$PORT2 MUST reach transit server.
+cmd=foreground:seq=19:exec=ip netns exec zetc$PORT python3 dial_read.py 172.31.241.2 $PORT2:timeout=20s:exit=0
+expect=stdout:contains=TRANSIT_REPLY: transit-server-ok
+reject=stdout:contains=TRANSIT_REPLY: ze-containerprobe
+
+# Control: local router address 172.31.240.1:$PORT2 IS translated to the container.
+cmd=foreground:seq=20:exec=ip netns exec zetc$PORT ze-containerprobe published 172.31.240.1 $PORT2:timeout=60s:exit=0
+expect=stdout:contains=probe: the container answered
+reject=stdout:contains=probe: FAIL
+
+cmd=stop:seq=21:name=daemon:signal=term
+cmd=foreground:seq=22:exec=ze-containerprobe gone /run/ze-container-test-$PORT serving:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=23:exec=ip netns delete zetc$PORT:exit=0
+cmd=foreground:seq=24:exec=ip netns delete zets$PORT:exit=0

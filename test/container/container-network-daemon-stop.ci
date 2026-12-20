@@ -1,0 +1,116 @@
+# Test: when Ze stops cleanly, every marked zcn-*/zc-* device carrying
+#       ze:owned:container and the ze_container nft table are removed, while
+#       an unmarked foreign bridge and an unmarked foreign nft table remain
+#       untouched.
+# Spec: spec-container-3-network, AC-9 (and AC-22 ownership-mark stop path)
+# QUESTION: does an orderly daemon stop remove all Ze-owned container bridges,
+#   host-end links, and ze_container tables without touching unmarked foreign
+#   bridges or nft tables?
+# VALIDATES: the ordered stop cleanup in internal/component/iface/register.go
+#   and the firewall shutdown flush for reserved ze_container tables.
+# PREVENTS: leaked zcn-*/zc-* devices or ze_container tables after clean stop,
+#   and accidental deletion of foreign unmarked kernel state.
+# Why not a unit test: only a real daemon stop against the kernel proves the
+#   stop path deletes marked bridges/links and ze_container while leaving
+#   unmarked devices and tables intact.
+#
+# caps: sys-admin for container, net-admin for bridges/veths/nft.
+
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=240s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance serving {
+		image probe
+		network lan {
+		}
+		port web {
+			public-port $PORT2
+			container-port 7070
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+
+# Pre-create unmarked foreign bridge and unmarked foreign nft table.
+cmd=foreground:seq=2:exec=ip link add zfrg$PORT type bridge:exit=0
+cmd=foreground:seq=3:exec=ip link set dev zfrg$PORT up:exit=0
+cmd=foreground:seq=4:exec=sh -c 'nft add table inet foreign_$PORT && nft add chain inet foreign_$PORT input "{ type filter hook input priority 0; policy accept; }"':exit=0
+
+cmd=background:seq=5:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=6:exec=ze-containerprobe networked /run/ze-container-test-$PORT serving 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
+reject=stdout:contains=probe: FAIL
+
+# Record host-end name and confirm bridge and ze_container table exist.
+cmd=foreground:seq=7:exec=ze-containerprobe host-end zcn-lan container host-ends:exit=0
+expect=stdout:contains=probe: the bridge zcn-lan has one member
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=8:exec=ip -d link show dev zcn-lan:exit=0
+expect=stdout:contains=alias ze:owned:container
+
+cmd=foreground:seq=9:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
+expect=stdout:contains=port_serving_web
+
+# Clean stop removes owned devices and ze_container tables.
+cmd=stop:seq=10:name=daemon:signal=term
+cmd=foreground:seq=11:exec=ze-containerprobe gone /run/ze-container-test-$PORT serving:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=12:exec=ze-containerprobe unlinked host-ends:timeout=50s:exit=0
+expect=stdout:contains=is gone
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=13:exec=sh -c 'if /sbin/ip link show dev zcn-lan >/dev/null 2>&1; then echo "FAIL: zcn-lan still present"; exit 1; fi; echo "OK: zcn-lan removed"':exit=0
+expect=stdout:contains=OK: zcn-lan removed
+
+cmd=foreground:seq=14:exec=sh -c 'if /sbin/ip -d link show | grep -q "ze:owned:container"; then echo "FAIL: ze:owned:container device still present"; /sbin/ip -d link show | grep -B1 "ze:owned:container"; exit 1; fi; echo "OK: no ze:owned:container devices remain"':exit=0
+expect=stdout:contains=OK: no ze:owned:container devices remain
+
+cmd=foreground:seq=15:exec=nft list tables:exit=0
+reject=stdout:contains=ze_container
+
+# Unmarked foreign bridge and foreign nft table remain untouched.
+cmd=foreground:seq=16:exec=ip -d link show dev zfrg$PORT:exit=0
+expect=stdout:contains=bridge
+cmd=foreground:seq=17:exec=sh -c 'nft list table inet foreign_$PORT':exit=0
+expect=stdout:contains=chain input
+
+# Clean up foreign test objects.
+cmd=foreground:seq=18:exec=ip link delete zfrg$PORT:exit=0
+cmd=foreground:seq=19:exec=sh -c 'nft delete table inet foreign_$PORT':exit=0

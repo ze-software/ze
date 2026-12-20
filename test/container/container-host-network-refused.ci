@@ -1,0 +1,82 @@
+# Test: an instance sharing the host network namespace refuses network
+#       attachments, published ports, and net.* sysctl settings (rule V-1),
+#       while bare host-namespace network validates cleanly.
+# Spec: spec-container-3-network, AC-12, V-1
+# VALIDATES: checkHostNetworkConflict and refuseHostNetworkConflict
+#   (internal/plugins/container/network/verify.go), reached through
+#   ze config validate for both attached-network and network-free configs.
+# PREVENTS: allowing a host-network container to declare a link, published
+#   port, or net.* sysctl that conflicts with the host namespace, or refusing
+#   a bare host-namespace network instance.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=60s
+
+tmpfs=hostnet-with-network.conf:terminator=EOF_NET
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance web {
+		image probe
+		host-namespace [ network ];
+		network lan {
+		}
+	}
+}
+EOF_NET
+
+tmpfs=hostnet-with-port.conf:terminator=EOF_PORT
+container {
+	instance web {
+		image probe
+		host-namespace [ network ];
+		port web {
+			public-port 8080
+			container-port 8080
+		}
+	}
+}
+EOF_PORT
+
+tmpfs=hostnet-with-sysctl.conf:terminator=EOF_SYSCTL
+container {
+	instance web {
+		image probe
+		host-namespace [ network ];
+		sysctl net.ipv4.ip_forward {
+			value 1
+		}
+	}
+}
+EOF_SYSCTL
+
+tmpfs=hostnet-bare.conf:terminator=EOF_BARE
+container {
+	instance web {
+		image probe
+		host-namespace [ network ];
+	}
+}
+EOF_BARE
+
+cmd=foreground:seq=1:exec=ze config validate hostnet-with-network.conf:exit=1
+expect=stdout:contains=shares the host's network
+expect=stdout:contains=delete container instance web network lan
+
+cmd=foreground:seq=2:exec=ze config validate hostnet-with-port.conf:exit=1
+expect=stdout:contains=shares the host's network
+expect=stdout:contains=delete container instance web port web
+
+cmd=foreground:seq=3:exec=ze config validate hostnet-with-sysctl.conf:exit=1
+expect=stdout:contains=shares the host's network
+expect=stdout:contains=delete container instance web sysctl net.ipv4.ip_forward
+
+cmd=foreground:seq=4:exec=ze config validate hostnet-bare.conf:exit=0
+expect=stdout:contains=configuration valid: hostnet-bare.conf

@@ -1,0 +1,113 @@
+# Test: when the container plugin runs as a separate forked process
+#       (process separate), a committed config with a container network and an
+#       attached container gives the container its link, address, MTU, and
+#       default route before the entrypoint runs, lets it reach the gateway,
+#       creates the marked zcn-lan bridge and host end and outbound table, and
+#       cleans up the host end when the daemon stops.
+# Spec: spec-container-3-network, AC-16
+# VALIDATES: the network plugin's verify, apply, and participant calls
+#   (OwnedBridgesReplace, OwnedLinkCreate, FirewallTablesReplace, StateGet,
+#   StatePut, EmitEvent) crossing the RPC boundary when container runs as a
+#   separate process.
+# PREVENTS: container networking behavior that works only in-process.
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=150s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint container {
+		internal container;
+		process separate;
+		encoding json;
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance networked {
+		image probe
+		network lan {
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=3:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+expect=stdout:contains=probe: at entrypoint start the container holds eth0 and lo
+expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
+expect=stdout:contains=probe: eth0 has MTU 1500
+expect=stdout:contains=probe: eth0 is up
+expect=stdout:contains=probe: the default route is via 10.88.0.1 dev eth0
+expect=stdout:contains=probe: the entrypoint dialed 10.88.0.1:9
+expect=stdout:contains=probe: the gateway answered the connection attempt
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=4:exec=ip -d link show dev zcn-lan:exit=0
+expect=stdout:contains=bridge
+expect=stdout:contains=mtu 1500
+expect=stdout:contains=alias ze:owned:container
+
+cmd=foreground:seq=5:exec=ip -4 address show dev zcn-lan:exit=0
+expect=stdout:contains=10.88.0.1/24
+
+cmd=foreground:seq=6:exec=ip -d link show master zcn-lan:exit=0
+expect=stdout:contains=veth
+expect=stdout:contains=alias ze:owned:container
+expect=stdout:contains=link-netnsid
+
+cmd=foreground:seq=7:exec=ze-containerprobe host-end zcn-lan container host-ends:exit=0
+expect=stdout:contains=probe: the bridge zcn-lan has one member
+expect=stdout:contains=probe: the host end zc-
+expect=stdout:contains=carries the mark ze:owned:container
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=8:exec=ze cli -c "show interface":exit=0
+expect=stdout:contains=zcn-lan
+expect=stdout:contains=ze:owned:container
+
+cmd=foreground:seq=9:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
+expect=stdout:contains=network-lan
+expect=stdout:contains=outbound-lan
+expect=stdout:contains=masquerade
+
+cmd=stop:seq=10:name=daemon:signal=term
+cmd=foreground:seq=11:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked:timeout=50s:exit=0
+expect=stdout:contains=probe: its control group is gone
+expect=stdout:contains=probe: the container received a stop signal
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=12:exec=ze-containerprobe unlinked host-ends:timeout=50s:exit=0
+expect=stdout:contains=probe: the recorded host ends are read from host-ends
+expect=stdout:contains=is gone
+reject=stdout:contains=probe: FAIL

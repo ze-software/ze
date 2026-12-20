@@ -1,0 +1,220 @@
+# Test: after Ze is killed with SIGKILL while two networked containers run,
+#       removing one container from the config and restarting Ze brings back
+#       the network and remaining container, removes the removed container's
+#       leftover link and translation term, and leaves unmarked foreign kernel
+#       state untouched.
+# Spec: spec-container-3-network, AC-10
+# QUESTION: after a daemon crash (SIGKILL), does restarting Ze with a reduced
+#   config sweep and remove the dropped container's leftover link and
+#   translation term while keeping unmarked foreign state untouched?
+# VALIDATES: crash recovery across supervisor sweep, owned-device orphan scan,
+#   and firewall table replacement on restart.
+# PREVENTS: orphaned zc-* links or stale port_* DNAT rules surviving a crash
+#   plus config edit, or deleting unmarked foreign bridges/tables.
+# Why not a unit test: only SIGKILL of a real daemon leaves live containers,
+#   kernel links, and nftables rules in place for the next daemon start to
+#   reconcile.
+#
+# caps: sys-admin for containers, net-admin for bridges/veths/nft.
+
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=240s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=first.conf:terminator=EOF_FIRST
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance networked-keep {
+		image probe
+		network lan {
+		}
+	}
+	instance serving-drop {
+		image probe
+		network lan {
+		}
+		port web {
+			public-port $PORT2
+			container-port 7070
+		}
+	}
+}
+EOF_FIRST
+
+tmpfs=second.conf:terminator=EOF_SECOND
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance networked-keep {
+		image probe
+		network lan {
+		}
+	}
+}
+EOF_SECOND
+
+tmpfs=ns_exec.sh:mode=755:terminator=EOF_NSEXEC
+#!/bin/sh
+set -eu
+cgroup_procs="$1"
+ns_name="$2"
+shift 2
+pid=$(head -n 1 "$cgroup_procs")
+if [ -z "$pid" ]; then
+    echo "FAIL: empty cgroup.procs: $cgroup_procs" >&2
+    exit 2
+fi
+mkdir -p /var/run/netns
+link="/var/run/netns/$ns_name"
+rm -f "$link"
+ln -s "/proc/$pid/ns/net" "$link"
+trap 'rm -f "$link"' EXIT INT TERM
+IP=/sbin/ip
+[ -x "$IP" ] || IP=ip
+"$IP" netns exec "$ns_name" "$@"
+EOF_NSEXEC
+
+tmpfs=record_host_end.py:mode=755:terminator=EOF_REC
+import os
+import subprocess
+import sys
+
+name = sys.argv[1]
+out_path = sys.argv[2]
+ns_name = sys.argv[3]
+cgroup_procs = f"/sys/fs/cgroup/ze-container/{name}/cgroup.procs"
+
+with open(cgroup_procs, "r", encoding="utf-8") as fh:
+    pid = fh.readline().strip()
+if not pid:
+    print(f"FAIL: empty cgroup.procs for {name}", file=sys.stderr)
+    sys.exit(2)
+
+# Read host-end ifindex from inside the container's eth0 iflink via ip netns exec.
+iflink = subprocess.check_output(
+    ["sh", "ns_exec.sh", cgroup_procs, ns_name, "cat", "/sys/class/net/eth0/iflink"],
+    text=True,
+).strip()
+
+host_end = ""
+for dev in os.listdir("/sys/class/net/zcn-lan/brif"):
+    with open(f"/sys/class/net/{dev}/ifindex", "r", encoding="utf-8") as fh:
+        if fh.read().strip() == iflink:
+            host_end = dev
+            break
+if not host_end:
+    print(f"FAIL: no bridge member matches iflink={iflink} for {name}", file=sys.stderr)
+    sys.exit(2)
+
+with open(out_path, "w", encoding="utf-8") as fh:
+    fh.write(f"{host_end}\n")
+print(f"OK: recorded {name} host_end={host_end}")
+EOF_REC
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+
+# Pre-create unmarked foreign bridge and nft table.
+cmd=foreground:seq=2:exec=ip link add zfrg$PORT type bridge:exit=0
+cmd=foreground:seq=3:exec=ip link set dev zfrg$PORT up:exit=0
+cmd=foreground:seq=4:exec=sh -c 'nft add table inet foreign_$PORT && nft add chain inet foreign_$PORT input "{ type filter hook input priority 0; policy accept; }"':exit=0
+
+cmd=background:seq=5:exec=ze start first.conf:name=first:ready=Ze running.
+
+cmd=foreground:seq=6:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked-keep 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=7:exec=ze-containerprobe networked /run/ze-container-test-$PORT serving-drop 10.88.0.3/24 10.88.0.1 1500:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=8:exec=python3 record_host_end.py serving-drop drop-host-end zectn-$PORT-drop:exit=0
+expect=stdout:contains=OK: recorded serving-drop
+
+cmd=foreground:seq=9:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
+expect=stdout:contains=port_serving-drop_web
+
+# Crash the daemon with SIGKILL (no orderly drain).
+cmd=stop:seq=10:name=first:signal=kill
+
+# Restart Ze with serving-drop removed from config.
+cmd=background:seq=11:exec=ze start second.conf:name=second:ready=Ze running.
+
+cmd=foreground:seq=12:exec=ze-containerprobe starts /run/ze-container-test-$PORT networked-keep 2:timeout=60s:exit=0
+expect=stdout:contains=probe: the container started 2 times
+expect=stdout:contains=probe: one process runs in its control group
+reject=stdout:contains=probe: FAIL
+
+# Leftover serving-drop link and translation term are gone; zcn-lan has one member.
+cmd=foreground:seq=13:exec=ze-containerprobe unlinked drop-host-end:timeout=50s:exit=0
+expect=stdout:contains=is gone
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=14:exec=ze-containerprobe host-end zcn-lan container keep-host-end:exit=0
+expect=stdout:contains=probe: the bridge zcn-lan has one member
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=15:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
+reject=stdout:contains=port_serving-drop_web
+
+# Unmarked foreign bridge and nft table survived untouched.
+cmd=foreground:seq=16:exec=ip -d link show dev zfrg$PORT:exit=0
+expect=stdout:contains=bridge
+cmd=foreground:seq=17:exec=sh -c 'nft list table inet foreign_$PORT':exit=0
+expect=stdout:contains=chain input
+
+cmd=stop:seq=18:name=second:signal=term
+cmd=foreground:seq=19:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked-keep:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=20:exec=ip link delete zfrg$PORT:exit=0
+cmd=foreground:seq=21:exec=sh -c 'nft delete table inet foreign_$PORT':exit=0
