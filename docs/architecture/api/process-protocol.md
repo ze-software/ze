@@ -1235,7 +1235,7 @@ leaves out the group or peer that holds it alone.
 <!-- source: internal/component/plugin/registry/filter_declaration.go -- CompileFilterDeclarations, CheckFilterDeclarations, ErrLoadedChainRefused -->
 <!-- source: internal/component/plugin/server/startup.go -- refuseStartupOnLoadedChain -->
 <!-- source: internal/component/plugin/server/startup_autoload.go -- reloadChainRefusal -->
-<!-- source: internal/component/bgp/config/external_filters.go -- checkExternalChainRef, judgeKnownChainRef, refuseUndeclared, wrongDirectionError, servesNoFilter, refuseFilterlessPlugin, checkFilterDeclarations -->
+<!-- source: internal/component/bgp/config/external_filters.go -- checkExternalChainRefWith, judgeKnownChainRef, refuseUndeclared, wrongDirectionError, servesNoFilter, refuseFilterlessPlugin, checkFilterDeclarations -->
 <!-- source: internal/component/bgp/config/templated_chain.go -- checkTemplatedMember -->
 <!-- source: internal/component/policy/declared_fields.go -- CheckDeclaredFilter -->
 

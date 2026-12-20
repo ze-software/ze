@@ -307,7 +307,7 @@ func TestGrowSyncsAnEarlierRunBeforeItsFirstStep(t *testing.T) {
 		t.Fatalf("a stop after %d sectors left a rewrite in progress, want step 4 written", throughStepFour)
 	}
 
-	enlarged := append(image, make([]byte, 8*SectorBytes)...)
+	enlarged := slices.Concat(image, make([]byte, 8*SectorBytes))
 	first := memDisk(bytes.Clone(enlarged))
 	if _, err := Grow(&stoppingDisk{inner: first, budget: 1}, geometry(uint64(len(first)))); !errors.Is(err, errStopped) {
 		t.Fatalf("Grow = %v, want the stop", err)

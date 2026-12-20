@@ -134,7 +134,7 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 	}
 	var licenseSum string
 	for _, input := range manifest.Source.Inputs {
-		if input.Path == "LICENSE" {
+		if input.Path == licenseName {
 			if licenseSum != "" {
 				return manifest, errors.New("repeated LICENSE in preview source inputs")
 			}
@@ -336,6 +336,10 @@ func checkArchive(path, binary, licenseSum string) error {
 	return checkArchiveWithin(path, binary, licenseSum, archiveSizeLimit)
 }
 
+// errUnexpectedArchiveEntry refuses an archive entry that is not one regular file, owned by
+// root, of the three a preview archive holds, each once.
+var errUnexpectedArchiveEntry = errors.New("preview archive contains unexpected files or ownership")
+
 // checkArchiveWithin verifies the preview archive against binary and licenseSum,
 // reading at most limit decompressed bytes. Every read of the stream (the
 // tar headers, the hashed ze and LICENSE entries, the skipped README and the final drain)
@@ -377,11 +381,25 @@ func checkArchiveWithin(path, binary, licenseSum string, limit int64) error {
 		if err != nil {
 			return err
 		}
-		if seen[header.Name] || (header.Name != "ze" && header.Name != "README" && header.Name != "LICENSE") || header.Typeflag != tar.TypeReg || header.Uid != 0 || header.Gid != 0 {
-			return errors.New("preview archive contains unexpected files or ownership")
+		if seen[header.Name] {
+			return errUnexpectedArchiveEntry
+		}
+		switch header.Name {
+		case "ze", "README", licenseName:
+		default:
+			return errUnexpectedArchiveEntry
+		}
+		if header.Typeflag != tar.TypeReg {
+			return errUnexpectedArchiveEntry
+		}
+		if header.Uid != 0 {
+			return errUnexpectedArchiveEntry
+		}
+		if header.Gid != 0 {
+			return errUnexpectedArchiveEntry
 		}
 		seen[header.Name] = true
-		if header.Name == "ze" || header.Name == "LICENSE" {
+		if header.Name == "ze" || header.Name == licenseName {
 			// A sparse entry's holes are filled with zeros that never pass
 			// through the limited reader, so the declared size is what bounds
 			// the hash. Skipped bodies are never expanded: Next discards them
@@ -398,7 +416,7 @@ func checkArchiveWithin(path, binary, licenseSum string, limit int64) error {
 			if err != nil {
 				return err
 			}
-			if header.Name == "LICENSE" {
+			if header.Name == licenseName {
 				if sum != licenseSum {
 					return errors.New("preview archive LICENSE differs from the captured licence")
 				}

@@ -238,7 +238,7 @@ in `docs/guide/bgp-policy.md`. When the reload starts any other plugin, the
 plugin's first stage judges it, and the message ends with `; the reload is refused and
 the running config stays in force: correct the chain reference in the config,
 or the plugin's filter declaration, then reload again`.
-<!-- source: internal/component/bgp/config/external_filters.go -- checkExternalChainRef, judgeExternalChainRef -->
+<!-- source: internal/component/bgp/config/external_filters.go -- checkExternalChainRefWith, judgeExternalChainRef -->
 <!-- source: internal/component/plugin/server/startup_autoload.go -- reloadChainRefusal -->
 
 ## Signals

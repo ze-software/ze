@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+// licenseName names the licence file in the checkout a preview is built from, and in each
+// archive, which carries that file under the same name.
+const licenseName = "LICENSE"
+
 const archiveReadme = `Ze preview: an identified evaluation build, not a signed stable release.
 
 Verify SHA256SUMS using a trusted copy before extracting this archive.
@@ -72,7 +76,7 @@ func writeArchive(root, binary, output string, source Source) (err error) {
 		name string
 		body []byte
 		mode int64
-	}{{"LICENSE", license, 0o644}, {"README", []byte(archiveReadme), 0o644}, {"ze", nil, 0o755}} {
+	}{{licenseName, license, 0o644}, {"README", []byte(archiveReadme), 0o644}, {"ze", nil, 0o755}} {
 		var reader io.Reader
 		size := int64(len(entry.body))
 		var executable *os.File

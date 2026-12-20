@@ -471,7 +471,7 @@ func policyRegistryOf(tree *config.Tree, schema *config.Schema) (*policy.Registr
 // (self, unchanged, auto) are refused while explicit IPv4 and global IPv6
 // addresses remain permitted.
 // A reference to a plugin's filter gets the same judgement of the fields that
-// plugin declares (checkExternalChainRef), and a compiled-in plugin named alone
+// plugin declares (checkExternalChainRefWith), and a compiled-in plugin named alone
 // is its filter named default (defaultFilterRef).
 // A deactivated reference is checked like an active one, because deactivation
 // is a flag on policy.Ref and not part of its name. A reference naming its
