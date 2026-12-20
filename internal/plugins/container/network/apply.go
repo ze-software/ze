@@ -37,6 +37,16 @@ type manager struct {
 	// emptyResolvers tracks instances whose resolved nameserver list was empty
 	// at start (AC-17).
 	emptyResolvers map[string]bool
+	// bridgeConflictErrs records foreign/unmarked device conflicts returned by
+	// OwnedBridgesReplace, keyed by bridge name (or "" when unnamed).
+	bridgeConflictErrs map[string]string
+	// bridgeApplyErr records the most recent non-conflict bridge apply failure.
+	bridgeApplyErr string
+	// tablesApplyErr records the most recent translation table build or apply
+	// failure.
+	tablesApplyErr string
+	// attachErrs tracks the most recent link attach failure per instance.
+	attachErrs map[string]string
 	// sweepPending and resolversSwept ensure the production manager sweeps
 	// stale resolver files from resolvBaseDir once on its first apply.
 	sweepPending   bool
@@ -83,6 +93,7 @@ func newManager() *manager {
 		plans:          map[string][]linkPlan{},
 		live:           map[string][]liveLink{},
 		emptyResolvers: map[string]bool{},
+		attachErrs:     map[string]string{},
 	}
 }
 
@@ -113,6 +124,8 @@ func (m *manager) apply(ctx context.Context, cfg Config) error {
 
 	requests := sendBridges || sendTables || wanted != claimed
 	if !requests {
+		m.clearBridgeErrors()
+		m.clearTablesError()
 		// Nothing is translated, so no port is judged. Keep cfg so resolver
 		// settings for unattached or host-network instances still apply.
 		m.install(cfg, nil, map[string][]linkPlan{}, false, false, portPolicy{})
@@ -127,6 +140,7 @@ func (m *manager) apply(ctx context.Context, cfg Config) error {
 	}
 	if sendBridges {
 		if _, err := client.OwnedBridgesReplace(ctx, &rpc.OwnedBridgesReplaceInput{Bridges: bridgeSet(cfg)}); err != nil {
+			m.recordBridgeError(cfg, err)
 			return opererr.Wrap(err,
 				"the interface component refused the container network bridges",
 				"each container network is a bridge the interface component owns for the container plugin",
@@ -134,9 +148,11 @@ func (m *manager) apply(ctx context.Context, cfg Config) error {
 			)
 		}
 	}
+	m.clearBridgeErrors()
 	if sendTables {
 		section, err := buildTables(cfg, records)
 		if err != nil {
+			m.recordTablesError(err)
 			return opererr.Wrap(err,
 				"the container translation tables could not be written",
 				"the tables travel to the firewall component as a firewall config section",
@@ -144,6 +160,7 @@ func (m *manager) apply(ctx context.Context, cfg Config) error {
 			)
 		}
 		if _, err := client.FirewallTablesReplace(ctx, &rpc.FirewallTablesReplaceInput{Section: section}); err != nil {
+			m.recordTablesError(err)
 			return opererr.Wrap(err,
 				"the firewall component refused the container translation tables",
 				"the outbound translation of each network and the published ports are tables the firewall component owns for the container plugin",
@@ -151,6 +168,7 @@ func (m *manager) apply(ctx context.Context, cfg Config) error {
 			)
 		}
 	}
+	m.clearTablesError()
 	if err := m.forward(ctx, client, wanted, claimed); err != nil {
 		return err
 	}
@@ -170,6 +188,7 @@ func (m *manager) install(cfg Config, records map[string]addressRecord, plans ma
 	m.plans = plans
 	m.bridgesSent = bridgesSent
 	m.tablesSent = tablesSent
+	pruneAttachErrs(m.attachErrs, cfg.Instances)
 }
 
 // copyLive copies the live links, so the apply reads them without the lock.

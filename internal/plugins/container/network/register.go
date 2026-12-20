@@ -17,7 +17,6 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/plugins/container"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -62,13 +61,7 @@ func init() {
 			panic("BUG: container network diagnostic code " + meta.Code + ": " + err.Error())
 		}
 	}
-	container.RegisterSiblingDoctorCheck(container.SiblingDoctorCheck{
-		Decl: rpc.DoctorCheckDecl{
-			Name:  checkPortBlocked,
-			Phase: rpc.DoctorPhaseRuntime,
-			Order: orderPortBlocked,
-			Codes: []string{codePortBlocked, codePortPolicyIndeterminate},
-		},
-		Answer: registered.answerPortBlocked,
-	})
+	for _, check := range registered.doctorChecks() {
+		container.RegisterSiblingDoctorCheck(check)
+	}
 }

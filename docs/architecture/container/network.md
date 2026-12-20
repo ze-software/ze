@@ -8,12 +8,12 @@ components only through the engine client, so it behaves the same whether the
 plugin runs internal or forked. The container package never imports it: it
 fills the plugin's seams from its own `init()`.
 
-This page describes what exists after slices 4a, 4b, 4c, and Phase 5 of
+This page describes what exists after slices 4a, 4b, 4c, Phase 5, and Phase 6 of
 `plan/post-release/features/spec-container-3-network.md`, with V-1, V-9
 (listener conflict contribution against Ze's own listeners), name resolution,
-the two network listings, the forwarding defaults, and the `enabled` rule of
-the tables. The kernel enrolments and the remaining network doctor checks are
-not built yet.
+the two network listings, the forwarding defaults, the `enabled` rule of the
+tables, the `container-fib-ipv4` and `container-fib-ipv6` kernel enrolments,
+and the complete set of network diagnostic codes and runtime doctor checks.
 
 ## Config
 
@@ -179,6 +179,56 @@ than treating an unknown destination as a wildcard or proof of a blocked port.
 <!-- source: internal/core/policygroup/typed.go -- ResolveInterface -->
 <!-- source: internal/test/containerprobe/policy.go -- blocked, adopt -->
 <!-- source: test/container/port-blocked-address-group.ci -- container port-blocked check with policy address-group, interface-group, none, and empty complement -->
+
+### Kernel enrolments and network doctor checks
+
+Local-address matching for published ports is enrolled on Linux in
+`internal/plugins/container/register_network_kernelcap_linux.go` through
+`kernelcap.MustRegisterModule` (which automatically registers each
+enrolment's `-unavailable` and `-unknown` diagnostic codes):
+
+- `container-fib-ipv4` (`CONFIG_NFT_FIB_IPV4`, module `nft_fib_ipv4`, leaf
+  `container instance port`, in use when any enabled instance publishes a port
+  on an IPv4 family via `containerPortFamilyInUse(true)`).
+- `container-fib-ipv6` (`CONFIG_NFT_FIB_IPV6`, module `nft_fib_ipv6`, leaf
+  `container instance port`, in use when any enabled instance publishes a port
+  on an IPv6 family via `containerPortFamilyInUse(false)`).
+
+All network diagnostic codes are registered from `network/register.go` via
+`diagnosticCodes` in `network/doctor.go`:
+
+- Config/verify codes: `doctor-container-network-backend`,
+  `doctor-container-address-conflict`, `doctor-container-port-conflict`,
+  `doctor-container-host-network-settings`.
+- Runtime codes: `doctor-container-network-device-conflict`,
+  `doctor-container-network-device-state`,
+  `doctor-container-link-attach-failed`,
+  `doctor-container-address-overlap-learned`,
+  `doctor-container-translation-not-applied`,
+  `doctor-container-forwarding-disabled`,
+  `doctor-container-port-blocked`,
+  `doctor-container-port-policy-indeterminate`,
+  `doctor-container-resolver-empty`.
+
+Alongside `container-port-blocked` (order 798), `manager.doctorChecks()`
+registers seven additional runtime sibling doctor checks through
+`container.RegisterSiblingDoctorCheck`:
+
+| Check | Order | Code | Severity | What it checks |
+|-------|-------|------|----------|----------------|
+| `container-network-device-conflict` | 799 | `doctor-container-network-device-conflict` | error | Foreign or unmarked device conflicts returned by `OwnedBridgesReplace`; cleared on success or when no networks are configured |
+| `container-network-device-state` | 800 | `doctor-container-network-device-state` | error | Non-conflict bridge apply failures plus live host interface inspection verifying each `zcn-<name>` bridge exists, is up (`FlagUp`), and holds its gateway addresses |
+| `container-link-attach-failed` | 801 | `doctor-container-link-attach-failed` | error | Per-instance link attach failures recorded in `manager.created`; cleared on successful attach, `ended()`, or instance removal from config |
+| `container-address-overlap-learned` | 802 | `doctor-container-address-overlap-learned` | warning | Non-`zcn-`, non-`zc-` host interfaces holding an address inside a configured container network prefix |
+| `container-translation-not-applied` | 803 | `doctor-container-translation-not-applied` | error | Translation table build or `FirewallTablesReplace` failures; cleared on success or when no tables are needed |
+| `container-forwarding-disabled` | 804 | `doctor-container-forwarding-disabled` | warning | On Linux, `/proc/sys/net/ipv4/conf/all/forwarding` and `/proc/sys/net/ipv6/conf/all/forwarding` for active configured network families (`"0"` reports a warning; non-Linux returns nil) |
+| `container-resolver-empty` | 805 | `doctor-container-resolver-empty` | warning | Instances tracked in `emptyResolvers` whose resolved nameserver list was empty at start; cleared on non-empty resolve or `ended()` |
+
+<!-- source: internal/plugins/container/register_network_kernelcap_linux.go -- init, containerTableInUse, containerPortFamilyInUse -->
+<!-- source: internal/plugins/container/network/doctor.go -- diagnosticCodes, manager.doctorChecks, answerNetworkDeviceConflict, answerNetworkDeviceState, answerLinkAttachFailed, answerAddressOverlapLearned, answerTranslationNotApplied, answerForwardingDisabled, answerResolverEmpty -->
+<!-- source: internal/plugins/container/network/doctor_linux.go -- probeForwardingDisabled -->
+<!-- source: internal/plugins/container/network/doctor_other.go -- probeForwardingDisabled -->
+<!-- test: internal/plugins/container/network/doctor_test.go -- TestNetworkDiagnosticCodesAndChecksRegistered, TestDoctorNetworkDeviceConflictAndRecovery, TestDoctorNetworkDeviceState, TestDoctorLinkAttachFailedAndRecovery, TestDoctorAddressOverlapLearned, TestDoctorTranslationNotAppliedAndRecovery, TestDoctorForwardingDisabled, TestDoctorResolverEmptyAndRecovery -->
 
 ### The forwarding defaults
 

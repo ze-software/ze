@@ -14,8 +14,9 @@ import (
 
 func init() {
 	const (
-		netLeaf = "container network"
-		natLeaf = "container network masquerade or instance port"
+		netLeaf  = "container network"
+		natLeaf  = "container network masquerade or instance port"
+		portLeaf = "container instance port"
 	)
 	kernelcap.MustRegisterOption("container-table-ip", pluginName, "CONFIG_NF_TABLES_IPV4", natLeaf, containerTableInUse(true))
 	kernelcap.MustRegisterOption("container-table-ip6", pluginName, "CONFIG_NF_TABLES_IPV6", natLeaf, containerTableInUse(false))
@@ -25,7 +26,9 @@ func init() {
 	kernelcap.MustRegisterModule("container-nat", pluginName, "CONFIG_NF_NAT", "nf_nat", natLeaf, containerNATInUse)
 	kernelcap.MustRegisterModule("container-chain-nat", pluginName, "CONFIG_NFT_NAT", "nft_chain_nat", natLeaf, containerNATInUse)
 	kernelcap.MustRegisterModule("container-masquerade", pluginName, "CONFIG_NFT_MASQ", "nft_masq", netLeaf+" masquerade", containerMasqueradeInUse)
-	kernelcap.MustRegisterModule("container-dnat", pluginName, "CONFIG_NFT_NAT", "nft_nat", "container instance port", containerInstanceListInUse("port"))
+	kernelcap.MustRegisterModule("container-dnat", pluginName, "CONFIG_NFT_NAT", "nft_nat", portLeaf, containerInstanceListInUse("port"))
+	kernelcap.MustRegisterModule("container-fib-ipv4", pluginName, "CONFIG_NFT_FIB_IPV4", "nft_fib_ipv4", portLeaf, containerPortFamilyInUse(true))
+	kernelcap.MustRegisterModule("container-fib-ipv6", pluginName, "CONFIG_NFT_FIB_IPV6", "nft_fib_ipv6", portLeaf, containerPortFamilyInUse(false))
 }
 
 func containerBridgeInUse(tree *config.Tree) bool {
@@ -70,18 +73,34 @@ func containerMasqueradeInUse(tree *config.Tree) bool {
 // Match the generated tables. Outbound NAT follows network prefixes.
 // A port with no public address uses every family of the first attachment.
 func containerTableInUse(ipv4 bool) func(*config.Tree) bool {
+	portInUse := containerPortFamilyInUse(ipv4)
+	return func(tree *config.Tree) bool {
+		root := tree.GetContainerPath(configRoot)
+		if root == nil {
+			return false
+		}
+		for _, network := range root.GetList("network") {
+			if enabled, _ := network.Get("masquerade"); enabled != boolFalse && networkHasFamily(network, ipv4) {
+				return true
+			}
+		}
+		return portInUse(tree)
+	}
+}
+
+// containerPortFamilyInUse reports whether any enabled instance publishes a
+// port on the given family, matching the table generator's family selection.
+func containerPortFamilyInUse(ipv4 bool) func(*config.Tree) bool {
 	return func(tree *config.Tree) bool {
 		root := tree.GetContainerPath(configRoot)
 		if root == nil {
 			return false
 		}
 		networks := root.GetList("network")
-		for _, network := range networks {
-			if enabled, _ := network.Get("masquerade"); enabled != boolFalse && networkHasFamily(network, ipv4) {
-				return true
-			}
-		}
 		for _, instance := range root.GetList(listInstance) {
+			if instance == nil {
+				continue
+			}
 			if enabled, _ := instance.Get(leafEnabled); enabled == boolFalse {
 				continue
 			}

@@ -3,6 +3,7 @@
 // Related: apply.go -- the apply that records what the check judges
 // Related: tables.go -- the translation terms whose traffic the policy must accept
 // Related: register.go -- the registration of the check and of its code
+// Related: doctor.go -- diagnosticCodes and all sibling doctor checks
 
 package network
 
@@ -18,7 +19,6 @@ import (
 
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
-	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -963,26 +963,4 @@ func indeterminateFix(sourcedGroups, dynamicGroups []string) string {
 		tb.Str("show policy address-group")
 	}
 	return tb.String()
-}
-
-// diagnosticCodes is the explanation of each code this package owns. It is
-// registered from register.go, so a build without the plugin holds none.
-var diagnosticCodes = []diagnostic.CodeMeta{
-	{
-		Code:  codePortBlocked,
-		Title: "The firewall policy blocks a published container port",
-		Description: "A container publishes a port, and a base chain of the firewall configuration at the forward hook has policy drop and no accepting term that names the container network's bridge as output interface or the container's address as destination. " +
-			"A connection from beyond the router to a published port is translated, then forwarded to the container, so it crosses every chain at the forward hook, and a drop in any of them is final: publishing a port never opens the firewall policy. " +
-			"The check judges those two matches only, so it also reports a port that a term accepts by another match, and it does not see a drop term ahead of the accepting one. " +
-			"It reads the forward hook only: a chain at the output or input hook that blocks a connection the router itself opens is not reported. " +
-			"The finding names the container, the port entry, the chain and the table, and its fix lines add the accepting term. The replies need a term too, by connection state established,related or by input interface the bridge.",
-		Examples: []string{"ze show doctor", "ze show diagnostic " + codePortBlocked},
-	},
-	{
-		Code:  codePortPolicyIndeterminate,
-		Title: "A published container port's firewall policy cannot be judged because a sourced address group is unavailable",
-		Description: "A published container port crosses a forward-hook drop chain whose accepting destination-address term references a sourced policy address-group, and the firewall component's applied destination view is unavailable or the table is held back because the group has no stored members yet. " +
-			"The container network check refuses to treat an unavailable sourced destination group either as a wildcard accept or as proof that the port is blocked.",
-		Examples: []string{"ze show doctor", "ze show policy address-group", "ze show diagnostic " + codePortPolicyIndeterminate},
-	},
 }

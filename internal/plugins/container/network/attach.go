@@ -66,14 +66,20 @@ func (m *manager) created(ctx context.Context, call container.CreatedCall) error
 		return nil
 	}
 	if client == nil {
-		return refuseNoEngine("container " + call.Instance + " was not attached to its networks")
+		err := refuseNoEngine("container " + call.Instance + " was not attached to its networks")
+		m.setAttachErr(call.Instance, err.Error())
+		return err
 	}
 	if _, err := client.OwnedLinkRemove(ctx, &rpc.OwnedLinkRemoveInput{Key: call.Instance}); err != nil {
-		return refuseAttach(call.Instance, "the links a previous start left could not be removed", err)
+		wrapped := refuseAttach(call.Instance, "the links a previous start left could not be removed", err)
+		m.setAttachErr(call.Instance, wrapped.Error())
+		return wrapped
 	}
 	inode, err := namespaceInode(call.InitProcessID)
 	if err != nil {
-		return refuseAttach(call.Instance, "its network namespace could not be read", err)
+		wrapped := refuseAttach(call.Instance, "its network namespace could not be read", err)
+		m.setAttachErr(call.Instance, wrapped.Error())
+		return wrapped
 	}
 	created := make([]liveLink, 0, len(plans))
 	for _, plan := range plans {
@@ -91,8 +97,10 @@ func (m *manager) created(ctx context.Context, call container.CreatedCall) error
 		}
 		out, err := client.OwnedLinkCreate(ctx, input)
 		if err != nil {
-			return refuseAttach(call.Instance, "its link on network "+plan.network+" could not be made",
+			wrapped := refuseAttach(call.Instance, "its link on network "+plan.network+" could not be made",
 				errors.Join(err, removeAfterFailure(ctx, client, call.Instance)))
+			m.setAttachErr(call.Instance, wrapped.Error())
+			return wrapped
 		}
 		hostEnd := ""
 		if out != nil {
@@ -102,6 +110,7 @@ func (m *manager) created(ctx context.Context, call container.CreatedCall) error
 	}
 	m.mu.Lock()
 	m.live[call.Instance] = created
+	delete(m.attachErrs, call.Instance)
 	m.mu.Unlock()
 	return nil
 }
@@ -126,6 +135,7 @@ func (m *manager) ended(ctx context.Context, instance string) {
 	_, made := m.live[instance]
 	delete(m.live, instance)
 	delete(m.emptyResolvers, instance)
+	delete(m.attachErrs, instance)
 	client := m.client
 	m.mu.Unlock()
 
