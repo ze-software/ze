@@ -165,6 +165,8 @@
 1 internal/plugins/systemd/main.go
 1 internal/plugins/trafficusage/config.go
 1 internal/test/cli/cmd_bgp.go
+# The uid and gid the container probe's as mode runs a program under, not AS numbers.
+2 internal/test/containerprobe/hostcheck.go
 1 internal/test/dhcpprobe/step.go
 # The ip-rule lookup table number a netfilter check step reads, not an AS number.
 1 internal/test/fixture/netfilter_nft_check_fixture.go

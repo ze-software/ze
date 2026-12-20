@@ -167,6 +167,19 @@ const (
 	selectorKernelProbeWhy      = "the kernel-capabilities JSON subsystem name for netlink, not a selector value"
 	selectorHistoricalSpecWhy   = "historical spec slug, not a selector value"
 	selectorGoPackageNetlinkWhy = "Go package or symbol fixture for the netlink package, not a selector value"
+	selectorNftCheckActionWhy   = "the nft-check functional test action name, not a selector value"
+	selectorTCSubsystemWhy      = "the Linux traffic-control (tc) actions a kernel option enables, not a selector value"
+	selectorMPLSTrafficClassWhy = "tcpdump's MPLS traffic class field (tc), not a selector value"
+	selectorNetlinkRouteWhy     = "the Linux netlink route and rule calls the design programs, not a selector value"
+	selectorNetlinkMechanismWhy = "Linux netlink as the mechanism that writes or reads kernel objects, not a selector value"
+)
+
+// The container network tests create and remove a foreign nftables table with
+// the nft binary, the same three lines in each of the three tests.
+const (
+	selectorForeignTableAddLine    = "exec=nft add table inet foreign_$PORT:"
+	selectorForeignChainAddLine    = "exec=nft add chain inet foreign_$PORT input "
+	selectorForeignTableDeleteLine = "exec=nft delete table inet foreign_$PORT:"
 )
 
 const (
@@ -528,6 +541,12 @@ var retiredSelectorLiterals = [...]retiredSelectorException{
 		old:   selectorValNetlink,
 		lines: []string{"backed by pure netlink."},
 		why:   "wiki index summary naming the netlink mechanism the iface component uses, not a selector value",
+	},
+	{
+		file:  "internal/plugins/container/network/doctor_test.go",
+		old:   selectorValNetlink,
+		lines: []string{`errors.New("netlink failed")`},
+		why:   "the injected host interface listing error the container network doctor check must report",
 	},
 }
 
@@ -1934,6 +1953,167 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		old:   selectorValNFT,
 		lines: []string{"<tr><td>Linux diagnosis</td><td><code>./le test qemu run command '...' keep-alive</code>, then inspect <code>ip</code>, <code>nft</code>, <code>dmesg</code>, and temp files.</td></tr>"},
 		why:   selectorNftBinaryWhy,
+	},
+	{
+		file: "docs/functional-tests.md",
+		old:  selectorValNFT,
+		lines: []string{
+			"`nft-check` and `large-ruleset-check` take the kernel's table name",
+			"`nft-check` prints the listing, then",
+		},
+		why: selectorNftCheckActionWhy,
+	},
+	{
+		file:  "docs/guide/developer-setup.md",
+		old:   selectorValTC,
+		lines: []string{"`NFT_FIB_INET`; and the tc"},
+		why:   selectorTCSubsystemWhy,
+	},
+	{
+		file:  "internal/component/ike/dataplane/espform_firewall_linux.go",
+		old:   selectorValNFT,
+		lines: []string{"a rule another program loaded (nft, firewalld)"},
+		why:   selectorNftBinaryWhy,
+	},
+	{
+		file:  "internal/le/interoplab/bgp/prepare_sr_own_sid.go",
+		old:   selectorValTC,
+		lines: []string{`"MPLS (label 16200, tc 0, [S], ttl 64)"`},
+		why:   selectorMPLSTrafficClassWhy,
+	},
+	{
+		file: "internal/le/interoplab/bgp/prepare_sr_own_sid_test.go",
+		old:  selectorValTC,
+		lines: []string{
+			"MPLS (label 16200, tc 0, [S], ttl 255)",
+			"MPLS (label 30100, tc 0, [S], ttl 64)",
+		},
+		why: selectorMPLSTrafficClassWhy,
+	},
+	{
+		// The word is the \t escape followed by the letter c.
+		file:  "internal/le/rfc/prefilter_test.go",
+		old:   selectorValTC,
+		lines: []string{`"a b\tc\u0085d\u00a0e\u2003f"`},
+		why:   "a Go tab escape followed by the letter c in a whitespace fixture, not a selector value",
+	},
+	{
+		file:  "internal/plugins/iface/netlink/register_link_requirements_linux.go",
+		old:   selectorValNetlink,
+		lines: []string{"// Related: tunnel_linux.go -- netlink devices for each encapsulation"},
+		why:   selectorNetlinkMechanismWhy,
+	},
+	{
+		file:  "internal/test/fixture/netfilter_nft_check_fixture.go",
+		old:   selectorValNFT,
+		lines: []string{"// nftCheckRead runs nft or ip and answers what it printed."},
+		why:   selectorNftBinaryWhy,
+	},
+	{
+		file: "internal/test/fixture/netfilter_nft_check_fixture_test.go",
+		old:  selectorValNFT,
+		lines: []string{
+			"judges each nft-check step of one .ci",
+			"nft-check takes two arguments, got %q",
+		},
+		why: selectorNftCheckActionWhy,
+	},
+	{
+		file:  "internal/test/kernelfeature/kernelfeature.go",
+		old:   selectorValTC,
+		lines: []string{"inet FIB expressions, and the tc"},
+		why:   selectorTCSubsystemWhy,
+	},
+	{
+		file: "plan/post-release/features/spec-sla-0-umbrella.md",
+		old:  selectorValNetlink,
+		lines: []string{
+			"atomic netlink active-route/rule switching",
+			"Netlink `RouteReplace` / `RuleAdd` / `RuleDel`",
+			"netlink auto-route kinds",
+			"via netlink without rewriting `ze_pr`",
+			"atomic netlink switching, and end-to-end",
+			"dedicated auto-table + netlink `RouteReplace`",
+		},
+		why: selectorNetlinkRouteWhy,
+	},
+	{
+		file: "plan/post-release/features/spec-sla-3-policy-routing.md",
+		old:  selectorValNetlink,
+		lines: []string{
+			"executes a single netlink `RouteReplace`",
+			"netlink `int` width boundary for table IDs",
+			"and netlink bounds before apply",
+			"| Netlink rule and auto-route manager |",
+			"without opening netlink or subscribing to EventBus",
+			"- netlink `RouteReplace` in the rule",
+			"| Netlink `RouteReplace`, `RuleAdd`, `RuleDel`",
+			"| Netlink auto-route (`rtproto.PolicyRoute`) |",
+			"prior to netlink completion drain naturally",
+			"-> netlink `RouteReplace` -> forwarded",
+			"-> netlink switchover -> `show policy routes`",
+			"kernel netlink forwarding is proven by Linux netns tests",
+			"atomic netlink switchover with zero `ze_pr`",
+			"**Phase: Generalized netlink auto-routes",
+			"- Immediate netlink switchover does not pin existing NATed TCP flows",
+		},
+		why: selectorNetlinkRouteWhy,
+	},
+	{
+		file: "test/container/container-network-crash-leftovers.ci",
+		old:  selectorValNFT,
+		lines: []string{
+			selectorForeignTableAddLine,
+			selectorForeignChainAddLine,
+			selectorForeignTableDeleteLine,
+		},
+		why: selectorNftBinaryWhy,
+	},
+	{
+		file: "test/container/container-network-daemon-stop.ci",
+		old:  selectorValNFT,
+		lines: []string{
+			selectorForeignTableAddLine,
+			selectorForeignChainAddLine,
+			selectorForeignTableDeleteLine,
+		},
+		why: selectorNftBinaryWhy,
+	},
+	{
+		file: "test/container/container-network-reload-removes.ci",
+		old:  selectorValNFT,
+		lines: []string{
+			selectorForeignTableAddLine,
+			selectorForeignChainAddLine,
+			selectorForeignTableDeleteLine,
+		},
+		why: selectorNftBinaryWhy,
+	},
+	{
+		file:  "test/container/container-port-transit-untouched.ci",
+		old:   selectorValNFT,
+		lines: []string{"only a real kernel with nft fib, two external namespaces"},
+		why:   "the nftables fib expression a kernel must offer, not a selector value",
+	},
+	{
+		file: "test/firewall/tproxy-intercept-e2e.ci",
+		old:  selectorValNetlink,
+		lines: []string{
+			"out-of-band netlink element survival",
+			"lowering, and netlink helpers in isolation",
+		},
+		why: selectorNetlinkMechanismWhy,
+	},
+	{
+		file: "test/firewall/tproxy-intercept-e2e.ci",
+		old:  selectorValNFT,
+		lines: []string{
+			"out-of-band `nft add element` entries",
+			"nft add element inet ze_intercept pg4_ext-bypass-v4",
+			"nft add element inet ze_intercept pg6_ext-bypass-v6",
+			"out-of-band via nft and verify live readback",
+		},
+		why: selectorNftBinaryWhy,
 	},
 }
 

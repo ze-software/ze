@@ -106,115 +106,60 @@ container {
 }
 EOF_SECOND
 
-tmpfs=ns_exec.sh:mode=755:terminator=EOF_NSEXEC
-#!/bin/sh
-set -eu
-cgroup_procs="$1"
-ns_name="$2"
-shift 2
-pid=$(head -n 1 "$cgroup_procs")
-if [ -z "$pid" ]; then
-    echo "FAIL: empty cgroup.procs: $cgroup_procs" >&2
-    exit 2
-fi
-mkdir -p /var/run/netns
-link="/var/run/netns/$ns_name"
-rm -f "$link"
-ln -s "/proc/$pid/ns/net" "$link"
-trap 'rm -f "$link"' EXIT INT TERM
-IP=/sbin/ip
-[ -x "$IP" ] || IP=ip
-"$IP" netns exec "$ns_name" "$@"
-EOF_NSEXEC
 
-tmpfs=record_host_end.py:mode=755:terminator=EOF_REC
-import os
-import subprocess
-import sys
-
-name = sys.argv[1]
-out_path = sys.argv[2]
-ns_name = sys.argv[3]
-cgroup_procs = f"/sys/fs/cgroup/ze-container/{name}/cgroup.procs"
-
-with open(cgroup_procs, "r", encoding="utf-8") as fh:
-    pid = fh.readline().strip()
-if not pid:
-    print(f"FAIL: empty cgroup.procs for {name}", file=sys.stderr)
-    sys.exit(2)
-
-# Read host-end ifindex from inside the container's eth0 iflink via ip netns exec.
-iflink = subprocess.check_output(
-    ["sh", "ns_exec.sh", cgroup_procs, ns_name, "cat", "/sys/class/net/eth0/iflink"],
-    text=True,
-).strip()
-
-host_end = ""
-for dev in os.listdir("/sys/class/net/zcn-lan/brif"):
-    with open(f"/sys/class/net/{dev}/ifindex", "r", encoding="utf-8") as fh:
-        if fh.read().strip() == iflink:
-            host_end = dev
-            break
-if not host_end:
-    print(f"FAIL: no bridge member matches iflink={iflink} for {name}", file=sys.stderr)
-    sys.exit(2)
-
-with open(out_path, "w", encoding="utf-8") as fh:
-    fh.write(f"{host_end}\n")
-print(f"OK: recorded {name} host_end={host_end}")
-EOF_REC
 
 cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
 
 # Pre-create unmarked foreign bridge and nft table.
 cmd=foreground:seq=2:exec=ip link add zfrg$PORT type bridge:exit=0
 cmd=foreground:seq=3:exec=ip link set dev zfrg$PORT up:exit=0
-cmd=foreground:seq=4:exec=sh -c 'nft add table inet foreign_$PORT && nft add chain inet foreign_$PORT input "{ type filter hook input priority 0; policy accept; }"':exit=0
+cmd=foreground:seq=4:exec=nft add table inet foreign_$PORT:exit=0
+cmd=foreground:seq=5:exec=nft add chain inet foreign_$PORT input "{ type filter hook input priority 0; policy accept; }":exit=0
 
-cmd=background:seq=5:exec=ze start first.conf:name=first:ready=Ze running.
+cmd=background:seq=6:exec=ze start first.conf:name=first:ready=Ze running.
 
-cmd=foreground:seq=6:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked-keep 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+cmd=foreground:seq=7:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked-keep 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
 reject=stdout:contains=probe: FAIL
-cmd=foreground:seq=7:exec=ze-containerprobe networked /run/ze-container-test-$PORT serving-drop 10.88.0.3/24 10.88.0.1 1500:timeout=45s:exit=0
+cmd=foreground:seq=8:exec=ze-containerprobe networked /run/ze-container-test-$PORT serving-drop 10.88.0.3/24 10.88.0.1 1500:timeout=45s:exit=0
 reject=stdout:contains=probe: FAIL
 
-cmd=foreground:seq=8:exec=python3 record_host_end.py serving-drop drop-host-end zectn-$PORT-drop:exit=0
-expect=stdout:contains=OK: recorded serving-drop
+cmd=foreground:seq=9:exec=ze-containerprobe host-end-of serving-drop zcn-lan drop-host-end:exit=0
+expect=stdout:contains=probe: recorded serving-drop
 
-cmd=foreground:seq=9:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
 expect=stdout:contains=port_serving-drop_web
 
 # Crash the daemon with SIGKILL (no orderly drain).
-cmd=stop:seq=10:name=first:signal=kill
+cmd=stop:seq=11:name=first:signal=kill
 
 # Restart Ze with serving-drop removed from config.
-cmd=background:seq=11:exec=ze start second.conf:name=second:ready=Ze running.
+cmd=background:seq=12:exec=ze start second.conf:name=second:ready=Ze running.
 
-cmd=foreground:seq=12:exec=ze-containerprobe starts /run/ze-container-test-$PORT networked-keep 2:timeout=60s:exit=0
+cmd=foreground:seq=13:exec=ze-containerprobe starts /run/ze-container-test-$PORT networked-keep 2:timeout=60s:exit=0
 expect=stdout:contains=probe: the container started 2 times
 expect=stdout:contains=probe: one process runs in its control group
 reject=stdout:contains=probe: FAIL
 
 # Leftover serving-drop link and translation term are gone; zcn-lan has one member.
-cmd=foreground:seq=13:exec=ze-containerprobe unlinked drop-host-end:timeout=50s:exit=0
+cmd=foreground:seq=14:exec=ze-containerprobe unlinked drop-host-end:timeout=50s:exit=0
 expect=stdout:contains=is gone
 reject=stdout:contains=probe: FAIL
 
-cmd=foreground:seq=14:exec=ze-containerprobe host-end zcn-lan container keep-host-end:exit=0
+cmd=foreground:seq=15:exec=ze-containerprobe host-end zcn-lan container keep-host-end:exit=0
 expect=stdout:contains=probe: the bridge zcn-lan has one member
 reject=stdout:contains=probe: FAIL
 
-cmd=foreground:seq=15:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
+cmd=foreground:seq=16:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
 reject=stdout:contains=port_serving-drop_web
 
 # Unmarked foreign bridge and nft table survived untouched.
-cmd=foreground:seq=16:exec=ip -d link show dev zfrg$PORT:exit=0
+cmd=foreground:seq=17:exec=ip -d link show dev zfrg$PORT:exit=0
 expect=stdout:contains=bridge
-cmd=foreground:seq=17:exec=sh -c 'nft list table inet foreign_$PORT':exit=0
+cmd=foreground:seq=18:exec=nft list table inet foreign_$PORT:exit=0
 expect=stdout:contains=chain input
 
-cmd=stop:seq=18:name=second:signal=term
-cmd=foreground:seq=19:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked-keep:timeout=50s:exit=0
+cmd=stop:seq=19:name=second:signal=term
+cmd=foreground:seq=20:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked-keep:timeout=50s:exit=0
 reject=stdout:contains=probe: FAIL
-cmd=foreground:seq=20:exec=ip link delete zfrg$PORT:exit=0
-cmd=foreground:seq=21:exec=sh -c 'nft delete table inet foreign_$PORT':exit=0
+cmd=foreground:seq=21:exec=ip link delete zfrg$PORT:exit=0
+cmd=foreground:seq=22:exec=nft delete table inet foreign_$PORT:exit=0

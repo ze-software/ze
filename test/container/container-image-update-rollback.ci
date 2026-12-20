@@ -85,127 +85,6 @@ container {
 }
 EOF_V2
 
-tmpfs=check_layers.py:terminator=EOF_PY
-import json
-import os
-import subprocess
-import sys
-
-
-def layer_dirs(data_dir):
-    root = os.path.join(data_dir, "container", "layers", "probe")
-    if not os.path.isdir(root):
-        return []
-    return sorted(
-        os.path.join(root, name)
-        for name in os.listdir(root)
-        if name.startswith("sha256-") and os.path.isdir(os.path.join(root, name))
-    )
-
-
-def digest_of(layer_path):
-    return "sha256:" + os.path.basename(layer_path).removeprefix("sha256-")
-
-
-def image_rows():
-    out = subprocess.check_output(
-        ["ze", "cli", "-c", "show container image list | json"],
-        text=True,
-    )
-    data = json.loads(out)
-    return data if isinstance(data, list) else data.get("images", [])
-
-
-def main():
-    mode = sys.argv[1]
-    data_dir = sys.argv[2]
-    marker = sys.argv[3]
-
-    if mode == "mark":
-        dirs = layer_dirs(data_dir)
-        if len(dirs) != 1:
-            print(f"FAIL: expected 1 layer before update, got {dirs}", file=sys.stderr)
-            sys.exit(1)
-        marker_path = os.path.join(dirs[0], "upper", marker)
-        with open(marker_path, "w", encoding="utf-8") as fh:
-            fh.write("gen1\n")
-        with open("v1-layer", "w", encoding="utf-8") as fh:
-            fh.write(dirs[0])
-        print(f"OK: marked {marker_path}")
-        return
-
-    with open("v1-layer", encoding="utf-8") as fh:
-        v1_dir = fh.read().strip()
-    v1_digest = digest_of(v1_dir)
-
-    if mode == "after-update":
-        dirs = layer_dirs(data_dir)
-        if len(dirs) != 2:
-            print(f"FAIL: expected 2 layers after update, got {dirs}", file=sys.stderr)
-            sys.exit(1)
-        new_dirs = [d for d in dirs if d != v1_dir]
-        if len(new_dirs) != 1:
-            print(f"FAIL: expected 1 new layer beside {v1_dir}, got {dirs}", file=sys.stderr)
-            sys.exit(1)
-        v2_dir = new_dirs[0]
-        v2_digest = digest_of(v2_dir)
-        if not os.path.isfile(os.path.join(v2_dir, "upper", "report")):
-            print(f"FAIL: v2 report missing in {v2_dir}/upper/report", file=sys.stderr)
-            sys.exit(1)
-        if not os.path.isfile(os.path.join(v1_dir, "upper", marker)):
-            print(f"FAIL: {marker} missing from previous layer {v1_dir}", file=sys.stderr)
-            sys.exit(1)
-        if os.path.exists(os.path.join(v2_dir, "upper", marker)):
-            print(f"FAIL: {marker} leaked into new layer {v2_dir}", file=sys.stderr)
-            sys.exit(1)
-        rows = {r.get("digest"): r for r in image_rows()}
-        cur = rows.get(v2_digest, {})
-        prev = rows.get(v1_digest, {})
-        if cur.get("state") != "present" or "probe" not in (cur.get("used-by") or []):
-            print(f"FAIL: unexpected current row after update: {cur}", file=sys.stderr)
-            sys.exit(1)
-        if prev.get("state") != "previous" or "probe" not in (prev.get("used-by") or []):
-            print(f"FAIL: unexpected previous row after update: {prev}", file=sys.stderr)
-            sys.exit(1)
-        with open("v2-layer", "w", encoding="utf-8") as fh:
-            fh.write(v2_dir)
-        print(f"OK: updated {v1_digest} -> {v2_digest}")
-        return
-
-    if mode == "after-rollback":
-        with open("v2-layer", encoding="utf-8") as fh:
-            v2_dir = fh.read().strip()
-        v2_digest = digest_of(v2_dir)
-        starts_path = os.path.join(v1_dir, "upper", "starts")
-        starts = 0
-        if os.path.isfile(starts_path):
-            with open(starts_path, encoding="utf-8") as fh:
-                starts = sum(1 for line in fh if line.strip())
-        if starts < 2:
-            print(f"FAIL: expected >= 2 starts in {starts_path}, got {starts}", file=sys.stderr)
-            sys.exit(1)
-        if not os.path.isfile(os.path.join(v1_dir, "upper", marker)):
-            print(f"FAIL: {marker} lost from active v1 layer after rollback", file=sys.stderr)
-            sys.exit(1)
-        rows = {r.get("digest"): r for r in image_rows()}
-        cur = rows.get(v1_digest, {})
-        prev = rows.get(v2_digest, {})
-        if cur.get("state") != "present" or "probe" not in (cur.get("used-by") or []):
-            print(f"FAIL: unexpected current row after rollback: {cur}", file=sys.stderr)
-            sys.exit(1)
-        if prev.get("state") != "previous" or "probe" not in (prev.get("used-by") or []):
-            print(f"FAIL: unexpected previous row after rollback: {prev}", file=sys.stderr)
-            sys.exit(1)
-        print(f"OK: rolled back {v2_digest} -> {v1_digest}")
-        return
-
-    print(f"FAIL: unknown mode {mode}", file=sys.stderr)
-    sys.exit(2)
-
-
-if __name__ == "__main__":
-    main()
-EOF_PY
 
 cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-update-$PORT:exit=0
 cmd=background:seq=2:exec=le test fixture container/registry $PORT2:name=registry-v1:timeout=140s:ready=REGISTRY: listening on
@@ -214,8 +93,8 @@ cmd=background:seq=4:exec=ze start running.conf:name=daemon:ready=Ze running.
 cmd=foreground:seq=5:exec=ze cli -c "create container image reference probe | json":timeout=60s:exit=0
 cmd=foreground:seq=6:exec=ze-containerprobe verify-stored /run/ze-container-test-update-$PORT probe:timeout=45s:exit=0
 reject=stdout:contains=probe: FAIL
-cmd=foreground:seq=7:exec=python3 check_layers.py mark /run/ze-container-test-update-$PORT gen1-marker:exit=0
-expect=stdout:contains=OK: marked
+cmd=foreground:seq=7:exec=ze-containerprobe layers mark /run/ze-container-test-update-$PORT probe gen1-marker:exit=0
+expect=stdout:contains=probe: marked
 cmd=foreground:seq=8:exec=ze cli -c "update container image name probe | json":timeout=60s:exit=0
 expect=stdout:pattern="changed":\s*false
 expect=stdout:pattern="restarted":\s*false
@@ -223,10 +102,10 @@ cmd=foreground:seq=9:exec=ze-containerprobe adopt running.conf v2.conf:timeout=6
 cmd=foreground:seq=10:exec=ze cli -c "update container image name probe | json":timeout=60s:exit=0
 expect=stdout:pattern="changed":\s*true
 expect=stdout:pattern="restarted":\s*true
-cmd=foreground:seq=11:exec=sh -c 'i=0; while [ "$i" -lt 120 ]; do if python3 check_layers.py after-update /run/ze-container-test-update-$PORT gen1-marker >upd.out 2>upd.err; then cat upd.out; exit 0; fi; i=$((i+1)); sleep 0.25; done; cat upd.err >&2; exit 1':timeout=45s:exit=0
-expect=stdout:contains=OK: updated
+cmd=foreground:seq=11:exec=ze-containerprobe layers updated /run/ze-container-test-update-$PORT probe gen1-marker:timeout=45s:exit=0
+expect=stdout:contains=probe: updated
 cmd=foreground:seq=12:exec=ze cli -c "update container image rollback name probe | json":timeout=60s:exit=0
 expect=stdout:pattern="restarted":\s*true
-cmd=foreground:seq=13:exec=sh -c 'i=0; while [ "$i" -lt 120 ]; do if python3 check_layers.py after-rollback /run/ze-container-test-update-$PORT gen1-marker >rb.out 2>rb.err; then cat rb.out; exit 0; fi; i=$((i+1)); sleep 0.25; done; cat rb.err >&2; exit 1':timeout=45s:exit=0
-expect=stdout:contains=OK: rolled back
+cmd=foreground:seq=13:exec=ze-containerprobe layers rolled-back /run/ze-container-test-update-$PORT probe gen1-marker:timeout=45s:exit=0
+expect=stdout:contains=probe: rolled back
 cmd=stop:seq=14:name=daemon:signal=term

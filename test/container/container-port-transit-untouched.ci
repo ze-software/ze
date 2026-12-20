@@ -65,38 +65,7 @@ container {
 }
 EOF_CONF
 
-tmpfs=transit_server.py:mode=755:terminator=EOF_SRV
-import socket
-import sys
 
-host = sys.argv[1]
-port = int(sys.argv[2])
-srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-srv.bind((host, port))
-srv.listen(8)
-print("LISTENING", flush=True)
-while True:
-    conn, _ = srv.accept()
-    conn.sendall(b"transit-server-ok\n")
-    conn.close()
-EOF_SRV
-
-tmpfs=dial_read.py:mode=755:terminator=EOF_DIAL
-import socket
-import sys
-
-host = sys.argv[1]
-port = int(sys.argv[2])
-sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-sock.settimeout(5.0)
-try:
-    sock.connect((host, port))
-    data = sock.recv(1024).decode("utf-8", errors="replace").strip()
-    print(f"TRANSIT_REPLY: {data}")
-finally:
-    sock.close()
-EOF_DIAL
 
 cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
 
@@ -118,7 +87,7 @@ cmd=foreground:seq=13:exec=ip -n zets$PORT address add 172.31.241.2/24 dev ztsi$
 cmd=foreground:seq=14:exec=ip -n zets$PORT link set dev ztsi$PORT up:exit=0
 cmd=foreground:seq=15:exec=ip -n zets$PORT route add default via 172.31.241.1:exit=0
 
-cmd=background:seq=16:exec=ip netns exec zets$PORT python3 transit_server.py 172.31.241.2 $PORT2:name=transit:ready=LISTENING
+cmd=background:seq=16:exec=ip netns exec zets$PORT ze-containerprobe peer-line 172.31.241.2 $PORT2 transit-server-ok:name=transit:ready=the peer listens on
 cmd=background:seq=17:exec=ze start running.conf:name=daemon:ready=Ze running.
 
 # Barrier: container is attached and serving on container port 7070.
@@ -127,9 +96,9 @@ expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
 reject=stdout:contains=probe: FAIL
 
 # Transit traffic to unowned address 172.31.241.2:$PORT2 MUST reach transit server.
-cmd=foreground:seq=19:exec=ip netns exec zetc$PORT python3 dial_read.py 172.31.241.2 $PORT2:timeout=20s:exit=0
-expect=stdout:contains=TRANSIT_REPLY: transit-server-ok
-reject=stdout:contains=TRANSIT_REPLY: ze-containerprobe
+cmd=foreground:seq=19:exec=ip netns exec zetc$PORT ze-containerprobe read 172.31.241.2 $PORT2:timeout=20s:exit=0
+expect=stdout:contains=probe: read transit-server-ok
+reject=stdout:contains=probe: read ze-containerprobe
 
 # Control: local router address 172.31.240.1:$PORT2 IS translated to the container.
 cmd=foreground:seq=20:exec=ip netns exec zetc$PORT ze-containerprobe published 172.31.240.1 $PORT2:timeout=60s:exit=0

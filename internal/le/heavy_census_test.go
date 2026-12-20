@@ -62,7 +62,8 @@ var heavyCensus = []censusArea{
 	{area: "perf", heavy: []string{"run", "filter", "samples", "send"}},
 	{area: "doc yang-contract", heavy: []string{"doc-drift"}},
 	{area: "feature", heavy: []string{"run"}},
-	{area: "site", heavy: []string{"build", "config-tree", "record", "talk"}},
+	// check validates the marked Ze examples with Linux Ze in Docker.
+	{area: "site", heavy: []string{"build", "check", "config-tree", "record", "talk"}},
 	{area: "site terminal-demo", heavy: []string{"build", "render", "pty"}},
 	{area: "setup", heavy: []string{"install", "tools", "proto", "claude-server", "web", "appliance-modules"}},
 	{area: "setup docker host", heavy: []string{"build", "start", "stop"}},

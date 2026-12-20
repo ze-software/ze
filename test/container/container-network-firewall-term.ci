@@ -14,10 +14,9 @@
 #   and nftables forward hook prove packets are dropped and counted, then
 #   forwarded after the term is removed.
 #
-# Probe gap note: ze-containerprobe has no mode to initiate an outbound TCP
-# connection from inside a running container's namespace to an external peer,
-# so ns_exec.sh symlinks /proc/<pid>/ns/net into /var/run/netns and runs
-# `ip netns exec ... python3 dial.py`.
+# The probe dials from the container's own network namespace, which it enters
+# itself (ze-containerprobe inside), and the external peer is the probe too
+# (ze-containerprobe peer-line), run in the peer namespace by ip netns exec.
 #
 # caps: sys-admin for the container and netns, net-admin for bridge/veth/nft.
 
@@ -127,73 +126,8 @@ container {
 }
 EOF_ALLOWED
 
-tmpfs=echo_server.py:mode=755:terminator=EOF_SRV
-import socket
-import sys
 
-host = sys.argv[1]
-port = int(sys.argv[2])
-srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-srv.bind((host, port))
-srv.listen(8)
-print("LISTENING", flush=True)
-while True:
-    conn, _ = srv.accept()
-    conn.sendall(b"fw-peer-ok\n")
-    conn.close()
-EOF_SRV
 
-tmpfs=ns_exec.sh:mode=755:terminator=EOF_NSEXEC
-#!/bin/sh
-set -eu
-cgroup_procs="$1"
-ns_name="$2"
-shift 2
-pid=$(head -n 1 "$cgroup_procs")
-if [ -z "$pid" ]; then
-    echo "FAIL: empty cgroup.procs: $cgroup_procs" >&2
-    exit 2
-fi
-mkdir -p /var/run/netns
-link="/var/run/netns/$ns_name"
-rm -f "$link"
-ln -s "/proc/$pid/ns/net" "$link"
-trap 'rm -f "$link"' EXIT INT TERM
-IP=/sbin/ip
-[ -x "$IP" ] || IP=ip
-"$IP" netns exec "$ns_name" "$@"
-EOF_NSEXEC
-
-tmpfs=dial.py:mode=755:terminator=EOF_DIAL
-import socket
-import sys
-
-target_ip = sys.argv[1]
-target_port = int(sys.argv[2])
-mode = sys.argv[3]
-
-sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-sock.settimeout(3.0)
-try:
-    sock.connect((target_ip, target_port))
-    data = sock.recv(1024).decode("utf-8", errors="replace").strip()
-    if mode == "expect-drop":
-        print(f"FAIL: expected drop but connected and read {data!r}")
-        sys.exit(1)
-    print(f"OK: connected and read {data}")
-except socket.timeout:
-    if mode == "expect-drop":
-        print("OK: connection timed out as expected under drop rule")
-        sys.exit(0)
-    print("FAIL: expected success but connection timed out")
-    sys.exit(1)
-except OSError as exc:
-    print(f"FAIL: unexpected socket error in mode {mode}: {exc}")
-    sys.exit(1)
-finally:
-    sock.close()
-EOF_DIAL
 
 cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
 
@@ -206,7 +140,7 @@ cmd=foreground:seq=6:exec=ip -n zefw$PORT address add 172.31.243.2/24 dev zfi$PO
 cmd=foreground:seq=7:exec=ip -n zefw$PORT link set dev zfi$PORT up:exit=0
 cmd=foreground:seq=8:exec=ip -n zefw$PORT route add default via 172.31.243.1:exit=0
 
-cmd=background:seq=9:exec=ip netns exec zefw$PORT python3 echo_server.py 172.31.243.2 $PORT2:name=peer:ready=LISTENING
+cmd=background:seq=9:exec=ip netns exec zefw$PORT ze-containerprobe peer-line 172.31.243.2 $PORT2 fw-peer-ok:name=peer:ready=the peer listens on
 cmd=background:seq=10:exec=ze start running.conf:name=daemon:ready=Ze running.
 
 # Barrier: container is attached and reached its gateway.
@@ -215,8 +149,8 @@ expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
 reject=stdout:contains=probe: FAIL
 
 # With drop_lan in forward, routed traffic from the container times out.
-cmd=foreground:seq=12:exec=sh ns_exec.sh /sys/fs/cgroup/ze-container/networked/cgroup.procs zectn-$PORT-fw python3 dial.py 172.31.243.2 $PORT2 expect-drop:timeout=20s:exit=0
-expect=stdout:contains=OK: connection timed out as expected under drop rule
+cmd=foreground:seq=12:exec=ze-containerprobe inside networked blocked 172.31.243.2 $PORT2:timeout=20s:exit=0
+expect=stdout:contains=got no answer
 
 # The drop term counter in inet ze_fwtest forward rose above zero.
 cmd=foreground:seq=13:exec=nft list chain inet ze_fwtest forward:exit=0
@@ -227,8 +161,8 @@ cmd=foreground:seq=14:exec=ze-containerprobe adopt running.conf allowed.conf:tim
 expect=stdout:contains=probe: the daemon reloaded its configuration
 reject=stdout:contains=probe: FAIL
 
-cmd=foreground:seq=15:exec=sh ns_exec.sh /sys/fs/cgroup/ze-container/networked/cgroup.procs zectn-$PORT-fw python3 dial.py 172.31.243.2 $PORT2 expect-ok:timeout=20s:exit=0
-expect=stdout:contains=OK: connected and read fw-peer-ok
+cmd=foreground:seq=15:exec=ze-containerprobe inside networked read 172.31.243.2 $PORT2:timeout=20s:exit=0
+expect=stdout:contains=probe: read fw-peer-ok
 
 cmd=stop:seq=16:name=daemon:signal=term
 cmd=foreground:seq=17:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked:timeout=50s:exit=0

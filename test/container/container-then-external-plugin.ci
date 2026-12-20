@@ -17,14 +17,6 @@ option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.ssh.port:value=$PORT
 
-tmpfs=ext-after-container.sh:terminator=EOF_EXT
-#!/bin/sh
-if [ "$ZE_PLUGIN_MODE" != "declare" ]; then
-	echo "$$" > "/run/ze-ext-pid-$PORT"
-	echo "ext-stderr-marker: external plugin started pid=$$" >&2
-fi
-exec le test fixture plugin/external-yang valid
-EOF_EXT
 
 tmpfs=running.conf:terminator=EOF_CONF
 system {
@@ -47,7 +39,7 @@ environment {
 bus {
 	endpoint acme-monitor {
 		external {
-			run "sh ext-after-container.sh";
+			run "le test fixture plugin/external-yang valid";
 		}
 		encoding json;
 	}
@@ -63,24 +55,23 @@ container {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=sh -c 'chmod 755 ext-after-container.sh && rm -f /run/ze-ext-pid-$PORT':exit=0
-cmd=foreground:seq=2:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
-cmd=background:seq=3:exec=ze start running.conf:name=daemon:ready=Ze running.
-expect=stderr:contains=ext-stderr-marker: external plugin started pid=
-cmd=foreground:seq=4:exec=ze-containerprobe verify /run/ze-container-test-$PORT probe:timeout=45s:exit=0
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=FIXTURE: external-yang configure
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-$PORT probe:timeout=45s:exit=0
 reject=stdout:contains=probe: FAIL
 
-cmd=foreground:seq=5:exec=sh -c 'pid=$(head -n 1 /sys/fs/cgroup/ze-container/probe/cgroup.procs); [ -n "$pid" ] || { echo "no pid in cgroup" >&2; exit 1; }; for fd in /proc/"$pid"/fd/*; do n=$(basename "$fd"); target=$(readlink "$fd"); echo "fd $n -> $target"; case "$n:$target" in 0:/dev/null|1:pipe:\[*\]|2:pipe:\[*\]) ;; [0-9]*:anon_inode:\[eventpoll\]|[0-9]*:anon_inode:\[eventfd\]|[0-9]*:/sys/fs/cgroup/cpu.max) ;; *) echo "leaked fd $n -> $target" >&2; exit 1;; esac; done; echo "no leaked fds"':exit=0
+cmd=foreground:seq=4:exec=ze-containerprobe fds probe:exit=0
 expect=stdout:contains=fd 0 -> /dev/null
 expect=stdout:contains=no leaked fds
 
-cmd=foreground:seq=6:exec=sh -c 'old=""; for _ in $(seq 1 30); do [ -s "/run/ze-ext-pid-$PORT" ] && { old=$(cat "/run/ze-ext-pid-$PORT"); break; }; sleep 0.2; done; [ -n "$old" ] || { echo "external plugin never wrote pid" >&2; exit 1; }; kill -9 "$old"; for _ in $(seq 1 30); do kill -0 "$old" 2>/dev/null || break; sleep 0.1; done; echo "$old" > "/run/ze-ext-old-$PORT"; rm -f "/run/ze-ext-pid-$PORT"; echo "killed external plugin $old"':timeout=30s:exit=0
-expect=stdout:contains=killed external plugin
+cmd=foreground:seq=5:exec=ze-containerprobe kill-process ext-old-pid plugin/external-yang valid:timeout=30s:exit=0
+expect=stdout:contains=probe: killed pid=
 
-cmd=foreground:seq=7:exec=ze cli -c "request plugin restart acme-monitor":timeout=30s:exit=0
+cmd=foreground:seq=6:exec=ze cli -c "request plugin restart acme-monitor":timeout=30s:exit=0
 expect=stdout:contains=acme-monitor
 
-cmd=foreground:seq=8:exec=sh -c 'old=$(cat "/run/ze-ext-old-$PORT"); new=""; for _ in $(seq 1 50); do [ -s "/run/ze-ext-pid-$PORT" ] && cand=$(cat "/run/ze-ext-pid-$PORT") && [ "$cand" != "$old" ] && { new="$cand"; break; }; sleep 0.2; done; [ -n "$new" ] || { echo "external plugin did not restart (old=$old)" >&2; exit 1; }; echo "respawned external plugin $old -> $new"':timeout=30s:exit=0
-expect=stdout:contains=respawned external plugin
+cmd=foreground:seq=7:exec=ze-containerprobe respawned ext-old-pid plugin/external-yang valid:timeout=30s:exit=0
+expect=stdout:contains=probe: respawned
 
-cmd=stop:seq=9:name=daemon:signal=term
+cmd=stop:seq=8:name=daemon:signal=term

@@ -241,28 +241,7 @@ firewall {
 }
 EOF_CONF
 
-# Out-of-band external controller populating IPv4 and IPv6 external bypass sets
-# with prefixes overlapping intercept-pairs (198.51.100.0/24 and 2001:db8:2::/48).
-tmpfs=populate-ext.sh:terminator=EOF_POPULATE_EXT
-set -eu
-nft add element inet ze_intercept pg4_ext-bypass-v4 '{ 198.51.100.240/28 }'
-nft add element inet ze_intercept pg6_ext-bypass-v6 '{ 2001:db8:2:ffff::/64 }'
-echo "EXT_POPULATED"
-EOF_POPULATE_EXT
 
-# Direct kernel verification of table 100 RTN_LOCAL routes and IPv4/IPv6 fwmark rules.
-tmpfs=check-kernel.sh:terminator=EOF_CHECK_KERNEL
-set -eu
-r4=$(ip -4 route show table 100)
-r6=$(ip -6 route show table all)
-rule4=$(ip -4 rule show)
-rule6=$(ip -6 rule show)
-printf '%s\n' "$r4" | grep -qE 'local (default|0\.0\.0\.0/0) dev lo' || { echo "missing IPv4 local route in table 100: $r4" >&2; exit 1; }
-printf '%s\n' "$r6" | grep -qE 'local (default|::/0) dev lo table 100([[:space:]]|$)' || { echo "missing IPv6 local route in table 100: $r6" >&2; exit 1; }
-printf '%s\n' "$rule4" | grep -qE '^100:.*fwmark 0x1(/0xffffffff)?[[:space:]].*lookup 100([[:space:]]|$)' || { echo "missing IPv4 fwmark rule 100: $rule4" >&2; exit 1; }
-printf '%s\n' "$rule6" | grep -qE '^100:.*fwmark 0x1(/0xffffffff)?[[:space:]].*lookup 100([[:space:]]|$)' || { echo "missing IPv6 fwmark rule 100: $rule6" >&2; exit 1; }
-echo "KERNEL_STATE_OK"
-EOF_CHECK_KERNEL
 
 # Unrelated live firewall commit adding a forward-chain term.
 tmpfs=reload-term.script:terminator=EOF_RELOAD
@@ -363,11 +342,17 @@ expect=stdout:pattern="selected":\s*true
 reject=stdout:contains=skip-reason
 
 # 7b. Verify table 100 RTN_LOCAL routes and IPv4/IPv6 fwmark rules directly in the kernel.
-cmd=foreground:seq=13:exec=sh check-kernel.sh:exit=0
-expect=stdout:contains=KERNEL_STATE_OK
+cmd=foreground:seq=13:exec=ip -4 route show table 100:exit=0
+expect=stdout:pattern=(?m)local (default|0\.0\.0\.0/0) dev lo
+cmd=foreground:seq=14:exec=ip -6 route show table all:exit=0
+expect=stdout:pattern=(?m)local (default|::/0) dev lo table 100([[:space:]]|$)
+cmd=foreground:seq=15:exec=ip -4 rule show:exit=0
+expect=stdout:pattern=(?m)^100:.*fwmark 0x1(/0xffffffff)?[[:space:]].*lookup 100([[:space:]]|$)
+cmd=foreground:seq=16:exec=ip -6 rule show:exit=0
+expect=stdout:pattern=(?m)^100:.*fwmark 0x1(/0xffffffff)?[[:space:]].*lookup 100([[:space:]]|$)
 
 # 8. Verify zero firewall drift before out-of-band external writes.
-cmd=foreground:seq=14:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
+cmd=foreground:seq=17:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
 expect=stdout:pattern="subsystem":\s*"firewall"
 expect=stdout:pattern="status":\s*"clean"
 expect=stdout:pattern="drifted-count":\s*0
@@ -375,24 +360,24 @@ reject=stdout:pattern="status":\s*"drifted"
 reject=stdout:pattern="status":\s*"error"
 
 # 9. Populate IPv4 and IPv6 external bypass sets out-of-band via nft and verify live readback and zero drift.
-cmd=foreground:seq=15:exec=sh populate-ext.sh:exit=0
-expect=stdout:contains=EXT_POPULATED
+cmd=foreground:seq=18:exec=nft add element inet ze_intercept pg4_ext-bypass-v4 "{ 198.51.100.240/28 }":exit=0
+cmd=foreground:seq=19:exec=nft add element inet ze_intercept pg6_ext-bypass-v6 "{ 2001:db8:2:ffff::/64 }":exit=0
 
-cmd=foreground:seq=16:exec=ze cli -c "show firewall group | limit name ext-bypass-v4 | json":exit=0
+cmd=foreground:seq=20:exec=ze cli -c "show firewall group | limit name ext-bypass-v4 | json":exit=0
 expect=stdout:contains=pg4_ext-bypass-v4
 expect=stdout:pattern="external":\s*true
 expect=stdout:pattern="count":\s*1
 expect=stdout:contains=198.51.100.240/28
 expect=stdout:contains="expires"
 
-cmd=foreground:seq=17:exec=ze cli -c "show firewall group | limit name ext-bypass-v6 | json":exit=0
+cmd=foreground:seq=21:exec=ze cli -c "show firewall group | limit name ext-bypass-v6 | json":exit=0
 expect=stdout:contains=pg6_ext-bypass-v6
 expect=stdout:pattern="external":\s*true
 expect=stdout:pattern="count":\s*1
 expect=stdout:contains=2001:db8:2:ffff::/64
 expect=stdout:contains="expires"
 
-cmd=foreground:seq=18:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
+cmd=foreground:seq=22:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
 expect=stdout:pattern="subsystem":\s*"firewall"
 expect=stdout:pattern="status":\s*"clean"
 expect=stdout:pattern="drifted-count":\s*0
@@ -400,10 +385,10 @@ reject=stdout:pattern="status":\s*"drifted"
 reject=stdout:pattern="status":\s*"error"
 
 # 10. Unrelated live firewall commit/reload preserves externally populated entries and keeps drift clean.
-cmd=foreground:seq=19:exec=le test fixture plugin/session-editor $PORT3 tproxy-e2e.conf reload-term.script:exit=0
+cmd=foreground:seq=23:exec=le test fixture plugin/session-editor $PORT3 tproxy-e2e.conf reload-term.script:exit=0
 expect=stderr:contains=OK: session editor script completed
 
-cmd=foreground:seq=20:exec=ze cli -c "show firewall ruleset | limit name intercept | json":exit=0
+cmd=foreground:seq=24:exec=ze cli -c "show firewall ruleset | limit name intercept | json":exit=0
 expect=stdout:contains=extra-note
 expect=stdout:contains=bypass-local
 expect=stdout:contains=existing-transparent
@@ -418,21 +403,21 @@ expect=stdout:contains=pg2v6_intercept-pairs
 expect=stdout:contains=pg4_ext-bypass-v4
 expect=stdout:contains=pg6_ext-bypass-v6
 
-cmd=foreground:seq=21:exec=ze cli -c "show firewall group | limit name ext-bypass-v4 | json":exit=0
+cmd=foreground:seq=25:exec=ze cli -c "show firewall group | limit name ext-bypass-v4 | json":exit=0
 expect=stdout:contains=pg4_ext-bypass-v4
 expect=stdout:pattern="external":\s*true
 expect=stdout:pattern="count":\s*1
 expect=stdout:contains=198.51.100.240/28
 expect=stdout:contains="expires"
 
-cmd=foreground:seq=22:exec=ze cli -c "show firewall group | limit name ext-bypass-v6 | json":exit=0
+cmd=foreground:seq=26:exec=ze cli -c "show firewall group | limit name ext-bypass-v6 | json":exit=0
 expect=stdout:contains=pg6_ext-bypass-v6
 expect=stdout:pattern="external":\s*true
 expect=stdout:pattern="count":\s*1
 expect=stdout:contains=2001:db8:2:ffff::/64
 expect=stdout:contains="expires"
 
-cmd=foreground:seq=23:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
+cmd=foreground:seq=27:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
 expect=stdout:pattern="subsystem":\s*"firewall"
 expect=stdout:pattern="status":\s*"clean"
 expect=stdout:pattern="drifted-count":\s*0
@@ -440,4 +425,4 @@ reject=stdout:pattern="status":\s*"drifted"
 reject=stdout:pattern="status":\s*"error"
 
 # 11. Clean daemon stop.
-cmd=stop:seq=24:name=daemon:signal=term
+cmd=stop:seq=28:name=daemon:signal=term

@@ -81,102 +81,6 @@ container {
 }
 EOF_V2
 
-tmpfs=check_delete.py:terminator=EOF_PY
-import json
-import subprocess
-import sys
-
-
-def image_rows():
-    out = subprocess.check_output(
-        ["ze", "cli", "-c", "show container image list | json"],
-        text=True,
-    )
-    data = json.loads(out)
-    return data if isinstance(data, list) else data.get("images", [])
-
-
-def find_digests():
-    rows = image_rows()
-    hello = [r["digest"] for r in rows if r.get("reference") == "docker.io/library/hello:latest" and r.get("state") == "present"]
-    cur = [r["digest"] for r in rows if r.get("reference") == "docker.io/library/probe:latest" and r.get("state") == "present"]
-    prev = [r["digest"] for r in rows if r.get("reference") == "docker.io/library/probe:latest" and r.get("state") == "previous"]
-    if len(hello) != 1 or len(cur) != 1 or len(prev) != 1:
-        print(f"FAIL: expected hello/current/previous rows, got {rows}", file=sys.stderr)
-        sys.exit(1)
-    return hello[0], cur[0], prev[0]
-
-
-def expect_refused(digest, label):
-    proc = subprocess.run(
-        ["ze", "cli", "-c", f"delete container image digest {digest}"],
-        capture_output=True,
-        text=True,
-    )
-    if proc.returncode != 1:
-        print(f"FAIL: deleting {label} {digest} exited {proc.returncode}, want 1; stderr={proc.stderr!r}", file=sys.stderr)
-        sys.exit(1)
-    if "probe" not in proc.stderr or label not in proc.stderr:
-        print(f"FAIL: deleting {label} {digest} stderr missing probe/{label}: {proc.stderr!r}", file=sys.stderr)
-        sys.exit(1)
-
-
-def main():
-    mode = sys.argv[1]
-    hello, cur, prev = find_digests()
-    if mode == "ready":
-        if cur == prev:
-            print(f"FAIL: current and previous digest are equal: {cur}", file=sys.stderr)
-            sys.exit(1)
-        print(f"READY: hello={hello} current={cur} previous={prev}")
-        return
-
-    if cur == prev:
-        print(f"FAIL: current and previous digest are equal: {cur}", file=sys.stderr)
-        sys.exit(1)
-    for name, digest in (("hello", hello), ("current", cur), ("previous", prev)):
-        if not digest.startswith("sha256:"):
-            print(f"FAIL: {name} digest invalid: {digest!r}", file=sys.stderr)
-            sys.exit(1)
-
-    expect_refused(cur, "current")
-    expect_refused(prev, "previous")
-
-    out = subprocess.check_output(
-        ["ze", "cli", "-c", "delete container image all | json"],
-        text=True,
-    )
-    answer = json.loads(out)
-    deleted = {row.get("digest") for row in (answer.get("deleted") or [])}
-    kept = {row.get("digest"): row.get("reason", "") for row in (answer.get("kept") or [])}
-
-    if hello not in deleted:
-        print(f"FAIL: hello {hello} not in deleted: {answer}", file=sys.stderr)
-        sys.exit(1)
-    if cur in deleted or prev in deleted:
-        print(f"FAIL: protected image in deleted: {answer}", file=sys.stderr)
-        sys.exit(1)
-    if cur not in kept or "probe" not in kept[cur] or "current" not in kept[cur]:
-        print(f"FAIL: current {cur} missing/unexplained in kept: {answer}", file=sys.stderr)
-        sys.exit(1)
-    if prev not in kept or "probe" not in kept[prev] or "previous" not in kept[prev]:
-        print(f"FAIL: previous {prev} missing/unexplained in kept: {answer}", file=sys.stderr)
-        sys.exit(1)
-
-    remaining = {r.get("digest") for r in image_rows()}
-    if hello in remaining:
-        print(f"FAIL: deleted hello {hello} still listed: {remaining}", file=sys.stderr)
-        sys.exit(1)
-    if cur not in remaining or prev not in remaining:
-        print(f"FAIL: kept image missing from listing: {remaining}", file=sys.stderr)
-        sys.exit(1)
-
-    print(f"OK: deleted {hello} and kept {cur} (current) and {prev} (previous)")
-
-
-if __name__ == "__main__":
-    main()
-EOF_PY
 
 cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-delrefuse-$PORT:exit=0
 cmd=background:seq=2:exec=le test fixture container/registry $PORT2:name=registry-v1:timeout=140s:ready=REGISTRY: listening on
@@ -189,7 +93,7 @@ reject=stdout:contains=probe: FAIL
 cmd=foreground:seq=8:exec=ze-containerprobe adopt running.conf v2.conf:timeout=60s:exit=0
 cmd=foreground:seq=9:exec=ze cli -c "update container image name probe | json":timeout=60s:exit=0
 expect=stdout:pattern="changed":\s*true
-cmd=foreground:seq=10:exec=sh -c 'i=0; while [ "$i" -lt 120 ]; do if python3 check_delete.py ready >ready.out 2>ready.err; then cat ready.out; exit 0; fi; i=$((i+1)); sleep 0.25; done; cat ready.err >&2; exit 1':timeout=45s:exit=0
-cmd=foreground:seq=11:exec=python3 check_delete.py check:timeout=45s:exit=0
-expect=stdout:contains=OK: deleted
+cmd=foreground:seq=10:exec=ze-containerprobe image-delete ready docker.io/library/hello:latest docker.io/library/probe:latest probe:timeout=45s:exit=0
+cmd=foreground:seq=11:exec=ze-containerprobe image-delete check docker.io/library/hello:latest docker.io/library/probe:latest probe:timeout=45s:exit=0
+expect=stdout:contains=probe: deleted
 cmd=stop:seq=12:name=daemon:signal=term

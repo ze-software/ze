@@ -106,6 +106,13 @@
 // bounding sets, and the two answers of the system-call filter, which it
 // first makes on the host to prove the host answers otherwise
 // (confinement_linux.go).
+//
+// The modes the table of hostcheck.go names do what a functional test once
+// did with a shell or Python helper: host-side checks (hostcheck.go), killing
+// and finding a plugin process (process.go), dialing and resolving from
+// inside a container's network namespace and serving a peer (inside.go), and
+// judging writable layers, volumes and images across an image update
+// (generations.go).
 package main
 
 import (
@@ -284,7 +291,7 @@ const iffUp = 0x1
 
 func main() {
 	if len(os.Args) < 2 {
-		fail(usage)
+		fail(usage + extraUsage())
 	}
 	switch os.Args[1] {
 	case "run":
@@ -596,7 +603,7 @@ func main() {
 			os.Exit(1)
 		}
 	default:
-		fail("unknown mode " + strconv.Quote(os.Args[1]))
+		os.Exit(runExtraMode(os.Args[1], os.Args[2:]))
 	}
 }
 

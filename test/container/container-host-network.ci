@@ -67,8 +67,8 @@ expect=stdout:contains=probe: one process runs in its control group
 reject=stdout:contains=probe: FAIL
 
 # Confirm the container shares the host network namespace inode.
-cmd=foreground:seq=4:exec=sh -c 'REPORT=/run/ze-container-test-$PORT/layer/hostnet/upper/report; i=0; while [ ! -f "$REPORT" ] && [ "$i" -lt 40 ]; do i=$((i+1)); sleep 0.05; done; HOST=$(readlink /proc/self/ns/net); SEEN=$(grep "^ns-net=" "$REPORT"); test "$SEEN" = "ns-net=$HOST" && echo "shared-netns $HOST"':exit=0
-expect=stdout:contains=shared-netns net:
+cmd=foreground:seq=4:exec=ze-containerprobe shared-netns /run/ze-container-test-$PORT hostnet:timeout=45s:exit=0
+expect=stdout:contains=probe: the container shares the host's network namespace net:
 
 # show container interface list holds no row for hostnet.
 cmd=foreground:seq=5:exec=ze cli -c "show container interface list | json":exit=0
@@ -89,5 +89,5 @@ expect=stdout:contains=probe: its control group is gone
 reject=stdout:contains=probe: FAIL
 
 # Ended() removed the contributed resolver file on stop.
-cmd=foreground:seq=10:exec=sh -c 'test ! -e /run/ze-container/resolv/hostnet.conf && echo "resolv-removed"':exit=0
-expect=stdout:contains=resolv-removed
+cmd=foreground:seq=10:exec=ze-containerprobe absent /run/ze-container/resolv/hostnet.conf:exit=0
+expect=stdout:contains=probe: /run/ze-container/resolv/hostnet.conf is absent

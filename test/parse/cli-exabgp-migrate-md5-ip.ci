@@ -82,17 +82,6 @@ neighbor 2001:db8::1 {
 }
 EOF_IPV6
 
-tmpfs=migrate-and-validate.sh:terminator=EOF_SH
-set -e
-ze exabgp migrate exabgp.conf > differ.migrated
-ze config validate differ.migrated
-ze exabgp migrate exabgp-same.conf > same.migrated
-ze config validate same.migrated
-ze exabgp migrate exabgp-passive.conf > passive.migrated
-ze config validate passive.migrated
-ze exabgp migrate exabgp-ipv6.conf > ipv6.migrated
-ze config validate ipv6.migrated
-EOF_SH
 
 cmd=foreground:seq=1:exec=ze exabgp migrate exabgp.conf
 expect=exit:code=0
@@ -124,5 +113,26 @@ expect=stdout:pattern=next-hop 1\.1\.1\.1
 expect=stdout:pattern=next-hop 2001:db8::2
 reject=stdout:contains=next-hop self
 
-cmd=foreground:seq=5:exec=sh migrate-and-validate.sh
+cmd=foreground:seq=5:exec=le test fixture runner/run-to-file stdout differ.migrated run ze exabgp migrate exabgp.conf
+expect=exit:code=0
+
+cmd=foreground:seq=6:exec=ze config validate differ.migrated
+expect=exit:code=0
+
+cmd=foreground:seq=7:exec=le test fixture runner/run-to-file stdout same.migrated run ze exabgp migrate exabgp-same.conf
+expect=exit:code=0
+
+cmd=foreground:seq=8:exec=ze config validate same.migrated
+expect=exit:code=0
+
+cmd=foreground:seq=9:exec=le test fixture runner/run-to-file stdout passive.migrated run ze exabgp migrate exabgp-passive.conf
+expect=exit:code=0
+
+cmd=foreground:seq=10:exec=ze config validate passive.migrated
+expect=exit:code=0
+
+cmd=foreground:seq=11:exec=le test fixture runner/run-to-file stdout ipv6.migrated run ze exabgp migrate exabgp-ipv6.conf
+expect=exit:code=0
+
+cmd=foreground:seq=12:exec=ze config validate ipv6.migrated
 expect=exit:code=0

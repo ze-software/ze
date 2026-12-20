@@ -23,13 +23,20 @@ that ends on its own with a failure is reported by doctor with its last lines
 exponential backoff (1s to 30s, reset after 60s), 5-failure cap into `failed`,
 persistent state under `meta/container/state/{name}`, config-reload diffing
 keeping unchanged running containers undisturbed, `request container restart name`
-across all five states, and `ze_container_instance_oom_kills_total` are
-implemented. The `test/container/` functional suite exercises these paths on
+across all five states, and `ze_container_instance_oom_kills_total` are implemented, along with the
+operator surface ([operator-surface.md](operator-surface.md)): the full
+`show container list` state view (`restart-count`, `last-exit-status`,
+`| limit name <name>`, and `| extensive`), `show container log`,
+`monitor container log` (streaming over SSH/CLI, one-shot sample on REST, gRPC,
+MCP, and web), container name completion, the three spanning runtime doctor
+checks (`container-image-absent` 806, `container-restarting` 807,
+`container-store-orphan` 808), and the four state metrics
+(`ze_container_instances`, `ze_container_instance_running`,
+`ze_container_instance_restarts_total`,
+`ze_container_instance_last_exit_status`). The `test/container/` functional suite exercises these paths on
 Linux 7.3.0-ze, and the appliance boot proof (`./le test qemu container-boot`,
 `test/appliance/appliance-container-qemu.ci`) checks cgroup v2, zero-copy
-overlay exe sealing, and root privilege on a booted appliance image. What
-remains for the operator-surface child: `show container log`,
-`monitor container log`, and the full detail state view. A build with
+overlay exe sealing, and root privilege on a booted appliance image. A build with
 `ze_container`, the default daemon build and the appliance build included, links
 the image store package, so its store answers a start; a `zetest` build answers
 with the test store instead when its key is set (below). That store answers all ten image store commands, supports uncapped volumes,
@@ -185,7 +192,7 @@ The plugin is `container`, in `internal/plugins/container`, gated by
 |-------|--------------------|
 | Config root | `container instance NAME` with `image` (mandatory, 1 to 255 characters: a short name, a whole reference or a reference by digest), `enabled`, `restart` (`never`, `on-failure`, `always`, default `on-failure`), `log` (`buffer`, `system`, `none`, default `buffer`), `stop-timeout` (1 to 30 seconds, default 10), `stop-signal` (`term`, `int`, `quit`, `hup`, `usr1`, `usr2`; absent, the image's signal, else `term`), `memory` (64 to 1048576 mebibytes, default 512), `shared-memory` (1 to 1048576 mebibytes, default 64), `cpu` (1 to 102400 percent of one core, default 100), `process-limit` (1 to 32768, default 256), `entrypoint`, `argument`, `environment` (key `name`, choice `value` or sensitive `secret`), `hostname`, `capability`, `capability-drop`, `host-namespace` (`network`, `pid`, `cgroup`), `user`, `group`, `sysctl`, `device`, `tmpfs`, and `volume`. Cross-leaf and host rules enforce V-2 (per-namespace sysctl allowlist: `kernel.shm*`, `kernel.msg*`, `kernel.sem`, `kernel.hostname`, `kernel.domainname`, `fs.mqueue.*`, `net.*`), V-3 (`shared-memory` plus all `tmpfs` sizes must not exceed `memory`), V-7 (unique cleaned container paths across `volume`/`tmpfs`/`device`, absolute, no `..`), V-8 (`cpu` must not exceed 100 times the host's processors), V-10 (no capability in both `capability` and `capability-drop`; `all` clears defaults before `capability` adds back), and V-11 (any enabled container requires effective UID 0, naming the judged account and UID in the refusal). Every other node of the container work lands with the package that realizes it |
 | The image leaf | The schema refuses an instance without it. `parseImage` is the second check of the pair and also runs the store's reference grammar (`registry.ParseReference`), so a reference the store could not complete is refused at the commit, with `set container instance NAME image REFERENCE` as the fix. The runtime parses the leaf, not the image store, because the supervisor builds the resolve request: the value is its `Reference`, as written, and the store completes it again at each resolve. A changed image does not restart a running container: the worker starts a container only when it neither runs nor waits, so the new image is resolved at the container's next start |
-| One rule set | `parseContainerSections` parses and judges a delivery: the runtime's own nodes, then the parse of each config sibling, which judges the sibling's nodes ("The seams inside the plugin", below). `parseContainerSectionsWithPrivilege` runs that parser and then enforces V-11 whenever an enabled container is present; the registration's static verifier (`verifyContainerSections`), reload verify, and boot configure all call it, so `ze config validate` accepts exactly what starts and a non-root process refuses enabled containers while accepting disabled-only or empty configs. On boot configure, `tx.Configure` runs before `ensureInitialized`, so a refused config never triggers the start-up sweep |
+| One rule set | `parseContainerSections` parses and judges a delivery: the runtime's own nodes, then the parse of each config sibling, which judges the sibling's nodes ("The seams inside the plugin", below). `parseContainerSectionsWithPrivilege` runs that parser and then enforces V-11 whenever an enabled container is present; the registration's static verifier (`verifyContainerSections`), reload verify, and boot configure all call it, so `ze config validate` accepts exactly what starts and a non-root process refuses enabled containers while accepting disabled-only or empty configs. The V-11 refusal is marked a host verdict (`diagnostic.HostVerdict`), because it judges the process and not the file, so `ze config validate` reports it under `config-host-backend` rather than `config-plugin-verify`, and a sweep of the repository's configs run as an ordinary user counts it apart from config defects. On boot configure, `tx.Configure` runs before `ensureInitialized`, so a refused config never triggers the start-up sweep |
 | A removed root | Arrives as an empty body and parses to a config with no container. Installing that config stops every container. Only a delivery with no container section means "unchanged" |
 | Apply | Each config sibling applies its part first, then the supervisor records the desired set, wakes the worker of each container concerned and returns. It never waits for a start. The boot configure arrives before the startup handshake ends, when the engine refuses a worker's calls, so it only records: the plugin's `OnStarted` callback applies the siblings' part, then wakes the workers (`configInstaller.begin`, `supervisor.begin`) |
 | Dependency | The `sysctl` plugin, which writes the kernel tunable a container's network namespace needs (below) |
@@ -207,10 +214,16 @@ one is started by its worker.
 ### The container listing
 
 `show container list` answers one row for each configured container, sorted
-by name, with the keys `name`, `state`, `reason`, `image`, `digest` and
-`since`. The rows are read under one hold of the supervisor's lock, so a state
-and the record that details it come from the same moment, and never under a
-container's lifecycle lock, so a start or a stop in progress never delays it.
+by name, with the keys `name`, `state`, `reason`, `image`, `digest`,
+`restart-count`, `last-exit-status`, and `since`. Adding `| limit name <name>`
+(or a positional `<name>` via `DefaultSelector: "name"`) narrows to one
+container, and `| extensive` expands each row with `process-id`,
+`previous-digest`, `description`, `limits`, `storage-used`, `capabilities`,
+`environment` (names only), `attachments`, `ports`, and `volumes`
+([operator-surface.md](operator-surface.md)). The rows are read under one hold
+of the supervisor's lock, so a state and the record that details it come from
+the same moment, and never under a container's lifecycle lock, so a start or a
+stop in progress never delays it.
 
 | State | What the row carries |
 |-------|----------------------|
@@ -228,7 +241,10 @@ with the reason that no start of it has ended. A container still in
 `waiting-image` once the present notice or a changed image ended its wait
 says that a start of it is in progress.
 
-<!-- source: internal/plugins/container/list_cmd.go -- listCommandDecl, listCommandRPC, answerContainerList, supervisor.containerRows, waitingReason -->
+<!-- source: internal/plugins/container/list_cmd.go -- listCommandDecl, containerPipeDecls, listCommandRPC, answerContainerList, supervisor.containerRows, waitingReason -->
+<!-- source: internal/plugins/container/command_detail.go -- buildDetailRows, buildDetailRow, ContainerLimits, environmentNamesOnly -->
+<!-- source: internal/plugins/container/state_view.go -- stateViewOf, extractSingleLimitName, unknownContainerError -->
+<!-- source: internal/plugins/container/completion.go -- completeContainerName, containerCandidatesFromTree -->
 <!-- test: internal/plugins/container/list_cmd_test.go TestContainerListShowsEachState -->
 
 ## The start sequence
@@ -316,7 +332,11 @@ memory, so a daemon restart loses it too. The `log` leaf selects what happens to
 - `system`: capture into the buffer and emit each sanitized line to Ze's logger (`s.log.Info` with `"name"`, `"stream"`, and `"line"`).
 - `none`: drain both pipes without buffering or logging; switching to `none` on reload clears any previously buffered rows.
 
-The commands that read the buffer (`show container log`, `monitor container log`) belong to the operator surface and do not exist yet.
+`show container log` reads sanitized rows from the buffer (optional `lines`
+`1..10000` default `100`, optional `after` sequence cursor, selected via
+`| limit name <name>` or positional `<name>`), and `monitor container log`
+polls every 250 ms over SSH/CLI while serving a one-shot sample of the newest
+100 rows on REST, gRPC, MCP, and web (`command_log.go`, `register_stream.go`).
 
 The destroy waits for both readers, so once the cleanup ended every line the
 container wrote is in its buffer. A container whose entrypoint ended on its
@@ -465,6 +485,27 @@ cannot pass the test. It refuses any path outside `/run/ze-container-test-*`.
 
 `ze-containerprobe` also provides `run-oom`, `run-forkbomb` (with `hold`), and `run-cpuburn` for container names prefixed `oom`, `forkbomb`, and `cpuburn`, paired with the host verifiers `limit-finding`, `process-limit-ok`, and `cpu-limit` (`internal/test/containerprobe/limits.go`).
 
+A container test runs no shell or Python helper of its own
+(`docs/architecture/testing/ci-format.md`, "A step never runs a script of its
+own"), so what such a helper did is a probe mode, named in one table
+(`extraModes`, `hostcheck.go`) and listed by the probe's usage line:
+
+| Mode | What it does |
+|------|--------------|
+| `absent PATH...` | Requires each path to be absent now, a removed resolver file, bridge or volume folder |
+| `no-marked TEXT` | Requires no host network device to carry TEXT in its alias, where the owned-device mark lives |
+| `shared-netns STORE NAME` | Requires a host-network container's report to name the host's network namespace |
+| `fds NAME` | Prints every descriptor of the container's entrypoint and requires each to be `/dev/null` at 0, a pipe at 1 and 2, or a runtime event or `cpu.max` descriptor |
+| `resolver NAME exact\|prefix\|has SERVER...` | Judges the container's `/etc/resolv.conf`, read through `/proc/PID/root`, against its host file under `/run/ze-container/resolv` |
+| `bridge-filter TABLE CHAIN BRIDGE` | Reads the same-bridge rule's counter and requires it to agree with `bridge-nf-call-iptables` |
+| `host-end-of NAME BRIDGE END-FILE [PID-FILE]`, `kept NAME BRIDGE PID-FILE END-FILE DROPPED-END-FILE` | Record the bridge member whose ifindex is the container's `eth0` iflink, then require the kept container's process and host end and the dropped host end gone |
+| `swap-file LIVE BACKUP SOURCE`, `restore-file LIVE BACKUP` | Replace a host file for the test and put it back, or remove it when it did not exist |
+| `stage-unprivileged DIR UID FILE...`, `as UID GID PROGRAM...` | Stage a copy of ze and the configs an unprivileged account can read, and run a program as that account with no supplementary group |
+| `kill-process RECORD WORD...`, `respawned RECORD WORD...` | SIGKILL the one process whose arguments hold the words (a declare-mode process excluded), and wait for exactly one other to replace it (`process.go`) |
+| `inside NAME read\|blocked ADDRESS PORT`, `inside NAME resolve SERVER QNAME ADDRESS`, `read ADDRESS PORT` | Dial or query from the container's network namespace, entered by `setns` on the probe's locked thread, or from the namespace `ip netns exec` started the probe in (`inside.go`) |
+| `peer-line ADDRESS PORT LINE`, `peer-source ADDRESS PORT` | A peer for `ip netns exec`, answering each connection with LINE or with the address it came from |
+| `layers mark\|updated\|rolled-back\|cleared DATA NAME MARKER`, `volume-kept write\|updated\|rolled-back DATA NAME`, `image-delete ready\|check UNUSED USED NAME` | Judge the writable layers, a volume and the image listing across an image update, its rollback, a layer clear and an image deletion (`generations.go`) |
+
 <!-- source: internal/plugins/container/storeseam_zetest.go -- engineStoreFactory, testStore.Resolve, installProbe -->
 <!-- source: internal/plugins/container/cgroup_events.go -- cgroupEvents, readCgroupEvents, parseCgroupEventKey -->
 <!-- source: internal/plugins/container/metrics.go -- bindMetrics, addOOMKills, metricOOMKillsTotal -->
@@ -474,6 +515,12 @@ cannot pass the test. It refuses any path outside `/run/ze-container-test-*`.
 <!-- test: internal/plugins/container/describe_linux_test.go TestDescriptionAppliesConfiguredLimits -->
 <!-- source: internal/plugins/container/storeseam_engine.go -- engineStoreFactory -->
 <!-- source: internal/test/containerprobe/main.go -- observe, verify, reset, storePrefix -->
+<!-- source: internal/test/containerprobe/hostcheck.go -- extraModes, runExtraMode, absent, noMarked, sharedNetns, fds, resolver, bridgeFilter, hostEndOf, kept, swapFile, restoreFile, stageUnprivileged, asUser -->
+<!-- source: internal/test/containerprobe/process.go -- killProcess, respawned, matchingProcesses -->
+<!-- source: internal/test/containerprobe/inside.go -- inside, insideRead, resolve, dnsQuery, dnsAnswers, peer -->
+<!-- source: internal/test/containerprobe/netns_linux.go -- enterNetwork -->
+<!-- source: internal/test/containerprobe/generations.go -- layers, volumeKept, imageDelete -->
+<!-- test: internal/test/containerprobe/hostcheck_test.go TestFdAllowed, TestHoldsRunAndDeclaring, TestResolverChecks, TestBridgeCounterAndAgreement, TestDNSQueryAndAnswers, TestImageListingJudges, TestLayerJudges, TestExtraModesTable -->
 <!-- source: internal/test/containerprobe/confinement_linux.go -- observeConfinement, confined -->
 <!-- source: test/container/container-default-confinement.ci -- default confinement functional test (14 capabilities incl. CAP_MKNOD) -->
 <!-- source: test/container/container-memory-limit.ci -- AC-3 memory OOM kill and doctor finding functional test -->
@@ -519,6 +566,9 @@ explains each one.
 | `doctor-container-failed` | A container the configuration enables does not run: its last start failed | Runtime check `container-failed`, as an error |
 | `doctor-container-stopped` | A container's entrypoint ended on its own with a status other than 0, and the container stays stopped | Runtime check `container-stopped`, with the status and the last output ("The output") |
 | `doctor-container-port-blocked` | A published port is blocked by the operator's firewall policy: a base chain at the forward hook has policy drop and no accepting term names the network's bridge or the container's address | The network package's check `container-port-blocked`, as a warning, with the accepting term as `set firewall` lines (`network.md`, "The firewall policy and the port-blocked check") |
+| `doctor-container-image-absent` | A container is in `waiting-image` because its image is absent from the store | Spanning runtime check `container-image-absent` (order 806), as a warning, with `ze create container image reference REFERENCE` as fix |
+| `doctor-container-restarting` | A container restarted three or more times since its last 60 s stable run | Spanning runtime check `container-restarting` (order 807), as a warning, with `ze show container log \| limit name NAME` as fix |
+| `doctor-container-store-orphan` | The image store holds a writable layer or volume that the configuration no longer declares | Spanning runtime check `container-store-orphan` (order 808), as a warning, with `ze clear container layer name NAME` or `ze delete container volume name VOLUME instance NAME` as fix |
 | `doctor-container-kernel-cpu-limit-unavailable`, `doctor-container-kernel-cpu-limit-unknown` | The kernel has no hard CPU limit, or Ze could not tell | The kernel enrolment `container-cpu-limit` |
 
 The three host checks (`container-privilege`, `container-seal`, and
@@ -592,7 +642,19 @@ record when it kills a container at its stop timeout, and the sweep keeps
 each leftover it could not remove for the `container-cleanup-incomplete`
 check (above). The out-of-memory and process-limit records are populated by sampling cgroup v2 `memory.events` (`oom_kill`) and `pids.events` (`max`) in `supervisor.sampleContainerEvents` (`cgroup_events.go`): once in `watch` after `wait()` returns and before `destroy()` removes the control group, and live from `answerDoctorCheck` whenever `container-out-of-memory` or `container-process-limit` is queried for running containers. Newly observed `oom_kill` deltas also increment the Prometheus counter `ze_container_instance_oom_kills_total` (labelled by `name`, registered via `Registration.ConfigureMetrics` in `metrics.go`) without double-counting across live doctor queries and exit sampling.
 
-<!-- source: internal/plugins/container/doctor.go -- containerDiagnosticCodes, runtimeDoctorChecks, runtimeDoctorCheckDecls, supervisor.answerDoctorCheck -->
+The three spanning runtime checks (`container-image-absent`, order 806;
+`container-restarting`, order 807; `container-store-orphan`, order 808) are
+declared in `spanningDoctorChecks` beside `runtimeDoctorChecks` and
+`storeDoctorChecks`, with report-bus event codes registered by
+`registerSpanningEventCodes`. Alongside `ze_container_instance_oom_kills_total`,
+`metrics.go` exports the four state metrics (`ze_container_instances`,
+`ze_container_instance_running`, `ze_container_instance_restarts_total`, and
+`ze_container_instance_last_exit_status`) updated by `syncStateMetrics` and
+cleaned up by `deleteInstanceMetrics`
+([operator-surface.md](operator-surface.md)).
+
+<!-- source: internal/plugins/container/doctor.go -- containerDiagnosticCodes, runtimeDoctorChecks, spanningDoctorChecks, orderImageAbsent, orderRestarting, orderStoreOrphan, registerSpanningEventCodes, runtimeDoctorCheckDecls, supervisor.answerDoctorCheck -->
+<!-- source: internal/plugins/container/metrics.go -- bindMetrics, syncStateMetrics, deleteInstanceMetrics, addOOMKills, incRestarts -->
 <!-- source: internal/plugins/container/register.go -- registerContainerDiagnosticCodes -->
 <!-- source: internal/plugins/container/container.go -- engineRegistration -->
 <!-- source: internal/plugins/container/supervise.go -- supervisor.recordProblem, supervisor.problemsOf, supervisor.setFailed, failureDetail -->

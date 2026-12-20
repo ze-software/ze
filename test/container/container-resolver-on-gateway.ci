@@ -14,10 +14,9 @@
 #   container network bridge and a real container namespace prove the query
 #   crosses veth/bridge and returns the forwarded A record.
 #
-# Probe gap note: ze-containerprobe has no mode to send a DNS query from inside
-# the container namespace, so ns_exec.sh symlinks /proc/<pid>/ns/net into
-# /var/run/netns and runs `ip netns exec ... python3 dns_probe.py` to send a
-# minimal UDP DNS A query for v4only.example.test to 10.88.0.1:53.
+# The probe sends the query from the container's own network namespace, which
+# it enters itself (ze-containerprobe inside ... resolve): a minimal UDP DNS A
+# query for v4only.example.test to 10.88.0.1:53.
 #
 # caps: sys-admin for container, net-admin for bridge/veth/nft.
 
@@ -81,95 +80,7 @@ container {
 }
 EOF_CONF
 
-tmpfs=ns_exec.sh:mode=755:terminator=EOF_NSEXEC
-#!/bin/sh
-set -eu
-cgroup_procs="$1"
-ns_name="$2"
-shift 2
-pid=$(head -n 1 "$cgroup_procs")
-if [ -z "$pid" ]; then
-    echo "FAIL: empty cgroup.procs: $cgroup_procs" >&2
-    exit 2
-fi
-mkdir -p /var/run/netns
-link="/var/run/netns/$ns_name"
-rm -f "$link"
-ln -s "/proc/$pid/ns/net" "$link"
-trap 'rm -f "$link"' EXIT INT TERM
-IP=/sbin/ip
-[ -x "$IP" ] || IP=ip
-"$IP" netns exec "$ns_name" "$@"
-EOF_NSEXEC
 
-tmpfs=dns_probe.py:mode=755:terminator=EOF_DNS
-import socket
-import struct
-import sys
-
-server_ip = sys.argv[1]
-qname = sys.argv[2]
-want_ip = sys.argv[3]
-
-def build_query(qid, name):
-    header = struct.pack("!HHHHHH", qid, 0x0100, 1, 0, 0, 0)
-    labels = b"".join(bytes([len(p)]) + p.encode("ascii") for p in name.strip(".").split(".")) + b"\x00"
-    return header + labels + struct.pack("!HH", 1, 1)
-
-def skip_name(buf, off):
-    while True:
-        length = buf[off]
-        if length == 0:
-            return off + 1
-        if (length & 0xC0) == 0xC0:
-            return off + 2
-        off += 1 + length
-
-def parse_a_answers(buf, qid):
-    if len(buf) < 12:
-        return None, []
-    rid, flags, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", buf[:12])
-    if rid != qid or (flags & 0x8000) == 0:
-        return None, []
-    rcode = flags & 0x000F
-    off = 12
-    for _ in range(qdcount):
-        off = skip_name(buf, off) + 4
-    addrs = []
-    for _ in range(ancount):
-        off = skip_name(buf, off)
-        rtype, rclass, _, rdlen = struct.unpack("!HHIH", buf[off:off+10])
-        off += 10
-        rdata = buf[off:off+rdlen]
-        off += rdlen
-        if rtype == 1 and rclass == 1 and rdlen == 4:
-            addrs.append(socket.inet_ntop(socket.AF_INET, rdata))
-    return rcode, addrs
-
-# Unconnected UDP socket retries naturally on recvfrom timeout (0.5s per attempt).
-sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-sock.settimeout(0.5)
-last_err = ""
-try:
-    for attempt in range(30):
-        qid = 0x1200 + attempt
-        pkt = build_query(qid, qname)
-        try:
-            sock.sendto(pkt, (server_ip, 53))
-            resp, _ = sock.recvfrom(4096)
-            rcode, addrs = parse_a_answers(resp, qid)
-            if rcode == 0 and want_ip in addrs:
-                print(f"OK: gateway DNS answered {qname} -> {addrs} (attempt {attempt + 1})")
-                sys.exit(0)
-            last_err = f"rcode={rcode} addrs={addrs}"
-        except OSError as exc:
-            last_err = str(exc)
-finally:
-    sock.close()
-
-print(f"FAIL: gateway DNS did not answer {want_ip}: {last_err}")
-sys.exit(1)
-EOF_DNS
 
 cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
 cmd=background:seq=2:exec=le mock dns --port $PORT2 --log-queries:name=mockdns
@@ -181,11 +92,11 @@ cmd=foreground:seq=4:exec=ze-containerprobe networked /run/ze-container-test-$PO
 expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
 reject=stdout:contains=probe: FAIL
 
-cmd=foreground:seq=5:exec=sh -c 'pid=$(head -n 1 /sys/fs/cgroup/ze-container/networked/cgroup.procs); grep -q "nameserver 10.88.0.1" "/proc/$pid/root/etc/resolv.conf" && echo "OK: resolv.conf names 10.88.0.1"':exit=0
-expect=stdout:contains=OK: resolv.conf names 10.88.0.1
+cmd=foreground:seq=5:exec=ze-containerprobe resolver networked has 10.88.0.1:exit=0
+expect=stdout:contains=probe: the container's file names nameserver 10.88.0.1
 
-cmd=foreground:seq=6:exec=sh ns_exec.sh /sys/fs/cgroup/ze-container/networked/cgroup.procs zectn-$PORT-dns python3 dns_probe.py 10.88.0.1 v4only.example.test 198.51.100.10:timeout=30s:exit=0
-expect=stdout:contains=OK: gateway DNS answered v4only.example.test -> ['198.51.100.10']
+cmd=foreground:seq=6:exec=ze-containerprobe inside networked resolve 10.88.0.1 v4only.example.test 198.51.100.10:timeout=30s:exit=0
+expect=stdout:contains=probe: 10.88.0.1 answered v4only.example.test with [198.51.100.10]
 
 cmd=stop:seq=7:name=daemon:signal=term
 cmd=foreground:seq=8:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked:timeout=50s:exit=0

@@ -51,19 +51,26 @@ container {
 }
 EOF_CONF
 
+tmpfs=vol-marker:terminator=EOF_VOL_MARKER
+vol1
+EOF_VOL_MARKER
+
 cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-layerclear-$PORT:exit=0
 cmd=background:seq=2:exec=le test fixture container/registry $PORT2:name=registry:timeout=110s:ready=REGISTRY: listening on
 cmd=background:seq=3:exec=ze start running.conf:name=daemon:ready=Ze running.
 cmd=foreground:seq=4:exec=ze cli -c "create container image reference probe | json":timeout=60s:exit=0
 cmd=foreground:seq=5:exec=ze-containerprobe verify-stored /run/ze-container-test-layerclear-$PORT probe:timeout=45s:exit=0
 reject=stdout:contains=probe: FAIL
-cmd=foreground:seq=6:exec=sh -c 'DATA=/run/ze-container-test-layerclear-$PORT; for d in "$DATA"/container/layers/probe/sha256-*; do printf "gen1\n" > "$d/upper/gen1-marker"; done; printf "vol1\n" > "$DATA"/container/volumes/probe/data/vol-marker && echo "OK: markers written"':exit=0
-expect=stdout:contains=OK: markers written
-cmd=foreground:seq=7:exec=ze cli -c "clear container layer name probe | json":timeout=60s:exit=0
+cmd=foreground:seq=6:exec=ze-containerprobe layers mark /run/ze-container-test-layerclear-$PORT probe gen1-marker:exit=0
+expect=stdout:contains=probe: marked
+cmd=foreground:seq=7:exec=cp vol-marker /run/ze-container-test-layerclear-$PORT/container/volumes/probe/data/vol-marker:exit=0
+cmd=foreground:seq=8:exec=ze cli -c "clear container layer name probe | json":timeout=60s:exit=0
 expect=stdout:pattern="cleared":\s*true
 expect=stdout:pattern="restarted":\s*true
-cmd=foreground:seq=8:exec=ze-containerprobe verify-stored /run/ze-container-test-layerclear-$PORT probe:timeout=45s:exit=0
+cmd=foreground:seq=9:exec=ze-containerprobe verify-stored /run/ze-container-test-layerclear-$PORT probe:timeout=45s:exit=0
 reject=stdout:contains=probe: FAIL
-cmd=foreground:seq=9:exec=sh -c 'DATA=/run/ze-container-test-layerclear-$PORT; for d in "$DATA"/container/layers/probe/sha256-*; do if [ -e "$d/upper/gen1-marker" ]; then echo "FAIL: gen1-marker survived clear"; exit 1; fi; done; test -f "$DATA"/container/volumes/probe/data/vol-marker || { echo "FAIL: vol-marker lost"; exit 1; }; echo "OK: layer cleared and volume preserved"':exit=0
-expect=stdout:contains=OK: layer cleared and volume preserved
-cmd=stop:seq=10:name=daemon:signal=term
+cmd=foreground:seq=10:exec=ze-containerprobe layers cleared /run/ze-container-test-layerclear-$PORT probe gen1-marker:exit=0
+expect=stdout:contains=probe: no writable layer of probe holds gen1-marker
+cmd=foreground:seq=11:exec=cat /run/ze-container-test-layerclear-$PORT/container/volumes/probe/data/vol-marker:exit=0
+expect=stdout:contains=vol1
+cmd=stop:seq=12:name=daemon:signal=term

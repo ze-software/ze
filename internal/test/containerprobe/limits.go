@@ -20,7 +20,9 @@ import (
 	"time"
 )
 
-// Constants for the limit probes.
+// Constants for the limit probes. The two codes are the findings the limit
+// verifiers wait for in the daemon's doctor answer.
+// enumeration: exempt (ze-containerprobe links no ze package, so it cannot read the diagnostic registry; a renamed code is never found, and the verifier waiting for it fails rather than passes)
 const (
 	oomChunkBytes       = 1 << 20
 	oomMaxChunks        = 256

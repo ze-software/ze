@@ -59,12 +59,17 @@ func serve(listener net.Listener) {
 
 // answer writes servedLine to one connection and closes it.
 func answer(connection net.Conn) {
+	answerLine(connection, servedLine)
+}
+
+// answerLine writes line and a newline to one connection and closes it.
+func answerLine(connection net.Conn, line string) {
 	defer connection.Close() //nolint:errcheck // the client judges the line it read, not the close
 	if err := connection.SetWriteDeadline(time.Now().Add(answerTimeout)); err != nil {
 		fmt.Fprintln(os.Stderr, "probe serve: "+err.Error()) //nolint:errcheck // stderr is the only place left to say it
 		return
 	}
-	if _, err := connection.Write([]byte(servedLine + "\n")); err != nil {
+	if _, err := connection.Write([]byte(line + "\n")); err != nil {
 		fmt.Fprintln(os.Stderr, "probe serve: "+err.Error()) //nolint:errcheck // stderr is the only place left to say it
 	}
 }

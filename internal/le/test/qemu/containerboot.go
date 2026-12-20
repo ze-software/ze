@@ -55,6 +55,8 @@ const containerSeedLines = "set container instance boot-probe image probe\n"
 
 // The container plugin host doctor codes that must be absent on a healthy
 // appliance (internal/plugins/container/doctor.go).
+//
+// enumeration: exempt (this proof chooses the three host checks its seed's one enabled instance makes the appliance run; the plugin's other codes report what happened to a container or its image store, the absent code of its kernel enrolment refuses the daemon start this proof already fails on, and le does not link the plugin, whose code table is unexported)
 const (
 	codeContainerCgroupUnavailable = "doctor-container-cgroup-unavailable"
 	codeContainerSealCopiesBinary  = "doctor-container-seal-copies-binary"

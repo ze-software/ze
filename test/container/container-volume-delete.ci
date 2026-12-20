@@ -109,6 +109,6 @@ expect=stdout:pattern="state":\s*"orphan"
 cmd=foreground:seq=11:exec=ze cli -c "delete container volume name data instance probe | json":exit=0
 expect=stdout:pattern="instance":\s*"probe"
 expect=stdout:pattern="name":\s*"data"
-cmd=foreground:seq=12:exec=sh -c 'test ! -e /run/ze-container-test-voldelete-$PORT/container/volumes/probe/data && echo "OK: volume folder removed"':exit=0
-expect=stdout:contains=OK: volume folder removed
+cmd=foreground:seq=12:exec=ze-containerprobe absent /run/ze-container-test-voldelete-$PORT/container/volumes/probe/data:exit=0
+expect=stdout:contains=/container/volumes/probe/data is absent
 cmd=stop:seq=13:name=daemon:signal=term

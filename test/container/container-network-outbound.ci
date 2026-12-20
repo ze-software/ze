@@ -13,9 +13,9 @@
 # Why not a unit test: only a real kernel, container namespace, veth peer
 #   namespace, and nftables postrouting chain show the observed peer source IP.
 #
-# Probe gap note: ze-containerprobe has no mode for a container to dial an
-# external peer IP, so ns_exec.sh symlinks /proc/<pid>/ns/net into
-# /var/run/netns and runs `ip netns exec ... python3 dial.py`.
+# The probe dials from the container's own network namespace, which it enters
+# itself (ze-containerprobe inside), and the external peer is the probe too
+# (ze-containerprobe peer-source), run in the peer namespace by ip netns exec.
 #
 # caps: sys-admin for the container and netns, net-admin for bridge/veth/nft.
 
@@ -100,60 +100,8 @@ container {
 }
 EOF_NOMASK
 
-tmpfs=whoami_server.py:mode=755:terminator=EOF_SRV
-import socket
-import sys
 
-host = sys.argv[1]
-port = int(sys.argv[2])
-srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-srv.bind((host, port))
-srv.listen(8)
-print("LISTENING", flush=True)
-while True:
-    conn, addr = srv.accept()
-    conn.sendall(f"{addr[0]}\n".encode("utf-8"))
-    conn.close()
-EOF_SRV
 
-tmpfs=ns_exec.sh:mode=755:terminator=EOF_NSEXEC
-#!/bin/sh
-set -eu
-cgroup_procs="$1"
-ns_name="$2"
-shift 2
-pid=$(head -n 1 "$cgroup_procs")
-if [ -z "$pid" ]; then
-    echo "FAIL: empty cgroup.procs: $cgroup_procs" >&2
-    exit 2
-fi
-mkdir -p /var/run/netns
-link="/var/run/netns/$ns_name"
-rm -f "$link"
-ln -s "/proc/$pid/ns/net" "$link"
-trap 'rm -f "$link"' EXIT INT TERM
-IP=/sbin/ip
-[ -x "$IP" ] || IP=ip
-"$IP" netns exec "$ns_name" "$@"
-EOF_NSEXEC
-
-tmpfs=dial.py:mode=755:terminator=EOF_DIAL
-import socket
-import sys
-
-target_ip = sys.argv[1]
-target_port = int(sys.argv[2])
-
-sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-sock.settimeout(5.0)
-try:
-    sock.connect((target_ip, target_port))
-    data = sock.recv(1024).decode("utf-8", errors="replace").strip()
-    print(f"SAW_SOURCE={data}")
-finally:
-    sock.close()
-EOF_DIAL
 
 cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
 
@@ -166,7 +114,7 @@ cmd=foreground:seq=6:exec=ip -n zeout$PORT address add 172.31.242.2/24 dev zoi$P
 cmd=foreground:seq=7:exec=ip -n zeout$PORT link set dev zoi$PORT up:exit=0
 cmd=foreground:seq=8:exec=ip -n zeout$PORT route add default via 172.31.242.1:exit=0
 
-cmd=background:seq=9:exec=ip netns exec zeout$PORT python3 whoami_server.py 172.31.242.2 $PORT2:name=peer:ready=LISTENING
+cmd=background:seq=9:exec=ip netns exec zeout$PORT ze-containerprobe peer-source 172.31.242.2 $PORT2:name=peer:ready=the peer listens on
 cmd=background:seq=10:exec=ze start running.conf:name=daemon:ready=Ze running.
 
 cmd=foreground:seq=11:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
@@ -174,8 +122,8 @@ expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
 reject=stdout:contains=probe: FAIL
 
 # Default masquerade true: external peer sees router's address 172.31.242.1.
-cmd=foreground:seq=12:exec=sh ns_exec.sh /sys/fs/cgroup/ze-container/networked/cgroup.procs zectn-$PORT-out python3 dial.py 172.31.242.2 $PORT2:timeout=20s:exit=0
-expect=stdout:contains=SAW_SOURCE=172.31.242.1
+cmd=foreground:seq=12:exec=ze-containerprobe inside networked read 172.31.242.2 $PORT2:timeout=20s:exit=0
+expect=stdout:contains=probe: read 172.31.242.1
 
 # Reload with masquerade false: table is withdrawn and peer sees container's own IP.
 cmd=foreground:seq=13:exec=ze-containerprobe adopt running.conf nomask.conf:timeout=90s:exit=0
@@ -185,8 +133,8 @@ reject=stdout:contains=probe: FAIL
 cmd=foreground:seq=14:exec=nft list tables:exit=0
 reject=stdout:contains=ze_container
 
-cmd=foreground:seq=15:exec=sh ns_exec.sh /sys/fs/cgroup/ze-container/networked/cgroup.procs zectn-$PORT-out python3 dial.py 172.31.242.2 $PORT2:timeout=20s:exit=0
-expect=stdout:contains=SAW_SOURCE=10.88.0.2
+cmd=foreground:seq=15:exec=ze-containerprobe inside networked read 172.31.242.2 $PORT2:timeout=20s:exit=0
+expect=stdout:contains=probe: read 10.88.0.2
 
 cmd=stop:seq=16:name=daemon:signal=term
 cmd=foreground:seq=17:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked:timeout=50s:exit=0

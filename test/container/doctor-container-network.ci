@@ -37,6 +37,10 @@ option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.ssh.port:value=$PORT
 
+tmpfs=empty-resolv:terminator=EOF_EMPTY_RESOLV
+# empty
+EOF_EMPTY_RESOLV
+
 tmpfs=healthy.conf:terminator=EOF_HEALTHY
 system {
 	authentication {
@@ -187,7 +191,7 @@ cmd=foreground:seq=6:exec=ze-containerprobe gone /run/ze-container-test-$PORT ne
 reject=stdout:contains=probe: FAIL
 
 # Phase B: provoke doctor-container-resolver-empty.
-cmd=foreground:seq=7:exec=sh -c 'if [ -f /etc/resolv.conf ]; then cp /etc/resolv.conf /run/ze-resolv-bak-$PORT; else echo "# absent" > /run/ze-resolv-bak-$PORT.absent; fi; printf "# empty\n" > /etc/resolv.conf':exit=0
+cmd=foreground:seq=7:exec=ze-containerprobe swap-file /etc/resolv.conf /run/ze-resolv-bak-$PORT empty-resolv:exit=0
 cmd=background:seq=8:exec=ze start empty-ns.conf:name=emptyns:ready=Ze running.
 cmd=foreground:seq=9:exec=ze-containerprobe verify /run/ze-container-test-$PORT empty-ns:timeout=45s:exit=0
 reject=stdout:contains=probe: FAIL
@@ -199,7 +203,7 @@ expect=stdout:contains=set container instance empty-ns name-server ADDRESS
 cmd=stop:seq=11:name=emptyns:signal=term
 cmd=foreground:seq=12:exec=ze-containerprobe gone /run/ze-container-test-$PORT empty-ns:timeout=50s:exit=0
 reject=stdout:contains=probe: FAIL
-cmd=foreground:seq=13:exec=sh -c 'if [ -f /run/ze-resolv-bak-$PORT ]; then mv /run/ze-resolv-bak-$PORT /etc/resolv.conf; else rm -f /etc/resolv.conf /run/ze-resolv-bak-$PORT.absent; fi':exit=0
+cmd=foreground:seq=13:exec=ze-containerprobe restore-file /etc/resolv.conf /run/ze-resolv-bak-$PORT:exit=0
 
 # Phase C: provoke doctor-container-network-device-conflict via unmarked zcn-lan.
 cmd=background:seq=14:exec=ze start base.conf:name=conflict:ready=Ze running.
@@ -208,14 +212,14 @@ reject=stdout:contains=probe: FAIL
 
 cmd=foreground:seq=16:exec=ip link add zcn-lan type bridge:exit=0
 cmd=foreground:seq=17:exec=ip link set dev zcn-lan up:exit=0
-cmd=foreground:seq=18:exec=sh -c 'cp conflict.conf base.conf && if ze cli -c "request reload"; then echo "FAIL: reload unexpectedly succeeded"; exit 1; fi; echo "OK: reload refused as expected"':timeout=60s:exit=0
-expect=stdout:contains=OK: reload refused as expected
+cmd=foreground:seq=18:exec=cp conflict.conf base.conf:exit=0
+cmd=foreground:seq=19:exec=ze cli -c "request reload":timeout=60s:exit=1
 
-cmd=foreground:seq=19:exec=ze cli -c "show doctor | json":exit=0
+cmd=foreground:seq=20:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="code": "doctor-container-network-device-conflict"
 expect=stdout:contains=rename container network lan or remove device zcn-lan
 
-cmd=stop:seq=20:name=conflict:signal=term
-cmd=foreground:seq=21:exec=ze-containerprobe gone /run/ze-container-test-$PORT base:timeout=50s:exit=0
+cmd=stop:seq=21:name=conflict:signal=term
+cmd=foreground:seq=22:exec=ze-containerprobe gone /run/ze-container-test-$PORT base:timeout=50s:exit=0
 reject=stdout:contains=probe: FAIL
-cmd=foreground:seq=22:exec=ip link delete zcn-lan:exit=0
+cmd=foreground:seq=23:exec=ip link delete zcn-lan:exit=0

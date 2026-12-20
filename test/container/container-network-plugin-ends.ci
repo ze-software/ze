@@ -94,8 +94,8 @@ cmd=foreground:seq=5:exec=ze cli -c "show firewall ruleset | limit name containe
 expect=stdout:contains=port_serving_web
 
 # Kill the forked container plugin process and record its PID.
-cmd=foreground:seq=6:exec=sh -c 'for p in /proc/[0-9]*; do pid="${p#/proc/}"; [ -r "$p/cmdline" ] || continue; cmd=$(tr "\0" " " < "$p/cmdline" 2>/dev/null); case "$cmd" in *" plugin container "*|*" plugin container") echo "$pid" > old-plugin-pid; kill -9 "$pid"; echo "killed container plugin pid=$pid"; exit 0;; esac; done; echo "container plugin child not found" >&2; exit 1':exit=0
-expect=stdout:contains=killed container plugin pid=
+cmd=foreground:seq=6:exec=ze-containerprobe kill-process old-plugin-pid plugin container:exit=0
+expect=stdout:contains=probe: killed pid=
 
 # Wait for the respawned plugin generation to sweep and restart the container.
 cmd=foreground:seq=7:exec=ze-containerprobe starts /run/ze-container-test-$PORT serving 2:timeout=60s:exit=0
@@ -104,8 +104,8 @@ expect=stdout:contains=probe: one process runs in its control group
 reject=stdout:contains=probe: FAIL
 
 # Verify a new plugin PID replaced the killed one.
-cmd=foreground:seq=8:exec=sh -c 'old=$(cat old-plugin-pid); for p in /proc/[0-9]*; do pid="${p#/proc/}"; [ -r "$p/cmdline" ] || continue; cmd=$(tr "\0" " " < "$p/cmdline" 2>/dev/null); case "$cmd" in *" plugin container "*|*" plugin container") if [ "$pid" != "$old" ]; then echo "respawned container plugin $old -> $pid"; exit 0; fi;; esac; done; echo "FAIL: new container plugin pid not found (old=$old)" >&2; exit 1':exit=0
-expect=stdout:contains=respawned container plugin
+cmd=foreground:seq=8:exec=ze-containerprobe respawned old-plugin-pid plugin container:timeout=30s:exit=0
+expect=stdout:contains=probe: respawned
 
 # Bridge has exactly one member (no leaked host end), and ze_container is live.
 cmd=foreground:seq=9:exec=ze-containerprobe host-end zcn-lan container host-ends-after:exit=0
@@ -126,7 +126,7 @@ reject=stdout:contains=probe: FAIL
 cmd=foreground:seq=14:exec=ze-containerprobe unlinked host-ends-after:timeout=50s:exit=0
 expect=stdout:contains=is gone
 reject=stdout:contains=probe: FAIL
-cmd=foreground:seq=15:exec=sh -c 'if /sbin/ip link show dev zcn-lan >/dev/null 2>&1; then echo "FAIL: zcn-lan still present"; exit 1; fi; echo "OK: zcn-lan removed"':exit=0
-expect=stdout:contains=OK: zcn-lan removed
+cmd=foreground:seq=15:exec=ze-containerprobe absent /sys/class/net/zcn-lan:exit=0
+expect=stdout:contains=probe: /sys/class/net/zcn-lan is absent
 cmd=foreground:seq=16:exec=nft list tables:exit=0
 reject=stdout:contains=ze_container
