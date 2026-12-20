@@ -483,6 +483,35 @@ func wrapSessionModelWithInteractive(base zessh.SessionModelFactory, apiServerFn
 	}
 }
 
+type inputDiverter interface {
+	DivertInput(writeFn func([]byte) error, eofFn func() error) func()
+}
+
+func cliInteractiveEndNotice(reason pluginserver.InteractiveEndReason) string {
+	switch reason {
+	case pluginserver.InteractiveEndIdleTimeout:
+		return "session closed: idle timeout reached (configure container shell idle-timeout)\n"
+	case pluginserver.InteractiveEndAbsoluteTimeout:
+		return "session closed: absolute timeout reached (configure container shell absolute-timeout)\n"
+	case pluginserver.InteractiveEndOperatorClosed:
+		return "session closed by operator\n"
+	case pluginserver.InteractiveEndContainerStopped:
+		return "session closed: container stopped\n"
+	case pluginserver.InteractiveEndDaemonStopping:
+		return "session closed: daemon stopping\n"
+	case pluginserver.InteractiveEndPluginStopped:
+		return "session closed: plugin stopped\n"
+	case pluginserver.InteractiveEndUnspecified,
+		pluginserver.InteractiveEndExited,
+		pluginserver.InteractiveEndSignaled,
+		pluginserver.InteractiveEndClientClosed,
+		pluginserver.InteractiveEndError:
+		return ""
+	default:
+		return ""
+	}
+}
+
 func runCLIInteractiveSession(
 	ctx context.Context,
 	apiServer *pluginserver.Server,
@@ -544,18 +573,36 @@ func runCLIInteractiveSession(
 	ctxDone := make(chan struct{})
 	go watchCLIInteractiveContext(ctx, sess, stopRelays, ctxDone)
 
-	stdinDone := make(chan struct{})
-	go relayCLIInteractiveStdin(stdin, sess, stdinDone)
+	var (
+		restoreInput func()
+		stdinDone    chan struct{}
+	)
+	if div, ok := stdin.(inputDiverter); ok {
+		restoreInput = div.DivertInput(sess.WriteInput, sess.CloseInput)
+	} else {
+		stdinDone = make(chan struct{})
+		go relayCLIInteractiveStdin(stdin, sess, stdinDone)
+	}
 
 	exit := sess.Wait()
 	close(stopRelays)
 	<-ctxDone
 
-	timer := time.NewTimer(cliInteractiveJoinGrace)
-	defer timer.Stop()
-	select {
-	case <-stdinDone:
-	case <-timer.C:
+	if restoreInput != nil {
+		restoreInput()
+	} else {
+		timer := time.NewTimer(cliInteractiveJoinGrace)
+		defer timer.Stop()
+		select {
+		case <-stdinDone:
+		case <-timer.C:
+		}
+	}
+
+	if notice := cliInteractiveEndNotice(exit.Reason); notice != "" && stderr != nil {
+		outMu.Lock()
+		_, _ = io.WriteString(stderr, notice) //nolint:errcheck // best-effort close notice
+		outMu.Unlock()
 	}
 
 	if exit.Signal != pluginserver.InteractiveSignalUnspecified {
@@ -622,6 +669,9 @@ func relayCLIInteractiveStdin(r io.Reader, sess *pluginserver.InteractiveSession
 			}
 		}
 		if readErr != nil {
+			if errors.Is(readErr, os.ErrDeadlineExceeded) {
+				return
+			}
 			if errors.Is(readErr, io.EOF) {
 				_ = sess.CloseInput() //nolint:errcheck // session may already be closing
 			}

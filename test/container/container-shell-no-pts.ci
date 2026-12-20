@@ -1,0 +1,48 @@
+# Question: when a container's /dev/pts is replaced by a tmpfs (no devpts), is
+# a terminal shell refused naming the mount while a non-terminal command still
+# runs (spec-container-5-shell AC-17)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-shell-nopts-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance shell-nopts {
+		image probe
+		tmpfs nopts {
+			destination /dev/pts;
+			size 1;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-shell-nopts-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-shell-nopts-$PORT shell-nopts:timeout=45s:exit=0
+cmd=foreground:seq=4:exec=ze cli -c 'request container shell name shell-nopts command "/bin/sh echo nopts-ok" | json':timeout=30s:exit=0
+expect=stdout:contains=nopts-ok
+expect=stdout:pattern="exit-status":\s*0
+cmd=foreground:seq=5:exec=ze-containerprobe ssh-tty 127.0.0.1:$PORT admin testpass -cmd "request container shell name shell-nopts" -send "exit 0" -timeout 15s:timeout=25s:exit=1
+expect=stderr:contains=/dev/pts
+cmd=stop:seq=6:name=daemon:signal=term

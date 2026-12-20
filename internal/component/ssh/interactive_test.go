@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -313,4 +315,96 @@ func TestExecMiddlewareRoutesInteractiveByRegistry(t *testing.T) {
 		assert.NotContains(t, stderr, "top ")
 		assert.NotContains(t, stderr, "end ")
 	})
+
+	t.Run("idle-timeout writes close notice naming config leaf while normal exit writes none", func(t *testing.T) {
+		idleSess := newFakeSSHInteractiveSession(InteractiveExit{ExitStatus: 0, Reason: "idle-timeout"})
+		server.SetInteractiveExecutorFactory(func(_, _ string, _ plugin.Authorizer) InteractiveExecutor {
+			return func(context.Context, InteractiveRequest, InteractiveOutputFunc) (InteractiveSession, error) {
+				idleSess.finish()
+				return idleSess, nil
+			}
+		})
+		_, stderr, err := runRawSSHExec(t, server, prefix+" name idlebox")
+		require.NoError(t, err)
+		assert.Contains(t, stderr, "idle-timeout")
+		assert.Contains(t, stderr, "container shell idle-timeout")
+
+		normalSess := newFakeSSHInteractiveSession(InteractiveExit{ExitStatus: 0, Reason: "exited"})
+		server.SetInteractiveExecutorFactory(func(_, _ string, _ plugin.Authorizer) InteractiveExecutor {
+			return func(context.Context, InteractiveRequest, InteractiveOutputFunc) (InteractiveSession, error) {
+				normalSess.finish()
+				return normalSess, nil
+			}
+		})
+		_, normalStderr, err := runRawSSHExec(t, server, prefix+" name normalbox")
+		require.NoError(t, err)
+		assert.Empty(t, normalStderr)
+	})
+}
+
+// TestSSHSessionInputDivertInput proves pumpSSHInput routes bytes to pipeR
+// before divert, to writeFn during divert, and back to pipeR immediately after
+// restore() with zero lost bytes.
+func TestSSHSessionInputDivertInput(t *testing.T) {
+	srcR, srcW, err := os.Pipe()
+	require.NoError(t, err)
+	pipeR, pipeW, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = srcR.Close()
+		_ = srcW.Close()
+		_ = pipeR.Close()
+	})
+
+	in := &sshSessionInput{File: pipeR}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		pumpSSHInput(srcR, pipeW, in)
+	}()
+
+	readFromPipe := func(want string) {
+		t.Helper()
+		buf := make([]byte, len(want))
+		_, readErr := io.ReadFull(in, buf)
+		require.NoError(t, readErr)
+		assert.Equal(t, want, string(buf))
+	}
+
+	_, err = srcW.WriteString("before")
+	require.NoError(t, err)
+	readFromPipe("before")
+
+	diverted := make(chan string, 1)
+	eofSeen := make(chan struct{}, 1)
+	restore := in.DivertInput(func(data []byte) error {
+		diverted <- string(data)
+		return nil
+	}, func() error {
+		eofSeen <- struct{}{}
+		return nil
+	})
+
+	_, err = srcW.WriteString("during")
+	require.NoError(t, err)
+	select {
+	case got := <-diverted:
+		assert.Equal(t, "during", got)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for diverted input")
+	}
+
+	restore()
+
+	_, err = srcW.WriteString("after")
+	require.NoError(t, err)
+	readFromPipe("after")
+
+	require.NoError(t, srcW.Close())
+	<-done
+	select {
+	case <-eofSeen:
+		t.Fatal("eofSink fired after restore()")
+	default:
+	}
 }

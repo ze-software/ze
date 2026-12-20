@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -300,4 +301,59 @@ func TestShellConfigBoundsAndValidation(t *testing.T) {
 	if !present || err == nil {
 		t.Fatalf("parseContainerSections: present=%v err=%v, want refusal", present, err)
 	}
+}
+
+// TestShellRefusesBareOneShotSurfaces validates R-10: invoking request
+// container shell without command or input on a one-shot surface (web, REST,
+// MCP) fails closed naming the command leaf and live terminal surfaces, while
+// SSH without a terminal remains allowed for piped /bin/sh (AC-3).
+func TestShellRefusesBareOneShotSurfaces(t *testing.T) {
+	for _, surface := range []string{audit.Web, audit.REST, audit.MCP} {
+		t.Run("refuses-"+surface, func(t *testing.T) {
+			sup := setupRunningContainerForShell(t, "web")
+			launcher := &fakeShellLauncher{}
+			sess := newFakeShellSessionBridge()
+			_, err := handleShellOpen(t.Context(), sup, launcher, sess, sdk.InteractiveRequest{
+				SessionID: "bare-" + surface,
+				Command:   cmdRequestShell,
+				Args:      []string{"web"},
+				Caller:    "admin",
+				Surface:   surface,
+			})
+			if err == nil {
+				t.Fatalf("expected bare refusal on surface %s", surface)
+			}
+			msg := err.Error()
+			for _, want := range []string{"command", "SSH", "ze cli", "gRPC Session"} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("surface %s error %q missing %q", surface, msg, want)
+				}
+			}
+			if len(launcher.procs) != 0 {
+				t.Fatalf("launcher started %d times on refused bare call", len(launcher.procs))
+			}
+		})
+	}
+
+	t.Run("allows-ssh-piped-default-shell", func(t *testing.T) {
+		sup := setupRunningContainerForShell(t, "web")
+		launcher := &fakeShellLauncher{}
+		sess := newFakeShellSessionBridge()
+		_, err := handleShellOpen(t.Context(), sup, launcher, sess, sdk.InteractiveRequest{
+			SessionID: "ssh-piped",
+			Command:   cmdRequestShell,
+			Args:      []string{"web"},
+			Caller:    "admin",
+			Surface:   audit.SSH,
+		})
+		if err != nil {
+			t.Fatalf("unexpected SSH piped refusal: %v", err)
+		}
+		if len(launcher.procs) != 1 {
+			t.Fatalf("launcher started %d times, want 1", len(launcher.procs))
+		}
+		zero := 0
+		launcher.procs[0].exitCh <- shellExitResult{exitStatus: &zero, reason: shellEndReasonExited}
+		<-sess.exitCh
+	})
 }

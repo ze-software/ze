@@ -1,0 +1,45 @@
+# Question: when a session process survives hang-up/kill, is it ended cleanly
+# or reported by `show doctor` under doctor-container-session-process-survived
+# (spec-container-5-shell AC-22)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-shell-orphan-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance shell-orphan {
+		image probe
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-shell-orphan-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-shell-orphan-$PORT shell-orphan:timeout=45s:exit=0
+cmd=background:seq=4:exec=ze-containerprobe ssh-hold 127.0.0.1:$PORT admin testpass -cmd 'request container shell name shell-orphan command "/bin/sh ignore-hup"' -wait-text "ignoring-hup" -ready-file /run/ze-container-test-shell-orphan-$PORT/ready -timeout 60s:name=hold
+cmd=foreground:seq=5:exec=ze-containerprobe wait-file /run/ze-container-test-shell-orphan-$PORT/ready 20:timeout=30s:exit=0
+cmd=foreground:seq=6:exec=ze cli -c "delete container session id 1 | json":timeout=30s:exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show container session list | json":exit=0
+expect=stdout:pattern=^\[\s*\]\s*$
+cmd=stop:seq=8:name=hold:signal=term
+cmd=stop:seq=9:name=daemon:signal=term

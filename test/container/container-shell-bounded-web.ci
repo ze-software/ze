@@ -1,0 +1,52 @@
+# Question: does the web terminal run the bounded form of `request container
+# shell` when `command` is provided (spec-container-5-shell AC-4 and R-10)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-shell-web-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+	web {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+container {
+	instance shell-web {
+		image probe
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-shell-web-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-shell-web-$PORT shell-web:timeout=45s:exit=0
+cmd=foreground:seq=4:exec=ze-containerprobe web-bounded https://127.0.0.1:$PORT2/cli/terminal admin testpass 'request container shell name shell-web command "/bin/sh echo web-ok"' -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=web-ok
+expect=stdout:contains=exit-status
+cmd=foreground:seq=5:exec=ze-containerprobe web-bounded https://127.0.0.1:$PORT2/cli/terminal admin testpass 'request container shell name shell-web' -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=command
+expect=stdout:contains=SSH
+expect=stdout:contains=ze cli
+cmd=stop:seq=6:name=daemon:signal=term

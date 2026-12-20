@@ -25,3 +25,10 @@ func (otherShellLauncher) start(_ context.Context, spec shellLaunchSpec) (shellP
 		"run Ze on Linux to open a shell inside a container",
 	)
 }
+
+func verifyContainerPTS(name, rootfs string, _ int) error {
+	if rootfs == "" {
+		return nil
+	}
+	return verifyPTSDirInRoot(name, rootfs)
+}

@@ -195,14 +195,18 @@ func (s *InteractiveSession) Close() error {
 	return nil
 }
 
-func (s *InteractiveSession) exitCallContext() (context.Context, context.CancelFunc) {
-	s.plugin.mu.Lock()
-	parent := s.plugin.runCtx
-	s.plugin.mu.Unlock()
+func (p *Plugin) sessionParentContext() context.Context {
+	p.mu.Lock()
+	parent := p.runCtx
+	p.mu.Unlock()
 	if parent == nil {
-		parent = context.Background()
+		return context.Background()
 	}
-	return context.WithTimeout(parent, rpc.CallbackAnswerWriteMax)
+	return parent
+}
+
+func (s *InteractiveSession) exitCallContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(s.plugin.sessionParentContext(), rpc.CallbackAnswerWriteMax)
 }
 
 func (s *InteractiveSession) beginClose() {
@@ -630,7 +634,7 @@ func limitsToRPC(limits InteractiveLimits) (rpc.InteractiveOpenOutput, error) {
 func (p *Plugin) installInteractiveBridge() {
 	p.bridge.SetInteractiveOpen(func(ctx context.Context, input rpc.InteractiveOpenInput) (*rpc.InteractiveOpenOutput, error) {
 		resCh := make(chan interactiveCallResult, 1)
-		p.admitInteractiveOpen(ctx, input, func(data json.RawMessage, err error) {
+		p.admitInteractiveOpen(p.sessionParentContext(), input, func(data json.RawMessage, err error) {
 			resCh <- interactiveCallResult{data: data, err: err}
 		})
 		res, err := awaitInteractiveCall(ctx, resCh)

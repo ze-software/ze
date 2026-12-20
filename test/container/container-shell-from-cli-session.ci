@@ -1,0 +1,46 @@
+# Question: when an operator runs `request container shell name <name>` inside
+# an interactive `ze cli` session, does the shell take the terminal and return
+# cleanly to the CLI prompt with exit status reported (spec-container-5-shell AC-2)?
+#
+# VALIDATES: Bubble Tea terminal release/restore across a live container shell.
+# PREVENTS: garbled terminal state or swallowed keystrokes after shell exit.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-shell-cli-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance shell-cli {
+		image probe
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-shell-cli-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-shell-cli-$PORT shell-cli:timeout=45s:exit=0
+cmd=foreground:seq=4:exec=ze-containerprobe cli-tty $PORT admin testpass -send "request container shell name shell-cli" -inner "echo hello-from-cli\nexit 0" -after "show container list" -after-expect "running" -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=hello-from-cli
+expect=stdout:contains=shell-cli
+expect=stdout:contains=running
+cmd=stop:seq=5:name=daemon:signal=term

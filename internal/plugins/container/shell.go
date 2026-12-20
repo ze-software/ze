@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -162,11 +163,11 @@ func forwardShell(ctx *pluginserver.CommandContext, validated command.ValidatedA
 	return forwardArgs(ctx, cmdRequestShell, validated.Tokens())
 }
 
-// parseShellOpenArgs reads the container name and optional command leaf from
-// the tokens forwarded in InteractiveRequest.Args.
-func parseShellOpenArgs(args []string) (name, rawCommand string, err error) {
+// parseShellOpenArgs reads the container name, optional command leaf, and
+// whether input was provided from the tokens forwarded in InteractiveRequest.Args.
+func parseShellOpenArgs(args []string) (name, rawCommand string, hasInput bool, err error) {
 	if len(args) == 0 {
-		return "", "", opererr.New(
+		return "", "", false, opererr.New(
 			cmdRequestShell+": container name is required",
 			"a shell session must target one running container",
 			"ze "+cmdRequestShell+" NAME",
@@ -176,7 +177,7 @@ func parseShellOpenArgs(args []string) (name, rawCommand string, err error) {
 	for i := 1; i < len(args); {
 		key := args[i]
 		if i+1 >= len(args) {
-			return "", "", opererr.New(
+			return "", "", false, opererr.New(
 				cmdRequestShell+": option "+key+" is missing its value",
 				"every optional keyword on request container shell name takes a value",
 				"ze "+cmdRequestShell+" "+name+" command PROGRAM",
@@ -187,17 +188,19 @@ func parseShellOpenArgs(args []string) (name, rawCommand string, err error) {
 		switch key {
 		case leafCommand:
 			rawCommand = val
-		case leafInput, leafTimeout:
+		case leafInput:
+			hasInput = true
+		case leafTimeout:
 			// Handled by the engine's bounded runner on one-shot surfaces.
 		default:
-			return "", "", opererr.New(
+			return "", "", false, opererr.New(
 				cmdRequestShell+": unknown option "+key,
 				"supported optional leaves are command, input, and timeout",
 				"ze "+cmdRequestShell+" "+name+" command PROGRAM",
 			)
 		}
 	}
-	return name, rawCommand, nil
+	return name, rawCommand, hasInput, nil
 }
 
 // splitShellCommand splits raw into argv words using Ze's quoted-word grammar
@@ -314,10 +317,12 @@ func checkShellPreconditions(sup *supervisor, name, rawCommand string, wantTTY b
 				"ze "+cmdRequestShell+" "+name+" command PROGRAM",
 			)
 		}
-		if running.rootfs != "" {
-			if err := verifyPTSDirInRoot(name, running.rootfs); err != nil {
-				return shellOpenPlan{}, err
-			}
+		var initPid int
+		if running.created != nil {
+			initPid = running.created.initProcessID()
+		}
+		if err := verifyContainerPTS(name, running.rootfs, initPid); err != nil {
+			return shellOpenPlan{}, err
 		}
 	}
 
@@ -359,6 +364,15 @@ func refuseDisabledContainer(name string) *opererr.Error {
 		"a shell can only enter a running container",
 		"set container instance "+name+" enabled true",
 	)
+}
+
+func isOneShotShellSurface(surface string) bool {
+	switch surface {
+	case audit.Web, audit.REST, audit.MCP:
+		return true
+	default:
+		return false
+	}
 }
 
 const defaultPathForShell = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -548,11 +562,18 @@ func handleShellOpen(
 	session shellSessionBridge,
 	req sdk.InteractiveRequest,
 ) (sdk.InteractiveLimits, error) {
-	name, rawCommand, err := parseShellOpenArgs(req.Args)
+	name, rawCommand, hasInput, err := parseShellOpenArgs(req.Args)
 	if err != nil {
 		return sdk.InteractiveLimits{}, err
 	}
 	wantTTY := req.Terminal != nil
+	if !wantTTY && rawCommand == "" && !hasInput && isOneShotShellSurface(req.Surface) {
+		return sdk.InteractiveLimits{}, opererr.New(
+			cmdRequestShell+": interactive terminal is not available on "+req.Surface,
+			"one-shot surfaces (web, REST, MCP) cannot carry a live terminal; live terminals are available on SSH, ze cli, or gRPC Session",
+			"ze "+cmdRequestShell+" "+name+" command PROGRAM",
+		)
+	}
 	plan, err := checkShellPreconditions(sup, name, rawCommand, wantTTY)
 	if err != nil {
 		return sdk.InteractiveLimits{}, err

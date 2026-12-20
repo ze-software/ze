@@ -1,0 +1,51 @@
+# Question: does running a command inside a container over SSH without a PTY
+# forward piped stdin to EOF, keep stdout and stderr distinct, and return the
+# program's exit status without a prompt (spec-container-5-shell AC-3)?
+#
+# VALIDATES: non-PTY SSH exec interactive session through the container plugin.
+# PREVENTS: prompt injection on piped runs, merged stderr, hung stdin, or zero
+# exit status masking failures.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-shell-pipe-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance shell-pipe {
+		image probe
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-shell-pipe-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-shell-pipe-$PORT shell-pipe:timeout=45s:exit=0
+cmd=foreground:seq=4:exec=ze-containerprobe ssh-pipe 127.0.0.1:$PORT admin testpass -cmd 'request container shell name shell-pipe command "/bin/sh cat"' -stdin "piped-payload\n" -expect-exit 0 -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=piped-payload
+expect=stdout:contains=exit-status=0
+reject=stdout:contains=ze-sh$
+cmd=foreground:seq=5:exec=ze-containerprobe ssh-pipe 127.0.0.1:$PORT admin testpass -cmd 'request container shell name shell-pipe command "/bin/sh stderr err-line"' -expect-exit 0 -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=err-line
+cmd=foreground:seq=6:exec=ze-containerprobe ssh-pipe 127.0.0.1:$PORT admin testpass -cmd 'request container shell name shell-pipe command "/bin/sh exit 7"' -expect-exit 7 -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=exit-status=7
+cmd=stop:seq=7:name=daemon:signal=term

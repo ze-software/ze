@@ -1,0 +1,59 @@
+# Question: does `show container session list` list open shell sessions, does
+# `delete container session id` close only the named session, and does a 5th
+# session hit the default cap of 4 (spec-container-5-shell AC-11 and AC-12)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-shell-list-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance shell-list {
+		image probe
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-shell-list-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-shell-list-$PORT shell-list:timeout=45s:exit=0
+cmd=background:seq=4:exec=ze-containerprobe ssh-hold 127.0.0.1:$PORT admin testpass -cmd "request container shell name shell-list" -ready-file /run/ze-container-test-shell-list-$PORT/r1 -timeout 60s:name=s1
+cmd=background:seq=5:exec=ze-containerprobe ssh-hold 127.0.0.1:$PORT admin testpass -cmd "request container shell name shell-list" -ready-file /run/ze-container-test-shell-list-$PORT/r2 -timeout 60s:name=s2
+cmd=background:seq=6:exec=ze-containerprobe ssh-hold 127.0.0.1:$PORT admin testpass -cmd "request container shell name shell-list" -ready-file /run/ze-container-test-shell-list-$PORT/r3 -timeout 60s:name=s3
+cmd=background:seq=7:exec=ze-containerprobe ssh-hold 127.0.0.1:$PORT admin testpass -cmd "request container shell name shell-list" -ready-file /run/ze-container-test-shell-list-$PORT/r4 -timeout 60s:name=s4
+cmd=foreground:seq=8:exec=ze-containerprobe wait-file /run/ze-container-test-shell-list-$PORT/r1 20:timeout=30s:exit=0
+cmd=foreground:seq=9:exec=ze-containerprobe wait-file /run/ze-container-test-shell-list-$PORT/r2 20:timeout=30s:exit=0
+cmd=foreground:seq=10:exec=ze-containerprobe wait-file /run/ze-container-test-shell-list-$PORT/r3 20:timeout=30s:exit=0
+cmd=foreground:seq=11:exec=ze-containerprobe wait-file /run/ze-container-test-shell-list-$PORT/r4 20:timeout=30s:exit=0
+cmd=foreground:seq=12:exec=ze cli -c "show container session list | json":exit=0
+expect=stdout:contains="container": "shell-list"
+expect=stdout:contains="user": "admin"
+expect=stdout:contains="idle-seconds"
+cmd=foreground:seq=13:exec=ze-containerprobe ssh-pipe 127.0.0.1:$PORT admin testpass -cmd 'request container shell name shell-list command "/bin/sh echo fifth"' -expect-exit 1 -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=show container session list
+expect=stdout:contains=delete container session id
+cmd=foreground:seq=14:exec=ze cli -c "delete container session id 1 | json":exit=0
+cmd=stop:seq=15:name=s1:signal=term
+cmd=stop:seq=16:name=s2:signal=term
+cmd=stop:seq=17:name=s3:signal=term
+cmd=stop:seq=18:name=s4:signal=term
+cmd=stop:seq=19:name=daemon:signal=term

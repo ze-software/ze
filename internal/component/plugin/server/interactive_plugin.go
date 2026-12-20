@@ -518,7 +518,7 @@ func openPluginInteractiveSession(
 	openIn := rpc.InteractiveOpenInput{
 		SessionID: req.SessionID,
 		Command:   pluginCmd,
-		Args:      req.Args.Tokens(),
+		Args:      interactiveOpenArgs(req, pluginCmd),
 		Caller:    caller,
 		Surface:   surface,
 	}
@@ -544,6 +544,19 @@ func openPluginInteractiveSession(
 		AbsoluteTimeout: time.Duration(out.AbsoluteTimeoutSeconds) * time.Second,
 	}
 	return handle, nil
+}
+
+// interactiveOpenArgs preserves full keyword-value pairs (including inline
+// selectors extracted by matchCommandTokens before ValidateCommandArgs runs)
+// by rescanning req.CommandLine when present, falling back to req.Args.Tokens()
+// for direct callers that populate only req.Args.
+func interactiveOpenArgs(req InteractiveRequest, pluginCmd string) []string {
+	if req.CommandLine != "" {
+		if tokens, _, err := command.ScanExecution(req.CommandLine); err == nil {
+			return interactiveArgWords(tokens, pluginCmd)
+		}
+	}
+	return req.Args.Tokens()
 }
 
 func callInteractiveOpen(

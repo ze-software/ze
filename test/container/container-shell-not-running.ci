@@ -1,0 +1,52 @@
+# Question: is `request container shell` refused for stopped, disabled, and
+# unknown containers, naming the state and the command that resolves it
+# (spec-container-5-shell AC-16)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-shell-notrun-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance talking-stop {
+		image probe
+		restart never
+	}
+	instance shell-off {
+		image probe
+		enabled false
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-shell-notrun-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe state-check talking-stop stopped "exited with status 3" 30:timeout=45s:exit=0
+cmd=foreground:seq=4:exec=ze cli -c 'request container shell name talking-stop command "/bin/sh echo hi" | json':timeout=30s:exit=1
+expect=stderr:contains=stopped
+expect=stderr:contains=request container restart name talking-stop
+cmd=foreground:seq=5:exec=ze cli -c 'request container shell name shell-off command "/bin/sh echo hi" | json':timeout=30s:exit=1
+expect=stderr:contains=disabled
+expect=stderr:contains=set container instance shell-off enabled true
+cmd=foreground:seq=6:exec=ze cli -c 'request container shell name nonexistent command "/bin/sh echo hi" | json':timeout=30s:exit=1
+expect=stderr:contains=show container list
+cmd=stop:seq=7:name=daemon:signal=term

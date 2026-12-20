@@ -1,0 +1,56 @@
+# Question: does MCP run the derived bounded form of `request container shell`
+# returning exit-status/stdout/stderr/truncated/timed-out/duration, and enforce
+# the requested timeout (spec-container-5-shell AC-4 and AC-5)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-shell-mcp-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+	mcp {
+		enabled true;
+		auth-mode secret;
+		secret "mcpsecret";
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+container {
+	instance shell-mcp {
+		image probe
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-shell-mcp-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-shell-mcp-$PORT shell-mcp:timeout=45s:exit=0
+cmd=foreground:seq=4:exec=ze-containerprobe mcp-bounded http://127.0.0.1:$PORT2/mcp mcpsecret 'request container shell name shell-mcp command "/bin/sh echo mcp-ok"' -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=mcp-ok
+expect=stdout:contains=exit-status
+expect=stdout:contains=truncated
+expect=stdout:contains=timed-out
+expect=stdout:contains=duration
+cmd=foreground:seq=5:exec=ze-containerprobe mcp-bounded http://127.0.0.1:$PORT2/mcp mcpsecret 'request container shell name shell-mcp command "/bin/sh sleep 10000" timeout 2' -timeout 15s:timeout=25s:exit=0
+expect=stdout:pattern=timed-out\\?":\s*true
+cmd=stop:seq=6:name=daemon:signal=term

@@ -236,6 +236,12 @@ func (s *Server) runInteractiveExec(sess ssh.Session, cmdLine, username, remoteA
 	<-sigDone
 	<-winchDone
 
+	if notice := interactiveEndNotice(exit.Reason); notice != "" {
+		outMu.Lock()
+		_, _ = io.WriteString(sess.Stderr(), notice) //nolint:errcheck // client may already have disconnected
+		outMu.Unlock()
+	}
+
 	// Send exit status and close the SSH channel, which unblocks sess.Read.
 	sess.Exit(interactiveExitCode(exit)) //nolint:errcheck // client may already have disconnected
 
@@ -323,6 +329,25 @@ func (s *Server) relayInteractiveStdin(r io.Reader, live InteractiveSession, use
 			}
 			return
 		}
+	}
+}
+
+func interactiveEndNotice(reason string) string {
+	switch reason {
+	case "idle-timeout":
+		return "session closed: idle timeout reached (configure container shell idle-timeout)\n"
+	case "absolute-timeout":
+		return "session closed: absolute timeout reached (configure container shell absolute-timeout)\n"
+	case "operator-closed":
+		return "session closed by operator\n"
+	case "container-stopped":
+		return "session closed: container stopped\n"
+	case "daemon-stopping":
+		return "session closed: daemon stopping\n"
+	case "plugin-stopped":
+		return "session closed: plugin stopped\n"
+	default:
+		return ""
 	}
 }
 

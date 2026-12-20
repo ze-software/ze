@@ -1,0 +1,48 @@
+# Question: in a container whose image holds no /bin/sh, are bare shell and a
+# missing `command` binary refused naming the missing program and fix, while a
+# direct run of `/ze-containerprobe shell-run echo direct-ok` succeeds
+# (spec-container-5-shell AC-15)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-shell-nosh-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance nosh {
+		image probe
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-shell-nosh-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-shell-nosh-$PORT nosh:timeout=45s:exit=0
+cmd=foreground:seq=4:exec=ze-containerprobe ssh-pipe 127.0.0.1:$PORT admin testpass -cmd "request container shell name nosh" -expect-exit 1 -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=/bin/sh
+expect=stdout:contains=command
+cmd=foreground:seq=5:exec=ze-containerprobe ssh-pipe 127.0.0.1:$PORT admin testpass -cmd 'request container shell name nosh command "/no/such/prog"' -expect-exit 1 -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=/no/such/prog
+cmd=foreground:seq=6:exec=ze cli -c 'request container shell name nosh command "/ze-containerprobe shell-run echo direct-ok" | json':timeout=30s:exit=0
+expect=stdout:contains=direct-ok
+expect=stdout:pattern="exit-status":\s*0
+cmd=stop:seq=7:name=daemon:signal=term

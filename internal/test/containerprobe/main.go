@@ -290,6 +290,9 @@ const (
 const iffUp = 0x1
 
 func main() {
+	if filepath.Base(os.Args[0]) == "sh" {
+		os.Exit(runProbeShell(os.Args[1:]))
+	}
 	if len(os.Args) < 2 {
 		fail(usage + extraUsage())
 	}

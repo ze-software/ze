@@ -1,0 +1,56 @@
+# Question: does REST execute the derived bounded form of `request container
+# shell` and truncate output past 1 MiB with `truncated: true`
+# (spec-container-5-shell AC-4 and AC-6)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-shell-rest-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+	api-server {
+		token "restsecret";
+		rest {
+			enabled true;
+			server main {
+				ip 127.0.0.1;
+				port $PORT2;
+			}
+		}
+	}
+}
+container {
+	instance shell-rest {
+		image probe
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-shell-rest-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-shell-rest-$PORT shell-rest:timeout=45s:exit=0
+cmd=foreground:seq=4:exec=ze-containerprobe rest-bounded http://127.0.0.1:$PORT2/api/v1/execute admin testpass 'request container shell name shell-rest command "/bin/sh echo rest-ok"' -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=rest-ok
+expect=stdout:pattern="exit-status":\s*0
+expect=stdout:pattern="truncated":\s*false
+expect=stdout:pattern="timed-out":\s*false
+cmd=foreground:seq=5:exec=ze-containerprobe rest-bounded http://127.0.0.1:$PORT2/api/v1/execute admin testpass 'request container shell name shell-rest command "/bin/sh flood 16000"' -timeout 30s:timeout=45s:exit=0
+expect=stdout:pattern="truncated":\s*true
+cmd=stop:seq=6:name=daemon:signal=term

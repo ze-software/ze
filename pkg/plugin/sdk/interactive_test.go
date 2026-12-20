@@ -330,3 +330,61 @@ func TestSessionChunksAreAcknowledgedInOrder(t *testing.T) {
 		p.stopInteractiveSessions()
 	})
 }
+
+// TestBridgeInteractiveSessionSurvivesOpenCancel proves that canceling the
+// per-RPC context passed to DirectBridge.InteractiveOpen after open returns
+// does not cancel the long-lived interactive session context.
+func TestBridgeInteractiveSessionSurvivesOpenCancel(t *testing.T) {
+	t.Parallel()
+
+	bridge := rpc.NewDirectBridge()
+	clientConn, serverConn := net.Pipe()
+	defer func() { _ = clientConn.Close() }()
+	defer func() { _ = serverConn.Close() }()
+
+	p := NewWithConn("test-bridge-lifetime", rpc.NewBridgedConn(clientConn, bridge))
+
+	sessReady := make(chan *InteractiveSession, 1)
+	var gotOut []byte
+	bridge.SetInteractiveOutput(func(_ context.Context, input rpc.InteractiveOutputInput) error {
+		raw, decErr := rpc.DecodeInteractiveChunk(input.Data, false)
+		if decErr != nil {
+			return decErr
+		}
+		gotOut = append(gotOut, raw...)
+		return nil
+	})
+	p.OnInteractiveOpen(func(_ context.Context, sess *InteractiveSession, _ InteractiveRequest) (InteractiveLimits, error) {
+		sessReady <- sess
+		return InteractiveLimits{
+			IdleTimeout:     60 * time.Second,
+			AbsoluteTimeout: 120 * time.Second,
+		}, nil
+	})
+
+	p.activateBridge()
+	defer bridge.CloseCallbacks()
+	defer p.stopInteractiveSessions()
+
+	openCtx, cancelOpen := context.WithTimeout(context.Background(), 5*time.Second)
+	_, err := bridge.InteractiveOpen(openCtx, rpc.InteractiveOpenInput{
+		SessionID: "b-survive",
+		Command:   "test echo",
+		Caller:    "admin",
+		Surface:   "ssh",
+	})
+	require.NoError(t, err)
+	cancelOpen()
+
+	sess := <-sessReady
+	require.NoError(t, sess.Context().Err())
+	require.NoError(t, sess.WriteOutput("pty", []byte("hello-after-open")))
+	assert.Equal(t, []byte("hello-after-open"), gotOut)
+
+	closeCtx, cancelClose := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelClose()
+	require.NoError(t, bridge.InteractiveClose(closeCtx, rpc.InteractiveCloseInput{
+		SessionID: "b-survive",
+		Reason:    "client-closed",
+	}))
+}

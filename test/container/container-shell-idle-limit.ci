@@ -1,0 +1,45 @@
+# Question: does a shell session idle for the configured minimum idle-timeout
+# (30s) end automatically with a message naming the limit and its config leaf
+# (spec-container-5-shell AC-10)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-shell-idle-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	shell {
+		idle-timeout 30;
+	}
+	instance shell-idle {
+		image probe
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-shell-idle-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-shell-idle-$PORT shell-idle:timeout=45s:exit=0
+cmd=foreground:seq=4:exec=ze-containerprobe ssh-hold 127.0.0.1:$PORT admin testpass -cmd "request container shell name shell-idle" -ready-file /run/ze-container-test-shell-idle-$PORT/ready -timeout 50s:timeout=60s:exit=0
+expect=stderr:contains=idle
+expect=stderr:contains=idle-timeout
+cmd=stop:seq=5:name=daemon:signal=term

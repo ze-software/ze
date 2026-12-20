@@ -275,10 +275,22 @@ func (t *shellSessionTable) closeByID(id uint32, reason string) error {
 		)
 	}
 	closeFn := entry.closeFn
+	ended := entry.ended
 	t.mu.Unlock()
 
 	if closeFn != nil {
 		closeFn(reason)
+		if ended != nil {
+			// Wait briefly for the waiter goroutine to remove the session from
+			// the table so an immediate show container session list reflects
+			// the closed session.
+			timer := time.NewTimer(shellDrainGrace + time.Second)
+			defer timer.Stop()
+			select {
+			case <-ended:
+			case <-timer.C:
+			}
+		}
 	} else {
 		t.remove(id, reason)
 	}

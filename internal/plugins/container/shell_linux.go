@@ -16,6 +16,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -146,6 +148,7 @@ func (l linuxShellLauncher) startTTY(ctr *libcontainer.Container, proc *libconta
 
 	pid, _ := proc.Pid() //nolint:errcheck // pidfd fallback handles zero pid safely
 	lp := &linuxShellProcess{
+		log:       l.log,
 		proc:      proc,
 		processID: pid,
 		pidfd:     openPidfd(pid),
@@ -191,6 +194,7 @@ func (l linuxShellLauncher) startPiped(ctr *libcontainer.Container, proc *libcon
 
 	pid, _ := proc.Pid() //nolint:errcheck // pidfd fallback handles zero pid safely
 	lp := &linuxShellProcess{
+		log:       l.log,
 		proc:      proc,
 		processID: pid,
 		pidfd:     openPidfd(pid),
@@ -206,6 +210,7 @@ func (l linuxShellLauncher) startPiped(ctr *libcontainer.Container, proc *libcon
 }
 
 type linuxShellProcess struct {
+	log       *slog.Logger
 	proc      *libcontainer.Process
 	processID int
 	pidfd     int
@@ -238,6 +243,13 @@ func (p *linuxShellProcess) relayLoop(stream string, r *os.File) {
 			chunk := make([]byte, n)
 			copy(chunk, buf[:n])
 			if outErr := p.onOutput(stream, chunk); outErr != nil {
+				if p.log != nil {
+					p.log.Debug("container: shell output relay stopped", "pid", p.processID, "stream", stream, "error", outErr)
+				}
+				// Close read end so writers hitting a truncated/closed session
+				// receive EPIPE/SIGPIPE instead of blocking until timeout.
+				//nolint:errcheck // best-effort unblock of writer on relay stop
+				_ = r.Close()
 				return
 			}
 		}
@@ -247,6 +259,12 @@ func (p *linuxShellProcess) relayLoop(stream string, r *os.File) {
 			}
 			if errors.Is(err, os.ErrClosed) {
 				return
+			}
+			if errors.Is(err, unix.EIO) {
+				return
+			}
+			if p.log != nil {
+				p.log.Debug("container: shell output read ended", "pid", p.processID, "stream", stream, "error", err)
 			}
 			return
 		}
@@ -338,9 +356,17 @@ func (p *linuxShellProcess) waitWithTimeout(timeout time.Duration) bool {
 func (p *linuxShellProcess) wait() shellExitResult {
 	state, err := p.proc.Wait()
 	close(p.done)
-	closeFiles(p.stdout, p.stderr)
 	if p.ptyMaster != nil {
-		//nolint:errcheck // closing PTY master stops relay goroutine after child exit
+		// Give the PTY relay a brief window to drain buffered bytes and hit
+		// EIO after child exit; force-close only if a detached grandchild kept
+		// the slave open.
+		timer := time.AfterFunc(250*time.Millisecond, func() {
+			//nolint:errcheck // closing PTY master stops relay if a grandchild holds the slave open
+			_ = p.ptyMaster.Close()
+		})
+		p.relayWG.Wait()
+		timer.Stop()
+		//nolint:errcheck // ensure PTY master fd is closed on exit
 		_ = p.ptyMaster.Close()
 	} else {
 		p.closeMu.Lock()
@@ -350,8 +376,11 @@ func (p *linuxShellProcess) wait() shellExitResult {
 			_ = p.stdin.Close()
 		}
 		p.closeMu.Unlock()
+		// Drain stdout and stderr pipes to EOF before closing our read ends so
+		// bytes written right before exit are never lost.
+		p.relayWG.Wait()
+		closeFiles(p.stdout, p.stderr)
 	}
-	p.relayWG.Wait()
 	if p.pidfd >= 0 {
 		//nolint:errcheck // closing pidfd after wait completes
 		_ = unix.Close(p.pidfd)
@@ -485,4 +514,92 @@ func signalNameOf(sig syscall.Signal) string {
 	default:
 		return shellSigTerm
 	}
+}
+
+// verifyContainerPTS checks that a running container's own mount namespace
+// has devpts mounted at /dev/pts (last mount wins so tmpfs shadowing devpts is
+// refused per AC-17) and that /dev/pts is a directory. When initPid <= 0 (unit
+// tests without a live process), it falls back to checking rootfs on the host.
+func verifyContainerPTS(name, rootfs string, initPid int) error {
+	if initPid <= 0 {
+		if rootfs == "" {
+			return nil
+		}
+		return verifyPTSDirInRoot(name, rootfs)
+	}
+	mountInfoPath := "/proc/" + strconv.Itoa(initPid) + "/mountinfo"
+	data, err := os.ReadFile(mountInfoPath) //nolint:gosec // fixed /proc/<pid>/mountinfo path for running container init
+	if err != nil {
+		return opererr.Wrap(
+			err,
+			"container "+name+": cannot read mount table to verify /dev/pts",
+			"interactive terminals require a devpts instance at /dev/pts; the non-terminal form with command still works",
+			"ze "+cmdRequestShell+" "+name+" command PROGRAM",
+		)
+	}
+	if !hasDevptsMountAt(string(data), "/dev/pts") {
+		return opererr.New(
+			"container "+name+" has no devpts mount at /dev/pts",
+			"interactive terminals require a devpts instance at /dev/pts; the non-terminal form with command still works",
+			"ze "+cmdRequestShell+" "+name+" command PROGRAM",
+		)
+	}
+	ptsPath := "/proc/" + strconv.Itoa(initPid) + "/root/dev/pts"
+	info, err := os.Stat(ptsPath)
+	if err != nil {
+		return opererr.New(
+			"container "+name+" is missing its /dev/pts mount directory",
+			"interactive terminals require a devpts instance at /dev/pts; the non-terminal form with command still works",
+			"ze "+cmdRequestShell+" "+name+" command PROGRAM",
+		)
+	}
+	if !info.IsDir() {
+		return opererr.New(
+			"container "+name+" /dev/pts is not a directory",
+			"interactive terminals require a devpts instance at /dev/pts; the non-terminal form with command still works",
+			"ze "+cmdRequestShell+" "+name+" command PROGRAM",
+		)
+	}
+	return nil
+}
+
+// hasDevptsMountAt parses Linux /proc/<pid>/mountinfo and reports whether the
+// last mount entry at target uses filesystem type devpts.
+func hasDevptsMountAt(mountinfo, target string) bool {
+	lastFSType := ""
+	for line := range strings.SplitSeq(mountinfo, "\n") {
+		if line == "" {
+			continue
+		}
+		left, right, ok := strings.Cut(line, " - ")
+		if !ok {
+			continue
+		}
+		leftFields := strings.Fields(left)
+		if len(leftFields) < 5 {
+			continue
+		}
+		if unescapeMountField(leftFields[4]) != target {
+			continue
+		}
+		rightFields := strings.Fields(right)
+		if len(rightFields) == 0 {
+			continue
+		}
+		lastFSType = rightFields[0]
+	}
+	return lastFSType == mountDeviceDevpts
+}
+
+func unescapeMountField(field string) string {
+	if !strings.ContainsRune(field, '\\') {
+		return field
+	}
+	replacer := strings.NewReplacer(
+		`\040`, " ",
+		`\011`, "\t",
+		`\012`, "\n",
+		`\134`, `\`,
+	)
+	return replacer.Replace(field)
 }

@@ -1,0 +1,53 @@
+# Question: is a read-only operator denied `request container shell`, and do
+# both the denied attempt and a permitted session appear in the audit log
+# without recording inner shell keystrokes (spec-container-5-shell AC-9)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-shell-deny-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+		user viewer {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ read-only ]
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance shell-deny {
+		image probe
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-shell-deny-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-shell-deny-$PORT shell-deny:timeout=45s:exit=0
+cmd=foreground:seq=4:exec=ze-containerprobe ssh-pipe 127.0.0.1:$PORT viewer testpass -cmd 'request container shell name shell-deny command "/bin/sh echo nope"' -expect-exit 1 -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=restricted by access control
+cmd=foreground:seq=5:exec=ze-containerprobe ssh-tty 127.0.0.1:$PORT admin testpass -cmd "request container shell name shell-deny" -send "echo SECRET_KEYSTROKE_MARKER" -send "exit 0" -expect-exit 0 -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=SECRET_KEYSTROKE_MARKER
+cmd=foreground:seq=6:exec=ze cli -c "show audit | json":exit=0
+expect=stdout:contains=session-start
+expect=stdout:contains=session-end
+expect=stdout:contains=denied
+reject=stdout:contains=SECRET_KEYSTROKE_MARKER
+cmd=stop:seq=7:name=daemon:signal=term

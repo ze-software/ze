@@ -578,7 +578,7 @@ func (s *Server) Start(ctx context.Context, _ ze.EventBus, _ ze.ConfigProvider) 
 		// Outside, it closes on every return, including program panic.
 		wish.WithMiddleware(
 			activeterm.Middleware(),
-			bubbletea.Middleware(s.teaHandler),
+			bubbletea.MiddlewareWithProgramHandler(s.teaProgramHandler),
 			s.sessionCloseMiddleware(),
 			s.execMiddleware(),
 			s.maxSessionsMiddleware(),
@@ -1349,6 +1349,112 @@ func (s *Server) teaHandler(sess ssh.Session) (tea.Model, []tea.ProgramOption) {
 	// handler that exits active SSH TUI sessions as soon as SIGTERM arrives,
 	// before the stop drain completes.
 	return model, []tea.ProgramOption{tea.WithoutSignalHandler()}
+}
+
+type sessionInputCloser struct {
+	pipeR *os.File
+	pipeW *os.File
+	inner io.Closer
+}
+
+func (c *sessionInputCloser) Close() error {
+	var errs []error
+	if c.pipeR != nil {
+		if err := c.pipeR.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+			errs = append(errs, err)
+		}
+	}
+	if c.pipeW != nil {
+		if err := c.pipeW.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+			errs = append(errs, err)
+		}
+	}
+	if c.inner != nil {
+		if err := c.inner.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+type sshSessionInput struct {
+	*os.File
+	mu      sync.Mutex
+	sink    func([]byte) error
+	eofSink func() error
+}
+
+// DivertInput redirects bytes read by pumpSSHInput from the Bubble Tea pipe to
+// writeFn (and EOF to eofFn) until the returned restore function is called.
+// Keeping a single reader goroutine on the ssh.Session prevents keystrokes
+// from being stolen during tea.Exec terminal release and restore.
+func (s *sshSessionInput) DivertInput(writeFn func([]byte) error, eofFn func() error) func() {
+	s.mu.Lock()
+	s.sink = writeFn
+	s.eofSink = eofFn
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		s.sink = nil
+		s.eofSink = nil
+		s.mu.Unlock()
+	}
+}
+
+func (s *sshSessionInput) sinks() (func([]byte) error, func() error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sink, s.eofSink
+}
+
+func pumpSSHInput(sess io.Reader, pipeW *os.File, in *sshSessionInput) {
+	defer func() {
+		_ = pipeW.Close() //nolint:errcheck // closing write end signals EOF to Bubble Tea cancel reader
+	}()
+	buf := make([]byte, interactiveReadBufSize)
+	for {
+		n, readErr := sess.Read(buf)
+		if n > 0 {
+			sink, _ := in.sinks()
+			if sink != nil {
+				chunk := make([]byte, n)
+				copy(chunk, buf[:n])
+				_ = sink(chunk) //nolint:errcheck // target session may already be closing
+			} else if _, writeErr := pipeW.Write(buf[:n]); writeErr != nil {
+				return
+			}
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				_, eofSink := in.sinks()
+				if eofSink != nil {
+					_ = eofSink() //nolint:errcheck // target session may already be closing
+				}
+			}
+			return
+		}
+	}
+}
+
+// teaProgramHandler wraps SSH session input in an os.Pipe so Bubble Tea's
+// cancel reader can cancel reads cleanly via epoll across tea.Exec terminal
+// release/restore without stealing keystrokes from or back to child sessions.
+func (s *Server) teaProgramHandler(sess ssh.Session) *tea.Program {
+	model, opts := s.teaHandler(sess)
+	if model == nil {
+		return nil
+	}
+	progOpts := append(bubbletea.MakeOptions(sess), opts...)
+	pipeR, pipeW, err := os.Pipe()
+	if err == nil {
+		in := &sshSessionInput{File: pipeR}
+		go pumpSSHInput(sess, pipeW, in)
+		if owner, ok := sess.(*modelSession); ok {
+			owner.closer = &sessionInputCloser{pipeR: pipeR, pipeW: pipeW, inner: owner.closer}
+		}
+		progOpts = append(progOpts, tea.WithInput(in))
+	}
+	return tea.NewProgram(model, progOpts...)
 }
 
 // sshRemoteAddr returns the string form of an SSH peer address, or empty when

@@ -1,0 +1,54 @@
+# Question: when a container attempts to poison its pts handle or inspect
+# inherited descriptors, does the shell session enforce descriptor hygiene and
+# verify the PTY master (spec-container-5-shell R-1)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-shell-hostile-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance shell-hostile {
+		image probe
+	}
+	instance shell-poisoned {
+		image probe
+		tmpfs hostilepts {
+			destination /dev/pts;
+			size 1;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-shell-hostile-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-shell-hostile-$PORT shell-hostile:timeout=45s:exit=0
+cmd=foreground:seq=4:exec=ze-containerprobe verify /run/ze-container-test-shell-hostile-$PORT shell-poisoned:timeout=45s:exit=0
+cmd=foreground:seq=5:exec=ze cli -c 'request container shell name shell-hostile command "/bin/sh check-fds" | json':timeout=30s:exit=0
+expect=stdout:pattern="exit-status":\s*0
+expect=stdout:contains=check-fds=ok
+cmd=foreground:seq=6:exec=ze cli -c 'request container shell name shell-poisoned command "/bin/sh poison-pts" | json':timeout=30s:exit=0
+expect=stdout:pattern="exit-status":\s*0
+expect=stdout:contains=poison-pts=symlinked:/etc/passwd
+cmd=foreground:seq=7:exec=ze-containerprobe ssh-tty 127.0.0.1:$PORT admin testpass -cmd "request container shell name shell-poisoned" -send "exit 0" -timeout 15s:timeout=25s:exit=1
+cmd=stop:seq=8:name=daemon:signal=term

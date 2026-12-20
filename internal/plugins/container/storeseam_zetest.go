@@ -69,7 +69,11 @@ const (
 	probeVolumesArgument = "run-volumes"
 	namedUserPrefix      = "nameduser"
 	badUserPrefix        = "baduser"
-	testDigest           = "sha256:7a65000000000000000000000000000000000000000000000000000000000001"
+	// Containers prefixed with shellPrefix use image-shell/, which adds
+	// /bin/sh copied from ze-containerprobe. Default image/ keeps no /bin/sh
+	// so AC-15 can prove the missing-shell refusal.
+	shellPrefix = "shell"
+	testDigest  = "sha256:7a65000000000000000000000000000000000000000000000000000000000001"
 )
 
 var _ = env.MustRegister(env.EnvEntry{
@@ -111,8 +115,16 @@ func (testStore) Resolve(_ context.Context, request ResolveRequest) (Resolution,
 		return nil, err
 	}
 	image := filepath.Join(directory, "image")
+	if strings.HasPrefix(request.Instance, shellPrefix) {
+		image = filepath.Join(directory, "image-shell")
+	}
 	if err := installProbe(image); err != nil {
 		return nil, err
+	}
+	if strings.HasPrefix(request.Instance, shellPrefix) {
+		if err := installProbeShell(image); err != nil {
+			return nil, err
+		}
 	}
 	argument := probeArgument
 	user := ""
@@ -237,6 +249,48 @@ func publishProbe(image, staged string) error {
 	err = zefs.RenameNoReplace(folder, staged, probeBinary)
 	if errors.Is(err, fs.ErrExist) {
 		err = os.Remove(filepath.Join(image, staged))
+	}
+	return errors.Join(err, folder.Close())
+}
+
+// installProbeShell copies the probe binary atomically to bin/sh (mode 0755)
+// inside the shell fixture image folder so shell* containers have /bin/sh
+// while the default image/ stays without one (AC-15).
+func installProbeShell(image string) error {
+	binDir := filepath.Join(image, "bin")
+	target := filepath.Join(binDir, "sh")
+	if _, err := os.Stat(target); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(binDir, 0o750); err != nil {
+		return err
+	}
+	source := filepath.Join(image, probeBinary)
+	in, err := os.Open(source) //nolint:gosec // probe binary just installed in image-shell
+	if err != nil {
+		return err
+	}
+	defer in.Close() //nolint:errcheck // read-only file
+	staging, err := os.CreateTemp(binDir, ".sh-")
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(staging, in); err != nil {
+		return errors.Join(err, staging.Close(), os.Remove(staging.Name()))
+	}
+	if err := staging.Chmod(0o755); err != nil {
+		return errors.Join(err, staging.Close(), os.Remove(staging.Name()))
+	}
+	if err := staging.Close(); err != nil {
+		return errors.Join(err, os.Remove(staging.Name()))
+	}
+	folder, err := os.Open(binDir) //nolint:gosec // fixture image bin directory owned by test store
+	if err != nil {
+		return errors.Join(err, os.Remove(staging.Name()))
+	}
+	err = zefs.RenameNoReplace(folder, filepath.Base(staging.Name()), "sh")
+	if errors.Is(err, fs.ErrExist) {
+		err = os.Remove(staging.Name())
 	}
 	return errors.Join(err, folder.Close())
 }
