@@ -82,7 +82,7 @@ reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
 cmd=background:seq=3:name=burst-peer:exec=le test peer --mode inject --dial 127.0.0.1:$PORT --inject-prefix 10.0.0.0/32 --inject-count 500 --inject-nexthop 192.0.2.1 --inject-asn 65001 --inject-per-update 1 --inject-vary-attrs --inject-dwell 60s
-cmd=foreground:seq=4:exec=le test fixture plugin/bus-burst-verify observer.paused observer.release 500 observer.done:exit=0
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-burst-verify observer.paused observer.release 500 observer.done bgp-rs:exit=0
 expect=stdout:contains=OK: bgp-rib reached 500 routes while observer paused; observer received 500/500 prefixes in exact FIFO order
 
 cmd=stop:seq=5:name=daemon:signal=term

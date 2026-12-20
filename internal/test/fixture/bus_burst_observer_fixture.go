@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -214,11 +215,8 @@ func busReadRIBReceivedCountCLI(ctx context.Context) (int, error) {
 }
 
 // busCheckNoDeliveryBackpressureCLI queries `show doctor | json` on the running
-// daemon and fails if any plugin delivery finding reports failed event batches
-// or producer backpressure waits at the eventQueue ceiling. Intentional slow-batch
-// timings (from pausing the observer inside OnEvent) are allowed so long as
-// zero batches failed and zero producer backpressure waits occurred.
-func busCheckNoDeliveryBackpressureCLI(ctx context.Context) error {
+// daemon and judges its delivery findings with busJudgeDeliveryDoctor.
+func busCheckNoDeliveryBackpressureCLI(ctx context.Context, cacheConsumers []string) error {
 	code, stdout, stderr, err := runCaptured(ctx, os.Environ(), "", "ze", "cli", "-c", "show doctor | json")
 	if err != nil {
 		return fmt.Errorf("run ze cli show doctor: %w", err)
@@ -226,27 +224,62 @@ func busCheckNoDeliveryBackpressureCLI(ctx context.Context) error {
 	if code != 0 {
 		return fmt.Errorf("ze cli show doctor exited %d: %s", code, strings.TrimSpace(stderr))
 	}
+	return busJudgeDeliveryDoctor(stdout, cacheConsumers)
+}
+
+// busJudgeDeliveryDoctor judges one `show doctor | json` answer for the burst.
+// A doctor-plugin-delivery-failed row of ANY plugin that does not report
+// " 0 event batches failed" is an error: a failed batch is a lost event. A
+// producer backpressure wait at the queue ceiling is an error on every plugin
+// except the named cacheConsumers. An ordinary endpoint (bgp-rib, the
+// observer) grows its eventQueue to the 65,536 ceiling, so a wait there means
+// its queue did not grow to hold the burst: the stall this test exists to
+// catch. A CacheConsumer plugin (bgp-rs, bgp-rr) is capped at 256 events on
+// purpose, and a wait at that ceiling is the designed lossless backpressure
+// (docs/architecture/api/process-protocol.md, the eventQueue ceilings). The
+// doctor row does not say whether a plugin is a CacheConsumer and no command
+// prints it, so the .ci names them. Slow-batch timings from pausing the
+// observer inside OnEvent are allowed. deliveryFailedRows
+// (internal/component/plugin/doctor/checks_delivery.go) writes the row text,
+// which starts "plugin <name> in the last ".
+func busJudgeDeliveryDoctor(answer string, cacheConsumers []string) error {
 	var payload struct {
 		Diagnostics []struct {
 			Code    string `json:"code"`
 			Message string `json:"message"`
 		} `json:"diagnostics"`
 	}
-	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
-		return fmt.Errorf("decode show doctor JSON: %w (stdout=%q)", err, stdout)
+	if err := json.Unmarshal([]byte(answer), &payload); err != nil {
+		return fmt.Errorf("decode show doctor JSON: %w (stdout=%q)", err, answer)
 	}
 	for _, d := range payload.Diagnostics {
 		if d.Code != "doctor-plugin-delivery-failed" {
 			continue
 		}
-		if strings.Contains(d.Message, "producer backpressure waits at queue ceiling") {
-			return fmt.Errorf("unexpected queue-ceiling backpressure wait during burst: %s", d.Message)
-		}
 		if !strings.Contains(d.Message, " 0 event batches failed") {
 			return fmt.Errorf("unexpected failed event batch during burst: %s", d.Message)
 		}
+		if !strings.Contains(d.Message, "producer backpressure waits at queue ceiling") {
+			continue
+		}
+		if busDeliveryRowOfCacheConsumer(d.Message, cacheConsumers) {
+			continue
+		}
+		return fmt.Errorf("unexpected queue-ceiling backpressure wait during burst on a plugin that is not a cache consumer: %s", d.Message)
 	}
 	return nil
+}
+
+// busDeliveryRowOfCacheConsumer reports whether a delivery row names one of
+// cacheConsumers. The name is matched whole, up to " in the last ", so a
+// plugin whose name only starts with a cache consumer's is not one.
+func busDeliveryRowOfCacheConsumer(message string, cacheConsumers []string) bool {
+	for _, name := range cacheConsumers {
+		if strings.HasPrefix(message, "plugin "+name+" in the last ") {
+			return true
+		}
+	}
+	return false
 }
 
 // busBurstVerifyDriver coordinates the end-to-end lossless burst proof:
@@ -254,15 +287,21 @@ func busCheckNoDeliveryBackpressureCLI(ctx context.Context) error {
 //  2. Polls bgp-rib until all wantCount routes are received WHILE the observer stays paused.
 //  3. Writes releaseFile to unpause the observer.
 //  4. Waits for doneFile and verifies exact FIFO lossless receipt of all wantCount prefixes.
-//  5. Verifies `show doctor | json` reports zero failed batches and zero queue-ceiling
-//     producer backpressure waits for the burst.
+//  5. Verifies `show doctor | json` reports zero failed batches for every plugin
+//     and zero queue-ceiling producer backpressure waits for every plugin but
+//     the named cache consumers (busJudgeDeliveryDoctor).
 //
-// Usage: plugin/bus-burst-verify <paused-file> <release-file> <want-count> <done-file>.
+// Usage: plugin/bus-burst-verify <paused-file> <release-file> <want-count> <done-file> <cache-consumer-plugins>,
+// the last a comma-separated list such as bgp-rs.
 func busBurstVerifyDriver(ctx context.Context, args []string) error {
-	if len(args) != 4 {
-		return errors.New("usage: plugin/bus-burst-verify <paused-file> <release-file> <want-count> <done-file>")
+	if len(args) != 5 {
+		return errors.New("usage: plugin/bus-burst-verify <paused-file> <release-file> <want-count> <done-file> <cache-consumer-plugins>")
 	}
 	pausedFile, releaseFile, countArg, doneFile := args[0], args[1], args[2], args[3]
+	cacheConsumers := strings.Split(args[4], ",")
+	if slices.Contains(cacheConsumers, "") {
+		return fmt.Errorf("cache-consumer plugins %q holds an empty name: name each plugin, comma-separated, such as bgp-rs", args[4])
+	}
 	wantCount, err := strconv.Atoi(countArg)
 	if err != nil {
 		return fmt.Errorf("parse want count %q: %w", countArg, err)
@@ -310,7 +349,7 @@ func busBurstVerifyDriver(ctx context.Context, args []string) error {
 	if gotLine != wantLine {
 		return fmt.Errorf("observer verdict %q, want %q", gotLine, wantLine)
 	}
-	if err := busCheckNoDeliveryBackpressureCLI(ctx); err != nil {
+	if err := busCheckNoDeliveryBackpressureCLI(ctx, cacheConsumers); err != nil {
 		return err
 	}
 
