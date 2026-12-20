@@ -16,7 +16,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/iface/yang"
 )
 
-// TestUnitVIDBoundIsTheModels drives `create interface <name> unit <vid>` and
+// TestUnitVIDBoundIsTheModels drives `create interface name <name> unit <vid>` and
 // `delete interface <name> unit <vid>` through the real dispatcher, with the
 // real handlers registered under the argument definitions the command tree
 // declares.
@@ -60,15 +60,15 @@ func TestUnitVIDBoundIsTheModels(t *testing.T) {
 			input:   "delete interface name eth0 unit 4094",
 		},
 		{
-			path:    "create interface unit",
+			path:    "create interface name unit",
 			handler: handleUnitAdd,
-			input:   "create interface eth0 unit 4095",
+			input:   "create interface name eth0 unit 4095",
 			refused: `"4095" is outside the accepted range`,
 		},
 		{
-			path:    "create interface unit",
+			path:    "create interface name unit",
 			handler: handleUnitAdd,
-			input:   "create interface eth0 unit 1",
+			input:   "create interface name eth0 unit 1",
 		},
 	}
 

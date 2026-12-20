@@ -23,7 +23,7 @@ import (
 // VALIDATES: an entry that holds the value, or stops before it, is known; an entry
 // that leaves the value out is reported. An entry on a command whose value is
 // optional is known without it.
-// PREVENTS: no warning on `deny create interface address`, which covers no line that
+// PREVENTS: no warning on `deny create interface name address`, which covers no line that
 // adds an address.
 // MUTATION: mark only the leaf named selector as placed in commandForm; the entries
 // that leave the value out are then known.
@@ -33,9 +33,9 @@ func TestUnknownMatchEntriesReadsAValueInItsPlace(t *testing.T) {
 		known bool
 	}{
 		{"create interface", true},
-		{"create interface eth0", true},
-		{"create interface eth0 address", true},
-		{"create interface address", false},
+		{"create interface name eth0", true},
+		{"create interface name eth0 address", true},
+		{"create interface name address", false},
 		{"create interface dummy", true},
 		{"create interface dummy name lo1 unit", true},
 		{"update fleet divergence", true},

@@ -4,6 +4,7 @@ module ze-iface-cmd {
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
     description "Create, configure, and manage network interfaces";
+    revision 2026-12-20 { description "The interface name of create interface unit and create interface address is typed after the keyword name, as delete interface name types it: create interface name <name> unit <vid> and create interface name <name> address <prefix>. A bare interface name there shared its position with the type keywords dummy, veth and bridge (grammar rule R11)."; }
     revision 2026-12-18 { description "The interface name of create interface unit and create interface address moves to the interface container, which is the keyword the operator types it after: create interface <name> unit <vid> and create interface <name> address <prefix>."; }
     revision 2026-12-06 { description "Remove request interface (migrate, up, down, mtu, mac); interface state, MTU, MAC, and migration are declarative through configuration and commit."; }
     revision 2026-08-30 { description "Declare the five values request interface migrate takes, as the keyword groups an operator types: from, to and address are required, create and timeout are not. The grammar is in the model, so completion offers each keyword and the published usage line states the form."; }
@@ -31,15 +32,6 @@ BGP peer command module.";
             description "Give the type keyword, dummy or bridge, when the interface does not
 exist yet. The unit and address forms then create the interface first.";
             ze:help "Create interfaces, units, and addresses.";
-
-            leaf name {
-                type string;
-                mandatory true;
-                description "The interface that receives the unit or the address. The forms
-without a type keyword create no parent interface, so the name must be present in the kernel
-before the command runs.";
-                ze:help "Interface name";
-            }
 
             container dummy {
                 config false;
@@ -221,33 +213,50 @@ example 10.0.0.1/32. Ze passes the string to the kernel backend.";
                 }
             }
 
-            container unit {
+            container name {
                 config false;
-                ze:command "ze-iface:interface-unit-add";
-                ze:rpc "ze-iface-api:interface-unit-add";
-                description "The parent interface must already exist.";
-                ze:help "Add a VLAN sub-interface (802.1Q tagged).";
-                leaf vid {
-                    type zt:vlan-id;
-                    mandatory true;
-                    description "The 802.1Q tag of the unit. The new device is named
-<name>.<vid>, and a tag outside 1 to 4094 is refused before the backend is called.";
-                    ze:help "VLAN ID";
-                }
-            }
+                description "The unit and address forms of an interface that exists already. The
+name is typed after the keyword name, as delete interface name types it, so no interface name
+shares a position with the type keywords dummy, veth and bridge.";
+                ze:help "Add a unit or an address to an existing interface.";
 
-            container address {
-                config false;
-                ze:command "ze-iface:interface-addr-add";
-                ze:rpc "ze-iface-api:interface-addr-add";
-                description "The interface must already exist.";
-                ze:help "Add an IP address to an interface.";
-                leaf prefix {
-                    type ip-prefix;
+                leaf name {
+                    type string;
                     mandatory true;
-                    description "An IPv4 or IPv6 address with its prefix length, for example
+                    description "The interface that receives the unit or the address. These forms
+create no parent interface, so the name must be present in the kernel before the command
+runs.";
+                    ze:help "Interface name";
+                }
+
+                container unit {
+                    config false;
+                    ze:command "ze-iface:interface-unit-add";
+                    ze:rpc "ze-iface-api:interface-unit-add";
+                    description "The parent interface must already exist.";
+                    ze:help "Add a VLAN sub-interface (802.1Q tagged).";
+                    leaf vid {
+                        type zt:vlan-id;
+                        mandatory true;
+                        description "The 802.1Q tag of the unit. The new device is named
+<name>.<vid>, and a tag outside 1 to 4094 is refused before the backend is called.";
+                        ze:help "VLAN ID";
+                    }
+                }
+
+                container address {
+                    config false;
+                    ze:command "ze-iface:interface-addr-add";
+                    ze:rpc "ze-iface-api:interface-addr-add";
+                    description "The interface must already exist.";
+                    ze:help "Add an IP address to an interface.";
+                    leaf prefix {
+                        type ip-prefix;
+                        mandatory true;
+                        description "An IPv4 or IPv6 address with its prefix length, for example
 10.0.0.1/24. Ze passes the string to the kernel backend.";
-                    ze:help "Address in CIDR form";
+                        ze:help "Address in CIDR form";
+                    }
                 }
             }
         }

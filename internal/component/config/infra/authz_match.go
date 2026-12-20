@@ -284,7 +284,7 @@ func unknownWordFix(word string, forms [][]formWord) string {
 // with the words of a prefix entry (authz.PrefixWords).
 //
 // An entry that names a command behind a placed value and leaves the value out
-// (`request peer pause`, `create interface address`) reaches none: the line always
+// (`request peer pause`, `create interface name address`) reaches none: the line always
 // holds the value there. A peer named like a command word is the one line it
 // begins, and an administrator who means that peer can read the warning.
 func entryReaches(entry []string, form []formWord) bool {

@@ -154,14 +154,14 @@ func TestAuthzMatchDoctorCheck(t *testing.T) {
 system { authorization { profile ops { edit {
     default-action allow;
     entry 10 { action deny; match "create interface"; }
-    entry 20 { action deny; match "create interface address"; }
+    entry 20 { action deny; match "create interface name address"; }
 } } } }`, []diagnostic.Diagnostic{{
 			Code:     codeDoctorAuthzMatchUnknownCommand,
 			Severity: diagnostic.SeverityWarning,
-			Message: `authorization entry 20 of profile ops refuses nothing: no command line begins with "create interface address"; ` +
-				"the command is written create interface <name> address, and Ze compares an entry with the value in that place",
+			Message: `authorization entry 20 of profile ops refuses nothing: no command line begins with "create interface name address"; ` +
+				"the command is written create interface name <name> address, and Ze compares an entry with the value in that place",
 			Path: "system/authorization/profile[ops]/edit/entry[20]",
-			Fix:  `match "^create interface .+ address( |$)" with regex true, or one entry for each value`,
+			Fix:  `match "^create interface name .+ address( |$)" with regex true, or one entry for each value`,
 		}}},
 		{"entries that cover a command", `
 system { authorization { profile ops { run { entry 10 { action allow; match "show"; } } } } }`, nil},

@@ -293,7 +293,7 @@ func TestBuildEnsureChain(t *testing.T) {
 	})
 
 	t.Run("direct path has no ensure chain", func(t *testing.T) {
-		chain := buildEnsureChain(tree, "create interface unit", wireToHandler)
+		chain := buildEnsureChain(tree, "create interface name unit", wireToHandler)
 		assert.Empty(t, chain)
 	})
 

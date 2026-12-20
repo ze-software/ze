@@ -30,7 +30,7 @@ const (
 // its usage shows it.
 //
 // A handler reads the name from that place alone (CommandContext.Selector). An
-// authorization entry such as `create interface eth0` is compared with the text of
+// authorization entry such as `create interface name eth0` is compared with the text of
 // the line, so a name read from another place would pass it.
 func usageRefusal(form string) (*plugin.Response, error) {
 	var problem textbuf.Buffer
@@ -115,7 +115,7 @@ func handleAddrAdd(ctx *pluginserver.CommandContext, validated command.Validated
 	args := ctx.ArgsOrSelector(validated.Tokens(), leafPrefix)
 	name := ctx.Selector("name")
 	if name == "" || len(args) == 0 {
-		return usageRefusal("create interface <name> address <prefix>")
+		return usageRefusal("create interface name <name> address <prefix>")
 	}
 	prefix := args[0]
 	if err := iface.AddAddress(name, prefix); err != nil {
@@ -145,7 +145,7 @@ func handleAddrDel(ctx *pluginserver.CommandContext, validated command.Validated
 	}, nil
 }
 
-// parseVID reads the VLAN ID token of `create interface <name> unit <vid>` and
+// parseVID reads the VLAN ID token of `create interface name <name> unit <vid>` and
 // `delete interface name <name> unit <vid>`.
 //
 // The bound, 1 to 4094, is stated ONCE, by the `vid` leaf of ze-iface-cmd.yang
@@ -167,7 +167,7 @@ func handleUnitAdd(ctx *pluginserver.CommandContext, validated command.Validated
 	args := ctx.ArgsOrSelector(validated.Tokens(), leafVID)
 	name := ctx.Selector("name")
 	if name == "" || len(args) == 0 {
-		return usageRefusal("create interface <name> unit <vid>")
+		return usageRefusal("create interface name <name> unit <vid>")
 	}
 	vid, parseErr := parseVID(args[0])
 	if parseErr != nil {

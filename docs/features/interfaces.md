@@ -1586,8 +1586,8 @@ that may not exist yet, the compound form auto-creates the parent:
 | `create interface dummy name <name> address <prefix>` | Creates dummy `<name>` if missing, then adds address |
 | `create interface bridge name <name> unit <vid>` | Creates bridge `<name>` if missing, then creates VLAN |
 | `create interface bridge name <name> address <prefix>` | Creates bridge `<name>` if missing, then adds address |
-| `create interface <name> unit <vid>` | Direct form: parent must already exist |
-| `create interface <name> address <prefix>` | Direct form: interface must already exist |
+| `create interface name <name> unit <vid>` | Direct form: parent must already exist |
+| `create interface name <name> address <prefix>` | Direct form: interface must already exist |
 
 The type keyword (`dummy`, `bridge`) is required when the parent does not
 exist, because the system needs to know what kind of interface to create.

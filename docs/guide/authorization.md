@@ -226,8 +226,8 @@ selector (`request 192.0.2.9 peer ipv4/unicast refresh`). A line that gives the
 selector twice is refused before authorization too.
 
 Some commands show a value between their words that is not a selector, and an entry
-is written with the value in that place. `create interface <name> address <prefix>`
-is covered by `match "create interface eth0"` for one interface. The `dummy name`,
+is written with the value in that place. `create interface name <name> address <prefix>`
+is covered by `match "create interface name eth0"` for one interface. The `dummy name`,
 `bridge name` and `veth name` forms are other commands, with entries of their own,
 such as `match "create interface dummy name eth0"`.
 
@@ -235,7 +235,7 @@ Such a value can also be typed after the command, and Ze writes a mandatory one 
 place before it compares an entry: `update fleet divergence name adopt edge-01
 version <v>` is matched as `update fleet divergence name edge-01 adopt version <v>`.
 An entry that names the value therefore covers both lines, and an entry that leaves it
-out, such as `create interface address` or `update fleet divergence name adopt`, never
+out, such as `create interface name address` or `update fleet divergence name adopt`, never
 applies. To cover every value, write a regular expression with `regex true`, as for the
 peer above: `match "^request config artifact .+ set( |$)"` for a deny entry, `match
 "^request config artifact [^ \"]+ set( |$)"` for an allow entry. An entry that ends in
@@ -349,7 +349,7 @@ An entry that is empty or not written as a command line is gets no such warning:
 start reports it with its profile, as described under "Regex matching".
 
 The check covers the words of the command and a value between them, so `request peer
-192.0.2.9 pause` is known, and `request peer pause` and `create interface address`,
+192.0.2.9 pause` is known, and `request peer pause` and `create interface name address`,
 which leave out the value, are reported. It does not judge the words after the
 command, so an entry `show rib bgp` is not reported although no line begins with it.
 Neither is `delete container volume name instance web`, which matches no line because Ze

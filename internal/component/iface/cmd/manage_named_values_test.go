@@ -86,8 +86,8 @@ func commandDispatcher(t *testing.T, backend iface.Backend, deny string) *plugin
 	argDefs := yang.PathToArgDefs(loader)
 	d := pluginserver.NewDispatcher()
 	for path, handler := range map[string]pluginserver.Handler{
-		"create interface address":      handleAddrAdd,
-		"create interface unit":         handleUnitAdd,
+		"create interface name address": handleAddrAdd,
+		"create interface name unit":    handleUnitAdd,
 		"create interface veth name":    handleCreateVeth,
 		"delete interface name address": handleAddrDel,
 		"delete interface name unit":    handleUnitDel,
@@ -116,10 +116,10 @@ func commandDispatcher(t *testing.T, backend iface.Backend, deny string) *plugin
 // asks the backend for the leaf's name, or for nothing.
 func TestInterfaceCommandsReadANamedValue(t *testing.T) {
 	for _, test := range []struct{ line, want string }{
-		{"create interface eth0 address 10.0.0.1/24", "address eth0 10.0.0.1/24"},
-		{"create interface eth0 address prefix 10.0.0.1/24", "address eth0 10.0.0.1/24"},
-		{"create interface eth0 unit 100", "vlan eth0 100"},
-		{"create interface eth0 unit vid 100", "vlan eth0 100"},
+		{"create interface name eth0 address 10.0.0.1/24", "address eth0 10.0.0.1/24"},
+		{"create interface name eth0 address prefix 10.0.0.1/24", "address eth0 10.0.0.1/24"},
+		{"create interface name eth0 unit 100", "vlan eth0 100"},
+		{"create interface name eth0 unit vid 100", "vlan eth0 100"},
 		{"create interface veth name veth0 veth1", "veth veth0 veth1"},
 		{"create interface veth name veth0 peer veth1", "veth veth0 veth1"},
 		{"delete interface name eth0 address 10.0.0.1/24", "remove eth0 10.0.0.1/24"},
@@ -144,35 +144,35 @@ func TestInterfaceCommandsReadANamedValue(t *testing.T) {
 // VALIDATES: a line that gives eth0 in its place, or behind the leaf's name after the
 // command, is refused as unauthorized; one that gives the name and the prefix as two
 // bare words is refused by the handler, which names the form that works.
-// PREVENTS: `create interface address eth0 10.0.0.1/24` adding an address to eth0
-// under a text that `deny create interface eth0` does not match.
+// PREVENTS: `create interface name address eth0 10.0.0.1/24` adding an address to eth0
+// under a text that `deny create interface name eth0` does not match.
 // MUTATION: read the name from the arguments in handleAddrAdd, and the bare line adds
 // the address; return nil at the top of placePathValues (plugin/server), and the
 // named line reaches the handler.
 func TestCreateInterfaceNameIsReadInItsPlace(t *testing.T) {
-	const deny = "create interface eth0"
+	const deny = "create interface name eth0"
 	backend := &recordingBackend{}
 	d := commandDispatcher(t, backend, deny)
 	ctx := func() *pluginserver.CommandContext { return &pluginserver.CommandContext{Username: "scoped"} }
 
 	for _, line := range []string{
-		"create interface eth0 address 10.0.0.1/24",
-		"create interface address name eth0 prefix 10.0.0.1/24",
+		"create interface name eth0 address 10.0.0.1/24",
+		"create interface name address name eth0 prefix 10.0.0.1/24",
 	} {
 		_, err := d.Dispatch(ctx(), line)
 		require.ErrorIs(t, err, pluginserver.ErrUnauthorized, line)
 	}
 
-	resp, err := d.Dispatch(ctx(), "create interface address eth0 10.0.0.1/24")
+	resp, err := d.Dispatch(ctx(), "create interface name address eth0 10.0.0.1/24")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "\nfix: create interface <name> address <prefix>")
+	assert.Contains(t, resp.Error, "\nfix: create interface name <name> address <prefix>")
 	assert.Empty(t, backend.calls)
 
 	for _, line := range []string{
-		"create interface eth1 address 10.0.0.1/24",
-		"create interface address name eth1 prefix 10.0.0.1/24",
+		"create interface name eth1 address 10.0.0.1/24",
+		"create interface name address name eth1 prefix 10.0.0.1/24",
 	} {
 		backend.calls = nil
 		_, err = d.Dispatch(ctx(), line)

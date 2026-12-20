@@ -79,12 +79,12 @@ func TestUsageRendersTheDeclaredValues(t *testing.T) {
 		want      string
 		limitKeys []string
 	}{
-		{path: "create interface address", want: "create interface <name> address <prefix>"},
+		{path: "create interface name address", want: "create interface name <name> address <prefix>"},
 		{path: "create interface bridge name address", want: "create interface bridge name <name> address <prefix>"},
 		{path: "create interface bridge name unit", want: "create interface bridge name <name> unit <vid>"},
 		{path: "create interface dummy name address", want: "create interface dummy name <name> address <prefix>"},
 		{path: "create interface dummy name unit", want: "create interface dummy name <name> unit <vid>"},
-		{path: "create interface unit", want: "create interface <name> unit <vid>"},
+		{path: "create interface name unit", want: "create interface name <name> unit <vid>"},
 		{path: "create interface veth name", want: "create interface veth name <name> <peer>"},
 		{path: "delete interface name address", want: "delete interface name <name> address <prefix>"},
 		{path: "resolve cymru asn-name", want: "resolve cymru asn-name <asn>"},
@@ -201,8 +201,8 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 		pipeOps   []command.PipeOperation
 	}{
 		{
-			path:      "create interface address",
-			input:     "create interface eth0 address 10.0.0.1/24",
+			path:      "create interface name address",
+			input:     "create interface name eth0 address 10.0.0.1/24",
 			args:      []string{"10.0.0.1/24"},
 			selectors: map[string]string{"name": "eth0"},
 		},
@@ -224,8 +224,8 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			args: []string{"export", "filter", "STRIP", "update", "0xffff"},
 		},
 		{
-			path:      "create interface unit",
-			input:     "create interface eth0 unit 100",
+			path:      "create interface name unit",
+			input:     "create interface name eth0 unit 100",
 			args:      []string{"100"},
 			selectors: map[string]string{"name": "eth0"},
 		},
@@ -717,7 +717,7 @@ func TestDeclaredNumericBoundsHold(t *testing.T) {
 		above   string
 	}{
 		{path: "create interface dummy name unit", leaf: "vid", lowest: "1", highest: "4094", below: "0", above: "4095"},
-		{path: "create interface unit", leaf: "vid", lowest: "1", highest: "4094", below: "0", above: "4095"},
+		{path: "create interface name unit", leaf: "vid", lowest: "1", highest: "4094", below: "0", above: "4095"},
 		{path: "delete interface name unit", leaf: "vid", lowest: "1", highest: "4094", below: "0", above: "4095"},
 		{path: "resolve ping", leaf: "count", lowest: "1", highest: "100", below: "0", above: "101"},
 		{path: "resolve ping", leaf: "size", lowest: "1", highest: "65507", below: "0", above: "65508"},

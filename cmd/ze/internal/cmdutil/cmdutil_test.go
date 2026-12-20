@@ -257,14 +257,19 @@ func TestInlineSelectorAndATailBothResolve(t *testing.T) {
 // PREVENTS: the client splitting a line the daemon then refuses as unknown, and
 // refusing one the daemon runs, such as `ze clear interface name eth0 counters`.
 // MUTATION: skip the leaf the keyword names in inlineLeaf, and the `clear interface`,
-// `outgoing-call` and `fleet divergence` rows stop resolving (the `delete interface`
-// row still does, because `delete interface name` is a command of its own); answer
-// false from keepsInlineSlot for a lone value, and the `clear interface` row sends
-// the name after `counters`; answer any mandatory string leaf from inlineLeaf, and
-// `request bgp-rib plugin restart` resolves.
+// `outgoing-call`, `fleet divergence` and `config artifact` rows stop resolving (the
+// `delete interface` row still does, because `delete interface name` is a command of
+// its own, and the `create interface name` row still does, because its `name` leaf
+// is also anchored to `name`); answer false from keepsInlineSlot for a lone value,
+// and the `clear interface` and `config artifact` rows send the value after the
+// command; answer any mandatory string leaf from inlineLeaf, and `request bgp-rib
+// plugin restart` resolves. Skipping the anchored leaf breaks no row here, because
+// every anchored leaf the tree holds repeats its anchor's word:
+// TestInlineLeafReadsTheLeafAnchoredToTheKeyword holds that case.
 func TestOnlyAValueTheDaemonReadsInsideACommandIsSplit(t *testing.T) {
 	for _, line := range []string{
-		"create interface eth0 address 10.0.0.1/24",
+		"create interface name eth0 address 10.0.0.1/24",
+		"request config artifact " + strings.Repeat("0123456789abcdef", 4) + " download begin",
 		"clear interface name eth0 counters",
 		"delete interface name eth0 address 10.0.0.1/24",
 		"request l2tp outgoing-call remote lns1 called 5551234",
@@ -285,6 +290,36 @@ func TestOnlyAValueTheDaemonReadsInsideACommandIsSplit(t *testing.T) {
 	res, ok := resolveForTest(t, []string{"request", "bgp-rib", "plugin", "restart"}, "request")
 	if ok && res.Valid && res.Declared {
 		t.Errorf("`ze request bgp-rib plugin restart` resolves to %q, which the daemon does not read", res.dispatchString())
+	}
+}
+
+// TestInlineLeafReadsTheLeafAnchoredToTheKeyword asks whether the client reads a
+// value typed behind a path word as the leaf a container above the command declares
+// there, when the leaf's name is not that word.
+//
+// Method: a command node built here, whose `name` leaf is anchored to `interface`
+// (the shape `create interface <name> address` had before the grammar named it), so
+// only the anchor can name the leaf.
+//
+// VALIDATES: inlineLeaf answers the anchored leaf for its anchor word, and no leaf for
+// a word that neither names nor anchors one.
+// PREVENTS: the client keeping in place a value an external plugin's model anchors
+// to a path word, which the daemon reads there (command.MatchInvocationPathFields),
+// once no compiled-in command spells its anchored leaf apart from its word.
+// MUTATION: skip the anchor in inlineLeaf, and the anchored lookup answers "".
+func TestInlineLeafReadsTheLeafAnchoredToTheKeyword(t *testing.T) {
+	node := &cli.Command{
+		Name: "address",
+		ArgDefs: []cmd.ArgDef{
+			commandtest.Must(cmd.NewStringArg("name", nil, nil, cmd.ArgOptions{Mandatory: true, Anchor: "interface"})),
+			commandtest.Must(cmd.NewStringArg("prefix", nil, nil, cmd.ArgOptions{Mandatory: true})),
+		},
+	}
+	if got := inlineLeaf(node, "interface"); got != "name" {
+		t.Errorf("inlineLeaf(anchored to interface, %q) = %q, want %q: the daemon reads the value behind the anchor word as the anchored leaf", "interface", got, "name")
+	}
+	if got := inlineLeaf(node, "create"); got != "" {
+		t.Errorf("inlineLeaf(anchored to interface, %q) = %q, want none: no leaf is named or anchored there", "create", got)
 	}
 }
 

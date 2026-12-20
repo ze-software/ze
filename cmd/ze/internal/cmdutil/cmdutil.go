@@ -316,8 +316,11 @@ func (r Resolution) keepsInlineSlot() bool {
 // words of node's path, behind the word keyword, "" when it reads none there. It is
 // the daemon's rule (command.MatchInvocationPathFields), in its three cases:
 //
-//   - the leaf keyword names, as in `clear interface name eth0 counters`;
-//   - the leaf the model anchors to keyword, as in `create interface eth0 address`;
+//   - the leaf keyword names, as in `clear interface name eth0 counters` or
+//     `request config artifact <artifact> download begin`;
+//   - the leaf the model anchors to keyword, the container above the command that
+//     declares it (cmd.ArgDef.Anchor), as `create interface name <name> address`
+//     anchors `name` to its `name` container;
 //   - the command's selector, between any two words (command.ImplicitInvocationArg).
 //
 // Any other leaf takes its value after the command. A line that types it earlier

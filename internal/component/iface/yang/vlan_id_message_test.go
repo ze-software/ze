@@ -34,7 +34,7 @@ func TestUnitVIDRefusalSpeaksTheVLANRange(t *testing.T) {
 	paths := []string{
 		"create interface dummy name unit",
 		"create interface bridge name unit",
-		"create interface unit",
+		"create interface name unit",
 		"delete interface name unit",
 	}
 	for _, path := range paths {

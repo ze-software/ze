@@ -255,7 +255,10 @@ func TestDenyEntryCoversAPathValueWhereverItIsTyped(t *testing.T) {
 		"request fleet divergence name revert",
 		"request config artifact set",
 		"show config artifact transfer read",
-		"create interface address",
+		// The dispatcher holds interface-addr-add under its lexicographically
+		// smallest path (yang.WireMethodToPath), which is the bridge form since
+		// create interface name <name> address became an alias of it.
+		"create interface bridge name address",
 		"delete interface name unit",
 		"update data key",
 	} {

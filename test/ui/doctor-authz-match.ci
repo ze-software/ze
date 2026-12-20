@@ -18,11 +18,11 @@ system {
                 default-action allow
                 entry 10 {
                     action deny
-                    match "create interface address"
+                    match "create interface name address"
                 }
                 entry 20 {
                     action deny
-                    match "create interface eth0 address"
+                    match "create interface name eth0 address"
                 }
             }
         }
