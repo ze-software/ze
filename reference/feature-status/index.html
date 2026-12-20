@@ -2092,7 +2092,7 @@ scenario configures aggregation yet.</p>
 </summary>
 <div class="fs-body">
 <div class="fs-desc">
-<p>Automatic config migration and plugin bridge, including bus-endpoint peer inspection (<code>show neighbor</code> in ExaBGP 5.0.15 API 4 profile and <code>peer show</code> in ExaBGP 6.0 API 6 JSON, scoped by canonical per-peer bus authorization with a non-secret configuration allowlist; proven end-to-end by <code>test/plugin/exabgp-bridge-show-neighbor.ci</code>). The bridge plugin and the <code>ze exabgp</code> command, which carries <code>ze exabgp migrate</code>, are compile-out-able with the <code>ze_exabgp</code> build tag (default-on in <code>ZE_FEATURES</code>).</p>
+<p>Automatic config migration and plugin bridge, including bus-endpoint peer inspection (<code>show neighbor</code> in ExaBGP 5.0.15 API 4 profile and <code>peer show</code> in ExaBGP 6.0 API 6 JSON, scoped by canonical per-peer bus authorization with a non-secret configuration allowlist; proven end-to-end by <code>test/plugin/exabgp-bridge-show-neighbor.ci</code>). The bridge plugin and the <code>ze exabgp</code> command, which carries <code>ze exabgp migrate</code>, are compile-out-able with the <code>ze_exabgp</code> build tag (default-on in <code>ZE_FEATURES</code>), which requires <code>ze_bgp</code>: a build with <code>ze_exabgp</code> and without <code>ze_bgp</code> carries no ExaBGP code.</p>
 </div>
 <div class="fs-refs">
 <div class="fs-ref-row"><span class="fs-refs-label">Documentation</span><div class="fs-ref-links"><a href="../../features/exabgp-compatibility/">features/exabgp-compatibility</a></div></div>
@@ -4563,7 +4563,7 @@ from the latest recorded size measurement.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 00:55 UTC</span>
                 </div>
             </div>
         </footer>

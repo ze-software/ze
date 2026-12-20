@@ -439,21 +439,29 @@ The AS-wide uniqueness claim of Section 2.1 reads the same value. A 4-byte-AS sp
 
 ## Verify the session
 
+Select the peer by its configured name. The first two commands are equivalent.
+
 ```console
+ze cli -c "show bgp peer | limit name transit-a"
+ze cli -c "show bgp peer transit-a"
 ze cli -c "show bgp peer"
 ze cli -c "show bgp | summary"
-ze cli -c "show bgp peer | limit name transit-a"
 ze cli -c "show bgp peer | limit ip 192.0.2.1"
+ze cli -c "show bgp peer | limit asn 65001"
 ze cli -c "show bgp peer | limit name transit-a | capabilities"
 ze cli -c "show rib bgp | status"
 ze cli -c "show rib bgp | limit peer transit-a | pre-policy"
 ```
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
 
-If you know the remote address, use `| limit ip` with one IPv4 or IPv6 address.
+Use `| limit ip` to select peers by remote IPv4 or IPv6 address.
 If two sessions share that address, both appear. Add `| limit name transit-a`
 to keep only the session named `transit-a`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectSessionFactPeers, filterSessionFactPeers -->
+
+To see all peers in remote AS 65001, use `| limit asn 65001`.
+To see the peer named `as65001`, use `| limit name as65001`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
 
 Use `show bgp peer | limit family <afi/safi>` to inspect all peers configured for one address family, including down sessions. To reset sessions in bulk, use `request bgp reset all`, `request bgp reset external <afi> <safi>`, or `request bgp reset peer-group hard|soft in|out|both <group> <afi> <safi>`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, parseLimitFamilies -->

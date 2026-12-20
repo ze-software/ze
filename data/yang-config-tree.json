@@ -4573,20 +4573,47 @@
                                     ]
                                   },
                                   {
-                                    "description": "Name the root of the shared multicast tree.",
-                                    "kind": "leaf",
-                                    "name": "rp",
-                                    "short-help": "Rendezvous point",
-                                    "source": "config",
-                                    "type": "ip-address"
-                                  },
-                                  {
-                                    "description": "Identify the sender of packets addressed to the multicast group.",
-                                    "kind": "leaf",
-                                    "name": "source",
-                                    "short-help": "Multicast source",
-                                    "source": "config",
-                                    "type": "ip-address"
+                                    "children": [
+                                      {
+                                        "children": [
+                                          {
+                                            "description": "Name the root of the shared multicast tree.",
+                                            "kind": "leaf",
+                                            "name": "rp",
+                                            "short-help": "Rendezvous point",
+                                            "source": "config",
+                                            "type": "ip-address"
+                                          }
+                                        ],
+                                        "description": "Name the root of the shared multicast tree.",
+                                        "kind": "case",
+                                        "name": "rp",
+                                        "short-help": "Rendezvous point",
+                                        "source": "config"
+                                      },
+                                      {
+                                        "children": [
+                                          {
+                                            "description": "Identify the sender of packets addressed to the multicast group.",
+                                            "kind": "leaf",
+                                            "name": "source",
+                                            "short-help": "Multicast source",
+                                            "source": "config",
+                                            "type": "ip-address"
+                                          }
+                                        ],
+                                        "description": "Identify the sender of packets addressed to the multicast group.",
+                                        "kind": "case",
+                                        "name": "source",
+                                        "short-help": "Multicast source",
+                                        "source": "config"
+                                      }
+                                    ],
+                                    "description": "Specify either a multicast source address or a rendezvous point address.",
+                                    "kind": "choice",
+                                    "name": "source-address",
+                                    "short-help": "Multicast source or rendezvous point",
+                                    "source": "config"
                                   },
                                   {
                                     "description": "Identify the autonomous system containing the upstream multicast hop.",
@@ -4615,28 +4642,64 @@
                               {
                                 "children": [
                                   {
-                                    "description": "Carry this IPv6 segment identifier using the binding-sid srv6 form.",
-                                    "kind": "leaf",
-                                    "name": "binding-address",
-                                    "short-help": "SRv6 binding SID in the binding SID attribute",
-                                    "source": "config",
-                                    "type": "ipv6-address"
-                                  },
-                                  {
-                                    "description": "Bind this policy to the specified nonreserved MPLS label.",
-                                    "kind": "leaf",
-                                    "name": "binding-label",
-                                    "short-help": "MPLS binding label",
-                                    "source": "config",
-                                    "type": "uint32"
-                                  },
-                                  {
-                                    "description": "Mark this policy as carrying an explicit null binding SID.",
-                                    "kind": "leaf",
-                                    "name": "binding-null",
-                                    "short-help": "Null binding SID",
-                                    "source": "config",
-                                    "type": "empty"
+                                    "children": [
+                                      {
+                                        "children": [
+                                          {
+                                            "description": "Bind this policy to the specified nonreserved MPLS label.",
+                                            "kind": "leaf",
+                                            "name": "binding-label",
+                                            "short-help": "MPLS binding label",
+                                            "source": "config",
+                                            "type": "uint32"
+                                          }
+                                        ],
+                                        "description": "Bind this policy to a nonreserved MPLS label.",
+                                        "kind": "case",
+                                        "name": "mpls",
+                                        "short-help": "MPLS binding SID",
+                                        "source": "config"
+                                      },
+                                      {
+                                        "children": [
+                                          {
+                                            "description": "Mark this policy as carrying an explicit null binding SID.",
+                                            "kind": "leaf",
+                                            "name": "binding-null",
+                                            "short-help": "Null binding SID",
+                                            "source": "config",
+                                            "type": "empty"
+                                          }
+                                        ],
+                                        "description": "Mark this policy as carrying an explicit null binding SID.",
+                                        "kind": "case",
+                                        "name": "null",
+                                        "short-help": "Null binding SID",
+                                        "source": "config"
+                                      },
+                                      {
+                                        "children": [
+                                          {
+                                            "description": "Carry this IPv6 segment identifier using the binding-sid srv6 form.",
+                                            "kind": "leaf",
+                                            "name": "binding-address",
+                                            "short-help": "SRv6 binding SID in the binding SID attribute",
+                                            "source": "config",
+                                            "type": "ipv6-address"
+                                          }
+                                        ],
+                                        "description": "Bind this policy to an IPv6 SID using the binding-sid srv6 sub-TLV.",
+                                        "kind": "case",
+                                        "name": "srv6",
+                                        "short-help": "SRv6 binding SID",
+                                        "source": "config"
+                                      }
+                                    ],
+                                    "description": "Bind this policy to at most one binding SID in the binding SID sub-TLV (RFC 9830 Section 2.4.2).",
+                                    "kind": "choice",
+                                    "name": "binding-sid",
+                                    "short-help": "Binding SID for this policy",
+                                    "source": "config"
                                   },
                                   {
                                     "description": "Identify this candidate path by a name on the headend.",
@@ -6955,20 +7018,47 @@
                                 ]
                               },
                               {
-                                "description": "Name the root of the shared multicast tree.",
-                                "kind": "leaf",
-                                "name": "rp",
-                                "short-help": "Rendezvous point",
-                                "source": "config",
-                                "type": "ip-address"
-                              },
-                              {
-                                "description": "Identify the sender of packets addressed to the multicast group.",
-                                "kind": "leaf",
-                                "name": "source",
-                                "short-help": "Multicast source",
-                                "source": "config",
-                                "type": "ip-address"
+                                "children": [
+                                  {
+                                    "children": [
+                                      {
+                                        "description": "Name the root of the shared multicast tree.",
+                                        "kind": "leaf",
+                                        "name": "rp",
+                                        "short-help": "Rendezvous point",
+                                        "source": "config",
+                                        "type": "ip-address"
+                                      }
+                                    ],
+                                    "description": "Name the root of the shared multicast tree.",
+                                    "kind": "case",
+                                    "name": "rp",
+                                    "short-help": "Rendezvous point",
+                                    "source": "config"
+                                  },
+                                  {
+                                    "children": [
+                                      {
+                                        "description": "Identify the sender of packets addressed to the multicast group.",
+                                        "kind": "leaf",
+                                        "name": "source",
+                                        "short-help": "Multicast source",
+                                        "source": "config",
+                                        "type": "ip-address"
+                                      }
+                                    ],
+                                    "description": "Identify the sender of packets addressed to the multicast group.",
+                                    "kind": "case",
+                                    "name": "source",
+                                    "short-help": "Multicast source",
+                                    "source": "config"
+                                  }
+                                ],
+                                "description": "Specify either a multicast source address or a rendezvous point address.",
+                                "kind": "choice",
+                                "name": "source-address",
+                                "short-help": "Multicast source or rendezvous point",
+                                "source": "config"
                               },
                               {
                                 "description": "Identify the autonomous system containing the upstream multicast hop.",
@@ -6997,28 +7087,64 @@
                           {
                             "children": [
                               {
-                                "description": "Carry this IPv6 segment identifier using the binding-sid srv6 form.",
-                                "kind": "leaf",
-                                "name": "binding-address",
-                                "short-help": "SRv6 binding SID in the binding SID attribute",
-                                "source": "config",
-                                "type": "ipv6-address"
-                              },
-                              {
-                                "description": "Bind this policy to the specified nonreserved MPLS label.",
-                                "kind": "leaf",
-                                "name": "binding-label",
-                                "short-help": "MPLS binding label",
-                                "source": "config",
-                                "type": "uint32"
-                              },
-                              {
-                                "description": "Mark this policy as carrying an explicit null binding SID.",
-                                "kind": "leaf",
-                                "name": "binding-null",
-                                "short-help": "Null binding SID",
-                                "source": "config",
-                                "type": "empty"
+                                "children": [
+                                  {
+                                    "children": [
+                                      {
+                                        "description": "Bind this policy to the specified nonreserved MPLS label.",
+                                        "kind": "leaf",
+                                        "name": "binding-label",
+                                        "short-help": "MPLS binding label",
+                                        "source": "config",
+                                        "type": "uint32"
+                                      }
+                                    ],
+                                    "description": "Bind this policy to a nonreserved MPLS label.",
+                                    "kind": "case",
+                                    "name": "mpls",
+                                    "short-help": "MPLS binding SID",
+                                    "source": "config"
+                                  },
+                                  {
+                                    "children": [
+                                      {
+                                        "description": "Mark this policy as carrying an explicit null binding SID.",
+                                        "kind": "leaf",
+                                        "name": "binding-null",
+                                        "short-help": "Null binding SID",
+                                        "source": "config",
+                                        "type": "empty"
+                                      }
+                                    ],
+                                    "description": "Mark this policy as carrying an explicit null binding SID.",
+                                    "kind": "case",
+                                    "name": "null",
+                                    "short-help": "Null binding SID",
+                                    "source": "config"
+                                  },
+                                  {
+                                    "children": [
+                                      {
+                                        "description": "Carry this IPv6 segment identifier using the binding-sid srv6 form.",
+                                        "kind": "leaf",
+                                        "name": "binding-address",
+                                        "short-help": "SRv6 binding SID in the binding SID attribute",
+                                        "source": "config",
+                                        "type": "ipv6-address"
+                                      }
+                                    ],
+                                    "description": "Bind this policy to an IPv6 SID using the binding-sid srv6 sub-TLV.",
+                                    "kind": "case",
+                                    "name": "srv6",
+                                    "short-help": "SRv6 binding SID",
+                                    "source": "config"
+                                  }
+                                ],
+                                "description": "Bind this policy to at most one binding SID in the binding SID sub-TLV (RFC 9830 Section 2.4.2).",
+                                "kind": "choice",
+                                "name": "binding-sid",
+                                "short-help": "Binding SID for this policy",
+                                "source": "config"
                               },
                               {
                                 "description": "Identify this candidate path by a name on the headend.",
@@ -10327,20 +10453,47 @@
                                 ]
                               },
                               {
-                                "description": "Name the root of the shared multicast tree.",
-                                "kind": "leaf",
-                                "name": "rp",
-                                "short-help": "Rendezvous point",
-                                "source": "config",
-                                "type": "ip-address"
-                              },
-                              {
-                                "description": "Identify the sender of packets addressed to the multicast group.",
-                                "kind": "leaf",
-                                "name": "source",
-                                "short-help": "Multicast source",
-                                "source": "config",
-                                "type": "ip-address"
+                                "children": [
+                                  {
+                                    "children": [
+                                      {
+                                        "description": "Name the root of the shared multicast tree.",
+                                        "kind": "leaf",
+                                        "name": "rp",
+                                        "short-help": "Rendezvous point",
+                                        "source": "config",
+                                        "type": "ip-address"
+                                      }
+                                    ],
+                                    "description": "Name the root of the shared multicast tree.",
+                                    "kind": "case",
+                                    "name": "rp",
+                                    "short-help": "Rendezvous point",
+                                    "source": "config"
+                                  },
+                                  {
+                                    "children": [
+                                      {
+                                        "description": "Identify the sender of packets addressed to the multicast group.",
+                                        "kind": "leaf",
+                                        "name": "source",
+                                        "short-help": "Multicast source",
+                                        "source": "config",
+                                        "type": "ip-address"
+                                      }
+                                    ],
+                                    "description": "Identify the sender of packets addressed to the multicast group.",
+                                    "kind": "case",
+                                    "name": "source",
+                                    "short-help": "Multicast source",
+                                    "source": "config"
+                                  }
+                                ],
+                                "description": "Specify either a multicast source address or a rendezvous point address.",
+                                "kind": "choice",
+                                "name": "source-address",
+                                "short-help": "Multicast source or rendezvous point",
+                                "source": "config"
                               },
                               {
                                 "description": "Identify the autonomous system containing the upstream multicast hop.",
@@ -10369,28 +10522,64 @@
                           {
                             "children": [
                               {
-                                "description": "Carry this IPv6 segment identifier using the binding-sid srv6 form.",
-                                "kind": "leaf",
-                                "name": "binding-address",
-                                "short-help": "SRv6 binding SID in the binding SID attribute",
-                                "source": "config",
-                                "type": "ipv6-address"
-                              },
-                              {
-                                "description": "Bind this policy to the specified nonreserved MPLS label.",
-                                "kind": "leaf",
-                                "name": "binding-label",
-                                "short-help": "MPLS binding label",
-                                "source": "config",
-                                "type": "uint32"
-                              },
-                              {
-                                "description": "Mark this policy as carrying an explicit null binding SID.",
-                                "kind": "leaf",
-                                "name": "binding-null",
-                                "short-help": "Null binding SID",
-                                "source": "config",
-                                "type": "empty"
+                                "children": [
+                                  {
+                                    "children": [
+                                      {
+                                        "description": "Bind this policy to the specified nonreserved MPLS label.",
+                                        "kind": "leaf",
+                                        "name": "binding-label",
+                                        "short-help": "MPLS binding label",
+                                        "source": "config",
+                                        "type": "uint32"
+                                      }
+                                    ],
+                                    "description": "Bind this policy to a nonreserved MPLS label.",
+                                    "kind": "case",
+                                    "name": "mpls",
+                                    "short-help": "MPLS binding SID",
+                                    "source": "config"
+                                  },
+                                  {
+                                    "children": [
+                                      {
+                                        "description": "Mark this policy as carrying an explicit null binding SID.",
+                                        "kind": "leaf",
+                                        "name": "binding-null",
+                                        "short-help": "Null binding SID",
+                                        "source": "config",
+                                        "type": "empty"
+                                      }
+                                    ],
+                                    "description": "Mark this policy as carrying an explicit null binding SID.",
+                                    "kind": "case",
+                                    "name": "null",
+                                    "short-help": "Null binding SID",
+                                    "source": "config"
+                                  },
+                                  {
+                                    "children": [
+                                      {
+                                        "description": "Carry this IPv6 segment identifier using the binding-sid srv6 form.",
+                                        "kind": "leaf",
+                                        "name": "binding-address",
+                                        "short-help": "SRv6 binding SID in the binding SID attribute",
+                                        "source": "config",
+                                        "type": "ipv6-address"
+                                      }
+                                    ],
+                                    "description": "Bind this policy to an IPv6 SID using the binding-sid srv6 sub-TLV.",
+                                    "kind": "case",
+                                    "name": "srv6",
+                                    "short-help": "SRv6 binding SID",
+                                    "source": "config"
+                                  }
+                                ],
+                                "description": "Bind this policy to at most one binding SID in the binding SID sub-TLV (RFC 9830 Section 2.4.2).",
+                                "kind": "choice",
+                                "name": "binding-sid",
+                                "short-help": "Binding SID for this policy",
+                                "source": "config"
                               },
                               {
                                 "description": "Identify this candidate path by a name on the headend.",
@@ -12025,20 +12214,47 @@
                             ]
                           },
                           {
-                            "description": "Name the root of the shared multicast tree.",
-                            "kind": "leaf",
-                            "name": "rp",
-                            "short-help": "Rendezvous point",
-                            "source": "config",
-                            "type": "ip-address"
-                          },
-                          {
-                            "description": "Identify the sender of packets addressed to the multicast group.",
-                            "kind": "leaf",
-                            "name": "source",
-                            "short-help": "Multicast source",
-                            "source": "config",
-                            "type": "ip-address"
+                            "children": [
+                              {
+                                "children": [
+                                  {
+                                    "description": "Name the root of the shared multicast tree.",
+                                    "kind": "leaf",
+                                    "name": "rp",
+                                    "short-help": "Rendezvous point",
+                                    "source": "config",
+                                    "type": "ip-address"
+                                  }
+                                ],
+                                "description": "Name the root of the shared multicast tree.",
+                                "kind": "case",
+                                "name": "rp",
+                                "short-help": "Rendezvous point",
+                                "source": "config"
+                              },
+                              {
+                                "children": [
+                                  {
+                                    "description": "Identify the sender of packets addressed to the multicast group.",
+                                    "kind": "leaf",
+                                    "name": "source",
+                                    "short-help": "Multicast source",
+                                    "source": "config",
+                                    "type": "ip-address"
+                                  }
+                                ],
+                                "description": "Identify the sender of packets addressed to the multicast group.",
+                                "kind": "case",
+                                "name": "source",
+                                "short-help": "Multicast source",
+                                "source": "config"
+                              }
+                            ],
+                            "description": "Specify either a multicast source address or a rendezvous point address.",
+                            "kind": "choice",
+                            "name": "source-address",
+                            "short-help": "Multicast source or rendezvous point",
+                            "source": "config"
                           },
                           {
                             "description": "Identify the autonomous system containing the upstream multicast hop.",
@@ -12067,28 +12283,64 @@
                       {
                         "children": [
                           {
-                            "description": "Carry this IPv6 segment identifier using the binding-sid srv6 form.",
-                            "kind": "leaf",
-                            "name": "binding-address",
-                            "short-help": "SRv6 binding SID in the binding SID attribute",
-                            "source": "config",
-                            "type": "ipv6-address"
-                          },
-                          {
-                            "description": "Bind this policy to the specified nonreserved MPLS label.",
-                            "kind": "leaf",
-                            "name": "binding-label",
-                            "short-help": "MPLS binding label",
-                            "source": "config",
-                            "type": "uint32"
-                          },
-                          {
-                            "description": "Mark this policy as carrying an explicit null binding SID.",
-                            "kind": "leaf",
-                            "name": "binding-null",
-                            "short-help": "Null binding SID",
-                            "source": "config",
-                            "type": "empty"
+                            "children": [
+                              {
+                                "children": [
+                                  {
+                                    "description": "Bind this policy to the specified nonreserved MPLS label.",
+                                    "kind": "leaf",
+                                    "name": "binding-label",
+                                    "short-help": "MPLS binding label",
+                                    "source": "config",
+                                    "type": "uint32"
+                                  }
+                                ],
+                                "description": "Bind this policy to a nonreserved MPLS label.",
+                                "kind": "case",
+                                "name": "mpls",
+                                "short-help": "MPLS binding SID",
+                                "source": "config"
+                              },
+                              {
+                                "children": [
+                                  {
+                                    "description": "Mark this policy as carrying an explicit null binding SID.",
+                                    "kind": "leaf",
+                                    "name": "binding-null",
+                                    "short-help": "Null binding SID",
+                                    "source": "config",
+                                    "type": "empty"
+                                  }
+                                ],
+                                "description": "Mark this policy as carrying an explicit null binding SID.",
+                                "kind": "case",
+                                "name": "null",
+                                "short-help": "Null binding SID",
+                                "source": "config"
+                              },
+                              {
+                                "children": [
+                                  {
+                                    "description": "Carry this IPv6 segment identifier using the binding-sid srv6 form.",
+                                    "kind": "leaf",
+                                    "name": "binding-address",
+                                    "short-help": "SRv6 binding SID in the binding SID attribute",
+                                    "source": "config",
+                                    "type": "ipv6-address"
+                                  }
+                                ],
+                                "description": "Bind this policy to an IPv6 SID using the binding-sid srv6 sub-TLV.",
+                                "kind": "case",
+                                "name": "srv6",
+                                "short-help": "SRv6 binding SID",
+                                "source": "config"
+                              }
+                            ],
+                            "description": "Bind this policy to at most one binding SID in the binding SID sub-TLV (RFC 9830 Section 2.4.2).",
+                            "kind": "choice",
+                            "name": "binding-sid",
+                            "short-help": "Binding SID for this policy",
+                            "source": "config"
                           },
                           {
                             "description": "Identify this candidate path by a name on the headend.",

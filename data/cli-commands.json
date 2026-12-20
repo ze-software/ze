@@ -1215,12 +1215,12 @@
         "why": "The command deadline expired before every ordinary destination family was queued and settled, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again."
       },
       {
-        "fix": "ze show bgp peer | limit name <peer>",
+        "fix": "ze show bgp peer | limit ip <peer>",
         "message": "The owner-excluded route replay failed for <count> destination(s) (<family>): captured ordinary destination session ended",
         "why": "The captured session ended, and the new session's initial advertisement sends this family again."
       },
       {
-        "fix": "ze show bgp peer | limit name <peer>",
+        "fix": "ze show bgp peer | limit ip <peer>",
         "message": "The owner-excluded route replay failed for <count> destination(s) (<family>): captured auxiliary destination session ended",
         "why": "The captured session ended, and the new session's initial advertisement sends this family again."
       },
@@ -63291,7 +63291,7 @@
         "statistics"
       ]
     ],
-    "description": "Lists one row for each configured BGP peer in a JSON array. Each row shows\nthe address, configured name if present, session state, counters, timers,\nmessages, capabilities, statistics and last notification. A peer without a\nrunning session shows idle and the reason.\n'show bgp peer edge1' runs as 'show bgp peer | limit name edge1'.\nThe name key accepts a peer selector, including a configured name, an IP address\nor an AS pattern such as as65001. Use '| limit ip 127.0.0.2' to select a remote\nIPv4 or IPv6 address and '| limit family <afi/safi>' to narrow by address family.\nThe server selects the rows before '| select' or '| where'.\n'| capabilities' is short for '| select name address state capabilities' and\n'| statistics' for '| select name address remote-as state up-down statistics'.\n'| history' and '| session-facts' show FSM transitions and session facts for\nthe selected peers. Use '| depth <n>' or '| recursive' to expand these branches.",
+    "description": "Lists one row for each configured BGP peer in a JSON array. Each row shows\nthe address, configured name if present, session state, counters, timers,\nmessages, capabilities, statistics and last notification. A peer without a\nrunning session shows idle and the reason.\n'show bgp peer edge1' runs as 'show bgp peer | limit name edge1'.\nUse '| limit name as65001' for a peer named as65001 and '| limit asn 65001'\nfor peers whose remote AS is 65001. The asn key accepts decimal and asdot.\nUse '| limit ip 127.0.0.2' for a remote IPv4 or IPv6 address. The short form\n'show bgp peer 127.0.0.2' selects the same address. The ip key also accepts\ncomma-separated addresses, IPv4 patterns such as 192.0.2.* and * for all peers.\nPrefix a name, address or pattern with ! to exclude it.\nUse '| limit family <afi/safi>' for an address family. Each row must match every limit.\nThe server selects the rows before '| select' or '| where'.\n'| capabilities' is short for '| select name address state capabilities' and\n'| statistics' for '| select name address remote-as state up-down statistics'.\n'| history' and '| session-facts' show FSM transitions and session facts for\nthe selected peers. Use '| depth <n>' or '| recursive' to expand these branches.",
     "grammar": [
       {
         "kind": "keyword",
@@ -63566,10 +63566,11 @@
       {
         "argument": "text",
         "available": "always",
-        "description": "Narrow peers by name, remote IP address or address family",
+        "description": "Narrow peers by name, remote IP address, remote AS or address family",
         "keys": [
           "name",
           "ip",
+          "asn",
           "family"
         ],
         "name": "limit",

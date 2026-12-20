@@ -74,7 +74,7 @@
 </tr>
 <tr>
 <td><code>show bgp peer</code></td>
-<td>One row per peer with <code>name</code>, <code>address</code> and full details, including <code>routes-received</code> (before import policy), <code>routes-accepted</code> (after it) and <code>routes-sent</code>. Narrow with <code>| limit name &lt;sel&gt;</code>, <code>| limit ip &lt;addr&gt;</code> or <code>| limit family &lt;afi/safi&gt;</code>.</td>
+<td>One row per peer with <code>name</code>, <code>address</code> and full details, including <code>routes-received</code> (before import policy), <code>routes-accepted</code> (after it) and <code>routes-sent</code>. Narrow with <code>| limit name &lt;name&gt;</code>, <code>| limit ip &lt;addr&gt;</code>, <code>| limit asn &lt;number&gt;</code> or <code>| limit family &lt;afi/safi&gt;</code>.</td>
 </tr>
 <tr>
 <td><code>request peer &lt;addr&gt; teardown &lt;code&gt;</code></td>
@@ -101,7 +101,7 @@
 <td>Resume reading from peer</td>
 </tr>
 <tr>
-<td><code>show bgp peer | limit name &lt;sel&gt; | capabilities</code></td>
+<td><code>show bgp peer | limit name &lt;name&gt; | capabilities</code></td>
 <td>Show negotiated capabilities for matching peers</td>
 </tr>
 <tr>
@@ -118,9 +118,10 @@
 </tr>
 </tbody>
 </table>
-<p>On <code>show bgp peer</code>, <code>ip</code> takes one remote IPv4 or IPv6 address. The default
-key <code>name</code> takes a peer selector such as an IP address, name, ASN (<code>as65001</code>),
-glob (<code>192.168.*.*</code>), exclusion (<code>!addr</code>, <code>!as65001</code>) or <code>*</code> for all peers.
+<p>On <code>show bgp peer</code>, <code>name</code> matches only a configured peer name.
+For example, <code>| limit name as65001</code> selects the peer named <code>as65001</code>.
+Use <code>| limit asn 65001</code> for all peers in remote AS 65001.
+Use <code>ip</code> for a remote IPv4 or IPv6 address, an address list or an IPv4 pattern.
 Each row must match every limit. Omit all limits to see every peer.</p>
 <p>Teardown, pause, resume and deletion take one peer. They refuse <code>*</code>, exclusions and selectors that match multiple peers. Tab completion for peer selectors is available in <code>ze show</code> and <code>ze cli</code> when the daemon is running.</p>
 <h3 id="route-updates">Route Updates</h3>
@@ -338,7 +339,7 @@ Each row must match every limit. Omit all limits to see every peer.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 00:55 UTC</span>
                 </div>
             </div>
         </footer>

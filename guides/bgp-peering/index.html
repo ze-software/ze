@@ -506,17 +506,22 @@ zero hold uses the configured BFD <code>hold-time</code> instead.</p>
 <p>Both checks now run for a dynamic peer. A dynamic peer has no configured remote AS when the OPEN arrives, so Ze reads the AS the peer advertises in its 4-octet AS capability (RFC 6793). A peer that advertises no such capability is judged on its My AS field.</p>
 <p>The AS-wide uniqueness claim of Section 2.1 reads the same value. A 4-byte-AS speaker sends AS_TRANS (23456) in My AS, so every such peer used to claim in one shared bucket, and two peers in genuinely different 4-byte ASes that share an identifier collided. Section 2.1 scopes uniqueness per AS and licenses no such rejection.</p>
 <h2 id="verify-the-session">Verify the session</h2>
-<pre><code class="language-console">ze cli -c "show bgp peer"
+<p>Select the peer by its configured name. The first two commands are equivalent.</p>
+<pre><code class="language-console">ze cli -c "show bgp peer | limit name transit-a"
+ze cli -c "show bgp peer transit-a"
+ze cli -c "show bgp peer"
 ze cli -c "show bgp | summary"
-ze cli -c "show bgp peer | limit name transit-a"
 ze cli -c "show bgp peer | limit ip 192.0.2.1"
+ze cli -c "show bgp peer | limit asn 65001"
 ze cli -c "show bgp peer | limit name transit-a | capabilities"
 ze cli -c "show rib bgp | status"
 ze cli -c "show rib bgp | limit peer transit-a | pre-policy"
 </code></pre>
-<p>If you know the remote address, use <code>| limit ip</code> with one IPv4 or IPv6 address.
+<p>Use <code>| limit ip</code> to select peers by remote IPv4 or IPv6 address.
 If two sessions share that address, both appear. Add <code>| limit name transit-a</code>
 to keep only the session named <code>transit-a</code>.</p>
+<p>To see all peers in remote AS 65001, use <code>| limit asn 65001</code>.
+To see the peer named <code>as65001</code>, use <code>| limit name as65001</code>.</p>
 <p>Use <code>show bgp peer | limit family &lt;afi/safi&gt;</code> to inspect all peers configured for one address family, including down sessions. To reset sessions in bulk, use <code>request bgp reset all</code>, <code>request bgp reset external &lt;afi&gt; &lt;safi&gt;</code>, or <code>request bgp reset peer-group hard|soft in|out|both &lt;group&gt; &lt;afi&gt; &lt;safi&gt;</code>.</p>
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-bgp-reset-cmd.yang -- request > bgp > reset -->
 <p>Check that:</p>
@@ -592,7 +597,7 @@ cleared.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 00:55 UTC</span>
                 </div>
             </div>
         </footer>

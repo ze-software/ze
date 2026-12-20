@@ -172,7 +172,7 @@
         "nokia-sros": [],
         "vyos": []
       },
-      "notes": "Each peer row includes full details. Use | limit name <selector> to narrow the list."
+      "notes": "Each peer row includes full details. Filter by configured name (| limit name edge1), remote address (| limit ip 192.0.2.1), remote AS (| limit asn 65001) or family (| limit family ipv4/unicast)."
     },
     {
       "id": "bgp-peer-capabilities",
@@ -187,7 +187,7 @@
         "nokia-sros": [],
         "vyos": []
       },
-      "notes": "Use | limit name <selector> | capabilities to see the negotiated capabilities of the selected peers."
+      "notes": "Use | limit name edge1 | capabilities to see the capabilities that edge1 negotiated."
     },
     {
       "id": "bgp-rib-in",

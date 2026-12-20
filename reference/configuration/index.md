@@ -1117,22 +1117,36 @@ A peer inherits from its group defaults. A group inherits from this global level
                 - `shared-join`: Join a shared tree
                 - `source-ad`: Advertise an active source
                 - `source-join`: Join a source tree
-              - **rp** `ip-address`: Rendezvous point
-                Name the root of the shared multicast tree.
-              - **source** `ip-address`: Multicast source
-                Identify the sender of packets addressed to the multicast group.
+              - **source-address** `choice`: Multicast source or rendezvous point
+                Specify either a multicast source address or a rendezvous point address.
+                - **rp** `case`: Rendezvous point
+                  Name the root of the shared multicast tree.
+                  - **rp** `ip-address`: Rendezvous point
+                    Name the root of the shared multicast tree.
+                - **source** `case`: Multicast source
+                  Identify the sender of packets addressed to the multicast group.
+                  - **source** `ip-address`: Multicast source
+                    Identify the sender of packets addressed to the multicast group.
               - **source-as** `asn-notated`: Source autonomous system
                 Identify the autonomous system containing the upstream multicast hop.
           - **sr-policy** `case`: SR Policy route
             The SR Policy family defines the fields of this update.
             - **sr-policy** `container`: SR Policy route fields
               Advertise a segment routing policy for a destination and color, with its candidate path and ordered segment lists.
-              - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
-                Carry this IPv6 segment identifier using the binding-sid srv6 form.
-              - **binding-label** `uint32`: MPLS binding label
-                Bind this policy to the specified nonreserved MPLS label.
-              - **binding-null** `empty`: Null binding SID
-                Mark this policy as carrying an explicit null binding SID.
+              - **binding-sid** `choice`: Binding SID for this policy
+                Bind this policy to at most one binding SID in the binding SID sub-TLV (RFC 9830 Section 2.4.2).
+                - **mpls** `case`: MPLS binding SID
+                  Bind this policy to a nonreserved MPLS label.
+                  - **binding-label** `uint32`: MPLS binding label
+                    Bind this policy to the specified nonreserved MPLS label.
+                - **null** `case`: Null binding SID
+                  Mark this policy as carrying an explicit null binding SID.
+                  - **binding-null** `empty`: Null binding SID
+                    Mark this policy as carrying an explicit null binding SID.
+                - **srv6** `case`: SRv6 binding SID
+                  Bind this policy to an IPv6 SID using the binding-sid srv6 sub-TLV.
+                  - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
+                    Carry this IPv6 segment identifier using the binding-sid srv6 form.
               - **candidate-path-name** `string`: Candidate path name
                 Identify this candidate path by a name on the headend.
               - **color** `uint32`: Policy color
@@ -1679,22 +1693,36 @@ A peer inherits from its group defaults. A group inherits from this global level
               - `shared-join`: Join a shared tree
               - `source-ad`: Advertise an active source
               - `source-join`: Join a source tree
-            - **rp** `ip-address`: Rendezvous point
-              Name the root of the shared multicast tree.
-            - **source** `ip-address`: Multicast source
-              Identify the sender of packets addressed to the multicast group.
+            - **source-address** `choice`: Multicast source or rendezvous point
+              Specify either a multicast source address or a rendezvous point address.
+              - **rp** `case`: Rendezvous point
+                Name the root of the shared multicast tree.
+                - **rp** `ip-address`: Rendezvous point
+                  Name the root of the shared multicast tree.
+              - **source** `case`: Multicast source
+                Identify the sender of packets addressed to the multicast group.
+                - **source** `ip-address`: Multicast source
+                  Identify the sender of packets addressed to the multicast group.
             - **source-as** `asn-notated`: Source autonomous system
               Identify the autonomous system containing the upstream multicast hop.
         - **sr-policy** `case`: SR Policy route
           The SR Policy family defines the fields of this update.
           - **sr-policy** `container`: SR Policy route fields
             Advertise a segment routing policy for a destination and color, with its candidate path and ordered segment lists.
-            - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
-              Carry this IPv6 segment identifier using the binding-sid srv6 form.
-            - **binding-label** `uint32`: MPLS binding label
-              Bind this policy to the specified nonreserved MPLS label.
-            - **binding-null** `empty`: Null binding SID
-              Mark this policy as carrying an explicit null binding SID.
+            - **binding-sid** `choice`: Binding SID for this policy
+              Bind this policy to at most one binding SID in the binding SID sub-TLV (RFC 9830 Section 2.4.2).
+              - **mpls** `case`: MPLS binding SID
+                Bind this policy to a nonreserved MPLS label.
+                - **binding-label** `uint32`: MPLS binding label
+                  Bind this policy to the specified nonreserved MPLS label.
+              - **null** `case`: Null binding SID
+                Mark this policy as carrying an explicit null binding SID.
+                - **binding-null** `empty`: Null binding SID
+                  Mark this policy as carrying an explicit null binding SID.
+              - **srv6** `case`: SRv6 binding SID
+                Bind this policy to an IPv6 SID using the binding-sid srv6 sub-TLV.
+                - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
+                  Carry this IPv6 segment identifier using the binding-sid srv6 form.
             - **candidate-path-name** `string`: Candidate path name
               Identify this candidate path by a name on the headend.
             - **color** `uint32`: Policy color
@@ -2480,22 +2508,36 @@ A peer inherits from its group defaults. A group inherits from this global level
               - `shared-join`: Join a shared tree
               - `source-ad`: Advertise an active source
               - `source-join`: Join a source tree
-            - **rp** `ip-address`: Rendezvous point
-              Name the root of the shared multicast tree.
-            - **source** `ip-address`: Multicast source
-              Identify the sender of packets addressed to the multicast group.
+            - **source-address** `choice`: Multicast source or rendezvous point
+              Specify either a multicast source address or a rendezvous point address.
+              - **rp** `case`: Rendezvous point
+                Name the root of the shared multicast tree.
+                - **rp** `ip-address`: Rendezvous point
+                  Name the root of the shared multicast tree.
+              - **source** `case`: Multicast source
+                Identify the sender of packets addressed to the multicast group.
+                - **source** `ip-address`: Multicast source
+                  Identify the sender of packets addressed to the multicast group.
             - **source-as** `asn-notated`: Source autonomous system
               Identify the autonomous system containing the upstream multicast hop.
         - **sr-policy** `case`: SR Policy route
           The SR Policy family defines the fields of this update.
           - **sr-policy** `container`: SR Policy route fields
             Advertise a segment routing policy for a destination and color, with its candidate path and ordered segment lists.
-            - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
-              Carry this IPv6 segment identifier using the binding-sid srv6 form.
-            - **binding-label** `uint32`: MPLS binding label
-              Bind this policy to the specified nonreserved MPLS label.
-            - **binding-null** `empty`: Null binding SID
-              Mark this policy as carrying an explicit null binding SID.
+            - **binding-sid** `choice`: Binding SID for this policy
+              Bind this policy to at most one binding SID in the binding SID sub-TLV (RFC 9830 Section 2.4.2).
+              - **mpls** `case`: MPLS binding SID
+                Bind this policy to a nonreserved MPLS label.
+                - **binding-label** `uint32`: MPLS binding label
+                  Bind this policy to the specified nonreserved MPLS label.
+              - **null** `case`: Null binding SID
+                Mark this policy as carrying an explicit null binding SID.
+                - **binding-null** `empty`: Null binding SID
+                  Mark this policy as carrying an explicit null binding SID.
+              - **srv6** `case`: SRv6 binding SID
+                Bind this policy to an IPv6 SID using the binding-sid srv6 sub-TLV.
+                - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
+                  Carry this IPv6 segment identifier using the binding-sid srv6 form.
             - **candidate-path-name** `string`: Candidate path name
               Identify this candidate path by a name on the headend.
             - **color** `uint32`: Policy color
@@ -2883,22 +2925,36 @@ A peer inherits from its group defaults. A group inherits from this global level
             - `shared-join`: Join a shared tree
             - `source-ad`: Advertise an active source
             - `source-join`: Join a source tree
-          - **rp** `ip-address`: Rendezvous point
-            Name the root of the shared multicast tree.
-          - **source** `ip-address`: Multicast source
-            Identify the sender of packets addressed to the multicast group.
+          - **source-address** `choice`: Multicast source or rendezvous point
+            Specify either a multicast source address or a rendezvous point address.
+            - **rp** `case`: Rendezvous point
+              Name the root of the shared multicast tree.
+              - **rp** `ip-address`: Rendezvous point
+                Name the root of the shared multicast tree.
+            - **source** `case`: Multicast source
+              Identify the sender of packets addressed to the multicast group.
+              - **source** `ip-address`: Multicast source
+                Identify the sender of packets addressed to the multicast group.
           - **source-as** `asn-notated`: Source autonomous system
             Identify the autonomous system containing the upstream multicast hop.
       - **sr-policy** `case`: SR Policy route
         The SR Policy family defines the fields of this update.
         - **sr-policy** `container`: SR Policy route fields
           Advertise a segment routing policy for a destination and color, with its candidate path and ordered segment lists.
-          - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
-            Carry this IPv6 segment identifier using the binding-sid srv6 form.
-          - **binding-label** `uint32`: MPLS binding label
-            Bind this policy to the specified nonreserved MPLS label.
-          - **binding-null** `empty`: Null binding SID
-            Mark this policy as carrying an explicit null binding SID.
+          - **binding-sid** `choice`: Binding SID for this policy
+            Bind this policy to at most one binding SID in the binding SID sub-TLV (RFC 9830 Section 2.4.2).
+            - **mpls** `case`: MPLS binding SID
+              Bind this policy to a nonreserved MPLS label.
+              - **binding-label** `uint32`: MPLS binding label
+                Bind this policy to the specified nonreserved MPLS label.
+            - **null** `case`: Null binding SID
+              Mark this policy as carrying an explicit null binding SID.
+              - **binding-null** `empty`: Null binding SID
+                Mark this policy as carrying an explicit null binding SID.
+            - **srv6** `case`: SRv6 binding SID
+              Bind this policy to an IPv6 SID using the binding-sid srv6 sub-TLV.
+              - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
+                Carry this IPv6 segment identifier using the binding-sid srv6 form.
           - **candidate-path-name** `string`: Candidate path name
             Identify this candidate path by a name on the headend.
           - **color** `uint32`: Policy color

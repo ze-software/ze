@@ -8,7 +8,8 @@ Ze provides an interactive CLI and single-command execution for runtime queries 
 ```bash
 ze cli                                                          # Interactive CLI with tab completion
 ze cli -c "show bgp peer"                                       # Execute single command and exit
-ze cli -c "show bgp peer | limit name upstream1"    # Read-only query (safe for scripts)
+ze cli -c "show bgp peer | limit name Ze2"                     # Select the configured name
+ze cli -c "show bgp peer Ze2"                                  # Shortcut for the same peer
 ze cli -c "request peer upstream1 teardown 2"                   # One-shot command (full access)
 ze start --cli                                                  # Start the daemon and attach a console
 ```
@@ -381,29 +382,34 @@ most N rows), so a script reads the same shape either way.
 | `show bgp` | The whole BGP data: router figures, peer counts, RIB figures and every configured peer's row |
 | `show bgp \| summary` | BGP summary: the speaker header above a compact table of every configured peer |
 | `show bgp \| status` | Health check: peer counts (administratively down peers apart) and one row per peer |
-| `show bgp peer` | One row per peer with full details, including `routes-received` (before import policy), `routes-accepted` (after it) and `routes-sent`. Narrow with `\| limit name <sel>`, `\| limit ip <addr>` or `\| limit family <afi/safi>`. |
+| `show bgp peer` | One row per peer with full details, including `routes-received` (before import policy), `routes-accepted` (after it) and `routes-sent`. Narrow with `\| limit name <name>`, `\| limit ip <addr>`, `\| limit asn <number>` or `\| limit family <afi/safi>`. |
 | `request peer <sel> teardown <code>` | Graceful session closure with NOTIFICATION |
 | `delete bgp peer <name>` | Remove peer |
 | `update bgp config` | Write the running peer set to the configuration file |
 | `request peer <sel> pause` | Pause reading from peer (flow control) |
 | `request peer <sel> resume` | Resume reading from peer |
-| `show bgp peer \| limit name <sel> \| capabilities` | Show negotiated capabilities, short for `\| select name address state capabilities` (omit `\| limit name` for all peers) |
-| `show bgp peer \| limit name <sel> \| statistics` | Show per-peer update statistics with rates, short for `\| select name address remote-as state up-down statistics` (omit `\| limit name` for all peers) |
-| `show bgp peer \| limit name <sel> \| history` | Show FSM state transitions of the selected peers |
+| `show bgp peer \| limit name <name> \| capabilities` | Show negotiated capabilities, short for `\| select name address state capabilities` (omit `\| limit name` for all peers) |
+| `show bgp peer \| limit name <name> \| statistics` | Show per-peer update statistics with rates, short for `\| select name address remote-as state up-down statistics` (omit `\| limit name` for all peers) |
+| `show bgp peer \| limit name <name> \| history` | Show FSM state transitions of the selected peers |
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
-Use `show bgp peer | limit name edge1` or its shorthand `show bgp peer edge1`
-to see the peer named `edge1`.
-The `name` key also accepts an IP address, a comma-separated list of addresses,
-an IPv4 glob (`192.0.2.*`), an AS (`as65001`), or `*` for all peers.
-Prefix a selector with `!` to exclude its matches.
+Use `show bgp peer | limit name Ze2` or its shorthand `show bgp peer Ze2`
+to see the peer named `Ze2`.
+Use `show bgp peer | limit name as65001` for the peer named `as65001`.
+Use `show bgp peer | limit asn 65001` for all peers in remote AS 65001.
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectSessionFactPeers, peerMatchesSelector, appliedPeerMatchesSelector -->
 
-Use `show bgp peer | limit ip 127.0.0.2` to select peers by their remote
-address. The `ip` key takes one IPv4 or IPv6 address. Combine limits to
-require both conditions. For example, `show bgp peer | limit ip 127.0.0.2 | limit family ipv4/unicast`
+Use `show bgp peer | limit ip 127.0.0.2` or its shorthand `show bgp peer 127.0.0.2`
+to select peers by remote address. The `ip` key also takes a comma-separated
+list of addresses, an IPv4 pattern such as `192.0.2.*` or `*` for all peers.
+Prefix a name, address or pattern with `!` to exclude it.
+<!-- source: internal/core/selector/selector.go -- ParsePeerName, ParsePeerIP -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
+
+Each peer must match every limit. For example,
+`show bgp peer | limit ip 127.0.0.2 | limit family ipv4/unicast`
 shows peers at that address configured for IPv4 unicast.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries -->

@@ -84,9 +84,10 @@ interface name, so <code>brief</code>, <code>scan</code>, <code>type</code>, <co
 <code>name &lt;name&gt; ...</code> forms all go to the daemon rather than being read as interface
 names.</p>
 <h3 id="peer-selectors-on-a-destructive-command">Peer selectors on a destructive command</h3>
-<p>One resolver answers the peer selector for every peer-scoped command. It accepts
-a name, an address, an ASN (<code>as65001</code>), or a prefix, so a selector that works on
-one verb works on all of them.</p>
+<p>A command that acts on one peer can take a name, an address or an AS
+selector such as <code>as65001</code>. On <code>show bgp peer</code>, use <code>| limit asn 65001</code>
+to select peers in that AS. The filter <code>| limit name as65001</code> selects
+a peer named <code>as65001</code>.</p>
 <p>A command that acts on ONE peer refuses a wildcard (<code>*</code> or empty), refuses an
 exclusion selector (<code>!edge1</code>, <code>!as65001</code>, <code>!10.0.0.0/24</code>), and refuses a selector
 that matches more than one peer. It never guesses which peer was meant. An
@@ -500,7 +501,7 @@ owners keep the documented whole-snapshot overwrite behavior.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 02:38 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 00:55 UTC</span>
                 </div>
             </div>
         </footer>

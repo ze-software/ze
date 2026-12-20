@@ -92,7 +92,8 @@
 <h2 id="usage">Usage</h2>
 <pre><code class="language-bash">ze cli                                                          # Interactive CLI with tab completion
 ze cli -c "show bgp peer"                                       # Execute single command and exit
-ze cli -c "show bgp peer | limit name upstream1"    # Read-only query (safe for scripts)
+ze cli -c "show bgp peer | limit name Ze2"                     # Select the configured name
+ze cli -c "show bgp peer Ze2"                                  # Shortcut for the same peer
 ze cli -c "request peer upstream1 teardown 2"                   # One-shot command (full access)
 ze start --cli                                                  # Start the daemon and attach a console
 </code></pre>
@@ -414,7 +415,7 @@ most N rows), so a script reads the same shape either way.</p>
 </tr>
 <tr>
 <td><code>show bgp peer</code></td>
-<td>One row per peer with full details, including <code>routes-received</code> (before import policy), <code>routes-accepted</code> (after it) and <code>routes-sent</code>. Narrow with <code>| limit name &lt;sel&gt;</code>, <code>| limit ip &lt;addr&gt;</code> or <code>| limit family &lt;afi/safi&gt;</code>.</td>
+<td>One row per peer with full details, including <code>routes-received</code> (before import policy), <code>routes-accepted</code> (after it) and <code>routes-sent</code>. Narrow with <code>| limit name &lt;name&gt;</code>, <code>| limit ip &lt;addr&gt;</code>, <code>| limit asn &lt;number&gt;</code> or <code>| limit family &lt;afi/safi&gt;</code>.</td>
 </tr>
 <tr>
 <td><code>request peer &lt;sel&gt; teardown &lt;code&gt;</code></td>
@@ -437,27 +438,29 @@ most N rows), so a script reads the same shape either way.</p>
 <td>Resume reading from peer</td>
 </tr>
 <tr>
-<td><code>show bgp peer | limit name &lt;sel&gt; | capabilities</code></td>
+<td><code>show bgp peer | limit name &lt;name&gt; | capabilities</code></td>
 <td>Show negotiated capabilities, short for <code>| select name address state capabilities</code> (omit <code>| limit name</code> for all peers)</td>
 </tr>
 <tr>
-<td><code>show bgp peer | limit name &lt;sel&gt; | statistics</code></td>
+<td><code>show bgp peer | limit name &lt;name&gt; | statistics</code></td>
 <td>Show per-peer update statistics with rates, short for <code>| select name address remote-as state up-down statistics</code> (omit <code>| limit name</code> for all peers)</td>
 </tr>
 <tr>
-<td><code>show bgp peer | limit name &lt;sel&gt; | history</code></td>
+<td><code>show bgp peer | limit name &lt;name&gt; | history</code></td>
 <td>Show FSM state transitions of the selected peers</td>
 </tr>
 </tbody>
 </table>
-<p>Use <code>show bgp peer | limit name edge1</code> or its shorthand <code>show bgp peer edge1</code>
-to see the peer named <code>edge1</code>.
-The <code>name</code> key also accepts an IP address, a comma-separated list of addresses,
-an IPv4 glob (<code>192.0.2.*</code>), an AS (<code>as65001</code>), or <code>*</code> for all peers.
-Prefix a selector with <code>!</code> to exclude its matches.</p>
-<p>Use <code>show bgp peer | limit ip 127.0.0.2</code> to select peers by their remote
-address. The <code>ip</code> key takes one IPv4 or IPv6 address. Combine limits to
-require both conditions. For example, <code>show bgp peer | limit ip 127.0.0.2 | limit family ipv4/unicast</code>
+<p>Use <code>show bgp peer | limit name Ze2</code> or its shorthand <code>show bgp peer Ze2</code>
+to see the peer named <code>Ze2</code>.
+Use <code>show bgp peer | limit name as65001</code> for the peer named <code>as65001</code>.
+Use <code>show bgp peer | limit asn 65001</code> for all peers in remote AS 65001.</p>
+<p>Use <code>show bgp peer | limit ip 127.0.0.2</code> or its shorthand <code>show bgp peer 127.0.0.2</code>
+to select peers by remote address. The <code>ip</code> key also takes a comma-separated
+list of addresses, an IPv4 pattern such as <code>192.0.2.*</code> or <code>*</code> for all peers.
+Prefix a name, address or pattern with <code>!</code> to exclude it.</p>
+<p>Each peer must match every limit. For example,
+<code>show bgp peer | limit ip 127.0.0.2 | limit family ipv4/unicast</code>
 shows peers at that address configured for IPv4 unicast.</p>
 <h2 id="route-commands">Route Commands</h2>
 <table>
@@ -1188,7 +1191,7 @@ none says so.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 00:55 UTC</span>
                 </div>
             </div>
         </footer>

@@ -53,7 +53,7 @@ If you are evaluating Ze for one role, start with Coverage by profile. To check 
 
 Ze's automatic checks cover the mandatory requirements of the RFCs it implements. For RFCs whose requirement lists have been reviewed, the bars and Total row group those requirements by status: verified by Ze's tests, verified in the operating system, not applicable, or awaiting implementation or tests. The cards below show how many tests have been shown to detect a deliberate fault and whether the checks pass.
 
-Failed. 265 unresolved check findings. Check results below lists them, up to the 25 shown on this page. Contributors reproduce it with `./le rfc check`. The check's original output reads `rfc-requirements: 265 violation(s)`.
+Failed. 266 unresolved check findings. Check results below lists them, up to the 25 shown on this page. Contributors reproduce it with `./le rfc check`. The check's original output reads `rfc-requirements: 266 violation(s)`.
 
 ### Status of the RFC requirements included in automatic checks
 
@@ -83,7 +83,7 @@ what Ze owes
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Compliance check result | Failed | 265 unresolved check findings | whether ./le rfc check passes over this tree |
+| Compliance check result | Failed | 266 unresolved check findings | whether ./le rfc check passes over this tree |
 
 ### Neutral
 
@@ -105,7 +105,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 
 | Metric | Value |
 |---|---:|
-| Gate issues | 265 |
+| Gate issues | 266 |
 | Resolved test tags | 10,528 |
 | Declared gaps | 1,302 |
 | RFCs with declared gaps | 113 |
@@ -241,7 +241,7 @@ Compliance is checked in several groups. Each line below says what one group ver
 - **Test evidence:** Failed, 2 problems. Every gated MUST-level requirement has its tests, or an annotation that says why not, test evidence already recorded is not lost, and every test that claims a requirement compiles and is named for what it covers. What this means: The test evidence for a requirement is missing, lost, or not where it is claimed to be.
 - **Requirement annotations:** Passed. Every annotation that excuses a requirement from Ze's own tests still names code that exists, quotes the RFC sentence it relies on, or names a verified blocking kernel entry in the Linux limitations register with evidence for that exact requirement at the shipped kernel version.
 - **Published ledger rows:** Passed. Every enrolled RFC with an unmet requirement renders a public row that discloses it, a public row never disappears while its summary remains, and each summary's enrolment disposition gives a reason a reviewer can check.
-- **Reviewer verdicts:** Failed, 263 problems. Each reviewer verdict recorded on a requirement is well formed and still describes the code and tests it judged. What this means: A reviewer verdict is malformed or out of date, and that requirement must be reviewed again before the verdict counts.
+- **Reviewer verdicts:** Failed, 264 problems. Each reviewer verdict recorded on a requirement is well formed and still describes the code and tests it judged. What this means: A reviewer verdict is malformed or out of date, and that requirement must be reviewed again before the verdict counts.
 - **Recorded breaks:** Passed. Each recorded break still matches the test, the claim and the code it was recorded against, and no recorded proof is lost.
 - **Reviews of RFC text:** Passed. Each sign-off of a sentence-by-sentence review of an RFC's text is valid and current.
 
@@ -275,7 +275,7 @@ Compliance is checked in several groups. Each line below says what one group ver
 | - | `-` | - | standards/rfc/short/rfc4271.md:792: RFC4271-4.4-1 has a STALE audit verdict -- what it judged changed: internal/component/bgp/reactor/peer_settings.go::NewPeerSettings (func-scoped), internal/component/bgp/reactor/session.go::NewSession (func-scoped), internal/component/bgp/reactor/session_negotiate.go::Session.publishNegotiation (func-scoped), internal/component/bgp/reactor/session_write.go::Session.writeMessageHeld (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4271 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md) | - |
 | - | `-` | - | standards/rfc/short/rfc4271.md:801: RFC4271-5-3 has a STALE audit verdict -- what it judged changed: test/plugin/rfc4271-partial-unknown-transitive.ci (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4271 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md) | - |
 
-240 further findings not shown here. The whole list is in data/rfc-compliance.json, and each one is on its own RFC's page under the requirement it names.
+241 further findings not shown here. The whole list is in data/rfc-compliance.json, and each one is on its own RFC's page under the requirement it names.
 
 ## RFCs included in automatic checks
 

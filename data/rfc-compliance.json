@@ -1,11 +1,11 @@
 {
   "gate": {
     "ok": false,
-    "error-count": 265,
+    "error-count": 266,
     "gated-must": 4906,
     "enrolled-rfcs": 213,
     "test-tags": 10528,
-    "message": "rfc-requirements: 265 violation(s)",
+    "message": "rfc-requirements: 266 violation(s)",
     "violations": [
       "internal/component/l2tp/ppp/ipv6_prefix_binding_test.go: test file name: every tag in it cites rfc9915, so it is named for that RFC: ./le rfc move from internal/component/l2tp/ppp/ipv6_prefix_binding_test.go to internal/component/l2tp/ppp/rfc9915_ipv6_prefix_binding_test.go",
       "internal/plugins/ospf/spf/parallel_links_test.go: test file name: every tag in it cites rfc5286, so it is named for that RFC: ./le rfc move from internal/plugins/ospf/spf/parallel_links_test.go to internal/plugins/ospf/spf/rfc5286_parallel_links_test.go",
@@ -259,6 +259,7 @@
       "standards/rfc/short/rfc9234.md:267: RFC9234-5-4 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/bgp/check_rfc.go::checkOTCWithdrawal, internal/le/interoplab/bgp/check_rfc.go::checkOTCWithdrawal#2), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc9234",
       "standards/rfc/short/rfc9252.md:276: RFC9252-5-1 has a STALE audit verdict -- what it judged changed: internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestSRv6TranspositionAtLabelWidthIsEligible (func-scoped), internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go::TestSRv6TranspositionWiderThanLabelFieldIsIneligible (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc9252 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
       "standards/rfc/short/rfc9252.md:277: RFC9252-5-2 has a STALE audit verdict -- what it judged changed: internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR (func-scoped), internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR#2 (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc9252 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+      "standards/rfc/short/rfc9256.md:133: RFC9256-4-7 has a STALE audit verdict -- what it judged changed: internal/component/bgp/plugins/nlri/srpolicy/config.go::parseSegmentList (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc9256 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
       "standards/rfc/short/rfc9494.md:212: RFC9494-4.1-1 has a STALE audit verdict -- what it judged changed: internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleStructuredOpenGRPlusLLGR (func-scoped), internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleStructuredOpenLLGRNoGR (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc9494 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
       "standards/rfc/short/rfc9494.md:214: RFC9494-4-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/bgp/plugins/gr/gr_test.go::TestExtractLLGRCapabilities_Basic, internal/component/bgp/plugins/gr/gr_test.go::TestExtractLLGRCapabilities_NoLLGR), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc9494",
       "standards/rfc/short/rfc9494.md:215: RFC9494-4.2-1 has a STALE audit verdict -- what it judged changed: internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks (func-scoped), internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked (func-scoped), internal/component/bgp/plugins/gr/gr_state.go::handleLLSTExpired (func-scoped), internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired (func-scoped), internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc9494 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
@@ -1280,6 +1281,10 @@
       },
       {
         "message": "standards/rfc/short/rfc9252.md:277: RFC9252-5-2 has a STALE audit verdict -- what it judged changed: internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR (func-scoped), internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR#2 (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc9252 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+        "check": "audits"
+      },
+      {
+        "message": "standards/rfc/short/rfc9256.md:133: RFC9256-4-7 has a STALE audit verdict -- what it judged changed: internal/component/bgp/plugins/nlri/srpolicy/config.go::parseSegmentList (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc9256 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
         "check": "audits"
       },
       {

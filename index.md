@@ -205,9 +205,9 @@ Ze1 and Ze2 share a Linux kernel and loopback interface. Each has its own config
 | SSH | 127.0.0.1:2200 | 127.0.0.1:2222 |
 | HTTPS | 127.0.0.1:8443 | Off |
 
-1. **Open Ze1’s CLI**At the `ze>` prompt, run `show bgp`.
-2. **Check the session**Find `Ze2`. Once the peers connect, the state reads `established`.
-3. **Inspect timers and messages**Run `show bgp peer | limit ip 127.0.0.2` on Ze1.
+1. **Check the session on Ze1** At the `ze>` prompt, run `show bgp`. Once connected, `Ze2` shows `established`.
+2. **Inspect Ze2 by name** Run `show bgp peer | limit name Ze2` or use the shortcut `show bgp peer Ze2`.
+3. **Find Ze2 by IP address** Run `show bgp peer | limit ip 127.0.0.2` to see the same session’s timers and messages.
 
 1. **Received by Ze1**Run `show rib bgp | received`. Look for `198.51.100.0/24` from Ze2.
 2. **Advertised by Ze1**Run `show rib bgp | advertised`. Ze1 announces `192.0.2.0/24`.
@@ -491,7 +491,7 @@ A percentage can change even when the software stays the same. For example, remo
 
  Interoperability targets[Docker scenarios and peer checks →](https://ze-software.net/quality/qemu-interop-release/#docker-interop)
 
-**Daily scenario counts · 1 October to 19 December**
+**Daily scenario counts · 1 October to 20 December**
 
 - Routing
 - Access
@@ -571,9 +571,9 @@ Protocol or test areaScenariosWhat the cases cover
 
 ### Go tests
 
-60,400+
+60,500+
 
-+26,842 since 1 October
++26,895 since 1 October
 
 Check encoded bytes and parsed values. Verify configuration, state transitions and plugins. Mutation checks with gomu examine whether tests catch code changes.
 
@@ -583,7 +583,7 @@ Check encoded bytes and parsed values. Verify configuration, state transitions a
 
 3,800+
 
-+1,740 since 1 October
++1,743 since 1 October
 
 Start sessions and exchange route updates. Run editor commands, commits and reloads. Check output, errors and saved state.
 
@@ -599,7 +599,7 @@ Generate inputs for parsers and decoders. Probe packets and configuration text f
 
 [Fuzz inputs and regression cases →](https://ze-software.net/quality/unit-fuzz-mutation/#fuzz-targets-are-still-tests)
 
-Each graph shows its count at the last commit of each day, from 1 October to 19 December, drawn from its lowest day to its highest. The figure above each graph counts the tree this site was built from.
+Each graph shows its count at the last commit of each day, from 1 October to 20 December, drawn from its lowest day to its highest. The figure above each graph counts the tree this site was built from.
 
 Ze is written with AI agents working under a quality process based on ISO management systems. [How Ze is developed with AI](https://ze-software.net/project/ai-development/) explains the process.
 
@@ -609,11 +609,11 @@ Ze is written with AI agents working under a quality process based on ISO manage
 
 Specs to the first release · counting down
 
-157
+156
 
-Last closed on 18 December:
+Last closed on 19 December:
 
- 199open on 1 October +391added since −301closed since −132moved after the release
+ 199open on 1 October +391added since −302closed since −132moved after the release
 
 Work closed since 1 October, by component · Hover or select a component for what works today
 
@@ -631,10 +631,14 @@ Work closed since 1 October, by component · Hover or select a component for wha
 12. Kernel forwarding51%20 left · 21 closed56 post-release
 13. Daemon &amp; plugins69%21 left · 47 closed38 post-release
 14. Config &amp; CLI50%26 left · 27 closed27 post-release
-15. BGP61%35 left · 56 closed45 post-release
+15. BGP62%34 left · 57 closed45 post-release
 16. Release evidence61%39 left · 61 closed97 post-release
 
-### 301 specs closed since 1 October
+### 302 specs closed since 1 October
+
+#### 19 December 1 closed
+
+- BGPirr-policy-per-session
 
 #### 18 December 12 closed
 

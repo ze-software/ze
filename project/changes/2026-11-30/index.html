@@ -77,7 +77,7 @@
 }
 </code></pre>
 <ul>
-<li>CLI selectors moved into pipes across <code>show</code> commands, replacing positional selectors and <code>list</code> or <code>detail</code> subcommands. Narrow with <code>| limit &lt;key&gt; &lt;value&gt;</code>, expand nested branches with <code>| depth &lt;n&gt;</code> or <code>| recursive</code>, and select peer views with <code>| capabilities</code> or <code>| statistics</code> (for example <code>show bgp peer | limit name 192.0.2.1 | capabilities</code>). <code>show bgp &lt;afi&gt;</code> shorthands are also gone in favour of <code>show bgp peer | limit family &lt;afi/safi&gt;</code> (and <code>show rib bgp | limit family &lt;afi/safi&gt;</code> for routes).</li>
+<li>CLI selectors moved into pipes across <code>show</code> commands, replacing positional selectors and <code>list</code> or <code>detail</code> subcommands. Narrow with <code>| limit &lt;key&gt; &lt;value&gt;</code>, expand nested branches with <code>| depth &lt;n&gt;</code> or <code>| recursive</code>, and select peer views with <code>| capabilities</code> or <code>| statistics</code> (for example <code>show bgp peer | limit name edge1 | capabilities</code>). <code>show bgp &lt;afi&gt;</code> shorthands are also gone in favour of <code>show bgp peer | limit family &lt;afi/safi&gt;</code> (and <code>show rib bgp | limit family &lt;afi/safi&gt;</code> for routes).</li>
 <li><code>environment looking-glass auth-mode</code> now has no default and must be set (<code>open</code>, <code>secret</code>, or <code>user</code>). <code>environment gnmi auth-mode</code> now defaults to <code>user</code>. Across gNMI, looking glass and MCP, <code>token</code>, <code>bearer</code>, and <code>bearer-list</code> are renamed to <code>secret</code> and <code>secret-list</code> (<code>ze.gnmi.secret</code>, <code>ze.looking-glass.secret</code>, <code>ze.mcp.secret</code>), and <code>show gnmi</code> now prints <code>secret-set</code>.</li>
 <li>Plain <code>ssh</code> logins now open in <code>operational</code> mode (<code>ze&gt;</code>) instead of the configuration editor (<code>ze#</code>). Should you want the old default, set <code>environment ssh login-mode configuration</code> (or <code>ze.ssh.login-mode=configuration</code>). In the interactive CLI, <code>Ctrl+C</code> now clears input or stops a monitor without asking to quit, and <code>Ctrl+D</code> exits on an empty prompt.</li>
 <li>The SSH server drops legacy SHA-1 key exchange (<code>diffie-hellman-group14-sha1</code>) and SHA-1 <code>ssh-rsa</code> authentication (<code>rsa-sha2-256</code> and <code>rsa-sha2-512</code> still work). Fresh installs generate ECDSA P-384 host keys (<code>ssh_host_ecdsa_key</code>), while existing <code>ssh_host_ed25519_key</code> files keep loading unchanged.</li>
@@ -218,7 +218,7 @@ isis { drain-on-shutdown 15; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 00:55 UTC</span>
                 </div>
             </div>
         </footer>

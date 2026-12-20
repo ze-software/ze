@@ -242,13 +242,13 @@ unavailable, the start command reports why it could not start the capture.</p>
 show capture interface eth0 tcp port 179 duration 10s format pcap
 </code></pre>
 <h3 id="3-bgp-routes-not-received">3. BGP Routes Not Received</h3>
-<pre><code>show bgp peer | limit name &lt;selector&gt;
+<pre><code>show bgp peer | limit name &lt;name&gt;
 show capture raw action start protocol bgp
 show capture raw action dump protocol bgp format json
 </code></pre>
 <p>Check UPDATE messages in the capture for the expected NLRI.</p>
 <h3 id="4-bgp-routes-not-advertised">4. BGP Routes Not Advertised</h3>
-<pre><code>show bgp peer | limit name &lt;selector&gt;
+<pre><code>show bgp peer | limit name &lt;name&gt;
 </code></pre>
 <p>Check advertised route counts, filter configuration, and export policy.</p>
 <h3 id="5-high-cpu-usage">5. High CPU Usage</h3>
@@ -662,7 +662,7 @@ show host | platform | json
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 00:55 UTC</span>
                 </div>
             </div>
         </footer>

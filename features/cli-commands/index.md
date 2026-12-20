@@ -33,9 +33,12 @@ names.
 
 ### Peer selectors on a destructive command
 
-One resolver answers the peer selector for every peer-scoped command. It accepts
-a name, an address, an ASN (`as65001`), or a prefix, so a selector that works on
-one verb works on all of them.
+A command that acts on one peer can take a name, an address or an AS
+selector such as `as65001`. On `show bgp peer`, use `| limit asn 65001`
+to select peers in that AS. The filter `| limit name as65001` selects
+a peer named `as65001`.
+<!-- source: internal/component/plugin/server/command.go -- ResolveSinglePeer -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
 
 A command that acts on ONE peer refuses a wildcard (`*` or empty), refuses an
 exclusion selector (`!edge1`, `!as65001`, `!10.0.0.0/24`), and refuses a selector

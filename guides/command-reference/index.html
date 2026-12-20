@@ -3627,8 +3627,16 @@ the state fields, <code>administrative-down</code>, <code>last-error</code> wher
 <code>show bgp summary</code> runs as <code>show bgp | summary</code>, and <code>show bgp edge1</code> is refused
 as unknown. It takes no <code>| limit</code> key: narrow the peers with <code>show bgp peer</code>.</p>
 <h3 id="show-bgp-peer">show bgp peer</h3>
+<p><code>name</code> matches the configured peer name exactly, including case.
+These two commands select the same peer in the homepage lab.</p>
+<pre><code>ze cli -c "show bgp peer | limit name Ze2"
+ze cli -c "show bgp peer Ze2"
+</code></pre>
+<p>A name such as <code>as65001</code> is literal. Use <code>asn</code> for the remote AS and
+<code>ip</code> for the remote address. Omit the filter to list all peers.</p>
 <pre><code>ze show bgp peer
-ze cli -c "show bgp peer edge1"
+ze cli -c "show bgp peer | limit name as65001"
+ze cli -c "show bgp peer | limit asn 65001"
 ze cli -c "show bgp peer | limit ip 127.0.0.2"
 ze cli -c "show bgp peer | limit ip 2001:db8::1 | session-facts"
 ze cli -c "show bgp peer | limit family ipv4/unicast"
@@ -3687,12 +3695,20 @@ routes the peer sent that the import policy accepted (the Adj-RIB-In), and
 neither, never a 0. <code>routes-received</code> minus <code>routes-accepted</code> is the routes the
 import policy denied, except while the RIB keeps a restarting peer's stale
 routes (Graceful Restart), which count only in <code>routes-accepted</code>.</p>
-<p><code>| limit ip &lt;address&gt;</code> takes one remote IPv4 or IPv6 address. It matches the
-<code>address</code> field, so sessions on different ports at the same address all match.
-Use <code>| limit name</code> for a peer name, a list of addresses or a pattern.</p>
+<p>The <code>asn</code> key accepts decimal and dotted AS numbers (without an <code>as</code> prefix).
+For example, <code>65546</code> and <code>1.10</code> select the same peers. A peer whose remote AS
+is unknown matches no AS number.</p>
+<p><code>| limit ip</code> matches the remote <code>address</code> field. Sessions on different
+ports at the same address all match; <code>host:port</code> is refused so a port never
+silently widens the selection. Use an IPv4 or IPv6 address, a
+comma-separated list of addresses, an IPv4 pattern such as <code>192.0.2.*</code>
+or <code>*</code> for all peers. In an IPv4 pattern, each <code>*</code> replaces a whole octet.</p>
+<p>Prefix a name, address or IPv4 pattern with <code>!</code> to exclude it.
+For example, <code>| limit name !as65001</code> excludes the peer named <code>as65001</code>.
+Use <code>| limit ip !192.0.2.*</code> to exclude all peers at those addresses.</p>
 <p>A row must match every limit. For example,
-<code>show bgp peer | limit name edge1 | limit ip 192.0.2.1</code>
-shows <code>edge1</code> only if its remote address is <code>192.0.2.1</code>.</p>
+<code>show bgp peer | limit asn 65001 | limit family ipv4/unicast</code>
+shows only peers in remote AS 65001 configured for IPv4 unicast.</p>
 <p><code>| limit family &lt;afi/safi&gt;</code> narrows the rows to the peers configured for a
 registered address family, including those that are down, and each row then
 carries <code>family-negotiated</code>, which says whether the session negotiated it. When
@@ -3712,16 +3728,17 @@ each works them out for those peers only. <code>| capabilities</code> is short f
 <code>| summary</code> and <code>| status</code>, which work on any answer, still answer over the
 rows, with no speaker header: the BGP summary and health check are
 <code>show bgp | summary</code> and <code>show bgp | status</code>.</p>
-<p><code>show bgp peer edge1</code> is short for <code>show bgp peer | limit name edge1</code>.
-The <code>name</code> key accepts a peer selector, so you can also use an address
-(<code>192.0.2.1</code>) or select all peers in an AS (<code>as65001</code>). A view takes
-precedence over a peer of the same name. For example, <code>show bgp peer history</code>
-shows the transition history. To see the peer named <code>history</code>, use
+<p>An address selects the <code>ip</code> key, so <code>show bgp peer 127.0.0.2</code> runs as
+<code>show bgp peer | limit ip 127.0.0.2</code>.
+A view takes precedence over a peer of the same name. For example,
+<code>show bgp peer history</code> shows the transition history.
+To see the peer named <code>history</code>, use
 <code>show bgp peer | limit name history</code>.</p>
 <p>A peer selector that selects no peer you may see is refused on every view,
 never answered with no rows: <code>show bgp peer ghost</code> reports <code>no BGP peer matches "ghost"</code>, lists the peers you may see (at most 16, then how many more), and
-its fix selects the first of them (<code>show bgp peer | limit name edge1</code>). <code>*</code>, an
-exclusion such as <code>!edge1</code>, two selectors that each select a peer but none in
+its fix selects the first of them by name or, for an unnamed peer, by IP.
+<code>| limit ip *</code>, an exclusion such as <code>| limit name !edge1</code>,
+two selectors that each select a peer but none in
 common, and a known peer narrowed by a family it lacks still answer, with no
 rows when nothing is left.</p>
 <p><code>show bgp</code> and <code>show bgp peer</code> declare their columns and pipes, and the other <code>show bgp</code>
@@ -5413,9 +5430,10 @@ calls the same producer, so the answer is the one <code>ze &lt;verb&gt;</code> p
 format is rendered in the configured default, the <code>environment cli format default</code> leaf. A format pipe inside the command wins over the flag, so
 <code>ze cli -c "show bgp peer | json compact"</code> prints JSON.</p>
 <h3 id="peer-selector">Peer Selector</h3>
-<p>The key depends on the list you want to filter. To see a peer, use
-<code>show bgp peer | limit name upstream1</code>. To see routes from that peer, use
-<code>show rib bgp | limit peer upstream1</code>. Both keys accept the selectors below.</p>
+<p>To see the peer named <code>upstream1</code>, use <code>show bgp peer | limit name upstream1</code>.
+To see routes from that peer, use <code>show rib bgp | limit peer upstream1</code>.
+The table lists the selectors for <code>show rib bgp | limit peer</code>.
+For filters on the peer list, see <a href="#show-bgp-peer">show bgp peer</a>.</p>
 <table>
 <thead>
 <tr>
@@ -5495,32 +5513,37 @@ format is rendered in the configured default, the <code>environment cli format d
 <tr>
 <td><code>show bgp peer</code></td>
 <td>read-only</td>
-<td>The peer rows as a list, each with <code>name</code> and <code>address</code> and every detail field (configuration, state, counters, <code>routes-received</code>, <code>routes-accepted</code>, <code>routes-sent</code>, <code>prefix-updated</code> date, <code>doctor-bgp-prefix-stale</code> warning). Narrow with <code>| limit name &lt;sel&gt;</code>, <code>| limit ip &lt;address&gt;</code> or <code>| limit family &lt;afi/safi&gt;</code>. A dynamic peer whose OPEN has not arrived has no AS yet, so its row omits <code>remote-as</code> rather than showing AS 0. Plugin callers see only the peers their compiled <code>cli:show bgp peer</code> bus grant admits; operator callers see all matching peers</td>
+<td>The peer rows as a list, each with <code>name</code> and <code>address</code> and every detail field (configuration, state, counters, <code>routes-received</code>, <code>routes-accepted</code>, <code>routes-sent</code>, <code>prefix-updated</code> date, <code>doctor-bgp-prefix-stale</code> warning). Narrow with <code>| limit name &lt;name&gt;</code>, <code>| limit ip &lt;address&gt;</code>, <code>| limit asn &lt;number&gt;</code> or <code>| limit family &lt;afi/safi&gt;</code>. A dynamic peer whose OPEN has not arrived has no AS yet, so its row omits <code>remote-as</code> rather than showing AS 0. Plugins see only the peers their <code>cli:show bgp peer</code> bus grant admits. Operators see all matching peers.</td>
+</tr>
+<tr>
+<td><code>show bgp peer | limit asn &lt;number&gt;</code></td>
+<td>read-only</td>
+<td>Select all peers in the specified remote AS.</td>
 </tr>
 <tr>
 <td><code>show bgp peer | limit ip &lt;address&gt;</code></td>
 <td>read-only</td>
-<td>Select all peers with the specified remote IPv4 or IPv6 address.</td>
+<td>Select peers by remote address, address list or IPv4 pattern.</td>
 </tr>
 <tr>
-<td><code>show bgp peer | limit name &lt;sel&gt; | session-facts</code></td>
+<td><code>show bgp peer | limit name &lt;name&gt; | session-facts</code></td>
 <td>read-only</td>
 <td>Deterministically ordered (<code>address</code>, <code>configured-port</code>, <code>canonical-path</code>) neutral per-session peer projection joining live peers with authorized configured-only static peers, carrying configured/remote OPEN facts, directional ADD-PATH, selected-session message counts, and validated receive-boundary prefix counts while omitting authentication secrets</td>
 </tr>
 <tr>
-<td><code>show bgp peer | limit name &lt;sel&gt; | capabilities</code></td>
+<td><code>show bgp peer | limit name &lt;name&gt; | capabilities</code></td>
 <td>read-only</td>
 <td>Short for <code>| select name address state capabilities</code>: the <code>capabilities</code> branch of each matched peer's row (omit <code>| limit name</code> for all peers)</td>
 </tr>
 <tr>
-<td><code>show bgp peer | limit name &lt;sel&gt; | statistics</code></td>
+<td><code>show bgp peer | limit name &lt;name&gt; | statistics</code></td>
 <td>read-only</td>
 <td>Short for <code>| select name address remote-as state up-down statistics</code>: each matched peer's update statistics with rates (omit <code>| limit name</code> for all peers)</td>
 </tr>
 <tr>
-<td><code>show bgp peer | limit name &lt;sel&gt; | history</code></td>
+<td><code>show bgp peer | limit name &lt;name&gt; | history</code></td>
 <td>read-only</td>
-<td>FSM transition history across matched peers (omit <code>| limit name</code> for all peers; also <code>| get history</code>)</td>
+<td>FSM transition history across matched peers (also <code>| get history</code>). Omit <code>| limit name</code> for all peers.</td>
 </tr>
 <tr>
 <td><code>show bgp peer | limit family &lt;afi/safi&gt;</code></td>
@@ -5574,10 +5597,9 @@ format is rendered in the configured default, the <code>environment cli format d
 </tr>
 </tbody>
 </table>
-<p>The <code>| capabilities</code> and <code>| statistics</code> pipes on <code>show bgp peer</code> (optionally
-narrowed with <code>| limit name &lt;sel&gt;</code> or <code>| limit family &lt;afi/safi&gt;</code>) select
-fields of the peer rows, so they answer the list of rows, one for each matched
-peer, whatever the number of matched peers:</p>
+<p>The <code>| capabilities</code> and <code>| statistics</code> pipes on <code>show bgp peer</code> select
+fields from each peer row that matches all limits. The answer is a list
+even when only one peer matches.</p>
 <pre><code class="language-json">[{"name": "edge1", "address": "192.0.2.1", "state": "idle",
   "capabilities": {"negotiation-complete": false, … }}]
 </code></pre>
@@ -7254,7 +7276,7 @@ active after enabling debug or applying a profile.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 00:55 UTC</span>
                 </div>
             </div>
         </footer>

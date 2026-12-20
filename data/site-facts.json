@@ -235,7 +235,7 @@
     },
     "core_experimental": 52
   },
-  "generated_at": "2026-12-19",
+  "generated_at": "2026-12-20",
   "github_stars": 89,
   "health": {
     "adoption": {
@@ -259,13 +259,13 @@
     },
     "assert-nothing": {
       "inert": {
-        "denominator": "60439",
+        "denominator": "60494",
         "numerator": "107",
         "percent": "0.2"
       },
       "value": {
         "1": "107",
-        "2": "60439",
+        "2": "60494",
         "3": "106"
       }
     },
@@ -280,14 +280,14 @@
         "1": "6"
       },
       "detail": {
-        "1": "13263",
+        "1": "13264",
         "2": "124",
         "3": "175",
-        "4": "3856",
-        "5": "246"
+        "4": "3859",
+        "5": "247"
       },
       "value": {
-        "1": "60492"
+        "1": "60547"
       }
     },
     "known-failures": {
@@ -300,13 +300,13 @@
     },
     "negative-tests": {
       "overall": {
-        "denominator": "13263",
+        "denominator": "13264",
         "numerator": "5653",
         "percent": "42.6"
       },
       "value": {
         "1": "5653",
-        "2": "13263"
+        "2": "13264"
       },
       "worst": {
         "1": {
@@ -508,7 +508,7 @@
     "targets": 14
   },
   "plugin_registrations": 98,
-  "published_at": "2026-12-19T18:18:56Z",
+  "published_at": "2026-12-20T00:52:28Z",
   "release": null,
   "repo": {
     "design_comments": 17028,
@@ -591,13 +591,13 @@
     "summaries_display": "240"
   },
   "tests": {
-    "e2e": 3856,
+    "e2e": 3859,
     "e2e_display": "3,800+",
-    "editor": 246,
+    "editor": 247,
     "editor_display": "240+",
     "fuzz": 124,
     "fuzz_display": "120+",
-    "unit": 60492,
-    "unit_display": "60,400+"
+    "unit": 60547,
+    "unit_display": "60,500+"
   }
 }

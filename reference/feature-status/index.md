@@ -820,7 +820,7 @@ Each rule is enforced at one site and applies on every rail that writes an UPDAT
 
 *Complete · Experimental · daemon · 8 tests*
 
-Automatic config migration and plugin bridge, including bus-endpoint peer inspection (`show neighbor` in ExaBGP 5.0.15 API 4 profile and `peer show` in ExaBGP 6.0 API 6 JSON, scoped by canonical per-peer bus authorization with a non-secret configuration allowlist; proven end-to-end by `test/plugin/exabgp-bridge-show-neighbor.ci`). The bridge plugin and the `ze exabgp` command, which carries `ze exabgp migrate`, are compile-out-able with the `ze_exabgp` build tag (default-on in `ZE_FEATURES`).
+Automatic config migration and plugin bridge, including bus-endpoint peer inspection (`show neighbor` in ExaBGP 5.0.15 API 4 profile and `peer show` in ExaBGP 6.0 API 6 JSON, scoped by canonical per-peer bus authorization with a non-secret configuration allowlist; proven end-to-end by `test/plugin/exabgp-bridge-show-neighbor.ci`). The bridge plugin and the `ze exabgp` command, which carries `ze exabgp migrate`, are compile-out-able with the `ze_exabgp` build tag (default-on in `ZE_FEATURES`), which requires `ze_bgp`: a build with `ze_exabgp` and without `ze_bgp` carries no ExaBGP code.
 
 ### IRR BGP Import Filtering
 

@@ -174,7 +174,7 @@
       {
         "message": "the captured destination session has ended",
         "why": "The destination session ended before direct-row refeed completed; its replacement session advertises current routes from scratch.",
-        "fix": "ze show bgp peer | limit name \u003cpeer\u003e"
+        "fix": "ze show bgp peer | limit ip \u003cpeer\u003e"
       },
       {
         "message": "direct row \u003cprefix\u003e has no stored sent receipt",
@@ -184,7 +184,7 @@
       {
         "message": "the captured destination session has ended: \u003ccause\u003e",
         "why": "The destination session retired before direct-row refeed completed; its replacement session advertises current routes from scratch.",
-        "fix": "ze show bgp peer | limit name \u003cpeer\u003e"
+        "fix": "ze show bgp peer | limit ip \u003cpeer\u003e"
       },
       {
         "message": "direct-row refeed request failed: \u003ccause\u003e",
