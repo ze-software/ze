@@ -1150,6 +1150,51 @@ command answers one of these refusals:
 <!-- source: internal/plugins/container/library_linux.go -- createFailed -->
 <!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- YANG schema -->
 
+### show container network list
+
+Lists every configured container network, sorted by name, under the `networks`
+key (`ze-container:show-network-list`). The command exists in a build with the
+`ze_container` tag.
+
+```
+ze show container network list
+```
+
+| Column | Type | Meaning |
+|--------|------|---------|
+| `name` | string | Configured container network name |
+| `prefix` | string list | Configured IPv4/IPv6 prefixes for the network |
+| `gateway` | string list | Gateway addresses installed on the bridge |
+| `interface` | string | Kernel bridge device name (`zcn-NAME`) |
+| `mtu` | uint32 | Configured MTU applied to the bridge and attached links |
+| `masquerade` | bool | Whether outbound traffic is source-translated |
+| `attached` | int | Number of configured container instances attached to the network |
+
+<!-- source: internal/plugins/container/network/command.go -- networkListDecl, NetworkRow, manager.handleShowNetworkList, manager.networkRows -->
+<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- show container network list -->
+
+### show container interface list
+
+Lists every configured container network attachment, sorted by instance name,
+under the `interfaces` key (`ze-container:show-interface-list`). The command
+exists in a build with the `ze_container` tag.
+
+```
+ze show container interface list
+```
+
+| Column | Type | Meaning |
+|--------|------|---------|
+| `instance` | string | Configured container instance name |
+| `network` | string | Container network name the attachment joins |
+| `interface` | string | Host-end veth device name while running; empty when stopped |
+| `address` | string | Assigned IP addresses (address field), comma-separated when dual-stack |
+| `mac-address` | string | Configured or derived hardware address |
+| `state` | string | Link state: `up` while running, or `stopped` |
+
+<!-- source: internal/plugins/container/network/command.go -- interfaceListDecl, InterfaceRow, manager.handleShowInterfaceList, manager.interfaceRows -->
+<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- show container interface list -->
+
 ### request plugin restart
 
 Restarts a configured plugin without restarting ze, whether it runs or not.

@@ -366,18 +366,31 @@ the store keep serving their containers
 <!-- source: internal/plugins/container/doctor_store.go -- storeDoctorChecks, answerStoreUsable, storeFinding -->
 <!-- source: internal/plugins/container/imagestore/store.go -- CheckStore, CheckStoreSpace -->
 
-The plugin's network package declares one more runtime check through the
-plugin's sibling seam (`RegisterSiblingDoctorCheck`), answered in the plugin's
-process from what its last apply recorded:
+The plugin's network package declares eight runtime checks through the
+plugin's sibling seam (`RegisterSiblingDoctorCheck`), orders 798 to 805,
+answered in the plugin's process:
 
-| Check | Reports | Code |
-|-------|---------|------|
-| `container-port-blocked` | a published port the operator's firewall policy blocks: a base chain at the forward hook has policy drop and no accepting term names the network's bridge as output interface or the container's address as destination, as a warning, with the accepting term as `set firewall` lines | `doctor-container-port-blocked` |
+| Check | Order | Code | Severity | Reports |
+|-------|-------|------|----------|---------|
+| `container-port-blocked` | 798 | `doctor-container-port-blocked`, `doctor-container-port-policy-indeterminate` | warning | a published port blocked by a forward-hook drop chain with no accepting term naming the network bridge as output interface or the container address as destination (`doctor-container-port-blocked`, with `set firewall` lines), or a forward-hook drop chain whose accepting destination-address term references an unavailable sourced or dynamic policy address-group (`doctor-container-port-policy-indeterminate`) |
+| `container-network-device-conflict` | 799 | `doctor-container-network-device-conflict` | error | a foreign or unmarked kernel device occupying a configured `zcn-NAME` bridge name |
+| `container-network-device-state` | 800 | `doctor-container-network-device-state` | error | a non-conflict bridge apply failure, or a configured `zcn-NAME` bridge that is absent, administratively down, or missing a gateway address |
+| `container-link-attach-failed` | 801 | `doctor-container-link-attach-failed` | error | a container whose veth link pair could not be created or whose previous links could not be cleaned up |
+| `container-address-overlap-learned` | 802 | `doctor-container-address-overlap-learned` | warning | a non-`zcn-`, non-`zc-` host interface holding an address inside a configured container network prefix |
+| `container-translation-not-applied` | 803 | `doctor-container-translation-not-applied` | error | a failure building or applying the plugin's `ze_container` or `ze_container6` translation tables |
+| `container-forwarding-disabled` | 804 | `doctor-container-forwarding-disabled` | warning | `net.ipv4.conf.all.forwarding` or `net.ipv6.conf.all.forwarding` set to `0` on Linux while a configured container network uses that family |
+| `container-resolver-empty` | 805 | `doctor-container-resolver-empty` | warning | a started container with neither `name-server` entries nor any non-loopback host resolver address |
 
-The check judges the committed firewall config and those two matches only
-(`docs/architecture/container/network.md`, "The firewall policy and the
-port-blocked check").
-<!-- source: internal/plugins/container/network/policy.go -- portPolicy, answerPortBlocked -->
+`container-port-blocked` judges the committed firewall config (plus the
+firewall component's applied destinations view when a forward-hook term names a
+sourced policy address-group). The remaining seven checks report bridge, link,
+overlap, translation-table, forwarding, and resolver state owned by the
+network package (`docs/architecture/container/network.md`, "The firewall policy
+and the port-blocked check" and "Kernel enrolments and network doctor checks").
+<!-- source: internal/plugins/container/network/policy.go -- checkPortBlocked, codePortBlocked, codePortPolicyIndeterminate, orderPortBlocked, portPolicy, answerPortBlocked -->
+<!-- source: internal/plugins/container/network/doctor.go -- diagnosticCodes, manager.doctorChecks, answerNetworkDeviceConflict, answerNetworkDeviceState, answerLinkAttachFailed, answerAddressOverlapLearned, answerTranslationNotApplied, answerForwardingDisabled, answerResolverEmpty -->
+<!-- source: internal/plugins/container/network/doctor_linux.go -- probeForwardingDisabled -->
+<!-- source: internal/plugins/container/network/doctor_other.go -- probeForwardingDisabled -->
 <!-- source: internal/plugins/container/sibling.go -- RegisterSiblingDoctorCheck -->
 
 There is one phase set and one registry. A second registry of daemon-only

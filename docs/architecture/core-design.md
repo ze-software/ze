@@ -3055,6 +3055,7 @@ a pluggable backend architecture. It is cross-cutting infrastructure, not BGP-sp
 | **Unit model** | JunOS-style two-layer: physical interface + logical units (VLANs) |
 | **VLAN mapping** | VLAN units create Linux VLAN subinterfaces (`eth0.100`); non-VLAN units share parent |
 | **Plugin-owned address registry** | `RegisterOwnedAddresses`/`UnregisterOwnedAddresses` in `address_owner.go`: an in-process plugin (e.g. as112) declares addresses it owns on an interface; `desiredState()` merges them with YANG-declared addresses so reconciliation adds/removes them without duplicated operator config. Mutations fire a reconcile-trigger so the change lands in the same operation, not a later commit |
+| **Plugin-owned bridges and links** | `MustGrantOwnedDeviceNames` in `device_owner.go` grants an in-tree plugin device-name prefixes from `init()`, and `ReplaceOwnedBridges`, `CreateOwnedLink`, `RemoveOwnedLink`, and `WithdrawOwnedDevices` in `owned_bridge_link.go` serve both internal and forked plugins through engine operations using the `ze:owned:<owner>` link alias (`docs/architecture/api/process-protocol.md`, "Owned interface devices and firewall table contribution") |
 
 BGP subscribes to `interface/` events and reacts: starting listeners when addresses appear,
 draining sessions when addresses disappear. The component never imports BGP code and BGP never
@@ -3065,6 +3066,8 @@ imports the component -- all communication flows through the Bus.
 <!-- source: internal/plugins/iface/netlink/monitor_linux.go -- netlink monitor -->
 <!-- source: internal/component/iface/register.go -- plugin registration -->
 <!-- source: internal/component/iface/address_owner.go -- plugin-owned address registry -->
+<!-- source: internal/component/iface/device_owner.go -- MustGrantOwnedDeviceNames, RefuseUngrantedDeviceEndpoint -->
+<!-- source: internal/component/iface/owned_bridge_link.go -- ReplaceOwnedBridges, CreateOwnedLink, RemoveOwnedLink, WithdrawOwnedDevices -->
 <!-- source: internal/component/iface/config_apply.go -- desiredState() registry merge, reconcileOnRegistryChange -->
 
 ---
@@ -3209,6 +3212,22 @@ start, reload, validate, and the vendor module loader share one verdict.
 Table ownership: ze tables are prefixed `ze_*`. Backends only touch `ze_*` tables and never
 modify tables owned by other software (e.g., Lachesis). Apply receives the full desired state
 and reconciles against the kernel atomically.
+
+In-tree plugins that run internal or forked contribute tables through the
+`ze-firewall:tables-replace` engine operation (`replaceContributedTables` and
+`withdrawContributedTables` in `contribution.go`), which enforces reservations
+declared from `init()` with `firewall.MustReserveTableNames` (`reservation.go`),
+validates and applies the merged set through `ApplyAll`, restores the previous
+set on failure, and withdraws tables when the contributing process ends. For
+destination translation on router-owned addresses, `MatchDestinationLocal`
+(`destination-local`) is valid in `ip`, `ip6`, and `inet` tables on the `kernel`
+backend and is refused in `arp`, `bridge`, `netdev`, and on the VPP backend.
+<!-- source: internal/component/firewall/contribution.go -- replaceContributedTables, withdrawContributedTables, restoreContributedTables -->
+<!-- source: internal/component/firewall/register_contribution.go -- init, tablesReplaceHandler -->
+<!-- source: internal/component/firewall/reservation.go -- MustReserveTableNames, TableControlOf -->
+<!-- source: internal/component/firewall/model.go -- MatchDestinationLocal -->
+<!-- source: internal/component/firewall/config.go -- destination-local parsing -->
+<!-- source: internal/component/firewall/validate.go -- MatchDestinationLocal family validation -->
 
 The prefix is the only thing that tells a backend which kernel tables are ze's, so
 `RegisterTables` refuses a table whose name does not carry it. A table registered without the

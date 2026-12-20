@@ -8,12 +8,14 @@ components only through the engine client, so it behaves the same whether the
 plugin runs internal or forked. The container package never imports it: it
 fills the plugin's seams from its own `init()`.
 
-This page describes what exists after slices 4a, 4b, 4c, Phase 5, and Phase 6 of
-`plan/post-release/features/spec-container-3-network.md`, with V-1, V-9
+This page describes the complete implementation of
+`plan/post-release/features/spec-container-3-network.md`, verified by the
+promoted `test/container/` functional tests (63 `.ci` tests total, including
+the 22 network functional tests promoted in `5664588467`). It covers V-1, V-9
 (listener conflict contribution against Ze's own listeners), name resolution,
 the two network listings, the forwarding defaults, the `enabled` rule of the
 tables, the `container-fib-ipv4` and `container-fib-ipv6` kernel enrolments,
-and the complete set of network diagnostic codes and runtime doctor checks.
+and all eight network sibling runtime doctor checks and diagnostic codes.
 
 ## Config
 
@@ -268,6 +270,12 @@ The package registers two commands in the container plugin's command module:
 | Ended | Always removes `/run/ze-container/resolv/<instance>.conf` and clears its `emptyResolvers` entry (host-network and unattached instances included). Removes the links of an instance whose created call made them. A refused removal is logged at info: the kernel removes a pair with its namespace and the next start removes the record first. No address is released |
 
 The production manager sweeps stale `.conf` and `.tmp` files from `/run/ze-container/resolv` once on its first `apply`.
+
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| On Linux `7.3.0-ze`, both `/proc/sys/net/bridge/bridge-nf-call-iptables` and `/proc/sys/net/bridge/bridge-nf-call-ip6tables` are `1`, so bridged same-network container-to-container traffic crosses the forward hook on the runtime kernel (A-8). | test/container/container-network-same-network-filter.ci, 5664588467 | verified: `container-network-same-network-filter.ci` passed in QEMU on Linux `7.3.0-ze` and matched a non-zero forward-chain counter for `iifname "zcn-lan" oifname "zcn-lan"` against `bridge-nf-call-iptables=1` (with `bridge-nf-call-ip6tables=1` confirmed on the same kernel) | 2026-12-20 |
 
 <!-- source: internal/plugins/container/network/register.go -- init, registered -->
 <!-- source: internal/plugins/container/network/register_tables.go -- init -->
