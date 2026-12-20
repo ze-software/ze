@@ -15,12 +15,12 @@ published Redis image as a container and reach the service from outside.
 
 | Thing | Where |
 |-------|-------|
-| Umbrella: the approved design, every owner ruling, the corrections table | `plan/post-release/features/spec-container-0-umbrella.md` |
+| Umbrella: the approved design, every owner ruling, the corrections table | `spec-container-0-umbrella` (`docs/architecture/container/runtime.md`, `docs/guide/containers.md`) |
 | Persistent partition grows at install; a format the kernel can cap a folder on | `plan/post-release/features/spec-appliance-perm-grows-at-install.md` |
 | Runtime: the upstream runtime library as a dependency, the patch series, the filter, limits, supervision | `spec-container-1-runtime` (`docs/architecture/container/runtime.md`) |
-| Image store: registry fetch, a folder per digest, the writable layer, volumes | `plan/post-release/features/spec-container-2-image-store.md` |
+| Image store: registry fetch, a folder per digest, the writable layer, volumes | `spec-container-2-image-store` (`docs/architecture/container/image-store.md`) |
 | Network: container networks, published ports, a new firewall match | `spec-container-3-network` (`docs/architecture/container/network.md`) |
-| Operator surface: every config word and command word, and the closing Redis test | `plan/post-release/features/spec-container-4-operator-surface.md` |
+| Operator surface: every config word and command word, and the closing Redis test | `spec-container-4-operator-surface` (`docs/architecture/container/operator-surface.md`, `docs/guide/containers.md`) |
 | Shell: a shell in a running container, and a general command with an input stream | `spec-container-5-shell` (`docs/guide/container-shell.md`, `docs/architecture/container/runtime.md`) |
 | Health check: a skeleton, a later child | `plan/post-release/features/spec-container-6-health-check.md` |
 | Upstream runtime source, for reference | `~/Code/github.com/opencontainers/runc` (read tag v1.5.3 with `git show v1.5.3:<path>`), `~/Code/github.com/opencontainers/cgroups` (tag v0.1.0) |

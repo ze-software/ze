@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | containers |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | strongest tier |
-| Updated | 2026-11-16 |
+| Updated | 2026-12-20 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -306,12 +306,12 @@ specs of "Child specs" above.
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | |
-| No unintended coupling (components stay isolated) | No | |
-| No duplicated functionality (extends existing, does not recreate) | No | |
-| Zero-copy preserved where applicable (refs, not copies) | No | |
-| Registration over hardcoding, outbound | No | |
-| Registration over hardcoding, inbound | No | |
+| No bypassed layers (data flows through the intended path) | Yes | Verified across closed child specs `spec-container-1-runtime` (`4457f6a7a8`), `spec-container-2-image-store` (`896a9f00ac`), `spec-container-3-network` (`fddcf178d3`), `spec-container-4-operator-surface` (`e73a6beeb6`), and `spec-container-5-shell` (`14dd089041`); container plugin reaches interface and firewall components through engine requests (`docs/architecture/container/network.md`), image storage through `storeseam.go` (`docs/architecture/container/image-store.md`), and interactive sessions through the generic plugin-server registry (`docs/architecture/container/runtime.md`). |
+| No unintended coupling (components stay isolated) | Yes | `internal/plugins/container` is gated by `ze_container` in `feature-gates.txt` with absent/present build-tag tests (`cmd/ze/hub/build_tag_container_absent_test.go`, `cmd/ze/hub/build_tag_container_present_test.go`); always-on code imports no container package, reaching init through `internal/core/earlyrole` and data dir through `internal/core/paths`. |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Reuses `runc/libcontainer` behind seven minimal patches (`internal/le/vendorpatch/patches/`), `internal/core/earlyrole`, `internal/core/paths`, `internal/core/fetch` `StallReader`, `internal/component/kernelcap`, `internal/component/iface` owned bridges/links, `internal/component/firewall` tables and `destination-local`, `internal/core/policygroup`, `statestore`, and the shared command registry (`docs/architecture/container/operator-surface.md`). |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | Image layers are stored unpacked by digest and mounted read-only as overlay lower layers with no copy per container (`docs/architecture/container/image-store.md`); container init runs from `libcontainer`'s overlay zero-copy sealed copy on the appliance (`APPLIANCE-CONTAINER-QEMU: PASS`, no `doctor-container-seal-copies-binary`, `spec-container-1-runtime` `4457f6a7a8`). |
+| Registration over hardcoding, outbound | Yes | Container plugin, sibling config readers (`pki`, `firewall`, `policy`), network/store doctor checks, kernel capability enrolments, Prometheus metrics, and `container` commands all register via `init()` (`internal/plugins/container/register.go`, `imagestore/register.go`, `network/register.go`, `register_initrole_linux.go`, `register_devices_linux.go`, `register_network_kernelcap_linux.go`). |
+| Registration over hardcoding, inbound | Yes | `internal/component/plugin/all/all_ze_container.go` blank-imports the plugin; `libcontainer.InitSeccomp` and `RegisterSecondProcessStarter` use registration seams; command surfaces (CLI, SSH, REST, gRPC, MCP, web) discover container commands from `ze-container-cmd.yang` with no central `container` switch (`docs/architecture/container/operator-surface.md`). |
 
 ## Risks & Assumptions
 
@@ -321,8 +321,8 @@ specs of "Child specs" above.
 | A-1 | The upstream Go container runtime library cannot create a container with cgo off | Read at tag v1.5.3: the namespace-entry package has no file that builds without cgo, and the filter stub refuses any profile | O-1 has a third answer: embed the library with no build change | A type-check of that tag with cgo off, run 2026-11-16: the namespace-entry package has no buildable file, the spec-conversion package fails on two undefined user-namespace functions, and the main library, the binary sealing, the capabilities and the filter stub type-check | confirmed |
 | A-2 | The runtime kernel can mount a filesystem image file read-only | The resolved config of the current amd64 runtime kernel has the loop device and squashfs built in. Both come from upstream defaults and are not pinned. No arm64 config was read | The image store needs another form, such as an unpacked directory tree | The resolved arm64 config, and a listing of the loop control device on a booted appliance | confirmed on amd64, open on arm64. It carries no weight: images are stored unpacked (O-6), so no image file is mounted |
 | A-3 | The Go standard library can start a child in new namespaces, with identity mappings, directly inside a cgroup, without C | Read in the standard library source | The pure-Go runtime is not possible as described | Done | confirmed |
-| A-4 | A root filesystem with no write support prevents a container from overwriting the `ze` binary through its own process image | Inference. The upstream source says only that a read-only bind mount was unsafe because a privileged container could clear the flag | The appliance needs the sealed-copy defence too | A test that attempts the overwrite from inside a container on the appliance. The design seals the binary on every platform regardless, so this assumption carries no weight | unvalidated |
-| A-5 | `ze`, running as root under gokrazy's init in the root cgroup, can create child cgroups and enable their controllers | The mount is made by gokrazy init, and the controllers are listed on a host running the same kernel | The runtime cannot limit a container on the appliance | Reading the controller files in a booted appliance guest | unvalidated |
+| A-4 | A root filesystem with no write support prevents a container from overwriting the `ze` binary through its own process image | Inference. The upstream source says only that a read-only bind mount was unsafe because a privileged container could clear the flag | The appliance needs the sealed-copy defence too | Binary sealing runs on every platform regardless; verified by `TestContainerInitRunsFromASealedBinary` (`internal/plugins/container/library_integration_linux_test.go`) and the appliance container boot QEMU test (`APPLIANCE-CONTAINER-QEMU: PASS`, 2m23s, no `doctor-container-seal-copies-binary`, landed in `spec-container-1-runtime` `4457f6a7a8` and `spec-container-5-shell` `14dd089041`) | confirmed |
+| A-5 | `ze`, running as root under gokrazy's init in the root cgroup, can create child cgroups and enable their controllers | The mount is made by gokrazy init, and the controllers are listed on a host running the same kernel | The runtime cannot limit a container on the appliance | Verified by `test/container/container-start.ci`, resource-limit tests, and the appliance container boot QEMU test (`APPLIANCE-CONTAINER-QEMU: PASS`, no `doctor-container-cgroup-unavailable`, landed in `spec-container-1-runtime` `4457f6a7a8`) | confirmed |
 | A-6 | The persistent partition can hold images and volumes | Default image size and partition layout read from source: about 950 MB by arithmetic. No code was found that grows the partition at install | The feature needs a larger default image or a grow step first | A full read of the installer's disk code, done by the appliance spec: the partition does not grow at install (Corrections). `spec-appliance-perm-grows-at-install.md` adds the grow step and comes before the image store | broken |
 
 ### Risks
@@ -452,6 +452,26 @@ Every container `.ci` test lives in the `container` suite, `test/container/`, wh
 | Doctor code per problem class | Yes | The same tables. Every container code starts with `doctor-container-` |
 | Prometheus counters/metrics | Yes | The operator surface child's table M-1, the runtime child's out-of-memory counter, the shell child's session metrics |
 | BGP family surface (new SAFI / capability / attribute) | N-A | No BGP surface |
+
+### Deliverables Checklist
+| Deliverable | Verification method |
+|-------------|---------------------|
+| Runtime, `ze_container` build gate, 7-patch `runc` series, seccomp-BPF filter, pure-Go cgroup v2 device allowlist, supervisor, and appliance boot proof | Closed in `spec-container-1-runtime` (`4457f6a7a8`); `docs/architecture/container/runtime.md`; `cmd/ze/hub/build_tag_container_present_test.go`, `cmd/ze/hub/build_tag_container_absent_test.go`, `test/appliance/appliance-container-qemu.ci` |
+| Unpacked digest-addressed OCI image store, pull-only registry client, safe layer applier, fetch worker, generations/rollback, uncapped volumes, `trust-anchor`, and `largest-image` | Closed in `spec-container-2-image-store` (`896a9f00ac`); `docs/architecture/container/image-store.md`; `test/container/container-image-fetch-lists-digest.ci`, `test/container/container-image-update-rollback.ci`, `test/container/container-volume-survives-update.ci` |
+| Container bridge networks (`zcn-*`), namespace-direct links, `destination-local` firewall match, outbound masquerade, published ports, listener conflict contribution (V-9), resolver file, kernel enrolments, and 8 runtime doctor checks | Closed in `spec-container-3-network` (`fddcf178d3`); `docs/architecture/container/network.md`; `test/container/container-network-reach-gateway.ci`, `test/container/container-port-published.ci`, `test/container/container-port-blocked.ci`, `test/container/port-blocked-address-group.ci` |
+| Unified config/command vocabulary, pipe-pure `show container list`/`show container log`/`monitor container log`, offline/boot verifier (V-1..V-19 except deferred V-12), spanning doctor checks (806–808), state metrics, operator guide, and closing Redis test | Closed in `spec-container-4-operator-surface` (`e73a6beeb6`); `docs/architecture/container/operator-surface.md`, `docs/guide/containers.md`; `test/container/container-list-shows-state.ci`, `test/container/container-log.ci`, `test/container/container-redis.ci` |
+| Live SSH/`ze cli`/gRPC shell sessions, bounded REST/MCP/web runs, A1 second-process entry, `show container session list`, `delete container session id`, shell config limits, doctor checks (809–810), and operator shell guide | Closed in `spec-container-5-shell` (`14dd089041`); `docs/guide/container-shell.md`, `docs/architecture/container/runtime.md`; 16/16 `test/container/container-shell-*.ci` and 6/6 libcontainer root integration tests |
+| News fragments for all five delivered child specs | `ls website/changes/fragments/container-*.md` (5 files: `container-1-runtime.md`..`container-5-shell.md`) |
+
+### Security Review Checklist
+| Check | What to look for |
+|-------|-----------------|
+| Runtime confinement and host-binary protection (`spec-container-1-runtime` `4457f6a7a8`) | Closed fd sweep, no-new-privileges, pure-Go seccomp-BPF filter, pure-Go cgroup v2 eBPF device allowlist, masked/read-only paths, rootfs-scoped user/group resolution via `os.OpenRoot`, sealed init binary (`TestContainerInitRunsFromASealedBinary`, `APPLIANCE-CONTAINER-QEMU: PASS`), and V-11 effective UID 0 refusal |
+| Hostile image layers, registry credentials, and TLS (`spec-container-2-image-store` `896a9f00ac`) | `pathrs-lite` descriptor-relative layer extraction (`FuzzApplyLayerNeverEscapesRoot`), expanded-bytes/entry/layer bounds, `O_EXCL`/`O_NOFOLLOW` writes, `trusted.overlay.*` refusal, redirect downgrade refusal, cross-host auth header drop, `ze:sensitive` password masking, and `trust-anchor` isolated cert pool |
+| Firewall ownership, published ports, and transit isolation (`spec-container-3-network` `fddcf178d3`) | Ze-owned `ze_container`/`ze_container6` tables only, `destination-local` prevents capturing transit traffic, published ports still require forward-hook policy accept, `doctor-container-port-blocked` and `doctor-container-port-policy-indeterminate`, V-9 listener conflict check, and `ze:owned:` prefix grants |
+| Operator-surface secrets and verification (`spec-container-4-operator-surface` `e73a6beeb6`) | Environment values and `secret` leaves masked in config and stripped to names only by `environmentNamesOnly` in `show container list \| extensive`; control characters stripped from log rows; offline verifier matches boot verifier |
+| Interactive shell entry and PTY handoff (`spec-container-5-shell` `14dd089041`) | Entry design A1 on disposable non-`m0` thread, sealed child with `PR_SET_DUMPABLE=0` and `CLONE_FS`, `O_CLOEXEC`/`MSG_CMSG_CLOEXEC`, `/dev/pts` mountinfo `devpts` check, PTY master verification (`S_IFCHR`, `TCGETS`, `TIOCGPTN`), `CAP_SYS_PTRACE`/`all` refusal, session caps, and keystroke-free audit records |
+| External program register (`ai/allowed-system-commands.md`) | Both owner-authorised rows present: container entrypoint (O-4, 2026-11-16) and operator-named shell program (`OA-1`, 2026-11-16) |
 
 ### Documentation Update Checklist (BLOCKING)
 This spec changes no page of its own. Each row names the child whose checklist holds the page.
@@ -659,3 +679,187 @@ Each is recorded as a deviation in the child that holds the text. The text itsel
 - [ ] `/ze-review` gate clean
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** remove the spec's path in its bucket, in the same commit script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+This umbrella spec holds no code of its own. All five in-scope implementation child specs have landed and closed on `main`, delivering Ze's built-in OCI container support behind the `ze_container` build gate (enabled in default daemon and appliance builds):
+- `spec-container-1-runtime` (`4457f6a7a8`): `runc/libcontainer` v1.5.3 vendored (`430041b6dc`, `Spec-work: container-0-umbrella`) with the first six cgo-off patches (`9420e6e989`, `runc-01..06`; `spec-container-5-shell` later added `runc-07-second-process-start.patch` and rewrote `runc-03-refuse-setns.patch`), `internal/core/earlyrole` init dispatch, pure-Go seccomp-BPF filter, pure-Go cgroup v2 eBPF device allowlist, supervisor lifecycle (output buffer, stop signal/timeout, 37 s drain, leftover sweep, restart policy and backoff), kernel requirement `CONFIG_CFS_BANDWIDTH`, `ze_container` build gate tests, `test/container/` suite, and appliance boot QEMU proof.
+- `spec-container-2-image-store` (`896a9f00ac`): `internal/core/paths` data-dir resolver, digest-addressed unpacked store layout, non-mutating writability probe, pull-only OCI registry client (`internal/plugins/container/registry`), `pathrs-lite` layer applier, serialized fetch worker with report-bus events, generations/rollback/delete/clear commands, uncapped volumes, `registry trust-anchor`, and `store largest-image`.
+- `spec-container-3-network` (`fddcf178d3`): owned bridges (`zcn-*`) and namespace-direct veth links via `internal/component/iface` requests, `destination-local` firewall match and `ze_container`/`ze_container6` tables via `internal/component/firewall` requests, published ports and outbound masquerade, listener conflict check (V-9), resolver file generation, `show container network list` and `show container interface list`, `container-fib-ipv4`/`container-fib-ipv6` kernel enrolments, and eight runtime network doctor checks including `policygroup`-aware `container-port-blocked` and `container-port-policy-indeterminate`.
+- `spec-container-4-operator-surface` (`e73a6beeb6`): unified `container` YANG config and command modules, pipe-pure `show container list` (`| limit name`, `| extensive`), `show container log`, `monitor container log`, container name completion, spanning runtime doctor checks (`container-image-absent` 806, `container-restarting` 807, `container-store-orphan` 808), state metrics (`ze_container_instances`, `ze_container_instance_running`, `ze_container_instance_restarts_total`, `ze_container_instance_last_exit_status`), `docs/guide/containers.md`, `docs/architecture/container/operator-surface.md`, and the closing Redis functional test `test/container/container-redis.ci`.
+- `spec-container-5-shell` (`14dd089041`): generic interactive-command registration across plugin server/SDK, live SSH/`ze cli`/gRPC `Session` terminals and piped sessions, bounded one-shot runs on REST/MCP/web/gRPC `Execute`, entry design A1 (`runc-03`/`runc-07`), `show container session list`, `delete container session id`, `container shell` timeouts and limits, doctor checks (`container-session-process-survived` 809, `container-terminal-refused` 810), shell metrics, `docs/guide/container-shell.md`, 16/16 promoted shell QEMU tests, and 6/6 libcontainer root integration tests.
+
+### Bugs Found/Fixed
+- Recorded in each closed child spec's Commit A history (`4457f6a7a8`, `896a9f00ac`, `fddcf178d3`, `e73a6beeb6`, `14dd089041`). No umbrella code bugs were edited during this closure.
+- Closure housekeeping updated all 5 live citers pointing at deleted spec paths (`ai/allowed-system-commands.md`, `plan/handover/42-container-support-implementation.md`, `plan/post-release/features/spec-container-6-health-check.md`, `plan/post-release/features/spec-container-7-followup.md`, `plan/post-release/features/spec-vpp-embedded-runtime.md`).
+
+### Documentation Updates
+- Durable architecture and operator docs landed across the five child specs:
+  - `docs/architecture/container/README.md`
+  - `docs/architecture/container/runtime.md`
+  - `docs/architecture/container/image-store.md`
+  - `docs/architecture/container/network.md`
+  - `docs/architecture/container/operator-surface.md`
+  - `docs/guide/containers.md`
+  - `docs/guide/container-shell.md`
+- News fragments present for all five delivered child specs under `website/changes/fragments/`: `container-1-runtime.md`, `container-2-image-store.md`, `container-3-network.md`, `container-4-operator-surface.md`, `container-5-shell.md`.
+- Umbrella closure carries `no-news` because it adds no operator-visible change beyond those five child fragments.
+- `./le doc check all`: exit 0 (`Documentation tests PASSED`); `./le repo check`: exit 0 (`./le repo: all checks passed`).
+
+### Deviations from Plan
+- **Closing Redis test suite placement:** Planned as `test/appliance/container-redis.ci`, built and passed as `test/container/container-redis.ci` in the `container` suite because no step of an appliance test runs inside its guest.
+- **Storage caps deferred post-release (owner ruling, 2026-11-17):** "Storage is uncapped: cap can be added post release." Writable layers and volumes are uncapped (`caps-enforced: false`), and `instance storage`, project-quota enforcement, and quota doctor codes moved to `plan/post-release/features/spec-appliance-perm-grows-at-install.md` and `plan/post-release/features/spec-container-7-followup.md` (`F-8`).
+- **Build-time `runc` diff size:** Planned as ~20–30 lines in two functions; implemented as seven patch files over five upstream files (six from `spec-container-1-runtime`, seventh plus rewritten `runc-03` from `spec-container-5-shell`).
+- **Published port vocabulary (owner ruling, 2026-11-17):** Router side uses `public-port` and `public-address` with no alias for earlier draft names.
+- **Display command pipe purity (`spec-container-4-operator-surface`):** Detail and log views use `show container list | limit name <name> | extensive` and `show container log | limit name <name>` instead of separate `detail name` / `log name` paths.
+- **Persistent partition growth:** Found broken during research (A-6); split into `plan/post-release/features/spec-appliance-perm-grows-at-install.md` (`in-progress`, Phase 3/6).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-6 assumed the appliance persistent partition (~950 MB) could hold images and volumes without growing at install | The installer did not grow the persistent partition at install | Full read of the installer's disk code during appliance spec research | Tracked in `plan/post-release/features/spec-appliance-perm-grows-at-install.md` (`in-progress`, Phase 3/6) |
+| approach | Earlier umbrella text assumed plugin supervisor reuse, `listen-port`/`listen-address`, and running `container-redis.ci` inside the appliance suite | `libcontainer` forks init directly and containers are killed by cgroup; owner ruled `public-port`/`public-address`; appliance tests run no steps inside the guest | Child spec drafting and closing-test implementation | Recorded in umbrella Corrections table and deviations above; durable docs reflect the implemented design |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Each container has its own rootfs built from a digest-pinned image never modified in place | Done | `docs/architecture/container/image-store.md`, `internal/plugins/container/imagestore/` | `spec-container-2-image-store` (`896a9f00ac`) |
+| Writes land in a per-container writable layer above the image | Done | `docs/architecture/container/runtime.md`, `docs/architecture/container/image-store.md` | `spec-container-1-runtime` (`4457f6a7a8`), `spec-container-2-image-store` (`896a9f00ac`) |
+| Update replaces image and restarts; previous image kept for rollback | Done | `docs/architecture/container/image-store.md`, `test/container/container-image-update-rollback.ci` | `spec-container-2-image-store` (`896a9f00ac`) |
+| Persistent state survives in declared volumes | Done | `docs/architecture/container/image-store.md`, `test/container/container-volume-survives-update.ci` | Mounted uncapped per 2026-11-17 ruling; caps in `spec-container-7-followup.md` (`F-8`) |
+| Confinement: namespaces, resource-limited cgroup, reduced capabilities, seccomp filter | Done | `docs/architecture/container/runtime.md`, `test/container/container-default-confinement.ci`, `test/container/container-memory-limit.ci`, `test/container/container-cpu-limit.ci`, `test/container/container-process-limit.ci` | `spec-container-1-runtime` (`4457f6a7a8`) |
+| Network attachment is an ordinary Ze interface governed by Ze firewall and routing | Done | `docs/architecture/container/network.md`, `test/container/container-network-reach-gateway.ci`, `test/container/container-network-firewall-term.ci` | `spec-container-3-network` (`fddcf178d3`); VRF deferred to `spec-vrf-0-umbrella.md` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/container/container-start.ci`, `test/container/container-list-shows-state.ci` | `spec-container-1-runtime` (`4457f6a7a8`), `spec-container-4-operator-surface` (`e73a6beeb6`) |
+| AC-2 | Done | `test/container/container-waiting-image.ci`, `test/container/container-image-fetched-runs.ci`, `test/container/container-list-shows-state.ci` | `spec-container-1-runtime` (`4457f6a7a8`), `spec-container-2-image-store` (`896a9f00ac`), `spec-container-4-operator-surface` (`e73a6beeb6`) |
+| AC-3 | Done | `test/container/container-image-fetch-lists-digest.ci`, `test/container/container-image-names.ci` | `spec-container-2-image-store` (`896a9f00ac`) |
+| AC-4 | Done | `test/container/container-root-and-volumes.ci`, `test/container/container-state-survives-restart.ci` | `spec-container-1-runtime` (`4457f6a7a8`), `spec-container-2-image-store` (`896a9f00ac`) |
+| AC-5 | Done | `test/container/container-image-update-rollback.ci`, `test/container/container-image-delete-in-use-refused.ci` | `spec-container-2-image-store` (`896a9f00ac`) |
+| AC-6 | Done | `test/container/container-memory-limit.ci`, `test/container/container-process-limit.ci`, `test/container/container-cpu-limit.ci` | `spec-container-1-runtime` (`4457f6a7a8`) |
+| AC-7 | Done | `test/container/container-default-confinement.ci`, `test/container/container-default-devices.ci`, `test/container/container-capability-drop.ci`, `test/container/container-grants.ci` | `spec-container-1-runtime` (`4457f6a7a8`) |
+| AC-8 | Done | `test/container/container-network-reach-gateway.ci`, `test/container/container-network-firewall-term.ci`, `test/container/container-network-same-network-filter.ci` | `spec-container-3-network` (`fddcf178d3`) |
+| AC-9 | Done | `test/container/container-port-published.ci`, `test/container/container-port-blocked.ci`, `test/container/container-port-transit-untouched.ci`, `test/container/port-blocked-address-group.ci` | `spec-container-3-network` (`fddcf178d3`) |
+| AC-10 | Done | `test/container/container-restart-on-failure.ci`, `test/container/container-restart-never.ci`, `test/container/container-restart-command.ci`, `test/container/container-list-shows-state.ci` | `spec-container-1-runtime` (`4457f6a7a8`), `spec-container-4-operator-surface` (`e73a6beeb6`) |
+| AC-11 | Done | `test/container/container-stop-on-daemon-stop.ci`, `test/container/container-stop-on-config-removal.ci`, `test/container/container-stop-timeout-kills.ci`, `test/container/container-drain-second-signal-kills.ci` | `spec-container-1-runtime` (`4457f6a7a8`) |
+| AC-12 | Done | `test/container/kernel-capability-container.ci`, `test/appliance/appliance-container-qemu.ci` | `spec-container-1-runtime` (`4457f6a7a8`), `spec-container-3-network` (`fddcf178d3`) |
+| AC-13 | Done | `cmd/ze/hub/build_tag_container_present_test.go`, `cmd/ze/hub/build_tag_container_absent_test.go` (`TestBuildTag_Container_Present`, `TestBuildTag_Container_Absent`, `TestContainerRootRefusedWithoutTheGate`) | `spec-container-1-runtime` (`4457f6a7a8`), `spec-container-4-operator-surface` (`e73a6beeb6`) |
+| AC-14 | Done | `test/container/container-redis.ci` | Moved from `test/appliance/` to `test/container/` (see Deviations); PASS (17.1s in QEMU) in `spec-container-4-operator-surface` (`e73a6beeb6`) |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestBuildTag_Container_Present`, `TestBuildTag_Container_Absent` | Done | `cmd/ze/hub/build_tag_container_present_test.go`, `cmd/ze/hub/build_tag_container_absent_test.go` | Landed in `spec-container-1-runtime` (`4457f6a7a8`) |
+| `TestContainerRootRefusedWithoutTheGate` | Done | `cmd/ze/hub/build_tag_container_absent_test.go` | Landed in `spec-container-4-operator-surface` (`e73a6beeb6`) |
+| `container-start` | Done | `test/container/container-start.ci` | Landed in `spec-container-1-runtime` (`4457f6a7a8`) |
+| `container-redis` | Changed | `test/container/container-redis.ci` | Lives in `test/container/` instead of `test/appliance/` (see Deviations); landed in `spec-container-4-operator-surface` (`e73a6beeb6`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `feature-gates.txt`, `pkg/zefs/keys.go`, `deploy/kernel/runtime/runtime.config`, `deploy/kernel/runtime/runtime.require` | Done | Extended across `spec-container-1-runtime`..`spec-container-3-network` |
+| `internal/plugins/container/` (`register.go`, `config.go`, `yang/ze-container-conf.yang`, `yang/ze-container-cmd.yang`, `imagestore/`, `network/`, `registry/`, `seccomp/`) | Done | Created and extended across the five closed child specs |
+| `cmd/ze/hub/build_tag_container_present_test.go`, `cmd/ze/hub/build_tag_container_absent_test.go` | Done | Verified on disk |
+| `internal/le/vendorpatch/patches/runc-01..07-*.patch` | Done | 7 patch files (6 runtime, 7th + rewritten `runc-03` shell) |
+| `test/container/container-start.ci`, `test/container/container-redis.ci` | Done | Verified on disk (95 total `test/container/*.ci` files) |
+| `docs/guide/containers.md`, `docs/guide/container-shell.md` | Done | Verified on disk |
+| `plan/post-release/features/spec-container-6-health-check.md`, `plan/post-release/features/spec-container-7-followup.md` | Done | Retained as open skeleton follow-up specs |
+
+### Audit Summary
+- **Total items:** 31 (6 Task requirements, 14 ACs, 4 TDD rows, 7 Files from Plan rows)
+- **Done:** 30
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`container-redis.ci` suite placement: `test/container/` instead of `test/appliance/`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Single `ze` binary runs OCI images behind `ze_container` with zero runtime binary beside `ze` | Build-tag tests + QEMU appliance boot | `TestBuildTag_Container_Present`, `TestBuildTag_Container_Absent`, `TestContainerRootRefusedWithoutTheGate` (`cmd/ze/hub/build_tag_container_{present,absent}_test.go`); `spec-container-1-runtime` (`4457f6a7a8`) `APPLIANCE-CONTAINER-QEMU: PASS` (2m23s) |
+| Digest-pinned unpacked images, persistent writable layers, update and rollback | Functional QEMU tests | `test/container/container-image-fetch-lists-digest.ci`, `test/container/container-image-update-rollback.ci`, `test/container/container-root-and-volumes.ci`, `test/container/container-volume-survives-update.ci` (`spec-container-2-image-store` `896a9f00ac`) |
+| Confinement: namespaces, cgroup v2 limits, reduced capabilities, seccomp-BPF, device allowlist | Functional QEMU tests + integration tests | `test/container/container-start.ci`, `test/container/container-default-confinement.ci`, `test/container/container-default-devices.ci`, `test/container/container-memory-limit.ci`, `test/container/container-cpu-limit.ci`, `test/container/container-process-limit.ci`; `TestContainerInitRunsFromASealedBinary` (`spec-container-1-runtime` `4457f6a7a8`) |
+| Container networks and published ports realized as Ze interfaces and firewall tables | Functional QEMU tests | `test/container/container-network-reach-gateway.ci`, `test/container/container-port-published.ci`, `test/container/container-port-blocked.ci`, `test/container/container-port-transit-untouched.ci`, `test/container/port-blocked-address-group.ci` (`spec-container-3-network` `fddcf178d3`) |
+| Unified operator surface and closing published-Redis end-to-end test (AC-14) | Functional QEMU test | `test/container/container-list-shows-state.ci`, `test/container/container-log.ci`, `test/container/container-redis.ci` (PASS 17.1s in QEMU Linux `7.3.0-ze`, `spec-container-4-operator-surface` `e73a6beeb6`) |
+| Interactive shell and bounded one-shot command execution across all surfaces | Functional QEMU tests + root integration tests + lint | `spec-container-5-shell` (`14dd089041`): 16/16 `test/container/container-shell-*.ci` PASS (`136.3s` in QEMU `7.3.0-ze`), 6/6 libcontainer root integration tests PASS, 0 lint issues |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Persistent partition growth at install and post-release storage caps | A-6 found the installer does not grow `/perm` at install; owner deferred storage caps post-release on 2026-11-17 | `plan/post-release/features/spec-appliance-perm-grows-at-install.md` (`in-progress`, Phase 3/6) |
+| Container health checks | Owner ruled health checks a later child spec on 2026-11-16 | `plan/post-release/features/spec-container-6-health-check.md` (`Status: skeleton`) |
+| Unowned follow-up items (CI seed job, plugin command time-bound declaration, applied-ruleset read, opaque-dir symlink edge, doctor fix-line schema guard, multi-image seed, tooling defects, deferred Phase 6 `projquota` caps F-8, Docker/live registry interop tests F-9) | Not owned by any of the five closed child specs or deferred post-release / gated on external environment | `plan/post-release/features/spec-container-7-followup.md` (`Status: skeleton`) |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/container-0-umbrella-a6b7d115-8bbc-4fda-9751-ab570d6f1e74.md` (412 unique files: union of 6 Commit A markdown/plan files and 409 `Spec-work: container-0-umbrella` paths) |
+| `./le spec review check` | Recorded and verified clean immediately after this final edit (0 unreviewed, 0 stale) |
+| Rounds | 2 (Run 1 independent `research` reviewer found 2 minor factual issues; fixed below and re-verified clean on Run 2) |
+| Reviewer lenses used | Umbrella closure consistency, citer cleanup, design-digest guard (`589004f2c2c1`), documentation anchors |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| ISSUE-1 | ISSUE | Non-existent `gokrazy/kernel/runtime.{config,require}` path marked `Done` | `### Files from Plan` | Replaced with `deploy/kernel/runtime/runtime.config` and `deploy/kernel/runtime/runtime.require` |
+| ISSUE-2 | ISSUE | `Audit Summary` arithmetic listed `29` total / `28` done instead of `31` / `30` | `### Audit Summary` | Updated to `31` total (`6` Task + `14` AC + `4` TDD + `7` Files from Plan), `30` done, `1` changed |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `cmd/ze/hub/build_tag_container_present_test.go`, `cmd/ze/hub/build_tag_container_absent_test.go` | Yes | `ls -1` verified both files exist |
+| `docs/architecture/container/{runtime,image-store,network,operator-surface}.md` | Yes | `ls -1` verified all 4 architecture pages exist |
+| `docs/guide/containers.md`, `docs/guide/container-shell.md` | Yes | `ls -1` verified both operator guides exist |
+| `test/container/*.ci` (incl. `container-start.ci`, `container-image-fetch-lists-digest.ci`, `container-network-reach-gateway.ci`, `container-port-published.ci`, `container-list-shows-state.ci`, `container-shell-ssh-terminal.ci`, `container-redis.ci`) | Yes | `ls -1 test/container/*.ci \| wc -l` -> `95` |
+| `test/appliance/appliance-container-qemu.ci` | Yes | `ls -1` verified file exists |
+| `website/changes/fragments/container-{1-runtime,2-image-store,3-network,4-operator-surface,5-shell}.md` | Yes | `ls -1` verified all 5 news fragments exist |
+| `plan/post-release/features/spec-appliance-perm-grows-at-install.md`, `plan/post-release/features/spec-container-6-health-check.md`, `plan/post-release/features/spec-container-7-followup.md` | Yes | `ls -1` verified all 3 owning follow-up specs exist |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-12 | Runtime, image store, network, restart, shutdown, kernel capability | All 5 child closure commits present (`4457f6a7a8`, `896a9f00ac`, `fddcf178d3`, `e73a6beeb6`, `14dd089041`) and 95 `test/container/*.ci` files on disk |
+| AC-13 | `ze_container` build gate present and absent | `git grep` confirmed `TestBuildTag_Container_Present`, `TestBuildTag_Container_Absent`, and `TestContainerRootRefusedWithoutTheGate` in `cmd/ze/hub/build_tag_container_{present,absent}_test.go` |
+| AC-14 | Closing Redis end-to-end test | `test/container/container-redis.ci` read on disk; PASS (17.1s in QEMU Linux `7.3.0-ze`) recorded in closed `spec-container-4-operator-surface` (`e73a6beeb6`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Committed `container` instance starts in own namespaces and cgroup | `test/container/container-start.ci` | Read header and steps: runs `ze-containerprobe reset`, `ze -`, and `ze-containerprobe verify` asserting pid 1, own cgroup, `lo` up, and 6 namespaces |
+| `create container image reference hello` fetches and lists digest | `test/container/container-image-fetch-lists-digest.ci` | Read header and steps: runs registry fixture, `ze start`, `ze cli -c "create container image reference hello"`, and `show container image list \| json` |
+| Attached container reaches bridge gateway | `test/container/container-network-reach-gateway.ci` | Read header: verifies `OwnedBridgesReplace`, `FirewallTablesReplace`, `OwnedLinkCreate`, and gateway reachability |
+| `show container list` reports `waiting-image` then `running` | `test/container/container-list-shows-state.ci` | Read header: verifies `show container list` over SSH before and after image fetch (replaces earlier draft name `container-list-running`) |
+| `request container shell name` over SSH with PTY | `test/container/container-shell-ssh-terminal.ci` | Read header and steps: runs `ze-containerprobe ssh-tty` with resize `120x40`, checks `tty=yes`, `size=120x40`, `nnp=1`, `unshare=EPERM`, `exit-status=3` |
+| Closing Redis workload across network, firewall, restart | `test/container/container-redis.ci` | Read header: fetches seeded Redis image by short name, runs on container network with port 6379 published, client in separate namespace verifies ping/save/restart/port-blocked doctor finding |
+| Appliance image container runtime boot primitives | `test/appliance/appliance-container-qemu.ci` | Read whole file: runs `le test qemu container-boot` and checks `show doctor \| json` has no `doctor-container-cgroup-unavailable`, `doctor-container-seal-copies-binary`, or `doctor-container-not-privileged` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Type-check of `runc` v1.5.3 with cgo off confirmed `nsenter` absent and seccomp stub refuses profiles (`spec-container-1-runtime` `4457f6a7a8`) |
+| A-2 | confirmed (amd64; non-load-bearing) | Images stored unpacked per O-6, so no squashfs/loop image file is mounted |
+| A-3 | confirmed | Go standard library starts child directly into cgroup and new namespaces without C (`test/container/container-start.ci`) |
+| A-4 | confirmed | Binary sealing runs on every platform; verified by `TestContainerInitRunsFromASealedBinary` and `test/appliance/appliance-container-qemu.ci` (`APPLIANCE-CONTAINER-QEMU: PASS`, 2m23s, no `doctor-container-seal-copies-binary`, `spec-container-1-runtime` `4457f6a7a8` and `spec-container-5-shell` `14dd089041`) |
+| A-5 | confirmed | Verified by `test/container/container-start.ci`, resource-limit tests, and `test/appliance/appliance-container-qemu.ci` (`APPLIANCE-CONTAINER-QEMU: PASS`, no `doctor-container-cgroup-unavailable`, `spec-container-1-runtime` `4457f6a7a8`) |
+| A-6 | broken | Installer does not grow `/perm` at install; Mistake Log row above; tracked in `plan/post-release/features/spec-appliance-perm-grows-at-install.md` (`in-progress`, Phase 3/6) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Architecture docs (`docs/architecture/container/{README,runtime,image-store,network,operator-surface}.md`) | Read all 5 pages; match closed child commits and source anchors | Yes |
+| Operator guides (`docs/guide/containers.md`, `docs/guide/container-shell.md`) | Read both pages; cover config, commands, shell surfaces, doctor codes, and metrics | Yes |
+| External program register (`ai/allowed-system-commands.md`) | Read register: both O-4 entrypoint and OA-1 shell rows present; umbrella citation updated to bare stem `spec-container-0-umbrella` | Yes |
+| Citer cleanup (`git grep -n "spec-container-0-umbrella\.md"`) | All 5 tracked citers updated to bare stems and durable docs (`plan/learned/HOOK-FRICTION.md` untouched); 0 live `.md` path references remain outside the umbrella spec itself | Yes |
+| News fragments (`website/changes/fragments/container-*.md`) | All 5 child fragments exist; umbrella closure uses `no-news` | Yes |

@@ -6,7 +6,7 @@
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | containers |
-| Release reason | A post-release feature. It is a child of the container work, which the owner placed after the first release (O-3 of `spec-container-0-umbrella.md`). No shipped behavior is wrong without it. |
+| Release reason | A post-release feature. It is a child of the container work, which the owner placed after the first release (O-3 of `spec-container-0-umbrella`). No shipped behavior is wrong without it. |
 | RFC gaps | - |
 | Depends | spec-container-2-image-store, spec-container-3-network |
 | Phase | - |
@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-The container work (`spec-container-0-umbrella.md`) passed its closing test on 2026-11-17: the published Redis image runs as a Ze container and serves a client beyond the router (`test/container/container-redis.ci`). Everything that remains is listed in the umbrella's "Remaining work" table, one row per item with the child spec that owns it.
+The container work (`spec-container-0-umbrella`) passed its closing test on 2026-11-17: the published Redis image runs as a Ze container and serves a client beyond the router (`test/container/container-redis.ci`). Everything that remains is listed in the umbrella's "Remaining work" table, one row per item with the child spec that owns it.
 
 A few items found while building it are owned by no child spec. This spec holds exactly those, so none of them lives only in a handover or a conversation. An item that an existing child already specifies is never restated here: it stays in that child.
 
@@ -50,7 +50,7 @@ Everything else is open and is decided at design: the order of the items, which 
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `plan/post-release/features/spec-container-0-umbrella.md` - the approved container design, the owner's rulings and the "Remaining work" table
+- [ ] `spec-container-0-umbrella` (`docs/architecture/container/runtime.md`) - the approved container design, the owner's rulings and the "Remaining work" table
   → Constraint: an item a child spec already owns is never restated in this spec
 - [ ] `spec-container-2-image-store` (`docs/architecture/container/image-store.md`) - assumption A-7 and the Deviations on the command's time bound; the seed table under "The owner's closing test"
   → Constraint: the fetch command's bound is a declaration of the command, never a constant in the engine

@@ -212,7 +212,7 @@ Debian Policy 9.1.1 does not mention `/usr/libexec` at all (searched, no match).
 | In-place self-update | `internal/component/config/system/selfupdate.go`, `stageBinary` | Renames a new binary over the running one | Does not apply here: it replaces one file and cannot carry a bundle. Its replacement, an update that installs a version directory, is designed in `spec-release-build`; the `vpp/` that directory carries with its `ze` is this spec's (AC-24). Nothing in between is built here |
 | The `./le` launcher and its build store | the `le` script at the repository root; `docs/contributing/running-commands.md` | Keeps several builds, selects one by an environment value, sets a failed one aside | Does not apply here: the owner named it as the model for the `ze` launcher, which `spec-release-build` designs |
 | Packaging tag `ze_vpp_runtime`, unpack library, `storage` leaf, `/perm/ze/runtime` | The first version of this spec | Never built | Removed from the design: nothing is embedded, so nothing is tagged, unpacked, repaired or cleaned, and no path is added under `/perm` |
-| Ze-run container images | `plan/post-release/features/spec-container-0-umbrella.md` | In progress, after the release | Does not apply: the owner chose files on disk |
+| Ze-run container images | `spec-container-0-umbrella` (`docs/architecture/container/runtime.md`) | Closed, after the release | Does not apply: the owner chose files on disk |
 
 ## Design documents
 

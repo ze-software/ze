@@ -6,7 +6,7 @@
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | containers |
-| Release reason | A post-release feature. It is a later child of the container work, which the owner placed after the first release (O-3 of `spec-container-0-umbrella.md`). No shipped behavior is wrong without it. |
+| Release reason | A post-release feature. It is a later child of the container work, which the owner placed after the first release (O-3 of `spec-container-0-umbrella`). No shipped behavior is wrong without it. |
 | RFC gaps | - |
 | Depends | spec-container-5-shell |
 | Phase | - |
@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-A container that Ze runs can stop doing its work while its entrypoint keeps running. Today Ze knows only whether the entrypoint runs: the container work (`spec-container-0-umbrella.md`) has no way to ask a container whether it is healthy.
+A container that Ze runs can stop doing its work while its entrypoint keeps running. Today Ze knows only whether the entrypoint runs: the container work (`spec-container-0-umbrella`) has no way to ask a container whether it is healthy.
 
 A container health check is part of the operator model the owner asked Ze to follow: an operator names a command, and the system runs it inside the container on an interval and judges the container by its result. The owner ruled on 2026-11-16 that the health check is a later child of the container work, with a spec of its own. This is that spec, row 7 of the umbrella's "Child specs" table.
 
@@ -27,7 +27,7 @@ Two things are already fixed by the sibling specs, and this spec takes both:
 
 | Fixed by | What it fixes |
 |----------|---------------|
-| `spec-container-4-operator-surface.md`, table S-4 "Reference nodes left out" | The Ze form of the config: a presence container with a command, an integer interval, a timeout and a retry count. Its absence means no health check, so no slot holds a keyword and a number |
+| `spec-container-4-operator-surface` (`docs/architecture/container/operator-surface.md`), table S-4 "Reference nodes left out" | The Ze form of the config: a presence container with a command, an integer interval, a timeout and a retry count. Its absence means no health check, so no slot holds a keyword and a number |
 | `spec-container-5-shell`, "Bounded answer (one-shot surfaces)" | How the command runs: through the bounded run that child provides, which runs one program in a running container with a time bound and a size bound, and answers its exit status |
 
 The goal: an operator configures a health check for a container, Ze runs its command through the bounded run on the configured interval, and the container's state, the listings and doctor report an unhealthy container with the command that shows why.
@@ -37,9 +37,9 @@ Everything else is open and is decided at design: the node's name and its leaves
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `plan/post-release/features/spec-container-0-umbrella.md` - the approved container design and the owner's rulings
+- [ ] `spec-container-0-umbrella` (`docs/architecture/container/runtime.md`) - the approved container design and the owner's rulings
   → Decision: health checks are a later child of the container work ("Accepted defaults")
-- [ ] `plan/post-release/features/spec-container-4-operator-surface.md` - the one table of config words and command words, and table S-4
+- [ ] `spec-container-4-operator-surface` (`docs/architecture/container/operator-surface.md`) - the one table of config words and command words, and table S-4
   → Constraint: a node or a command this spec needs is a row of that child's tables first
 - [ ] `docs/architecture/api/commands.md` - the bounded run (`spec-container-5-shell`)
   → Constraint: the health check command runs through the bounded run, never through a second way into a container
@@ -50,9 +50,9 @@ Everything else is open and is decided at design: the node's name and its leaves
 ## Current Behavior (MANDATORY)
 
 **Source files read:** (must read BEFORE you write this spec)
-- [ ] `plan/post-release/features/spec-container-4-operator-surface.md` - table S-4 records the Ze form the health check takes, and its Known Limitations name this spec
+- [ ] `spec-container-4-operator-surface` (`docs/architecture/container/operator-surface.md`) - table S-4 records the Ze form the health check takes, and its Known Limitations name this spec
 - [ ] `docs/architecture/api/commands.md` - the bounded run (`spec-container-5-shell`): one program in a running container, with a time bound, a size bound and an exit status
-- [ ] `plan/post-release/features/spec-container-0-umbrella.md` - the ruling that health checks are a later child. The container plugin does not exist yet: the runtime child creates it, and its source files are listed here at research
+- [ ] `spec-container-0-umbrella` (`docs/architecture/container/runtime.md`) - the ruling that health checks are a later child. The container plugin does not exist yet: the runtime child creates it, and its source files are listed here at research
 
 **Behavior to preserve:** (unless the user explicitly said to change it)
 - To be filled at research.
