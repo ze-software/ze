@@ -199,6 +199,12 @@ func (values *registrationValueGraph) follow(roots []registrationExpression) reg
 			}
 		case *ast.ParenExpr:
 			pending = append(pending, source.part(typed.X))
+		case *ast.IndexExpr:
+			// An element read from a container carries what the container's
+			// initializer wrote: `MustRegisterOption(options[family])` registers
+			// an entry of the options literal. A container the package writes
+			// to is withdrawn where its identifier is followed.
+			pending = append(pending, source.part(typed.X))
 		case *ast.UnaryExpr:
 			if typed.Op == token.AND {
 				pending = append(pending, source.part(typed.X))
