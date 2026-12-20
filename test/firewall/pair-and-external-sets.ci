@@ -141,7 +141,7 @@ firewall {
 }
 EOF_VPP_EXT
 
-stdin=removed-pair-group:refused=config-yang-schema:terminator=EOF_REMOVED_PAIR
+stdin=removed-pair-group:refused=config-parse:terminator=EOF_REMOVED_PAIR
 policy {
 	address-pair-group obsolete {
 		pair p1 {
