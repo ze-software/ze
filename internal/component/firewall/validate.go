@@ -140,7 +140,7 @@ func validateTerm(tbl *Table, ch *Chain, term *Term, chains map[string]bool, set
 			tbl.OperatorName(), ch.Name, term.Name)
 	}
 	for _, m := range term.Matches {
-		if err := validateMatch(tbl, ch, term, m, sets, setDefs); err != nil {
+		if err := validateMatch(tbl, ch, term, m, sets); err != nil {
 			return err
 		}
 	}
@@ -152,7 +152,7 @@ func validateTerm(tbl *Table, ch *Chain, term *Term, chains map[string]bool, set
 	return nil
 }
 
-func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]SetType, setDefs map[string]Set) error {
+func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]SetType) error {
 	// An arp table hands a rule the ARP header where the other families hand
 	// it the IP header, and the nftables lowering of these matches reads fixed IP
 	// offsets (lowerAddrMatch, internal/plugins/firewall/nft/lower_linux.go).

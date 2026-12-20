@@ -159,6 +159,9 @@ const (
 	selectorIfaceNetlinkNameWhy = "the iface-netlink plugin directory or catalog name, not a selector value"
 	selectorExclusiveGroupWhy   = "the functional test exclusive group name, not a selector value"
 	selectorDNSFlagTCWhy        = "the DNS header truncated (TC) flag name, not a selector value"
+	// selectorFunctionalTestsDoc is the functional-test guide, which several
+	// exemptions name.
+	selectorFunctionalTestsDoc  = "docs/functional-tests.md"
 	selectorPolicyRouteCodeWhy  = "the policyroute-netlink doctor check or diagnostic code, not a selector value"
 	selectorKernelConfigWhy     = "Linux kernel Kconfig netlink subsystem comment, not a selector value"
 	selectorSwaggerAssetWhy     = "vendored third-party Swagger UI minified asset token, not a selector value"
@@ -799,7 +802,7 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		why:   "writing-style table example of a technical domain noun, not a selector value",
 	},
 	{
-		file: "docs/functional-tests.md",
+		file: selectorFunctionalTestsDoc,
 		old:  selectorValNFT,
 		lines: []string{
 			"The firewall-irr cluster (`option=exclusive:group=firewall-irr-nft`) contends on",
@@ -808,7 +811,7 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		why: selectorExclusiveGroupWhy,
 	},
 	{
-		file:  "docs/functional-tests.md",
+		file:  selectorFunctionalTestsDoc,
 		old:   selectorValTC,
 		lines: []string{"| `flags <bits>` | the header bits set, in wire order, from `qr aa tc rd ra ad cd` |"},
 		why:   selectorDNSFlagTCWhy,
@@ -1955,7 +1958,7 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		why:   selectorNftBinaryWhy,
 	},
 	{
-		file: "docs/functional-tests.md",
+		file: selectorFunctionalTestsDoc,
 		old:  selectorValNFT,
 		lines: []string{
 			"`nft-check` and `large-ruleset-check` take the kernel's table name",
