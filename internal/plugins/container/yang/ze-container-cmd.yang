@@ -11,6 +11,13 @@ module ze-container-cmd {
          plugin's package as proxies to the plugin's process. Every package of
          the plugin adds the commands it realizes to this module.";
 
+    revision 2026-12-20 {
+        description "Add show container log (with optional lines and after leaves) and
+monitor container log, update show container list for | limit name, | extensive,
+restart-count and last-exit-status, and mark create container image reference,
+update container image name and monitor container log with ze:task-support required.";
+    }
+
     revision 2026-12-12 {
         description "Each command names the leaf that takes the word after its last keyword
 after that keyword: digest, reference, and name for the restart, the update, the
@@ -70,21 +77,51 @@ It is typed after the name keyword, which the leaf repeats.";
 
         container container {
             config false;
-            description "What the container plugin holds: its containers, its images, its store,
-its volumes, its networks and its interfaces.";
-            ze:help "Show containers, images, store, volumes, networks and interfaces.";
+            description "What the container plugin holds: its containers, its logs, its images, its
+store, its volumes, its networks and its interfaces.";
+            ze:help "Show containers, logs, images, store, volumes, networks and interfaces.";
 
             container list {
                 config false;
                 ze:command "ze-container:show-list";
                 description "One row for each configured container: its name, its state (running,
 waiting-image, restarting, stopped, disabled or failed), a reason sentence, the
-whole reference its image leaf completes to, and, while it runs, the digest of
-the image it runs and when its entrypoint was released. A container waiting
-for its image names the reference and why the store does not hold it: never
-fetched, a fetch running, a fetch that failed, or an image the store lost. A
-failed container names the step that failed.";
+whole reference its image leaf completes to, restart-count, last-exit-status,
+and, while it runs, the digest of the image it runs and when its entrypoint was
+released. A container waiting for its image names the reference and why the
+store does not hold it: never fetched, a fetch running, a fetch that failed, or
+an image the store lost. A failed container names the step that failed. Use
+| limit name <name> to select one container and | extensive for full detail
+including process-id, previous-digest, resource limits, storage-used,
+attachments, published ports, volumes and environment variable names.";
                 ze:help "Show every configured container, its state and the image it runs.";
+            }
+
+            container log {
+                config false;
+                ze:command "ze-container:show-log";
+                description "Recent output rows from a container's bounded in-memory log buffer:
+sequence, time, stream (stdout or stderr), and sanitized line, newest last.
+Use | limit name <name> (or the container name as the default key) to select
+one container. Refused when the container's log setting is none.";
+                ze:help "Show recent stdout and stderr rows from a container's log buffer.";
+
+                leaf lines {
+                    type uint16 {
+                        range "1..10000";
+                    }
+                    default 100;
+                    description "Maximum number of newest rows returned from the container's log
+buffer, from 1 to 10000.";
+                    ze:help "Maximum number of newest log rows to return.";
+                }
+
+                leaf after {
+                    type uint64;
+                    description "Return only rows whose sequence number is strictly greater than
+this cursor value.";
+                    ze:help "Return only log rows after this sequence number.";
+                }
             }
 
             container image {
@@ -176,6 +213,7 @@ create container image reference <image>.";
                 container reference {
                     config false;
                     ze:command "ze-container:create-image";
+                    ze:task-support required;
                     description "The image is fetched from its registry, each byte checked against its digest
 and size, and stored in one folder named by its digest. A name with no
 registry host is fetched from the default registry, and a name with no tag
@@ -216,6 +254,7 @@ image.";
                 container name {
                     config false;
                     ze:command "ze-container:update-image";
+                    ze:task-support required;
                     description "The reference the container's configuration names is fetched again. When it
 resolves to another digest, the container restarts on it with an empty
 writable layer, and the image it ran stays as its previous generation. When
@@ -385,6 +424,27 @@ It is typed after the name keyword, which the leaf repeats.";
                         ze:help "Name of the container.";
                     }
                 }
+            }
+        }
+    }
+
+    container monitor {
+        config false;
+
+        container container {
+            config false;
+            description "Continuous output streams from the containers Ze runs.";
+            ze:help "Stream live state from containers.";
+
+            container log {
+                config false;
+                ze:command "ze-container:monitor-log";
+                ze:task-support required;
+                description "Streams new stdout and stderr rows from a container's bounded log
+buffer as they arrive. Use | limit name <name> (or the container name as the
+default key) to select one container. One-shot surfaces return the newest 100
+rows.";
+                ze:help "Stream live stdout and stderr rows from a container.";
             }
         }
     }

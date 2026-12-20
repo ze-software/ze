@@ -31,6 +31,7 @@ const (
 	leafProcessLimit = "process-limit"
 	leafRestart      = "restart"
 	leafLog          = "log"
+	leafDescription  = "description"
 )
 
 // restartPolicy is the typed restart leaf value (yang/ze-container-conf.yang
@@ -152,6 +153,9 @@ const instanceNameLengthMax = 63
 // imageLengthMax is the longest image reference the schema accepts.
 const imageLengthMax = 255
 
+// descriptionLengthMax is the longest free-text description the schema accepts.
+const descriptionLengthMax = 255
+
 // instanceConfig is one container as the configuration states it. Only
 // parseContainerSections builds one, so a value of this type holds a name the
 // name rule accepted and an image reference the reference grammar completes.
@@ -159,6 +163,10 @@ const imageLengthMax = 255
 type instanceConfig struct {
 	name    string
 	enabled bool
+	// description is optional free-text operator metadata (description leaf,
+	// 1 to 255 characters). It is excluded from instanceConfigEqual so editing
+	// a description does not restart a running container.
+	description string
 	// image is the image leaf as the operator wrote it: a short name, a whole
 	// reference or a reference by digest. The store completes it again at
 	// each resolve, so the binding a fetch wrote decides which image runs.
@@ -429,6 +437,10 @@ func parseInstance(entry configvalue.ListEntry) (instanceConfig, error) {
 	if err != nil {
 		return instanceConfig{}, err
 	}
+	description, err := parseDescription(&entry)
+	if err != nil {
+		return instanceConfig{}, err
+	}
 	grants, err := parseInstanceGrants(entry)
 	if err != nil {
 		return instanceConfig{}, err
@@ -439,6 +451,7 @@ func parseInstance(entry configvalue.ListEntry) (instanceConfig, error) {
 	return instanceConfig{
 		name:            entry.Key,
 		enabled:         enabled,
+		description:     description,
 		image:           image,
 		stopTimeout:     stopTimeout,
 		stopSignal:      signal,
@@ -484,6 +497,33 @@ func parseLogLeaf(entry *configvalue.ListEntry) (logMode, error) {
 		return logModeUnspecified, refuseLogMode(entry.Key)
 	}
 	return value, nil
+}
+
+func parseDescription(entry *configvalue.ListEntry) (string, error) {
+	raw, present := entry.Fields[leafDescription]
+	// refuse-by-default: guards parseInstance -- an absent optional YANG description leaf means no description is set
+	if !present {
+		return "", nil
+	}
+	text, isText := raw.(string)
+	if !isText {
+		return "", refuseDescription(entry.Key, "it is not a string")
+	}
+	if text == "" {
+		return "", refuseDescription(entry.Key, "it is empty")
+	}
+	if len(text) > descriptionLengthMax {
+		return "", refuseDescription(entry.Key, "it is longer than 255 characters")
+	}
+	return text, nil
+}
+
+func refuseDescription(name, defect string) error {
+	return opererr.New(
+		"container "+name+": description is not 1 to 255 characters of text: "+defect,
+		"the description is free text for the operator shown with the container",
+		setInstanceStatement(name, leafDescription, "TEXT"),
+	)
 }
 
 func refuseRestartPolicy(name string) error {

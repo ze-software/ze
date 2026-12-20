@@ -36,6 +36,7 @@ const (
 	leafGateway       = "gateway"
 	leafMTU           = "mtu"
 	leafMasquerade    = "masquerade"
+	leafDescription   = "description"
 	leafAddress       = "address"
 	leafHardware      = "mac-address"
 	leafBackend       = "backend"
@@ -53,16 +54,17 @@ const enabledDefault = true
 // Bounds the schema states and the interface component enforces. Each is
 // checked again here, the second check of the pair.
 const (
-	mtuDefault        = 1500
-	mtuMin            = 68
-	mtuMax            = 16000
-	mtuIPv6Min        = 1280
-	ipv4LengthMax     = 30
-	ipv6LengthMax     = 126
-	masqueradeOn      = true
-	networksMax       = 64   // the interface component's bridges in one owner's set
-	attachmentsMax    = 1024 // the interface component's links one owner holds
-	interfaceDepthMax = 16   // the depth of the interface config the address walk reads
+	mtuDefault           = 1500
+	mtuMin               = 68
+	mtuMax               = 16000
+	mtuIPv6Min           = 1280
+	ipv4LengthMax        = 30
+	ipv6LengthMax        = 126
+	masqueradeOn         = true
+	descriptionLengthMax = 255
+	networksMax          = 64   // the interface component's bridges in one owner's set
+	attachmentsMax       = 1024 // the interface component's links one owner holds
+	interfaceDepthMax    = 16   // the depth of the interface config the address walk reads
 )
 
 // Config is the network package's part of the container config. Its zero
@@ -98,9 +100,10 @@ type Network struct {
 	Prefixes []netip.Prefix
 	// Gateways hold one address per prefix, in the same order: the set
 	// gateway, or the network address plus one.
-	Gateways   []netip.Addr
-	MTU        uint32
-	Masquerade bool
+	Gateways    []netip.Addr
+	MTU         uint32
+	Masquerade  bool
+	Description string
 }
 
 // Instance is a container's list of attachments, in the order the operator
@@ -342,7 +345,39 @@ func parseNetwork(entry configvalue.ListEntry) (Network, error) {
 		}
 		network.Masquerade = value
 	}
+	description, err := parseNetworkDescription(entry)
+	if err != nil {
+		return Network{}, err
+	}
+	network.Description = description
 	return network, nil
+}
+
+func parseNetworkDescription(entry configvalue.ListEntry) (string, error) {
+	raw, present := entry.Fields[leafDescription]
+	// refuse-by-default: guards parseNetwork -- an absent optional YANG description leaf means no description is set
+	if !present {
+		return "", nil
+	}
+	text, isText := raw.(string)
+	if !isText {
+		return "", refuseNetworkDescription(entry.Key, "it is not a string")
+	}
+	if text == "" {
+		return "", refuseNetworkDescription(entry.Key, "it is empty")
+	}
+	if len(text) > descriptionLengthMax {
+		return "", refuseNetworkDescription(entry.Key, "it is longer than 255 characters")
+	}
+	return text, nil
+}
+
+func refuseNetworkDescription(name, defect string) error {
+	return opererr.New(
+		"network "+name+": description is not 1 to 255 characters of text: "+defect,
+		"the description is free text for the operator shown in the network listing",
+		"set container network "+name+" description TEXT",
+	)
 }
 
 // parsePrefixes reads a network's prefixes: at least one, masked, one per
@@ -808,6 +843,7 @@ func parseAttachment(cfg Config, instance string, entry configorder.Entry) (Atta
 // else the derived one.
 func attachmentHardwareAddress(instance, network string, entry configorder.Entry) (string, error) {
 	raw, present := entry.Map[leafHardware]
+	// refuse-by-default: guards parseAttachment -- absent mac-address leaf intentionally derives the stable hardware address
 	if !present {
 		return derivedHardwareAddress(network, instance).String(), nil
 	}

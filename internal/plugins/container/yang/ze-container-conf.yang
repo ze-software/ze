@@ -15,8 +15,8 @@ module ze-container-conf {
     revision 2026-12-20 {
         description "Resource limit leaves (memory, shared-memory, cpu, process-limit),
                      Phase 6 execution, grant, sysctl, device, tmpfs and volume nodes,
-                     Phase 7 restart and log leaves, registry trust-anchor, and store
-                     largest-image.";
+                     Phase 7 restart and log leaves, registry trust-anchor, store
+                     largest-image, and description leaves on instance and network.";
     }
 
     revision 2026-11-17 {
@@ -77,6 +77,15 @@ module ze-container-conf {
                              container in the configuration and keeps the container stopped,
                              in the disabled state, until the leaf is true again.";
                 ze:help "Run this container; false keeps its config and stops it.";
+            }
+
+            leaf description {
+                type string {
+                    length "1..255";
+                }
+                description "Free text describing this container for the operator. Ze does
+                             not interpret it and changing it does not restart the container.";
+                ze:help "Free text shown with the container.";
             }
 
             leaf restart {
@@ -628,6 +637,15 @@ module ze-container-conf {
                              interface to the router's address on that interface. Traffic
                              between two containers of the network keeps its source.";
                 ze:help "Translate outbound traffic to the router's address.";
+            }
+
+            leaf description {
+                type string {
+                    length "1..255";
+                }
+                description "Free text describing this container network for the operator.
+                             Ze does not interpret it.";
+                ze:help "Free text shown in the network listing.";
             }
         }
 

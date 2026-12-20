@@ -65,6 +65,21 @@ func TestVerifyAcceptsValidNetwork(t *testing.T) {
 	}
 }
 
+// TestVerifyNetworkDescription validates length bounds and type checks for
+// the optional network description leaf.
+func TestVerifyNetworkDescription(t *testing.T) {
+	longest := strings.Repeat("n", descriptionLengthMax)
+	cfg := mustParse(t, `{"network":{"lan":{"prefix":["10.88.0.0/24"],"description":"`+longest+`"}}}`)
+	if cfg.Networks[0].Description != longest {
+		t.Fatalf("description length = %d, want %d", len(cfg.Networks[0].Description), descriptionLengthMax)
+	}
+	expectRefusals(t, []refusalCase{
+		{"empty description", `{"network":{"lan":{"prefix":["10.88.0.0/24"],"description":""}}}`, "it is empty"},
+		{"overlong description", `{"network":{"lan":{"prefix":["10.88.0.0/24"],"description":"` + longest + `x"}}}`, "longer than 255 characters"},
+		{"non-string description", `{"network":{"lan":{"prefix":["10.88.0.0/24"],"description":42}}}`, "it is not a string"},
+	})
+}
+
 // TestVerifyRefusesDuplicateAddress: rule V-4, one address set on two
 // attachments of a network.
 func TestVerifyRefusesDuplicateAddress(t *testing.T) {

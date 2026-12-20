@@ -34,7 +34,7 @@ func TestListingsCarryTheDeclaredFields(t *testing.T) {
 	m := newManager()
 	m.receive(engine)
 	cfg := mustParse(t, `{`+
-		`"network":{"dmz":{"prefix":["10.89.0.0/24"],"masquerade":"false"},"lan":{"prefix":["10.88.0.0/24","fd00:88::/64"],"mtu":"1400"}},`+
+		`"network":{"dmz":{"prefix":["10.89.0.0/24"],"masquerade":"false"},"lan":{"prefix":["10.88.0.0/24","fd00:88::/64"],"mtu":"1400","description":"Primary container LAN"}},`+
 		`"instance":{`+
 		`"web":{"network":[{"name":"lan","mac-address":"02:00:00:00:00:10"}],"port":{"http":{"public-address":["192.0.2.1"],"public-port":"8080","container-port":"80"}}},`+
 		`"api":{"network":[{"name":"dmz"},{"name":"lan"}]},`+
@@ -61,13 +61,13 @@ func TestListingsCarryTheDeclaredFields(t *testing.T) {
 	if !ok || len(netRows) != 2 {
 		t.Fatalf("network rows = %+v, want 2 rows", netDoc[keyNetworks])
 	}
-	if netRows[0].Name != "dmz" || netRows[0].Interface != "zcn-dmz" || netRows[0].Masquerade || netRows[0].Attached != 1 {
+	if netRows[0].Name != "dmz" || netRows[0].Interface != "zcn-dmz" || netRows[0].Masquerade || netRows[0].Attached != 1 || netRows[0].Description != "" {
 		t.Fatalf("dmz row = %+v", netRows[0])
 	}
 	if !slices.Equal(netRows[0].Prefix, []string{"10.89.0.0/24"}) || !slices.Equal(netRows[0].Gateway, []string{"10.89.0.1"}) {
 		t.Fatalf("dmz prefix/gateway = %v / %v", netRows[0].Prefix, netRows[0].Gateway)
 	}
-	if netRows[1].Name != "lan" || netRows[1].Interface != "zcn-lan" || netRows[1].MTU != 1400 || !netRows[1].Masquerade || netRows[1].Attached != 2 {
+	if netRows[1].Name != "lan" || netRows[1].Interface != "zcn-lan" || netRows[1].MTU != 1400 || !netRows[1].Masquerade || netRows[1].Attached != 2 || netRows[1].Description != "Primary container LAN" {
 		t.Fatalf("lan row = %+v", netRows[1])
 	}
 

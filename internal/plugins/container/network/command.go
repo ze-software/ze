@@ -28,13 +28,14 @@ const (
 
 // NetworkRow is one row of show container network list.
 type NetworkRow struct {
-	Name       string   `json:"name"`
-	Prefix     []string `json:"prefix"`
-	Gateway    []string `json:"gateway"`
-	Interface  string   `json:"interface"`
-	MTU        uint32   `json:"mtu"`
-	Masquerade bool     `json:"masquerade"`
-	Attached   int      `json:"attached"`
+	Name        string   `json:"name"`
+	Prefix      []string `json:"prefix"`
+	Gateway     []string `json:"gateway"`
+	Interface   string   `json:"interface"`
+	MTU         uint32   `json:"mtu"`
+	Masquerade  bool     `json:"masquerade"`
+	Attached    int      `json:"attached"`
+	Description string   `json:"description,omitempty"`
 }
 
 // InterfaceRow is one row of show container interface list.
@@ -115,13 +116,14 @@ func (m *manager) networkRows() []NetworkRow {
 			gateways[i] = gateway.String()
 		}
 		rows = append(rows, NetworkRow{
-			Name:       network.Name,
-			Prefix:     prefixes,
-			Gateway:    gateways,
-			Interface:  network.Bridge,
-			MTU:        network.MTU,
-			Masquerade: network.Masquerade,
-			Attached:   attachedCounts[network.Name],
+			Name:        network.Name,
+			Prefix:      prefixes,
+			Gateway:     gateways,
+			Interface:   network.Bridge,
+			MTU:         network.MTU,
+			Masquerade:  network.Masquerade,
+			Attached:    attachedCounts[network.Name],
+			Description: network.Description,
 		})
 	}
 	slices.SortFunc(rows, func(a, b NetworkRow) int { return strings.Compare(a.Name, b.Name) })

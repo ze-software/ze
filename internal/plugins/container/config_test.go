@@ -646,3 +646,45 @@ func TestRestartAndLogLeavesParseWithDefaults(t *testing.T) {
 		t.Errorf("invalid log fix = %q", refusal.Fix())
 	}
 }
+
+// TestInstanceDescriptionParsedWithoutRestart proves the optional description
+// leaf accepts 1 to 255 characters, refuses empty/over-length/non-string
+// values with an operator error, and stays excluded from instanceConfigEqual
+// so updating a description does not restart a running container.
+func TestInstanceDescriptionParsedWithoutRestart(t *testing.T) {
+	base, _, err := parseContainerSections(containerSections(sectionDefaultWeb))
+	if err != nil {
+		t.Fatalf("default config refused: %v", err)
+	}
+	if base.instances[0].description != "" {
+		t.Fatalf("default description = %q, want empty", base.instances[0].description)
+	}
+
+	longest := strings.Repeat("d", descriptionLengthMax)
+	withDesc, _, err := parseContainerSections(containerSections(sectionWithFields(t, map[string]any{leafDescription: longest})))
+	if err != nil {
+		t.Fatalf("255-char description refused: %v", err)
+	}
+	if withDesc.instances[0].description != longest {
+		t.Fatalf("parsed description length = %d, want %d", len(withDesc.instances[0].description), descriptionLengthMax)
+	}
+	if !instanceConfigEqual(&base.instances[0], &withDesc.instances[0]) {
+		t.Fatal("changing description made instanceConfigEqual return false (would restart running container)")
+	}
+
+	for name, bad := range map[string]any{
+		"empty":    "",
+		"too long": longest + "x",
+		"not text": 42,
+	} {
+		_, _, err := parseContainerSections(containerSections(sectionWithFields(t, map[string]any{leafDescription: bad})))
+		refusal, isOper := errors.AsType[*opererr.Error](err)
+		if !isOper {
+			t.Errorf("%s: answered %v, want *opererr.Error", name, err)
+			continue
+		}
+		if refusal.Fix() != "set container instance web description TEXT" {
+			t.Errorf("%s: fix = %q, want %q", name, refusal.Fix(), "set container instance web description TEXT")
+		}
+	}
+}
