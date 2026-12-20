@@ -32,7 +32,6 @@ const (
 	codeDoctorRandomSeed                           = "doctor-random-seed"
 	codeDoctorConfigRootUnclaimed                  = "doctor-config-root-unclaimed"
 	codeDoctorConfigClaimsUnavailable              = "doctor-config-claims-unavailable"
-	codeDoctorStorageNotGrown                      = "doctor-storage-not-grown"
 	exampleDoctorJSON                              = "ze doctor '|' json"
 )
 
@@ -216,12 +215,6 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description:  "The doctor could not build the list of config roots this build delivers, so it did not check whether the configured subtrees reach anything. This is reported rather than passed over: a check that cannot see its subject has cleared nothing.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-config-claims-unavailable"},
 		RelatedCodes: []string{codeDoctorConfigRootUnclaimed},
-	},
-	{
-		Code:        codeDoctorStorageNotGrown,
-		Title:       "Persistent storage is smaller than its disk",
-		Description: "On an appliance, the persistent partition or its filesystem does not reach the end of the disk, so the rest of the disk is not used. The installer grows both when it installs a system. A system that was written to its disk another way, or whose growth failed at install, keeps the size of the image. Run request system storage grow to grow the storage with no reboot, and show host | storage to read the sizes. The same code is reported as a warning when the sizes cannot be read, because the storage may then be smaller than its disk.",
-		Examples:    []string{exampleDoctorJSON, "ze request system storage grow", "ze show host | storage"},
 	},
 }
 

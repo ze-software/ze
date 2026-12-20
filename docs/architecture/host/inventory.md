@@ -75,17 +75,20 @@ than its disk"). It has three answers, and a caller keeps them apart:
   appliance runs Linux.
 - Any other error when the state could not be read. It is never read as
   storage that is absent or grown.
-- The device and its disk, partition and filesystem sizes, with whether the
-  storage reaches its disk.
+- The device and its disk, partition and filesystem sizes, with
+  `PersistentGrowth` (`grown`, `not-grown`, or `unknown` with `GrowthError`).
 
-The third answer is not written yet. Today the method reads the mount table
-and, for a mounted persistent partition, answers an error that names the
-device. `request system storage grow`, the host command that grows the
-storage, is registered and answers a refusal for the same reason.
+`ResolvePersistentMount` resolves `/perm` from `/proc/self/mountinfo` to its
+canonical partition node, parent whole disk, partition number, and sysfs sizes.
+`request system storage grow`, the host command that grows the storage, checks
+the appliance platform, calls `ResolvePersistentMount`, extends the GPT table
+(`gptdisk.Grow`), tells the kernel the new size (`gptdisk.ResizeInKernel`,
+seeded with the kernel's current `PartBytes`), and grows the mounted ext4
+filesystem (`ext4fs.Resize`).
 
-<!-- source: internal/component/host/storage_linux.go -- DetectPersistentStorage, persistentDevice -->
+<!-- source: internal/component/host/storage_linux.go -- DetectPersistentStorage, ResolvePersistentMount -->
 <!-- source: internal/component/host/storage_other.go -- DetectPersistentStorage -->
-<!-- source: internal/component/host/inventory.go -- PersistentStorage, ErrNoPersistentStorage -->
+<!-- source: internal/component/host/inventory.go -- PersistentStorage, PersistentGrowth, PersistentMount, ErrNoPersistentStorage -->
 <!-- source: internal/plugins/host-cmd/cmd/storage_grow_linux.go -- handleStorageGrow -->
 
 ## Traps

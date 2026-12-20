@@ -1761,9 +1761,10 @@ the JSON shapes are identical either way.
 
 `ze request system storage grow` is the command that grows the persistent
 storage of an appliance to the size of its disk. The daemon serves it on every
-command surface. Its work is not written yet: today it answers a refusal and
-changes no disk. On a system that does not run Linux the refusal says the
-system is not a Ze appliance.
+command surface. On an appliance it extends the GPT partition, updates the
+kernel's partition size with `BLKPG_RESIZE_PARTITION`, and grows the mounted
+ext4 filesystem online. On a system that is not a Ze appliance it refuses and
+changes no disk.
 
 <!-- source: internal/plugins/host-cmd/yang/ze-host-request-cmd.yang -- request system storage grow -->
 <!-- source: internal/plugins/host-cmd/cmd/storage_grow_linux.go -- handleStorageGrow -->

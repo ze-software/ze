@@ -1,0 +1,45 @@
+# Test: Does `request system storage grow` refuse on a non-appliance Linux host?
+# Question: Through live `ze start` and `ze cli -c "request system storage grow"`,
+#           does the daemon dispatch the command to host-cmd's handler and return
+#           the non-appliance refusal with exit 1?
+# Why a unit test cannot decide it: proves the YANG schema, plugin RPC registration,
+# and live CLI-to-daemon dispatch reach handleStorageGrow end-to-end.
+# VALIDATES: spec-appliance-perm-grows-at-install AC-6 (non-appliance refusal path).
+# PREVENTS: `request system storage grow` remaining unwired, failing to dispatch,
+# or accepting a non-appliance host.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=storage-grow-refused.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=daemon:exec=ze start storage-grow-refused.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=foreground:seq=2:exec=ze cli -c "request system storage grow":exit=1
+expect=stderr:contains=not a Ze appliance
+
+cmd=stop:seq=3:name=daemon:signal=term

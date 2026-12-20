@@ -36,9 +36,10 @@ func persistentRoot(t *testing.T, mountinfo string) *Detector {
 // case writes that one file.
 //
 // VALIDATES: a system with nothing mounted on /perm answers
-// ErrNoPersistentStorage; a mounted persistent partition answers an error that
-// names its device, because the sizes are not read yet; a mount table that is
-// missing or malformed answers an error that is not ErrNoPersistentStorage.
+// ErrNoPersistentStorage; a mounted persistent partition without fixture sysfs
+// and device files answers a non-sentinel error naming its device; a mount
+// table that is missing or malformed answers an error that is not
+// ErrNoPersistentStorage.
 // PREVENTS: a system whose storage could not be read passing for a system with
 // no persistent storage, which `ze doctor` reports as healthy.
 func TestDetectPersistentStorageReadsTheMountTable(t *testing.T) {
@@ -51,21 +52,32 @@ func TestDetectPersistentStorageReadsTheMountTable(t *testing.T) {
 		bareLine  = "36 25 8:4 / /perm rw,relatime shared:2\n"
 	)
 	for _, tc := range []struct {
-		name      string
-		mountinfo string
-		want      error
-		device    string
+		name           string
+		mountinfo      string
+		want           error
+		wantDeviceFail bool
+		device         string
 	}{
-		{"nothing on the mount point", rootLine, ErrNoPersistentStorage, ""},
-		{"a mount below the mount point only", rootLine + underLine, ErrNoPersistentStorage, ""},
-		{"mounted", rootLine + permLine, errPersistentSizesNotImplemented, "/dev/sda4"},
-		{"mounted twice", rootLine + permLine + laterLine, errPersistentSizesNotImplemented, "/dev/nvme0n1p4"},
-		{"line cut after the filesystem type", rootLine + cutLine, errPersistentMountSource, ""},
-		{"line without the separator", rootLine + bareLine, errPersistentMountSource, ""},
+		{"nothing on the mount point", rootLine, ErrNoPersistentStorage, false, ""},
+		{"a mount below the mount point only", rootLine + underLine, ErrNoPersistentStorage, false, ""},
+		{"mounted", rootLine + permLine, nil, true, "/dev/sda4"},
+		{"mounted twice", rootLine + permLine + laterLine, nil, true, "/dev/nvme0n1p4"},
+		{"line cut after the filesystem type", rootLine + cutLine, errPersistentMountSource, false, ""},
+		{"line without the separator", rootLine + bareLine, errPersistentMountSource, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			storage, err := persistentRoot(t, tc.mountinfo).DetectPersistentStorage()
-			if !errors.Is(err, tc.want) {
+			if tc.wantDeviceFail {
+				if err == nil {
+					t.Fatalf("expected error naming %q, got nil", tc.device)
+				}
+				if errors.Is(err, ErrNoPersistentStorage) {
+					t.Fatalf("mounted device error %v must not be ErrNoPersistentStorage", err)
+				}
+				if errors.Is(err, errPersistentMountSource) {
+					t.Fatalf("mounted device error %v must not be errPersistentMountSource", err)
+				}
+			} else if !errors.Is(err, tc.want) {
 				t.Fatalf("error = %v, want %v", err, tc.want)
 			}
 			if storage != (PersistentStorage{}) {

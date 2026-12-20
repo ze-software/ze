@@ -651,22 +651,25 @@ storage that was not measured may be smaller than its disk.
 
 The host component owns the state and reads it. It cannot register the check:
 `internal/core/diagnostic` imports the host component for the platform type,
-so the import back would be a cycle. The check is therefore registered by
-`internal/component/doctor`, for the appliance platform only, in the
-`pre-config` phase: it reads the disk and no config.
+so the import back would be a cycle. The check and its diagnostic code are
+therefore registered by `internal/plugins/host-cmd/cmd`, for the appliance
+platform only, in the `pre-config` phase: it reads the disk and no config.
 
-The size read is not written yet. `DetectPersistentStorage` reads the mount
-table and answers that no persistent storage is mounted, or an error that
-names the mounted device. On every appliance the check therefore reports the
-warning for a state that cannot be read.
-<!-- source: internal/component/doctor/checks_storage.go -- checkStorageGrown, readPersistentStorage, binarySize -->
-<!-- source: internal/component/doctor/doctor_checks.go -- doctorOwnedChecks, doctorCheckStorageGrown -->
-<!-- source: internal/component/host/storage_linux.go -- DetectPersistentStorage, persistentDevice -->
-<!-- source: internal/component/host/inventory.go -- PersistentStorage, ErrNoPersistentStorage -->
+`DetectPersistentStorage` reads the mount table, sysfs sizes, the ext4
+superblock, the GPT table, and the project-quota probe. When `Growth` is
+`PersistentGrowthGrown`, the check reports nothing. When `Growth` is
+`PersistentGrowthUnknown` (or reading fails with a non-absence error), the
+check reports a warning carrying the cause with `show host | storage` as its
+fix. When `Growth` is `PersistentGrowthNotGrown`, it reports the warning
+naming the device and both sizes with `request system storage grow` as its fix.
+<!-- source: internal/plugins/host-cmd/cmd/storage_grown_doctor.go -- checkStorageGrown, readPersistentStorage, binarySize, storageGrownDoctorCheck -->
+<!-- source: internal/plugins/host-cmd/cmd/register_doctor_codes.go -- codeDoctorStorageNotGrown, storageNotGrownCodeMeta, init -->
+<!-- source: internal/component/host/storage_linux.go -- DetectPersistentStorage, ResolvePersistentMount -->
+<!-- source: internal/component/host/inventory.go -- PersistentStorage, PersistentGrowth, PersistentMount, ErrNoPersistentStorage -->
 <!-- source: internal/install/disk/run.go -- reportStorageNotGrown -->
-<!-- test: internal/component/doctor/checks_storage_grown_test.go TestStorageDoctorReportsStorageSmallerThanDisk -->
-<!-- test: internal/component/doctor/checks_storage_grown_test.go TestInstallerSpellsTheStorageDoctorCode -->
-<!-- test: internal/component/host/storage_persistent_linux_test.go TestDetectPersistentStorageReadsTheMountTable -->
+<!-- test: internal/plugins/host-cmd/cmd/storage_grown_doctor_test.go TestStorageDoctorReportsStorageSmallerThanDisk -->
+<!-- test: internal/plugins/host-cmd/cmd/storage_grown_doctor_test.go TestInstallerSpellsTheStorageDoctorCode -->
+<!-- test: internal/plugins/host-cmd/cmd/storage_grown_doctor_test.go TestStorageGrownCodeIsDeclaredByItsOwner -->
 
 ## Host resources that grow toward exhaustion
 

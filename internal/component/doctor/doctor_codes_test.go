@@ -24,7 +24,6 @@ func TestDoctorCheckCodesRegistered(t *testing.T) {
 		diagnostic.CodeDoctorStoreIntegrity,
 		codeDoctorStorePermissions,
 		codeDoctorDiskSpace,
-		codeDoctorStorageNotGrown,
 		codeDoctorWriteDestination,
 		codeDoctorRuntimeNotChecked,
 		diagnostic.CodeDoctorTLSMissing,

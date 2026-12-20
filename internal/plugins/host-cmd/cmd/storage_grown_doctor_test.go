@@ -1,21 +1,29 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- persistent storage smaller than its disk.
 
-package doctor
+package cmd
 
 import (
+	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/ze-software/ze/internal/component/doctor"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 )
+
+const doctorPlatformEnv = "ze.test.doctor.platform"
 
 // persistentStorageAnswers replaces the read of the persistent storage with a
 // fixed answer for one test, and puts the host component's read back after it.
@@ -33,8 +41,9 @@ func persistentStorageAnswers(t *testing.T, storage host.PersistentStorage, err 
 // VALIDATES: storage smaller than its disk is one warning under
 // doctor-storage-not-grown that names the device and both sizes, with the
 // command that grows it as its fix; grown storage and a system with no
-// persistent storage report nothing; a state that cannot be read is a warning
-// with its cause, never the healthy empty answer.
+// persistent storage report nothing; a state that cannot be read (error or
+// PersistentGrowthUnknown) is a warning with its cause, never the healthy
+// empty answer.
 // PREVENTS: an unread state passing for grown storage, and a finding the
 // operator cannot act on because it names no command.
 func TestStorageDoctorReportsStorageSmallerThanDisk(t *testing.T) {
@@ -49,6 +58,7 @@ func TestStorageDoctorReportsStorageSmallerThanDisk(t *testing.T) {
 			DiskBytes:       diskBytes,
 			PartitionBytes:  imageBytes,
 			FilesystemBytes: imageBytes,
+			Growth:          host.PersistentGrowthNotGrown,
 		}, nil)
 		diags := checkStorageGrown()
 		if len(diags) != 1 {
@@ -63,7 +73,7 @@ func TestStorageDoctorReportsStorageSmallerThanDisk(t *testing.T) {
 		if got.Message != message {
 			t.Errorf("message = %q, want %q", got.Message, message)
 		}
-		if got.Fix != "request system storage grow" {
+		if got.Fix != fixStorageGrow {
 			t.Errorf("fix = %q, want the command that grows the storage", got.Fix)
 		}
 		if got.Path != "/dev/sda4" {
@@ -77,6 +87,7 @@ func TestStorageDoctorReportsStorageSmallerThanDisk(t *testing.T) {
 			DiskBytes:       diskBytes,
 			PartitionBytes:  diskBytes - 1100<<20,
 			FilesystemBytes: imageBytes,
+			Growth:          host.PersistentGrowthNotGrown,
 		}, nil)
 		diags := checkStorageGrown()
 		if len(diags) != 1 {
@@ -93,7 +104,7 @@ func TestStorageDoctorReportsStorageSmallerThanDisk(t *testing.T) {
 			DiskBytes:       diskBytes,
 			PartitionBytes:  diskBytes - 1100<<20,
 			FilesystemBytes: diskBytes - 1100<<20,
-			Grown:           true,
+			Growth:          host.PersistentGrowthGrown,
 		}, nil)
 		if diags := checkStorageGrown(); len(diags) != 0 {
 			t.Fatalf("grown storage reported %+v", diags)
@@ -104,6 +115,33 @@ func TestStorageDoctorReportsStorageSmallerThanDisk(t *testing.T) {
 		persistentStorageAnswers(t, host.PersistentStorage{}, host.ErrNoPersistentStorage)
 		if diags := checkStorageGrown(); len(diags) != 0 {
 			t.Fatalf("a system with no persistent storage reported %+v", diags)
+		}
+	})
+
+	t.Run("unknown growth with nil error", func(t *testing.T) {
+		persistentStorageAnswers(t, host.PersistentStorage{
+			Device:      "/dev/sda4",
+			Growth:      host.PersistentGrowthUnknown,
+			GrowthError: "read superblock: permission denied",
+		}, nil)
+		diags := checkStorageGrown()
+		if len(diags) != 1 {
+			t.Fatalf("diagnostics = %+v, want one: unknown growth is not healthy", diags)
+		}
+		got := diags[0]
+		if got.Code != codeDoctorStorageNotGrown || got.Severity != diagnostic.SeverityWarning {
+			t.Errorf("finding is %s %s, want a %s warning", got.Severity, got.Code, codeDoctorStorageNotGrown)
+		}
+		const message = "cannot read the size of the persistent storage, so it may be smaller than its disk: " +
+			"read superblock: permission denied"
+		if got.Message != message {
+			t.Errorf("message = %q, want %q", got.Message, message)
+		}
+		if got.Path != "/dev/sda4" {
+			t.Errorf("path = %q, want the device", got.Path)
+		}
+		if got.Fix != fixStorageShow {
+			t.Errorf("fix = %q, want the command that reads the sizes", got.Fix)
 		}
 	})
 
@@ -122,7 +160,7 @@ func TestStorageDoctorReportsStorageSmallerThanDisk(t *testing.T) {
 		if got.Message != message {
 			t.Errorf("message = %q, want %q", got.Message, message)
 		}
-		if got.Fix != "show host | storage" {
+		if got.Fix != fixStorageShow {
 			t.Errorf("fix = %q, want the command that reads the sizes", got.Fix)
 		}
 	})
@@ -187,6 +225,29 @@ func TestStorageGrownCheckRunsOnTheApplianceOnly(t *testing.T) {
 	}
 }
 
+// TestStorageGrownCodeIsDeclaredByItsOwner checks that host-cmd owns the
+// doctor-storage-not-grown code and check, and that the doctor component no
+// longer declares the code.
+//
+// VALIDATES: single declaration of doctor-storage-not-grown in host-cmd.
+// PREVENTS: duplicate declarations or a missing registration after moving ownership.
+func TestStorageGrownCodeIsDeclaredByItsOwner(t *testing.T) {
+	if diagnostic.Lookup(codeDoctorStorageNotGrown) == nil {
+		t.Fatalf("diagnostic code %q is not registered", codeDoctorStorageNotGrown)
+	}
+	if storageGrownDoctorCheck.Component != "host-cmd" {
+		t.Errorf("storageGrownDoctorCheck.Component = %q, want %q", storageGrownDoctorCheck.Component, "host-cmd")
+	}
+	const doctorCodesFile = "../../../component/doctor/register_doctor_codes.go"
+	raw, err := os.ReadFile(doctorCodesFile)
+	if err != nil {
+		t.Fatalf("read %s: %v", doctorCodesFile, err)
+	}
+	if strings.Contains(string(raw), codeDoctorStorageNotGrown) {
+		t.Errorf("%s still declares %q; host-cmd owns it", doctorCodesFile, codeDoctorStorageNotGrown)
+	}
+}
+
 // TestInstallerSpellsTheStorageDoctorCode compares the two constants the
 // installer spells with the ones this check uses. The installer links no
 // component, so it cannot import them, and its log line is the first place an
@@ -198,7 +259,7 @@ func TestStorageGrownCheckRunsOnTheApplianceOnly(t *testing.T) {
 // PREVENTS: a rename on one side leaving the installer's log line naming a
 // code `ze show diagnostic` cannot resolve.
 func TestInstallerSpellsTheStorageDoctorCode(t *testing.T) {
-	const installerSource = "../../install/disk/run.go"
+	const installerSource = "../../../install/disk/run.go"
 	file, err := parser.ParseFile(token.NewFileSet(), installerSource, nil, 0)
 	if err != nil {
 		t.Fatalf("parse the installer source: %v", err)
@@ -248,8 +309,28 @@ func TestInstallerSpellsTheStorageDoctorCode(t *testing.T) {
 	}
 }
 
+func doctorCodesForConfig(t *testing.T, cfgPath string) []string {
+	t.Helper()
+	ans := command.AnswerLocal(func(v command.ValidatedArgs) command.LocalAnswer {
+		return doctor.Answer(v, nil)
+	}, commandtest.Args("config", cfgPath))
+	encoded, err := json.Marshal(ans.Payload)
+	if err != nil {
+		t.Fatalf("marshal doctor answer payload: %v", err)
+	}
+	var result diagnostic.DoctorResult
+	if err := json.Unmarshal(encoded, &result); err != nil {
+		t.Fatalf("doctor answer rendered invalid json: %v\n%s", err, string(encoded))
+	}
+	codes := make([]string, 0, len(result.Diagnostics))
+	for i := range result.Diagnostics {
+		codes = append(codes, result.Diagnostics[i].Code)
+	}
+	return codes
+}
+
 // TestDoctorStorageGrownCheckFunctional drives the storage-grown check through
-// the real entry point, on a platform detection forced to answer the
+// the real doctor entry point, on a platform detection forced to answer the
 // appliance and a persistent storage read forced to answer storage smaller
 // than its disk.
 //
@@ -263,13 +344,23 @@ func TestDoctorStorageGrownCheckFunctional(t *testing.T) {
 		DiskBytes:       238 << 30,
 		PartitionBytes:  944 << 20,
 		FilesystemBytes: 944 << 20,
+		Growth:          host.PersistentGrowthNotGrown,
 	}, nil)
-	t.Cleanup(func() { _ = env.Set(doctorPlatformEnv, "") })
+	t.Cleanup(func() {
+		if err := env.Set(doctorPlatformEnv, ""); err != nil {
+			t.Errorf("clear %s: %v", doctorPlatformEnv, err)
+		}
+	})
+
+	cfgPath := filepath.Join(t.TempDir(), "ze.conf")
+	if err := os.WriteFile(cfgPath, []byte("# empty config\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := env.Set(doctorPlatformEnv, "gokrazy"); err != nil {
 		t.Fatal(err)
 	}
-	codes := doctorCodesFor(t, minimalConfig)
+	codes := doctorCodesForConfig(t, cfgPath)
 	if !slices.Contains(codes, codeDoctorStorageNotGrown) {
 		t.Fatalf("codes on the appliance = %v, want %q among them", codes, codeDoctorStorageNotGrown)
 	}
@@ -277,7 +368,7 @@ func TestDoctorStorageGrownCheckFunctional(t *testing.T) {
 	if err := env.Set(doctorPlatformEnv, "plain-linux"); err != nil {
 		t.Fatal(err)
 	}
-	codes = doctorCodesFor(t, minimalConfig)
+	codes = doctorCodesForConfig(t, cfgPath)
 	if slices.Contains(codes, codeDoctorStorageNotGrown) {
 		t.Fatalf("codes on a plain Linux host = %v, want no %q", codes, codeDoctorStorageNotGrown)
 	}

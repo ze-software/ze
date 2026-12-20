@@ -7,6 +7,7 @@ package host
 import (
 	"errors"
 
+	"github.com/ze-software/ze/internal/core/projquota"
 	"github.com/ze-software/ze/internal/core/smart"
 )
 
@@ -326,9 +327,11 @@ type ThrottleEntry struct {
 	PackageThrottleCount uint64 `json:"package-throttle-count"`
 }
 
-// StorageInfo lists block devices.
+// StorageInfo lists block devices and, on an appliance, the persistent
+// partition mounted on /perm.
 type StorageInfo struct {
-	Devices []StorageDevice `json:"devices,omitempty"`
+	Devices    []StorageDevice    `json:"devices,omitempty"`
+	Persistent *PersistentStorage `json:"persistent,omitempty"`
 }
 
 // StorageDevice describes one block device.
@@ -343,30 +346,120 @@ type StorageDevice struct {
 	Smart        *smart.Info `json:"smart,omitempty"`
 }
 
+// PersistentGrowth classifies whether the persistent partition and its
+// filesystem fill the disk. Zero value is PersistentGrowthUnknown so an
+// uninitialized or unreadable state never reads as grown.
+type PersistentGrowth uint8
+
+const (
+	PersistentGrowthUnknown  PersistentGrowth = 0
+	PersistentGrowthGrown    PersistentGrowth = 1
+	PersistentGrowthNotGrown PersistentGrowth = 2
+)
+
+var persistentGrowthNames = map[PersistentGrowth]string{
+	PersistentGrowthUnknown:  strUnknown,
+	PersistentGrowthGrown:    "grown",
+	PersistentGrowthNotGrown: "not-grown",
+}
+
+// String returns the canonical lowercase string form of the growth state.
+func (g PersistentGrowth) String() string {
+	if s, ok := persistentGrowthNames[g]; ok {
+		return s
+	}
+	return strUnknown
+}
+
+// MarshalJSON emits the string form so JSON consumers see "grown" not 1.
+func (g PersistentGrowth) MarshalJSON() ([]byte, error) {
+	return []byte(`"` + g.String() + `"`), nil
+}
+
 // PersistentStorage is the persistent storage of an appliance: the partition
 // mounted on the persistent mount point, which holds the configuration and
 // the state across an update.
 //
-// DetectPersistentStorage returns one only with a nil error, and every field
-// is then read from the system. The zero value is no answer.
+// DetectPersistentStorage returns one only with a nil error, and every size
+// field is then read from the system. On a failed read, DetectStorage reports
+// Growth as PersistentGrowthUnknown with GrowthError set and no size fields.
+// The zero value has Growth equal to PersistentGrowthUnknown.
 type PersistentStorage struct {
 	// Device is the partition node mounted on the persistent mount point.
-	Device string `json:"device"`
+	Device string `json:"device,omitempty"`
 	// DiskBytes is the size of the disk that holds the partition.
-	DiskBytes uint64 `json:"disk-bytes"`
+	DiskBytes uint64 `json:"disk-bytes,omitempty"`
 	// PartitionBytes is the size of the partition.
-	PartitionBytes uint64 `json:"partition-bytes"`
+	PartitionBytes uint64 `json:"partition-bytes,omitempty"`
 	// FilesystemBytes is the size of the filesystem in the partition.
-	FilesystemBytes uint64 `json:"filesystem-bytes"`
-	// Grown says the partition reaches the last usable sector of the disk
-	// and the filesystem fills the partition.
-	Grown bool `json:"grown"`
+	FilesystemBytes uint64 `json:"filesystem-bytes,omitempty"`
+	// Growth says whether the partition reaches the last usable sector of the
+	// disk and the filesystem fills the partition.
+	Growth PersistentGrowth `json:"growth"`
+	// GrowthError describes why the persistent storage state could not be read
+	// when Growth is PersistentGrowthUnknown.
+	GrowthError string `json:"growth-error,omitempty"`
+	// ProjectQuota is the project-quota enforcement state reported by the
+	// kernel for the persistent mount point.
+	ProjectQuota string `json:"project-quota,omitempty"`
+}
+
+// PersistentMount identifies the mounted persistent partition, its canonical
+// device nodes, its parent whole disk, and the sizes sysfs reports for both.
+type PersistentMount struct {
+	// Device is the mount source from /proc/self/mountinfo.
+	Device string
+	// MountPoint is always /perm.
+	MountPoint string
+	// FSType is the filesystem type reported by /proc/self/mountinfo.
+	FSType string
+	// PartDevice is the canonical resolved partition device node (e.g. /dev/sda4).
+	PartDevice string
+	// DiskDevice is the canonical parent whole-disk device node (e.g. /dev/sda).
+	DiskDevice string
+	// PartNumber is the 1-based partition number from sysfs.
+	PartNumber int
+	// DiskBytes is the whole-disk size in bytes.
+	DiskBytes uint64
+	// PartBytes is the partition size in bytes.
+	PartBytes uint64
+	// SectorBytes is the logical block size of the whole disk in bytes.
+	SectorBytes uint32
+}
+
+// persistentDeviceError attaches the mount source device name to an error
+// returned after /proc/self/mountinfo identifies the /perm mount so callers
+// such as DetectStorage can preserve Device on PersistentGrowthUnknown.
+type persistentDeviceError struct {
+	device string
+	err    error
+}
+
+func (e *persistentDeviceError) Error() string {
+	return "persistent storage " + e.device + ": " + e.err.Error()
+}
+
+func (e *persistentDeviceError) Unwrap() error {
+	return e.err
+}
+
+func persistentDeviceFromError(err error) string {
+	if devErr, ok := errors.AsType[*persistentDeviceError](err); ok {
+		return devErr.device
+	}
+	return ""
 }
 
 // ErrNoPersistentStorage is what DetectPersistentStorage answers on a system
 // that mounts no persistent partition: a system that is not an appliance. It
 // is an answer about the system, never a failure to read it.
 var ErrNoPersistentStorage = errors.New("host: this system mounts no persistent storage")
+
+// ResolvePersistentMount resolves the mounted persistent partition and its
+// parent whole disk using the default Detector.
+func ResolvePersistentMount() (PersistentMount, error) {
+	return defaultDetector.ResolvePersistentMount()
+}
 
 // DetectPersistentStorage reads the persistent storage using the default
 // Detector.
@@ -465,6 +558,8 @@ type Detector struct {
 	// Root is the filesystem root used when joining sysfs/procfs paths.
 	// Empty means "/" (production).
 	Root string
+	// probeQuota overrides projquota.Probe in tests when non-nil.
+	probeQuota func(string) projquota.Status
 }
 
 // defaultDetector reads from the real root.
