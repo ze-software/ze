@@ -46,12 +46,17 @@ type ConntrackHelper struct {
 	Rules  []ConntrackHelperRule
 }
 
-// The transports a kernel helper registers for, and the one helper whose
-// operator name and kernel name are used for two rules.
+// The transports a kernel helper registers for, and the helpers whose names
+// other code reads: sip, whose operator name and kernel name are used for two
+// rules, and the three the NAT companion enrolment
+// (register_helper_tables_linux.go) treats apart.
 const (
-	conntrackTCP = "tcp"
-	conntrackUDP = "udp"
-	conntrackSIP = "sip"
+	conntrackTCP       = "tcp"
+	conntrackUDP       = "udp"
+	conntrackSIP       = "sip"
+	conntrackNetBIOSNS = "netbios-ns"
+	conntrackSANE      = "sane"
+	conntrackSNMP      = "snmp"
 )
 
 // conntrackHelpers is the single declaration of what each helper module
@@ -78,22 +83,22 @@ var conntrackHelpers = []ConntrackHelper{
 	{Name: "irc", Family: ConntrackHelperIPv4Only, Rules: []ConntrackHelperRule{
 		{KernelHelper: "irc", Protocol: conntrackTCP, Ports: []uint16{6667}},
 	}},
-	{Name: "netbios-ns", Family: ConntrackHelperIPv4Only, Rules: []ConntrackHelperRule{
-		{KernelHelper: "netbios-ns", Protocol: conntrackUDP, Ports: []uint16{137}},
+	{Name: conntrackNetBIOSNS, Family: ConntrackHelperIPv4Only, Rules: []ConntrackHelperRule{
+		{KernelHelper: conntrackNetBIOSNS, Protocol: conntrackUDP, Ports: []uint16{137}},
 	}},
 	{Name: "pptp", Family: ConntrackHelperIPv4Only, Rules: []ConntrackHelperRule{
 		{KernelHelper: "pptp", Protocol: conntrackTCP, Ports: []uint16{1723}},
 	}},
-	{Name: "sane", Family: ConntrackHelperBothFamilies, Rules: []ConntrackHelperRule{
-		{KernelHelper: "sane", Protocol: conntrackTCP, Ports: []uint16{6566}},
+	{Name: conntrackSANE, Family: ConntrackHelperBothFamilies, Rules: []ConntrackHelperRule{
+		{KernelHelper: conntrackSANE, Protocol: conntrackTCP, Ports: []uint16{6566}},
 	}},
 	// 5061 is SIP over TLS, which the helper cannot read; kept for VyOS parity.
 	{Name: conntrackSIP, Family: ConntrackHelperBothFamilies, Rules: []ConntrackHelperRule{
 		{KernelHelper: conntrackSIP, Protocol: conntrackUDP, Ports: []uint16{5060, 5061}},
 		{KernelHelper: conntrackSIP, Protocol: conntrackTCP, Ports: []uint16{5060, 5061}},
 	}},
-	{Name: "snmp", Family: ConntrackHelperIPv4Only, Rules: []ConntrackHelperRule{
-		{KernelHelper: "snmp", Protocol: conntrackUDP, Ports: []uint16{161}},
+	{Name: conntrackSNMP, Family: ConntrackHelperIPv4Only, Rules: []ConntrackHelperRule{
+		{KernelHelper: conntrackSNMP, Protocol: conntrackUDP, Ports: []uint16{161}},
 	}},
 	{Name: "tftp", Family: ConntrackHelperBothFamilies, Rules: []ConntrackHelperRule{
 		{KernelHelper: "tftp", Protocol: conntrackUDP, Ports: []uint16{69}},

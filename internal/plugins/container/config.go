@@ -46,6 +46,10 @@ const (
 	restartPolicyAlways
 )
 
+// restartPolicyNames holds the YANG word of each named policy. The model
+// decides which words an operator can type and this table decides which
+// supervisor behavior each one selects, so the two are compared both ways.
+// enumeration: gated by TestRestartPolicyWordsMatchTheModel
 var restartPolicyNames = [...]string{
 	restartPolicyUnspecified: textUnspecified,
 	restartPolicyNever:       "never",
@@ -60,17 +64,15 @@ func (p restartPolicy) String() string {
 	return restartPolicyNames[restartPolicyUnspecified]
 }
 
+// parseRestartPolicy answers the policy the YANG word names, and false for a
+// word restartPolicyNames does not hold.
 func parseRestartPolicy(word string) (restartPolicy, bool) {
-	switch word {
-	case "never":
-		return restartPolicyNever, true
-	case "on-failure":
-		return restartPolicyOnFailure, true
-	case "always":
-		return restartPolicyAlways, true
-	default:
-		return restartPolicyUnspecified, false
+	for policy := restartPolicyNever; policy <= restartPolicyAlways; policy++ {
+		if restartPolicyNames[policy] == word {
+			return policy, true
+		}
 	}
+	return restartPolicyUnspecified, false
 }
 
 // logMode is the typed log leaf value (yang/ze-container-conf.yang and
@@ -85,6 +87,10 @@ const (
 	logModeNone
 )
 
+// logModeNames holds the YANG word of each named mode. The model decides which
+// words an operator can type and this table decides what the output readers do
+// with each line, so the two are compared both ways.
+// enumeration: gated by TestLogModeWordsMatchTheModel
 var logModeNames = [...]string{
 	logModeUnspecified: textUnspecified,
 	logModeBuffer:      "buffer",
@@ -99,17 +105,15 @@ func (m logMode) String() string {
 	return logModeNames[logModeUnspecified]
 }
 
+// parseLogMode answers the mode the YANG word names, and false for a word
+// logModeNames does not hold.
 func parseLogMode(word string) (logMode, bool) {
-	switch word {
-	case "buffer":
-		return logModeBuffer, true
-	case "system":
-		return logModeSystem, true
-	case "none":
-		return logModeNone, true
-	default:
-		return logModeUnspecified, false
+	for mode := logModeBuffer; mode <= logModeNone; mode++ {
+		if logModeNames[mode] == word {
+			return mode, true
+		}
 	}
+	return logModeUnspecified, false
 }
 
 // Placeholder words used in config fix messages.

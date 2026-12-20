@@ -12,8 +12,11 @@ import (
 )
 
 func init() {
-	kernelcap.MustRegisterOption("bgp-tcp-md5", doctorComponentBGP, "CONFIG_TCP_MD5SIG",
-		"bgp peer connection md5 password", bgpTCPMD5InUse)
+	kernelcap.MustRegisterOption(kernelcap.Capability{
+		Subsystem: "bgp-tcp-md5", Component: doctorComponentBGP, Kernel: "CONFIG_TCP_MD5SIG",
+		ConfigLeaf: "bgp peer connection md5 password", InUse: bgpTCPMD5InUse,
+		CodeAbsent: "doctor-bgp-tcp-md5-unavailable", CodeUnknown: "doctor-bgp-tcp-md5-unknown",
+	})
 }
 
 // bgpTCPMD5InUse reads the parsed tree after inactive nodes have been pruned.

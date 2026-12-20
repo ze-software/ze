@@ -333,21 +333,28 @@ logs at `Debug`.
 <!-- test: internal/component/l2tp/plugins/shaper/doctor_test.go TestShaperDoctorCheckAnswersRetainedWarning -->
 <!-- test: internal/component/l2tp/plugins/shaper/doctor_test.go TestShaperSessionDownClearsNotAppliedOfUnshapedSession -->
 
-The `container` plugin, in a build with `ze_container`, declares five runtime
-checks the same way. Each reads the problems its supervisor recorded for a
-container, and its finding names the container and the command that fixes it:
+The `container` plugin, in a build with `ze_container`, declares six runtime
+checks over its supervisor records (`791`–`795`, `797`) plus three spanning
+runtime checks (`806`–`808`). Each reads state inside the plugin's process, and
+its finding names the container and the command that fixes it:
 
-| Check | Reports | Code |
-|-------|---------|------|
-| `container-out-of-memory` | a container the kernel killed for memory | `doctor-container-out-of-memory` |
-| `container-process-limit` | a container that reached its process limit | `doctor-container-process-limit` |
-| `container-stop-killed` | a container that outlived its stop timeout and was killed | `doctor-container-stop-killed` |
-| `container-cleanup-incomplete` | a container that left processes, a control group or a mount behind | `doctor-container-cleanup-incomplete` |
-| `container-failed` | an enabled container whose last start failed, as an error, with the step, its cause and the fix that refusal names | `doctor-container-failed` |
+| Check | Order | Reports | Code |
+|-------|-------|---------|------|
+| `container-out-of-memory` | 791 | a container the kernel killed for memory | `doctor-container-out-of-memory` |
+| `container-process-limit` | 792 | a container that reached its process limit | `doctor-container-process-limit` |
+| `container-stop-killed` | 793 | a container that outlived its stop timeout and was killed | `doctor-container-stop-killed` |
+| `container-cleanup-incomplete` | 794 | a container that left processes, a control group or a mount behind | `doctor-container-cleanup-incomplete` |
+| `container-failed` | 795 | an enabled container whose last start failed, as an error, with the step, its cause and the fix that refusal names | `doctor-container-failed` |
+| `container-stopped` | 797 | a container that ended on its own with a non-zero exit status and stays stopped | `doctor-container-stopped` |
+| `container-image-absent` | 806 | a container in `waiting-image` whose image is not in the store, with `ze create container image reference REFERENCE` as fix | `doctor-container-image-absent` |
+| `container-restarting` | 807 | a container that restarted 3 or more times since its last 60 s stable run, with `ze show container log \| limit name NAME` as fix | `doctor-container-restarting` |
+| `container-store-orphan` | 808 | a writable layer or persistent volume in the store that the configuration no longer declares, with `ze clear container layer name NAME` or `ze delete container volume name VOLUME instance NAME` as fix | `doctor-container-store-orphan` |
 
-No code writes such a record yet, so the four answer no finding today
-(`docs/architecture/container/runtime.md`, "Runtime checks").
-<!-- source: internal/plugins/container/doctor.go -- runtimeDoctorChecks, supervisor.answerDoctorCheck -->
+The three spanning checks (`container-image-absent`, `container-restarting`, and
+`container-store-orphan`) also register their event codes on the report bus so
+active findings raise and clear consistently
+(`docs/architecture/container/operator-surface.md`, "Spanning doctor checks").
+<!-- source: internal/plugins/container/doctor.go -- runtimeDoctorChecks, spanningDoctorChecks, orderImageAbsent, orderRestarting, orderStoreOrphan, registerSpanningEventCodes, supervisor.answerDoctorCheck -->
 
 A sixth runtime check (`Order: 796`) reads the image store rather than the
 supervisor's records, through the store's side of the seam (`StoreChecker`),
@@ -758,6 +765,20 @@ requires IPv4 multipath support.
 
 A module check uses the same driver name for loading and probing. A
 kernel option with no independent module is checked in `/proc/config.gz`.
+The owner enrols either through `kernelcap.MustRegisterModule` or
+`kernelcap.MustRegisterOption`, handing a `kernelcap.Capability` literal that
+spells its subsystem, kernel symbol, configuration leaf, predicate and both
+codes (`doctor-<subsystem>-unavailable`, `doctor-<subsystem>-unknown`) as
+literals or constants. The registration sets the probe, the module source and
+the order, and registers the explanation of both codes. A code is never built
+from the subsystem name at run time, because the doctor-coverage gate reads
+codes from the source ("Every problem site names a doctor code"). An
+enrolment derived from a table writes its codes in the table's rows, or, when
+the rows are derived from another declaration, shares one pair of constants:
+the NAT companions of the conntrack helpers share
+`doctor-conntrack-nat-helper-unavailable` and
+`doctor-conntrack-nat-helper-unknown`, as the helpers themselves share
+`doctor-conntrack-helper-unavailable` and `doctor-conntrack-helper-unknown`.
 A kernel that hides its configuration gives an unknown result for such
 an option. Run `ze doctor` to check the active configuration or
 `ze doctor kernel-capabilities` to check all registered features.

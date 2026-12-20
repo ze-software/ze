@@ -22,6 +22,7 @@ import (
 
 // The config words this package reads, as the container schema and the
 // interface, firewall, policy, and system schemas spell them.
+// enumeration: exempt (these are nodes of the config tree, declared in the YANG modules that own them; container and sysctl are also plugin names by coincidence)
 const (
 	containerRoot     = "container"
 	interfaceRoot     = "interface"

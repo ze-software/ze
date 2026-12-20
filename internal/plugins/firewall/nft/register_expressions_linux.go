@@ -5,11 +5,58 @@
 package firewallnft
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/kernelcap"
 )
+
+// tableFamilyOptions maps each firewall table family to the kernel option that
+// compiles its support into nf_tables, enrolled with its own pair of codes.
+// Even an empty table needs its family's support, and there is no
+// nf_tables_bridge module. The keys are the model's table families, so a
+// family the model gains without its option here is a finding of
+// `./le arch enumeration check`. Each code is a literal so the doctor-coverage
+// gate reads it; init sets the component and the predicate.
+//
+// enumeration: yang ze-firewall-conf/firewall/table/family
+var tableFamilyOptions = map[string]kernelcap.Capability{
+	"ip": {
+		Subsystem: "firewall-table-ip", Kernel: "CONFIG_NF_TABLES_IPV4", ConfigLeaf: "firewall table family ip",
+		CodeAbsent: "doctor-firewall-table-ip-unavailable", CodeUnknown: "doctor-firewall-table-ip-unknown",
+	},
+	"ip6": {
+		Subsystem: "firewall-table-ip6", Kernel: "CONFIG_NF_TABLES_IPV6", ConfigLeaf: "firewall table family ip6",
+		CodeAbsent: "doctor-firewall-table-ip6-unavailable", CodeUnknown: "doctor-firewall-table-ip6-unknown",
+	},
+	"inet": {
+		Subsystem: "firewall-table-inet", Kernel: "CONFIG_NF_TABLES_INET", ConfigLeaf: "firewall table family inet",
+		CodeAbsent: "doctor-firewall-table-inet-unavailable", CodeUnknown: "doctor-firewall-table-inet-unknown",
+	},
+	"bridge": {
+		Subsystem: "firewall-table-bridge", Kernel: "CONFIG_NF_TABLES_BRIDGE", ConfigLeaf: "firewall table family bridge",
+		CodeAbsent: "doctor-firewall-table-bridge-unavailable", CodeUnknown: "doctor-firewall-table-bridge-unknown",
+	},
+	"arp": {
+		Subsystem: "firewall-table-arp", Kernel: "CONFIG_NF_TABLES_ARP", ConfigLeaf: "firewall table family arp",
+		CodeAbsent: "doctor-firewall-table-arp-unavailable", CodeUnknown: "doctor-firewall-table-arp-unknown",
+	},
+	"netdev": {
+		Subsystem: "firewall-table-netdev", Kernel: "CONFIG_NF_TABLES_NETDEV", ConfigLeaf: "firewall table family netdev",
+		CodeAbsent: "doctor-firewall-table-netdev-unavailable", CodeUnknown: "doctor-firewall-table-netdev-unknown",
+	},
+}
+
+// firewallTableFamilyInUse reports whether the configuration holds a table of family.
+func firewallTableFamilyInUse(family string) func(*config.Tree) bool {
+	return func(tree *config.Tree) bool {
+		return firewallHasTable(tree, func(t *config.Tree) bool {
+			configured, ok := t.Get("family")
+			return ok && configured == family
+		})
+	}
+}
 
 func init() {
 	const (
@@ -18,82 +65,144 @@ func init() {
 		reject   = "firewall table chain term then reject"
 		fib      = "firewall table chain term when destination-local or fib"
 	)
-	// These table families are compiled into nf_tables. Even an empty table
-	// needs its family's support, and there is no nf_tables_bridge module.
-	for _, table := range []struct{ family, symbol string }{
-		{"ip", "CONFIG_NF_TABLES_IPV4"},
-		{"ip6", "CONFIG_NF_TABLES_IPV6"},
-		{"inet", "CONFIG_NF_TABLES_INET"},
-		{"bridge", "CONFIG_NF_TABLES_BRIDGE"},
-		{"arp", "CONFIG_NF_TABLES_ARP"},
-		{"netdev", "CONFIG_NF_TABLES_NETDEV"},
-	} {
-		kernelcap.MustRegisterOption("firewall-table-"+table.family, kernelcapComponent, table.symbol,
-			"firewall table family "+table.family, func(tree *config.Tree) bool {
-				return firewallHasTable(tree, func(t *config.Tree) bool {
-					family, ok := t.Get("family")
-					return ok && family == table.family
-				})
-			})
+	for _, tableFamily := range slices.Sorted(maps.Keys(tableFamilyOptions)) {
+		c := tableFamilyOptions[tableFamily]
+		c.Component = kernelcapComponent
+		c.InUse = firewallTableFamilyInUse(tableFamily)
+		kernelcap.MustRegisterOption(c)
 	}
-
-	kernelcap.MustRegisterModule("firewall-conntrack", kernelcapComponent, "CONFIG_NF_CONNTRACK", "nf_conntrack",
-		"firewall connection tracking, NAT or flowtable", firewallConntrackInUse)
-	kernelcap.MustRegisterModule("firewall-conntrack-bridge", kernelcapComponent, "CONFIG_NF_CONNTRACK_BRIDGE", "nf_conntrack_bridge",
-		"firewall table family bridge with connection tracking", firewallExpressionIn(firewallTrackedTerm, "bridge"))
-	kernelcap.MustRegisterModule("firewall-ct", kernelcapComponent, "CONFIG_NFT_CT", "nft_ct",
-		"firewall connection-state, connection-mark, connection-mark-set or notrack", firewallCTInUse)
-	kernelcap.MustRegisterOption("firewall-conntrack-mark", kernelcapComponent, "CONFIG_NF_CONNTRACK_MARK",
-		"firewall connection-mark or connection-mark-set", firewallConnMarkInUse)
-
-	// Linux builds the chain and the snat/dnat expression as separate modules
-	// under CONFIG_NFT_NAT. An empty NAT chain needs only the former.
-	kernelcap.MustRegisterModule("firewall-nat", kernelcapComponent, "CONFIG_NF_NAT", "nf_nat",
-		natChain, firewallNATInUse)
-	kernelcap.MustRegisterModule("firewall-chain-nat", kernelcapComponent, "CONFIG_NFT_NAT", "nft_chain_nat",
-		natChain, firewallNATInUse)
-	kernelcap.MustRegisterModule("firewall-snat-dnat", kernelcapComponent, "CONFIG_NFT_NAT", "nft_nat",
-		"firewall table chain term then snat or dnat", firewallActionInUse("snat", "dnat"))
-	kernelcap.MustRegisterModule("firewall-masquerade", kernelcapComponent, "CONFIG_NFT_MASQ", "nft_masq",
-		"firewall table chain term then masquerade", firewallActionInUse("masquerade"))
-	kernelcap.MustRegisterModule("firewall-redirect", kernelcapComponent, "CONFIG_NFT_REDIR", "nft_redir",
-		"firewall table chain term then redirect", firewallActionInUse("redirect"))
+	kernelcap.MustRegisterOption(kernelcap.Capability{
+		Subsystem: "firewall-conntrack-mark", Component: kernelcapComponent, Kernel: "CONFIG_NF_CONNTRACK_MARK",
+		ConfigLeaf: "firewall connection-mark or connection-mark-set", InUse: firewallConnMarkInUse,
+		CodeAbsent: "doctor-firewall-conntrack-mark-unavailable", CodeUnknown: "doctor-firewall-conntrack-mark-unknown",
+	})
 
 	logRule := firewallActionInUse("log")
-	kernelcap.MustRegisterModule("firewall-log", kernelcapComponent, "CONFIG_NFT_LOG", "nft_log", logLeaf, logRule)
-	kernelcap.MustRegisterModule("firewall-log-syslog", kernelcapComponent, "CONFIG_NF_LOG_SYSLOG", "nf_log_syslog", logLeaf, logRule)
-	kernelcap.MustRegisterModule("firewall-limit", kernelcapComponent, "CONFIG_NFT_LIMIT", "nft_limit",
-		"firewall table chain term then limit-rate", firewallActionInUse("limit-rate"))
-
 	// An inet reject sends replies through both IP helpers, but has its own
 	// nftables expression. The ip and ip6 expressions serve single-family tables.
 	rejectIn := func(families ...string) func(*config.Tree) bool {
 		return firewallExpressionIn(firewallAction("reject"), families...)
 	}
-	kernelcap.MustRegisterModule("firewall-reject", kernelcapComponent, "CONFIG_NFT_REJECT", "nft_reject",
-		reject, firewallActionInUse("reject"))
-	kernelcap.MustRegisterModule("firewall-reject-ipv4", kernelcapComponent, "CONFIG_NFT_REJECT_IPV4", "nft_reject_ipv4",
-		reject, rejectIn("ip"))
-	kernelcap.MustRegisterModule("firewall-reject-ipv6", kernelcapComponent, "CONFIG_NFT_REJECT_IPV6", "nft_reject_ipv6",
-		reject, rejectIn("ip6"))
-	kernelcap.MustRegisterModule("firewall-reject-inet", kernelcapComponent, "CONFIG_NFT_REJECT_INET", "nft_reject_inet",
-		reject, rejectIn("inet"))
-	kernelcap.MustRegisterModule("firewall-reject-bridge", kernelcapComponent, "CONFIG_NFT_BRIDGE_REJECT", "nft_reject_bridge",
-		reject, rejectIn("bridge"))
-	kernelcap.MustRegisterModule("firewall-reject-netdev", kernelcapComponent, "CONFIG_NFT_REJECT_NETDEV", "nft_reject_netdev",
-		reject, rejectIn("netdev"))
-	kernelcap.MustRegisterModule("firewall-reject-reply-ipv4", kernelcapComponent, "CONFIG_NF_REJECT_IPV4", "nf_reject_ipv4",
-		reject, rejectIn("ip", "inet", "bridge", "netdev"))
-	kernelcap.MustRegisterModule("firewall-reject-reply-ipv6", kernelcapComponent, "CONFIG_NF_REJECT_IPV6", "nf_reject_ipv6",
-		reject, rejectIn("ip6", "inet", "bridge", "netdev"))
-
-	// firewall-fib-inet already checks its two family-specific dependencies.
-	kernelcap.MustRegisterModule("firewall-fib", kernelcapComponent, "CONFIG_NFT_FIB", "nft_fib",
-		fib, firewallExpressionIn(firewallFIBTerm, "ip", "ip6", "inet"))
-	kernelcap.MustRegisterModule("firewall-fib-ipv4", kernelcapComponent, "CONFIG_NFT_FIB_IPV4", "nft_fib_ipv4",
-		fib, firewallExpressionIn(firewallFIBTerm, "ip"))
-	kernelcap.MustRegisterModule("firewall-fib-ipv6", kernelcapComponent, "CONFIG_NFT_FIB_IPV6", "nft_fib_ipv6",
-		fib, firewallExpressionIn(firewallFIBTerm, "ip6"))
+	modules := []kernelcap.Capability{
+		{
+			Subsystem: "firewall-conntrack", Kernel: "CONFIG_NF_CONNTRACK", Modules: []string{"nf_conntrack"},
+			ConfigLeaf: "firewall connection tracking, NAT or flowtable", InUse: firewallConntrackInUse,
+			CodeAbsent: "doctor-firewall-conntrack-unavailable", CodeUnknown: "doctor-firewall-conntrack-unknown",
+		},
+		{
+			Subsystem: "firewall-conntrack-bridge", Kernel: "CONFIG_NF_CONNTRACK_BRIDGE", Modules: []string{"nf_conntrack_bridge"},
+			ConfigLeaf: "firewall table family bridge with connection tracking",
+			InUse:      firewallExpressionIn(firewallTrackedTerm, "bridge"),
+			CodeAbsent: "doctor-firewall-conntrack-bridge-unavailable", CodeUnknown: "doctor-firewall-conntrack-bridge-unknown",
+		},
+		{
+			Subsystem: "firewall-ct", Kernel: "CONFIG_NFT_CT", Modules: []string{"nft_ct"},
+			ConfigLeaf: "firewall connection-state, connection-mark, connection-mark-set or notrack", InUse: firewallCTInUse,
+			CodeAbsent: "doctor-firewall-ct-unavailable", CodeUnknown: "doctor-firewall-ct-unknown",
+		},
+		// Linux builds the chain and the snat/dnat expression as separate modules
+		// under CONFIG_NFT_NAT. An empty NAT chain needs only the former.
+		{
+			Subsystem: "firewall-nat", Kernel: "CONFIG_NF_NAT", Modules: []string{"nf_nat"},
+			ConfigLeaf: natChain, InUse: firewallNATInUse,
+			CodeAbsent: "doctor-firewall-nat-unavailable", CodeUnknown: "doctor-firewall-nat-unknown",
+		},
+		{
+			Subsystem: "firewall-chain-nat", Kernel: "CONFIG_NFT_NAT", Modules: []string{"nft_chain_nat"},
+			ConfigLeaf: natChain, InUse: firewallNATInUse,
+			CodeAbsent: "doctor-firewall-chain-nat-unavailable", CodeUnknown: "doctor-firewall-chain-nat-unknown",
+		},
+		{
+			Subsystem: "firewall-snat-dnat", Kernel: "CONFIG_NFT_NAT", Modules: []string{"nft_nat"},
+			ConfigLeaf: "firewall table chain term then snat or dnat", InUse: firewallActionInUse("snat", "dnat"),
+			CodeAbsent: "doctor-firewall-snat-dnat-unavailable", CodeUnknown: "doctor-firewall-snat-dnat-unknown",
+		},
+		{
+			Subsystem: "firewall-masquerade", Kernel: "CONFIG_NFT_MASQ", Modules: []string{"nft_masq"},
+			ConfigLeaf: "firewall table chain term then masquerade", InUse: firewallActionInUse("masquerade"),
+			CodeAbsent: "doctor-firewall-masquerade-unavailable", CodeUnknown: "doctor-firewall-masquerade-unknown",
+		},
+		{
+			Subsystem: "firewall-redirect", Kernel: "CONFIG_NFT_REDIR", Modules: []string{"nft_redir"},
+			ConfigLeaf: "firewall table chain term then redirect", InUse: firewallActionInUse("redirect"),
+			CodeAbsent: "doctor-firewall-redirect-unavailable", CodeUnknown: "doctor-firewall-redirect-unknown",
+		},
+		{
+			Subsystem: "firewall-log", Kernel: "CONFIG_NFT_LOG", Modules: []string{"nft_log"},
+			ConfigLeaf: logLeaf, InUse: logRule,
+			CodeAbsent: "doctor-firewall-log-unavailable", CodeUnknown: "doctor-firewall-log-unknown",
+		},
+		{
+			Subsystem: "firewall-log-syslog", Kernel: "CONFIG_NF_LOG_SYSLOG", Modules: []string{"nf_log_syslog"},
+			ConfigLeaf: logLeaf, InUse: logRule,
+			CodeAbsent: "doctor-firewall-log-syslog-unavailable", CodeUnknown: "doctor-firewall-log-syslog-unknown",
+		},
+		{
+			Subsystem: "firewall-limit", Kernel: "CONFIG_NFT_LIMIT", Modules: []string{"nft_limit"},
+			ConfigLeaf: "firewall table chain term then limit-rate", InUse: firewallActionInUse("limit-rate"),
+			CodeAbsent: "doctor-firewall-limit-unavailable", CodeUnknown: "doctor-firewall-limit-unknown",
+		},
+		{
+			Subsystem: "firewall-reject", Kernel: "CONFIG_NFT_REJECT", Modules: []string{"nft_reject"},
+			ConfigLeaf: reject, InUse: firewallActionInUse("reject"),
+			CodeAbsent: "doctor-firewall-reject-unavailable", CodeUnknown: "doctor-firewall-reject-unknown",
+		},
+		{
+			Subsystem: "firewall-reject-ipv4", Kernel: "CONFIG_NFT_REJECT_IPV4", Modules: []string{"nft_reject_ipv4"},
+			ConfigLeaf: reject, InUse: rejectIn("ip"),
+			CodeAbsent: "doctor-firewall-reject-ipv4-unavailable", CodeUnknown: "doctor-firewall-reject-ipv4-unknown",
+		},
+		{
+			Subsystem: "firewall-reject-ipv6", Kernel: "CONFIG_NFT_REJECT_IPV6", Modules: []string{"nft_reject_ipv6"},
+			ConfigLeaf: reject, InUse: rejectIn("ip6"),
+			CodeAbsent: "doctor-firewall-reject-ipv6-unavailable", CodeUnknown: "doctor-firewall-reject-ipv6-unknown",
+		},
+		{
+			Subsystem: "firewall-reject-inet", Kernel: "CONFIG_NFT_REJECT_INET", Modules: []string{"nft_reject_inet"},
+			ConfigLeaf: reject, InUse: rejectIn("inet"),
+			CodeAbsent: "doctor-firewall-reject-inet-unavailable", CodeUnknown: "doctor-firewall-reject-inet-unknown",
+		},
+		{
+			Subsystem: "firewall-reject-bridge", Kernel: "CONFIG_NFT_BRIDGE_REJECT", Modules: []string{"nft_reject_bridge"},
+			ConfigLeaf: reject, InUse: rejectIn("bridge"),
+			CodeAbsent: "doctor-firewall-reject-bridge-unavailable", CodeUnknown: "doctor-firewall-reject-bridge-unknown",
+		},
+		{
+			Subsystem: "firewall-reject-netdev", Kernel: "CONFIG_NFT_REJECT_NETDEV", Modules: []string{"nft_reject_netdev"},
+			ConfigLeaf: reject, InUse: rejectIn("netdev"),
+			CodeAbsent: "doctor-firewall-reject-netdev-unavailable", CodeUnknown: "doctor-firewall-reject-netdev-unknown",
+		},
+		{
+			Subsystem: "firewall-reject-reply-ipv4", Kernel: "CONFIG_NF_REJECT_IPV4", Modules: []string{"nf_reject_ipv4"},
+			ConfigLeaf: reject, InUse: rejectIn("ip", "inet", "bridge", "netdev"),
+			CodeAbsent: "doctor-firewall-reject-reply-ipv4-unavailable", CodeUnknown: "doctor-firewall-reject-reply-ipv4-unknown",
+		},
+		{
+			Subsystem: "firewall-reject-reply-ipv6", Kernel: "CONFIG_NF_REJECT_IPV6", Modules: []string{"nf_reject_ipv6"},
+			ConfigLeaf: reject, InUse: rejectIn("ip6", "inet", "bridge", "netdev"),
+			CodeAbsent: "doctor-firewall-reject-reply-ipv6-unavailable", CodeUnknown: "doctor-firewall-reject-reply-ipv6-unknown",
+		},
+		// firewall-fib-inet already checks its two family-specific dependencies.
+		{
+			Subsystem: "firewall-fib", Kernel: "CONFIG_NFT_FIB", Modules: []string{"nft_fib"},
+			ConfigLeaf: fib, InUse: firewallExpressionIn(firewallFIBTerm, "ip", "ip6", "inet"),
+			CodeAbsent: "doctor-firewall-fib-unavailable", CodeUnknown: "doctor-firewall-fib-unknown",
+		},
+		{
+			Subsystem: "firewall-fib-ipv4", Kernel: "CONFIG_NFT_FIB_IPV4", Modules: []string{"nft_fib_ipv4"},
+			ConfigLeaf: fib, InUse: firewallExpressionIn(firewallFIBTerm, "ip"),
+			CodeAbsent: "doctor-firewall-fib-ipv4-unavailable", CodeUnknown: "doctor-firewall-fib-ipv4-unknown",
+		},
+		{
+			Subsystem: "firewall-fib-ipv6", Kernel: "CONFIG_NFT_FIB_IPV6", Modules: []string{"nft_fib_ipv6"},
+			ConfigLeaf: fib, InUse: firewallExpressionIn(firewallFIBTerm, "ip6"),
+			CodeAbsent: "doctor-firewall-fib-ipv6-unavailable", CodeUnknown: "doctor-firewall-fib-ipv6-unknown",
+		},
+	}
+	for i := range modules {
+		modules[i].Component = kernelcapComponent
+		kernelcap.MustRegisterModule(modules[i])
+	}
 }
 
 func firewallExpressionIn(match func(*config.Tree) bool, families ...string) func(*config.Tree) bool {

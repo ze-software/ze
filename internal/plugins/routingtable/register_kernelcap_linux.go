@@ -12,10 +12,16 @@ import (
 )
 
 func init() {
-	kernelcap.MustRegisterOption("routing-rule-ipv4", pluginName, "CONFIG_IP_MULTIPLE_TABLES",
-		"routing rule with family ipv4", routingRuleInUse(RuleFamilyIPv4))
-	kernelcap.MustRegisterOption("routing-rule-ipv6", pluginName, "CONFIG_IPV6_MULTIPLE_TABLES",
-		"routing rule with family ipv6", routingRuleInUse(RuleFamilyIPv6))
+	kernelcap.MustRegisterOption(kernelcap.Capability{
+		Subsystem: "routing-rule-ipv4", Component: pluginName, Kernel: "CONFIG_IP_MULTIPLE_TABLES",
+		ConfigLeaf: "routing rule with family ipv4", InUse: routingRuleInUse(RuleFamilyIPv4),
+		CodeAbsent: "doctor-routing-rule-ipv4-unavailable", CodeUnknown: "doctor-routing-rule-ipv4-unknown",
+	})
+	kernelcap.MustRegisterOption(kernelcap.Capability{
+		Subsystem: "routing-rule-ipv6", Component: pluginName, Kernel: "CONFIG_IPV6_MULTIPLE_TABLES",
+		ConfigLeaf: "routing rule with family ipv6", InUse: routingRuleInUse(RuleFamilyIPv6),
+		CodeAbsent: "doctor-routing-rule-ipv6-unavailable", CodeUnknown: "doctor-routing-rule-ipv6-unknown",
+	})
 }
 
 // A table name alone holds no kernel state. Only a rule selects a family.

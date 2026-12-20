@@ -101,7 +101,9 @@ func TestFirewallNATCapabilities(t *testing.T) {
 func checkFirewallRequirements(t *testing.T, tree *config.Tree, want []string) {
 	t.Helper()
 	var got []string
-	for _, entry := range kernelcap.Capabilities() {
+	capabilities := kernelcap.Capabilities()
+	for i := range capabilities {
+		entry := &capabilities[i]
 		if entry.Component != kernelcapComponent {
 			continue
 		}

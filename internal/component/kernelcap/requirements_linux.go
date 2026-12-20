@@ -8,28 +8,57 @@ package kernelcap
 import (
 	"errors"
 
-	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
-// MustRegisterModule keeps the probe and loader on the same module and symbol.
-// The plugin that owns the feature supplies the configuration predicate.
-func MustRegisterModule(subsystem, component, symbol, module, leaf string, inUse func(*config.Tree) bool) {
-	spec := ModuleProbeSpec{Module: module, Config: symbol}
-	c := requirement(subsystem, component, symbol, leaf, inUse)
+// requirementOrder places every requirement enrolled here among the doctor's
+// post-config checks.
+const requirementOrder = 780
+
+// MustRegisterModule enrolls c, a feature that needs the one kernel module
+// c.Modules names, and keeps the probe and the loader on that module and
+// c.Kernel. The owner writes c as a Capability literal carrying Subsystem,
+// Component, Kernel, Modules, ConfigLeaf, CodeAbsent, CodeUnknown and InUse,
+// so each code is spelled where a reader and the doctor-coverage gate find it
+// (docs/architecture/doctor-and-health-checks.md, "Every problem site names a
+// doctor code"). ModuleSource, Probe and Order are set here.
+func MustRegisterModule(c Capability) {
+	if len(c.Modules) != 1 {
+		panic("BUG: kernelcap: MustRegisterModule needs exactly one module for " + c.Subsystem)
+	}
+	spec := ModuleProbeSpec{Module: c.Modules[0], Config: c.Kernel}
+	refuseRequirementOwnedFields(c)
 	c.ModuleSource = SourceModules
-	c.Modules = []string{module}
 	c.Probe = func() Result { return ProbeModules(spec) }
 	registerRequirement(c)
 }
 
-// MustRegisterOption enrolls a Kconfig option with no independent module.
-// Prefer a behavioral probe when the feature has a reliable one.
-func MustRegisterOption(subsystem, component, symbol, leaf string, inUse func(*config.Tree) bool) {
-	c := requirement(subsystem, component, symbol, leaf, inUse)
+// MustRegisterOption enrolls c, a Kconfig option with no independent module,
+// written as MustRegisterModule describes but with no Modules. Prefer a
+// behavioral probe when the feature has a reliable one.
+func MustRegisterOption(c Capability) {
+	if len(c.Modules) != 0 {
+		panic("BUG: kernelcap: MustRegisterOption takes no module for " + c.Subsystem + "; use MustRegisterModule")
+	}
+	refuseRequirementOwnedFields(c)
+	symbol := c.Kernel
 	c.ModuleSource = SourceBuiltIn
 	c.Probe = func() Result { return probeOption(symbol) }
 	registerRequirement(c)
+}
+
+// refuseRequirementOwnedFields panics when the owner set a field the
+// requirement registration sets, which it would otherwise overwrite in silence.
+func refuseRequirementOwnedFields(c Capability) {
+	if c.ModuleSource != SourceUnspecified {
+		panic("BUG: kernelcap: " + c.Subsystem + " sets ModuleSource, which the requirement registration owns")
+	}
+	if c.Probe != nil {
+		panic("BUG: kernelcap: " + c.Subsystem + " sets Probe, which the requirement registration owns")
+	}
+	if c.Order != 0 {
+		panic("BUG: kernelcap: " + c.Subsystem + " sets Order, which the requirement registration owns")
+	}
 }
 
 func probeOption(symbol string) Result {
@@ -46,16 +75,9 @@ func probeOption(symbol string) Result {
 	return Result{State: StateAbsent, Reason: errors.New(symbol + " is not enabled in the running kernel")}
 }
 
-func requirement(subsystem, component, symbol, leaf string, inUse func(*config.Tree) bool) Capability {
-	return Capability{
-		Subsystem: subsystem, Component: component, Kernel: symbol, ConfigLeaf: leaf,
-		CodeAbsent:  "doctor-" + subsystem + "-unavailable",
-		CodeUnknown: "doctor-" + subsystem + "-unknown",
-		Order:       780, InUse: inUse,
-	}
-}
-
+// registerRequirement registers the explanation of c's two codes, then c.
 func registerRequirement(c Capability) {
+	c.Order = requirementOrder
 	fix := "Boot a kernel with " + c.Kernel + " enabled."
 	if c.ModuleSource == SourceModules {
 		fix = "Load " + c.Modules[0] + " or boot a kernel with " + c.Kernel + " built in."

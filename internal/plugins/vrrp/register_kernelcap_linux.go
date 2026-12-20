@@ -11,8 +11,11 @@ import (
 )
 
 func init() {
-	kernelcap.MustRegisterModule("vrrp-macvlan", "vrrp", "CONFIG_MACVLAN", "macvlan",
-		"interface unit ipv4 or ipv6 vrrp group", vrrpMacvlanInUse)
+	kernelcap.MustRegisterModule(kernelcap.Capability{
+		Subsystem: "vrrp-macvlan", Component: "vrrp", Kernel: "CONFIG_MACVLAN", Modules: []string{"macvlan"},
+		ConfigLeaf: "interface unit ipv4 or ipv6 vrrp group", InUse: vrrpMacvlanInUse,
+		CodeAbsent: "doctor-vrrp-macvlan-unavailable", CodeUnknown: "doctor-vrrp-macvlan-unknown",
+	})
 }
 
 // The YANG augments decide which kinds of interface can have groups.

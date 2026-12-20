@@ -65,7 +65,9 @@ func TestLinkDriverRequirements(t *testing.T) {
 
 func linkDriverSymbols(tree *config.Tree) map[string]string {
 	wanted := map[string]string{}
-	for _, c := range kernelcap.Capabilities() {
+	capabilities := kernelcap.Capabilities()
+	for i := range capabilities {
+		c := &capabilities[i]
 		if c.Component == kernelcapComponent && c.InUse(tree) {
 			for _, mod := range c.Modules {
 				wanted[mod] = c.Kernel
@@ -78,7 +80,9 @@ func linkDriverSymbols(tree *config.Tree) map[string]string {
 // VALIDATES: the registered driver checks have operator explanations.
 // PREVENTS: doctor emitting codes that show diagnostic cannot explain.
 func TestLinkDriverDiagnostics(t *testing.T) {
-	for _, c := range kernelcap.Capabilities() {
+	capabilities := kernelcap.Capabilities()
+	for i := range capabilities {
+		c := &capabilities[i]
 		if c.Component == kernelcapComponent {
 			require.NotNil(t, diagnostic.Lookup(c.CodeAbsent))
 			require.NotNil(t, diagnostic.Lookup(c.CodeUnknown))

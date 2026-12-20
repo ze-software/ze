@@ -11,12 +11,41 @@ import (
 )
 
 func init() {
-	const leaf = "control-plane-protection bgp"
-	kernelcap.MustRegisterModule("copp-tables", "copp", "CONFIG_NF_TABLES", "nf_tables", leaf, coppTablesInUse)
-	kernelcap.MustRegisterOption("copp-inet", "copp", "CONFIG_NF_TABLES_INET", leaf, coppTablesInUse)
-	kernelcap.MustRegisterModule("copp-tracking", "copp", "CONFIG_NF_CONNTRACK", "nf_conntrack", leaf, coppTablesInUse)
-	kernelcap.MustRegisterModule("copp-ct", "copp", "CONFIG_NFT_CT", "nft_ct", leaf, coppTablesInUse)
-	kernelcap.MustRegisterModule("copp-limit", "copp", "CONFIG_NFT_LIMIT", "nft_limit", leaf+" rate", coppRateInUse)
+	const (
+		component = "copp"
+		leaf      = "control-plane-protection bgp"
+	)
+	kernelcap.MustRegisterOption(kernelcap.Capability{
+		Subsystem: "copp-inet", Component: component, Kernel: "CONFIG_NF_TABLES_INET",
+		ConfigLeaf: leaf, InUse: coppTablesInUse,
+		CodeAbsent: "doctor-copp-inet-unavailable", CodeUnknown: "doctor-copp-inet-unknown",
+	})
+	modules := []kernelcap.Capability{
+		{
+			Subsystem: "copp-tables", Kernel: "CONFIG_NF_TABLES", Modules: []string{"nf_tables"},
+			ConfigLeaf: leaf, InUse: coppTablesInUse,
+			CodeAbsent: "doctor-copp-tables-unavailable", CodeUnknown: "doctor-copp-tables-unknown",
+		},
+		{
+			Subsystem: "copp-tracking", Kernel: "CONFIG_NF_CONNTRACK", Modules: []string{"nf_conntrack"},
+			ConfigLeaf: leaf, InUse: coppTablesInUse,
+			CodeAbsent: "doctor-copp-tracking-unavailable", CodeUnknown: "doctor-copp-tracking-unknown",
+		},
+		{
+			Subsystem: "copp-ct", Kernel: "CONFIG_NFT_CT", Modules: []string{"nft_ct"},
+			ConfigLeaf: leaf, InUse: coppTablesInUse,
+			CodeAbsent: "doctor-copp-ct-unavailable", CodeUnknown: "doctor-copp-ct-unknown",
+		},
+		{
+			Subsystem: "copp-limit", Kernel: "CONFIG_NFT_LIMIT", Modules: []string{"nft_limit"},
+			ConfigLeaf: leaf + " rate", InUse: coppRateInUse,
+			CodeAbsent: "doctor-copp-limit-unavailable", CodeUnknown: "doctor-copp-limit-unknown",
+		},
+	}
+	for i := range modules {
+		modules[i].Component = component
+		kernelcap.MustRegisterModule(modules[i])
+	}
 }
 
 func coppTablesInUse(tree *config.Tree) bool {

@@ -10,24 +10,70 @@ import (
 	"github.com/ze-software/ze/internal/component/kernelcap"
 )
 
+// The netlink link types (IFLA_INFO_KIND) of the dummy and veth kinds, which
+// are also their configuration list names and kernel module names, as
+// linkTypeBridge is for bridges.
+const (
+	linkTypeDummy = "dummy"
+	linkTypeVeth  = "veth"
+)
+
 func init() {
-	for _, driver := range []struct {
-		name, symbol, module, leaf string
-		used                       func(*config.Tree) bool
-	}{
-		{"dummy", "CONFIG_DUMMY", "dummy", "dummy", interfaceKindInUse("dummy")},
-		{"veth", "CONFIG_VETH", "veth", "veth", interfaceKindInUse("veth")},
-		{"bridge", "CONFIG_BRIDGE", "bridge", "bridge", interfaceKindInUse("bridge")},
-		{"vlan", "CONFIG_VLAN_8021Q", "8021q", "unit vlan-id", vlanInUse},
-		{"gre", "CONFIG_NET_IPGRE", "ip_gre", "tunnel encapsulation gre or gretap", tunnelInUse("gre", "gretap")},
-		{"ip6gre", "CONFIG_IPV6_GRE", "ip6_gre", "tunnel encapsulation ip6gre or ip6gretap", tunnelInUse("ip6gre", "ip6gretap")},
-		{"ipip", "CONFIG_NET_IPIP", "ipip", "tunnel encapsulation ipip", tunnelInUse("ipip")},
-		{"sit", "CONFIG_IPV6_SIT", "sit", "tunnel encapsulation sit", tunnelInUse("sit")},
-		{"ip6tnl", "CONFIG_IPV6_TUNNEL", "ip6_tunnel", "tunnel encapsulation ip6tnl or ipip6", tunnelInUse("ip6tnl", "ipip6")},
-		{"vxlan", "CONFIG_VXLAN", "vxlan", "tunnel encapsulation vxlan", tunnelInUse("vxlan")},
-	} {
-		kernelcap.MustRegisterModule("iface-"+driver.name, kernelcapComponent, driver.symbol,
-			driver.module, "interface "+driver.leaf, driver.used)
+	drivers := []kernelcap.Capability{
+		{
+			Subsystem: "iface-dummy", Kernel: "CONFIG_DUMMY", Modules: []string{linkTypeDummy},
+			ConfigLeaf: "interface dummy", InUse: interfaceKindInUse(linkTypeDummy),
+			CodeAbsent: "doctor-iface-dummy-unavailable", CodeUnknown: "doctor-iface-dummy-unknown",
+		},
+		{
+			Subsystem: "iface-veth", Kernel: "CONFIG_VETH", Modules: []string{linkTypeVeth},
+			ConfigLeaf: "interface veth", InUse: interfaceKindInUse(linkTypeVeth),
+			CodeAbsent: "doctor-iface-veth-unavailable", CodeUnknown: "doctor-iface-veth-unknown",
+		},
+		{
+			Subsystem: "iface-bridge", Kernel: "CONFIG_BRIDGE", Modules: []string{linkTypeBridge},
+			ConfigLeaf: "interface bridge", InUse: interfaceKindInUse(linkTypeBridge),
+			CodeAbsent: "doctor-iface-bridge-unavailable", CodeUnknown: "doctor-iface-bridge-unknown",
+		},
+		{
+			Subsystem: "iface-vlan", Kernel: "CONFIG_VLAN_8021Q", Modules: []string{"8021q"},
+			ConfigLeaf: "interface unit vlan-id", InUse: vlanInUse,
+			CodeAbsent: "doctor-iface-vlan-unavailable", CodeUnknown: "doctor-iface-vlan-unknown",
+		},
+		{
+			Subsystem: "iface-gre", Kernel: "CONFIG_NET_IPGRE", Modules: []string{"ip_gre"},
+			ConfigLeaf: "interface tunnel encapsulation gre or gretap", InUse: tunnelInUse("gre", "gretap"),
+			CodeAbsent: "doctor-iface-gre-unavailable", CodeUnknown: "doctor-iface-gre-unknown",
+		},
+		{
+			Subsystem: "iface-ip6gre", Kernel: "CONFIG_IPV6_GRE", Modules: []string{"ip6_gre"},
+			ConfigLeaf: "interface tunnel encapsulation ip6gre or ip6gretap", InUse: tunnelInUse("ip6gre", "ip6gretap"),
+			CodeAbsent: "doctor-iface-ip6gre-unavailable", CodeUnknown: "doctor-iface-ip6gre-unknown",
+		},
+		{
+			Subsystem: "iface-ipip", Kernel: "CONFIG_NET_IPIP", Modules: []string{"ipip"},
+			ConfigLeaf: "interface tunnel encapsulation ipip", InUse: tunnelInUse("ipip"),
+			CodeAbsent: "doctor-iface-ipip-unavailable", CodeUnknown: "doctor-iface-ipip-unknown",
+		},
+		{
+			Subsystem: "iface-sit", Kernel: "CONFIG_IPV6_SIT", Modules: []string{"sit"},
+			ConfigLeaf: "interface tunnel encapsulation sit", InUse: tunnelInUse("sit"),
+			CodeAbsent: "doctor-iface-sit-unavailable", CodeUnknown: "doctor-iface-sit-unknown",
+		},
+		{
+			Subsystem: "iface-ip6tnl", Kernel: "CONFIG_IPV6_TUNNEL", Modules: []string{"ip6_tunnel"},
+			ConfigLeaf: "interface tunnel encapsulation ip6tnl or ipip6", InUse: tunnelInUse("ip6tnl", "ipip6"),
+			CodeAbsent: "doctor-iface-ip6tnl-unavailable", CodeUnknown: "doctor-iface-ip6tnl-unknown",
+		},
+		{
+			Subsystem: "iface-vxlan", Kernel: "CONFIG_VXLAN", Modules: []string{"vxlan"},
+			ConfigLeaf: "interface tunnel encapsulation vxlan", InUse: tunnelInUse("vxlan"),
+			CodeAbsent: "doctor-iface-vxlan-unavailable", CodeUnknown: "doctor-iface-vxlan-unknown",
+		},
+	}
+	for i := range drivers {
+		drivers[i].Component = kernelcapComponent
+		kernelcap.MustRegisterModule(drivers[i])
 	}
 }
 

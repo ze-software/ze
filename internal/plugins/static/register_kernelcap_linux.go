@@ -15,12 +15,21 @@ import (
 )
 
 func init() {
-	kernelcap.MustRegisterOption("static-table-ipv4", pluginName, "CONFIG_IP_MULTIPLE_TABLES",
-		"routing table with an IPv4 static route", staticTableInUse(false))
-	kernelcap.MustRegisterOption("static-table-ipv6", pluginName, "CONFIG_IPV6_MULTIPLE_TABLES",
-		"routing table with an IPv6 static route", staticTableInUse(true))
-	kernelcap.MustRegisterOption("static-multipath-ipv4", pluginName, "CONFIG_IP_ROUTE_MULTIPATH",
-		"an IPv4 static route with multiple next hops", staticMultipathInUse)
+	kernelcap.MustRegisterOption(kernelcap.Capability{
+		Subsystem: "static-table-ipv4", Component: pluginName, Kernel: "CONFIG_IP_MULTIPLE_TABLES",
+		ConfigLeaf: "routing table with an IPv4 static route", InUse: staticTableInUse(false),
+		CodeAbsent: "doctor-static-table-ipv4-unavailable", CodeUnknown: "doctor-static-table-ipv4-unknown",
+	})
+	kernelcap.MustRegisterOption(kernelcap.Capability{
+		Subsystem: "static-table-ipv6", Component: pluginName, Kernel: "CONFIG_IPV6_MULTIPLE_TABLES",
+		ConfigLeaf: "routing table with an IPv6 static route", InUse: staticTableInUse(true),
+		CodeAbsent: "doctor-static-table-ipv6-unavailable", CodeUnknown: "doctor-static-table-ipv6-unknown",
+	})
+	kernelcap.MustRegisterOption(kernelcap.Capability{
+		Subsystem: "static-multipath-ipv4", Component: pluginName, Kernel: "CONFIG_IP_ROUTE_MULTIPATH",
+		ConfigLeaf: "an IPv4 static route with multiple next hops", InUse: staticMultipathInUse,
+		CodeAbsent: "doctor-static-multipath-ipv4-unavailable", CodeUnknown: "doctor-static-multipath-ipv4-unknown",
+	})
 }
 
 // Named tables go directly to the interface backend, even with a dummy

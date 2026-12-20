@@ -21,8 +21,9 @@ import (
 // registered features being in use whenever the daemon starts.
 func TestImplicitNetworkRequirements(t *testing.T) {
 	caps := map[string]kernelcap.Capability{}
-	for _, c := range kernelcap.Capabilities() {
-		caps[c.Subsystem] = c
+	capabilities := kernelcap.Capabilities()
+	for i := range capabilities {
+		caps[capabilities[i].Subsystem] = capabilities[i]
 	}
 	for _, tc := range []struct {
 		name, input      string
@@ -72,9 +73,10 @@ func checkMissingNetworkFeature(t *testing.T, tree *config.Tree, caps map[string
 	defer kernelcap.ForceAnswersForTest(strings.Join(answers, ","))()
 	c := caps[missing]
 	require.ErrorContains(t, kernelcap.RefuseForStart(tree, nil), c.Kernel)
-	for _, d := range kernelcap.Evaluate(tree) {
-		if d.Code == c.CodeAbsent {
-			require.Contains(t, d.Message, c.ConfigLeaf)
+	diagnostics := kernelcap.Evaluate(tree)
+	for i := range diagnostics {
+		if diagnostics[i].Code == c.CodeAbsent {
+			require.Contains(t, diagnostics[i].Message, c.ConfigLeaf)
 			return
 		}
 	}

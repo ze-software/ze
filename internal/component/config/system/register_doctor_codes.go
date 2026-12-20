@@ -29,6 +29,16 @@ const (
 	codeDoctorConntrackHelperUnknown     = "doctor-conntrack-helper-unknown"
 )
 
+// codeDoctorConntrackNATHelperUnavailable and
+// codeDoctorConntrackNATHelperUnknown report an absent or indeterminate NAT
+// companion (nf_nat_<helper>) of a conntrack helper listed under system
+// conntrack module while a NAT rule translates. Every companion shares the
+// pair, because the enrolments derive from conntrackHelpers.
+const (
+	codeDoctorConntrackNATHelperUnavailable = "doctor-conntrack-nat-helper-unavailable"
+	codeDoctorConntrackNATHelperUnknown     = "doctor-conntrack-nat-helper-unknown"
+)
+
 // codeUpdateHistoryPersistFailed names a failure to persist the self-update
 // history ring to the daemon's zefs store under meta/config/update-history.
 const codeUpdateHistoryPersistFailed = "doctor-update-history-persist-failed"
@@ -110,6 +120,20 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description:  "A conntrack ALG helper is configured under system conntrack module and its kernel capability probe gave no verdict because the kernel module and config sources could not be read. This is a WARNING; the message carries the reason.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-conntrack-helper-unknown"},
 		RelatedCodes: []string{CodeDoctorConntrackHelperUnavailable},
+	},
+	{
+		Code:         codeDoctorConntrackNATHelperUnavailable,
+		Title:        "Conntrack helper NAT kernel module unavailable",
+		Description:  "A conntrack ALG helper is configured under system conntrack module while a NAT rule translates, and the kernel lacks the helper's NAT companion, nf_nat_<helper> (CONFIG_NF_NAT_*), so connections the helper expects are not translated. Remedy: load the named nf_nat_<helper> module or boot a kernel with it built in, such as Ze's runtime kernel.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-conntrack-nat-helper-unavailable"},
+		RelatedCodes: []string{codeDoctorConntrackNATHelperUnknown},
+	},
+	{
+		Code:         codeDoctorConntrackNATHelperUnknown,
+		Title:        "Conntrack helper NAT kernel support could not be determined",
+		Description:  "A conntrack ALG helper is configured under system conntrack module while a NAT rule translates, and the probe of its NAT companion, nf_nat_<helper>, gave no verdict because the kernel module and config sources could not be read. The message carries the reason; ze doctor shows it.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-conntrack-nat-helper-unknown"},
+		RelatedCodes: []string{codeDoctorConntrackNATHelperUnavailable},
 	},
 	{
 		Code:        codeSystemHostNotApplied,

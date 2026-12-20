@@ -11,8 +11,11 @@ import (
 )
 
 func init() {
-	kernelcap.MustRegisterModule("pppoe-client", "iface", "CONFIG_PPPOE", "pppoe",
-		"interface pppoe-client", clientSessionInUse)
+	kernelcap.MustRegisterModule(kernelcap.Capability{
+		Subsystem: "pppoe-client", Component: "iface", Kernel: "CONFIG_PPPOE", Modules: []string{"pppoe"},
+		ConfigLeaf: "interface pppoe-client", InUse: clientSessionInUse,
+		CodeAbsent: "doctor-pppoe-client-unavailable", CodeUnknown: "doctor-pppoe-client-unknown",
+	})
 }
 
 func clientSessionInUse(tree *config.Tree) bool {

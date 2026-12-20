@@ -12,10 +12,16 @@ import (
 )
 
 func init() {
-	kernelcap.MustRegisterOption("policy-route-ipv4", "policy-routes", "CONFIG_IP_MULTIPLE_TABLES",
-		"policy route selecting an IPv4 table or next hop", policyRuleInUse(false))
-	kernelcap.MustRegisterOption("policy-route-ipv6", "policy-routes", "CONFIG_IPV6_MULTIPLE_TABLES",
-		"policy route selecting an IPv6 table", policyRuleInUse(true))
+	kernelcap.MustRegisterOption(kernelcap.Capability{
+		Subsystem: "policy-route-ipv4", Component: "policy-routes", Kernel: "CONFIG_IP_MULTIPLE_TABLES",
+		ConfigLeaf: "policy route selecting an IPv4 table or next hop", InUse: policyRuleInUse(false),
+		CodeAbsent: "doctor-policy-route-ipv4-unavailable", CodeUnknown: "doctor-policy-route-ipv4-unknown",
+	})
+	kernelcap.MustRegisterOption(kernelcap.Capability{
+		Subsystem: "policy-route-ipv6", Component: "policy-routes", Kernel: "CONFIG_IPV6_MULTIPLE_TABLES",
+		ConfigLeaf: "policy route selecting an IPv6 table", InUse: policyRuleInUse(true),
+		CodeAbsent: "doctor-policy-route-ipv6-unavailable", CodeUnknown: "doctor-policy-route-ipv6-unknown",
+	})
 }
 
 // Use the same group resolution and translation as apply. A table action
