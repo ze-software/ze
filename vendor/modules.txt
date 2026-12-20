@@ -14,6 +14,15 @@ charm.land/bubbles/v2/viewport
 # charm.land/bubbletea/v2 v2.1.1
 ## explicit; go 1.26.0
 charm.land/bubbletea/v2
+# charm.land/fantasy v0.48.6
+## explicit; go 1.27.0
+charm.land/fantasy
+charm.land/fantasy/jsonrepair
+charm.land/fantasy/object
+charm.land/fantasy/providers/internal/httpheaders
+charm.land/fantasy/providers/openai
+charm.land/fantasy/providers/openaicompat
+charm.land/fantasy/schema
 # charm.land/lipgloss/v2 v2.1.1
 ## explicit; go 1.26.0
 charm.land/lipgloss/v2
@@ -271,6 +280,34 @@ github.com/charmbracelet/colorprofile
 # github.com/charmbracelet/keygen v0.5.4
 ## explicit; go 1.24.0
 github.com/charmbracelet/keygen
+# github.com/charmbracelet/openai-go v0.0.0-20260921175203-216db9e71b83
+## explicit; go 1.25.0
+github.com/charmbracelet/openai-go
+github.com/charmbracelet/openai-go/auth
+github.com/charmbracelet/openai-go/conversations
+github.com/charmbracelet/openai-go/internal
+github.com/charmbracelet/openai-go/internal/apierror
+github.com/charmbracelet/openai-go/internal/apiform
+github.com/charmbracelet/openai-go/internal/apijson
+github.com/charmbracelet/openai-go/internal/apiquery
+github.com/charmbracelet/openai-go/internal/encoding/json
+github.com/charmbracelet/openai-go/internal/encoding/json/sentinel
+github.com/charmbracelet/openai-go/internal/encoding/json/shims
+github.com/charmbracelet/openai-go/internal/paramutil
+github.com/charmbracelet/openai-go/internal/requestconfig
+github.com/charmbracelet/openai-go/internal/websockettransport
+github.com/charmbracelet/openai-go/live
+github.com/charmbracelet/openai-go/option
+github.com/charmbracelet/openai-go/packages/pagination
+github.com/charmbracelet/openai-go/packages/param
+github.com/charmbracelet/openai-go/packages/respjson
+github.com/charmbracelet/openai-go/packages/ssestream
+github.com/charmbracelet/openai-go/packages/websocket
+github.com/charmbracelet/openai-go/realtime
+github.com/charmbracelet/openai-go/responses
+github.com/charmbracelet/openai-go/shared
+github.com/charmbracelet/openai-go/shared/constant
+github.com/charmbracelet/openai-go/webhooks
 # github.com/charmbracelet/ultraviolet v0.0.0-20261023060817-a45b7c86333f
 ## explicit; go 1.26.0
 github.com/charmbracelet/ultraviolet
@@ -282,6 +319,9 @@ github.com/charmbracelet/x/ansi/parser
 # github.com/charmbracelet/x/conpty v0.2.0
 ## explicit; go 1.24.0
 github.com/charmbracelet/x/conpty
+# github.com/charmbracelet/x/exp/slice v0.1.0
+## explicit; go 1.24.0
+github.com/charmbracelet/x/exp/slice
 # github.com/charmbracelet/x/term v0.2.2
 ## explicit; go 1.24.0
 github.com/charmbracelet/x/term
@@ -408,6 +448,13 @@ github.com/cloudflare/circl/math/fp448
 github.com/cloudflare/circl/math/mlsbset
 github.com/cloudflare/circl/sign
 github.com/cloudflare/circl/sign/ed448
+# github.com/coder/websocket v1.8.15
+## explicit; go 1.23
+github.com/coder/websocket
+github.com/coder/websocket/internal/bpool
+github.com/coder/websocket/internal/errd
+github.com/coder/websocket/internal/util
+github.com/coder/websocket/internal/wsjs
 # github.com/containerd/console v1.0.5
 ## explicit; go 1.13
 github.com/containerd/console
@@ -559,6 +606,17 @@ github.com/go-xmlfmt/xmlfmt
 github.com/gobwas/glob
 github.com/gobwas/glob/internal/debug
 github.com/gobwas/glob/syntax
+# github.com/goccy/go-yaml v1.19.2
+## explicit; go 1.21.0
+github.com/goccy/go-yaml
+github.com/goccy/go-yaml/ast
+github.com/goccy/go-yaml/internal/errors
+github.com/goccy/go-yaml/internal/format
+github.com/goccy/go-yaml/lexer
+github.com/goccy/go-yaml/parser
+github.com/goccy/go-yaml/printer
+github.com/goccy/go-yaml/scanner
+github.com/goccy/go-yaml/token
 # github.com/godbus/dbus/v5 v5.2.4
 ## explicit; go 1.20
 github.com/godbus/dbus/v5
@@ -860,6 +918,9 @@ github.com/google/renameio/v2/maybe
 # github.com/google/rpmpack v0.7.1
 ## explicit; go 1.22
 github.com/google/rpmpack
+# github.com/google/uuid v1.6.0
+## explicit
+github.com/google/uuid
 # github.com/gordonklaus/ineffassign v0.2.0
 ## explicit; go 1.23.0
 github.com/gordonklaus/ineffassign/pkg/ineffassign
@@ -912,6 +973,13 @@ github.com/jjti/go-spancheck
 # github.com/julz/importas v0.2.0
 ## explicit; go 1.20
 github.com/julz/importas
+# github.com/kaptinlin/jsonpointer v0.4.28
+## explicit; go 1.26.5
+github.com/kaptinlin/jsonpointer
+# github.com/kaptinlin/jsonschema v0.9.10
+## explicit; go 1.27.0
+github.com/kaptinlin/jsonschema
+github.com/kaptinlin/jsonschema/pkg/tagparser
 # github.com/karamaru-alpha/copyloopvar v1.2.2
 ## explicit; go 1.24.0
 github.com/karamaru-alpha/copyloopvar
@@ -921,7 +989,7 @@ github.com/kisielk/errcheck/errcheck
 # github.com/kkHAIKE/contextcheck v1.1.6
 ## explicit; go 1.23.0
 github.com/kkHAIKE/contextcheck
-# github.com/klauspost/compress v1.20.4
+# github.com/klauspost/compress v1.20.5
 ## explicit; go 1.25
 github.com/klauspost/compress
 github.com/klauspost/compress/flate
@@ -1065,6 +1133,11 @@ github.com/modelcontextprotocol/go-sdk/internal/xcontext
 github.com/modelcontextprotocol/go-sdk/jsonrpc
 github.com/modelcontextprotocol/go-sdk/mcp
 github.com/modelcontextprotocol/go-sdk/oauthex
+# github.com/molecule-man/go-brrr v1.3.1
+## explicit; go 1.22.0
+github.com/molecule-man/go-brrr
+github.com/molecule-man/go-brrr/internal/core
+github.com/molecule-man/go-brrr/internal/encoder
 # github.com/moricho/tparallel v0.3.2
 ## explicit; go 1.20
 github.com/moricho/tparallel
@@ -1378,6 +1451,18 @@ github.com/subosito/gotenv
 # github.com/tetafro/godot v1.5.6
 ## explicit; go 1.22
 github.com/tetafro/godot
+# github.com/tidwall/gjson v1.20.0
+## explicit; go 1.23
+github.com/tidwall/gjson
+# github.com/tidwall/match v1.2.0
+## explicit; go 1.15
+github.com/tidwall/match
+# github.com/tidwall/pretty v1.2.2
+## explicit; go 1.16
+github.com/tidwall/pretty
+# github.com/tidwall/sjson v1.2.5
+## explicit; go 1.14
+github.com/tidwall/sjson
 # github.com/timakin/bodyclose v0.0.0-20260923065923-98ded9ab4ef2
 ## explicit; go 1.22.0
 github.com/timakin/bodyclose/passes/bodyclose
@@ -1402,8 +1487,8 @@ github.com/tommy-muehle/go-mnd/v2/config
 ## explicit; go 1.21
 github.com/u-root/uio/rand
 github.com/u-root/uio/uio
-# github.com/ulikunitz/xz v0.5.15
-## explicit; go 1.12
+# github.com/ulikunitz/xz v0.5.18
+## explicit; go 1.20
 github.com/ulikunitz/xz
 github.com/ulikunitz/xz/internal/hash
 github.com/ulikunitz/xz/internal/xlog
@@ -1536,7 +1621,7 @@ go.uber.org/zap/zapcore
 # go.yaml.in/yaml/v3 v3.0.6
 ## explicit; go 1.16
 go.yaml.in/yaml/v3
-# golang.org/x/crypto v0.60.0
+# golang.org/x/crypto v0.61.0
 ## explicit; go 1.26.0
 golang.org/x/crypto/argon2
 golang.org/x/crypto/bcrypt
@@ -1573,7 +1658,7 @@ golang.org/x/mod/modfile
 golang.org/x/mod/module
 golang.org/x/mod/semver
 golang.org/x/mod/sumdb/dirhash
-# golang.org/x/net v0.64.0
+# golang.org/x/net v0.65.0
 ## explicit; go 1.26.0
 golang.org/x/net/bpf
 golang.org/x/net/html
@@ -1598,13 +1683,13 @@ golang.org/x/oauth2/internal
 ## explicit; go 1.26.0
 golang.org/x/sync/errgroup
 golang.org/x/sync/semaphore
-# golang.org/x/sys v0.50.0
+# golang.org/x/sys v0.51.0
 ## explicit; go 1.26.0
 golang.org/x/sys/cpu
 golang.org/x/sys/plan9
 golang.org/x/sys/unix
 golang.org/x/sys/windows
-# golang.org/x/telemetry v0.0.0-20261021172232-6cd571d43fbb
+# golang.org/x/telemetry v0.0.0-20261116191925-e77a43154acb
 ## explicit; go 1.26.0
 golang.org/x/telemetry
 golang.org/x/telemetry/counter
@@ -1615,10 +1700,10 @@ golang.org/x/telemetry/internal/crashmonitor
 golang.org/x/telemetry/internal/mmap
 golang.org/x/telemetry/internal/telemetry
 golang.org/x/telemetry/internal/upload
-# golang.org/x/term v0.48.0
+# golang.org/x/term v0.49.0
 ## explicit; go 1.26.0
 golang.org/x/term
-# golang.org/x/text v0.44.0
+# golang.org/x/text v0.45.0
 ## explicit; go 1.26.0
 golang.org/x/text/cases
 golang.org/x/text/encoding
@@ -1649,7 +1734,7 @@ golang.org/x/text/width
 # golang.org/x/time v0.16.0
 ## explicit; go 1.26.0
 golang.org/x/time/rate
-# golang.org/x/tools v0.52.0
+# golang.org/x/tools v0.53.0
 ## explicit; go 1.26.0
 golang.org/x/tools/cmd/goimports
 golang.org/x/tools/go/analysis
@@ -1891,10 +1976,10 @@ golang.zx2c4.com/wireguard/wgctrl/internal/wguser
 golang.zx2c4.com/wireguard/wgctrl/internal/wgwindows
 golang.zx2c4.com/wireguard/wgctrl/internal/wgwindows/internal/ioctl
 golang.zx2c4.com/wireguard/wgctrl/wgtypes
-# google.golang.org/genproto/googleapis/rpc v0.0.0-20261026165753-2ffab32bce7e
+# google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb
 ## explicit; go 1.26.0
 google.golang.org/genproto/googleapis/rpc/status
-# google.golang.org/grpc v1.85.0
+# google.golang.org/grpc v1.85.1
 ## explicit; go 1.26.0
 google.golang.org/grpc
 google.golang.org/grpc/attributes
