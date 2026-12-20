@@ -292,6 +292,7 @@ type doctorDiagnosticEntry struct {
 	Code     string `json:"code"`
 	Severity string `json:"severity"`
 	Message  string `json:"message"`
+	Fix      string `json:"fix,omitempty"`
 }
 
 type doctorDocument struct {

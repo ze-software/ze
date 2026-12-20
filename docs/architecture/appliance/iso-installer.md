@@ -185,7 +185,7 @@ command, and the extra untargeted disk is checked byte-for-byte by its hash.
 
 <!-- source: internal/le/test/qemu/actions.go -- Answer -->
 <!-- source: internal/le/test/qemu/install_iso.go -- executeISO -->
-<!-- source: internal/le/test/qemu/install_boot.go -- bootTargetSSH, sshLoginOK -->
+<!-- source: internal/le/test/qemu/install_boot.go -- bootTargetSSHWithCheck, sshLoginOK -->
 
 ## Related
 

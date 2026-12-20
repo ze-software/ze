@@ -96,6 +96,9 @@ func (installer *Installer) executeApplianceOTA(ctx context.Context) (report Ins
 	if err := copyInstallFile(image.Image, disk); err != nil {
 		return report, err
 	}
+	if err := extendInstallDisk(image.Image, disk); err != nil {
+		return report, err
+	}
 	report.passed("first-image", filepath.Base(image.Image))
 	result, err := installer.run(ctx, commandSpec{Name: image.Ze, Args: []string{zeApplianceArea, zeApplianceVerbBuild, InstallApplianceName}, Dir: installer.Tree, Env: image.Env})
 	if err != nil {
@@ -133,6 +136,21 @@ func (installer *Installer) executeApplianceOTA(ctx context.Context) (report Ins
 	}
 	if before.PermUUID == "" {
 		return report, errors.New("appliance status has no persistent partition identity")
+	}
+	growRaw, err := guest.ssh(ctx, storageGrowCommand)
+	if err != nil {
+		return report, err
+	}
+	if err := assertStorageGrowChanged(growRaw); err != nil {
+		return report, err
+	}
+	storageBeforeRaw, err := guest.ssh(ctx, storageQueryCommand)
+	if err != nil {
+		return report, err
+	}
+	grownBefore, err := assertPersistentStorageGrown(storageBeforeRaw)
+	if err != nil {
+		return report, err
 	}
 	seed, err := os.ReadFile(filepath.Join(installer.Tree, "deploy", "appliance", "ze", "ze.conf")) //nolint:gosec // Shipped appliance seed.
 	if err != nil {
@@ -185,6 +203,17 @@ func (installer *Installer) executeApplianceOTA(ctx context.Context) (report Ins
 	if err := guest.assertHealth(ctx, seedTree); err != nil {
 		return report, err
 	}
+	storageAfterRaw, err := guest.ssh(ctx, storageQueryCommand)
+	if err != nil {
+		return report, err
+	}
+	grownAfter, err := assertPersistentStorageGrown(storageAfterRaw)
+	if err != nil {
+		return report, err
+	}
+	if err := assertPersistentSizesEqual(grownBefore, grownAfter, "after OTA update"); err != nil {
+		return report, err
+	}
 	if err := guest.assertReplayRefused(ctx, updateImage, image.Image); err != nil {
 		return report, err
 	}
@@ -213,6 +242,18 @@ func (installer *Installer) executeApplianceOTA(ctx context.Context) (report Ins
 	if err := guest.assertHealth(ctx, seedTree); err != nil {
 		return report, err
 	}
+	storageRecoveredRaw, err := guest.ssh(ctx, storageQueryCommand)
+	if err != nil {
+		return report, err
+	}
+	grownRecovered, err := assertPersistentStorageGrown(storageRecoveredRaw)
+	if err != nil {
+		return report, err
+	}
+	if err := assertPersistentSizesEqual(grownBefore, grownRecovered, "after previous-slot recovery"); err != nil {
+		return report, err
+	}
+	report.passed("grown-storage-preserved", "grown persistent storage sizes survived OTA update and previous-slot recovery")
 	report.passed("previous-slot", "original runtime, persisted host and original login are usable")
 	report.passed("recovered-health", "live daemon health checks passed after recovery")
 	report.line(otaReportPrefix, "PASS real image upload, reboot, live health, persistent configuration and previous-slot recovery")

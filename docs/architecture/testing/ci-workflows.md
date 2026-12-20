@@ -42,10 +42,11 @@ crash-capture result does not cover this behavior.
 `./le test qemu appliance-storage` is a manual appliance proof too, outside the
 scheduled populations. It is for changes to how an appliance grows its
 persistent storage: an image copied to a larger disk boots, `ze doctor` reports
-the storage smaller than its disk, and `request system storage grow` grows it.
-The action is registered and its proof is not written yet: a run fails and says
-so, and no job calls it.
-<!-- source: internal/le/test/qemu/install_storage_grow.go -- runApplianceStorageHere -->
+the storage smaller than its disk (`doctor-storage-not-grown`),
+`show host | storage | json` reports `not-grown`, `request system storage grow`
+grows it idempotently, the doctor finding clears, and the grown sizes survive a
+reboot. It self-skips when QEMU is absent, and no scheduled job calls it.
+<!-- source: internal/le/test/qemu/install_storage_grow.go -- runApplianceStorageHere, executeApplianceStorage -->
 
 "Advisory" means only that the job does not block a push. A job that fails
 before its first test is broken, not advisory: nothing it would have run is

@@ -12,18 +12,24 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/ext4fs"
 	"github.com/ze-software/ze/internal/core/gptdisk"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // The default preserves the appliance config's full valid image range when no exact size is set.
 const installImageExtractBytesMaxDefault = int64(64 << 30)
+
+// installDiskExtraBytes sizes the HTTP and ISO proof target disks larger than
+// the appliance image so growth is exercised on every install proof.
+const installDiskExtraBytes = int64(512 << 20)
 
 type installISOImage struct {
 	Image  string
@@ -510,6 +516,9 @@ func installGPTEntries(path string) (entries []installGPTEntry, resultErr error)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	if table.RewriteInProgress {
+		return nil, fmt.Errorf("%s: GPT rewrite is still in progress", path)
+	}
 	var tb textbuf.Buffer
 	entries = make([]installGPTEntry, 0, len(table.Entries))
 	for _, entry := range table.Entries {
@@ -542,6 +551,140 @@ func assertInstallGPT(source, installed string) error {
 		if left[index] != right[index] {
 			return fmt.Errorf("installed disk GPT entry %d does not match source image", index)
 		}
+	}
+	return nil
+}
+
+func assertInstalledGrownDisk(source, installed string) (resultErr error) {
+	// #nosec G304 -- source is a resolved appliance image.
+	srcFile, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		resultErr = joinInstallCleanup(resultErr, srcFile.Close, "close source GPT image")
+	}()
+	srcInfo, err := srcFile.Stat()
+	if err != nil {
+		return err
+	}
+	if srcInfo.Size() < 0 {
+		return fmt.Errorf("%s reports a negative size", source)
+	}
+	srcTable, err := gptdisk.Parse(srcFile, uint64(srcInfo.Size()))
+	if err != nil {
+		return fmt.Errorf("%s: %w", source, err)
+	}
+	if srcTable.RewriteInProgress {
+		return fmt.Errorf("%s: GPT rewrite is still in progress", source)
+	}
+
+	// #nosec G304 -- installed is an installer-owned target disk image.
+	dstFile, err := os.Open(installed)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		resultErr = joinInstallCleanup(resultErr, dstFile.Close, "close installed GPT disk")
+	}()
+	dstInfo, err := dstFile.Stat()
+	if err != nil {
+		return err
+	}
+	if dstInfo.Size() < 0 {
+		return fmt.Errorf("%s reports a negative size", installed)
+	}
+	dstTable, err := gptdisk.Parse(dstFile, uint64(dstInfo.Size()))
+	if err != nil {
+		return fmt.Errorf("%s: %w", installed, err)
+	}
+	if dstTable.RewriteInProgress {
+		return fmt.Errorf("%s: GPT rewrite is still in progress", installed)
+	}
+
+	if dstTable.DiskSectors <= srcTable.DiskSectors {
+		return fmt.Errorf("installed disk has %d sectors, want more than source image's %d sectors",
+			dstTable.DiskSectors, srcTable.DiskSectors)
+	}
+	if dstTable.AlternateLBA != dstTable.DiskSectors-1 {
+		return fmt.Errorf("installed disk alternate GPT header is at sector %d, want last sector %d",
+			dstTable.AlternateLBA, dstTable.DiskSectors-1)
+	}
+	grown, err := gptdisk.IsPartitionGrown(dstTable, gptdisk.PersistentPartition)
+	if err != nil {
+		return fmt.Errorf("check installed persistent partition growth: %w", err)
+	}
+	if !grown {
+		return fmt.Errorf("installed disk partition %d does not fill the disk", gptdisk.PersistentPartition)
+	}
+
+	for number := 1; number <= 3; number++ {
+		srcEntry, ok := srcTable.Partition(number)
+		if !ok {
+			return fmt.Errorf("source image is missing GPT partition %d", number)
+		}
+		dstEntry, ok := dstTable.Partition(number)
+		if !ok {
+			return fmt.Errorf("installed disk is missing GPT partition %d", number)
+		}
+		if srcEntry.FirstLBA != dstEntry.FirstLBA {
+			return fmt.Errorf("installed disk GPT partition %d start sector changed: got %d, want %d", number, dstEntry.FirstLBA, srcEntry.FirstLBA)
+		}
+		if srcEntry.LastLBA != dstEntry.LastLBA {
+			return fmt.Errorf("installed disk GPT partition %d end sector changed: got %d, want %d", number, dstEntry.LastLBA, srcEntry.LastLBA)
+		}
+		if srcEntry.Type != dstEntry.Type {
+			return fmt.Errorf("installed disk GPT partition %d type GUID changed", number)
+		}
+		if srcEntry.GUID != dstEntry.GUID {
+			return fmt.Errorf("installed disk GPT partition %d unique GUID changed", number)
+		}
+	}
+
+	srcPerm, ok := srcTable.Partition(gptdisk.PersistentPartition)
+	if !ok {
+		return fmt.Errorf("source image is missing GPT partition %d", gptdisk.PersistentPartition)
+	}
+	dstPerm, ok := dstTable.Partition(gptdisk.PersistentPartition)
+	if !ok {
+		return fmt.Errorf("installed disk is missing GPT partition %d", gptdisk.PersistentPartition)
+	}
+	if srcPerm.FirstLBA != dstPerm.FirstLBA {
+		return fmt.Errorf("installed disk GPT partition %d start sector changed: got %d, want %d", gptdisk.PersistentPartition, dstPerm.FirstLBA, srcPerm.FirstLBA)
+	}
+	if srcPerm.Type != dstPerm.Type {
+		return fmt.Errorf("installed disk GPT partition %d type GUID changed", gptdisk.PersistentPartition)
+	}
+	if srcPerm.GUID != dstPerm.GUID {
+		return fmt.Errorf("installed disk GPT partition %d unique GUID changed", gptdisk.PersistentPartition)
+	}
+	if dstPerm.LastLBA <= srcPerm.LastLBA {
+		return fmt.Errorf("installed disk GPT partition %d ends at sector %d, want after source image's %d",
+			gptdisk.PersistentPartition, dstPerm.LastLBA, srcPerm.LastLBA)
+	}
+
+	permOffset := dstPerm.OffsetBytes()
+	permSize := dstPerm.SizeBytes()
+	if permOffset > math.MaxInt64 {
+		return fmt.Errorf("installed disk GPT partition %d offset %d overflows int64", gptdisk.PersistentPartition, permOffset)
+	}
+	if permSize > math.MaxInt64 {
+		return fmt.Errorf("installed disk GPT partition %d size %d overflows int64", gptdisk.PersistentPartition, permSize)
+	}
+	sb, err := ext4fs.ReadSuperblock(io.NewSectionReader(dstFile, int64(permOffset), int64(permSize)))
+	if err != nil {
+		return fmt.Errorf("read installed persistent ext4 superblock on %s: %w", installed, err)
+	}
+	if sb.BlockSize == 0 {
+		return fmt.Errorf("installed persistent ext4 superblock on %s has zero block size", installed)
+	}
+	if sb.BlockCount > math.MaxUint64/uint64(sb.BlockSize) {
+		return fmt.Errorf("installed persistent ext4 filesystem size overflows uint64 on %s", installed)
+	}
+	fsBytes := uint64(sb.BlockSize) * sb.BlockCount
+	if fsBytes != permSize {
+		return fmt.Errorf("installed persistent ext4 filesystem is %d bytes (%d blocks of %d bytes), want partition size %d bytes",
+			fsBytes, sb.BlockCount, sb.BlockSize, permSize)
 	}
 	return nil
 }
@@ -605,7 +748,7 @@ func (installer *Installer) executeISO(ctx context.Context, work string, report 
 	report.passed("iso-image-hash", sourceSHA)
 	report.line(installer.prefix(), "ISO-contained image hash matches source")
 	disk, extra := filepath.Join(work, "target.img"), filepath.Join(work, "untargeted.img")
-	if err := truncateInstallFile(disk, imageInfo.Size()); err != nil {
+	if err := truncateInstallFile(disk, imageInfo.Size()+installDiskExtraBytes); err != nil {
 		return report, err
 	}
 	if err := truncateInstallFile(extra, imageInfo.Size()); err != nil {
@@ -649,12 +792,13 @@ func (installer *Installer) executeISO(ctx context.Context, work string, report 
 		return installer.fail(report, "ISO installer modified the untargeted disk")
 	}
 	report.passed("untargeted-disk", "all bytes unchanged")
-	if err := assertInstallGPT(image.Image, disk); err != nil {
+	if err := assertInstalledGrownDisk(image.Image, disk); err != nil {
 		return report, err
 	}
-	report.passed("gpt-layout", "first four entries match")
-	report.line(installer.prefix(), "installed GPT partition layout matches source image")
-	ok, serialPath, err := installer.bootTargetSSH(ctx, work, disk, 120*time.Second, nil)
+	report.passed("gpt-grown", "partition table extended to target disk")
+	report.passed("perm-fs-grown", "persistent ext4 filesystem fills partition 4")
+	report.line(installer.prefix(), "installed disk GPT and persistent filesystem grown to target disk")
+	ok, serialPath, err := installer.bootTargetSSHWithCheck(ctx, work, disk, 120*time.Second, nil, installer.checkPersistentStorageGrown)
 	if err != nil {
 		return report, err
 	}
@@ -665,6 +809,7 @@ func (installer *Installer) executeISO(ctx context.Context, work string, report 
 		return report, nil
 	}
 	report.passed("ssh-login", "embedded ZeFS power user authenticated")
+	report.passed("storage-grown-live", "show host | storage | json reports grown persistent storage")
 	report.passed("daemon-version", "authenticated show version returned Ze runtime identity")
 	report.line(installer.prefix(), "SSH login as embedded-ZeFS power user succeeded")
 	report.line(installer.prefix(), "PASS")

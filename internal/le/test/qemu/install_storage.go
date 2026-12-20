@@ -187,7 +187,7 @@ func (installer *Installer) seedInterruptedImport(ctx context.Context, work, dis
 	return output.Sync()
 }
 
-// assertImportedSeed runs only after bootTargetSSH has stopped the VM. It checks
+// assertImportedSeed runs only after bootTargetSSHWithCheck has stopped the VM. It checks
 // on-disk results independently of the success log and SSH authentication.
 func (installer *Installer) assertImportedSeed(ctx context.Context, work, disk, seed, serialPath string) (resultErr error) {
 	// #nosec G304 -- serialPath is the serial log this run wrote under its work directory.

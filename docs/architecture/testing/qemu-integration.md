@@ -1509,7 +1509,13 @@ credentials. The check uses native Go SSH and TLS clients and needs neither
 `sshpass` nor `uv`. `ZE_INSTALL_KEEP=1` retains the disk, serial log and extracted
 store for diagnosis. A skipped action is not storage-import evidence.
 
-<!-- source: internal/le/test/qemu/install_boot.go -- executeHTTP, bootTargetSSH -->
+The HTTP and ISO installer proofs both write to a target disk 512 MiB larger
+than the appliance image (`installDiskExtraBytes`), check the stopped disk's
+grown GPT and ext4 superblock (`assertInstalledGrownDisk`), and after SSH login
+verify `show host | storage | json` reports `grown` with the filesystem matching
+its partition (`bootTargetSSHWithCheck`, `checkPersistentStorageGrown`).
+<!-- source: internal/le/test/qemu/install_boot.go -- executeHTTP, bootTargetSSHWithCheck -->
+<!-- source: internal/le/test/qemu/install_iso.go -- executeISO, assertInstalledGrownDisk -->
 <!-- source: internal/le/test/qemu/install_storage.go -- seedInterruptedImport, assertImportedSeed, installSeedTLS -->
 <!-- source: internal/le/test/qemu/install_build.go -- buildHostZeEnv, buildImage -->
 
@@ -1528,7 +1534,10 @@ recovery.
 Neither run proves routing or VPN traffic.
 
 `./le test qemu appliance-ota` is a manual deployment proof. It builds two named
-images for the host's architecture, boots the first disk, and publishes a host
+images for the host's architecture, copies the first image onto a disk 512 MiB
+larger (`extendInstallDisk`), boots it, grows the persistent storage with
+`request system storage grow | json`, records the grown sizes from
+`show host | storage | json`, and publishes a host
 name through Ze's authenticated HTTPS configuration upload API. The upload
 validates and commits the complete configuration; its port 8080 forward is
 bound to host loopback, alongside the SSH and updater forwards. Before pushing
@@ -1540,16 +1549,30 @@ port and through Ze's `/gokrazy/` web proxy; and unsigned `/update/root`,
 without an accepted signed statement must return HTTP 403. It then uploads the
 second image through the real `ze appliance push --testboot` command and
 requires the authenticated gokrazy status to name a different runtime build.
-The persistent partition UUID, Ze login and committed host name must survive.
+The persistent partition UUID, grown persistent storage sizes, Ze login and
+committed host name must survive.
 After the updated runtime boots healthy, the proof replays the pushed image's
 signed statement (equal `issued` timestamp) and the first image's older signed
 statement to `PUT /update/ze-statement` and requires HTTP 403 naming the
 persisted `/perm/ze/image-statement.json` downgrade floor. Finally it reboots
-without switching slots and checks the original runtime and the same persistent
+without switching slots and checks the original runtime, the same grown
+persistent storage sizes, and the same persistent
 configuration again. Testboot retains the original root as the next boot
 selection; calling the updater's switch endpoint would instead promote the
 tested root.
 <!-- source: internal/le/test/qemu/install_ota.go -- executeApplianceOTA, otaGuest.assertSignedFeatures, otaGuest.assertDivertRefused, otaGuest.assertUnsignedRefused, otaGuest.assertReplayRefused, otaGuest.await, otaGuest.assertHost -->
+
+`./le test qemu appliance-storage` is a manual deployment proof for persistent
+storage growth on a booted appliance. It builds one native-architecture image,
+copies it onto a disk 512 MiB larger, boots it, verifies `show doctor | json`
+warns with `doctor-storage-not-grown` and fix `request system storage grow`,
+verifies `show host | storage | json` reports `not-grown`, runs
+`request system storage grow | json` twice (first resizes, second reports
+already grown), verifies the doctor finding clears and
+`show host | storage | json` reports `grown` with a definite `project-quota`
+state, reboots, and verifies the grown sizes and cleared doctor check persist
+across the reboot. Missing QEMU self-skips with exit 0 (`APPLIANCE-STORAGE-QEMU: SKIP`).
+<!-- source: internal/le/test/qemu/install_storage_grow.go -- runApplianceStorageHere, executeApplianceStorage, assertPersistentStorageGrown, assertPersistentStorageNotGrown, sshRunCommand -->
 
 After update and recovery, the proof queries the authenticated daemon with
 `show health | json`. It requires the live plugin and interface probes and

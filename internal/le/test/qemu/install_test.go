@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"hash/crc32"
 	"io"
 	"maps"
 	"net/http"
@@ -20,6 +22,7 @@ import (
 	"time"
 
 	zeenv "github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/gptdisk"
 	"github.com/ze-software/ze/internal/test/gptfixture"
 )
 
@@ -457,6 +460,141 @@ func writeGPTFixture(t *testing.T, path string, delta uint64) {
 	if err := os.WriteFile(path, layout.Image(), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func writeGrownDiskFixture(t *testing.T, sourcePath, diskPath string, growTable bool, fsBlocks uint64) {
+	t.Helper()
+	const extraSectors uint64 = 256
+	layout := gptfixture.Appliance(64)
+	srcImage := layout.Image()
+	if err := os.WriteFile(sourcePath, srcImage, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	diskBytes := (layout.DiskSectors + extraSectors) * gptfixture.SectorBytes
+	file, err := os.OpenFile(diskPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Truncate(int64(diskBytes)); err != nil {
+		file.Close() //nolint:errcheck // test cleanup
+		t.Fatal(err)
+	}
+	if err := layout.Write(file); err != nil {
+		file.Close() //nolint:errcheck // test cleanup
+		t.Fatal(err)
+	}
+
+	var permOffset uint64
+	if growTable {
+		growth, err := gptdisk.Grow(file, gptdisk.Geometry{
+			DiskBytes:   diskBytes,
+			SectorBytes: gptdisk.SectorBytes,
+		}, gptdisk.PersistentPartition)
+		if err != nil {
+			file.Close() //nolint:errcheck // test cleanup
+			t.Fatal(err)
+		}
+		permOffset = growth.PartitionOffsetBytes
+		if fsBlocks == 0 {
+			fsBlocks = growth.PartitionBytesAfter / 4096
+		}
+	} else {
+		permOffset = layout.Partitions[3].First * gptfixture.SectorBytes
+		if fsBlocks == 0 {
+			fsBlocks = ((layout.Partitions[3].Last - layout.Partitions[3].First + 1) * gptfixture.SectorBytes) / 4096
+		}
+	}
+
+	sb := make([]byte, 1024)
+	binary.LittleEndian.PutUint32(sb[0x04:], uint32(fsBlocks))
+	binary.LittleEndian.PutUint32(sb[0x18:], 2) // 4096-byte blocks
+	binary.LittleEndian.PutUint16(sb[0x38:], 0xEF53)
+	if _, err := file.WriteAt(sb, int64(permOffset+1024)); err != nil {
+		file.Close() //nolint:errcheck // test cleanup
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func markPrimaryRewriteInProgress(t *testing.T, path string) {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close() //nolint:errcheck // test cleanup
+	info, err := file.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	table, err := gptdisk.Parse(file, uint64(info.Size()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := make([]byte, gptdisk.SectorBytes)
+	if _, err := file.ReadAt(header, gptdisk.SectorBytes); err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint64(header[72:80], table.LastUsableLBA+1)
+	clear(header[16:20])
+	headerSize := binary.LittleEndian.Uint32(header[12:16])
+	binary.LittleEndian.PutUint32(header[16:20], crc32.ChecksumIEEE(header[:headerSize]))
+	if _, err := file.WriteAt(header, gptdisk.SectorBytes); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// VALIDATES: assertInstalledGrownDisk accepts a grown disk with matching
+// entries 1..3, extended entry 4, and an ext4 superblock filling entry 4, and
+// refuses mid-rewrite tables, ungrown tables, and undersized filesystems.
+// PREVENTS: install proofs passing on an incomplete rewrite or ungrown perm.
+func TestAssertInstalledGrownDisk(t *testing.T) {
+	t.Run("accepts grown disk and matching superblock", func(t *testing.T) {
+		root := t.TempDir()
+		source := filepath.Join(root, "source.img")
+		installed := filepath.Join(root, "installed.img")
+		writeGrownDiskFixture(t, source, installed, true, 0)
+		if err := assertInstalledGrownDisk(source, installed); err != nil {
+			t.Fatalf("assertInstalledGrownDisk: %v", err)
+		}
+	})
+
+	t.Run("refuses installed disk mid-rewrite", func(t *testing.T) {
+		root := t.TempDir()
+		source := filepath.Join(root, "source.img")
+		installed := filepath.Join(root, "installed.img")
+		writeGrownDiskFixture(t, source, installed, true, 0)
+		markPrimaryRewriteInProgress(t, installed)
+		if err := assertInstalledGrownDisk(source, installed); err == nil || !strings.Contains(err.Error(), "rewrite is still in progress") {
+			t.Fatalf("mid-rewrite installed disk = %v, want rewrite-in-progress error", err)
+		}
+		if _, err := installGPTEntries(installed); err == nil || !strings.Contains(err.Error(), "rewrite is still in progress") {
+			t.Fatalf("installGPTEntries mid-rewrite = %v, want rewrite-in-progress error", err)
+		}
+	})
+
+	t.Run("refuses ungrown entry 4", func(t *testing.T) {
+		root := t.TempDir()
+		source := filepath.Join(root, "source.img")
+		installed := filepath.Join(root, "installed.img")
+		writeGrownDiskFixture(t, source, installed, false, 0)
+		if err := assertInstalledGrownDisk(source, installed); err == nil {
+			t.Fatal("expected error for ungrown entry 4, got nil")
+		}
+	})
+
+	t.Run("refuses undersized ext4 superblock", func(t *testing.T) {
+		root := t.TempDir()
+		source := filepath.Join(root, "source.img")
+		installed := filepath.Join(root, "installed.img")
+		writeGrownDiskFixture(t, source, installed, true, 1)
+		if err := assertInstalledGrownDisk(source, installed); err == nil || !strings.Contains(err.Error(), "ext4 filesystem is") {
+			t.Fatalf("undersized superblock = %v, want filesystem size mismatch error", err)
+		}
+	})
 }
 
 // VALIDATES: serial matching handles prompts without newlines, EOF, and bounded retained output.

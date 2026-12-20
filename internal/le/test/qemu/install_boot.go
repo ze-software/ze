@@ -401,11 +401,12 @@ func (installer *Installer) targetForwards(withWeb bool) (string, targetPorts, e
 	return b.String(), ports, nil
 }
 
-func (installer *Installer) bootTargetSSH(
+func (installer *Installer) bootTargetSSHWithCheck(
 	ctx context.Context,
 	work, disk string,
 	timeout time.Duration,
 	certificate []byte,
+	postLogin func(context.Context, int) error,
 ) (ok bool, serialPath string, resultErr error) {
 	forward, ports, err := installer.targetForwards(certificate != nil)
 	if err != nil {
@@ -455,10 +456,14 @@ func (installer *Installer) bootTargetSSH(
 	for time.Now().Before(deadline) {
 		ok, attemptErr := installer.sshLoginOK(ctx, ports.ssh)
 		if ok {
-			if certificate == nil {
-				return true, serialPath, nil
+			if certificate != nil {
+				attemptErr = installSeedTLS(ctx, ports.web, certificate)
 			}
-			attemptErr = installSeedTLS(ctx, ports.web, certificate)
+			if attemptErr == nil {
+				if postLogin != nil {
+					attemptErr = postLogin(ctx, ports.ssh)
+				}
+			}
 			if attemptErr == nil {
 				return true, serialPath, nil
 			}
@@ -534,7 +539,7 @@ func (installer *Installer) executeHTTP(ctx context.Context, work string, report
 	b.Reset()
 	report.line(installer.prefix(), b.Str("serving install artifacts on :").Int(int64(port)).String())
 	disk := filepath.Join(work, "target.img")
-	if err := truncateInstallFile(disk, imageInfo.Size()); err != nil {
+	if err := truncateInstallFile(disk, imageInfo.Size()+installDiskExtraBytes); err != nil {
 		return report, err
 	}
 	serial, err := installer.bootInstaller(ctx, installer.Options.Kernel, initrd, disk, port)
@@ -547,6 +552,12 @@ func (installer *Installer) executeHTTP(ctx context.Context, work string, report
 	}
 	report.passed("installer-serial", "installer wrote disk and completed")
 	report.line(installer.prefix(), "installer wrote disk + completed")
+	if err := assertInstalledGrownDisk(image.Path, disk); err != nil {
+		return report, err
+	}
+	report.passed("gpt-grown", "partition table extended to target disk")
+	report.passed("perm-fs-grown", "persistent ext4 filesystem fills partition 4")
+	report.line(installer.prefix(), "installed disk GPT and persistent filesystem grown to target disk")
 	if err := installer.seedInterruptedImport(ctx, work, disk); err != nil {
 		return report, err
 	}
@@ -554,7 +565,7 @@ func (installer *Installer) executeHTTP(ctx context.Context, work string, report
 	if err != nil {
 		return report, err
 	}
-	ok, serialPath, err := installer.bootTargetSSH(ctx, work, disk, 120*time.Second, certificate)
+	ok, serialPath, err := installer.bootTargetSSHWithCheck(ctx, work, disk, 120*time.Second, certificate, installer.checkPersistentStorageGrown)
 	if err != nil {
 		return report, err
 	}
@@ -565,6 +576,7 @@ func (installer *Installer) executeHTTP(ctx context.Context, work string, report
 		return report, nil
 	}
 	report.passed("ssh-login", "power user authenticated")
+	report.passed("storage-grown-live", "show host | storage | json reports grown persistent storage")
 	report.line(installer.prefix(), "AC-10 SSH login as power user succeeded")
 	if err := installer.assertImportedSeed(ctx, work, disk, image.ZeFS, serialPath); err != nil {
 		return report, err
