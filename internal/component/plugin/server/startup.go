@@ -2046,7 +2046,7 @@ func refuseDoctorCheckDeclaredTwice(pluginName string, row *registry.Registratio
 
 // validateDoctorCheckDecls validates doctor check declarations from Stage 1 registration.
 func validateDoctorCheckDecls(checks []rpc.DoctorCheckDecl) error {
-	const maxChecks = 16
+	const maxChecks = 32
 	const maxNameLen = 128
 	const maxOrder = 9999
 	const maxCodes = 16

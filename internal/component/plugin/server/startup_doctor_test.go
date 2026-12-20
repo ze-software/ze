@@ -1,6 +1,7 @@
 package server
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -142,10 +143,10 @@ func TestDoctorCheckDeclValidation(t *testing.T) {
 		{
 			name: "too many checks",
 			checks: func() []rpc.DoctorCheckDecl {
-				checks := make([]rpc.DoctorCheckDecl, 17)
+				checks := make([]rpc.DoctorCheckDecl, 33)
 				for i := range checks {
 					checks[i] = rpc.DoctorCheckDecl{
-						Name:  "check-" + string(rune('a'+i)),
+						Name:  "check-" + strconv.Itoa(i),
 						Phase: rpc.DoctorPhasePostConfig,
 						Codes: []string{"doctor-x"},
 					}
