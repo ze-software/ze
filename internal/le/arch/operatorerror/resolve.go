@@ -378,6 +378,7 @@ const (
 	literalNone literalKind = iota
 	literalRPC
 	literalRegistration
+	literalSiblingCommand
 )
 
 // literalType answers which registration struct a type expression names.
@@ -390,6 +391,9 @@ func (file *sourceFile) literalType(typ ast.Expr) literalKind {
 	}
 	if file.refersTo(typ, registryPath, "Registration") {
 		return literalRegistration
+	}
+	if file.refersTo(typ, containerPath, "SiblingCommand") {
+		return literalSiblingCommand
 	}
 	return literalNone
 }
@@ -455,16 +459,14 @@ func (file *sourceFile) fieldRegistrations(literal *ast.CompositeLit, kind liter
 	line := file.index.fset.Position(literal.Lbrace).Line
 	var found []foundRegistration
 	if kind == literalRPC {
-		if handler, named := fields["Handler"]; named {
-			if !isNilIdent(handler) {
-				registration := Registration{File: file.path, Line: line, Kind: KindRPC, WireMethods: file.wireMethods(fields["WireMethod"])}
-				if len(registration.WireMethods) == 0 {
-					registration.WirePrefix = file.wirePrefix(fields["WireMethod"])
-				}
-				found = append(found, foundRegistration{registration: registration, handlers: []handlerExpr{{file: file, expr: handler, enclosing: enclosing}}})
-			}
-		}
-		return found
+		return file.rpcRegistration(fields, "Handler", line, enclosing)
+	}
+	if kind == literalSiblingCommand {
+		// The container plugin registers the RPC itself, with a proxy as its
+		// handler (internal/plugins/container/sibling.go,
+		// RegisterSiblingCommand). The proxy forwards to Handle, whose error
+		// reaches the operator as it is, so Handle is the boundary.
+		return file.rpcRegistration(fields, "Handle", line, enclosing)
 	}
 	if verifier, named := fields["InProcessConfigVerifier"]; named {
 		if !isNilIdent(verifier) {
@@ -479,6 +481,23 @@ func (file *sourceFile) fieldRegistrations(literal *ast.CompositeLit, kind liter
 			registration: Registration{File: file.path, Line: line, Kind: KindPluginRPC},
 			handlers:     file.mapHandlers(handlers, enclosing),
 		})
+	}
+	return found
+}
+
+// rpcRegistration answers the builtin RPC one literal registers: the handler
+// its handlerField names, under the wire methods its WireMethod field stands
+// for. A literal whose handler field is absent or nil registers none.
+func (file *sourceFile) rpcRegistration(fields map[string]ast.Expr, handlerField string, line int, enclosing string) []foundRegistration {
+	var found []foundRegistration
+	if handler, named := fields[handlerField]; named {
+		if !isNilIdent(handler) {
+			registration := Registration{File: file.path, Line: line, Kind: KindRPC, WireMethods: file.wireMethods(fields["WireMethod"])}
+			if len(registration.WireMethods) == 0 {
+				registration.WirePrefix = file.wirePrefix(fields["WireMethod"])
+			}
+			found = append(found, foundRegistration{registration: registration, handlers: []handlerExpr{{file: file, expr: handler, enclosing: enclosing}}})
+		}
 	}
 	return found
 }

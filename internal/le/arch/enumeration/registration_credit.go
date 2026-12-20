@@ -118,7 +118,7 @@ func registrarRoots(file *ast.File, decl ast.Decl) []registrationExpression {
 	ast.Inspect(decl, func(node ast.Node) bool {
 		switch typed := node.(type) {
 		case *ast.CallExpr:
-			if strings.HasPrefix(calleeName(typed.Fun), registrarPrefix) {
+			if isRegistrar(calleeName(typed.Fun)) {
 				for _, argument := range typed.Args {
 					roots = append(roots, registrationExpression{expression: argument, file: file})
 				}

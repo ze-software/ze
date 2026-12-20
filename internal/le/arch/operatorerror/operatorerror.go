@@ -19,6 +19,7 @@
 // are the ones Ze's registries take an error-returning handler through:
 //
 //	pluginserver.RPCRegistration{Handler: h}           rpc-handler
+//	container.SiblingCommand{Handle: h}                rpc-handler
 //	pluginserver.RegisterStreamingHandler(_, _, h)     streaming-handler
 //	pluginserver.RegisterPluginStreamingHandler(...,h) streaming-handler
 //	registry.Registration{RPCHandlers: {"m": h}}       plugin-rpc-handler
@@ -26,6 +27,11 @@
 //	registry.Registration{InProcessConfigVerifier: h}  config-verifier
 //	p.OnConfigVerify(h)                                sdk-config-verify
 //	p.OnExecuteCommand(h)                              sdk-command-handler
+//
+// container.RegisterSiblingCommand registers the RPC under the literal's
+// WireMethod with a proxy as its handler, and the proxy forwards the command
+// to the container plugin's process, where Handle answers it. Handle's error
+// reaches the operator as it is, so Handle is the boundary.
 //
 // A handler also refuses by answering: a plugin.Response literal whose Status
 // is plugin.StatusError, built in its body with a nil Go error beside it.
@@ -59,6 +65,9 @@ const (
 	registryPath = modulePath + "/internal/component/plugin/registry"
 	opererrPath  = modulePath + "/internal/core/opererr"
 	pluginPath   = modulePath + "/internal/component/plugin"
+	// containerPath is the container plugin, whose SiblingCommand registers a
+	// sibling package's RPC through a proxy that forwards to its Handle.
+	containerPath = modulePath + "/internal/plugins/container"
 )
 
 // The plugin package names an error answer is built from.

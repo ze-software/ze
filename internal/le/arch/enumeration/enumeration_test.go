@@ -212,9 +212,11 @@ func TestTheLiveDeclarationsAreNotFindings(t *testing.T) {
 }
 
 // TestRegistrationLiteralIsNotAFinding proves a literal that FEEDS a registry
-// is the declaration rather than a copy of one. Both shapes are in the fixture:
-// a Registration built into a local and registered from it, and a slice built
-// where the registrar is called.
+// is the declaration rather than a copy of one. Every shape is in the fixture:
+// a Registration built into a local and registered from it, a slice built
+// where the registrar is called, a value of another type handed to a registrar
+// from a local, and a value built in the call of a Must registrar
+// (kernelcap.MustRegisterOption).
 func TestRegistrationLiteralIsNotAFinding(t *testing.T) {
 	if found := fixtureFindings(t, "declaration"); len(found) != 0 {
 		t.Fatalf("want no finding, got:\n%s", found.Text())

@@ -112,6 +112,7 @@ var fileAllowlist = map[string]string{
 	"internal/component/cli/transcript.go":                   "operator CLI session transcript log",
 	"internal/component/config/system/resolv_linux.go":       "system /etc/resolv.conf for libc/other daemons",
 	"internal/plugins/container/network/resolver.go":         "per-instance read-only /etc/resolv.conf mount under the container runtime tree",
+	"internal/plugins/container/storeseam_zetest.go":         "zetest-only fixture image: writes the fixture's etc/passwd, never daemon state; no shipped build links it (//go:build zetest)",
 	"internal/component/config/archive/archive.go":           "operator/external config backup artifact",
 	"internal/component/config/system/selfupdate_archive.go": "unpacks verified release archive files into a staging directory under Ze home and atomically renames it to <zeHome>/<release>; installs executable release artifacts while update-history state stays in statestore",
 	// --- config storage / editing machinery (the layer, not state) ---

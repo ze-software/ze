@@ -33,3 +33,16 @@ func init() {
 		return
 	}
 }
+
+// The fourth shape: a registrar that panics, so its name carries Must before
+// the verb. Shaped after internal/component/bgp/config/register_kernelcap_linux.go,
+// where the capability's two codes are written in the call that registers
+// them. The codes are the ones the diagnostic-codes fixture restates, so a
+// gate that misses the Must form reports them here.
+func init() {
+	kernelcap.MustRegisterOption(kernelcap.Capability{
+		Subsystem:   "fixture-option",
+		CodeAbsent:  "config-bgp-peer",
+		CodeUnknown: "config-gnmi-invalid",
+	})
+}

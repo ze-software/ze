@@ -533,8 +533,20 @@ func (p *packageJudge) scanDecl(fset *token.FileSet, rel string, decl ast.Decl, 
 // registrarPrefix is how this repository spells a call that FEEDS a registry.
 // Register, RegisterBuiltinFamilies, MustRegisterLocalData: the verb is the
 // convention, and the convention is what makes the call findable without a list
-// of registrar names here.
+// of registrar names here. A registrar that panics instead of returning an
+// error carries mustPrefix in front of the verb, so isRegistrar reads the verb
+// after it.
 const registrarPrefix = "Register"
+
+// mustPrefix is the prefix of a registrar that panics on a refused
+// registration: kernelcap.MustRegisterOption, command.MustRegisterLocalData.
+const mustPrefix = "Must"
+
+// isRegistrar reports whether a call of that name feeds a registry: its name
+// begins with Register, after an optional Must.
+func isRegistrar(name string) bool {
+	return strings.HasPrefix(strings.TrimPrefix(name, mustPrefix), registrarPrefix)
+}
 
 // registrationSuffix is how this repository spells the TYPE of a value a
 // registrar takes: registry.Registration, and every sibling named for the same
@@ -561,7 +573,7 @@ type posRange struct {
 //
 // Four shapes carry it, and a declaration site needs only one of them. The
 // value is built where it is registered, so the literal is an argument of a
-// call whose name begins with Register. The value is built into a local first
+// call isRegistrar recognizes. The value is built into a local first
 // and that local is registered, which is what rpki_decorator and every doctor
 // check do. The values are written into a range clause and registered one by
 // one in its body, which is how a package registers its diagnostic codes. Or
@@ -577,7 +589,7 @@ func declarationRanges(decl ast.Decl) []posRange {
 	ast.Inspect(decl, func(node ast.Node) bool {
 		switch typed := node.(type) {
 		case *ast.CallExpr:
-			if strings.HasPrefix(calleeName(typed.Fun), registrarPrefix) {
+			if isRegistrar(calleeName(typed.Fun)) {
 				declared = append(declared, posRange{start: typed.Pos(), end: typed.End()})
 			}
 		case *ast.CompositeLit:
@@ -616,7 +628,10 @@ func registeredNames(decl ast.Node) map[string]bool {
 	registered := map[string]bool{}
 	ast.Inspect(decl, func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
-		if !ok || !strings.HasPrefix(calleeName(call.Fun), registrarPrefix) {
+		if !ok {
+			return true
+		}
+		if !isRegistrar(calleeName(call.Fun)) {
 			return true
 		}
 		for _, argument := range call.Args {
