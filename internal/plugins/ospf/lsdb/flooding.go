@@ -216,44 +216,7 @@ func (d *LSDB) ReceiveUpdate(in ReceiveInput) string {
 			if !ok {
 				return "lsdb-reject"
 			}
-			// RFC 2328 Section 13 step 5a: "If there is already a database copy, and if the
-			// database copy was received via flooding and installed less than MinLSArrival
-			// seconds ago, discard the new LSA (without acknowledging it)".
-			if res.TooSoon {
-				continue
-			}
-			switch res.Freshness {
-			case Newer:
-				d.removeFromLinkRetransmit(in.Interface, lsa.Header.Key())
-				floodedBack := d.floodLink(in.Interface, in.RouterID, in.AreaID, res.Entry)
-				d.ackForReceive(in, lsa.Header, false, false, floodedBack)
-				d.notifyChange(in.AreaID)
-				// OSPF Graceful Restart: surface a content change to the helper's
-				// strict-LSA-checking exit (RFC 3623 Section 3.2).
-				if d.contentChanged(res) {
-					d.notifyContentChange(in.AreaID, lsa.Header.Type)
-				}
-				// RFC 5250 Section 3: deliver a Type-9 opaque LSA to its consumer on a
-				// newer install only; the store + flood above already ran, consumer or not.
-				d.deliverOpaqueOnNewer(in, lsa)
-			case Equal:
-				implied := d.clearRetransmit(NeighborKey{Interface: in.Interface, RouterID: in.RouterID}, in.AreaID, lsa.Header)
-				d.ackForReceive(in, lsa.Header, true, implied, false)
-			case Older:
-				if res.Entry != nil {
-					dbh := d.headerOf(res.Entry)
-					if dbh.Age.IsMaxAge() && dbh.Sequence.IsMax() {
-						continue
-					}
-					// RFC 2328 Section 13 (8), quoted at sentTooRecently.
-					if d.sentTooRecently(res.Entry) {
-						continue
-					}
-					d.sendDirectLinkLSUpdate(in.Interface, in.Src, in.AreaID, res.Entry, iface.TransmitDelay)
-				}
-			default:
-				panic("BUG: invalid OSPF LSA freshness")
-			}
+			d.applyReceived(in, lsa, res, receiveScopeLink, iface.TransmitDelay)
 			continue
 		}
 		// RFC 2328 Section 13: "(4) Else if the LSA's LS age is equal to MaxAge, and there is
@@ -277,50 +240,124 @@ func (d *LSDB) ReceiveUpdate(in ReceiveInput) string {
 		if !ok {
 			return "lsdb-reject"
 		}
-		// RFC 2328 Section 13 step 5a: "If there is already a database copy, and if the
-		// database copy was received via flooding and installed less than MinLSArrival
-		// seconds ago, discard the new LSA (without acknowledging it)".
-		if res.TooSoon {
-			continue
-		}
-		switch res.Freshness {
-		case Newer:
-			d.removeFromAllRetransmit(in.AreaID, lsa.Header.Key())
-			floodedBack := d.floodEntry(in.Interface, in.RouterID, in.AreaID, res.Entry)
-			d.ackForReceive(in, lsa.Header, false, false, floodedBack)
-			d.notifyChange(in.AreaID)
-			// OSPF Graceful Restart: surface a content change to the helper's
-			// strict-LSA-checking exit (RFC 3623 Section 3.2).
-			if d.contentChanged(res) {
-				d.notifyContentChange(in.AreaID, lsa.Header.Type)
-			}
-			// RFC 5250 Section 3: deliver a Type-10/11 opaque LSA to its consumer on a
-			// newer install only; the store + flood above already ran for every LSA.
-			d.deliverOpaqueOnNewer(in, lsa)
-		case Equal:
-			implied := d.clearRetransmit(NeighborKey{Interface: in.Interface, RouterID: in.RouterID}, in.AreaID, lsa.Header)
-			d.ackForReceive(in, lsa.Header, true, implied, false)
-		case Older:
-			if res.Entry != nil {
-				// RFC 2328 §13 (step 8): if the database copy has LS age MaxAge and LS sequence
-				// number MaxSequenceNumber, the sequence is wrapping and the old instance must be
-				// completely flushed before any new instance; discard the older received LSA
-				// silently -- do not send the database copy back and do not acknowledge it.
-				dbh := d.headerOf(res.Entry)
-				if dbh.Age.IsMaxAge() && dbh.Sequence.IsMax() {
-					continue
-				}
-				// RFC 2328 Section 13 (8), quoted at sentTooRecently.
-				if d.sentTooRecently(res.Entry) {
-					continue
-				}
-				d.sendDirectLSUpdate(in.Interface, in.Src, in.AreaID, res.Entry, iface.TransmitDelay)
-			}
-		default:
-			panic("BUG: invalid OSPF LSA freshness")
-		}
+		d.applyReceived(in, lsa, res, receiveScopeArea, iface.TransmitDelay)
 	}
 	return ""
+}
+
+// receiveScope names the stores a received LSA was installed in. It decides the
+// retransmission lists a newer instance leaves, the interfaces it is flooded out of and
+// the store whose copy answers an older instance; every other step of RFC 2328 Section 13
+// is the same for each scope.
+type receiveScope uint8
+
+const (
+	receiveScopeUnspecified receiveScope = iota
+	// receiveScopeLink is the link store of the receiving interface, whose only eligible
+	// interface is that one (RFC 5340 Section 4.5.2, RFC 5250 Section 3.1 for Type 9).
+	receiveScopeLink
+	// receiveScopeArea is the area store, or the AS-wide store of an AS-scope LSA.
+	receiveScopeArea
+)
+
+// applyReceived runs RFC 2328 Section 13 steps (5) to (8) for one received LSA, given what
+// installing it in the stores of scope answered. transmitDelay is the receiving
+// interface's InfTransDelay.
+func (d *LSDB) applyReceived(in ReceiveInput, lsa packet.LSA, res installResult, scope receiveScope, transmitDelay uint16) {
+	// RFC 2328 Section 13 step 5a: "If there is already a database copy, and if the
+	// database copy was received via flooding and installed less than MinLSArrival
+	// seconds ago, discard the new LSA (without acknowledging it)".
+	if res.TooSoon {
+		return
+	}
+	switch res.Freshness {
+	case Newer:
+		// RFC 2328 Section 13 (5)(c), (5)(b) and (5)(e); install, (5)(d), already ran.
+		d.removeReplacedRetransmits(in, lsa.Header.Key(), scope)
+		floodedBack := d.floodReceived(in, res.Entry, scope)
+		d.ackForReceive(in, lsa.Header, false, false, floodedBack)
+		d.notifyChange(in.AreaID)
+		// OSPF Graceful Restart: surface a content change to the helper's
+		// strict-LSA-checking exit (RFC 3623 Section 3.2).
+		if d.contentChanged(res) {
+			d.notifyContentChange(in.AreaID, lsa.Header.Type)
+		}
+		// RFC 5250 Section 3: deliver an opaque LSA (Type 9 from the link store, Type 10
+		// or 11 from the area and AS stores) to its consumer on a newer install only; the
+		// store and the flood above already ran for every LSA, consumer or not.
+		d.deliverOpaqueOnNewer(in, lsa)
+	case Equal:
+		implied := d.clearRetransmit(NeighborKey{Interface: in.Interface, RouterID: in.RouterID}, in.AreaID, lsa.Header)
+		d.ackForReceive(in, lsa.Header, true, implied, false)
+	case Older:
+		if res.Entry != nil {
+			// RFC 2328 §13 (step 8): if the database copy has LS age MaxAge and LS sequence
+			// number MaxSequenceNumber, the sequence is wrapping and the old instance must be
+			// completely flushed before any new instance; discard the older received LSA
+			// silently -- do not send the database copy back and do not acknowledge it.
+			dbh := d.headerOf(res.Entry)
+			if dbh.Age.IsMaxAge() && dbh.Sequence.IsMax() {
+				return
+			}
+			// RFC 2328 Section 13 (8), quoted at sentTooRecently.
+			if d.sentTooRecently(res.Entry) {
+				return
+			}
+			d.sendBackDatabaseCopy(in, res.Entry, scope, transmitDelay)
+		}
+	default:
+		panic("BUG: invalid OSPF LSA freshness")
+	}
+}
+
+// removeReplacedRetransmits takes the instance a newer received LSA replaces off the
+// retransmission lists of scope. A link-scope LSA leaves the lists of its own link only,
+// because one neighbor's Type-9 LSAs on two links can share a key.
+//
+// RFC 2328 Section 13 (5): "(c) Remove the current database copy from all neighbors' Link
+// state retransmission lists."
+func (d *LSDB) removeReplacedRetransmits(in ReceiveInput, key types.LSAKey, scope receiveScope) {
+	switch scope {
+	case receiveScopeLink:
+		d.removeFromLinkRetransmit(in.Interface, key)
+	case receiveScopeArea:
+		d.removeFromAllRetransmit(in.AreaID, key)
+	case receiveScopeUnspecified:
+		panic("BUG: OSPF received LSA has no scope")
+	}
+}
+
+// floodReceived floods the newer received entry out of the eligible interfaces of scope and
+// reports whether it went back out of the receiving one.
+//
+// RFC 2328 Section 13 (5): "(b) Otherwise immediately flood the new LSA out some subset of
+// the router's interfaces (see Section 13.3)."
+func (d *LSDB) floodReceived(in ReceiveInput, entry *Entry, scope receiveScope) bool {
+	switch scope {
+	case receiveScopeLink:
+		return d.floodLink(in.Interface, in.RouterID, in.AreaID, entry)
+	case receiveScopeArea:
+		return d.floodEntry(in.Interface, in.RouterID, in.AreaID, entry)
+	case receiveScopeUnspecified:
+		panic("BUG: OSPF received LSA has no scope")
+	}
+	panic("BUG: invalid OSPF receive scope")
+}
+
+// sendBackDatabaseCopy sends the database copy of scope to the neighbor that sent an older
+// instance.
+//
+// RFC 2328 Section 13 (8): "The Link State Update Packet should be sent directly to the
+// neighbor."
+func (d *LSDB) sendBackDatabaseCopy(in ReceiveInput, entry *Entry, scope receiveScope, transmitDelay uint16) {
+	switch scope {
+	case receiveScopeLink:
+		d.sendDirectLinkLSUpdate(in.Interface, in.Src, in.AreaID, entry, transmitDelay)
+	case receiveScopeArea:
+		d.sendDirectLSUpdate(in.Interface, in.Src, in.AreaID, entry, transmitDelay)
+	case receiveScopeUnspecified:
+		panic("BUG: OSPF received LSA has no scope")
+	}
 }
 
 // ReceiveAck removes acknowledged LSAs from a neighbor's retransmit list. A
@@ -395,10 +432,11 @@ func (d *LSDB) topologySnapshot() []InterfaceInfo {
 	return topology()
 }
 
-// floodExcept floods the database copy of key as floodEntry does, and floods nothing when there is
-// none. A caller that installed an LSA at MaxAge MUST call floodEntry instead, because the copy
-// can be gone by now.
-func (d *LSDB) floodExcept(incoming string, sender types.RouterID, area types.AreaID, key types.LSAKey) bool {
+// floodStored floods the database copy of key out of every eligible interface, as floodEntry
+// does for an LSA that arrived on no interface from no neighbor, and floods nothing when there
+// is none. A caller that installed an LSA at MaxAge MUST call floodEntry instead, because the
+// copy can be gone by now.
+func (d *LSDB) floodStored(area types.AreaID, key types.LSAKey) bool {
 	var entry *Entry
 	d.mu.RLock()
 	store := d.dbForReadLocked(area, key)
@@ -409,7 +447,7 @@ func (d *LSDB) floodExcept(incoming string, sender types.RouterID, area types.Ar
 	if entry == nil {
 		return false
 	}
-	return d.floodEntry(incoming, sender, area, entry)
+	return d.floodEntry("", types.RouterID{}, area, entry)
 }
 
 // keyOf returns the key of entry, an entry of this database. Entry.Key copies the whole header, and

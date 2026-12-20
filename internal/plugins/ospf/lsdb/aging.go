@@ -224,7 +224,7 @@ func (d *LSDB) RefreshSelf(now time.Time) int {
 			if item.link {
 				d.floodLink(item.iface, types.RouterID{}, item.area, res.Entry)
 			} else {
-				d.floodExcept("", types.RouterID{}, item.area, item.key)
+				d.floodStored(item.area, item.key)
 			}
 			d.notifyChange(item.area)
 			count++

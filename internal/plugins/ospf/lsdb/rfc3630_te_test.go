@@ -1,6 +1,6 @@
 // VALIDATES: RFC 3630 sec 1 -- a Traffic Engineering LSA is an Opaque LSA (Opaque type 1,
 // LS type 10 area-local scope; RFC 3630 sec 2.2). This carrier interprets no opaque body and
-// consults no consumer registry (opaque_as.go): eligibleInterface / floodExcept (flooding.go)
+// consults no consumer registry (opaque_as.go): eligibleInterface / floodStored (flooding.go)
 // decide flooding purely by LS-type scope, never by the opaque type. So a node with no TE code
 // still floods a received Type-10 opaque type-1 LSA exactly like any other area-local Type-10
 // opaque LSA, and bounds it to its area exactly the same way.
@@ -60,7 +60,7 @@ func TestRFC3630NonTECapableFloodsTELSAByScope(t *testing.T) {
 	if !db.Install(a0, teLSA) {
 		t.Fatalf("Type-10 TE opaque LSA install into area 0 rejected")
 	}
-	db.floodExcept("", types.RouterID{}, a0, teLSA.Header.Key())
+	db.floodStored(a0, teLSA.Header.Key())
 
 	// positive: flooded to the same-area opaque-capable neighbor, purely by area scope, with
 	// no TE consumer or TE-capability check anywhere in the path.

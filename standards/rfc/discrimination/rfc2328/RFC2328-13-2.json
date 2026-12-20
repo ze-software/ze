@@ -37,10 +37,10 @@
     "polarity": "positive",
     "unit": "internal/plugins/ospf/lsdb/rfc2328_stub_external_flood_test.go::TestRFC2328ASExternalNotFloodedIntoStubArea",
     "unit-sha": "5b0f4c0483c71dde",
-    "claim-sha": "c024a3f49504b36d",
+    "claim-sha": "12d67929cb524ae8",
     "route": "revert",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::eligibleInterface",
     "producer-sha": "3f1a533598485f78",
-    "break": "body of eligibleInterface replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of eligibleInterface replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

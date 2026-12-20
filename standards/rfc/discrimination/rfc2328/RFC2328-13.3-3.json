@@ -3,22 +3,22 @@
     "rid": "RFC2328-13.3-3",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NBMANeverMulticastsNorReachesTwoWay",
-    "unit-sha": "09d99747d88e13d3",
-    "claim-sha": "2333d85d77dcca84",
+    "unit-sha": "585369be7a221ebd",
+    "claim-sha": "a3a1b6357ea28e54",
     "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/flooding.go::floodExcept",
-    "producer-sha": "d265e5f9c9afa49d",
-    "break": "body of floodExcept replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::floodStored",
+    "producer-sha": "6152c7bf07c7229f",
+    "break": "body of floodStored replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2328-13.3-3",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NBMAUnicastsToEachAdjacency",
-    "unit-sha": "ce5d8294f0e2a26b",
-    "claim-sha": "cdc4b9a8ef8065ab",
+    "unit-sha": "1fff09bd936cf499",
+    "claim-sha": "ec4342cc2bd3aa47",
     "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/flooding.go::floodExcept",
-    "producer-sha": "d265e5f9c9afa49d",
-    "break": "body of floodExcept replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::floodStored",
+    "producer-sha": "6152c7bf07c7229f",
+    "break": "body of floodStored replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

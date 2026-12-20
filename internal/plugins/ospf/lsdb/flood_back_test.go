@@ -93,7 +93,7 @@ func (s floodBackScope) own(t *testing.T, db *LSDB, lsa packet.LSA) {
 	if _, ok := db.install(a, lsa, true, false); !ok {
 		t.Fatal("setup: the area store refused this router's LSA")
 	}
-	db.floodExcept("", types.RouterID{}, a, key)
+	db.floodStored(a, key)
 }
 
 func floodBackDB(topology func() []InterfaceInfo) (*LSDB, *rawTxRecorder, *fakeClock) {
@@ -301,17 +301,20 @@ func TestFlushedLSALeavesTheDatabase(t *testing.T) {
 				db.ReceiveAck(AckInput{Interface: "eth0", AreaID: area("0.0.0.0"), RouterID: rid(id), Ack: packet.LSAck{Headers: []packet.LSAHeader{h}}})
 			}
 			ack(linkFloodOther)
-			if db.Tick(clock.Now()); !holds(db, h) {
+			db.Tick(clock.Now())
+			if !holds(db, h) {
 				t.Fatal("removed while it is on the retransmission list of the third neighbor")
 			}
-			if ack(linkFloodThird); holds(db, h) {
+			ack(linkFloodThird)
+			if holds(db, h) {
 				t.Fatal("still in the database after the last acknowledgment")
 			}
 		})
 		t.Run(scope.name+", nobody to acknowledge it", func(t *testing.T) {
 			db, _, clock := floodBackDB(withStates(base, NeighborStateFull))
 			h := flush(t, db, clock)
-			if db.Tick(clock.Now()); holds(db, h) {
+			db.Tick(clock.Now())
+			if holds(db, h) {
 				t.Fatal("still in the database, on no retransmission list")
 			}
 		})
@@ -320,11 +323,13 @@ func TestFlushedLSALeavesTheDatabase(t *testing.T) {
 				db, _, clock := floodBackDB(withStates(base, NeighborStateFull, state))
 				h := flush(t, db, clock)
 				db.ReceiveAck(AckInput{Interface: "eth0", AreaID: area("0.0.0.0"), RouterID: rid(linkFloodOther), Ack: packet.LSAck{Headers: []packet.LSAHeader{h}}})
-				if db.Tick(clock.Now()); !holds(db, h) {
+				db.Tick(clock.Now())
+				if !holds(db, h) {
 					t.Fatalf("removed while a neighbor is in %s", state)
 				}
 				db.SetTopology(withStates(base, NeighborStateFull, NeighborStateFull))
-				if db.Tick(clock.Now()); holds(db, h) {
+				db.Tick(clock.Now())
+				if holds(db, h) {
 					t.Fatalf("still in the database after the neighbor left %s", state)
 				}
 			})

@@ -163,7 +163,7 @@ func TestOpaqueType11StubDiscarded(t *testing.T) {
 		t.Fatalf("Type 11 install into AS-opaque store rejected")
 	}
 	tx.sends = nil
-	db.floodExcept("", types.RouterID{}, types.BackboneArea, lsa11.Header.Key())
+	db.floodStored(types.BackboneArea, lsa11.Header.Key())
 	for _, s := range tx.sends {
 		if s.iface == "eth0" {
 			t.Fatalf("Type 11 opaque flooded out a stub interface: %+v", tx.sends)
@@ -232,7 +232,7 @@ func TestOpaqueType10ConfinedToItsArea(t *testing.T) {
 		t.Fatalf("Type 10 opaque header visible from area %v", other)
 	}
 
-	db.floodExcept("", types.RouterID{}, home, key)
+	db.floodStored(home, key)
 	if len(tx.sends) != 1 {
 		t.Fatalf("an area-local Type-10 must be flooded out the one interface in its area, got %d sends: %+v", len(tx.sends), tx.sends)
 	}

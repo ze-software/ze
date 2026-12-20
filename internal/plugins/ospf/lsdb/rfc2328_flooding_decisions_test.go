@@ -28,7 +28,7 @@ func floodTopology() []InterfaceInfo {
 }
 
 // RFC requirement: RFC2328-13-1 positive -- an LSA with a valid LS checksum and a defined LS type passes the flooding receive checks and is installed in the area database (ReceiveUpdate, flooding.go:161-219).
-// RFC requirement: RFC2328-13.3-1 positive -- the LSA flooded out an eligible interface is added to that adjacency's Link state retransmission list, and the receiving adjacency is not (floodExcept/queueRetransmit, flooding.go:358-374, 448-467).
+// RFC requirement: RFC2328-13.3-1 positive -- the LSA flooded out an eligible interface is added to that adjacency's Link state retransmission list, and the receiving adjacency is not (floodStored/queueRetransmit, flooding.go:358-374, 448-467).
 func TestOSPFFloodOutOtherInterfaces(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(0, 0)}
 	db := newTestDB(clock)
@@ -75,7 +75,7 @@ func TestOSPFFloodQueuesExchangeAndLoadingNeighbors(t *testing.T) {
 	lsa := routerLSA(t, rid("5.5.5.5"), types.InitialSequenceNumber, 10)
 	db.Install(a, lsa)
 
-	db.floodExcept("", types.RouterID{}, a, lsa.Header.Key())
+	db.floodStored(a, lsa.Header.Key())
 
 	if len(tx.sends) != 1 || tx.sends[0].iface != "eth0" || tx.sends[0].pkt.LSUpdate == nil {
 		t.Fatalf("flood sends = %+v", tx.sends)

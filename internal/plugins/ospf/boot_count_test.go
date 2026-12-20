@@ -152,9 +152,11 @@ func requireSilent(t *testing.T, backend *linkAuthBackend) {
 }
 
 // requireSignedHello lets one Hello interval pass and fails unless the first packet sent
-// is a Hello signed with the sequence number want.
-func requireSignedHello(t *testing.T, eng *engine, backend *linkAuthBackend, want uint64) {
+// is a Hello signed with the first sequence number of boot count 1: the boot count in the
+// high-order 32 bits and the packet counter 1 in the low-order 32 bits (RFC 7474 Section 2).
+func requireSignedHello(t *testing.T, eng *engine, backend *linkAuthBackend) {
 	t.Helper()
+	const want = uint64(1)<<32 | 1
 	time.Sleep(bootCountHelloInterval)
 	synctest.Wait()
 	sent := backend.snapshot()
@@ -199,7 +201,7 @@ func TestSlowBootCountDoesNotDelayTheStart(t *testing.T) {
 		client.requireWrites(t, 1)
 		client.grants <- nil
 		synctest.Wait()
-		requireSignedHello(t, eng, backend, uint64(1)<<32|1)
+		requireSignedHello(t, eng, backend)
 		client.requireWrites(t, 1)
 	})
 }
@@ -228,7 +230,7 @@ func TestReloadThatAddsAKeyChainDoesNotWaitForTheBootCount(t *testing.T) {
 		client.requireWrites(t, 1)
 		client.grants <- nil
 		synctest.Wait()
-		requireSignedHello(t, eng, backend, uint64(1)<<32|1)
+		requireSignedHello(t, eng, backend)
 	})
 }
 
@@ -305,7 +307,7 @@ func TestLinkDownWhileWaitingKeepsTheInterfaceDown(t *testing.T) {
 		if err := links.HandleLinkUp("eth0"); err != nil {
 			t.Fatalf("HandleLinkUp: %v", err)
 		}
-		requireSignedHello(t, eng, backend, uint64(1)<<32|1)
+		requireSignedHello(t, eng, backend)
 	})
 }
 
@@ -476,7 +478,7 @@ func TestFailedBootCountIsReportedAndTriedAgain(t *testing.T) {
 		client.grants <- nil
 		synctest.Wait()
 		reports.requireCleared(t)
-		requireSignedHello(t, eng, backend, uint64(1)<<32|1)
+		requireSignedHello(t, eng, backend)
 	})
 }
 
@@ -546,7 +548,7 @@ func TestSlowReadIsNotReportedAsAFailedSave(t *testing.T) {
 		client.grants <- nil
 		synctest.Wait()
 		reports.requireCleared(t)
-		requireSignedHello(t, eng, backend, uint64(1)<<32|1)
+		requireSignedHello(t, eng, backend)
 	})
 }
 

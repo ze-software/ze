@@ -78,7 +78,8 @@ func helpedVirtualLink(t *testing.T, v6 bool) (*engine, helpedLink) {
 func requireVirtualLink(t *testing.T, e *engine, v6 bool, when string, want bool) {
 	t.Helper()
 	e.originateSelfLSAs()
-	link, bitV := false, false
+	link := false
+	var bitV bool
 	if v6 {
 		for _, l := range v6DecodeAreaRouter(t, e, types.BackboneArea, helpedSelf).Links {
 			if l.Type == ospfv3packet.RouterLinkTypeVirtual && l.NeighborRouterID == ospfv3types.RouterID(helpedPeer) {

@@ -50,7 +50,7 @@ func TestOSPFNBMAFloodUnicast(t *testing.T) {
 	})
 	lsa := routerLSA(t, rid("4.4.4.4"), types.InitialSequenceNumber, 10)
 	db.Install(a, lsa)
-	db.floodExcept("", types.RouterID{}, a, lsa.Header.Key())
+	db.floodStored(a, lsa.Header.Key())
 	dsts := floodDsts(tx)
 	if len(dsts) != 2 || !hasAddr(dsts, naddr4("10.0.0.2")) || !hasAddr(dsts, naddr4("10.0.0.3")) {
 		t.Fatalf("NBMA flood dsts = %v, want unicast to 10.0.0.2 and 10.0.0.3", dsts)
@@ -80,7 +80,7 @@ func TestOSPFv3NBMAFloodUnicast(t *testing.T) {
 	})
 	lsa := routerLSA(t, rid("4.4.4.4"), types.InitialSequenceNumber, 10)
 	db.Install(a, lsa)
-	db.floodExcept("", types.RouterID{}, a, lsa.Header.Key())
+	db.floodStored(a, lsa.Header.Key())
 	dsts := floodDsts(tx)
 	if len(dsts) != 2 || !hasAddr(dsts, ll2) || !hasAddr(dsts, ll3) {
 		t.Fatalf("v3 NBMA flood dsts = %v, want link-locals fe80::2/::3", dsts)
@@ -108,7 +108,7 @@ func TestOSPFPtMPFloodUnicast(t *testing.T) {
 	})
 	lsa := routerLSA(t, rid("4.4.4.4"), types.InitialSequenceNumber, 10)
 	db.Install(a, lsa)
-	db.floodExcept("", types.RouterID{}, a, lsa.Header.Key())
+	db.floodStored(a, lsa.Header.Key())
 	dsts := floodDsts(tx)
 	if len(dsts) != 2 || !hasAddr(dsts, naddr4("10.0.0.2")) || !hasAddr(dsts, naddr4("10.0.0.3")) {
 		t.Fatalf("PtMP flood dsts = %v, want unicast to both neighbors", dsts)

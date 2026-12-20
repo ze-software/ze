@@ -1,5 +1,5 @@
 // Design: docs/architecture/ospf/ospf-7-lsdb-flooding.md -- flooding procedure (RFC 2328 Section 13.3).
-// Related: flooding.go -- floodExcept, the normal flood whose outgoing copy carries the bumped age.
+// Related: flooding.go -- floodStored, the normal flood whose outgoing copy carries the bumped age.
 //
 // VALIDATES: RFC 2328 Section 13.3 (5), "The LSA's LS age must be incremented by InfTransDelay
 // (which must be > 0) when it is copied into the outgoing Link State Update packet (until the

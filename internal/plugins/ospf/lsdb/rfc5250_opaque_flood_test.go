@@ -34,7 +34,7 @@ func TestOpaqueFloodOnlyToOpaqueNeighbor(t *testing.T) {
 	if !db.Install(types.BackboneArea, lsa11) {
 		t.Fatalf("Type 11 install rejected")
 	}
-	db.floodExcept("", types.RouterID{}, types.BackboneArea, lsa11.Header.Key())
+	db.floodStored(types.BackboneArea, lsa11.Header.Key())
 	// RFC requirement: RFC5250-3.1-4 positive -- an opaque LSA is flooded to an opaque-capable (O-bit) neighbor
 	if db.retransmit[NeighborKey{Interface: "eth0", RouterID: rid("2.2.2.2")}][lsa11.Header.Key()] == nil {
 		t.Fatalf("opaque LSA not queued for the opaque-capable neighbor")
@@ -49,7 +49,7 @@ func TestOpaqueFloodOnlyToOpaqueNeighbor(t *testing.T) {
 	if !db.Install(a0, router) {
 		t.Fatalf("router LSA install rejected")
 	}
-	db.floodExcept("", types.RouterID{}, a0, router.Header.Key())
+	db.floodStored(a0, router.Header.Key())
 	for _, peer := range []string{"2.2.2.2", "3.3.3.3"} {
 		if db.retransmit[NeighborKey{Interface: "eth0", RouterID: rid(peer)}][router.Header.Key()] == nil {
 			t.Fatalf("non-opaque LSA should reach every full neighbor, missing %s", peer)

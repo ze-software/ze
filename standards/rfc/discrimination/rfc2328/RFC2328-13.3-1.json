@@ -4,22 +4,22 @@
     "polarity": "positive",
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go::TestOSPFFloodOutOtherInterfaces",
     "unit-sha": "0ea9ce5fba41d272",
-    "claim-sha": "f58a08498c4cce1a",
+    "claim-sha": "fd47daa47da41036",
     "route": "revert",
-    "producer": "internal/plugins/ospf/lsdb/flooding.go::queueRetransmit",
-    "producer-sha": "af0357850d236f6e",
-    "break": "body of queueRetransmit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::queueRetransmitLocked",
+    "producer-sha": "f32e9a9d6d16057b",
+    "break": "body of queueRetransmitLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2328-13.3-1",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go::TestOSPFFloodQueuesExchangeAndLoadingNeighbors",
-    "unit-sha": "f94af9bf302249b8",
+    "unit-sha": "7473ab385efe145b",
     "claim-sha": "44ad10207f26b57d",
     "route": "revert",
     "producer": "internal/plugins/ospf/lsdb/flooding.go::isFloodEligibleNeighborState",
     "producer-sha": "14a79f337c0d4e4c",
-    "break": "body of isFloodEligibleNeighborState replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of isFloodEligibleNeighborState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2328-13.3-1",

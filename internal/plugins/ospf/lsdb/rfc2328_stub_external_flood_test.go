@@ -60,7 +60,7 @@ func lsaFloodedOn(tx *txRecorder, iface string, key types.LSAKey) bool {
 	return false
 }
 
-// RFC requirement: RFC2328-13-2 positive -- an AS-external-LSA, whether received from the backbone neighbor or originated by this router, is flooded in an LS Update out the normal-area interface eth3 and never out the stub interface eth1 (nor the NSSA interface eth2), and no stub or NSSA neighbor gets it on its retransmission list (floodExcept/eligibleInterface, flooding.go).
+// RFC requirement: RFC2328-13-2 positive -- an AS-external-LSA, whether received from the backbone neighbor or originated by this router, is flooded in an LS Update out the normal-area interface eth3 and never out the stub interface eth1 (nor the NSSA interface eth2), and no stub or NSSA neighbor gets it on its retransmission list (floodStored/eligibleInterface, flooding.go).
 func TestRFC2328ASExternalNotFloodedIntoStubArea(t *testing.T) {
 	// Goal: the send side of the stub rule on the real flood path, both entry points.
 	// Method: four-area ABR; the Type-5 enters by ReceiveUpdate on eth0, or by

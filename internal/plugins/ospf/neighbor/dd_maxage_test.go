@@ -37,7 +37,7 @@ func TestMaxAgeLSAsGoOnTheRetransmissionList(t *testing.T) {
 			}
 			flushedOpaque := func(scope types.LSType, id uint32) types.LSAKey {
 				key := rfc5250Opaque(t, db, scope, cfg.AreaID, cfg.Name, cfg.RouterID, id)
-				ok := false
+				var ok bool
 				if scope == types.LSTypeOpaqueLink {
 					// A neighbor in Exchange on the link keeps the flushed LSA in the database.
 					db.SetTopology(func() []lsdb.InterfaceInfo {

@@ -431,7 +431,7 @@ func nbmaTopology(a types.AreaID) func() []InterfaceInfo {
 	}
 }
 
-// RFC requirement: RFC2328-13.3-3 positive -- on an NBMA network a flooded Link State Update goes out as one unicast to each neighbor in state Exchange or greater, and a delayed Link State Acknowledgment is likewise unicast once to each such neighbor (floodExcept's nonBroadcast fan-out and FlushDelayedAcks, flooding.go).
+// RFC requirement: RFC2328-13.3-3 positive -- on an NBMA network a flooded Link State Update goes out as one unicast to each neighbor in state Exchange or greater, and a delayed Link State Acknowledgment is likewise unicast once to each such neighbor (floodStored's nonBroadcast fan-out and FlushDelayedAcks, flooding.go).
 // RFC requirement: RFC2328-13.5-3 positive -- on an NBMA interface, one queued delayed acknowledgment is flushed as one Link State Acknowledgment unicast to each neighbor in state >= Exchange (10.0.0.2 Full, 10.0.0.3 Exchange) and to no other destination (FlushDelayedAcks nonbroadcast fan-out, flooding.go).
 func TestRFC2328NBMAUnicastsToEachAdjacency(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(0, 0)}
@@ -442,7 +442,7 @@ func TestRFC2328NBMAUnicastsToEachAdjacency(t *testing.T) {
 	db.SetTopology(nbmaTopology(a))
 	lsa := routerLSA(t, rid("5.5.5.5"), types.InitialSequenceNumber, 10)
 	db.Install(a, lsa)
-	db.floodExcept("", types.RouterID{}, a, lsa.Header.Key())
+	db.floodStored(a, lsa.Header.Key())
 	updates := map[netip.Addr]int{}
 	for _, s := range tx.sends {
 		if s.pkt.LSUpdate != nil {
@@ -466,7 +466,7 @@ func TestRFC2328NBMAUnicastsToEachAdjacency(t *testing.T) {
 	}
 }
 
-// RFC requirement: RFC2328-13.3-3 negative -- on an NBMA network neither a Link State Update nor a delayed Link State Acknowledgment is sent to the AllSPFRouters multicast group or to a neighbor below Exchange (2-Way) (floodExcept skips isFloodEligibleNeighborState false and never uses floodDestination when nonBroadcast, flooding.go).
+// RFC requirement: RFC2328-13.3-3 negative -- on an NBMA network neither a Link State Update nor a delayed Link State Acknowledgment is sent to the AllSPFRouters multicast group or to a neighbor below Exchange (2-Way) (floodStored skips isFloodEligibleNeighborState false and never uses floodDestination when nonBroadcast, flooding.go).
 // RFC requirement: RFC2328-13.5-3 negative -- on an NBMA interface, after a flood and a flush of a queued delayed acknowledgment, no packet (LS Update or LS Ack) goes to AllSPFRouters, AllDRouters, or the 2-Way neighbor 10.0.0.4, which is below Exchange (FlushDelayedAcks skips isFloodEligibleNeighborState false, flooding.go).
 func TestRFC2328NBMANeverMulticastsNorReachesTwoWay(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(0, 0)}
@@ -477,7 +477,7 @@ func TestRFC2328NBMANeverMulticastsNorReachesTwoWay(t *testing.T) {
 	db.SetTopology(nbmaTopology(a))
 	lsa := routerLSA(t, rid("5.5.5.5"), types.InitialSequenceNumber, 10)
 	db.Install(a, lsa)
-	db.floodExcept("", types.RouterID{}, a, lsa.Header.Key())
+	db.floodStored(a, lsa.Header.Key())
 	db.queueDelayedAck("nb0", lsa.Header)
 	db.FlushDelayedAcks("nb0")
 	if len(tx.sends) == 0 {

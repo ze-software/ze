@@ -56,7 +56,7 @@ func receiveType7OnEth1(t *testing.T) (*LSDB, *txRecorder, types.LSAKey) {
 
 // RFC requirement: RFC3101-2.3-2 positive -- a Type-7 LSA received from the NSSA 0.0.0.1
 // neighbor on eth1 is installed in area 0.0.0.1 and flooded in an LS Update out eth4, the
-// router's other interface in that same NSSA (floodExcept/eligibleInterface, flooding.go).
+// router's other interface in that same NSSA (floodStored/eligibleInterface, flooding.go).
 func TestRFC3101Type7FloodedWithinItsNSSA(t *testing.T) {
 	db, tx, key := receiveType7OnEth1(t)
 	if _, ok := db.Lookup(area("0.0.0.1"), key); !ok {
