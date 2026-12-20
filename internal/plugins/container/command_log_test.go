@@ -234,3 +234,30 @@ func TestMonitorLogOneShotAndStream(t *testing.T) {
 		t.Fatalf("unexpected streamed lines: %q", out.String())
 	}
 }
+
+// TestMonitorLogExitsOnTerminalRefusal proves streamContainerLog returns a
+// terminal plugin StatusError during polling instead of looping forever.
+func TestMonitorLogExitsOnTerminalRefusal(t *testing.T) {
+	const wantErr = "container web keeps no output: its log setting is none"
+	var calls int
+	prevForward := forwardContainerLog
+	forwardContainerLog = func(_ *pluginserver.CommandContext, _ string, _ []string) (*plugin.Response, error) {
+		calls++
+		if calls == 1 {
+			return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{keyRows: []LogRow{{Sequence: 1, Stream: "stdout", Line: "boot"}}}}, nil
+		}
+		return &plugin.Response{Status: plugin.StatusError, Error: wantErr}, nil
+	}
+	t.Cleanup(func() { forwardContainerLog = prevForward })
+
+	validated := command.ValidatedArgs{}.WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{leafName, "web"}},
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var out syncBuffer
+	err := streamContainerLog(ctx, nil, &out, "op", validated)
+	if err == nil || !strings.Contains(err.Error(), wantErr) {
+		t.Fatalf("streamContainerLog err = %v, want %q", err, wantErr)
+	}
+}

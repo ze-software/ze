@@ -602,6 +602,7 @@ one.
 | Tunnel MTU sizing from live path measurement for IPsec, GRE, WireGuard, VXLAN, and IP-in-IP (`show mtu`) | Yes | No | No | No | No | No | No | No | No | No | No |
 | Tunnel path measured over the live IKE SA (a padded INFORMATIONAL exchange, so a path that filters ICMP is still measured) | Yes | No | No | No | No | No | No | No | No | No | No |
 | Docker image | Yes | Yes | Yes | Yes | No | Yes | Yes | Yes | No | Yes | Yes |
+| Built-in OCI container runtime | Yes (Linux, `ze_container`) | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? |
 | netlab lab integration | Yes (daemon, in-repo, unvalidated) | No | Yes (daemon) | Yes (device) | Yes (device) | Not found | Not found | Not found | Not found | Not found | Not found |
 | Fuzz testing | Yes | No | No | No | No | No | Yes | No | No | Yes | No |
 | Interop test suite | Yes | No | No | No | No | No | Partial | No | No | Yes | Yes |
@@ -629,6 +630,17 @@ one.
 | Propagation benchmark tool | Yes | No | No | No | No | No | No | No | No | No | No |
 | Update groups | Auto | No | No | Explicit | No | No | No | No | No | No | No |
 | Daemon-wide routing drain on SIGTERM/stop (BGP, OSPF, IS-IS) | Yes | No | No | No | No | No | ? | ? | ? | ? | ? |
+
+**Built-in OCI container runtime:** Ze runs confined OCI containers directly
+under the `container` configuration root using a patched `libcontainer` runtime
+with its init role inside the `ze` binary (`ze_container` build tag, Linux
+only), with digest-addressed image storage, bridge networking, port publishing,
+`show container list` / `log` / `monitor container log`, spanning doctor
+checks, and Prometheus state metrics
+([docs/guide/containers.md](guide/containers.md)). The other columns read `?`
+because built-in container hosting was not checked against those projects.
+<!-- source: internal/plugins/container/register.go -- registerContainer -->
+<!-- source: internal/plugins/container/yang/ze-container-conf.yang -- container container -->
 
 **Daemon-wide routing drain on SIGTERM/stop:** Ze runs an opt-in pre-stop drain
 phase across BGP (`bgp drain-on-shutdown`, RFC 8326 `GRACEFUL_SHUTDOWN` plus

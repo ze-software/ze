@@ -565,6 +565,47 @@ func TestDoctorImageAbsentNamesTheFetchCommand(t *testing.T) {
 	}
 }
 
+// TestDoctorImageAbsentClearsOnImageChange proves that changing a waiting
+// container's configured image clears the stale waiting record and report-bus
+// issue so the next absent image raises a fresh issue naming the new ref.
+func TestDoctorImageAbsentClearsOnImageChange(t *testing.T) {
+	const oldRef = "docker.io/library/redis:7"
+	const newRef = "docker.io/library/redis:8"
+	reporter := &fakeIssueReporter{}
+	store := &fakeStore{}
+	store.setAnswer(Absent{Reference: oldRef, Reason: AbsentNeverFetched})
+	lib := &fakeLibrary{events: &eventLog{}, initProcess: 5152}
+	sup := newSupervisor(slogutil.DiscardLogger(), lib, storeFactoryOf(store), nil)
+	sup.reportEngine = reporter
+	sup.started = true
+	t.Cleanup(sup.close)
+
+	if err := sup.install(configOf(instanceConfig{name: "cache", image: "redis:7", enabled: true})); err != nil {
+		t.Fatalf("install old: %v", err)
+	}
+	if state, err := sup.start(context.Background(), "cache"); err != nil || state != StateWaitingImage {
+		t.Fatalf("start old: state=%s err=%v, want waiting-image", state, err)
+	}
+	if err := sup.install(configOf(instanceConfig{name: "cache", image: "redis:8", enabled: true})); err != nil {
+		t.Fatalf("install new: %v", err)
+	}
+	wantKey := issueKey{code: codeImageAbsent, subject: "cache"}
+	if !slices.Contains(reporter.clearedCodes(), wantKey) {
+		t.Fatalf("cleared issues %v do not contain %v after image change", reporter.clearedCodes(), wantKey)
+	}
+	store.setAnswer(Absent{Reference: newRef, Reason: AbsentNeverFetched})
+	if state, err := sup.start(context.Background(), "cache"); err != nil || state != StateWaitingImage {
+		t.Fatalf("start new: state=%s err=%v, want waiting-image", state, err)
+	}
+	findings, err := sup.answerDoctorCheck("container-image-absent")
+	if err != nil {
+		t.Fatalf("answerDoctorCheck new: %v", err)
+	}
+	if len(findings) != 1 || !strings.Contains(findings[0].Message, newRef) {
+		t.Fatalf("findings = %+v, want one naming %s", findings, newRef)
+	}
+}
+
 // TestDoctorRestartingAtThreeRestarts validates table D-1 row 2: a container
 // reports doctor-container-restarting starting at 3 restarts since its last
 // 60-second stable run, with the pipe log fix, and clears after a 60-second

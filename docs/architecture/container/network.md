@@ -259,7 +259,7 @@ The package registers two commands in the container plugin's command module:
 - `show container network list` (`ze-container:show-network-list`): rows under `networks` with columns `name`, `prefix`, `gateway`, `interface`, `mtu`, `masquerade`, `attached`.
 - `show container interface list` (`ze-container:show-interface-list`): rows under `interfaces` with columns `instance`, `network`, `interface`, `address`, `mac-address`, `state` (`address` declared as an address field). Stopped attachments show their assigned address, empty `interface`, and state `stopped`; running attachments show the host-end name returned by `OwnedLinkCreate` and state `up`.
 
-`InstanceNetworkSummary(instance)` exposes one instance's attachment rows and published port summaries from the last applied configuration and live link state for `show container detail name`.
+`InstanceNetworkSummary(instance)` exposes one instance's attachment rows and published port summaries from the last applied configuration and live link state for `show container list | extensive`.
 
 ## The participant
 

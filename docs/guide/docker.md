@@ -1,7 +1,8 @@
 # Docker
 
 Run Ze in Docker for BGP evaluation or a daemon deployment where the host owns
-the network interfaces. This guide starts from the repository root and uses the
+the network interfaces. To run OCI containers inside Ze instead, see
+[Containers](containers.md). This guide starts from the repository root and uses the
 supplied Compose file. Docker and its Compose plugin must already be installed.
 <!-- source: deploy/docker/compose.yaml -- build context, service and persistent volume -->
 

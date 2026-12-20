@@ -1,0 +1,268 @@
+# Containers
+
+This guide covers OCI containers that Ze runs itself under the `container`
+configuration root. To run Ze inside a Docker container instead, see
+[Docker](docker.md).
+
+Container support is compiled into builds that carry the `ze_container` tag,
+including the default daemon and appliance builds. Ze uses its own patched
+`libcontainer` runtime with the container init role inside the `ze` binary.
+Containers run on Linux only, and any enabled container requires root
+(`euid 0`) and cgroup v2 with `CONFIG_CFS_BANDWIDTH`.
+
+<!-- source: internal/plugins/container/yang/ze-container-conf.yang -- container container -->
+<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- module ze-container-cmd -->
+<!-- source: internal/plugins/container/register.go -- registerContainer -->
+
+## How the model works
+
+- **Configuration decides whether a container runs.** Each container is a
+  `container instance <name>` entry with `enabled` (default `true`). There is
+  no `start` or `stop` command. Use `set container instance <name> enabled false`
+  to keep configuration while stopping the container, or
+  `request container restart name <name>` to bounce it.
+- **Images are fetched explicitly.** Committing a container whose image is not
+  in the store succeeds and places the container in `waiting-image`. Run
+  `ze create container image reference <ref>` to pull it; waiting containers
+  start automatically once the fetch completes.
+- **Short image names resolve once.** A name with no registry host resolves on
+  `docker.io` (with `library/` for a single-word name), and no tag means
+  `latest`. Listings always record the whole resolved reference and the
+  content-addressed `sha256` digest.
+- **Limits are mandatory with positive defaults.** No resource limit accepts
+  `0` as "unlimited". Every container starts with `memory 512`,
+  `shared-memory 64`, `cpu 100`, `process-limit 256`, and `stop-timeout 10`.
+- **Networks and published ports stay explicit.** Bridge networks are named
+  `zcn-<name>` (up to 11 characters in `<name>`). Published ports add
+  translation rules in Ze's own `ze_container` / `ze_container6` tables and
+  still require an accepting rule in the operator's forward firewall policy.
+- **Persistent volumes are Ze-managed.** Declared `volume` entries live under
+  the store's `volumes/<instance>/<volume>/` directory (mode `0700`) and survive
+  image updates. Size-capped storage (`instance storage` and project quotas) is
+  deferred post-release (`F-8` in `spec-container-7-followup.md`).
+
+<!-- source: internal/plugins/container/supervise.go -- supervisor.startLocked, supervisor.restart -->
+<!-- source: internal/plugins/container/config.go -- parseContainerSections -->
+<!-- source: internal/plugins/container/imagestore/resolve.go -- Resolve, makeVolumeFolder -->
+
+## First container walkthrough
+
+1. Fetch the image into the local store:
+
+```
+ze create container image reference redis:7
+ze show container image list
+```
+
+2. Configure a container network, the instance, a published port, and the
+   matching forward-hook firewall rule in `ze config edit`:
+
+```
+set container network lan prefix 10.200.0.0/24
+set container instance cache image redis:7
+set container instance cache network lan
+set container instance cache port redis public-port 6379
+set container instance cache port redis container-port 6379
+set container instance cache description "Local Redis cache"
+set firewall table main family inet
+set firewall table main chain forward type filter
+set firewall table main chain forward hook forward
+set firewall table main chain forward policy drop
+set firewall table main chain forward term established when connection-state established,related
+set firewall table main chain forward term established then accept
+set firewall table main chain forward term cache when protocol tcp
+set firewall table main chain forward term cache when destination-port 6379
+set firewall table main chain forward term cache when output-interface zcn-lan
+set firewall table main chain forward term cache then accept
+commit now
+```
+
+3. Inspect the container, its network attachment, and its recent output:
+
+```
+ze show container list
+ze show container list | limit name cache | extensive
+ze show container network list
+ze show container interface list
+ze show container log | limit name cache
+ze show doctor
+```
+
+A container that starts before its firewall rule exists still runs, and
+`ze show doctor` reports `doctor-container-port-blocked` with the `set firewall`
+lines needed to allow forwarded traffic.
+
+<!-- source: internal/plugins/container/network/policy.go -- checkPortBlocked, answerPortBlocked -->
+
+## Commands
+
+All container commands live in `ze-container-cmd.yang` and execute inside the
+`container` plugin process (whether internal or forked). Read and stream
+commands require read authorization; mutating verbs require edit authorization.
+
+### Container inspection, logs, and restart
+
+| Command | Purpose |
+|---------|---------|
+| `show container list` | List every configured container (`name`, `state`, `reason`, `image`, `digest`, `restart-count`, `last-exit-status`, `since`) |
+| `show container list \| limit name <name> \| extensive` | Full detail for one container, adding `process-id`, `previous-digest`, `description`, `limits`, `storage-used`, `capabilities`, `environment` (names only), `attachments`, `ports`, and `volumes`. `show container list <name> \| extensive` also works |
+| `show container log [lines <1..10000>] [after <seq>] \| limit name <name>` | Read sanitized stdout/stderr rows (`sequence`, `time`, `stream`, `line`), newest last (default `lines 100`). `show container log <name>` also works |
+| `monitor container log \| limit name <name>` | Stream new log rows as they arrive over SSH/CLI. Returns a one-shot sample of the newest 100 rows on REST, gRPC, MCP, and web |
+| `request container restart name <name>` | Stop and start a `running` container (resetting backoff), or start a `stopped`/`failed` container. Refuses `disabled` and `waiting-image` |
+
+<!-- source: internal/plugins/container/list_cmd.go -- listCommandDecl, answerContainerList -->
+<!-- source: internal/plugins/container/command_detail.go -- buildDetailRows, environmentNamesOnly -->
+<!-- source: internal/plugins/container/command_log.go -- logCommandDecl, answerContainerLog -->
+<!-- source: internal/plugins/container/register_stream.go -- streamContainerLog, handleMonitorContainerLog -->
+
+### Image store and network commands
+
+| Command | Purpose |
+|---------|---------|
+| `show container image list` | List stored images (`present`, `previous`), in-flight fetches (`fetching` with `received` bytes), and up to 16 failed fetches (`failed` with `error` and `code`) |
+| `show container store` | Show store `path`, filesystem `total`, `free`, `reserve`, `caps-enforced` (`false` while capped storage is deferred), and per-instance `layers` |
+| `show container volume list` | List declared (`in-use`) and undeclared (`orphan`) volumes with configured `size` and measured `used` bytes |
+| `show container network list` | List configured networks with `prefix`, `gateway`, bridge `interface`, `mtu`, `masquerade`, and `attached` count |
+| `show container interface list` | List container attachments with `instance`, `network`, host-end `interface`, assigned `address`, `mac-address`, and `state` |
+| `create container image reference <ref>` | Pull and verify `<ref>` on the store's serialized fetch worker. Returns within 20 s; long pulls continue in the background while `show container image list` reports progress |
+| `update container image name <name>` | Re-fetch the container's configured image. If the digest changed, restarts on an empty writable layer and retains the old digest as `previous` |
+| `update container image rollback name <name>` | Swap `current` and `previous` generations and restart the container with the previous writable layer |
+| `delete container image digest <digest>` | Delete one image (12–64 hex digest prefix, optional `sha256:`). Refuses images held as `current` or `previous` by any configured container |
+| `delete container image all` | Delete every image not held by any configured container, listing protected digests under `kept` |
+| `delete container volume name <vol> instance <name>` | Delete an orphaned, unheld volume (`instance` keyword is mandatory) |
+| `clear container layer name <name>` | Empty a configured container's writable layer (restarting it if running) or remove an orphaned layer folder |
+
+Interactive container shells (`request container shell`, `show container session
+list`, `delete container session id`) belong to the separate shell child
+(`spec-container-5-shell.md`) and are not yet implemented.
+
+<!-- source: internal/plugins/container/image_cmd.go -- imageCommandDecls, imageCommandHandlers -->
+<!-- source: internal/plugins/container/network/command.go -- networkListDecl, interfaceListDecl -->
+
+## Container states
+
+`show container list` reports one of six states per configured container:
+
+| State | Meaning | Key fields |
+|-------|---------|------------|
+| `running` | Entrypoint process is running | `digest`, `process-id` (in `extensive`), `since`, `restart-count` |
+| `waiting-image` | Configured image is absent from the store | `reason` names the whole reference and why it is absent |
+| `restarting` | Entrypoint exited or start failed and retry backoff is running (1 s to 30 s, reset after 60 s running) | `restart-count`, `last-exit-status`, `reason` with next start time |
+| `stopped` | Entrypoint exited and `restart` policy keeps it stopped (or no start ended yet) | `last-exit-status`, `reason` names exit status, time, and policy |
+| `disabled` | `enabled` is `false` | none |
+| `failed` | Five consecutive start failures stopped automatic retries | `reason` names the failed step and cause |
+
+<!-- source: internal/plugins/container/state.go -- ContainerFacts -->
+<!-- source: internal/plugins/container/list_cmd.go -- containerRowLocked, restartingReason, stoppedReason, waitingReason -->
+
+## Reading and streaming logs
+
+Each container's `log` setting controls stdout and stderr capture:
+
+- `buffer` (default): retains the newest 1 MiB of sanitized lines in an
+  in-memory ring buffer. Control characters (except tab) are stripped and lines
+  over 4096 bytes split at UTF-8 rune boundaries.
+- `system`: captures into the ring buffer and writes each sanitized line to Ze's
+  system log.
+- `none`: drains both pipes without buffering or logging. `show container log`
+  refuses a container configured with `log none` and suggests
+  `set container instance <name> log buffer`.
+
+The ring buffer lives in memory, so a daemon restart clears it. On SSH and the
+CLI, `monitor container log | limit name <name>` polls the buffer every 250 ms
+using `after <seq>` and streams new rows as JSON lines until interrupted. On
+REST, gRPC, MCP, and the web admin tree, it returns a one-shot sample of the
+newest 100 rows.
+
+<!-- source: internal/plugins/container/output.go -- outputBuffer, outputText -->
+<!-- source: internal/plugins/container/command_log.go -- answerContainerLog, parseLogArgs -->
+<!-- source: internal/plugins/container/register_stream.go -- monitorLogPollInterval, streamContainerLog -->
+
+## Secrets and environment variables
+
+- Use `environment <NAME> secret <value>` for sensitive variables and
+  `registry <host> authentication password <value>` for registry credentials.
+  Both leaves are marked `ze:sensitive` and render as `/* SECRET-DATA */` in
+  `show config`.
+- `show container list | extensive` lists configured environment variable
+  **names only**, never values or secrets.
+- Ze never logs environment variable values, secrets, or registry credentials
+  in listings, doctor findings, or its own diagnostic messages.
+- **Warning about workload logs:** `show container log` and
+  `monitor container log` capture whatever the container writes to stdout and
+  stderr. If a workload prints an environment secret or token to its own output,
+  that text appears in the log buffer to any user authorized to read container
+  logs. Treat read access to container logs with the same care as workload
+  output.
+
+<!-- source: internal/plugins/container/yang/ze-container-conf.yang -- leaf secret, leaf password -->
+<!-- source: internal/plugins/container/command_detail.go -- environmentNamesOnly -->
+
+## Doctor checks and fixes
+
+All container doctor codes start with `doctor-container-`. The three spanning
+runtime checks run alongside the runtime (`791`–`795`, `797`), store (`796`),
+and network (`798`–`805`) checks:
+
+| Check | Order | Code | Severity | Reported when | Fix |
+|-------|-------|------|----------|---------------|-----|
+| `container-image-absent` | 806 | `doctor-container-image-absent` | warning | Container is in `waiting-image` | `ze create container image reference REFERENCE` |
+| `container-restarting` | 807 | `doctor-container-restarting` | warning | Container restarted 3 or more times since its last 60 s stable run | `ze show container log \| limit name NAME` |
+| `container-stopped` | 797 | `doctor-container-stopped` | warning | Container exited on its own with non-zero status and stays stopped | `ze request container restart name NAME` |
+| `container-failed` | 795 | `doctor-container-failed` | error | Container failed five consecutive starts and is in `failed` | Cause-specific command or `ze request container restart name NAME` |
+| `container-store-orphan` | 808 | `doctor-container-store-orphan` | warning | Store retains a writable layer or volume no longer in config | `ze clear container layer name NAME` or `ze delete container volume name VOLUME instance NAME` |
+| `container-port-blocked` | 798 | `doctor-container-port-blocked` | warning | Forward-hook drop chain blocks a published port | `set firewall ...` term lines printed by the finding |
+
+Use `ze show diagnostic <code>` for the full explanation of any code. For
+runtime checks (`container-out-of-memory`, `container-process-limit`,
+`container-stop-killed`, `container-cleanup-incomplete`), store checks
+(`container-store`), and network checks (`799`–`805`), see
+[Doctor and Runtime Health Checks](../architecture/doctor-and-health-checks.md).
+
+<!-- source: internal/plugins/container/doctor.go -- spanningDoctorChecks, runtimeDoctorChecks, containerDiagnosticCodes -->
+<!-- source: internal/plugins/container/doctor_store.go -- storeDoctorChecks, storeDiagnosticCodes -->
+<!-- source: internal/plugins/container/network/doctor.go -- manager.doctorChecks -->
+
+## Prometheus metrics
+
+When `telemetry prometheus enabled true` is configured, the `container` plugin
+exports five metrics:
+
+| Metric | Type | Labels | Meaning |
+|--------|------|--------|---------|
+| `ze_container_instances` | gauge | `state` | Count of configured containers in each of the six states (0 for unused states) |
+| `ze_container_instance_running` | gauge | `name` | `1` while the container is `running`, `0` otherwise |
+| `ze_container_instance_restarts_total` | counter | `name` | Total automatic restarts after the first start |
+| `ze_container_instance_last_exit_status` | gauge | `name` | Last exit code, or `128 + signal` when ended by a signal (deleted when unset) |
+| `ze_container_instance_oom_kills_total` | counter | `name` | Cumulative cgroup v2 `memory.events` `oom_kill` count for the instance |
+
+Per-instance series are deleted when a container leaves the configuration.
+
+<!-- source: internal/plugins/container/metrics.go -- bindMetrics, syncStateMetrics, deleteInstanceMetrics, addOOMKills, incRestarts -->
+
+## Mapping from a common router container model
+
+If you already know an established router OS container model, use these Ze
+spellings:
+
+| Common router concept | Ze equivalent |
+|-----------------------|---------------|
+| Named container list | `container instance <name>` |
+| Disable flag (no value) | `enabled false` (positive boolean, default `true`) |
+| Command string + arguments string | `entrypoint` and `argument` ordered word lists |
+| Environment variable list | `environment <NAME> value <text>` or `environment <NAME> secret <text>` |
+| Hostname | `hostname` (defaults to instance name) |
+| Restart policy with bare negative word | `restart never \| on-failure \| always` (default `on-failure`) |
+| `0` meaning unlimited memory/CPU/shm | Not accepted; every limit has a positive range and default |
+| Decimal CPU cores string | `cpu` integer percent of one core (`150` = 1.5 cores, default `100`) |
+| Auto-generated MAC keyword rewritten at commit | Omit `mac-address`; Ze derives a stable address and never edits config |
+| External log backend names | `log buffer \| system \| none` (default `buffer`) |
+| Host-path bind-mounted volume | Ze-managed `volume <name> { destination <path>; read-only <bool>; }` |
+| Published port source/destination words | `public-port`, `public-address`, `container-port` |
+| Always-on outbound NAT | `masquerade` boolean (default `true`) |
+| Unverified TLS flag for registry | Not offered; use `transport http` or `trust-anchor <pki-ca>` |
+| All-privileges flag | Not offered; grant individual `capability`, `host-namespace`, or `device` items |
+| Pull image command | `create container image reference <ref>` |
+| Show container detail command | `show container list \| limit name <name> \| extensive` |
+| Show / follow container logs | `show container log \| limit name <name>` / `monitor container log \| limit name <name>` |
+| Remove unused images | `delete container image all` |

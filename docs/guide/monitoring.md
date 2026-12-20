@@ -927,6 +927,23 @@ Untrusted wire parse errors and IKE datagram send failures are counted here rath
 <!-- source: internal/component/l2tp/ppp/metrics.go -- initPPPMetrics, countMalformedFrame -->
 <!-- source: internal/component/l2tp/pppoe/metrics.go -- initPPPoEMetrics, countDiscoveryParseError -->
 
+### Container Metrics
+
+In builds with the `ze_container` tag, the `container` plugin exports runtime
+state and out-of-memory kill metrics for configured container instances. Per-instance
+series are removed when a container leaves the configuration. See
+[Containers](containers.md#prometheus-metrics) for operator context.
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_container_instances` | gauge | `state` | Count of configured containers in each of the six states (`running`, `waiting-image`, `restarting`, `stopped`, `disabled`, `failed`), including `0` for unused states |
+| `ze_container_instance_running` | gauge | `name` | `1` while the container is `running`, `0` otherwise |
+| `ze_container_instance_restarts_total` | counter | `name` | Total automatic restarts after the first start |
+| `ze_container_instance_last_exit_status` | gauge | `name` | Last recorded exit code, or `128 + signal` when ended by a signal (deleted when unset) |
+| `ze_container_instance_oom_kills_total` | counter | `name` | Total out-of-memory kills recorded in each container's control group |
+
+<!-- source: internal/plugins/container/metrics.go -- bindMetrics, syncStateMetrics, deleteInstanceMetrics, addOOMKills, incRestarts -->
+
 ---
 
 ## Single Command

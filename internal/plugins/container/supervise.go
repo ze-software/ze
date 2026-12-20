@@ -482,6 +482,12 @@ func (s *supervisor) install(cfg containerConfig) error {
 			if change, changed := s.queueIssueClearLocked(codeRestarting, instance.name); changed {
 				clears = append(clears, change)
 			}
+			if prev.image != instance.image {
+				delete(s.waiting, instance.name)
+				if change, changed := s.queueIssueClearLocked(codeImageAbsent, instance.name); changed {
+					clears = append(clears, change)
+				}
+			}
 			if _, isRunning := s.running[instance.name]; isRunning {
 				s.restartPending[instance.name] = true
 				states[instance.name] = previous

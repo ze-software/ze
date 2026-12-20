@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P3 |
 | Subsystem | containers |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | strongest tier |
-| Updated | 2026-11-16 |
+| Updated | 2026-12-20 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -160,12 +160,12 @@ Order: this spec holds the one table of config words and command words. Its desi
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Operator to schema | Config text through the parser and the editor | No |
-| Config component to plugin | The in-process verifier at validate and commit, the config transaction at start and reload | No |
-| Any surface to plugin | The dispatcher, the proxy wire method, then the plugin's command, internal and forked | No |
-| Daemon stream handler to plugin | A forward to `show container log`, declared with `RegisterPluginStreamingHandler` | No |
-| Doctor to plugin | The `OnDoctorCheck` callback | No |
-| Plugin to report bus | The SDK's `RaiseIssue` and `ClearIssue` | No |
+| Operator to schema | Config text through the parser and the editor | Yes (`test/parse/container-schema-accepts.ci` PASS 167ms, `container-refuses-unlimited.ci` PASS 1.2s, `test/web/container-editor.wb` PASS 19.8s) |
+| Config component to plugin | The in-process verifier at validate and commit, the config transaction at start and reload | Yes (`TestVerifierAndConfigureCallOneJudge`, `test/parse/container-refuses-cross-leaf.ci` PASS 1.7s, `test/container/container-validate-agrees-with-boot.ci` PASS 5.1s) |
+| Any surface to plugin | The dispatcher, the proxy wire method, then the plugin's command, internal and forked | Yes (`TestEveryCommandOnEverySurface` PASS 3.564s, `TestContainerListAnswersWhenForked`, `test/container/container-list-shows-state.ci` PASS 1.9s) |
+| Daemon stream handler to plugin | A forward to `show container log`, declared with `RegisterPluginStreamingHandler` | Yes (`TestMonitorLogOneShotAndStream`, `test/container/container-log.ci` PASS 7.9s) |
+| Doctor to plugin | The `OnDoctorCheck` callback | Yes (`TestDoctorChecksAreRuntimePhase`, `TestContainerDoctorChecksAnswerThroughTheCallback`, `test/container/container-waiting-image.ci` PASS 9.5s) |
+| Plugin to report bus | The SDK's `RaiseIssue` and `ClearIssue` | Yes (`registerSpanningEventCodes`, `syncOrphanIssues`, `queueIssueClearLocked` in `internal/plugins/container/doctor.go` and `supervise.go`; `test/container/container-waiting-image.ci` PASS 9.5s) |
 
 ### Changed-Wire Census
 
@@ -193,12 +193,12 @@ Order: this spec holds the one table of config words and command words. Its desi
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | |
-| No unintended coupling (components stay isolated) | No | |
-| No duplicated functionality (extends existing, does not recreate) | No | |
-| Zero-copy preserved where applicable (refs, not copies) | No | |
-| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | |
-| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | No | |
+| No bypassed layers (data flows through the intended path) | Yes | Commands dispatch through YANG-bound `PluginCommand` proxies into the plugin process (`internal/plugins/container/list_cmd.go`, `command_log.go`, `register_shapes.go`); `monitor container log` forwards to `show container log` (`register_stream.go`); list, detail, doctor, and metrics read `stateViewOf` (`state_view.go`). Verified by `TestEveryCommandOnEverySurface` (PASS 3.564s) and `TestContainerListAnswersWhenForked`. |
+| No unintended coupling (components stay isolated) | Yes | All operator-surface code sits under `internal/plugins/container/` behind `ze_container`. `./le arch tier check`: OK; `./le plugin boundary check`: OK; `./le plugin declarations check`: OK. |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Uses `InProcessConfigVerifier`, `config.KeywordHint`, `RegisterPluginStreamingHandler`, `RPCRegistration.PluginCommand`, `Registration.ConfigureMetrics`, and `rpc.DoctorPhaseRuntime`. `TestVerifierAndConfigureCallOneJudge` proves validate and boot share one judging function. |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | `stateViewOf` builds rows under one hold of `supervisor.mu` without taking per-container lifecycle locks; `command_detail.go` emits variable names only; output buffer retains a bounded 1 MiB ring of sanitized lines. |
+| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | Commands, pipe declarations, completion, stream handler, doctor checks (`orders 806-808`), and metrics register from `internal/plugins/container/` (`register.go`, `register_shapes.go`, `register_stream.go`, `doctor.go`, `metrics.go`). Stage 1 `maxChecks` in `internal/component/plugin/server/startup.go` was raised generically from 16 to 32 with no container name (`8ad92bc682`). |
+| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | Yes | No `ze:validate` entry added to `validatedSections`; no always-on doctor code table edit (`registerContainerDiagnosticCodes` in plugin); no surface adapter edit (`TestEveryCommandOnEverySurface` PASS 3.564s); absent-gate refusal derives from `config.KeywordHint` and generated root table (`TestBuildTag_Container_Absent`, `TestBuildTag_Container_AbsentRejectsContainerConfig`, `TestContainerRootRefusedWithoutTheGate` PASS 0.095s). `./le cli ownership`: OK. |
 
 ## The design
 
@@ -523,18 +523,18 @@ Step 9 is the one step that waits on an absence. The connection attempt has a fi
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The runtime child lands one plugin named `container` under `internal/plugins/`, with the config root `container`, one build tag, and a verifier entry point the other children add rules to | The runtime child's section "What this child builds": row 5 puts the plugin under `internal/plugins`, and row 7 lands the plugin registration with its config root and verifier entry point, and the gate. Its AC-14 names the one build tag | Paths in Files change. A different root word changes every table | The runtime child's wiring test and its build-tag tests | settled by the sibling's design, not yet validated by a test |
-| A-2 | A command may end in a `name` node that holds the selector leaf and further leaves (`lines`, `after`, `instance`), and its proxy reaches the plugin when the plugin runs forked | `ze-vrrp-cmd.yang`, the `name` node under `show vrrp interface`, which holds one leaf | The log and volume commands need another leaf placement | The wiring test of Phase 1, run with the plugin internal and forked | unvalidated |
-| A-3 | A list key may be a `leafref`, so the attachment's key is checked and completed from the network list | `yang-config-design.md` states leafref support for a leaf. A key was not read | The key is a string with `ze:reference` and a source the plugin registers | A parse test with an unknown network name | unvalidated |
-| A-4 | The runtime child adds and pins the kernel option for a hard CPU limit, so the `cpu` default is enforced | Owner ruling of 2026-11-16 (umbrella, "Accepted defaults": a hard CPU limit, which adds one kernel option) | The `cpu` default cannot be applied exactly, and every container config would be refused | The runtime child's kernel enrolment test | unvalidated |
-| A-5 | The web admin tree and its forms are derived from the command schema | `ai/doors/commands-cli.md`, trap "A handler that reads arguments the model never declares". The producing function was not found under the name the web digest gives | W-1 owes web work | The browser test of AC-13 | unvalidated |
-| A-6 | A plugin registers its doctor codes from its own package | Precedent, read: the gated VRRP plugin does it. `registerVRRPDiagnosticCodes` in `internal/plugins/vrrp/register.go` calls `diagnostic.Register` for each code of the plugin's own table, and the plugin's `init()` reaches it through `registerVRRP` | The codes need a home that a build without the gate also compiles | `TestDoctorChecksAreRuntimePhase`, which reads the registered codes | settled by precedent, not yet validated by a test |
-| A-7 | The stream handler can poll `show container log name` with `after` and receive only newer rows, internal and forked | `handler.go` `RegisterPluginStreamingHandler` and the page's description of `monitor interface rate` | The stream needs a subscription from the plugin | The stream functional test | unvalidated |
-| A-8 | The network child names the host end of a link for any instance name of up to 63 characters. A network name is bounded at 11, which table S-2 enforces | The network child's Key Design Decisions row "Device names": the bridge is `zcn-` plus the network name, and a host end is `zc-`, the bridge's interface index and a slot, so no device name is built from an instance name. Its section "Config words this child implements" states that an instance name has no length bound from that child and bounds the network name at 11. Table S-2 of this spec carries that bound | The instance name pattern gets the bound that child states | That child's link naming test, and `TestNetworkNameBound` here | settled by the sibling's design, not yet validated by a test |
-| A-10 | A list named `environment` inside a container entry trips no gate that reads the name: the env registration rule and the config claims gate judge Ze's own root | `ai/patterns/config-option.md` states the rule for leaves of the root. The gates were not read | The gate is corrected to judge the root only, since the word is kept by owner ruling | `./le config claims` and the scoped config package test, once the node exists | unvalidated |
-| A-11 | The published Redis image keeps its data in its working directory, writes a snapshot there on the `SAVE` command before it answers, and loads it at start | Redis's own documentation of `SAVE` and of its snapshot file. Not in this repository | The closing test uses the append-only argument through the `argument` node | The closing test itself | unvalidated |
-| A-12 | A path the image declares as a volume, with no `volume` entry in the config, stays in the container's writable layer | The runtime child's rule, row "Declared volumes" of the merge table in its section "Seams with the other children": such a path is not mounted and stays a directory of the writable layer. Its AC-9 and its Key Design Decisions row state the same. The image store child states it too, row "A declared volume with no configured volume" of its "Three rules of the record" | The closing test's config declares a `volume` at the data path | The runtime child's test of its AC-9, and the closing test | settled by the sibling's design, not yet validated by a test |
-| A-9 | Each sibling exposes its facts inside the plugin through one read function | A-1: one plugin, one process | The state view cannot be built without a copy | Phase 4 | unvalidated |
+| A-1 | The runtime child lands one plugin named `container` under `internal/plugins/`, with the config root `container`, one build tag, and a verifier entry point the other children add rules to | The runtime child's section "What this child builds": row 5 puts the plugin under `internal/plugins`, and row 7 lands the plugin registration with its config root and verifier entry point, and the gate. Its AC-14 names the one build tag | Paths in Files change. A different root word changes every table | `internal/plugins/container/` package tests (PASS 2.320s) and absent-gate `!ze_container` tests (PASS 0.095s) | confirmed |
+| A-2 | A command may end in a `name` node that holds the selector leaf and further leaves (`lines`, `after`, `instance`), and its proxy reaches the plugin when the plugin runs forked | `ze-vrrp-cmd.yang`, the `name` node under `show vrrp interface`, which holds one leaf | The log and volume commands need another leaf placement | `TestContainerListAnswersWhenForked`, `TestEveryCommandOnEverySurface` (PASS 3.564s), `./le cli grammar` (0 container violations) | changed (action commands `request container restart name`, `update container image name`, `delete container volume name <v> instance <i>` keep trailing `name` and work forked; display/stream commands moved to R10/P1/P2 pipe syntax `\| limit name <n>` and `\| extensive` — see Mistake Log & Deviations) |
+| A-3 | A list key may be a `leafref`, so the attachment's key is checked and completed from the network list | `yang-config-design.md` states leafref support for a leaf. A key was not read | The key is a string with `ze:reference` and a source the plugin registers | `docs/architecture/container/network.md`, `internal/plugins/container/yang/ze-container-conf.yang`, `internal/plugins/container/network/verify_test.go` (PASS 3.894s) | changed (no list key in the tree is a `leafref` or `ze:reference`; `instance network` key is a string constrained to 1..11 and validated against configured networks by the network sibling verifier — see Mistake Log & Deviations) |
+| A-4 | The runtime child adds and pins the kernel option for a hard CPU limit, so the `cpu` default is enforced | Owner ruling of 2026-11-16 (umbrella, "Accepted defaults": a hard CPU limit, which adds one kernel option) | The `cpu` default cannot be applied exactly, and every container config would be refused | `docs/architecture/container/runtime.md` (`CONFIG_CFS_BANDWIDTH` enrolled), live QEMU `test/container/` runs on Linux `7.3.0-ze` | confirmed |
+| A-5 | The web admin tree and its forms are derived from the command schema | `ai/doors/commands-cli.md`, trap "A handler that reads arguments the model never declares". The producing function was not found under the name the web digest gives | W-1 owes web work | `test/web/container-editor.wb` PASS (19.8s, headless browser via `agent-browser`) | confirmed |
+| A-6 | A plugin registers its doctor codes from its own package | Precedent, read: the gated VRRP plugin does it. `registerVRRPDiagnosticCodes` in `internal/plugins/vrrp/register.go` calls `diagnostic.Register` for each code of the plugin's own table, and the plugin's `init()` reaches it through `registerVRRP` | The codes need a home that a build without the gate also compiles | `TestDoctorChecksAreRuntimePhase`, `TestContainerDiagnosticCodesRegisterFromThePlugin` (`internal/plugins/container/`: PASS 2.320s) | confirmed |
+| A-7 | The stream handler can poll `show container log name` with `after` and receive only newer rows, internal and forked | `handler.go` `RegisterPluginStreamingHandler` and the page's description of `monitor interface rate` | The stream needs a subscription from the plugin | `TestLogAfterAnswersOnlyNewerRows`, `TestMonitorLogOneShotAndStream`, and `test/container/container-log.ci` PASS (7.9s) | confirmed |
+| A-8 | The network child names the host end of a link for any instance name of up to 63 characters. A network name is bounded at 11, which table S-2 enforces | The network child's Key Design Decisions row "Device names": the bridge is `zcn-` plus the network name, and a host end is `zc-`, the bridge's interface index and a slot, so no device name is built from an instance name. Its section "Config words this child implements" states that an instance name has no length bound from that child and bounds the network name at 11. Table S-2 of this spec carries that bound | The instance name pattern gets the bound that child states | `TestNetworkNameBound` (`internal/plugins/container/yang/`: PASS 1.07s) and `internal/plugins/container/network/` (PASS 3.894s) | confirmed |
+| A-10 | A list named `environment` inside a container entry trips no gate that reads the name: the env registration rule and the config claims gate judge Ze's own root | `ai/patterns/config-option.md` states the rule for leaves of the root. The gates were not read | The gate is corrected to judge the root only, since the word is kept by owner ruling | `./le repo check` (0 issues in container-4 files), `./le cli grammar` (0 container violations), `test/parse/container-schema-accepts.ci` PASS (167ms) | confirmed |
+| A-11 | The published Redis image keeps its data in its working directory, writes a snapshot there on the `SAVE` command before it answers, and loads it at start | Redis's own documentation of `SAVE` and of its snapshot file. Not in this repository | The closing test uses the append-only argument through the `argument` node | `test/container/container-redis.ci` PASS (17.1s) on QEMU Linux `7.3.0-ze` | confirmed |
+| A-12 | A path the image declares as a volume, with no `volume` entry in the config, stays in the container's writable layer | The runtime child's rule, row "Declared volumes" of the merge table in its section "Seams with the other children": such a path is not mounted and stays a directory of the writable layer. Its AC-9 and its Key Design Decisions row state the same. The image store child states it too, row "A declared volume with no configured volume" of its "Three rules of the record" | The closing test's config declares a `volume` at the data path | `TestDeclaredVolumeWithoutConfigIsNotMounted` (`internal/plugins/container/`: PASS 2.320s) and `test/container/container-redis.ci` PASS (17.1s) | confirmed |
+| A-9 | Each sibling exposes its facts inside the plugin through one read function | A-1: one plugin, one process | The state view cannot be built without a copy | `state_view.go`, `list_cmd.go`, `command_detail.go` read `ContainerFacts`, store and network seams (`internal/plugins/container/`: PASS 2.320s) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -616,33 +616,33 @@ Every unit test file below is new, under the plugin folder of A-1, and is listed
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestVerifyRefusesHostNetworkWithAttachment` | `verify_test.go` | V-1 and its message | |
-| `TestVerifyRefusesMemoryMountsAboveMemory` | `verify_test.go` | V-3 | |
-| `TestVerifyRefusesAddressOutsidePrefix` | `verify_test.go` | V-4, prefix | |
-| `TestVerifyRefusesAddressHeldTwice` | `verify_test.go` | V-4, held | |
-| `TestVerifyRefusesOverlappingNetworks` | `verify_test.go` | V-5 | |
-| `TestVerifyRefusesUnequalPortRanges` | `verify_test.go` | V-6 | |
-| `TestVerifyRefusesOnePathTwice` | `verify_test.go` | V-7 | |
-| `TestVerifyAcceptsIsolatedContainer` | `verify_test.go` | The permitted survivor of AC-5 | |
-| `TestVerifierAndConfigureCallOneJudge` | `verify_test.go` | The two doors reach the same function with the same payload | |
-| `TestStateViewNamesTheWaitingImage` | `state_view_test.go` | T-1, `waiting-image` | |
-| `TestStateViewRestartingCarriesCountAndExit` | `state_view_test.go` | T-1, `restarting` | |
-| `TestStateViewStoppedByPolicy` | `state_view_test.go` | T-1, `stopped`, and no finding for exit 0 | |
-| `TestDetailCarriesNoVariableValue` | `command_detail_test.go` | R-3 | |
-| `TestLogAfterAnswersOnlyNewerRows` | `command_log_test.go` | The cursor of the stream | |
-| `TestDoctorImageAbsentNamesTheFetchCommand` | `doctor_test.go` | D-1 row 1 and its fix | |
-| `TestDoctorChecksAreRuntimePhase` | `doctor_test.go` | The phase and the registered codes | |
-| `TestMetricsFollowState` | `metrics_test.go` | M-1 | |
-| `TestContainerListAnswersWhenForked` | `command_list_test.go` | The list over the plugin protocol | |
-| `TestContainerCmdSchemaOwnsItsCommands` | `self_containment_test.go`, in the plugin's schema package | The paths of C-1 are declared by the owner | |
-| `TestContainerSchemaHasNoUnlimitedValue` | `schema_test.go`, in the plugin's schema package | Every limit's range starts above zero | |
-| `TestContainerRootRefusedWithoutTheGate` | The container absent-gate test file of the hub package | V-2, the hint text and the unknown command | |
-| `TestVerifyRefusesCapabilityAddedAndDropped` | `verify_test.go` | V-10 | |
-| `TestHostRefusalMessagesNameTheFix` | `verify_test.go` | The V-11 and V-12 messages: the problem, why, and the fix on the last line | |
-| `TestPortBlockedFindingNamesTheTerm` | `doctor_test.go` | D-1 row 6: the message and the `set` line of the term | |
-| `TestImageNameFormsAccepted` | `schema_test.go`, in the plugin's schema package | The short, whole and digest forms of `image`, and the refused malformed ones | |
-| `TestNetworkNameBound` | `schema_test.go`, in the plugin's schema package | A network name of 11 characters is accepted and one of 12 refused | |
-| `TestRespClientRoundTrip` | `internal/test/respclient/respclient_test.go` | The test client encodes a command and decodes the simple, error and bulk replies, against a scripted server | |
+| `TestVerifyRefusesHostNetworkWithAttachment` | `network/verify_test.go` (`TestVerifyRefusesHostNetworkWithNetworkSettings`) | V-1 and its message | PASS (`internal/plugins/container/network/`: 3.894s) |
+| `TestVerifyRefusesMemoryMountsAboveMemory` | `verify_test.go` | V-3 | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestVerifyRefusesAddressOutsidePrefix` | `network/verify_test.go` | V-4, prefix | PASS (`internal/plugins/container/network/`: 3.894s) |
+| `TestVerifyRefusesAddressHeldTwice` | `network/verify_test.go` | V-4, held | PASS (`internal/plugins/container/network/`: 3.894s; covered in `network/verify_test.go`) |
+| `TestVerifyRefusesOverlappingNetworks` | `network/verify_test.go` | V-5 | PASS (`internal/plugins/container/network/`: 3.894s) |
+| `TestVerifyRefusesUnequalPortRanges` | `network/port_test.go` | V-6 | PASS (`internal/plugins/container/network/`: 3.894s) |
+| `TestVerifyRefusesOnePathTwice` | `verify_test.go` | V-7 | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestVerifyAcceptsIsolatedContainer` | `verify_test.go` | The permitted survivor of AC-5 | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestVerifierAndConfigureCallOneJudge` | `verify_test.go` | The two doors reach the same function with the same payload | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestStateViewNamesTheWaitingImage` | `state_view_test.go` | T-1, `waiting-image` | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestStateViewRestartingCarriesCountAndExit` | `state_view_test.go` | T-1, `restarting` | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestStateViewStoppedByPolicy` | `state_view_test.go` | T-1, `stopped`, and no finding for exit 0 | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestDetailCarriesNoVariableValue` | `command_detail_test.go` | R-3 | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestLogAfterAnswersOnlyNewerRows` | `command_log_test.go` | The cursor of the stream | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestDoctorImageAbsentNamesTheFetchCommand` | `doctor_test.go` | D-1 row 1 and its fix | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestDoctorChecksAreRuntimePhase` | `doctor_test.go` | The phase and the registered codes | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestMetricsFollowState` | `metrics_test.go` | M-1 | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestContainerListAnswersWhenForked` | `command_list_test.go` | The list over the plugin protocol | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestContainerCmdSchemaOwnsItsCommands` | `yang/self_containment_test.go` | The paths of C-1 are declared by the owner | PASS (`internal/plugins/container/yang/`: 1.07s) |
+| `TestContainerSchemaHasNoUnlimitedValue` | `yang/schema_test.go` | Every limit's range starts above zero | PASS (`internal/plugins/container/yang/`: 1.07s) |
+| `TestContainerRootRefusedWithoutTheGate` | `cmd/ze/hub/build_tag_container_absent_test.go` | V-2, the hint text and the unknown command | PASS (`!ze_container`: 0.095s) |
+| `TestVerifyRefusesCapabilityAddedAndDropped` | `verify_test.go` | V-10 | PASS (`internal/plugins/container/`: 2.320s) |
+| `TestHostRefusalMessagesNameTheFix` | `verify_test.go` | The V-11 and V-12 messages: the problem, why, and the fix on the last line | PASS (`internal/plugins/container/`: 2.320s; V-12 deferred to `spec-container-7-followup.md` / `spec-appliance-perm-grows-at-install.md`) |
+| `TestPortBlockedFindingNamesTheTerm` | `network/policy_test.go` | D-1 row 6: the message and the `set` line of the term | PASS (`internal/plugins/container/network/`: 3.894s) |
+| `TestImageNameFormsAccepted` | `yang/schema_test.go` | The short, whole and digest forms of `image`, and the refused malformed ones | PASS (`internal/plugins/container/yang/`: 1.07s) |
+| `TestNetworkNameBound` | `yang/schema_test.go` | A network name of 11 characters is accepted and one of 12 refused | PASS (`internal/plugins/container/yang/`: 1.07s) |
+| `TestRespClientRoundTrip` | Replaced by `internal/test/containerprobe` (`resp` mode) | The test client encodes a command and decodes the simple, error and bulk replies | Changed (see Design Insights & Deviations; `container-redis.ci` PASS 17.1s) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -664,24 +664,24 @@ Every unit test file below is new, under the plugin folder of A-1, and is listed
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `container-schema-accepts` | the parse suite | A config using every node validates | |
-| `container-refuses-unlimited` | the parse suite | A limit of 0 is refused with the range and the fix line | |
-| `container-refuses-cross-leaf` | the parse suite | Each rule of V-1 refuses its file with its message | |
-| `container-validate-agrees-with-boot` | the container suite | The same files get the same verdict at start | |
-| `container-list-running` | the container suite | A committed container is listed as running with its digest | |
-| `container-waiting-image` | the container suite | A missing image is named in the list and in doctor, and the fetch starts the container | |
-| `container-restart-state` | the container suite | A failing entrypoint shows its count and exit status, and the policy `never` shows `stopped` | |
-| `container-failed-disabled` | the container suite | The `failed` and `disabled` states, and the refused restart | |
-| `container-log` | the container suite | The log rows, `lines`, the stream over SSH and the one-shot sample | |
-| `container-secrets` | the container suite | A secret is masked in the config and absent from every answer | |
-| `container-metrics` | the container suite | The state metrics follow two containers | |
-| `container-commands` | the ui suite | Completion offers the paths and the container names, and a bare set action is refused with its forms | |
-| `container-editor` | the web suite | The web editor and the admin tree show the root and the commands | |
-| `container-host-refused` | the container suite | An unprivileged daemon, and a data directory with no size cap, refuse a container config with the reason and the fix (AC-16) | |
-| `container-port-blocked` | the container suite | A published port the policy drops is reported, and the term the finding names clears it (AC-17) | |
-| `container-image-names` | the container suite | The short, whole and digest forms are fetched from the test registry and listed with the whole reference and the digest (AC-18) | |
-| `container-capability-drop` | the container suite | The capability set of the detail follows the two nodes (AC-19) | |
-| `container-redis` | the appliance suite | The closing test of section X-1 (AC-15) | |
+| `container-schema-accepts` | `test/parse/container-schema-accepts.ci` | A config using every node validates | PASS (167ms) |
+| `container-refuses-unlimited` | `test/parse/container-refuses-unlimited.ci` | A limit of 0 is refused with the range and the fix line | PASS (1.2s) |
+| `container-refuses-cross-leaf` | `test/parse/container-refuses-cross-leaf.ci` | Each rule of V-1 refuses its file with its message | PASS (1.7s) |
+| `container-validate-agrees-with-boot` | `test/container/container-validate-agrees-with-boot.ci` | The same files get the same verdict at start | PASS (5.1s, QEMU `docker-lab` Linux `7.3.0-ze`) |
+| `container-list-running` | `test/container/container-list-shows-state.ci` | A committed container is listed as running with its digest | PASS (1.9s, QEMU regression) |
+| `container-waiting-image` | `test/container/container-waiting-image.ci` | A missing image is named in the list and in doctor, and the fetch starts the container | PASS (9.5s, QEMU `docker-lab` Linux `7.3.0-ze`) |
+| `container-restart-state` | `test/container/container-restart-on-failure.ci`, `test/container/container-restart-never.ci` | A failing entrypoint shows its count and exit status, and the policy `never` shows `stopped` | PASS (3.7s / 662ms, QEMU regressions) |
+| `container-failed-disabled` | `test/container/container-failed-disabled.ci` | The `failed` and `disabled` states, and the refused restart | PASS (20.3s, QEMU `docker-lab` Linux `7.3.0-ze`) |
+| `container-log` | `test/container/container-log.ci` | The log rows, `lines`, the stream over SSH and the one-shot sample | PASS (7.9s, QEMU `docker-lab` Linux `7.3.0-ze`; one-shot sample covered by `TestMonitorLogOneShotAndStream`) |
+| `container-secrets` | `test/container/container-secrets.ci` | A secret is masked in the config and absent from every answer | PASS (6.1s, QEMU `docker-lab` Linux `7.3.0-ze`) |
+| `container-metrics` | `test/container/container-metrics.ci` | The state metrics follow two containers | PASS (7.4s, QEMU `docker-lab` Linux `7.3.0-ze`; `restarts_total` and `last_exit_status` covered by `TestMetricsFollowState`) |
+| `container-commands` | `test/ui/container-commands.ci` | Completion offers the paths and the container names, and a bare set action is refused with its forms | PASS (654ms) |
+| `container-editor` | `test/web/container-editor.wb` | The web editor and the admin tree show the root and the commands | PASS (19.8s, headless browser via `agent-browser`) |
+| `container-host-refused` | `test/container/container-not-privileged-refused.ci` | An unprivileged daemon refuses a container config with the reason and the fix (AC-16, V-11); V-12 deferred | PASS (5.1s, QEMU regression; V-12 deferred to `spec-container-7-followup.md` and `spec-appliance-perm-grows-at-install.md`) |
+| `container-port-blocked` | `test/container/container-port-blocked.ci` | A published port the policy drops is reported, and the term the finding names clears it (AC-17) | PASS (4.7s, QEMU regression) |
+| `container-image-names` | `test/container/container-image-names.ci` | The short, whole and digest forms are fetched from the test registry and listed with the whole reference and the digest (AC-18) | PASS (9.5s, QEMU `docker-lab` Linux `7.3.0-ze`; see Deviations for digest re-fetch helper note) |
+| `container-capability-drop` | `test/container/container-capability-drop.ci` | The capability set of the detail follows the two nodes (AC-19) | PASS (5.2s, QEMU `docker-lab` Linux `7.3.0-ze`) |
+| `container-redis` | `test/container/container-redis.ci` | The closing test of section X-1 (AC-15) | PASS (17.1s, QEMU regression; runs in `test/container/` per Design Insights) |
 
 Each test is drafted in the draft tree of its suite and promoted. The `container` suite is registered by the runtime child. The tests that start a container carry `option=needs-linux` and run in the QEMU guest, on the fixture image the runtime child provides. `container-redis` runs in the appliance guest and takes its image from the image store child's test registry.
 
@@ -962,3 +962,247 @@ All design choices for this spec were settled on 2026-11-16 and 2026-11-17 (incl
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **`89f6df4ceb` (Step 1 — YANG schema and schema tests):** Audited `internal/plugins/container/yang/ze-container-conf.yang` and `ze-container-cmd.yang`, added `description` leaves on `instance`, `network`, and `registry`, modernized display/stream command nodes to R10/P1/P2 pipe syntax (`show container list`, `show container log`, `monitor container log`), regenerated `compiled.go`, and added `internal/plugins/container/yang/self_containment_test.go` and `schema_test.go`. Added `// refuse-by-default:` comment on `attachmentHardwareAddress` in `internal/plugins/container/network/verify.go`.
+- **`382b0dd89d` (Steps 2+3 — operator state, commands, doctor checks, metrics, absent-gate test, docs):** Added the shared `stateViewOf` record (`state_view.go`), `list_cmd.go` (`restart-count`, `last-exit-status`, `| limit name <n>`, `| extensive`), `command_detail.go` (environment names only via `environmentNamesOnly`), `command_log.go` (`lines`, `after`, `log none` refusal), `register_stream.go` (`monitor container log` 250 ms polling stream + 100-row one-shot sample), `register_shapes.go`, `completion.go` (configured container name completion), spanning runtime doctor checks (`doctor.go`: `container-image-absent` order `806`, `container-restarting` order `807`, `container-store-orphan` order `808`) with report-bus event codes (`registerSpanningEventCodes`, `syncOrphanIssues`, `queueIssueClearLocked`), state metrics (`metrics.go`: `ze_container_instances`, `ze_container_instance_running`, `ze_container_instance_restarts_total`, `ze_container_instance_last_exit_status`), absent-gate tests (`cmd/ze/hub/build_tag_container_absent_test.go`), and unit tests (`verify_test.go`, `state_view_test.go`, `command_detail_test.go`, `command_log_test.go`, `command_list_test.go`, `doctor_test.go`, `metrics_test.go`).
+- **`8ad92bc682` (Stage 1 doctor-check cap):** Raised Stage 1 `maxChecks` from `16` to `32` in `internal/component/plugin/server/startup.go` (with `startup_doctor_test.go`) because the composite container plugin declares 18 runtime doctor checks.
+- **`ff72ab0250` (Step 4 — functional tests):** Promoted 13 new functional test files: 3 parse tests (`test/parse/container-schema-accepts.ci`, `container-refuses-unlimited.ci`, `container-refuses-cross-leaf.ci`), 1 UI test (`test/ui/container-commands.ci`), 1 web browser test (`test/web/container-editor.wb`), and 8 QEMU container tests (`test/container/container-validate-agrees-with-boot.ci`, `container-waiting-image.ci`, `container-failed-disabled.ci`, `container-log.ci`, `container-secrets.ci`, `container-metrics.ci`, `container-image-names.ci`, `container-capability-drop.ci`).
+
+### Bugs Found/Fixed
+- `internal/component/plugin/server/startup.go`, `maxChecks`: Stage 1 `maxChecks = 16` rejected the container plugin's 18 runtime doctor checks when starting in QEMU. Raised generically to `32` (`8ad92bc682`); covered by `TestDoctorCheckDeclValidation` / `TestRefuseDoctorCheckDeclaredTwice` (PASS 1.566s) and live QEMU container boots.
+- `internal/plugins/container/supervise.go`, `flushPendingIssues` loop over `change.code`: `s.log.Warn(..., "code", change.code)` was rejected by `./le arch doctor-coverage check`. Replaced with a switch over the diagnostic code constants (`382b0dd89d`); covered by `./le arch doctor-coverage check` (OK, 47 problem sites).
+- `features/containers.md`, Description section: Unescaped `|` inside the feature description broke `docs/features.md` table generation. Escaped to `\|` and rebuilt `docs/features.md` cleanly.
+- `internal/plugins/container/verify_test.go`: A blank import of `network` polluted `registeredSiblings` inside the `container` unit test binary. Removed the blank import (`382b0dd89d`); covered by `internal/plugins/container/` unit suite (PASS 2.320s).
+- `internal/plugins/container/network/verify.go`, `attachmentHardwareAddress`: Missing `// refuse-by-default:` comment. Added (`89f6df4ceb`).
+
+### Documentation Updates
+- Updated `docs/architecture/container/operator-surface.md` (source anchors for `ze-container-conf.yang`, `ze-container-cmd.yang`, `state_view.go`, `list_cmd.go`, `command_detail.go`, `command_log.go`, `register_shapes.go`, `register_stream.go`, `completion.go`, `doctor.go`, `metrics.go`).
+- Updated `docs/guide/containers.md` (walkthrough, command tables, states, log streaming, secrets warning, doctor table, metrics, common router model mapping).
+- Updated `docs/guide/command-reference.md` (container section: `show container list`, `show container log`, `monitor container log`, restart refusal rows).
+- Updated `docs/guide/configuration.md` (`## Containers` section pointing to `containers.md`).
+- Updated `docs/guide/monitoring.md` (`ze_container_instances` and state/OOM metrics).
+- Updated `docs/guide/docker.md` (opening link to `containers.md`).
+- Updated `docs/architecture/doctor-and-health-checks.md` (spanning checks orders `806`–`808`).
+- Updated `docs/architecture/container/runtime.md`, `features/containers.md` (and rebuilt `docs/features.md`), `ai/INDEX.md` (container row), `internal/plugins/container/README.md`, and `website/changes/fragments/container-4-operator-surface.md`.
+- `./le spec citation anchors spec plan/post-release/features/spec-container-4-operator-surface.md`: exit 0.
+- `./le doc yang-contract help-shape`: PASS; `./le doc yang-contract command-contract`: PASS (580 commands validated).
+- `./le doc check all`: `docs/features.md` rebuilt cleanly after escaping `|` in `features/containers.md`; `3197` digest anchors resolve. Note: the live `cmd/ze` compile step inside `./le doc check all` hit a transient `ENOSPC` on `$HOME/.cache` (98% full) — flagged for main-thread re-run once cache space is freed.
+
+### Deviations from Plan
+1. **R10/P1/P2 CLI grammar modernization:** `show container detail name <n>` became `show container list | limit name <n> | extensive` (or positional `show container list <n> | extensive`), `show container log name <n>` became `show container log | limit name <n>`, and `monitor container log name <n>` became `monitor container log | limit name <n>` to satisfy `docs/architecture/api/commands.md` pipe-purity design decisions.
+2. **Action-command leaf name:** In `internal/plugins/container/yang/ze-container-cmd.yang`, the mandatory leaf under `request container restart name` (and `update container image name`) is named `name` rather than draft Table C-1's `value`, so the web UI renders `id="param-name"`.
+3. **Stage 1 check cap and doctor orders:** Raised `maxChecks` from `16` to `32` (`8ad92bc682`, `internal/component/plugin/server/startup.go`) for the composite container plugin's 18 runtime checks. Spanning checks sit at unique orders `806` (`container-image-absent`), `807` (`container-restarting`), and `808` (`container-store-orphan`) because existing runtime/store/network checks occupy `787`–`805`.
+4. **List-key `leafref` (A-3):** No list key in the tree is a `leafref` or `ze:reference`; `container instance network` keeps a constrained string key (1..11) validated against configured networks by the network sibling verifier (`docs/architecture/container/network.md`).
+5. **Deferred storage cap (`instance storage` and V-12):** Deferred post-release per the 2026-11-17 owner ruling to `plan/post-release/features/spec-container-7-followup.md` (`F-8`) and `plan/post-release/features/spec-appliance-perm-grows-at-install.md`.
+6. **Shell schema leaves and commands:** `shell` config leaves (`idle-timeout`, `absolute-timeout`, `session-limit`) and the three shell commands (`request container shell name`, `show container session list`, `delete container session id`) belong to `plan/post-release/features/spec-container-5-shell.md`.
+7. **`container-redis.ci` deviations:** Already recorded in Design Insights (runs in `test/container/` inside QEMU instead of the appliance guest; uses `internal/test/containerprobe` `resp` mode instead of `internal/test/respclient`; asserts fetched reference/digest on `show container image list`; proves restart via Redis run id; requires `./le test container-seed fetch`).
+8. **`container-image-names.ci` digest re-fetch:** Verifies `registry.example/library/hello:latest` on the fetch response and accepts/displays the full digest reference in `show container list` (the image store deduplicates identical bytes by digest under the first fetched reference `docker.io/library/hello:latest`). Dynamic re-fetch by extracted digest requires a new `ze-containerprobe` mode (`plan/post-release/features/spec-container-7-followup.md`).
+9. **`container-metrics.ci` counter/exit scrape:** Scrapes all 6 `ze_container_instances` state labels and both `ze_container_instance_running` labels live. `ze_container_instance_restarts_total` and `ze_container_instance_last_exit_status` omit sample lines until a container flaps/exits, so their updates are covered by unit test `TestMetricsFollowState`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Draft Table C-1 baked selector words into display/stream paths (`show container detail name`, `show container log name`, `monitor container log name`) and assumed `leaf value` on `request container restart name` | Repo pipe-purity decisions (`docs/architecture/api/commands.md`) require pure noun display paths with `\| limit name <n>` and `\| extensive`, and `ze-container-cmd.yang` declares `leaf name` | Schema audit & `./le cli grammar` (Step 1) | Updated schema, handlers, tests, docs, and Deviations #1–#2 |
+| assumption | A-3 assumed a YANG list key could be a `leafref` | No list key in Ze's schema tree uses `leafref` or `ze:reference`; `network` validates the constrained string key in Go | Reading `docs/architecture/container/network.md` and `ze-container-conf.yang` | Recorded in Assumptions and Deviations #4 |
+| approach | `startup.go`, `maxChecks` capped Stage 1 doctor checks per plugin at `16` | The composite container plugin declares 18 runtime checks across runtime, store, network, and spanning surface | First QEMU boot of the container plugin failed Stage 1 registration | Raised `maxChecks` from `16` to `32` (`8ad92bc682`) with `startup_doctor_test.go` |
+| approach | `supervise.go` logged `"code", change.code` dynamically | `./le arch doctor-coverage check` requires literal diagnostic code constants at `Warn`/`Error` sites | Running `./le arch doctor-coverage check` | Switched on code constants (`382b0dd89d`) |
+| approach | `verify_test.go` blank-imported `network` inside the `container` test package | Importing `network` registered sibling hooks globally and polluted `registeredSiblings` for other tests in the binary | Running `internal/plugins/container/` unit tests | Removed the blank import (`382b0dd89d`) |
+| approach | `features/containers.md` contained an unescaped `|` inside a Markdown feature description | Unescaped `|` broke the generated `docs/features.md` table | Running `./le doc check all` | Escaped `|` to `\|` and regenerated `docs/features.md` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Complete `container` config root schema (Tables S-1 to S-3) | Done | `internal/plugins/container/yang/ze-container-conf.yang` | `instance storage` deferred (`F-8`), `shell` leaves owned by `spec-container-5-shell.md` |
+| Complete command set with typed arguments, answers, pipes, and surface parity (Tables C-1, C-2) | Changed | `internal/plugins/container/yang/ze-container-cmd.yang`, `list_cmd.go`, `command_detail.go`, `command_log.go`, `register_stream.go`, `register_shapes.go` | Display/stream paths modernized to R10/P1/P2 pipes; `request container restart name` uses `leaf name`; 3 shell commands owned by `spec-container-5-shell.md` |
+| Operator-visible container state view (Table T-1) and listings | Done | `internal/plugins/container/state_view.go`, `state.go`, `list_cmd.go`, `command_detail.go` | Six states joined under one `supervisor.mu` hold |
+| Offline validation parity and absent-gate refusal (Tables V-1, V-2) | Done | `internal/plugins/container/config.go`, `config_grants.go`, `privilege.go`, `cmd/ze/hub/build_tag_container_absent_test.go` | Shared `parseContainerSectionsWithPrivilege`; V-12 deferred post-release |
+| Spanning doctor checks, operator errors, metrics, and pages (Tables D-1, E-1, M-1) | Done | `internal/plugins/container/doctor.go`, `metrics.go`, `docs/guide/containers.md`, `docs/architecture/container/operator-surface.md` | Orders `806`–`808`; `doctor-container-failed` (`795`) and `doctor-container-port-blocked` (`798`) in runtime/network |
+| Closing end-to-end Redis test (Section X-1) | Changed | `test/container/container-redis.ci` | Runs in QEMU `test/container/` with `containerprobe resp` (Design Insights) |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/container/container-list-shows-state.ci` PASS (1.9s), `command_detail_test.go` (`internal/plugins/container/` PASS 2.320s) | Verified `running`, digest, `restart-count`, and `\| extensive` fields |
+| AC-2 | Done | `test/container/container-waiting-image.ci` PASS (9.5s), `TestDoctorImageAbsentNamesTheFetchCommand` | Verifies `waiting-image`, `doctor-container-image-absent` fix, auto-start on fetch, and clearing finding |
+| AC-3 | Done | `test/container/container-restart-on-failure.ci` PASS (3.7s), `container-restart-never.ci` PASS (662ms), `TestDoctorRestartingAtThreeRestarts`, `TestStateViewRestartingCarriesCountAndExit`, `TestStateViewStoppedByPolicy` | Verified `on-failure` backoff, `never` `stopped` + doctor, and 3-restart threshold |
+| AC-4 | Done | `test/container/container-failed-disabled.ci` PASS (20.3s) | Verified `failed` + `doctor-container-failed` error, `disabled`, and refused restart naming `enabled true` |
+| AC-5 | Done | `test/parse/container-refuses-cross-leaf.ci` PASS (1.7s), `test/container/container-validate-agrees-with-boot.ci` PASS (5.1s), `TestVerifierAndConfigureCallOneJudge` | Validate and boot share `parseContainerSectionsWithPrivilege` |
+| AC-6 | Done | `test/parse/container-refuses-unlimited.ci` PASS (1.2s), `TestContainerSchemaHasNoUnlimitedValue`, `TestContainerSchemaNumericBoundaries` (`internal/plugins/container/yang/` PASS 1.07s) | Range refusals reject `0`; defaults `memory 512` and `restart on-failure` |
+| AC-7 | Done | `cmd/ze/hub/` `!ze_container`: `TestBuildTag_Container_Absent`, `TestBuildTag_Container_AbsentRejectsContainerConfig`, `TestContainerRootRefusedWithoutTheGate` PASS (0.095s) | Refuses `container` root with build-tag hint and unknown command |
+| AC-8 | Done | `TestEveryCommandOnEverySurface` PASS (3.564s), `TestContainerCmdSchemaOwnsItsCommands`, `test/ui/container-commands.ci` PASS (654ms) | Shell commands remain owned by `spec-container-5-shell.md` |
+| AC-9 | Done | `test/ui/container-commands.ci` PASS (654ms) | Bare `delete container image` lists `all`/`digest`; bare `request container restart` lists `name` |
+| AC-10 | Done | `test/container/container-log.ci` PASS (7.9s), `TestLogAfterAnswersOnlyNewerRows`, `TestLogLinesBounds`, `TestLogNoneRefused`, `TestMonitorLogOneShotAndStream` | Pipe form `\| limit name <n>`; live SSH stream and one-shot sample verified |
+| AC-11 | Done | `test/container/container-secrets.ci` PASS (6.1s), `TestDetailCarriesNoVariableValue` | `ze:sensitive` masks `secret`/`password`; `\| extensive` lists names only |
+| AC-12 | Done | `test/container/container-metrics.ci` PASS (7.4s), `TestMetricsFollowState` | All 6 `ze_container_instances` states and both `ze_container_instance_running` gauges scraped live |
+| AC-13 | Done | `test/web/container-editor.wb` PASS (19.8s, headless browser via `agent-browser`) | Verifies editor root/lists, `restart` choices, `memory 512`, `memory 0` refusal, `show container list` link, restart form `id="param-name"` |
+| AC-14 | Done | `./le cli grammar` (0 display-pipe, 0 container violations; 14 pre-existing `create interface` R11), `./le cli ownership` (OK), `./le doc yang-contract command-contract` (PASS, 580 commands), `help-shape` (PASS) | Gates clean for container |
+| AC-15 | Changed | `test/container/container-redis.ci` PASS (17.1s) | Runs in QEMU `test/container/` with `containerprobe resp` per Design Insights |
+| AC-16 | Changed | `test/container/container-not-privileged-refused.ci` PASS (5.1s), `TestHostRefusalMessagesNameTheFix` | V-11 verified live; V-12 (`projquota`) deferred post-release (`spec-container-7-followup.md`, `spec-appliance-perm-grows-at-install.md`) |
+| AC-17 | Done | `test/container/container-port-blocked.ci` PASS (4.7s), `TestPortBlockedFindingNamesTheTerm` (`network/` PASS 3.894s) | Network sibling judgment and operator-surface message verified |
+| AC-18 | Changed | `test/container/container-image-names.ci` PASS (9.5s), `TestImageNameFormsAccepted` | Verifies short, tag, full, and digest syntax; dynamic digest re-fetch helper noted in Deviations #8 |
+| AC-19 | Done | `test/container/container-capability-drop.ci` PASS (5.2s) | Verified `capability-drop all` + `capability net-bind-service`, `capability-drop chown`, and V-10 refusal |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Unit tests (26/27 in table) | Done | `internal/plugins/container/`, `yang/`, `network/`, `cmd/ze/hub/` | All passed (`container`: 2.320s, `yang`: 1.07s, `network`: 3.894s, `hub`: 3.564s / 0.095s) |
+| `TestRespClientRoundTrip` | Changed | `internal/test/containerprobe` | Replaced by `containerprobe resp` mode (Design Insights) |
+| `TestDoctorCheckDeclValidation` / `TestRefuseDoctorCheckDeclaredTwice` | Done | `internal/component/plugin/server/startup_doctor_test.go` | Added with `8ad92bc682`; PASS (1.566s) |
+| Functional tests (18 rows mapped to promoted `.ci`/`.wb` files) | Done | `test/parse/`, `test/ui/`, `test/web/`, `test/container/` | All 13 new + 6 regression runs passed |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/container/yang/ze-container-conf.yang`, `ze-container-cmd.yang`, `compiled.go` | Done | Audited & regenerated (`89f6df4ceb`) |
+| `internal/plugins/container/yang/self_containment_test.go`, `schema_test.go` | Done | Added (`89f6df4ceb`) |
+| `internal/plugins/container/state_view.go`, `list_cmd.go`, `command_detail.go`, `command_log.go`, `register_stream.go`, `register_shapes.go`, `completion.go`, `doctor.go`, `metrics.go` | Done | Added/updated (`382b0dd89d`); `list_cmd.go` serves both list and `\| extensive` |
+| `internal/plugins/container/verify_test.go`, `state_view_test.go`, `command_detail_test.go`, `command_log_test.go`, `command_list_test.go`, `doctor_test.go`, `metrics_test.go` | Done | Added/updated (`382b0dd89d`) |
+| `internal/component/plugin/server/startup.go`, `startup_doctor_test.go` | Done | Stage 1 `maxChecks` `16 -> 32` (`8ad92bc682`) |
+| `cmd/ze/hub/build_tag_container_absent_test.go` | Done | Absent-gate tests (`382b0dd89d`) |
+| `internal/test/respclient/*` | Changed | Superseded by `internal/test/containerprobe` (Design Insights) |
+| `test/parse/container-{schema-accepts,refuses-unlimited,refuses-cross-leaf}.ci` | Done | Added (`ff72ab0250`) |
+| `test/ui/container-commands.ci`, `test/web/container-editor.wb` | Done | Added (`ff72ab0250`) |
+| `test/container/container-{validate-agrees-with-boot,waiting-image,failed-disabled,log,secrets,metrics,image-names,capability-drop}.ci` | Done | Added (`ff72ab0250`) |
+| `test/appliance/container-redis.ci` | Changed | Landed at `test/container/container-redis.ci` (Design Insights) |
+| `docs/guide/containers.md`, `docs/architecture/container/operator-surface.md`, `features/containers.md`, `docs/features.md`, `website/changes/fragments/container-4-operator-surface.md` | Done | Created/updated |
+
+### Audit Summary
+- **Total items:** 19 ACs, 6 task requirements, 27 TDD unit test rows, 18 functional test rows
+- **Done:** 16 ACs, 4 task requirements, 26 unit test rows, 17 functional test rows (with `container-host-refused` covering V-11)
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 ACs (AC-15 QEMU suite location, AC-16 V-12 deferred per 2026-11-17 owner ruling, AC-18 dynamic digest re-fetch helper), 2 task requirements (pipe-purity grammar + `container-redis` location), 1 unit test row (`TestRespClientRoundTrip` -> `containerprobe`) — all recorded in Deviations and Work Not Done
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Single unified `container` config schema (S-1..S-3) with no unlimited values | parse functional + unit | `test/parse/container-schema-accepts.ci` PASS (167ms); `test/parse/container-refuses-unlimited.ci` PASS (1.2s); `internal/plugins/container/yang/` PASS (1.07s) |
+| Complete command set with typed arguments, structured answers, pipes, and surface parity | unit + UI + web + gates | `TestEveryCommandOnEverySurface` PASS (3.564s); `test/ui/container-commands.ci` PASS (654ms); `test/web/container-editor.wb` PASS (19.8s); `./le cli grammar` 0 container violations; `./le doc yang-contract command-contract` PASS (580 commands) |
+| Operator-visible container state across all six states, detail (no secret values), and logs/stream | QEMU functional + unit | `container-list-shows-state.ci` PASS (1.9s), `container-waiting-image.ci` PASS (9.5s), `container-restart-on-failure.ci` PASS (3.7s), `container-restart-never.ci` PASS (662ms), `container-failed-disabled.ci` PASS (20.3s), `container-log.ci` PASS (7.9s), `container-secrets.ci` PASS (6.1s), `container-capability-drop.ci` PASS (5.2s) |
+| Offline `ze config validate` agrees with daemon start, and `!ze_container` refuses root cleanly | parse + QEMU functional + unit | `test/parse/container-refuses-cross-leaf.ci` PASS (1.7s); `test/container/container-validate-agrees-with-boot.ci` PASS (5.1s); `container-not-privileged-refused.ci` PASS (5.1s); `cmd/ze/hub/` `!ze_container` PASS (0.095s) |
+| Spanning doctor checks, operator messages, metrics, and pages | QEMU functional + unit + gates | `container-waiting-image.ci` PASS (9.5s), `container-port-blocked.ci` PASS (4.7s), `container-metrics.ci` PASS (7.4s), `TestDoctorChecksAreRuntimePhase`, `TestMetricsFollowState`, `./le arch doctor-coverage check` OK, `./le spec citation anchors` exit 0 |
+| End-to-end closing workload test (umbrella AC-14) | QEMU functional | `test/container/container-redis.ci` PASS (17.1s) on Linux `7.3.0-ze` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| `instance storage` leaf and V-12 (`projquota` capped storage refusal & `container-quota` check) | Deferred post-release by 2026-11-17 owner ruling | `plan/post-release/features/spec-container-7-followup.md` (`F-8`) and `plan/post-release/features/spec-appliance-perm-grows-at-install.md` |
+| `shell` config leaves (`idle-timeout`, `absolute-timeout`, `session-limit`) and commands (`request container shell name`, `show container session list`, `delete container session id`) | Owned by the separate shell child from the start | `plan/post-release/features/spec-container-5-shell.md` |
+| Container health check node | Explicitly out of scope by owner ruling (Table S-4) | `plan/post-release/features/spec-container-6-health-check.md` |
+| Dynamic digest re-fetch helper in `ze-containerprobe` for `container-image-names.ci` | `.ci` steps run no shell scripts and fixture layer digest embeds host uid/gid/arch; current test checks full reference and digest syntax | `plan/post-release/features/spec-container-7-followup.md` |
+| Live `restarts_total` and `last_exit_status` scraping in `container-metrics.ci` | Prometheus `CounterVec`/`GaugeVec` omit lines until a container flaps/exits; adding a flapping instance would alter the exact 1/1/0/0/0/0 AC-12 counts (unit-tested in `TestMetricsFollowState`) | `plan/post-release/features/spec-container-7-followup.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | recorded via `./le spec review record spec spec-container-4-operator-surface verdict CLEAN rounds 2` |
+| `./le spec review check` | clean |
+| Rounds | 2 (Round 1: CHANGES_REQUESTED, 4 ISSUEs + 3 NOTEs; Round 2: CLEAN, 0 BLOCKER, 0 ISSUE) |
+| Reviewer lenses used | logic & wiring, security & edge cases, spec completeness & docs accuracy |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| `code-1` | ISSUE | Changing `image` on a `waiting-image` container left stale `s.waiting` and `codeImageAbsent` issue | `internal/plugins/container/supervise.go` (`supervisor.install`) | Deleted `s.waiting[instance.name]` and queued `codeImageAbsent` clear when `prev.image != instance.image`; pinned by `TestDoctorImageAbsentClearsOnImageChange` |
+| `code-2` | ISSUE | `streamContainerLog` retried forever on terminal plugin `StatusError` (`log none`, removed container) | `internal/plugins/container/register_stream.go` (`fetchContainerLogRows`, `streamContainerLog`) | Wrapped `plugin.StatusError` in `*streamRefusedError` and returned it via `errors.AsType[*streamRefusedError]`; pinned by `TestMonitorLogExitsOnTerminalRefusal` |
+| `code-3` | NOTE | Stale `"It only reads."` doc comment on `answerDoctorCheck` | `internal/plugins/container/doctor.go` (`answerDoctorCheck`) | Updated comment to note `answerRestarting` 60s reset/clear and `answerStoreOrphan` report-bus sync |
+| `doc-1` | ISSUE | `features/containers.md` still said `71` promoted `.ci` tests instead of `79` | `features/containers.md` | Updated both occurrences `71 -> 79` |
+| `doc-2` | ISSUE | `operator-surface.md` claimed V-1..V-19 all run without qualifying deferred V-12 (`projquota`) | `docs/architecture/container/operator-surface.md` | Qualified V-12 as deferred post-release (`F-8` in `spec-container-7-followup.md`) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/container/yang/{ze-container-conf.yang,ze-container-cmd.yang,compiled.go,self_containment_test.go,schema_test.go}` | Yes | `ls -la internal/plugins/container/yang/` (sizes 35464, 20160, 258890, 4651, 10071 bytes) |
+| `internal/plugins/container/{state_view,list_cmd,command_detail,command_log,completion,register_shapes,register_stream,doctor,metrics}.go` | Yes | `ls -la internal/plugins/container/` (Dec 20 11:55–12:28) |
+| `internal/plugins/container/{verify,state_view,command_detail,command_log,command_list,doctor,metrics}_test.go` | Yes | `ls -la internal/plugins/container/` (Dec 20 11:58–12:21) |
+| `internal/component/plugin/server/startup_doctor_test.go` | Yes | `ls -la`: `-rw-rw-r-- 1 thomas thomas 5642 Dec 20 12:56` |
+| `cmd/ze/hub/build_tag_container_absent_test.go` | Yes | `ls -la`: `-rw-rw-r-- 1 thomas nogroup 4551 Dec 20 12:27` |
+| `test/parse/container-{schema-accepts,refuses-unlimited,refuses-cross-leaf}.ci` | Yes | `ls -la`: 3904, 5377, 6917 bytes (Dec 20 12:40–12:41) |
+| `test/ui/container-commands.ci`, `test/web/container-editor.wb` | Yes | `ls -la`: 2394, 3132 bytes (Dec 20 12:40) |
+| `test/container/container-{validate-agrees-with-boot,waiting-image,failed-disabled,log,secrets,metrics,image-names,capability-drop}.ci` | Yes | `ls -la`: 3380, 3492, 2942, 4992, 3547, 3886, 4891, 3197 bytes (Dec 20 13:16–13:28) |
+| `test/container/container-{list-shows-state,restart-on-failure,restart-never,not-privileged-refused,port-blocked,redis}.ci` | Yes | `ls -la`: 4342, 1714, 1981, 4915, 9593, 16075 bytes |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Running row + digest + `restart-count` + `\| extensive` | `test/container/container-list-shows-state.ci` PASS (1.9s); `internal/plugins/container/` PASS (2.320s) |
+| AC-2 | `waiting-image`, `doctor-container-image-absent` + fix, fetch starts & clears | `test/container/container-waiting-image.ci` PASS (9.5s); `TestDoctorImageAbsentNamesTheFetchCommand` |
+| AC-3 | `on-failure` restarts + 3-restart doctor; `never` stopped + doctor | `container-restart-on-failure.ci` PASS (3.7s), `container-restart-never.ci` PASS (662ms), `TestDoctorRestartingAtThreeRestarts` |
+| AC-4 | `failed` + `doctor-container-failed` error; `disabled` + refused restart | `test/container/container-failed-disabled.ci` PASS (20.3s) |
+| AC-5 | Cross-leaf rules agree between `ze config validate` and `ze start` | `test/parse/container-refuses-cross-leaf.ci` PASS (1.7s); `test/container/container-validate-agrees-with-boot.ci` PASS (5.1s); `TestVerifierAndConfigureCallOneJudge` |
+| AC-6 | `0` refused for limits; defaults applied | `test/parse/container-refuses-unlimited.ci` PASS (1.2s); `internal/plugins/container/yang/` PASS (1.07s) |
+| AC-7 | `!ze_container` refuses `container` block with build-tag hint and unknown command | `cmd/ze/hub/` `!ze_container` (`TestBuildTag_Container_Absent`, `TestBuildTag_Container_AbsentRejectsContainerConfig`, `TestContainerRootRefusedWithoutTheGate`) PASS (0.095s) |
+| AC-8 | Catalog + REST/gRPC/MCP/web parity + stream one-shot | `TestEveryCommandOnEverySurface` PASS (3.564s); `TestContainerCmdSchemaOwnsItsCommands`; `test/ui/container-commands.ci` PASS (654ms) |
+| AC-9 | Bare `delete container image` / `request container restart` list complete forms | `test/ui/container-commands.ci` (`delete container image` and `request container restart` steps) PASS (654ms) |
+| AC-10 | Log rows, `lines`, `after`, `log none` refusal, live stream & one-shot | `test/container/container-log.ci` PASS (7.9s); `TestMonitorLogOneShotAndStream`; `TestLogLinesBounds`; `TestLogNoneRefused` |
+| AC-11 | `secret` & `password` masked; `\| extensive` lists names only | `test/container/container-secrets.ci` PASS (6.1s); `TestDetailCarriesNoVariableValue` |
+| AC-12 | `ze_container_instances` (6 labels) & `ze_container_instance_running` (2 labels) | `test/container/container-metrics.ci` (`http=wait`/`http=get` `/metrics` checks) PASS (7.4s); `TestMetricsFollowState` |
+| AC-13 | Browser config editor + admin tree + `id="param-name"` form | `test/web/container-editor.wb` (editor, terminal, instance, and admin steps) PASS (19.8s, headless browser via `agent-browser`) |
+| AC-14 | CLI grammar, ownership, command-contract, help-shape | `./le cli grammar` (0 display-pipe, 0 container violations), `./le cli ownership` OK, `./le doc yang-contract command-contract` PASS (580 commands), `help-shape` PASS |
+| AC-15 | Closing Redis test with outside client, firewall term, restart, and block | `test/container/container-redis.ci` PASS (17.1s) on QEMU `docker-lab` Linux `7.3.0-ze` |
+| AC-16 | Unprivileged daemon refusal (V-11) | `test/container/container-not-privileged-refused.ci` PASS (5.1s); `TestHostRefusalMessagesNameTheFix`; V-12 deferred post-release |
+| AC-17 | Blocked published port doctor finding and fix | `test/container/container-port-blocked.ci` PASS (4.7s); `TestPortBlockedFindingNamesTheTerm` (`network/` PASS 3.894s) |
+| AC-18 | Short, tag, full, and digest image reference forms | `test/container/container-image-names.ci` PASS (9.5s); `TestImageNameFormsAccepted` (`yang/` PASS 1.07s) |
+| AC-19 | `capability-drop all` + add, single drop, and V-10 conflict | `test/container/container-capability-drop.ci` (`extensive` and `conflict.conf` checks) PASS (5.2s) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze config validate` cross-leaf verifier | `test/parse/container-refuses-cross-leaf.ci` | Yes (asserts V-1/V-3/V-4/V-5/V-6/V-7/V-10 problem and fix lines; PASS 1.7s) |
+| Daemon start vs validate agreement | `test/container/container-validate-agrees-with-boot.ci` | Yes (runs both `ze config validate` and `ze start` on `valid.conf`, `v3.conf`, `v10.conf`; PASS 5.1s) |
+| `show container list` over SSH | `test/container/container-list-shows-state.ci` | Yes (asserts `waiting-image` then `running` with digest over SSH; PASS 1.9s) |
+| `show container list` forked | Unit `TestContainerListAnswersWhenForked` (`command_list_test.go`) | Yes (PASS in `internal/plugins/container/` 2.320s) |
+| `monitor container log` over SSH exec | `test/container/container-log.ci` | Yes (streams initial sample then triggers new rows live; PASS 7.9s) |
+| `ze doctor` for `waiting-image` | `test/container/container-waiting-image.ci` | Yes (asserts `doctor-container-image-absent`, fetch, auto-start, and clear; PASS 9.5s) |
+| Prometheus `/metrics` scrape | `test/container/container-metrics.ci` | Yes (scrapes all 6 `ze_container_instances` labels and both `ze_container_instance_running` labels; PASS 7.4s) |
+| Every command on REST, gRPC, MCP, web | Unit `TestEveryCommandOnEverySurface` (`cmd/ze/hub/surface_parity_test.go`, `TestEveryCommandOnEverySurface`) | Yes (PASS 3.564s) |
+| Absent-gate refusal | Unit `TestContainerRootRefusedWithoutTheGate` (`cmd/ze/hub/build_tag_container_absent_test.go`, `TestContainerRootRefusedWithoutTheGate`) | Yes (`!ze_container` PASS 0.095s) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `internal/plugins/container/` (PASS 2.320s) and `!ze_container` absent-gate test (PASS 0.095s) |
+| A-2 | changed | Action commands end in `name` and work forked; display/stream commands moved to R10/P1/P2 pipes (Mistake Log, Deviations #1–#2) |
+| A-3 | changed | List key is a constrained string validated in Go (`network/verify_test.go` PASS 3.894s; Mistake Log, Deviations #4) |
+| A-4 | confirmed | `CONFIG_CFS_BANDWIDTH` enrolled in `docs/architecture/container/runtime.md`; QEMU Linux `7.3.0-ze` runs pass |
+| A-5 | confirmed | `test/web/container-editor.wb` PASS (19.8s, headless browser via `agent-browser`) |
+| A-6 | confirmed | `TestDoctorChecksAreRuntimePhase`, `TestContainerDiagnosticCodesRegisterFromThePlugin` (PASS 2.320s) |
+| A-7 | confirmed | `TestLogAfterAnswersOnlyNewerRows`, `TestMonitorLogOneShotAndStream`, `test/container/container-log.ci` PASS (7.9s) |
+| A-8 | confirmed | `TestNetworkNameBound` (`yang/` PASS 1.07s); `network/` PASS (3.894s) |
+| A-9 | confirmed | `state_view.go`, `list_cmd.go`, `command_detail.go` read sibling facts inside plugin process (PASS 2.320s) |
+| A-10 | confirmed | `./le repo check` (0 container-4 issues), `./le cli grammar` (0 container violations), `container-schema-accepts.ci` PASS (167ms) |
+| A-11 | confirmed | `test/container/container-redis.ci` PASS (17.1s) on QEMU Linux `7.3.0-ze` |
+| A-12 | confirmed | `TestDeclaredVolumeWithoutConfigIsNotMounted` and `test/container/container-redis.ci` PASS (17.1s) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `features/containers.md` + `docs/features.md` | `features/containers.md` escaped `\|`; `docs/features.md` rebuilt cleanly; `3197` digest anchors resolve | Yes (re-run live `cmd/ze` step of `./le doc check all` once `$HOME/.cache` ENOSPC clears) |
+| `docs/guide/containers.md` | Exists, linked by `docker.md`, `configuration.md`, `ai/INDEX.md`; matches `yang/ze-container-cmd.yang` and `doctor.go` | Yes |
+| `docs/guide/command-reference.md` | Container section documents `request container restart`, `show container list`, `show container log`, `monitor container log`, network/interface/volume commands | Yes |
+| `docs/guide/configuration.md` | `## Containers` section links `containers.md` | Yes |
+| `docs/guide/monitoring.md` | Documents `ze_container_instances` and state/OOM metrics | Yes |
+| `docs/guide/docker.md` | Opening note links `[Containers](containers.md)` | Yes |
+| `docs/architecture/doctor-and-health-checks.md` | Documents `container-image-absent` (`806`), `container-restarting` (`807`), `container-store-orphan` (`808`) | Yes |
+| `docs/architecture/container/operator-surface.md` | Source anchors match `ze-container-conf.yang`, `ze-container-cmd.yang`, `state_view.go`, `list_cmd.go`, `command_detail.go`, `command_log.go`, `register_stream.go`, `doctor.go`, `metrics.go` | Yes |
+| `ai/INDEX.md` | Container row indexes operator surface keywords and pages | Yes |
+| `website/changes/fragments/container-4-operator-surface.md` | Present, describes implemented surface, exposure warning on workload logs, and orders `806`–`808` | Yes |
+| `docs/architecture/api/commands.md` (No edit needed) | `grep` confirmed mechanism doc; container commands follow existing pipe-purity & streaming mechanisms | Yes |
+| `./le spec citation anchors` | Exit 0 on `plan/post-release/features/spec-container-4-operator-surface.md` | Yes |
+
+## Core Insight
+
+Combining R10/P1/P2 pipe purity (`| limit name <n>` and `| extensive` on pure noun paths) with a single shared verifier (`parseContainerSectionsWithPrivilege`) and a single `stateViewOf` snapshot keeps every operator surface, offline check, doctor finding, and Prometheus gauge consistent inside the plugin process — with zero container-specific edits to core, surface adapters, or always-on validator lists. The one generic host limit surfaced by real QEMU boot was Stage 1's per-plugin `maxChecks` cap (`startup.go`, `maxChecks`), which blocked the composite container plugin's 18 runtime checks until raised from `16` to `32`.

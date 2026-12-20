@@ -611,7 +611,10 @@ func runtimeDoctorCheckDecls() []rpc.DoctorCheckDecl {
 // of the check's kind. A record that carries a cause adds it to the message,
 // and one that carries a fix answers it in place of the check's. A check over
 // the image store (storeDoctorChecks) is answered by the store, and a
-// sibling's check (sibling.go) by the sibling. It only reads. A name the plugin did not declare is refused: the daemon asks only
+// sibling's check (sibling.go) by the sibling. Note that answerRestarting
+// resets restartsSinceStable and clears codeRestarting after a 60s stable run,
+// and answerStoreOrphan syncs report-bus issues for orphan layers and volumes.
+// A name the plugin did not declare is refused: the daemon asks only
 // for declared checks, so only a Ze defect reaches that branch, and an empty
 // answer would read as a healthy box.
 func (s *supervisor) answerDoctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, error) {

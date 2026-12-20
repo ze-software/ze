@@ -96,13 +96,22 @@ func handleMonitorContainerLog(ctx *pluginserver.CommandContext, validated comma
 	return forwardContainerLog(ctx, name, nil)
 }
 
+// streamRefusedError marks a terminal StatusError returned by the container
+// plugin (for example, an unknown container or log none) so the stream exits
+// with that refusal instead of polling forever.
+type streamRefusedError struct {
+	msg string
+}
+
+func (e *streamRefusedError) Error() string { return e.msg }
+
 func fetchContainerLogRows(ctx *pluginserver.CommandContext, name string, args []string) ([]LogRow, error) {
 	resp, err := forwardContainerLog(ctx, name, args)
 	if err != nil {
 		return nil, err
 	}
 	if resp.Status == plugin.StatusError {
-		return nil, errors.New(resp.Error)
+		return nil, &streamRefusedError{msg: resp.Error}
 	}
 	var payload struct {
 		Rows []LogRow `json:"rows"`
@@ -163,6 +172,9 @@ func streamContainerLog(ctx context.Context, server *pluginserver.Server, w io.W
 		case <-ticker.C:
 			rows, pollErr := fetchContainerLogRows(cmdCtx, name, []string{leafAfter, textbuf.StringUint(lastSeq)})
 			if pollErr != nil {
+				if _, ok := errors.AsType[*streamRefusedError](pollErr); ok {
+					return pollErr
+				}
 				continue
 			}
 			for _, row := range rows {

@@ -23,6 +23,7 @@ Parent: [Ze Documentation](../README.md)
 | Migrate a home CPE from VyOS | [Migrating from VyOS](migrating-from-vyos.md) |
 | Run Ze in production | [Operations](operations.md) |
 | Run Ze in Docker | [Docker](docker.md) |
+| Run OCI containers inside Ze | [Containers](containers.md) |
 | Build a lab topology with netlab | [netlab](netlab.md) |
 | Build a VM appliance for an N100 PC | [VM Appliance](appliance.md) |
 | Debug a peer that will not come up | [Operations](operations.md#troubleshooting) |
@@ -118,6 +119,7 @@ Parent: [Ze Documentation](../README.md)
 | [REST and gRPC API](api.md) | Programmatic API: OpenAPI, Swagger UI, SSE streaming, config sessions, TLS, per-user auth |
 | [gNMI](gnmi.md) | YANG-modeled configuration management over gNMI |
 | [Docker](docker.md) | Two container images: the scratch deployment image and the alpine lab image |
+| [Containers](containers.md) | Run OCI containers inside Ze under the `container` configuration root |
 | [netlab](netlab.md) | Run Ze as a netlab daemon device under containerlab |
 | [VM Appliance](appliance.md) | Bootable x86_64 image for N100 PCs using gokrazy |
 | [MCP Remote Access](mcp/remote-access.md) | SSH tunnels and WireGuard for remote MCP access |

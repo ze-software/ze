@@ -6007,7 +6007,9 @@ not start. It does not tell you what else is wrong with the machine, so run
 ## Containers
 
 A build with the `ze_container` tag has a `container` root. One `instance`
-entry is one container that Ze itself runs from an OCI image:
+entry is one container that Ze itself runs from an OCI image. For the full
+walkthrough, commands, states, doctor checks, metrics, and secret handling, see
+[Containers](containers.md):
 
 ```ze
 container {

@@ -11,6 +11,7 @@ Owns Ze's OCI container runtime plugin (`ze_container` feature gate): container 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
+| `docs/architecture/container/operator-surface.md` | Config vocabulary (S-1..S-4), implemented command/pipe forms (C-1..C-2), state view (T-1), spanning doctor checks (D-1), operator errors (E-1), and state metrics (M-1) |
 | `docs/architecture/container/runtime.md` | Supervisor lifecycle, overlay rootfs, init role, seccomp, and sibling seams |
 | `docs/architecture/container/image-store.md` | OCI image fetch worker, digest store layout, layer application, and publication |
 | `docs/architecture/container/network.md` | Per-network bridges, namespace links, port publishing, and firewall tables |
@@ -25,7 +26,7 @@ Owns Ze's OCI container runtime plugin (`ze_container` feature gate): container 
 
 | Package | Responsibility |
 |---------|----------------|
-| `.` | Container supervisor, config verification, overlay rootfs, init role, output capture, sibling seams, image/list commands, and doctor checks |
+| `.` | Container supervisor, config verification, overlay rootfs, init role, output capture, sibling seams, operator-surface views and commands (`state_view.go`, `list_cmd.go`, `command_detail.go`, `command_log.go`, `register_stream.go`, `completion.go`, `register_shapes.go`), image commands, spanning and runtime doctor checks (`doctor.go`), and Prometheus metrics (`metrics.go`, `metrics_test.go`) |
 | `imagestore` | Digest-addressed OCI image store, fetch queue, layer extraction, atomic publication, and state-store bindings |
 | `network` | Container bridge networks, veth namespace attachment, IP addressing, port publishing, and NAT/firewall table translation |
 | `registry` | Pull-only OCI registry HTTP client handling references, manifests, digest-verified blobs, and token authentication |
