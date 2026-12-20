@@ -3353,15 +3353,16 @@ routes (Graceful Restart), which count only in `routes-accepted`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- addSessionRoutesReceived, mergeRibRouteCounts -->
 
-The `asn` key accepts decimal and dotted AS numbers. For example,
-`65546` and `1.10` select the same peers. A peer whose remote AS is
-unknown matches no AS number.
+The `asn` key accepts decimal and dotted AS numbers (without an `as` prefix).
+For example, `65546` and `1.10` select the same peers. A peer whose remote AS
+is unknown matches no AS number.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
 <!-- source: internal/core/bgp/asn/asn.go -- Parse -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- peerMatchesSelector, appliedPeerMatchesSelector -->
 
 `| limit ip` matches the remote `address` field. Sessions on different
-ports at the same address all match. Use an IPv4 or IPv6 address, a
+ports at the same address all match; `host:port` is refused so a port never
+silently widens the selection. Use an IPv4 or IPv6 address, a
 comma-separated list of addresses, an IPv4 pattern such as `192.0.2.*`
 or `*` for all peers. In an IPv4 pattern, each `*` replaces a whole octet.
 <!-- source: internal/core/selector/selector.go -- ParsePeerIP, validIPv4Glob -->

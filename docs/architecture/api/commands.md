@@ -2289,21 +2289,27 @@ request peer <sel> flush                                      # Wait for forward
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- show bgp peer -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
-On `show bgp peer`, `name` matches the configured peer name exactly.
-`show bgp peer Ze2` is short for `show bgp peer | limit name Ze2`.
-A name such as `as65001` stays literal, including in `!as65001`.
-A remote address under `name` gets a correction using `ip`. The `asn` key
-uses `as-number` and compares the remote AS on live and configured peers.
-The dispatcher converts dotted numbers to decimal, so `1.10` and `65546`
-select the same peers. A peer with an unknown remote AS matches neither.
-<!-- source: internal/core/selector/selector.go -- ParsePeerName, ParsePeerIP -->
+On `show bgp peer`, `name` matches the configured peer name exactly, and a
+leading `!` excludes one configured name. `show bgp peer Ze2` is short for
+`show bgp peer | limit name Ze2`. A name such as `as65001` stays literal,
+including in `!as65001`. `name` rejects commas, globs, whitespace, control
+characters, CIDRs, and values longer than `PeerNameLenMax` (255 bytes). A
+remote address under `name` gets a correction using `ip`. The `asn` key uses
+`as-number` (decimal or dotted `asdot`, never `as<N>`) and compares the remote
+AS on live and configured peers. The dispatcher converts dotted numbers to
+decimal, so `1.10` and `65546` select the same peers. A peer with an unknown
+remote AS matches neither.
+<!-- source: internal/core/selector/selector.go -- ParsePeerName, ParsePeerIP, validIPZone, parseMultiIP -->
 <!-- source: internal/component/bgp/plugin/register_limit_value_kinds.go -- checkPeerName, checkPeerIP, addressTypedAsName, checkASNumber -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- peerMatchesSelector, appliedPeerMatchesSelector -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/selector_refusal.go -- unmatchedSessionFactSelector -->
 
-The `ip` key takes a remote address, a comma-separated list of addresses,
-an IPv4 pattern such as `192.0.2.*`, or `*`. A leading `!` excludes a single
-address or pattern. `show bgp peer 127.0.0.2` selects the same peers as
+The `ip` key takes a remote IPv4 or IPv6 address, a comma-separated list of up
+to 4096 addresses, an IPv4 octet pattern such as `192.0.2.*`, or `*`. A leading
+`!` excludes a single address or IPv4 pattern (never `*` or a comma list).
+`ip` rejects `host:port` so a port never silently widens to every session on
+the same address, and rejects oversized or CLI-unsafe IPv6 zone identifiers.
+`show bgp peer 127.0.0.2` selects the same peers as
 `show bgp peer | limit ip 127.0.0.2`.
 The address is the peer row's `address` field. If several sessions use that
 address on different ports, each matches. Limits intersect. For example,
