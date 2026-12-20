@@ -18,72 +18,68 @@ func init() {
 		natLeaf  = "container network masquerade or instance port"
 		portLeaf = "container instance port"
 	)
-	options := []kernelcap.Capability{
+	for _, option := range []kernelcap.Capability{ //nolint:gocritic // rangeValCopy: runs once at init; the literal stays in the range clause, where the enumeration gate reads it as the declaration of these doctor codes
 		{
-			Subsystem: "container-table-ip", Kernel: "CONFIG_NF_TABLES_IPV4",
+			Subsystem: "container-table-ip", Component: pluginName, Kernel: "CONFIG_NF_TABLES_IPV4",
 			ConfigLeaf: natLeaf, InUse: containerTableInUse(true),
 			CodeAbsent: "doctor-container-table-ip-unavailable", CodeUnknown: "doctor-container-table-ip-unknown",
 		},
 		{
-			Subsystem: "container-table-ip6", Kernel: "CONFIG_NF_TABLES_IPV6",
+			Subsystem: "container-table-ip6", Component: pluginName, Kernel: "CONFIG_NF_TABLES_IPV6",
 			ConfigLeaf: natLeaf, InUse: containerTableInUse(false),
 			CodeAbsent: "doctor-container-table-ip6-unavailable", CodeUnknown: "doctor-container-table-ip6-unknown",
 		},
+	} {
+		kernelcap.MustRegisterOption(option)
 	}
-	for i := range options {
-		options[i].Component = pluginName
-		kernelcap.MustRegisterOption(options[i])
-	}
-	modules := []kernelcap.Capability{
+	for _, module := range []kernelcap.Capability{ //nolint:gocritic // rangeValCopy: runs once at init; the literal stays in the range clause, where the enumeration gate reads it as the declaration of these doctor codes
 		{
-			Subsystem: "container-bridge", Kernel: "CONFIG_BRIDGE", Modules: []string{"bridge"},
+			Subsystem: "container-bridge", Component: pluginName, Kernel: "CONFIG_BRIDGE", Modules: []string{"bridge"},
 			ConfigLeaf: netLeaf, InUse: containerBridgeInUse,
 			CodeAbsent: "doctor-container-bridge-unavailable", CodeUnknown: "doctor-container-bridge-unknown",
 		},
 		{
-			Subsystem: "container-veth", Kernel: "CONFIG_VETH", Modules: []string{"veth"},
+			Subsystem: "container-veth", Component: pluginName, Kernel: "CONFIG_VETH", Modules: []string{"veth"},
 			ConfigLeaf: "container instance network", InUse: containerInstanceListInUse("network"),
 			CodeAbsent: "doctor-container-veth-unavailable", CodeUnknown: "doctor-container-veth-unknown",
 		},
 		{
-			Subsystem: "container-tables", Kernel: "CONFIG_NF_TABLES", Modules: []string{"nf_tables"},
+			Subsystem: "container-tables", Component: pluginName, Kernel: "CONFIG_NF_TABLES", Modules: []string{"nf_tables"},
 			ConfigLeaf: natLeaf, InUse: containerNATInUse,
 			CodeAbsent: "doctor-container-tables-unavailable", CodeUnknown: "doctor-container-tables-unknown",
 		},
 		{
-			Subsystem: "container-nat", Kernel: "CONFIG_NF_NAT", Modules: []string{"nf_nat"},
+			Subsystem: "container-nat", Component: pluginName, Kernel: "CONFIG_NF_NAT", Modules: []string{"nf_nat"},
 			ConfigLeaf: natLeaf, InUse: containerNATInUse,
 			CodeAbsent: "doctor-container-nat-unavailable", CodeUnknown: "doctor-container-nat-unknown",
 		},
 		{
-			Subsystem: "container-chain-nat", Kernel: "CONFIG_NFT_NAT", Modules: []string{"nft_chain_nat"},
+			Subsystem: "container-chain-nat", Component: pluginName, Kernel: "CONFIG_NFT_NAT", Modules: []string{"nft_chain_nat"},
 			ConfigLeaf: natLeaf, InUse: containerNATInUse,
 			CodeAbsent: "doctor-container-chain-nat-unavailable", CodeUnknown: "doctor-container-chain-nat-unknown",
 		},
 		{
-			Subsystem: "container-masquerade", Kernel: "CONFIG_NFT_MASQ", Modules: []string{"nft_masq"},
+			Subsystem: "container-masquerade", Component: pluginName, Kernel: "CONFIG_NFT_MASQ", Modules: []string{"nft_masq"},
 			ConfigLeaf: netLeaf + " masquerade", InUse: containerMasqueradeInUse,
 			CodeAbsent: "doctor-container-masquerade-unavailable", CodeUnknown: "doctor-container-masquerade-unknown",
 		},
 		{
-			Subsystem: "container-dnat", Kernel: "CONFIG_NFT_NAT", Modules: []string{"nft_nat"},
+			Subsystem: "container-dnat", Component: pluginName, Kernel: "CONFIG_NFT_NAT", Modules: []string{"nft_nat"},
 			ConfigLeaf: portLeaf, InUse: containerInstanceListInUse("port"),
 			CodeAbsent: "doctor-container-dnat-unavailable", CodeUnknown: "doctor-container-dnat-unknown",
 		},
 		{
-			Subsystem: "container-fib-ipv4", Kernel: "CONFIG_NFT_FIB_IPV4", Modules: []string{"nft_fib_ipv4"},
+			Subsystem: "container-fib-ipv4", Component: pluginName, Kernel: "CONFIG_NFT_FIB_IPV4", Modules: []string{"nft_fib_ipv4"},
 			ConfigLeaf: portLeaf, InUse: containerPortFamilyInUse(true),
 			CodeAbsent: "doctor-container-fib-ipv4-unavailable", CodeUnknown: "doctor-container-fib-ipv4-unknown",
 		},
 		{
-			Subsystem: "container-fib-ipv6", Kernel: "CONFIG_NFT_FIB_IPV6", Modules: []string{"nft_fib_ipv6"},
+			Subsystem: "container-fib-ipv6", Component: pluginName, Kernel: "CONFIG_NFT_FIB_IPV6", Modules: []string{"nft_fib_ipv6"},
 			ConfigLeaf: portLeaf, InUse: containerPortFamilyInUse(false),
 			CodeAbsent: "doctor-container-fib-ipv6-unavailable", CodeUnknown: "doctor-container-fib-ipv6-unknown",
 		},
-	}
-	for i := range modules {
-		modules[i].Component = pluginName
-		kernelcap.MustRegisterModule(modules[i])
+	} {
+		kernelcap.MustRegisterModule(module)
 	}
 }
 

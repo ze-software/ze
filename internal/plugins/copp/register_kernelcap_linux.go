@@ -20,31 +20,29 @@ func init() {
 		ConfigLeaf: leaf, InUse: coppTablesInUse,
 		CodeAbsent: "doctor-copp-inet-unavailable", CodeUnknown: "doctor-copp-inet-unknown",
 	})
-	modules := []kernelcap.Capability{
+	for _, module := range []kernelcap.Capability{ //nolint:gocritic // rangeValCopy: runs once at init; the literal stays in the range clause, where the enumeration gate reads it as the declaration of these doctor codes
 		{
-			Subsystem: "copp-tables", Kernel: "CONFIG_NF_TABLES", Modules: []string{"nf_tables"},
+			Subsystem: "copp-tables", Component: component, Kernel: "CONFIG_NF_TABLES", Modules: []string{"nf_tables"},
 			ConfigLeaf: leaf, InUse: coppTablesInUse,
 			CodeAbsent: "doctor-copp-tables-unavailable", CodeUnknown: "doctor-copp-tables-unknown",
 		},
 		{
-			Subsystem: "copp-tracking", Kernel: "CONFIG_NF_CONNTRACK", Modules: []string{"nf_conntrack"},
+			Subsystem: "copp-tracking", Component: component, Kernel: "CONFIG_NF_CONNTRACK", Modules: []string{"nf_conntrack"},
 			ConfigLeaf: leaf, InUse: coppTablesInUse,
 			CodeAbsent: "doctor-copp-tracking-unavailable", CodeUnknown: "doctor-copp-tracking-unknown",
 		},
 		{
-			Subsystem: "copp-ct", Kernel: "CONFIG_NFT_CT", Modules: []string{"nft_ct"},
+			Subsystem: "copp-ct", Component: component, Kernel: "CONFIG_NFT_CT", Modules: []string{"nft_ct"},
 			ConfigLeaf: leaf, InUse: coppTablesInUse,
 			CodeAbsent: "doctor-copp-ct-unavailable", CodeUnknown: "doctor-copp-ct-unknown",
 		},
 		{
-			Subsystem: "copp-limit", Kernel: "CONFIG_NFT_LIMIT", Modules: []string{"nft_limit"},
+			Subsystem: "copp-limit", Component: component, Kernel: "CONFIG_NFT_LIMIT", Modules: []string{"nft_limit"},
 			ConfigLeaf: leaf + " rate", InUse: coppRateInUse,
 			CodeAbsent: "doctor-copp-limit-unavailable", CodeUnknown: "doctor-copp-limit-unknown",
 		},
-	}
-	for i := range modules {
-		modules[i].Component = component
-		kernelcap.MustRegisterModule(modules[i])
+	} {
+		kernelcap.MustRegisterModule(module)
 	}
 }
 
