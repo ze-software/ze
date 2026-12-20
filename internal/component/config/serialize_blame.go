@@ -225,7 +225,7 @@ func serializeBlameTreeNode(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 			b.Str(name)
 			if n.Type != TypeEmpty {
 				b.Str(" ")
-				b.Str(QuoteIfNeeded(normalizeBool(v)))
+				b.Str(QuoteIfNeeded(n.valueText(v)))
 			}
 			b.Str("\n")
 		}

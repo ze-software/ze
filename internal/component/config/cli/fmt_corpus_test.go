@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/test/runner"
 	"github.com/ze-software/ze/internal/test/tmpfs"
 )
 
@@ -232,6 +233,11 @@ func setLinesOnlyInOne(source, formatted string) string {
 	return "\n" + strings.Join(only, "\n")
 }
 
+// sweepRecordPort stands for the first port the functional runner leases a test.
+// Both corpus sweeps read it; this file carries no build tag, so the ze_bgp
+// sweep in validate_corpus_test.go sees it too.
+const sweepRecordPort = 1790
+
 // collectCorpusCarriers walks root for `.conf` files and `.ci` bodies.
 func collectCorpusCarriers(t *testing.T, root string) []corpusCarrier {
 	t.Helper()
@@ -262,13 +268,18 @@ func collectCorpusCarriers(t *testing.T, root string) []corpusCarrier {
 			if err != nil {
 				return nil //nolint:nilerr // A .ci the tmpfs reader refuses carries no body to format.
 			}
+			// The runner expands $PORT, $PORT2 and $PORT3 in a .ci's tmpfs files
+			// and stdin before ze reads them, so the parser sees what ze sees.
+			// A .conf file outside a .ci is read raw, as ze reads it.
 			for _, f := range parsed.Files {
 				if strings.HasSuffix(f.Path, ".conf") {
-					carriers = append(carriers, corpusCarrier{source: path + ":" + f.Path, body: string(f.Content)})
+					carriers = append(carriers, corpusCarrier{source: path + ":" + f.Path,
+						body: runner.ExpandPorts(string(f.Content), sweepRecordPort)})
 				}
 			}
 			if body, ok := parsed.StdinBlocks["config"]; ok {
-				carriers = append(carriers, corpusCarrier{source: path + ":stdin=config", body: string(body)})
+				carriers = append(carriers, corpusCarrier{source: path + ":stdin=config",
+					body: runner.ExpandPorts(string(body), sweepRecordPort)})
 			}
 		}
 		return nil

@@ -190,7 +190,7 @@ func TestPositionalListGuardsKeyDefaultNilExtraAndWrittenKey(t *testing.T) {
 }
 
 // TestPositionalRowSkipsEphemeralAndNormalizesBool checks that positional rows
-// omit ze:ephemeral leaves and format boolean leaves with normalizeBool.
+// omit ze:ephemeral leaves and format boolean leaves through LeafNode.valueText.
 //
 // VALIDATES: trailing ephemeral leaves never appear in positional rows, leading
 // ephemeral leaves prevent slot shifting, and TypeBool values print as

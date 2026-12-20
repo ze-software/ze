@@ -165,7 +165,7 @@ func serializeSetChild(b *textbuf.Buffer, tree *Tree, name string, node Node, pr
 			b.Str(name)
 			if n.Type != TypeEmpty || v != configTrue {
 				b.Str(" ")
-				b.Str(QuoteIfNeeded(normalizeBool(v)))
+				b.Str(QuoteIfNeeded(n.valueText(v)))
 			}
 			b.Str("\n")
 			writeSetLeafTrailing(b, tree, name, leafPath)
@@ -788,7 +788,7 @@ func serializeSetMetaChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name s
 				writeMetaLeafLineFormat(b, meta, name, setOrNop(tree, name), leafPath, setFlagValue(v), setFlagValue)
 			} else {
 				pathPfx := tb.Reset().Str(prefix).Str(name).Byte(' ').String()
-				writeMetaLeafLineFormat(b, meta, name, setOrNop(tree, name), pathPfx, QuoteIfNeeded(normalizeBool(v)), QuoteIfNeeded)
+				writeMetaLeafLineFormat(b, meta, name, setOrNop(tree, name), pathPfx, QuoteIfNeeded(n.valueText(v)), QuoteIfNeeded)
 			}
 			writeSetLeafTrailing(b, tree, name, leafPath)
 		}

@@ -449,7 +449,7 @@ func writeInlineLeaf(b *textbuf.Buffer, tree *Tree, name string, node Node) bool
 			// "type empty" leaves inline as a bare flag with no value.
 			if n.Type != TypeEmpty {
 				b.Str(" ")
-				b.Str(QuoteIfNeeded(normalizeBool(v)))
+				b.Str(QuoteIfNeeded(n.valueText(v)))
 			}
 			return true
 		}
@@ -493,9 +493,15 @@ func writeInlineLeaf(b *textbuf.Buffer, tree *Tree, name string, node Node) bool
 	return false
 }
 
-// normalizeBool converts internal boolean values to config format.
-// Converts true → enable, false → disable.
-func normalizeBool(v string) string {
+// valueText converts a stored leaf value to the text config prints for it.
+// A boolean leaf stores true or false and prints enable or disable. Every
+// other leaf prints its value as stored: a string leaf holding "true" (a
+// healthcheck probe's shell command, say) keeps it, because printing enable
+// would change what the config says.
+func (n *LeafNode) valueText(v string) string {
+	if n.Type != TypeBool {
+		return v
+	}
 	switch v {
 	case configTrue:
 		return configEnable
@@ -664,7 +670,7 @@ func (f Form) serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Nod
 			// the tokenizer's ASI supplies the terminating ';' at the newline.
 			if n.Type != TypeEmpty {
 				b.Str(" ")
-				b.Str(QuoteIfNeeded(normalizeBool(v)))
+				b.Str(QuoteIfNeeded(n.valueText(v)))
 			}
 			writeCommentAfter(b, comments.Trailing)
 			b.Str("\n")
@@ -1227,7 +1233,7 @@ func writeOneRowListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node
 // writePositionalRow writes a positional row with no indentation and no line
 // end: the key as written, then each value in the list's child order, each
 // quoted where the tokenizer would split it. Write-only ze:ephemeral leaves
-// are skipped, and boolean leaves use normalizeBool matching serializeNode.
+// are skipped, and boolean leaves print through LeafNode.valueText, matching serializeNode.
 // prefix carries the current line's tab indentation for a codec fallback block.
 // The caller MUST NOT hold entry.mu: Get takes it.
 func writePositionalRow(b *textbuf.Buffer, entry *Tree, key string, node *ListNode, prefix string, words []string, precomputed bool) {
@@ -1243,8 +1249,8 @@ func writePositionalRow(b *textbuf.Buffer, entry *Tree, key string, node *ListNo
 		}
 		if v, ok := entry.Get(childName); ok {
 			b.Str(" ")
-			if isLeaf && leaf.Type == TypeBool {
-				v = normalizeBool(v)
+			if isLeaf {
+				v = leaf.valueText(v)
 			}
 			b.Str(QuoteIfNeeded(v))
 		}

@@ -306,7 +306,7 @@ func pruneChildEqualLocked(tree, baseline *Tree, name string, node Node) bool {
 }
 
 // pruneScalarEqual projects each schema kind onto the value its printer reads.
-// Both parents are read-locked. It reuses normalizeBool and bracketBody rather
+// Both parents are read-locked. It reuses LeafNode.valueText and bracketBody rather
 // than serializing nodes, and never compares a derived leaf-list mirror.
 func pruneScalarEqual(tree, baseline *Tree, name string, node Node) bool {
 	value, present := tree.values[name]
@@ -319,7 +319,7 @@ func pruneScalarEqual(tree, baseline *Tree, name string, node Node) bool {
 		if n.Type == TypeEmpty {
 			return true
 		}
-		return normalizeBool(value) == normalizeBool(base)
+		return n.valueText(value) == n.valueText(base)
 	case *MultiLeafNode:
 		value, present = multiLeafText(tree, name)
 		base, basePresent = multiLeafText(baseline, name)

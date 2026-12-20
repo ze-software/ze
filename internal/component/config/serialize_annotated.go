@@ -226,7 +226,7 @@ func (f Form) serializeAnnotatedTreeNode(b *textbuf.Buffer, tree *Tree, meta *Me
 			b.Str(name)
 			if n.Type != TypeEmpty {
 				b.Str(" ")
-				b.Str(QuoteIfNeeded(normalizeBool(v)))
+				b.Str(QuoteIfNeeded(n.valueText(v)))
 			}
 			b.Str("\n")
 		}
@@ -779,7 +779,7 @@ func serializeAnnotatedSetChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, n
 			b.Str(path)
 			if n.Type != TypeEmpty || v != configTrue {
 				b.Str(" ")
-				b.Str(QuoteIfNeeded(normalizeBool(v)))
+				b.Str(QuoteIfNeeded(n.valueText(v)))
 			}
 			b.Str("\n")
 		}

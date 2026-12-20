@@ -109,9 +109,6 @@ const (
 	ruleExternalModules
 )
 
-// sweepRecordPort stands for the first port the functional runner leases a test.
-const sweepRecordPort = 1790
-
 // sweepLabPrefix stands for the IPv6 prefix an interop lab selects; any valid
 // prefix renders the link-local placeholders the lab would.
 var sweepLabPrefix = netip.MustParsePrefix("fd00:1e:0::/64")
