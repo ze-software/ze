@@ -1,0 +1,43 @@
+# Question: does ze config validate refuse a container registry entry whose
+# trust-anchor names an unknown pki ca entry, and accept it once that pki ca
+# entry exists with a valid CA certificate (spec-container-2-image-store Phase 9)?
+#
+# VALIDATES: trust-anchor reference validation across container registry and pki
+# ca sections through the real ze config validate entry point.
+# PREVENTS: accepting a dangling trust-anchor CA name at validation time or
+# failing to resolve a valid configured pki ca entry.
+#
+# A unit test cannot decide it: ze config validate wires the YANG ze:reference
+# check, the pki config section delivery, and the container image store config
+# sibling together on real configuration text.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=60s
+
+tmpfs=bad.conf:terminator=EOF_BAD
+container {
+	registry registry.example {
+		trust-anchor missing-ca
+	}
+}
+EOF_BAD
+
+tmpfs=good.conf:terminator=EOF_GOOD
+pki {
+	ca missing-ca {
+		certificate MIIBejCCAR+gAwIBAgIUASUIVXkq6uaKIefHVx5TTlbqBa0wCgYIKoZIzj0EAwIwEjEQMA4GA1UEAwwHVGVzdCBDQTAeFw0yNjA1MjcyMTEzMzlaFw0zNjA1MjQyMTEzMzlaMBIxEDAOBgNVBAMMB1Rlc3QgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARqGLUVOKEwCqhSj29rXAWT18dt8Q/OxiPHQOL0UgVRPaEb3efVwRRoEYy1NXgzPZ99UpShLzyYUMgfxCwy2xXuo1MwUTAdBgNVHQ4EFgQURqPveUJj82PXb4jn5zwIY/G3TNgwHwYDVR0jBBgwFoAURqPveUJj82PXb4jn5zwIY/G3TNgwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEAoRUwCiZXZZUbUl/Z2K2leoWBtxmwwHel90o1gHUKKoUCIQCjRFKmgUxiRiNLiFhXcgbkD8glVlwbVbxkW2d8MT7X1g==
+	}
+}
+container {
+	registry registry.example {
+		trust-anchor missing-ca
+	}
+}
+EOF_GOOD
+
+cmd=foreground:seq=1:exec=ze config validate bad.conf:exit=1
+expect=stdout:contains=trust-anchor
+expect=stdout:contains=missing-ca
+
+cmd=foreground:seq=2:exec=ze config validate good.conf:exit=0
+expect=stdout:contains=configuration valid: good.conf

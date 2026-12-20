@@ -3,8 +3,8 @@
 # store. The dispatcher refuses a missing instance before the proxy runs.
 # PREVENTS: a second argument check on the plugin route rejecting the
 # words the proxy sends, a path the binder unit tests cannot exercise.
-# The store refuses this operation in this build, so its exact refusal
-# proves dispatch. The forwarding unit tests check the bound values.
+# DeleteVolume is implemented and refuses an absent volume, so its exact
+# refusal proves dispatch. The forwarding unit tests check the bound values.
 option=needs-linux:caps=sys-admin
 option=exclusive:group=container
 option=timeout:value=60s
@@ -35,12 +35,12 @@ EOF_CONF
 
 cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
 cmd=foreground:seq=2:exec=ze cli -c "delete container volume name data instance web":exit=1
-expect=stderr:contains=delete container volume was not run: this operation of the image store is not implemented in this build
-expect=stderr:contains=fix: ze show doctor
+expect=stderr:contains=volume data of container web is not in the store
+expect=stderr:contains=fix: ze show container volume list
 
 cmd=foreground:seq=3:exec=ze cli -c "delete container volume name instance instance web":exit=1
-expect=stderr:contains=delete container volume was not run: this operation of the image store is not implemented in this build
-expect=stderr:contains=fix: ze show doctor
+expect=stderr:contains=volume instance of container web is not in the store
+expect=stderr:contains=fix: ze show container volume list
 
 cmd=foreground:seq=4:exec=ze cli -c "delete container volume name data":exit=1
 expect=stderr:contains=required argument missing: instance

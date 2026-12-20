@@ -1,0 +1,114 @@
+# Question: does show container volume list show a declared volume as in-use
+# and transition it to orphan once removed from config, does delete container
+# volume refuse an in-use volume naming the config statement to remove, and does
+# it delete the volume folder once orphaned and unheld
+# (spec-container-2-image-store Phase 9)?
+#
+# VALIDATES: ListVolumes in-use/orphan reporting, DeleteVolume refusal for a
+# declared volume, config reload dropping the volume and stopping the instance,
+# and DeleteVolume removing volumes/<instance>/<volume>.
+# PREVENTS: deleting stored volume data under a configured container or failing
+# to clean up orphaned volume folders.
+#
+# A unit test cannot decide it: real config reload, container stop releasing
+# Hold, plugin command dispatch, and on-disk volume removal interact together.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.data.dir:value=/run/ze-container-test-voldelete-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	registry docker.io {
+		transport http
+		mirror {
+			address 127.0.0.1
+			port $PORT2
+		}
+	}
+	instance probe {
+		image probe
+		volume data {
+			destination /data
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=novol.conf:terminator=EOF_NOVOL
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	registry docker.io {
+		transport http
+		mirror {
+			address 127.0.0.1
+			port $PORT2
+		}
+	}
+	instance probe {
+		image probe
+		enabled false
+	}
+}
+EOF_NOVOL
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-voldelete-$PORT:exit=0
+cmd=background:seq=2:exec=le test fixture container/registry $PORT2:name=registry:timeout=110s:ready=REGISTRY: listening on
+cmd=background:seq=3:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=4:exec=ze cli -c "create container image reference probe | json":timeout=60s:exit=0
+cmd=foreground:seq=5:exec=ze-containerprobe verify-stored /run/ze-container-test-voldelete-$PORT probe:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=6:exec=ze cli -c "show container volume list | json":exit=0
+expect=stdout:pattern="instance":\s*"probe"
+expect=stdout:pattern="name":\s*"data"
+expect=stdout:pattern="state":\s*"in-use"
+cmd=foreground:seq=7:exec=ze cli -c "delete container volume name data instance probe":exit=1
+expect=stderr:contains=delete container instance probe volume data
+cmd=foreground:seq=8:exec=ze-containerprobe adopt running.conf novol.conf:timeout=60s:exit=0
+cmd=foreground:seq=9:exec=ze-containerprobe gone-stored /run/ze-container-test-voldelete-$PORT probe:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=10:exec=ze cli -c "show container volume list | json":exit=0
+expect=stdout:pattern="instance":\s*"probe"
+expect=stdout:pattern="name":\s*"data"
+expect=stdout:pattern="state":\s*"orphan"
+cmd=foreground:seq=11:exec=ze cli -c "delete container volume name data instance probe | json":exit=0
+expect=stdout:pattern="instance":\s*"probe"
+expect=stdout:pattern="name":\s*"data"
+cmd=foreground:seq=12:exec=sh -c 'test ! -e /run/ze-container-test-voldelete-$PORT/container/volumes/probe/data && echo "OK: volume folder removed"':exit=0
+expect=stdout:contains=OK: volume folder removed
+cmd=stop:seq=13:name=daemon:signal=term

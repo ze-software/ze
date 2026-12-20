@@ -1,0 +1,69 @@
+# Question: does clear container layer name probe wipe the container's writable
+# layer and restart it cleanly while leaving its declared persistent volume
+# intact (spec-container-2-image-store Phase 9)?
+#
+# VALIDATES: ClearLayer stop-remove-recreate-restart lifecycle and isolation
+# between layers/<instance>/<digest> and volumes/<instance>/<volume>.
+# PREVENTS: clear leaving old writable-layer files behind, failing to restart
+# a running container, or deleting persistent volume data.
+#
+# A unit test cannot decide it: real overlay mounts, supervisor stop/restart
+# coordination, and on-disk layer and volume directories interact on Linux.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.data.dir:value=/run/ze-container-test-layerclear-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	registry docker.io {
+		transport http
+		mirror {
+			address 127.0.0.1
+			port $PORT2
+		}
+	}
+	instance probe {
+		image probe
+		volume data {
+			destination /data
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-layerclear-$PORT:exit=0
+cmd=background:seq=2:exec=le test fixture container/registry $PORT2:name=registry:timeout=110s:ready=REGISTRY: listening on
+cmd=background:seq=3:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=4:exec=ze cli -c "create container image reference probe | json":timeout=60s:exit=0
+cmd=foreground:seq=5:exec=ze-containerprobe verify-stored /run/ze-container-test-layerclear-$PORT probe:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=6:exec=sh -c 'DATA=/run/ze-container-test-layerclear-$PORT; for d in "$DATA"/container/layers/probe/sha256-*; do printf "gen1\n" > "$d/upper/gen1-marker"; done; printf "vol1\n" > "$DATA"/container/volumes/probe/data/vol-marker && echo "OK: markers written"':exit=0
+expect=stdout:contains=OK: markers written
+cmd=foreground:seq=7:exec=ze cli -c "clear container layer name probe | json":timeout=60s:exit=0
+expect=stdout:pattern="cleared":\s*true
+expect=stdout:pattern="restarted":\s*true
+cmd=foreground:seq=8:exec=ze-containerprobe verify-stored /run/ze-container-test-layerclear-$PORT probe:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=9:exec=sh -c 'DATA=/run/ze-container-test-layerclear-$PORT; for d in "$DATA"/container/layers/probe/sha256-*; do if [ -e "$d/upper/gen1-marker" ]; then echo "FAIL: gen1-marker survived clear"; exit 1; fi; done; test -f "$DATA"/container/volumes/probe/data/vol-marker || { echo "FAIL: vol-marker lost"; exit 1; }; echo "OK: layer cleared and volume preserved"':exit=0
+expect=stdout:contains=OK: layer cleared and volume preserved
+cmd=stop:seq=10:name=daemon:signal=term

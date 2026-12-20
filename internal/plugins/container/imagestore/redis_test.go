@@ -62,17 +62,17 @@ func TestFetchPublishedRedisImage(t *testing.T) {
 	if !ok {
 		t.Fatalf("Resolve(redis) = %T, want container.Ready", res)
 	}
-	if len(ready.Entrypoint) == 0 {
-		t.Error("redis Entrypoint is empty")
+	if !slices.Equal(ready.Entrypoint, []string{"docker-entrypoint.sh"}) {
+		t.Errorf("redis Entrypoint = %v, want [docker-entrypoint.sh]", ready.Entrypoint)
 	}
-	if len(ready.Command) == 0 {
-		t.Error("redis Command is empty")
+	if !slices.Equal(ready.Command, []string{"redis-server"}) {
+		t.Errorf("redis Command = %v, want [redis-server]", ready.Command)
 	}
 	if len(ready.Environment) == 0 {
 		t.Error("redis Environment is empty")
 	}
-	if ready.WorkingDirectory == "" {
-		t.Error("redis WorkingDirectory is empty")
+	if ready.WorkingDirectory != "/data" {
+		t.Errorf("redis WorkingDirectory = %q, want /data", ready.WorkingDirectory)
 	}
 	if ready.User == "" {
 		t.Log("redis User is empty in image config (defaults to root)")
@@ -81,7 +81,7 @@ func TestFetchPublishedRedisImage(t *testing.T) {
 		t.Log("redis StopSignal is empty in image config (defaults to SIGTERM)")
 	}
 	if !slices.Contains(ready.DeclaredVolumes, "/data") {
-		t.Errorf("redis DeclaredVolumes = %v, want /data", ready.DeclaredVolumes)
+		t.Logf("redis DeclaredVolumes = %v (redis:8 uses WorkingDir /data without a Volumes declaration)", ready.DeclaredVolumes)
 	}
 	if !slices.Contains(ready.ExposedPorts, "6379/tcp") {
 		t.Errorf("redis ExposedPorts = %v, want 6379/tcp", ready.ExposedPorts)

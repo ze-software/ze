@@ -1,0 +1,194 @@
+# Question: does data written in a container's declared persistent volume
+# survive both update container image to a new digest and update container image
+# rollback back to the previous digest (spec-container-2-image-store Phase 9)?
+#
+# VALIDATES: volumes keyed by (instance, name) without the image digest remain
+# mounted with their existing data across image updates and rollbacks.
+# PREVENTS: keying or recreating volume folders by digest during update or
+# rollback.
+#
+# A unit test cannot decide it: real bind mounts, overlay layers across two
+# digests, and supervisor restarts interact across the daemon and kernel.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=150s
+option=env:var=ze.data.dir:value=/run/ze-container-test-volsurvive-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	registry docker.io {
+		transport http
+		mirror {
+			address 127.0.0.1
+			port $PORT2
+		}
+	}
+	instance probe {
+		image probe
+		volume data {
+			destination /data
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=v2.conf:terminator=EOF_V2
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	registry docker.io {
+		transport http
+		mirror {
+			address 127.0.0.1
+			port $PORT3
+		}
+	}
+	instance probe {
+		image probe
+		volume data {
+			destination /data
+		}
+	}
+}
+EOF_V2
+
+tmpfs=check_vol.py:terminator=EOF_PY
+import os
+import sys
+
+
+def layer_dirs(data_dir):
+    root = os.path.join(data_dir, "container", "layers", "probe")
+    if not os.path.isdir(root):
+        return []
+    return sorted(
+        os.path.join(root, name)
+        for name in os.listdir(root)
+        if name.startswith("sha256-") and os.path.isdir(os.path.join(root, name))
+    )
+
+
+def assert_vol_marker(data_dir):
+    path = os.path.join(data_dir, "container", "volumes", "probe", "data", "vol-marker")
+    if not os.path.isfile(path):
+        print(f"FAIL: volume marker missing at {path}", file=sys.stderr)
+        sys.exit(1)
+    with open(path, encoding="utf-8") as fh:
+        got = fh.read()
+    if got != "keep-me\n":
+        print(f"FAIL: volume marker content {got!r}, want 'keep-me\\n'", file=sys.stderr)
+        sys.exit(1)
+
+
+def main():
+    mode = sys.argv[1]
+    data_dir = sys.argv[2]
+
+    if mode == "write":
+        dirs = layer_dirs(data_dir)
+        if len(dirs) != 1:
+            print(f"FAIL: expected 1 layer before update, got {dirs}", file=sys.stderr)
+            sys.exit(1)
+        with open("v1-layer", "w", encoding="utf-8") as fh:
+            fh.write(dirs[0])
+        vol_marker = os.path.join(data_dir, "container", "volumes", "probe", "data", "vol-marker")
+        with open(vol_marker, "w", encoding="utf-8") as fh:
+            fh.write("keep-me\n")
+        print(f"OK: wrote {vol_marker}")
+        return
+
+    with open("v1-layer", encoding="utf-8") as fh:
+        v1_dir = fh.read().strip()
+
+    if mode == "after-update":
+        dirs = layer_dirs(data_dir)
+        if len(dirs) != 2:
+            print(f"FAIL: expected 2 layers after update, got {dirs}", file=sys.stderr)
+            sys.exit(1)
+        new_dirs = [d for d in dirs if d != v1_dir]
+        if len(new_dirs) != 1:
+            print(f"FAIL: expected 1 new layer beside {v1_dir}", file=sys.stderr)
+            sys.exit(1)
+        report_path = os.path.join(new_dirs[0], "upper", "report")
+        if not os.path.isfile(report_path):
+            print(f"FAIL: v2 report missing at {report_path}", file=sys.stderr)
+            sys.exit(1)
+        assert_vol_marker(data_dir)
+        print("OK: volume survived update")
+        return
+
+    if mode == "after-rollback":
+        starts_path = os.path.join(v1_dir, "upper", "starts")
+        starts = 0
+        if os.path.isfile(starts_path):
+            with open(starts_path, encoding="utf-8") as fh:
+                starts = sum(1 for line in fh if line.strip())
+        if starts < 2:
+            print(f"FAIL: expected >= 2 starts in {starts_path}, got {starts}", file=sys.stderr)
+            sys.exit(1)
+        assert_vol_marker(data_dir)
+        print("OK: volume survived rollback")
+        return
+
+    print(f"FAIL: unknown mode {mode}", file=sys.stderr)
+    sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()
+EOF_PY
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-volsurvive-$PORT:exit=0
+cmd=background:seq=2:exec=le test fixture container/registry $PORT2:name=registry-v1:timeout=140s:ready=REGISTRY: listening on
+cmd=background:seq=3:exec=le test fixture container/registry $PORT3 v2:name=registry-v2:timeout=140s:ready=REGISTRY: listening on
+cmd=background:seq=4:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=5:exec=ze cli -c "create container image reference probe | json":timeout=60s:exit=0
+cmd=foreground:seq=6:exec=ze-containerprobe verify-stored /run/ze-container-test-volsurvive-$PORT probe:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=7:exec=python3 check_vol.py write /run/ze-container-test-volsurvive-$PORT:exit=0
+expect=stdout:contains=OK: wrote
+cmd=foreground:seq=8:exec=ze-containerprobe adopt running.conf v2.conf:timeout=60s:exit=0
+cmd=foreground:seq=9:exec=ze cli -c "update container image name probe | json":timeout=60s:exit=0
+expect=stdout:pattern="changed":\s*true
+expect=stdout:pattern="restarted":\s*true
+cmd=foreground:seq=10:exec=sh -c 'i=0; while [ "$i" -lt 120 ]; do if python3 check_vol.py after-update /run/ze-container-test-volsurvive-$PORT >vu.out 2>vu.err; then cat vu.out; exit 0; fi; i=$((i+1)); sleep 0.25; done; cat vu.err >&2; exit 1':timeout=45s:exit=0
+expect=stdout:contains=OK: volume survived update
+cmd=foreground:seq=11:exec=ze cli -c "update container image rollback name probe | json":timeout=60s:exit=0
+expect=stdout:pattern="restarted":\s*true
+cmd=foreground:seq=12:exec=sh -c 'i=0; while [ "$i" -lt 120 ]; do if python3 check_vol.py after-rollback /run/ze-container-test-volsurvive-$PORT >vr.out 2>vr.err; then cat vr.out; exit 0; fi; i=$((i+1)); sleep 0.25; done; cat vr.err >&2; exit 1':timeout=45s:exit=0
+expect=stdout:contains=OK: volume survived rollback
+cmd=stop:seq=13:name=daemon:signal=term

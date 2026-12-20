@@ -1,0 +1,61 @@
+# Question: when the container plugin runs as a separate forked process
+# (internal container; process separate;), does create container image reference
+# fetch an image over the plugin RPC boundary and list it as present with its
+# full reference and sha256 digest (spec-container-2-image-store Phase 9)?
+#
+# VALIDATES: fetching hello over HTTP from the registry fixture and reading it
+# back through show container image list when the container plugin runs in its
+# own process.
+# PREVENTS: image store fetch or listing paths that silently work only in-process.
+#
+# A unit test cannot decide it: the command traverses the daemon's command
+# dispatcher, the RPC boundary to the forked container plugin, the real HTTP
+# fetch worker, and the store on tmpfs.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=90s
+option=env:var=ze.data.dir:value=/run/ze-container-test-fetchext-$PORT
+option=env:var=ze.test.container.registry.port:value=$PORT2
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint container {
+		internal container;
+		process separate;
+		encoding json;
+	}
+}
+container {
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-fetchext-$PORT:exit=0
+cmd=background:seq=2:exec=le test fixture container/registry $PORT2:name=registry:timeout=80s:ready=REGISTRY: listening on
+cmd=background:seq=3:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=4:exec=ze cli -c "create container image reference hello | json":timeout=60s:exit=0
+expect=stdout:pattern="reference":\s*"docker\.io/library/hello:latest"
+expect=stdout:pattern="digest":\s*"sha256:[0-9a-f]{64}"
+cmd=foreground:seq=5:exec=ze cli -c "show container image list | json":exit=0
+expect=stdout:pattern="reference":\s*"docker\.io/library/hello:latest"
+expect=stdout:pattern="state":\s*"present"
+expect=stdout:pattern="digest":\s*"sha256:[0-9a-f]{64}"
+cmd=stop:seq=6:name=daemon:signal=term
