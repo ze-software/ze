@@ -10,13 +10,13 @@
 - [delete](#delete) (12)
 - [doctor](#doctor) (1)
 - [help](#help) (3)
-- [monitor](#monitor) (8)
+- [monitor](#monitor) (9)
 - [plugin](#plugin) (9)
 - [request](#request) (112)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (288)
+- [show](#show) (291)
 - [system](#system) (7)
 - [thanks](#thanks) (2)
 - [update](#update) (21)
@@ -663,14 +663,14 @@ Usage: `clear vrrp statistics all`
 | `create agent skill` | daemon, offline | Install the ze skill for the operator's agent harnesses. |
 | `create bgp peer` | daemon | Add a peer to the running daemon. |
 | `create container image reference` | daemon | Fetch the named image into the store. |
-| `create interface address` | daemon | Add an IP address to an interface. |
 | `create interface bridge name` | daemon | Create a Linux bridge for L2 forwarding. |
 | `create interface bridge name address` | daemon | Add an IP address to the bridge. |
 | `create interface bridge name unit` | daemon | Add a VLAN sub-interface to the bridge. |
 | `create interface dummy name` | daemon | Create a dummy (loopback-style) interface. |
 | `create interface dummy name address` | daemon | Add an IP address to the dummy. |
 | `create interface dummy name unit` | daemon | Add a VLAN sub-interface to the dummy. |
-| `create interface unit` | daemon | Add a VLAN sub-interface (802.1Q tagged). |
+| `create interface name address` | daemon | Add an IP address to an interface. |
+| `create interface name unit` | daemon | Add a VLAN sub-interface (802.1Q tagged). |
 | `create interface veth name` | daemon | Create a veth pair (two linked virtual Ethernet interfaces). |
 
 ### `create agent skill`
@@ -739,6 +739,7 @@ then starts.
 Mode: daemon | Wire: `ze-container:create-image`
 Usage: `create container image reference <reference>`
 Answer shape: `doc`
+**Task support:** required
 
 **Arguments:**
 
@@ -747,22 +748,6 @@ Answer shape: `doc`
 | `reference` | `string` | yes |  | Image reference. | The image reference: a name, optionally with a registry host first and a tag or a digest last. It is typed after the reference keyword, which the leaf repeats. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `create interface address`
-
-The interface must already exist.
-
-Mode: daemon | Wire: `ze-iface:interface-addr-add`
-Usage: `create interface <name> address <prefix>`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface that receives the unit or the address. The forms without a type keyword create no parent interface, so the name must be present in the kernel before the command runs. |
-| `prefix` | `union` | yes |  | Address in CIDR form | An IPv4 or IPv6 address with its prefix length, for example 10.0.0.1/24. Ze passes the string to the kernel backend. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `create interface bridge name`
 
@@ -884,18 +869,34 @@ Usage: `create interface dummy name <name> unit <vid>`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `create interface unit`
+### `create interface name address`
 
-The parent interface must already exist.
+The interface must already exist.
 
-Mode: daemon | Wire: `ze-iface:interface-unit-add`
-Usage: `create interface <name> unit <vid>`
+Mode: daemon | Wire: `ze-iface:interface-addr-add`
+Usage: `create interface name <name> address <prefix>`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface that receives the unit or the address. The forms without a type keyword create no parent interface, so the name must be present in the kernel before the command runs. |
+| `name` | `string` | yes |  | Interface name | The interface that receives the unit or the address. These forms create no parent interface, so the name must be present in the kernel before the command runs. |
+| `prefix` | `union` | yes |  | Address in CIDR form | An IPv4 or IPv6 address with its prefix length, for example 10.0.0.1/24. Ze passes the string to the kernel backend. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `create interface name unit`
+
+The parent interface must already exist.
+
+Mode: daemon | Wire: `ze-iface:interface-unit-add`
+Usage: `create interface name <name> unit <vid>`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Interface name | The interface that receives the unit or the address. These forms create no parent interface, so the name must be present in the kernel before the command runs. |
 | `vid` | `uint` | yes |  | VLAN ID | The 802.1Q tag of the unit. The new device is named \<name\>.\<vid\>, and a tag outside 1 to 4094 is refused before the backend is called. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -1265,6 +1266,7 @@ This command runs offline.
 | Command | Mode | Description |
 |---------|------|-------------|
 | `monitor bgp` | read-only | Live BGP peer dashboard that refreshes automatically. |
+| `monitor container log` | read-only | Stream live stdout and stderr rows from a container. |
 | `monitor event` | read-only | Stream live events as they happen. |
 | `monitor interface rate` | read-only | Stream per-second traffic rates for your interfaces. |
 | `monitor ping` | read-only, offline | Continuous ping with live loss and RTT statistics. |
@@ -1291,6 +1293,24 @@ Column orders: `type`, `bgp`
 
 Command-specific:
 - `limit` `<peer|event|direction>` `<value>` -- Stream only the events of the peers, BGP event types or direction named
+
+### `monitor container log`
+
+Streams new stdout and stderr rows from a container's bounded log
+buffer as they arrive. Use \| limit name \<name\> (or the container name as the
+default key) to select one container. One-shot surfaces return the newest 100
+rows.
+
+Mode: read-only | Wire: `ze-container:monitor-log`
+Usage: `monitor container log`
+Answer shape: `tab`
+Column orders: `sequence`, `time`, `stream`, `line`
+**Task support:** required
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `name` `<value>` -- Stream live log rows for one container
 
 ### `monitor event`
 
@@ -4227,7 +4247,10 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show config supplied validation` | read-only, offline | Validate supplied configuration without applying it. |
 | `show config validation` | read-only, offline | Check a config for errors without applying it. |
 | `show container image list` | read-only | Show the images in the store and the fetches in flight. |
+| `show container interface list` | read-only | Show every container attachment, its address and its link state. |
 | `show container list` | read-only | Show every configured container, its state and the image it runs. |
+| `show container log` | read-only | Show recent stdout and stderr rows from a container's log buffer. |
+| `show container network list` | read-only | Show every configured container network and its attachment count. |
 | `show container store` | read-only | Show the image store's place, its space and its layers. |
 | `show container volume list` | read-only | Show the stored volumes, their size and their use. |
 | `show crashes` | read-only | View saved crash reports, and whether kernel capture is armed. |
@@ -5870,20 +5893,79 @@ Column orders: `reference`, `digest`, `size`, `fetched`, `state`, `received`, `u
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
+### `show container interface list`
+
+One row for each configured container network attachment: the
+instance, the network, the host-end interface name while running, the assigned
+addresses, the hardware address, and the link state (up or stopped).
+
+Mode: read-only | Wire: `ze-container:show-interface-list`
+Usage: `show container interface list`
+Answer shape: `tab`
+Address fields: `address`
+Column orders: `instance`, `network`, `interface`, `address`, `mac-address`, `state`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
 ### `show container list`
 
 One row for each configured container: its name, its state (running,
 waiting-image, restarting, stopped, disabled or failed), a reason sentence, the
-whole reference its image leaf completes to, and, while it runs, the digest of
-the image it runs and when its entrypoint was released. A container waiting
-for its image names the reference and why the store does not hold it: never
-fetched, a fetch running, a fetch that failed, or an image the store lost. A
-failed container names the step that failed.
+whole reference its image leaf completes to, restart-count, last-exit-status,
+and, while it runs, the digest of the image it runs and when its entrypoint was
+released. A container waiting for its image names the reference and why the
+store does not hold it: never fetched, a fetch running, a fetch that failed, or
+an image the store lost. A failed container names the step that failed. Use
+\| limit name \<name\> to select one container and \| extensive for full detail
+including process-id, previous-digest, resource limits, storage-used,
+attachments, published ports, volumes and environment variable names.
 
 Mode: read-only | Wire: `ze-container:show-list`
 Usage: `show container list`
 Answer shape: `tab`
-Column orders: `name`, `state`, `reason`, `image`, `digest`, `since`
+Address fields: `address`
+Column orders: `name`, `state`, `reason`, `image`, `digest`, `restart-count`, `last-exit-status`, `since`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `extensive` -- Include process id, previous digest, limits, storage, capabilities, environment names, attachments, ports, and volumes
+- `limit` `name` `<value>` -- Show one configured container by name
+
+### `show container log`
+
+Recent output rows from a container's bounded in-memory log buffer:
+sequence, time, stream (stdout or stderr), and sanitized line, newest last.
+Use \| limit name \<name\> (or the container name as the default key) to select
+one container. Refused when the container's log setting is none.
+
+Mode: read-only | Wire: `ze-container:show-log`
+Usage: `show container log [lines <lines>] [after <after>]`
+Answer shape: `tab`
+Column orders: `sequence`, `time`, `stream`, `line`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `lines` | `uint` |  |  | Maximum number of newest log rows to return. | Maximum number of newest rows returned from the container's log buffer, from 1 to 10000. |
+| `after` | `uint` |  |  | Return only log rows after this sequence number. | Return only rows whose sequence number is strictly greater than this cursor value. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `name` `<value>` -- Show log rows for one configured container
+
+### `show container network list`
+
+One row for each configured container network: its name, its
+prefixes, its gateways, the bridge interface name, its MTU, whether outbound
+traffic is masqueraded, and how many container instances attach to it.
+
+Mode: read-only | Wire: `ze-container:show-network-list`
+Usage: `show container network list`
+Answer shape: `tab`
+Column orders: `name`, `prefix`, `gateway`, `interface`, `mtu`, `masquerade`, `attached`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -9712,6 +9794,7 @@ the digest is the same, nothing changes.
 Mode: daemon | Wire: `ze-container:update-image`
 Usage: `update container image name <name>`
 Answer shape: `doc`
+**Task support:** required
 
 **Arguments:**
 
@@ -10003,7 +10086,7 @@ Usage: `update system firmware rollback`
 
 ---
 
-*541 commands total.*
+*545 commands total.*
 
 ## Hidden commands
 
