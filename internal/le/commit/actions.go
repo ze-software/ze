@@ -622,6 +622,9 @@ func (p *Prepared) Text() string {
 	if p.Compile.State != "" {
 		text.Str("compile=").Str(p.Compile.label()).Byte('\n')
 	}
+	if p.Lint.State != "" {
+		text.Str("lint=").Str(p.Lint.label("this commit")).Byte('\n')
+	}
 	if p.NoTest != "" {
 		text.Str("no-test=").Str(p.NoTest).Byte('\n')
 	}

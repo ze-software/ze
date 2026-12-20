@@ -58,7 +58,7 @@ Write a bullet as `body "* item"`, or put a word before the dash, as in
 | `ledger-carried` | yes | Only on the ledger-deletion commit (`remove` paths, no `file`): `"<sha> <gate key>: <reason>"`, the gate key `review-override` or `rfc-change-ok`. Writes one `Ledger-carried:` trailer. A row on a commit already on the upstream carries no patch-id and is audit only; a row on an unpushed commit carries that commit's stable patch-id, computed here and never given, and holds the push until it is answered |
 | `no-test` | no | The reason a commit carries no test evidence |
 | `no-news` | no | The reason a spec closure carries no news fragment, because operators see no change: `no-news "tooling: no operator-visible change"`. Given on commit B, the commit that removes the spec, it writes the `No-news: <reason>` trailer just before `Spec-work:`. Outside the Ze checkout it records nothing. "What the command refuses" names the fragment a closure owes otherwise |
-| `no-compile` | no | The reason the commit is prepared without the scoped compile of the packages it reaches: `no-compile "the gate is what this commit repairs"`. The report prints `compile=SKIPPED (no-compile: <reason>)`. It exists for a defect of that gate, which would otherwise refuse its own repair; a break the gate found is fixed by carrying the missing file. "What the command refuses" describes the compile |
+| `no-compile` | no | The reason the commit is prepared without the scoped compile of the packages it reaches: `no-compile "the gate is what this commit repairs"`. The report prints `compile=SKIPPED (no-compile: <reason>)`, and the lint report still runs. It exists for a defect of that gate, which would otherwise refuse its own repair; a break the gate found is fixed by carrying the missing file. "What the command refuses" describes the compile |
 | `decision-change` | no | Thomas's words, `decision-change "<what he said>"`, for a commit that changes or removes a row of a page's `## Design decisions` section outside a spec. Admitted only from his terminal, as `attest` is. The decision-row check then accepts the change, and the message carries one `Decision-changed: <page>: <his words>` trailer per page whose rows changed. Refused when the commit changes no decision row, when the words span lines, with `attest`, and outside the Ze checkout |
 | `rfc-change-ok` | no | The reason a commit changes an RFC-tagged test unit the owner has not approved yet. Instead of refusing, the message carries one `RFC-approval-owed: <package>.<TestName>: <reason>` trailer per unapproved unit, and the push derivation holds the push until the owner answers |
 <!-- source: internal/le/commit/actions.go -- createParameters, createPolicy -->
@@ -288,6 +288,15 @@ index and refuses nothing a test, lint, a structural check or a generated-file
 check found, whether or not the commit caused it. Name each red you know of in
 the body; it is owed at the release check.
 <!-- source: internal/le/commit/actions.go -- createParameters -->
+
+Lint is reported, never refused. `create` lints the packages the commit adds
+Go lines to and prints every finding on a line the commit adds on its `lint=`
+line ("The lint report", below), and `./le commit push` prints the same report
+for the range it publishes ("Pushing"). Neither refuses anything for a
+finding, nor for a lint that could not run: a finding is simple to fix, so
+the author fixes it before asking for the push, and GitHub CI's lint stage
+never meets it.
+<!-- source: internal/le/commit/lintgate.go -- lintChange, LintState.label -->
 
 The scoped compile ("What the command refuses", `compileRefusal`) is not a red
 check, and `no-compile` is not an admission for a red. A red is a failure the
@@ -744,6 +753,49 @@ Each of these is still found by CI's verify run on the pushed commit.
 <!-- source: internal/le/repo/compiles/change.go -- JudgeChange, changeDeadline, changeReachMax, missingExactMax -->
 <!-- source: internal/le/commit/actions.go -- Prepared.Text -->
 
+### The lint report
+
+After the compile, `create` lints the lines the commit adds and prints the
+answer on its `lint=` line. It never refuses the commit, whatever the lint
+finds or fails to find (`ai/META-DECISIONS.md`, "Ze is pre-release"). A commit
+the compile refuses is not linted.
+
+The added lines come from `git diff -U0` between the tree the commit starts
+from and the tree it produces, the same two trees the compile reads: for each
+Go file, the new-side line range of every hunk. A deletion adds no line, and a
+deleted file adds none. The packages linted are the directories those lines
+sit in, and not their importers. When the compile judged the commit, the lint
+runs in the compile's own export, after the compile's answer and before the
+export is removed (`Change.Inspect`); when the compile did not run (`no-compile`)
+or could not answer, the lint exports the tree itself (`InspectTree`). Either
+way the working tree is never linted.
+
+The lint is the host pass of `./le go lint run`: the exported tree's
+`.golangci.yml` and the build tags it declares, the toolchain's environment,
+and the real golangci-lint past the `le` shims, outside job admission, as the
+compile is. Every finding is kept (the per-linter and same-text caps would hide
+one behind older findings), and only a finding on an added line is reported. A
+package that does not type-check under the lint configuration had none of its
+linters run, so it makes the lint `NOT-JUDGED`, never `OK`. The run is bounded
+at five minutes: a package the size of the BGP reactor takes a few minutes on
+a warm cache, and a commit then holds its session for at most the compile's
+four minutes plus five.
+
+| `lint=` | Meaning |
+|---------|---------|
+| `OK (<n> package(s))` | The packages were linted and no finding sits on a line the commit adds |
+| `FINDINGS (<n>) on lines this commit adds; ...` | Each finding follows on its own indented line, `path:line:col: message (linter)`. The commit is prepared; fix each finding before the push, then check with the `./le go lint run scope "<packages>"` line the report prints |
+| `NOT-APPLICABLE (...)` | The commit adds no line to a Go file, or none in a package this host compiles under the tags |
+| `NOT-JUDGED (<why>): lint did NOT run ...` | The lint could not answer, and the commit is prepared. The reasons: the five-minute bound ended it; the tree holds no `.golangci.yml`; golangci-lint could not be resolved or started, or stopped with a code other than findings; a package does not type-check under the lint configuration; the export failed. It ends with the exact `./le go lint run scope "<packages>"` line to run |
+
+What the lint does not see: the other passes of `./le go lint run` (the Linux
+integration build, the platforms, the capability and compile-out builds), and a
+finding a change causes on a line it did not add. CI's lint stage still judges
+both on the pushed commit.
+<!-- source: internal/le/commit/lintgate.go -- lintChange, lintStateOf, LintState.label, createLintBound -->
+<!-- source: internal/le/go/lint/added.go -- AddedBetween, ParseAddedLines, LintAdded, addedArgv -->
+<!-- source: internal/le/repo/compiles/change.go -- Change, InspectTree -->
+
 A list keyword buys one thing: a population too large to type stays explicit. It
 broadens nothing else. Every line is validated as its own path, and the script
 spells each one in its block marker and in its index entries. Write the list
@@ -806,6 +858,18 @@ now open), then runs `git push <remote> <P>:<upstream branch ref>`. It pushes P
 by SHA, never the branch tip, so a commit that lands after the script was
 prepared is not published. Outside the Ze checkout P is HEAD and the script
 carries no re-check.
+
+Once the push is prepared, and before its `script=` line, it prints a `lint=`
+line for the range it publishes: the lines the range adds, from where P leaves
+the upstream (`git merge-base @{u} P`) to P, linted in an export of P, with
+the vocabulary of the create report ("The lint report"). It refuses nothing:
+the push is prepared whatever the line says, and a finding is fixed and
+committed before the script runs. It is bounded at fifteen minutes, three
+times a commit's, because the range can span many commits and Thomas prepares
+it from his own terminal. Outside the Ze checkout it reads
+`lint=NOT-APPLICABLE`. `./le commit debt-status` prints no lint: the push
+script runs it as its re-check, and a lint there would only slow the push.
+<!-- source: internal/le/commit/push.go -- pushLint, pushPrepared.Text -->
 
 | Script already at the session's path | `./le commit push` | `create ... append` |
 |--------------------------------------|--------------------|---------------------|

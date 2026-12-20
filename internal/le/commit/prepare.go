@@ -76,6 +76,7 @@ type Prepared struct {
 	Script      string                 `json:"script"`
 	Verify      VerificationState      `json:"verify"`
 	Compile     CompileState           `json:"compile,omitzero"`
+	Lint        LintState              `json:"lint,omitzero"`
 	Review      *ReviewResult          `json:"review,omitempty"`
 	NoTest      string                 `json:"no-test,omitempty"`
 	DryRun      bool                   `json:"dry-run"`
@@ -359,8 +360,10 @@ func Create(root string, options *Options) (Prepared, error) {
 		result.Trailers = append(result.Trailers, carried...)
 		// The one gate that runs a compiler comes last, so a commit an
 		// earlier gate refuses pays for none. It refuses only a package the
-		// commit itself stops compiling (compilegate.go).
-		result.Compile, err = compileRefusal(root, options, paths, removed, wholePaths, hunkPaths, content)
+		// commit itself stops compiling (compilegate.go), then reports the
+		// lint of the lines the commit adds, which refuses nothing
+		// (lintgate.go).
+		result.Compile, result.Lint, err = compileRefusal(root, options, paths, removed, wholePaths, hunkPaths, content)
 		if err != nil {
 			return result, err
 		}

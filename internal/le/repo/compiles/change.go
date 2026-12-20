@@ -109,6 +109,12 @@ type Change struct {
 	// package, to find the files that would make it compile. Nil means the
 	// question is not asked.
 	Candidates func() ([]string, error)
+	// Inspect, when set, is called once with the exported tree holding what
+	// the commit produces, after a verdict of ChangeCompiles and before the
+	// export is removed. Its ctx is the caller's, free of the compile's
+	// bound. `./le commit create` lints the tree there, so a commit pays for
+	// one export. It is not called for any other verdict.
+	Inspect func(ctx context.Context, tree string)
 }
 
 // Breakage is one package the change breaks.
@@ -184,6 +190,7 @@ func JudgeChange(ctx context.Context, change Change) ChangeVerdict {
 		return changeNotJudged("the tree the commit produces holds no " + featureManifest + ", so no tag set names what to compile")
 	}
 
+	caller := ctx
 	ctx, cancel := context.WithTimeout(ctx, changeDeadline)
 	defer cancel()
 	tree, err := changeTree(repo)
@@ -209,7 +216,50 @@ func JudgeChange(ctx context.Context, change Change) ChangeVerdict {
 	if ctx.Err() != nil {
 		return deadlineExpired()
 	}
+	if verdict.State == ChangeCompiles && change.Inspect != nil {
+		run.inspect(caller, change.Inspect)
+	}
 	return verdict
+}
+
+// InspectTree exports treeish into a fresh directory under the session
+// scratch, writes its generated YANG glue, calls inspect with it and removes
+// it. It is the export JudgeChange makes, for a caller with no compile to
+// share one with: a commit prepared with no-compile or one the compile could
+// not judge, and the range a push publishes.
+func InspectTree(ctx context.Context, repo, treeish string, inspect func(context.Context, string)) error {
+	repo, err := filepath.Abs(repo)
+	if err != nil {
+		return err
+	}
+	tree, err := changeTree(repo)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if rmErr := os.RemoveAll(tree); rmErr != nil {
+			var tb textbuf.Buffer
+			tb.Str("compiles: could not remove ").Str(tree).Str(": ").Err(rmErr).Byte('\n').StdErr() //nolint:errcheck // CLI output
+		}
+	}()
+	if err := export.Commit(ctx, repo, treeish, tree); err != nil {
+		return err
+	}
+	if err := export.PrepareCompiledYANG(ctx, tree, changeEnviron(repo)); err != nil {
+		return err
+	}
+	inspect(ctx, tree)
+	return nil
+}
+
+// changeEnviron is the build environment of an export: the tracked build's,
+// on the checkout's shared build cache unless the caller names one.
+func changeEnviron(repo string) []string {
+	environ := goEnv(Flavor{})
+	if os.Getenv("GOCACHE") == "" {
+		environ = append(environ, "GOCACHE="+filepath.Join(repo, "cache", "go-cache"))
+	}
+	return environ
 }
 
 // changeTree answers a new, empty directory to export into, under this
@@ -286,6 +336,9 @@ type changeRun struct {
 	paths         []string
 	tags          string
 	environ       []string
+	// holds is the tree the export holds now: after once exported, before
+	// while a failing package is compiled as the commit finds it.
+	holds string
 	// module is the import path of the module root, read from the listing.
 	module string
 }
@@ -411,12 +464,26 @@ func (p *listedPackage) said() string {
 	return strings.TrimSpace(tb.String())
 }
 
+// inspect hands the export to the caller's inspection, as the tree the commit
+// produces. A judgement that found a package already broken compiled it again
+// as the commit finds it, so the export is put back first; when it cannot be,
+// inspect is not called, and the caller sees that no inspection ran.
+func (r *changeRun) inspect(caller context.Context, inspect func(context.Context, string)) {
+	if r.holds != r.after {
+		if err := r.restore(r.after); err != nil {
+			return
+		}
+	}
+	inspect(caller, r.tree)
+}
+
 // judge runs the steps in order. Each step that cannot answer ends the run as
 // not judged, never as a clean compile.
 func (r *changeRun) judge(dirs []string, candidates func() ([]string, error)) ChangeVerdict {
 	if err := export.Commit(r.ctx, r.repo, r.after, r.tree); err != nil {
 		return changeNotJudged(err.Error())
 	}
+	r.holds = r.after
 	// The tag set is the exported tree's own: ze_core and every gate its
 	// manifest declares, the set the unit tests of every package build under.
 	tags, err := repofeaturetags.DaemonBuildTags(r.tree, coreTag)
@@ -424,10 +491,7 @@ func (r *changeRun) judge(dirs []string, candidates func() ([]string, error)) Ch
 		return changeNotJudged(err.Error())
 	}
 	r.tags = tags
-	r.environ = goEnv(Flavor{})
-	if os.Getenv("GOCACHE") == "" {
-		r.environ = append(r.environ, "GOCACHE="+filepath.Join(r.repo, "cache", "go-cache"))
-	}
+	r.environ = changeEnviron(r.repo)
 	if err := export.PrepareCompiledYANG(r.ctx, r.tree, r.environ); err != nil {
 		return changeNotJudged(err.Error())
 	}
@@ -877,10 +941,13 @@ func (r *changeRun) restore(tree string) error {
 			regenerate = true
 		}
 	}
-	if !regenerate {
-		return nil
+	if regenerate {
+		if err := export.PrepareCompiledYANG(r.ctx, r.tree, r.environ); err != nil {
+			return err
+		}
 	}
-	return export.PrepareCompiledYANG(r.ctx, r.tree, r.environ)
+	r.holds = tree
+	return nil
 }
 
 // place writes one path of the export as tree holds it.

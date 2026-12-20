@@ -61,11 +61,16 @@ func (c CompileState) label() string {
 // only a break the commit itself introduces stands.
 //
 // It runs last, after every gate that reads no compiler, so a commit another
-// gate refuses pays for no compile.
-func compileRefusal(root string, options *Options, paths, removed, carriedWhole, hunkPaths []string, content prospectiveContent) (CompileState, error) {
+// gate refuses pays for no compile. The lint of the lines the commit adds runs
+// after the compile, in the compile's own export when the compile ran to an
+// answer (lintChange); a commit the compile refuses pays for no lint, and the
+// lint itself never refuses.
+func compileRefusal(root string, options *Options, paths, removed, carriedWhole, hunkPaths []string, content prospectiveContent) (CompileState, LintState, error) {
 	if reason := strings.TrimSpace(options.NoCompile); reason != "" {
-		return CompileState{State: compileSkipped, Detail: keywordNoCompile + ": " + reason}, nil
+		return CompileState{State: compileSkipped, Detail: keywordNoCompile + ": " + reason},
+			lintChange(context.Background(), root, content.before, content.tree, "", createLintBound), nil
 	}
+	var lint LintState
 	verdict := repocompiles.JudgeChange(context.Background(), repocompiles.Change{
 		Repo:   root,
 		Before: content.before,
@@ -74,18 +79,29 @@ func compileRefusal(root string, options *Options, paths, removed, carriedWhole,
 		Candidates: func() ([]string, error) {
 			return unselectedPaths(root, carriedWhole, removed, hunkPaths, content)
 		},
+		Inspect: func(ctx context.Context, tree string) {
+			lint = lintChange(ctx, root, content.before, content.tree, tree, createLintBound)
+		},
 	})
 	switch verdict.State {
 	case repocompiles.ChangeBreaks:
-		return CompileState{}, compileBreak(&verdict, hunkPaths)
+		return CompileState{}, LintState{}, compileBreak(&verdict, hunkPaths)
 	case repocompiles.ChangeCompiles:
-		return CompileState{State: compileOK, Detail: compiledDetail(&verdict)}, nil
+		if lint.State == "" {
+			// The export could not be put back to the tree the commit
+			// produces, so the lint exports its own.
+			lint = lintChange(context.Background(), root, content.before, content.tree, "", createLintBound)
+		}
+		return CompileState{State: compileOK, Detail: compiledDetail(&verdict)}, lint, nil
 	case repocompiles.ChangeNotApplicable:
-		return CompileState{State: compileNotApplicable, Detail: verdict.Detail + skippedDetail(verdict.Skipped)}, nil
+		return CompileState{State: compileNotApplicable, Detail: verdict.Detail + skippedDetail(verdict.Skipped)},
+			LintState{State: lintNotApplicable, Detail: verdict.Detail}, nil
 	case repocompiles.ChangeNotJudged:
-		return CompileState{State: compileNotJudged, Detail: verdict.Detail + ciCompiles}, nil
+		return CompileState{State: compileNotJudged, Detail: verdict.Detail + ciCompiles},
+			lintChange(context.Background(), root, content.before, content.tree, "", createLintBound), nil
 	case repocompiles.ChangeUnspecified:
-		return CompileState{State: compileNotJudged, Detail: "the compile answered no state" + ciCompiles}, nil
+		return CompileState{State: compileNotJudged, Detail: "the compile answered no state" + ciCompiles},
+			lintChange(context.Background(), root, content.before, content.tree, "", createLintBound), nil
 	}
 	panic("BUG: commit: the scoped compile answered a state compileRefusal does not name")
 }

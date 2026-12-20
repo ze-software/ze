@@ -279,7 +279,16 @@ the host's operating system, nothing linked. So it does not replace this gate,
 which compiles every package in every flavor on the pushed commit. What it
 reports and what it misses is in `docs/contributing/committing.md`, "What the
 command refuses".
+
+The export serves the commit's lint too. A caller that sets `Change.Inspect`
+is handed the export, put back to the tree the commit produces, after a
+verdict that the change compiles and before the export is removed, so `create`
+lints the lines the commit adds without a second export. A caller with no
+compile to share, the lint of a `no-compile` commit or of the range a push
+publishes, gets the same export, generated YANG glue included, from
+`InspectTree` (`docs/contributing/committing.md`, "The lint report").
 <!-- source: internal/le/repo/compiles/change.go -- JudgeChange, splitFailing -->
+<!-- source: internal/le/repo/compiles/change.go -- Change, InspectTree -->
 <!-- source: internal/le/commit/compilegate.go -- compileRefusal -->
 <!-- source: internal/le/commit/snapshot.go -- prospectiveTree -->
 

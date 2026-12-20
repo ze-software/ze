@@ -4,6 +4,7 @@
 package commit
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -32,6 +33,9 @@ type pushPrepared struct {
 	Remote     string `json:"remote"`
 	Branch     string `json:"branch"`
 	Applicable bool   `json:"applicable"`
+	// Lint is the lint of the lines the published range adds. It refuses
+	// nothing (pushLint).
+	Lint LintState `json:"lint"`
 }
 
 // preparePush derives what a push owes and, when the derivation admits it,
@@ -90,7 +94,26 @@ func preparePush(root, authorisation string) (pushPrepared, int, error) {
 	if err := os.Chmod(full, 0o750); err != nil { //nolint:gosec // the prepared push script is executed, so it needs the owner execute bit
 		return prepared, 3, err
 	}
+	// Last, once the push is prepared: the lint refuses nothing, so a push
+	// any step above refuses pays for none.
+	prepared.Lint = pushLint(root, &prepared)
 	return prepared, 0, nil
+}
+
+// pushLint lints the lines the range the push publishes adds, from where P
+// leaves the upstream to P, in an export of P. Like the create report it
+// refuses nothing (ai/META-DECISIONS.md, "Ze is pre-release"): a finding is
+// printed so it is fixed before CI meets it.
+func pushLint(root string, prepared *pushPrepared) LintState {
+	if !prepared.Applicable {
+		return LintState{State: lintNotApplicable, Detail: notCheckoutDetail}
+	}
+	base, err := gitOutput(root, "merge-base", "@{u}", prepared.Target)
+	if err != nil {
+		return LintState{State: lintNotJudged,
+			Detail: "where the published range leaves the upstream could not be read: " + lintLine(err.Error())}
+	}
+	return lintChange(context.Background(), root, strings.TrimSpace(base), prepared.Target, "", pushLintBound)
 }
 
 // requirePushTerminal is shared by root admission and the direct script writer.
@@ -225,10 +248,13 @@ func renderPushScript(root, session, reason string, prepared *pushPrepared) stri
 	return page.String()
 }
 
-// Text prints the script path first, as create does, then what the push
-// carries.
+// Text prints the lint of the published range first, so a finding is read
+// before the script is run, then the script path and what the push carries.
 func (p *pushPrepared) Text() string {
 	var text textbuf.Buffer
+	if p.Lint.State != "" {
+		text.Str("lint=").Str(p.Lint.label("this push")).Byte('\n')
+	}
 	text.Str("script=").Str(p.Script).Str("\npush=").Str(p.Target).Str(" -> ").Str(p.Remote).
 		Byte(' ').Str(p.Branch).Byte('\n')
 	if !p.Applicable {
