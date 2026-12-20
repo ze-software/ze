@@ -396,7 +396,15 @@ func TestSessionReadWaitLeavesExpiryToHoldTimer(t *testing.T) {
 // own (readBufferRecheck) when capacity comes back with no Return to the
 // session's pool: only the byte budget is raised, nothing wakes the pool's
 // bufWake, and the message is still read. Method: exhaust the 4K pool, start
-// Run, write a KEEPALIVE, raise the budget without returning a buffer.
+// Run, wait for the pause WARN, which the read loop logs only after a Get
+// found no buffer, write a KEEPALIVE, raise the budget without returning a
+// buffer.
+//
+// The pause WARN is the fence, not a quiet period: the pool and its budget
+// are process-wide, so a goroutine another test of the package left running
+// can return a buffer or raise the budget at any moment, and a read that
+// follows is then correct. TestSessionReadWaitsForBufferWhenPoolExhausted
+// owns the claim that nothing is read while no buffer is free.
 //
 // VALIDATES: the 100 ms recheck in awaitReadBuffer.
 // PREVENTS: a reader asleep while auto-sizing had already raised the budget.
@@ -405,6 +413,7 @@ func TestSessionReadWaitRetriesWithoutReturn(t *testing.T) {
 	defer bufMuxGlobalMu.Unlock()
 
 	session, client := bufferWaitSession(t, "192.0.2.73", nil)
+	paused := awaitReadPause(t, "192.0.2.73")
 	exhaustStdReadPool(t)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -412,18 +421,17 @@ func TestSessionReadWaitRetriesWithoutReturn(t *testing.T) {
 	result := make(chan error, 1)
 	go func() { result <- session.Run(ctx) }()
 
+	paused()
+	select {
+	case err := <-result:
+		t.Fatalf("Run returned %v while the read pool was exhausted", err)
+	default:
+	}
 	written := make(chan error, 1)
 	go func() {
 		_, err := client.Write(message.PackTo(message.NewKeepalive(), nil))
 		written <- err
 	}()
-	select {
-	case err := <-written:
-		t.Fatalf("the KEEPALIVE was read (write err %v) with no read buffer free", err)
-	case err := <-result:
-		t.Fatalf("Run returned %v while the read pool was exhausted", err)
-	case <-time.After(250 * time.Millisecond):
-	}
 
 	// Room for a new block, and no buffer returned: only the recheck sees it.
 	updateBufMuxBudget(0)

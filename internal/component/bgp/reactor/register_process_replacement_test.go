@@ -217,8 +217,7 @@ func TestStuckPeerDoesNotHoldAReplacement(t *testing.T) {
 			case err = <-attached:
 			case <-ctx.Done():
 				releaseAll()
-				<-attached
-				t.Fatal("the restart waited for a stuck peer until its own context ended")
+				t.Fatalf("the restart waited for a stuck peer until its own context ended, then returned %v", <-attached)
 			}
 			require.NoError(t, err)
 			require.NoError(t, ctx.Err(), "the restart still has time to finish")

@@ -17,6 +17,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	// The fixtures write compact `nlri` rows, which ze-bgp-conf declares with
+	// ze:row-codec "bgp-nlri". The daemon links the codec through bgp/config;
+	// this test binary registers it the same way, from the owner's init().
+	_ "github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	_ "github.com/ze-software/ze/internal/component/bgp/yang"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"

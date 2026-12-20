@@ -533,14 +533,19 @@ func assertBracketMatchesAdjOut(t *testing.T, peer *Peer, bracket capturedBracke
 	}
 
 	// Verify every IPv6 unicast record in peer.adjOut.routes was announced inside
-	// the bracket with the exact signature adjOut holds.
+	// the bracket with the exact evidence adjOut holds. The evidence of a route a
+	// source owns is its received digest (recordNLRI, keepReceivedDigest), and
+	// that of a local route is its announceSignature bytes.
 	peer.adjOut.mu.Lock()
-	adjOutV6 := make(map[adjOutKey][]byte)
+	adjOutV6 := make(map[adjOutKey]storedAdjOutEvidence)
 	for k, entry := range peer.adjOut.routes {
 		if k.path.family != family.IPv6Unicast {
 			continue
 		}
-		adjOutV6[k] = bytes.Clone(entry.signature)
+		adjOutV6[k] = storedAdjOutEvidence{
+			signature: bytes.Clone(entry.signature),
+			received:  entry.owner.source != nil,
+		}
 	}
 	peer.adjOut.mu.Unlock()
 
@@ -549,18 +554,56 @@ func assertBracketMatchesAdjOut(t *testing.T, peer *Peer, bracket capturedBracke
 		_, presentInAdjOut := adjOutV6[wantKey]
 		assert.True(t, presentInAdjOut, "expected key %+v missing from adjOut.routes", wantKey)
 	}
-	for k, storedSig := range adjOutV6 {
+	for k, stored := range adjOutV6 {
 		got, announced := byKey[k]
 		require.True(t, announced, "adjOut IPv6 route %+v was missing from refresh bracket", k)
 		if wantNH != nil {
 			assert.Equal(t, wantNH, got.nextHop, "route %+v carried unexpected next hop inside bracket", k)
 		}
-		if len(storedSig) > 0 {
-			sig, ok := announceSignature(got.attrs, family.IPv6Unicast, got.sectionLen, got.multiprot)
-			require.True(t, ok, "bracket UPDATE signature must parse for %+v", k)
-			assert.True(t, sig.equal(storedSig), "bracket UPDATE body for %+v disagreed with adjOut.routes signature", k)
+		if len(stored.signature) == 0 {
+			continue
 		}
+		if stored.received {
+			digest, ok := bracketReceivedDigest(got)
+			require.True(t, ok, "bracket UPDATE digest must read for received %+v", k)
+			assert.Equal(t, stored.signature, digest, "bracket UPDATE body for received %+v disagreed with adjOut.routes digest", k)
+			continue
+		}
+		sig, ok := announceSignature(got.attrs, family.IPv6Unicast, got.sectionLen, got.multiprot)
+		require.True(t, ok, "bracket UPDATE signature must parse for %+v", k)
+		assert.True(t, sig.equal(stored.signature), "bracket UPDATE body for %+v disagreed with adjOut.routes signature", k)
 	}
+}
+
+// storedAdjOutEvidence is one Adj-RIB-Out slot's duplicate evidence, copied
+// under the table lock, and whether a source owns the slot. Ownership decides
+// how the evidence reads: a source-owned slot's signature "is a digest and
+// never local attribute bytes" (sameReceivedBytes).
+type storedAdjOutEvidence struct {
+	signature []byte
+	received  bool
+}
+
+// bracketReceivedDigest recomputes, through the producer's own walk
+// (readReceivedDigest), the digest recordNLRI keeps for a received IPv6 route
+// from the final attributes a bracket UPDATE carried, its MP_REACH next hop
+// included. The stale level leads the digest: every route of this fixture is
+// fresh (no graceful restart), and fresh is level 0, the level the product
+// reads for a selected fresh write (selectedFreshMeta) and for a write that
+// carries no level.
+func bracketReceivedDigest(got capturedUpdateEntry) ([]byte, bool) {
+	w := &adjOutWrite{session: &Session{sentMeta: map[string]any{metaStaleKey: uint8(0)}}}
+	w.walk = adjOutSectionWalk{
+		family:        family.IPv6Unicast,
+		multiprotocol: got.multiprot,
+		attrs:         got.attrs,
+		sectionOctets: got.sectionLen,
+	}
+	digest := w.receivedDigest()
+	if digest == nil {
+		return nil, false
+	}
+	return bytes.Clone(digest), true
 }
 
 func waitV6EoRRSince(t *testing.T, peer *lowLivePeer, from int) {

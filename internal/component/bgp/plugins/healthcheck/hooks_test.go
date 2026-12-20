@@ -195,16 +195,28 @@ func TestHookNoFireOnEnd(t *testing.T) {
 	}
 }
 
+// TestHookFailureNoEffect asks whether a hook that exits non-zero leaves the
+// other hooks of the same transition alone. Method: an UP transition whose
+// first state hook fails, then a second state hook and an on-change hook that
+// each create a marker; both markers must appear.
+//
+// VALIDATES: a failing hook only logs and reports; the hooks after it in the
+// same list, and the on-change hooks, still run.
+// PREVENTS: a hook failure that stops or skips the remaining hooks.
 func TestHookFailureNoEffect(t *testing.T) {
-	// Hook that fails should not crash or block. runHooks returning proves it
-	// does not block; a failing command only logs, so there is no side effect to
-	// await and a panic (none possible from `false`) would crash the test anyway.
+	dir := t.TempDir()
+	upMarker := filepath.Join(dir, "up-after-failure")
+	changeMarker := filepath.Join(dir, "change-after-failure")
+
 	cfg := ProbeConfig{
-		Name: "test",
-		OnUp: []string{"false"},
+		Name:     "test",
+		OnUp:     []string{"false", "touch " + upMarker},
+		OnChange: []string{"touch " + changeMarker},
 	}
 
 	runHooks(cfg, StateUp)
+	waitFor(t, "UP hook after the failing one", func() bool { return fileExists(upMarker) })
+	waitFor(t, "on-change hook after the failing one", func() bool { return fileExists(changeMarker) })
 }
 
 func TestStateNameAllStates(t *testing.T) {

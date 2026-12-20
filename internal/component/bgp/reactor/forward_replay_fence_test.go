@@ -5,6 +5,7 @@
 package reactor
 
 import (
+	"context"
 	"net"
 	"net/netip"
 	"slices"
@@ -733,43 +734,79 @@ func TestRSFastPathHandsBackADestinationNotYetEstablished(t *testing.T) {
 	require.Empty(t, skipped, "nothing is handed back to the route server once the session is Established")
 }
 
-// TestHoldThatEndsDuringTheScanKeepsTheOrder raises and lowers a destination's
-// policy replay hold while the worker takes items out of its overflow.
+// holdEndingContext is a live context whose Err lowers peer's policy replay
+// hold on its endAt-th call. overflowItemCanWait asks a bound write's context
+// once before each hold read, so the hold ends at a chosen read of one scan.
+// NOT safe for concurrent use: the scan calls it from the test goroutine.
+type holdEndingContext struct {
+	context.Context
+	peer  *Peer
+	calls int
+	endAt int
+}
+
+// Err counts the call and lowers the hold on the endAt-th one. It answers nil,
+// so every item stays able to wait.
+func (c *holdEndingContext) Err() error {
+	c.calls++
+	if c.calls == c.endAt {
+		c.peer.policyReplayHolds.Add(-1)
+	}
+	return nil
+}
+
+// TestHoldThatEndsDuringTheScanKeepsTheOrder ends a destination's policy
+// replay hold at each read of one overflow scan, from inside the scan.
 //
 // VALIDATES: takeOverflowReleased never releases a live item while it keeps an
-// earlier live one.
+// earlier live one, wherever between two reads the hold ends.
 // PREVENTS: a withdraw and the announce after it leaving in reverse order, so that
 // the peer loses the route.
+//
+// Method: every item carries a bound write whose context (holdEndingContext)
+// lowers the raised hold on its endAt-th Err call, so the end of the hold lands
+// at a chosen read with no second goroutine and no timing. endAt walks from
+// the first read to read items+1, the last one a scan that reads each item
+// once still makes, so the hold ends during every scan. After each scan the
+// released items followed by the kept ones MUST be the queue in its order.
 func TestHoldThatEndsDuringTheScanKeepsTheOrder(t *testing.T) {
 	_, _, dst, _, _ := newSyncOrderRail(t)
-	dst.testInitialSync().sendingInitialRoutes.Store(0)
+	session := dst.testInitialSync()
+	session.sendingInitialRoutes.Store(0)
 	require.False(t, dst.forwardOrderHold(false), "nothing but this test's hold may cover the items")
-	const items, scans = 64, 20000
-	stop, stopped := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(stopped)
-		for {
-			select {
-			case <-stop:
-				return
-			default: // keep changing the hold until the scans are done
-				dst.policyReplayHolds.Add(1)
-				dst.policyReplayHolds.Add(-1)
-			}
-		}
-	}()
-	defer func() { close(stop); <-stopped }()
-	split := 0
-	for range scans {
+	const items = 64
+	kept := 0
+	for endAt := 1; endAt <= items+1; endAt++ {
+		ctx := &holdEndingContext{Context: t.Context(), peer: dst, endAt: endAt}
+		write := &boundForwardTargetWrite{ctx: ctx, peer: dst, session: session,
+			owner: fwdItem{destinationSession: session.initialReplay.Load()}}
 		worker := &fwdWorker{}
 		for id := range uint64(items) {
-			worker.overflow = append(worker.overflow, fwdItem{peer: dst, sourceMessageID: id})
+			worker.overflow = append(worker.overflow, fwdItem{peer: dst, sourceMessageID: id, boundWrite: write})
 		}
+		dst.policyReplayHolds.Add(1)
+		require.True(t, dst.forwardOrderHold(false), "the hold must cover the items when the scan starts")
+
 		released := takeOverflowReleased(worker)
-		if len(released) > 0 && len(worker.overflow) > 0 {
-			split++
-			require.Less(t, released[len(released)-1].sourceMessageID, worker.overflow[0].sourceMessageID)
+
+		require.GreaterOrEqual(t, ctx.calls, endAt, "the hold must end during the scan (read %d)", endAt)
+		require.False(t, dst.forwardOrderHold(false), "the hold must be down after the scan (read %d)", endAt)
+		order := make([]uint64, 0, items)
+		for i := range released {
+			order = append(order, released[i].sourceMessageID)
+		}
+		for i := range worker.overflow {
+			order = append(order, worker.overflow[i].sourceMessageID)
+		}
+		require.Len(t, order, items, "the scan must neither lose nor repeat an item (read %d)", endAt)
+		for i, id := range order {
+			require.Equal(t, uint64(i), id,
+				"hold ended at read %d: %d released before %d kept, out of queue order",
+				endAt, len(released), len(worker.overflow))
+		}
+		if len(worker.overflow) > 0 {
+			kept++
 		}
 	}
-	require.NotZero(t, split, "no scan met the end of a hold, so the order was never at risk")
+	require.NotZero(t, kept, "no scan kept an item before the hold ended, so the order was never at risk")
 }
