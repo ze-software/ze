@@ -666,7 +666,8 @@ func packageDirsFor(changed string) ([]string, bool) {
 		return nil, true
 	}
 	if strings.HasSuffix(changed, ".go") {
-		dir := path.Dir(changed)
+		// A Go fixture under testdata belongs to the package above it.
+		dir := owningPackageDir(path.Dir(changed))
 		if dir == rootPackage {
 			return []string{""}, true
 		}
@@ -689,7 +690,7 @@ func packageDirsFor(changed string) ([]string, bool) {
 // this list drives two Go-only stages, and a non-Go file changes what a Go TEST
 // does rather than what a package compiles to.
 func unclassifiedDirs(root, changed string) []string {
-	dir := path.Dir(changed)
+	dir := owningPackageDir(path.Dir(changed))
 	if dir == rootPackage {
 		// A file at the module root sits beside tools.go, which is gated by
 		// //go:build tools and has no tests. The repository root is not a

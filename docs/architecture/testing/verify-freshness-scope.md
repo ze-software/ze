@@ -111,10 +111,12 @@ widens like any other graph failure.
 ### What each changed path selects
 
 <!-- source: internal/le/repo/changed/selector.go -- nonGoPathRules, packageDirsFor, uncompiledTreeReaders -->
+<!-- source: internal/le/repo/changed/changed.go -- owningPackageDir, groupFiles -->
 
 | The change set holds | The scoped stages get |
 |----------------------|-----------------------|
 | a `.go` file | its package, plus every importer within two levels, with the feature tags on |
+| any file under a directory the go tool ignores (`testdata`, or a name starting with `.` or `_`), a `.go` fixture included | the package that owns that directory, the nearest one above it (`owningPackageDir`), for the race groups and the scoped packages alike. `./...` lists no package inside such a directory, so seeding it handed `go test` a fixture written against a stub module, and the race pass failed to build it (verify run 50661520603) |
 | `go.mod`, `go.sum`, or a `vendor/` path | `./...`, and the widening names the path: a dependency moved, so every package that compiles against it is reachable |
 | Markdown under `ai/`, `plan/`, or `docs/`, the RFC corpus, `.github/*.yml`, or `.claude/settings*.json` | the native Go packages whose tests read that kind, never the whole tree |
 | a `.ci`, `.et`, or `.wb` body under `test/` | the Go packages that walk that corpus. `.ci` selects `internal/test/runner`, `internal/le/doc/yangcontract` and `internal/le`; `.et` selects `internal/component/cli/testing`; `.wb` selects `internal/component/web/testing` |

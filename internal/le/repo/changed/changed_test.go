@@ -166,6 +166,37 @@ func TestGroupsAreOrderedByTheTableRatherThanByDiscovery(t *testing.T) {
 	}
 }
 
+// A Go fixture under testdata is no package of the module: CI verify run
+// 50661520603 raced internal/le/arch/enumeration/testdata/declaration as one,
+// and that fixture, written against a stub module, failed to build.
+//
+// VALIDATES: a file under testdata, or under a directory the go tool ignores,
+// seeds the package that owns that directory, for both the race grouping and
+// the scoped package selection.
+// PREVENTS: a changed fixture handing go test a directory ./... never lists.
+func TestAFixtureUnderTestdataSeedsThePackageThatOwnsIt(t *testing.T) {
+	selection := groupFiles([]string{
+		"internal/le/arch/enumeration/testdata/declaration/register.go",
+		"internal/le/arch/enumeration/testdata/registration-values/nested/x.go",
+		"internal/le/repo/changed/_scratch/y.go",
+	})
+	want := []string{"./internal/le/arch/enumeration", "./internal/le/repo/changed"}
+	if !slices.Equal(selection.unmapped, want) {
+		t.Fatalf("unmapped is %v, want exactly %v", selection.unmapped, want)
+	}
+
+	dirs, classified := packageDirsFor("internal/le/arch/enumeration/testdata/declaration/register.go")
+	if !classified || !slices.Equal(dirs, []string{"internal/le/arch/enumeration"}) {
+		t.Fatalf("packageDirsFor answered %v (classified %v), want [internal/le/arch/enumeration]", dirs, classified)
+	}
+	if got := owningPackageDir("testdata/x"); got != rootPackage {
+		t.Errorf("owningPackageDir(testdata/x) = %q, want the module root %q", got, rootPackage)
+	}
+	if got := owningPackageDir("internal/le/repo/changed"); got != "internal/le/repo/changed" {
+		t.Errorf("owningPackageDir of an ordinary package = %q, want it unchanged", got)
+	}
+}
+
 func TestAnUnmappedFileBecomesItsOwnPackageDirectory(t *testing.T) {
 	selection := groupFiles([]string{"internal/le/repo/changed/changed.go", "internal/le/repo/changed/scope.go"})
 	if len(selection.Groups) != 0 {

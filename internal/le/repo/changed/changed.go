@@ -157,6 +157,39 @@ type grouping struct {
 	unmapped []string
 }
 
+// owningPackageDir answers the package directory that owns dir. The go tool
+// ignores a directory named testdata, or one whose name starts with "." or
+// "_", so `./...` lists no package there: a file inside one is a fixture read
+// by the tests of the package above it. Seeding the fixture's own directory
+// would hand `go list` and `go test` a path no build of the module compiles,
+// and a fixture written as Go against a stub module (the arch enumeration
+// testdata) then fails to build as if it were a package of this tree.
+func owningPackageDir(dir string) string {
+	elements := strings.Split(dir, "/")
+	for i, element := range elements {
+		if !ignoredByGoTool(element) {
+			continue
+		}
+		if i == 0 {
+			return rootPackage
+		}
+		return strings.Join(elements[:i], "/")
+	}
+	return dir
+}
+
+// ignoredByGoTool reports whether the go tool skips a directory of this name
+// when it lists ./...: testdata, or a name starting with "." or "_".
+func ignoredByGoTool(element string) bool {
+	if element == "testdata" {
+		return true
+	}
+	if strings.HasPrefix(element, ".") {
+		return true
+	}
+	return strings.HasPrefix(element, "_")
+}
+
 // groupFiles maps a changed file list onto the group table.
 //
 // The groups appear in TABLE order instead of file order. Thus, two runs over
@@ -171,7 +204,7 @@ func groupFiles(files []string) grouping {
 			continue
 		}
 		var tb textbuf.Buffer
-		dirs[tb.Str(relativePrefix).Str(path.Dir(file)).String()] = true
+		dirs[tb.Str(relativePrefix).Str(owningPackageDir(path.Dir(file))).String()] = true
 	}
 
 	var result grouping
