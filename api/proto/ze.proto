@@ -20,6 +20,9 @@ service ZeService {
 
   // Complete returns tab-completion candidates for a partial command.
   rpc Complete(CompleteRequest) returns (CompleteResponse);
+
+  // Session runs a bidirectional interactive command session.
+  rpc Session(stream SessionClientMessage) returns (stream SessionServerMessage);
 }
 
 // ZeConfigService provides typed config session management.
@@ -192,4 +195,85 @@ message CommitResponse {
 // DiscardResponse indicates success.
 message DiscardResponse {
   bool success = 1;
+}
+
+// SessionClientMessage is one client-to-server frame on ZeService.Session.
+// The first frame MUST carry open.
+message SessionClientMessage {
+  oneof payload {
+    SessionOpenRequest open = 1;
+    SessionInput input = 2;
+    SessionResize resize = 3;
+    SessionSignal signal = 4;
+    SessionClose close = 5;
+  }
+}
+
+// SessionTerminal describes the terminal requested for an interactive session.
+message SessionTerminal {
+  string term = 1;
+  int32 cols = 2;
+  int32 rows = 3;
+}
+
+// SessionOpenRequest opens a live interactive session for command.
+message SessionOpenRequest {
+  string command = 1;
+  map<string, string> params = 2;
+  SessionTerminal terminal = 3;
+}
+
+// SessionInput carries ordered stdin bytes and/or end-of-input.
+message SessionInput {
+  bytes data = 1;
+  bool eof = 2;
+}
+
+// SessionResize updates the terminal size for an open session.
+message SessionResize {
+  int32 cols = 1;
+  int32 rows = 2;
+}
+
+// SessionSignal requests delivery of a signal from the closed interactive set.
+message SessionSignal {
+  string signal = 1;
+}
+
+// SessionClose requests closing the session with an optional end reason.
+message SessionClose {
+  string reason = 1;
+}
+
+// SessionServerMessage is one server-to-client frame on ZeService.Session.
+// opened is always sent first, followed by zero or more output frames, and
+// exit is always sent last.
+message SessionServerMessage {
+  oneof payload {
+    SessionOpened opened = 1;
+    SessionOutput output = 2;
+    SessionExit exit = 3;
+  }
+}
+
+// SessionOpened acknowledges an opened interactive session and its limits.
+message SessionOpened {
+  string session_id = 1 [json_name = "session-id"];
+  int32 idle_timeout_seconds = 2 [json_name = "idle-timeout-seconds"];
+  int32 absolute_timeout_seconds = 3 [json_name = "absolute-timeout-seconds"];
+}
+
+// SessionOutput carries ordered bytes for one output stream ("pty", "stdout",
+// or "stderr").
+message SessionOutput {
+  string stream = 1;
+  bytes data = 2;
+}
+
+// SessionExit carries the terminal outcome of an interactive session.
+message SessionExit {
+  optional int32 exit_status = 1 [json_name = "exit-status"];
+  string signal = 2;
+  string reason = 3;
+  string error = 4;
 }

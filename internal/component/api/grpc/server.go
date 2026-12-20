@@ -12,11 +12,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"net"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -700,6 +703,317 @@ func (s *zeServiceImpl) Stream(req *zepb.CommandRequest, stream zepb.ZeService_S
 	}
 }
 
+const sessionEndClientClosed = "client-closed"
+
+var errSessionStreamClosed = errors.New("session stream closed")
+
+type sessionStreamWriter struct {
+	stream   zepb.ZeService_SessionServer
+	openedCh chan struct{}
+	done     <-chan struct{}
+
+	openOnce sync.Once
+	sendMu   sync.Mutex
+	opened   bool
+	exited   bool
+}
+
+func newSessionStreamWriter(stream zepb.ZeService_SessionServer, done <-chan struct{}) *sessionStreamWriter {
+	return &sessionStreamWriter{
+		stream:   stream,
+		openedCh: make(chan struct{}),
+		done:     done,
+	}
+}
+
+func (w *sessionStreamWriter) sendOpened(msg *zepb.SessionOpened) error {
+	w.sendMu.Lock()
+	defer w.sendMu.Unlock()
+	if w.exited {
+		w.closeOpened()
+		return errSessionStreamClosed
+	}
+	err := w.stream.Send(&zepb.SessionServerMessage{
+		Payload: &zepb.SessionServerMessage_Opened{Opened: msg},
+	})
+	if err == nil {
+		w.opened = true
+	}
+	w.closeOpened()
+	return err
+}
+
+func (w *sessionStreamWriter) abortOpen() {
+	w.closeOpened()
+}
+
+func (w *sessionStreamWriter) closeOpened() {
+	w.openOnce.Do(func() {
+		close(w.openedCh)
+	})
+}
+
+func (w *sessionStreamWriter) sendOutput(streamName string, data []byte) error {
+	select {
+	case <-w.openedCh:
+	case <-w.done:
+		return errSessionStreamClosed
+	}
+	w.sendMu.Lock()
+	defer w.sendMu.Unlock()
+	if !w.opened {
+		return errSessionStreamClosed
+	}
+	if w.exited {
+		return errSessionStreamClosed
+	}
+	return w.stream.Send(&zepb.SessionServerMessage{
+		Payload: &zepb.SessionServerMessage_Output{
+			Output: &zepb.SessionOutput{
+				Stream: streamName,
+				Data:   data,
+			},
+		},
+	})
+}
+
+func (w *sessionStreamWriter) sendExit(exit api.SessionExit) error {
+	w.sendMu.Lock()
+	defer w.sendMu.Unlock()
+	w.exited = true
+	w.closeOpened()
+	return w.stream.Send(&zepb.SessionServerMessage{
+		Payload: &zepb.SessionServerMessage_Exit{
+			Exit: sessionExitToProto(exit),
+		},
+	})
+}
+
+func (s *zeServiceImpl) Session(stream zepb.ZeService_SessionServer) error {
+	first, err := stream.Recv()
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return status.Error(codes.InvalidArgument, opererr.New(
+				"first session message must be open",
+				"a bidirectional session stream cannot carry input, resize, signal or close before opening a command",
+				"send a SessionClientMessage with payload open first",
+			).Error())
+		}
+		return err
+	}
+	openReq, err := fromProtoSessionOpen(first)
+	if err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
+
+	sessionCtx, cancelSession := context.WithCancel(stream.Context())
+	defer cancelSession()
+	writer := newSessionStreamWriter(stream, sessionCtx.Done())
+
+	caller := callerIdentityFromContext(stream.Context())
+	handle, err := s.engine.OpenSession(sessionCtx, caller, openReq, writer.sendOutput)
+	if err != nil {
+		writer.abortOpen()
+		return sessionOpenError(err)
+	}
+
+	limits := handle.Limits()
+	opened := &zepb.SessionOpened{
+		SessionId:              handle.ID(),
+		IdleTimeoutSeconds:     durationSecondsInt32(limits.IdleTimeout),
+		AbsoluteTimeoutSeconds: durationSecondsInt32(limits.AbsoluteTimeout),
+	}
+	if sendErr := writer.sendOpened(opened); sendErr != nil {
+		if closeErr := handle.Close(sessionEndClientClosed); closeErr != nil {
+			logger.Warn("gRPC session close after failed open send failed",
+				"code", "doctor-internal-defect",
+				"session", handle.ID(),
+				"error", closeErr)
+		}
+		_ = handle.Wait()
+		return sendErr
+	}
+
+	sessionDone := make(chan struct{})
+	go s.sessionRecvLoop(stream, handle, sessionDone)
+
+	exit := handle.Wait()
+	close(sessionDone)
+	if sendErr := writer.sendExit(exit); sendErr != nil {
+		return sendErr
+	}
+	return nil
+}
+
+func (s *zeServiceImpl) sessionRecvLoop(stream zepb.ZeService_SessionServer, handle api.SessionHandle, sessionDone <-chan struct{}) {
+	for {
+		msg, err := stream.Recv()
+		if err != nil {
+			if sessionAlreadyDone(sessionDone) {
+				return
+			}
+			if closeErr := handle.Close(sessionEndClientClosed); closeErr != nil {
+				logger.Warn("gRPC session close on client stream end failed",
+					"code", "doctor-internal-defect",
+					"session", handle.ID(),
+					"error", closeErr)
+			}
+			return
+		}
+		if stop := handleSessionClientMessage(handle, msg, sessionDone); stop {
+			return
+		}
+	}
+}
+
+func handleSessionClientMessage(handle api.SessionHandle, msg *zepb.SessionClientMessage, sessionDone <-chan struct{}) bool {
+	switch payload := msg.GetPayload().(type) {
+	case *zepb.SessionClientMessage_Input:
+		if payload.Input == nil {
+			return false
+		}
+		if len(payload.Input.GetData()) > 0 {
+			if err := handle.WriteInput(payload.Input.GetData()); err != nil {
+				warnSessionControlError(handle.ID(), "input", err, sessionDone)
+			}
+		}
+		if payload.Input.GetEof() {
+			if err := handle.CloseInput(); err != nil {
+				warnSessionControlError(handle.ID(), "input-eof", err, sessionDone)
+			}
+		}
+	case *zepb.SessionClientMessage_Resize:
+		if payload.Resize == nil {
+			return false
+		}
+		if err := handle.Resize(int(payload.Resize.GetCols()), int(payload.Resize.GetRows())); err != nil {
+			warnSessionControlError(handle.ID(), "resize", err, sessionDone)
+		}
+	case *zepb.SessionClientMessage_Signal:
+		if payload.Signal == nil {
+			return false
+		}
+		if err := handle.Signal(payload.Signal.GetSignal()); err != nil {
+			warnSessionControlError(handle.ID(), "signal", err, sessionDone)
+		}
+	case *zepb.SessionClientMessage_Close:
+		reason := sessionEndClientClosed
+		if payload.Close != nil {
+			if requested := payload.Close.GetReason(); requested != "" {
+				reason = requested
+			}
+		}
+		if err := handle.Close(reason); err != nil {
+			warnSessionControlError(handle.ID(), "close", err, sessionDone)
+		}
+		return true
+	case *zepb.SessionClientMessage_Open:
+		// A second open frame is invalid; close the session.
+		if err := handle.Close(sessionEndClientClosed); err != nil {
+			warnSessionControlError(handle.ID(), "duplicate-open", err, sessionDone)
+		}
+		return true
+	default:
+		// The protobuf oneof is open across generated versions; ignore empty/unknown payloads.
+	}
+	return false
+}
+
+func warnSessionControlError(sessionID, op string, err error, sessionDone <-chan struct{}) {
+	if sessionAlreadyDone(sessionDone) {
+		return
+	}
+	logger.Warn("gRPC session control operation failed",
+		"code", "doctor-internal-defect",
+		"session", sessionID,
+		"operation", op,
+		"error", err)
+}
+
+func sessionAlreadyDone(sessionDone <-chan struct{}) bool {
+	select {
+	case <-sessionDone:
+		return true
+	default:
+		return false
+	}
+}
+
+func fromProtoSessionOpen(msg *zepb.SessionClientMessage) (api.SessionOpenRequest, error) {
+	openPayload, ok := msg.GetPayload().(*zepb.SessionClientMessage_Open)
+	if !ok {
+		return api.SessionOpenRequest{}, errors.New("first session message must be open")
+	}
+	if openPayload.Open == nil {
+		return api.SessionOpenRequest{}, errors.New("session open request is required")
+	}
+	if openPayload.Open.GetCommand() == "" {
+		return api.SessionOpenRequest{}, errors.New("command is required")
+	}
+	if err := api.ValidateParams(openPayload.Open.GetParams()); err != nil {
+		return api.SessionOpenRequest{}, err
+	}
+	var term *api.SessionTerminal
+	if pbTerm := openPayload.Open.GetTerminal(); pbTerm != nil {
+		term = &api.SessionTerminal{
+			Term: pbTerm.GetTerm(),
+			Cols: int(pbTerm.GetCols()),
+			Rows: int(pbTerm.GetRows()),
+		}
+	}
+	return api.SessionOpenRequest{
+		Command:  openPayload.Open.GetCommand(),
+		Params:   openPayload.Open.GetParams(),
+		Terminal: term,
+	}, nil
+}
+
+func sessionOpenError(err error) error {
+	if errors.Is(err, api.ErrUnauthorized) {
+		return status.Error(codes.PermissionDenied, err.Error())
+	}
+	if errors.Is(err, api.ErrSessionsUnsupported) {
+		return status.Error(codes.Unimplemented, err.Error())
+	}
+	if errors.Is(err, api.ErrNotFound) {
+		return status.Error(codes.NotFound, err.Error())
+	}
+	if _, ok := status.FromError(err); ok {
+		return err
+	}
+	return status.Error(codes.Internal, err.Error())
+}
+
+func sessionExitToProto(exit api.SessionExit) *zepb.SessionExit {
+	pb := &zepb.SessionExit{
+		Signal: exit.Signal,
+		Reason: exit.Reason,
+	}
+	if exit.HasExitStatus {
+		if exit.ExitStatus >= math.MinInt32 {
+			if exit.ExitStatus <= math.MaxInt32 {
+				val := int32(exit.ExitStatus)
+				pb.ExitStatus = &val
+			}
+		}
+	}
+	if exit.Err != nil {
+		pb.Error = exit.Err.Error()
+	}
+	return pb
+}
+
+func durationSecondsInt32(d time.Duration) int32 {
+	if d <= 0 {
+		return 0
+	}
+	sec := int64(d / time.Second)
+	if sec > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(sec)
+}
+
 func (s *zeServiceImpl) ListCommands(_ context.Context, req *zepb.ListCommandsRequest) (*zepb.ListCommandsResponse, error) {
 	cmds, err := s.engine.ListCommands(fromProtoListCommandsRequest(req))
 	if err != nil {
@@ -791,16 +1105,28 @@ func (s *zeConfigServiceImpl) GetRunningConfig(ctx context.Context, _ *zepb.Empt
 		return nil, status.Error(codes.PermissionDenied, result.Error)
 	}
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, status.Error(codes.Internal, opererr.New(
+			err.Error(),
+			"the daemon could not create a configuration editing session",
+			"ze show config running",
+		).Error())
 	}
 	// A refusal (no running configuration yet) carries no Data, and marshaling
 	// it would answer the config "null" with an OK status.
 	if result.Status == api.StatusError {
-		return nil, status.Error(codes.Unavailable, result.Error)
+		return nil, status.Error(codes.Unavailable, opererr.New(
+			result.Error,
+			"the daemon refused the running configuration request",
+			"ze show config running",
+		).Error())
 	}
 	b, jsonErr := json.Marshal(result.Data)
 	if jsonErr != nil {
-		return nil, status.Error(codes.Internal, jsonErr.Error())
+		return nil, status.Error(codes.Internal, opererr.New(
+			jsonErr.Error(),
+			"the daemon could not encode the running configuration as JSON",
+			"ze show config running",
+		).Error())
 	}
 	completeAfterGRPCResponse(ctx, result)
 	// `show config running` answers the daemon's applied tree as one JSON
@@ -818,7 +1144,11 @@ func (s *zeConfigServiceImpl) EnterSession(ctx context.Context, _ *zepb.Empty) (
 	}
 	id, err := s.sessions.Enter(usernameFromContext(ctx))
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, status.Error(codes.Internal, opererr.New(
+			err.Error(),
+			"the daemon could not create a configuration editing session",
+			"ze show config running",
+		).Error())
 	}
 	return &zepb.SessionResponse{SessionId: id}, nil
 }
@@ -933,7 +1263,15 @@ func grpcPeerAddr(ctx context.Context, fallback string) string {
 // ErrSessionForbidden becomes PermissionDenied, other errors become InvalidArgument.
 func sessionStatusError(err error) error {
 	if errors.Is(err, api.ErrSessionForbidden) {
-		return status.Error(codes.PermissionDenied, err.Error())
+		return status.Error(codes.PermissionDenied, opererr.New(
+			err.Error(),
+			"the caller does not own or cannot access this configuration session",
+			"ze show sessions",
+		).Error())
 	}
-	return status.Error(codes.InvalidArgument, err.Error())
+	return status.Error(codes.InvalidArgument, opererr.New(
+		err.Error(),
+		"the configuration session request could not be completed",
+		"ze show sessions",
+	).Error())
 }

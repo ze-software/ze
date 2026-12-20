@@ -14,7 +14,9 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -285,6 +287,147 @@ func streamCommand(ctx context.Context, creds Credentials, command string, prese
 		return scanErr
 	}
 	return waitErr
+}
+
+// interactiveStdinJoinGrace bounds waiting for the piped stdin copy goroutine
+// after session.Wait returns, preventing a hang when a non-closeable reader
+// blocks on Read after remote exit.
+const interactiveStdinJoinGrace = 200 * time.Millisecond
+
+// ExecInteractiveCommand connects to the daemon via SSH and runs command as a
+// live interactive session, returning the remote exit status.
+//
+// When stdin is an *os.File connected to a terminal, it puts the terminal in
+// raw mode (restoring it on return), requests a PTY with the terminal's size,
+// and forwards SIGWINCH window changes to the remote session. When stdin is
+// not a terminal (piped), it runs command over exec without a PTY and closes
+// remote stdin when stdin reaches EOF.
+func ExecInteractiveCommand(ctx context.Context, creds Credentials, command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	client, err := dialDaemonContext(ctx, creds)
+	if err != nil {
+		return 1, err
+	}
+	defer client.Close() //nolint:errcheck // best-effort cleanup
+
+	stopOnEnd := context.AfterFunc(ctx, func() {
+		client.Close() //nolint:errcheck,gosec // context ended; unblock SSH operation
+	})
+	defer stopOnEnd()
+
+	session, err := client.NewSession()
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return 1, fmt.Errorf("create session: %w", ctxErr)
+		}
+		return 1, fmt.Errorf("create session: %w", err)
+	}
+	defer session.Close() //nolint:errcheck // best-effort cleanup
+
+	session.Stdout = stdout
+	session.Stderr = stderr
+
+	termFile, isFile := stdin.(*os.File)
+	if isFile && termFile != nil && term.IsTerminal(int(termFile.Fd())) {
+		return runInteractiveTTYSession(ctx, session, command, termFile)
+	}
+	return runInteractivePipedSession(ctx, session, command, stdin)
+}
+
+func runInteractiveTTYSession(ctx context.Context, session *ssh.Session, command string, tty *os.File) (int, error) {
+	fd := int(tty.Fd())
+	width, height, err := term.GetSize(fd)
+	if err != nil {
+		return 1, fmt.Errorf("read terminal size: %w", err)
+	}
+	termType := os.Getenv("TERM")
+	if termType == "" {
+		termType = "xterm-256color"
+	}
+	if err := session.RequestPty(termType, height, width, ssh.TerminalModes{}); err != nil {
+		return 1, fmt.Errorf("request pty: %w", err)
+	}
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return 1, fmt.Errorf("set raw terminal: %w", err)
+	}
+	defer term.Restore(fd, state) //nolint:errcheck // best-effort terminal restoration
+
+	session.Stdin = tty
+	if err := session.Start(command); err != nil {
+		return 1, fmt.Errorf("start command: %w", err)
+	}
+
+	changes := make(chan os.Signal, 1)
+	signal.Notify(changes, syscall.SIGWINCH)
+	defer signal.Stop(changes)
+	stopWinch := make(chan struct{})
+	winchJoined := make(chan struct{})
+	go forwardInteractiveWinch(fd, session, changes, stopWinch, winchJoined)
+
+	waitErr := session.Wait()
+	close(stopWinch)
+	<-winchJoined
+	return interactiveSessionExitCode(ctx, waitErr)
+}
+
+func runInteractivePipedSession(ctx context.Context, session *ssh.Session, command string, stdin io.Reader) (int, error) {
+	stdinPipe, err := session.StdinPipe()
+	if err != nil {
+		return 1, fmt.Errorf("stdin pipe: %w", err)
+	}
+	if err := session.Start(command); err != nil {
+		return 1, fmt.Errorf("start command: %w", err)
+	}
+
+	stdinDone := make(chan struct{})
+	go copyInteractivePipedStdin(stdin, stdinPipe, stdinDone)
+
+	waitErr := session.Wait()
+	timer := time.NewTimer(interactiveStdinJoinGrace)
+	defer timer.Stop()
+	select {
+	case <-stdinDone:
+	case <-timer.C:
+	}
+	return interactiveSessionExitCode(ctx, waitErr)
+}
+
+func forwardInteractiveWinch(fd int, session *ssh.Session, changes <-chan os.Signal, stop, done chan struct{}) {
+	defer close(done)
+	// This worker lives exactly as long as this interactive exec session.
+	for {
+		select {
+		case <-stop:
+			return
+		case <-changes:
+			width, height, err := term.GetSize(fd)
+			if err == nil {
+				session.WindowChange(height, width) //nolint:errcheck // disconnect is reported by Wait
+			}
+		}
+	}
+}
+
+func copyInteractivePipedStdin(stdin io.Reader, stdinPipe io.WriteCloser, done chan struct{}) {
+	defer close(done)
+	defer stdinPipe.Close() //nolint:errcheck // closing EOF to remote session
+	if stdin == nil {
+		return
+	}
+	_, _ = io.Copy(stdinPipe, stdin) //nolint:errcheck // remote exit or broken pipe ends copy
+}
+
+func interactiveSessionExitCode(ctx context.Context, waitErr error) (int, error) {
+	if waitErr == nil {
+		return 0, nil
+	}
+	if exitErr, ok := errors.AsType[*ssh.ExitError](waitErr); ok {
+		return exitErr.ExitStatus(), nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return 1, ctxErr
+	}
+	return 1, waitErr
 }
 
 // ProtocolSession holds an open SSH session for bidirectional protocol communication.

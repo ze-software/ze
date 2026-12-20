@@ -23,6 +23,7 @@ import (
 	zeconfigcmd "github.com/ze-software/ze/internal/component/config/cli"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/audit"
 )
 
 var errServerNotReady = errors.New("server not ready")
@@ -142,7 +143,121 @@ func buildAPIEngine(server *pluginserver.Server) *api.APIEngine {
 		resp, err := dispatch(ctx, caller, command)
 		return resp, apiDispatchError(resp, err, command)
 	}
-	return api.NewAPIEngine(exec, apiCommandLister(commandMetaSource(server)), nil, apiStreamSource(server))
+	engine := api.NewAPIEngine(exec, apiCommandLister(commandMetaSource(server)), nil, apiStreamSource(server))
+	engine.SetSessionOpener(apiSessionOpener(server))
+	return engine
+}
+
+// apiSessionOpener adapts pluginserver.Server.Sessions() to api.SessionOpener
+// so gRPC Session RPCs reuse the shared interactive session route.
+func apiSessionOpener(s *pluginserver.Server) api.SessionOpener {
+	return func(
+		ctx context.Context,
+		caller api.CallerIdentity,
+		commandLine string,
+		term *api.SessionTerminal,
+		output api.SessionOutputFunc,
+	) (api.SessionHandle, error) {
+		if s == nil {
+			return nil, errServerNotReady
+		}
+		sessions := s.Sessions()
+		if sessions == nil {
+			return nil, errServerNotReady
+		}
+		surface := caller.Surface
+		if surface == "" {
+			surface = audit.GRPC
+		}
+		var interactiveTerm *pluginserver.InteractiveTerminal
+		if term != nil {
+			interactiveTerm = &pluginserver.InteractiveTerminal{
+				Term: term.Term,
+				Cols: term.Cols,
+				Rows: term.Rows,
+			}
+		}
+		var outFn pluginserver.InteractiveOutputFunc
+		if output != nil {
+			outFn = func(stream pluginserver.InteractiveStream, data []byte) error {
+				return output(stream.String(), data)
+			}
+		}
+		cmdCtx := &pluginserver.CommandContext{
+			Server:         s,
+			RequestContext: ctx,
+			Username:       caller.Username,
+			RemoteAddr:     caller.RemoteAddr,
+			Surface:        surface,
+			Authorizer:     caller.Authorizer,
+			// An API client opening a session is an operator, matching apiStreamSource.
+			Sender: plugin.OperatorSender(),
+		}
+		sess, err := sessions.Open(cmdCtx, pluginserver.InteractiveOpenOptions{
+			CommandLine: commandLine,
+			Terminal:    interactiveTerm,
+			Output:      outFn,
+		})
+		if errors.Is(err, pluginserver.ErrUnauthorized) {
+			return nil, api.ErrUnauthorized
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &apiSessionHandle{session: sess}, nil
+	}
+}
+
+type apiSessionHandle struct {
+	session *pluginserver.InteractiveSession
+}
+
+func (h *apiSessionHandle) ID() string { return h.session.ID() }
+
+func (h *apiSessionHandle) Limits() api.SessionLimits {
+	limits := h.session.Limits()
+	return api.SessionLimits{
+		IdleTimeout:     limits.IdleTimeout,
+		AbsoluteTimeout: limits.AbsoluteTimeout,
+	}
+}
+
+func (h *apiSessionHandle) WriteInput(data []byte) error { return h.session.WriteInput(data) }
+func (h *apiSessionHandle) CloseInput() error            { return h.session.CloseInput() }
+func (h *apiSessionHandle) Resize(cols, rows int) error  { return h.session.Resize(cols, rows) }
+
+func (h *apiSessionHandle) Signal(sig string) error {
+	parsed, err := pluginserver.ParseInteractiveSignal(sig)
+	if err != nil {
+		return err
+	}
+	return h.session.Signal(parsed)
+}
+
+func (h *apiSessionHandle) Close(reason string) error {
+	if reason == "" {
+		return h.session.Close(pluginserver.InteractiveEndClientClosed)
+	}
+	parsed, err := pluginserver.ParseInteractiveEndReason(reason)
+	if err != nil {
+		return err
+	}
+	return h.session.Close(parsed)
+}
+
+func (h *apiSessionHandle) Wait() api.SessionExit {
+	exit := h.session.Wait()
+	out := api.SessionExit{
+		Reason: exit.Reason.String(),
+		Err:    exit.Err,
+	}
+	if exit.Signal != pluginserver.InteractiveSignalUnspecified {
+		out.Signal = exit.Signal.String()
+	} else if exit.Reason == pluginserver.InteractiveEndExited {
+		out.ExitStatus = exit.ExitStatus
+		out.HasExitStatus = true
+	}
+	return out
 }
 
 // apiDispatchError maps only the command dispatcher's canonical authorization

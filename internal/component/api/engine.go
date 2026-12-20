@@ -51,10 +51,11 @@ type StreamSource func(ctx context.Context, caller CallerIdentity, command strin
 // Transports call engine methods only -- never the dispatcher directly.
 // MUST call NewAPIEngine to construct.
 type APIEngine struct {
-	executor Executor
-	commands CommandSource
-	auth     AuthChecker
-	stream   StreamSource
+	executor      Executor
+	commands      CommandSource
+	auth          AuthChecker
+	stream        StreamSource
+	sessionOpener SessionOpener
 }
 
 // NewAPIEngine creates an API engine.

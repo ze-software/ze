@@ -223,28 +223,30 @@ const commandReboot = "reboot"
 // The owner MUST call Stop before releasing the models' borrowed store. Start
 // and Stop serialize generations; Stop joins model cleanup even on network error.
 type Server struct {
-	config                   Config
-	defaultedHostKey         bool
-	lifecycle                sync.Mutex // Serializes Start/Stop through the model drain.
-	mu                       sync.Mutex // Protects wish/models, factories and lifecycle callbacks.
-	wish                     *ssh.Server
-	models                   *modelSessions
-	subsystems               map[string]SubsystemHandler // registered before Start; immutable while serving
-	modelDrainLimit          time.Duration               // how long Stop joins model cleanup
-	listener                 net.Listener                // bound listener (for address resolution)
-	extraListeners           []net.Listener              // additional listeners for multi-address binding
-	addresses                []string                    // configured address of listener, then of each extra listener, in order
-	sourceAccess             atomic.Pointer[sourceaccess.Policy]
-	accessCounts             sourceaccess.Counters
-	logger                   *slog.Logger
-	activeSessions           atomic.Int32
-	executorFactory          CommandExecutorFactory   // set after reactor starts; creates per-session executors
-	streamingExecutorFactory StreamingExecutorFactory // set after reactor starts; for monitor commands
-	pluginProtocolFunc       PluginProtocolFunc       // set after reactor starts; for plugin debug shell
-	monitorFactory           MonitorSessionFactory    // set after reactor starts; for TUI monitor mode
-	lineResolver             command.CommandResolver  // the dispatcher's resolver, for the formatters (SetLineResolver)
-	sessionModelFactory      SessionModelFactory      // set by hub; creates TUI model per session
-	loginWarningsFunc        LoginWarningsFunc        // set by daemon; returns login warnings for SSH sessions
+	config                     Config
+	defaultedHostKey           bool
+	lifecycle                  sync.Mutex // Serializes Start/Stop through the model drain.
+	mu                         sync.Mutex // Protects wish/models, factories and lifecycle callbacks.
+	wish                       *ssh.Server
+	models                     *modelSessions
+	subsystems                 map[string]SubsystemHandler // registered before Start; immutable while serving
+	modelDrainLimit            time.Duration               // how long Stop joins model cleanup
+	listener                   net.Listener                // bound listener (for address resolution)
+	extraListeners             []net.Listener              // additional listeners for multi-address binding
+	addresses                  []string                    // configured address of listener, then of each extra listener, in order
+	sourceAccess               atomic.Pointer[sourceaccess.Policy]
+	accessCounts               sourceaccess.Counters
+	logger                     *slog.Logger
+	activeSessions             atomic.Int32
+	executorFactory            CommandExecutorFactory     // set after reactor starts; creates per-session executors
+	streamingExecutorFactory   StreamingExecutorFactory   // set after reactor starts; for monitor commands
+	interactiveExecutorFactory InteractiveExecutorFactory // set by hub; creates per-session interactive executors
+	interactiveMatcher         InteractiveMatcher         // set by hub; matches registered interactive commands
+	pluginProtocolFunc         PluginProtocolFunc         // set after reactor starts; for plugin debug shell
+	monitorFactory             MonitorSessionFactory      // set after reactor starts; for TUI monitor mode
+	lineResolver               command.CommandResolver    // the dispatcher's resolver, for the formatters (SetLineResolver)
+	sessionModelFactory        SessionModelFactory        // set by hub; creates TUI model per session
+	loginWarningsFunc          LoginWarningsFunc          // set by daemon; returns login warnings for SSH sessions
 }
 
 // maxLoggedProfiles caps the number of profile names that appear in an
@@ -1164,6 +1166,15 @@ func (s *Server) execMiddleware() wish.Middleware {
 					fmt.Fprintf(sess.Stderr(), "error: %v\n", err) //nolint:errcheck // best-effort
 					sess.Exit(1)                                   //nolint:errcheck // best-effort
 				}
+				return
+			}
+
+			// Interactive commands without a pipe chain run as live sessions
+			// over the SSH channel with raw streams (no width-framed answer
+			// envelopes on stderr). Piped lines fall through to one-shot
+			// dispatch so the derived bounded record can be rendered (AC-4).
+			if !hasExecPipeChain(input) && s.isInteractiveCommand(input) {
+				s.runInteractiveExec(sess, input, sess.User(), sshRemoteAddr(sess.RemoteAddr()), getSessionAuthorizer(sess))
 				return
 			}
 

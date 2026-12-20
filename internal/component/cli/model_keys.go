@@ -670,6 +670,10 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 			cmd := m.startMonitorSession(args)
 			return m, cmd
 		}
+		if m.isInteractiveCommand(args) {
+			cmd := m.startInteractiveSession(args)
+			return m, cmd
+		}
 		m.statusMessage = "running..."
 		return m, m.executeOperationalCommand(args)
 	}
@@ -775,6 +779,10 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 		}
 		if isMonitorCommand(input) {
 			cmd := m.startMonitorSession(input)
+			return m, cmd
+		}
+		if m.isInteractiveCommand(input) {
+			cmd := m.startInteractiveSession(input)
 			return m, cmd
 		}
 		m.statusMessage = "running..."

@@ -273,6 +273,9 @@ type Model struct {
 
 	// Monitor streaming state (generic monitor view; not a registered live view)
 	monitorFactory MonitorFactory // Creates monitor sessions (nil if unavailable)
+	// Interactive session hand-off (optional; nil disables Bubble Tea release/restore).
+	interactiveMatch func(string) bool
+	interactiveRun   InteractiveRunnerFunc
 	// lineResolver is the daemon dispatcher's resolver (SetLineResolver): the
 	// formatter judges a line under the command the dispatcher runs. Nil in a
 	// process with no dispatcher.
@@ -740,6 +743,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case monitorPollMsg:
 		return m.handleMonitorPoll()
+
+	case interactiveSessionDoneMsg:
+		return m.handleInteractiveSessionDone(msg)
 
 	case viewMsg:
 		// Route every live-view tick/data message to the single active view.

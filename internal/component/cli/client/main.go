@@ -520,6 +520,13 @@ func (c *cliClient) runOne(command, format string) int {
 	if isMonitorCommand(command) {
 		return c.StreamMonitor(command)
 	}
+	// Interactive commands without a pipe chain or --format override open a live
+	// session over SSH (with PTY when stdin is a terminal, or piped without).
+	// Piped or formatted invocations stay on one-shot dispatch for the bounded
+	// record (AC-4).
+	if format == "" && !hasPipeChain(command) && isInteractiveCommand(command) {
+		return c.runInteractiveCommand(command)
+	}
 	tw := openOneShotTranscript(c.creds.Host + ":" + c.creds.Port)
 	defer tw.Close() //nolint:errcheck // best-effort transcript; nil is a no-op
 	return c.executeWithTranscript(command, format, tw)
@@ -736,6 +743,31 @@ func (c *cliClient) sendCommandRaw(command string) (string, error) {
 // isMonitorCommand returns true if the command is a streaming monitor command.
 func isMonitorCommand(command string) bool {
 	return pluginserver.IsStreamingCommand(command)
+}
+
+func isInteractiveCommand(command string) bool {
+	return pluginserver.IsInteractiveCommand(command)
+}
+
+func hasPipeChain(input string) bool {
+	_, pipeAt, err := cmd.ScanExecution(input)
+	// refuse-by-default: guards cliClient.runOne -- malformed command lines fall through to one-shot dispatch so the daemon reports the syntax error.
+	if err != nil {
+		return false
+	}
+	return pipeAt >= 0
+}
+
+func (c *cliClient) runInteractiveCommand(command string) int {
+	ctx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+	defer stopSignals()
+	code, err := sshclient.ExecInteractiveCommand(ctx, c.creds, command, os.Stdin, os.Stdout, os.Stderr)
+	if err != nil {
+		var tb textbuf.Buffer
+		tb.Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // CLI diagnostic
+		return 1
+	}
+	return code
 }
 
 // StreamMonitor runs a streaming monitor command and prints each event.
@@ -1380,6 +1412,7 @@ func fetchPeerSelectors(client *cliClient) []cmd.Suggestion {
 
 	// See fetchPeerSelectorsFromDispatch: the `show bgp peer` row list.
 	output, err := client.sendCommandRaw("show bgp peer")
+	// refuse-by-default: guards buildRuntimeTree -- DynamicChildren omits peer completion hints when the daemon cannot answer, leaving the operator's typed text unchanged.
 	if err != nil {
 		return nil
 	}
