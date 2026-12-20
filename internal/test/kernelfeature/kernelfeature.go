@@ -47,6 +47,7 @@ const (
 // checks. The order is load order: base helpers precede the nft expression
 // modules that depend on them.
 var Features = []Feature{
+	{Symbol: "CONFIG_NF_TABLES", Module: "nf_tables", Tests: "every nftables integration test"},
 	{Symbol: "CONFIG_NF_FLOW_TABLE", Module: "nf_flow_table", Tests: flowtableTests},
 	{Symbol: "CONFIG_NF_FLOW_TABLE_INET", Module: "nf_flow_table_inet", Tests: flowtableTests},
 	{Symbol: "CONFIG_NFT_FLOW_OFFLOAD", Module: "nft_flow_offload", Tests: flowtableTests},

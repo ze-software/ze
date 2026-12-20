@@ -105,11 +105,6 @@
     "owner": "cmd/ze/hub/main_system.go extractSmartConfig"
   },
   {
-    "path": "system",
-    "reason": "System settings are applied by components inside the daemon (kernel tuning, console, update, conntrack, authorization, archive), each reading the subtree from the config tree. No plugin RPC carries them.",
-    "owner": "internal/component/config/system/system.go ExtractTuningFromMap and its siblings in internal/component/config/system/"
-  },
-  {
     "path": "telemetry",
     "reason": "The telemetry exporter is a component, not a plugin. It reads its own subtree from the config tree when it starts.",
     "owner": "internal/component/telemetry/exporter/server.go extractTelemetryConfig"

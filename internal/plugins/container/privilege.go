@@ -10,6 +10,7 @@ import (
 	"os/user"
 	"strconv"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -63,18 +64,21 @@ func checkContainerPrivilege(cfg *containerConfig) error {
 }
 
 // checkHostPrivilege refuses non-root execution with an operator error naming
-// the user it judged and the fix.
+// the user it judged and the fix. The refusal is marked a host verdict: it
+// judges the process running the command, not the configuration, and the same
+// file validates when root runs it, so `ze config validate` reports it under
+// diagnostic.CodeConfigHostBackend rather than as a config defect.
 func checkHostPrivilege() error {
 	euid := currentEuid()
 	if euid == 0 {
 		return nil
 	}
 	name := currentUsername(euid)
-	return opererr.New(
+	return diagnostic.HostVerdict(opererr.New(
 		"container configuration requires root, but this process runs as user "+name+" (uid "+strconv.Itoa(euid)+")",
 		"Ze creates container namespaces, cgroups, and overlay mounts as root, so an unprivileged daemon cannot start containers",
 		privilegeFix,
-	)
+	))
 }
 
 // parseContainerSectionsWithPrivilege runs parseContainerSections and enforces

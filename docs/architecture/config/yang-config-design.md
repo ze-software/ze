@@ -1825,8 +1825,10 @@ selected. Both inventories are read live, so neither can drift from a list.
 
 A subtree that a component reads straight from the config tree, rather than
 through the plugin RPC, is recorded in `allowlist.json` with a reason and the
-consuming symbol. The entries are `bus`, `storage`, `system`, `telemetry`,
-and each `environment` subtree that no plugin claims. The hub reads the listener blocks (`web`, `ssh`, `mcp`, and the
+consuming symbol. The entries are `bus`, `storage`, `telemetry`, and each
+`environment` subtree that no plugin claims. `system` is not one: the
+container plugin reads it (`system name-server`, through
+`RegisterSiblingConfigRead`), so it is claimed. The hub reads the listener blocks (`web`, `ssh`, `mcp`, and the
 rest) through their own extractors, and the config loader pushes the other
 blocks into the env layer through `ExtractEnvironment`. An entry without a
 reason and an owner is a failure, and so is an entry whose path is now claimed.
