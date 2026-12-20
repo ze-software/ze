@@ -94,6 +94,7 @@ func TestPublishedPeerListEqualsPeerMap(t *testing.T) {
 
 	t.Run("dynamic", func(t *testing.T) {
 		r := New(&Config{})
+		endIdleTimesAtCleanup(t, r)
 		group := newTestDynamicGroup("ix-peers", []string{"185.1.69.0/24"}, 100)
 		group.Settings.Connection = ConnectionPassive
 		r.dynamicGroups = []*DynamicGroupConfig{group}

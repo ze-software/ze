@@ -245,6 +245,7 @@ func TestBGPRuntimeDefaultOriginateRenewal(t *testing.T) {
 // the corresponding command even when the saved config contains no problem.
 func TestBGPRuntimeDynamicGroupRefusals(t *testing.T) {
 	r := New(&Config{})
+	endIdleTimesAtCleanup(t, r)
 	group := newTestDynamicGroup("ix", []string{"127.0.0.0/8"}, 1)
 	group.Settings.Connection = ConnectionPassive
 	r.SetDynamicGroups([]*DynamicGroupConfig{group})

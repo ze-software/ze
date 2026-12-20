@@ -454,7 +454,8 @@ session's `transport`, which is stored and cleared with its connection.
 The timer is guarded by the reactor lock. A callback that fired just before it was
 stopped or replaced finds another timer on the member, or none, and does nothing.
 Every removal stops the timer (`removalLocked`), `signalStop` stops every peer's
-idle timer under `r.mu`, `startIdleTimerLocked` arms no timer once `r.stopping`
+idle timer under `r.mu`, `abortStartup` does the same for a start that failed
+after its listeners built a member, `startIdleTimerLocked` arms no timer once `r.stopping`
 is set, and the end of a removed member's session starts none. A stopping reactor
 asks nothing and removes no idle member.
 
@@ -473,10 +474,10 @@ case `tryCreateDynamicPeerEligible` creates a fresh member of the group for it.
 <!-- test: internal/component/bgp/reactor/dynamic_peer_retained_test.go TestRetainedMemberOutlivesItsIdleTime, TestRetentionThatRanOutLetsTheMemberGo, TestIdleTimeAsksTheRIBAboutTheMember, TestUnansweredRetentionKeepsTheMember, TestStoppedConfiguredRIBKeepsTheMember, TestReactorStopCancelsInFlightRetentionQuery, TestSessionDuringTheRetentionQuestionKeepsTheMember, TestIdleMemberLeavesWithNoRIB, TestStoppingReactorRemovesNoIdleMember -->
 <!-- source: internal/component/bgp/reactor/peer_connection.go -- acceptConnection, consumeInbound -->
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- tryCreateDynamicPeerEligible -->
-<!-- source: internal/component/bgp/reactor/reactor.go -- signalStop -->
+<!-- source: internal/component/bgp/reactor/reactor.go -- signalStop, abortStartup -->
 <!-- source: internal/component/bgp/reactor/peer_removal.go -- removalLocked -->
 <!-- test: internal/component/bgp/reactor/peer_removal_test.go TestDynamicIdleTimeCountsFromTheLastSession, TestDynamicIdleTimerThatLostTheRaceRemovesNothing, TestDynamicIdleTimeoutSparesAConnection, TestMemberThatNeverEstablishedIsRemoved -->
-<!-- test: internal/component/bgp/reactor/dynamic_peer_idle_test.go TestEstablishedMemberHasNoIdleTime, TestIdleTimeDoesNotEndDuringTheDown, TestRefusedSessionIsNotAnnouncedDown, TestConnectionOnItsWayIntoASessionKeepsTheMember, TestUndecidedConnectionKeepsTheMember, TestReactorStopStopsDynamicIdleTimers, TestInboundHandoffInvalidatesFiringIdleTimer -->
+<!-- test: internal/component/bgp/reactor/dynamic_peer_idle_test.go TestEstablishedMemberHasNoIdleTime, TestIdleTimeDoesNotEndDuringTheDown, TestRefusedSessionIsNotAnnouncedDown, TestConnectionOnItsWayIntoASessionKeepsTheMember, TestUndecidedConnectionKeepsTheMember, TestReactorStopStopsDynamicIdleTimers, TestFailedStartStopsDynamicIdleTimers, TestInboundHandoffInvalidatesFiringIdleTimer -->
 
 ## FSM state callback
 
@@ -1633,11 +1634,21 @@ goroutine before restoring the package logger, without consuming the result
 channel used by the protocol assertions. Their fake clock runs timer callbacks
 synchronously; no timer advance remains in flight at cleanup.
 
+A fixture that builds a dynamic member on a reactor the test never starts, or
+never stops, owns the member's idle timer too. No `signalStop` ends it, and on
+the real clock it fires one connect-retry later, during another test of the
+package, where `removeIdleDynamicPeer` logs through the package logger that
+test may have swapped. Such a fixture registers `endIdleTimesAtCleanup`, which
+stops every idle timer of the reactor when the test ends and leaves its stop
+state alone, so a stop the test registered later still runs.
+
 <!-- source: internal/component/bgp/reactor/session_test.go -- acceptWithReader, TestEstablishedSessionFixtureStopsTimers -->
 <!-- source: internal/component/bgp/reactor/collision_test.go -- collisionAcceptWithReader -->
 <!-- source: internal/component/bgp/reactor/rfc7705_session_as_migration_test.go -- migrationSession -->
 <!-- source: internal/component/bgp/reactor/rfc8050_migration_epoch_test.go -- TestMRTMigrationEpochUsesActualLocalOPEN -->
 <!-- source: internal/component/bgp/reactor/rfc9687_test.go -- rfc9687Run -->
+<!-- source: internal/component/bgp/reactor/reactor_dynamic_test.go -- endIdleTimesAtCleanup, newTestReactor -->
+<!-- source: internal/component/bgp/reactor/reactor_api_dynamic_reload_test.go -- newDynamicReloadReactor -->
 
 ## RFC 4271 ConnectRetryTimer replacement
 

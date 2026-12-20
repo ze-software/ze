@@ -16,6 +16,7 @@ import (
 // range, then the resulting peer keeps the original interface zone in its key.
 func TestDynamicScopedTransportRangeKeepsPeerIdentity(t *testing.T) {
 	r := New(&Config{LocalAS: 65000})
+	endIdleTimesAtCleanup(t, r)
 	broad := newTestDynamicGroup("broad", []string{"fe80::/10"}, 10)
 	narrow := newTestDynamicGroup("narrow", []string{"fe80::/64"}, 10)
 	narrow.Settings.LocalAddress = netip.MustParseAddr("fe80::1%if0")

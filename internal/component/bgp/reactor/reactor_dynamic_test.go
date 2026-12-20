@@ -4,10 +4,10 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/clock"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/clock"
 )
 
 func newTestDynamicGroup(name string, prefixes []string, maxPeers uint32) *DynamicGroupConfig {
@@ -200,7 +200,7 @@ func TestSetDynamicGroups(t *testing.T) {
 // newTestReactor creates a minimal Reactor for unit testing.
 func newTestReactor(t *testing.T) *Reactor {
 	t.Helper()
-	return &Reactor{
+	r := &Reactor{
 		// New never builds a reactor without a config, and a peer reconcile
 		// reads it (gtsmPeers, gtsm.go), so the fixture carries one too.
 		config:    &Config{},
@@ -208,6 +208,28 @@ func newTestReactor(t *testing.T) *Reactor {
 		listeners: make(map[string]*Listener),
 		clock:     clock.RealClock{},
 	}
+	// The fixture never runs, so no stop ends the idle timer of a member a
+	// test builds on it.
+	endIdleTimesAtCleanup(t, r)
+	return r
+}
+
+// endIdleTimesAtCleanup stops, when t ends, the idle timer of every peer r
+// holds. A test that builds a dynamic member on a reactor it never starts, or
+// never stops, has no signalStop to end that timer, and on the real clock it
+// fires one connect-retry later, during another test of the package:
+// removeIdleDynamicPeer then logs through reactorLogger while that test has
+// swapped it. It leaves r.stopping alone, so a stop the test registered after
+// it still runs.
+func endIdleTimesAtCleanup(t *testing.T, r *Reactor) {
+	t.Helper()
+	t.Cleanup(func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, peer := range r.peers {
+			peer.stopIdleTimerLocked()
+		}
+	})
 }
 
 // TestDynamicPeerOwnsPrefixMaps verifies each dynamic peer gets its own copy of

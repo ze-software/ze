@@ -209,6 +209,8 @@ func coveredTestReactor(t *testing.T) (*Reactor, *PeerSettings) {
 func coveredTestReactorWithPassword(t *testing.T, password string) (*Reactor, *PeerSettings) {
 	t.Helper()
 	r := New(&Config{})
+	// A test may build a member of the group below, and the reactor never runs.
+	endIdleTimesAtCleanup(t, r)
 	settings := NewPeerSettings(netip.MustParseAddr(replacementTestPeer), 65001, 65002, 0x01020301)
 	settings.Name = "edge"
 	settings.MD5Key = password

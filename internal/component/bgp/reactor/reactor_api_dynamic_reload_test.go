@@ -26,6 +26,9 @@ func newDynamicReloadReactor(t *testing.T, group *DynamicGroupConfig, addr netip
 	require.NoError(t, os.WriteFile(configPath, []byte(emptyConfig), 0o600))
 
 	r := New(&Config{ConfigPath: configPath, ListenAddr: "127.0.0.1:0", Standalone: true})
+	// The member below arms its idle timer on the real clock, and the fixture
+	// never starts the reactor, so no stop would end it.
+	endIdleTimesAtCleanup(t, r)
 	r.dynamicGroups = []*DynamicGroupConfig{group}
 	r.SetReloadFunc(func(string) ([]*PeerSettings, Globals, []*DynamicGroupConfig, error) {
 		return newPeers, Globals{}, []*DynamicGroupConfig{group}, nil

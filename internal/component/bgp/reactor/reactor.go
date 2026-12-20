@@ -2054,8 +2054,14 @@ func (r *Reactor) abortStartup() {
 	// one of them accepted (acceptOrReject). No peer started, and this start
 	// will not start one, so each such connection is closed here: nothing
 	// else would ever close it. A plain close, as on the stop (Peer.Stop).
+	// Such a connection from a dynamic group's range built a member, and its
+	// idle timer was armed on the clock (createDynamicPeer). No cleanup runs
+	// after a failed start, so no signalStop ends that timer: it is ended
+	// here, or it fires one connect-retry later on this torn-down reactor and
+	// removes the member.
 	for _, peer := range r.peers {
 		discardInbound(peer.takeUnstartedInbound())
+		peer.stopIdleTimerLocked()
 	}
 	if r.rmetrics != nil {
 		for key, peer := range r.peers {

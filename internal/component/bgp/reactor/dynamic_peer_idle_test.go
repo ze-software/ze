@@ -372,6 +372,40 @@ func TestReactorStopStopsDynamicIdleTimers(t *testing.T) {
 	assert.Empty(t, rec.seen())
 }
 
+// TestFailedStartStopsDynamicIdleTimers builds a dynamic member on a fake
+// clock, as a connection its listener accepted in the startup window would,
+// fails the start on an occupied listen address, and lets the idle time pass.
+//
+// VALIDATES: abortStartup stops the idle timer of every member under r.mu, so
+// none outlives the start it tore down.
+// PREVENTS: an idle timer firing one connect-retry after a failed start and
+// removing the member from a reactor that no longer runs.
+// MUTATION: abortStartup does not call peer.stopIdleTimerLocked.
+func TestFailedStartStopsDynamicIdleTimers(t *testing.T) {
+	busy, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { busy.Close() }) //nolint:errcheck // test cleanup
+
+	group := dynamicReloadGroup(t)
+	group.Settings.ConnectRetry = idleTimeout
+	r := New(&Config{ListenAddr: busy.Addr().String(), Standalone: true})
+	fake := sim.NewFakeClock(time.Now())
+	r.SetClock(fake)
+	r.SetDynamicGroups([]*DynamicGroupConfig{group})
+	rec := recordRemovals(r)
+
+	member := r.tryCreateDynamicPeer(netip.MustParseAddr("185.1.69.68"))
+	require.NotNil(t, member)
+	require.NotNil(t, idleTimerOf(r, member), "precondition: dynamic member has an active idle timer")
+
+	require.Error(t, r.StartWithContext(t.Context()), "precondition: the occupied listen address fails the start")
+
+	assert.Nil(t, idleTimerOf(r, member), "abortStartup must stop and clear peer.idleTimer")
+	fake.Add(idleTimeout)
+	assert.True(t, memberPresent(r, member), "an idle timer fired on the reactor the failed start tore down")
+	assert.Empty(t, rec.seen(), "a failed start removes no member")
+}
+
 // TestInboundHandoffInvalidatesFiringIdleTimer matches an inbound connection to
 // an existing idle dynamic member, then runs a concurrently firing
 // removeIdleDynamicPeer callback from the timer that was armed before handoff.

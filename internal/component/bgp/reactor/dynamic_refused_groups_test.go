@@ -103,6 +103,7 @@ func TestRolledBackLoadKeepsTheMembersOfAcceptedLoads(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := New(&Config{ListenAddr: "127.0.0.1:0", Standalone: true})
+			endIdleTimesAtCleanup(t, r)
 			accepted := branchGroup(t, "policy:in-$remote_as")
 			loadGroups(t, r, accepted)
 			member := r.tryCreateDynamicPeer(netip.MustParseAddr("198.51.100.72"))

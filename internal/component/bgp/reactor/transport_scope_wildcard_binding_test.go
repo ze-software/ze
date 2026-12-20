@@ -319,6 +319,7 @@ type historicalMappedWildcardBinding struct {
 func newHistoricalMappedWildcardBinding(t *testing.T) historicalMappedWildcardBinding {
 	t.Helper()
 	r := scopeReadFailureReactor(true)
+	endIdleTimesAtCleanup(t, r)
 	mapped := netip.MustParseAddr("::ffff:0.0.0.0")
 	group := newTestDynamicGroup("historical-mapped-wildcard", []string{"127.0.0.0/24"}, 10)
 	group.Settings.LocalAddress = mapped

@@ -245,6 +245,7 @@ func TestHeldInboundIsRejectedWhenThePasswordChanged(t *testing.T) {
 // neighbor, counting as one that was checked against the group's password.
 func TestDynamicMemberPasswordProvesNothing(t *testing.T) {
 	r := New(&Config{})
+	endIdleTimesAtCleanup(t, r)
 	group := newTestDynamicGroup("ix", []string{"10.0.0.0/24"}, 100)
 	group.Settings.MD5Key = passwordTestOld
 	r.SetDynamicGroups([]*DynamicGroupConfig{group})

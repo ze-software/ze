@@ -73,6 +73,7 @@ func TestScopedTransportAliasSharedAccept(t *testing.T) {
 				}
 				t.Run(fmt.Sprintf("%s/context=%v/wrong-local=%v", aliases.name, context, wrongLocal), func(t *testing.T) {
 					r := New(&Config{LocalAS: 65000})
+					endIdleTimesAtCleanup(t, r)
 					settings := scopeAliasSettings(aliases.configured, aliases.configured, scopeAliasPort)
 					key := settings.PeerKey()
 					r.peers[key] = NewPeer(settings)
