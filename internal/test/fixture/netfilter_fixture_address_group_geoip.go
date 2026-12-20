@@ -70,6 +70,14 @@ const (
 	geoipKeepingLastGoodHint = "keeping last good data"
 )
 
+// The record types of a delegation file row, its third field (RIR Statistics
+// Exchange Format, the record format).
+const (
+	geoipRIRTypeASN  = "asn"
+	geoipRIRTypeIPv4 = "ipv4"
+	geoipRIRTypeIPv6 = "ipv6"
+)
+
 // geoipShowRIRRow mirrors showRIRRow returned inside `show policy address-group | json`.
 type geoipShowRIRRow struct {
 	Registry  string `json:"registry"`
@@ -759,11 +767,11 @@ func buildGeoIPRIRFile(registry, version, serial, fileDate string, dataRows []st
 			continue
 		}
 		switch parts[2] {
-		case "asn":
+		case geoipRIRTypeASN:
 			asnCount++
-		case "ipv4":
+		case geoipRIRTypeIPv4:
 			v4Count++
-		case "ipv6":
+		case geoipRIRTypeIPv6:
 			v6Count++
 		}
 	}

@@ -11,9 +11,14 @@
 #
 # Flow:
 # 1. The daemon starts with SSH and `system authorization`: user `viewer` holds
-#    profile `read-only` (edit section default deny), user `admin` holds
-#    profile `admin` (both sections default allow). Both passwords are
-#    `testpass`, the fixture's.
+#    profile `read-only` (edit section default deny, with one entry allowing
+#    `config enter`), user `admin` holds profile `admin` (both sections
+#    default allow). Both passwords are `testpass`, the fixture's. The
+#    terminal checks `config enter` in the edit section before it opens the
+#    editor (docs/guide/authorization.md, "Configuration mode"), so the viewer
+#    is granted entry, to browse, and nothing else: every change is still
+#    judged by its own permission string. A profile that denies entry too is
+#    covered by TestSSHConfigEntryDeniedOverPTY (cmd/ze/hub/session_authz_test.go).
 # 2. Session as `viewer`: `set bgp router-id 9.9.9.9` is refused naming
 #    `config set`; `show bgp` still prints the candidate's router-id; `commit
 #    now` is refused naming `config commit`; `ze cli -c "show bgp"` still
@@ -53,6 +58,10 @@ system {
             }
             edit {
                 default-action deny
+                entry 5 {
+                    action allow
+                    match "config enter"
+                }
             }
         }
         profile admin {

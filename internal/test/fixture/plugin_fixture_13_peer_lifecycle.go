@@ -244,7 +244,7 @@ func lifecycleCreatedPeerKept(ctx context.Context, plugin *sdk.Plugin, after str
 			return fmt.Errorf("after %s the created peer is gone", after)
 		}
 		state, _ := row[fieldPeerState].(string)
-		if state != "established" {
+		if state != stateEstablished {
 			return fmt.Errorf("after %s the created peer is %q", after, state)
 		}
 		time.Sleep(plugin01PollDelay)

@@ -20,7 +20,6 @@ import (
 type ddosFlowspecCapture func(context.Context, []string, string, ...string) (int, string, string, error)
 
 const ddosFlowspecRequestWord = "request"
-const ddosFlowspecDataWord = "data"
 
 func ddosFlowspecRestoreCause(ctx context.Context, args []string) error {
 	return ddosFlowspecRestoreCauseUsing(ctx, args, runCaptured, daemonAwaitAnswer)
@@ -221,7 +220,7 @@ func (fix ddosFlowspecFix) removal() ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse the orphan record removal: %w", err)
 	}
-	if !slices.Equal(argv, []string{"ze", ddosFlowspecDataWord, "rm", ddosFlowspecExitRecord}) {
+	if !slices.Equal(argv, []string{"ze", argData, "rm", ddosFlowspecExitRecord}) {
 		return nil, fmt.Errorf("the orphan diagnostic named a different record removal: %q", command)
 	}
 	return argv, nil

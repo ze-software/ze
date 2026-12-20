@@ -152,9 +152,11 @@ const (
 	eventSignal              = "signal" // The event kind a plugin subscribes to, and the message type it arrives as.
 	eventState               = "state"  // The event kind a plugin subscribes to.
 	eventUpdate              = "update" // The event kind a plugin subscribes to.
+	fieldASN                 = "asn"    // A peer row's AS number, and the `| limit` key that selects by it.
 	fieldASPath              = "as-path"
 	fieldAddress             = "address"    // The peer address field in a payload.
 	fieldAnnounce            = "announce"   // The summary-format NLRI flag for a legacy announcement.
+	fieldArguments           = "arguments"  // The arguments object of an MCP tools/call request.
 	fieldAttributes          = "attributes" // The path-attribute object of a route row.
 	fieldChecks              = "checks"
 	fieldCommand             = "command" // The field in a payload or a query.
@@ -245,6 +247,7 @@ const (
 	sourcePeer                   = "peer"    // The origin recorded for a config node.
 	stateActive                  = "active"
 	stateEstablished             = "established"
+	stateIdle                    = "idle"
 	stateNotSynchronized         = "not-synchronized"
 	stateOpenConfirm             = "openconfirm"
 	statePassive                 = "passive" // The BGP peer lifecycle while waiting for an incoming connection.
@@ -295,6 +298,9 @@ const (
 	pemCertificate           = "CERTIFICATE"
 	pipeCapabilities         = "capabilities" // The pipe operator that shows a BGP peer's negotiated capabilities.
 	pipeCommand              = "pipe"         // The standalone pipe command.
+	pipeClassData            = "data"         // The published class of a pipe operator (command.ClassData).
+	pipeClassGlobal          = "global"       // The published class of a pipe operator (command.ClassGlobal).
+	pipeClassStream          = "stream"       // The published class of a pipe operator (command.ClassStream).
 	pipeCount                = "count"        // The pipe operator.
 	pipeExtensive            = "extensive"
 	pipeFirst                = "first"   // The pipe operator.
@@ -325,6 +331,7 @@ const (
 	argCommand                   = "command" // The command keyword.
 	argCommit                    = "commit"  // The git subcommand, and the `le` area of the same name.
 	argConfig                    = "config"  // The git subcommand.
+	argData                      = "data"    // The ze subcommand that reads and writes the store.
 	argDel                       = "del"     // The ip subcommand verb that removes, beside argAdd.
 	argEdit                      = "edit"    // The ze config subcommand that opens the editor.
 	argHistory                   = "history" // The ze config subcommand that lists archived revisions.
@@ -516,7 +523,8 @@ const (
 	builderQEMU                = "qemu" // The kernel builder.
 	caseNamePipeAliasThief     = "pipe-alias-thief"
 	caseNameShapeTypo          = "shape-typo"
-	filterNameFirst            = "first" // The name of a declared filter.
+	filterNameFirst            = "first"   // The name of a declared filter.
+	goroutineModeBlocked       = "blocked" // The mode of a goroutine that `show system goroutines` reports.
 	groupDyn                   = "dyn"
 	modeAuthPool               = "auth-pool"
 	modeBoth                   = "both"
@@ -540,7 +548,8 @@ const (
 	scenarioClientReconnect    = "client-reconnect"
 	scenarioConfigChangeNotify = "config-change-notify"
 	scenarioInitManagedKey     = "init-managed-key"
-	scriptStepReload           = "reload" // The script step that reloads the daemon's configuration.
+	scriptStepReload           = "reload"  // The script step that reloads the daemon's configuration.
+	setNameBlocked             = "blocked" // The name of a firewall set a refusal case declares.
 	sectionPlugins             = "plugins"
 	targetInstaller            = "installer"
 	targetRuntime              = "runtime"

@@ -140,7 +140,7 @@ func fixture06Registration(name string) *sdk.Registration {
 		}
 	case "plugin/explicit-plugin-config":
 		return &sdk.Registration{Families: []sdk.FamilyDecl{
-			{Name: "ipv4/flow", Mode: modeDecode, AFI: 1, SAFI: 133},
+			{Name: familyIPv4Flow, Mode: modeDecode, AFI: 1, SAFI: 133},
 			{Name: familyIPv6Flow, Mode: modeDecode, AFI: 2, SAFI: 133},
 			{Name: "ipv4/flow-vpn", Mode: modeDecode, AFI: 1, SAFI: 134},
 			{Name: "ipv6/flow-vpn", Mode: modeDecode, AFI: 2, SAFI: 134},

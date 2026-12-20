@@ -58,7 +58,7 @@ func TestParseDeliveryEdgeQuery(t *testing.T) {
 		nil,
 		{impliedPathCol, wiringTestAlert},
 		{impliedPathCol, wiringTestAlert, config.ImpliedOriginRegistered, "from"},
-		{impliedPathCol, wiringTestAlert, config.ImpliedOriginRegistered, "onyl"},
+		{impliedPathCol, wiringTestAlert, config.ImpliedOriginRegistered, "onlyy"},
 		{impliedPathCol, wiringTestAlert, config.ImpliedOriginRegistered, "only", "from", wiringTestAlerter},
 	}
 	for _, args := range refused {

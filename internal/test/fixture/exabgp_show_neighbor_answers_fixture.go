@@ -133,9 +133,9 @@ func judgeNeighborSummary(lines []string) error {
 		address string
 		words   []string
 	}{
-		{addrLoopbackSecond, []string{"65002", "established"}},
-		{addrLoopbackThird, []string{"65003", linkStateDown, "idle"}},
-		{addrLoopbackFourth, []string{"65004", linkStateDown, "idle"}},
+		{addrLoopbackSecond, []string{"65002", stateEstablished}},
+		{addrLoopbackThird, []string{"65003", linkStateDown, stateIdle}},
+		{addrLoopbackFourth, []string{"65004", linkStateDown, stateIdle}},
 	} {
 		row := body[index+1]
 		if !strings.HasPrefix(row, want.address) {

@@ -363,6 +363,6 @@ func appendParentPID(path string) error {
 	if err != nil {
 		return fmt.Errorf("open the pid file: %w", err)
 	}
-	_, err = io.WriteString(file, strconv.Itoa(os.Getppid())+"\n")
+	_, err = file.WriteString(strconv.Itoa(os.Getppid()) + "\n")
 	return errors.Join(err, file.Close())
 }

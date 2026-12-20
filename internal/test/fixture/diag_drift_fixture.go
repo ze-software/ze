@@ -361,8 +361,8 @@ func diagCheckDaemonArchive(ctx context.Context, mcp diagMCP) error {
 		} `json:"content"`
 	}
 	params := map[string]any{
-		fieldName:   diagToolExecute,
-		"arguments": map[string]string{fieldCommand: "request support archive module " + strings.Join(modules, ",")},
+		fieldName:      diagToolExecute,
+		fieldArguments: map[string]string{fieldCommand: "request support archive module " + strings.Join(modules, ",")},
 	}
 	if err := mcp.call(ctx, "tools/call", diagToolExecute, params, &called); err != nil {
 		return err

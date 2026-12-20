@@ -41,6 +41,9 @@ const (
 	sourceL2TPUsage = "client/source-l2tp <admitted|silent> <source> <addr:port>"
 	sourceCoAUsage  = "client/source-coa <nak|silent> <source> <addr:port> <secret>"
 	sourceTFTPUsage = "client/source-tftp <source> <addr:port> <file> <data <text>|error <code>>"
+
+	// sourceTFTPAnswerData is the .ci word that expects a DATA block holding a text.
+	sourceTFTPAnswerData = "data"
 )
 
 // sourceL2TPModes and sourceCoAModes answer, for each mode word, whether the
@@ -239,7 +242,7 @@ func sourceTFTP(ctx context.Context, args []string) error {
 // parseSourceTFTPExpectation answers the judge that the two last words name.
 func parseSourceTFTPExpectation(word, value string) (sourceTFTPExpectation, error) {
 	switch word {
-	case "data":
+	case sourceTFTPAnswerData:
 		// Every block holds an empty text, so it would prove nothing.
 		if value == "" {
 			return sourceTFTPExpectation{}, errors.New("the expected text is empty")

@@ -94,10 +94,10 @@ func judgePKIInline(log, running, key string) error {
 }
 
 // pkiLegacyRefused implements `le test fixture plugin/pki-legacy-refused
-// <path>...`: it passes when the refused boot created none of the paths.
+// <path> [<path>...]`: it passes when the refused boot created none of the paths.
 func pkiLegacyRefused(_ context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: plugin/pki-legacy-refused <path>...")
+		return errors.New("usage: plugin/pki-legacy-refused <path> [<path>...]")
 	}
 	for _, path := range args {
 		_, err := os.Lstat(path)

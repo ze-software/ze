@@ -309,7 +309,7 @@ func requirePublishedOperators(ctx context.Context, path string, want publishedO
 			return nil, fmt.Errorf("%s operator lost its class qualifier: %#v", path, operators)
 		}
 		switch class {
-		case "global", "data", "stream":
+		case pipeClassGlobal, pipeClassData, pipeClassStream:
 		default:
 			return nil, fmt.Errorf("%s operator carries unknown class %q: %#v", path, class, operators)
 		}

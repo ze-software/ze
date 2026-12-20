@@ -117,7 +117,7 @@ func TestMRTPeerFilterDumpPhases(t *testing.T) {
 		phaseCovered = "covered"
 		phaseNone    = "none"
 	)
-	dump := func(records ...[]byte) []byte { return slices.Concat(records...) }
+	dump := slices.Concat[[]byte]
 	received := mrtDumpTestRecord(mrtDumpTypeBGP4MP, 4, mrtFilterCoveredPeer)
 	sent := mrtDumpTestRecord(mrtDumpTypeBGP4MP, 7, mrtFilterCoveredPeer)
 	leak := mrtDumpTestRecord(mrtDumpTypeBGP4MP, 4, mrtFilterUncoveredPeer)

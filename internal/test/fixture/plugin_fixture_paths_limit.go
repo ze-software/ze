@@ -101,7 +101,7 @@ func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) err
 	// carries the negotiated capabilities, PATHS-LIMIT included. `| capabilities`
 	// is the short name of a `| select` over that row, so both surfaces decode
 	// alike.
-	peerArgs := []string{"show", namespaceBGP, fieldPeer, "|", pipeLimit, fieldPeer, addrLoopback}
+	peerArgs := []string{"show", namespaceBGP, fieldPeer, "|", pipeLimit, "ip", addrLoopback}
 	surfaces := []struct {
 		name string
 		args []string

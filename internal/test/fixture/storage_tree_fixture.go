@@ -749,7 +749,7 @@ func storageBackupScenario(ctx context.Context) error {
 		{"other.zefs", "spare", "ten"},
 	}
 	for _, args := range refusals {
-		command := append([]string{"data", "--path", storageTreeName, "backup"}, args...)
+		command := append([]string{argData, "--path", storageTreeName, "backup"}, args...)
 		if output, err := storageCommand(ctx, "", command...); err == nil {
 			return fmt.Errorf("ze %v accepted:\n%s", command, output)
 		}

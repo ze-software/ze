@@ -347,7 +347,7 @@ func lsMCPToolCall(ctx context.Context, port, token string) (lsMCPResponse, erro
 				},
 			},
 			fieldName: "ze_execute",
-			"arguments": map[string]string{
+			fieldArguments: map[string]string{
 				fieldCommand: lsCmdShowVersion,
 			},
 		},

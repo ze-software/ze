@@ -483,7 +483,7 @@ func showMTUSAsEstablished(ctx context.Context, plugin *sdk.Plugin, peers ...str
 		}
 		found := false
 		for _, record := range records {
-			if record["state"] == "established" {
+			if record["state"] == stateEstablished {
 				found = true
 			}
 		}

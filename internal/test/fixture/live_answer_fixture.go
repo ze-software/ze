@@ -51,7 +51,8 @@ func (a *liveAnswer) require(claims ...liveClaim) error {
 // each of wants. Both are asked: an answer that mentions a bad value and exits
 // 0 is not a refusal.
 func (a *liveAnswer) refused(wants ...string) error {
-	claims := []liveClaim{{"the daemon refuses it with a failure status", a.code > 0}}
+	claims := make([]liveClaim, 0, 1+len(wants))
+	claims = append(claims, liveClaim{"the daemon refuses it with a failure status", a.code > 0})
 	output := a.stdout + "\n" + a.stderr
 	for _, want := range wants {
 		claims = append(claims, liveClaim{"the refusal says " + want, strings.Contains(output, want)})

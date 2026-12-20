@@ -22,6 +22,7 @@ const (
 	exabgpKeyPeer      = "peer"
 	exabgpKeyType      = "type"
 	exabgpKeyOpen      = "open"
+	exabgpKeyASN       = "asn"
 	exabgpKeyEOR       = "eor"
 	exabgpKeyAttribute = "attribute"
 	exabgpKeyWithdraw  = "withdraw"

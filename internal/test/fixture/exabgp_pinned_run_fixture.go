@@ -56,11 +56,11 @@ func parsePinnedRun(args []string) (pinnedRunCall, error) {
 func pinnedRunEnvironment(base []string, port string) []string {
 	return childEnvironment(withoutEnv(base, "PYTHONPATH"), map[string]string{
 		"exabgp_tcp_port":            port,
-		"exabgp_api_cli":             "false",
-		"exabgp_api_ack":             "false",
-		"exabgp_api_terminate":       "true",
-		"exabgp_debug_rotate":        "true",
-		"exabgp_debug_configuration": "true",
+		"exabgp_api_cli":             valueFalse,
+		"exabgp_api_ack":             valueFalse,
+		"exabgp_api_terminate":       valueTrue,
+		"exabgp_debug_rotate":        valueTrue,
+		"exabgp_debug_configuration": valueTrue,
 		"exabgp_api_socketname":      "exabgp-lsvpn-" + port,
 	})
 }

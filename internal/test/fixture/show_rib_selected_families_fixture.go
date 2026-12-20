@@ -20,7 +20,8 @@ const (
 )
 
 // showRIBSelectedFamilies are the families both peers announce one route of.
-var showRIBSelectedFamilies = [...]string{"ipv4/unicast", "ipv4/mpls-vpn", "l2vpn/evpn", "ipv4/flow"}
+// enumeration: exempt (these are the families test/plugin/show-rib-bgp-selected-every-family.ci configures on both peers and announces one route in; a family the registry gains is not announced there)
+var showRIBSelectedFamilies = [...]string{"ipv4/unicast", "ipv4/mpls-vpn", "l2vpn/evpn", familyIPv4Flow}
 
 // showRIBSelectedRoute is the part of one `show rib bgp` row that says who
 // announced it and whether it won.

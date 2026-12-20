@@ -673,7 +673,7 @@ func verifyFirewallSetModelFlagRefusals() error {
 		{
 			label: "element-timeout-without-flags-timeout",
 			set: firewall.Set{
-				Name:     "blocked",
+				Name:     setNameBlocked,
 				Type:     firewall.SetTypeIPv4,
 				Elements: []firewall.SetElement{{Value: addrPeerOne, Timeout: 3600}},
 			},

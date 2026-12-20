@@ -178,7 +178,7 @@ func assertShowHasAllRequiredFields(rawAll, groupURL, groupDNS string) error {
 		rows = decodedAll.Groups
 	}
 	requiredFields := []string{
-		"name", "source", "members-ipv4", "members-ipv6",
+		fieldName, fieldSource, "members-ipv4", "members-ipv6",
 		"fetched-at", "validated-at", "last-outcome", "next-attempt",
 		"stale-since", "unparsed-lines",
 	}

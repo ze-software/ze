@@ -167,11 +167,11 @@ func exabgpInto(words []string) (string, error) {
 // cutLast splits text around the last separator, so a separator inside the part
 // before it stays there.
 func cutLast(text, separator string) (before, after string, found bool) {
-	index := strings.LastIndex(text, separator)
-	if index < 0 {
+	before, after, found = strings.CutLast(text, separator)
+	if !found {
 		return text, "", false
 	}
-	return strings.TrimSpace(text[:index]), strings.TrimSpace(text[index+len(separator):]), true
+	return strings.TrimSpace(before), strings.TrimSpace(after), true
 }
 
 // exabgpAnswer is what one `answer` step accepts.
@@ -235,8 +235,9 @@ func parseExaBGPUntil(rest string) (exabgpStep, error) {
 	if !found {
 		return exabgpStep{}, errors.New("want `until <text> into <file>`")
 	}
-	accept := func(line string) (bool, error) { return strings.Contains(line, text), nil }
-	return exabgpStep{run: func(ctx context.Context, s *exabgpScript) error { return s.until(ctx, accept, file) }}, nil
+	return exabgpStep{run: func(ctx context.Context, s *exabgpScript) error {
+		return s.until(ctx, func(line string) (bool, error) { return strings.Contains(line, text), nil }, file)
+	}}, nil
 }
 
 func parseExaBGPUntilUpdate(rest string) (exabgpStep, error) {

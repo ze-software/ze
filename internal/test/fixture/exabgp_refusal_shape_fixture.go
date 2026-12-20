@@ -47,7 +47,7 @@ func refusalReason(shape string, lines []string) (string, error) {
 	if lines[1] != statusError {
 		return "", fmt.Errorf("the last line is %q, want error", lines[1])
 	}
-	reason := ""
+	var reason string
 	switch shape {
 	case renderJSON:
 		document, err := decodeExaBGPLine(lines[0])

@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	certificateHTTPUsage = "usage: ipsec/certificate-http <address:port> <log> <file>..."
+	certificateHTTPUsage = "usage: ipsec/certificate-http <address:port> <log> <file> [<file>...]"
 	// certificateHTTPHeaderTimeout bounds how long a client may hold a
 	// connection without sending its request.
 	certificateHTTPHeaderTimeout = 10 * time.Second

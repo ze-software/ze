@@ -125,7 +125,7 @@ func observeConnectRefused(ctx context.Context, plugin *sdk.Plugin) error {
 
 func checkConnectRefusedPeer(row refusedPeerRow, observedAt time.Time) error {
 	switch row.State {
-	case "idle", "connect":
+	case stateIdle, "connect":
 	default:
 		return fmt.Errorf("state %q, want idle or connect", row.State)
 	}

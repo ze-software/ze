@@ -290,7 +290,7 @@ func parseMRTDumpMessage(subtype uint16, message []byte) (mrtDumpRecord, error) 
 		return mrtDumpRecord{}, fmt.Errorf("subtype %d holds %d octets, want %d before the peer address", subtype, len(message), addressAt)
 	}
 	addressFamily := binary.BigEndian.Uint16(message[addressAt-2:])
-	addressOctets := 0
+	var addressOctets int
 	switch addressFamily {
 	case mrtDumpAddressIPv4:
 		addressOctets = 4

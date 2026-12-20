@@ -110,7 +110,7 @@ type aoConfigEventEnvelope struct {
 func aoDaemonEnv(workDir string) map[string]string {
 	return map[string]string{
 		envConfigDir:          workDir,
-		"ze.log.color":        "false",
+		"ze.log.color":        valueFalse,
 		"ze.log.hub.infra":    logLevelInfo,
 		"ze.log.hub.listener": logLevelInfo,
 		"ze.log.hub.reload":   logLevelInfo,

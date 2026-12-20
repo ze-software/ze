@@ -157,7 +157,7 @@ func inspectSeparateBlocked(ctx context.Context, pid int) error {
 		return err
 	}
 	return answer.require(
-		liveClaim{"mode is blocked", blocked.Mode == "blocked"},
+		liveClaim{"mode is blocked", blocked.Mode == goroutineModeBlocked},
 		liveClaim{"pid is the same", blocked.PID == pid},
 	)
 }

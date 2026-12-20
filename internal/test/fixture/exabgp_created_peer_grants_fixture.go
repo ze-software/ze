@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	createdPeerGrantsUsage = "usage: exabgp/created-peer-grants <address> granted <endpoint>... refused <endpoint>..."
+	createdPeerGrantsUsage = "usage: exabgp/created-peer-grants <address> granted <endpoint> [<endpoint>...] refused <endpoint> [<endpoint>...]"
 	// createdPeerSource opens the source of a send rule that creating a peer
 	// added to an endpoint.
 	createdPeerSource = "peer creation of"

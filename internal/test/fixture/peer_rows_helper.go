@@ -27,7 +27,7 @@ func bgpPeerRowsCommand(selector string) string {
 	if selector == "" {
 		return cmdShowBGP
 	}
-	key := "name"
+	key := fieldName
 	if selector == "*" {
 		key = "ip"
 	} else if _, err := netip.ParseAddr(selector); err == nil {

@@ -353,11 +353,11 @@ func parseNFTRuleCheck(rest string) (func(*nftSnapshot) error, error) {
 
 // nftCutLastWord answers the text before the last word, and the last word.
 func nftCutLastWord(text string) (head, word string) {
-	at := strings.LastIndexByte(text, ' ')
-	if at < 0 {
+	head, word, found := strings.CutLast(text, " ")
+	if !found {
 		return "", text
 	}
-	return text[:at], text[at+1:]
+	return head, word
 }
 
 func parseNFTRuleNumber(matchText, verb, number string) (func(*nftSnapshot) error, error) {

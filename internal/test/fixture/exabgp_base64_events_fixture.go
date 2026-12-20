@@ -171,7 +171,7 @@ func judgeBase64Events(lines []string) (base64Events, error) {
 		checks []exabgpMemberCheck
 	}{
 		{"the open event", events.open, []exabgpMemberCheck{
-			{"65002", []string{exabgpKeyNeighbor, exabgpKeyOpen, "asn"}},
+			{"65002", []string{exabgpKeyNeighbor, exabgpKeyOpen, exabgpKeyASN}},
 			{`"192.0.2.1"`, []string{exabgpKeyNeighbor, exabgpKeyOpen, "router_id"}},
 		}},
 		{"the IPv4 UPDATE", events.ipv4, []exabgpMemberCheck{

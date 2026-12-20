@@ -171,7 +171,7 @@ func appendFixtureLine(path, line string) error {
 	if err != nil {
 		return err
 	}
-	_, writeErr := io.WriteString(file, line+"\n")
+	_, writeErr := file.WriteString(line + "\n")
 	return errors.Join(writeErr, file.Close())
 }
 
