@@ -4,6 +4,7 @@ package site
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"html"
 	"io/fs"
@@ -14,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // buildClock answers the publication time of one build. It is a variable so a
@@ -53,17 +56,33 @@ func footerBlock(page []byte) (start, end int, found bool) {
 	return start, open + len(footerOpen) + closing + len(footerClose), true
 }
 
+// footerStampPrefix through footerTimeLayout define the single footer stamp
+// format written by footerHTML and reconciled by reconcileStamp.
+const (
+	footerStampPrefix  = `<span class="footer-published">`
+	footerStampSuffix  = `</span>`
+	footerPublishedTag = "Published "
+	footerUpdatedSep   = " · Updated "
+	footerDateLayout   = "2 January 2006"
+	footerTimeLayout   = "2 January 2006 15:04 UTC"
+)
+
 // publicationStamp matches the one span a page carries the stamp in.
 // carryPublicationStamps finds the stamp by this markup, so footerHTML must
 // keep writing the span exactly as it is written here.
 var publicationStamp = regexp.MustCompile(`<span class="footer-published">[^<]*</span>`)
+
+// articlePublishedMeta matches the Open Graph publication date emitted for blog
+// articles, used when reconciling footer stamps so articles never show a
+// rebuild date as their original publication date.
+var articlePublishedMeta = regexp.MustCompile(`<meta property="article:published_time" content="([0-9]{4}-[0-9]{2}-[0-9]{2})" />`)
 
 // publishedDisplay formats a publication time the way a reader sees it in the
 // footer. The footer prints UTC, so the time is converted rather than trusted
 // to already be there: a page that says UTC over a local clock reading states a
 // wrong published fact.
 func publishedDisplay(published time.Time) string {
-	return published.UTC().Format("2 January 2006 15:04") + " UTC"
+	return published.UTC().Format(footerTimeLayout)
 }
 
 // pageRoot answers the relative prefix that reaches the site root from a page,
@@ -95,7 +114,7 @@ func footerHTML(root string, published time.Time) string {
 		"                    <span class=\"footer-copyright\">© " + firstCopyrightYear + "-" + strconv.Itoa(published.UTC().Year()) + " Thomas Mangin.</span>\n" +
 		"                    <a href=\"" + html.EscapeString(root+"license/") + "\">Ze is AGPLv3 open source.</a>\n" +
 		"                    <a href=\"" + html.EscapeString(root+"legal/") + "\">Legal notice</a>\n" +
-		"                    <span class=\"footer-published\">Published " + html.EscapeString(publishedDisplay(published)) + "</span>\n" +
+		"                    " + string(formatFooterStamp(publishedDisplay(published), "")) + "\n" +
 		"                </div>\n" +
 		"            </div>\n" +
 		"        </footer>"
@@ -151,20 +170,17 @@ func stampArtifact(root string, published time.Time) ([]string, error) {
 	return unstamped, nil
 }
 
-// carryPublicationStamps gives every page this build did not otherwise change
-// the stamp it was published with, and answers how many it carried.
+// carryPublicationStamps reconciles every page's footer stamp against the
+// previously published artifact and answers how many unchanged stamps it
+// carried.
 //
-// Without it a build that changed three pages rewrites all of them, and the
-// three real changes are lost in the noise of a new timestamp on every file.
-// The carried line is also the more useful one to read: it says when THIS page
-// last changed, where a build stamp says only that a build ran.
-//
-// previous names the artifact as it was last published. An empty name means
-// there was none, and every page then keeps this build's stamp.
+// An unchanged page keeps its previous stamp so a rebuild touching three pages
+// does not rewrite timestamps across the whole site. An updated page keeps its
+// original publication date or time alongside the new update timestamp. When
+// previous is empty, blog articles still reconcile against their published_time
+// metadata so an older article built from scratch does not claim today as its
+// publication date.
 func carryPublicationStamps(previous, next string) (int, error) {
-	if previous == "" {
-		return 0, nil
-	}
 	carried := 0
 	err := filepath.WalkDir(next, func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -176,7 +192,10 @@ func carryPublicationStamps(previous, next string) (int, error) {
 			}
 			return nil
 		}
-		if !entry.Type().IsRegular() || filepath.Ext(name) != ".html" {
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		if filepath.Ext(name) != ".html" {
 			return nil
 		}
 		relative, err := filepath.Rel(next, name)
@@ -187,18 +206,22 @@ func carryPublicationStamps(previous, next string) (int, error) {
 		if err != nil {
 			return err
 		}
-		published, err := publishedPage(filepath.Join(previous, relative))
-		if err != nil {
-			return err
+		var published []byte
+		if previous != "" {
+			published, err = publishedPage(filepath.Join(previous, relative))
+			if err != nil {
+				return err
+			}
 		}
-		restored, ok := restoreStamp(published, fresh)
-		if !ok {
-			return nil
+		rewritten, changed, wasCarried := reconcileStamp(published, fresh)
+		if changed {
+			if err := os.WriteFile(name, rewritten, 0o644); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
+				return err
+			}
+			if wasCarried {
+				carried++
+			}
 		}
-		if err := os.WriteFile(name, restored, 0o644); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
-			return err
-		}
-		carried++
 		return nil
 	})
 	if err != nil {
@@ -212,28 +235,189 @@ func carryPublicationStamps(previous, next string) (int, error) {
 // no stamp to carry and is not an error.
 func publishedPage(name string) ([]byte, error) {
 	info, err := os.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, nil //nolint:nilerr // an absent previous page has no stamp to carry
+	if err != nil {
+		// refuse-by-default: guards carryPublicationStamps -- an absent previous page has no stamp to carry
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil
 	}
 	return os.ReadFile(name) //nolint:gosec // a site build reads the artifact it last published
 }
 
-// restoreStamp answers the freshly built page carrying the previously published
-// stamp, and whether the two pages differ by nothing else.
-//
-// One stamp must stand on each side, or there is no single value to carry. When
-// the pages differ anywhere outside the stamp, this build changed the page and
-// its new stamp is the true one.
-func restoreStamp(published, fresh []byte) ([]byte, bool) {
-	if published == nil || bytes.Equal(published, fresh) {
-		return nil, false
+// parseFooterStamp extracts the Published and optional Updated texts from one
+// footer stamp span.
+func parseFooterStamp(stamp []byte) (published, updated string, ok bool) {
+	inner, hasPrefix := strings.CutPrefix(string(stamp), footerStampPrefix)
+	if !hasPrefix {
+		return "", "", false
 	}
-	stamps := publicationStamp.FindAll(published, -1)
-	if len(stamps) != 1 || len(publicationStamp.FindAll(fresh, -1)) != 1 {
-		return nil, false
+	inner, hasSuffix := strings.CutSuffix(inner, footerStampSuffix)
+	if !hasSuffix {
+		return "", "", false
 	}
-	if !bytes.Equal(publicationStamp.ReplaceAllLiteral(published, nil), publicationStamp.ReplaceAllLiteral(fresh, nil)) {
-		return nil, false
+	body, hasTag := strings.CutPrefix(inner, footerPublishedTag)
+	if !hasTag {
+		return "", "", false
 	}
-	return publicationStamp.ReplaceAllLiteral(fresh, stamps[0]), true
+	pub, upd, hasUpdated := strings.Cut(body, footerUpdatedSep)
+	if pub == "" {
+		return "", "", false
+	}
+	if hasUpdated {
+		if upd == "" {
+			return "", "", false
+		}
+		return pub, upd, true
+	}
+	return pub, "", true
+}
+
+// formatFooterStamp formats a footer stamp span, omitting the Updated clause
+// when updated is empty or identical to published.
+func formatFooterStamp(published, updated string) []byte {
+	var tb textbuf.Buffer
+	tb.Str(footerStampPrefix).Str(footerPublishedTag).Str(html.EscapeString(published))
+	if updated != "" {
+		if updated != published {
+			tb.Str(footerUpdatedSep).Str(html.EscapeString(updated))
+		}
+	}
+	tb.Str(footerStampSuffix)
+	return []byte(tb.String())
+}
+
+// parseStampDate parses a footer timestamp or date-only string and returns its
+// UTC calendar date at midnight.
+func parseStampDate(text string) (time.Time, bool) {
+	parsed, err := time.Parse(footerTimeLayout, text)
+	if err != nil {
+		parsed, err = time.Parse(footerDateLayout, text)
+		if err != nil {
+			return time.Time{}, false
+		}
+	}
+	return time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, time.UTC), true
+}
+
+// articlePublishedDate extracts the UTC calendar date from an article's
+// Open Graph article:published_time meta tag.
+func articlePublishedDate(page []byte) (time.Time, bool) {
+	match := articlePublishedMeta.FindSubmatch(page)
+	if len(match) != 2 {
+		return time.Time{}, false
+	}
+	parsed, err := time.Parse(time.DateOnly, string(match[1]))
+	if err != nil {
+		return time.Time{}, false
+	}
+	return time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, time.UTC), true
+}
+
+// reconcileStamp preserves original publication timestamps and records update
+// timestamps in the footer. Unchanged pages carry their previous stamp verbatim
+// (unless an article's stored Published day disagrees with its article metadata,
+// in which case the stamp is repaired). Updated pages keep their original
+// publication date or time alongside the new update timestamp.
+func reconcileStamp(previous, fresh []byte) (rewritten []byte, changed, carried bool) {
+	freshStamps := publicationStamp.FindAll(fresh, -1)
+	if len(freshStamps) != 1 {
+		return nil, false, false
+	}
+	nowText, _, ok := parseFooterStamp(freshStamps[0])
+	if !ok {
+		return nil, false, false
+	}
+	articleDate, hasArticleDate := articlePublishedDate(fresh)
+
+	var (
+		prevStamp []byte
+		prevPub   string
+		prevUpd   string
+		hasPrev   bool
+	)
+	if previous != nil {
+		prevStamps := publicationStamp.FindAll(previous, -1)
+		if len(prevStamps) == 1 {
+			if pub, upd, parsed := parseFooterStamp(prevStamps[0]); parsed {
+				prevStamp = prevStamps[0]
+				prevPub = pub
+				prevUpd = upd
+				hasPrev = true
+			}
+		}
+	}
+
+	if hasPrev {
+		sameBody := bytes.Equal(
+			publicationStamp.ReplaceAllLiteral(previous, nil),
+			publicationStamp.ReplaceAllLiteral(fresh, nil),
+		)
+		if sameBody {
+			return reconcileUnchangedStamp(fresh, prevStamp, freshStamps[0], prevPub, prevUpd, articleDate, hasArticleDate)
+		}
+	}
+	return reconcileUpdatedStamp(fresh, freshStamps[0], nowText, prevPub, hasPrev, articleDate, hasArticleDate)
+}
+
+func reconcileUnchangedStamp(fresh, prevStamp, freshStamp []byte, prevPub, prevUpd string, articleDate time.Time, hasArticleDate bool) (rewritten []byte, changed, carried bool) {
+	if hasArticleDate {
+		prevPubDay, dayOK := parseStampDate(prevPub)
+		mismatch := !dayOK
+		if dayOK {
+			mismatch = !prevPubDay.Equal(articleDate)
+		}
+		if mismatch {
+			latest := prevPub
+			if prevUpd != "" {
+				latest = prevUpd
+			}
+			wantStamp := formatFooterStamp(articleDate.Format(footerDateLayout), latest)
+			if bytes.Equal(wantStamp, freshStamp) {
+				return nil, false, false
+			}
+			return publicationStamp.ReplaceAllLiteral(fresh, wantStamp), true, false
+		}
+	}
+	if bytes.Equal(prevStamp, freshStamp) {
+		return nil, false, false
+	}
+	return publicationStamp.ReplaceAllLiteral(fresh, prevStamp), true, true
+}
+
+func reconcileUpdatedStamp(fresh, freshStamp []byte, nowText, prevPub string, hasPrev bool, articleDate time.Time, hasArticleDate bool) (rewritten []byte, changed, carried bool) {
+	origPub := origPublishedLabel(nowText, prevPub, hasPrev, articleDate, hasArticleDate)
+	wantStamp := formatFooterStamp(origPub, nowText)
+	if bytes.Equal(wantStamp, freshStamp) {
+		return nil, false, false
+	}
+	return publicationStamp.ReplaceAllLiteral(fresh, wantStamp), true, false
+}
+
+func origPublishedLabel(nowText, prevPub string, hasPrev bool, articleDate time.Time, hasArticleDate bool) string {
+	if hasArticleDate {
+		if hasPrev {
+			prevPubDay, dayOK := parseStampDate(prevPub)
+			if dayOK {
+				if prevPubDay.Equal(articleDate) {
+					return prevPub
+				}
+			}
+			return articleDate.Format(footerDateLayout)
+		}
+		nowDay, dayOK := parseStampDate(nowText)
+		if dayOK {
+			if nowDay.Equal(articleDate) {
+				return nowText
+			}
+		}
+		return articleDate.Format(footerDateLayout)
+	}
+	if hasPrev {
+		return prevPub
+	}
+	return nowText
 }

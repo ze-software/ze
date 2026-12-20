@@ -116,14 +116,17 @@ func TestPatchFooterLeavesAPageWithNoFooter(t *testing.T) {
 }
 
 // VALIDATES: a page this build did not otherwise change keeps the stamp it was
-// published with, and a page the build did change carries the new one.
+// published with, a page the build changed keeps its original publication time
+// beside the new update timestamp, and a brand-new page carries only the new
+// publication stamp.
 // PREVENTS: a build that changes three pages rewriting every page on the site,
-// which buries the three real changes in a timestamp diff.
+// or dropping the original publication date when a page is updated.
 func TestCarryPublicationStampsKeepsTheStampOfAnUnchangedPage(t *testing.T) {
 	previous := t.TempDir()
 	next := t.TempDir()
 	old := `<span class="footer-published">Published 17 August 2026 14:32 UTC</span>`
 	fresh := `<span class="footer-published">Published 29 August 2026 09:00 UTC</span>`
+	updated := `<span class="footer-published">Published 17 August 2026 14:32 UTC · Updated 29 August 2026 09:00 UTC</span>`
 	write := func(root, name, body string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(name)), 0o755); err != nil {
@@ -148,7 +151,7 @@ func TestCarryPublicationStampsKeepsTheStampOfAnUnchangedPage(t *testing.T) {
 	}
 	for _, testCase := range []struct{ page, want string }{
 		{"quiet/index.html", old},
-		{"edited/index.html", fresh},
+		{"edited/index.html", updated},
 		{"added/index.html", fresh},
 	} {
 		content, readErr := os.ReadFile(filepath.Join(next, testCase.page))
@@ -158,6 +161,112 @@ func TestCarryPublicationStampsKeepsTheStampOfAnUnchangedPage(t *testing.T) {
 		if !strings.Contains(string(content), testCase.want) {
 			t.Errorf("%s carries the wrong stamp: %s", testCase.page, content)
 		}
+	}
+}
+
+// VALIDATES: updated pages carry both their original publication date/time and
+// their update timestamp in the footer, unchanged rebuilds carry both verbatim,
+// same-minute updates stay single, and blog articles anchor their original
+// publication date on article:published_time metadata.
+// PREVENTS: an updated page or blog post showing only the rebuild date under
+// "Published", which misstates when it was first published.
+func TestUpdatedPageFooterCarriesBothPublishedAndUpdated(t *testing.T) {
+	articleMeta := `<meta property="article:published_time" content="2026-12-19" />`
+	cases := []struct {
+		name        string
+		previous    string
+		fresh       string
+		wantStamp   string
+		wantChanged bool
+		wantCarried bool
+	}{
+		{
+			name:        "first update of existing page",
+			previous:    `<p>v1</p><span class="footer-published">Published 19 December 2026 14:46 UTC</span>`,
+			fresh:       `<p>v2</p><span class="footer-published">Published 20 December 2026 02:45 UTC</span>`,
+			wantStamp:   `<span class="footer-published">Published 19 December 2026 14:46 UTC · Updated 20 December 2026 02:45 UTC</span>`,
+			wantChanged: true,
+			wantCarried: false,
+		},
+		{
+			name:        "second update preserves original published time",
+			previous:    `<p>v2</p><span class="footer-published">Published 19 December 2026 14:46 UTC · Updated 20 December 2026 01:59 UTC</span>`,
+			fresh:       `<p>v3</p><span class="footer-published">Published 20 December 2026 02:45 UTC</span>`,
+			wantStamp:   `<span class="footer-published">Published 19 December 2026 14:46 UTC · Updated 20 December 2026 02:45 UTC</span>`,
+			wantChanged: true,
+			wantCarried: false,
+		},
+		{
+			name:        "unchanged rebuild carries both timestamps",
+			previous:    `<p>v2</p><span class="footer-published">Published 19 December 2026 14:46 UTC · Updated 20 December 2026 01:59 UTC</span>`,
+			fresh:       `<p>v2</p><span class="footer-published">Published 20 December 2026 02:45 UTC</span>`,
+			wantStamp:   `<span class="footer-published">Published 19 December 2026 14:46 UTC · Updated 20 December 2026 01:59 UTC</span>`,
+			wantChanged: true,
+			wantCarried: true,
+		},
+		{
+			name:        "same-minute update stays single stamp",
+			previous:    `<p>v1</p><span class="footer-published">Published 19 December 2026 14:46 UTC</span>`,
+			fresh:       `<p>v2</p><span class="footer-published">Published 19 December 2026 14:46 UTC</span>`,
+			wantStamp:   `<span class="footer-published">Published 19 December 2026 14:46 UTC</span>`,
+			wantChanged: false,
+			wantCarried: false,
+		},
+		{
+			name:        "blog article preserves matching published time on update",
+			previous:    articleMeta + `<p>v1</p><span class="footer-published">Published 19 December 2026 14:46 UTC</span>`,
+			fresh:       articleMeta + `<p>v2</p><span class="footer-published">Published 20 December 2026 02:45 UTC</span>`,
+			wantStamp:   `<span class="footer-published">Published 19 December 2026 14:46 UTC · Updated 20 December 2026 02:45 UTC</span>`,
+			wantChanged: true,
+			wantCarried: false,
+		},
+		{
+			name:        "blog article repairs mismatched published date on unchanged body",
+			previous:    articleMeta + `<p>v1</p><span class="footer-published">Published 20 December 2026 01:59 UTC</span>`,
+			fresh:       articleMeta + `<p>v1</p><span class="footer-published">Published 20 December 2026 02:45 UTC</span>`,
+			wantStamp:   `<span class="footer-published">Published 19 December 2026 · Updated 20 December 2026 01:59 UTC</span>`,
+			wantChanged: true,
+			wantCarried: false,
+		},
+		{
+			name:        "blog article fresh build on later day keeps article date",
+			previous:    "",
+			fresh:       articleMeta + `<p>v1</p><span class="footer-published">Published 20 December 2026 02:45 UTC</span>`,
+			wantStamp:   `<span class="footer-published">Published 19 December 2026 · Updated 20 December 2026 02:45 UTC</span>`,
+			wantChanged: true,
+			wantCarried: false,
+		},
+		{
+			name:        "blog article fresh build on same day keeps single timestamp",
+			previous:    "",
+			fresh:       articleMeta + `<p>v1</p><span class="footer-published">Published 19 December 2026 14:46 UTC</span>`,
+			wantStamp:   `<span class="footer-published">Published 19 December 2026 14:46 UTC</span>`,
+			wantChanged: false,
+			wantCarried: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var prevBytes []byte
+			if tc.previous != "" {
+				prevBytes = []byte(tc.previous)
+			}
+			got, changed, carried := reconcileStamp(prevBytes, []byte(tc.fresh))
+			if changed != tc.wantChanged {
+				t.Fatalf("changed = %v, want %v (got=%q)", changed, tc.wantChanged, got)
+			}
+			if carried != tc.wantCarried {
+				t.Fatalf("carried = %v, want %v", carried, tc.wantCarried)
+			}
+			result := tc.fresh
+			if changed {
+				result = string(got)
+			}
+			if !strings.Contains(result, tc.wantStamp) {
+				t.Fatalf("stamp = %q, want %q", result, tc.wantStamp)
+			}
+		})
 	}
 }
 

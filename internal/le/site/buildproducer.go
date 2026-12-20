@@ -349,10 +349,11 @@ type stampCount struct {
 }
 
 // stampWritten writes the publication stamp into every published page the run
-// wrote, as stampArtifact does for a full build, then gives a page whose bytes
-// changed nowhere else the stamp it was published with, as
-// carryPublicationStamps does. A page the artifact does not publish is left
-// alone, because a full build stamps only the pages pageRegistry answers.
+// wrote, as stampArtifact does for a full build, then reconciles each page
+// against its previously published copy: unchanged pages keep their previous
+// stamp verbatim, and updated pages keep their original publication date or
+// time beside the new update timestamp. A page the artifact does not publish is
+// left alone, because a full build stamps only the pages pageRegistry answers.
 func stampWritten(output string, pages []Page, byRoute map[string][]string, previous map[string][]byte, published time.Time) (stampCount, error) {
 	var count stampCount
 	for _, page := range pages {
@@ -369,9 +370,11 @@ func stampWritten(output string, pages []Page, byRoute map[string][]string, prev
 			count.unstamped = append(count.unstamped, page.HTML)
 			continue
 		}
-		if restored, carried := restoreStamp(previous[page.HTML], patched); carried {
-			patched = restored
-			count.carried++
+		if rewritten, changed, carried := reconcileStamp(previous[page.HTML], patched); changed {
+			patched = rewritten
+			if carried {
+				count.carried++
+			}
 		}
 		if bytes.Equal(patched, content) {
 			continue

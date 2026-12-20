@@ -46,6 +46,8 @@ More than half of those 5.44 million total Go lines sit in tests. Go tests alrea
 
 Outside the Go tree, the graph plots a further 399,000 lines of functional and interoperability scenarios that run Ze and check its behaviour against other routers. A large test suite still proves very little unless its checks verify that Ze obeys the protocol specifications. I wrote about how we test that behaviour in [AI slop is human slop](../ai-slop-is-the-wrong-test/) and [The proof is the expensive part](../the-proof-is-the-expensive-part/).
 
+That approach works well for RFCs and behaviour on the wire, because a protocol specification defines the required outcome tightly enough for an agent to write tests that check it. User interfaces and other human-facing surfaces are much harder for AI to test, since it is difficult to define success in text alone. That remains one of Ze's weak points today.
+
 ## Why the commit count climbed even faster
 
 Over one year we landed 21,940 commits. Monthly volume rose from a few hundred over the winter to 5,157 in October and 5,299 in November, with 2,047 more across the first 19 days of December. Part of that jump came from running several agents at once, because more sessions were finishing changes side by side. The other explanation is that newer models commit differently.
@@ -102,4 +104,4 @@ That split is useful because an agent can still do the preparation without runni
 
 A terminal check has clear limits. It stops an ordinary agent tool call, but it is no security barrier because any wrapper that opens a fake terminal (a pseudo-terminal) can get past it. Its deeper limit is that it can only guard discrete commands at the end of a task. By the time I review a push, the code is already written. I can tell `le` exactly which commands must wait for me, but I have no reliable way to make an agent notice when the next bug fix has become a design decision.
 
-*Published: 19 December 2026. The history of this article is available in the [project's Git repository](https://github.com/ze-software/ze/commits/main/website/blog/posts/a-year-of-building-ze-with-ai.md).*
+*Published: 19 December 2026. Last updated: 20 December 2026. The history of this article is available in the [project's Git repository](https://github.com/ze-software/ze/commits/main/website/blog/posts/a-year-of-building-ze-with-ai.md).*
