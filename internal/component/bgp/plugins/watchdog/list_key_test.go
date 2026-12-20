@@ -126,6 +126,23 @@ func TestWatchdogNLRIOperations(t *testing.T) {
 		require.Len(t, pool.Routes(), 2, name)
 	}
 	assert.Empty(t, checkWatchdogRoutesConfig(registry.DoctorCheckContext{Tree: tree}))
+}
+
+// VALIDATES: Invalid withdrawals are checked before the pool skips them,
+// refusing an IPv6 prefix on an ipv4/unicast del row across both lowering
+// paths and reporting codeDoctorBGPWatchdogRouteDropped in doctor.
+// PREVENTS: Malformed withdrawals silently skipped when building pools.
+func TestWatchdogInvalidWithdrawalRejected(t *testing.T) {
+	tree, err := config.ParseTreeWithYANG(repeatedFamilyConf, nil)
+	require.NoError(t, err)
+	update := tree.GetContainer("bgp").GetList("peer")["peer1"].GetListOrdered("update")[0].Value
+	rows := update.GetListOrdered("nlri")
+	require.Len(t, rows, 2)
+	rows[0].Value.SetLeafListMembers("ipv4-prefix", []string{"10.0.0.0/24", "10.0.1.0/24"})
+	rows[1].Value.Set("operation", "del")
+	marker := config.NewTree()
+	marker.Set("operation", "eor")
+	update.AddListEntry("nlri", "ipv4/unicast", marker)
 
 	// Invalid withdrawals must be checked before the pool skips them.
 	rows[1].Value.SetLeafListMembers("ipv4-prefix", []string{"2001:db8::/32"})
