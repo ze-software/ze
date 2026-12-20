@@ -1,0 +1,79 @@
+# Question: when one container has a nonexistent entrypoint and another has
+# `enabled false`, does the first reach `failed` with a plain-word `reason`
+# and a `doctor-container-failed` error finding, while the second shows
+# `disabled` and refuses `request container restart name` naming
+# `enabled true` (spec-container-4-operator-surface, table T-1, table D-1
+# row 4, table E-1, AC-4)?
+#
+# VALIDATES: failed-start retry exhaustion into `failed` with doctor error
+# reporting, `disabled` state listing, and the restart refusal with its fix.
+# PREVENTS: a broken entrypoint retrying forever or leaving no doctor error,
+# or a restart command starting a disabled container.
+#
+# A unit test cannot decide it: it requires a real container exec failure
+# inside the patched runtime library on Linux, five real retry attempts with
+# backoff, and the CLI/doctor/restart paths over SSH.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-fd-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance bad-entry {
+		image probe
+		entrypoint [ "/nonexistent-binary" ]
+	}
+	instance off-svc {
+		image probe
+		enabled false
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-fd-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Five consecutive start failures with backoff (1s + 2s + 4s + 8s = 15s nominal).
+cmd=foreground:seq=3:exec=ze-containerprobe state-check bad-entry failed nonexistent 60:timeout=75s:exit=0
+expect=stdout:contains=bad-entry holds state failed
+
+cmd=foreground:seq=4:exec=ze cli -c "show container list | limit name bad-entry | json":exit=0
+expect=stdout:pattern="name":\s*"bad-entry"
+expect=stdout:pattern="state":\s*"failed"
+expect=stdout:pattern="reason":\s*"[^"]+"
+
+cmd=foreground:seq=5:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-container-failed"
+expect=stdout:contains="severity": "error"
+expect=stdout:contains=container bad-entry cannot run
+
+cmd=foreground:seq=6:exec=ze cli -c "show container list | limit name off-svc | json":exit=0
+expect=stdout:pattern="name":\s*"off-svc"
+expect=stdout:pattern="state":\s*"disabled"
+
+cmd=foreground:seq=7:exec=ze cli -c "request container restart name off-svc":timeout=30s:exit=1
+expect=stderr:contains=container off-svc is disabled in the configuration
+expect=stderr:contains=set container instance off-svc enabled true
+
+cmd=stop:seq=8:name=daemon:signal=term

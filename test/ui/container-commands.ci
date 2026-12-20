@@ -1,0 +1,55 @@
+# Test: container-commands
+#
+# QUESTION: does the shipped `ze` CLI complete the container command paths
+# from `ze-container-cmd.yang`, and refuse bare `delete container image` and
+# bare `request container restart` by listing their complete forms (`all` and
+# `digest`; `name`)?
+# A unit test over the command tree cannot prove the linked `ze` binary exposes
+# the container YANG command module, wires `ze completion words`, and refuses
+# bare prefixes through the real dispatch entrypoint.
+#
+# VALIDATES: spec-container-4-operator-surface AC-8 (command path discovery)
+#   and AC-9 (bare prefix refusals listing complete forms).
+# PREVENTS: missing container command subtrees in shell completion or silent
+#   acceptance / opaque refusal of bare `delete container image` and
+#   `request container restart`.
+#
+# Scope note on dynamic instance-name completion:
+# `completeContainerName` (`internal/plugins/container/completion.go`) serves
+# configured container names from the running daemon's config tree over an
+# interactive SSH session (`ze request container restart name <Tab>`).
+# Standalone `ze completion words` runs without a daemon, and `ze cli -c`
+# executes commands rather than requesting Tab completions. Proving live
+# instance-name Tab completion over SSH needs a compiled fixture matching
+# `test/ui/address-group-source-completion.ci`
+# (`internal/test/fixture/ui_fixture_address_group_completion.go`).
+
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=ze completion words show container:exit=0
+expect=stdout:contains=list
+expect=stdout:contains=log
+expect=stdout:contains=image
+expect=stdout:contains=store
+expect=stdout:contains=volume
+expect=stdout:contains=network
+expect=stdout:contains=interface
+
+cmd=foreground:seq=2:exec=ze completion words delete container image:exit=0
+expect=stdout:contains=all
+expect=stdout:contains=digest
+
+cmd=foreground:seq=3:exec=ze completion words request container restart:exit=0
+expect=stdout:contains=name
+
+cmd=foreground:seq=4:exec=ze completion words monitor container:exit=0
+expect=stdout:contains=log
+
+cmd=foreground:seq=5:exec=ze delete container image:exit=1
+expect=stderr:contains=delete container image subcommands:
+expect=stderr:contains=all
+expect=stderr:contains=digest
+
+cmd=foreground:seq=6:exec=ze request container restart:exit=1
+expect=stderr:contains=request container restart subcommands:
+expect=stderr:contains=name

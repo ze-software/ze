@@ -1,0 +1,99 @@
+# Question: do `ze config validate` and daemon start (`ze start`) agree on
+# container configurations — accepting a valid isolated container and refusing
+# cross-leaf violations V-3 (`shared-memory` + `tmpfs` > `memory`) and V-10
+# (capability both added and dropped) with the exact same problem and fix lines
+# (spec-container-4-operator-surface, table V-1, table E-1, AC-5)?
+#
+# VALIDATES: the single judging function shared by InProcessConfigVerifier
+# (`ze config validate`) and the container plugin's boot configure callback
+# (`ze start`), covering V-3 and V-10 plus the valid isolated container.
+# PREVENTS: a rule enforced only offline or only at daemon start, or diverging
+# refusal text between the two entry points.
+#
+# A unit test cannot decide it: it must prove that the real `ze config validate`
+# CLI command and a real `ze start` process both invoke the shared verifier
+# over parsed YANG config files and emit the matching refusals and fixes.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-val-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=valid.conf:terminator=EOF_VALID
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance ok {
+		image probe
+	}
+}
+EOF_VALID
+
+tmpfs=v3.conf:refused=config-plugin-verify:terminator=EOF_V3
+container {
+	instance v3 {
+		image probe
+		memory 128
+		shared-memory 64
+		tmpfs cache {
+			destination /cache
+			size 100
+		}
+	}
+}
+EOF_V3
+
+tmpfs=v10.conf:refused=config-plugin-verify:terminator=EOF_V10
+container {
+	instance v10 {
+		image probe
+		capability [ chown ]
+		capability-drop [ chown ]
+	}
+}
+EOF_V10
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-val-$PORT:exit=0
+
+cmd=foreground:seq=2:exec=ze config validate valid.conf:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=background:seq=3:exec=ze start valid.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=4:exec=ze-containerprobe starts /run/ze-container-test-val-$PORT ok 1:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+cmd=stop:seq=5:name=daemon:signal=term
+
+cmd=foreground:seq=6:exec=ze config validate v3.conf:exit=1
+expect=stdout:contains=container v3: its memory-backed mounts need 164 mebibytes and its memory limit is 128
+expect=stdout:contains=set container instance v3 memory 164
+
+cmd=foreground:seq=7:exec=ze start v3.conf:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=container v3: its memory-backed mounts need 164 mebibytes and its memory limit is 128
+expect=stderr:contains=set container instance v3 memory 164
+
+cmd=foreground:seq=8:exec=ze config validate v10.conf:exit=1
+expect=stdout:contains=container v10: capability chown is both added and dropped
+expect=stdout:contains=delete container instance v10 capability chown
+
+cmd=foreground:seq=9:exec=ze start v10.conf:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=container v10: capability chown is both added and dropped
+expect=stderr:contains=delete container instance v10 capability chown

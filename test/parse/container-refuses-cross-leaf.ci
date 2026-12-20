@@ -1,0 +1,267 @@
+# Test: container-refuses-cross-leaf
+#
+# QUESTION: does `ze config validate` enforce the cross-leaf rules of table V-1
+# (V-1 host-namespace network conflicts, V-3 memory-backed mounts > memory,
+# V-4 address outside prefix and duplicate address, V-5 overlapping network
+# prefixes and gateway outside prefix, V-6 unequal port ranges, V-7 duplicate
+# cleaned mount path, and V-10 capability both added and dropped) through the
+# plugin's `InProcessConfigVerifier` with no daemon running?
+# Unit tests call `parseContainerSections` and `network.parseSections`
+# directly; only `ze config validate` proves the config parser, JSON delivery,
+# and plugin verifier registration wire every refusal end to end.
+#
+# VALIDATES: spec-container-4-operator-surface AC-5, Wiring Test row 1,
+#   tables V-1 and E-1.
+# PREVENTS: cross-leaf rules running only inside a live daemon or failing to
+#   report the operator error with its fix line offline.
+#
+# Note: every instance sets `enabled false` so `parseContainerSectionsWithPrivilege`
+# does not fail early on V-11 when `test/parse/` runs as a non-root user.
+# (`parseContainerSections` runs all cross-leaf rules before V-11 anyway, and
+# `enabled false` also lets the positive control pass offline.)
+
+stdin=v1-network:refused=config-plugin-verify:terminator=EOF_V1_NET
+interface {
+	backend kernel;
+}
+firewall {
+	backend kernel;
+}
+container {
+	network lan {
+		prefix [ 10.88.0.0/24 ];
+	}
+	instance bad {
+		image "alpine:latest";
+		enabled false;
+		host-namespace [ network ];
+		network lan {
+		}
+	}
+}
+EOF_V1_NET
+
+stdin=v1-port:refused=config-plugin-verify:terminator=EOF_V1_PORT
+container {
+	instance bad {
+		image "alpine:latest";
+		enabled false;
+		host-namespace [ network ];
+		port http {
+			public-port "8080";
+			container-port "8080";
+		}
+	}
+}
+EOF_V1_PORT
+
+stdin=v3-mounts:refused=config-plugin-verify:terminator=EOF_V3
+container {
+	instance bad {
+		image "alpine:latest";
+		enabled false;
+		memory 128;
+		shared-memory 64;
+		tmpfs scratch {
+			destination "/tmp/scratch";
+			size 65;
+		}
+	}
+}
+EOF_V3
+
+stdin=v4-outside:refused=config-plugin-verify:terminator=EOF_V4_OUT
+interface {
+	backend kernel;
+}
+firewall {
+	backend kernel;
+}
+container {
+	network lan {
+		prefix [ 10.88.0.0/24 ];
+	}
+	instance bad {
+		image "alpine:latest";
+		enabled false;
+		network lan {
+			address [ 10.99.0.10 ];
+		}
+	}
+}
+EOF_V4_OUT
+
+stdin=v4-dup:refused=config-plugin-verify:terminator=EOF_V4_DUP
+interface {
+	backend kernel;
+}
+firewall {
+	backend kernel;
+}
+container {
+	network lan {
+		prefix [ 10.88.0.0/24 ];
+	}
+	instance alpha {
+		image "alpine:latest";
+		enabled false;
+		network lan {
+			address [ 10.88.0.10 ];
+		}
+	}
+	instance beta {
+		image "alpine:latest";
+		enabled false;
+		network lan {
+			address [ 10.88.0.10 ];
+		}
+	}
+}
+EOF_V4_DUP
+
+stdin=v5-overlap:refused=config-plugin-verify:terminator=EOF_V5_OVERLAP
+interface {
+	backend kernel;
+}
+firewall {
+	backend kernel;
+}
+container {
+	network neta {
+		prefix [ 10.88.0.0/24 ];
+	}
+	network netb {
+		prefix [ 10.88.0.128/25 ];
+	}
+}
+EOF_V5_OVERLAP
+
+stdin=v5-gateway:refused=config-plugin-verify:terminator=EOF_V5_GW
+interface {
+	backend kernel;
+}
+firewall {
+	backend kernel;
+}
+container {
+	network lan {
+		prefix [ 10.88.0.0/24 ];
+		gateway [ 10.99.0.1 ];
+	}
+}
+EOF_V5_GW
+
+stdin=v6-ranges:refused=config-plugin-verify:terminator=EOF_V6
+interface {
+	backend kernel;
+}
+firewall {
+	backend kernel;
+}
+container {
+	network lan {
+		prefix [ 10.88.0.0/24 ];
+	}
+	instance bad {
+		image "alpine:latest";
+		enabled false;
+		network lan {
+		}
+		port web {
+			public-port "8000-8002";
+			container-port "8000-8001";
+		}
+	}
+}
+EOF_V6
+
+stdin=v7-duppath:refused=config-plugin-verify:terminator=EOF_V7
+container {
+	instance bad {
+		image "alpine:latest";
+		enabled false;
+		volume data {
+			destination "/data";
+		}
+		tmpfs scratch {
+			destination "/data/";
+			size 16;
+		}
+	}
+}
+EOF_V7
+
+stdin=v10-cap:refused=config-plugin-verify:terminator=EOF_V10
+container {
+	instance bad {
+		image "alpine:latest";
+		enabled false;
+		capability [ net-raw ];
+		capability-drop [ net-raw ];
+	}
+}
+EOF_V10
+
+stdin=isolated-ok:terminator=EOF_OK
+container {
+	instance clean {
+		image "alpine:latest";
+		enabled false;
+	}
+}
+EOF_OK
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=v1-network
+expect=exit:code=1
+expect=stdout:contains=container bad shares the host's network and also has a network, a published port or a network setting
+expect=stdout:contains=delete container instance bad network lan
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=v1-port
+expect=exit:code=1
+expect=stdout:contains=container bad shares the host's network and also has a network, a published port or a network setting
+expect=stdout:contains=delete container instance bad port http
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=v3-mounts
+expect=exit:code=1
+expect=stdout:contains=container bad: its memory-backed mounts need 129 mebibytes and its memory limit is 128
+expect=stdout:contains=set container instance bad memory 129
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=v4-outside
+expect=exit:code=1
+expect=stdout:contains=container bad: address 10.99.0.10 is not an address network lan accepts: it is not inside the network's prefixes
+expect=stdout:contains=set container instance bad network lan address with an address of the prefix
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=v4-dup
+expect=exit:code=1
+expect=stdout:contains=is not an address network lan accepts: container
+expect=stdout:contains=holds it
+expect=stdout:contains=network lan address with an address of the prefix
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=v5-overlap
+expect=exit:code=1
+expect=stdout:contains=overlaps network
+expect=stdout:contains=prefix with a prefix that overlaps no other network
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=v5-gateway
+expect=exit:code=1
+expect=stdout:contains=network lan: gateway 10.99.0.1 is not a gateway ze accepts: it is outside the network's prefixes
+expect=stdout:contains=set container network lan gateway with a host address of its prefix
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=v6-ranges
+expect=exit:code=1
+expect=stdout:contains=container bad port web: 3 ports are published to 2 ports
+expect=stdout:contains=set container instance bad port web container-port 8000-8002
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=v7-duppath
+expect=exit:code=1
+expect=stdout:contains=container bad: path /data is named by two of its volumes, memory-backed mounts and devices
+expect=stdout:contains=delete container instance bad tmpfs scratch
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=v10-cap
+expect=exit:code=1
+expect=stdout:contains=container bad: capability net-raw is both added and dropped
+expect=stdout:contains=delete container instance bad capability net-raw
+
+cmd=foreground:seq=11:exec=ze config validate -:stdin=isolated-ok
+expect=exit:code=0
+expect=stdout:contains=configuration valid

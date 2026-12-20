@@ -1,0 +1,128 @@
+# Test: container-schema-accepts
+#
+# QUESTION: does `ze config validate` accept a complete configuration that
+# exercises every implemented S-1..S-3 node of `ze-container-conf.yang`
+# (instances, network, registry with trust-anchor, mirror and authentication,
+# and store largest-image) without requiring root privileges when every
+# instance sets `enabled false`?
+# A unit test of `parseContainerConfig` or `parseSections` bypasses the full
+# YANG parser, reference walk (`trust-anchor` -> `pki ca`), component-presence
+# checks (`interface`, `firewall`), and `InProcessConfigVerifier` pipeline.
+#
+# VALIDATES: spec-container-4-operator-surface tables S-1..S-3 and AC-5
+#   (accepted configuration path).
+# PREVENTS: schema/parser drift between `ze-container-conf.yang` and the
+#   container runtime, image store, and network config siblings.
+#
+# Notes:
+# - Every instance sets `enabled false` because `test/parse/` runs
+#   `ze config validate` directly in the caller's process, and V-11 refuses
+#   enabled containers when euid != 0 (`privilege.go`).
+# - `instance storage` is intentionally omitted (deferred per F-8 in
+#   `spec-container-7-followup.md`), and `shell` leaves belong to
+#   `spec-container-5-shell`.
+# - `host-namespace` is placed on its own isolated instance (`hostns`) with no
+#   `network`, no `port`, and no `net.*` `sysctl` (rule V-1).
+# - `cpu` is set to `100` so V-8 accepts it on any host with >= 1 CPU.
+
+stdin=all-nodes:terminator=EOF_ALL_NODES
+interface {
+	backend kernel;
+}
+firewall {
+	backend kernel;
+}
+pki {
+	ca test-ca {
+		certificate MIIBejCCAR+gAwIBAgIUASUIVXkq6uaKIefHVx5TTlbqBa0wCgYIKoZIzj0EAwIwEjEQMA4GA1UEAwwHVGVzdCBDQTAeFw0yNjA1MjcyMTEzMzlaFw0zNjA1MjQyMTEzMzlaMBIxEDAOBgNVBAMMB1Rlc3QgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARqGLUVOKEwCqhSj29rXAWT18dt8Q/OxiPHQOL0UgVRPaEb3efVwRRoEYy1NXgzPZ99UpShLzyYUMgfxCwy2xXuo1MwUTAdBgNVHQ4EFgQURqPveUJj82PXb4jn5zwIY/G3TNgwHwYDVR0jBBgwFoAURqPveUJj82PXb4jn5zwIY/G3TNgwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEAoRUwCiZXZZUbUl/Z2K2leoWBtxmwwHel90o1gHUKKoUCIQCjRFKmgUxiRiNLiFhXcgbkD8glVlwbVbxkW2d8MT7X1g==;
+	}
+}
+container {
+	network lan {
+		prefix [ 10.88.0.0/24 ];
+		gateway [ 10.88.0.1 ];
+		mtu 1500;
+		masquerade true;
+		description "Container LAN bridge";
+	}
+	registry registry.example.test {
+		transport https;
+		trust-anchor test-ca;
+		mirror {
+			address "127.0.0.1";
+			port 5000;
+			path "/mirror";
+		}
+		authentication {
+			username "puller";
+			password "synthetic-registry-pass";
+		}
+		description "Primary mirror registry";
+	}
+	store {
+		largest-image 2048;
+	}
+	instance app {
+		image "docker.io/library/alpine:latest";
+		enabled false;
+		description "Full-node application container";
+		entrypoint [ "/bin/sh" "-c" ];
+		argument [ "echo" "hello" ];
+		environment PLAIN_VAR {
+			value "hello";
+		}
+		environment SECRET_VAR {
+			secret "synthetic-secret-token";
+		}
+		hostname "app-host";
+		restart on-failure;
+		log buffer;
+		stop-timeout 15;
+		stop-signal term;
+		memory 512;
+		shared-memory 64;
+		cpu 100;
+		process-limit 256;
+		capability [ net-raw ];
+		capability-drop [ sys-chroot ];
+		user 1000;
+		group 1000;
+		name-server [ 192.0.2.53 ];
+		sysctl net.ipv4.ip_local_port_range {
+			value "1024 65535";
+		}
+		device null-dev {
+			host-path "/dev/null";
+			container-path "/dev/alt-null";
+		}
+		tmpfs scratch {
+			destination "/tmp/scratch";
+			size 32;
+		}
+		volume data {
+			destination "/var/lib/data";
+			size 128;
+			read-only false;
+		}
+		network lan {
+			address [ 10.88.0.10 ];
+			mac-address "02:00:00:00:00:10";
+		}
+		port http {
+			protocol tcp;
+			public-address [ 192.0.2.1 ];
+			public-port "8080";
+			container-port "8080";
+		}
+	}
+	instance hostns {
+		image "docker.io/library/alpine:latest";
+		enabled false;
+		host-namespace [ network pid cgroup ];
+	}
+}
+EOF_ALL_NODES
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=all-nodes
+expect=exit:code=0
+expect=stdout:contains=configuration valid

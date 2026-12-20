@@ -1,0 +1,91 @@
+# Question: with one `running` container and one `waiting-image` container,
+# does a scrape of the Prometheus `/metrics` endpoint expose
+# `ze_container_instances` with 1 for `running`, 1 for `waiting-image`, and 0
+# for the other four states, plus `ze_container_instance_running` with 1 and 0
+# for the two names (spec-container-4-operator-surface, table M-1, AC-12)?
+#
+# VALIDATES: ConfigureMetrics wiring from the container plugin into the real
+# telemetry Prometheus HTTP exporter, and live state-gauge updates for both
+# running and waiting-image containers.
+# PREVENTS: missing metrics binding, omitted zero-valued state labels, or
+# stale per-instance running gauges.
+#
+# A unit test cannot decide it: it requires the daemon's real telemetry
+# Prometheus exporter serving scraped metrics from the container plugin over
+# HTTP while one container runs on Linux and another waits for its image.
+#
+# Note: `ze_container_instance_restarts_total` and
+# `ze_container_instance_last_exit_status` are standard Prometheus CounterVec /
+# GaugeVec instruments (internal/core/metrics/prometheus.go), so they emit no
+# sample line until a container actually restarts or exits. Keeping only the
+# two AC-12 containers here preserves the exact 1/1/0/0/0/0 state counts.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.data.dir:value=/run/ze-container-test-met-$PORT
+option=env:var=ze.test.container.registry.port:value=$PORT2
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true
+		netdata {
+			enabled false
+		}
+		server main {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+container {
+	instance probe-run {
+		image probe
+	}
+	instance probe-wait {
+		image hello
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-met-$PORT:exit=0
+cmd=background:seq=2:exec=le test fixture container/registry $PORT2:name=registry:timeout=110s:ready=REGISTRY: listening on
+cmd=background:seq=3:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=4:exec=ze cli -c "create container image reference probe | json":timeout=60s:exit=0
+expect=stdout:pattern="started":\s*\[\s*"probe-run"\s*\]
+
+cmd=foreground:seq=5:exec=ze-containerprobe listed probe-run docker.io/library/probe:latest:timeout=60s:exit=0
+expect=stdout:contains=is listed running
+
+cmd=foreground:seq=6:exec=ze-containerprobe state-check probe-wait waiting-image docker.io/library/hello:latest 30:timeout=45s:exit=0
+expect=stdout:contains=probe-wait holds state waiting-image
+
+http=wait:seq=1:url=http://127.0.0.1:$PORT3/metrics:status=200:contains=ze_container_instances{state="running"} 1:timeout=15s
+http=get:seq=1:url=http://127.0.0.1:$PORT3/metrics:status=200:contains=ze_container_instances{state="waiting-image"} 1
+http=get:seq=2:url=http://127.0.0.1:$PORT3/metrics:status=200:contains=ze_container_instances{state="restarting"} 0
+http=get:seq=3:url=http://127.0.0.1:$PORT3/metrics:status=200:contains=ze_container_instances{state="stopped"} 0
+http=get:seq=4:url=http://127.0.0.1:$PORT3/metrics:status=200:contains=ze_container_instances{state="disabled"} 0
+http=get:seq=5:url=http://127.0.0.1:$PORT3/metrics:status=200:contains=ze_container_instances{state="failed"} 0
+http=get:seq=6:url=http://127.0.0.1:$PORT3/metrics:status=200:contains=ze_container_instance_running{name="probe-run"} 1
+http=get:seq=7:url=http://127.0.0.1:$PORT3/metrics:status=200:contains=ze_container_instance_running{name="probe-wait"} 0

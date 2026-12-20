@@ -1,0 +1,108 @@
+# Question: are short (`hello`), explicit `name:tag` (`probe:latest`), full
+# registry-host (`registry.example/library/hello:latest`), and `@sha256:...`
+# digest image references accepted and carried whole with their resolved digest
+# across the fetch answer, `show container image list`, and `show container
+# list`, while malformed digests and empty tags are refused
+# (spec-container-4-operator-surface, AC-18)?
+#
+# VALIDATES: reference completion and preservation end to end across config
+# parsing, `create container image reference`, `show container image list`, and
+# `show container list`, plus schema/grammar refusals on invalid references.
+# PREVENTS: showing unexpanded short names, dropping registry hosts or digests,
+# or accepting malformed digest / empty tag references.
+#
+# A unit test cannot decide it: it requires the daemon's real image store
+# fetching through the loopback registry fixture and reporting completed
+# references and resolved digests through the CLI over SSH.
+#
+# Note: `containerRegistryPut` embeds `os.Getuid()`/`os.Getgid()` and
+# `runtime.GOARCH` into the fixture tar layer, so the resolved `@sha256:...`
+# digest cannot be hardcoded in a `.ci` file (and `.ci` steps run no shell
+# script). Fetching the exact *resolved* digest returned by step 1 needs a
+# small `ze-containerprobe` helper mode; here we verify that a syntactically
+# valid `@sha256:...` digest reference is accepted and shown whole in
+# `show container list`.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.data.dir:value=/run/ze-container-test-names-$PORT
+option=env:var=ze.test.container.registry.port:value=$PORT2
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance short-img {
+		image hello
+		enabled false
+	}
+	instance tag-img {
+		image probe:latest
+	}
+	instance full-img {
+		image registry.example/library/hello:latest
+		enabled false
+	}
+	instance digest-img {
+		image "docker.io/library/hello@sha256:0000000000000000000000000000000000000000000000000000000000000001"
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-names-$PORT:exit=0
+cmd=background:seq=2:exec=le test fixture container/registry $PORT2:name=registry:timeout=110s:ready=REGISTRY: listening on
+cmd=background:seq=3:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=4:exec=ze cli -c "create container image reference hello | json":timeout=60s:exit=0
+expect=stdout:pattern="reference":\s*"docker\.io/library/hello:latest"
+expect=stdout:pattern="digest":\s*"sha256:[0-9a-f]{64}"
+
+cmd=foreground:seq=5:exec=ze cli -c "create container image reference probe:latest | json":timeout=60s:exit=0
+expect=stdout:pattern="reference":\s*"docker\.io/library/probe:latest"
+expect=stdout:pattern="digest":\s*"sha256:[0-9a-f]{64}"
+expect=stdout:pattern="started":\s*\[\s*"tag-img"\s*\]
+
+cmd=foreground:seq=6:exec=ze cli -c "create container image reference registry.example/library/hello:latest | json":timeout=60s:exit=0
+expect=stdout:pattern="reference":\s*"registry\.example/library/hello:latest"
+expect=stdout:pattern="digest":\s*"sha256:[0-9a-f]{64}"
+
+cmd=foreground:seq=7:exec=ze-containerprobe listed tag-img docker.io/library/probe:latest:timeout=60s:exit=0
+expect=stdout:contains=is listed running
+
+cmd=foreground:seq=8:exec=ze-containerprobe state-check digest-img waiting-image "sha256:0000000000000000000000000000000000000000000000000000000000000001" 30:timeout=45s:exit=0
+expect=stdout:contains=digest-img holds state waiting-image
+
+cmd=foreground:seq=9:exec=ze cli -c "show container image list | json":exit=0
+expect=stdout:contains=docker.io/library/hello:latest
+expect=stdout:contains=docker.io/library/probe:latest
+expect=stdout:pattern="digest":\s*"sha256:[0-9a-f]{64}"
+
+cmd=foreground:seq=10:exec=ze cli -c "show container list | json":exit=0
+expect=stdout:pattern="image":\s*"docker\.io/library/hello:latest"
+expect=stdout:pattern="image":\s*"docker\.io/library/probe:latest"
+expect=stdout:pattern="image":\s*"registry\.example/library/hello:latest"
+expect=stdout:pattern="image":\s*"docker\.io/library/hello@sha256:0000000000000000000000000000000000000000000000000000000000000001"
+expect=stdout:pattern="digest":\s*"sha256:[0-9a-f]{64}"
+
+cmd=foreground:seq=11:exec=ze cli -c "create container image reference hello@sha256:bad":timeout=30s:exit=1
+cmd=foreground:seq=12:exec=ze cli -c "create container image reference hello:":timeout=30s:exit=1
+
+cmd=stop:seq=13:name=daemon:signal=term

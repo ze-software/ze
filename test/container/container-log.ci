@@ -1,0 +1,114 @@
+# Question: do `show container log | limit name <name>` (including `lines` and
+# `after`) and `monitor container log | limit name <name>` return captured
+# stdout/stderr rows with `sequence`, `time`, `stream` and `line`, refuse a
+# container with `log none` naming `set container instance <name> log buffer`,
+# and stream newly produced rows over SSH exec after the initial sample
+# (spec-container-4-operator-surface, table C-1, table E-1, AC-10)?
+#
+# VALIDATES: the full output-capture to log-command and streaming-monitor path
+# across a real container, plugin process, SSH exec streaming executor, and CLI.
+# PREVENTS: missing or unordered log rows, broken `lines`/`after` cursors, a
+# silent empty answer for `log none`, or a monitor stream that stops after its
+# initial sample.
+#
+# A unit test cannot decide it: it requires real stdout/stderr pipes from a
+# container running on Linux, persistent buffer retention across restarts, and
+# SSH exec streaming through `streamContainerLog`.
+#
+# Note: `ze-containerprobe` has no shell and `run-talking` emits 2 lines
+# (1 stdout, 1 stderr) per run. Restarting `talking-log` twice produces 6
+# buffered rows (sequences 1..6) for checking `lines 5` and `after 3`, and a
+# third restart while `monitor container log` runs produces rows 7..8.
+# One-shot REST/MCP sample behavior is covered by TestMonitorLogOneShotAndStream.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=150s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-log-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance talking-log {
+		image probe
+		restart never
+		log buffer
+	}
+	instance quiet-log {
+		image probe
+		restart never
+		log none
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-log-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Run 1 (rows 1..2).
+cmd=foreground:seq=3:exec=ze-containerprobe state-check talking-log stopped "exited with status 3" 30:timeout=45s:exit=0
+expect=stdout:contains=talking-log holds state stopped
+
+# Run 2 (rows 3..4).
+cmd=foreground:seq=4:exec=ze cli -c "request container restart name talking-log | json":timeout=30s:exit=0
+cmd=foreground:seq=5:exec=ze-containerprobe state-check talking-log stopped "exited with status 3" 30:timeout=45s:exit=0
+expect=stdout:contains=talking-log holds state stopped
+
+# Run 3 (rows 5..6).
+cmd=foreground:seq=6:exec=ze cli -c "request container restart name talking-log | json":timeout=30s:exit=0
+cmd=foreground:seq=7:exec=ze-containerprobe state-check talking-log stopped "exited with status 3" 30:timeout=45s:exit=0
+expect=stdout:contains=talking-log holds state stopped
+
+cmd=foreground:seq=8:exec=ze cli -c "show container log | limit name talking-log | json":exit=0
+expect=stdout:pattern="sequence":\s*1
+expect=stdout:pattern="sequence":\s*6
+expect=stdout:pattern="time":\s*"[0-9]{4}-[0-9]{2}-[0-9]{2}T
+expect=stdout:pattern="stream":\s*"stdout"
+expect=stdout:pattern="stream":\s*"stderr"
+expect=stdout:contains=probe stdout: the service read its configuration
+expect=stdout:contains=probe stderr: the service cannot start, its port setting is missing
+
+cmd=foreground:seq=9:exec=ze cli -c "show container log lines 5 | limit name talking-log | json":exit=0
+expect=stdout:pattern="sequence":\s*2
+expect=stdout:pattern="sequence":\s*6
+reject=stdout:pattern="sequence":\s*1\b
+
+cmd=foreground:seq=10:exec=ze cli -c "show container log after 3 | limit name talking-log | json":exit=0
+expect=stdout:pattern="sequence":\s*4
+expect=stdout:pattern="sequence":\s*6
+reject=stdout:pattern="sequence":\s*3\b
+
+cmd=foreground:seq=11:exec=ze cli -c "show container log | limit name quiet-log | json":timeout=30s:exit=1
+expect=stderr:contains=container quiet-log keeps no output: its log setting is none
+expect=stderr:contains=set container instance quiet-log log buffer
+
+# Stream initial sample (rows 1..6), then trigger run 4 (rows 7..8) live.
+cmd=background:seq=12:exec=ze cli -c "monitor container log | limit name talking-log":name=logstream:timeout=60s:ready=the service cannot start
+expect=stdout:pattern="sequence":\s*1
+expect=stdout:pattern="sequence":\s*7
+expect=stdout:pattern="sequence":\s*8
+
+cmd=foreground:seq=13:exec=ze cli -c "request container restart name talking-log | json":timeout=30s:exit=0
+cmd=foreground:seq=14:exec=ze-containerprobe state-check talking-log stopped "exited with status 3" 30:timeout=45s:exit=0
+expect=stdout:contains=talking-log holds state stopped
+
+cmd=stop:seq=15:name=logstream:signal=term
+cmd=stop:seq=16:name=daemon:signal=term

@@ -1,0 +1,75 @@
+# Test: container-editor
+#
+# QUESTION: does the daemon-backed web UI derive the `container` config editor
+# (root, `instance`/`network`/`registry` lists, `restart` choices, `memory`
+# default `512`, and `memory 0` refusal) and the admin command pages
+# (`show container list` link and `request container restart name` single-field
+# form) directly from `ze-container-conf.yang` and `ze-container-cmd.yang`?
+# Unit tests over the schema cannot prove the web templates and handlers render
+# the container root, enforce range refusals in the browser terminal, or wire
+# the admin command form field to the declared leaf.
+#
+# VALIDATES: spec-container-4-operator-surface AC-13 and table W-1.
+# PREVENTS: missing `container` root or list navigation in the config editor,
+#   lost `restart` choices or `memory` default placeholder, `memory 0` accepted
+#   at `set`, or missing `show container list` / `request container restart name`
+#   admin pages.
+#
+# Schema note: in `internal/plugins/container/yang/ze-container-cmd.yang`, the
+# mandatory leaf under `request container restart name` is named `name`
+# (rendering input id `param-name`, not `param-value`).
+#
+# No step sleeps: each terminal command waits for its own request (action=wait)
+# and each outcome is a positive expectation, which polls.
+
+option=timeout:value=60s
+option=server:kind=daemon
+
+# Config editor: container root lists its three keyed lists.
+action=open:path=/show/container/
+expect=element:text=instance
+expect=element:text=network
+expect=element:text=registry
+expect=element:not-text=panic
+
+# Web terminal: refuse memory 0 at set, and configure a minimal instance.
+action=open:path=/cli
+expect=element:id=terminal-input
+
+action=fill:id=terminal-input:value=configure
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=ze#
+
+action=fill:id=terminal-input:value=set container instance web image alpine:latest
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=set container instance web image alpine:latest
+
+action=fill:id=terminal-input:value=set container instance web memory 0
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=is outside the accepted range
+expect=element:text=memory accepts a value in 64..1048576
+expect=element:text=fix: set container instance web memory <64..1048576>
+
+# Instance editor page: restart choices and memory default placeholder (512).
+action=open:path=/show/container/instance/web/
+expect=html:contains=id="field-restart"
+expect=html:contains=value="never"
+expect=html:contains=value="on-failure"
+expect=html:contains=value="always"
+expect=html:contains=id="field-memory"
+expect=html:contains=placeholder="512"
+expect=element:not-text=memory 0
+
+# Admin tree: show container list link and restart form with one leaf input.
+action=open:path=/admin/show/container
+expect=html:contains=href="/admin/show/container/list/"
+expect=element:not-text=panic
+
+action=open:path=/admin/request/container/restart/name
+expect=element:text=request container restart name
+expect=html:contains=id="param-name"
+expect=element:text=Name of the container.
+expect=element:not-text=panic

@@ -1,0 +1,174 @@
+# Test: container-refuses-unlimited
+#
+# QUESTION: does `ze config validate` refuse `0` for every bounded container
+# limit leaf (`memory`, `shared-memory`, `cpu`, `process-limit`, `stop-timeout`,
+# `tmpfs size`, `volume size`, and `store largest-image`) with the accepted
+# range and the fix line, while accepting a minimal instance setting only
+# `image` (and `enabled false` for non-root validation)?
+# A unit test over `parseUint32Limit` does not prove the shipped
+# `ze-container-conf.yang` range constraints reach `ze config validate` and
+# render the schema refusal format.
+#
+# VALIDATES: spec-container-4-operator-surface AC-6 and table S-1/S-3 bounds
+#   (no value means unlimited).
+# PREVENTS: any container resource, stop, mount, or store bound admitting `0`
+#   as an unlimited sentinel or losing its range/fix text.
+
+stdin=memory-zero:refused=config-yang-range:terminator=EOF_MEM
+container {
+	instance app {
+		image "alpine:latest";
+		enabled false;
+		memory 0;
+	}
+}
+EOF_MEM
+
+stdin=memory-zero-set:refused=config-yang-range:terminator=EOF_MEM_SET
+set container instance app image alpine:latest
+set container instance app enabled false
+set container instance app memory 0
+EOF_MEM_SET
+
+stdin=shm-zero:refused=config-yang-range:terminator=EOF_SHM
+container {
+	instance app {
+		image "alpine:latest";
+		enabled false;
+		shared-memory 0;
+	}
+}
+EOF_SHM
+
+stdin=cpu-zero:refused=config-yang-range:terminator=EOF_CPU
+container {
+	instance app {
+		image "alpine:latest";
+		enabled false;
+		cpu 0;
+	}
+}
+EOF_CPU
+
+stdin=pids-zero:refused=config-yang-range:terminator=EOF_PIDS
+container {
+	instance app {
+		image "alpine:latest";
+		enabled false;
+		process-limit 0;
+	}
+}
+EOF_PIDS
+
+stdin=stop-timeout-zero:refused=config-yang-range:terminator=EOF_STOP
+container {
+	instance app {
+		image "alpine:latest";
+		enabled false;
+		stop-timeout 0;
+	}
+}
+EOF_STOP
+
+stdin=tmpfs-size-zero:refused=config-yang-range:terminator=EOF_TMPFS
+container {
+	instance app {
+		image "alpine:latest";
+		enabled false;
+		tmpfs scratch {
+			destination "/tmp/scratch";
+			size 0;
+		}
+	}
+}
+EOF_TMPFS
+
+stdin=volume-size-zero:refused=config-yang-range:terminator=EOF_VOL
+container {
+	instance app {
+		image "alpine:latest";
+		enabled false;
+		volume data {
+			destination "/var/lib/data";
+			size 0;
+		}
+	}
+}
+EOF_VOL
+
+stdin=largest-image-zero:refused=config-yang-range:terminator=EOF_STORE
+container {
+	store {
+		largest-image 0;
+	}
+}
+EOF_STORE
+
+stdin=minimal-ok:terminator=EOF_OK
+container {
+	instance app {
+		image "alpine:latest";
+		enabled false;
+	}
+}
+EOF_OK
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=memory-zero
+expect=exit:code=1
+expect=stdout:contains=container instance app memory: "0" is outside the accepted range
+expect=stdout:contains=memory accepts a value in 64..1048576
+expect=stdout:contains=fix: memory <64..1048576>;
+reject=stdout:contains=outside range
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=memory-zero-set
+expect=exit:code=1
+expect=stdout:contains=container instance app memory: "0" is outside the accepted range
+expect=stdout:contains=memory accepts a value in 64..1048576
+expect=stdout:contains=fix: set container instance app memory <64..1048576>
+reject=stdout:contains=outside range
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=shm-zero
+expect=exit:code=1
+expect=stdout:contains=container instance app shared-memory: "0" is outside the accepted range
+expect=stdout:contains=shared-memory accepts a value in 1..1048576
+expect=stdout:contains=fix: shared-memory <1..1048576>;
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=cpu-zero
+expect=exit:code=1
+expect=stdout:contains=container instance app cpu: "0" is outside the accepted range
+expect=stdout:contains=cpu accepts a value in 1..102400
+expect=stdout:contains=fix: cpu <1..102400>;
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=pids-zero
+expect=exit:code=1
+expect=stdout:contains=container instance app process-limit: "0" is outside the accepted range
+expect=stdout:contains=process-limit accepts a value in 1..32768
+expect=stdout:contains=fix: process-limit <1..32768>;
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=stop-timeout-zero
+expect=exit:code=1
+expect=stdout:contains=container instance app stop-timeout: "0" is outside the accepted range
+expect=stdout:contains=stop-timeout accepts a value in 1..30
+expect=stdout:contains=fix: stop-timeout <1..30>;
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=tmpfs-size-zero
+expect=exit:code=1
+expect=stdout:contains=container instance app tmpfs scratch size: "0" is outside the accepted range
+expect=stdout:contains=size accepts a value in 1..1048576
+expect=stdout:contains=fix: size <1..1048576>;
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=volume-size-zero
+expect=exit:code=1
+expect=stdout:contains=container instance app volume data size: "0" is outside the accepted range
+expect=stdout:contains=size accepts a value in 1..1048576
+expect=stdout:contains=fix: size <1..1048576>;
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=largest-image-zero
+expect=exit:code=1
+expect=stdout:contains=container store largest-image: "0" is outside the accepted range
+expect=stdout:contains=largest-image accepts a value in 1..65536
+expect=stdout:contains=fix: largest-image <1..65536>;
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=minimal-ok
+expect=exit:code=0
+expect=stdout:contains=configuration valid

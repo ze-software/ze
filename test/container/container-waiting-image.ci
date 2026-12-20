@@ -1,0 +1,80 @@
+# Question: when a container is committed before its image is in the store,
+# does `show container list` report `waiting-image` naming the completed image
+# reference, does `show doctor` report `doctor-container-image-absent` with
+# `ze create container image reference <ref>` as its fix, and after that fetch
+# command runs does the container transition to `running` with no further
+# command while the doctor finding clears (spec-container-4-operator-surface,
+# table D-1 row 1, AC-2)?
+#
+# VALIDATES: the full operator flow for a missing image across the real image
+# store, supervisor, `show container list`, `show doctor`, and
+# `create container image reference` over SSH.
+# PREVENTS: a container silently sitting unstarted when its image is absent,
+# a doctor finding missing the exact fetch fix, or a stale finding that fails
+# to clear after the image arrives.
+#
+# A unit test cannot decide it: it requires the daemon's real image store
+# fetching over HTTP from the registry fixture, the plugin's runtime doctor
+# check over live supervisor state, and the present-notice wake-up on Linux.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.data.dir:value=/run/ze-container-test-wait-$PORT
+option=env:var=ze.test.container.registry.port:value=$PORT2
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance waiter {
+		image probe
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-wait-$PORT:exit=0
+cmd=background:seq=2:exec=le test fixture container/registry $PORT2:name=registry:timeout=110s:ready=REGISTRY: listening on
+cmd=background:seq=3:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=4:exec=ze-containerprobe state-check waiter waiting-image docker.io/library/probe:latest 30:timeout=45s:exit=0
+expect=stdout:contains=waiter holds state waiting-image
+
+cmd=foreground:seq=5:exec=ze cli -c "show container list | json":exit=0
+expect=stdout:pattern="name":\s*"waiter"
+expect=stdout:pattern="state":\s*"waiting-image"
+expect=stdout:pattern="image":\s*"docker\.io/library/probe:latest"
+expect=stdout:pattern="reason":\s*"its image docker\.io/library/probe:latest was never fetched"
+
+cmd=foreground:seq=6:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-container-image-absent"
+expect=stdout:contains=container waiter is not running: its image docker.io/library/probe:latest is not in the image store, and Ze fetches an image only on request
+expect=stdout:contains="fix": "ze create container image reference docker.io/library/probe:latest"
+
+cmd=foreground:seq=7:exec=ze cli -c "create container image reference docker.io/library/probe:latest | json":timeout=60s:exit=0
+expect=stdout:pattern="started":\s*\[\s*"waiter"\s*\]
+
+cmd=foreground:seq=8:exec=ze-containerprobe listed waiter docker.io/library/probe:latest:timeout=60s:exit=0
+expect=stdout:contains=is listed running
+
+cmd=foreground:seq=9:exec=ze cli -c "show doctor | json":exit=0
+reject=stdout:contains=doctor-container-image-absent
+
+cmd=stop:seq=10:name=daemon:signal=term

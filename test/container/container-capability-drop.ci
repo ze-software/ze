@@ -1,0 +1,87 @@
+# Question: does `show container list | limit name <name> | extensive` reflect
+# `capability-drop all` + `capability net-bind-service` (only
+# `CAP_NET_BIND_SERVICE`), `capability-drop chown` (default 14 minus `CAP_CHOWN`),
+# and does config validation refuse `chown` in both `capability` and
+# `capability-drop` with the V-10 message (spec-container-4-operator-surface,
+# table V-1, table E-1, AC-19)?
+#
+# VALIDATES: effective capability computation from `capability` and
+# `capability-drop` end to end through config parsing, plugin apply, and
+# `show container list | limit name <name> | extensive`, plus the V-10 refusal.
+# PREVENTS: `capability-drop all` leaving default capabilities behind, dropping
+# a single capability failing to remove it, or accepting conflicting add/drop.
+#
+# A unit test cannot decide it: it requires the full YANG parse, plugin config
+# delivery, running container detail view over SSH, and `ze config validate`.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=90s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-cap-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance cap-only-one {
+		image probe
+		capability-drop [ all ]
+		capability [ net-bind-service ]
+	}
+	instance cap-minus-chown {
+		image probe
+		capability-drop [ chown ]
+	}
+}
+EOF_CONF
+
+tmpfs=conflict.conf:refused=config-plugin-verify:terminator=EOF_CONFLICT
+container {
+	instance cap-conflict {
+		image probe
+		capability [ chown ]
+		capability-drop [ chown ]
+	}
+}
+EOF_CONFLICT
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-cap-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=3:exec=ze-containerprobe starts /run/ze-container-test-cap-$PORT cap-only-one 1:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+
+cmd=foreground:seq=4:exec=ze-containerprobe starts /run/ze-container-test-cap-$PORT cap-minus-chown 1:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+
+cmd=foreground:seq=5:exec=ze cli -c "show container list | limit name cap-only-one | extensive | json":exit=0
+expect=stdout:pattern="capabilities":\s*\[\s*"CAP_NET_BIND_SERVICE"\s*\]
+
+cmd=foreground:seq=6:exec=ze cli -c "show container list | limit name cap-minus-chown | extensive | json":exit=0
+expect=stdout:contains="CAP_AUDIT_WRITE"
+expect=stdout:contains="CAP_NET_BIND_SERVICE"
+expect=stdout:contains="CAP_SYS_CHROOT"
+reject=stdout:contains="CAP_CHOWN"
+
+cmd=foreground:seq=7:exec=ze config validate conflict.conf:exit=1
+expect=stdout:contains=container cap-conflict: capability chown is both added and dropped
+expect=stdout:contains=delete container instance cap-conflict capability chown
+
+cmd=stop:seq=8:name=daemon:signal=term
