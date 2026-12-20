@@ -11,6 +11,7 @@ package pppoeclient
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
@@ -203,7 +204,9 @@ func TestRFC1994IPCPWindowChallengeAnswered(t *testing.T) {
 		}
 		got := chapPacketsWritten(t, w)
 		close(stop)
-		<-done
+		if err := <-done; !errors.Is(err, errStopDuringIPCP) {
+			t.Fatalf("IPCP negotiation ended with %v after stop, want %v", err, errStopDuringIPCP)
+		}
 
 		if len(got) != 1 {
 			t.Fatalf("client wrote %d CHAP packets after a Challenge during IPCP, want 1: %+v", len(got), got)
@@ -248,7 +251,9 @@ func TestRFC1994IPCPWindowNoResponseWithoutChallenge(t *testing.T) {
 		}
 		got := chapPacketsWritten(t, w)
 		close(stop)
-		<-done
+		if err := <-done; !errors.Is(err, errStopDuringIPCP) {
+			t.Fatalf("IPCP negotiation ended with %v after stop, want %v", err, errStopDuringIPCP)
+		}
 		if len(got) != 0 {
 			t.Fatalf("client wrote CHAP packets %+v for packets that are not a Challenge", got)
 		}

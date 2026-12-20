@@ -840,6 +840,11 @@ func learnedDNS(requested bool, value netip.Addr) netip.Addr {
 	return value
 }
 
+// errStopDuringIPCP is what negotiateIPCP and runIPCP return when the
+// session's stop signal closes before IPCP reaches Opened. It is the session
+// ending, not the RFC 1661 Stopped state, which ipcpStoppedError reports.
+var errStopDuringIPCP = errors.New("pppoe-client: stopped during IPCP")
+
 // negotiateIPCP opens IPCP. chap is nil when LCP did not negotiate CHAP, and
 // a CHAP frame is then dropped; otherwise a Challenge is answered, because
 // IPCP negotiation is already the Network-Layer Protocol phase.
@@ -930,7 +935,7 @@ func runIPCP(w io.Writer, reader *frameReader, buf []byte, magic uint32, peerMRU
 		var ok bool
 		select {
 		case <-stopCh:
-			return ipcpResult{}, errors.New("pppoe-client: stopped during IPCP")
+			return ipcpResult{}, errStopDuringIPCP
 		case <-deadline.C:
 			return ipcpResult{}, ipcpStoppedError{reason: "pppoe-client: IPCP timeout"}
 		case <-run.idleChannel():
