@@ -123,13 +123,13 @@ field, and family when any member is a sourced (`url` or `dns`) address group
 datasets, with no separate table-registry owner).
 The kernel-facing `firewall.Set` model retains its flags (`SetFlagInterval`,
 `SetFlagTimeout`, `SetFlagConstant`, `SetFlagDynamic`, `SetFlagExternal`),
-validation (`Set.Validate`), concatenated pair elements (`SetElementPair`), and
+validation (`Set.Validate`), and
 per-element timeout support for internal producers (CoPP, IRR, policy routes),
 dynamic packet-filled sets, and externally populated sets.
-<!-- source: internal/component/firewall/policy_group.go -- GroupSetPrefixIPv4, GroupSetPrefixIPv6, GroupSetPrefixIPv4Pair, GroupSetPrefixIPv6Pair, GroupSetPrefixPort, GroupSetPrefixInterface, GroupSetPrefixHash, EmptySetNameIPv4, EmptySetNameIPv6, GroupSetName, TableSetCollector -->
+<!-- source: internal/component/firewall/policy_group.go -- GroupSetPrefixIPv4, GroupSetPrefixIPv6, GroupSetPrefixPort, GroupSetPrefixInterface, GroupSetPrefixHash, EmptySetNameIPv4, EmptySetNameIPv6, GroupSetName, TableSetCollector -->
 <!-- source: internal/component/firewall/sourced_group.go -- lowerSourcedAddressLeaf, resolveSourcedAddressList -->
 <!-- source: internal/component/firewall/config.go -- ParseFirewallConfig, parseTableWithDatasets -->
-<!-- source: internal/component/firewall/model.go -- Set, SetFlags, SetElement, SetElementPair, Set.Validate -->
+<!-- source: internal/component/firewall/model.go -- Set, SetFlags, SetElement, Set.Validate -->
 
 ## Packet learning at capacity
 
@@ -187,9 +187,9 @@ Tables with no surviving stateful sets continue to use whole-table delete and re
 
 ### Drift audit filtering and live show readback
 
-`AuditTables` and `checkFirewallDrift` compare `LastApplied()` against `Backend.ListTables()` by table presence, operator chain count, per-chain term count, and kernel-present set compatibility (checking static pair elements while ignoring `SetFlagExternal` kernel-bit absence and skipping runtime elements on `SetFlagDynamic` and `SetFlagExternal` sets). To keep synthetic chains out of drift comparisons, `readTables` (`fillChains` and `raiseTableChains`) filters out `_ze_dyn_` chains. It also recovers each lowered operator term's name from its helper action rule's `Rule.UserData`, decodes concatenated pair lookup sequences in `raiseRule`, and collapses consecutive kernel rules carrying the same non-empty `Rule.UserData` term name (such as IPv4/IPv6 rules split from one `family inet` `tproxy` or `dscp-set` term) back into one raised term while keeping unnamed foreign rules separate. Runtime-learned and externally populated set elements do not trigger drift.
+`AuditTables` and `checkFirewallDrift` compare `LastApplied()` against `Backend.ListTables()` by table presence, operator chain count, per-chain term count, and kernel-present set compatibility (ignoring `SetFlagExternal` kernel-bit absence and skipping runtime elements on `SetFlagDynamic` and `SetFlagExternal` sets). To keep synthetic chains out of drift comparisons, `readTables` (`fillChains` and `raiseTableChains`) filters out `_ze_dyn_` chains. It also recovers each lowered operator term's name from its helper action rule's `Rule.UserData` and collapses consecutive kernel rules carrying the same non-empty `Rule.UserData` term name (such as IPv4/IPv6 rules split from one `family inet` `tproxy` or `dscp-set` term) back into one raised term while keeping unnamed foreign rules separate. Runtime-learned and externally populated set elements do not trigger drift.
 
-Learned and externally populated entries live only in the kernel and never in `LastApplied()`. For `SetFlagDynamic` and `SetFlagExternal` sets, `handleShowFirewallGroup` and `handleShowFirewallRuleset` query `ReadDynamicSetElements` and `readLiveSetFromKernel`. `raiseKernelSet` decodes concatenated pair elements (`PairElements`), `Set.Size`, `Set.Timeout`, and per-element remaining `Expires` durations from kernel readback over netlink so operators can inspect live occupancy and remaining lifetimes.
+Learned and externally populated entries live only in the kernel and never in `LastApplied()`. For `SetFlagDynamic` and `SetFlagExternal` sets, `handleShowFirewallGroup` and `handleShowFirewallRuleset` query `ReadDynamicSetElements` and `readLiveSetFromKernel`. `raiseKernelSet` decodes `Set.Size`, `Set.Timeout`, and per-element remaining `Expires` durations from kernel readback over netlink so operators can inspect live occupancy and remaining lifetimes.
 <!-- source: internal/plugins/firewall/nft/readback_linux.go -- backend.readTables, backend.fillChains, raiseTableChains, raiseRule, backend.fillSets, backend.ReadDynamicSetElements, backend.readLiveSetFromKernel, raiseKernelSet -->
 <!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallRuleset, handleShowFirewallGroup, readLiveDynamicSetElements, readLiveSet -->
 <!-- source: internal/component/firewall/audit.go -- AuditTables -->
