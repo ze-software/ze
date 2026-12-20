@@ -59,6 +59,10 @@ var knownModelFields = map[string]bool{
 	// interval it opens is held by the view itself (viewAccounting).
 	"liveViewAdmission": true,
 	"monitorFactory":    true, "monitorSession": true,
+	// Generic interactive-command hand-off (SetInteractiveRunner): any command a
+	// plugin declares interactive releases the terminal through these, so they
+	// are no per-feature live view.
+	"interactiveMatch": true, "interactiveRun": true,
 	"activeView": true, "viewFactories": true,
 	"loginWarnings": true,
 	"auditRecorder": true, "auditSurface": true, "auditUsername": true, "auditRemoteAddr": true,
