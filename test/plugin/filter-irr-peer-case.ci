@@ -51,6 +51,7 @@ bgp {
 	peer Edge {
 		connection { remote { ip 127.0.0.3; } local { ip 127.0.0.3; accept false; } }
 		session { asn { local 65000; remote 65001; } router-id 1.2.3.4; }
+		filter { import { final deny; } export { final deny; } }
 	}
 }
 EOF_CONF
