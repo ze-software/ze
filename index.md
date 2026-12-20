@@ -93,7 +93,7 @@ Browse features by category or check the [maturity record](https://ze-software.n
 [Open page](https://ze-software.net/reference/configuration/)
 **Commands**
 
-**543 CLI commands** Syntax, arguments and pipe operators →
+**545 CLI commands** Syntax, arguments and pipe operators →
 
 [Open page](https://ze-software.net/reference/cli/)
 **Plugins**
@@ -573,7 +573,7 @@ Protocol or test areaScenariosWhat the cases cover
 
 60,600+
 
-+26,965 since 1 October
++27,007 since 1 October
 
 Check encoded bytes and parsed values. Verify configuration, state transitions and plugins. Mutation checks with gomu examine whether tests catch code changes.
 
@@ -583,7 +583,7 @@ Check encoded bytes and parsed values. Verify configuration, state transitions a
 
 3,900+
 
-+1,792 since 1 October
++1,804 since 1 October
 
 Start sessions and exchange route updates. Run editor commands, commits and reloads. Check output, errors and saved state.
 
@@ -1108,7 +1108,7 @@ Work closed since 1 October, by component · Hover or select a component for wha
 
 [Every spec left, by priority, is on the release roadmap →](https://ze-software.net/project/roadmap/)
 
- Planned for after the first release [**VPP data plane**Partial kernel parity, unsupported27 specs](https://ze-software.net/project/roadmap/) [**Containers**5 specs](https://ze-software.net/project/roadmap/) [**Fleet**10 specs](https://ze-software.net/project/roadmap/) [**Switch data plane**1 spec](https://ze-software.net/project/roadmap/) [**Multicast**1 spec](https://ze-software.net/project/roadmap/)
+ Planned for after the first release [**VPP data plane**Partial kernel parity, unsupported27 specs](https://ze-software.net/project/roadmap/) [**Containers**4 specs](https://ze-software.net/project/roadmap/) [**Fleet**10 specs](https://ze-software.net/project/roadmap/) [**Switch data plane**1 spec](https://ze-software.net/project/roadmap/) [**Multicast**1 spec](https://ze-software.net/project/roadmap/)
 
 ## Recent development updates.
 

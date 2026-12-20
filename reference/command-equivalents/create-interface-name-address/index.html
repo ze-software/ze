@@ -4,23 +4,23 @@
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
-        <title>create interface unit - Command Equivalents - Ze</title>
-        <meta name="description" content="Add a VLAN sub-interface (802.1Q tagged)." />
-        <meta property="og:title" content="create interface unit - Command Equivalents - Ze" />
-        <meta property="og:description" content="Add a VLAN sub-interface (802.1Q tagged)." />
+        <title>create interface name address - Command Equivalents - Ze</title>
+        <meta name="description" content="Add an IP address to an interface." />
+        <meta property="og:title" content="create interface name address - Command Equivalents - Ze" />
+        <meta property="og:description" content="Add an IP address to an interface." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content="create interface unit - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Add a VLAN sub-interface (802.1Q tagged)." />
+        <meta name="twitter:title" content="create interface name address - Command Equivalents - Ze" />
+        <meta name="twitter:description" content="Add an IP address to an interface." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
-        <link rel="canonical" href="https://ze-software.net/reference/command-equivalents/create-interface-unit/" />
-        <meta property="og:url" content="https://ze-software.net/reference/command-equivalents/create-interface-unit/" />
+        <link rel="canonical" href="https://ze-software.net/reference/command-equivalents/create-interface-name-address/" />
+        <meta property="og:url" content="https://ze-software.net/reference/command-equivalents/create-interface-name-address/" />
         <link rel="stylesheet" href="../../../assets/site.css" />
         <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
     </head>
@@ -47,16 +47,16 @@
 <section class="md-content command-equivalents command-equivalent-detail reveal cat-operate" aria-labelledby="command-equivalent-detail-title">
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
-    <h1 id="command-equivalent-detail-title">create interface unit</h1>
-    <p>Add a VLAN sub-interface (802.1Q tagged).</p>
+    <h1 id="command-equivalent-detail-title">create interface name address</h1>
+    <p>Add an IP address to an interface.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
-<div><dt>Registry path</dt><dd><code>create interface unit</code></dd></div>
-<div><dt>Usage</dt><dd><code>create interface &lt;name&gt; unit &lt;vid&gt;</code></dd></div>
+<div><dt>Registry path</dt><dd><code>create interface name address</code></dd></div>
+<div><dt>Usage</dt><dd><code>create interface name &lt;name&gt; address &lt;prefix&gt;</code></dd></div>
 <div><dt>Mode</dt><dd>Daemon</dd></div>
-<div><dt>Wire method</dt><dd><code>ze-iface:interface-unit-add</code></dd></div>
+<div><dt>Wire method</dt><dd><code>ze-iface:interface-addr-add</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
@@ -65,14 +65,14 @@
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
-<h3>Description</h3><p>The parent interface must already exist.</p>
+<h3>Description</h3><p>The interface must already exist.</p>
 <h3>Arguments</h3>
 <table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>name</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Interface name</td><td>The interface that receives the unit or the address. The forms
-without a type keyword create no parent interface, so the name must be present in the kernel
-before the command runs.</td></tr>
-<tr><td><code>vid</code></td><td>uint</td><td>yes</td><td>any value of this type</td><td>VLAN ID</td><td>The 802.1Q tag of the unit. The new device is named
-&lt;name&gt;.&lt;vid&gt;, and a tag outside 1 to 4094 is refused before the backend is called.</td></tr>
+<tr><td><code>name</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Interface name</td><td>The interface that receives the unit or the address. These forms
+create no parent interface, so the name must be present in the kernel before the command
+runs.</td></tr>
+<tr><td><code>prefix</code></td><td>union</td><td>yes</td><td>any value of this type</td><td>Address in CIDR form</td><td>An IPv4 or IPv6 address with its prefix length, for example
+10.0.0.1/24. Ze passes the string to the kernel backend.</td></tr>
 </tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
@@ -138,7 +138,7 @@ before the command runs.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 16:24 UTC</span>
                 </div>
             </div>
         </footer>

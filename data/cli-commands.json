@@ -10679,288 +10679,9 @@
       }
     ],
     "short-help": "Fetch the named image into the store.",
+    "task-support": "required",
     "usage": "create container image reference <reference>",
     "wire-method": "ze-container:create-image"
-  },
-  {
-    "args": [
-      {
-        "description": "The interface that receives the unit or the address. The forms\nwithout a type keyword create no parent interface, so the name must be present in the kernel\nbefore the command runs.",
-        "mandatory": true,
-        "name": "name",
-        "short-help": "Interface name",
-        "type": "string"
-      },
-      {
-        "description": "An IPv4 or IPv6 address with its prefix length, for example\n10.0.0.1/24. Ze passes the string to the kernel backend.",
-        "mandatory": true,
-        "name": "prefix",
-        "short-help": "Address in CIDR form",
-        "type": "union"
-      }
-    ],
-    "description": "The interface must already exist.",
-    "grammar": [
-      {
-        "kind": "keyword",
-        "text": "create"
-      },
-      {
-        "kind": "keyword",
-        "text": "interface"
-      },
-      {
-        "kind": "value",
-        "text": "name"
-      },
-      {
-        "kind": "keyword",
-        "text": "address"
-      },
-      {
-        "kind": "value",
-        "text": "prefix"
-      }
-    ],
-    "mode": "daemon",
-    "path": "create interface address",
-    "pipe-operations": [
-      {
-        "argument": "optional",
-        "available": "always",
-        "class": "global",
-        "description": "JSON output",
-        "name": "json",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "One JSON object per line",
-        "name": "ndjson",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Render as table",
-        "name": "table",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Space-aligned columns",
-        "name": "text",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "YAML output",
-        "name": "yaml",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Dispatcher JSON, unformatted",
-        "name": "raw",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Flip rows and columns across the screen",
-        "name": "transpose",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Render each item as a stacked vertical block",
-        "name": "vertical",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Keep horizontal columns without width-based flipping",
-        "name": "wide",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Disable paging",
-        "name": "no-more",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "when-streaming",
-        "class": "stream",
-        "description": "Append each update instead of replacing it, where the command keeps answering",
-        "name": "log",
-        "source": "generic"
-      },
-      {
-        "argument": "path",
-        "available": "always",
-        "class": "global",
-        "description": "Write the answer to a file",
-        "local-only": true,
-        "name": "save",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Show health and status fields",
-        "name": "status",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Show compact overview and totals",
-        "name": "summary",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "text",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Extract a nested object, list, or scalar value and re-root it",
-        "name": "get",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "count",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Expand nested structures up to depth N",
-        "name": "depth",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Expand all nested structures without a depth limit",
-        "name": "recursive",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "text",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Keep rows matching a field comparison",
-        "name": "where",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "text",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Keep the rows holding this text",
-        "name": "match",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "text",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Drop the rows holding this text",
-        "name": "exclude",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "text",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Sort rows by a field (ascending or desc)",
-        "name": "sort",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Count the rows",
-        "name": "count",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "count",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Take first N rows",
-        "name": "first",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "count",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Take last N rows",
-        "name": "last",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "fields",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Answer with these fields, in this order",
-        "name": "select",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "fields",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Drop these fields while keeping the rest",
-        "name": "hide",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "optional",
-        "available": "with-rows",
-        "class": "data",
-        "description": "Bring the remaining columns back, in the command's order or a named one",
-        "name": "fill",
-        "overridable": true,
-        "source": "generic"
-      }
-    ],
-    "short-help": "Add an IP address to an interface.",
-    "usage": "create interface <name> address <prefix>",
-    "wire-method": "ze-iface:interface-addr-add"
   },
   {
     "args": [
@@ -12689,7 +12410,291 @@
   {
     "args": [
       {
-        "description": "The interface that receives the unit or the address. The forms\nwithout a type keyword create no parent interface, so the name must be present in the kernel\nbefore the command runs.",
+        "description": "The interface that receives the unit or the address. These forms\ncreate no parent interface, so the name must be present in the kernel before the command\nruns.",
+        "mandatory": true,
+        "name": "name",
+        "short-help": "Interface name",
+        "type": "string"
+      },
+      {
+        "description": "An IPv4 or IPv6 address with its prefix length, for example\n10.0.0.1/24. Ze passes the string to the kernel backend.",
+        "mandatory": true,
+        "name": "prefix",
+        "short-help": "Address in CIDR form",
+        "type": "union"
+      }
+    ],
+    "description": "The interface must already exist.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "create"
+      },
+      {
+        "kind": "keyword",
+        "text": "interface"
+      },
+      {
+        "kind": "keyword",
+        "text": "name"
+      },
+      {
+        "kind": "value",
+        "text": "name"
+      },
+      {
+        "kind": "keyword",
+        "text": "address"
+      },
+      {
+        "kind": "value",
+        "text": "prefix"
+      }
+    ],
+    "mode": "daemon",
+    "path": "create interface name address",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Count the rows",
+        "name": "count",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take first N rows",
+        "name": "first",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      }
+    ],
+    "short-help": "Add an IP address to an interface.",
+    "usage": "create interface name <name> address <prefix>",
+    "wire-method": "ze-iface:interface-addr-add"
+  },
+  {
+    "args": [
+      {
+        "description": "The interface that receives the unit or the address. These forms\ncreate no parent interface, so the name must be present in the kernel before the command\nruns.",
         "mandatory": true,
         "name": "name",
         "short-help": "Interface name",
@@ -12714,6 +12719,10 @@
         "text": "interface"
       },
       {
+        "kind": "keyword",
+        "text": "name"
+      },
+      {
         "kind": "value",
         "text": "name"
       },
@@ -12727,7 +12736,7 @@
       }
     ],
     "mode": "daemon",
-    "path": "create interface unit",
+    "path": "create interface name unit",
     "pipe-operations": [
       {
         "argument": "optional",
@@ -12963,7 +12972,7 @@
       }
     ],
     "short-help": "Add a VLAN sub-interface (802.1Q tagged).",
-    "usage": "create interface <name> unit <vid>",
+    "usage": "create interface name <name> unit <vid>",
     "wire-method": "ze-iface:interface-unit-add"
   },
   {
@@ -17971,6 +17980,283 @@
     "task-support": "required",
     "usage": "monitor bgp",
     "wire-method": "ze-bgp:monitor"
+  },
+  {
+    "answer-shape": "tab",
+    "column-orders": [
+      [
+        "name",
+        "sequence",
+        "time",
+        "stream",
+        "line"
+      ]
+    ],
+    "description": "Streams new stdout and stderr rows from containers' bounded log\nbuffers as they arrive: name, sequence, time, stream, and sanitized line. Use\n| limit name <name> (or the container name as the default key) to select one\ncontainer; omit it to follow all containers that retain output. One-shot\nsurfaces return the newest 100 rows.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "monitor"
+      },
+      {
+        "kind": "keyword",
+        "text": "container"
+      },
+      {
+        "kind": "keyword",
+        "text": "log"
+      }
+    ],
+    "mode": "read-only",
+    "path": "monitor container log",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Count the rows",
+        "name": "count",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Take first N rows",
+        "name": "first",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "always",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "always",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "description": "Stream live log rows for one container",
+        "keys": [
+          "name"
+        ],
+        "name": "limit",
+        "source": "command"
+      }
+    ],
+    "short-help": "Stream live stdout and stderr rows from a container.",
+    "task-support": "required",
+    "usage": "monitor container log",
+    "wire-method": "ze-container:monitor-log"
   },
   {
     "answer-shape": "map",
@@ -75182,6 +75468,9 @@
     "wire-method": "ze-container:show-interface-list"
   },
   {
+    "address-fields": [
+      "address"
+    ],
     "answer-shape": "tab",
     "column-orders": [
       [
@@ -75190,10 +75479,12 @@
         "reason",
         "image",
         "digest",
+        "restart-count",
+        "last-exit-status",
         "since"
       ]
     ],
-    "description": "One row for each configured container: its name, its state (running,\nwaiting-image, restarting, stopped, disabled or failed), a reason sentence, the\nwhole reference its image leaf completes to, and, while it runs, the digest of\nthe image it runs and when its entrypoint was released. A container waiting\nfor its image names the reference and why the store does not hold it: never\nfetched, a fetch running, a fetch that failed, or an image the store lost. A\nfailed container names the step that failed.",
+    "description": "One row for each configured container: its name, its state (running,\nwaiting-image, restarting, stopped, disabled or failed), a reason sentence, the\nwhole reference its image leaf completes to, restart-count, last-exit-status,\nand, while it runs, the digest of the image it runs and when its entrypoint was\nreleased. A container waiting for its image names the reference and why the\nstore does not hold it: never fetched, a fetch running, a fetch that failed, or\nan image the store lost. A failed container names the step that failed. Use\n| limit name <name> to select one container and | extensive for full detail\nincluding process-id, previous-digest, resource limits, storage-used,\nattachments, published ports, volumes and environment variable names.",
     "grammar": [
       {
         "kind": "keyword",
@@ -75442,11 +75733,344 @@
         "name": "fill",
         "overridable": true,
         "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Reverse DNS for IP addresses",
+        "name": "resolve",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "ASN and network for IP addresses",
+        "name": "origin",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "description": "Include process id, previous digest, limits, storage, capabilities, environment names, attachments, ports, and volumes",
+        "name": "extensive",
+        "source": "command"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "description": "Show one configured container by name",
+        "keys": [
+          "name"
+        ],
+        "name": "limit",
+        "source": "command"
       }
     ],
     "short-help": "Show every configured container, its state and the image it runs.",
     "usage": "show container list",
     "wire-method": "ze-container:show-list"
+  },
+  {
+    "answer-shape": "tab",
+    "args": [
+      {
+        "description": "Maximum number of newest rows returned from the container's log\nbuffer, from 1 to 10000.",
+        "name": "lines",
+        "short-help": "Maximum number of newest log rows to return.",
+        "type": "uint"
+      },
+      {
+        "description": "Return only rows whose sequence number is strictly greater than\nthis cursor value.",
+        "name": "after",
+        "short-help": "Return only log rows after this sequence number.",
+        "type": "uint"
+      }
+    ],
+    "column-orders": [
+      [
+        "name",
+        "sequence",
+        "time",
+        "stream",
+        "line"
+      ]
+    ],
+    "description": "Recent output rows from containers' bounded in-memory log buffers:\nname, sequence, time, stream (stdout or stderr), and sanitized line, newest last.\nUse | limit name <name> (or the container name as the default key) to select\none container; omit it to merge the newest rows across all containers that\nretain output. The after cursor requires | limit name <name>. Refused when a\nselected container's log setting is none.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "show"
+      },
+      {
+        "kind": "keyword",
+        "text": "container"
+      },
+      {
+        "kind": "keyword",
+        "text": "log"
+      },
+      {
+        "kind": "option",
+        "text": "lines"
+      },
+      {
+        "kind": "option",
+        "text": "after"
+      }
+    ],
+    "mode": "read-only",
+    "path": "show container log",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Count the rows",
+        "name": "count",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Take first N rows",
+        "name": "first",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "always",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "always",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "description": "Show log rows for one configured container",
+        "keys": [
+          "name"
+        ],
+        "name": "limit",
+        "source": "command"
+      }
+    ],
+    "short-help": "Show recent stdout and stderr rows from a container's log buffer.",
+    "usage": "show container log [lines <lines>] [after <after>]",
+    "wire-method": "ze-container:show-log"
   },
   {
     "answer-shape": "tab",
@@ -130732,6 +131356,7 @@
       }
     ],
     "short-help": "Fetch the named container's image again and move it to a new digest.",
+    "task-support": "required",
     "usage": "update container image name <name>",
     "wire-method": "ze-container:update-image"
   },

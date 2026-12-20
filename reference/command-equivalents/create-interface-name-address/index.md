@@ -1,13 +1,13 @@
-# `create interface unit`
+# `create interface name address`
 
-Add a VLAN sub\-interface \(802\.1Q tagged\)\.
+Add an IP address to an interface\.
 
 ## Ze command
 
-- Registry path: `create interface unit`
-- Usage: `create interface <name> unit <vid>`
+- Registry path: `create interface name address`
+- Usage: `create interface name <name> address <prefix>`
 - Mode: Daemon
-- Wire method: `ze-iface:interface-unit-add`
+- Wire method: `ze-iface:interface-addr-add`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
@@ -21,14 +21,14 @@ Add a VLAN sub\-interface \(802\.1Q tagged\)\.
 - Command pipes: none
 - Pipe aliases: none
 
-The parent interface must already exist\.
+The interface must already exist\.
 
 ## Arguments
 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
-| `name` | string | yes | any value of this type | Interface name | The interface that receives the unit or the address\. The forms without a type keyword create no parent interface\, so the name must be present in the kernel before the command runs\. |
-| `vid` | uint | yes | any value of this type | VLAN ID | The 802\.1Q tag of the unit\. The new device is named \<name\>\.\<vid\>\, and a tag outside 1 to 4094 is refused before the backend is called\. |
+| `name` | string | yes | any value of this type | Interface name | The interface that receives the unit or the address\. These forms create no parent interface\, so the name must be present in the kernel before the command runs\. |
+| `prefix` | union | yes | any value of this type | Address in CIDR form | An IPv4 or IPv6 address with its prefix length\, for example 10\.0\.0\.1\/24\. Ze passes the string to the kernel backend\. |
 
 ## Mapping intents
 

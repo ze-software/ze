@@ -119,11 +119,7 @@ the kernel firewall backend lowers them to nftables kernel expressions.</p>
 <li><a href="#single-table-sharing-inversion-and-companion-actions">Single-Table Sharing, Inversion, and Companion Actions</a></li>
 <li><a href="#reload-preservation-non-persistence-and-inspection">Reload Preservation, Non-Persistence, and Inspection</a></li>
 </ol></li>
-<li><a href="#correlated-address-pair-groups-and-external-sets">Correlated Address-Pair Groups and External Sets</a>
-<ol>
-<li><a href="#correlated-source-destination-pair-matching-source-destination-address">Correlated (source, destination) Pair Matching (source-destination-address)</a></li>
 <li><a href="#externally-populated-sets-external">Externally Populated Sets (external)</a></li>
-</ol></li>
 <li><a href="#vpp-backend-compatibility-and-limits">VPP Backend: Compatibility and Limits</a></li>
 <li><a href="#cli">CLI</a></li>
 <li><a href="#lifecycle">Lifecycle</a></li>
@@ -634,11 +630,6 @@ wire --&gt; [ingress] --&gt; [prerouting] --&gt; (routing decision) --&gt; [forw
 <td><code>destination-address</code></td>
 <td>IP prefixes, hosts, <code>@address-group</code>, or <code>none</code> (a leaf-list)</td>
 <td><code>destination-address 192.168.1.0/24;</code> or <code>destination-address @servers;</code></td>
-</tr>
-<tr>
-<td><code>source-destination-address</code></td>
-<td>Correlated <code>(source, destination)</code> pairs from <code>@address-pair-group</code> (a leaf-list, <code>kernel</code> backend only)</td>
-<td><code>source-destination-address @intercept-pairs;</code></td>
 </tr>
 <tr>
 <td><code>source-port</code></td>
@@ -1447,16 +1438,6 @@ and no <code>timeout</code>, <code>dynamic</code>, or <code>constant</code> flag
 <td><code>policy address-group &lt;name&gt;</code> (IPv6)</td>
 <td><code>pg6_&lt;name&gt;</code></td>
 <td><code>ipv6_addr</code>, <code>flags interval</code></td>
-</tr>
-<tr>
-<td><code>policy address-pair-group &lt;name&gt;</code> (IPv4)</td>
-<td><code>pg2v4_&lt;name&gt;</code></td>
-<td><code>ipv4_addr . ipv4_addr</code>, <code>flags interval</code> (PIPAPO concatenated interval set)</td>
-</tr>
-<tr>
-<td><code>policy address-pair-group &lt;name&gt;</code> (IPv6)</td>
-<td><code>pg2v6_&lt;name&gt;</code></td>
-<td><code>ipv6_addr . ipv6_addr</code>, <code>flags interval</code> (PIPAPO concatenated interval set)</td>
 </tr>
 <tr>
 <td><code>policy port-group &lt;name&gt;</code></td>
@@ -2438,87 +2419,16 @@ ze show firewall ruleset wan
 <code>dynamic</code>, <code>size</code>, <code>timeout</code>, occupancy <code>count</code>, and <code>elements</code> with each
 entry's remaining <code>expires</code> duration. Synthetic <code>_ze_dyn_</code> helper chains are
 hidden from <code>show firewall ruleset</code> and drift audits.</p>
-<h2 id="correlated-address-pair-groups-and-external-sets">Correlated Address-Pair Groups and External Sets</h2>
-<p>Two Linux <code>kernel</code>-backend set capabilities extend <code>policy</code> groups for
-correlated flow matching and external control-plane feeds:</p>
-<h3 id="correlated-source-destination-pair-matching-source-destination-address">Correlated <code>(source, destination)</code> Pair Matching (<code>source-destination-address</code>)</h3>
-<p>Writing <code>source-address @a</code> alongside <code>destination-address @b</code> matches their
-Cartesian product (<code>A x B</code>). To match only explicitly paired <code>(source, destination)</code> host addresses or CIDR prefixes, declare a <code>policy address-pair-group</code> and reference it with <code>when { source-destination-address @&lt;name&gt;; }</code>:</p>
-<pre><code class="language-ze">policy {
-    address-pair-group intercept-pairs {
-        pair p1 {
-            source 192.0.2.0/24;
-            destination 198.51.100.0/24;
-        }
-        pair p2 {
-            source 2001:db8:1::/48;
-            destination 2001:db8:2::/48;
-        }
-    }
-}
-firewall {
-    backend kernel;
-    table intercept {
-        family inet;
-        chain prerouting {
-            type filter;
-            hook prerouting;
-            priority -150;
-            policy accept;
-            term match-pairs {
-                when {
-                    source-destination-address @intercept-pairs;
-                }
-                then {
-                    accept;
-                }
-            }
-        }
-    }
-}
-</code></pre>
-<ul>
-<li><strong>PIPAPO lowering and naming:</strong> On Linux, Ze lowers each family to a
-concatenated interval (<code>PIPAPO</code>) nftables set named <code>pg2v4_&lt;name&gt;</code> (IPv4,
-<code>ipv4_addr . ipv4_addr</code>) and <code>pg2v6_&lt;name&gt;</code> (IPv6, <code>ipv6_addr . ipv6_addr</code>),
-keeping port groups on <code>pgp_&lt;name&gt;</code> free of collisions. Bare host addresses
-normalize to <code>/32</code> or <code>/128</code>, and mixed IPv4/IPv6 inside a single <code>pair</code> is
-refused. Nested or duplicate pairs — where one pair's source and destination
-are both contained within another pair in the same <code>address-pair-group</code> — are
-refused at verify because Linux kernel concatenated interval sets reject
-nested pairs (<code>ENOTEMPTY</code>). In <code>family inet</code>, a dual-stack pair group emits
-adjacent IPv4 and IPv6 rules (<code>&lt;term&gt;</code> and <code>&lt;term&gt;_v6</code>).</li>
-<li><strong>Inversion and empty placeholders:</strong> Non-empty static pair groups accept
-<code>invert yes</code> to match packets outside the listed pairs. Empty static pair
-groups refuse <code>invert yes</code> and refuse standing alone in a term (including
-blocking rules), while serving as placeholders beside a populated pair group.</li>
-<li><strong>Kernel readiness and backend support:</strong> <code>source-destination-address</code> is
-kernel-only (<code>ze:backend "kernel"</code>), valid in <code>ip</code>, <code>ip6</code>, and <code>inet</code> tables,
-and refused in <code>arp</code>, <code>bridge</code>, <code>netdev</code>, and under <code>firewall backend vpp</code>.
-On Linux, <code>ze doctor</code> and daemon startup verify PIPAPO support through the
-behavioral <code>firewall-concat-interval</code> capability check
-(<code>doctor-firewall-concat-interval-unavailable</code>,
-<code>doctor-firewall-concat-interval-unknown</code>).</li>
-</ul>
-<h3 id="externally-populated-sets-external">Externally Populated Sets (<code>external</code>)</h3>
+<h2 id="externally-populated-sets-external">Externally Populated Sets (<code>external</code>)</h2>
 <p>An external daemon or control-plane feed can populate a Ze-owned nftables set
 directly over netlink by declaring <code>external</code> on a <code>policy address-group</code>
-(unary <code>pg4_&lt;name&gt;</code> / <code>pg6_&lt;name&gt;</code>) or <code>policy address-pair-group</code>
-(<code>pg2v4_&lt;name&gt;</code> / <code>pg2v6_&lt;name&gt;</code>):</p>
-<pre><code>policy {
+(<code>pg4_&lt;name&gt;</code> / <code>pg6_&lt;name&gt;</code>):</p>
+<pre><code class="language-ze">policy {
     address-group bypass-targets {
         external {
             family ipv4;
             interval true;
             size 65536;
-        }
-    }
-    address-pair-group ext-pairs {
-        external {
-            family ipv4;
-            interval true;
-            size 65536;
-            timeout 300;
         }
     }
 }
@@ -2540,7 +2450,7 @@ directly over netlink by declaring <code>external</code> on a <code>policy addre
 <tr>
 <td><code>external interval</code></td>
 <td>boolean (default <code>true</code>)</td>
-<td>Enables <code>flags interval</code> (CIDR prefix / PIPAPO range elements) when <code>true</code>, or exact host/pair matching when <code>false</code></td>
+<td>Enables <code>flags interval</code> (CIDR prefix elements) when <code>true</code>, or exact host matching when <code>false</code></td>
 </tr>
 <tr>
 <td><code>external size</code></td>
@@ -2554,6 +2464,7 @@ directly over netlink by declaring <code>external</code> on a <code>policy addre
 </tr>
 </tbody>
 </table>
+<p>To match flows where source and destination must satisfy specific pairs, write separate firewall terms combining <code>source-address</code> and <code>destination-address</code>.</p>
 <ul>
 <li><strong>Single-table scoping:</strong> Each <code>external</code> group may be referenced by at most
 one firewall table so the external writer targets one deterministic kernel
@@ -2574,7 +2485,7 @@ its elements.</li>
 <li><strong>Live inspection and drift:</strong> <code>show firewall group</code>,
 <code>show firewall group | limit name &lt;name&gt;</code>, and <code>show firewall ruleset</code> query
 the live kernel set (<code>readLiveSetFromKernel</code>), reporting <code>external</code>, <code>kernel-set</code>,
-<code>interval</code>, <code>count</code>, and live unary or <code>(source, destination)</code> pair elements.
+<code>interval</code>, <code>count</code>, and live address elements.
 Live externally populated elements do not trigger firewall drift.</li>
 </ul>
 <h2 id="vpp-backend-compatibility-and-limits">VPP Backend: Compatibility and Limits</h2>
@@ -2645,7 +2556,7 @@ term.</p>
 <td>Requires both a <code>protocol</code> match and a <code>destination-port</code> match.</td>
 </tr>
 <tr>
-<td><code>connection-mark</code>, <code>notrack</code>, <code>connection-mark-set</code>, <code>tcp-mss-clamp-to-pmtu</code>, <code>flowtable</code> (<code>flow-offload</code>), <code>tproxy</code>, <code>socket-transparent</code>, <code>destination-local</code>, <code>fib</code>, <code>source-destination-address</code>, <code>external</code> groups</td>
+<td><code>connection-mark</code>, <code>notrack</code>, <code>connection-mark-set</code>, <code>tcp-mss-clamp-to-pmtu</code>, <code>flowtable</code> (<code>flow-offload</code>), <code>tproxy</code>, <code>socket-transparent</code>, <code>destination-local</code>, <code>fib</code>, <code>external</code> groups</td>
 <td class="cell-yes">✓</td>
 <td>Refused</td>
 <td>Refused by <code>ze:backend "kernel"</code> at commit, validate, reload, and start (<code>flow-offload</code> requires a declared <code>flowtable</code>, so refusal names the <code>flowtable</code> node).</td>
@@ -2792,7 +2703,7 @@ tries to withdraw its drop rule whatever the option says. A crash bypasses this 
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 15:02 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 15:02 UTC · Updated 20 December 2026 16:28 UTC</span>
                 </div>
             </div>
         </footer>

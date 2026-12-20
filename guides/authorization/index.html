@@ -383,14 +383,14 @@ and is refused before authorization: <code>request bgp-rib plugin restart</code>
 selector (<code>request 192.0.2.9 peer ipv4/unicast refresh</code>). A line that gives the
 selector twice is refused before authorization too.</p>
 <p>Some commands show a value between their words that is not a selector, and an entry
-is written with the value in that place. <code>create interface &lt;name&gt; address &lt;prefix&gt;</code>
-is covered by <code>match "create interface eth0"</code> for one interface. The <code>dummy name</code>,
+is written with the value in that place. <code>create interface name &lt;name&gt; address &lt;prefix&gt;</code>
+is covered by <code>match "create interface name eth0"</code> for one interface. The <code>dummy name</code>,
 <code>bridge name</code> and <code>veth name</code> forms are other commands, with entries of their own,
 such as <code>match "create interface dummy name eth0"</code>.</p>
 <p>Such a value can also be typed after the command, and Ze writes a mandatory one in its
 place before it compares an entry: <code>update fleet divergence name adopt edge-01 version &lt;v&gt;</code> is matched as <code>update fleet divergence name edge-01 adopt version &lt;v&gt;</code>.
 An entry that names the value therefore covers both lines, and an entry that leaves it
-out, such as <code>create interface address</code> or <code>update fleet divergence name adopt</code>, never
+out, such as <code>create interface name address</code> or <code>update fleet divergence name adopt</code>, never
 applies. To cover every value, write a regular expression with <code>regex true</code>, as for the
 peer above: <code>match "^request config artifact .+ set( |$)"</code> for a deny entry, <code>match "^request config artifact [^ \"]+ set( |$)"</code> for an allow entry. An entry that ends in
 front of the value, such as <code>match "request config artifact"</code>, covers every command
@@ -507,7 +507,7 @@ fix: match "^request config artifact .+ set( |$)" with regex true, or one entry 
 no command, such as a misspelled <code>confg set</code>, the reason is <code>Ze knows no command that begins with these words</code>, and the fix is the command that lists the ones it knows.
 An entry that is empty or not written as a command line is gets no such warning: the
 start reports it with its profile, as described under "Regex matching".</p>
-<p>The check covers the words of the command and a value between them, so <code>request peer 192.0.2.9 pause</code> is known, and <code>request peer pause</code> and <code>create interface address</code>,
+<p>The check covers the words of the command and a value between them, so <code>request peer 192.0.2.9 pause</code> is known, and <code>request peer pause</code> and <code>create interface name address</code>,
 which leave out the value, are reported. It does not judge the words after the
 command, so an entry <code>show rib bgp</code> is not reported although no line begins with it.
 Neither is <code>delete container volume name instance web</code>, which matches no line because Ze
@@ -1123,7 +1123,7 @@ fix: set system authorization profile test run entry 10 match "&lt;a regular exp
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 18:20 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC · Updated 20 December 2026 16:24 UTC</span>
                 </div>
             </div>
         </footer>

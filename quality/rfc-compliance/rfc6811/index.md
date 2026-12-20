@@ -23,7 +23,7 @@ what Ze owes
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Audit verdicts | 4 | of 5 mandatory requirements reviewed | 3 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 4 | of 5 mandatory requirements reviewed | 3 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -231,7 +231,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 When a mapping is added or deleted, the implementation MUST re-validate any affected prefixes and run the BGP decision process if needed (Section 4)
 
-Audit verdict: weak (the tests pass over code that does not enforce the requirement), stale-unit: test/plugin/rpki-revalidate-selected-route.ci moved. Independent re-judgment against RFC 6811 Section 4 ('When a mapping is added or deleted, the implementation MUST re-validate any affected prefixes and run the BGP decision process if needed.'). Verified producers (rpki/rpki.go::handleROAChange, rpki/origin_tracker.go::revalidate, adj_rib_in/rib_validation.go::applyDecision and applyToInstalled) and all 4 tagged test files (6 tags): TestReValidationAppliesToInstalledRoutes verifies direct ValidationDecision rewrites/removals on installed routes (preserving replay sequence) and its updated negative subtest verifies an unversioned (MsgID==0) decision for an unknown prefix is dropped without buffering and installs nothing; TestHandleROAChangeReValidates tests rp.cache.Add and unchanged-cache negative; test/plugin/rpki-revalidate-late-sync.ci tests VRP addition into Adj-RIB-In only; test/plugin/rpki-revalidate-selected-route.ci tests VRP addition removing an Invalid route from BGP best, Loc-RIB candidates, and system view while keeping a Valid control selected. Q4 fails: no tagged test exercises mapping DELETION (removing a VRP and verifying re-validation and BGP decision process re-run for affected prefixes), so the verdict remains weak.
+Audit verdict: weak (the tests pass over code that does not enforce the requirement), fresh. Independent re-judgment 2026-12-20 against RFC 6811 Section 4 ("When a mapping is added or deleted, the implementation MUST re-validate any affected prefixes and run the BGP decision process if needed."). test/plugin/rpki-revalidate-selected-route.ci now also configures fib { dummy { } } and its fixture (internal/test/fixture/rpki_selected_revalidation.go) additionally requires the Invalid route to leave the system RIB's forwarding output (show fib dummy) while the Valid control stays there; its claim was reworded to match. This strengthens the addition half. Q4 still fails: no tagged unit removes a VRP and checks that affected prefixes are re-validated and the decision process re-run, and the .ci itself says mapping deletion stays unproven. The other tagged units (rfc6811_origin_tracker_test.go, rfc6811_rib_validation_test.go, rpki-revalidate-late-sync.ci) are unchanged. Verdict remains weak.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|

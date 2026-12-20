@@ -540,8 +540,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3623-3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_helper_virtual_link_test.go#L108" title="internal/plugins/ospf/rfc3623_helper_virtual_link_test.go" target="_blank" rel="noopener"><code>TestRFC3623HelperKeepsBitVOverAVirtualLink</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_helper_virtual_link_test.go#L135" title="internal/plugins/ospf/rfc3623_helper_virtual_link_test.go" target="_blank" rel="noopener"><code>TestRFC3623BitVNeedsTheHelp</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_helper_virtual_link_test.go#L109" title="internal/plugins/ospf/rfc3623_helper_virtual_link_test.go" target="_blank" rel="noopener"><code>TestRFC3623HelperKeepsBitVOverAVirtualLink</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_helper_virtual_link_test.go#L136" title="internal/plugins/ospf/rfc3623_helper_virtual_link_test.go" target="_blank" rel="noopener"><code>TestRFC3623BitVNeedsTheHelp</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3623-3.1-1">RFC3623-3.1-1</code></td><td colspan="3"><span class="rfc-subject">Router Y examines the link-state retransmission list for X over the associated network segment. - If there are any LSAs with LS types 1-5,7 on the list, then they all must be periodic refreshes. - If there are instead LSAs on the list whose contents have changed (see Section 3.3 of [7]), Y must refuse to enter helper mode. (§3.1)</span></td></tr>
@@ -913,7 +913,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc3623-5-3"><code>RFC3623-5-3</code></a></h3>
 <p>The grace-LSAs are encapsulated in Link State Update Packets and sent out to all interfaces, even though the restarted router has no adjacencies and no knowledge of previous adjacencies. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/plugins/ospf/lsdb/link_scope.go::floodLink moved. Re-audited 2026-12-03 after OSPF drain Phase 5 (0c593b2a42): floodLink added recordSelfGraceQueued inside the neighbor retransmit loop while leaving the zero-adjacency restartGrace LSU send to allSPFRoutersFor unchanged; TestUnplannedGraceLSAPerActiveInterface strengthened its check to require res.Installed on eth0/eth1 while excluding passive0. Single-polarity positive.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-20 after e0bf664c78 and 553606ad81 rewrote floodLink (link_scope.go): it now takes the installed entry and a sender, and its restart branch is gated on a self-originated Grace-LSA while selfFlushSuppressed. Re-read RFC 3623 Section 5: &#39;The grace-LSAs are encapsulated in Link State Update Packets and sent out to all interfaces, even though the restarted router has no adjacencies and no knowledge of previous adjacencies.&#39; In that branch floodLink queues the flood (RFC 2328 Section 13.3 (1)) and sends the LSU to allSPFRoutersFor(iface) whatever the neighbor set, so the zero-adjacency send is preserved. The tagged units are unchanged: TestRFC3623RestartGraceLSAFloodedToAllSPFRouters originates a Grace-LSA on a DROther broadcast interface with no neighbors and requires exactly one send to 224.0.0.5 while restarting (and none outside restart), so a floodLink that again required an eligible neighbor fails; TestUnplannedGraceLSAPerActiveInterface requires the Grace-LSA installed on every active interface (eth0, eth1) and none on passive0. Single-polarity positive, as annotated.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -959,12 +959,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_helper_virtual_link_test.go#L135" title="internal/plugins/ospf/rfc3623_helper_virtual_link_test.go" target="_blank" rel="noopener"><code>TestRFC3623BitVNeedsTheHelp</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_helper_virtual_link_test.go#L136" title="internal/plugins/ospf/rfc3623_helper_virtual_link_test.go" target="_blank" rel="noopener"><code>TestRFC3623BitVNeedsTheHelp</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_helper_virtual_link_test.go#L108" title="internal/plugins/ospf/rfc3623_helper_virtual_link_test.go" target="_blank" rel="noopener"><code>TestRFC3623HelperKeepsBitVOverAVirtualLink</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_helper_virtual_link_test.go#L109" title="internal/plugins/ospf/rfc3623_helper_virtual_link_test.go" target="_blank" rel="noopener"><code>TestRFC3623HelperKeepsBitVOverAVirtualLink</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1280,7 +1280,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 20 December 2026 16:24 UTC</span>
                 </div>
             </div>
         </footer>

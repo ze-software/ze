@@ -284,7 +284,7 @@ validates on the host it is written for:
 |------|------|
 | `config-kernel-capability` | The config uses a subsystem this kernel cannot carry |
 | `config-node-other-os` | The config uses a node the schema holds only on another operating system (`interface xfrm`, `interface pppoe-client` and `mirror` exist only on Linux). The message names the node and its OS, and says to validate on that OS |
-| `config-host-backend` | A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to kernel on Linux only), or a hardware inventory a verifier reads (the CPU list for VPP) is absent here |
+| `config-host-backend` | A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to kernel on Linux only), a hardware inventory a verifier reads (the CPU list for VPP) is absent here, or the command does not run with a privilege the config needs (an enabled container needs root) |
 
 `ze show diagnostic <code>` explains each one.
 <!-- source: internal/component/config/os_restricted.go -- NodeOfAnotherOSError -->
@@ -1165,6 +1165,64 @@ command answers one of these refusals:
 <!-- source: internal/plugins/container/supervise.go -- supervisor.restart, supervisor.stopThenStart, unknownInstance, noImageStore, noRuntime -->
 <!-- source: internal/plugins/container/library_linux.go -- createFailed -->
 <!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- YANG schema -->
+
+### show container list
+
+Lists every configured container, sorted by name, under the `containers` key
+(`ze-container:show-list`). The command exists in a build with the
+`ze_container` tag.
+
+```
+ze show container list
+ze show container list | limit name <name> | extensive
+ze show container list <name> | extensive
+```
+
+Columns: `name`, `state` (`running`, `waiting-image`, `restarting`, `stopped`,
+`disabled`, `failed`), `reason`, `image`, `digest`, `restart-count`,
+`last-exit-status`, and `since`. Adding `| extensive` includes `process-id`,
+`previous-digest`, `description`, `limits`, `storage-used`, `capabilities`,
+`environment` (names only, never values or secrets), `attachments`, `ports`,
+and `volumes`.
+
+<!-- source: internal/plugins/container/list_cmd.go -- listCommandDecl, containerPipeDecls, answerContainerList -->
+<!-- source: internal/plugins/container/command_detail.go -- buildDetailRows, environmentNamesOnly -->
+<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- show container list -->
+
+### show container log
+
+Reads sanitized stdout and stderr rows from one configured container's bounded
+in-memory log buffer under the `rows` key (`ze-container:show-log`).
+
+```
+ze show container log | limit name <name>
+ze show container log <name>
+ze show container log lines 200 | limit name <name>
+ze show container log after 42 | limit name <name>
+```
+
+Optional leaves: `lines` (`1..10000`, default `100`) and `after` (`uint64`
+sequence cursor). Columns: `sequence`, `time`, `stream`, `line`. Refused when
+the container's `log` setting is `none`, fixing with
+`set container instance <name> log buffer`.
+
+<!-- source: internal/plugins/container/command_log.go -- logCommandDecl, answerContainerLog, parseLogArgs -->
+<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- show container log -->
+
+### monitor container log
+
+Streams new stdout and stderr rows from one configured container as they arrive
+(`ze-container:monitor-log`). Over SSH and CLI it polls every 250 ms using
+`after` until interrupted; on REST, gRPC, MCP, and web it returns a one-shot
+sample of the newest 100 rows.
+
+```
+ze monitor container log | limit name <name>
+ze monitor container log <name>
+```
+
+<!-- source: internal/plugins/container/register_stream.go -- streamContainerLog, handleMonitorContainerLog -->
+<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- monitor container log -->
 
 ### show container network list
 

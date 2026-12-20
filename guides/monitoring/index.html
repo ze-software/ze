@@ -94,6 +94,7 @@
 <li><a href="#managed-fleet-metrics">Managed Fleet Metrics</a></li>
 <li><a href="#traffic-control-qdisc-and-class-metrics">Traffic Control Qdisc and Class Metrics</a></li>
 <li><a href="#access-and-security-protocol-metrics">Access and Security Protocol Metrics</a></li>
+<li><a href="#container-metrics">Container Metrics</a></li>
 </ol></li>
 <li><a href="#single-command">Single Command</a></li>
 </ol></details></nav><div class="doc-body">
@@ -2009,6 +2010,53 @@ persistence metrics:</p>
 </tr>
 </tbody>
 </table>
+<h3 id="container-metrics">Container Metrics</h3>
+<p>In builds with the <code>ze_container</code> tag, the <code>container</code> plugin exports runtime
+state and out-of-memory kill metrics for configured container instances. Per-instance
+series are removed when a container leaves the configuration. See
+<a href="https://github.com/ze-software/ze/blob/main/docs/guide/containers.md#prometheus-metrics" target="_blank" rel="noopener">Containers</a> for operator context.</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Labels</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_container_instances</code></td>
+<td>gauge</td>
+<td><code>state</code></td>
+<td>Count of configured containers in each of the six states (<code>running</code>, <code>waiting-image</code>, <code>restarting</code>, <code>stopped</code>, <code>disabled</code>, <code>failed</code>), including <code>0</code> for unused states</td>
+</tr>
+<tr>
+<td><code>ze_container_instance_running</code></td>
+<td>gauge</td>
+<td><code>name</code></td>
+<td><code>1</code> while the container is <code>running</code>, <code>0</code> otherwise</td>
+</tr>
+<tr>
+<td><code>ze_container_instance_restarts_total</code></td>
+<td>counter</td>
+<td><code>name</code></td>
+<td>Total automatic restarts after the first start</td>
+</tr>
+<tr>
+<td><code>ze_container_instance_last_exit_status</code></td>
+<td>gauge</td>
+<td><code>name</code></td>
+<td>Last recorded exit code, or <code>128 + signal</code> when ended by a signal (deleted when unset)</td>
+</tr>
+<tr>
+<td><code>ze_container_instance_oom_kills_total</code></td>
+<td>counter</td>
+<td><code>name</code></td>
+<td>Total out-of-memory kills recorded in each container's control group</td>
+</tr>
+</tbody>
+</table>
 <hr>
 <h2 id="single-command">Single Command</h2>
 <p>For scripting, use <code>-c</code> to execute a single command and exit:</p>
@@ -2071,7 +2119,7 @@ runs; a stream the daemon or the connection breaks writes no file.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 20 December 2026 00:55 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 00:55 UTC · Updated 20 December 2026 16:24 UTC</span>
                 </div>
             </div>
         </footer>

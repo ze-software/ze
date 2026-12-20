@@ -73,6 +73,9 @@ and <strong>runtime commands</strong> sent to the running daemon via SSH.</p>
 <li><a href="#show-plugin-declarations">show plugin declarations</a></li>
 <li><a href="#show-plugin-conformance-run">show plugin conformance run</a></li>
 <li><a href="#request-container-restart">request container restart</a></li>
+<li><a href="#show-container-list">show container list</a></li>
+<li><a href="#show-container-log">show container log</a></li>
+<li><a href="#monitor-container-log">monitor container log</a></li>
 <li><a href="#show-container-network-list">show container network list</a></li>
 <li><a href="#show-container-interface-list">show container interface list</a></li>
 <li><a href="#container-image-store-commands">Container image store commands</a></li>
@@ -556,7 +559,7 @@ validates on the host it is written for:</p>
 </tr>
 <tr>
 <td><code>config-host-backend</code></td>
-<td>A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to kernel on Linux only), or a hardware inventory a verifier reads (the CPU list for VPP) is absent here</td>
+<td>A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to kernel on Linux only), a hardware inventory a verifier reads (the CPU list for VPP) is absent here, or the command does not run with a privilege the config needs (an enabled container needs root)</td>
 </tr>
 </tbody>
 </table>
@@ -1730,6 +1733,40 @@ command answers one of these refusals:</p>
 </tr>
 </tbody>
 </table>
+<h3 id="show-container-list">show container list</h3>
+<p>Lists every configured container, sorted by name, under the <code>containers</code> key
+(<code>ze-container:show-list</code>). The command exists in a build with the
+<code>ze_container</code> tag.</p>
+<pre><code>ze show container list
+ze show container list | limit name &lt;name&gt; | extensive
+ze show container list &lt;name&gt; | extensive
+</code></pre>
+<p>Columns: <code>name</code>, <code>state</code> (<code>running</code>, <code>waiting-image</code>, <code>restarting</code>, <code>stopped</code>,
+<code>disabled</code>, <code>failed</code>), <code>reason</code>, <code>image</code>, <code>digest</code>, <code>restart-count</code>,
+<code>last-exit-status</code>, and <code>since</code>. Adding <code>| extensive</code> includes <code>process-id</code>,
+<code>previous-digest</code>, <code>description</code>, <code>limits</code>, <code>storage-used</code>, <code>capabilities</code>,
+<code>environment</code> (names only, never values or secrets), <code>attachments</code>, <code>ports</code>,
+and <code>volumes</code>.</p>
+<h3 id="show-container-log">show container log</h3>
+<p>Reads sanitized stdout and stderr rows from one configured container's bounded
+in-memory log buffer under the <code>rows</code> key (<code>ze-container:show-log</code>).</p>
+<pre><code>ze show container log | limit name &lt;name&gt;
+ze show container log &lt;name&gt;
+ze show container log lines 200 | limit name &lt;name&gt;
+ze show container log after 42 | limit name &lt;name&gt;
+</code></pre>
+<p>Optional leaves: <code>lines</code> (<code>1..10000</code>, default <code>100</code>) and <code>after</code> (<code>uint64</code>
+sequence cursor). Columns: <code>sequence</code>, <code>time</code>, <code>stream</code>, <code>line</code>. Refused when
+the container's <code>log</code> setting is <code>none</code>, fixing with
+<code>set container instance &lt;name&gt; log buffer</code>.</p>
+<h3 id="monitor-container-log">monitor container log</h3>
+<p>Streams new stdout and stderr rows from one configured container as they arrive
+(<code>ze-container:monitor-log</code>). Over SSH and CLI it polls every 250 ms using
+<code>after</code> until interrupted; on REST, gRPC, MCP, and web it returns a one-shot
+sample of the newest 100 rows.</p>
+<pre><code>ze monitor container log | limit name &lt;name&gt;
+ze monitor container log &lt;name&gt;
+</code></pre>
 <h3 id="show-container-network-list">show container network list</h3>
 <p>Lists every configured container network, sorted by name, under the <code>networks</code>
 key (<code>ze-container:show-network-list</code>). The command exists in a build with the
@@ -7439,7 +7476,7 @@ active after enabling debug or applying a profile.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 20 December 2026 00:55 UTC · Updated 20 December 2026 11:18 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 00:55 UTC · Updated 20 December 2026 16:24 UTC</span>
                 </div>
             </div>
         </footer>

@@ -282,6 +282,12 @@ update every few seconds with current rates, resolve when the attack ends. The
 Flowtriq dashboard provides historical analysis, alerting, and optional
 server-driven mitigation commands.
 
+The reporter declares the detector's four events as bus receptions, as the
+FlowSpec responder does, and the daemon delivers them to it over the plugin
+protocol, so it reports an attack the same way in the daemon and as its own
+process.
+<!-- source: internal/plugins/ddos/flowtriq/register.go -- init (Receives), runEngine (OnEvent) -->
+
 ## Configuration Reference
 
 ### ddos detect (detector)
@@ -655,7 +661,8 @@ same way in the daemon and as its own process
 Once the connection to the engine closes, the responder cannot send a withdrawal
 on that connection. The engine keeps the connection open for the removal
 callback (`bye`) so the responder can withdraw before it answers.
-<!-- source: internal/plugins/ddos/flowspec/register.go -- ddosFlowspecReceives, deliverDDoSEvent, OnAllPluginsReady, OnBye -->
+<!-- source: internal/plugins/ddos/flowspec/register.go -- runEngine (OnEvent), OnAllPluginsReady, OnBye -->
+<!-- source: internal/core/ddosevent/delivery.go -- DetectorReceives, Deliver, LocalBus -->
 <!-- source: internal/component/plugin/server/dispatch_state.go -- stateInput authorizes the read using RegistrationName -->
 
 | The end | The live announcement |

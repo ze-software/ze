@@ -1,6 +1,6 @@
 # Command Equivalents
 
-543 live Ze commands. 41 have vendor CLI today. 81 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
+545 live Ze commands. 41 have vendor CLI today. 81 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
 
 ## Commands with vendor CLI
 
@@ -103,14 +103,14 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `create agent skill` | daemon, offline | - | - | - | - | [details](create-agent-skill/) |
 | `create bgp peer` | Daemon | - | - | - | - | [details](create-bgp-peer/) |
 | `create container image reference` | Daemon | - | - | - | - | [details](create-container-image-reference/) |
-| `create interface address` | Daemon | - | - | - | - | [details](create-interface-address/) |
 | `create interface bridge name` | Daemon | - | - | - | - | [details](create-interface-bridge-name/) |
 | `create interface bridge name address` | Daemon | - | - | - | - | [details](create-interface-bridge-name-address/) |
 | `create interface bridge name unit` | Daemon | - | - | - | - | [details](create-interface-bridge-name-unit/) |
 | `create interface dummy name` | Daemon | - | - | - | - | [details](create-interface-dummy-name/) |
 | `create interface dummy name address` | Daemon | - | - | - | - | [details](create-interface-dummy-name-address/) |
 | `create interface dummy name unit` | Daemon | - | - | - | - | [details](create-interface-dummy-name-unit/) |
-| `create interface unit` | Daemon | - | - | - | - | [details](create-interface-unit/) |
+| `create interface name address` | Daemon | - | - | - | - | [details](create-interface-name-address/) |
+| `create interface name unit` | Daemon | - | - | - | - | [details](create-interface-name-unit/) |
 | `create interface veth name` | Daemon | - | - | - | - | [details](create-interface-veth-name/) |
 
 ### debug
@@ -158,6 +158,7 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | Ze | Mode | Junos MX | IOS XR | SR OS | VyOS | Details |
 | --- | --- | --- | --- | --- | --- | --- |
 | `monitor bgp` | Read-only | - | - | - | - | [details](monitor-bgp/) |
+| `monitor container log` | Read-only | - | - | - | - | [details](monitor-container-log/) |
 | `monitor event` | Read-only | - | - | - | - | [details](monitor-event/) |
 | `monitor interface rate` | Read-only | - | - | - | - | [details](monitor-interface-rate/) |
 | `monitor ping` | read-only, offline | - | - | - | - | [details](monitor-ping/) |
@@ -418,6 +419,7 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show container image list` | Read-only | - | - | - | - | [details](show-container-image-list/) |
 | `show container interface list` | Read-only | - | - | - | - | [details](show-container-interface-list/) |
 | `show container list` | Read-only | - | - | - | - | [details](show-container-list/) |
+| `show container log` | Read-only | - | - | - | - | [details](show-container-log/) |
 | `show container network list` | Read-only | - | - | - | - | [details](show-container-network-list/) |
 | `show container store` | Read-only | - | - | - | - | [details](show-container-store/) |
 | `show container volume list` | Read-only | - | - | - | - | [details](show-container-volume-list/) |

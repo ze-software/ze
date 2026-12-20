@@ -589,7 +589,8 @@ Linux VM.
 <!-- source: internal/test/userns/userns_linux.go -- childFailure -->
 
 **Kernel features.** A test that needs a kernel feature runs on Ze's kernel,
-which carries it. The nftables flowtable test needs `NF_FLOW_TABLE`,
+which carries it. Every nftables integration test needs `NF_TABLES`. The
+nftables flowtable test needs `NF_FLOW_TABLE`,
 `NF_FLOW_TABLE_INET` and `NFT_FLOW_OFFLOAD`; the nftables tproxy and
 socket-transparent test needs `NF_TPROXY_IPV4`, `NF_TPROXY_IPV6`, `NFT_TPROXY`,
 `NF_SOCKET_IPV4`, `NF_SOCKET_IPV6` and `NFT_SOCKET`; the nftables fib-inet

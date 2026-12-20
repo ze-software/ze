@@ -206,17 +206,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>8,595</strong><b>8,595 of 10,196 tests linked to requirements in RFCs included in automatic checks, 18 without a fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>8,595</strong><b>8,595 of 10,198 tests linked to requirements in RFCs included in automatic checks, 18 without a fault test and 2 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-bad"><span>Compliance check result</span><strong>Failed</strong><b>266 unresolved check findings</b><p>whether ./le rfc check passes over this tree</p></article>
+<article class="rfc-card rfc-bad"><span>Compliance check result</span><strong>Failed</strong><b>7 unresolved check findings</b><p>whether ./le rfc check passes over this tree</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-neutral"><span>Current test reviews</span><strong>2,169</strong><b>128 shifted, 113 stale, 2,496 missing</b><p>requirements a reader has judged and whose judgement is still current. A missing verdict is not claimed, and the shifted and stale ones are named on their own RFC&#39;s page</p></article>
+<article class="rfc-card rfc-neutral"><span>Current test reviews</span><strong>2,404</strong><b>3 shifted, 3 stale, 2,496 missing</b><p>requirements a reader has judged and whose judgement is still current. A missing verdict is not claimed, and the shifted and stale ones are named on their own RFC&#39;s page</p></article>
 </div>
 <p>No card above is a part of a population, so there is nothing to add up.</p>
 <details class="rfc-fold"><summary>How to read the colors</summary>
@@ -243,8 +243,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </details>
 <div class="rfc-verdict rfc-bad">
 <p><span>Compliance check result</span><strong>Failed</strong></p>
-<p>266 unresolved check findings. Check results below lists them, up to the 25 shown on this page.</p>
-<p>Contributors reproduce it with <code>./le rfc check</code>. The check's original output reads <code>rfc-requirements: 266 violation(s)</code>.</p>
+<p>7 unresolved check findings. Check results below lists them, up to the 25 shown on this page.</p>
+<p>Contributors reproduce it with <code>./le rfc check</code>. The check's original output reads <code>rfc-requirements: 7 violation(s)</code>.</p>
 </div>
 <section><h2>Coverage by profile</h2>
 <p class="rfc-lead">A profile groups the RFCs one kind of deployment needs. If you are evaluating Ze for one role, its profile page gives the figures for that role alone.</p>
@@ -446,7 +446,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td>Test tags</td>
 <td><code>internal/</code>, <code>pkg/</code>, <code>test/</code></td>
-<td>10,528 resolved tags</td>
+<td>10,530 resolved tags</td>
 </tr>
 <tr><td>Public ledger</td>
 <td><code>standards/rfc/short/*.md</code>, the <code>| Support |</code> Meta row</td>
@@ -454,7 +454,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td>Semantic audits</td>
 <td><code>standards/rfc/audit/*/*.json</code></td>
-<td>2,169 fresh, 128 shifted, 113 stale, 2,496 missing</td>
+<td>2,404 fresh, 3 shifted, 3 stale, 2,496 missing</td>
 </tr>
 <tr><td>Pre-commit verification</td>
 <td><code>internal/le/verify/engine/stages.go</code></td>
@@ -472,10 +472,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p class="rfc-lead">Compliance is checked in several groups. Each line below says what one group verifies and whether it passed, and for a group that failed, what that means for the figures. The raw findings, written for Ze&#39;s contributors, are in the collapsed block after the list.</p>
 <ul class="rfc-check-groups">
 <li class="rfc-ok"><strong>Requirement lists:</strong> Passed. Each RFC&#39;s requirement list is readable and consistent: requirement identifiers are not reused or lost, each requirement quotes the RFC text it cites, and the links it declares between RFCs and profiles agree with the RFC texts.</li>
-<li class="rfc-bad"><strong>Test evidence:</strong> Failed, 2 problems. Every gated MUST-level requirement has its tests, or an annotation that says why not, test evidence already recorded is not lost, and every test that claims a requirement compiles and is named for what it covers. What this means: The test evidence for a requirement is missing, lost, or not where it is claimed to be.</li>
+<li class="rfc-bad"><strong>Test evidence:</strong> Failed, 1 problem. Every gated MUST-level requirement has its tests, or an annotation that says why not, test evidence already recorded is not lost, and every test that claims a requirement compiles and is named for what it covers. What this means: The test evidence for a requirement is missing, lost, or not where it is claimed to be.</li>
 <li class="rfc-ok"><strong>Requirement annotations:</strong> Passed. Every annotation that excuses a requirement from Ze&#39;s own tests still names code that exists, quotes the RFC sentence it relies on, or names a verified blocking kernel entry in the Linux limitations register with evidence for that exact requirement at the shipped kernel version.</li>
 <li class="rfc-ok"><strong>Published ledger rows:</strong> Passed. Every enrolled RFC with an unmet requirement renders a public row that discloses it, a public row never disappears while its summary remains, and each summary&#39;s enrolment disposition gives a reason a reviewer can check.</li>
-<li class="rfc-bad"><strong>Reviewer verdicts:</strong> Failed, 264 problems. Each reviewer verdict recorded on a requirement is well formed and still describes the code and tests it judged. What this means: A reviewer verdict is malformed or out of date, and that requirement must be reviewed again before the verdict counts.</li>
+<li class="rfc-bad"><strong>Reviewer verdicts:</strong> Failed, 6 problems. Each reviewer verdict recorded on a requirement is well formed and still describes the code and tests it judged. What this means: A reviewer verdict is malformed or out of date, and that requirement must be reviewed again before the verdict counts.</li>
 <li class="rfc-ok"><strong>Recorded breaks:</strong> Passed. Each recorded break still matches the test, the claim and the code it was recorded against, and no recorded proof is lost.</li>
 <li class="rfc-ok"><strong>Reviews of RFC text:</strong> Passed. Each sign-off of a sentence-by-sentence review of an RFC&#39;s text is valid and current.</li>
 </ul>
@@ -487,157 +487,48 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
-<td>internal/component/l2tp/ppp/ipv6_prefix_binding_test.go: test file name: every tag in it cites rfc9915, so it is named for that RFC: ./le rfc move from internal/component/l2tp/ppp/ipv6_prefix_binding_test.go to internal/component/l2tp/ppp/rfc9915_ipv6_prefix_binding_test.go</td>
+<td>internal/component/plugin/server: `go vet` cannot type-check this package, so the 3 RFC requirement(s) tagged in it are not evidence: no test here can run. Tagged here: RFC7084-4.2-24, RFC8907-10.5.1-1, RFC8907-8.3-4. go vet said: internal/component/plugin/server/interactive_bounded_test.go:164:15: undefined: errors. Fix the package so `./le verify deps unit-cached` compiles it, then re-run `./le rfc check`</td>
 <td>-</td>
 </tr>
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
-<td>internal/plugins/ospf/spf/parallel_links_test.go: test file name: every tag in it cites rfc5286, so it is named for that RFC: ./le rfc move from internal/plugins/ospf/spf/parallel_links_test.go to internal/plugins/ospf/spf/rfc5286_parallel_links_test.go</td>
+<td>standards/rfc/short/rfc1661.md:725: RFC1661-5.4-5 has a STALE audit verdict -- what it judged changed: internal/component/l2tp/pppoeclient/session.go::runIPCP (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc1661 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
 <td>-</td>
 </tr>
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
-<td>standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md:81: DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/bgp/reactor/config_test.go::TestParsePeerCapabilityPathsLimitSingleInstance), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem draft-abraitis-idr-addpath-paths-limit</td>
+<td>standards/rfc/short/rfc1994.md:290: RFC1994-4.1-4 has a STALE audit verdict -- what it judged changed: internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994IPCPWindowChallengeAnswered (func-scoped), internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994IPCPWindowNoResponseWithoutChallenge (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc1994 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
 <td>-</td>
 </tr>
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
-<td>standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md:87: DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-7 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/bgp/reactor/config_test.go::TestParsePeerCapabilityPathsLimit), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem draft-abraitis-idr-addpath-paths-limit</td>
+<td>standards/rfc/short/rfc5250.md:162: RFC5250-3-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueScopeRouting, internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueScopeRouting#2), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc5250</td>
 <td>-</td>
 </tr>
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
-<td>standards/rfc/short/draft-ietf-sidrops-aspa-verification.md:356: DRAFT-IETF-SIDROPS-ASPA-VERIFICATION-5.6-1 has a STALE audit verdict -- what it judged changed: internal/component/bgp/plugins/adj_rib_in/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go::TestASPARetainedPathReplayRecovery (func-scoped), internal/component/bgp/plugins/adj_rib_in/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go::TestASPARetainedPathReplayRecovery#2 (func-scoped), internal/component/bgp/plugins/rib/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go::TestASPARetentionReceiveRecovery (func-scoped), internal/component/bgp/plugins/rib/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go::TestASPARetentionReplacementWithdrawal (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read draft-ietf-sidrops-aspa-verification with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
+<td>standards/rfc/short/rfc5250.md:163: RFC5250-3.1-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType9WrongInterfaceDiscarded, internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType9WrongInterfaceDiscarded#2), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc5250</td>
 <td>-</td>
 </tr>
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
-<td>standards/rfc/short/rfc1997.md:226: RFC1997-Well-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/bgp/check_rfc.go::checkNoExportBoundary, internal/le/interoplab/bgp/check_rfc.go::checkNoExportBoundary#2), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc1997</td>
+<td>standards/rfc/short/rfc5250.md:164: RFC5250-3.1-2 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueScopeRouting, internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType10ConfinedToItsArea, internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go::TestOpaqueType10ConfinedToItsArea#2), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc5250</td>
 <td>-</td>
 </tr>
 <tr><td>-</td>
 <td><code>-</code></td>
 <td>-</td>
-<td>standards/rfc/short/rfc2328.md:896: RFC2328-9.1-1 has a STALE audit verdict -- what it judged changed: internal/plugins/ospf/lsdb/rfc2328_network_lsa_adjacency_test.go::TestRFC2328DRNeedsAFullNeighborForTheNetworkLSA (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2328 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc2545.md:203: RFC2545-3-1 has a STALE audit verdict -- what it judged changed: test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2545 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc2545.md:204: RFC2545-3-2 has a STALE audit verdict -- what it judged changed: test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2545 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc2545.md:205: RFC2545-3-3 has a STALE audit verdict -- what it judged changed: internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip (func-scoped), test/plugin/rfc2545-joint-subnet.ci (file-scoped), test/plugin/rfc2545-joint-subnet.ci#2 (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2545 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc2545.md:207: RFC2545-3-4 has a STALE audit verdict -- what it judged changed: test/plugin/rfc2545-joint-subnet.ci (file-scoped), test/plugin/rfc2545-joint-subnet.ci#2 (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2545 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc2661.md:592: RFC2661-5.8-8 has a STALE audit verdict -- what it judged changed: internal/component/l2tp/config.go::ExtractParameters (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2661 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc2918.md:197: RFC2918-4-2 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/bgp/reactor/session_test.go::TestRouteRefreshValidLengthDelivered), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc2918</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc2918.md:198: RFC2918-4-3 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_InternalState, internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_PeerNotUp), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc2918</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc2966.md:184: RFC2966-2-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/plugins/isis/lsdb_wiring_test.go::TestISISEngineLeakOrigination, internal/plugins/isis/lsdb_wiring_test.go::TestISISEngineLeakOrigination#2), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc2966</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc2966.md:187: RFC2966-2-4 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/plugins/isis/lsdb_wiring_test.go::TestISISEngineLeakOrigination), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc2966</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc3101.md:349: RFC3101-2.4-5 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/bgp/check_rfc.go::checkNSSADefault), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3101</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc3101.md:362: RFC3101-3.2-1 has a STALE audit verdict -- what it judged changed: internal/plugins/ospf/rfc3101_translation_test.go::TestRFC3101TranslatedType5FollowsSourceFields (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc3101 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc3623.md:261: RFC3623-5-3 has a STALE audit verdict -- what it judged changed: internal/plugins/ospf/lsdb/link_scope.go::floodLink (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc3623 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc3948.md:216: RFC3948-3.1.2-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum, internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3948</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc3948.md:217: RFC3948-3.1.2-2 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum, internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3948</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc3948.md:219: RFC3948-4-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/ike/transport/rfc3948_keepalive_test.go::TestNATKeepalive), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3948</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc3948.md:221: RFC3948-2.3-2 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/ike/transport/rfc3948_keepalive_test.go::TestNATKeepalive), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3948</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc4271.md:792: RFC4271-4.4-1 has a STALE audit verdict -- what it judged changed: internal/component/bgp/reactor/peer_settings.go::NewPeerSettings (func-scoped), internal/component/bgp/reactor/session.go::NewSession (func-scoped), internal/component/bgp/reactor/session_negotiate.go::Session.publishNegotiation (func-scoped), internal/component/bgp/reactor/session_write.go::Session.writeMessageHeld (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4271 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
-<td>-</td>
-</tr>
-<tr><td>-</td>
-<td><code>-</code></td>
-<td>-</td>
-<td>standards/rfc/short/rfc4271.md:801: RFC4271-5-3 has a STALE audit verdict -- what it judged changed: test/plugin/rfc4271-partial-unknown-transitive.ci (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4271 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
+<td>standards/rfc/short/rfc7084.md:89: RFC7084-4.2-10 has a STALE audit verdict -- what it judged changed: internal/component/l2tp/pppoeclient/session.go::runIPCP (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc7084 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
 <td>-</td>
 </tr>
 </tbody>
 </table>
 </div>
-<p>241 further findings not shown here. The whole list is in data/rfc-compliance.json, and each one is on its own RFC&#39;s page under the requirement it names.</p>
 </details>
 </section>
 <section id="rfc-list"><h2>RFCs included in automatic checks</h2>
@@ -2971,7 +2862,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 20 December 2026 00:55 UTC · Updated 20 December 2026 11:18 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 00:55 UTC · Updated 20 December 2026 16:24 UTC</span>
                 </div>
             </div>
         </footer>

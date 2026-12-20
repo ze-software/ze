@@ -263,7 +263,7 @@ filter declaration, then start ze again`. On a reload that starts the plugin, it
 stays in force: correct the chain reference in the config, or the plugin's
 filter declaration, then reload again`. Fix the chain reference, or the
 plugin's declaration, and start or reload again.
-<!-- source: internal/component/bgp/config/external_filters.go -- checkExternalChainRef, judgeExternalChainRef, checkFilterDeclarations -->
+<!-- source: internal/component/bgp/config/external_filters.go -- checkExternalChainRefWith, judgeExternalChainRef, checkFilterDeclarations -->
 <!-- source: internal/component/policy/declared_fields.go -- CheckDeclaredFilter -->
 <!-- source: internal/component/plugin/server/startup.go -- refuseStartupOnLoadedChain -->
 <!-- source: internal/component/plugin/server/startup_autoload.go -- reloadChainRefusal -->

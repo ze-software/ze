@@ -201,7 +201,6 @@ annotation are not restricted by this walk.
 | `/interface/xfrm/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/xfrm/unit/mirror` | `interface backend` | `kernel`, `vpp` |
 | `/policy/address-group/external` | `interface backend` | `kernel` |
-| `/policy/address-pair-group/external` | `interface backend` | `kernel` |
 | `/routing/table/static/route/local` | `interface backend` | `kernel` |
 | `/traffic/control/interface/qdisc/rate` | `traffic control backend` | `kernel` |
 

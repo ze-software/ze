@@ -16,6 +16,7 @@ what Ze has
 | Partial test coverage | 0 | of 18 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 18 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 | Tests shown to detect a fault | 41 | 41 of 41 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Audit verdicts | 23 | of 18 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -54,7 +55,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | ok | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -190,7 +191,7 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 The path component of the resource URI must use the prefix of ".well- known/looking-glass" (see Section 5.1) to stay namespace neutral. (§2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections, internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2 moved. Re-audited against RFC 8522 Section 2 ('The path component of the resource URI must use the prefix of ".well- known/looking-glass" (see Section 5.1) to stay namespace neutral.') and handler_rfc8522.go (isRFC8522Path, routeRFC8522) after commits 63f3a8c948 (checked string assertion on errPayload["message"]) and 7823db2e84 (mock command update). TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive GET /.well-known/looking-glass/v1/routers asserts HTTP 200, empty Location header, and jsendSuccess; negative GET /looking-glass/v1/routers asserts HTTP 404.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2 ('The path component of the resource URI must use the prefix of ".well- known/looking-glass" (see Section 5.1) to stay namespace neutral.') and handler_rfc8522.go (isRFC8522Path, routeRFC8522) after commits 63f3a8c948 (checked string assertion on errPayload["message"]) and 7823db2e84 (mock command update). TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive GET /.well-known/looking-glass/v1/routers asserts HTTP 200, empty Location header, and jsendSuccess; negative GET /looking-glass/v1/routers asserts HTTP 404.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -201,7 +202,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The client must not be able to execute random commands on the targeting router. (§2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections, internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2 moved. Re-audited against RFC 8522 Section 2 ('The client must not be able to execute random commands on the targeting router.') and handler_rfc8522.go (handleRFC8522 closed switch, validateRFC8522Host, parsePrefixLookup) after commits 63f3a8c948 and 7823db2e84. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive allowlisted GET /.well-known/looking-glass/v1/ping/192.0.2.1 returns HTTP 200 and dispatches exact ["show ping 192.0.2.1"]; negative unknown commands, arbitrary show, bare prefix, POST method, semicolon/pipe/space injection payloads, and unknown router/routerindex all return HTTP 400 JSend error with len(calls) == 0.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2 ('The client must not be able to execute random commands on the targeting router.') and handler_rfc8522.go (handleRFC8522 closed switch, validateRFC8522Host, parsePrefixLookup) after commits 63f3a8c948 and 7823db2e84. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive allowlisted GET /.well-known/looking-glass/v1/ping/192.0.2.1 returns HTTP 200 and dispatches exact ["show ping 192.0.2.1"]; negative unknown commands, arbitrary show, bare prefix, POST method, semicolon/pipe/space injection payloads, and unknown router/routerindex all return HTTP 400 JSend error with len(calls) == 0.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -212,7 +213,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 There must not be any direct communication between the client and the router. (§2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections, internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2 moved. Re-audited against RFC 8522 Section 2 ('There must not be any direct communication between the client and the router.') and handler_rfc8522.go (Upgrade rejection, CommandDispatcher mediation, writeRFC8522EngineFailure redaction) after commits 63f3a8c948 (checked string assertion on errPayload["message"]) and 7823db2e84. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive recPing dispatches solely via CommandDispatcher with empty Location header and recErr returns HTTP 502 with string message not leaking raw errRFC8522TestEngineFailed; negative Upgrade: websocket request returns HTTP 400 JSend error with len(calls) == 0.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2 ('There must not be any direct communication between the client and the router.') and handler_rfc8522.go (Upgrade rejection, CommandDispatcher mediation, writeRFC8522EngineFailure redaction) after commits 63f3a8c948 (checked string assertion on errPayload["message"]) and 7823db2e84. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive recPing dispatches solely via CommandDispatcher with empty Location header and recErr returns HTTP 502 with string message not leaking raw errRFC8522TestEngineFailed; negative Upgrade: websocket request returns HTTP 400 JSend error with len(calls) == 0.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -223,7 +224,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The server must ignore its value. (§2.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522RandomParameterIgnored moved. Re-audited against RFC 8522 Section 2.2 ('The server must ignore its value.' for query parameter random) and handler_rfc8522.go (parseRFC8522Query unconditionally skipping case "random") after commits 63f3a8c948 (checked baseData map assertion and rfc8522Data helper) and 7823db2e84. TestRFC8522RandomParameterIgnored compares empty, alphanumeric, and case-insensitive special-character random/RANDOM values against a baseline ping request, asserting HTTP 200, jsendSuccess, identical payload fields via reflect.DeepEqual, and exact "show ping 192.0.2.1" dispatch. {single-polarity: positive} holds.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.2 ('The server must ignore its value.' for query parameter random) and handler_rfc8522.go (parseRFC8522Query unconditionally skipping case "random") after commits 63f3a8c948 (checked baseData map assertion and rfc8522Data helper) and 7823db2e84. TestRFC8522RandomParameterIgnored compares empty, alphanumeric, and case-insensitive special-character random/RANDOM values against a baseline ping request, asserting HTTP 200, jsendSuccess, identical payload fields via reflect.DeepEqual, and exact "show ping 192.0.2.1" dispatch. {single-polarity: positive} holds.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -233,7 +234,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The response text must comply with the JSON syntax specification JSend, which is briefly explained in Appendix A. (§2.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend moved. Re-audited against RFC 8522 Section 2.3 and Appendix A ('The response text must comply with the JSON syntax specification JSend, which is briefly explained in Appendix A.') and handler_rfc8522.go / auth.go after commits 63f3a8c948 (checked rfc8522Data/rfc8522String/rfc8522Number helpers in TestRFC8522JSendEnvelopeAndTiming) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming verifies Content-Type application/json via decodeJSend and exact Appendix A top-level keys via assertJSendKeys across success, fail, 400, 401, 500, 502, and 504 responses; negative TestRFC8522NonCanonicalPathAnswersJSend (unchanged) proves five non-canonical paths under /.well-known/looking-glass/ return HTTP 400 JSend JSON with no Location header or HTML body.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3 and Appendix A ('The response text must comply with the JSON syntax specification JSend, which is briefly explained in Appendix A.') and handler_rfc8522.go / auth.go after commits 63f3a8c948 (checked rfc8522Data/rfc8522String/rfc8522Number helpers in TestRFC8522JSendEnvelopeAndTiming) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming verifies Content-Type application/json via decodeJSend and exact Appendix A top-level keys via assertJSendKeys across success, fail, 400, 401, 500, 502, and 504 responses; negative TestRFC8522NonCanonicalPathAnswersJSend (unchanged) proves five non-canonical paths under /.well-known/looking-glass/ return HTTP 400 JSend JSON with no Location header or HTML body.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -244,7 +245,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 Consequently, every response must contain a "status" field of either "success", "fail", or "error" as explained in the following sections. (§2.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend moved. Re-audited against RFC 8522 Section 2.3 ('Consequently, every response must contain a "status" field of either "success", "fail", or "error" as explained in the following sections.') and handler_rfc8522.go / auth.go after commits 63f3a8c948 (checked JSON helpers in TestRFC8522JSendEnvelopeAndTiming) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming asserts exact status strings ("success", "fail", "error") via assertJSendKeys across every response class; negative TestRFC8522NonCanonicalPathAnswersJSend (unchanged) proves non-canonical paths under /.well-known/looking-glass/ return JSend JSON with status "error" instead of a ServeMux redirect lacking a status field.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3 ('Consequently, every response must contain a "status" field of either "success", "fail", or "error" as explained in the following sections.') and handler_rfc8522.go / auth.go after commits 63f3a8c948 (checked JSON helpers in TestRFC8522JSendEnvelopeAndTiming) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming asserts exact status strings ("success", "fail", "error") via assertJSendKeys across every response class; negative TestRFC8522NonCanonicalPathAnswersJSend (unchanged) proves non-canonical paths under /.well-known/looking-glass/ return JSend JSON with status "error" instead of a ServeMux redirect lacking a status field.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -255,7 +256,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 A successful response must set the "status" field to "success". (§2.3.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2 moved. Re-audited against RFC 8522 Section 2.3.1 ('A successful response must set the "status" field to "success".') and handler_rfc8522.go (writeRFC8522Success) after commits 63f3a8c948 (checked JSON helpers) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive checks assert exact status "success" on reachable ping, found show route, routers, and routers/0; negative checks assert operational failures (0% ping, missing route) return "fail" and error responses (400, 401, 500, 502, 504) return "error", never "success".
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.1 ('A successful response must set the "status" field to "success".') and handler_rfc8522.go (writeRFC8522Success) after commits 63f3a8c948 (checked JSON helpers) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive checks assert exact status "success" on reachable ping, found show route, routers, and routers/0; negative checks assert operational failures (0% ping, missing route) return "fail" and error responses (400, 401, 500, 502, 504) return "error", never "success".
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -266,7 +267,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 It must also contain a "data" object including the following information: (§2.3.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming moved. Re-audited against RFC 8522 Section 2.3.1 ('It must also contain a "data" object including the following information:') and handler_rfc8522.go (writeRFC8522Success, rfc8522BaseData) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming asserts a non-null JSON data object via assertJSendKeys and rfc8522Data on recOK, recRouteOK, recRouters, and recDetails, verifying performed_at, runtime, router, format, and non-empty output inside data. {single-polarity: positive} holds because writeRFC8522Success unconditionally emits a non-nil data object.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.1 ('It must also contain a "data" object including the following information:') and handler_rfc8522.go (writeRFC8522Success, rfc8522BaseData) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming asserts a non-null JSON data object via assertJSendKeys and rfc8522Data on recOK, recRouteOK, recRouters, and recDetails, verifying performed_at, runtime, router, format, and non-empty output inside data. {single-polarity: positive} holds because writeRFC8522Success unconditionally emits a non-nil data object.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -276,7 +277,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 Combined date and time in UTC ISO 8601 [iso8601] indicating when the operation finished. This information must be present. (§2.3.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming moved. Re-audited against RFC 8522 Section 2.3.1 ('Combined date and time in UTC ISO 8601 [iso8601] indicating when the operation finished. This information must be present.') and handler_rfc8522.go (rfc8522BaseData) after commits 63f3a8c948 (rfc8522Data/rfc8522String checked helpers) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming pins time.Local to TEST+02 to catch missing .UTC(), asserts UTC ISO 8601 Z-suffix and RFC3339 parse within [before, after], and uses boundarySrv sleeping past a UTC second boundary to prove performed_at reflects completion time rather than start time. {single-polarity: positive} holds.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.1 ('Combined date and time in UTC ISO 8601 [iso8601] indicating when the operation finished. This information must be present.') and handler_rfc8522.go (rfc8522BaseData) after commits 63f3a8c948 (rfc8522Data/rfc8522String checked helpers) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming pins time.Local to TEST+02 to catch missing .UTC(), asserts UTC ISO 8601 Z-suffix and RFC3339 parse within [before, after], and uses boundarySrv sleeping past a UTC second boundary to prove performed_at reflects completion time rather than start time. {single-polarity: positive} holds.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -286,7 +287,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 Amount of seconds (wallclock) used to run the command. This information must be present. (§2.3.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming moved. Re-audited against RFC 8522 Section 2.3.1 ('Amount of seconds (wallclock) used to run the command. This information must be present.') and handler_rfc8522.go (rfc8522BaseData) after commits 63f3a8c948 (checked float64 assertion on slowData["runtime"] and rfc8522Number on timeoutData) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming verifies numeric data.runtime >= 0 and bounds wallclock seconds in [0.01, measured+1ms] on a 15ms dispatch and [0.015, measured+1ms] on a 20ms timeout. {single-polarity: positive} holds.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.1 ('Amount of seconds (wallclock) used to run the command. This information must be present.') and handler_rfc8522.go (rfc8522BaseData) after commits 63f3a8c948 (checked float64 assertion on slowData["runtime"] and rfc8522Number on timeoutData) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming verifies numeric data.runtime >= 0 and bounds wallclock seconds in [0.01, measured+1ms] on a 15ms dispatch and [0.015, measured+1ms] on a 20ms timeout. {single-polarity: positive} holds.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -296,7 +297,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 Adding more information to the response is permitted and must be placed inside the "data" object. (§2.3.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming moved. Re-audited against RFC 8522 Section 2.3.1 ('Adding more information to the response is permitted and must be placed inside the "data" object.') and handler_rfc8522.go (writeRFC8522Success, writeRFC8522Fail) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming asserts extra fields (min, avg, max, rate, routers, id, name) reside inside data and never leak to top level, and assertJSendKeys enforces exactly two top-level keys (status, data) on success and fail. {single-polarity: positive} holds.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.1 ('Adding more information to the response is permitted and must be placed inside the "data" object.') and handler_rfc8522.go (writeRFC8522Success, writeRFC8522Fail) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming asserts extra fields (min, avg, max, rate, routers, id, name) reside inside data and never leak to top level, and assertJSendKeys enforces exactly two top-level keys (status, data) on success and fail. {single-polarity: positive} holds.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -306,7 +307,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The response message must set the "status" field to "fail" and must contain the "data" object with command-specific content listed in Section 2.3.1. (§2.3.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2 moved. Re-audited against RFC 8522 Section 2.3.2 ('The response message must set the "status" field to "fail" and must contain the "data" object with command-specific content listed in Section 2.3.1.') and handler_rfc8522.go (writeRFC8522Fail) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive 0% ping (recFail) and missing route (recMiss) assert HTTP 200, exact status "fail", two-key JSend envelope, performed_at, runtime, format, non-empty output, and rate 0 on ping; negative reachable ping and found route assert status "success", not "fail".
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.2 ('The response message must set the "status" field to "fail" and must contain the "data" object with command-specific content listed in Section 2.3.1.') and handler_rfc8522.go (writeRFC8522Fail) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive 0% ping (recFail) and missing route (recMiss) assert HTTP 200, exact status "fail", two-key JSend envelope, performed_at, runtime, format, non-empty output, and rate 0 on ping; negative reachable ping and found route assert status "success", not "fail".
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -317,7 +318,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The response message must set the "status" field to "error" and must contain the "message" key, which keeps a meaningful message, explaining what went wrong. (§2.3.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2 moved. Re-audited against RFC 8522 Section 2.3.3 ('The response message must set the "status" field to "error" and must contain the "message" key, which keeps a meaningful message, explaining what went wrong.') and handler_rfc8522.go (writeRFC8522Error, writeRFC8522JSON) / auth.go after commits 63f3a8c948 (rfc8522String checked helper) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive checks assert exact status "error", strict JSend error keys, and cause-specific non-empty messages across 400 (host), 401 (unauthorized), 500 (non-empty), 502 (redacted engine error), and 504 (timed out); negative success and fail responses assert "success" or "fail", never "error".
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.3 ('The response message must set the "status" field to "error" and must contain the "message" key, which keeps a meaningful message, explaining what went wrong.') and handler_rfc8522.go (writeRFC8522Error, writeRFC8522JSON) / auth.go after commits 63f3a8c948 (rfc8522String checked helper) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive checks assert exact status "error", strict JSend error keys, and cause-specific non-empty messages across 400 (host), 401 (unauthorized), 500 (non-empty), 502 (redacted engine error), and 504 (timed out); negative success and fail responses assert "success" or "fail", never "error".
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -328,7 +329,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 Implementation of the ping command is mandatory. (§3.1.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands, internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2 moved. Re-audited against RFC 8522 Section 3.1.1 ('Implementation of the ping command is mandatory.') and handler_rfc8522.go (handleRFC8522Ping) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84 (mock update for unrelated BGP neighbor command). TestRFC8522MandatoryCommands proves both polarities: positive pingCases executes IPv4, IPv6 (protocol=2,1), and DNS hostname targets asserting HTTP 200, jsendSuccess, exact min/avg/max, rate 100, and non-empty output; negative badPing rejects protocol mismatch and invalid host with HTTP 400 JSend error.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 3.1.1 ('Implementation of the ping command is mandatory.') and handler_rfc8522.go (handleRFC8522Ping) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84 (mock update for unrelated BGP neighbor command). TestRFC8522MandatoryCommands proves both polarities: positive pingCases executes IPv4, IPv6 (protocol=2,1), and DNS hostname targets asserting HTTP 200, jsendSuccess, exact min/avg/max, rate 100, and non-empty output; negative badPing rejects protocol mismatch and invalid host with HTTP 400 JSend error.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -339,7 +340,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 Implementation of the "show route" command is mandatory. (§3.2.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands, internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2 moved. Re-audited against RFC 8522 Section 3.2.1 ('Implementation of the "show route" command is mandatory.') and handler_rfc8522.go (handleRFC8522ShowRoute dispatching show route | limit prefix / show route lookup) after commits 1f9d2214f7 (pipe command spelling), 63f3a8c948 (rfc8522Data checked helper), and 7823db2e84. TestRFC8522MandatoryCommands proves both polarities: positive IPv4/IPv6 CIDR and bare IP lookups assert HTTP 200, jsendSuccess, and expected prefix/gateway in data.output while missing routes return jsendFail; negative malformed address and protocol mismatch return HTTP 400 JSend error.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 3.2.1 ('Implementation of the "show route" command is mandatory.') and handler_rfc8522.go (handleRFC8522ShowRoute dispatching show route | limit prefix / show route lookup) after commits 1f9d2214f7 (pipe command spelling), 63f3a8c948 (rfc8522Data checked helper), and 7823db2e84. TestRFC8522MandatoryCommands proves both polarities: positive IPv4/IPv6 CIDR and bare IP lookups assert HTTP 200, jsendSuccess, and expected prefix/gateway in data.output while missing routes return jsendFail; negative malformed address and protocol mismatch return HTTP 400 JSend error.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -350,7 +351,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The following organizational commands must be included in the implementation. (§3.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands, internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2 moved. Re-audited against RFC 8522 Section 3.3 ('The following organizational commands must be included in the implementation.') and handler_rfc8522.go (handleRFC8522Routers, handleRFC8522RouterDetails, handleRFC8522Commands) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84 (updated mock for optional show bgp neighbors command in the same test). TestRFC8522MandatoryCommands proves both polarities: positive routers, routers/0, and cmd (verifying command, href, description, arguments on every entry plus mandatory ping and show route) return HTTP 200 JSend success; negative /v1/routers/1, /v1/routers/abc, /v1/routers/0/extra, and /v1/cmd/extra return HTTP 400 JSend error.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 3.3 ('The following organizational commands must be included in the implementation.') and handler_rfc8522.go (handleRFC8522Routers, handleRFC8522RouterDetails, handleRFC8522Commands) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84 (updated mock for optional show bgp neighbors command in the same test). TestRFC8522MandatoryCommands proves both polarities: positive routers, routers/0, and cmd (verifying command, href, description, arguments on every entry plus mandatory ping and show route) return HTTP 200 JSend success; negative /v1/routers/1, /v1/routers/abc, /v1/routers/0/extra, and /v1/cmd/extra return HTTP 400 JSend error.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -361,7 +362,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The response must contain the router's hostname and router index. (§3.3.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands, internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2 moved. Re-audited against RFC 8522 Section 3.3.2 ('The response must contain the router's hostname and router index.') and handler_rfc8522.go (handleRFC8522RouterDetails) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. TestRFC8522MandatoryCommands proves both polarities: positive GET /.well-known/looking-glass/v1/routers/0 asserts HTTP 200, jsendSuccess, data.name == testRFC8522Hostname, and data.id == 0; negative /v1/routers/1, /v1/routers/abc, and /v1/routers/0/extra return HTTP 400 JSend error.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 3.3.2 ('The response must contain the router's hostname and router index.') and handler_rfc8522.go (handleRFC8522RouterDetails) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. TestRFC8522MandatoryCommands proves both polarities: positive GET /.well-known/looking-glass/v1/routers/0 asserts HTTP 200, jsendSuccess, data.name == testRFC8522Hostname, and data.id == 0; negative /v1/routers/1, /v1/routers/abc, and /v1/routers/0/extra return HTTP 400 JSend error.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -372,7 +373,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The use of HTTPS is required to ensure a high level of security, privacy, and confidentiality during transit. (§6)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522ServesHTTPSAndConfiguredPlaintext, internal/component/lg/rfc8522_handler_test.go::TestRFC8522ServesHTTPSAndConfiguredPlaintext#2 moved. Both polarities are proven on the assessed default configuration path with {single-polarity} removed from standards/rfc/short/rfc8522.md: Positive (TestRFC8522ServesHTTPSAndConfiguredPlaintext) parses a default looking-glass config (tls leaf omitted) through zeconfig.YANGSchema, ResolveEffectiveLG, and PlanLGEndpoints (with LGStorePresent), asserts len(plan.Bindings) == 1 && plan.Bindings[0].TLS == true, starts a live LGServer from that planned binding, and asserts live HTTPS GET /.well-known/looking-glass/v1/routers returns HTTP 200 JSend success. Negative sends a live plaintext HTTP GET /.well-known/looking-glass/v1/routers to that same default TLS listener (tlsSrv.Address()) and asserts it is rejected by transportListener (transport error or HTTP 400 TLS mismatch, never HTTP 200 JSend). Operator-selected AC-31 plaintext HTTP modes (open and loopback secret) are verified separately in the same test.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Both polarities are proven on the assessed default configuration path with {single-polarity} removed from standards/rfc/short/rfc8522.md: Positive (TestRFC8522ServesHTTPSAndConfiguredPlaintext) parses a default looking-glass config (tls leaf omitted) through zeconfig.YANGSchema, ResolveEffectiveLG, and PlanLGEndpoints (with LGStorePresent), asserts len(plan.Bindings) == 1 && plan.Bindings[0].TLS == true, starts a live LGServer from that planned binding, and asserts live HTTPS GET /.well-known/looking-glass/v1/routers returns HTTP 200 JSend success. Negative sends a live plaintext HTTP GET /.well-known/looking-glass/v1/routers to that same default TLS listener (tlsSrv.Address()) and asserts it is rejected by transportListener (transport error or HTTP 400 TLS mismatch, never HTTP 200 JSend). Operator-selected AC-31 plaintext HTTP modes (open and loopback secret) are verified separately in the same test.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -383,7 +384,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The HTTP status code should be 200. (§2.3.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2 moved. Re-audited against RFC 8522 Section 2.3.1 ('The HTTP status code should be 200.') and handler_rfc8522.go (writeRFC8522Success, writeRFC8522Fail) after commits 63f3a8c948 (checked JSON helpers) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive checks assert exact HTTP 200 on success and operational-fail responses (recOK, recRouteOK, recSlow, recBoundary, recFail, recMiss); negative error paths assert exact non-200 status codes (400, 401, 500, 502, 504).
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.1 ('The HTTP status code should be 200.') and handler_rfc8522.go (writeRFC8522Success, writeRFC8522Fail) after commits 63f3a8c948 (checked JSON helpers) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive checks assert exact HTTP 200 on success and operational-fail responses (recOK, recRouteOK, recSlow, recBoundary, recFail, recMiss); negative error paths assert exact non-200 status codes (400, 401, 500, 502, 504).
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -394,7 +395,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The HTTP status code should be 400 in case of a client-side error, 500 in case of a server-side error, or 502 for errors occurring on the target router. (§2.3.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2, internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting moved. Re-audited against RFC 8522 Section 2.3.3 ('The HTTP status code should be 400 in case of a client-side error, 500 in case of a server-side error, or 502 for errors occurring on the target router.') and handler_rfc8522.go after commits 63f3a8c948 (checked JSON helpers in TestRFC8522JSendEnvelopeAndTiming and TestRFC8522RateLimiting) and 7823db2e84. On the assessed default path (auth-mode open), positive TestRFC8522JSendEnvelopeAndTiming asserts HTTP 400 (invalid ping host), 500 (JSON marshal error), and 502 (router dispatch error), positive TestRFC8522RateLimiting asserts HTTP 400 JSend error on per-IP rate-limit exceeded, and negative checks assert successful commands return HTTP 200.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.3 ('The HTTP status code should be 400 in case of a client-side error, 500 in case of a server-side error, or 502 for errors occurring on the target router.') and handler_rfc8522.go after commits 63f3a8c948 (checked JSON helpers in TestRFC8522JSendEnvelopeAndTiming and TestRFC8522RateLimiting) and 7823db2e84. On the assessed default path (auth-mode open), positive TestRFC8522JSendEnvelopeAndTiming asserts HTTP 400 (invalid ping host), 500 (JSON marshal error), and 502 (router dispatch error), positive TestRFC8522RateLimiting asserts HTTP 400 JSend error on per-IP rate-limit exceeded, and negative checks assert successful commands return HTTP 200.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -406,7 +407,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 Code 504 should be used when a command timed out. (§2.3.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2 moved. Re-audited against RFC 8522 Section 2.3.3 ('Code 504 should be used when a command timed out.') and handler_rfc8522.go (writeRFC8522EngineFailure) after commits 63f3a8c948 (checked JSON helpers) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive command execution timeout (runtime=0.02) asserts exact HTTP 504, JSend error, "timed out" message, and valid performed_at/runtime; negative non-timeout router dispatch error (recRouter) asserts exact HTTP 502 rather than 504.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.3 ('Code 504 should be used when a command timed out.') and handler_rfc8522.go (writeRFC8522EngineFailure) after commits 63f3a8c948 (checked JSON helpers) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive command execution timeout (runtime=0.02) asserts exact HTTP 504, JSend error, "timed out" message, and valid performed_at/runtime; negative non-timeout router dispatch error (recRouter) asserts exact HTTP 502 rather than 504.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -417,7 +418,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 It is recommended that implementers of the Looking Glass API take steps to mitigate the above described abuse. (§6.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting, internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2 moved. Re-audited against RFC 8522 Section 6.1 ('It is recommended that implementers of the Looking Glass API take steps to mitigate the above described abuse.') and handler_rfc8522.go (rfc8522RateLimiter.allow, handleRFC8522) after commits 63f3a8c948 (rfc8522String checked helper on rateBody["message"]) and 7823db2e84. TestRFC8522RateLimiting proves both polarities: positive requests within client A's per-minute limit and a request from distinct client B while client A is throttled return HTTP 200 JSend success; negative 3rd request from client A (different ephemeral port) returns HTTP 400 JSend error naming rate limit.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 6.1 ('It is recommended that implementers of the Looking Glass API take steps to mitigate the above described abuse.') and handler_rfc8522.go (rfc8522RateLimiter.allow, handleRFC8522) after commits 63f3a8c948 (rfc8522String checked helper on rateBody["message"]) and 7823db2e84. TestRFC8522RateLimiting proves both polarities: positive requests within client A's per-minute limit and a request from distinct client B while client A is throttled return HTTP 200 JSend success; negative 3rd request from client A (different ephemeral port) returns HTTP 400 JSend error naming rate limit.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -428,7 +429,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The response may contain the "data" key with required values listed in Section 2.3.1. (§2.3.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming moved. Re-audited against RFC 8522 Section 2.3.3 ('The response may contain the "data" key with required values listed in Section 2.3.1.') and handler_rfc8522.go (writeRFC8522EngineFailure, writeRFC8522Error) after commits 63f3a8c948 (rfc8522Data/rfc8522Number checked helpers) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming verifies optional MAY data on 502 router error and 504 timeout error responses carries valid UTC ISO 8601 performed_at and numeric elapsed runtime (bounded on 20ms timeout). {single-polarity: positive} fits an optional MAY permission.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.3 ('The response may contain the "data" key with required values listed in Section 2.3.1.') and handler_rfc8522.go (writeRFC8522EngineFailure, writeRFC8522Error) after commits 63f3a8c948 (rfc8522Data/rfc8522Number checked helpers) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming verifies optional MAY data on 502 router error and 504 timeout error responses carries valid UTC ISO 8601 performed_at and numeric elapsed runtime (bounded on 20ms timeout). {single-polarity: positive} fits an optional MAY permission.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|

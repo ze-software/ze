@@ -354,11 +354,8 @@ and does not persist across reboot or daemon shutdown (see
 <!-- source: internal/component/firewall/dynamic_group.go -- parseDynamicPacketSet, parseAddToGroupAction, validateDynamicSingleTable -->
 <!-- source: internal/core/policygroup/packetset.go -- RegisterPacketSetSource, ParsePacketSet -->
 
-On the Linux `kernel` firewall backend, `address-group` and
-`address-pair-group` also accept an `external` container for kernel sets
-populated out-of-band over netlink, and `policy address-pair-group` defines
-correlated `(source, destination)` host or CIDR prefix pairs referenced from
-firewall `when { source-destination-address @<name>; }` terms:
+On the Linux `kernel` firewall backend, `address-group` also accepts an
+`external` container for kernel sets populated out-of-band over netlink:
 
 ```text
 policy {
@@ -369,43 +366,17 @@ policy {
             size 65536;
         }
     }
-    address-pair-group intercept-pairs {
-        pair p1 {
-            source 192.0.2.0/24;
-            destination 198.51.100.0/24;
-        }
-        pair p2 {
-            source 2001:db8:1::/48;
-            destination 2001:db8:2::/48;
-        }
-    }
-    address-pair-group ext-pairs {
-        external {
-            family ipv4;
-            interval true;
-            size 65536;
-            timeout 300;
-        }
-    }
 }
 ```
 
-In `address-pair-group`, each `pair` entry takes mandatory `source` and
-`destination` addresses or CIDR prefixes of the same IP family (bare hosts
-normalize to `/32` or `/128`; mixed IPv4 and IPv6 in one pair is refused).
-Nested or duplicate pairs — where one pair's `source` and `destination` are both
-contained within another pair in the same `address-pair-group` — are refused at
-verify because Linux kernel concatenated interval sets reject nested pairs.
-Non-empty static pair groups support `invert yes`; empty static pair groups and
-all `external` groups refuse `invert yes`. An `external` container requires
+All `external` groups refuse `invert yes`. An `external` container requires
 `family` (`ipv4` or `ipv6`), defaults `interval` to `true`, accepts optional
 `size` and `timeout` (seconds), may be referenced by at most one firewall
 table, and preserves its elements populated over netlink across unrelated reloads
 and rollbacks (see
-[Correlated Address-Pair Groups and External Sets](../firewall/index.md#correlated-address-pair-groups-and-external-sets)).
-<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list address-pair-group, typedef address-pair-member -->
-<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container external, grouping external-set-leaves, leaf-list source-destination-address -->
-<!-- source: internal/core/policygroup/pair.go -- ParsePairGroup -->
+[Externally Populated Sets](../firewall/index.md#externally-populated-sets-external)).
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container external, grouping external-set-leaves -->
+<!-- source: internal/component/firewall/pair_external_group.go -- parseExternalPacketSet -->
 
 ### Typed policy groups
 
@@ -6004,7 +5975,9 @@ not start. It does not tell you what else is wrong with the machine, so run
 ## Containers
 
 A build with the `ze_container` tag has a `container` root. One `instance`
-entry is one container that Ze itself runs from an OCI image:
+entry is one container that Ze itself runs from an OCI image. For the full
+walkthrough, commands, states, doctor checks, metrics, and secret handling, see
+[Containers](https://github.com/ze-software/ze/blob/main/docs/guide/containers.md):
 
 ```ze
 container {

@@ -11,10 +11,9 @@ These measures help assess whether Ze's tests would catch a regression. A growin
 | Metric | Question | Value | What to do |
 |---|---|---|---|
 | Enrolled RFCs with zero test-proven requirements | Q2 | **22 / 206** (attention) | Pick the largest and complete a pair, or accept it is a single-polarity claim. |
-| Tests with no reachable failure call | Q1 | **107 / 60561 (floor 106)** (attention) | Add a real assertion, or annotate with `// test-asserts-nothing: <why>` when the oracle is genuinely implicit (a must-not-panic smoke test). |
 | Logged known-failing tests | Q3 | **1** (attention) | Fix or delete the oldest entry; a permanently logged failure is a deleted test with extra steps. |
 
-6 further metric(s) are within threshold and are listed in full below.
+7 further metric(s) are within threshold and are listed in full below.
 
 ## Sensitivity
 
@@ -22,7 +21,7 @@ These measures help assess whether Ze's tests would catch a regression. A growin
 
 ### Tests with no reachable failure call
 
-**107 / 60561 (floor 106)** (attention)
+**106 / 60607 (floor 106)** (ok)
 
 These execute code and pass unconditionally. Breaking the code under test would not turn them red.
 
@@ -35,11 +34,11 @@ These execute code and pass unconditionally. Breaking the code under test would 
 | internal/component/bfd/api/registry_test.go | TestSetGetService_ConcurrentNoRace |
 | internal/component/bfd/metrics_test.go | TestMetricsHookStateChangeCounters |
 | internal/component/bfd/metrics_test.go | TestRefreshSessionsGauge |
-| internal/component/bgp/plugins/healthcheck/hooks_test.go | TestHookFailureNoEffect |
 | internal/component/bgp/plugins/nlri/evpn/plugin_test.go | TestSetEVPNLogger |
 | internal/component/bgp/plugins/rib/rib_metrics_test.go | TestUpdateMetricsNilRegistry |
 | internal/component/bgp/plugins/rib/rib_pipeline_test.go | TestShowPipelineConcurrentChurn |
 | internal/component/bgp/plugins/rib/storage/sizeof_test.go | TestRouteEntrySizes |
+| internal/component/bgp/plugins/rib/storage/sizeof_test.go | TestHeapBytesPerPluginRIBRoute |
 
 ### time.sleep() calls in .ci tests
 
@@ -84,15 +83,15 @@ Enrolled and gate-green, but no requirement is proven by BOTH polarities. Some o
 
 ### In-repo test inventory
 
-**60615 test functions** (ok)
+**60661 test functions** (ok)
 
-13281 Go test files, 124 fuzz targets, 175 benchmarks, 3908 .ci scenarios, 247 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.
+13291 Go test files, 124 fuzz targets, 175 benchmarks, 3920 .ci scenarios, 247 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.
 
 *Action if this degrades:* This is volume, not health. It is here to state the counting boundary, because a count that silently includes vendored tests inflates by ~6x.
 
 ### Test files that expect a specific error
 
-**5666 / 13281** (ok)
+**5671 / 13291** (ok)
 
 Counts files using an error-expectation token (wantErr, ErrorIs, assert.Error, ...), with comments stripped. Setup guards of the form `if err != nil { t.Fatal(err) }` are deliberately NOT counted: those assert the happy path. Blind spot: expecting *an* error is weaker than pinning the right one.
 

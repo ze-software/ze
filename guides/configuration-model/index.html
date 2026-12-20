@@ -531,11 +531,8 @@ requires <code>group @&lt;name&gt;</code> and <code>field</code> (<code>source</
 group cannot combine with <code>invert yes</code>, belongs to at most one firewall table,
 and does not persist across reboot or daemon shutdown (see
 <a href="../firewall/#dynamic-address-groups-packet-learned">Dynamic Address Groups</a>).</p>
-<p>On the Linux <code>kernel</code> firewall backend, <code>address-group</code> and
-<code>address-pair-group</code> also accept an <code>external</code> container for kernel sets
-populated out-of-band over netlink, and <code>policy address-pair-group</code> defines
-correlated <code>(source, destination)</code> host or CIDR prefix pairs referenced from
-firewall <code>when { source-destination-address @&lt;name&gt;; }</code> terms:</p>
+<p>On the Linux <code>kernel</code> firewall backend, <code>address-group</code> also accepts an
+<code>external</code> container for kernel sets populated out-of-band over netlink:</p>
 <pre><code class="language-text">policy {
     address-group bypass-targets {
         external {
@@ -544,39 +541,14 @@ firewall <code>when { source-destination-address @&lt;name&gt;; }</code> terms:<
             size 65536;
         }
     }
-    address-pair-group intercept-pairs {
-        pair p1 {
-            source 192.0.2.0/24;
-            destination 198.51.100.0/24;
-        }
-        pair p2 {
-            source 2001:db8:1::/48;
-            destination 2001:db8:2::/48;
-        }
-    }
-    address-pair-group ext-pairs {
-        external {
-            family ipv4;
-            interval true;
-            size 65536;
-            timeout 300;
-        }
-    }
 }
 </code></pre>
-<p>In <code>address-pair-group</code>, each <code>pair</code> entry takes mandatory <code>source</code> and
-<code>destination</code> addresses or CIDR prefixes of the same IP family (bare hosts
-normalize to <code>/32</code> or <code>/128</code>; mixed IPv4 and IPv6 in one pair is refused).
-Nested or duplicate pairs — where one pair's <code>source</code> and <code>destination</code> are both
-contained within another pair in the same <code>address-pair-group</code> — are refused at
-verify because Linux kernel concatenated interval sets reject nested pairs.
-Non-empty static pair groups support <code>invert yes</code>; empty static pair groups and
-all <code>external</code> groups refuse <code>invert yes</code>. An <code>external</code> container requires
+<p>All <code>external</code> groups refuse <code>invert yes</code>. An <code>external</code> container requires
 <code>family</code> (<code>ipv4</code> or <code>ipv6</code>), defaults <code>interval</code> to <code>true</code>, accepts optional
 <code>size</code> and <code>timeout</code> (seconds), may be referenced by at most one firewall
 table, and preserves its elements populated over netlink across unrelated reloads
 and rollbacks (see
-<a href="../firewall/#correlated-address-pair-groups-and-external-sets">Correlated Address-Pair Groups and External Sets</a>).</p>
+<a href="../firewall/#externally-populated-sets-external">Externally Populated Sets</a>).</p>
 <h3 id="typed-policy-groups">Typed policy groups</h3>
 <p>Alongside <code>address-group</code>, <code>policy</code> defines four typed scalar groups, each with
 its own <code>@&lt;name&gt;</code> namespace and tab completion scoped to its kind:</p>
@@ -6844,7 +6816,9 @@ not start. It does not tell you what else is wrong with the machine, so run
 <code>ze config validate</code> first and <code>ze doctor</code> after the config is clean.</p>
 <h2 id="containers">Containers</h2>
 <p>A build with the <code>ze_container</code> tag has a <code>container</code> root. One <code>instance</code>
-entry is one container that Ze itself runs from an OCI image:</p>
+entry is one container that Ze itself runs from an OCI image. For the full
+walkthrough, commands, states, doctor checks, metrics, and secret handling, see
+<a href="https://github.com/ze-software/ze/blob/main/docs/guide/containers.md" target="_blank" rel="noopener">Containers</a>:</p>
 <pre><code class="language-ze">container {
     instance web {
         image redis:7
@@ -7156,7 +7130,7 @@ match criteria, actions, reserved ranges, and CLI usage.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 20 December 2026 11:18 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 20 December 2026 16:24 UTC</span>
                 </div>
             </div>
         </footer>

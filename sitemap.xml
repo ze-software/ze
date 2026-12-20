@@ -1660,9 +1660,6 @@
     <loc>https://ze-software.net/reference/command-equivalents/create-container-image-reference/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/create-interface-address/</loc>
-  </url>
-  <url>
     <loc>https://ze-software.net/reference/command-equivalents/create-interface-bridge-name-address/</loc>
   </url>
   <url>
@@ -1681,7 +1678,10 @@
     <loc>https://ze-software.net/reference/command-equivalents/create-interface-dummy-name/</loc>
   </url>
   <url>
-    <loc>https://ze-software.net/reference/command-equivalents/create-interface-unit/</loc>
+    <loc>https://ze-software.net/reference/command-equivalents/create-interface-name-address/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/create-interface-name-unit/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/create-interface-veth-name/</loc>
@@ -1748,6 +1748,9 @@
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/monitor-bgp/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/monitor-container-log/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/monitor-event/</loc>
@@ -2438,6 +2441,9 @@
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-container-list/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/reference/command-equivalents/show-container-log/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/reference/command-equivalents/show-container-network-list/</loc>

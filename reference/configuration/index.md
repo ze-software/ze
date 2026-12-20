@@ -3292,6 +3292,8 @@ A container is a workload Ze starts from an image and confines: its own namespac
     - `sys-chroot`
   - **cpu** `uint32`: Hard CPU limit in percent of one core.
     Hard CPU bandwidth limit enforced through cpu.max on a 100 ms period, expressed as a percentage of one processor (150 is one and a half cores). It must not exceed 100 times the processors on the host.
+  - **description** `string`: Free text shown with the container.
+    Free text describing this container for the operator. Ze does not interpret it and changing it does not restart the container.
   - **device <name>** `list`: Host device node the container opens.
     Host device node created inside the container and permitted by its cgroup v2 device filter. Missing or non-device host paths fail container start.
     - **container-path** `string`: Device path inside the container.
@@ -3391,6 +3393,8 @@ A container is a workload Ze starts from an image and confines: its own namespac
       Size cap of the volume in mebibytes, requested from the store.
 - **network <name>** `list`: A network that containers attach to.
   One entry is one container network: a bridge device named zcn- plus the name, holding the gateway address of each prefix. Each attached container has one link whose host end is a member of the bridge.
+  - **description** `string`: Free text shown in the network listing.
+    Free text describing this container network for the operator. Ze does not interpret it.
   - **gateway** `ip-address[]`: Address of the router on the network.
     At most one per prefix, a host address of it. When absent, the gateway of a prefix is its first host address.
   - **masquerade** `boolean`: Translate outbound traffic to the router's address.
@@ -4241,8 +4245,6 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
           The match needs a prefix list the irr plugin stored, so run 'update irr as-set <name>' first. A config commit is refused when nothing is stored.
         - **source-asn** `asn`: Match the source address against the IRR-resolved prefixes of this ASN.
           The match needs a prefix list the irr plugin stored, so run 'update irr asn <N>' first. A config commit is refused when nothing is stored.
-        - **source-destination-address** `address-pair-member[]`: Match correlated (source, destination) pairs from @address-pair-group.
-          Match correlated (source, destination) address or prefix pairs declared in a policy address-pair-group (@name). Unlike combining source-address and destination-address (which matches their Cartesian product), each pair matches only its own source and destination prefixes together. Lowers on Linux to a per-family concatenated interval (PIPAPO) set (pg2v4_<name> and pg2v6_<name>). Valid in ip, ip6, and inet tables; refused in arp, bridge, and netdev tables and on VPP.
         - **source-port** `port-member`: Source port, range, list, or @port-group.
           The value is one port, a range such as 80-90, a comma list such as 22,80,443, or @name for a policy port-group. Verify refuses a port of 0, an inverted range, an overlapping or adjacent literal pair, and more than 128 comma entries. Several literal ranges lower to one anonymous interval set in the kernel; a @name reference builds one shared named set in this table.
         - **tcp-flags** `tcp-flags`: TCP flags to match (<flags>, <flags>/<mask>, or none/<mask>).
@@ -7696,8 +7698,8 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
     Externally managed kernel nf_tables set whose elements are populated out-of-band via netlink by an external daemon or controller. Ze creates the empty table-scoped set and preserves its live elements across unrelated firewall reloads and rollbacks. Mutually exclusive with all other group sources, refuses invert yes, and may be referenced by at most one firewall table.
     - **family** `enumeration`: Address family for externally populated elements (ipv4 or ipv6).
       Address family stored in this externally populated kernel set (ipv4 or ipv6). Must match the family of the firewall table and terms that reference this group.
-      - `ipv4`: Store IPv4 addresses or IPv4 address pairs.
-      - `ipv6`: Store IPv6 addresses or IPv6 address pairs.
+      - `ipv4`: Store IPv4 addresses.
+      - `ipv6`: Store IPv6 addresses.
     - **interval** `boolean`: Enable CIDR/interval matching in the kernel set (default true).
       Enable interval/prefix matching on the kernel set. Defaults to true so an external controller can insert CIDR prefixes or address ranges; set false for exact host hash lookups.
     - **size** `uint32`: Optional maximum number of elements the kernel set can hold.
@@ -7716,32 +7718,6 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
     Minimum interval in seconds before Ze re-queries a DNS name in this group, even when the DNS response carries a shorter or zero TTL.
   - **url** `string`: HTTP or HTTPS URL of a plain-text address and prefix list.
     HTTP or HTTPS URL of a plain-text address and prefix list. Each non-blank, non-comment line supplies one IPv4 or IPv6 host address or CIDR prefix in its first field (before whitespace or ';'). Both http:// and https:// URLs are accepted without an opt-in; other schemes and embedded userinfo credentials are refused. Mutually exclusive with cidr, country, and dns.
-- **address-pair-group <name>** `list`: Name a group of correlated (source, destination) address or prefix pairs.
-  Define correlated (source, destination) host address or CIDR prefix pairs referenced as @name from firewall source-destination-address matches. Both addresses in one pair must share the same IP family (IPv4 or IPv6).
-  - **description** `string`: Optional operator description for this address-pair group.
-    Free-form operator note explaining what flows this address-pair group represents. Not evaluated by the dataplane.
-  - **external** `container`: Externally populated concatenated pair set preserved across firewall reloads.
-    Externally managed kernel nf_tables concatenated pair set whose elements are populated out-of-band via netlink by an external daemon or controller. Ze creates the empty table-scoped set (pg2v4_<name> or pg2v6_<name>) and preserves its live elements across unrelated firewall reloads and rollbacks. Mutually exclusive with static pair entries, refuses invert yes, and may be referenced by at most one firewall table.
-    - **family** `enumeration`: Address family for externally populated elements (ipv4 or ipv6).
-      Address family stored in this externally populated kernel set (ipv4 or ipv6). Must match the family of the firewall table and terms that reference this group.
-      - `ipv4`: Store IPv4 addresses or IPv4 address pairs.
-      - `ipv6`: Store IPv6 addresses or IPv6 address pairs.
-    - **interval** `boolean`: Enable CIDR/interval matching in the kernel set (default true).
-      Enable interval/prefix matching on the kernel set. Defaults to true so an external controller can insert CIDR prefixes or address ranges; set false for exact host hash lookups.
-    - **size** `uint32`: Optional maximum number of elements the kernel set can hold.
-      Optional maximum element capacity enforced by the kernel set. Omit or leave unset for no fixed entry limit. Changing size recreates and flushes the set.
-    - **timeout** `uint32`: Optional default element timeout in seconds.
-      Optional default element expiry timeout in seconds. When non-zero, enables the kernel timeout flag on the set so externally inserted elements expire automatically.
-  - **invert** `enumeration`: Negate pair membership during firewall lookup.
-    Negate membership when matching packets against this address-pair group. Refused on an empty static group or an externally populated group.
-    - `no`: Match traffic inside the pairs in this group.
-    - `yes`: Match traffic outside the pairs in this group.
-  - **pair <name>** `list`: Correlated (source, destination) address or prefix pair.
-    One ordered (source, destination) host address or CIDR prefix pair. Bare host addresses normalize to /32 or /128; mixed IPv4 and IPv6 within one pair is refused.
-    - **destination** `address`: Destination IPv4 or IPv6 host address or CIDR prefix.
-      Destination IPv4 or IPv6 host address or CIDR network prefix. Must belong to the same IP family as source.
-    - **source** `address`: Source IPv4 or IPv6 host address or CIDR prefix.
-      Source IPv4 or IPv6 host address or CIDR network prefix. Must belong to the same IP family as destination.
 - **as-path-length <name>** `list`: Named AS-path length filter instance.
   *Provided by `bgp-filter-aspath-length` ([ze-filter-aspath-length.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_aspath_length/yang/ze-filter-aspath-length.yang))*
   Ze rejects a route whose AS-path length falls outside the configured min..max range. Both min and max are optional, and an omitted bound is open.

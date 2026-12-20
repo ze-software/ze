@@ -4513,13 +4513,13 @@ value are read there:</p>
 <td>Moved to its place</td>
 </tr>
 <tr>
-<td>A leaf the model anchors to the word in front of it</td>
-<td><code>create interface eth0 address 10.0.0.1/24</code></td>
+<td>A leaf the model anchors to the word in front of it: a container above the command declares it</td>
+<td><code>create interface name eth0 address 10.0.0.1/24</code></td>
 <td>The leaf, where its usage shows it</td>
 </tr>
 <tr>
 <td>A leaf the word in front of it names</td>
-<td><code>create interface dummy name lo1 unit 100</code></td>
+<td><code>create interface dummy name lo1 unit 100</code>, <code>request config artifact &lt;artifact&gt; download begin</code></td>
 <td>The leaf, where its usage shows it</td>
 </tr>
 <tr>
@@ -4559,8 +4559,8 @@ accounting and authorization (<code>placePathValues</code>):</p>
 <td><code>request config artifact &lt;id&gt; set name &lt;n&gt; text &lt;t&gt;</code></td>
 </tr>
 <tr>
-<td><code>create interface address name eth0 prefix 10.0.0.1/24</code></td>
-<td><code>create interface eth0 address prefix 10.0.0.1/24</code></td>
+<td><code>create interface name address name eth0 prefix 10.0.0.1/24</code></td>
+<td><code>create interface name eth0 address prefix 10.0.0.1/24</code></td>
 </tr>
 <tr>
 <td><code>delete container volume name instance web data</code></td>
@@ -4571,7 +4571,7 @@ accounting and authorization (<code>placePathValues</code>):</p>
 <p>An entry that names the value then covers every spelling, and an entry on the
 command's words alone covers none of them, as for a selector that stands among those
 words. The handler reads the value as it reads one typed in place.</p>
-<p>Two lines stay as typed. One gives no one value for the leaf: <code>create interface address eth0 10.0.0.1/24</code> holds two bare words, so the handler finds no name in the
+<p>Two lines stay as typed. One gives no one value for the leaf: <code>create interface name address eth0 10.0.0.1/24</code> holds two bare words, so the handler finds no name in the
 place it reads and refuses it. The other fills an optional leaf: <code>delete agent skill agent all</code> and <code>delete agent all skill</code> are two texts, and an entry on one does not
 match the other. The optional leaves named by a word inside their command are the
 <code>agent</code> of <code>create</code>, <code>show</code> and <code>delete agent skill</code>, the <code>artifact</code> of <code>show config artifact check</code> and the <code>session</code> of <code>request peer &lt;selector&gt; plugin session ready</code>.</p>
@@ -7863,7 +7863,7 @@ unconditionally, and the <code>ui://</code> asset it points at is readable by ev
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 20 December 2026 00:55 UTC</span>
+                    <span class="footer-published">Published 20 December 2026 00:55 UTC · Updated 20 December 2026 16:24 UTC</span>
                 </div>
             </div>
         </footer>

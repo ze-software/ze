@@ -23,7 +23,7 @@ what Ze owes
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Declared gap or no test | 5 | of 14 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 10 | of 14 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 10 | of 14 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -261,7 +261,7 @@ No test carries RFC5392-3.2.1-2, so there is no linked test.
 
 The Remote-AS-Number sub-TLV MUST be included in the Link TLV of both the Inter-AS-TE-v2 LSA and Inter-AS-TE-v3 LSA. (§3.2.1)
 
-Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/plugins/ospf/te.go::registerTEConsumer moved. The Inter-AS-TE-v3 clause of the §3.2.1 sentence: ze registers inter-AS TE only as the OSPFv2 Opaque type-6 consumer (registerTEConsumer, te.go) and implements no OSPFv3 Inter-AS-TE-v3 LSA (function code 13), so there is no v3 inter-AS Link TLV in which to include sub-TLV 21. Absent feature, recorded as a {gap}; the v2 clause is RFC5392-3.2.1-4. Disclosed on the Support remaining text (Five MUST gaps).
+Audit verdict: unimplemented (no code path enforces the requirement), fresh. Rejudged 2026-12-20 after d22f94132f changed only a comment in registerTEConsumer (the show command spelling of the TE detail view). Re-read RFC 5392 Section 3.2.1: 'The Remote-AS-Number sub-TLV MUST be included in the Link TLV of both the Inter-AS-TE-v2 LSA and Inter-AS-TE-v3 LSA.' registerTEConsumer still registers inter-AS TE only as the OSPFv2 Opaque type-6 consumer (teOriginateType6), and no OSPFv3 Inter-AS-TE-v3 LSA (function code 13) exists anywhere under internal/plugins/ospf (the only mention is an RFC quote in bgpls_export.go), so there is no v3 inter-AS Link TLV in which to include sub-TLV 21. The v3 clause stays a {gap}; the v2 clause is RFC5392-3.2.1-4.
 
 No test carries RFC5392-3.2.1-5, so there is no linked test.
 

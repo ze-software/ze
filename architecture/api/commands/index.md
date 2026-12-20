@@ -3629,8 +3629,8 @@ value are read there:
 | Value typed between two words of the path | Example | Read as |
 |--------------------------------------------|---------|---------|
 | The mandatory `selector` leaf, at any place | `clear edge1 bgp rib in` | Moved to its place |
-| A leaf the model anchors to the word in front of it | `create interface eth0 address 10.0.0.1/24` | The leaf, where its usage shows it |
-| A leaf the word in front of it names | `create interface dummy name lo1 unit 100` | The leaf, where its usage shows it |
+| A leaf the model anchors to the word in front of it: a container above the command declares it | `create interface name eth0 address 10.0.0.1/24` | The leaf, where its usage shows it |
+| A leaf the word in front of it names | `create interface dummy name lo1 unit 100`, `request config artifact <artifact> download begin` | The leaf, where its usage shows it |
 | Any other value | `request bgp-rib plugin restart`, `request edge1 peer ipv4/unicast refresh` | No command |
 
 A line of the last row names no command, so it gets the refusal any unknown
@@ -3659,7 +3659,7 @@ accounting and authorization (`placePathValues`):
 |-------|---------|
 | `update fleet divergence name adopt edge-01 version <v>` | `update fleet divergence name edge-01 adopt version <v>` |
 | `request config artifact set artifact <id> name <n> text <t>` | `request config artifact <id> set name <n> text <t>` |
-| `create interface address name eth0 prefix 10.0.0.1/24` | `create interface eth0 address prefix 10.0.0.1/24` |
+| `create interface name address name eth0 prefix 10.0.0.1/24` | `create interface name eth0 address prefix 10.0.0.1/24` |
 | `delete container volume name instance web data` | `delete container volume name data instance web` |
 
 An entry that names the value then covers every spelling, and an entry on the
@@ -3667,7 +3667,7 @@ command's words alone covers none of them, as for a selector that stands among t
 words. The handler reads the value as it reads one typed in place.
 
 Two lines stay as typed. One gives no one value for the leaf: `create interface
-address eth0 10.0.0.1/24` holds two bare words, so the handler finds no name in the
+name address eth0 10.0.0.1/24` holds two bare words, so the handler finds no name in the
 place it reads and refuses it. The other fills an optional leaf: `delete agent skill
 agent all` and `delete agent all skill` are two texts, and an entry on one does not
 match the other. The optional leaves named by a word inside their command are the
