@@ -162,22 +162,24 @@ cmd=background:seq=1:exec=ze -:stdin=responder:name=responder
 reject=stderr:pattern=re-establishing
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error
+# The responder's refusal line names the next step (responder.go, childRefusedFixResponder).
+expect=stderr:contains=the peer may ask again with CREATE_CHILD_SA
+# The responder is the daemon the fixture reloads, and the reload kept the
+# childless IKE SA (reconcile.go adoptESPGroup).
+expect=stderr:contains=esp-group reloaded on a childless IKE SA, kept the IKE SA
 cmd=background:seq=2:exec=env ze_test_ike_dataplane=noop ze_config_dir=initiator-store ze -:stdin=initiator:name=initiator
+# The initiator kept the IKE SA its peer refused a Child SA on (fsm.go handleAuthResponse).
+expect=stderr:contains=peer authenticated and refused the Child SA, keeping the IKE SA
+# Its refusal line names the next step (fsm.go, childRefusedFixInitiator).
+expect=stderr:contains=ze asks the peer again after retry-after
+# The Child SA came from CREATE_CHILD_SA (create_child.go applyChildCreateResponse).
+expect=stderr:contains=child-sa: created via CREATE_CHILD_SA
 cmd=foreground:seq=3:exec=le test fixture ipsec/childless-ike-sa-recovers:timeout=140s
 expect=stdout:contains=CHILDLESS:
 expect=stdout:contains=RELOADED:
 expect=stdout:contains=CREATED:
 reject=stdout:pattern=RECONNECTED
 reject=stdout:pattern=CHILD-BEFORE-RELOAD
-# The initiator kept the IKE SA its peer refused a Child SA on (fsm.go handleAuthResponse).
-expect=stderr:contains=peer authenticated and refused the Child SA, keeping the IKE SA
-# Both refusal lines name the next step (fsm.go and responder.go, childRefusedFix*).
-expect=stderr:contains=ze asks the peer again after retry-after
-expect=stderr:contains=the peer may ask again with CREATE_CHILD_SA
-# The reload kept the childless IKE SA (reconcile.go adoptESPGroup).
-expect=stderr:contains=esp-group reloaded on a childless IKE SA, kept the IKE SA
-# The Child SA came from CREATE_CHILD_SA (create_child.go applyChildCreateResponse).
-expect=stderr:contains=child-sa: created via CREATE_CHILD_SA
 cmd=stop:seq=4:name=initiator:signal=term
 cmd=stop:seq=5:name=responder:signal=term
 
