@@ -136,16 +136,23 @@ reachable but unprovisioned state, gated on `ze.gokrazy.enabled`.
   table is extended before the kernel rereads it. The filesystem of the
   persistent partition is then resized while it is mounted: inside the seed
   mount in PXE mode, and in a mount of its own in ISO mode, which has no seed
-  to write. A step that fails is logged as an error under the code
-  `doctor-storage-not-grown` and the install completes, because the written
-  system is whole on its image-sized partition. Neither step does its work
-  yet: the installer does not yet read the disk's size and sector size that
-  `gptdisk.Grow` needs, nor the partition's size that `ext4fs.Resize` needs,
-  so today every install logs that error and the disk keeps the table of the
-  image.
+  to write. `sysGrowPermTable` reads the disk size (`BLKGETSIZE64`) and logical
+  sector size (`BLKSSZGET`) through the `blkSizeBytes` and `blkSectorBytes`
+  seams and calls `gptdisk.Grow` for `gptdisk.PersistentPartition`.
+  `sysGrowPermFS` reads the partition size through `blkSizeBytes`, reads the
+  block size and count from the partition's ext4 superblock through
+  `ext4fs.ReadSuperblock`, and calls `ext4fs.Resize` when the partition holds
+  more whole blocks than the superblock records. On an exact-size disk or
+  already-filled filesystem neither step writes. A step that fails is logged as
+  an error under the code `doctor-storage-not-grown` with the fix
+  `request system storage grow`, and the install completes, because the written
+  system is whole on its image-sized partition.
   <!-- source: internal/install/disk/run.go -- growInstalledTable, growInstalledFS, growISOPerm, reportStorageNotGrown -->
+  <!-- source: internal/install/disk/system.go -- blkSizeBytes, blkSectorBytes -->
+  <!-- source: internal/install/disk/blockdev_linux.go -- sysBlkSizeBytes, sysBlkSectorBytes -->
   <!-- source: internal/install/disk/grow_linux.go -- sysGrowPermTable, sysGrowPermFS -->
   <!-- source: internal/core/gptdisk/grow.go -- Grow -->
+  <!-- source: internal/core/ext4fs/superblock.go -- ReadSuperblock -->
   <!-- source: internal/core/ext4fs/resize_linux.go -- Resize -->
 - Three pieces of the growth and of the size cap exist apart from the install.
   `internal/appliance/permformat` declares the persistent partition's format
@@ -169,11 +176,16 @@ reachable but unprovisioned state, gated on `ze.gokrazy.enabled`.
   the persistent partition, the push's check of an image, the lab image's
   formatter and the QEMU harness all parse through it, and it refuses a table
   the kernel would not read (no protective `0xEE` record, a failed checksum, an
-  entry outside the usable sectors, two entries that overlap). `Grow` extends
-  partition 4 to the disk's last usable sector, lowered to whole 4096-byte
-  blocks, and changes four things: the primary header's backup pointer and
-  last usable sector, entry 4's last sector, and the checksums. It writes
-  nothing on a disk the table already describes. The MBR stays byte for byte:
+  entry outside the usable sectors, two entries that overlap). `Grow` takes the
+  1-based partition entry number from its caller (`PersistentPartition`, 4,
+  after a whole image, or the partition mounted on the persistent mount point
+  on a relocated device), extends that entry to the disk's last usable sector,
+  lowered to whole 4096-byte blocks, and changes four things: the primary
+  header's backup pointer and last usable sector, that entry's last sector,
+  and the checksums. It writes nothing on a disk the table already describes.
+  `IsPartitionGrown` shares `planGrowth` with `Grow` so callers check whether a
+  partition already fills the disk with the same bounds and rewrite-in-progress
+  check. The MBR stays byte for byte:
   the packer's protective record covers only the sectors before partition 1,
   so it holds no disk size. `ResizeInKernel` hands the
   kernel the new size with `BLKPG_RESIZE_PARTITION` when a partition of the
@@ -195,8 +207,11 @@ reachable but unprovisioned state, gated on `ze.gokrazy.enabled`.
   written while the header names them, so a power cut between two sector
   writes leaves a primary the kernel reads, at the old bounds of partition 4
   or at the grown ones. A disk that tears a single sector write is not
-  covered: a torn primary header leaves the kernel no partition until the
-  primary is written again from the backup, and nothing in Ze does that yet.
+  covered by `Grow`: a torn primary header leaves the kernel no partition until
+  the primary is written again from the backup. `RewritePrimaryFromBackup`
+  repairs that case from a validated backup table at the disk's last sector,
+  writing steps 2 to 4 alone (each synced) and never touching a backup sector
+  or a partition sector; `Grow` itself still refuses a torn primary.
 - `Parse` accepts the one unusual primary that order leaves, between steps 2
   and 4, whose entries start at the sector after the last usable one. It marks
   the table `RewriteInProgress`, and it refuses an entry array anywhere else
@@ -216,8 +231,8 @@ reachable but unprovisioned state, gated on `ze.gokrazy.enabled`.
   `TestKernelReadsATableAtEveryStopOfTheRewrite` reads it with the kernel in
   the QEMU guest.
   <!-- source: internal/core/gptdisk/gptdisk.go -- Parse, Table, Entry, checkPrimaryBounds -->
-  <!-- source: internal/core/gptdisk/grow.go -- Grow, finishRewrite, planGrowth, tableCopies, clearStaleBackup -->
-  <!-- test: internal/core/gptdisk/grow_test.go -- TestGrowLeavesValidTableAtEveryWrite, TestGrowSyncsEachOfItsFiveSteps, TestGrowSyncsAnEarlierRunBeforeItsFirstStep, TestGrowFinishesAStoppedRewrite, TestGrowFinishesARewriteFromTheEntriesThePrimaryNames -->
+  <!-- source: internal/core/gptdisk/grow.go -- Grow, IsPartitionGrown, RewritePrimaryFromBackup, finishRewrite, planGrowth, tableCopies, clearStaleBackup -->
+  <!-- test: internal/core/gptdisk/grow_test.go -- TestGrowLeavesValidTableAtEveryWrite, TestGrowSyncsEachOfItsFiveSteps, TestGrowSyncsAnEarlierRunBeforeItsFirstStep, TestGrowFinishesAStoppedRewrite, TestGrowFinishesARewriteFromTheEntriesThePrimaryNames, TestRewritePrimaryFromBackupWritesStepsTwoToFour -->
   <!-- test: internal/core/gptdisk/grow_integration_linux_test.go -- TestKernelReadsATableAtEveryStopOfTheRewrite -->
   <!-- source: internal/core/gptdisk/kernel_linux.go -- ResizeInKernel -->
   <!-- source: internal/core/ext4fs/superblock.go -- ReadSuperblock -->

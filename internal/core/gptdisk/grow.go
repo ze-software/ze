@@ -38,7 +38,7 @@ type Geometry struct {
 	SectorBytes uint32
 }
 
-// Growth is what Grow did to the persistent partition.
+// Growth is what Grow did to the partition.
 type Growth struct {
 	// Partition is the number of the partition Grow extended.
 	Partition int
@@ -57,9 +57,11 @@ type Growth struct {
 	Written bool
 }
 
-// Grow extends the table of disk so that the persistent partition, the
-// fourth, ends at the disk's last usable sector, lowered to a whole number of
-// 4096-byte blocks.
+// Grow extends the table of disk so that partition (1-based GPT entry number)
+// ends at the disk's last usable sector, lowered to a whole number of
+// 4096-byte blocks. The caller names the entry: PersistentPartition (4) after
+// a whole image, or the partition mounted on the persistent mount point on a
+// relocated device.
 //
 // It writes the table in five steps and syncs each before the next:
 //
@@ -91,15 +93,16 @@ type Growth struct {
 // of the table looks.
 //
 // Everything else stays byte for byte: the MBR, the disk GUID, every
-// partition GUID, type and name, the first three entries and the partition's
+// partition GUID, type and name, every earlier entry and the partition's
 // first sector. A table that already describes the whole disk gets no write,
 // so a second call writes nothing. The partition never shrinks.
 //
 // It refuses, before any write, a logical sector size that is not 512, a
 // table Parse refuses (a failed checksum, a table larger than the disk), a
-// primary whose own entries are not at sector 2, a table without partition 4,
-// and a partition 4 that is not the last partition.
-func Grow(disk Disk, geometry Geometry) (Growth, error) {
+// primary whose own entries are not at sector 2, a partition number that is
+// not positive, a table without that partition, and a partition that is not
+// the last partition.
+func Grow(disk Disk, geometry Geometry, partition int) (Growth, error) {
 	if geometry.SectorBytes != SectorBytes {
 		return Growth{}, fmt.Errorf("%w: its logical sector size is %d bytes, and the appliance's table is written in %d-byte sectors",
 			ErrUnsupportedDisk, geometry.SectorBytes, SectorBytes)
@@ -108,7 +111,7 @@ func Grow(disk Disk, geometry Geometry) (Growth, error) {
 	if err != nil {
 		return Growth{}, err
 	}
-	plan, err := planGrowth(table)
+	plan, err := planGrowth(table, partition)
 	if err != nil {
 		return Growth{}, err
 	}
@@ -120,7 +123,7 @@ func Grow(disk Disk, geometry Geometry) (Growth, error) {
 		if table, err = Parse(disk, geometry.DiskBytes); err != nil {
 			return Growth{}, fmt.Errorf("read the finished partition table back: %w", err)
 		}
-		if plan, err = planGrowth(table); err != nil {
+		if plan, err = planGrowth(table, partition); err != nil {
 			return Growth{}, err
 		}
 	}
@@ -131,6 +134,66 @@ func Grow(disk Disk, geometry Geometry) (Growth, error) {
 	}
 	plan.growth.Written = finished || plan.write
 	return plan.growth, nil
+}
+
+// IsPartitionGrown reports whether partition already fills the disk described
+// by table, sharing planGrowth with Grow. It returns false when a rewrite is
+// still in progress or when Grow would write the table.
+func IsPartitionGrown(table Table, partition int) (bool, error) {
+	plan, err := planGrowth(table, partition)
+	if err != nil {
+		return false, err
+	}
+	if table.RewriteInProgress {
+		return false, nil
+	}
+	if plan.write {
+		return false, nil
+	}
+	return true, nil
+}
+
+// RewritePrimaryFromBackup repairs a refused primary header by writing steps 2
+// to 4 of Grow alone from a validated backup table at the end of the disk,
+// syncing each step. It never writes a backup sector or a partition sector, and
+// Grow itself still refuses a torn primary.
+func RewritePrimaryFromBackup(disk Disk, geometry Geometry) error {
+	if geometry.SectorBytes != SectorBytes {
+		return fmt.Errorf("%w: its logical sector size is %d bytes, and the appliance's table is written in %d-byte sectors",
+			ErrUnsupportedDisk, geometry.SectorBytes, SectorBytes)
+	}
+	if geometry.DiskBytes%SectorBytes != 0 {
+		return fmt.Errorf("%w: the disk is %d bytes, not a whole number of %d-byte sectors",
+			ErrInvalidTable, geometry.DiskBytes, SectorBytes)
+	}
+	diskSectors := geometry.DiskBytes / SectorBytes
+	if diskSectors <= headerLBA {
+		return fmt.Errorf("%w: the disk holds %d sectors, too few for a GPT header",
+			ErrInvalidTable, diskSectors)
+	}
+	diskLast := diskSectors - 1
+	backup, err := parseAt(disk, geometry.DiskBytes, diskLast)
+	if err != nil {
+		return err
+	}
+	if backup.AlternateLBA != headerLBA {
+		return fmt.Errorf("%w: the backup header names sector %d as its primary, not sector %d",
+			ErrInvalidTable, backup.AlternateLBA, headerLBA)
+	}
+	if primaryEntriesLBA+backup.entrySectors() > backup.FirstUsableLBA {
+		return fmt.Errorf("%w: the primary entry array at sector %d runs into the first usable sector %d",
+			ErrInvalidTable, primaryEntriesLBA, backup.FirstUsableLBA)
+	}
+	if backup.entriesLBA != backup.LastUsableLBA+1 {
+		return fmt.Errorf("%w: the backup entry array starts at sector %d, not right after the last usable sector %d",
+			ErrInvalidTable, backup.entriesLBA, backup.LastUsableLBA)
+	}
+	copies := copiesOf(backup)
+	copies.backupLBA = diskLast
+	if err := copies.writePrimaryHeader(disk, backup.entriesLBA); err != nil {
+		return err
+	}
+	return copies.writePrimaryEntries(disk)
 }
 
 // finishRewrite is steps 2 to 4 on a table that Parse marked
@@ -161,7 +224,10 @@ type growthPlan struct {
 	lastUsable uint64 // the new last usable sector
 }
 
-func planGrowth(table Table) (growthPlan, error) {
+func planGrowth(table Table, partition int) (growthPlan, error) {
+	if partition <= 0 {
+		return growthPlan{}, fmt.Errorf("%w: partition number %d is not positive", ErrUnsupportedDisk, partition)
+	}
 	if !table.RewriteInProgress {
 		// Step 3 writes the primary's entries at sector 2. A table that keeps
 		// them elsewhere left those sectors to something else, such as a boot
@@ -171,32 +237,32 @@ func planGrowth(table Table) (growthPlan, error) {
 				ErrUnsupportedDisk, table.entriesLBA, primaryEntriesLBA)
 		}
 	}
-	partition, ok := table.Partition(PersistentPartition)
+	target, ok := table.Partition(partition)
 	if !ok {
-		return growthPlan{}, fmt.Errorf("%w: it has no partition %d", ErrUnsupportedDisk, PersistentPartition)
+		return growthPlan{}, fmt.Errorf("%w: it has no partition %d", ErrUnsupportedDisk, partition)
 	}
 	for _, entry := range table.Entries {
-		if entry.Number != PersistentPartition && entry.LastLBA >= partition.FirstLBA {
+		if entry.Number != partition && entry.LastLBA >= target.FirstLBA {
 			return growthPlan{}, fmt.Errorf("%w: partition %d lies after partition %d, so partition %d is not the last partition",
-				ErrUnsupportedDisk, entry.Number, PersistentPartition, PersistentPartition)
+				ErrUnsupportedDisk, entry.Number, partition, partition)
 		}
 	}
-	plan := growthPlan{partition: partition, diskLast: table.DiskSectors - 1}
+	plan := growthPlan{partition: target, diskLast: table.DiskSectors - 1}
 	// Parse bounded the alternate header by the disk and the backup entries
 	// by the old last usable sector, so this is at least the old one.
 	plan.lastUsable = plan.diskLast - table.entrySectors() - 1
-	plan.lastLBA = partition.LastLBA
-	if whole := (plan.lastUsable - partition.FirstLBA + 1) / blockSectors * blockSectors; whole > 0 {
-		plan.lastLBA = max(partition.LastLBA, partition.FirstLBA+whole-1)
+	plan.lastLBA = target.LastLBA
+	if whole := (plan.lastUsable - target.FirstLBA + 1) / blockSectors * blockSectors; whole > 0 {
+		plan.lastLBA = max(target.LastLBA, target.FirstLBA+whole-1)
 	}
 	plan.growth = Growth{
-		Partition:            PersistentPartition,
-		PartitionOffsetBytes: partition.OffsetBytes(),
-		PartitionBytesBefore: partition.SizeBytes(),
-		PartitionBytesAfter:  (plan.lastLBA - partition.FirstLBA + 1) * SectorBytes,
+		Partition:            partition,
+		PartitionOffsetBytes: target.OffsetBytes(),
+		PartitionBytesBefore: target.SizeBytes(),
+		PartitionBytesAfter:  (plan.lastLBA - target.FirstLBA + 1) * SectorBytes,
 	}
 	described := table.AlternateLBA == plan.diskLast && table.LastUsableLBA == plan.lastUsable
-	plan.write = !described || plan.lastLBA != partition.LastLBA
+	plan.write = !described || plan.lastLBA != target.LastLBA
 	return plan, nil
 }
 

@@ -1,10 +1,12 @@
 # Bootable ISO installer
 
 `ze appliance iso <name>` wraps an already-built appliance image in a bootable
-ISO. The ISO is a transport envelope, not a new image format: the installer
-writes the raw image bytes unchanged, so gokrazy's A/B partition layout, its
-boot references, and the ZeFS credentials already injected into `/perm` all
-survive. The initrd reconstructs no partitions.
+ISO. The ISO is a transport envelope, not a new image format: on a first
+install or an accepted reformat, the installer writes the raw image bytes
+unchanged, then extends the partition table to the disk and grows the
+persistent ext4 filesystem while it is mounted, so gokrazy's A/B partition
+layout, its boot references, and the ZeFS credentials already injected into
+`/perm` all reach the disk.
 
 <!-- source: internal/appliance/cmd_iso.go -- staging tree, GRUB config, EFI image, builder invocation -->
 <!-- source: internal/install/disk/iso.go -- findISOMedia, tryVentoyISO, checkISOContent -->
@@ -29,7 +31,10 @@ survive. The initrd reconstructs no partitions.
   targets; media discovery does not reuse that target-only optical exclusion.
   <!-- source: internal/install/disk/iso.go -- findISOMedia, isISOMediaDisk -->
 - The image is gzip-compressed into the staging tree and decompressed during
-  install. The installed bytes do not change.
+  install. The image bytes the ISO carries are unchanged after decompression;
+  after a whole image the installer extends the partition table and grows the
+  persistent filesystem, so the installed disk differs from the image in its
+  GPT and in partition 4.
 - UEFI boot goes through `grub-mkstandalone` and `xorriso`, not a custom EFI
   stub. GRUB owns the firmware handoff and xorriso emits standards-compliant
   ISO 9660.

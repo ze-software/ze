@@ -4,6 +4,9 @@
 package disk
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -225,5 +228,193 @@ func TestRunISOGrowsPersistentPartition(t *testing.T) {
 	}
 	if got := trace.recorded(); !slices.Equal(got, want) {
 		t.Errorf("ISO install steps:\n got %v\nwant %v", got, want)
+	}
+}
+
+type capturedLog struct {
+	level slog.Level
+	msg   string
+	attrs map[string]string
+}
+
+type slogCapture struct {
+	mu      sync.Mutex
+	records []capturedLog
+}
+
+func (c *slogCapture) Enabled(context.Context, slog.Level) bool { return true }
+
+func (c *slogCapture) Handle(_ context.Context, rec slog.Record) error { //nolint:gocritic // hugeParam: required by slog.Handler
+	attrs := make(map[string]string)
+	rec.Attrs(func(attr slog.Attr) bool {
+		attrs[attr.Key] = attr.Value.String()
+		return true
+	})
+	c.mu.Lock()
+	c.records = append(c.records, capturedLog{
+		level: rec.Level,
+		msg:   rec.Message,
+		attrs: attrs,
+	})
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *slogCapture) WithAttrs([]slog.Attr) slog.Handler { return c }
+func (c *slogCapture) WithGroup(string) slog.Handler      { return c }
+
+func (c *slogCapture) snapshot() []capturedLog {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.records)
+}
+
+func captureDefaultSlog(t *testing.T) *slogCapture {
+	t.Helper()
+	capture := &slogCapture{}
+	previous := slog.Default()
+	slog.SetDefault(slog.New(capture))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return capture
+}
+
+func startFakeHTTPInstallServer(t *testing.T) (string, string) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/install/image/ze.img.sha256":
+			if _, err := w.Write([]byte(strings.Repeat("a", 64) + "  ze.img\n")); err != nil {
+				t.Error(err)
+			}
+		case "/install/database.zefs":
+			if _, err := w.Write([]byte("bootstrap seed")); err != nil {
+				t.Error(err)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	host, port, err := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return host, port
+}
+
+func assertGrowthFailureLogged(t *testing.T, capture *slogCapture, cause string) {
+	t.Helper()
+	for _, rec := range capture.snapshot() {
+		if rec.level != slog.LevelError {
+			continue
+		}
+		if rec.attrs["code"] != codeStorageNotGrown {
+			continue
+		}
+		if rec.attrs["fix"] != fixStorageGrow {
+			continue
+		}
+		if strings.Contains(rec.attrs["error"], cause) {
+			return
+		}
+	}
+	t.Fatalf("expected ERROR log with code=%s fix=%q error containing %q; got %+v",
+		codeStorageNotGrown, fixStorageGrow, cause, capture.snapshot())
+}
+
+// TestGrowthFailureCompletesInstall runs both runHTTP and runISO when table
+// growth or filesystem growth fails.
+//
+// VALIDATES: a failed table or filesystem growth step logs an ERROR carrying
+// code=doctor-storage-not-grown, fix=request system storage grow, and the
+// underlying cause, while still exiting 0 and reaching reboot (HTTP) or
+// poweroff (ISO).
+// PREVENTS: a growth error leaving a complete installed system stranded in the
+// recovery console, or failing silently without the doctor code and remedy.
+func TestGrowthFailureCompletesInstall(t *testing.T) {
+	cases := []struct {
+		name      string
+		source    string
+		failTable bool
+		failFS    bool
+		cause     string
+		wantEnd   string
+	}{
+		{
+			name:      "http/table-failure",
+			source:    sourceHTTP,
+			failTable: true,
+			cause:     "injected table growth failure",
+			wantEnd:   "reboot",
+		},
+		{
+			name:    "http/fs-failure",
+			source:  sourceHTTP,
+			failFS:  true,
+			cause:   "injected fs growth failure",
+			wantEnd: "reboot",
+		},
+		{
+			name:      "iso/table-failure",
+			source:    sourceISO,
+			failTable: true,
+			cause:     "injected table growth failure",
+			wantEnd:   "poweroff",
+		},
+		{
+			name:    "iso/fs-failure",
+			source:  sourceISO,
+			failFS:  true,
+			cause:   "injected fs growth failure",
+			wantEnd: "poweroff",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			disk := installTargetDisk(t)
+			trace := traceInstallSeams(t, disk)
+			capture := captureDefaultSlog(t)
+
+			if tc.failTable {
+				growPermTable = func(string) error {
+					return errors.New(tc.cause)
+				}
+			}
+			if tc.failFS {
+				growPermFS = func(_, _ string) error {
+					return errors.New(tc.cause)
+				}
+			}
+
+			var code int
+			switch tc.source {
+			case sourceHTTP:
+				host, port := startFakeHTTPInstallServer(t)
+				code = runHTTP(installConfig{
+					Source: sourceHTTP,
+					Server: host,
+					Port:   port,
+					Image:  "ze.img",
+					Wait:   "0",
+				})
+			case sourceISO:
+				code = runISO(installConfig{
+					Source:  sourceISO,
+					Image:   "ze.img",
+					MediaID: strings.Repeat("0", 32),
+				})
+			default:
+				t.Fatalf("unexpected source %q", tc.source)
+			}
+
+			if code != 0 {
+				t.Fatalf("install exit code = %d, want 0; steps %v", code, trace.recorded())
+			}
+			if !slices.Contains(trace.recorded(), tc.wantEnd) {
+				t.Fatalf("steps %v did not reach %q", trace.recorded(), tc.wantEnd)
+			}
+			assertGrowthFailureLogged(t, capture, tc.cause)
+		})
 	}
 }

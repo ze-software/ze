@@ -25,6 +25,8 @@ var (
 	rebootFS          = func() { os.WriteFile("/proc/sysrq-trigger", []byte("b"), 0o200) } //nolint:gosec,errcheck // fallback
 	poweroffFS        = func() { os.WriteFile("/proc/sysrq-trigger", []byte("o"), 0o200) } //nolint:gosec,errcheck // fallback
 	blkRereadPart     = func(string) error { return fmt.Errorf("BLKRRPART: not supported on this platform") }
+	blkSizeBytes      = func(string) (uint64, error) { return 0, fmt.Errorf("BLKGETSIZE64: not supported on this platform") }
+	blkSectorBytes    = func(string) (uint32, error) { return 0, fmt.Errorf("BLKSSZGET: not supported on this platform") }
 	loopAttach        = func(string) (string, error) { return "", fmt.Errorf("loop: not supported on this platform") }
 	loopDetach        = func(string) {}
 	ensureLoopDevices = func() {}

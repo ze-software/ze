@@ -109,7 +109,7 @@ func TestGrowLivePartitionWhileMounted(t *testing.T) {
 	if diskBytes != liveGrownBytes || sectorBytes != SectorBytes {
 		t.Fatalf("the kernel reads the grown disk as %d bytes in %d-byte sectors, want %d in %d", diskBytes, sectorBytes, liveGrownBytes, SectorBytes)
 	}
-	growth, err := Grow(disk.File(), Geometry{DiskBytes: diskBytes, SectorBytes: uint32(sectorBytes)}) //nolint:gosec // 512, checked above
+	growth, err := Grow(disk.File(), Geometry{DiskBytes: diskBytes, SectorBytes: uint32(sectorBytes)}, PersistentPartition) //nolint:gosec // 512, checked above
 	if err != nil {
 		t.Fatalf("Grow through %s while partition 4 is mounted: %v", disk.Device, err)
 	}
@@ -198,7 +198,7 @@ func TestKernelReadsATableAtEveryStopOfTheRewrite(t *testing.T) {
 	old := layout.Partitions[3]
 	diskBytes := (layout.DiskSectors + 8192) * SectorBytes
 	full := &stoppingDisk{inner: grownImage(layout, 8192), budget: -1}
-	growth, err := Grow(full, geometry(diskBytes))
+	growth, err := Grow(full, geometry(diskBytes), PersistentPartition)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestKernelReadsATableAtEveryStopOfTheRewrite(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = Grow(&stoppingDisk{inner: file, budget: budget}, geometry(diskBytes))
+			_, err = Grow(&stoppingDisk{inner: file, budget: budget}, geometry(diskBytes), PersistentPartition)
 			if budget < full.written && !errors.Is(err, errStopped) {
 				t.Fatalf("Grow = %v, want the stop", err)
 			}

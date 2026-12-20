@@ -9,41 +9,95 @@ package disk
 import (
 	"errors"
 	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+
+	"github.com/ze-software/ze/internal/core/ext4fs"
+	"github.com/ze-software/ze/internal/core/gptdisk"
 )
-
-// errPermTableGrowthNotWired is what sysGrowPermTable answers until the
-// installer reads the disk's size and sector size: gptdisk.Grow needs both,
-// and the installer-growth phase reads them.
-var errPermTableGrowthNotWired = errors.New("the installer does not read the disk size for gptdisk.Grow yet")
-
-// errPermFSGrowthNotWired is what sysGrowPermFS answers until the installer
-// reads the partition's size: ext4fs.Resize needs the block count of the
-// partition, which the installer-growth phase computes.
-var errPermFSGrowthNotWired = errors.New("the installer does not read the partition size for ext4fs.Resize yet")
 
 func init() {
 	growPermTable = sysGrowPermTable
 	growPermFS = sysGrowPermFS
 }
 
-// sysGrowPermTable extends the partition table of disk through the
-// partition-table leaf.
-//
-// It is a wiring stub: it opens no device and answers
-// errPermTableGrowthNotWired. The installer-growth phase of
-// plan/post-release/features/spec-appliance-perm-grows-at-install.md opens the
-// disk, reads its size and sector size and calls gptdisk.Grow, which is
-// written and tested.
-func sysGrowPermTable(disk string) error {
-	return fmt.Errorf("grow the partition table of %s: %w", disk, errPermTableGrowthNotWired)
+// sysGrowPermTable reads the size and logical sector size of disk and extends
+// its persistent partition entry to the end of the disk through gptdisk.Grow.
+func sysGrowPermTable(disk string) (resultErr error) {
+	diskBytes, err := blkSizeBytes(disk)
+	if err != nil {
+		return fmt.Errorf("read disk size of %s: %w", disk, err)
+	}
+	sectorBytes, err := blkSectorBytes(disk)
+	if err != nil {
+		return fmt.Errorf("read sector size of %s: %w", disk, err)
+	}
+	// #nosec G304 -- disk is selected by the installer's target-disk validation.
+	file, err := os.OpenFile(filepath.Clean(disk), os.O_RDWR, 0)
+	if err != nil {
+		return fmt.Errorf("open %s to grow its partition table: %w", disk, err)
+	}
+	defer func() {
+		if cerr := file.Close(); cerr != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("close %s: %w", disk, cerr))
+		}
+	}()
+	growth, err := gptdisk.Grow(file, gptdisk.Geometry{
+		DiskBytes:   diskBytes,
+		SectorBytes: sectorBytes,
+	}, gptdisk.PersistentPartition)
+	if err != nil {
+		return fmt.Errorf("grow partition table of %s: %w", disk, err)
+	}
+	if !growth.Written {
+		slog.Info("persistent storage already uses the whole disk", "disk", disk, "bytes", growth.PartitionBytesAfter)
+		return nil
+	}
+	slog.Info("persistent partition table extended",
+		"disk", disk,
+		"before-bytes", growth.PartitionBytesBefore,
+		"after-bytes", growth.PartitionBytesAfter,
+	)
+	return nil
 }
 
-// sysGrowPermFS grows the ext4 filesystem mounted on mountPoint to the size of
-// partition, through the ext4 leaf.
-//
-// It is a wiring stub: it makes no kernel call and answers
-// errPermFSGrowthNotWired. The installer-growth phase reads the partition's
-// size and calls ext4fs.Resize.
+// sysGrowPermFS reads the size and ext4 superblock of partition and grows the
+// filesystem mounted on mountPoint to fill the partition through ext4fs.Resize.
 func sysGrowPermFS(mountPoint, partition string) error {
-	return fmt.Errorf("grow the filesystem of %s mounted on %s: %w", partition, mountPoint, errPermFSGrowthNotWired)
+	partBytes, err := blkSizeBytes(partition)
+	if err != nil {
+		return fmt.Errorf("read partition size of %s: %w", partition, err)
+	}
+	// #nosec G304 -- partition is derived from the installer's validated target disk.
+	file, err := os.Open(filepath.Clean(partition))
+	if err != nil {
+		return fmt.Errorf("open %s to read its ext4 superblock: %w", partition, err)
+	}
+	defer func() {
+		if cerr := file.Close(); cerr != nil {
+			slog.Warn("close partition device failed", "partition", partition, "error", cerr)
+		}
+	}()
+	sb, err := ext4fs.ReadSuperblock(file)
+	if err != nil {
+		return fmt.Errorf("read ext4 superblock of %s: %w", partition, err)
+	}
+	if sb.BlockSize == 0 {
+		return fmt.Errorf("read ext4 superblock of %s: block size is zero", partition)
+	}
+	targetBlocks := partBytes / uint64(sb.BlockSize)
+	if targetBlocks <= sb.BlockCount {
+		slog.Info("persistent filesystem already fills its partition", "partition", partition, "blocks", sb.BlockCount)
+		return nil
+	}
+	if err := ext4fs.Resize(mountPoint, targetBlocks); err != nil {
+		return fmt.Errorf("resize ext4 filesystem of %s mounted on %s: %w", partition, mountPoint, err)
+	}
+	slog.Info("persistent filesystem grown",
+		"partition", partition,
+		"before-blocks", sb.BlockCount,
+		"after-blocks", targetBlocks,
+	)
+	return nil
 }
