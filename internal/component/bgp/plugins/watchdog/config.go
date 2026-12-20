@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	routepkg "github.com/ze-software/ze/internal/component/bgp/route"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
@@ -270,7 +271,11 @@ func buildRouteFromAttrs(attrMap map[string]any) (bgp.Route, error) {
 	}
 
 	if v := getStringAny(attrMap, "as-path"); v != "" {
-		route.ASPath = parseASPath(v)
+		path, err := parseASPath(v)
+		if err != nil {
+			return bgp.Route{}, fmt.Errorf("as-path %q: %w", v, err)
+		}
+		route.ASPath = path
 	}
 
 	if v := getStringAny(attrMap, "community"); v != "" {
@@ -426,16 +431,20 @@ func watchdogRouteKey(prefix, rd string, pathID uint32) string {
 	return b.Str(key).Byte('#').Int(int64(pathID)).String()
 }
 
-// parseASPath parses space or comma-separated AS numbers.
-func parseASPath(s string) []uint32 {
+// parseASPath parses space or comma-separated AS numbers, each in any RFC 5396
+// notation (asn.Parse). A member that is not an AS number refuses the whole
+// path: a path with a member dropped is a different path.
+func parseASPath(s string) ([]uint32, error) {
 	parts := splitCommaOrSpace(s)
-	var asns []uint32
+	asns := make([]uint32, 0, len(parts))
 	for _, p := range parts {
-		if n, err := strconv.ParseUint(p, 10, 32); err == nil {
-			asns = append(asns, uint32(n))
+		n, err := asn.Parse(p)
+		if err != nil {
+			return nil, fmt.Errorf("member %q is not an AS number: %w", p, err)
 		}
+		asns = append(asns, n)
 	}
-	return asns
+	return asns, nil
 }
 
 // splitCommaOrSpace splits a string by commas or spaces.

@@ -932,3 +932,32 @@ func TestParseConfigGlobalWatchdogInherited(t *testing.T) {
 		}
 	})
 }
+
+// VALIDATES: a watchdog route's as-path reads each member with asn.Parse, so
+// every RFC 5396 notation is accepted, and a member that is no AS number
+// refuses the route.
+// PREVENTS: an asdot member refused, or a bad member dropped so the route is
+// announced with a shorter path than its config gave it.
+func TestBuildRouteFromAttrsASPath(t *testing.T) {
+	route, err := buildRouteFromAttrs(map[string]any{"as-path": "65001 1.10,4200000000"})
+	if err != nil {
+		t.Fatalf("as-path with asplain and asdot members: %v", err)
+	}
+	want := []uint32{65001, 65546, 4200000000}
+	if len(route.ASPath) != len(want) {
+		t.Fatalf("as-path = %v, want %v", route.ASPath, want)
+	}
+	for i := range want {
+		if route.ASPath[i] != want[i] {
+			t.Fatalf("as-path = %v, want %v", route.ASPath, want)
+		}
+	}
+
+	_, err = buildRouteFromAttrs(map[string]any{"as-path": "65001 peer 65002"})
+	if err == nil {
+		t.Fatal("as-path with a member that is no AS number was accepted")
+	}
+	if !strings.Contains(err.Error(), `member "peer" is not an AS number`) {
+		t.Fatalf("error %q does not name the refused member", err)
+	}
+}

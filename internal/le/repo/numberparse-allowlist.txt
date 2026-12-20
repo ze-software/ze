@@ -49,12 +49,12 @@
 1 internal/component/bgp/plugins/filter_path_asn/match.go
 3 internal/component/bgp/plugins/nlri/evpn/encode.go
 2 internal/component/bgp/plugins/nlri/evpn/plugin.go
-1 internal/component/bgp/plugins/nlri/flowspec/config.go
 2 internal/component/bgp/plugins/nlri/labeled/encode.go
 1 internal/component/bgp/plugins/nlri/mup/encode.go
-1 internal/component/bgp/plugins/nlri/mvpn/config.go
 6 internal/component/bgp/plugins/nlri/srpolicy/config.go
 2 internal/component/bgp/plugins/nlri/srpolicy/encode.go
+# The binding-sid MPLS label, a 20-bit label checked by checkBindingSIDLabel, not an AS number.
+1 internal/component/bgp/plugins/nlri/srpolicy/payload.go
 2 internal/component/bgp/plugins/nlri/vpls/encode.go
 2 internal/component/bgp/plugins/nlri/vpn/vpn.go
 2 internal/component/bgp/plugins/rib/rib_commands.go
@@ -62,7 +62,8 @@
 1 internal/component/bgp/plugins/rr/withdrawal.go
 # The RFC 7911 ADD-PATH path identifier of an UPDATE route; the peer AS is read with asn.Parse.
 1 internal/component/bgp/plugins/rs/server_text.go
-4 internal/component/bgp/plugins/watchdog/config.go
+# LOCAL_PREF and MED of a watchdog route, not AS numbers; its as-path members are read with asn.Parse.
+2 internal/component/bgp/plugins/watchdog/config.go
 1 internal/component/bgp/plugins/watchdog/server.go
 1 internal/component/bgp/policychain/external_attributes.go
 1 internal/component/bgp/policychain/sets_attribute_numbers.go
@@ -165,6 +166,10 @@
 1 internal/plugins/trafficusage/config.go
 1 internal/test/cli/cmd_bgp.go
 1 internal/test/dhcpprobe/step.go
+# The ip-rule lookup table number a netfilter check step reads, not an AS number.
+1 internal/test/fixture/netfilter_nft_check_fixture.go
+# The uid and gid fields of a passwd line, not AS numbers.
+2 internal/test/fixture/privilege_drop_process.go
 1 internal/test/fixture/tunnel_fixture_l2tp_ppp.go
 # The mock RADIUS server's Session-Timeout argument, a number of seconds, not an AS number.
 1 internal/test/fixture/tunnel_fixture_l2tp_radius.go
