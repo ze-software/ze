@@ -1,15 +1,15 @@
 {
-  "note": "Forbidden: a sequence reused after a cold restart or a low-word wrap. TestBootCountMonotonicAcrossRestart asserts the persisted boot count strictly increases per load; TestOSPFESNWrapPersistsBeforeRestart asserts the wrapped boot count is persisted (value 2) and a second engine's first packet (3<<32|1) sorts above the first engine's final packet; TestOSPFESNWrapFailureRefusesPackets asserts signPacket emits nothing when the durable increment is unavailable, corrupt, failed, exhausted, missing or non-increasing. Lost storage is the separate RFC7474-8-1 gap.",
+  "note": "Rejudged 2026-12-20 after 624f6bf675 moved the boot-count save to one worker per engine so no start waits on the disk; both tagged units changed and were RFC-approved in that commit. Re-read RFC 7474 Section 2: routers 'MUST use available mechanisms to preserve the sequence number's strictly increasing property for the deployed life of the OSPFv2 router (including cold restarts).' TestOSPFESNWrapPersistsBeforeRestart (positive) signs across a low-word wrap and requires the wrapped packet to verify at sequence 2<<32, the store to hold boot count 2 (4 bytes), the successor to be +1, and a second engine on the same store to start at 3<<32|1, strictly above the first engine's final packet; it now also waits for the save before signing. TestOSPFESNWrapFailureRefusesPackets (negative) first proves the engine signs before the wrap, then for unavailable, corrupt, persist-failed, exhausted, missing-increment and non-increasing durable state requires three wrap attempts to emit nothing, a further refusal until the worker saves the new count, and (except exhausted) signing to resume at exactly 2<<32. A signer that advanced only in memory, reused the low word, or emitted unsigned packets fails one of them. Lost storage remains the separate RFC7474-8-1 gap.",
   "requirement_sha": "faffa992abce4572",
   "tests": {
     "internal/plugins/ospf/auth_keystore_test.go::TestBootCountMonotonicAcrossRestart": "daf32645cbe50ccd",
-    "internal/plugins/ospf/rfc7474_state_store_gate_test.go::TestOSPFESNWrapFailureRefusesPackets": "8b78b66a3a8ad8d9",
-    "internal/plugins/ospf/rfc7474_state_store_gate_test.go::TestOSPFESNWrapPersistsBeforeRestart": "8b78b66a3a8ad8d9"
+    "internal/plugins/ospf/rfc7474_state_store_gate_test.go::TestOSPFESNWrapFailureRefusesPackets": "1b6f1463ad923ed4",
+    "internal/plugins/ospf/rfc7474_state_store_gate_test.go::TestOSPFESNWrapPersistsBeforeRestart": "1b6f1463ad923ed4"
   },
   "units": {
     "internal/plugins/ospf/auth_keystore_test.go::TestBootCountMonotonicAcrossRestart": "720aa31a10018e70",
-    "internal/plugins/ospf/rfc7474_state_store_gate_test.go::TestOSPFESNWrapFailureRefusesPackets": "ea08750dda52505c",
-    "internal/plugins/ospf/rfc7474_state_store_gate_test.go::TestOSPFESNWrapPersistsBeforeRestart": "7c6ac8eb66b4161a"
+    "internal/plugins/ospf/rfc7474_state_store_gate_test.go::TestOSPFESNWrapFailureRefusesPackets": "079ae28b58463427",
+    "internal/plugins/ospf/rfc7474_state_store_gate_test.go::TestOSPFESNWrapPersistsBeforeRestart": "3263c74e0d447e76"
   },
   "verdict": "enforced"
 }

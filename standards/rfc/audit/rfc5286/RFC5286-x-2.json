@@ -1,22 +1,25 @@
 {
   "code": {
-    "internal/plugins/ospf/spf/lfa.go::selectLFA": "94a7a04967ffb784"
+    "internal/plugins/ospf/spf/lfa.go::reverseLinkCost": "36921653cfb9b753",
+    "internal/plugins/ospf/spf/lfa.go::selectLFA": "febfb2d085607e29"
   },
-  "note": "Forbidden: an alternate over an OSPF link whose forward or reverse cost is costed out. A Router-LSA link metric is 16 bits, so the costed-out value is MaxLinkMetric 0xffff (RFC 6987 Section 3). selectLFA (spf/lfa.go) now gates forwardCost and reverseCost on spf.MaxLinkMetric = 0xffff. TestRFC5286CostedOutLinkMetric drives selectLFA with forward cost 0xffff and reverse cost 0xffff (each must return no backup) and with 0xfffe on both (must return one), so a gate on the 24-bit LSInfinity or a missing gate goes red. The older TestRFC5286CostReverseCostGate still injects 0x00ffffff, a value no link carries; it stays true and adds nothing.",
+  "note": "Rejudged 2026-12-20 after 022d7d1634 (parallel links): selectLFA now identifies the primary's own link by interface as well as address (isHop), and neighborLinks takes each point-to-point candidate's reverse cost from that link's own far end (reverseLinkCost/reverseEnd), falling back to the minimum over the neighbor's links back only where the end cannot be associated, as RFC 5286 Section 3.5 allows. Re-read RFC 5286 Section 3.5: 'a router MUST NOT use an alternate next-hop that is along a link whose cost or reverse cost is LSInfinity (for OSPF)'. The gate is unchanged: selectLFA skips forwardCost >= MaxLinkMetric and reverseCost >= MaxLinkMetric (0xffff, the 16-bit Router-LSA link infinity). TestRFC5286CostedOutLinkMetric drives selectLFA with forward 0xffff and reverse 0xffff (no backup each) and 0xfffe on both (one backup), so a 24-bit gate or a missing gate fails; the rfc5286_lfa_test.go cases cover a finite alternate and each costed-out direction. The new tagged TestParallelLinkReverseCostIsItsOwn runs the whole SPF over two parallel links whose second far end is costed 0xffff while the other link back costs 10: it requires no backup, and with 0xfffe exactly the 10.112.0.3 backup, so a reverse cost taken as the per-neighbor minimum (the old behavior, which would wrongly allow the costed-out link) fails. Both clauses, forward and reverse, are proven with both polarities.",
   "requirement_sha": "0c65877b00c0e21c",
   "tests": {
     "internal/plugins/ospf/spf/rfc5286_costed_out_test.go::TestRFC5286CostedOutLinkMetric": "ee3ad4d8add4a264",
     "internal/plugins/ospf/spf/rfc5286_costed_out_test.go::TestRFC5286CostedOutLinkMetric#2": "ee3ad4d8add4a264",
     "internal/plugins/ospf/spf/rfc5286_lfa_test.go::TestRFC5286CostReverseCostGate": "73162faa1d592207",
     "internal/plugins/ospf/spf/rfc5286_lfa_test.go::TestRFC5286CostReverseCostGate#2": "73162faa1d592207",
-    "internal/plugins/ospf/spf/rfc5286_lfa_test.go::TestRFC5286CostReverseCostGate#3": "73162faa1d592207"
+    "internal/plugins/ospf/spf/rfc5286_lfa_test.go::TestRFC5286CostReverseCostGate#3": "73162faa1d592207",
+    "internal/plugins/ospf/spf/rfc5286_parallel_links_test.go::TestParallelLinkReverseCostIsItsOwn": "6ddfb2d3486abaa4"
   },
   "units": {
     "internal/plugins/ospf/spf/rfc5286_costed_out_test.go::TestRFC5286CostedOutLinkMetric": "655cfa7402e25105",
     "internal/plugins/ospf/spf/rfc5286_costed_out_test.go::TestRFC5286CostedOutLinkMetric#2": "655cfa7402e25105",
     "internal/plugins/ospf/spf/rfc5286_lfa_test.go::TestRFC5286CostReverseCostGate": "fddbb191d2b5e5b0",
     "internal/plugins/ospf/spf/rfc5286_lfa_test.go::TestRFC5286CostReverseCostGate#2": "fddbb191d2b5e5b0",
-    "internal/plugins/ospf/spf/rfc5286_lfa_test.go::TestRFC5286CostReverseCostGate#3": "fddbb191d2b5e5b0"
+    "internal/plugins/ospf/spf/rfc5286_lfa_test.go::TestRFC5286CostReverseCostGate#3": "fddbb191d2b5e5b0",
+    "internal/plugins/ospf/spf/rfc5286_parallel_links_test.go::TestParallelLinkReverseCostIsItsOwn": "41766aec2237a92a"
   },
   "verdict": "enforced"
 }

@@ -1,12 +1,12 @@
 {
   "code": {
-    "internal/component/ike/engine/established.go::maintainSA": "7bde6f9e1954fc2d",
+    "internal/component/ike/engine/established.go::maintainSA": "9948bd9c9124e3b3",
     "internal/component/ike/engine/notify_suspicious.go::establishedSessionFrom": "74770b9f5bae5a4c",
     "internal/component/ike/engine/notify_suspicious.go::informSuspicious": "537901db9d93dedc",
     "internal/component/ike/engine/notify_suspicious.go::noteSuspicious": "15e9980ae908d405",
     "internal/component/ike/engine/notify_suspicious.go::publishSAEndpoint": "55faea48f2e11fca"
   },
-  "note": "Independent re-judgement 2026-12-06 against RFC 7296 Section 2.21.4 (\"A node receiving a suspicious message from an IP address (and port, if NAT traversal is used) with which it has an IKE SA SHOULD send an IKE Notify payload in an IKE INFORMATIONAL exchange over that SA.\"). Verified changes since a40c6e06d8: established.go::maintainSA added Child SA volume lifetime sampling (newChildLifetimeState, sampleChildVolume) and doctor diagnostic code on Child SA hard lifetime expiry while keeping defer ps.saEndpoint.Store(nil), top-of-loop ps.publishSAEndpoint(sa), and case suspect := <-ps.suspicious -> ps.informSuspicious untouched; notify_suspicious.go::informSuspicious upgraded the buildEncryptedMessageEx error log from Debug to Warn with doctor issue reporting without altering the send, window, or rate-limit logic. All five tagged TestSus units in rfc7296_suspicious_test.go are unchanged and prove protected INVALID_IKE_SPI INFORMATIONAL send over the matching SA, endpoint/NAT-T port discrimination, response/IKE_SA_INIT exclusion, rate limiting, and moved-endpoint publication and withdrawal on exit.",
+  "note": "Rejudged 2026-12-20 after 77cef2b876 moved the new-DPD send in maintainSA (established.go) to the end of the tick, after any owed rekey, so a probe no longer takes the single request window ahead of an overdue rekey. Re-read RFC 7296 Section 2.21.4: 'A node receiving a suspicious message from an IP address (and port, if NAT traversal is used) with which it has an IKE SA SHOULD send an IKE Notify payload in an IKE INFORMATIONAL exchange over that SA.' The suspicious-notify path in maintainSA is unchanged: defer ps.saEndpoint.Store(nil), the top-of-loop ps.publishSAEndpoint(sa), and case suspect := <-ps.suspicious -> ps.informSuspicious(sa, suspect, tr, log); informSuspicious, noteSuspicious, establishedSessionFrom and publishSAEndpoint are unchanged. The five tagged TestSus units in rfc7296_suspicious_test.go are unchanged and prove the protected INVALID_IKE_SPI INFORMATIONAL sent over the matching SA, endpoint and NAT-T port discrimination, exclusion of responses and IKE_SA_INIT, rate limiting, and publication and withdrawal of a moved endpoint.",
   "requirement_sha": "353610cc278b34ce",
   "tests": {
     "internal/component/ike/engine/rfc7296_suspicious_test.go::TestSusMovedSAEndpointDrawsTheNotify": "ab0300b3f8e5b312",

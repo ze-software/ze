@@ -5,14 +5,14 @@
     "internal/component/ike/engine/held_successor.go::handleHeldSuccessorInbound": "686d1297b5c40794",
     "internal/component/ike/engine/protected_input.go::openProtected": "5d44134a06a0ab2c"
   },
-  "note": "Re-judged 2026-11-27 independently against RFC 7296 Section 2.4 (rfc/full/rfc7296.txt): \"Since IKE is designed to operate in spite of DoS attacks from the network, an endpoint MUST NOT conclude that the other endpoint has failed based on any routing information (e.g., ICMP messages) or IKE messages that arrive without cryptographic protection (e.g., Notify messages complaining about unknown SPIs).\" Only fsm.go::handleEAPResponse changed among the 4 cited producers, passing ps.ServerID() to recordEAPTLSAuthentication inside the if result.Done branch after openProtected has verified cryptographic protection and EAP succeeded. openProtected, the if dropped { return } guard, handleAuthResponse, handleHeldSuccessorInbound, and all 20 tagged test units remain byte-identical. Verdict stands: enforced.",
+  "note": "Rejudged 2026-12-20 after b522bae4b0 changed test/ipsec/ike-auth-corrupt-response.ci only in the show command spelling (show vpn ipsec sa -> show vpn ipsec, and its | json form) used as the establishment gate, with the same expectations (peer-1, then aes-cbc and sha256 once IKE_AUTH completed). Re-read RFC 7296 Section 2.4: 'an endpoint MUST NOT conclude that the other endpoint has failed based on any routing information (e.g., ICMP messages) or IKE messages that arrive without cryptographic protection (e.g., Notify messages complaining about unknown SPIs).' The .ci still drives a Ze initiator on real IKE sockets against a responder that sends three corrupted copies of each first IKE_AUTH response ahead of the genuine one, and requires the unauthenticated-drop log, sa-up, the negotiated ESP algorithm, and no handshake-abandoned or reconnect line, so an initiator that failed the handshake on an unprotected message goes red. The cited producers (openProtected, handleAuthResponse, handleEAPResponse, handleHeldSuccessorInbound) and the other 19 tagged units are unchanged; they prove the same for ICMP unreachables, unprotected IKE_AUTH requests and responses, out-of-window responses, held successors and unowned established SAs, each with an authenticated-malformed counterpart that does end the exchange.",
   "requirement_sha": "cf7c5c842e6cd8d6",
   "tests": {
     "internal/component/ike/engine/mobike_test.go::TestMobikeRetransmitArmCountsUnprotectedMessage": "c03cfd3d4a94ad4c",
     "internal/component/ike/engine/rfc7296_icmp_linux_test.go::TestRFC7296ICMPFromThePeerWhileWaitingFailsNothing": "a5c7c1939e14d357",
     "internal/component/ike/engine/rfc7296_icmp_linux_test.go::TestRFC7296ICMPUnreachableDoesNotFailTheSA": "a5c7c1939e14d357",
-    "internal/component/ike/engine/rfc7296_responder_test.go::TestResponderAcceptsReinitAfterStaleSA": "dc42b3cca38785d0",
-    "internal/component/ike/engine/rfc7296_responder_test.go::TestResponderKeepsOldSAOnUnauthenticatedInit": "dc42b3cca38785d0",
+    "internal/component/ike/engine/rfc7296_responder_test.go::TestResponderAcceptsReinitAfterStaleSA": "5093268d385819bb",
+    "internal/component/ike/engine/rfc7296_responder_test.go::TestResponderKeepsOldSAOnUnauthenticatedInit": "5093268d385819bb",
     "internal/component/ike/engine/rfc7296_routing_test.go::TestRteUnownedEstablishedSATrustsNothing": "f133fd37f92cb793",
     "internal/component/ike/engine/rfc7296_routing_test.go::TestRteUnownedEstablishedSATrustsNothing#2": "f133fd37f92cb793",
     "internal/component/ike/engine/rfc7296_unprotected_handshake_test.go::TestResponderAuthSurvivesUnprotectedIKEAuth": "bdcf553e99ab38c7",
@@ -26,8 +26,8 @@
     "internal/component/ike/engine/rfc7296_unprotected_response_test.go::TestInitiatorAuthSurvivesUnprotectedIKEAuthResponse": "ef097bc05ba276fc",
     "internal/component/ike/engine/rfc7296_unprotected_response_test.go::TestInitiatorEAPSurvivesUnprotectedIKEAuthResponse": "ef097bc05ba276fc",
     "internal/component/ike/engine/rfc7296_unprotected_response_test.go::TestInitiatorSecondAuthExchangeCountsUnprotectedResponse": "ef097bc05ba276fc",
-    "internal/le/interoplab/ipsec/unprotected_response.go::checkInitiatorSurvivesUnprotectedAuthResponse": "a6294b7edd969c98",
-    "test/ipsec/ike-auth-corrupt-response.ci": "f4306899a77451c2"
+    "internal/le/interoplab/ipsec/unprotected_response.go::checkInitiatorSurvivesUnprotectedAuthResponse": "9e13a12b15bc0626",
+    "test/ipsec/ike-auth-corrupt-response.ci": "9d67665d7cea6d70"
   },
   "units": {
     "internal/component/ike/engine/mobike_test.go::TestMobikeRetransmitArmCountsUnprotectedMessage": "20442c84e2b7d6d4",
@@ -49,7 +49,7 @@
     "internal/component/ike/engine/rfc7296_unprotected_response_test.go::TestInitiatorEAPSurvivesUnprotectedIKEAuthResponse": "0291a163f9c557ec",
     "internal/component/ike/engine/rfc7296_unprotected_response_test.go::TestInitiatorSecondAuthExchangeCountsUnprotectedResponse": "6ebd86c69db99aed",
     "internal/le/interoplab/ipsec/unprotected_response.go::checkInitiatorSurvivesUnprotectedAuthResponse": "917ad2391c9ddf90",
-    "test/ipsec/ike-auth-corrupt-response.ci": "f4306899a77451c2"
+    "test/ipsec/ike-auth-corrupt-response.ci": "9d67665d7cea6d70"
   },
   "verdict": "enforced"
 }

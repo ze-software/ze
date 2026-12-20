@@ -1,13 +1,13 @@
 {
-  "note": "gateway address and destination ranges parsed as written; malformed range refused naming peer and range",
+  "note": "Rejudged 2026-12-20 after 187459cdb8 changed the negative's inputs: the bare host '10.2.0.0' is now a valid /32 (RFC 4301 Section 4.4.1.1 admits a single address as a trivial range, RFC-approved in that commit), so it was replaced by '10.2.0.1/24', a prefix with host bits. Re-read RFC 4301 Section 4.5.3: an implementation 'MUST have an administrative interface that allows the user/administrator to configure the address of one or more security gateways for ranges of destination addresses that require its use.' Positive TestRFC4301GatewayIsConfiguredForDestinationRanges (unchanged) requires the gateway 198.51.100.1 and both ranges 10.2.0.0/16 and 10.3.0.0/24 to be parsed exactly as written. Negative TestRFC4301GatewayRefusesAMalformedDestinationRange requires each of 10.2.0.0/33, 10.2.0.1/24 and not-a-prefix to be refused with an error naming peer \"branch\" and the range, so a parser that silently masked or replaced a range fails it.",
   "requirement_sha": "0ff06963fa14f100",
   "tests": {
-    "internal/component/ike/ipsec/rfc4301_gateway_test.go::TestRFC4301GatewayIsConfiguredForDestinationRanges": "a28583aa39dcb140",
-    "internal/component/ike/ipsec/rfc4301_gateway_test.go::TestRFC4301GatewayRefusesAMalformedDestinationRange": "a28583aa39dcb140"
+    "internal/component/ike/ipsec/rfc4301_gateway_test.go::TestRFC4301GatewayIsConfiguredForDestinationRanges": "557d08d1a38906f2",
+    "internal/component/ike/ipsec/rfc4301_gateway_test.go::TestRFC4301GatewayRefusesAMalformedDestinationRange": "557d08d1a38906f2"
   },
   "units": {
     "internal/component/ike/ipsec/rfc4301_gateway_test.go::TestRFC4301GatewayIsConfiguredForDestinationRanges": "6e672317daab9d8c",
-    "internal/component/ike/ipsec/rfc4301_gateway_test.go::TestRFC4301GatewayRefusesAMalformedDestinationRange": "5b15f9a59e8fd179"
+    "internal/component/ike/ipsec/rfc4301_gateway_test.go::TestRFC4301GatewayRefusesAMalformedDestinationRange": "85f28c78b6d441fa"
   },
   "verdict": "enforced"
 }

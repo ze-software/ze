@@ -1,13 +1,17 @@
 {
-  "note": "Forbidden: an opaque LSA placed on the retransmission list of a non-opaque-capable neighbor, or missing from an opaque-capable one. The opaque_flood_test.go unit fatals if db.retransmit lacks the Type 11 for 2.2.2.2 (OpaqueCapable) or holds it for 3.3.3.3 (not capable), and shows a Router LSA still reaches both.",
+  "note": "Rejudged 2026-12-20 after cdb28d8949 added two tagged units for OSPFv2 virtual links (rfc5250_virtual_link_flood_test.go). Re-read RFC 5250 Section 3.1: opaque LSAs 'MUST be placed on the link-state retransmission lists of opaque-capable neighbors and MUST NOT be placed on the link-state retransmission lists of non-opaque-capable neighbors.' The far end of the virtual link reaches Full through real Hello and Database Description exchanges whose Options carry or omit the O-bit, and each case asserts both the LSU sent on the virtual link and RetransmitPending for that neighbor. Positive (O-bit set): a backbone Type-10 and the virtual link's Type-9 are sent and pending; a transit-area Type-10 and a Type-11 are not (RFC 2328 Section 13.3 scope). Negative (O-bit clear): neither the backbone Type-10 nor the Type-9 is sent or pending. The original lsdb unit (rfc5250_opaque_flood_test.go) is unchanged: it fatals if db.retransmit lacks the Type 11 for opaque-capable 2.2.2.2 or holds it for non-capable 3.3.3.3, and shows a Router LSA still reaches both. Each polarity would fail if the O-bit gate were removed or inverted.",
   "requirement_sha": "325e80b7b84ea388",
   "tests": {
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_flood_test.go::TestOpaqueFloodOnlyToOpaqueNeighbor": "1a516266f2e5c6f0",
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_flood_test.go::TestOpaqueFloodOnlyToOpaqueNeighbor#2": "1a516266f2e5c6f0"
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_flood_test.go::TestOpaqueFloodOnlyToOpaqueNeighbor": "80a8eb43476d5de5",
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_flood_test.go::TestOpaqueFloodOnlyToOpaqueNeighbor#2": "80a8eb43476d5de5",
+    "internal/plugins/ospf/rfc5250_virtual_link_flood_test.go::TestRFC5250VirtualLinkFloodsOpaqueToACapableNeighbor": "ca32a0b140292320",
+    "internal/plugins/ospf/rfc5250_virtual_link_flood_test.go::TestRFC5250VirtualLinkKeepsOpaqueFromOtherNeighbors": "ca32a0b140292320"
   },
   "units": {
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_flood_test.go::TestOpaqueFloodOnlyToOpaqueNeighbor": "2aaa6e1831fb97a1",
-    "internal/plugins/ospf/lsdb/rfc5250_opaque_flood_test.go::TestOpaqueFloodOnlyToOpaqueNeighbor#2": "2aaa6e1831fb97a1"
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_flood_test.go::TestOpaqueFloodOnlyToOpaqueNeighbor": "40b4da8cc4facd04",
+    "internal/plugins/ospf/lsdb/rfc5250_opaque_flood_test.go::TestOpaqueFloodOnlyToOpaqueNeighbor#2": "40b4da8cc4facd04",
+    "internal/plugins/ospf/rfc5250_virtual_link_flood_test.go::TestRFC5250VirtualLinkFloodsOpaqueToACapableNeighbor": "008a70c44280d36c",
+    "internal/plugins/ospf/rfc5250_virtual_link_flood_test.go::TestRFC5250VirtualLinkKeepsOpaqueFromOtherNeighbors": "511ed71505937daa"
   },
   "verdict": "enforced"
 }

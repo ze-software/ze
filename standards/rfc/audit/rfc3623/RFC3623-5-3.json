@@ -1,8 +1,8 @@
 {
   "code": {
-    "internal/plugins/ospf/lsdb/link_scope.go::floodLink": "7576a4f0707afb71"
+    "internal/plugins/ospf/lsdb/link_scope.go::floodLink": "8702e87b89ab58da"
   },
-  "note": "Re-audited 2026-12-03 after OSPF drain Phase 5 (0c593b2a42): floodLink added recordSelfGraceQueued inside the neighbor retransmit loop while leaving the zero-adjacency restartGrace LSU send to allSPFRoutersFor unchanged; TestUnplannedGraceLSAPerActiveInterface strengthened its check to require res.Installed on eth0/eth1 while excluding passive0. Single-polarity positive.",
+  "note": "Rejudged 2026-12-20 after e0bf664c78 and 553606ad81 rewrote floodLink (link_scope.go): it now takes the installed entry and a sender, and its restart branch is gated on a self-originated Grace-LSA while selfFlushSuppressed. Re-read RFC 3623 Section 5: 'The grace-LSAs are encapsulated in Link State Update Packets and sent out to all interfaces, even though the restarted router has no adjacencies and no knowledge of previous adjacencies.' In that branch floodLink queues the flood (RFC 2328 Section 13.3 (1)) and sends the LSU to allSPFRoutersFor(iface) whatever the neighbor set, so the zero-adjacency send is preserved. The tagged units are unchanged: TestRFC3623RestartGraceLSAFloodedToAllSPFRouters originates a Grace-LSA on a DROther broadcast interface with no neighbors and requires exactly one send to 224.0.0.5 while restarting (and none outside restart), so a floodLink that again required an eligible neighbor fails; TestUnplannedGraceLSAPerActiveInterface requires the Grace-LSA installed on every active interface (eth0, eth1) and none on passive0. Single-polarity positive, as annotated.",
   "requirement_sha": "f5f95d9986f91745",
   "tests": {
     "internal/plugins/ospf/lsdb/rfc3623_restart_grace_flood_test.go::TestRFC3623RestartGraceLSAFloodedToAllSPFRouters": "c18573d417c1737d",

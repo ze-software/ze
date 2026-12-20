@@ -1,8 +1,8 @@
 {
   "code": {
-    "internal/plugins/ospf/te.go::registerTEConsumer": "85ec6fe6e10157bc"
+    "internal/plugins/ospf/te.go::registerTEConsumer": "abefcf8f025ad946"
   },
-  "note": "The Inter-AS-TE-v3 clause of the \u00a73.2.1 sentence: ze registers inter-AS TE only as the OSPFv2 Opaque type-6 consumer (registerTEConsumer, te.go) and implements no OSPFv3 Inter-AS-TE-v3 LSA (function code 13), so there is no v3 inter-AS Link TLV in which to include sub-TLV 21. Absent feature, recorded as a {gap}; the v2 clause is RFC5392-3.2.1-4. Disclosed on the Support remaining text (Five MUST gaps).",
+  "note": "Rejudged 2026-12-20 after d22f94132f changed only a comment in registerTEConsumer (the show command spelling of the TE detail view). Re-read RFC 5392 Section 3.2.1: 'The Remote-AS-Number sub-TLV MUST be included in the Link TLV of both the Inter-AS-TE-v2 LSA and Inter-AS-TE-v3 LSA.' registerTEConsumer still registers inter-AS TE only as the OSPFv2 Opaque type-6 consumer (teOriginateType6), and no OSPFv3 Inter-AS-TE-v3 LSA (function code 13) exists anywhere under internal/plugins/ospf (the only mention is an RFC quote in bgpls_export.go), so there is no v3 inter-AS Link TLV in which to include sub-TLV 21. The v3 clause stays a {gap}; the v2 clause is RFC5392-3.2.1-4.",
   "requirement_sha": "64397456d6c0596f",
   "verdict": "unimplemented"
 }

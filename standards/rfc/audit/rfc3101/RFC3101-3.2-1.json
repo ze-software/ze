@@ -1,13 +1,13 @@
 {
-  "note": "Rejudged 2026-10-21 over the current tags, units and records. Tags removed from the withdrawal case and TestOSPFNSSAPbitNotTranslated, which test eligibility rather than the copied fields. What remains: the positive TestOSPFNSSATranslation asserts mask, metric, path type, tag, forwarding address and advertising router, and TestRFC3101TranslatedType5FollowsSourceFields changes every field of the Type-7 and requires each to follow. A translator that kept stale or default values fails it.",
+  "note": "Rejudged 2026-12-20 after 5bfb85d7da changed TestRFC3101TranslatedType5FollowsSourceFields only by adding t.Cleanup(eng.shutdown) and eng.spf.Stop() before the LSDB writes, to remove the SPF back-off timer's racing read of eng.lsdb; every input and assertion is unchanged and the translator election reads reachEvery, not SPF state (RFC-approved in that commit). Re-read RFC 3101 Section 3.2: the Type-5 has 'the same network mask, path type, metric, forwarding address and external route tag as the Type-7 LSA. The advertising router field will be the router ID of this NSSA border router.' The positive TestOSPFNSSATranslation asserts mask, metric, path type, tag, forwarding address and advertising router; TestRFC3101TranslatedType5FollowsSourceFields changes every field of the Type-7 and requires each to follow, so a translator that kept stale or default values fails it.",
   "requirement_sha": "017482a6ad8fbfd6",
   "tests": {
     "internal/plugins/ospf/rfc3101_nssa_test.go::TestOSPFNSSATranslation": "7b128765abbef4ad",
-    "internal/plugins/ospf/rfc3101_translation_test.go::TestRFC3101TranslatedType5FollowsSourceFields": "9c6a58e4cc068efe"
+    "internal/plugins/ospf/rfc3101_translation_test.go::TestRFC3101TranslatedType5FollowsSourceFields": "975b3a249de418a1"
   },
   "units": {
     "internal/plugins/ospf/rfc3101_nssa_test.go::TestOSPFNSSATranslation": "1e67b03e4fb98674",
-    "internal/plugins/ospf/rfc3101_translation_test.go::TestRFC3101TranslatedType5FollowsSourceFields": "a971df27e394f0dc"
+    "internal/plugins/ospf/rfc3101_translation_test.go::TestRFC3101TranslatedType5FollowsSourceFields": "11eec5b85ad8ebef"
   },
   "verdict": "enforced"
 }

@@ -1,10 +1,10 @@
 {
   "code": {
-    "internal/component/ike/engine/apply.go::applyConfig": "8964f27c8027edcb",
+    "internal/component/ike/engine/apply.go::applyConfig": "fbb51c54309e104a",
     "internal/component/ike/engine/unmatched.go::installUnmatched": "a1d68410eaf4feee",
     "internal/component/ike/engine/unmatched_xfrm_interface.go::installXFRMInterfaceEntries": "3c38785e3e65004f"
   },
-  "note": "Re-judged 2026-11-23 by an independent agent after apply.go::applyConfig and unmatched.go::installUnmatched changed. RFC 4301 Section 5.2: \"(No SAs are created in response to receipt of a packet that requires IPsec protection; only BYPASS or DISCARD cache entries can be created this way.) If there is no match, discard the traffic.\" Same producers and three gap paths as RFC4301-5.2-1: forward-answer pinning in applyConfig and ForwardDefaultInstaller handling in installUnmatchedEntries leave VPP (ErrNoNodeWideSPD), OSPF manual-key entries outside the engine window, and startup catch-all refusals under owner ruling 5c (assertUnmatched, installUnmatchedAtStart, recordInterfaceCatchAllAtStart) unchanged. Gap stands.",
+  "note": "Rejudged 2026-12-20 after e491218213 changed only a comment in applyConfig (apply.go). Re-read RFC 4301 Section 5.2: '(No SAs are created in response to receipt of a packet that requires IPsec protection; only BYPASS or DISCARD cache entries can be created this way.) If there is no match, discard the traffic.' Same producers and three gap paths as RFC4301-5.2-1, all unchanged in logic: VPP (ErrNoNodeWideSPD, no catch-all), OSPFv3 manual-key entries outside the engine's window, and startup catch-all refusals that let unmatched inbound traffic through until restart or commit. Gap stands.",
   "requirement_sha": "85de5f441399996b",
   "verdict": "unimplemented"
 }

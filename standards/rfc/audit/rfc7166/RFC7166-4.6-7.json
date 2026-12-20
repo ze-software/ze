@@ -1,8 +1,9 @@
 {
   "code": {
-    "internal/plugins/ospf/auth_wiring.go::installAuthHooks": "bb21e50fe0cc2937"
+    "internal/plugins/ospf/auth_wiring.go::installAuthHooks": "7b8b8cf05f6c740e",
+    "internal/plugins/ospf/auth_wiring.go::signsPackets": "4f881314ec32189f"
   },
-  "note": "RFC 7166 Section 4.6: 'If the two do not match, the packet MUST be discarded, and an error event SHOULD be logged.' Verified absent: installAuthHooks installs the verifier only for v4Codec engines and is the sole setter of dispatch.authOK, so no OSPFv3 trailer digest is computed or compared and no mismatch event exists. Disclosed as Unsupported on the summary.",
+  "note": "Rejudged 2026-12-20 after 624f6bf675 moved installAuthHooks' version test into signsPackets(), which answers true only for a v4Codec dispatch. Re-read RFC 7166 Section 4.6: 'If the two do not match, the packet MUST be discarded, and an error event SHOULD be logged.' Still absent: the verifier is installed only on OSPFv2 engines and packet/auth_verify.go compares the OSPFv2 trailer digest only, so no OSPFv3 trailer digest is computed or compared and no mismatch event exists.",
   "requirement_sha": "79562e6493a57b61",
   "verdict": "unimplemented"
 }

@@ -1,7 +1,7 @@
 {
   "code": {
     "internal/component/ike/dataplane/vpp_policy.go::vppPolicyInterface": "00554018ad645f31",
-    "internal/component/ike/engine/apply.go::applyConfig": "8964f27c8027edcb",
+    "internal/component/ike/engine/apply.go::applyConfig": "fbb51c54309e104a",
     "internal/component/ike/engine/apply.go::releaseSPD": "d598badebcbe60d6",
     "internal/component/ike/engine/unmatched.go::installUnmatched": "a1d68410eaf4feee",
     "internal/component/ike/engine/unmatched.go::unmatchedPolicies": "28bf090b63bd47f3",
@@ -10,7 +10,7 @@
     "internal/plugins/ospf/ipsec_install.go::buildIPsecPolicies": "60a7b4ef74bf7c48",
     "internal/plugins/ospf/ipsec_install.go::defaultDataplaneSource": "f1afcc7c5c0fb959"
   },
-  "note": "Independent re-judgement 2026-12-06 against RFC 4301 Section 4.4.1 (\"Every SPD SHOULD have a nominal, final entry that matches anything that is otherwise unmatched, and discards it.\"). Tested: \"a nominal, final entry that matches anything that is otherwise unmatched, and discards it\". Gap: \"Every SPD\". Producer: internal/component/ike/dataplane/vpp_policy.go::vppPolicyInterface. Commit 77c8838f90 only repointed header comments to standards/rfc/short/, and commit bc0513724a only expanded the doc comment on interfaceSPDCatchAll documenting the existing interfaceForwardDefault behavior; no production logic or test assertion changed in any of the 8 tagged test units or 9 cited producers. All 8 tagged covers still enforce the final DISCARD entry on the IKE engine's node-wide SPD (if_id 0) and bound XFRM interface SPDs across apply, reload refusal, inbound clear discard, lifecycle ordering and release. Gap stands: VPP SPDs (vppPolicyInterface / CatchAllSupported returning ErrNoNodeWideSPD) and OSPFv3 RFC 4552 manual-key entries (defaultDataplaneSource, buildIPsecPolicies) carry no final DISCARD entry. Scoped evidence only; zero whole-requirement credit.",
+  "note": "Rejudged 2026-12-20 after e491218213 changed only a comment in applyConfig (apply.go). Re-read RFC 4301 Section 4.4.1: 'Every SPD SHOULD have a nominal, final entry that matches anything that is otherwise unmatched, and discards it.' Tested: \"a nominal, final entry that matches anything that is otherwise unmatched, and discards it\". Gap: \"Every SPD\". Producer: internal/component/ike/dataplane/vpp_policy.go::vppPolicyInterface. No production logic or tagged unit changed: the 8 tagged covers still enforce the final DISCARD entry on the IKE engine's node-wide SPD (if_id 0) and on bound XFRM interface SPDs across apply, reload refusal, inbound clear discard, lifecycle ordering and release. Gap stands: VPP SPDs (vppPolicyInterface refuses an entry bound to no interface; CatchAllSupported answers ErrNoNodeWideSPD) and the kernel SPD holding OSPFv3 RFC 4552 manual-key entries (defaultDataplaneSource, buildIPsecPolicies) carry no final DISCARD entry. Scoped evidence only; zero whole-requirement credit.",
   "requirement_sha": "3a35f5ad6de38f99",
   "tests": {
     "internal/component/ike/dataplane/rfc4301_xfrm_xfrmi_catchall_integration_linux_test.go::TestRFC4301InterfaceSPDDiscardsUnmatchedInKernel": "09c20a946e025391",

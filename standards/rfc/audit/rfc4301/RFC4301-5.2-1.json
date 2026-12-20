@@ -1,10 +1,10 @@
 {
   "code": {
-    "internal/component/ike/engine/apply.go::applyConfig": "8964f27c8027edcb",
+    "internal/component/ike/engine/apply.go::applyConfig": "fbb51c54309e104a",
     "internal/component/ike/engine/unmatched.go::installUnmatched": "a1d68410eaf4feee",
     "internal/component/ike/engine/unmatched_xfrm_interface.go::installXFRMInterfaceEntries": "3c38785e3e65004f"
   },
-  "note": "Re-judged 2026-11-23 by an independent agent after apply.go::applyConfig and unmatched.go::installUnmatched changed. RFC 4301 Section 4.4.1: \"Since the SPD-I is just a part of the SPD, if a packet that is looked up in the SPD-I cannot be matched to an entry there, then the packet MUST be discarded.\" applyConfig now reads and pins spdForwardAnswer for operator entries, and installUnmatched (installUnmatchedEntries) handles ForwardDefaultInstaller for FWD while continuing to install explicit IN/OUT catch-all entries and failing closed on reload. All three disclosed gap paths remain in force: VPP holds no node-wide SPD (vppPolicyInterface, CatchAllSupported returning ErrNoNodeWideSPD), OSPFv3 manual-key entries (defaultDataplaneSource, buildIPsecPolicies) have no final DISCARD outside the IKE engine window, and under owner ruling 5c daemon startup continues after a refused catch-all (assertUnmatched, installUnmatchedAtStart, recordInterfaceCatchAllAtStart), leaving unmatched inbound traffic delivered in any refused direction until restart or commit. Gap stands.",
+  "note": "Rejudged 2026-12-20 after e491218213 changed only a comment in applyConfig (apply.go), naming OnRoutingActivate in place of coord.OnPostStartup. Re-read RFC 4301 Section 4.4.1: 'if a packet that is looked up in the SPD-I cannot be matched to an entry there, then the packet MUST be discarded.' installUnmatched and installXFRMInterfaceEntries are unchanged. All three disclosed gap paths remain: VPP holds no node-wide SPD (vppPolicyInterface; CatchAllSupported answers ErrNoNodeWideSPD), OSPFv3 RFC 4552 manual-key entries (defaultDataplaneSource, buildIPsecPolicies) have no final DISCARD outside the IKE engine's window, and daemon startup continues after a refused catch-all, leaving unmatched inbound traffic delivered in a refused direction until restart or commit. Gap stands.",
   "requirement_sha": "627457a03bb75173",
   "verdict": "unimplemented"
 }

@@ -1,8 +1,9 @@
 {
   "code": {
-    "internal/plugins/ospf/auth_wiring.go::installAuthHooks": "bb21e50fe0cc2937"
+    "internal/plugins/ospf/auth_wiring.go::installAuthHooks": "7b8b8cf05f6c740e",
+    "internal/plugins/ospf/auth_wiring.go::signsPackets": "4f881314ec32189f"
   },
-  "note": "RFC 7166 Section 4.6: 'If the cryptographic sequence number in the AT is less than or equal to the last sequence number ... the OSPFv3 packet MUST be dropped, and an error event SHOULD be logged.' Verified absent: installAuthHooks returns when the dispatch codec is not v4Codec, so an OSPFv3 engine gets neither signer nor dispatch.authOK; it is the only caller of SetSigner and the only setter of authOK, and nothing under internal/plugins/ospf/v3 parses or verifies a trailer. No sequence check, no drop, no log. Disclosed as Unsupported on the summary.",
+  "note": "Rejudged 2026-12-20 after 624f6bf675 moved installAuthHooks' version test into signsPackets(), which answers true only for a v4Codec dispatch. Re-read RFC 7166 Section 4.6: 'If the cryptographic sequence number in the AT is less than or equal to the last sequence number ... the OSPFv3 packet MUST be dropped, and an error event SHOULD be logged.' Still absent: installAuthHooks returns when signsPackets() is false, so an OSPFv3 engine gets neither the signer nor dispatch.authOK; it remains the only setter of authOK, and the v3 packet and transport code only leaves the checksum zero when a trailer is used and never parses or verifies one. No sequence check, no drop, no log.",
   "requirement_sha": "9117ecaceaa063e5",
   "verdict": "unimplemented"
 }
