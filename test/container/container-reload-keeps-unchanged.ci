@@ -1,0 +1,97 @@
+# Question: when a config reload leaves one container unchanged, changes a
+# second container, and adds a third container, does the unchanged container
+# keep its running process while the changed one restarts and the added one
+# starts (spec-container-1-runtime AC-18)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=150s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance keep {
+		image probe
+		memory 256
+	}
+	instance change {
+		image probe
+		memory 256
+	}
+}
+EOF_CONF
+
+tmpfs=reloaded.conf:terminator=EOF_RELOAD
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance keep {
+		image probe
+		memory 256
+	}
+	instance change {
+		image probe
+		memory 512
+	}
+	instance added {
+		image probe
+		memory 256
+	}
+}
+EOF_RELOAD
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe starts /run/ze-container-test-$PORT keep 1:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+cmd=foreground:seq=4:exec=ze-containerprobe starts /run/ze-container-test-$PORT change 1:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+cmd=foreground:seq=5:exec=ze-containerprobe adopt running.conf reloaded.conf:timeout=60s:exit=0
+expect=stdout:contains=probe: the daemon reloaded its configuration
+cmd=foreground:seq=6:exec=ze-containerprobe starts /run/ze-container-test-$PORT change 2:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 2 times
+expect=stdout:contains=probe: one process runs in its control group
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=7:exec=ze-containerprobe starts /run/ze-container-test-$PORT added 1:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+expect=stdout:contains=probe: one process runs in its control group
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=8:exec=ze-containerprobe starts /run/ze-container-test-$PORT keep 1:timeout=30s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+expect=stdout:contains=probe: one process runs in its control group
+reject=stdout:contains=probe: FAIL
+cmd=stop:seq=9:name=daemon:signal=term

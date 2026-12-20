@@ -1,0 +1,60 @@
+# Question: does log system capture stdout and stderr into the buffer AND emit
+# sanitized lines to Ze's system log, while log none drains both streams
+# without buffering or logging (spec-container-1-runtime AC-16)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=90s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.log.container:value=info
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance talking-sys {
+		image probe
+		restart never
+		log system
+	}
+	instance talking-none {
+		image probe
+		restart never
+		log none
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=container output
+expect=stderr:contains=talking-sys
+expect=stderr:contains=probe stdout: the service read its configuration
+expect=stderr:contains=probe stderr: the service cannot start, its port setting is missing
+reject=stderr:pattern=container output.*talking-none
+cmd=foreground:seq=3:exec=ze-containerprobe stopped-finding talking-sys 45:timeout=55s:exit=0
+expect=stdout:contains=probe: the doctor answer holds the stopped finding of talking-sys
+expect=stdout:contains=probe stdout: the service read its configuration
+expect=stdout:contains=probe stderr: the service cannot start, its port setting is missing
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=4:exec=ze-containerprobe limit-finding talking-none doctor-container-stopped "wrote no output" 45:timeout=55s:exit=0
+expect=stdout:contains=probe: the doctor answer holds doctor-container-stopped for talking-none
+reject=stdout:contains=probe: FAIL
+cmd=stop:seq=5:name=daemon:signal=term

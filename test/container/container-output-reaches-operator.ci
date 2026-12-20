@@ -55,6 +55,7 @@ environment {
 container {
 	instance talking-probe {
 		image probe
+		restart never;
 	}
 }
 EOF_CONF

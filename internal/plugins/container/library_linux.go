@@ -30,15 +30,17 @@ const cgroupMount = "/sys/fs/cgroup"
 const signalExitBase = 128
 
 // patchedLibrary drives the vendored runtime library, as patched, for the
-// supervisor. It holds no state of its own: each container is a
-// libraryContainer.
-type patchedLibrary struct{}
+// supervisor. Each container is a libraryContainer; log receives container
+// stdout/stderr lines when a container sets log system.
+type patchedLibrary struct {
+	log *slog.Logger
+}
 
 // newRuntimeLibrary answers the runtime library of this platform. The
 // library's own log lines go through its global logger, which the log bridge
 // work points at Ze's.
-func newRuntimeLibrary(*slog.Logger) runtimeLibrary {
-	return patchedLibrary{}
+func newRuntimeLibrary(log *slog.Logger) runtimeLibrary {
+	return patchedLibrary{log: log}
 }
 
 // create mounts the container's root, describes it and starts its init,
@@ -46,7 +48,7 @@ func newRuntimeLibrary(*slog.Logger) runtimeLibrary {
 // root, and the control group and the state directory the library made
 // before init started (the patched parent creates the control group first,
 // and the library's own cleanup is not in place yet when the start fails).
-func (patchedLibrary) create(_ context.Context, request *startRequest) (createdContainer, error) {
+func (l patchedLibrary) create(_ context.Context, request *startRequest) (createdContainer, error) {
 	name := request.instance.name
 	extraDevices := make([]*devices.Device, 0, len(request.instance.devices))
 	for _, devCfg := range request.instance.devices {
@@ -69,7 +71,7 @@ func (patchedLibrary) create(_ context.Context, request *startRequest) (createdC
 	if err != nil {
 		return nil, errors.Join(createFailed(name, "the runtime library refused its description", err), unmountRoot(rootfs))
 	}
-	output, err := attachOutput(name, process, request.output)
+	output, err := attachOutput(name, process, request.output, request.instance.log, l.log)
 	if err != nil {
 		return nil, errors.Join(createFailed(name, "the pipes of its output could not be made", err), container.Destroy(), unmountRoot(rootfs))
 	}

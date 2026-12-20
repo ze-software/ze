@@ -221,6 +221,13 @@ func (o *outputSet) keepOnly(configured map[string]instanceConfig) {
 	}
 }
 
+// clear removes any buffered output held for name.
+func (o *outputSet) clear(name string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.buffers, name)
+}
+
 // endedCause answers the cause a stopped finding and its log line carry for
 // a container that ended on its own with code: its exit status, then the
 // newest rows it wrote, each with its stream, so the operator reads why it

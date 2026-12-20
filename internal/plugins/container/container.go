@@ -49,6 +49,8 @@ const (
 	// ends the path of a command such as cmdRequestRestart, though both
 	// read "name".
 	keyName = "name"
+	// keyProcessID is the JSON key of a running container's init process id.
+	keyProcessID = "process-id"
 	// textUnspecified is what the zero of a state or a stream prints as.
 	textUnspecified = "unspecified"
 )
@@ -129,6 +131,7 @@ func runContainerEngine(conn net.Conn) int {
 		// The siblings hold the engine client before the sweep makes their ended
 		// calls. It refuses every request until the engine started the plugin.
 		eng := &startedEngine{engine: p}
+		s.stateEngine = eng
 		registeredSiblings.handEngine(eng)
 
 		// What a previous run left, a killed daemon's containers among them, is
@@ -294,5 +297,9 @@ func handleCommand(ctx context.Context, sup *supervisor, command string, args []
 	if err != nil {
 		return rpc.StatusError, nil, err
 	}
-	return rpc.StatusDone, map[string]any{keyName: name, keyState: state.String()}, nil
+	answer := map[string]any{keyName: name, keyState: state.String()}
+	if pid, ok := sup.processID(name); ok {
+		answer[keyProcessID] = pid
+	}
+	return rpc.StatusDone, answer, nil
 }

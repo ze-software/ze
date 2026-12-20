@@ -17,9 +17,11 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/statestore"
 	containeryang "github.com/ze-software/ze/internal/plugins/container/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
+	"github.com/ze-software/ze/pkg/zefs"
 )
 
 func containerSends() []rpc.MessageSendDecl {
@@ -38,6 +40,7 @@ func init() {
 // registerContainer registers the command proxy and the plugin.
 func registerContainer() {
 	registerContainerDiagnosticCodes()
+	statestore.RegisterPluginKeys(pluginName, zefs.KeyContainerState)
 
 	// Each YANG command node binds a wire method, and its proxy forwards it
 	// to this plugin's process, internal or forked.

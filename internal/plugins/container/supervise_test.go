@@ -192,6 +192,12 @@ func configOf(instances ...instanceConfig) containerConfig {
 		if instances[i].processLimit == 0 {
 			instances[i].processLimit = processLimitDefault
 		}
+		if instances[i].restart == restartPolicyUnspecified {
+			instances[i].restart = restartPolicyOnFailure
+		}
+		if instances[i].log == logModeUnspecified {
+			instances[i].log = logModeBuffer
+		}
 	}
 	return containerConfig{instances: instances}
 }
@@ -444,8 +450,17 @@ func TestTunablesAreClaimedBeforeEveryCreate(t *testing.T) {
 	if library.creates() != creates {
 		t.Fatalf("a refused claim still created the container: %v", events.all())
 	}
+	if state, _ := sup.state("db"); state != StateRestarting {
+		t.Fatalf("first refused claim left state %s, want %s", state, StateRestarting)
+	}
+	for range failedStartLimit - 1 {
+		sup.mu.Lock()
+		sup.meta["db"].retryTimer = nil
+		sup.mu.Unlock()
+		sup.converge("db")
+	}
 	if state, _ := sup.state("db"); state != StateFailed {
-		t.Fatalf("a refused claim left state %s, want %s", state, StateFailed)
+		t.Fatalf("fifth refused claim left state %s, want %s", state, StateFailed)
 	}
 	findings, err := sup.answerDoctorCheck("container-failed")
 	if err != nil {

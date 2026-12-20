@@ -1,0 +1,54 @@
+# Question: under restart never, does a container whose entrypoint exits with
+# a failure stay stopped with its exit status and output reported by doctor
+# (spec-container-1-runtime AC-10)?
+#
+# Method: configure container talking-never with restart never. It writes one
+# line to stdout and stderr and exits 3. stopped-finding waits for
+# doctor-container-stopped in show doctor | json, and state-check confirms the
+# container remains stopped in show container list | json with exit status 3.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=90s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance talking-never {
+		image probe
+		restart never
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe stopped-finding talking-never 45:timeout=55s:exit=0
+expect=stdout:contains=probe: the doctor answer holds the stopped finding of talking-never
+expect=stdout:contains="code": "doctor-container-stopped"
+expect=stdout:contains=it exited with status 3
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=4:exec=ze-containerprobe state-check talking-never stopped "exited with status 3" 15:timeout=25s:exit=0
+expect=stdout:contains=probe: talking-never holds state stopped
+expect=stdout:contains=restart policy never keeps it stopped
+reject=stdout:contains=probe: FAIL
+cmd=stop:seq=5:name=daemon:signal=term

@@ -216,7 +216,10 @@ func TestContainerEndedOnItsOwnIsReportedWithItsOutput(t *testing.T) {
 	store.setAnswer(readyImage())
 	library := &talkingLibrary{}
 	sup := newSupervisor(log, library, storeFactoryOf(store), nil)
-	if err := sup.install(configOf(instanceConfig{name: "talker", enabled: true}, instanceConfig{name: "quiet", enabled: true})); err != nil {
+	if err := sup.install(configOf(
+		instanceConfig{name: "talker", enabled: true, restart: restartPolicyNever},
+		instanceConfig{name: "quiet", enabled: true, restart: restartPolicyNever},
+	)); err != nil {
 		t.Fatalf("install failed: %v", err)
 	}
 
@@ -286,4 +289,55 @@ func stoppedFindings(t *testing.T, sup *supervisor) []string {
 		messages = append(messages, finding.Message)
 	}
 	return messages
+}
+
+// TestOutputLogModes proves buffer, system, and none output modes: buffer
+// captures lines without emitting system logs, system buffers and logs
+// sanitized lines (stripping control chars), and none drains without buffering
+// or logging (AC-16).
+func TestOutputLogModes(t *testing.T) {
+	raw := "\x1b[31mhello\x1b[0m\r\n"
+
+	// buffer mode
+	var bufLog bytes.Buffer
+	buf := newOutputBuffer()
+	if err := copyOutputLinesWithMode("web", strings.NewReader(raw), buf, outputStreamStdout, logModeBuffer, slog.New(slog.NewTextHandler(&bufLog, nil))); err != nil {
+		t.Fatalf("buffer mode failed: %v", err)
+	}
+	if rows := buf.after(0).rows; len(rows) != 1 || rows[0].line != "[31mhello[0m" {
+		t.Fatalf("buffer mode rows = %+v, want sanitized line", rows)
+	}
+	if bufLog.Len() != 0 {
+		t.Errorf("buffer mode logged unexpectedly: %s", bufLog.String())
+	}
+
+	// system mode
+	var sysLog bytes.Buffer
+	sysBuf := newOutputBuffer()
+	if err := copyOutputLinesWithMode("web", strings.NewReader(raw), sysBuf, outputStreamStderr, logModeSystem, slog.New(slog.NewTextHandler(&sysLog, nil))); err != nil {
+		t.Fatalf("system mode failed: %v", err)
+	}
+	if rows := sysBuf.after(0).rows; len(rows) != 1 || rows[0].line != "[31mhello[0m" {
+		t.Fatalf("system mode rows = %+v, want sanitized line", rows)
+	}
+	logged := sysLog.String()
+	if !strings.Contains(logged, "container output") || !strings.Contains(logged, "name=web") || !strings.Contains(logged, "stream=stderr") || !strings.Contains(logged, "[31mhello[0m") {
+		t.Errorf("system mode log missing expected fields: %s", logged)
+	}
+	if strings.ContainsRune(logged, '\x1b') {
+		t.Errorf("system mode log retained raw escape byte: %q", logged)
+	}
+
+	// none mode
+	var noneLog bytes.Buffer
+	noneBuf := newOutputBuffer()
+	if err := copyOutputLinesWithMode("web", strings.NewReader(raw), noneBuf, outputStreamStdout, logModeNone, slog.New(slog.NewTextHandler(&noneLog, nil))); err != nil {
+		t.Fatalf("none mode failed: %v", err)
+	}
+	if rows := noneBuf.after(0).rows; len(rows) != 0 {
+		t.Errorf("none mode buffered rows: %+v", rows)
+	}
+	if noneLog.Len() != 0 {
+		t.Errorf("none mode logged unexpectedly: %s", noneLog.String())
+	}
 }

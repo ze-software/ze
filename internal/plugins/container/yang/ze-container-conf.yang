@@ -13,8 +13,9 @@ module ze-container-conf {
          the names, types and help texts that table gives them.";
 
     revision 2026-12-20 {
-        description "Resource limit leaves (memory, shared-memory, cpu, process-limit) and
-                     Phase 6 execution, grant, sysctl, device, tmpfs and volume nodes.";
+        description "Resource limit leaves (memory, shared-memory, cpu, process-limit),
+                     Phase 6 execution, grant, sysctl, device, tmpfs and volume nodes,
+                     and Phase 7 restart and log leaves.";
     }
 
     revision 2026-11-17 {
@@ -75,6 +76,35 @@ module ze-container-conf {
                              container in the configuration and keeps the container stopped,
                              in the disabled state, until the leaf is true again.";
                 ze:help "Run this container; false keeps its config and stops it.";
+            }
+
+            leaf restart {
+                type enumeration {
+                    enum never;
+                    enum on-failure;
+                    enum always;
+                }
+                default on-failure;
+                description "Controls whether Ze starts the container again after its entrypoint
+                             exits. never keeps it stopped, on-failure restarts after non-zero
+                             or signal exits, and always restarts after clean or failing exits.
+                             A stop requested by configuration or daemon shutdown always keeps
+                             the container stopped.";
+                ze:help "When Ze starts the container again after it exits.";
+            }
+
+            leaf log {
+                type enumeration {
+                    enum buffer;
+                    enum system;
+                    enum none;
+                }
+                default buffer;
+                description "Selects where standard output and standard error lines from the
+                             container go. buffer retains the newest 1 MiB in memory, system
+                             also emits each sanitized line to Ze's system log, and none drains
+                             both streams without keeping output.";
+                ze:help "Where the container's output goes.";
             }
 
             leaf stop-timeout {

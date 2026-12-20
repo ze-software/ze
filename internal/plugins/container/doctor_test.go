@@ -264,13 +264,29 @@ func TestFailedStartIsReportedWhileTheContainerIsFailed(t *testing.T) {
 		t.Fatalf("install failed: %v", err)
 	}
 
-	sup.converge("web")
+	failUntilLimit := func(name string) {
+		for attempt := range failedStartLimit {
+			sup.mu.Lock()
+			if m := sup.meta[name]; m != nil && m.retryTimer != nil {
+				m.retryTimer.Stop()
+				m.retryTimer = nil
+			}
+			sup.mu.Unlock()
+			sup.converge(name)
+			if attempt == 0 && name == "web" {
+				if state, known := sup.state(name); !known || state != StateRestarting {
+					t.Fatalf("the container holds state %s (known=%v) after the 1st refused create, want %s", state, known, StateRestarting)
+				}
+			}
+		}
+	}
+	failUntilLimit("web")
 
 	if !strings.Contains(logged.String(), "code="+codeFailed) {
 		t.Errorf("the start failure logged %q, want its line under code=%s", logged.String(), codeFailed)
 	}
 	if state, known := sup.state("web"); !known || state != StateFailed {
-		t.Fatalf("the container holds state %s (known=%v) after a refused create, want %s", state, known, StateFailed)
+		t.Fatalf("the container holds state %s (known=%v) after %d refused creates, want %s", state, known, failedStartLimit, StateFailed)
 	}
 	findings, err := sup.answerDoctorCheck(check)
 	if err != nil {
@@ -309,7 +325,7 @@ func TestFailedStartIsReportedWhileTheContainerIsFailed(t *testing.T) {
 	}
 
 	library.setRefusal(refusal)
-	sup.converge("db")
+	failUntilLimit("db")
 	dbFindings, _ := sup.answerDoctorCheck(check)
 	if len(dbFindings) != 1 {
 		t.Fatalf("check %s answered %v after db failed, want one finding", check, dbFindings)
@@ -328,7 +344,7 @@ func TestFailedStartIsReportedWhileTheContainerIsFailed(t *testing.T) {
 	if err := sup.install(both); err != nil {
 		t.Fatalf("install failed: %v", err)
 	}
-	sup.converge("db")
+	failUntilLimit("db")
 	if findings, _ := sup.answerDoctorCheck(check); len(findings) != 1 {
 		t.Fatalf("check %s answered %v after db failed again, want one finding", check, findings)
 	}

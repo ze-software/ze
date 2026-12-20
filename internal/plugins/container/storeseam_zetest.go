@@ -53,6 +53,10 @@ const (
 	// the operator reads why a container ended.
 	talkingPrefix        = "talking"
 	probeTalkingArgument = "run-talking"
+	// A container whose name starts with flappingPrefix records its start
+	// timestamp and exits with status 3 for AC-10 restart backoff tests.
+	flappingPrefix        = "flapping"
+	probeFlappingArgument = "run-flapping"
 	// Prefixes for the resource-limit functional tests (AC-3, AC-4, AC-5).
 	oomPrefix             = "oom"
 	probeOOMArgument      = "run-oom"
@@ -122,6 +126,8 @@ func (testStore) Resolve(_ context.Context, request ResolveRequest) (Resolution,
 		argument = probeServingArgument
 	case strings.HasPrefix(request.Instance, talkingPrefix):
 		argument = probeTalkingArgument
+	case strings.HasPrefix(request.Instance, flappingPrefix):
+		argument = probeFlappingArgument
 	case strings.HasPrefix(request.Instance, oomPrefix):
 		argument = probeOOMArgument
 	case strings.HasPrefix(request.Instance, forkbombPrefix):

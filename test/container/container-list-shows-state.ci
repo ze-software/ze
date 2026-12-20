@@ -67,18 +67,20 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-list-$PORT:exit=0
 cmd=background:seq=2:exec=le test fixture container/registry $PORT2:name=registry:timeout=110s:ready=REGISTRY: listening on
 cmd=background:seq=3:exec=ze start running.conf:name=daemon:ready=Ze running.
-cmd=foreground:seq=4:exec=ze cli -c "request container restart name probe | json":timeout=30s:exit=0
-expect=stdout:pattern="state":\s*"waiting-image"
-cmd=foreground:seq=5:exec=ze cli -c "show container list | json":exit=0
+cmd=foreground:seq=4:exec=ze-containerprobe state-check probe waiting-image never 30:timeout=45s:exit=0
+expect=stdout:contains=probe: probe holds state waiting-image
+cmd=foreground:seq=5:exec=ze cli -c "request container restart name probe | json":timeout=30s:exit=1
+expect=stderr:contains=ze create container image reference
+cmd=foreground:seq=6:exec=ze cli -c "show container list | json":exit=0
 expect=stdout:pattern="name":\s*"probe"
 expect=stdout:pattern="state":\s*"waiting-image"
 expect=stdout:pattern="image":\s*"docker\.io/library/probe:latest"
 expect=stdout:pattern="reason":\s*"its image docker\.io/library/probe:latest was never fetched"
 reject=stdout:contains="digest"
 reject=stdout:contains="since"
-cmd=foreground:seq=6:exec=ze cli -c "create container image reference probe | json":timeout=60s:exit=0
+cmd=foreground:seq=7:exec=ze cli -c "create container image reference probe | json":timeout=60s:exit=0
 expect=stdout:pattern="started":\s*\[\s*"probe"\s*\]
-cmd=foreground:seq=7:exec=ze cli -c "show container list | json":exit=0
+cmd=foreground:seq=8:exec=ze cli -c "show container list | json":exit=0
 expect=stdout:pattern="name":\s*"probe"
 expect=stdout:pattern="state":\s*"running"
 expect=stdout:pattern="image":\s*"docker\.io/library/probe:latest"
@@ -86,4 +88,4 @@ expect=stdout:pattern="digest":\s*"sha256:[0-9a-f]{64}"
 expect=stdout:pattern="since":\s*"[0-9]{4}-[0-9]{2}-[0-9]{2}T
 reject=stdout:contains="waiting-image"
 reject=stdout:contains="reason"
-cmd=stop:seq=8:name=daemon:signal=term
+cmd=stop:seq=9:name=daemon:signal=term

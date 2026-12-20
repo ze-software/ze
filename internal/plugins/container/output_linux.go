@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"sync"
 
@@ -41,10 +42,10 @@ type containerOutput struct {
 }
 
 // attachOutput makes the two pipes, hands their write ends to process and
-// starts one reader per pipe into buffer. The caller MUST call
+// starts one reader per pipe routed according to mode. The caller MUST call
 // closeWriteEnds once the start returned, whatever its result, and MAY call
 // wait after the container's processes are gone.
-func attachOutput(name string, process *libcontainer.Process, buffer *outputBuffer) (*containerOutput, error) {
+func attachOutput(name string, process *libcontainer.Process, buffer *outputBuffer, mode logMode, log *slog.Logger) (*containerOutput, error) {
 	stdoutRead, stdoutWrite, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -56,8 +57,8 @@ func attachOutput(name string, process *libcontainer.Process, buffer *outputBuff
 	process.Stdout, process.Stderr = stdoutWrite, stderrWrite
 	output := &containerOutput{stdout: stdoutWrite, stderr: stderrWrite}
 	output.readers.Add(2)
-	go output.read(name, stdoutRead, buffer, outputStreamStdout)
-	go output.read(name, stderrRead, buffer, outputStreamStderr)
+	go output.read(name, stdoutRead, buffer, outputStreamStdout, mode, log)
+	go output.read(name, stderrRead, buffer, outputStreamStderr, mode, log)
 	return output, nil
 }
 
@@ -80,11 +81,11 @@ func (o *containerOutput) wait() error {
 	return errors.Join(o.failures...)
 }
 
-// read is the reader of one stream: it copies the pipe's lines into buffer
-// until end of file, then closes the pipe.
-func (o *containerOutput) read(name string, pipe *os.File, buffer *outputBuffer, stream outputStream) {
+// read is the reader of one stream: it copies the pipe's lines according to
+// mode until end of file, then closes the pipe.
+func (o *containerOutput) read(name string, pipe *os.File, buffer *outputBuffer, stream outputStream, mode logMode, log *slog.Logger) {
 	defer o.readers.Done()
-	failure := errors.Join(copyOutputLines(pipe, buffer, stream), pipe.Close())
+	failure := errors.Join(copyOutputLinesWithMode(name, pipe, buffer, stream, mode, log), pipe.Close())
 	if failure == nil {
 		return
 	}
@@ -98,6 +99,37 @@ func (o *containerOutput) read(name string, pipe *os.File, buffer *outputBuffer,
 // outputLineBytesMax is added as several rows, cut at character boundaries,
 // and a last line with no line end is added at the end of the stream.
 func copyOutputLines(source io.Reader, buffer *outputBuffer, stream outputStream) error {
+	return copyOutputLinesWithMode("", source, buffer, stream, logModeBuffer, nil)
+}
+
+// emitOutputLine dispatches one sanitized, length-bounded line according to
+// the container's log mode.
+func emitOutputLine(name string, buffer *outputBuffer, stream outputStream, line string, mode logMode, log *slog.Logger) {
+	switch mode {
+	case logModeBuffer, logModeUnspecified:
+		if buffer != nil {
+			buffer.add(stream, line)
+		}
+	case logModeSystem:
+		if buffer != nil {
+			buffer.add(stream, line)
+		}
+		if log != nil {
+			log.Info("container output", "name", name, "stream", stream.String(), "line", line)
+		}
+	case logModeNone:
+		return
+	}
+}
+
+// copyOutputLinesWithMode drains source according to mode: buffer keeps the
+// newest 1 MiB in memory, system also logs each sanitized line via log, and
+// none discards all bytes without buffering or logging.
+func copyOutputLinesWithMode(name string, source io.Reader, buffer *outputBuffer, stream outputStream, mode logMode, log *slog.Logger) error {
+	if mode == logModeNone {
+		_, err := io.Copy(io.Discard, source)
+		return err
+	}
 	chunk := make([]byte, outputReadBytes)
 	pending := make([]byte, 0, outputLineBytesMax)
 	for {
@@ -109,7 +141,7 @@ func copyOutputLines(source io.Reader, buffer *outputBuffer, stream outputStream
 			if len(line) > room {
 				pending = append(pending, line[:room]...)
 				cut := runeCut(pending)
-				buffer.add(stream, outputText(pending[:cut]))
+				emitOutputLine(name, buffer, stream, outputText(pending[:cut]), mode, log)
 				// What follows the cut, at most the start of one character,
 				// opens the next row.
 				pending = append(pending[:0], pending[cut:]...)
@@ -120,7 +152,7 @@ func copyOutputLines(source io.Reader, buffer *outputBuffer, stream outputStream
 			if !complete {
 				break
 			}
-			buffer.add(stream, outputText(pending))
+			emitOutputLine(name, buffer, stream, outputText(pending), mode, log)
 			pending = pending[:0]
 			data = rest
 		}
@@ -128,7 +160,7 @@ func copyOutputLines(source io.Reader, buffer *outputBuffer, stream outputStream
 			continue
 		}
 		if len(pending) > 0 {
-			buffer.add(stream, outputText(pending))
+			emitOutputLine(name, buffer, stream, outputText(pending), mode, log)
 		}
 		if errors.Is(readErr, io.EOF) {
 			return nil

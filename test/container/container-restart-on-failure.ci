@@ -1,0 +1,50 @@
+# Question: under restart on-failure, does a container whose entrypoint exits
+# with a failure automatically restart with a growing backoff delay (1s, 2s)
+# (spec-container-1-runtime AC-10)?
+#
+# Method: configure container flapping with restart on-failure. The test store
+# runs ze-containerprobe run-flapping, which appends its start timestamp to
+# /starts and exits 3. restarts-ok polls /starts until 3 timestamps appear and
+# verifies the gaps reflect growing backoff (1s then 2s).
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=90s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance flapping {
+		image probe
+		restart on-failure
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe restarts-ok /run/ze-container-test-$PORT flapping 3:timeout=60s:exit=0
+expect=stdout:contains=probe: the container started at least 3 times
+expect=stdout:contains=probe: first retry gap reflects 1s backoff
+expect=stdout:contains=probe: second retry gap reflects 2s backoff
+reject=stdout:contains=probe: FAIL
+cmd=stop:seq=4:name=daemon:signal=term

@@ -15,11 +15,16 @@ watched; it is stopped with its stop signal, then killed after its stop
 timeout; a daemon stop drains every container together; what a killed
 daemon left is swept at the next start; and every container runs under the
 default system-call filter. A container's standard output and standard
-error are captured into a bounded buffer, and a container that ends on its
-own with a failure is reported by doctor with its last lines ("The output",
-below). What is not built yet:
-the restart policy, the `log` setting and the commands that read the output,
-and the state view. A build with `ze_container`, the default daemon build and
+error are captured according to its `log` setting (`buffer`, `system`, or
+`none`), and a container that ends on its own with a failure is reported by
+doctor with its last lines ("The output", below). The restart policy (`never`,
+`on-failure`, `always`), exponential backoff (1s to 30s, reset after 60s),
+5-failure cap into `failed`, persistent state under
+`meta/container/state/{name}`, config-reload diffing keeping unchanged running
+containers undisturbed, and `request container restart name` across all five
+states are implemented. What is not built yet:
+the commands that read the output buffer (`show container log`, `monitor container log`)
+and the full detail state view. A build with `ze_container`, the default daemon build and
 the appliance build included, links the image store package, so its store
 answers a start; a `zetest` build answers with the test store instead when its
 key is set (below). That store fetches and lists images and refuses its other
@@ -172,13 +177,13 @@ The plugin is `container`, in `internal/plugins/container`, gated by
 
 | Piece | What it does today |
 |-------|--------------------|
-| Config root | `container instance NAME` with `image` (mandatory, 1 to 255 characters: a short name, a whole reference or a reference by digest), `enabled`, `stop-timeout` (1 to 30 seconds, default 10), `stop-signal` (`term`, `int`, `quit`, `hup`, `usr1`, `usr2`; absent, the image's signal, else `term`), `memory` (64 to 1048576 mebibytes, default 512), `shared-memory` (1 to 1048576 mebibytes, default 64), `cpu` (1 to 102400 percent of one core, default 100), `process-limit` (1 to 32768, default 256), `entrypoint`, `argument`, `environment` (key `name`, choice `value` or sensitive `secret`), `hostname`, `capability`, `capability-drop`, `host-namespace` (`network`, `pid`, `cgroup`), `user`, `group`, `sysctl`, `device`, `tmpfs`, and `volume`. Cross-leaf and host rules enforce V-2 (per-namespace sysctl allowlist: `kernel.shm*`, `kernel.msg*`, `kernel.sem`, `kernel.hostname`, `kernel.domainname`, `fs.mqueue.*`, `net.*`), V-3 (`shared-memory` plus all `tmpfs` sizes must not exceed `memory`), V-7 (unique cleaned container paths across `volume`/`tmpfs`/`device`, absolute, no `..`), V-8 (`cpu` must not exceed 100 times the host's processors), and V-10 (no capability in both `capability` and `capability-drop`; `all` clears defaults before `capability` adds back). Every other node of the container work lands with the package that realizes it |
+| Config root | `container instance NAME` with `image` (mandatory, 1 to 255 characters: a short name, a whole reference or a reference by digest), `enabled`, `restart` (`never`, `on-failure`, `always`, default `on-failure`), `log` (`buffer`, `system`, `none`, default `buffer`), `stop-timeout` (1 to 30 seconds, default 10), `stop-signal` (`term`, `int`, `quit`, `hup`, `usr1`, `usr2`; absent, the image's signal, else `term`), `memory` (64 to 1048576 mebibytes, default 512), `shared-memory` (1 to 1048576 mebibytes, default 64), `cpu` (1 to 102400 percent of one core, default 100), `process-limit` (1 to 32768, default 256), `entrypoint`, `argument`, `environment` (key `name`, choice `value` or sensitive `secret`), `hostname`, `capability`, `capability-drop`, `host-namespace` (`network`, `pid`, `cgroup`), `user`, `group`, `sysctl`, `device`, `tmpfs`, and `volume`. Cross-leaf and host rules enforce V-2 (per-namespace sysctl allowlist: `kernel.shm*`, `kernel.msg*`, `kernel.sem`, `kernel.hostname`, `kernel.domainname`, `fs.mqueue.*`, `net.*`), V-3 (`shared-memory` plus all `tmpfs` sizes must not exceed `memory`), V-7 (unique cleaned container paths across `volume`/`tmpfs`/`device`, absolute, no `..`), V-8 (`cpu` must not exceed 100 times the host's processors), and V-10 (no capability in both `capability` and `capability-drop`; `all` clears defaults before `capability` adds back). Every other node of the container work lands with the package that realizes it |
 | The image leaf | The schema refuses an instance without it. `parseImage` is the second check of the pair and also runs the store's reference grammar (`registry.ParseReference`), so a reference the store could not complete is refused at the commit, with `set container instance NAME image REFERENCE` as the fix. The runtime parses the leaf, not the image store, because the supervisor builds the resolve request: the value is its `Reference`, as written, and the store completes it again at each resolve. A changed image does not restart a running container: the worker starts a container only when it neither runs nor waits, so the new image is resolved at the container's next start |
 | One rule set | `parseContainerSections` parses and judges a delivery: the runtime's own nodes, then the parse of each config sibling, which judges the sibling's nodes ("The seams inside the plugin", below). The registration's static verifier, the reload's verify and the boot configure all call it, so `ze config validate` accepts exactly what starts |
 | A removed root | Arrives as an empty body and parses to a config with no container. Installing that config stops every container. Only a delivery with no container section means "unchanged" |
 | Apply | Each config sibling applies its part first, then the supervisor records the desired set, wakes the worker of each container concerned and returns. It never waits for a start. The boot configure arrives before the startup handshake ends, when the engine refuses a worker's calls, so it only records: the plugin's `OnStarted` callback applies the siblings' part, then wakes the workers (`configInstaller.begin`, `supervisor.begin`) |
 | Dependency | The `sysctl` plugin, which writes the kernel tunable a container's network namespace needs (below) |
-| `request container restart name NAME` | A YANG command node bound to a wire method the plugin's package proxies to the plugin's process. A disabled container is refused with the statement that enables it |
+| `request container restart name NAME` | A YANG command node bound to a wire method the plugin's package proxies to the plugin's process. Stops and starts a `running` container (resetting failed-start count and backoff), starts a `stopped` or `failed` container, refuses `disabled` with `set container instance NAME enabled true`, refuses `waiting-image` with `ze create container image reference REFERENCE`, and refuses an unknown container name. Returns JSON with `name`, `state`, and `process-id` |
 | `show container list` | The command node `ze-container:show-list` of the same module, proxied the same way and answered from the supervisor's records (`list_cmd.go`): rows under `containers`, below |
 | The image commands | Ten more command nodes of the same module, proxied the same way. `handleCommand` looks each up in the image store's table (`image_cmd.go`) before the restart ([image-store.md](image-store.md)), then a sibling's command in the siblings' table |
 | Daemon stop | The plugin declares a drain budget of 37 seconds and stops every running container together in its drain handler, the one call of a daemon stop that waits for a plugin (below, "The stop") |
@@ -206,7 +211,9 @@ container's lifecycle lock, so a start or a stop in progress never delays it.
 | `running` | `digest`, the image the run started from, and `since`, when its entrypoint was released |
 | `waiting-image` | `reason` names the reference the store waits for and why it does not hold it, from the store's absent answer: never fetched, a fetch running, a fetch that failed (with its error) or an image the store lost (with the digest and the fetch that brings it back) |
 | `failed` | `reason` is the failed record's cause, the step that failed and why, on one line |
-| `disabled`, `stopped`, `restarting` | Nothing more: no restart policy and no exit record exist yet, so the command table's `restart-count` and `last-exit-status` are not in the rows |
+| `disabled` | Nothing more |
+| `restarting` | `reason` names the next start time, restart count, and last exit status when known |
+| `stopped` | `reason` names the last exit status, exit time, and policy keeping it stopped when an exit was recorded |
 
 `image` is the whole reference the container's image leaf completes to, in
 every state. An enabled container no start has ended for holds no state yet;
@@ -298,10 +305,12 @@ never waits on its output. A read after a sequence number answers the rows
 after it and how many rows after it were dropped, so a reader that fell
 behind learns how much it missed. A container keeps its buffer across its
 starts and loses it when it leaves the configuration; the buffer is in
-memory, so a daemon restart loses it too. The commands that read it (`show
-container log`, `monitor container log`) and the `log` setting that also
-sends the rows to Ze's log, or keeps none, belong to the operator surface and
-do not exist yet: every container keeps its buffer.
+memory, so a daemon restart loses it too. The `log` leaf selects what happens to each sanitized, length-bounded line:
+- `buffer` (default): capture into the 1 MiB bounded in-memory ring buffer.
+- `system`: capture into the buffer and emit each sanitized line to Ze's logger (`s.log.Info` with `"name"`, `"stream"`, and `"line"`).
+- `none`: drain both pipes without buffering or logging; switching to `none` on reload clears any previously buffered rows.
+
+The commands that read the buffer (`show container log`, `monitor container log`) belong to the operator surface and do not exist yet.
 
 The destroy waits for both readers, so once the cleanup ended every line the
 container wrote is in its buffer. A container whose entrypoint ended on its
@@ -469,6 +478,14 @@ cannot pass the test. It refuses any path outside `/run/ze-container-test-*`.
 <!-- source: test/container/container-root-and-volumes.ci -- AC-9 overlay writable layer, undeclared volume, tmpfs reset test -->
 <!-- source: test/container/container-grants.ci -- AC-6 host-namespace pid, device grant, and namespaced sysctl functional test -->
 <!-- source: test/container/container-image-user.ci -- AC-21 root-scoped passwd user resolution and unknown user failure test -->
+<!-- source: test/container/container-output-reaches-operator.ci -- stopped container output in doctor finding test -->
+<!-- source: test/container/container-list-shows-state.ci -- show container list waiting-image and running state test -->
+<!-- source: test/container/container-restart-on-failure.ci -- AC-10 on-failure exponential backoff restart test -->
+<!-- source: test/container/container-restart-never.ci -- AC-10 restart never stays stopped test -->
+<!-- source: test/container/container-restart-command.ci -- AC-22 request container restart name across states test -->
+<!-- source: test/container/container-output.ci -- AC-16 log system and log none functional test -->
+<!-- source: test/container/container-state-survives-restart.ci -- AC-20 persistent exit status across daemon restart test -->
+<!-- source: test/container/container-reload-keeps-unchanged.ci -- AC-18 reload keeps unchanged container running test -->
 <!-- source: internal/test/containerprobe/network.go -- observeNetwork, reachFact, defaultRoute, judgeNetwork, hostEnd, unlinked -->
 
 ## Doctor codes, runtime checks and the kernel requirement
@@ -621,6 +638,27 @@ registry has a late call for a config read (`AddConfigRead`) and none for
 <!-- test: internal/plugins/container/describe_linux_test.go TestDescriptionMountsContributedFilesReadOnly, TestRuntimeMountPointsCoverTheDefaultMounts -->
 <!-- source: internal/plugins/container/supervise.go -- runtimeLibrary, createdContainer -->
 <!-- source: internal/plugins/container/seccomp/register_linux.go -- initFilter, installFilter -->
+
+## Restart policy, backoff, reload diffing, and persistent state
+
+The supervisor evaluates each container's `restart` policy when its entrypoint exits (`shouldRestartAfterExit`):
+
+- `never`: never auto-restarts; stays `stopped` with its exit status, time, and cause recorded.
+- `on-failure` (default): auto-restarts after non-zero, signal, or unreadable exits; clean exit (`0`) or a requested stop stays `stopped`.
+- `always`: auto-restarts after clean (`0`) and failure exits alike; a requested stop stays `stopped`.
+
+Automatic retries and transient start failures (attempts 1 through 4) enter `StateRestarting` with exponential backoff (`nextRestartDelay`): `1s, 2s, 4s, 8s, 16s, 30s`, capped at `30s`. Running continuously for at least `60s` resets the backoff delay back to `1s`. A 5th consecutive failed start transitions to `StateFailed` and stops retrying until `request container restart name` or a configuration change resets the counter.
+
+On configuration reload (`supervisor.install` / `supervisor.converge`), `instanceConfigEqual` compares normalized runtime fields and grants across the old and new desired sets. An unchanged running container keeps its running process undisturbed; a changed container is stopped and restarted with the new configuration; added containers start; removed containers stop; toggling `enabled` touches only that container.
+
+Per-container runtime state (`state`, `last-exit-status`, `last-exit-time`, `restart-count`, `last-cause`) is persisted under `meta/container/state/{name}` (`zefs.KeyContainerState`) through the SDK state calls (`state.go`), granted via `statestore.RegisterPluginKeys` in `register.go`. On plugin start (`supervisor.begin`), `loadSavedStates` restores prior exit metadata (and the `stopped` latch for containers that exited under policy before a restart). Running containers are never re-adopted: they always start fresh with a new start time. `containerFacts` exposes these facts inside the plugin for the operator-surface state views.
+
+<!-- source: internal/plugins/container/state.go -- containerStateRecord, ContainerFacts, saveStateRecord, loadStateRecord, supervisor.persistState, supervisor.loadSavedStates, supervisor.containerFacts -->
+<!-- source: internal/plugins/container/supervise.go -- nextRestartDelay, shouldRestartAfterExit, supervisor.scheduleRetryLocked, supervisor.recordStartFailure, supervisor.restart -->
+<!-- test: internal/plugins/container/state_test.go TestStateRecordRoundTrips -->
+<!-- test: internal/plugins/container/restart_test.go TestRestartDelayDoublesAndResets, TestRestartPolicyDecidesAfterEachExitKind, TestFiveFailedStartsGiveTheFailedState, TestReloadKeepsUnchangedContainerRunning, TestRestartCommandAcrossAllStates -->
+<!-- test: internal/plugins/container/output_test.go TestOutputLogModes -->
+<!-- test: internal/plugins/container/config_test.go TestRestartAndLogLeavesParseWithDefaults -->
 
 ## What a module bump owes
 

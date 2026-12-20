@@ -1,0 +1,60 @@
+# Question: when Ze restarts cleanly, does every running container stop in
+# the drain and start again as a new process, while a stopped container keeps
+# its last exit status and time without restarting (spec-container-1-runtime
+# AC-20)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=150s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance probe {
+		image probe
+	}
+	instance talking-saved {
+		image probe
+		restart never
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=first:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe starts /run/ze-container-test-$PORT probe 1:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+cmd=foreground:seq=4:exec=ze-containerprobe stopped-finding talking-saved 45:timeout=55s:exit=0
+expect=stdout:contains=probe: the doctor answer holds the stopped finding of talking-saved
+cmd=stop:seq=5:name=first:signal=term
+cmd=foreground:seq=6:exec=ze-containerprobe gone /run/ze-container-test-$PORT probe:timeout=45s:exit=0
+expect=stdout:contains=probe: its control group is gone
+cmd=background:seq=7:exec=ze start running.conf:name=second:ready=Ze running.
+cmd=foreground:seq=8:exec=ze-containerprobe starts /run/ze-container-test-$PORT probe 2:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 2 times
+expect=stdout:contains=probe: one process runs in its control group
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=9:exec=ze-containerprobe state-check talking-saved stopped "exited with status 3" 20:timeout=30s:exit=0
+expect=stdout:contains=probe: talking-saved holds state stopped
+expect=stdout:contains=exited with status 3
+reject=stdout:contains=probe: FAIL
+cmd=stop:seq=10:name=second:signal=term

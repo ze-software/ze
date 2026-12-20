@@ -12,6 +12,7 @@ import (
 
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/container/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -142,13 +143,48 @@ func (s *supervisor) containerRowLocked(name string) ContainerRow {
 		if detail, recorded := s.problems[problemRecord{name: name, kind: problemFailed}]; recorded {
 			row.Reason = oneLine(detail.cause)
 		}
-	case StateUnspecified, StateRestarting, StateStopped, StateDisabled:
-		// No record details these states yet: the restart policy, which
-		// gives the restarting state its next start and the stopped state
-		// its exit status, does not exist. No code sets StateUnspecified,
-		// and its word shows if one ever does.
+	case StateRestarting:
+		if m, recorded := s.meta[name]; recorded {
+			row.Reason = restartingReason(m)
+		}
+	case StateStopped:
+		if m, recorded := s.meta[name]; recorded && m.lastExitStatus != nil {
+			policy := s.desired[name].restart
+			row.Reason = stoppedReason(*m.lastExitStatus, m.lastExitTime, policy)
+		}
+	case StateUnspecified, StateDisabled:
+		// No record details these states.
 	}
 	return row
+}
+
+func restartingReason(m *containerMeta) string {
+	var tb textbuf.Buffer
+	if m.nextRetryAt.IsZero() {
+		tb.Str("restarting")
+	} else {
+		tb.Str("next start at ").Str(m.nextRetryAt.UTC().Format(time.RFC3339))
+	}
+	if m.lastExitStatus != nil {
+		tb.Str(" (restart ").Uint(m.restartCount).Str(", last exit status ").Int(int64(*m.lastExitStatus)).Byte(')')
+		return tb.String()
+	}
+	if m.restartCount > 0 {
+		tb.Str(" (restart ").Uint(m.restartCount).Byte(')')
+	}
+	return tb.String()
+}
+
+func stoppedReason(exitStatus int, exitTime time.Time, policy restartPolicy) string {
+	var tb textbuf.Buffer
+	tb.Str("exited with status ").Int(int64(exitStatus))
+	if !exitTime.IsZero() {
+		tb.Str(" at ").Str(exitTime.UTC().Format(time.RFC3339))
+	}
+	if policy != restartPolicyUnspecified {
+		tb.Str("; restart policy ").Str(policy.String()).Str(" keeps it stopped")
+	}
+	return tb.String()
 }
 
 // waitingReason answers why a container waits for its image, from the

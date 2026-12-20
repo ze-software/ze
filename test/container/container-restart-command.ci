@@ -1,0 +1,73 @@
+# Question: does request container restart name stop and restart a running
+# container, start a stopped container, refuse a disabled container with its
+# exact enable statement, refuse an unknown container, and refuse the bare
+# command listing its complete form (spec-container-1-runtime AC-22)?
+#
+# Note: the waiting-image refusal is verified in unit test
+# TestRestartCommandAcrossAllStates because engineStoreFactory selects one
+# store (test store or image store) per daemon.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance probe {
+		image probe
+	}
+	instance talking-stop {
+		image probe
+		restart never
+	}
+	instance off-probe {
+		image probe
+		enabled false
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe starts /run/ze-container-test-$PORT probe 1:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+cmd=foreground:seq=4:exec=ze-containerprobe stopped-finding talking-stop 45:timeout=55s:exit=0
+expect=stdout:contains=probe: the doctor answer holds the stopped finding of talking-stop
+cmd=foreground:seq=5:exec=ze cli -c "request container restart name probe | json":timeout=30s:exit=0
+expect=stdout:pattern="name":\s*"probe"
+expect=stdout:pattern="state":\s*"running"
+expect=stdout:pattern="process-id":\s*[1-9]
+cmd=foreground:seq=6:exec=ze-containerprobe starts /run/ze-container-test-$PORT probe 2:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 2 times
+expect=stdout:contains=probe: one process runs in its control group
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=7:exec=ze cli -c "request container restart name talking-stop | json":timeout=30s:exit=0
+expect=stdout:pattern="name":\s*"talking-stop"
+expect=stdout:pattern="state":\s*"running"
+cmd=foreground:seq=8:exec=ze cli -c "request container restart name off-probe":timeout=30s:exit=1
+expect=stderr:contains=set container instance off-probe enabled true
+cmd=foreground:seq=9:exec=ze cli -c "request container restart name nosuch":timeout=30s:exit=1
+expect=stderr:contains=no container named nosuch is configured
+cmd=foreground:seq=10:exec=ze cli -c "request container restart":timeout=30s:exit=1
+expect=stderr:contains=request container restart name
+cmd=stop:seq=11:name=daemon:signal=term

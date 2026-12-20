@@ -305,6 +305,30 @@ func main() {
 		}
 	case "run-talking":
 		os.Exit(talk())
+	case "run-flapping":
+		os.Exit(runFlapping())
+	case "restarts-ok":
+		if len(os.Args) != 5 {
+			fail("usage: ze-containerprobe restarts-ok STORE NAME MIN_COUNT")
+		}
+		minCount, err := strconv.Atoi(os.Args[4])
+		if err != nil {
+			fail("probe restarts-ok: MIN_COUNT is not a number: " + err.Error())
+		}
+		if !restartsOK(os.Args[2], os.Args[3], minCount) {
+			os.Exit(1)
+		}
+	case "state-check":
+		if len(os.Args) != 6 {
+			fail("usage: ze-containerprobe state-check NAME STATE SUBSTR SECONDS")
+		}
+		seconds, err := strconv.Atoi(os.Args[5])
+		if err != nil {
+			fail("probe state-check: SECONDS is not a number: " + err.Error())
+		}
+		if !stateCheck(os.Args[2], os.Args[3], os.Args[4], time.Duration(seconds)*time.Second) {
+			os.Exit(1)
+		}
 	case "run-oom":
 		if err := runOOM(); err != nil {
 			fail("probe run-oom: " + err.Error())

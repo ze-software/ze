@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/configvalue"
@@ -28,6 +29,92 @@ const (
 	leafSharedMemory = "shared-memory"
 	leafCPU          = "cpu"
 	leafProcessLimit = "process-limit"
+	leafRestart      = "restart"
+	leafLog          = "log"
+)
+
+// restartPolicy is the typed restart leaf value (yang/ze-container-conf.yang
+// and spec-container-4-operator-surface.md table S-1). Zero is reserved so an
+// uninitialized instanceConfig never silently chooses a policy.
+type restartPolicy uint8
+
+const (
+	restartPolicyUnspecified restartPolicy = iota
+	restartPolicyNever
+	restartPolicyOnFailure
+	restartPolicyAlways
+)
+
+var restartPolicyNames = [...]string{
+	restartPolicyUnspecified: textUnspecified,
+	restartPolicyNever:       "never",
+	restartPolicyOnFailure:   "on-failure",
+	restartPolicyAlways:      "always",
+}
+
+func (p restartPolicy) String() string {
+	if int(p) < len(restartPolicyNames) {
+		return restartPolicyNames[p]
+	}
+	return restartPolicyNames[restartPolicyUnspecified]
+}
+
+func parseRestartPolicy(word string) (restartPolicy, bool) {
+	switch word {
+	case "never":
+		return restartPolicyNever, true
+	case "on-failure":
+		return restartPolicyOnFailure, true
+	case "always":
+		return restartPolicyAlways, true
+	default:
+		return restartPolicyUnspecified, false
+	}
+}
+
+// logMode is the typed log leaf value (yang/ze-container-conf.yang and
+// spec-container-4-operator-surface.md table S-1). Zero is reserved so an
+// uninitialized instanceConfig never silently chooses a mode.
+type logMode uint8
+
+const (
+	logModeUnspecified logMode = iota
+	logModeBuffer
+	logModeSystem
+	logModeNone
+)
+
+var logModeNames = [...]string{
+	logModeUnspecified: textUnspecified,
+	logModeBuffer:      "buffer",
+	logModeSystem:      "system",
+	logModeNone:        "none",
+}
+
+func (m logMode) String() string {
+	if int(m) < len(logModeNames) {
+		return logModeNames[m]
+	}
+	return logModeNames[logModeUnspecified]
+}
+
+func parseLogMode(word string) (logMode, bool) {
+	switch word {
+	case "buffer":
+		return logModeBuffer, true
+	case "system":
+		return logModeSystem, true
+	case "none":
+		return logModeNone, true
+	default:
+		return logModeUnspecified, false
+	}
+}
+
+// Placeholder words used in config fix messages.
+const (
+	restartDefaultWord = "on-failure"
+	logDefaultWord     = "buffer"
 )
 
 // The ranges and defaults of the resource limit leaves (yang/ze-container-conf.yang
@@ -90,8 +177,118 @@ type instanceConfig struct {
 	cpuPercent uint32
 	// processLimit is the maximum number of processes and threads (process-limit leaf, default 256).
 	processLimit uint32
+	// restart is the restart policy leaf (default on-failure).
+	restart restartPolicy
+	// log is the output log mode leaf (default buffer).
+	log logMode
 	// Phase 6 execution, grant, sysctl, device, tmpfs and volume settings.
 	instanceGrants
+}
+
+// equalUint32Ptr compares two optional uint32 pointers by value.
+func equalUint32Ptr(a, b *uint32) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil {
+		return false
+	}
+	if b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+// instanceConfigEqual reports whether two normalized instanceConfig values are
+// identical across all runtime fields and grants. Used on config reload to
+// leave unchanged running containers undisturbed (AC-18).
+func instanceConfigEqual(a, b *instanceConfig) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil {
+		return false
+	}
+	if b == nil {
+		return false
+	}
+	if a.name != b.name {
+		return false
+	}
+	if a.enabled != b.enabled {
+		return false
+	}
+	if a.image != b.image {
+		return false
+	}
+	if a.stopTimeout != b.stopTimeout {
+		return false
+	}
+	if a.stopSignal != b.stopSignal {
+		return false
+	}
+	if a.memoryMiB != b.memoryMiB {
+		return false
+	}
+	if a.sharedMemoryMiB != b.sharedMemoryMiB {
+		return false
+	}
+	if a.cpuPercent != b.cpuPercent {
+		return false
+	}
+	if a.processLimit != b.processLimit {
+		return false
+	}
+	if a.restart != b.restart {
+		return false
+	}
+	if a.log != b.log {
+		return false
+	}
+	return instanceGrantsEqual(&a.instanceGrants, &b.instanceGrants)
+}
+
+func instanceGrantsEqual(a, b *instanceGrants) bool {
+	if !slices.Equal(a.entrypoint, b.entrypoint) {
+		return false
+	}
+	if !slices.Equal(a.arguments, b.arguments) {
+		return false
+	}
+	if !slices.Equal(a.environment, b.environment) {
+		return false
+	}
+	if a.hostname != b.hostname {
+		return false
+	}
+	if !slices.Equal(a.capabilities, b.capabilities) {
+		return false
+	}
+	if !slices.Equal(a.capabilityDrops, b.capabilityDrops) {
+		return false
+	}
+	if a.capabilityDropAll != b.capabilityDropAll {
+		return false
+	}
+	if a.hostNamespaces != b.hostNamespaces {
+		return false
+	}
+	if !equalUint32Ptr(a.user, b.user) {
+		return false
+	}
+	if !equalUint32Ptr(a.group, b.group) {
+		return false
+	}
+	if !slices.Equal(a.sysctls, b.sysctls) {
+		return false
+	}
+	if !slices.Equal(a.devices, b.devices) {
+		return false
+	}
+	if !slices.Equal(a.tmpfs, b.tmpfs) {
+		return false
+	}
+	return slices.Equal(a.volumes, b.volumes)
 }
 
 // containerConfig is the whole container root: its instances, sorted by name,
@@ -224,6 +421,14 @@ func parseInstance(entry configvalue.ListEntry) (instanceConfig, error) {
 	if err != nil {
 		return instanceConfig{}, err
 	}
+	policy, err := parseRestartLeaf(&entry)
+	if err != nil {
+		return instanceConfig{}, err
+	}
+	mode, err := parseLogLeaf(&entry)
+	if err != nil {
+		return instanceConfig{}, err
+	}
 	grants, err := parseInstanceGrants(entry)
 	if err != nil {
 		return instanceConfig{}, err
@@ -241,8 +446,60 @@ func parseInstance(entry configvalue.ListEntry) (instanceConfig, error) {
 		sharedMemoryMiB: sharedMemoryMiB,
 		cpuPercent:      cpuPercent,
 		processLimit:    processLimit,
+		restart:         policy,
+		log:             mode,
 		instanceGrants:  grants,
 	}, nil
+}
+
+func parseRestartLeaf(entry *configvalue.ListEntry) (restartPolicy, error) {
+	raw, present := entry.Fields[leafRestart]
+	// refuse-by-default: guards parseInstance -- an absent optional YANG restart leaf takes its declared schema default
+	if !present {
+		return restartPolicyOnFailure, nil
+	}
+	word, isWord := raw.(string)
+	if !isWord {
+		return restartPolicyUnspecified, refuseRestartPolicy(entry.Key)
+	}
+	value, known := parseRestartPolicy(word)
+	if !known {
+		return restartPolicyUnspecified, refuseRestartPolicy(entry.Key)
+	}
+	return value, nil
+}
+
+func parseLogLeaf(entry *configvalue.ListEntry) (logMode, error) {
+	raw, present := entry.Fields[leafLog]
+	// refuse-by-default: guards parseInstance -- an absent optional YANG log leaf takes its declared schema default
+	if !present {
+		return logModeBuffer, nil
+	}
+	word, isWord := raw.(string)
+	if !isWord {
+		return logModeUnspecified, refuseLogMode(entry.Key)
+	}
+	value, known := parseLogMode(word)
+	if !known {
+		return logModeUnspecified, refuseLogMode(entry.Key)
+	}
+	return value, nil
+}
+
+func refuseRestartPolicy(name string) error {
+	return opererr.New(
+		"container "+name+": restart is not one of never, on-failure and always",
+		"the leaf states whether Ze restarts the container after it exits, so ze refuses a value it cannot read rather than pick one",
+		setInstanceStatement(name, leafRestart, restartDefaultWord),
+	)
+}
+
+func refuseLogMode(name string) error {
+	return opererr.New(
+		"container "+name+": log is not one of buffer, system and none",
+		"the leaf states where container output goes, so ze refuses a value it cannot read rather than pick one",
+		setInstanceStatement(name, leafLog, logDefaultWord),
+	)
 }
 
 // memoryBackedMiB answers the total size in mebibytes of an instance's

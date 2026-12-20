@@ -162,6 +162,11 @@ var (
 // container plugin is its only writer.
 var KeyContainerNetworkAddress = MustRegister(KeyEntry{Pattern: "meta/container/address/{network}", Description: "The addresses and link slots of the containers attached to one container network (JSON)"})
 
+// KeyContainerState holds one container's persisted runtime state record
+// (internal/plugins/container/state.go): state, last exit status and time,
+// restart count and last cause. The container plugin is its only writer.
+var KeyContainerState = MustRegister(KeyEntry{Pattern: "meta/container/state/{name}", Description: "One container's persisted runtime state, last exit status, exit time, restart count and cause (JSON)"})
+
 // A support archive the daemon collected for a caller in another process,
 // which `show data cat <key>` reads back (internal/component/support
 // storeAnswer). The archive redacts secrets, as every archive does, so the

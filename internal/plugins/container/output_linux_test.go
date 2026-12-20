@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/opencontainers/runc/libcontainer"
+
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 // TestCopyOutputLinesCutsALongLineAtACharacterBoundary proves the line bound:
@@ -113,7 +115,7 @@ func writeLines(file *os.File, prefix string, count int, done chan<- error) {
 func TestOutputPipesNeverBlockTheContainer(t *testing.T) {
 	buffer := newOutputBuffer()
 	process := &libcontainer.Process{}
-	output, err := attachOutput("talker", process, buffer)
+	output, err := attachOutput("talker", process, buffer, logModeBuffer, slogutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("the pipes were not made: %v", err)
 	}

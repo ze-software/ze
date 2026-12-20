@@ -64,6 +64,86 @@ func (s State) String() string {
 	return stateNames[StateUnspecified]
 }
 
+// parseState decodes a persisted state word into its typed State value.
+func parseState(word string) (State, bool) {
+	for i := StateWaitingImage; int(i) < len(stateNames); i++ {
+		if stateNames[i] == word {
+			return i, true
+		}
+	}
+	return StateUnspecified, false
+}
+
+// Restart policy, exponential backoff, and failed-start bounds
+// (spec-container-1-runtime AC-10 and Key Design Decisions).
+const (
+	restartDelayInitial = 1 * time.Second
+	restartDelayMax     = 30 * time.Second
+	restartStableRun    = 60 * time.Second
+	failedStartLimit    = 5
+)
+
+// timerHandle is the minimal stoppable timer interface returned by afterFunc.
+type timerHandle interface {
+	Stop() bool
+}
+
+// nextRestartDelay doubles the restart backoff delay from 1s up to 30s.
+// A zero or sub-initial delay returns 1s.
+func nextRestartDelay(current time.Duration) time.Duration {
+	if current < restartDelayInitial {
+		return restartDelayInitial
+	}
+	next := current * 2
+	if next > restartDelayMax {
+		return restartDelayMax
+	}
+	return next
+}
+
+// shouldRestartAfterExit decides whether the container auto-restarts after its
+// entrypoint exits. A stop asked for by configuration, restart, or daemon
+// shutdown never triggers an automatic restart.
+func shouldRestartAfterExit(policy restartPolicy, exitRead bool, exitCode int, stopRequested bool) bool {
+	if stopRequested {
+		return false
+	}
+	switch policy {
+	case restartPolicyNever:
+		return false
+	case restartPolicyOnFailure:
+		if !exitRead {
+			return true
+		}
+		return exitCode != 0
+	case restartPolicyAlways:
+		return true
+	case restartPolicyUnspecified:
+		return false
+	}
+	return false
+}
+
+// containerMeta holds per-container retry, backoff, and exit facts. Guarded
+// by supervisor.mu.
+type containerMeta struct {
+	restartCount   uint64
+	failedStarts   int
+	backoffDelay   time.Duration
+	nextRetryAt    time.Time
+	lastExitStatus *int
+	lastExitTime   time.Time
+	lastCause      string
+	retryTimer     timerHandle
+	// retryGen increments on every schedule or cancel so a timer callback that
+	// raced with cancellation becomes a no-op.
+	retryGen uint64
+	// haltedByPolicy records that the container exited and its policy keeps it
+	// stopped (or a saved stopped record was loaded on boot), so converge does
+	// not auto-start it until restarted or reconfigured.
+	haltedByPolicy bool
+}
+
 // The bounds of the steps a worker makes. A participant's call is bounded so
 // a participant that hangs fails the start rather than holding it. A stop is
 // bounded by the container's own stop timeout, then killCleanupTimeout
@@ -212,6 +292,13 @@ type supervisor struct {
 	// of a test supervisor, whose library creates no namespace. The engine
 	// entry always sets it.
 	tunables tunableClaim
+	// stateEngine persists container state records under meta/container/state/{name}.
+	// Nil in unit tests that do not attach a state store.
+	stateEngine stateStore
+	// now and afterFunc are injectable clock/timer seams for deterministic
+	// backoff and stable-run unit tests.
+	now       func() time.Time
+	afterFunc func(d time.Duration, fn func()) timerHandle
 
 	// tunablesMu serializes a claim and the create that relies on it against
 	// a release, so a release never withdraws the tunables between the two.
@@ -260,6 +347,12 @@ type supervisor struct {
 	// (output.go). install drops the buffer of a container the config no
 	// longer holds.
 	outputs outputSet
+	// meta holds per-container restart count, backoff, exit status/time, and
+	// retry timer state.
+	meta map[string]*containerMeta
+	// restartPending marks running containers whose config changed on reload
+	// so their worker stops and restarts only those containers (AC-18).
+	restartPending map[string]bool
 	// started is set by begin; apply wakes no worker before it.
 	started bool
 	// stopping is set when the daemon's stop reached the plugin, by the drain
@@ -281,18 +374,24 @@ type problemRecord struct {
 // receiver of the store's notices.
 func newSupervisor(log *slog.Logger, library runtimeLibrary, buildStore StoreFactory, participants []Participant) *supervisor {
 	s := &supervisor{
-		log:          log,
-		library:      library,
-		participants: participants,
-		siblings:     &siblingRegistry{},
-		desired:      map[string]instanceConfig{},
-		states:       map[string]State{},
-		waiting:      map[string]Absent{},
-		running:      map[string]*runningContainer{},
-		problems:     map[problemRecord]problemDetail{},
-		leftovers:    map[string]problemDetail{},
-		lifecycles:   map[string]*sync.Mutex{},
-		workers:      map[string]chan struct{}{},
+		log:            log,
+		library:        library,
+		participants:   participants,
+		siblings:       &siblingRegistry{},
+		desired:        map[string]instanceConfig{},
+		states:         map[string]State{},
+		waiting:        map[string]Absent{},
+		running:        map[string]*runningContainer{},
+		problems:       map[problemRecord]problemDetail{},
+		leftovers:      map[string]problemDetail{},
+		lifecycles:     map[string]*sync.Mutex{},
+		workers:        map[string]chan struct{}{},
+		meta:           map[string]*containerMeta{},
+		restartPending: map[string]bool{},
+		now:            time.Now,
+		afterFunc: func(d time.Duration, fn func()) timerHandle {
+			return time.AfterFunc(d, fn)
+		},
 	}
 	if buildStore != nil {
 		s.store = buildStore(s)
@@ -311,23 +410,79 @@ func (s *supervisor) install(cfg containerConfig) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	previousDesired := s.desired
 	for i := range cfg.instances {
 		instance := cfg.instances[i]
 		desired[instance.name] = instance
+		prev, existed := previousDesired[instance.name]
 		if !instance.enabled {
+			s.cancelRetryLocked(instance.name)
+			if m, ok := s.meta[instance.name]; ok {
+				m.haltedByPolicy = false
+				m.failedStarts = 0
+				m.backoffDelay = 0
+			}
+			delete(s.restartPending, instance.name)
 			states[instance.name] = StateDisabled
 			continue
 		}
+		if instance.log == logModeNone {
+			s.outputs.clear(instance.name)
+		}
 		previous, known := s.states[instance.name]
+		if !existed {
+			continue
+		}
+		if !prev.enabled {
+			// A container the config enables again has left the disabled state
+			// and holds no other until a start is made for it.
+			s.cancelRetryLocked(instance.name)
+			if m, ok := s.meta[instance.name]; ok {
+				m.haltedByPolicy = false
+				m.failedStarts = 0
+				m.backoffDelay = 0
+			}
+			delete(s.restartPending, instance.name)
+			continue
+		}
+		if !instanceConfigEqual(&prev, &instance) {
+			// Config changed for this container: clear retry/halt latches and
+			// restart it if currently running (AC-18).
+			s.cancelRetryLocked(instance.name)
+			if m, ok := s.meta[instance.name]; ok {
+				m.haltedByPolicy = false
+				m.failedStarts = 0
+				m.backoffDelay = 0
+			}
+			if _, isRunning := s.running[instance.name]; isRunning {
+				s.restartPending[instance.name] = true
+				states[instance.name] = previous
+				continue
+			}
+			if known && previous != StateStopped && previous != StateFailed && previous != StateDisabled && previous != StateRestarting {
+				states[instance.name] = previous
+			}
+			continue
+		}
 		if !known {
 			continue
 		}
-		// A container the config enables again has left the disabled state
-		// and holds no other until a start is made for it.
 		if previous == StateDisabled {
 			continue
 		}
 		states[instance.name] = previous
+	}
+	for name := range previousDesired {
+		if _, configured := desired[name]; !configured {
+			s.cancelRetryLocked(name)
+			delete(s.meta, name)
+			delete(s.restartPending, name)
+		}
+	}
+	for name := range s.restartPending {
+		if _, configured := desired[name]; !configured {
+			delete(s.restartPending, name)
+		}
 	}
 	for record := range s.problems {
 		if _, configured := desired[record.name]; !configured {
@@ -388,9 +543,11 @@ func (s *supervisor) apply(cfg containerConfig) error {
 }
 
 // begin is the engine's notice that the plugin started: from now on a worker
-// may call the engine. It wakes the worker of every configured container, so
-// the containers of the boot configure start now.
+// may call the engine. It loads saved state records so stopped containers keep
+// their prior exit status and time across restarts (AC-20), then wakes the
+// worker of every configured container.
 func (s *supervisor) begin() {
+	s.loadSavedStates()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.started = true
@@ -449,8 +606,10 @@ func (s *supervisor) work(name string, wake chan struct{}) {
 }
 
 // converge makes one step toward what the config asks for the container: a
-// start when it is enabled and neither running nor waiting for its image, a
-// stop when it is running and the config removed or disabled it.
+// restart when its config changed while running, a start when it is enabled
+// and neither running, waiting for its image, backing off, nor halted by its
+// restart policy, or a stop when it is running and the config removed or
+// disabled it.
 func (s *supervisor) converge(name string) {
 	if s.isStopping() {
 		// The drain or the plugin's exit stops what runs; nothing starts or
@@ -459,10 +618,29 @@ func (s *supervisor) converge(name string) {
 	}
 	instance, configured := s.instance(name)
 	if configured && instance.enabled {
+		if s.consumeRestartPending(name) {
+			ctx, cancel := context.WithTimeout(context.Background(), startTimeout+instance.stopTimeout+killCleanupTimeout)
+			defer cancel()
+			_, err := s.stopThenStart(ctx, name)
+			if err == nil {
+				return
+			}
+			if s.isStopping() {
+				return
+			}
+			s.recordStartFailure(name, err)
+			return
+		}
 		if s.isRunning(name) {
 			return
 		}
 		if s.isWaiting(name) {
+			return
+		}
+		if s.isRestartWaiting(name) {
+			return
+		}
+		if s.isHaltedByPolicy(name) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
@@ -476,7 +654,7 @@ func (s *supervisor) converge(name string) {
 		if s.isStopping() {
 			return
 		}
-		s.setFailed(name, err)
+		s.recordStartFailure(name, err)
 		return
 	}
 	if !s.isRunning(name) {
@@ -497,10 +675,174 @@ func (s *supervisor) close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
+	for name := range s.meta {
+		s.cancelRetryLocked(name)
+	}
 	for name, wake := range s.workers {
 		close(wake)
 		delete(s.workers, name)
 	}
+}
+
+// metaLocked answers the metadata entry for name, allocating one if absent.
+// Caller MUST hold s.mu.
+func (s *supervisor) metaLocked(name string) *containerMeta {
+	m, ok := s.meta[name]
+	if !ok {
+		m = &containerMeta{}
+		s.meta[name] = m
+	}
+	return m
+}
+
+// cancelRetryLocked stops any pending retry timer and invalidates callbacks
+// from earlier generations. Caller MUST hold s.mu.
+func (s *supervisor) cancelRetryLocked(name string) {
+	m, ok := s.meta[name]
+	if !ok {
+		return
+	}
+	if m.retryTimer != nil {
+		m.retryTimer.Stop()
+		m.retryTimer = nil
+	}
+	m.nextRetryAt = time.Time{}
+	m.retryGen++
+}
+
+// scheduleRetryLocked enters StateRestarting, advances the exponential backoff
+// delay, and schedules a wake of the container's worker after that delay.
+// Caller MUST hold s.mu.
+func (s *supervisor) scheduleRetryLocked(name string) (time.Duration, time.Time) {
+	m := s.metaLocked(name)
+	if m.retryTimer != nil {
+		m.retryTimer.Stop()
+		m.retryTimer = nil
+	}
+	delay := nextRestartDelay(m.backoffDelay)
+	m.backoffDelay = delay
+	retryAt := s.now().Add(delay)
+	m.nextRetryAt = retryAt
+	m.retryGen++
+	gen := m.retryGen
+	s.states[name] = StateRestarting
+	delete(s.problems, problemRecord{name: name, kind: problemFailed})
+	delete(s.problems, problemRecord{name: name, kind: problemStopped})
+	m.retryTimer = s.afterFunc(delay, func() {
+		s.fireRetry(name, gen)
+	})
+	return delay, retryAt
+}
+
+// fireRetry wakes the container's worker once its backoff delay elapses,
+// ignoring callbacks superseded by cancellation or shutdown.
+func (s *supervisor) fireRetry(name string, gen uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	if s.stopping {
+		return
+	}
+	m, ok := s.meta[name]
+	if !ok {
+		return
+	}
+	if m.retryGen != gen {
+		return
+	}
+	m.retryTimer = nil
+	instance, configured := s.desired[name]
+	if !configured {
+		return
+	}
+	if !instance.enabled {
+		return
+	}
+	if s.states[name] != StateRestarting {
+		return
+	}
+	m.nextRetryAt = time.Time{}
+	s.wakeLocked(name)
+}
+
+func (s *supervisor) consumeRestartPending(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.restartPending[name] {
+		return false
+	}
+	delete(s.restartPending, name)
+	return true
+}
+
+func (s *supervisor) isRestartWaiting(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.states[name] != StateRestarting {
+		return false
+	}
+	m, ok := s.meta[name]
+	return ok && m.retryTimer != nil
+}
+
+func (s *supervisor) isHaltedByPolicy(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, ok := s.meta[name]
+	return ok && m.haltedByPolicy
+}
+
+func (s *supervisor) processID(name string) (int, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	running, ok := s.running[name]
+	if !ok {
+		return 0, false
+	}
+	return running.created.initProcessID(), true
+}
+
+// recordStartFailure records one failed start attempt. Attempts 1 through 4
+// enter StateRestarting with exponential backoff. The 5th consecutive failure
+// transitions to StateFailed and stops retrying until a restart command or
+// config change resets the counter.
+func (s *supervisor) recordStartFailure(name string, err error) {
+	s.mu.Lock()
+	instance, configured := s.desired[name]
+	if !configured {
+		s.mu.Unlock()
+		return
+	}
+	if !instance.enabled {
+		s.mu.Unlock()
+		return
+	}
+	m := s.metaLocked(name)
+	m.failedStarts++
+	detail := failureDetail(name, err)
+	m.lastCause = detail.cause
+	if m.failedStarts >= failedStartLimit {
+		s.cancelRetryLocked(name)
+		s.states[name] = StateFailed
+		s.problems[problemRecord{name: name, kind: problemFailed}] = detail
+		attempts := m.failedStarts
+		s.mu.Unlock()
+		s.log.Warn("container: the start failed and retries stopped",
+			"name", name, "failed-starts", attempts,
+			"error", err, "fix", detail.fix, "code", codeFailed)
+		s.persistState(name)
+		return
+	}
+	delay, retryAt := s.scheduleRetryLocked(name)
+	attempts := m.failedStarts
+	s.mu.Unlock()
+	s.log.Warn("container: the start failed; scheduling retry",
+		"name", name, "failed-starts", attempts,
+		"retry-in", delay.String(), "retry-at", retryAt.UTC().Format(time.RFC3339),
+		"error", err, "code", codeFailed)
+	s.persistState(name)
 }
 
 // instance answers the config of the named container, and false when the
@@ -779,13 +1121,18 @@ func (s *supervisor) run(ctx context.Context, instance *instanceConfig, ready Re
 		stopTimeout: instance.stopTimeout,
 		output:      request.output,
 		digest:      ready.Digest,
-		since:       time.Now(),
+		since:       s.now(),
 		ended:       make(chan struct{}),
 	}
 	s.mu.Lock()
 	s.running[name] = running
+	m := s.metaLocked(name)
+	m.failedStarts = 0
+	m.haltedByPolicy = false
+	s.cancelRetryLocked(name)
 	s.mu.Unlock()
 	s.setState(name, StateRunning)
+	s.persistState(name)
 	s.log.Info("container: running", "name", name, "pid", created.initProcessID(), "digest", ready.Digest)
 	go s.watch(name, running)
 	return StateRunning, nil
@@ -879,16 +1226,13 @@ func (s *supervisor) created(ctx context.Context, participant Participant, call 
 }
 
 // watch is the watcher of one running container: it waits for init to exit,
-// cleans up and closes ended. A container whose entrypoint ended on its own
-// takes the stopped state. One that ended on its own with a status other than
-// 0 is also recorded for the stopped check and logged at Warn, with its status
-// and the newest rows of its output, so its own explanation of why it ended
-// reaches the operator. The rows are read after the cleanup, which returns
-// once the readers added every line the container wrote
-// (libraryContainer.destroy). The record is written under the same hold of mu
-// as the state, so a start that follows cannot be overtaken by it.
+// cleans up and closes ended. Depending on the configured restart policy and
+// whether a stop was requested, the container either enters StateRestarting
+// with exponential backoff or stays StateStopped (recording exit status/time
+// and, for non-zero unrequested exits, the stopped doctor finding).
 func (s *supervisor) watch(name string, running *runningContainer) {
 	code, err := running.created.wait()
+	exitedAt := s.now()
 	if err != nil {
 		s.log.Warn("container: its exit could not be read", "name", name, "error", err, "code", codeCleanupIncomplete)
 	}
@@ -896,15 +1240,62 @@ func (s *supervisor) watch(name string, running *runningContainer) {
 	s.sampleContainerEvents(name, running)
 	s.cleanup(name, running.created, running.releaseHold)
 	cause := endedCause(code, running.output.newest(endedOutputRows))
-	recorded := false
+	stopRequested := running.stopRequested.Load()
+	runDuration := exitedAt.Sub(running.since)
+
+	var (
+		recorded   bool
+		restarting bool
+		shouldSave bool
+		retryDelay time.Duration
+		retryAt    time.Time
+		restarts   uint64
+	)
 	s.mu.Lock()
 	delete(s.running, name)
+	instance, configured := s.desired[name]
 	if s.states[name] == StateRunning {
-		s.states[name] = StateStopped
-		recorded = s.recordFailedExitLocked(name, running, err == nil, code, cause)
+		m := s.metaLocked(name)
+		if err == nil {
+			exitCode := code
+			m.lastExitStatus = &exitCode
+		} else {
+			m.lastExitStatus = nil
+		}
+		m.lastExitTime = exitedAt
+		m.lastCause = cause
+		if runDuration >= restartStableRun {
+			m.backoffDelay = 0
+		}
+		// Never overwrite state or halt a container during a requested stop
+		// or daemon shutdown so a clean restart starts it again fresh (AC-20).
+		if configured && instance.enabled && !stopRequested && !s.stopping {
+			shouldSave = true
+			if shouldRestartAfterExit(instance.restart, err == nil, code, stopRequested) {
+				m.restartCount++
+				m.haltedByPolicy = false
+				restarts = m.restartCount
+				retryDelay, retryAt = s.scheduleRetryLocked(name)
+				restarting = true
+			} else {
+				s.states[name] = StateStopped
+				m.haltedByPolicy = true
+				recorded = s.recordFailedExitLocked(name, running, err == nil, code, cause)
+			}
+		} else if !stopRequested && !s.stopping {
+			s.states[name] = StateStopped
+			recorded = s.recordFailedExitLocked(name, running, err == nil, code, cause)
+		}
 	}
 	s.mu.Unlock()
+	if shouldSave {
+		s.persistState(name)
+	}
 	switch {
+	case restarting:
+		s.log.Info("container: exited; scheduling restart", "name", name, "exit", code,
+			"restart-count", restarts, "retry-in", retryDelay.String(),
+			"retry-at", retryAt.UTC().Format(time.RFC3339), "cause", cause)
 	case recorded:
 		s.log.Warn("container: it ended on its own and stays stopped", "name", name, "exit", code, "cause", cause,
 			"fix", restartCommand(name), "code", codeStopped)
@@ -1170,9 +1561,11 @@ func (s *supervisor) stopThenStart(ctx context.Context, name string) (State, err
 
 // restart answers the restart command for the named container, with the
 // state the container holds after it. A disabled container is refused with
-// the statement that enables it: a restart would start what the
-// configuration says to keep stopped. The state MUST NOT be read when the
-// error is not nil.
+// the statement that enables it, and a waiting-image container is refused with
+// the image fetch command (spec-container-4-operator-surface.md table C-1).
+// A running container is stopped and started as a new process; a stopped or
+// failed container is started with its failed-start count and backoff reset.
+// The state MUST NOT be read when the error is not nil.
 func (s *supervisor) restart(ctx context.Context, name string) (State, error) {
 	instance, configured := s.instance(name)
 	if !configured {
@@ -1185,11 +1578,41 @@ func (s *supervisor) restart(ctx context.Context, name string) (State, error) {
 			"set container instance "+name+" enabled true",
 		)
 	}
+	if state, known := s.state(name); known && state == StateWaitingImage {
+		ref := s.waitingReference(name, instance.image)
+		return StateUnspecified, opererr.New(
+			"container "+name+" is waiting for its image "+ref,
+			"a restart cannot run a container whose image is not in the image store",
+			"ze create container image reference "+ref,
+		)
+	}
+	s.mu.Lock()
+	m := s.metaLocked(name)
+	m.failedStarts = 0
+	m.backoffDelay = 0
+	m.haltedByPolicy = false
+	s.cancelRetryLocked(name)
+	delete(s.restartPending, name)
+	s.mu.Unlock()
 	state, err := s.stopThenStart(ctx, name)
 	if err != nil {
 		s.setFailed(name, err)
+		s.persistState(name)
 	}
 	return state, err
+}
+
+func (s *supervisor) waitingReference(name, configuredImage string) string {
+	s.mu.Lock()
+	absent, ok := s.waiting[name]
+	s.mu.Unlock()
+	if ok && absent.Reference != "" {
+		return absent.Reference
+	}
+	if whole, err := wholeReference(configuredImage); err == nil {
+		return whole
+	}
+	return configuredImage
 }
 
 // drain stops every running container before the daemon stops. It is the
@@ -1204,6 +1627,9 @@ func (s *supervisor) restart(ctx context.Context, name string) (State, error) {
 func (s *supervisor) drain(ctx context.Context, _ rpc.DrainInput) error {
 	s.mu.Lock()
 	s.stopping = true
+	for name := range s.meta {
+		s.cancelRetryLocked(name)
+	}
 	names := make([]string, 0, len(s.lifecycles))
 	for name := range s.lifecycles {
 		names = append(names, name)

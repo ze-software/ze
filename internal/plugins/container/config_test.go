@@ -589,3 +589,56 @@ func TestConfigRulesOfTheVerifyTable(t *testing.T) {
 		t.Errorf("V-10 refused capability-drop all with capability net-bind-service: %v", err)
 	}
 }
+
+// TestRestartAndLogLeavesParseWithDefaults proves the restart and log leaves
+// parse every valid enum word, apply defaults on-failure and buffer when
+// absent, and refuse invalid words with operator errors naming their fix.
+func TestRestartAndLogLeavesParseWithDefaults(t *testing.T) {
+	cfg, _, err := parseContainerSections(containerSections(`{"container":{"instance":{"web":{"image":"probe"}}}}`))
+	if err != nil {
+		t.Fatalf("default config refused: %v", err)
+	}
+	if got := cfg.instances[0].restart; got != restartPolicyOnFailure {
+		t.Errorf("default restart = %s, want on-failure", got)
+	}
+	if got := cfg.instances[0].log; got != logModeBuffer {
+		t.Errorf("default log = %s, want buffer", got)
+	}
+
+	for _, word := range []string{"never", "on-failure", "always"} {
+		parsed, _, parseErr := parseContainerSections(containerSections(sectionWithFields(t, map[string]any{leafRestart: word})))
+		if parseErr != nil {
+			t.Fatalf("restart=%s refused: %v", word, parseErr)
+		}
+		if parsed.instances[0].restart.String() != word {
+			t.Errorf("restart=%s parsed as %s", word, parsed.instances[0].restart)
+		}
+	}
+	for _, word := range []string{"buffer", "system", "none"} {
+		parsed, _, parseErr := parseContainerSections(containerSections(sectionWithFields(t, map[string]any{leafLog: word})))
+		if parseErr != nil {
+			t.Fatalf("log=%s refused: %v", word, parseErr)
+		}
+		if parsed.instances[0].log.String() != word {
+			t.Errorf("log=%s parsed as %s", word, parsed.instances[0].log)
+		}
+	}
+
+	_, _, err = parseContainerSections(containerSections(sectionWithFields(t, map[string]any{leafRestart: "sometimes"})))
+	var refusal *opererr.Error
+	if !errors.As(err, &refusal) {
+		t.Fatalf("invalid restart answered %v, want *opererr.Error", err)
+	}
+	if refusal.Fix() != "set container instance web restart on-failure" {
+		t.Errorf("invalid restart fix = %q", refusal.Fix())
+	}
+
+	_, _, err = parseContainerSections(containerSections(sectionWithFields(t, map[string]any{leafLog: "syslog"})))
+	refusal = nil
+	if !errors.As(err, &refusal) {
+		t.Fatalf("invalid log answered %v, want *opererr.Error", err)
+	}
+	if refusal.Fix() != "set container instance web log buffer" {
+		t.Errorf("invalid log fix = %q", refusal.Fix())
+	}
+}
