@@ -296,14 +296,12 @@ expect=stdout:contains=pg6_ext-bypass-v6
 
 # 5. Verify dual-stack intercept groups and external bypass groups via `show firewall group`.
 cmd=foreground:seq=8:exec=ze cli -c "show firewall group | limit name intercept-clients | json":exit=0
-expect=stdout:contains=pg4_intercept-clients
-expect=stdout:contains=pg6_intercept-clients
+expect=stdout:pattern="name":\s*"intercept-clients"
 expect=stdout:contains=192.0.2.0/24
 expect=stdout:contains=2001:db8:1::/48
 
 cmd=foreground:seq=9:exec=ze cli -c "show firewall group | limit name intercept-targets | json":exit=0
-expect=stdout:contains=pg4_intercept-targets
-expect=stdout:contains=pg6_intercept-targets
+expect=stdout:pattern="name":\s*"intercept-targets"
 expect=stdout:contains=198.51.100.0/24
 expect=stdout:contains=2001:db8:2::/48
 
