@@ -19,25 +19,38 @@ import (
 
 // TestSessionStatusErrorKeepsTheRefusalFix proves a config session refusal
 // that already names its fix reaches the gRPC caller with that fix as its last
-// line, and that a bare error still gains the session fix. CI verify run
-// 50661520603 failed the grpc-config-enum-refusal functional test because the
-// set command correcting a bad enum value was followed by `fix: ze show sessions`.
+// line, and that a bare error still gains the session fix. CI verify runs
+// 50661520603 and 50678394689 failed the grpc-config-enum-refusal functional
+// test because the set command correcting a bad enum value was followed by
+// `fix: ze show sessions`; in the second the set command was the indented last
+// line of a config validation list, which an operator-error parse alone misses.
 //
 // VALIDATES: an operator error passes through whole, its code still mapped.
 // PREVENTS: a second, generic fix appended after the one that corrects the value.
 func TestSessionStatusErrorKeepsTheRefusalFix(t *testing.T) {
+	// The shape the config session's commit validation answers: a heading,
+	// each failure indented under it, each ending with its own indented fix.
+	validation := errors.New("commit validation: config validation failed:\n" +
+		"  ospf redistribute bogus: \"bogus\" is not an accepted value\n" +
+		"  source accepts only these values:\n" +
+		"    connected\n" +
+		"    static\n" +
+		"  fix: set ospf redistribute <connected|static> nssa-propagate true")
+
+	got := status.Convert(sessionStatusError(validation))
+	assert.Equal(t, codes.InvalidArgument, got.Code())
+	assert.True(t, strings.HasSuffix(got.Message(), "\nfix: set ospf redistribute <connected|static> nssa-propagate true"), got.Message())
+	assert.Contains(t, got.Message(), "  source accepts only these values:\n    connected\n    static\n")
+	assert.NotContains(t, got.Message(), "ze show sessions")
+
 	refusal := opererr.New(
 		`ospf redistribute bogus: "bogus" is not an accepted value`,
 		"source accepts only these values: connected static",
 		"set ospf redistribute <connected|static> nssa-propagate true",
 	)
 	wrapped := fmt.Errorf("set: %w", refusal)
-
-	got := status.Convert(sessionStatusError(wrapped))
-	assert.Equal(t, codes.InvalidArgument, got.Code())
-	assert.Equal(t, wrapped.Error(), got.Message(), "the refusal must pass through unchanged")
-	assert.True(t, strings.HasSuffix(got.Message(), "fix: set ospf redistribute <connected|static> nssa-propagate true"))
-	assert.NotContains(t, got.Message(), "ze show sessions")
+	got = status.Convert(sessionStatusError(wrapped))
+	assert.Equal(t, wrapped.Error(), got.Message(), "a rendered operator error must pass through unchanged")
 
 	forbidden := fmt.Errorf("%w\nthe session belongs to another user\nfix: ze show sessions", api.ErrSessionForbidden)
 	got = status.Convert(sessionStatusError(forbidden))

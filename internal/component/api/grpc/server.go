@@ -1259,6 +1259,27 @@ func grpcPeerAddr(ctx context.Context, fallback string) string {
 	return fallback
 }
 
+// refusalWithOwnFix answers text as an operator error when its last line is
+// already a fix. A config validation refusal lists each failure indented under
+// its heading, with the failure's own fix as an indented "  fix: set ..."
+// line, so the final fix line loses its indentation and becomes the refusal's
+// fix; every other byte, the earlier failures and their fixes included, is
+// kept. Text whose last line is not a fix answers false.
+func refusalWithOwnFix(text string) (*opererr.Error, bool) {
+	cut := strings.LastIndexByte(text, '\n')
+	if cut < 0 {
+		return nil, false
+	}
+	last := strings.TrimLeft(text[cut+1:], " \t")
+	if !strings.HasPrefix(last, "fix: ") {
+		return nil, false
+	}
+	// A text FromRendered refuses (no explanation between heading and fix)
+	// is no complete refusal, so it is wrapped like any other error.
+	refusal, incomplete := opererr.FromRendered(text[:cut+1] + last)
+	return refusal, incomplete == nil
+}
+
 // sessionStatusError maps config session errors to gRPC status codes.
 // ErrSessionForbidden becomes PermissionDenied, other errors become InvalidArgument.
 func sessionStatusError(err error) error {
@@ -1266,12 +1287,12 @@ func sessionStatusError(err error) error {
 	if errors.Is(err, api.ErrSessionForbidden) {
 		code = codes.PermissionDenied
 	}
-	// A refusal that already ends with its own fix (a config editor refusal
-	// naming the set command that corrects the value) is passed on whole:
-	// wrapping it again would append a second, generic fix after the one that
-	// corrects it, and the operator's fix would no longer be the last line.
-	if rendered, notRendered := opererr.FromRendered(err.Error()); notRendered == nil {
-		return status.Error(code, rendered.Error())
+	// A refusal that already ends with its own fix (a config validation
+	// refusal naming the set command that corrects the value) keeps that fix as
+	// its last line: wrapping it again would append a second, generic fix after
+	// the one that corrects it.
+	if refusal, carriesFix := refusalWithOwnFix(err.Error()); carriesFix {
+		return status.Error(code, refusal.Error())
 	}
 	if code == codes.PermissionDenied {
 		return status.Error(codes.PermissionDenied, opererr.New(
