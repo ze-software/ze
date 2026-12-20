@@ -4,8 +4,14 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 )
+
+// createInterfaceSelector is the keyword `create interface name <n>` types
+// before the name of an interface that already exists. It is also the leaf
+// that holds that name.
+const createInterfaceSelector = "name"
 
 // TestNeighborFamilyTokensMatchTheModel checks that the retired path leaf
 // show/neighbor/family is absent from the YANG schema (neighbor family is now
@@ -70,15 +76,20 @@ func TestRPFModesMatchTheModel(t *testing.T) {
 // The model tells a type keyword from the other children of `create
 // interface`. A type keyword is a grouping node with no ze:command of its own,
 // and its `name` selector is the command that creates the interface (`create
-// interface dummy name <n>`). The `unit` and `address` children each carry a
-// ze:command of their own and act on an interface that already exists, so they
-// name no type. A grouping child with no creating `name` selector fails the
-// test rather than being skipped.
+// interface dummy name <n>`). The `name` child is the selector of an interface
+// that already exists (`create interface name <n> unit <vid>`, grammar rule
+// R11): it runs no command, and every child under it is a command that takes
+// the interface name typed after the keyword `name`, so it names no type. A
+// child with a ze:command of its own would act on an existing interface too.
+// Any other grouping child, and a `name` child that is not such a selector,
+// fails the test rather than being skipped.
 //
 // VALIDATES: the type keywords under `create interface` name exactly the three
-// exported creatable types, and each is a type Ze supports.
-// PREVENTS: a type the command offers that the backend cannot create, and a
-// creatable type no command names.
+// exported creatable types, each is a type Ze supports, and the `name`
+// selector holds only commands that read the interface name.
+// PREVENTS: a type the command offers that the backend cannot create, a
+// creatable type no command names, and a grouping child that is neither a
+// type keyword nor the existing-interface selector passing unnoticed.
 func TestCreatableTypesMatchTheModel(t *testing.T) {
 	schema, err := configyang.DefaultLoader()
 	if err != nil {
@@ -100,8 +111,14 @@ func TestCreatableTypesMatchTheModel(t *testing.T) {
 	var declared []string
 	for keyword, child := range interfaceNode.Children {
 		if child.WireMethod != "" {
-			// A command of its own (unit, address) acts on an interface that
-			// already exists, so it names no type to create.
+			// A command of its own acts on an interface that already exists,
+			// so it names no type to create.
+			continue
+		}
+		if keyword == createInterfaceSelector {
+			// The existing-interface selector names no type. What it holds is
+			// checked instead, so it cannot hide a type keyword.
+			assertExistingInterfaceSelector(t, child)
 			continue
 		}
 		selector := child.Children["name"]
@@ -129,4 +146,48 @@ func TestCreatableTypesMatchTheModel(t *testing.T) {
 			t.Errorf("the model offers creating %q, which is not an interface type Ze supports", name)
 		}
 	}
+}
+
+// assertExistingInterfaceSelector checks the `create interface name` selector.
+// It must hold at least one command and nothing else, no command of its own
+// beside them, and no `name` selector that would make it read as a type keyword
+// called name. Every command under it must take the mandatory interface name
+// typed after the keyword name, which the selector's leaf hands down to it.
+func assertExistingInterfaceSelector(t *testing.T, selector *command.Node) {
+	t.Helper()
+	if _, nested := selector.Children[createInterfaceSelector]; nested {
+		t.Errorf("create interface %s holds a %s selector, so it reads as a type keyword called %s",
+			createInterfaceSelector, createInterfaceSelector, createInterfaceSelector)
+	}
+	if len(selector.Children) == 0 {
+		t.Errorf("create interface %s holds no command, so it is neither a type keyword nor a command",
+			createInterfaceSelector)
+	}
+	for keyword, child := range selector.Children {
+		if child.WireMethod == "" {
+			t.Errorf("create interface %s <n> %s runs no command", createInterfaceSelector, keyword)
+			continue
+		}
+		if !readsSelectedInterface(child.ArgDefs) {
+			t.Errorf("create interface %s <n> %s does not take the mandatory interface name typed after %s",
+				createInterfaceSelector, keyword, createInterfaceSelector)
+		}
+	}
+}
+
+// readsSelectedInterface reports whether defs hold the mandatory interface
+// name anchored to the selector keyword.
+func readsSelectedInterface(defs []command.ArgDef) bool {
+	for i := range defs {
+		if defs[i].Name() != createInterfaceSelector {
+			continue
+		}
+		if defs[i].Anchor() != createInterfaceSelector {
+			continue
+		}
+		if defs[i].Mandatory() {
+			return true
+		}
+	}
+	return false
 }

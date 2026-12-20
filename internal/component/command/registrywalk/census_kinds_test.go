@@ -574,6 +574,12 @@ func censusTable() []censusRow {
 			nowRefused: []string{"net..ipv4", "../etc/passwd", "net.ipv4 x", "net\x01ipv4", strings.Repeat("k", 257)},
 		},
 		nameRow("show sysctl profiles", "profile", "sysctl register.go describeProfile", "router"),
+		// Container (plugins/container): each handler takes the one `| limit
+		// name` value as typed, and the owner refuses a name no configured
+		// container holds (unknownContainerError).
+		nameRow("show container list", "name", "plugins/container state_view.go extractSingleLimitName", "web"),
+		nameRow("show container log", "name", "plugins/container state_view.go extractSingleLimitName", "web"),
+		nameRow("monitor container log", "name", "plugins/container register_stream.go monitorLogFilter", "web"),
 		// IGP: IS-IS and OSPF.
 		{
 			command: "show isis neighbor", key: "system-id", kind: "isis-system-id",

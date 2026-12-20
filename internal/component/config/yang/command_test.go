@@ -1527,10 +1527,31 @@ func TestBuildCommandTreeEnsureExists(t *testing.T) {
 	assert.Equal(t, "ze-iface:interface-unit-add", dummyUnit.WireMethod)
 	assert.Empty(t, dummyUnit.EnsureExists, "unit itself has no ensure-exists")
 
-	// Flat unit (sibling of dummy) has no ensure-exists
-	flatUnit := ifc.Children["unit"]
-	require.NotNil(t, flatUnit, "flat unit must exist")
+	// The flat forms act on an interface that exists already, so they create
+	// nothing to roll back. They sit under the `name` selector beside dummy, veth
+	// and bridge (`create interface name <name> unit <vid>`, cli.md R11). That
+	// selector only declares the name: it is no command, and neither it nor the
+	// unit and address under it carries ensure-exists.
+	existing := ifc.Children["name"]
+	require.NotNil(t, existing, "interface > name selector must exist")
+	assert.Empty(t, existing.WireMethod, "the name selector is no command of its own")
+	assert.Empty(t, existing.EnsureExists, "the name selector has no ensure-exists")
+	assert.Empty(t, existing.ArgDefs, "the name selector hands its name leaf down to the commands under it")
+
+	flatUnit := existing.Children["unit"]
+	require.NotNil(t, flatUnit, "flat unit must exist under interface > name")
+	assert.Equal(t, "ze-iface:interface-unit-add", flatUnit.WireMethod)
 	assert.Empty(t, flatUnit.EnsureExists, "flat unit has no ensure-exists")
+	assert.Equal(t, []string{"name", "vid"}, argDefNames(flatUnit.ArgDefs), "flat unit takes the inherited name, then its vid")
+
+	flatAddr := existing.Children["address"]
+	require.NotNil(t, flatAddr, "flat address must exist under interface > name")
+	assert.Equal(t, "ze-iface:interface-addr-add", flatAddr.WireMethod)
+	assert.Empty(t, flatAddr.EnsureExists, "flat address has no ensure-exists")
+	assert.Equal(t, []string{"name", "prefix"}, argDefNames(flatAddr.ArgDefs), "flat address takes the inherited name, then its prefix")
+
+	assert.Nil(t, ifc.Children["unit"], "no unit directly under interface: its name would share a position with dummy, veth and bridge")
+	assert.Nil(t, ifc.Children["address"], "no address directly under interface: its name would share a position with dummy, veth and bridge")
 
 	// veth's create command exists but carries no ensure-exists (unlike dummy/bridge)
 	veth := ifc.Children["veth"]
@@ -1552,6 +1573,15 @@ func TestBuildCommandTreeEnsureExists(t *testing.T) {
 	bridgeAddr := bridgeName.Children["address"]
 	require.NotNil(t, bridgeAddr, "bridge > name > address must exist")
 	assert.Equal(t, []string{"kernel"}, bridgeAddr.Backend, "bridge > name > address must have kernel backend")
+}
+
+// argDefNames answers the leaf names of defs in their order.
+func argDefNames(defs []command.ArgDef) []string {
+	names := make([]string, 0, len(defs))
+	for i := range defs {
+		names = append(names, defs[i].Name())
+	}
+	return names
 }
 
 func TestMergeYANGEntryWarnsOnDescriptionMismatch(t *testing.T) {
