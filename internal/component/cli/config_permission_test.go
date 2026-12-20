@@ -104,10 +104,14 @@ func TestConfigEntryDeniedBeforeModeChange(t *testing.T) {
 			}, "branch.conf")
 			model.SetInput(line)
 			next, execute := model.handleEnter()
-			require.Equal(t, ModeOperational, next.(Model).Mode())
+			updated, ok := next.(Model)
+			require.True(t, ok, "handleEnter answered %T, not a Model", next)
+			require.Equal(t, ModeOperational, updated.Mode())
 			require.Equal(t, []string{"config enter branch.conf"}, asked)
 			require.NotNil(t, execute)
-			requireConfigRefusal(t, execute().(commandResultMsg).err, "config enter branch.conf")
+			result, ok := execute().(commandResultMsg)
+			require.True(t, ok, "the refused command answered no commandResultMsg")
+			requireConfigRefusal(t, result.err, "config enter branch.conf")
 		})
 	}
 }

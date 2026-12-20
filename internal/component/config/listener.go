@@ -828,6 +828,9 @@ func unusableListenerDefault(def ListenerDefault) string {
 //   - an ENTRY that omits the port, for any service with a registered default.
 //     parseListenerEntry returns nil there because the port is 0, while the
 //     daemon binds the default port, so this is the endpoint doctor must probe.
+//
+// The endpoints of registered listener contributors come from CollectListeners
+// once; adding them again here would hand each one to doctor twice.
 func CollectListenersWithDefaults(tree *Tree, schema *Schema) []ListenerEndpoint {
 	endpoints := CollectListeners(tree, schema)
 
@@ -904,7 +907,6 @@ func CollectListenersWithDefaults(tree *Tree, schema *Schema) []ListenerEndpoint
 		}
 	}
 
-	endpoints = append(endpoints, collectContributedListeners(tree, schema)...)
 	return endpoints
 }
 

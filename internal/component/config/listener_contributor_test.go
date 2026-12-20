@@ -56,6 +56,35 @@ func TestListenerContributorJoinsConflictCheck(t *testing.T) {
 	assert.Contains(t, err.Error(), "2222")
 }
 
+// TestCollectListenersWithDefaultsContributesOnce verifies that the endpoint a
+// registered ListenerContributor returns reaches CollectListenersWithDefaults,
+// the collector ze doctor probes from, exactly once.
+// VALIDATES: CollectListenersWithDefaults takes contributed endpoints from
+// CollectListeners alone.
+// PREVENTS: Each contributed endpoint (a container's published port) being
+// probed and reported twice by ze doctor.
+func TestCollectListenersWithDefaultsContributesOnce(t *testing.T) {
+	schema := listenerTestSchema(t)
+	registerTestContributor(t, "test-contributor-once", func(*Tree, *Schema) []ListenerEndpoint {
+		return []ListenerEndpoint{
+			{
+				Service:  "custom-ingress-once",
+				Protocol: ProtocolTCP,
+				IP:       net.ParseIP("192.0.2.1"),
+				Port:     8081,
+			},
+		}
+	})
+
+	contributed := 0
+	for _, ep := range CollectListenersWithDefaults(NewTree(), schema) {
+		if ep.Service == "custom-ingress-once" {
+			contributed++
+		}
+	}
+	assert.Equal(t, 1, contributed, "the contributed endpoint must be collected once")
+}
+
 // TestPortRangeOverlapIsAConflict verifies inclusive port-range conflict
 // detection, single-port-inside-range detection, range formatting in error
 // text, and adjacent non-overlapping ranges passing.

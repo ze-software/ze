@@ -357,8 +357,8 @@ func replayStoreFixes(
 // participant path stays one word where it is a list key.
 func configLocationWords(source string) string {
 	parts := strings.Split(source, " > ")
-	if strings.HasPrefix(parts[0], "/") {
-		parts[0] = strings.ReplaceAll(strings.TrimPrefix(parts[0], "/"), "/", " ")
+	if participant, ok := strings.CutPrefix(parts[0], "/"); ok {
+		parts[0] = strings.ReplaceAll(participant, "/", " ")
 	}
 	return strings.Join(parts, " ")
 }

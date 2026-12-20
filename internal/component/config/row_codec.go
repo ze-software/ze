@@ -103,8 +103,7 @@ func (p *Parser) parseCodecRow(tree *Tree, name string, node *ListNode, key stri
 		return lineErrorf(line, "%s %s: %w", name, key, err)
 	}
 	if err := checkRowFields(node, entry, p.keepRefusedValues); err != nil {
-		var failure *rowFieldFailure
-		if errors.As(err, &failure) {
+		if failure, ok := errors.AsType[*rowFieldFailure](err); ok {
 			if _, isOp := operatorRefusal(failure.cause); isOp {
 				segments := make([]string, 0, len(failure.segments)+1)
 				segments = append(segments, key)
@@ -362,8 +361,7 @@ func firstUnknownRowKey[V any](schema ChildProvider, fields map[string]V, skip m
 }
 
 func prefixRowFieldError(err error, prefix ...string) error {
-	var failure *rowFieldFailure
-	if errors.As(err, &failure) {
+	if failure, ok := errors.AsType[*rowFieldFailure](err); ok {
 		failure.segments = append(slices.Clone(prefix), failure.segments...)
 		return err
 	}

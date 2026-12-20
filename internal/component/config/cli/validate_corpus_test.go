@@ -985,18 +985,32 @@ func lineMessage(d *diagnostic.Diagnostic) string {
 }
 
 // migrateExaBGP answers `ze exabgp migrate`'s output for an ExaBGP config, by
-// the three calls the command makes, and false for text that is not one.
+// the three calls the command makes, and false for text the sweep does not
+// judge as a migration (migratedExaBGP says which). A migrated tree that does
+// not render is a finding: the command would fail on a config it converted.
 func migrateExaBGP(body string) (string, bool, error) {
-	tree, err := migration.ParseExaBGPConfig(body)
-	if err != nil {
-		return "", false, nil
-	}
-	result, err := migration.MigrateFromExaBGP(tree)
-	if err != nil {
+	result, ok := migratedExaBGP(body)
+	if !ok {
 		return "", false, nil
 	}
 	text, err := migration.Render(result.Tree)
 	return text, true, err
+}
+
+// migratedExaBGP answers the converted tree of an ExaBGP config the command
+// migrates, and false for any other body. Neither refusal is a finding of
+// this sweep, so it answers no error. A body the ExaBGP grammar does not parse
+// is not an ExaBGP config: the non-Ze carriers are also FRR, BIRD and
+// strongSwan inputs. A body the converter refuses is a refusal fixture whose
+// own test asserts the refusal, such as the exabgp.conf of
+// test/parse/cli-exabgp-migrate-untranslated-refused.ci.
+func migratedExaBGP(body string) (*migration.MigrateResult, bool) {
+	tree, err := migration.ParseExaBGPConfig(body)
+	if err != nil {
+		return nil, false
+	}
+	result, err := migration.MigrateFromExaBGP(tree)
+	return result, err == nil
 }
 
 // joinRequirements renders gated root requirements as "ze_a+ze_b or ze_c".

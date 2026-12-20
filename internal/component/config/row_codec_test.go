@@ -349,7 +349,10 @@ func TestRowCodecNormalizesASNBoolAndDecodesSecrets(t *testing.T) {
 func TestRowCodecFallbackBlockUsesCallerIndent(t *testing.T) {
 	registerRule()
 	schema := rowSchema(t, testRuleCodec)
-	list := schema.Get("policy").(*ContainerNode).Get("rule").(*ListNode)
+	policy, ok := schema.Get("policy").(*ContainerNode)
+	require.True(t, ok, "policy is not a container in the test schema")
+	list, ok := policy.Get("rule").(*ListNode)
+	require.True(t, ok, "policy rule is not a list in the test schema")
 
 	entry := NewTree()
 	entry.Set("action", "allow") // missing port -> compactRow fails, triggers fallback
