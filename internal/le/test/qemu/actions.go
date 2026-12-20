@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- the qemu area, as one command
 // Detail: hugepages.go -- the proof this table reaches
 // Detail: mplsboot.go -- the appliance MPLS boot proof
+// Detail: containerboot.go -- the appliance container boot proof
 // Detail: hostname.go -- the appliance kernel host name proof
 // Detail: crashcapture.go -- the two kernel crash-capture proofs
 // Detail: run.go -- the host harness this table reaches
@@ -83,6 +84,11 @@ var actions = leaction.New(area,
 		" answers over the Ze CLI, which a daemon the kernel capability gate refused cannot." +
 		" Self-skips like vpp-hugepages",
 		Answer: runMPLSBootHere},
+	leaction.Action{Verb: "container-boot", Does: doesRun, Summary: "test the appliance exposes container runtime primitives", Why: "the appliance exposes the container runtime host primitives, end to end: build an" +
+		" appliance whose seed adds a minimal container instance, boot it, then assert" +
+		" `show doctor | json` reports a diagnostics array with no cgroup-unavailable," +
+		" seal-copies-binary, or not-privileged container findings. Self-skips like vpp-hugepages",
+		Answer: runContainerBootHere},
 	leaction.Action{Verb: "appliance-hostname", Does: doesRun, Summary: "test the appliance host name follows system host", Why: "the appliance's kernel host name follows `system host`, end to end: build an appliance whose" +
 		" seed adds `set system host cpe-lab`, boot it, assert `show host` reports cpe-lab, upload the same" +
 		" configuration with cpe-lab2 through the web UI and assert the name changes without a reboot, then boot an" +
@@ -351,6 +357,28 @@ func runMPLSBootHere() (any, int) {
 	return report, 0
 }
 
+// runContainerBootHere proves the appliance exposes healthy container runtime
+// primitives, over the checkout this command was run in.
+func runContainerBootHere() (any, int) {
+	root, err := lepath.Root()
+	if err != nil {
+		leaction.ReportError(err)
+		return nil, 1
+	}
+	report, err := newContainerBoot(root).Run()
+	if err != nil {
+		leaction.ReportError(err)
+		return report, 1
+	}
+	if report.Verdict == VerdictFail {
+		return report, 1
+	}
+	if report.Verdict == VerdictUnspecified {
+		return report, 1
+	}
+	return report, 0
+}
+
 // runHostnameHere proves the appliance's kernel host name follows system host,
 // over the checkout this command was run in.
 func runHostnameHere() (any, int) {
@@ -563,14 +591,20 @@ func runInstallerHere(kind InstallKind) (any, int) {
 	}
 	root, err := lepath.Root()
 	if err != nil {
-		leaction.ReportError(err)
+		leaction.ReportError(opererr.Wrap(err,
+			"cannot locate the repository root",
+			"the installer proof needs the checkout root to locate its inputs and build paths",
+			"cd <ze-checkout> && ./le test qemu installer"))
 		return nil, 1
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	report, err := NewInstaller(root, options).Execute(ctx)
 	if err != nil {
-		leaction.ReportError(err)
+		leaction.ReportError(opererr.Wrap(err,
+			"the installer proof did not finish",
+			"the installer run failed; correct the reported cause and rerun with the work files retained to inspect logs",
+			"ZE_INSTALL_KEEP=1 ./le test qemu installer"))
 		return &report, 1
 	}
 	return &report, installExitCode(&report)

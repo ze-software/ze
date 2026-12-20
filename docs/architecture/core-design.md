@@ -60,7 +60,9 @@ the registry for it. So `le interface` is an unknown command, not `ze`'s
 interface editor.
 Every personality enters through `main` in `cmd/ze/main.go`, which seals the
 plugin registry (`registry.Seal`) before it dispatches, so a registration made
-after the `init()` functions ran is refused.
+after the `init()` functions ran is refused. Before command dispatch,
+`dispatchMain` checks the always-on early-role leaf (`internal/core/earlyrole`,
+see [system-architecture.md](system-architecture.md), "A role taken before command dispatch").
 <!-- source: cmd/ze/ze_le_personality_test.go -- TestNormalZeLinksNoInternalLe -->
 <!-- source: cmd/ze/main.go -- main -->
 <!-- source: internal/le/le/root/leroot.go -- Owns, CommandPath -->

@@ -1,0 +1,23 @@
+# End-to-end QEMU coverage of the appliance container runtime host primitives
+# (spec-container-1-runtime Phase 9).
+#
+# Drives internal/le/test/qemu/containerboot.go, which builds a HOST ze, inits
+# an appliance whose seed configuration is deploy/appliance/ze/ze.conf plus a
+# minimal container instance (`set container instance boot-probe image probe`),
+# builds the gokrazy image, boots it in QEMU, and asks the Ze CLI
+# `show doctor | json` over SSH. The test asserts that the returned JSON holds
+# a `diagnostics` array and reports none of `doctor-container-cgroup-unavailable`,
+# `doctor-container-seal-copies-binary`, or `doctor-container-not-privileged`.
+#
+# The driver self-skips like appliance-mpls-qemu.ci: no QEMU, sshpass, e2fsprogs
+# or go toolchain is a SKIP, and an appliance that never answers is a SKIP only
+# under software emulation. Under kvm or hvf it is a FAIL. Both PASS and SKIP
+# exit 0. The exhaustive run is `./le test qemu container-boot`.
+
+# The derived timeout would settle on the seconds a SKIP takes. A host ze build,
+# an appliance init, a gokrazy image build and a QEMU boot need far more, so the
+# budget is pinned to the real cost, as appliance-mpls-qemu.ci does.
+option=timeout:value=900s
+cmd=foreground:seq=1:exec=le test qemu container-boot
+expect=exit:code=0
+expect=stdout:pattern=APPLIANCE-CONTAINER-QEMU: (PASS|SKIP)

@@ -1689,6 +1689,28 @@ answers SKIP. The functional wrappers are
 
 <!-- source: internal/le/test/qemu/crashcapture.go -- crashCapture, injectNMI, otaReboot, gokrazyPassword -->
 
+## Appliance container boot
+
+`./le test qemu container-boot` proves that a booted appliance image exposes
+the host primitives Ze's container runtime needs
+(`docs/architecture/container/runtime.md`). It builds a host `ze`, creates an
+appliance whose seed extends `deploy/appliance/ze/ze.conf` with
+`set container instance boot-probe image probe`, boots it in QEMU, and queries
+`show doctor | json` over SSH. The proof passes only when the answer is valid
+JSON carrying a `diagnostics` array with none of:
+
+- `doctor-container-cgroup-unavailable` (cgroup v2 with `memory`, `pids`, and `cpu` controllers)
+- `doctor-container-seal-copies-binary` (zero-copy overlay sealing of `/proc/self/exe`)
+- `doctor-container-not-privileged` (appliance daemon running as root)
+
+Its self-skip contract matches `mpls-boot` and `vpp-hugepages`: missing QEMU,
+`sshpass`, `e2fsprogs` or Go skips, and an unanswered guest skips only under
+software emulation (under KVM or HVF it fails with the serial console tail).
+The functional wrapper is `test/appliance/appliance-container-qemu.ci`.
+
+<!-- source: internal/le/test/qemu/containerboot.go -- ContainerBoot, containerSeedLines, judgeContainerDoctor -->
+<!-- source: test/appliance/appliance-container-qemu.ci -- container boot QEMU wrapper -->
+
 ## Writing Integration Tests
 
 ### Which test each Linux-only change needs

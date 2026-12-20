@@ -5,32 +5,37 @@ How Ze runs an OCI container itself: the upstream `runc` library
 module, behind a series of six patches, with the container's init role inside
 the one `ze` binary.
 
-**Status: first start.** The patch series and its guard test, the init role,
-the `container` plugin with its config root, its static verifier and its
-restart command, the seams toward the image store, the participants and the
-filter, its doctor codes, its runtime doctor checks, one kernel requirement and
-the build gate exist, and so does the start sequence: a configured container is
-described, its root mounted, created through the library, released and
-watched; it is stopped with its stop signal, then killed after its stop
-timeout; a daemon stop drains every container together; what a killed
-daemon left is swept at the next start; and every container runs under the
-default system-call filter. A container's standard output and standard
-error are captured according to its `log` setting (`buffer`, `system`, or
-`none`), and a container that ends on its own with a failure is reported by
-doctor with its last lines ("The output", below). The restart policy (`never`,
-`on-failure`, `always`), exponential backoff (1s to 30s, reset after 60s),
-5-failure cap into `failed`, persistent state under
-`meta/container/state/{name}`, config-reload diffing keeping unchanged running
-containers undisturbed, and `request container restart name` across all five
-states are implemented. What is not built yet:
-the commands that read the output buffer (`show container log`, `monitor container log`)
-and the full detail state view. A build with `ze_container`, the default daemon build and
-the appliance build included, links the image store package, so its store
-answers a start; a `zetest` build answers with the test store instead when its
-key is set (below). That store fetches and lists images and refuses its other
-operations, and a container that declares volumes, as not implemented in this
-build ([image-store.md](image-store.md)). This page states what exists and
-grows with the work.
+**Status: runtime complete (Phases 1–9).** The patch series and its guard test,
+the init role, the `container` plugin with its config root (resource limits,
+grants, devices, tmpfs, volumes, `restart`, and `log`), its static verifier
+(including V-11 root privilege), its restart command, the seams toward the image
+store, the participants and the filter, its doctor codes, its host and runtime
+doctor checks, one kernel requirement and the build gate exist, and so does the
+start sequence: a configured container is described, its root mounted, created
+through the library, released and watched; it is stopped with its stop signal,
+then killed after its stop timeout; a daemon stop drains every container
+together; what a killed daemon left is swept at the next start; and every
+container runs under the default system-call filter and pure-Go cgroup v2 eBPF
+device allowlist. A container's standard output and standard error are captured
+according to its `log` setting (`buffer`, `system`, or `none`), and a container
+that ends on its own with a failure is reported by doctor with its last lines
+("The output", below). The restart policy (`never`, `on-failure`, `always`),
+exponential backoff (1s to 30s, reset after 60s), 5-failure cap into `failed`,
+persistent state under `meta/container/state/{name}`, config-reload diffing
+keeping unchanged running containers undisturbed, `request container restart name`
+across all five states, and `ze_container_instance_oom_kills_total` are
+implemented. The `test/container/` functional suite exercises these paths on
+Linux 7.3.0-ze, and the appliance boot proof (`./le test qemu container-boot`,
+`test/appliance/appliance-container-qemu.ci`) checks cgroup v2, zero-copy
+overlay exe sealing, and root privilege on a booted appliance image. What
+remains for the operator-surface child: `show container log`,
+`monitor container log`, and the full detail state view. A build with
+`ze_container`, the default daemon build and the appliance build included, links
+the image store package, so its store answers a start; a `zetest` build answers
+with the test store instead when its key is set (below). That store fetches and
+lists images and refuses its other operations, and a container that declares
+volumes, as not implemented in this build ([image-store.md](image-store.md)).
+This page states what exists and grows with the work.
 <!-- source: internal/component/plugin/all/all_ze_container.go -- imagestore import -->
 <!-- source: internal/plugins/container/storeseam_engine.go -- engineStoreFactory -->
 <!-- source: internal/plugins/container/imagestore/resolve.go -- Resolve, volumesNotImplemented -->
@@ -490,6 +495,8 @@ cannot pass the test. It refuses any path outside `/run/ze-container-test-*`.
 <!-- source: test/container/container-external-plugin.ci -- AC-17 forked container plugin lifecycle test -->
 <!-- source: test/container/container-plugin-killed-external.ci -- AC-17 and AC-12 killed forked plugin sweep and restart test -->
 <!-- source: test/container/container-then-external-plugin.ci -- AC-19 no leaked fds and external plugin restart after container start -->
+<!-- source: internal/le/test/qemu/containerboot.go -- appliance container boot proof -->
+<!-- source: test/appliance/appliance-container-qemu.ci -- appliance container boot QEMU wrapper -->
 <!-- source: internal/test/containerprobe/network.go -- observeNetwork, reachFact, defaultRoute, judgeNetwork, hostEnd, unlinked -->
 
 ## Doctor codes, runtime checks and the kernel requirement

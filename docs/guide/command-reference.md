@@ -1128,16 +1128,19 @@ runs: the command's schema makes the name mandatory.
 There is no start command and no stop command: the `enabled` statement of a
 container says whether it runs.
 
-For an enabled container the command stops it when it runs, then starts it
-again, and answers the container's name and the state it holds after the
-start. No shipped build holds an image store yet, so a start there is
-refused. The command answers one of these refusals:
+For an enabled container the command stops it when it runs (resetting its
+failed-start count and backoff), starts it when it is `stopped` or `failed`,
+and answers JSON carrying `name`, `state`, and `process-id`. The default daemon
+and appliance builds link the image store; a container whose image has not been
+fetched yet stays `waiting-image` and is refused with the fetch command. The
+command answers one of these refusals:
 
 | Refusal | When | Fix the refusal names |
 |---------|------|-----------------------|
 | `request container restart name was not run: it arrived with <n> words, not the values its proxy forwards` | the plugin's process was handed other words than the one name the daemon's proxy forwards: a Ze defect | `ze request container restart name NAME` |
 | `no container named <name> is configured` | the configuration holds no container of that name | `ze show config running` |
 | `container <name> is disabled in the configuration` | its `enabled` statement is false: a restart would start what the configuration keeps stopped | `set container instance <name> enabled true` |
+| `container <name> is waiting for its image` | the image store does not hold the container's configured reference yet | `ze create container image reference <reference>` |
 | `container <name> cannot start: this build of ze holds no image store` | the container is enabled, and the build has no store to take its image from | `set container instance <name> enabled false` |
 | `container <name> cannot start: containers run on Linux only` | the daemon runs on another platform | `set container instance <name> enabled false` |
 | `container <name> was not created: <step>`, or another start step that failed | a step of the start failed; the container was removed | `ze request container restart name <name>` once the cause is fixed |
