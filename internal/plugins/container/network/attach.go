@@ -161,6 +161,6 @@ func refuseAttach(instance, defect string, err error) error {
 	return opererr.Wrap(err,
 		"container "+instance+" was not started: "+defect,
 		"a container attached to a network starts only once its links are in place",
-		"request container restart name "+instance,
+		"ze request container restart name "+instance,
 	)
 }

@@ -39,7 +39,7 @@ Containers run on Linux only, and any enabled container requires root
 - **Persistent volumes are Ze-managed.** Declared `volume` entries live under
   the store's `volumes/<instance>/<volume>/` directory (mode `0700`) and survive
   image updates. Size-capped storage (`instance storage` and project quotas) is
-  deferred post-release (`F-8` in `spec-container-7-followup.md`).
+  deferred post-release (`F-8` in `spec-container-8-capped-storage.md`).
 
 <!-- source: internal/plugins/container/supervise.go -- supervisor.startLocked, supervisor.restart -->
 <!-- source: internal/plugins/container/config.go -- parseContainerSections -->

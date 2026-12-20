@@ -787,8 +787,8 @@ func TestPortBlockedDynamicAddressGroupIndeterminateFix(t *testing.T) {
 	if strings.Contains(findings[0].Message, "sourced address-group") {
 		t.Errorf("message %q must not mislabel dynamic group as sourced", findings[0].Message)
 	}
-	if !strings.Contains(findings[0].Fix, "show firewall group dyn_targets") {
-		t.Errorf("fix %q must suggest show firewall group dyn_targets", findings[0].Fix)
+	if !strings.Contains(findings[0].Fix, "show firewall group | limit name dyn_targets") {
+		t.Errorf("fix %q must suggest show firewall group | limit name dyn_targets", findings[0].Fix)
 	}
 	if strings.Contains(findings[0].Fix, "update policy address-group") {
 		t.Errorf("fix %q must not suggest update policy address-group for a dynamic group", findings[0].Fix)

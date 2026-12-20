@@ -46,7 +46,7 @@ func probeForwardingDisabled(wanted forwardingClaims) []rpc.DoctorCheckDiagnosti
 			Code:     codeForwardingDisabled,
 			Severity: severityWarning,
 			Message:  "IP forwarding is disabled (" + family.key + " is 0), so traffic between container networks and destinations beyond their bridges will not be forwarded",
-			Fix:      "set system sysctl " + family.key + " 1",
+			Fix:      "set sysctl setting " + family.key + " value 1",
 		})
 	}
 	return findings

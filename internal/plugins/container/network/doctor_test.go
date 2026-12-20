@@ -325,8 +325,8 @@ func TestDoctorLinkAttachFailedAndRecovery(t *testing.T) {
 	if !strings.Contains(f.Message, "web") {
 		t.Errorf("message missing instance name: %q", f.Message)
 	}
-	if f.Fix != "request container restart name web" {
-		t.Errorf("fix = %q, want %q", f.Fix, "request container restart name web")
+	if f.Fix != "ze request container restart name web" {
+		t.Errorf("fix = %q, want %q", f.Fix, "ze request container restart name web")
 	}
 
 	// Recovery on successful created clears it.
@@ -522,7 +522,7 @@ func TestDoctorForwardingDisabled(t *testing.T) {
 	if findings[0].Code != codeForwardingDisabled || findings[0].Severity != severityWarning {
 		t.Errorf("unexpected forwarding finding: %+v", findings[0])
 	}
-	if findings[0].Fix != "set system sysctl net.ipv4.conf.all.forwarding 1" {
+	if findings[0].Fix != "set sysctl setting net.ipv4.conf.all.forwarding value 1" {
 		t.Errorf("fix = %q", findings[0].Fix)
 	}
 
@@ -534,7 +534,7 @@ func TestDoctorForwardingDisabled(t *testing.T) {
 	if err != nil || len(findings) != 2 {
 		t.Fatalf("dual forwarding findings = %+v, err=%v, want 2", findings, err)
 	}
-	if findings[1].Fix != "set system sysctl net.ipv6.conf.all.forwarding 1" {
+	if findings[1].Fix != "set sysctl setting net.ipv6.conf.all.forwarding value 1" {
 		t.Errorf("ipv6 fix = %q", findings[1].Fix)
 	}
 

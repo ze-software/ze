@@ -47,10 +47,12 @@ const (
 	// and TestSeedCommandIsTheRegisteredOne holds it to this command.
 	seedCommand = ociregistry.SeedCommand
 
-	usageText = "usage: le test container-seed fetch\n\n" +
-		"Copies the Redis image pinned in test/interop-container/redis.pin, for\n" +
-		"linux/amd64 and linux/arm64, from its public registry into an OCI layout\n" +
-		"folder of the developer cache (cache/container-seed/redis in the checkout).\n" +
+	usageText = "usage: le test container-seed fetch [name...]\n\n" +
+		"Copies images pinned in test/interop-container/*.pin, for linux/amd64 and\n" +
+		"linux/arm64, from their public registries into OCI layout folders of the\n" +
+		"developer cache (cache/container-seed/<name> in the checkout). With no pin\n" +
+		"names, every *.pin file is fetched in sorted order; with explicit names, only\n" +
+		"those pins are fetched and unknown or invalid names are refused.\n" +
 		"Every object is checked against its digest and size, and an object already\n" +
 		"there and correct is not fetched again. It is the only step of the container\n" +
 		"tests that needs the network.\n"
@@ -62,9 +64,10 @@ const (
 
 	// seedTag is the tag the layout records the pinned index under.
 	seedTag = "latest"
-	// annotationImageName is the annotation that names the whole reference of
-	// a layout entry, as containerd writes it.
-	annotationImageName = "io.containerd.image.name"
+	// pinDirRel is the repository-relative directory holding *.pin files.
+	pinDirRel = "test/interop-container"
+	// pinSuffix marks a pin file in pinDirRel.
+	pinSuffix = ".pin"
 
 	osLinux         = "linux"
 	digestAlgorithm = "sha256:"
@@ -94,15 +97,17 @@ var seedArchitectures = [...]string{"amd64", "arm64"}
 // helpWords are the words that ask for the usage.
 var helpWords = [...]string{"help", "--help", "-h"}
 
-// run is the command: the one word fetch runs the seed.
+// run is the command: fetch [name...] seeds discovered or named pins.
 func run(args []string) int {
-	if len(args) != 1 {
+	if len(args) == 0 {
 		os.Stderr.WriteString(usageText) //nolint:errcheck // stderr is the report
 		return 2
 	}
-	if slices.Contains(helpWords[:], args[0]) {
-		os.Stdout.WriteString(usageText) //nolint:errcheck // stdout is the report
-		return 0
+	if len(args) == 1 {
+		if slices.Contains(helpWords[:], args[0]) {
+			os.Stdout.WriteString(usageText) //nolint:errcheck // stdout is the report
+			return 0
+		}
 	}
 	if args[0] != wordFetch {
 		os.Stderr.WriteString(usageText) //nolint:errcheck // stderr is the report
@@ -112,9 +117,9 @@ func run(args []string) int {
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, seedTimeout)
 	defer cancel()
-	if err := seedCheckout(ctx, os.Stdout); err != nil {
+	if err := seedCheckout(ctx, args[1:], os.Stdout); err != nil {
 		os.Stderr.WriteString("container-seed: " + err.Error() + "\n" + //nolint:errcheck // stderr is the report
-			"  The container tests that fetch the published image need this copy.\n" +
+			"  The container tests that fetch pinned images need these copies.\n" +
 			"  Run it again once the cause is gone; it keeps every object already checked:\n" +
 			"    " + seedCommand + "\n")
 		return 1
@@ -122,23 +127,121 @@ func run(args []string) int {
 	return 0
 }
 
-// seedCheckout seeds the layout of the checkout this process works in from
-// the pin of its test tree.
-func seedCheckout(ctx context.Context, out io.Writer) error {
+// discoveredPin is one validated *.pin file and its destination layout folder.
+type discoveredPin struct {
+	name      string
+	path      string
+	layoutDir string
+}
+
+// seedCheckout seeds the layouts of the checkout this process works in from
+// test/interop-container/*.pin, filtered to requested when non-empty.
+func seedCheckout(ctx context.Context, requested []string, out io.Writer) error {
 	root, err := lepath.Root()
 	if err != nil {
 		return err
 	}
-	pinPath := filepath.Join(root, "test", "interop-container", "redis.pin")
-	text, err := os.ReadFile(pinPath) //nolint:gosec // G304: the pin of this checkout
+	return seedCheckoutInRoot(ctx, root, requested, out, nil)
+}
+
+// seedCheckoutInRoot discovers *.pin files under root/test/interop-container,
+// selects either all pins in sorted order or only requested names, and fetches
+// each into cache/container-seed/<name>. When rewriteEndpoint is non-nil, it
+// replaces each parsed pin's endpoint so tests can serve local registries.
+func seedCheckoutInRoot(ctx context.Context, root string, requested []string, out io.Writer, rewriteEndpoint func(registry string) string) error {
+	discovered, err := discoverPins(root)
 	if err != nil {
 		return err
 	}
-	pinned, err := parsePin(string(text))
+	selected, err := selectPins(discovered, requested)
 	if err != nil {
-		return fmt.Errorf("%s: %w", pinPath, err)
+		return err
 	}
-	return seed(ctx, pinned, ociregistry.SeedLayoutDir(root), out)
+	for _, entry := range selected {
+		text, err := os.ReadFile(entry.path) //nolint:gosec // G304: discovered pin inside this checkout
+		if err != nil {
+			return err
+		}
+		pinned, err := parsePin(string(text))
+		if err != nil {
+			return fmt.Errorf("%s: %w", entry.path, err)
+		}
+		if rewriteEndpoint != nil {
+			pinned.endpoint = rewriteEndpoint(pinned.registry)
+		}
+		if err := seed(ctx, pinned, entry.layoutDir, out); err != nil {
+			return fmt.Errorf("pin %s: %w", entry.name, err)
+		}
+	}
+	return nil
+}
+
+// discoverPins returns every *.pin file in root/test/interop-container,
+// validated with ociregistry.SeedLayoutDirFor and sorted by pin name.
+func discoverPins(root string) ([]discoveredPin, error) {
+	pinDir := filepath.Join(root, filepath.FromSlash(pinDirRel))
+	entries, err := os.ReadDir(pinDir)
+	if err != nil {
+		return nil, err
+	}
+	var pins []discoveredPin
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		pinName, ok := strings.CutSuffix(entry.Name(), pinSuffix)
+		if !ok {
+			continue
+		}
+		layoutDir, err := ociregistry.SeedLayoutDirFor(root, pinName)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", filepath.Join(pinDir, entry.Name()), err)
+		}
+		pins = append(pins, discoveredPin{
+			name:      pinName,
+			path:      filepath.Join(pinDir, entry.Name()),
+			layoutDir: layoutDir,
+		})
+	}
+	if len(pins) == 0 {
+		return nil, errors.New("no *" + pinSuffix + " files found in " + pinDir)
+	}
+	slices.SortFunc(pins, func(a, b discoveredPin) int {
+		return strings.Compare(a.name, b.name)
+	})
+	return pins, nil
+}
+
+// selectPins returns all discovered pins when requested is empty, or the
+// deduplicated subset matching requested in request order. Every requested
+// name is validated and must exist in discovered.
+func selectPins(discovered []discoveredPin, requested []string) ([]discoveredPin, error) {
+	if len(requested) == 0 {
+		return discovered, nil
+	}
+	byName := make(map[string]discoveredPin, len(discovered))
+	available := make([]string, 0, len(discovered))
+	for _, entry := range discovered {
+		byName[entry.name] = entry
+		available = append(available, entry.name)
+	}
+	seen := make(map[string]struct{}, len(requested))
+	selected := make([]discoveredPin, 0, len(requested))
+	for _, req := range requested {
+		if _, err := ociregistry.SeedLayoutDirFor(".", req); err != nil {
+			return nil, fmt.Errorf("requested pin %q: %w", req, err)
+		}
+		entry, ok := byName[req]
+		if !ok {
+			return nil, errors.New("unknown pin " + strconv.Quote(req) + " (available: " + strings.Join(available, ", ") + ")")
+		}
+		if _, dup := seen[req]; dup {
+			continue
+		}
+		seen[req] = struct{}{}
+		selected = append(selected, entry)
+	}
+	return selected, nil
 }
 
 // pin is the image the seed copies: where its registry answers, how a
@@ -265,8 +368,8 @@ func seed(ctx context.Context, pinned pin, dir string, out io.Writer) error {
 	}
 	index.Size = int64(len(body))
 	index.Annotations = map[string]string{
-		ociregistry.AnnotationRefName: seedTag,
-		annotationImageName:           pinned.registry + "/" + pinned.repository + ":" + seedTag,
+		ociregistry.AnnotationRefName:   seedTag,
+		ociregistry.AnnotationImageName: pinned.registry + "/" + pinned.repository + ":" + seedTag,
 	}
 	if err := s.record(index); err != nil {
 		return err

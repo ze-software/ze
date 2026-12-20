@@ -435,3 +435,34 @@ func TestLayoutBlobPathRefusesForeignDigest(t *testing.T) {
 		}
 	}
 }
+
+// TestSeedLayoutDirForValidatesName proves SeedLayoutDirFor accepts lowercase
+// alphanumeric-and-hyphen pin names, refuses empty, uppercase, leading-hyphen,
+// and path-escaping names, and keeps SeedLayoutDir equal to the redis pin path.
+//
+// Method: evaluate valid and invalid pin names against a synthetic root and
+// compare SeedLayoutDir against SeedLayoutDirFor(root, "redis").
+func TestSeedLayoutDirForValidatesName(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"a", "redis-8", "redis", "0"} {
+		got, err := ociregistry.SeedLayoutDirFor(root, name)
+		if err != nil {
+			t.Fatalf("SeedLayoutDirFor(%q) failed: %v", name, err)
+		}
+		if want := filepath.Join(root, "cache", "container-seed", name); got != want {
+			t.Fatalf("SeedLayoutDirFor(%q) = %s, want %s", name, got, want)
+		}
+	}
+	redisDir, err := ociregistry.SeedLayoutDirFor(root, "redis")
+	if err != nil {
+		t.Fatalf("SeedLayoutDirFor(redis) failed: %v", err)
+	}
+	if got := ociregistry.SeedLayoutDir(root); got != redisDir {
+		t.Fatalf("SeedLayoutDir = %s, want %s", got, redisDir)
+	}
+	for _, bad := range []string{"", "../escape", "Redis", "a/b", "-bad", "a_b", "a.b"} {
+		if got, err := ociregistry.SeedLayoutDirFor(root, bad); err == nil {
+			t.Fatalf("SeedLayoutDirFor(%q) returned %s, want a refusal", bad, got)
+		}
+	}
+}

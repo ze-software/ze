@@ -28,6 +28,14 @@ const (
 	// AnnotationRefName is the annotation of an index.json entry that names
 	// the tag the entry is recorded under.
 	AnnotationRefName = "org.opencontainers.image.ref.name"
+	// AnnotationImageName is the annotation of an index.json entry that names
+	// the full image reference (<registry>/<repository>:<tag>), as containerd
+	// writes it.
+	AnnotationImageName = "io.containerd.image.name"
+
+	// defaultSeedName is the pin name served by SeedLayoutDir for callers that
+	// reference the published Redis seed directly.
+	defaultSeedName = "redis"
 
 	layoutBlobs     = "blobs"
 	layoutAlgorithm = "sha256"
@@ -57,7 +65,65 @@ const SeedCommand = "./le test container-seed fetch"
 // checkout. The seed action writes the folder and the registry fixture reads
 // it, so both ask here.
 func SeedLayoutDir(root string) string {
-	return filepath.Join(root, "cache", "container-seed", "redis")
+	dir, err := SeedLayoutDirFor(root, defaultSeedName)
+	if err != nil {
+		panic("BUG: ociregistry: default seed name rejected: " + err.Error())
+	}
+	return dir
+}
+
+// SeedLayoutDirFor answers the layout folder that holds the seed named name
+// for the checkout at root. name must be non-empty and match
+// ^[a-z0-9][a-z0-9-]*$ so a pin name cannot escape cache/container-seed/.
+func SeedLayoutDirFor(root, name string) (string, error) {
+	if err := validateSeedName(name); err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "cache", "container-seed", name), nil
+}
+
+// validateSeedName enforces ^[a-z0-9][a-z0-9-]*$ on an ASCII pin name.
+func validateSeedName(name string) error {
+	if name == "" {
+		return errors.New("seed name must not be empty")
+	}
+	if !isLowerAlnum(name[0]) {
+		return errors.New("seed name " + strconv.Quote(name) + " must start with a lowercase ASCII letter or digit")
+	}
+	for i := 1; i < len(name); i++ {
+		if !isLowerAlnum(name[i]) && name[i] != '-' {
+			return errors.New("seed name " + strconv.Quote(name) + " must contain only lowercase ASCII letters, digits, and hyphens")
+		}
+	}
+	return nil
+}
+
+// isLowerAlnum reports whether b is an ASCII lowercase letter or decimal digit.
+func isLowerAlnum(b byte) bool {
+	if b >= 'a' && b <= 'z' {
+		return true
+	}
+	return b >= '0' && b <= '9'
+}
+
+// LayoutImageName answers the io.containerd.image.name annotation recorded in
+// dir's index.json for tag. It refuses a missing index.json, a missing tag, or
+// an empty annotation.
+func LayoutImageName(dir, tag string) (string, error) {
+	layout, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", fmt.Errorf("ociregistry: layout: %w", err)
+	}
+	defer layout.Close() //nolint:errcheck // read-only root
+	entry, err := layoutTagged(layout, tag)
+	if err != nil {
+		return "", fmt.Errorf("ociregistry: layout %s: %w", dir, err)
+	}
+	imageName := entry.Annotations[AnnotationImageName]
+	if imageName == "" {
+		return "", errors.New("ociregistry: layout " + dir + ": " + LayoutIndexFile + " entry for tag " + strconv.Quote(tag) + " has no " + AnnotationImageName + " annotation")
+	}
+	return imageName, nil
 }
 
 // LayoutBlobPath answers the path of digest's blob inside a layout folder,

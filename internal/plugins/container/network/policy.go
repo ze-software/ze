@@ -953,7 +953,7 @@ func indeterminateFix(sourcedGroups, dynamicGroups []string) string {
 		if wrote {
 			tb.Str("; ")
 		}
-		tb.Str("show firewall group ").Str(g)
+		tb.Str("show firewall group | limit name ").Str(g)
 		wrote = true
 	}
 	if len(sourcedGroups) > 0 || len(dynamicGroups) == 0 {

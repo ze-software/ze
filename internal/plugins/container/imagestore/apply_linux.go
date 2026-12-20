@@ -156,12 +156,33 @@ func (a *layerApplier) apply(blob io.Reader, compression registry.Compression, d
 	return nil
 }
 
-// layerState is what one layer applied so far: the names, for its opaque
-// folders, and its folders, whose times are set after their children.
+// dirKey identifies a directory inside the staged root by its device and inode.
+type dirKey struct {
+	dev uint64
+	ino uint64
+}
+
+// appliedEntry identifies a child name applied inside a resolved directory.
+type appliedEntry struct {
+	parent dirKey
+	name   string
+}
+
+// layerState is what one layer applied so far: the logical paths it named
+// (for the implied-folder entry bound), the resolved parent directory and
+// child names (for its opaque folders), and its folders, whose times are set
+// after their children.
 type layerState struct {
-	// applied holds the key of each entry and of each folder on the way to
-	// one. Every key is counted against the entry bound, so it stays bounded.
-	applied map[string]struct{}
+	// named holds the logical key of each entry and of each folder on the way
+	// to one, for implied-folder entry-bound counting. Every key is counted
+	// against the entry bound, so it stays bounded.
+	named map[string]struct{}
+	// applied holds each resolved parent directory identity and child basename
+	// applied by this layer, so opaque markers match across symlink aliases
+	// without protecting unrelated hardlinks. Because moveAway renames removed
+	// entries into a.removed instead of unlinking them until close, directory
+	// (dev, ino) pairs are never reused within one image application.
+	applied map[appliedEntry]struct{}
 	folders []folderTimes
 }
 
@@ -171,44 +192,54 @@ type folderTimes struct {
 	metadata entryMetadata
 }
 
-// add records path, and the folders on the way to it, as names the layer
-// applied. It answers how many of those folders the layer had not named.
-func (l *layerState) add(path entryPath) uint64 {
+// newLayerState initializes the tracking state for one layer.
+func newLayerState() layerState {
+	return layerState{
+		named:   make(map[string]struct{}),
+		applied: make(map[appliedEntry]struct{}),
+	}
+}
+
+// addImplied records path, and the folders on the way to it, as logical
+// names the layer referenced. It answers how many of those folders the layer
+// had not named.
+func (l *layerState) addImplied(path entryPath) uint64 {
 	if path.isRoot() {
 		return 0
 	}
 	key := path.key()
-	l.applied[key] = struct{}{}
+	l.named[key] = struct{}{}
 	var named uint64
 	for {
 		parent, _, found := strings.CutLast(key, "/")
 		if !found {
 			return named
 		}
-		if _, seen := l.applied[parent]; seen {
+		if _, seen := l.named[parent]; seen {
 			return named
 		}
-		l.applied[parent] = struct{}{}
+		l.named[parent] = struct{}{}
 		named++
 		key = parent
 	}
 }
 
-// holds reports whether the layer applied the name in folder, or anything
-// under it.
-func (l *layerState) holds(folder entryPath, name string) bool {
-	key := name
-	if !folder.isRoot() {
-		key = folder.key() + "/" + name
-	}
-	_, held := l.applied[key]
+// record marks name as applied inside the resolved directory parent.
+func (l *layerState) record(parent dirKey, name string) {
+	l.applied[appliedEntry{parent: parent, name: name}] = struct{}{}
+}
+
+// holds reports whether the layer applied name inside the resolved directory
+// parent.
+func (l *layerState) holds(parent dirKey, name string) bool {
+	_, held := l.applied[appliedEntry{parent: parent, name: name}]
 	return held
 }
 
 // applyArchive applies each entry of one layer's archive, then the times of
 // its folders.
 func (a *layerApplier) applyArchive(archive *tar.Reader) error {
-	layer := layerState{applied: make(map[string]struct{})}
+	layer := newLayerState()
 	for {
 		header, err := archive.Next()
 		if errors.Is(err, io.EOF) {
@@ -262,21 +293,21 @@ func (a *layerApplier) applyEntry(archive io.Reader, header *tar.Header, layer *
 	if err != nil {
 		return err
 	}
-	a.counts.impliedFolders += layer.add(path)
+	a.counts.impliedFolders += layer.addImplied(path)
 	if err := a.checkEntryBound(header.Name); err != nil {
 		return err
 	}
 	switch header.Typeflag {
 	case tar.TypeReg:
-		return a.applyFile(archive, header, path, metadata)
+		return a.applyFile(archive, header, path, metadata, layer)
 	case tar.TypeDir:
 		return a.applyFolder(header.Name, path, metadata, layer)
 	case tar.TypeSymlink:
-		return a.applySymlink(header, path, metadata)
+		return a.applySymlink(header, path, metadata, layer)
 	case tar.TypeLink:
-		return a.applyHardLink(header, path)
+		return a.applyHardLink(header, path, layer)
 	case tar.TypeFifo:
-		return a.applyFifo(header.Name, path, metadata)
+		return a.applyFifo(header.Name, path, metadata, layer)
 	}
 	return refuse(header.Name, ruleEntryType, "type "+strconv.QuoteRuneToASCII(rune(header.Typeflag)))
 }
@@ -328,12 +359,12 @@ func newEntryMetadata(header *tar.Header) (entryMetadata, error) {
 // applyFile creates a regular file: what the name held is moved away, and
 // a new file is created by descriptor, so nothing is written through an
 // inode that existed before the entry.
-func (a *layerApplier) applyFile(archive io.Reader, header *tar.Header, path entryPath, metadata entryMetadata) error {
+func (a *layerApplier) applyFile(archive io.Reader, header *tar.Header, path entryPath, metadata entryMetadata, layer *layerState) error {
 	a.counts.contentBytes += uint64(max(header.Size, 0)) //nolint:gosec // G115: not negative
 	if a.counts.contentBytes > a.limits.expandedBytesMax {
 		return refuse(header.Name, ruleExpandedBytes, "the files hold more than "+textbuf.StringUint(a.limits.expandedBytesMax)+" bytes")
 	}
-	return a.inParent(header.Name, path, func(parent int, name string) error {
+	return a.inParent(header.Name, path, layer, func(parent int, name string) error {
 		if err := a.moveAway(parent, name); err != nil {
 			return err
 		}
@@ -366,7 +397,7 @@ func (a *layerApplier) applyFolder(entry string, path entryPath, metadata entryM
 		}
 		return nil
 	}
-	return a.inParent(entry, path, func(parent int, name string) error {
+	return a.inParent(entry, path, layer, func(parent int, name string) error {
 		if err := a.makeFolder(parent, name); err != nil {
 			return err
 		}
@@ -400,14 +431,14 @@ func (a *layerApplier) makeFolder(parent int, name string) error {
 // applySymlink creates a symbolic link with its target as written. The
 // target is not resolved: a later entry under the link is resolved inside
 // the root.
-func (a *layerApplier) applySymlink(header *tar.Header, path entryPath, metadata entryMetadata) error {
+func (a *layerApplier) applySymlink(header *tar.Header, path entryPath, metadata entryMetadata, layer *layerState) error {
 	if err := checkLinkTarget(header.Name, header.Linkname); err != nil {
 		return err
 	}
 	if len(metadata.attributes) > 0 {
 		return refuse(header.Name, ruleAttributeOnType, "a symbolic link")
 	}
-	return a.inParent(header.Name, path, func(parent int, name string) error {
+	return a.inParent(header.Name, path, layer, func(parent int, name string) error {
 		if err := a.moveAway(parent, name); err != nil {
 			return err
 		}
@@ -425,7 +456,7 @@ func (a *layerApplier) applySymlink(header *tar.Header, path entryPath, metadata
 // resolved under the root; one that does not exist or is not a regular file
 // refuses the image. The new name shares the target's inode, and with it
 // the target's owner, mode and attributes.
-func (a *layerApplier) applyHardLink(header *tar.Header, path entryPath) error {
+func (a *layerApplier) applyHardLink(header *tar.Header, path entryPath, layer *layerState) error {
 	target, err := parseEntryPath(header.Linkname, false)
 	if err != nil {
 		return err
@@ -440,7 +471,7 @@ func (a *layerApplier) applyHardLink(header *tar.Header, path entryPath) error {
 	if err != nil {
 		return failEntry(header.Name, err)
 	}
-	err = a.linkTo(header, descriptor(targetFolder), target.base(), path)
+	err = a.linkTo(header, descriptor(targetFolder), target.base(), path, layer)
 	if closeErr := targetFolder.Close(); err == nil {
 		err = closeErr
 	}
@@ -449,7 +480,7 @@ func (a *layerApplier) applyHardLink(header *tar.Header, path entryPath) error {
 
 // linkTo links path to targetName in targetFolder, once it is checked to
 // be a regular file.
-func (a *layerApplier) linkTo(header *tar.Header, targetFolder int, targetName string, path entryPath) error {
+func (a *layerApplier) linkTo(header *tar.Header, targetFolder int, targetName string, path entryPath, layer *layerState) error {
 	var stat unix.Stat_t
 	err := unix.Fstatat(targetFolder, targetName, &stat, unix.AT_SYMLINK_NOFOLLOW)
 	if nameAbsent(err) {
@@ -461,7 +492,7 @@ func (a *layerApplier) linkTo(header *tar.Header, targetFolder int, targetName s
 	if stat.Mode&unix.S_IFMT != unix.S_IFREG {
 		return refuse(header.Name, ruleHardLinkTarget, displayName(header.Linkname)+" is not a regular file")
 	}
-	return a.inParent(header.Name, path, func(parent int, name string) error {
+	return a.inParent(header.Name, path, layer, func(parent int, name string) error {
 		if err := a.moveAway(parent, name); err != nil {
 			return err
 		}
@@ -470,11 +501,11 @@ func (a *layerApplier) linkTo(header *tar.Header, targetFolder int, targetName s
 }
 
 // applyFifo creates a named pipe.
-func (a *layerApplier) applyFifo(entry string, path entryPath, metadata entryMetadata) error {
+func (a *layerApplier) applyFifo(entry string, path entryPath, metadata entryMetadata, layer *layerState) error {
 	if len(metadata.attributes) > 0 {
 		return refuse(entry, ruleAttributeOnType, "a named pipe")
 	}
-	return a.inParent(entry, path, func(parent int, name string) error {
+	return a.inParent(entry, path, layer, func(parent int, name string) error {
 		if err := a.moveAway(parent, name); err != nil {
 			return err
 		}
@@ -544,11 +575,11 @@ func (a *layerApplier) applyWhiteout(entry string, path entryPath, marker string
 // removal, and one it applied before is held, so the archive's order does
 // not matter.
 func (a *layerApplier) applyOpaque(entry string, folder entryPath, layer *layerState) error {
-	a.counts.impliedFolders += layer.add(folder)
+	a.counts.impliedFolders += layer.addImplied(folder)
 	if err := a.checkEntryBound(entry); err != nil {
 		return err
 	}
-	handle, err := a.existingFolder(folder)
+	handle, _, err := a.resolveFolder(folder, false, layer)
 	if nameAbsent(err) {
 		return nil // No folder, so no earlier child.
 	}
@@ -568,6 +599,10 @@ func (a *layerApplier) applyOpaque(entry string, folder entryPath, layer *layerS
 // emptyOpaque moves away each child of the folder at handle that the layer
 // does not hold.
 func (a *layerApplier) emptyOpaque(handle int, folder entryPath, layer *layerState) error {
+	key, err := statDirKey(handle)
+	if err != nil {
+		return err
+	}
 	fd, err := unix.Openat(handle, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return err
@@ -581,7 +616,7 @@ func (a *layerApplier) emptyOpaque(handle int, folder entryPath, layer *layerSta
 		return err
 	}
 	for _, name := range names {
-		if layer.holds(folder, name) {
+		if layer.holds(key, name) {
 			continue
 		}
 		if err := a.moveAway(handle, name); err != nil {
@@ -630,10 +665,11 @@ func (a *layerApplier) setFolderTime(folder folderTimes) error {
 }
 
 // inParent runs change on the folder that holds path and on the path's
-// name, creating the folders on the way that are absent. A refusal passes
+// name, creating the folders on the way that are absent and recording the
+// resolved ancestor components and leaf entry in layer. A refusal passes
 // through; any other error is the entry's failure.
-func (a *layerApplier) inParent(entry string, path entryPath, change func(parent int, name string) error) error {
-	parent, err := a.parentFolder(path)
+func (a *layerApplier) inParent(entry string, path entryPath, layer *layerState, change func(parent int, name string) error) error {
+	parent, parentKey, err := a.resolveFolder(path.parent(), true, layer)
 	if err != nil {
 		return failEntry(entry, err)
 	}
@@ -642,6 +678,7 @@ func (a *layerApplier) inParent(entry string, path entryPath, change func(parent
 		err = closeErr
 	}
 	if err == nil {
+		layer.record(parentKey, path.base())
 		return nil
 	}
 	if _, refused := errors.AsType[*layerRefusal](err); refused {
@@ -650,21 +687,197 @@ func (a *layerApplier) inParent(entry string, path entryPath, change func(parent
 	return failEntry(entry, err)
 }
 
-// parentFolder answers a handle on the folder that holds path, creating the
-// folders on the way that are absent. Every component is resolved inside
-// the root, a symbolic link included, as a process in the container would
-// resolve it: an absolute target starts again at the root, and a
-// parent-directory step stops at it.
-func (a *layerApplier) parentFolder(path entryPath) (*os.File, error) {
-	parent := path.parent()
-	if parent.isRoot() {
-		return a.rootHandle()
+// statDirKey reads the device and inode identifying the directory at fd.
+func statDirKey(fd int) (dirKey, error) {
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		return dirKey{}, err
 	}
-	return pathrs.MkdirAllHandle(a.root, parent.key(), impliedFolderMode)
+	return dirKey{
+		dev: stat.Dev,
+		ino: stat.Ino,
+	}, nil
+}
+
+// maxSymlinkHops bounds chained symlink resolution inside resolveFolder.
+const maxSymlinkHops = 40
+
+// resolveFolder walks folder inside a.root, recording each traversed
+// (ancestor dirKey, component) pair in layer when layer is non-nil. When
+// create is true, missing folders are created with impliedFolderMode.
+// Symlinks are read and stepped component by component with O_NOFOLLOW,
+// clamping ".." at rootKey so absolute targets, multi-component targets, and
+// chained symlinks stay confined to a.root while recording every ancestor.
+func (a *layerApplier) resolveFolder(folder entryPath, create bool, layer *layerState) (*os.File, dirKey, error) {
+	current, err := a.rootHandle()
+	if err != nil {
+		return nil, dirKey{}, err
+	}
+	rootKey, err := statDirKey(descriptor(current))
+	if err != nil {
+		return nil, dirKey{}, errors.Join(err, current.Close())
+	}
+	currentKey := rootKey
+	pending := make([]string, len(folder.components))
+	copy(pending, folder.components)
+	hops := 0
+
+	for len(pending) > 0 {
+		component := pending[0]
+		pending = pending[1:]
+		if component == "" {
+			continue
+		}
+		if component == "." {
+			continue
+		}
+		if component == ".." {
+			if currentKey == rootKey {
+				continue
+			}
+			parent, parentKey, err := openParentDir(current)
+			if closeErr := current.Close(); closeErr != nil {
+				if parent != nil {
+					err = errors.Join(err, parent.Close())
+				}
+				return nil, dirKey{}, errors.Join(err, closeErr)
+			}
+			if err != nil {
+				return nil, dirKey{}, err
+			}
+			current = parent
+			currentKey = parentKey
+			continue
+		}
+
+		next, nextKey, target, isLink, err := a.stepRealOrLink(current, currentKey, component, create, layer)
+		if err != nil {
+			return nil, dirKey{}, errors.Join(err, current.Close())
+		}
+		if isLink {
+			hops++
+			if hops > maxSymlinkHops {
+				return nil, dirKey{}, errors.Join(unix.ELOOP, current.Close())
+			}
+			if strings.HasPrefix(target, "/") {
+				rootDir, err := a.rootHandle()
+				if closeErr := current.Close(); closeErr != nil {
+					if rootDir != nil {
+						err = errors.Join(err, rootDir.Close())
+					}
+					return nil, dirKey{}, errors.Join(err, closeErr)
+				}
+				if err != nil {
+					return nil, dirKey{}, err
+				}
+				current = rootDir
+				currentKey = rootKey
+			}
+			targetParts := strings.Split(target, "/")
+			expanded := make([]string, 0, len(targetParts)+len(pending))
+			expanded = append(expanded, targetParts...)
+			expanded = append(expanded, pending...)
+			pending = expanded
+			continue
+		}
+		if closeErr := current.Close(); closeErr != nil {
+			return nil, dirKey{}, errors.Join(next.Close(), closeErr)
+		}
+		current = next
+		currentKey = nextKey
+	}
+	return current, currentKey, nil
+}
+
+// stepRealOrLink handles one non-dot path component under current. Real
+// directories are opened without following symlinks and recorded in layer;
+// symlinks are recorded in layer and returned with their raw target so
+// resolveFolder walks every target component iteratively inside a.root.
+func (a *layerApplier) stepRealOrLink(current *os.File, currentKey dirKey, component string, create bool, layer *layerState) (next *os.File, key dirKey, target string, isLink bool, err error) {
+	var stat unix.Stat_t
+	err = unix.Fstatat(descriptor(current), component, &stat, unix.AT_SYMLINK_NOFOLLOW)
+	if errors.Is(err, unix.ENOENT) {
+		if !create {
+			return nil, dirKey{}, "", false, unix.ENOENT
+		}
+		if err := unix.Mkdirat(descriptor(current), component, uint32(impliedFolderMode)); err != nil {
+			return nil, dirKey{}, "", false, err
+		}
+		next, key, err = a.openRealSubdir(current, currentKey, component, layer)
+		return next, key, "", false, err
+	}
+	if err != nil {
+		return nil, dirKey{}, "", false, err
+	}
+	if stat.Mode&unix.S_IFMT == unix.S_IFDIR {
+		next, key, err = a.openRealSubdir(current, currentKey, component, layer)
+		return next, key, "", false, err
+	}
+	if stat.Mode&unix.S_IFMT == unix.S_IFLNK {
+		target, err = readLinkTarget(descriptor(current), component)
+		if err != nil {
+			return nil, dirKey{}, "", false, err
+		}
+		if layer != nil {
+			layer.record(currentKey, component)
+		}
+		return nil, dirKey{}, target, true, nil
+	}
+	return nil, dirKey{}, "", false, unix.ENOTDIR
+}
+
+// openParentDir opens ".." relative to current (called only when current is
+// confirmed not to be the root directory).
+func openParentDir(current *os.File) (*os.File, dirKey, error) {
+	fd, err := unix.Openat(descriptor(current), "..", unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, dirKey{}, err
+	}
+	key, err := statDirKey(fd)
+	if err != nil {
+		return nil, dirKey{}, errors.Join(err, unix.Close(fd))
+	}
+	return fileFromDescriptor(fd, ".."), key, nil
+}
+
+// readLinkTarget reads the symlink target of component inside dirFD.
+func readLinkTarget(dirFD int, component string) (string, error) {
+	size := 256
+	for {
+		buf := make([]byte, size)
+		n, err := unix.Readlinkat(dirFD, component, buf)
+		if err != nil {
+			return "", err
+		}
+		if n < size {
+			return string(buf[:n]), nil
+		}
+		if size >= 1<<20 {
+			return "", unix.ENAMETOOLONG
+		}
+		size *= 2
+	}
+}
+
+// openRealSubdir opens component under current without following symlinks and
+// records (currentKey, component) in layer when layer is non-nil.
+func (a *layerApplier) openRealSubdir(current *os.File, currentKey dirKey, component string, layer *layerState) (*os.File, dirKey, error) {
+	fd, err := unix.Openat(descriptor(current), component, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, dirKey{}, err
+	}
+	key, err := statDirKey(fd)
+	if err != nil {
+		return nil, dirKey{}, errors.Join(err, unix.Close(fd))
+	}
+	if layer != nil {
+		layer.record(currentKey, component)
+	}
+	return fileFromDescriptor(fd, component), key, nil
 }
 
 // existingFolder answers a handle on folder, resolved inside the root as
-// parentFolder resolves, creating nothing.
+// resolveFolder resolves, creating nothing.
 func (a *layerApplier) existingFolder(folder entryPath) (*os.File, error) {
 	if folder.isRoot() {
 		return a.rootHandle()

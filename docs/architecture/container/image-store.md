@@ -33,11 +33,11 @@ By the 2026-11-17 owner ruling, Phase 6 capped storage (`projquota`,
 `doctor-container-kernel-quota-unknown`, `doctor-container-storage-full`,
 `instance storage`, AC-15, AC-16, AC-22) is deferred post-release to
 `plan/post-release/features/spec-appliance-perm-grows-at-install.md` and
-`plan/post-release/features/spec-container-7-followup.md`; volumes are uncapped
+`plan/post-release/features/spec-container-8-capped-storage.md`; volumes are uncapped
 and `caps-enforced` is `false`. Docker and live registry interop tests
 (`TestRegistryInteropDistribution`, `TestRegistryInteropRedis`,
 `TestRegistryLivePublicPull`) are also deferred to
-`plan/post-release/features/spec-container-7-followup.md`.
+`plan/post-release/features/spec-container-9-registry-interop.md`.
 
 | Piece | Where | Today |
 |-------|-------|-------|
@@ -50,9 +50,9 @@ and `caps-enforced` is `false`. Docker and live registry interop tests
 | The state keys | `pkg/zefs/keys.go` | Three patterns under `meta/container/`, granted to the plugin |
 | The data directory | `internal/core/paths/paths.go` | `ze.data.dir` wins. Without it the directory follows the binary's location, as the config directory does (the table below) |
 | The registry client | `internal/plugins/container/registry`, gated by `ze_container` | Resolves a reference and fetches checked blobs (the section below), for the fetch worker |
-| The test registry | `internal/test/ociregistry` | An in-process registry the client's and the store's tests fetch from, with scripted faults, a held transfer and a fixed address. `PutLayout` serves an image from an OCI layout folder, its layers streamed from the disk |
-| The registry fixture | `internal/test/fixture/register_container_registry.go` | `le test fixture container/registry <port> [redis\|v2]` serves `library/hello:latest` (one text file) and `library/probe:latest` (the test probe) to a functional test's daemon, and `library/redis:latest`, the published image, from the seed. With `redis` after the port it refuses to start without the seed; with `v2` after the port it adds `ZE_PROBE_GEN=v2` to `library/probe:latest` for a distinct manifest digest (`docs/functional-tests.md`, "The container registry fixture and the seeded Redis image") |
-| The seed of the published image | `internal/le/test/containerseed`, `test/interop-container/redis.pin` | `./le test container-seed fetch` copies the pinned Redis index, for amd64 and arm64, into an OCI layout folder of the developer cache. The only step of the container tests that needs the network |
+| The test registry | `internal/test/ociregistry` | An in-process registry the client's and the store's tests fetch from, with scripted faults, a held transfer and a fixed address. `PutLayout` serves an image from an OCI layout folder, its layers streamed from the disk; `SeedLayoutDirFor(root, name)` maps validated pin names (`^[a-z0-9][a-z0-9-]*$`) to `cache/container-seed/<name>` while `SeedLayoutDir(root)` delegates to `"redis"`; `LayoutImageName` reads `io.containerd.image.name` from `index.json` |
+| The registry fixture | `internal/test/fixture/register_container_registry.go` | `le test fixture container/registry <port> [redis\|v2\|seed:<name>]...` serves `library/hello:latest` (one text file) and `library/probe:latest` (the test probe) to a functional test's daemon, plus seeded images from `cache/container-seed/<name>`. Bare `redis` requires the Redis seed; repeatable `seed:<name>` requires each named seed and derives its repository from `index.json`'s `io.containerd.image.name` annotation; `v2` adds `ZE_PROBE_GEN=v2` to `library/probe:latest` for a distinct manifest digest (`docs/functional-tests.md`, "The container registry fixture and the seeded Redis image") |
+| The seed of pinned images | `internal/le/test/containerseed`, `test/interop-container/*.pin` | `./le test container-seed fetch [name...]` discovers every `test/interop-container/*.pin` file in sorted order (or only the requested pin names) and copies each pinned index, for amd64 and arm64, into `cache/container-seed/<name>`. The only step of the container tests that needs the network |
 
 <!-- source: internal/plugins/container/imagestore/store.go -- Store, newStore, openStore, storePath, withRoot, openRoot, largestImageLimit, CheckStore, CheckStoreSpace, Hold, holders, ListImages -->
 <!-- source: internal/plugins/container/imagestore/register.go -- init -->
@@ -280,7 +280,7 @@ The rules, entry by entry:
 | Symbolic link | Created with its target as written, 1 to 4096 bytes with no NUL |
 | Hard link | The target is resolved under the root and MUST be a regular file that exists, otherwise the image is refused. The link shares the target's owner, mode and attributes |
 | Whiteout `.wh.<name>` | The name and everything under it move to `removed/`. A whiteout of a name no layer applied changes nothing |
-| Opaque marker `.wh..wh..opq` | Each child the folder holds that this layer did not apply moves to `removed/`. A child the layer applied before the marker is held, and one after it is created after the removal, so the archive's order does not matter |
+| Opaque marker `.wh..wh..opq` | Each child the folder holds that this layer did not apply moves to `removed/`. A child the layer applied before the marker is held, and one after it is created after the removal, so the archive's order does not matter. Same-layer applied children are tracked by resolved parent directory identity `(dev, ino)` plus child basename (separating path-based implied-folder entry counting from opaque-child protection), so entries written through a symlink and opaque markers on the real directory (or vice versa, including nested paths) match the same directory while hardlinks sharing an inode under another lower-layer name are still removed. `moveAway` renames removed entries into `removed/` rather than unlinking before `close()`, so directory `(dev, ino)` pairs cannot be reused within one image application |
 | Other `.wh..wh.` markers | Not created |
 | Device node under `dev/` | Not created, and counted as `devices-skipped` in the completion mark |
 | Device node elsewhere, or as `dev` itself | The image is refused, naming the entry |
@@ -304,7 +304,10 @@ built on Linux only. On another system the fetch's `applyLayers`
 (`fetch_apply_other.go`) refuses: containers run on Linux only.
 
 <!-- source: internal/plugins/container/imagestore/apply_rules.go -- applyLimits, defaultApplyLimits, applyCounts, refusalRule, layerRefusal, entryFailure, parseEntryPath, entryAttributes, checkAttributeName, entryOwner, checkLinkTarget, openLayerStream, expandedStream -->
-<!-- source: internal/plugins/container/imagestore/apply_linux.go -- newLayerApplier, apply, applyEntry, applyFile, applyFolder, applyHardLink, applyWhiteout, applyOpaque, moveAway, parentFolder, existingFolder, setMetadata -->
+<!-- source: internal/plugins/container/imagestore/apply_linux.go -- newLayerApplier, apply, layerState, addImplied, record, holds, applyEntry, applyFile, applyFolder, applyHardLink, applyWhiteout, applyOpaque, moveAway, statDirKey, resolveFolder, stepRealOrLink, openParentDir, readLinkTarget, openRealSubdir, existingFolder, setMetadata -->
+<!-- source: internal/test/ociregistry/layout.go -- SeedLayoutDir, SeedLayoutDirFor, LayoutImageName, PutLayout -->
+<!-- source: internal/le/test/containerseed/seed.go -- seedCheckout, seedCheckoutInRoot, discoverPins, selectPins -->
+<!-- source: internal/test/fixture/register_container_registry.go -- containerRegistry, containerRegistryWords, containerRegistryLoadSeeds, containerRegistrySeedImage, repositoryFromImageName -->
 <!-- test: internal/plugins/container/imagestore/apply_test.go TestApplyRegularTreeKeepsOwnerModeTime, TestApplyCompressionsProduceSameTree, TestApplyDiffDigestMismatchRefused -->
 <!-- test: internal/plugins/container/imagestore/apply_whiteout_test.go TestApplyWhiteoutRemovesLowerEntry, TestApplyOpaqueDirectoryKeepsSameLayerEntries -->
 <!-- test: internal/plugins/container/imagestore/apply_link_test.go TestApplyHardLinkInsideRoot, TestApplyHardLinkOutsideRootRefused, TestApplySymlinkParentResolvedInsideRoot -->
@@ -673,7 +676,7 @@ capability `container-quota` (`doctor-container-kernel-quota-unavailable`,
 check `container-storage-usage` (`doctor-container-storage-full`) — is deferred
 post-release by the 2026-11-17 owner ruling to
 `plan/post-release/features/spec-appliance-perm-grows-at-install.md` and
-`plan/post-release/features/spec-container-7-followup.md`. Each code is
+`plan/post-release/features/spec-container-8-capped-storage.md`. Each code is
 registered with the probe or the check that reports it.
 
 | Code | Problem | Reported by |

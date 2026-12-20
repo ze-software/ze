@@ -104,12 +104,27 @@ jobs:
         run: |
           mkdir -p tmp/qemu
           cp -RL "$GOROOT" tmp/qemu/_guest-go
-      # test/container/container-redis pulls the pinned Redis image from the
-      # fixture registry, which serves it only from the seed under the
-      # checkout's cache link; the guest reaches that seed through its mount of
-      # the checkout (containerRegistryRedisImage, internal/test/fixture).
-      - name: Seed the pinned Redis image for the container suite
+      # test/container/container-redis pulls pinned images from the fixture
+      # registry, which serves them from cache/container-seed/<name>; the guest
+      # reaches that seed through its mount of the checkout
+      # (containerRegistrySeedImage, internal/test/fixture). Restore and save
+      # the seed cache keyed on all *.pin files, while still running
+      # container-seed fetch on a hit to verify digests locally with zero
+      # registry requests.
+      - name: Restore the container seed cache
+        id: container-seed-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: cache/container-seed
+          key: ${{ runner.os }}-container-seed-${{ hashFiles('test/interop-container/*.pin') }}
+      - name: Seed the pinned container images for the container suite
         run: ./le test container-seed fetch
+      - name: Save the container seed cache
+        if: steps.container-seed-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: cache/container-seed
+          key: ${{ runner.os }}-container-seed-${{ hashFiles('test/interop-container/*.pin') }}
       # The guest command's timeout is the job's 180 minutes less 20: the steps
       # before it took 4 minutes on warm caches (2026-12-07), the boot is capped
       # at ZE_QEMU_BOOT_TIMEOUT, and the guest's own teardown takes up to two

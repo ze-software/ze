@@ -19,7 +19,7 @@
 #   `ze config validate` directly in the caller's process, and V-11 refuses
 #   enabled containers when euid != 0 (`privilege.go`).
 # - `instance storage` is intentionally omitted (deferred per F-8 in
-#   `spec-container-7-followup.md`), and `shell` leaves belong to
+#   `spec-container-8-capped-storage.md`), and `shell` leaves belong to
 #   `spec-container-5-shell`.
 # - `host-namespace` is placed on its own isolated instance (`hostns`) with no
 #   `network`, no `port`, and no `net.*` `sysctl` (rule V-1).

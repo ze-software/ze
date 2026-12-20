@@ -16,7 +16,7 @@ import (
 const name = "test container-seed"
 
 func init() {
-	leroot.Register(name, leroot.GroupTool, harnesstool.Answer(run), harnesstool.Meta("Copy the pinned Redis image into the developer cache"))
+	leroot.Register(name, leroot.GroupTool, harnesstool.Answer(run), harnesstool.Meta("Copy pinned container images into the developer cache"))
 	leroot.RegisterShape(name, command.ShapeDoc)
 
 	// Every word after the name is the seed's own command line, so a trailing

@@ -403,7 +403,7 @@ func (m *manager) answerLinkAttachFailed() ([]rpc.DoctorCheckDiagnostic, error) 
 			Code:     codeLinkAttachFailed,
 			Severity: severityError,
 			Message:  message,
-			Fix:      "request container restart name " + instance,
+			Fix:      "ze request container restart name " + instance,
 		})
 	}
 	return findings, nil

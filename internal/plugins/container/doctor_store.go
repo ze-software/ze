@@ -68,10 +68,10 @@ func FixFetch(reference string) string {
 	return "ze " + cmdCreateImage + " " + reference
 }
 
-// FixRegistryCredentials answers the config statement that sets the
+// FixRegistryCredentials answers the config statements that set the
 // credentials the registry host is asked with.
 func FixRegistryCredentials(host string) string {
-	return "set container registry " + host + " authentication username NAME password PASSWORD"
+	return "set container registry " + host + " authentication username NAME\nset container registry " + host + " authentication password PASSWORD"
 }
 
 // storeDoctorCheck is a runtime doctor check over the image store's own

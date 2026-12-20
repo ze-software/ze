@@ -155,7 +155,7 @@ func TestSeedCopiesPinnedPlatforms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `"` + annotationImageName + `":"docker.io/library/redis:latest"`; !strings.Contains(string(listing), want) {
+	if want := `"` + ociregistry.AnnotationImageName + `":"docker.io/library/redis:latest"`; !strings.Contains(string(listing), want) {
 		t.Fatalf("index.json is %s, want it to hold %s", listing, want)
 	}
 	marker, err := os.ReadFile(filepath.Join(dir, ociregistry.LayoutMarkerFile))
@@ -388,8 +388,8 @@ func TestSeedCommandIsTheRegisteredOne(t *testing.T) {
 }
 
 // TestRunRefusesAnythingButFetch proves the command starts no transfer for a
-// word it does not know or for no word, and answers the usage for a help
-// word.
+// word it does not know, for no word, or for unknown/invalid pin names, and
+// answers the usage for a help word.
 //
 // Method: run each command line that must not reach the network.
 func TestRunRefusesAnythingButFetch(t *testing.T) {
@@ -399,10 +399,148 @@ func TestRunRefusesAnythingButFetch(t *testing.T) {
 	if code := run([]string{"other"}); code != 2 {
 		t.Fatalf("an unknown word: exit %d, want 2", code)
 	}
-	if code := run([]string{wordFetch, "again"}); code != 2 {
-		t.Fatalf("a second word: exit %d, want 2", code)
+	if code := run([]string{wordFetch, "again"}); code != 1 {
+		t.Fatalf("an unknown pin name: exit %d, want 1", code)
+	}
+	if code := run([]string{wordFetch, "../escape"}); code != 1 {
+		t.Fatalf("an invalid pin name: exit %d, want 1", code)
 	}
 	if code := run([]string{"help"}); code != 0 {
 		t.Fatalf("help: exit %d, want 0", code)
+	}
+}
+
+// startUpstreamRepo starts a registry serving repository at an index covering
+// linux/amd64 and linux/arm64.
+func startUpstreamRepo(t *testing.T, repository string) upstream {
+	t.Helper()
+	registry, err := ociregistry.Start(ociregistry.Options{Auth: ociregistry.AuthBearer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(registry.Close)
+	source := upstream{registry: registry, manifests: map[string]ociregistry.Descriptor{}}
+	var entries []ociregistry.Descriptor
+	for _, architecture := range seedArchitectures {
+		entry, err := registry.PutImage(repository, "", ociregistry.Image{
+			Architecture: architecture,
+			Layers:       []ociregistry.Layer{{MediaType: ociregistry.MediaOCILayerTar, Content: []byte(repository + ":" + architecture)}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		source.manifests[architecture] = entry
+		entries = append(entries, entry)
+	}
+	source.index, err = registry.PutIndex(repository, "", entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return source
+}
+
+// TestSeedCheckoutDiscoversMultiplePins proves seedCheckoutInRoot discovers
+// every *.pin file in sorted order, writes each into cache/container-seed/<name>
+// (keeping redis at cache/container-seed/redis), filters by explicit pin names,
+// and refuses unknown or invalid pin names.
+//
+// Method: populate a synthetic checkout with alpha.pin and redis.pin pointing
+// at two local in-process registries, exercise full and selective fetches, and
+// check refusal cases.
+func TestSeedCheckoutDiscoversMultiplePins(t *testing.T) {
+	root := t.TempDir()
+	pinDir := filepath.Join(root, "test", "interop-container")
+	if err := os.MkdirAll(pinDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	alphaUpstream := startUpstreamRepo(t, "team/alpha")
+	redisUpstream := startUpstreamRepo(t, testRepository)
+	alphaLine := "registry.alpha.test/team/alpha@" + alphaUpstream.index.Digest + "\n"
+	redisLine := hubName + "/" + testRepository + "@" + redisUpstream.index.Digest + "\n"
+	if err := os.WriteFile(filepath.Join(pinDir, "alpha.pin"), []byte(alphaLine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pinDir, "redis.pin"), []byte(redisLine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rewrite := func(reg string) string {
+		if reg == "registry.alpha.test" {
+			return alphaUpstream.registry.URL()
+		}
+		return redisUpstream.registry.URL()
+	}
+
+	var allOut bytes.Buffer
+	if err := seedCheckoutInRoot(t.Context(), root, nil, &allOut, rewrite); err != nil {
+		t.Fatalf("seedCheckoutInRoot(all): %v", err)
+	}
+	alphaDir, err := ociregistry.SeedLayoutDirFor(root, "alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	redisDir := ociregistry.SeedLayoutDir(root)
+	alphaPos := strings.Index(allOut.String(), "container-seed: layout "+alphaDir)
+	redisPos := strings.Index(allOut.String(), "container-seed: layout "+redisDir)
+	if alphaPos < 0 || redisPos < 0 {
+		t.Fatalf("output missing layouts: %s", allOut.String())
+	}
+	if alphaPos >= redisPos {
+		t.Fatalf("expected alpha before redis in sorted order: %s", allOut.String())
+	}
+	alphaName, err := ociregistry.LayoutImageName(alphaDir, seedTag)
+	if err != nil {
+		t.Fatalf("LayoutImageName(alpha): %v", err)
+	}
+	if alphaName != "registry.alpha.test/team/alpha:latest" {
+		t.Fatalf("alpha image name = %q, want registry.alpha.test/team/alpha:latest", alphaName)
+	}
+	redisName, err := ociregistry.LayoutImageName(redisDir, seedTag)
+	if err != nil {
+		t.Fatalf("LayoutImageName(redis): %v", err)
+	}
+	if redisName != "docker.io/library/redis:latest" {
+		t.Fatalf("redis image name = %q, want docker.io/library/redis:latest", redisName)
+	}
+
+	// Selective fetch touches only the requested pin.
+	alphaBefore := len(alphaUpstream.registry.Requests())
+	redisBefore := len(redisUpstream.registry.Requests())
+	var onlyAlpha bytes.Buffer
+	if err := seedCheckoutInRoot(t.Context(), root, []string{"alpha"}, &onlyAlpha, rewrite); err != nil {
+		t.Fatalf("seedCheckoutInRoot(alpha): %v", err)
+	}
+	if !strings.Contains(onlyAlpha.String(), "layout "+alphaDir) {
+		t.Fatalf("selective output missing alpha: %s", onlyAlpha.String())
+	}
+	if strings.Contains(onlyAlpha.String(), "layout "+redisDir) {
+		t.Fatalf("selective output unexpectedly fetched redis: %s", onlyAlpha.String())
+	}
+	if len(alphaUpstream.registry.Requests()) != alphaBefore || len(redisUpstream.registry.Requests()) != redisBefore {
+		t.Fatal("warm selective fetch should send no registry requests")
+	}
+
+	// Unknown and invalid requested names are refused.
+	if err := seedCheckoutInRoot(t.Context(), root, []string{"missing"}, &bytes.Buffer{}, rewrite); err == nil {
+		t.Fatal("expected refusal for unknown pin")
+	} else if !strings.Contains(err.Error(), `unknown pin "missing"`) {
+		t.Fatalf("unexpected error for unknown pin: %v", err)
+	}
+	for _, bad := range []string{"../escape", "Alpha", "-bad", "a/b", ""} {
+		if err := seedCheckoutInRoot(t.Context(), root, []string{bad}, &bytes.Buffer{}, rewrite); err == nil {
+			t.Fatalf("expected refusal for invalid pin %q", bad)
+		}
+	}
+
+	// An invalid *.pin filename in the directory is refused during discovery.
+	badRoot := t.TempDir()
+	badPinDir := filepath.Join(badRoot, "test", "interop-container")
+	if err := os.MkdirAll(badPinDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(badPinDir, "Bad.pin"), []byte(alphaLine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedCheckoutInRoot(t.Context(), badRoot, nil, &bytes.Buffer{}, rewrite); err == nil {
+		t.Fatal("expected refusal for invalid discovered pin filename Bad.pin")
 	}
 }

@@ -37,7 +37,7 @@ Key `name`: string, 1..63, pattern `[a-z0-9]([a-z0-9-]*[a-z0-9])?`.
 | `shared-memory` | uint32 1..1048576 mebibytes | `64` | runtime |
 | `cpu` | uint32 1..102400 percent | `100` | runtime |
 | `process-limit` | uint32 1..32768 | `256` | runtime |
-| `storage` | uint32 1..1048576 mebibytes | `256` | **deferred post-release (`F-8` in `spec-container-7-followup.md`)** |
+| `storage` | uint32 1..1048576 mebibytes | `256` | **deferred post-release (`F-8` in `spec-container-8-capped-storage.md`)** |
 | `capability` | leaf-list enum: `chown`, `mknod`, `net-admin`, `net-bind-service`, `net-raw`, `setpcap`, `sys-admin`, `sys-nice`, `sys-rawio`, `sys-time` | none | runtime |
 | `capability-drop` | leaf-list enum: `all` and the 14 default capabilities | none | runtime |
 | `host-namespace` | leaf-list enum: `network`, `pid`, `cgroup` | none | runtime |
@@ -189,7 +189,7 @@ and clear cleanly when the condition resolves (`syncOrphanIssues` and
 
 Every refusal uses `opererr.Error` (problem, why, fix alone on the last line).
 Cross-leaf rules V-1 through V-19 (except deferred V-12, `projquota` capped
-storage; `F-8` in `spec-container-7-followup.md`) run from
+storage; `F-8` in `spec-container-8-capped-storage.md`) run from
 `parseContainerSectionsWithPrivilege` both offline (`InProcessConfigVerifier`)
 and at daemon start/reload. In addition, operator-surface commands emit:
 

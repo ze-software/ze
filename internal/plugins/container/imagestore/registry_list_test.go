@@ -101,7 +101,7 @@ func TestRegistryListRefusals(t *testing.T) {
 		fixAnyHost   = "set container registry HOST transport https"
 		fixMirror    = "set container registry docker.io mirror address ADDRESS port PORT"
 		fixPath      = "set container registry docker.io mirror path /PATH"
-		fixAuth      = "set container registry docker.io authentication username NAME password PASSWORD"
+		fixAuth      = "set container registry docker.io authentication username NAME\nset container registry docker.io authentication password PASSWORD"
 		fixText      = "set container registry docker.io description TEXT"
 		needsAddress = "the mirror needs an address"
 		badAddress   = "the mirror's address is neither an IP address nor a host name in lower case"
