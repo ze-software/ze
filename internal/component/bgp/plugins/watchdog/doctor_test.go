@@ -375,6 +375,176 @@ bgp {
 	assert.Equal(t, fixConfigValidate, treeFindings[0].Fix)
 }
 
+// TestWatchdogRouteConfigFindingsGlobalUpdate verifies that the post-config
+// doctor check inspects global bgp.update watchdog blocks for both standalone
+// and grouped peers.
+//
+// VALIDATES: Valid global watchdog routes produce zero findings, while unknown families, invalid NLRIs, and global/group or global/peer duplicates produce codeDoctorBGPWatchdogRouteDropped error findings.
+// PREVENTS: ze doctor missing invalid or duplicate watchdog routes declared at global bgp.update scope.
+func TestWatchdogRouteConfigFindingsGlobalUpdate(t *testing.T) {
+	const (
+		globalPool     = "global-wd"
+		globalPrefix   = "10.0.10.0/24"
+		peer2Addr      = "10.0.0.2"
+		ipv4FamilyName = "ipv4/unicast"
+	)
+
+	t.Run("valid global watchdog route produces no findings", func(t *testing.T) {
+		subtree := map[string]any{
+			"update": map[string]any{
+				"u1": map[string]any{
+					"nlri":     map[string]any{ipv4FamilyName: map[string]any{"operation": "add", "ipv4-prefix": []string{globalPrefix}}},
+					"watchdog": map[string]any{"name": globalPool},
+				},
+			},
+			"peer": map[string]any{
+				"peer1": map[string]any{
+					"connection": map[string]any{"remote": map[string]any{"ip": testWatchdogPeer}},
+				},
+			},
+			"group": map[string]any{
+				"g1": map[string]any{
+					"peer": map[string]any{
+						"peer2": map[string]any{
+							"connection": map[string]any{"remote": map[string]any{"ip": peer2Addr}},
+						},
+					},
+				},
+			},
+		}
+		assert.Empty(t, watchdogRouteConfigFindings(subtree))
+	})
+
+	t.Run("unknown family and invalid NLRI in global watchdog report errors", func(t *testing.T) {
+		subtree := map[string]any{
+			"update": map[string]any{
+				"u1": map[string]any{
+					"nlri":     map[string]any{"bogus/unicast": map[string]any{"operation": "add", "ipv4-prefix": []string{"10.0.2.0/24"}}},
+					"watchdog": map[string]any{"name": globalPool},
+				},
+				"u2": map[string]any{
+					"nlri":     map[string]any{ipv4FamilyName: map[string]any{"operation": "bogus", "ipv4-prefix": []string{"10.0.3.0/24"}}},
+					"watchdog": map[string]any{"name": globalPool},
+				},
+			},
+			"peer": map[string]any{
+				"peer1": map[string]any{
+					"connection": map[string]any{"remote": map[string]any{"ip": testWatchdogPeer}},
+				},
+			},
+		}
+		findings := watchdogRouteConfigFindings(subtree)
+		require.Len(t, findings, 2)
+
+		assert.Equal(t, codeDoctorBGPWatchdogRouteDropped, findings[0].Code)
+		assert.Equal(t, string(diagnostic.SeverityError), findings[0].Severity)
+		assert.Contains(t, findings[0].Message, "bogus/unicast")
+		assert.Contains(t, findings[0].Message, "10.0.2.0/24")
+		assert.Equal(t, fixConfigValidate, findings[0].Fix)
+
+		assert.Equal(t, codeDoctorBGPWatchdogRouteDropped, findings[1].Code)
+		assert.Equal(t, string(diagnostic.SeverityError), findings[1].Severity)
+		assert.Contains(t, findings[1].Message, "invalid NLRI")
+		assert.Equal(t, fixConfigValidate, findings[1].Fix)
+	})
+
+	t.Run("duplicate route between global and group reports error", func(t *testing.T) {
+		subtree := map[string]any{
+			"update": map[string]any{
+				"u1": map[string]any{
+					"nlri":     map[string]any{ipv4FamilyName: map[string]any{"operation": "add", "ipv4-prefix": []string{globalPrefix}}},
+					"watchdog": map[string]any{"name": globalPool},
+				},
+			},
+			"group": map[string]any{
+				"g1": map[string]any{
+					"update": map[string]any{
+						"u2": map[string]any{
+							"nlri":     map[string]any{ipv4FamilyName: map[string]any{"operation": "add", "ipv4-prefix": []string{globalPrefix}}},
+							"watchdog": map[string]any{"name": globalPool},
+						},
+					},
+					"peer": map[string]any{
+						"peer1": map[string]any{
+							"connection": map[string]any{"remote": map[string]any{"ip": testWatchdogPeer}},
+						},
+					},
+				},
+			},
+		}
+		findings := watchdogRouteConfigFindings(subtree)
+		require.Len(t, findings, 1)
+
+		assert.Equal(t, codeDoctorBGPWatchdogRouteDropped, findings[0].Code)
+		assert.Equal(t, string(diagnostic.SeverityError), findings[0].Severity)
+		assert.Contains(t, findings[0].Message, "duplicate route")
+		assert.Contains(t, findings[0].Message, globalPrefix)
+		assert.Equal(t, fixConfigValidate, findings[0].Fix)
+	})
+
+	t.Run("duplicate route between global and peer reports error", func(t *testing.T) {
+		subtree := map[string]any{
+			"update": map[string]any{
+				"u1": map[string]any{
+					"nlri":     map[string]any{ipv4FamilyName: map[string]any{"operation": "add", "ipv4-prefix": []string{globalPrefix}}},
+					"watchdog": map[string]any{"name": globalPool},
+				},
+			},
+			"peer": map[string]any{
+				"peer1": map[string]any{
+					"connection": map[string]any{"remote": map[string]any{"ip": testWatchdogPeer}},
+					"update": map[string]any{
+						"u2": map[string]any{
+							"nlri":     map[string]any{ipv4FamilyName: map[string]any{"operation": "add", "ipv4-prefix": []string{globalPrefix}}},
+							"watchdog": map[string]any{"name": globalPool},
+						},
+					},
+				},
+			},
+		}
+		findings := watchdogRouteConfigFindings(subtree)
+		require.Len(t, findings, 1)
+
+		assert.Equal(t, codeDoctorBGPWatchdogRouteDropped, findings[0].Code)
+		assert.Equal(t, string(diagnostic.SeverityError), findings[0].Severity)
+		assert.Contains(t, findings[0].Message, "duplicate route")
+		assert.Contains(t, findings[0].Message, globalPrefix)
+		assert.Equal(t, fixConfigValidate, findings[0].Fix)
+	})
+
+	t.Run("checkWatchdogRoutesConfig inspects YANG-parsed global update block", func(t *testing.T) {
+		const globalDupConf = `
+bgp {
+	update {
+		nlri { ipv4/unicast add 10.0.10.0/24; }
+		watchdog { name global-wd; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 10.0.0.1 }
+			local { ip 10.0.0.2 }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+		}
+		update {
+			nlri { ipv4/unicast add 10.0.10.0/24; }
+			watchdog { name global-wd; }
+		}
+	}
+}
+`
+		tree, err := config.ParseTreeWithYANG(globalDupConf, nil)
+		require.NoError(t, err)
+		findings := checkWatchdogRoutesConfig(registry.DoctorCheckContext{Tree: tree})
+		require.Len(t, findings, 1)
+		assert.Equal(t, codeDoctorBGPWatchdogRouteDropped, findings[0].Code)
+		assert.Contains(t, findings[0].Message, "duplicate route")
+		assert.Contains(t, findings[0].Message, "10.0.10.0/24")
+	})
+}
+
 // TestDoctorWatchdogSessionReadyFailed proves AC-18: when bgp-watchdog fails
 // to deliver a session-ready report, it logs under
 // codeDoctorBGPSessionReadyFailed, raises a transient event via issuequeue,

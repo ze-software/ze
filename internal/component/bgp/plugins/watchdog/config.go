@@ -31,7 +31,11 @@ import (
 // entry stored under a generated key carries the key it was written under
 // (configvalue.EntryKey):
 //
-//	{"peer": {"10.0.0.1": {"update": {"default": {"attribute": {...}, "nlri": {...}, "watchdog": {...}}}}}}
+//	{
+//	  "update": {"global": {"attribute": {...}, "nlri": {...}, "watchdog": {...}}},
+//	  "group":  {"g1": {"update": {...}, "peer": {...}}},
+//	  "peer":   {"peer1": {"connection": {"remote": {"ip": "10.0.0.1"}}, "update": {...}}}
+//	}
 //
 // Returns a map from peer address to PoolSet containing watchdog route definitions.
 // Update blocks without a watchdog container are skipped.
@@ -49,9 +53,11 @@ func parseConfig(jsonData string) (map[string]*poolSet, error) {
 
 	result := make(map[string]*poolSet)
 
+	globalUpdateMap, _ := getMap(bgpTree, "update")
+
 	// Standalone peers: bgp.peer.<addr>
 	if peerMap, ok := getMap(bgpTree, "peer"); ok {
-		if err := parseWatchdogPeers(peerMap, nil, result); err != nil {
+		if err := parseWatchdogPeers(peerMap, globalUpdateMap, nil, result); err != nil {
 			return nil, err
 		}
 	}
@@ -64,7 +70,7 @@ func parseConfig(jsonData string) (map[string]*poolSet, error) {
 				continue
 			}
 			if peerMap, ok := getMap(groupMap, "peer"); ok {
-				if err := parseWatchdogPeers(peerMap, groupMap, result); err != nil {
+				if err := parseWatchdogPeers(peerMap, globalUpdateMap, groupMap, result); err != nil {
 					return nil, err
 				}
 			}
@@ -79,16 +85,17 @@ func parseConfig(jsonData string) (map[string]*poolSet, error) {
 }
 
 // parseWatchdogPeers extracts watchdog config from a peer map into the result.
+// globalUpdateMap holds the bgp-level update blocks (nil when absent) and
 // groupMap is the enclosing group's config (nil for standalone peers).
-// Both group-level and peer-level update blocks are processed: group first
-// (defaults), then peer (additions/overrides). Duplicate routes and unknown
-// families are refused (AC-57).
+// Global, group-level, and peer-level update blocks are processed in order:
+// global first, then group, then peer; duplicate route keys across any layers
+// and unknown families are refused (AC-57).
 //
 // The result map is keyed by peer IP address (from remote.ip), not by peer name,
 // because state events and the engine identify peers by IP address.
 //
 // It reports a watchdog route attribute that does not parse.
-func parseWatchdogPeers(peerMap, groupMap map[string]any, result map[string]*poolSet) error {
+func parseWatchdogPeers(peerMap, globalUpdateMap, groupMap map[string]any, result map[string]*poolSet) error {
 	for _, peerName := range slices.Sorted(maps.Keys(peerMap)) {
 		peerTree, ok := peerMap[peerName].(map[string]any)
 		if !ok {
@@ -104,6 +111,14 @@ func parseWatchdogPeers(peerMap, groupMap map[string]any, result map[string]*poo
 
 		var pools *poolSet
 
+		// Layer 0: global bgp-level update blocks (defaults).
+		if globalUpdateMap != nil {
+			var err error
+			if pools, err = collectWatchdogRoutes(globalUpdateMap, peerAddr, pools); err != nil {
+				return err
+			}
+		}
+
 		// Layer 1: group-level update blocks (defaults).
 		if groupMap != nil {
 			if groupUpdateMap, ok := getMap(groupMap, "update"); ok {
@@ -114,7 +129,7 @@ func parseWatchdogPeers(peerMap, groupMap map[string]any, result map[string]*poo
 			}
 		}
 
-		// Layer 2: peer-level update blocks (additions/overrides).
+		// Layer 2: peer-level update blocks (additions; duplicate keys are refused).
 		if peerUpdateMap, ok := getMap(peerTree, "update"); ok {
 			var err error
 			if pools, err = collectWatchdogRoutes(peerUpdateMap, peerAddr, pools); err != nil {
@@ -326,7 +341,7 @@ func parseNLRIEntries(update map[string]any, base *bgp.Route, initiallyWithdrawn
 				fixConfigValidate,
 			)
 		}
-		if nlri.Operation != "add" {
+		if nlri.Operation != nlriOpAdd {
 			continue
 		}
 		var labels []uint32
@@ -365,6 +380,8 @@ func parseNLRIEntries(update map[string]any, base *bgp.Route, initiallyWithdrawn
 	return entries, nil
 }
 
+const nlriOpAdd = "add"
+
 // readWatchdogNLRI uses the same typed route as the peer loader. A watchdog
 // builds a command for each prefix and cannot replay a non-prefix payload.
 func readWatchdogNLRI(name string, fields map[string]any) (nlriconfig.Route, error) {
@@ -376,7 +393,7 @@ func readWatchdogNLRI(name string, fields map[string]any) (nlriconfig.Route, err
 	if err != nil {
 		return nlriconfig.Route{}, err
 	}
-	if nlri.Operation == "add" {
+	if nlri.Operation == nlriOpAdd {
 		if len(nlri.Prefixes) == 0 {
 			return nlriconfig.Route{}, fmt.Errorf("family %s does not carry prefix routes", name)
 		}

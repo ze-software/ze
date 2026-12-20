@@ -325,14 +325,16 @@ func watchdogBGPSubtreeFromTree(tree *config.Tree) (map[string]any, error) {
 }
 
 // watchdogRouteConfigFindings walks all standalone and grouped peers in
-// bgpSubtree and returns an error diagnostic under
+// bgpSubtree, checking global, group-level, and peer-level update blocks in
+// order, and returns an error diagnostic under
 // codeDoctorBGPWatchdogRouteDropped for every watchdog route with an unknown
 // address family or a duplicate route key within its peer and pool.
 func watchdogRouteConfigFindings(bgpSubtree map[string]any) []rpc.DoctorCheckDiagnostic {
 	var findings []rpc.DoctorCheckDiagnostic
+	globalUpdateMap, _ := getMap(bgpSubtree, "update")
 
 	if peerMap, ok := getMap(bgpSubtree, "peer"); ok {
-		findings = append(findings, watchdogPeerMapRouteFindings(peerMap, nil)...)
+		findings = append(findings, watchdogPeerMapRouteFindings(peerMap, globalUpdateMap, nil)...)
 	}
 	if groupsMap, ok := getMap(bgpSubtree, "group"); ok {
 		for _, groupName := range slices.Sorted(maps.Keys(groupsMap)) {
@@ -344,13 +346,13 @@ func watchdogRouteConfigFindings(bgpSubtree map[string]any) []rpc.DoctorCheckDia
 			if !ok {
 				continue
 			}
-			findings = append(findings, watchdogPeerMapRouteFindings(peerMap, groupMap)...)
+			findings = append(findings, watchdogPeerMapRouteFindings(peerMap, globalUpdateMap, groupMap)...)
 		}
 	}
 	return findings
 }
 
-func watchdogPeerMapRouteFindings(peerMap, groupMap map[string]any) []rpc.DoctorCheckDiagnostic {
+func watchdogPeerMapRouteFindings(peerMap, globalUpdateMap, groupMap map[string]any) []rpc.DoctorCheckDiagnostic {
 	var findings []rpc.DoctorCheckDiagnostic
 	for _, peerName := range slices.Sorted(maps.Keys(peerMap)) {
 		peerTree, ok := peerMap[peerName].(map[string]any)
@@ -362,6 +364,9 @@ func watchdogPeerMapRouteFindings(peerMap, groupMap map[string]any) []rpc.Doctor
 			continue
 		}
 		seenByPool := make(map[string]map[string]struct{})
+		if globalUpdateMap != nil {
+			findings = append(findings, watchdogUpdateMapRouteFindings(globalUpdateMap, peerAddr, seenByPool)...)
+		}
 		if groupMap != nil {
 			if groupUpdateMap, ok := getMap(groupMap, "update"); ok {
 				findings = append(findings, watchdogUpdateMapRouteFindings(groupUpdateMap, peerAddr, seenByPool)...)
@@ -426,7 +431,7 @@ func watchdogUpdateMapRouteFindings(updateMap map[string]any, peerAddr string, s
 				findings = append(findings, watchdogNLRIRefusal(peerAddr, wdName, err))
 				continue
 			}
-			if nlri.Operation != "add" {
+			if nlri.Operation != nlriOpAdd {
 				continue
 			}
 			for _, prefix := range nlri.Prefixes {

@@ -644,3 +644,291 @@ func TestParseConfigGroupWatchdogPeerNoUpdate(t *testing.T) {
 		t.Fatalf("health pool: want 1 route, got %d", len(healthPool.Routes()))
 	}
 }
+
+// TestParseConfigGlobalWatchdogInherited verifies global bgp.update watchdog
+// blocks apply to standalone and grouped peers, accumulate with group and peer
+// update blocks, and refuse duplicates and invalid global watchdog entries.
+//
+// VALIDATES: Global watchdog routes are inherited by standalone and grouped peers, accumulate with lower levels, and enforce duplicate and entry validation.
+// PREVENTS: Global bgp { update { ... watchdog { ... } } } blocks being silently ignored by bgp-watchdog.
+func TestParseConfigGlobalWatchdogInherited(t *testing.T) {
+	const (
+		globalPool   = "global-wd"
+		globalPrefix = "10.0.10.0/24"
+		globalKey    = "10.0.10.0/24#0"
+		peer1IP      = "10.0.0.1"
+		peer2IP      = "10.0.0.2"
+	)
+
+	t.Run("standalone and grouped peers without update blocks", func(t *testing.T) {
+		jsonData := `{
+			"bgp": {
+				"update": {
+					"default": {
+						"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.10.0/24"]}},
+						"watchdog": {"name": "global-wd"}
+					}
+				},
+				"peer": {
+					"peer1": {
+						"connection": {"remote": {"ip": "10.0.0.1"}}
+					}
+				},
+				"group": {
+					"test-group": {
+						"peer": {
+							"peer2": {
+								"connection": {"remote": {"ip": "10.0.0.2"}}
+							}
+						}
+					}
+				}
+			}
+		}`
+
+		peerPools, err := parseConfig(jsonData)
+		if err != nil {
+			t.Fatalf("parseConfig: %v", err)
+		}
+
+		for _, addr := range []string{peer1IP, peer2IP} {
+			pools, ok := peerPools[addr]
+			if !ok {
+				t.Fatalf("no pools for %s -- global watchdog not inherited", addr)
+			}
+			pool := pools.getPool(globalPool)
+			if pool == nil {
+				t.Fatalf("%s missing %q pool from global watchdog", addr, globalPool)
+				return
+			}
+			routes := pool.Routes()
+			if len(routes) != 1 {
+				t.Fatalf("%s %s pool: want 1 route, got %d", addr, globalPool, len(routes))
+			}
+			if routes[0].Key != globalKey {
+				t.Errorf("%s %s route key = %q, want %q", addr, globalPool, routes[0].Key, globalKey)
+			}
+		}
+	})
+
+	t.Run("accumulates with group and peer update blocks", func(t *testing.T) {
+		jsonData := `{
+			"bgp": {
+				"update": {
+					"default": {
+						"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.10.0/24"]}},
+						"watchdog": {"name": "global-wd"}
+					}
+				},
+				"peer": {
+					"peer1": {
+						"connection": {"remote": {"ip": "10.0.0.1"}},
+						"update": {
+							"default": {
+								"attribute": {"origin": "igp", "next-hop": "1.1.1.1"},
+								"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.20.0/24"]}},
+								"watchdog": {"name": "peer1-wd"}
+							}
+						}
+					}
+				},
+				"group": {
+					"test-group": {
+						"update": {
+							"default": {
+								"attribute": {"origin": "igp", "next-hop": "2.2.2.2"},
+								"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.30.0/24"]}},
+								"watchdog": {"name": "group-wd"}
+							}
+						},
+						"peer": {
+							"peer2": {
+								"connection": {"remote": {"ip": "10.0.0.2"}},
+								"update": {
+									"default": {
+										"attribute": {"origin": "igp", "next-hop": "3.3.3.3"},
+										"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.40.0/24"]}},
+										"watchdog": {"name": "peer2-wd"}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}`
+
+		peerPools, err := parseConfig(jsonData)
+		if err != nil {
+			t.Fatalf("parseConfig: %v", err)
+		}
+
+		wantByPeer := map[string]map[string]string{
+			peer1IP: {
+				globalPool: globalKey,
+				"peer1-wd": "10.0.20.0/24#0",
+			},
+			peer2IP: {
+				globalPool: globalKey,
+				"group-wd": "10.0.30.0/24#0",
+				"peer2-wd": "10.0.40.0/24#0",
+			},
+		}
+		for addr, wantPools := range wantByPeer {
+			pools, ok := peerPools[addr]
+			if !ok {
+				t.Fatalf("no pools for %s", addr)
+			}
+			for poolName, wantKey := range wantPools {
+				pool := pools.getPool(poolName)
+				if pool == nil {
+					t.Fatalf("%s missing %q pool", addr, poolName)
+					return
+				}
+				routes := pool.Routes()
+				if len(routes) != 1 {
+					t.Fatalf("%s %s pool: want 1 route, got %d", addr, poolName, len(routes))
+				}
+				if routes[0].Key != wantKey {
+					t.Errorf("%s %s route key = %q, want %q", addr, poolName, routes[0].Key, wantKey)
+				}
+			}
+		}
+	})
+
+	t.Run("duplicate route between global and group refused", func(t *testing.T) {
+		jsonData := `{
+			"bgp": {
+				"update": {
+					"default": {
+						"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.10.0/24"]}},
+						"watchdog": {"name": "global-wd"}
+					}
+				},
+				"group": {
+					"test-group": {
+						"update": {
+							"default": {
+								"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
+								"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.10.0/24"]}},
+								"watchdog": {"name": "global-wd"}
+							}
+						},
+						"peer": {
+							"peer1": {
+								"connection": {"remote": {"ip": "10.0.0.1"}}
+							}
+						}
+					}
+				}
+			}
+		}`
+
+		_, err := parseConfig(jsonData)
+		if err == nil {
+			t.Fatal("parseConfig accepted duplicate route between global and group update blocks")
+		}
+		for _, want := range []string{"duplicate", globalPrefix} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error %q does not mention %q", err, want)
+			}
+		}
+	})
+
+	t.Run("duplicate route between global and peer refused", func(t *testing.T) {
+		jsonData := `{
+			"bgp": {
+				"update": {
+					"default": {
+						"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.10.0/24"]}},
+						"watchdog": {"name": "global-wd"}
+					}
+				},
+				"peer": {
+					"peer1": {
+						"connection": {"remote": {"ip": "10.0.0.1"}},
+						"update": {
+							"default": {
+								"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
+								"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.10.0/24"]}},
+								"watchdog": {"name": "global-wd"}
+							}
+						}
+					}
+				}
+			}
+		}`
+
+		_, err := parseConfig(jsonData)
+		if err == nil {
+			t.Fatal("parseConfig accepted duplicate route between global and peer update blocks")
+		}
+		for _, want := range []string{"duplicate", globalPrefix} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error %q does not mention %q", err, want)
+			}
+		}
+	})
+
+	t.Run("unknown family in global watchdog refused", func(t *testing.T) {
+		jsonData := `{
+			"bgp": {
+				"update": {
+					"default": {
+						"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
+						"nlri": {"bogus/unicast": {"operation": "add", "ipv4-prefix": ["10.0.10.0/24"]}},
+						"watchdog": {"name": "global-wd"}
+					}
+				},
+				"peer": {
+					"peer1": {
+						"connection": {"remote": {"ip": "10.0.0.1"}}
+					}
+				}
+			}
+		}`
+
+		_, err := parseConfig(jsonData)
+		if err == nil {
+			t.Fatal("parseConfig accepted unknown family in global watchdog update block")
+		}
+		for _, want := range []string{"unknown address family", "bogus/unicast"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error %q does not mention %q", err, want)
+			}
+		}
+	})
+
+	t.Run("invalid withdraw value in global watchdog refused", func(t *testing.T) {
+		jsonData := `{
+			"bgp": {
+				"update": {
+					"default": {
+						"attribute": {"origin": "igp", "next-hop": "1.2.3.4"},
+						"nlri": {"ipv4/unicast": {"operation": "add", "ipv4-prefix": ["10.0.10.0/24"]}},
+						"watchdog": {"name": "global-wd", "withdraw": "maybe"}
+					}
+				},
+				"peer": {
+					"peer1": {
+						"connection": {"remote": {"ip": "10.0.0.1"}}
+					}
+				}
+			}
+		}`
+
+		_, err := parseConfig(jsonData)
+		if err == nil {
+			t.Fatal("parseConfig accepted invalid withdraw value in global watchdog update block")
+		}
+		for _, want := range []string{"invalid withdraw value", "maybe"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error %q does not mention %q", err, want)
+			}
+		}
+	})
+}
