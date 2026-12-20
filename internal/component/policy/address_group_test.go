@@ -6,6 +6,7 @@ package policy
 import (
 	"errors"
 	"net/netip"
+	"slices"
 	"sync"
 	"testing"
 
@@ -25,7 +26,7 @@ func init() {
 	if err != nil {
 		panic("BUG: policy: fixture source registration failed: " + err.Error())
 	}
-	err = policygroup.RegisterPacketSetSource("fixture-dyn", func(_, name string, group map[string]any) (policygroup.PacketSetSpec, error) {
+	err = policygroup.RegisterPacketSetSource("fixture-dyn", func(name string, group map[string]any) (policygroup.PacketSetSpec, error) {
 		cfg, ok := group["fixture-dyn"].(map[string]any)
 		if !ok {
 			return policygroup.PacketSetSpec{}, errors.New("fixture-dyn requires map")
@@ -44,6 +45,32 @@ func init() {
 	})
 	if err != nil {
 		panic("BUG: policy: fixture packet-set source registration failed: " + err.Error())
+	}
+	err = policygroup.RegisterPacketSetSource("fixture-ext", func(name string, group map[string]any) (policygroup.PacketSetSpec, error) {
+		cfg, ok := group["fixture-ext"].(map[string]any)
+		if !ok {
+			return policygroup.PacketSetSpec{}, errors.New("fixture-ext requires map")
+		}
+		fam, _ := cfg["family"].(string)
+		if fam != "ipv4" && fam != "ipv6" {
+			return policygroup.PacketSetSpec{}, errors.New("fixture-ext requires ipv4 or ipv6")
+		}
+		interval := true
+		if raw, ok := cfg["interval"]; ok {
+			if raw == false || raw == "false" {
+				interval = false
+			}
+		}
+		return policygroup.PacketSetSpec{
+			Name:     name,
+			Source:   "fixture-ext",
+			Family:   fam,
+			Interval: interval,
+			External: true,
+		}, nil
+	})
+	if err != nil {
+		panic("BUG: policy: fixture external packet-set source registration failed: " + err.Error())
 	}
 }
 
@@ -756,4 +783,97 @@ func TestAddressGroupPacketSetCapabilityAndTargetOnly(t *testing.T) {
 	tree.GetOrCreateContainer(RootName).AddListEntry("address-group", "unused_dyn", entry)
 	_, err = config.ValidateCustomSections(tree)
 	require.ErrorContains(t, err, "NFT_LOOKUP_F_INV")
+}
+
+// VALIDATES: spec-tproxy-intercept-3-composite-and-external-sets AC-3 --
+// unary external policy address-group sources enforce mutual exclusivity with
+// cidr and dynamic, refuse invert yes, refuse prefix-only readers (service ACL
+// and BGP prefix-list), and restrict completion/validation via
+// ReadsPacketSetAddressGroups and PacketSetTargetOnly.
+// PREVENTS: external address-groups leaking into prefix-only readers or
+// add-to-group targets, or bypassing invert yes / mutual-exclusivity refusals.
+func TestExternalAddressGroupExclusivityInvertAndReaderRefusal(t *testing.T) {
+	// Mutual exclusivity with cidr
+	_, err := policygroup.Source("both", map[string]any{
+		"cidr":        []any{"192.0.2.0/24"},
+		"fixture-ext": map[string]any{"family": "ipv4"},
+	})
+	require.Error(t, err)
+	require.ErrorContains(t, err, "both cidr and fixture-ext")
+
+	// Mutual exclusivity with dynamic
+	_, err = policygroup.Source("dyn-ext", map[string]any{
+		"fixture-dyn": map[string]any{"family": "ipv4"},
+		"fixture-ext": map[string]any{"family": "ipv4"},
+	})
+	require.Error(t, err)
+	require.ErrorContains(t, err, "both fixture-dyn and fixture-ext")
+
+	// invert yes refused on external address-group
+	_, err = policygroup.Source("ext-inv", map[string]any{
+		"invert":      "yes",
+		"fixture-ext": map[string]any{"family": "ipv4"},
+	})
+	require.Error(t, err)
+	require.ErrorContains(t, err, "NFT_LOOKUP_F_INV")
+
+	// Prefix-only readers (BGP prefix-list, service ACLs) refuse external address-groups
+	lookup := policygroup.FromSection(map[string]any{
+		"address-group": map[string]any{
+			"ext-targets": map[string]any{
+				"fixture-ext": map[string]any{"family": "ipv4"},
+			},
+			"dyn-targets": map[string]any{
+				"fixture-dyn": map[string]any{"family": "ipv4"},
+			},
+		},
+	})
+	_, err = policygroup.Resolve("service ssh allow-from", []string{"@ext-targets"}, lookup)
+	require.Error(t, err)
+	require.ErrorContains(t, err, "packet-set source fixture-ext")
+
+	_, err = policygroup.ResolveStatic("policy prefix-list p entry 10 prefix", []string{"@ext-targets"}, lookup)
+	require.Error(t, err)
+	require.ErrorContains(t, err, "packet-set source fixture-ext")
+
+	root := map[string]any{
+		"policy": map[string]any{
+			"address-group": map[string]any{
+				"ext-targets": map[string]any{
+					"fixture-ext": map[string]any{"family": "ipv4"},
+				},
+				"dyn-targets": map[string]any{
+					"fixture-dyn": map[string]any{"family": "ipv4"},
+				},
+			},
+		},
+	}
+
+	// Non-packet-set reader refuses @ext-targets and omits it from completion
+	nonReader := addressGroupReference(root, []string{"service", "ssh", "allow-from"}, yang.ReferenceContext{
+		Completion:                  true,
+		ReadsPacketSetAddressGroups: false,
+	})
+	require.False(t, slices.Contains(nonReader.Names, "@ext-targets"))
+	require.ErrorContains(t, nonReader.Check("@ext-targets"), "packet-set source fixture-ext")
+
+	// Packet-set reader accepts and completes @ext-targets
+	reader := addressGroupReference(root, []string{"firewall", "table", "t", "source-address"}, yang.ReferenceContext{
+		Completion:                  true,
+		ReadsPacketSetAddressGroups: true,
+		Values:                      []string{"@ext-targets"},
+		SiblingCount:                1,
+	})
+	require.True(t, slices.Contains(reader.Names, "@ext-targets"))
+	require.NoError(t, reader.Check("@ext-targets"))
+
+	// PacketSetTargetOnly (add-to-group) completes ONLY dynamic, refusing external
+	target := addressGroupReference(root, []string{"firewall", "table", "t", "add-to-group", "group"}, yang.ReferenceContext{
+		Completion:          true,
+		PacketSetTargetOnly: true,
+	})
+	require.True(t, slices.Contains(target.Names, "@dyn-targets"))
+	require.False(t, slices.Contains(target.Names, "@ext-targets"))
+	require.NoError(t, target.Check("@dyn-targets"))
+	require.ErrorContains(t, target.Check("@ext-targets"), "fixture-ext")
 }

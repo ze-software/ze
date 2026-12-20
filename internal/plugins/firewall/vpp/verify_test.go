@@ -181,10 +181,9 @@ func TestVerifyRejectsSets(t *testing.T) {
 }
 
 // VALIDATES: spec-tproxy-intercept-3-composite-and-external-sets AC-3 -- VPP
-// verifier refuses concatenated address-pair sets, external sets, and
-// source-destination-address matches with clear kernel-backend diagnostics
+// verifier refuses external sets with a clear kernel-backend diagnostic
 // naming the bare configured table name.
-// PREVENTS: VPP silently accepting kernel-only pair or external set configs or
+// PREVENTS: VPP silently accepting kernel-only external set configs or
 // leaking the internal ze_ table prefix in operator refusals.
 func TestVerifyRejectsPairAndExternalSets(t *testing.T) {
 	cases := []struct {
@@ -193,34 +192,6 @@ func TestVerifyRejectsPairAndExternalSets(t *testing.T) {
 		want      string
 		wantTable string
 	}{
-		{
-			name: "ipv4 pair set",
-			tables: []firewall.Table{{
-				Name:   "ze_edge",
-				Family: firewall.FamilyInet,
-				Sets: []firewall.Set{{
-					Name:  "pg2v4_intercept",
-					Type:  firewall.SetTypeIPv4Pair,
-					Flags: firewall.SetFlagInterval,
-				}},
-			}},
-			want:      "address-pair set",
-			wantTable: `table "edge"`,
-		},
-		{
-			name: "ipv6 pair set",
-			tables: []firewall.Table{{
-				Name:   "ze_edge",
-				Family: firewall.FamilyInet,
-				Sets: []firewall.Set{{
-					Name:  "pg2v6_intercept",
-					Type:  firewall.SetTypeIPv6Pair,
-					Flags: firewall.SetFlagInterval,
-				}},
-			}},
-			want:      "address-pair set",
-			wantTable: `table "edge"`,
-		},
 		{
 			name: "external address set",
 			tables: []firewall.Table{{
@@ -234,33 +205,6 @@ func TestVerifyRejectsPairAndExternalSets(t *testing.T) {
 			}},
 			want:      "external set",
 			wantTable: `table "edge"`,
-		},
-		{
-			name: "external pair set",
-			tables: []firewall.Table{{
-				Name:   "ze_edge",
-				Family: firewall.FamilyInet,
-				Sets: []firewall.Set{{
-					Name:  "pg2v4_bypass",
-					Type:  firewall.SetTypeIPv4Pair,
-					Flags: firewall.SetFlagExternal | firewall.SetFlagInterval,
-				}},
-			}},
-			want:      "external set",
-			wantTable: `table "edge"`,
-		},
-		{
-			name: "source-destination-address match",
-			tables: simpleTable(baseChain(firewall.Term{
-				Name: "pair-match",
-				Matches: []firewall.Match{firewall.MatchInSet{
-					SetName:    "pg2v4_intercept",
-					MatchField: firewall.SetFieldSrcDstAddr,
-				}},
-				Actions: []firewall.Action{firewall.Accept{}},
-			})),
-			want:      "source-destination-address",
-			wantTable: `table "wan"`,
 		},
 	}
 

@@ -340,11 +340,6 @@ func formatInSet(m firewall.MatchInSet) string {
 		return tb.Str("input interface @").Str(m.SetName).String()
 	case firewall.SetFieldOutputIface:
 		return tb.Str("output interface @").Str(m.SetName).String()
-	case firewall.SetFieldSrcDstAddr:
-		if m.Invert {
-			return tb.Str("source-destination address != @").Str(m.SetName).String()
-		}
-		return tb.Str("source-destination address @").Str(m.SetName).String()
 	default:
 		// Backend readback is not revalidated; retain the set reference.
 		return tb.Byte('@').Str(m.SetName).String()
@@ -463,9 +458,6 @@ func formatSet(b *textbuf.Buffer, s *firewall.Set) {
 			continue
 		}
 		b.Str("    element ").Str(e.Value).Str(" { timeout ").Int(int64(e.Timeout)).Str("; }\n")
-	}
-	for _, p := range s.PairElements {
-		b.Str("    element ").Prefix(p.Src).Str(" . ").Prefix(p.Dst).Str(";\n")
 	}
 	b.Str("  }\n")
 }

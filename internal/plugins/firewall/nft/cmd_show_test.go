@@ -4,7 +4,6 @@ package firewallnft
 
 import (
 	"errors"
-	"net/netip"
 	"slices"
 	"testing"
 	"time"
@@ -456,13 +455,11 @@ func (s *stubLiveSetBackend) readLiveSetFromKernel(tableName string, _ firewall.
 }
 
 // VALIDATES: spec-tproxy-intercept-3 AC-2 -- handleShowFirewallGroup and
-// handleShowFirewallRuleset list external address-groups, external
-// address-pair-groups, and static address-pair-groups, query live kernel
-// elements for SetFlagExternal sets, format unary and pair elements with
-// lowercase kebab-case keys, and propagate backend errors rather than returning
-// empty membership.
-// PREVENTS: external groups appearing empty from LastApplied(), static pair
-// groups reporting zero members, or readback errors being swallowed silently.
+// handleShowFirewallRuleset list external address-groups, query live kernel
+// elements for SetFlagExternal sets, format elements with lowercase kebab-case
+// keys, and propagate backend errors rather than returning empty membership.
+// PREVENTS: external groups appearing empty from LastApplied() or readback
+// errors being swallowed silently.
 func TestShowFirewallGroupExternalAndPairReadback(t *testing.T) {
 	stub := &stubLiveSetBackend{
 		liveSets: map[string]firewall.Set{
@@ -473,14 +470,6 @@ func TestShowFirewallGroupExternalAndPairReadback(t *testing.T) {
 				Elements: []firewall.SetElement{
 					{Value: "192.0.2.0/24", Timeout: 300, Expires: 120 * time.Second},
 					{Value: "198.51.100.5", Timeout: 300, Expires: 45 * time.Second},
-				},
-			},
-			"ze_intercept/pg2v4_extpairs": {
-				Name:  "pg2v4_extpairs",
-				Type:  firewall.SetTypeIPv4Pair,
-				Flags: firewall.SetFlagInterval,
-				PairElements: []firewall.SetElementPair{
-					{Src: netip.MustParsePrefix("10.0.0.0/24"), Dst: netip.MustParsePrefix("203.0.113.0/24")},
 				},
 			},
 		},
@@ -512,28 +501,11 @@ func TestShowFirewallGroupExternalAndPairReadback(t *testing.T) {
 				Timeout:   300,
 				GroupName: "bypass",
 			},
-			{
-				Name:      "pg2v4_extpairs",
-				Type:      firewall.SetTypeIPv4Pair,
-				Flags:     firewall.SetFlagExternal | firewall.SetFlagInterval,
-				Size:      4096,
-				GroupName: "extpairs",
-			},
-			{
-				Name:      "pg2v4_staticpairs",
-				Type:      firewall.SetTypeIPv4Pair,
-				Flags:     firewall.SetFlagInterval,
-				GroupName: "staticpairs",
-				PairElements: []firewall.SetElementPair{
-					{Src: netip.MustParsePrefix("192.0.2.0/24"), Dst: netip.MustParsePrefix("198.51.100.0/24")},
-					{Src: netip.MustParsePrefix("192.0.2.128/25"), Dst: netip.MustParsePrefix("203.0.113.0/24")},
-				},
-			},
 		},
 	}})
 	t.Cleanup(func() { firewall.StoreLastApplied(nil) })
 
-	// 1. Bare `show firewall group` reports live counts for external sets and static pair count.
+	// 1. Bare `show firewall group` reports live counts for external sets.
 	bareResp, err := handleShowFirewallGroup(nil, commandtest.Args())
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, bareResp.Status)
@@ -541,23 +513,13 @@ func TestShowFirewallGroupExternalAndPairReadback(t *testing.T) {
 	require.True(t, ok)
 	groupRows, ok := bareData["groups"].([]map[string]any)
 	require.True(t, ok)
-	require.Len(t, groupRows, 3)
+	require.Len(t, groupRows, 1)
 
 	assert.Equal(t, "bypass", groupRows[0]["name"])
 	assert.Equal(t, true, groupRows[0]["external"])
 	assert.Equal(t, "pg4_bypass", groupRows[0]["kernel-set"])
 	assert.Equal(t, 2, groupRows[0]["members"])
 	assert.Equal(t, 2, groupRows[0]["count"])
-
-	assert.Equal(t, "extpairs", groupRows[1]["name"])
-	assert.Equal(t, true, groupRows[1]["external"])
-	assert.Equal(t, "pg2v4_extpairs", groupRows[1]["kernel-set"])
-	assert.Equal(t, 1, groupRows[1]["members"])
-	assert.Equal(t, 1, groupRows[1]["count"])
-
-	assert.Equal(t, "staticpairs", groupRows[2]["name"])
-	assert.Nil(t, groupRows[2]["external"])
-	assert.Equal(t, 2, groupRows[2]["members"])
 
 	// 2. Narrowed external unary group (both logical name and kernel set alias).
 	for _, sel := range []string{"bypass", "pg4_bypass"} {
@@ -582,39 +544,7 @@ func TestShowFirewallGroupExternalAndPairReadback(t *testing.T) {
 		assert.Equal(t, map[string]any{"address": "198.51.100.5", "expires": "45s"}, elems[1])
 	}
 
-	// 3. Narrowed external pair group returns source/destination rows.
-	extPairResp, err := handleShowFirewallGroup(nil, groupLimitName("extpairs"))
-	require.NoError(t, err)
-	require.Equal(t, plugin.StatusDone, extPairResp.Status)
-	extPairData, ok := extPairResp.Data.(plugin.Map)
-	require.True(t, ok)
-	assert.Equal(t, "ipv4_addr . ipv4_addr", extPairData["type"])
-	assert.Equal(t, true, extPairData["external"])
-	assert.Equal(t, "pg2v4_extpairs", extPairData["kernel-set"])
-	extPairElems, ok := extPairData["elements"].([]map[string]any)
-	require.True(t, ok)
-	require.Len(t, extPairElems, 1)
-	assert.Equal(t, map[string]any{"source": "10.0.0.0/24", "destination": "203.0.113.0/24"}, extPairElems[0])
-
-	// 4. Narrowed static pair group reads from LastApplied without calling kernel readback.
-	callsBeforeStatic := len(stub.readCalls)
-	staticResp, err := handleShowFirewallGroup(nil, groupLimitName("staticpairs"))
-	require.NoError(t, err)
-	require.Equal(t, plugin.StatusDone, staticResp.Status)
-	assert.Equal(t, callsBeforeStatic, len(stub.readCalls))
-	staticData, ok := staticResp.Data.(plugin.Map)
-	require.True(t, ok)
-	staticTables, ok := staticData["tables"].([]map[string]any)
-	require.True(t, ok)
-	require.Len(t, staticTables, 1)
-	assert.Equal(t, "pg2v4_staticpairs", staticTables[0]["kernel-set"])
-	assert.Equal(t, "ipv4_addr . ipv4_addr", staticTables[0]["type"])
-	staticElems, ok := staticTables[0]["elements"].([]map[string]any)
-	require.True(t, ok)
-	require.Len(t, staticElems, 2)
-	assert.Equal(t, map[string]any{"source": "192.0.2.0/24", "destination": "198.51.100.0/24"}, staticElems[0])
-
-	// 5. `show firewall ruleset` populates external live elements and static pair elements.
+	// 3. `show firewall ruleset` populates external live elements.
 	rsResp, err := handleShowFirewallRuleset(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{keyName, "intercept"}},
 	}))
@@ -624,16 +554,11 @@ func TestShowFirewallGroupExternalAndPairReadback(t *testing.T) {
 	require.True(t, ok)
 	rsSets, ok := rsData["sets"].([]map[string]any)
 	require.True(t, ok)
-	require.Len(t, rsSets, 3)
+	require.Len(t, rsSets, 1)
 	assert.Equal(t, true, rsSets[0]["external"])
 	assert.Equal(t, 2, rsSets[0]["count"])
-	assert.Equal(t, true, rsSets[1]["external"])
-	assert.Equal(t, 1, rsSets[1]["count"])
-	rsStaticElems, ok := rsSets[2]["elements"].([]map[string]any)
-	require.True(t, ok)
-	assert.Len(t, rsStaticElems, 2)
 
-	// 6. Backend read error on external set surfaces as an operator error.
+	// 4. Backend read error on external set surfaces as an operator error.
 	stub.readErr = errors.New("netlink read failed")
 	errResp, err := handleShowFirewallGroup(nil, groupLimitName("bypass"))
 	require.NoError(t, err)

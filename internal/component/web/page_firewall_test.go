@@ -551,20 +551,6 @@ func TestFirewallMatchSummary(t *testing.T) {
 			want: "in set blocklist",
 		},
 		{
-			name: "in pair set",
-			matches: []firewall.Match{
-				firewall.MatchInSet{SetName: "pg2v4_pairs", MatchField: firewall.SetFieldSrcDstAddr},
-			},
-			want: "src-dst in set pg2v4_pairs",
-		},
-		{
-			name: "not in pair set",
-			matches: []firewall.Match{
-				firewall.MatchInSet{SetName: "pg2v6_pairs", MatchField: firewall.SetFieldSrcDstAddr, Invert: true},
-			},
-			want: "src-dst not in set pg2v6_pairs",
-		},
-		{
 			name: "mark",
 			matches: []firewall.Match{
 				firewall.MatchMark{Value: 0x100, Mask: 0xff00},
@@ -1217,24 +1203,14 @@ func TestWebSummaryTProxyAndSocketTransparent(t *testing.T) {
 	)
 }
 
-// VALIDATES: spec-tproxy-intercept-3 -- web firewall sets view counts
-// PairElements on concatenated pair sets and renders external flags and pair
-// set types cleanly.
-// PREVENTS: pair sets showing 0 elements or unknown flags in the web workbench.
+// VALIDATES: spec-tproxy-intercept-3 -- web firewall sets view renders
+// external flags cleanly.
+// PREVENTS: external sets showing unknown flags in the web workbench.
 func TestFirewallSetsPairAndExternal(t *testing.T) {
 	cleanup := storeTestFirewallState([]firewall.Table{{
 		Name:   "ze_intercept",
 		Family: firewall.FamilyInet,
 		Sets: []firewall.Set{
-			{
-				Name:  "pg2v4_pairs",
-				Type:  firewall.SetTypeIPv4Pair,
-				Flags: firewall.SetFlagInterval,
-				PairElements: []firewall.SetElementPair{
-					{Src: netip.MustParsePrefix("192.0.2.0/24"), Dst: netip.MustParsePrefix("198.51.100.0/24")},
-					{Src: netip.MustParsePrefix("10.0.0.0/8"), Dst: netip.MustParsePrefix("203.0.113.0/24")},
-				},
-			},
 			{
 				Name:  "pg4_ext",
 				Type:  firewall.SetTypeIPv4,
@@ -1245,16 +1221,11 @@ func TestFirewallSetsPairAndExternal(t *testing.T) {
 	defer cleanup()
 
 	entries := collectSets("intercept")
-	require.Len(t, entries, 2)
-	assert.Equal(t, "pg2v4_pairs", entries[0].Name)
-	assert.Equal(t, "ipv4_addr . ipv4_addr", entries[0].Type)
-	assert.Equal(t, "interval", entries[0].Flags)
-	assert.Equal(t, 2, entries[0].ElementCount)
-
-	assert.Equal(t, "pg4_ext", entries[1].Name)
-	assert.Equal(t, "ipv4_addr", entries[1].Type)
-	assert.Equal(t, "interval, timeout, external", entries[1].Flags)
-	assert.Equal(t, 0, entries[1].ElementCount)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "pg4_ext", entries[0].Name)
+	assert.Equal(t, "ipv4_addr", entries[0].Type)
+	assert.Equal(t, "interval, timeout, external", entries[0].Flags)
+	assert.Equal(t, 0, entries[0].ElementCount)
 }
 
 // VALIDATES: AC-1, AC-4 -- web firewall matchSummary formats MatchFIBType

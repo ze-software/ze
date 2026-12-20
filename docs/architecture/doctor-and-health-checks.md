@@ -822,21 +822,10 @@ the network prefixes and published addresses.
 Further checks in the kernel firewall backend include
 `firewall-nftables` (`CONFIG_NF_TABLES`), `firewall-flowtable`
 (`CONFIG_NFT_FLOW_OFFLOAD`), `firewall-tproxy` (`CONFIG_NFT_TPROXY`),
-`firewall-socket` (`CONFIG_NFT_SOCKET`), `firewall-concat-interval`
-(`CONFIG_NF_TABLES`, module `nf_tables`, codes
-`doctor-firewall-concat-interval-unavailable` and
-`doctor-firewall-concat-interval-unknown`), and `firewall-fib-inet`
+`firewall-socket` (`CONFIG_NFT_SOCKET`), and `firewall-fib-inet`
 (`CONFIG_NFT_FIB_INET`, modules `nft_fib_ipv4`, `nft_fib_ipv6`, and
 `nft_fib_inet`, codes `doctor-firewall-fib-inet-unavailable` and
-`doctor-firewall-fib-inet-unknown`). Upstream Linux >=5.6 compiles
-PIPAPO (`nft_set_pipapo.o`) unconditionally into `nf_tables` with no separate
-Kconfig symbol, so `firewall-concat-interval` runs a behavioral probe over netlink
-that creates and immediately deletes a scratch `family inet` table carrying an
-`ipv4_addr . ipv4_addr` concatenated interval set (`Concatenation: true`,
-`Interval: true`, `Constant: false`), returning `absent` on `EOPNOTSUPP` or
-`ENOENT` and `unknown` on `EPERM` or `EACCES`. It activates whenever the
-configuration declares a `policy address-pair-group` or a firewall term using
-`source-destination-address` on the `kernel` firewall backend.
+`doctor-firewall-fib-inet-unknown`).
 `firewall-fib-inet` probes `nft_fib_ipv4`, `nft_fib_ipv6`, and `nft_fib_inet`
 and activates whenever any term in a `family inet` firewall table uses
 `destination-local` or `fib` on the `kernel` firewall backend.

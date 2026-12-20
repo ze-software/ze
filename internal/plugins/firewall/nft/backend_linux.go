@@ -348,7 +348,7 @@ func hasDesiredStatefulSet(tbl *firewall.Table) bool {
 // match so timeout-only edits keep the live set untouched while per-rule
 // expr.Dynset.Timeout carries the updated timeout.
 //
-// For SetFlagExternal sets, key type, concatenation, interval, dynamic,
+// For SetFlagExternal sets, key type, interval, dynamic,
 // constant, timeout flag, timeout value, and size must all match. If an
 // existing kernel set with the same name is incompatible:
 //   - when prevSets carried a Ze-managed external set matching the kernel set,
@@ -414,8 +414,7 @@ func statefulSetCompatible(ds *firewall.Set, ks *nftables.Set) (bool, string, er
 		var tb textbuf.Buffer
 		return false, tb.Str("key type (kernel has ").Str(ks.KeyType.Name).Str(", config expects ").Str(wantKeyType.Name).Byte(')').String(), nil
 	}
-	wantConcat := ds.Type == firewall.SetTypeIPv4Pair || ds.Type == firewall.SetTypeIPv6Pair
-	if ks.Concatenation != wantConcat {
+	if ks.Concatenation {
 		return false, "concatenation flag", nil
 	}
 	wantDynamic := ds.Flags&firewall.SetFlagDynamic != 0

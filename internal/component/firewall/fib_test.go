@@ -227,15 +227,6 @@ func TestFIBInetAndGeneralFIBMatch(t *testing.T) {
 				actions: []Action{Drop{}},
 			},
 			{
-				name: "IPv6 pair MatchInSet",
-				sets: []Set{{Name: "pg2v6_pairs", Type: SetTypeIPv6Pair, Flags: SetFlagInterval}},
-				matches: []Match{
-					MatchInSet{SetName: "pg2v6_pairs", MatchField: SetFieldSrcDstAddr},
-					MatchFIBType{Side: FIBSideSrc, Types: FIBTypeIPv6Only},
-				},
-				actions: []Action{Drop{}},
-			},
-			{
 				name: "MatchICMPv6Type",
 				matches: []Match{
 					MatchICMPv6Type{Type: 128},

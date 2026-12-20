@@ -7,7 +7,6 @@ package firewall
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 
 	"github.com/ze-software/ze/internal/core/report"
@@ -112,11 +111,10 @@ func AuditTables() (int, error) {
 }
 
 // tableSetsDrifted reports whether any kernel set present in actual disagrees
-// with its desired definition in type, kernel-visible flags, size, timeout, or
-// (for static pair sets) pair elements. External and dynamic sets skip element
-// comparison because their entries are populated in the kernel at runtime, and
-// SetFlagExternal is masked off when comparing flags because Linux nf_tables
-// has no kernel-side external flag bit.
+// with its desired definition in type, kernel-visible flags, size, or timeout.
+// External and dynamic sets skip element comparison because their entries are
+// populated in the kernel at runtime, and SetFlagExternal is masked off when
+// comparing flags because Linux nf_tables has no kernel-side external flag bit.
 func tableSetsDrifted(desired, actual []Set) bool {
 	if len(actual) == 0 {
 		return false
@@ -161,12 +159,6 @@ func auditSetMatches(expected, actual *Set) bool {
 	// never trigger drift.
 	if expected.Flags&SetFlagExternal != 0 {
 		return true
-	}
-	if expected.Type == SetTypeIPv4Pair {
-		return slices.Equal(expected.PairElements, actual.PairElements)
-	}
-	if expected.Type == SetTypeIPv6Pair {
-		return slices.Equal(expected.PairElements, actual.PairElements)
 	}
 	return true
 }

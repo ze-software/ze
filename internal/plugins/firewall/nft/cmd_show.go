@@ -38,8 +38,6 @@ const (
 	keyCount           = "count"
 	keyExpires         = "expires"
 	keyAddress         = "address"
-	keySource          = "source"
-	keyDestination     = "destination"
 	pipeOpLimit        = "limit"
 	fixShowRulesetPipe = "show firewall ruleset | limit name <name>"
 	fixShowGroupPipe   = "show firewall group | limit name <group>"
@@ -54,8 +52,8 @@ type dynamicSetReader interface {
 }
 
 // liveSetReader is an optional backend capability for reading full live kernel
-// set contents (including concatenated pair elements and interval address
-// prefixes) for SetFlagExternal and SetFlagDynamic sets.
+// set contents (including interval address prefixes) for SetFlagExternal and
+// SetFlagDynamic sets.
 type liveSetReader interface {
 	readLiveSetFromKernel(tableName string, family firewall.TableFamily, setName string) (firewall.Set, error)
 }
@@ -345,19 +343,6 @@ func buildRulesetTable(b firewall.Backend, target *firewall.Table, bareName stri
 			setRows = append(setRows, row)
 			continue
 		}
-		if isPairSetType(set.Type) {
-			elementRows := formatPairElementRows(set.PairElements)
-			row := map[string]any{
-				keyName:     set.Name,
-				keyType:     set.Type.String(),
-				keyElements: elementRows,
-			}
-			if set.GroupName != "" {
-				row["group"] = set.GroupName
-			}
-			setRows = append(setRows, row)
-			continue
-		}
 		elementRows := make([]map[string]any, 0, len(set.Elements))
 		for j := range set.Elements {
 			element := &set.Elements[j]
@@ -491,7 +476,7 @@ func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.V
 					extSet = e.set
 					continue
 				}
-				total += len(e.set.Elements) + len(e.set.PairElements)
+				total += len(e.set.Elements)
 			}
 			row := map[string]any{
 				keyName:   n,
@@ -680,15 +665,6 @@ func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.V
 			perTable = append(perTable, row)
 			continue
 		}
-		if isPairSetType(e.set.Type) {
-			perTable = append(perTable, map[string]any{
-				keyTable:     e.table,
-				keyKernelSet: e.set.Name,
-				keyType:      e.set.Type.String(),
-				keyElements:  formatPairElementRows(e.set.PairElements),
-			})
-			continue
-		}
 		elems := make([]string, 0, len(e.set.Elements))
 		for _, el := range e.set.Elements {
 			elems = append(elems, el.Value)
@@ -741,9 +717,9 @@ func readLiveDynamicSetElements(b firewall.Backend, tableName string, family fir
 	return nil, errors.New(tb.Str("firewall: live dynamic set \"").Str(setName).Str("\" not found in table \"").Str(tableName).Byte('"').String())
 }
 
-// readLiveSet queries the live kernel set (unary or concatenated pair) for a
-// SetFlagExternal or SetFlagDynamic set. Prefers liveSetReader, then falls back
-// to dynamicSetReader (unary only), then Backend.ListTables.
+// readLiveSet queries the live kernel set for a SetFlagExternal or
+// SetFlagDynamic set. Prefers liveSetReader, then falls back to
+// dynamicSetReader, then Backend.ListTables.
 func readLiveSet(b firewall.Backend, tableName string, family firewall.TableFamily, set *firewall.Set) (firewall.Set, error) {
 	if b == nil {
 		return firewall.Set{}, errDynamicReadNoBackend
@@ -751,21 +727,19 @@ func readLiveSet(b firewall.Backend, tableName string, family firewall.TableFami
 	if reader, ok := b.(liveSetReader); ok {
 		return reader.readLiveSetFromKernel(tableName, family, set.Name)
 	}
-	if !isPairSetType(set.Type) {
-		if reader, ok := b.(dynamicSetReader); ok {
-			elems, err := reader.ReadDynamicSetElements(tableName, family, set.Name)
-			if err != nil {
-				return firewall.Set{}, err
-			}
-			return firewall.Set{
-				Name:     set.Name,
-				Type:     set.Type,
-				Flags:    set.Flags,
-				Size:     set.Size,
-				Timeout:  set.Timeout,
-				Elements: elems,
-			}, nil
+	if reader, ok := b.(dynamicSetReader); ok {
+		elems, err := reader.ReadDynamicSetElements(tableName, family, set.Name)
+		if err != nil {
+			return firewall.Set{}, err
 		}
+		return firewall.Set{
+			Name:     set.Name,
+			Type:     set.Type,
+			Flags:    set.Flags,
+			Size:     set.Size,
+			Timeout:  set.Timeout,
+			Elements: elems,
+		}, nil
 	}
 	tables, err := b.ListTables()
 	if err != nil {
@@ -781,7 +755,6 @@ func readLiveSet(b firewall.Backend, tableName string, family firewall.TableFami
 			}
 			found := tables[i].Sets[j]
 			found.Elements = slices.Clone(found.Elements)
-			found.PairElements = slices.Clone(found.PairElements)
 			if len(found.Elements) > 1 {
 				slices.SortFunc(found.Elements, func(a, b firewall.SetElement) int {
 					return strings.Compare(a.Value, b.Value)
@@ -794,32 +767,11 @@ func readLiveSet(b firewall.Backend, tableName string, family firewall.TableFami
 	return firewall.Set{}, errors.New(tb.Str("firewall: live set \"").Str(set.Name).Str("\" not found in table \"").Str(tableName).Byte('"').String())
 }
 
-func isPairSetType(st firewall.SetType) bool {
-	return st == firewall.SetTypeIPv4Pair || st == firewall.SetTypeIPv6Pair
-}
-
 func liveSetElementCount(s *firewall.Set) int {
-	if isPairSetType(s.Type) {
-		return len(s.PairElements)
-	}
 	return len(s.Elements)
 }
 
-func formatPairElementRows(pairs []firewall.SetElementPair) []map[string]any {
-	rows := make([]map[string]any, 0, len(pairs))
-	for _, p := range pairs {
-		rows = append(rows, map[string]any{
-			keySource:      p.Src.String(),
-			keyDestination: p.Dst.String(),
-		})
-	}
-	return rows
-}
-
 func formatExternalGroupElements(desired, live *firewall.Set) []map[string]any {
-	if isPairSetType(desired.Type) {
-		return formatPairElementRows(live.PairElements)
-	}
 	rows := make([]map[string]any, 0, len(live.Elements))
 	hasTimeout := desired.Flags&firewall.SetFlagTimeout != 0
 	for i := range live.Elements {
@@ -834,9 +786,6 @@ func formatExternalGroupElements(desired, live *firewall.Set) []map[string]any {
 }
 
 func formatExternalRulesetElements(desired, live *firewall.Set) []map[string]any {
-	if isPairSetType(desired.Type) {
-		return formatPairElementRows(live.PairElements)
-	}
 	rows := make([]map[string]any, 0, len(live.Elements))
 	hasTimeout := desired.Flags&firewall.SetFlagTimeout != 0
 	for i := range live.Elements {

@@ -179,26 +179,6 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 					tbl.OperatorName(), ch.Name, term.Name, v.SetName)
 			}
 			setType = v.ProvidedType
-		} else if v.Invert {
-			setDef := setDefs[v.SetName]
-			if setDef.Flags&SetFlagExternal != 0 {
-				var tb textbuf.Buffer
-				return opererr.New(
-					tb.Str("table ").Quoted(tbl.OperatorName()).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).
-						Str(": cannot invert match against external set ").Quoted(v.SetName).String(),
-					"An external set starts empty in the kernel; Linux NFT_LOOKUP_F_INV matches every packet when a set is empty.",
-					tb.Reset().Str("remove invert from the group backing set ").Str(v.SetName).String(),
-				)
-			}
-			if setDef.Flags&SetFlagDynamic != 0 {
-				var tb textbuf.Buffer
-				return opererr.New(
-					tb.Str("table ").Quoted(tbl.OperatorName()).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).
-						Str(": cannot invert match against dynamic set ").Quoted(v.SetName).String(),
-					"A dynamic set starts empty in the kernel; Linux NFT_LOOKUP_F_INV matches every packet when a set is empty.",
-					tb.Reset().Str("remove invert from the group backing set ").Str(v.SetName).String(),
-				)
-			}
 		}
 		if err := validateSetFieldMatch(tbl, ch, term, v, setType); err != nil {
 			return err
@@ -470,10 +450,7 @@ func matchIsIPv6Only(m Match, sets map[string]SetType) bool {
 		if !ok {
 			setType = v.ProvidedType
 		}
-		if setType == SetTypeIPv6 {
-			return true
-		}
-		return setType == SetTypeIPv6Pair
+		return setType == SetTypeIPv6
 	case MatchICMPv6Type, MatchHopLimit, MatchIPv6HopLimitBelow, MatchNDTargetAddress:
 		return true
 	case MatchProtocol:
@@ -587,8 +564,6 @@ func setMatchLeaf(m MatchInSet) string {
 		return "input-interface set"
 	case SetFieldOutputIface:
 		return "output-interface set"
-	case SetFieldSrcDstAddr:
-		return "source-destination-address set"
 	}
 	return "set"
 }
@@ -607,12 +582,6 @@ func validateSetFieldMatch(tbl *Table, ch *Chain, term *Term, m MatchInSet, setT
 	case SetFieldSourceAddr, SetFieldDestAddr:
 		if setType != SetTypeIPv4 && setType != SetTypeIPv6 {
 			return fmt.Errorf("table %q chain %q term %q: match against %q expects an ipv4/ipv6 set, set type is %s",
-				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
-		}
-		return validateSetFamilyCompat(tbl, ch, term, m, setType)
-	case SetFieldSrcDstAddr:
-		if setType != SetTypeIPv4Pair && setType != SetTypeIPv6Pair {
-			return fmt.Errorf("table %q chain %q term %q: match against %q expects an ipv4/ipv6 address-pair set, set type is %s",
 				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
 		}
 		return validateSetFamilyCompat(tbl, ch, term, m, setType)
@@ -657,17 +626,9 @@ func validateSetFamilyCompat(tbl *Table, ch *Chain, term *Term, m MatchInSet, se
 			return fmt.Errorf("table %q chain %q term %q: match against %q (%s set) is invalid in family ip (use family ip6 or inet)",
 				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
 		}
-		if setType == SetTypeIPv6Pair {
-			return fmt.Errorf("table %q chain %q term %q: match against %q (%s set) is invalid in family ip (use family ip6 or inet)",
-				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
-		}
 		return nil
 	case FamilyIP6:
 		if setType == SetTypeIPv4 {
-			return fmt.Errorf("table %q chain %q term %q: match against %q (%s set) is invalid in family ip6 (use family ip or inet)",
-				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
-		}
-		if setType == SetTypeIPv4Pair {
 			return fmt.Errorf("table %q chain %q term %q: match against %q (%s set) is invalid in family ip6 (use family ip or inet)",
 				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
 		}

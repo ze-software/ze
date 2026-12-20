@@ -209,11 +209,6 @@ func formatSetDriftSummary(s *Set) string {
 	if s.Timeout > 0 {
 		tb.Str(" timeout ").Uint(uint64(s.Timeout)).Byte('s')
 	}
-	if s.Flags&SetFlagExternal == 0 && s.Flags&SetFlagDynamic == 0 {
-		if s.Type == SetTypeIPv4Pair || s.Type == SetTypeIPv6Pair {
-			tb.Str(" pairs ").Int(int64(len(s.PairElements)))
-		}
-	}
 	return tb.String()
 }
 

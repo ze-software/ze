@@ -11,6 +11,10 @@ module ze-firewall-conf {
                  priority, policy, flowtable) with readable keyword names.
                  Table names in config are bare; ze_ prefix added by component.";
 
+    revision 2026-12-20 {
+        description "Remove source-destination-address pair match and external set augment on policy address-pair-group.";
+    }
+
     revision 2026-12-18 {
         description "Add socket-transparent match, tproxy action, source-destination-address pair match, external set augments on policy address-group and address-pair-group, fib route-type match, destination-local kernel backend annotation, and tcp-flags mask grammar.";
     }
@@ -188,18 +192,6 @@ module ze-firewall-conf {
                 destination at network-header offset 16 and the IPv6 destination at offset 24. An inet
                 table carries an nfproto guard in front of the match, so an IPv4 rule never reads IPv6 bytes.";
             ze:help "Destination prefixes, hosts, @address-group references, or none.";
-        }
-        leaf-list source-destination-address {
-            type policy:address-pair-member;
-            ordered-by user;
-            ze:backend "kernel";
-            description "Match correlated (source, destination) address or prefix pairs declared in a
-                policy address-pair-group (@name). Unlike combining source-address and destination-address
-                (which matches their Cartesian product), each pair matches only its own source and
-                destination prefixes together. Lowers on Linux to a per-family concatenated interval
-                (PIPAPO) set (pg2v4_<name> and pg2v6_<name>). Valid in ip, ip6, and inet tables;
-                refused in arp, bridge, and netdev tables and on VPP.";
-            ze:help "Match correlated (source, destination) pairs from @address-pair-group.";
         }
         leaf destination-local {
             type empty;
@@ -1107,10 +1099,10 @@ module ze-firewall-conf {
         leaf family {
             type enumeration {
                 enum ipv4 {
-                    ze:help "Store IPv4 addresses or IPv4 address pairs.";
+                    ze:help "Store IPv4 addresses.";
                 }
                 enum ipv6 {
-                    ze:help "Store IPv6 addresses or IPv6 address pairs.";
+                    ze:help "Store IPv6 addresses.";
                 }
             }
             mandatory true;
@@ -1205,21 +1197,6 @@ module ze-firewall-conf {
                 and rollbacks. Mutually exclusive with all other group sources, refuses invert yes,
                 and may be referenced by at most one firewall table.";
             ze:help "Externally populated kernel set preserved across firewall reloads.";
-            uses external-set-leaves;
-        }
-    }
-
-    augment "/policy:policy/policy:address-pair-group" {
-        container external {
-            presence "Externally populated kernel set.";
-            ze:backend "kernel";
-            description "Externally managed kernel nf_tables concatenated pair set whose elements
-                are populated out-of-band via netlink by an external daemon or controller. Ze
-                creates the empty table-scoped set (pg2v4_<name> or pg2v6_<name>) and preserves
-                its live elements across unrelated firewall reloads and rollbacks. Mutually
-                exclusive with static pair entries, refuses invert yes, and may be referenced by
-                at most one firewall table.";
-            ze:help "Externally populated concatenated pair set preserved across firewall reloads.";
             uses external-set-leaves;
         }
     }

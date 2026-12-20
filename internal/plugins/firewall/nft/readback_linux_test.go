@@ -120,7 +120,6 @@ func TestRaiseEnumsRoundTrip(t *testing.T) {
 	setTypes := []firewall.SetType{
 		firewall.SetTypeIPv4, firewall.SetTypeIPv6, firewall.SetTypeEther,
 		firewall.SetTypeInetService, firewall.SetTypeMark, firewall.SetTypeIfname,
-		firewall.SetTypeIPv4Pair, firewall.SetTypeIPv6Pair,
 	}
 	for _, st := range setTypes {
 		raw, err := lowerSetType(st)

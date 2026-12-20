@@ -1,16 +1,13 @@
 //go:build linux
 
 // Design: docs/architecture/doctor-and-health-checks.md -- the kernel capability tier
-// Detail: kernelcap_linux.go -- firewall-nftables, firewall-flowtable, firewall-tproxy, firewall-socket, firewall-concat-interval, and firewall-fib-inet enrolments
+// Detail: kernelcap_linux.go -- firewall-nftables, firewall-flowtable, firewall-tproxy, firewall-socket, and firewall-fib-inet enrolments
 
 package firewallnft
 
 import (
-	"fmt"
 	"slices"
 	"testing"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/kernelcap"
@@ -18,9 +15,8 @@ import (
 )
 
 // VALIDATES: firewall-nftables, firewall-flowtable, firewall-tproxy,
-// firewall-socket, firewall-concat-interval, and firewall-fib-inet declare
-// their expected kernel symbols, vendor modules, and dual doctor codes, and
-// init() enrolls all six.
+// firewall-socket, and firewall-fib-inet declare their expected kernel symbols,
+// vendor modules, and dual doctor codes, and init() enrolls all five.
 // PREVENTS: unenrolled firewall kernel requirements escaping start, reload,
 // validate, doctor, or the vendor module loader.
 func TestFirewallKernelCapabilitiesAreEnrolled(t *testing.T) {
@@ -58,13 +54,6 @@ func TestFirewallKernelCapabilitiesAreEnrolled(t *testing.T) {
 			codeAbsent:  codeFirewallSocketUnavailable,
 			codeUnknown: codeFirewallSocketUnknown,
 			order:       758,
-		},
-		"firewall-concat-interval": {
-			kernel:      "CONFIG_NF_TABLES",
-			modules:     []string{"nf_tables"},
-			codeAbsent:  codeFirewallConcatIntervalUnavailable,
-			codeUnknown: codeFirewallConcatIntervalUnknown,
-			order:       759,
 		},
 		"firewall-fib-inet": {
 			kernel:      "CONFIG_NFT_FIB_INET",
@@ -282,91 +271,6 @@ func TestSocketInUse(t *testing.T) {
 	}
 	if firewallSocketInUse(makeFirewallTermTree("vpp", addSocket)) {
 		t.Fatal("term with socket-transparent under backend vpp must not use firewall-socket")
-	}
-}
-
-// VALIDATES: spec-tproxy-intercept-3 AC-5 -- firewallConcatIntervalInUse
-// returns true when policy address-pair-group or source-destination-address is
-// configured alongside the kernel firewall backend, and false when absent or
-// under backend vpp.
-// PREVENTS: unrelated firewall configs or VPP configs running the behavioral
-// PIPAPO probe, or pair-group configs escaping kernelcap readiness checks.
-func TestConcatIntervalInUse(t *testing.T) {
-	if firewallConcatIntervalInUse(nil) {
-		t.Fatal("nil tree must not use firewall-concat-interval")
-	}
-	if firewallConcatIntervalInUse(config.NewTree()) {
-		t.Fatal("empty tree must not use firewall-concat-interval")
-	}
-
-	absent := makeFirewallTermTree("", func(term *config.Tree) {
-		term.GetOrCreateContainer("when").Set("protocol", "tcp")
-	})
-	if firewallConcatIntervalInUse(absent) {
-		t.Fatal("term without source-destination-address or address-pair-group must not use firewall-concat-interval")
-	}
-
-	addPairMatch := func(term *config.Tree) {
-		term.GetOrCreateContainer("when").SetSlice("source-destination-address", []string{"@intercept-pairs"})
-	}
-	if !firewallConcatIntervalInUse(makeFirewallTermTree("", addPairMatch)) {
-		t.Fatal("term with source-destination-address on default kernel backend must use firewall-concat-interval")
-	}
-	if !firewallConcatIntervalInUse(makeFirewallTermTree("kernel", addPairMatch)) {
-		t.Fatal("term with source-destination-address on explicit kernel backend must use firewall-concat-interval")
-	}
-	if firewallConcatIntervalInUse(makeFirewallTermTree("vpp", addPairMatch)) {
-		t.Fatal("term with source-destination-address under backend vpp must not use firewall-concat-interval")
-	}
-
-	// policy address-pair-group with kernel firewall block triggers InUse;
-	// policy address-pair-group without firewall or under VPP does not.
-	policyOnly := config.NewTree()
-	policyOnly.GetOrCreateContainer("policy").AddListEntry("address-pair-group", "pairs", config.NewTree())
-	if firewallConcatIntervalInUse(policyOnly) {
-		t.Fatal("policy address-pair-group without firewall block must not use firewall-concat-interval")
-	}
-
-	policyWithKernel := makeFirewallTermTree("", nil)
-	policyWithKernel.GetOrCreateContainer("policy").AddListEntry("address-pair-group", "pairs", config.NewTree())
-	if !firewallConcatIntervalInUse(policyWithKernel) {
-		t.Fatal("policy address-pair-group alongside kernel firewall must use firewall-concat-interval")
-	}
-
-	policyWithVPP := makeFirewallTermTree("vpp", nil)
-	policyWithVPP.GetOrCreateContainer("policy").AddListEntry("address-pair-group", "pairs", config.NewTree())
-	if firewallConcatIntervalInUse(policyWithVPP) {
-		t.Fatal("policy address-pair-group alongside backend vpp must not use firewall-concat-interval")
-	}
-}
-
-// VALIDATES: spec-tproxy-intercept-3 AC-5 -- classifyConcatIntervalProbeErr
-// maps EOPNOTSUPP and ENOENT to StateAbsent and EPERM, EACCES, and other errors
-// to StateUnknown.
-// PREVENTS: permission errors refusing daemon startup or missing PIPAPO kernel
-// support being downgraded to unknown.
-func TestClassifyConcatIntervalProbeErr(t *testing.T) {
-	cases := []struct {
-		name string
-		err  error
-		want kernelcap.State
-	}{
-		{name: "EOPNOTSUPP", err: fmt.Errorf("flush: %w", unix.EOPNOTSUPP), want: kernelcap.StateAbsent},
-		{name: "ENOENT", err: fmt.Errorf("flush: %w", unix.ENOENT), want: kernelcap.StateAbsent},
-		{name: "EPERM", err: fmt.Errorf("flush: %w", unix.EPERM), want: kernelcap.StateUnknown},
-		{name: "EACCES", err: fmt.Errorf("flush: %w", unix.EACCES), want: kernelcap.StateUnknown},
-		{name: "EBUSY", err: fmt.Errorf("flush: %w", unix.EBUSY), want: kernelcap.StateUnknown},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			res := classifyConcatIntervalProbeErr(tc.err)
-			if res.State != tc.want {
-				t.Fatalf("classifyConcatIntervalProbeErr(%v).State = %v, want %v", tc.err, res.State, tc.want)
-			}
-			if res.Reason == nil {
-				t.Fatalf("classifyConcatIntervalProbeErr(%v).Reason = nil, want error", tc.err)
-			}
-		})
 	}
 }
 

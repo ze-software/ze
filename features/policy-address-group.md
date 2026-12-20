@@ -32,13 +32,6 @@ from any leaf or list key carrying the matching typed typedef:
   with `system address-group` defaults, `system rir delegation-source` options,
   and chunked `statestore` persistence. It also provides
   `show`/`update`/`clear policy address-group` and Prometheus metrics.
-- `policy address-pair-group <name> { pair <id> { source <addr>; destination <addr>; }; external { family ipv4\|ipv6; interval true\|false; size <n>; timeout <sec>; }; invert yes; }` (`policy:address-pair-member`)
-  defines correlated `(source, destination)` host address or CIDR prefix pairs
-  for firewall `when { source-destination-address @<name>; }` terms on the
-  Linux `kernel` backend, lowered to per-family PIPAPO concatenated interval
-  sets (`pg2v4_<name>` and `pg2v6_<name>`). Mixed IPv4/IPv6 within a single
-  pair is refused, non-empty static pair groups support `invert yes`, and empty
-  static or `external` pair groups refuse `invert yes`.
 - `policy port-group <name> { port [ ... ]; }` (`policy:port-member`) for
   decimal ports and inclusive ranges (`1-65535`).
 - `policy interface-group <name> { interface [ ... ]; }` (`policy:interface-member`)
@@ -64,11 +57,11 @@ membership does not persist across reboot or daemon shutdown, and
 (`count`) and remaining `expires`.
 
 Externally populated `external` groups (augmented onto `policy address-group`
-and `policy address-pair-group` by `ze-firewall-conf.yang` with
-`ze:backend "kernel"`) create empty table-scoped kernel sets (`pg4_`, `pg6_`,
-`pg2v4_`, `pg2v6_`) populated out-of-band over netlink. Like `dynamic` groups,
-each `external` group belongs to at most one firewall table, refuses `invert
-yes`, is refused by non-firewall consumers and VPP, survives unrelated firewall
+by `ze-firewall-conf.yang` with `ze:backend "kernel"`) create empty
+table-scoped kernel sets (`pg4_`, `pg6_`) populated out-of-band over netlink.
+Like `dynamic` groups, each `external` group belongs to at most one firewall
+table, refuses `invert yes`, is refused by non-firewall consumers and VPP,
+survives unrelated firewall
 reloads and restore rollbacks in place (refusing incompatible pre-existing
 out-of-band kernel sets rather than silently wiping them), and exposes live
 elements via `show firewall group` and `show firewall ruleset` without
@@ -88,8 +81,8 @@ destination groups. Policy routes, WireGuard `allowed-ips`, service lists,
 BGP, and protocol consumers without `ze:sourced-address-group-reader` refuse
 sourced groups at commit and in `ze config validate`. The firewall and
 policy-routing backends build table-local kernel sets automatically using the
-reserved prefixes `pg4_` (IPv4), `pg6_` (IPv6), `pg2v4_` (IPv4 pairs), `pg2v6_`
-(IPv6 pairs), `pgp_` (ports), `pgi_` (interfaces), and `pgh_` (SHA-256 fallback
+reserved prefixes `pg4_` (IPv4), `pg6_` (IPv6), `pgp_` (ports), `pgi_`
+(interfaces), and `pgh_` (SHA-256 fallback
 when the generated name would exceed 255 bytes), plus `pg4__empty`/`pg6__empty`
 for address leaves resolving to nobody.
 

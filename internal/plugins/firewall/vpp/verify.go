@@ -63,14 +63,6 @@ func verifyTable(tbl *firewall.Table) error {
 			errs = append(errs, fmt.Errorf("table %q: external set %q not supported by backend vpp (VPP ACL has no sets populated over netlink); use firewall backend kernel", tbl.OperatorName(), s.Name))
 			continue
 		}
-		if s.Type == firewall.SetTypeIPv4Pair {
-			errs = append(errs, fmt.Errorf("table %q: address-pair set %q (%s) not supported by backend vpp (VPP ACL has no concatenated pair sets); use firewall backend kernel", tbl.OperatorName(), s.Name, s.Type))
-			continue
-		}
-		if s.Type == firewall.SetTypeIPv6Pair {
-			errs = append(errs, fmt.Errorf("table %q: address-pair set %q (%s) not supported by backend vpp (VPP ACL has no concatenated pair sets); use firewall backend kernel", tbl.OperatorName(), s.Name, s.Type))
-			continue
-		}
 		hasPlainSet = true
 	}
 	if hasPlainSet {
@@ -392,9 +384,6 @@ func verifyMatch(prefix string, m firewall.Match) error {
 	case firewall.MatchHopLimit:
 		return fmt.Errorf("%s: hop-limit match not supported by backend vpp (VPP ACL has no IPv6 hop-limit match); use backend kernel", prefix)
 	case firewall.MatchInSet:
-		if v.MatchField == firewall.SetFieldSrcDstAddr {
-			return fmt.Errorf("%s: source-destination-address set match %q not supported by backend vpp (VPP ACL has no concatenated pair set equivalent); use backend kernel", prefix, v.SetName)
-		}
 		return fmt.Errorf("%s: set match %q not supported by backend vpp (VPP ACL has no set equivalent)", prefix, v.SetName)
 	}
 	return fmt.Errorf("%s: match type %T not recognized by backend vpp", prefix, m)

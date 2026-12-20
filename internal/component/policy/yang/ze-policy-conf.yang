@@ -10,6 +10,10 @@ module ze-policy-conf {
          and policy routing. Each route policy filter type adds its list here through an
          augment and marks it ze:filter; policy routing adds its route list.";
 
+    revision 2026-12-20 {
+        description "Remove address-pair-group and address-pair-member; firewall rules match source-address and destination-address directly.";
+    }
+
     revision 2026-12-18 {
         description "Add address-pair-group list and address-pair-member typedef for correlated (source, destination) prefix pairs.";
     }
@@ -48,13 +52,6 @@ module ze-policy-conf {
         ze:reference "policy-address-group";
         description "An address, prefix, @group reference or the single value none.
                      A group's own cidr list cannot reference another group.";
-    }
-
-    typedef address-pair-member {
-        type string;
-        ze:reference "policy-address-pair-group";
-        description "An @name reference to a policy address-pair-group holding correlated
-                     (source, destination) host addresses or CIDR prefixes.";
     }
 
     typedef port-member {
@@ -269,62 +266,6 @@ module ze-policy-conf {
                              group. A family with no members still matches nobody.
                              You cannot invert an empty group or one that holds none.";
                 ze:help "Match the complement of this group in each family it contains.";
-            }
-        }
-
-        list address-pair-group {
-            key "name";
-            description "Define correlated (source, destination) host address or CIDR prefix pairs
-                         referenced as @name from firewall source-destination-address matches.
-                         Both addresses in one pair must share the same IP family (IPv4 or IPv6).";
-            ze:help "Name a group of correlated (source, destination) address or prefix pairs.";
-            leaf name {
-                type string;
-                description "Start with an ASCII letter or digit. The remaining characters
-                             may also include hyphens and underscores. Omit the leading @.";
-                ze:help "Pair group name for use in source-destination-address matches.";
-            }
-            leaf description {
-                type string;
-                description "Free-form operator note explaining what flows this address-pair group
-                             represents. Not evaluated by the dataplane.";
-                ze:help "Optional operator description for this address-pair group.";
-            }
-            leaf invert {
-                type enumeration {
-                    enum yes { ze:help "Match traffic outside the pairs in this group."; }
-                    enum no { ze:help "Match traffic inside the pairs in this group."; }
-                }
-                default "no";
-                description "Negate membership when matching packets against this address-pair group.
-                             Refused on an empty static group or an externally populated group.";
-                ze:help "Negate pair membership during firewall lookup.";
-            }
-            list pair {
-                key "name";
-                description "One ordered (source, destination) host address or CIDR prefix pair.
-                             Bare host addresses normalize to /32 or /128; mixed IPv4 and IPv6
-                             within one pair is refused.";
-                ze:help "Correlated (source, destination) address or prefix pair.";
-                leaf name {
-                    type string;
-                    description "Operator-chosen key identifying this pair entry inside the group.";
-                    ze:help "Unique identifier for this pair within the group.";
-                }
-                leaf source {
-                    type zt:address;
-                    mandatory true;
-                    description "Source IPv4 or IPv6 host address or CIDR network prefix. Must belong
-                                 to the same IP family as destination.";
-                    ze:help "Source IPv4 or IPv6 host address or CIDR prefix.";
-                }
-                leaf destination {
-                    type zt:address;
-                    mandatory true;
-                    description "Destination IPv4 or IPv6 host address or CIDR network prefix. Must
-                                 belong to the same IP family as source.";
-                    ze:help "Destination IPv4 or IPv6 host address or CIDR prefix.";
-                }
             }
         }
 

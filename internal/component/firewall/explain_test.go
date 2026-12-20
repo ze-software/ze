@@ -1059,34 +1059,14 @@ func TestExplainTProxyAndSocketTransparent(t *testing.T) {
 	})
 }
 
-// VALIDATES: spec-tproxy-intercept-3 AC-1, AC-2 -- EvaluatePacket matches
-// correlated IPv4 and IPv6 (source, destination) pair sets without Cartesian
-// cross-matching, supports Invert on static pair sets, and marks empty
+// VALIDATES: spec-tproxy-intercept-3 AC-2 -- EvaluatePacket marks empty
 // SetFlagExternal sets as unevaluated instead of fabricating a miss.
-// PREVENTS: offline trace silently cross-matching uncorrelated source/dest
-// addresses or treating externally populated sets as permanently empty.
+// PREVENTS: offline trace treating externally populated sets as permanently empty.
 func TestEvaluatePacketPairAndExternalSets(t *testing.T) {
 	tables := []Table{{
 		Name:   "ze_intercept",
 		Family: FamilyInet,
 		Sets: []Set{
-			{
-				Name:  "pg2v4_pairs",
-				Type:  SetTypeIPv4Pair,
-				Flags: SetFlagInterval,
-				PairElements: []SetElementPair{
-					{Src: mustPrefix(t, "192.0.2.0/24"), Dst: mustPrefix(t, "198.51.100.0/24")},
-					{Src: mustPrefix(t, "192.0.2.128/25"), Dst: mustPrefix(t, "203.0.113.0/24")},
-				},
-			},
-			{
-				Name:  "pg2v6_pairs",
-				Type:  SetTypeIPv6Pair,
-				Flags: SetFlagInterval,
-				PairElements: []SetElementPair{
-					{Src: mustPrefix(t, "2001:db8:1::/48"), Dst: mustPrefix(t, "2001:db8:2::/48")},
-				},
-			},
 			{
 				Name:  "pg4_bypass",
 				Type:  SetTypeIPv4,
@@ -1106,72 +1086,23 @@ func TestEvaluatePacketPairAndExternalSets(t *testing.T) {
 					Matches: []Match{MatchInSet{SetName: "pg4_bypass", MatchField: SetFieldDestAddr}},
 					Actions: []Action{Accept{}},
 				},
-				{
-					Name:    "match-v4-pair",
-					Matches: []Match{MatchInSet{SetName: "pg2v4_pairs", MatchField: SetFieldSrcDstAddr}},
-					Actions: []Action{Accept{}},
-				},
-				{
-					Name:    "match-v6-pair-inv",
-					Matches: []Match{MatchInSet{SetName: "pg2v6_pairs", MatchField: SetFieldSrcDstAddr, Invert: true}},
-					Actions: []Action{Accept{}},
-				},
 			},
 		}},
 	}}
 
-	// Exact IPv4 pair match hits (while external term is unevaluated).
-	hitV4, opErr := EvaluatePacket(tables, TraceQuery{
+	res, opErr := EvaluatePacket(tables, TraceQuery{
 		Table:         "intercept",
 		SourceIP:      mustAddr(t, "192.0.2.10"),
 		DestinationIP: mustAddr(t, "198.51.100.20"),
 	})
 	if opErr != nil {
-		t.Fatalf("hitV4: %v", opErr)
+		t.Fatalf("EvaluatePacket: %v", opErr)
 	}
-	if !hitV4.Incomplete || !hitV4.Steps[0].Unevaluated {
-		t.Fatalf("expected external set term to be unevaluated: %+v", hitV4)
+	if !res.Incomplete || len(res.Steps) != 1 || !res.Steps[0].Unevaluated {
+		t.Fatalf("expected external set term to be unevaluated: %+v", res)
 	}
-	if hitV4.Verdict != verdictAccept || hitV4.MatchedTerm != "match-v4-pair" {
-		t.Fatalf("hitV4 = (%q, %q), want (accept, match-v4-pair)", hitV4.Verdict, hitV4.MatchedTerm)
-	}
-
-	// Cross-pair (src from p1, dst from p2) must NOT match.
-	crossV4, opErr := EvaluatePacket(tables, TraceQuery{
-		Table:         "intercept",
-		SourceIP:      mustAddr(t, "192.0.2.10"),
-		DestinationIP: mustAddr(t, "203.0.113.5"),
-	})
-	if opErr != nil {
-		t.Fatalf("crossV4: %v", opErr)
-	}
-	if crossV4.Verdict != verdictDrop || !crossV4.DefaultPolicy {
-		t.Fatalf("crossV4 = (%q, default=%v), want (drop, true)", crossV4.Verdict, crossV4.DefaultPolicy)
-	}
-
-	// Inverted IPv6 pair set: member pair misses, non-member pair matches.
-	invMissV6, opErr := EvaluatePacket(tables, TraceQuery{
-		Table:         "intercept",
-		SourceIP:      mustAddr(t, "2001:db8:1::1"),
-		DestinationIP: mustAddr(t, "2001:db8:2::2"),
-	})
-	if opErr != nil {
-		t.Fatalf("invMissV6: %v", opErr)
-	}
-	if invMissV6.Verdict != verdictDrop || !invMissV6.DefaultPolicy {
-		t.Fatalf("invMissV6 = (%q, default=%v), want (drop, true)", invMissV6.Verdict, invMissV6.DefaultPolicy)
-	}
-
-	invHitV6, opErr := EvaluatePacket(tables, TraceQuery{
-		Table:         "intercept",
-		SourceIP:      mustAddr(t, "2001:db8:1::1"),
-		DestinationIP: mustAddr(t, "2001:db8:9::2"),
-	})
-	if opErr != nil {
-		t.Fatalf("invHitV6: %v", opErr)
-	}
-	if invHitV6.Verdict != verdictAccept || invHitV6.MatchedTerm != "match-v6-pair-inv" {
-		t.Fatalf("invHitV6 = (%q, %q), want (accept, match-v6-pair-inv)", invHitV6.Verdict, invHitV6.MatchedTerm)
+	if res.Verdict != verdictDrop || !res.DefaultPolicy {
+		t.Fatalf("res = (%q, default=%v), want (drop, true)", res.Verdict, res.DefaultPolicy)
 	}
 }
 

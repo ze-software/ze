@@ -369,15 +369,7 @@ func matchSummary(matches []firewall.Match) string {
 			parts = append(parts, bIcmp6.Reset().Str("icmpv6 type ").Int(int64(v.Type)).String())
 		case firewall.MatchInSet:
 			var bSet textbuf.Buffer
-			if v.MatchField == firewall.SetFieldSrcDstAddr {
-				bSet.Str("src-dst ")
-			}
-			if v.Invert {
-				bSet.Str("not in set ")
-			} else {
-				bSet.Str("in set ")
-			}
-			parts = append(parts, bSet.Str(v.SetName).String())
+			parts = append(parts, bSet.Str("in set ").Str(v.SetName).String())
 		case firewall.MatchTCPFlags:
 			mask := v.Mask
 			if mask == 0 {
@@ -674,7 +666,7 @@ func collectSets(filterTable string) []setEntry {
 				Name:         s.Name,
 				Type:         s.Type.String(),
 				Flags:        setFlagsStr(s.Flags),
-				ElementCount: len(s.Elements) + len(s.PairElements),
+				ElementCount: len(s.Elements),
 			})
 		}
 	}

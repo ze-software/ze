@@ -435,7 +435,7 @@ func inspect(name string, group map[string]any) (definition, error) {
 		}
 	}
 	if d.isPacketSet {
-		spec, err := d.parsePacketSet(KindAddress, name, group)
+		spec, err := d.parsePacketSet(name, group)
 		if err != nil {
 			return definition{}, err
 		}

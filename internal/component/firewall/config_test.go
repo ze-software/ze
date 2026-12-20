@@ -1937,7 +1937,7 @@ func assertTermSetMatches(t *testing.T, term Term, wantSrcSet, wantDstSet string
 			gotSrc = inSet.SetName
 		case SetFieldDestAddr:
 			gotDst = inSet.SetName
-		case SetFieldSourcePort, SetFieldDestPort, SetFieldInputIface, SetFieldOutputIface, SetFieldSrcDstAddr:
+		case SetFieldSourcePort, SetFieldDestPort, SetFieldInputIface, SetFieldOutputIface:
 		}
 	}
 	if gotSrc != wantSrcSet {

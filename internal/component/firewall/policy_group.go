@@ -23,8 +23,6 @@ import (
 const (
 	GroupSetPrefixIPv4      = policygroup.GroupSetPrefixIPv4
 	GroupSetPrefixIPv6      = policygroup.GroupSetPrefixIPv6
-	GroupSetPrefixIPv4Pair  = policygroup.GroupSetPrefixIPv4Pair
-	GroupSetPrefixIPv6Pair  = policygroup.GroupSetPrefixIPv6Pair
 	GroupSetPrefixPort      = "pgp_"
 	GroupSetPrefixInterface = "pgi_"
 	GroupSetPrefixHash      = policygroup.GroupSetPrefixHash
@@ -44,17 +42,15 @@ const (
 const maxSetElements = 65536
 
 const (
-	familyLabelIPv4     = "ipv4"
-	familyLabelIPv6     = "ipv6"
-	policyGroupPath     = "policy address-group "
-	policyPairGroupPath = "policy address-pair-group "
-	leafSourceAddr      = "source-address"
-	leafDestAddr        = "destination-address"
-	leafSrcDstAddr      = "source-destination-address"
-	tokenNone           = "none"
-	kindGroup           = "group"
-	kindLiteral         = "literal"
-	kindPacketSet       = "packet-set"
+	familyLabelIPv4 = "ipv4"
+	familyLabelIPv6 = "ipv6"
+	policyGroupPath = "policy address-group "
+	leafSourceAddr  = "source-address"
+	leafDestAddr    = "destination-address"
+	tokenNone       = "none"
+	kindGroup       = "group"
+	kindLiteral     = "literal"
+	kindPacketSet   = "packet-set"
 )
 
 // GroupSetName returns the deterministic kernel set name for a policy group
@@ -65,12 +61,6 @@ func GroupSetName(kind, family, groupName string) string {
 	switch kind {
 	case policygroup.KindAddress:
 		v4, v6 := policygroup.SetNames(groupName)
-		if family == familyLabelIPv6 {
-			return v6
-		}
-		return v4
-	case policygroup.KindAddressPair:
-		v4, v6 := policygroup.PairSetNames(groupName)
 		if family == familyLabelIPv6 {
 			return v6
 		}
@@ -558,14 +548,10 @@ func narrowConstraintByPeer(base FamilyConstraint, peer *ResolvedAddressLeaf, pe
 // nonempty group with no representation in the narrowed family set is refused
 // even beside usable literals or mixed groups) and returns the surviving IPv4
 // and IPv6 flags.
+// ResolveTermAddressFamilies checks source-address and destination-address
+// leaves against the term's narrowed effective family set (Decision 3) and
+// returns the surviving IPv4 and IPv6 flags.
 func ResolveTermAddressFamilies(base FamilyConstraint, src, dst *ResolvedAddressLeaf) (surviveV4, surviveV6 bool, err error) {
-	return resolveTermAddressAndPairFamilies(base, src, dst, nil)
-}
-
-// resolveTermAddressAndPairFamilies checks source-address, destination-address,
-// and source-destination-address leaves against the term's narrowed effective
-// family set (Decision 3) and returns the surviving IPv4 and IPv6 flags.
-func resolveTermAddressAndPairFamilies(base FamilyConstraint, src, dst *ResolvedAddressLeaf, pair *resolvedPairLeaf) (surviveV4, surviveV6 bool, err error) {
 	var empty ResolvedAddressLeaf
 	if src == nil {
 		src = &empty
@@ -573,21 +559,14 @@ func resolveTermAddressAndPairFamilies(base FamilyConstraint, src, dst *Resolved
 	if dst == nil {
 		dst = &empty
 	}
-	var emptyPair resolvedPairLeaf
-	if pair == nil {
-		pair = &emptyPair
-	}
 	if !src.Present {
 		if !dst.Present {
-			if !pair.Present {
-				return base.AllowV4, base.AllowV6, nil
-			}
+			return base.AllowV4, base.AllowV6, nil
 		}
 	}
 
-	srcConstraint := narrowConstraintByPair(narrowConstraintByPeer(base, dst, leafDestAddr), pair)
-	dstConstraint := narrowConstraintByPair(narrowConstraintByPeer(base, src, leafSourceAddr), pair)
-	pairConstraint := narrowConstraintByPeer(narrowConstraintByPeer(base, src, leafSourceAddr), dst, leafDestAddr)
+	srcConstraint := narrowConstraintByPeer(base, dst, leafDestAddr)
+	dstConstraint := narrowConstraintByPeer(base, src, leafSourceAddr)
 
 	if src.Present {
 		if err := checkLeafAgainstConstraint(src, srcConstraint); err != nil {
@@ -596,11 +575,6 @@ func resolveTermAddressAndPairFamilies(base FamilyConstraint, src, dst *Resolved
 	}
 	if dst.Present {
 		if err := checkLeafAgainstConstraint(dst, dstConstraint); err != nil {
-			return false, false, err
-		}
-	}
-	if pair.Present {
-		if err := checkPairLeafAgainstConstraint(pair, pairConstraint); err != nil {
 			return false, false, err
 		}
 	}
@@ -615,24 +589,20 @@ func resolveTermAddressAndPairFamilies(base FamilyConstraint, src, dst *Resolved
 		surviveV4 = surviveV4 && dst.HasIPv4
 		surviveV6 = surviveV6 && dst.HasIPv6
 	}
-	if pair.Present {
-		surviveV4 = surviveV4 && pair.HasIPv4
-		surviveV6 = surviveV6 && pair.HasIPv6
-	}
 
 	if !surviveV4 {
 		if !surviveV6 {
-			return false, false, noSurvivingFamilyWithPairError(base, src, dst, pair)
+			return false, false, noSurvivingFamilyError(base, src, dst)
 		}
 	}
 
 	// Preserve the inet IPv4+IPv6 twin whenever a sourced address-group participates
 	// so future refreshes that add or remove a family never drop or rename the twin.
 	if src.HasSourced || dst.HasSourced {
-		if base.AllowV4 && leafCanEmitFamily(src, false) && leafCanEmitFamily(dst, false) && pairLeafCanEmitFamily(pair, false) {
+		if base.AllowV4 && leafCanEmitFamily(src, false) && leafCanEmitFamily(dst, false) {
 			surviveV4 = true
 		}
-		if base.AllowV6 && leafCanEmitFamily(src, true) && leafCanEmitFamily(dst, true) && pairLeafCanEmitFamily(pair, true) {
+		if base.AllowV6 && leafCanEmitFamily(src, true) && leafCanEmitFamily(dst, true) {
 			surviveV6 = true
 		}
 	}

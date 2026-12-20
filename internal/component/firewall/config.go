@@ -281,7 +281,7 @@ func parseTermForTableWithDatasets(
 			return []Term{{Name: name, Actions: actions}}, nil, nil, nil
 		}
 		isV6 := addAction.Family == FamilyIP6
-		term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, nil, nil, nil, nil, actions, isV6, tableSets, helpers)
+		term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, nil, nil, nil, actions, isV6, tableSets, helpers)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -301,13 +301,6 @@ func parseTermForTableWithDatasets(
 			return nil, nil, nil, fmt.Errorf("when: destination address: %w", err)
 		}
 	}
-	var pairLeaf resolvedPairLeaf
-	if v, ok := when[leafSrcDstAddr]; ok {
-		pairLeaf, err = resolvePairLeaf(leafSrcDstAddr, configvalue.LeafList(v), groups)
-		if err != nil {
-			return nil, nil, nil, fmt.Errorf("when: source-destination address: %w", err)
-		}
-	}
 
 	termSourced := make([]string, 0, len(srcLeaf.SourcedGroups)+len(dstLeaf.SourcedGroups))
 	termSourced = append(termSourced, srcLeaf.SourcedGroups...)
@@ -318,7 +311,7 @@ func parseTermForTableWithDatasets(
 		return nil, nil, nil, fmt.Errorf("when: %w", err)
 	}
 
-	if !srcLeaf.Present && !dstLeaf.Present && !pairLeaf.Present {
+	if !srcLeaf.Present && !dstLeaf.Present {
 		if hasAdd {
 			base := TermFamilyConstraint(tableName, tableFamily, nonAddrMatches, actions)
 			if !base.AllowV4 && !base.AllowV6 {
@@ -331,7 +324,7 @@ func parseTermForTableWithDatasets(
 				return nil, nil, nil, opererr.New(problem, why, fix)
 			}
 			isV6 := addAction.Family == FamilyIP6
-			term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, nil, nil, nil, nonAddrMatches, actions, isV6, tableSets, helpers)
+			term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, nil, nil, nonAddrMatches, actions, isV6, tableSets, helpers)
 			if err != nil {
 				return nil, nil, nil, err
 			}
@@ -351,7 +344,7 @@ func parseTermForTableWithDatasets(
 	}
 
 	base := TermFamilyConstraint(tableName, tableFamily, nonAddrMatches, actions)
-	surviveV4, surviveV6, err := resolveTermAddressAndPairFamilies(base, &srcLeaf, &dstLeaf, &pairLeaf)
+	surviveV4, surviveV6, err := ResolveTermAddressFamilies(base, &srcLeaf, &dstLeaf)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("when: %w", err)
 	}
@@ -380,13 +373,13 @@ func parseTermForTableWithDatasets(
 	}
 
 	if surviveV4 && surviveV6 {
-		v4Term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, &srcLeaf, &dstLeaf, &pairLeaf, nonAddrMatches, actions, false, tableSets, helpers)
+		v4Term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, false, tableSets, helpers)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("when: %w", err)
 		}
 		var tb textbuf.Buffer
 		v6Name := tb.Str(name).Str("_v6").String()
-		v6Term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, v6Name, &srcLeaf, &dstLeaf, &pairLeaf, nonAddrMatches, actions, true, tableSets, helpers)
+		v6Term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, v6Name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, true, tableSets, helpers)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("when: %w", err)
 		}
@@ -394,7 +387,7 @@ func parseTermForTableWithDatasets(
 	}
 
 	isV6 := surviveV6 && !surviveV4
-	term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, &srcLeaf, &dstLeaf, &pairLeaf, nonAddrMatches, actions, isV6, tableSets, helpers)
+	term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, isV6, tableSets, helpers)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("when: %w", err)
 	}

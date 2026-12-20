@@ -1,7 +1,6 @@
 package firewall
 
 import (
-	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -332,13 +331,13 @@ func TestDynamicAuditSyntheticHelperChainsClean(t *testing.T) {
 	assert.Equal(t, 1, driftOut.Drifted)
 }
 
-// VALIDATES: spec-tproxy-intercept-3 AC-1, AC-2 -- AuditTables and
-// checkFirewallDrift report zero drift for intact static pair sets and for
-// SetFlagExternal sets carrying externally populated live elements (despite
-// Linux nf_tables carrying no kernel SetFlagExternal bit), while still
-// detecting tampered static pair elements or mismatched external set metadata.
+// VALIDATES: spec-tproxy-intercept-3 AC-2 -- AuditTables and
+// checkFirewallDrift report zero drift for SetFlagExternal sets carrying
+// externally populated live elements (despite Linux nf_tables carrying no
+// kernel SetFlagExternal bit), while still detecting mismatched external set
+// metadata.
 // PREVENTS: false drift warnings from live external elements or silent misses
-// when a static pair set or external set definition is altered out of band.
+// when an external set definition is altered out of band.
 func TestPairAndExternalSetAuditAndDrift(t *testing.T) {
 	report.ResetForTest()
 	defer report.ResetForTest()
@@ -349,17 +348,9 @@ func TestPairAndExternalSetAuditAndDrift(t *testing.T) {
 		Chains: []Chain{{
 			Name:   "prerouting",
 			IsBase: true,
-			Terms:  []Term{{Name: "match-pairs"}},
+			Terms:  []Term{{Name: "match-bypass"}},
 		}},
 		Sets: []Set{
-			{
-				Name:  "pg2v4_pairs",
-				Type:  SetTypeIPv4Pair,
-				Flags: SetFlagInterval,
-				PairElements: []SetElementPair{
-					{Src: netip.MustParsePrefix("192.0.2.0/24"), Dst: netip.MustParsePrefix("198.51.100.0/24")},
-				},
-			},
 			{
 				Name:      "pg4_bypass",
 				Type:      SetTypeIPv4,
@@ -368,35 +359,20 @@ func TestPairAndExternalSetAuditAndDrift(t *testing.T) {
 				Timeout:   300,
 				GroupName: "bypass",
 			},
-			{
-				Name:      "pg2v4_extpairs",
-				Type:      SetTypeIPv4Pair,
-				Flags:     SetFlagExternal | SetFlagInterval,
-				Size:      4096,
-				GroupName: "extpairs",
-			},
 		},
 	}}
 
 	// Kernel readback omits SetFlagExternal (no kernel bit) and includes
-	// externally populated live elements in both external sets.
+	// externally populated live elements.
 	actualClean := []Table{{
 		Name:   "ze_intercept",
 		Family: FamilyInet,
 		Chains: []Chain{{
 			Name:   "prerouting",
 			IsBase: true,
-			Terms:  []Term{{Name: "match-pairs"}},
+			Terms:  []Term{{Name: "match-bypass"}},
 		}},
 		Sets: []Set{
-			{
-				Name:  "pg2v4_pairs",
-				Type:  SetTypeIPv4Pair,
-				Flags: SetFlagInterval,
-				PairElements: []SetElementPair{
-					{Src: netip.MustParsePrefix("192.0.2.0/24"), Dst: netip.MustParsePrefix("198.51.100.0/24")},
-				},
-			},
 			{
 				Name:     "pg4_bypass",
 				Type:     SetTypeIPv4,
@@ -404,15 +380,6 @@ func TestPairAndExternalSetAuditAndDrift(t *testing.T) {
 				Size:     65536,
 				Timeout:  300,
 				Elements: []SetElement{{Value: "10.0.0.1", Timeout: 300}},
-			},
-			{
-				Name:  "pg2v4_extpairs",
-				Type:  SetTypeIPv4Pair,
-				Flags: SetFlagInterval,
-				Size:  4096,
-				PairElements: []SetElementPair{
-					{Src: netip.MustParsePrefix("10.1.0.0/24"), Dst: netip.MustParsePrefix("203.0.113.0/24")},
-				},
 			},
 		},
 	}}
@@ -428,30 +395,15 @@ func TestPairAndExternalSetAuditAndDrift(t *testing.T) {
 
 	findings, err := AuditTables()
 	require.NoError(t, err)
-	assert.Equal(t, 0, findings, "intact static pair set and live external elements must report zero audit drift")
+	assert.Equal(t, 0, findings, "live external elements must report zero audit drift")
 
 	driftOut := checkFirewallDrift()
 	assert.Equal(t, string(drift.StatusClean), driftOut.Status)
 	assert.Equal(t, 0, driftOut.Drifted)
 	assert.Empty(t, driftOut.Findings)
 
-	// Tampered static pair set elements trigger drift in both AuditTables and checkFirewallDrift.
-	fb.tables[0].Sets[0].PairElements = []SetElementPair{
-		{Src: netip.MustParsePrefix("192.0.2.0/24"), Dst: netip.MustParsePrefix("203.0.113.0/24")},
-	}
-	findings, err = AuditTables()
-	require.NoError(t, err)
-	assert.Equal(t, 1, findings)
-
-	driftOut = checkFirewallDrift()
-	assert.Equal(t, string(drift.StatusDrifted), driftOut.Status)
-	assert.Equal(t, 1, driftOut.Drifted)
-	require.Len(t, driftOut.Findings, 1)
-	assert.Equal(t, "intercept/set/pg2v4_pairs", driftOut.Findings[0].Subject)
-
-	// Restore static pair set, then tamper external set size -> triggers drift.
-	fb.tables[0].Sets[0].PairElements = desired[0].Sets[0].PairElements
-	fb.tables[0].Sets[1].Size = 1024
+	// Tampered external set size triggers drift.
+	fb.tables[0].Sets[0].Size = 1024
 	findings, err = AuditTables()
 	require.NoError(t, err)
 	assert.Equal(t, 1, findings)

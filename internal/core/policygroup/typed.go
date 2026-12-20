@@ -17,32 +17,29 @@ import (
 
 // Policy group list names under the top-level policy container.
 const (
-	KindAddress     = "address-group"
-	KindAddressPair = "address-pair-group"
-	KindPort        = "port-group"
-	KindInterface   = "interface-group"
-	KindMark        = "mark-group"
-	KindMAC         = "mac-group"
+	KindAddress   = "address-group"
+	KindPort      = "port-group"
+	KindInterface = "interface-group"
+	KindMark      = "mark-group"
+	KindMAC       = "mac-group"
 )
 
 // Member leaf-list names for each policy group kind.
 const (
-	LeafAddress     = "cidr"
-	LeafAddressPair = "pair"
-	LeafPort        = "port"
-	LeafInterface   = "interface"
-	LeafMark        = "mark"
-	LeafMAC         = "mac"
+	LeafAddress   = "cidr"
+	LeafPort      = "port"
+	LeafInterface = "interface"
+	LeafMark      = "mark"
+	LeafMAC       = "mac"
 )
 
 // Registered ze:reference source names for each policy group kind.
 const (
-	SourceAddress     = "policy-address-group"
-	SourceAddressPair = "policy-address-pair-group"
-	SourcePort        = "policy-port-group"
-	SourceInterface   = "policy-interface-group"
-	SourceMark        = "policy-mark-group"
-	SourceMAC         = "policy-mac-group"
+	SourceAddress   = "policy-address-group"
+	SourcePort      = "policy-port-group"
+	SourceInterface = "policy-interface-group"
+	SourceMark      = "policy-mark-group"
+	SourceMAC       = "policy-mac-group"
 )
 
 // Fallback placeholders when an unknown policy group kind reaches an error helper.
@@ -121,15 +118,6 @@ var allKindMeta = [...]kindMeta{
 		plural:  "Address groups",
 		article: "an",
 		sample:  "<prefix>",
-	},
-	{
-		kind:    KindAddressPair,
-		leaf:    LeafAddressPair,
-		source:  SourceAddressPair,
-		label:   "address pair group",
-		plural:  "Address pair groups",
-		article: "an",
-		sample:  "<pair-name>",
 	},
 	{
 		kind:    KindPort,

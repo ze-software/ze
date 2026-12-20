@@ -390,7 +390,6 @@ Ze's `kernel` backend programs native Linux `nf_tables` chains directly over net
 |------------|-------|---------|
 | `source-address` | IP prefixes, hosts, `@address-group`, or `none` (a leaf-list) | `source-address 10.0.0.0/8;` or `source-address [ @noc 192.0.2.1 ];` |
 | `destination-address` | IP prefixes, hosts, `@address-group`, or `none` (a leaf-list) | `destination-address 192.168.1.0/24;` or `destination-address @servers;` |
-| `source-destination-address` | Correlated `(source, destination)` pairs from `@address-pair-group` (a leaf-list, `kernel` backend only) | `source-destination-address @intercept-pairs;` |
 | `source-port` | Port, range, comma-list, or `@port-group` | `source-port 1024-65535;` or `source-port @ephemeral;` |
 | `destination-port` | Port, range, comma-list, or `@port-group` | `destination-port 22;` or `destination-port 80,443;` or `destination-port @web;` |
 | `protocol` | L4 protocol name (see below) | `protocol tcp;` |
@@ -1067,8 +1066,6 @@ and no `timeout`, `dynamic`, or `constant` flag:
 |---|---|---|
 | `policy address-group <name>` (IPv4) | `pg4_<name>` | `ipv4_addr`, `flags interval` |
 | `policy address-group <name>` (IPv6) | `pg6_<name>` | `ipv6_addr`, `flags interval` |
-| `policy address-pair-group <name>` (IPv4) | `pg2v4_<name>` | `ipv4_addr . ipv4_addr`, `flags interval` (PIPAPO concatenated interval set) |
-| `policy address-pair-group <name>` (IPv6) | `pg2v6_<name>` | `ipv6_addr . ipv6_addr`, `flags interval` (PIPAPO concatenated interval set) |
 | `policy port-group <name>` | `pgp_<name>` | `inet_service`, `flags interval` when any entry is a range |
 | `policy interface-group <name>` | `pgi_<name>` | `ifname` (exact interface names, no `*` wildcard) |
 | Any group whose prefixed name exceeds 255 bytes | `pgh_<sha256-hex>` | Same type and flags; collisions between distinct origins are refused at verify |
@@ -1968,87 +1965,11 @@ hidden from `show firewall ruleset` and drift audits.
 <!-- source: internal/plugins/firewall/nft/readback_linux.go -- backend.ReadDynamicSetElements, raiseTableChains, raiseKernelSet -->
 <!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallGroup, handleShowFirewallRuleset -->
 
-## Correlated Address-Pair Groups and External Sets
-
-Two Linux `kernel`-backend set capabilities extend `policy` groups for
-correlated flow matching and external control-plane feeds:
-
-### Correlated `(source, destination)` Pair Matching (`source-destination-address`)
-
-Writing `source-address @a` alongside `destination-address @b` matches their
-Cartesian product (`A x B`). To match only explicitly paired `(source,
-destination)` host addresses or CIDR prefixes, declare a `policy
-address-pair-group` and reference it with `when { source-destination-address
-@<name>; }`:
-
-```ze
-policy {
-    address-pair-group intercept-pairs {
-        pair p1 {
-            source 192.0.2.0/24;
-            destination 198.51.100.0/24;
-        }
-        pair p2 {
-            source 2001:db8:1::/48;
-            destination 2001:db8:2::/48;
-        }
-    }
-}
-firewall {
-    backend kernel;
-    table intercept {
-        family inet;
-        chain prerouting {
-            type filter;
-            hook prerouting;
-            priority -150;
-            policy accept;
-            term match-pairs {
-                when {
-                    source-destination-address @intercept-pairs;
-                }
-                then {
-                    accept;
-                }
-            }
-        }
-    }
-}
-```
-
-- **PIPAPO lowering and naming:** On Linux, Ze lowers each family to a
-  concatenated interval (`PIPAPO`) nftables set named `pg2v4_<name>` (IPv4,
-  `ipv4_addr . ipv4_addr`) and `pg2v6_<name>` (IPv6, `ipv6_addr . ipv6_addr`),
-  keeping port groups on `pgp_<name>` free of collisions. Bare host addresses
-  normalize to `/32` or `/128`, and mixed IPv4/IPv6 inside a single `pair` is
-  refused. Nested or duplicate pairs — where one pair's source and destination
-  are both contained within another pair in the same `address-pair-group` — are
-  refused at verify because Linux kernel concatenated interval sets reject
-  nested pairs (`ENOTEMPTY`). In `family inet`, a dual-stack pair group emits
-  adjacent IPv4 and IPv6 rules (`<term>` and `<term>_v6`).
-- **Inversion and empty placeholders:** Non-empty static pair groups accept
-  `invert yes` to match packets outside the listed pairs. Empty static pair
-  groups refuse `invert yes` and refuse standing alone in a term (including
-  blocking rules), while serving as placeholders beside a populated pair group.
-- **Kernel readiness and backend support:** `source-destination-address` is
-  kernel-only (`ze:backend "kernel"`), valid in `ip`, `ip6`, and `inet` tables,
-  and refused in `arp`, `bridge`, `netdev`, and under `firewall backend vpp`.
-  On Linux, `ze doctor` and daemon startup verify PIPAPO support through the
-  behavioral `firewall-concat-interval` capability check
-  (`doctor-firewall-concat-interval-unavailable`,
-  `doctor-firewall-concat-interval-unknown`).
-<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list address-pair-group, typedef address-pair-member -->
-<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- leaf-list source-destination-address -->
-<!-- source: internal/component/firewall/policy_group.go -- GroupSetPrefixIPv4Pair, GroupSetPrefixIPv6Pair, GroupSetName -->
-<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet, lowerPairSetLookup, lowerPairSetElements -->
-<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallConcatIntervalInUse, firewallConcatIntervalProbe -->
-
-### Externally Populated Sets (`external`)
+## Externally Populated Sets (`external`)
 
 An external daemon or control-plane feed can populate a Ze-owned nftables set
 directly over netlink by declaring `external` on a `policy address-group`
-(unary `pg4_<name>` / `pg6_<name>`) or `policy address-pair-group`
-(`pg2v4_<name>` / `pg2v6_<name>`):
+(`pg4_<name>` / `pg6_<name>`):
 
 ```
 policy {
@@ -2059,23 +1980,17 @@ policy {
             size 65536;
         }
     }
-    address-pair-group ext-pairs {
-        external {
-            family ipv4;
-            interval true;
-            size 65536;
-            timeout 300;
-        }
-    }
 }
 ```
 
 | Leaf | Type | Description |
 |------|------|-------------|
 | `external family` | `ipv4` or `ipv6` (mandatory) | Single address family for the kernel set |
-| `external interval` | boolean (default `true`) | Enables `flags interval` (CIDR prefix / PIPAPO range elements) when `true`, or exact host/pair matching when `false` |
+| `external interval` | boolean (default `true`) | Enables `flags interval` (CIDR prefix elements) when `true`, or exact host matching when `false` |
 | `external size` | uint32 (optional) | Optional maximum element count enforced by the kernel |
 | `external timeout` | uint32, seconds (optional) | Optional default element expiry timeout in seconds |
+
+To match flows where source and destination must satisfy specific pairs, write separate firewall terms combining `source-address` and `destination-address`.
 
 - **Single-table scoping:** Each `external` group may be referenced by at most
   one firewall table so the external writer targets one deterministic kernel
@@ -2096,7 +2011,7 @@ policy {
 - **Live inspection and drift:** `show firewall group`,
   `show firewall group | limit name <name>`, and `show firewall ruleset` query
   the live kernel set (`readLiveSetFromKernel`), reporting `external`, `kernel-set`,
-  `interval`, `count`, and live unary or `(source, destination)` pair elements.
+  `interval`, `count`, and live address elements.
   Live externally populated elements do not trigger firewall drift.
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container external, grouping external-set-leaves -->
 <!-- source: internal/plugins/firewall/nft/backend_linux.go -- findSurvivingStatefulSets, statefulSetCompatible, incompatibleExternalSetError, applyTableInPlace -->
@@ -2126,7 +2041,7 @@ term.
 | `limit-rate` | Yes | Yes | IPv4 addresses and exact ports only; cannot combine with `mark-set` in one term. |
 | `snat`, `masquerade` | Yes | IPv4 only | Source-address match is refused at commit naming the table, chain, and term because VPP NAT44 applies to the whole inside interface (fix: delete the source-address match or `set firewall backend kernel`). No destination or protocol match, no port mapping, and no flags on `masquerade`. |
 | `dnat` | Yes | IPv4 only | Requires both a `protocol` match and a `destination-port` match. |
-| `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`), `tproxy`, `socket-transparent`, `destination-local`, `fib`, `source-destination-address`, `external` groups | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
+| `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`), `tproxy`, `socket-transparent`, `destination-local`, `fib`, `external` groups | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
 | `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `input-interface`, `output-interface`, `dscp`, `dscp-set`, `tcp-mss-set` | Yes | Refused | Refused by the VPP verifier. |
 | `control-plane-protection`, `firewall irr interface` bindings | Yes | Refused | Verified ahead of plugin start by the `firewall-producer-tables` tree validator at commit, validate, reload, and start. |
 

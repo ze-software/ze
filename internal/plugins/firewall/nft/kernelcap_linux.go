@@ -10,41 +10,25 @@
 // CONFIG_NFT_TPROXY (with nf_tproxy_ipv4 and nf_tproxy_ipv6) whenever a term
 // uses the tproxy action, CONFIG_NFT_SOCKET (with nf_socket_ipv4 and
 // nf_socket_ipv6) whenever a term uses the socket-transparent match,
-// concatenated interval (PIPAPO) support inside nf_tables (CONFIG_NF_TABLES)
-// whenever a config uses policy address-pair-group or source-destination-address,
 // and CONFIG_NFT_FIB_INET (with nft_fib_ipv4 and nft_fib_ipv6) whenever a
-// family inet table term uses destination-local or fib. Enrolling all six here
+// family inet table term uses destination-local or fib. Enrolling all five here
 // gives doctor, daemon start, reload, validate, and the vendor-kernel module
 // loader one shared verdict.
 
 package firewallnft
 
 import (
-	"errors"
-	"fmt"
-	"os"
-	"sync/atomic"
-
-	"github.com/google/nftables"
-	"golang.org/x/sys/unix"
-
 	"github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/kernelcap"
-	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
-	kernelcapComponent              = "firewall"
-	subsystemFirewallNftables       = "firewall-nftables"
-	subsystemFirewallConcatInterval = "firewall-concat-interval"
-	configNFTables                  = "CONFIG_NF_TABLES"
-	moduleNFTables                  = "nf_tables"
-	containerWhen                   = "when"
-	leafSourceDestinationAddress    = "source-destination-address"
+	kernelcapComponent        = "firewall"
+	subsystemFirewallNftables = "firewall-nftables"
+	configNFTables            = "CONFIG_NF_TABLES"
+	moduleNFTables            = "nf_tables"
+	containerWhen             = "when"
 )
-
-var concatIntervalProbeSeq atomic.Uint64
 
 // firewallKernelCapabilities returns the kernel capabilities the nftables
 // firewall backend enrolls.
@@ -101,19 +85,6 @@ func firewallKernelCapabilities() []kernelcap.Capability {
 			Order:        758,
 			InUse:        firewallSocketInUse,
 			Probe:        firewallSocketProbe,
-		},
-		{
-			Subsystem:    subsystemFirewallConcatInterval,
-			Component:    kernelcapComponent,
-			Kernel:       configNFTables,
-			ConfigLeaf:   "firewall table chain term when source-destination-address",
-			ModuleSource: kernelcap.SourceModules,
-			Modules:      []string{moduleNFTables},
-			CodeAbsent:   codeFirewallConcatIntervalUnavailable,
-			CodeUnknown:  codeFirewallConcatIntervalUnknown,
-			Order:        759,
-			InUse:        firewallConcatIntervalInUse,
-			Probe:        firewallConcatIntervalProbe,
 		},
 		{
 			Subsystem:    "firewall-fib-inet",
@@ -293,98 +264,4 @@ func firewallSocketProbe() kernelcap.Result {
 		kernelcap.ModuleProbeSpec{Module: "nf_socket_ipv6", Config: "CONFIG_NF_SOCKET_IPV6"},
 		kernelcap.ModuleProbeSpec{Module: "nft_socket", Config: "CONFIG_NFT_SOCKET"},
 	)
-}
-
-// firewallConcatIntervalInUse reports whether tree configures concatenated
-// interval pair sets on the kernel backend: either a policy address-pair-group
-// alongside a kernel firewall block, or a firewall term referencing
-// source-destination-address.
-func firewallConcatIntervalInUse(tree *config.Tree) bool {
-	if !firewallNftablesInUse(tree) {
-		return false
-	}
-	if policy := tree.GetContainer("policy"); policy != nil {
-		if len(policy.GetListOrdered("address-pair-group")) > 0 {
-			return true
-		}
-	}
-	return firewallHasTermMatching(tree, func(term *config.Tree) bool {
-		when := term.GetContainer(containerWhen)
-		if when == nil {
-			return false
-		}
-		if len(when.GetMultiValues(leafSourceDestinationAddress)) > 0 {
-			return true
-		}
-		_, ok := when.Get(leafSourceDestinationAddress)
-		return ok
-	})
-}
-
-// firewallConcatIntervalProbe runs a behavioral nf_tables probe over netlink to
-// verify that the running kernel supports concatenated interval (PIPAPO) sets.
-// Upstream Linux >=5.6 compiles nft_set_pipapo unconditionally into nf_tables
-// without a separate Kconfig symbol, so creating and immediately deleting a
-// scratch inet table carrying an ipv4_addr . ipv4_addr interval set is the
-// authoritative check.
-func firewallConcatIntervalProbe() kernelcap.Result {
-	if nftRes := firewallNftablesProbe(); nftRes.State == kernelcap.StateAbsent {
-		return kernelcap.Result{State: kernelcap.StateAbsent, Reason: nftRes.Reason}
-	}
-	if err := refuseHostNetnsFirewall(); err != nil {
-		return kernelcap.Result{State: kernelcap.StateUnknown, Reason: err}
-	}
-	return probeConcatIntervalSet()
-}
-
-func probeConcatIntervalSet() kernelcap.Result {
-	conn, err := nftables.New(withNetlinkDeadline(netlinkTimeout()))
-	if err != nil {
-		return classifyConcatIntervalProbeErr(err)
-	}
-	var nameBuf textbuf.Buffer
-	nameBuf.Str("_ze_probe_pipapo_").Int(int64(os.Getpid())).Byte('_').Uint(concatIntervalProbeSeq.Add(1))
-	tbl := conn.AddTable(&nftables.Table{
-		Name:   nameBuf.String(),
-		Family: nftables.TableFamilyINet,
-	})
-	set := &nftables.Set{
-		Table:         tbl,
-		Name:          "pipapo_probe",
-		KeyType:       nftables.MustConcatSetType(nftables.TypeIPAddr, nftables.TypeIPAddr),
-		Interval:      true,
-		Concatenation: true,
-		Constant:      false,
-	}
-	if err := conn.AddSet(set, nil); err != nil {
-		return kernelcap.Result{
-			State:  kernelcap.StateUnknown,
-			Reason: fmt.Errorf("build concat-interval probe set: %w", err),
-		}
-	}
-	if err := conn.Flush(); err != nil {
-		return classifyConcatIntervalProbeErr(err)
-	}
-	conn.DelTable(tbl)
-	if delErr := conn.Flush(); delErr != nil {
-		firewall.Logger().Warn("firewallnft: failed to delete concat-interval probe table",
-			"code", codeFirewallConcatIntervalUnknown, "table", tbl.Name, "error", delErr)
-	}
-	return kernelcap.Result{State: kernelcap.StatePresent}
-}
-
-func classifyConcatIntervalProbeErr(err error) kernelcap.Result {
-	if errors.Is(err, unix.EOPNOTSUPP) {
-		return kernelcap.Result{State: kernelcap.StateAbsent, Reason: err}
-	}
-	if errors.Is(err, unix.ENOENT) {
-		return kernelcap.Result{State: kernelcap.StateAbsent, Reason: err}
-	}
-	if errors.Is(err, unix.EPERM) {
-		return kernelcap.Result{State: kernelcap.StateUnknown, Reason: err}
-	}
-	if errors.Is(err, unix.EACCES) {
-		return kernelcap.Result{State: kernelcap.StateUnknown, Reason: err}
-	}
-	return kernelcap.Result{State: kernelcap.StateUnknown, Reason: err}
 }

@@ -74,8 +74,6 @@ func TestFormatMatchTypes(t *testing.T) {
 		{"set ref dst port", firewall.MatchInSet{SetName: "web", MatchField: firewall.SetFieldDestPort}, "destination port @web"},
 		{"set ref in iface", firewall.MatchInSet{SetName: "lan-ifs", MatchField: firewall.SetFieldInputIface}, "input interface @lan-ifs"},
 		{"set ref out iface", firewall.MatchInSet{SetName: "wan-ifs", MatchField: firewall.SetFieldOutputIface}, "output interface @wan-ifs"},
-		{"set ref src-dst pair", firewall.MatchInSet{SetName: "pg2v4_pairs", MatchField: firewall.SetFieldSrcDstAddr}, "source-destination address @pg2v4_pairs"},
-		{"set ref src-dst pair inv", firewall.MatchInSet{SetName: "pg2v4_pairs", MatchField: firewall.SetFieldSrcDstAddr, Invert: true}, "source-destination address != @pg2v4_pairs"},
 		{"hop limit", firewall.MatchHopLimit{Value: 255}, "hop limit 255"},
 		{"icmp type", firewall.MatchICMPType{Type: 8}, "icmp type 8"},
 		{"icmpv6 type", firewall.MatchICMPv6Type{Type: 128}, "icmpv6 type 128"},
@@ -280,25 +278,6 @@ func TestFormatTProxyAndSocketTransparent(t *testing.T) {
 	}
 	if !strings.Contains(out, "tproxy to :12345;") {
 		t.Errorf("FormatTables missing tproxy to :12345:\n%s", out)
-	}
-}
-
-// VALIDATES: spec-tproxy-intercept-3 -- formatSet renders correlated
-// PairElements as `element <src> . <dst>;`.
-// PREVENTS: static pair sets rendering empty in `ze firewall show`.
-func TestFormatSetPairElements(t *testing.T) {
-	set := &firewall.Set{
-		Name: "pg2v4_pairs",
-		Type: firewall.SetTypeIPv4Pair,
-		PairElements: []firewall.SetElementPair{
-			{Src: netip.MustParsePrefix("192.0.2.0/24"), Dst: netip.MustParsePrefix("198.51.100.0/24")},
-		},
-	}
-	var b textbuf.Buffer
-	formatSet(&b, set)
-	out := b.String()
-	if !strings.Contains(out, "element 192.0.2.0/24 . 198.51.100.0/24;") {
-		t.Errorf("formatSet missing pair element in:\n%s", out)
 	}
 }
 

@@ -15,8 +15,8 @@ import (
 
 const packetSetTag = "packet-set"
 
-// PacketSetSpec describes a kernel-resident address-group or address-pair-group
-// source (such as a packet-learned dynamic set or an externally populated set).
+// PacketSetSpec describes a kernel-resident address-group source (such as a
+// packet-learned dynamic set or an externally populated set).
 type PacketSetSpec struct {
 	Name     string
 	Source   string
@@ -28,11 +28,9 @@ type PacketSetSpec struct {
 }
 
 // PacketSetParser validates and parses a registered packet-set source node
-// inside a policy address-group or address-pair-group definition into a
-// PacketSetSpec. kind is KindAddress or KindAddressPair so diagnostics name
-// the exact policy group kind. It MUST be safe for concurrent use and leave
-// group unchanged.
-type PacketSetParser func(kind, name string, group map[string]any) (PacketSetSpec, error)
+// inside a policy address-group definition into a PacketSetSpec. It MUST be
+// safe for concurrent use and leave group unchanged.
+type PacketSetParser func(name string, group map[string]any) (PacketSetSpec, error)
 
 // PacketSetResolution holds the typed resolution of an address list for
 // consumers capable of matching kernel packet-learned sets alongside ordinary

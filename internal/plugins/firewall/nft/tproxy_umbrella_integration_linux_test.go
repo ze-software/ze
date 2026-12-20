@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/firewall/table-ownership-and-shutdown-flush.md -- end-to-end dual-stack TPROXY interception, bypass, and reload preservation
 // Related: tproxy_integration_linux_test.go -- transparent socket and two-namespace veth helpers
-// Related: concat_external_set_integration_linux_test.go -- PIPAPO pair set and external set preservation
+// Related: concat_external_set_integration_linux_test.go -- external set preservation
 // Related: fib_inet_mss_integration_linux_test.go -- family inet FIB address-type and MSS clamping
 // Related: integration_linux_test.go -- withNftNetNS, newNftIntegrationBackend
 
@@ -116,7 +116,7 @@ type umbrellaOriginListeners struct {
 // VALIDATES: spec-tproxy-intercept-0-umbrella AC-1 and AC-2 -- in a live
 // three-namespace (clientNS <-> routerNS <-> originNS) Linux topology combining
 // all four child capabilities (tproxy + socket-transparent, table-100 RTN_LOCAL
-// routes + iprule.Mark IPv4/IPv6 rules, PIPAPO correlated address-pair-group +
+// routes + iprule.Mark IPv4/IPv6 rules, dual-stack unary address-group +
 // external bypass sets, and family inet destination-local + tcp-flags + MSS
 // clamping):
 //  1. Forwarded IPv4 and IPv6 TCP and UDP flows matching (client -> /25 or
@@ -130,16 +130,16 @@ type umbrellaOriginListeners struct {
 //  3. IPv4 and IPv6 TCP and UDP flows addressed to routerNS local IPs hit
 //     bypass-local (family inet destination-local) and reach routerNS local
 //     listeners with zero proxy intercepts.
-//  4. Non-pair forwarded IPv4 and IPv6 TCP and UDP flows outside /25 and /120
-//     miss intercept-pairs and reach originNS with zero proxy intercepts.
+//  4. Non-matched forwarded IPv4 and IPv6 TCP and UDP flows outside /25 and /120
+//     miss intercept-targets and reach originNS with zero proxy intercepts.
 //  5. An unrelated firewall reload adding a forward-chain term preserves live
 //     out-of-band external bypass entries in the kernel (verified via
 //     GetSetElements), keeps bypassed flows reaching originNS with zero proxy
 //     intercepts, and keeps matched flows intercepted with addresses intact.
 //
 // PREVENTS: broken cross-child composition across TPROXY, RTN_LOCAL/iprule,
-// PIPAPO pair sets, external set in-place reload preservation, or family inet
-// destination-local bypass on live forwarded IPv4 and IPv6 traffic.
+// dual-stack address-group matching, external set in-place reload preservation,
+// or family inet destination-local bypass on live forwarded IPv4 and IPv6 traffic.
 func TestTProxyInterceptUmbrellaEndToEndNetNS(t *testing.T) {
 	if !userns.Enter(t) {
 		return
@@ -217,21 +217,13 @@ func buildUmbrellaFirewallTables(t *testing.T, includeAuditTerm bool) []firewall
 	t.Helper()
 
 	groups := policygroup.FromSection(map[string]any{
-		"address-pair-group": map[string]any{
-			"intercept-pairs": map[string]any{
-				"pair": map[string]any{
-					"v4": map[string]any{
-						"source":      "10.251.0.0/24",
-						"destination": "198.51.100.0/25",
-					},
-					"v6": map[string]any{
-						"source":      "fd00:251::/64",
-						"destination": "2001:db8:251::/120",
-					},
-				},
-			},
-		},
 		"address-group": map[string]any{
+			"intercept-clients": map[string]any{
+				"cidr": []any{"10.251.0.0/24", "fd00:251::/64"},
+			},
+			"intercept-targets": map[string]any{
+				"cidr": []any{"198.51.100.0/25", "2001:db8:251::/120"},
+			},
 			"ext-bypass-v4": map[string]any{
 				"external": map[string]any{
 					"family":   "ipv4",
@@ -259,8 +251,8 @@ func buildUmbrellaFirewallTables(t *testing.T, includeAuditTerm bool) []firewall
 		`"bypass-ext-v4":{"when":{"destination-address":"@ext-bypass-v4"},"then":{"counter":{},"accept":""}},` +
 		`"bypass-ext-v6":{"when":{"destination-address":"@ext-bypass-v6"},"then":{"counter":{},"accept":""}},` +
 		`"existing-tcp":{"when":{"protocol":"tcp","socket-transparent":""},"then":{"counter":{},"mark-set":{"value":"0x1"},"accept":""}},` +
-		`"intercept-tcp":{"when":{"protocol":"tcp","source-destination-address":"@intercept-pairs"},"then":{"counter":{},"tproxy":{"to-port":"12345"},"mark-set":{"value":"0x1"},"accept":""}},` +
-		`"intercept-udp":{"when":{"protocol":"udp","source-destination-address":"@intercept-pairs"},"then":{"counter":{},"tproxy":{"to-port":"12345"},"mark-set":{"value":"0x1"},"accept":""}}` +
+		`"intercept-tcp":{"when":{"protocol":"tcp","source-address":"@intercept-clients","destination-address":"@intercept-targets"},"then":{"counter":{},"tproxy":{"to-port":"12345"},"mark-set":{"value":"0x1"},"accept":""}},` +
+		`"intercept-udp":{"when":{"protocol":"udp","source-address":"@intercept-clients","destination-address":"@intercept-targets"},"then":{"counter":{},"tproxy":{"to-port":"12345"},"mark-set":{"value":"0x1"},"accept":""}}` +
 		`}},` +
 		`"forward":{"type":"filter","hook":"forward","priority":"-150","policy":"accept","@term":["clamp-mss"`)
 	if includeAuditTerm {
