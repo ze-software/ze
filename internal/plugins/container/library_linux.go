@@ -140,6 +140,12 @@ func (patchedLibrary) sweep() []leftover {
 	return sweepLeftovers()
 }
 
+// events reads memory.events (oom_kill) and pids.events (max) from the
+// container's live cgroup v2 directory.
+func (c *libraryContainer) events() (cgroupEvents, error) {
+	return readCgroupEvents(filepath.Join(cgroupMount, cgroupParent, c.name))
+}
+
 // kill ends every process of the container through its control group: the
 // kernel kills each process the group holds, whatever session, process group
 // or namespace it joined.

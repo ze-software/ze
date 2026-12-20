@@ -89,6 +89,17 @@ type fakeLibrary struct {
 	ignoresStop      bool
 	stops            eventLog
 	leftovers        []leftover
+	// eventsResult and eventsErr are returned by fakeCreated.events.
+	eventsMu     sync.Mutex
+	eventsResult cgroupEvents
+	eventsErr    error
+}
+
+func (f *fakeLibrary) setEvents(ev cgroupEvents, err error) {
+	f.eventsMu.Lock()
+	defer f.eventsMu.Unlock()
+	f.eventsResult = ev
+	f.eventsErr = err
 }
 
 func (f *fakeLibrary) sweep() []leftover {
@@ -149,6 +160,12 @@ func (c *fakeCreated) release() error {
 	return nil
 }
 
+func (c *fakeCreated) events() (cgroupEvents, error) {
+	c.library.eventsMu.Lock()
+	defer c.library.eventsMu.Unlock()
+	return c.library.eventsResult, c.library.eventsErr
+}
+
 func (c *fakeCreated) destroy() error {
 	c.library.events.add("destroy " + c.name)
 	return nil
@@ -156,12 +173,24 @@ func (c *fakeCreated) destroy() error {
 
 // configOf answers a config holding instances as they are, with no rule
 // applied: the tests of this file drive the supervisor past the rule set. An
-// instance that states no stop timeout takes the default the parser gives
-// one, as every configured container has a stop timeout.
+// instance that states no limit or stop timeout takes the defaults the parser
+// gives one, as every configured container carries all mandatory bounds.
 func configOf(instances ...instanceConfig) containerConfig {
 	for i := range instances {
 		if instances[i].stopTimeout == 0 {
 			instances[i].stopTimeout = stopTimeoutSecondsDefault * time.Second
+		}
+		if instances[i].memoryMiB == 0 {
+			instances[i].memoryMiB = memoryMiBDefault
+		}
+		if instances[i].sharedMemoryMiB == 0 {
+			instances[i].sharedMemoryMiB = sharedMemoryMiBDefault
+		}
+		if instances[i].cpuPercent == 0 {
+			instances[i].cpuPercent = cpuPercentDefault
+		}
+		if instances[i].processLimit == 0 {
+			instances[i].processLimit = processLimitDefault
 		}
 	}
 	return containerConfig{instances: instances}

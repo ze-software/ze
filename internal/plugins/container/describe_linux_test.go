@@ -24,7 +24,7 @@ import (
 // Method: describe one container and compare each field with the expected
 // value, written out here rather than read back from the tables the code uses.
 func TestDescriptionHasTheDefaultConfinement(t *testing.T) {
-	config := describeContainer(instanceConfig{name: "web", enabled: true}, "/run/ze-container/root/web", nil)
+	config := describeContainer(instanceConfig{name: "web", enabled: true, memoryMiB: memoryMiBDefault, sharedMemoryMiB: sharedMemoryMiBDefault, cpuPercent: cpuPercentDefault, processLimit: processLimitDefault}, "/run/ze-container/root/web", nil)
 
 	if config.Rootfs != "/run/ze-container/root/web" {
 		t.Errorf("rootfs is %q, want the mount point", config.Rootfs)
@@ -130,11 +130,69 @@ func TestDescriptionHasTheDefaultConfinement(t *testing.T) {
 	if config.Cgroups.Resources.Memory != 512<<20 {
 		t.Errorf("the memory limit is %d, want 512 MiB", config.Cgroups.Resources.Memory)
 	}
+	if config.Cgroups.Resources.MemorySwap != 512<<20 {
+		t.Errorf("the memory swap limit is %d, want 512 MiB", config.Cgroups.Resources.MemorySwap)
+	}
+	if config.Cgroups.Resources.CpuPeriod != 100000 {
+		t.Errorf("the CPU period is %d, want 100000", config.Cgroups.Resources.CpuPeriod)
+	}
+	if config.Cgroups.Resources.CpuQuota != 100000 {
+		t.Errorf("the CPU quota is %d, want 100000", config.Cgroups.Resources.CpuQuota)
+	}
 	if limit := config.Cgroups.Resources.PidsLimit; limit == nil || *limit != 256 {
 		t.Errorf("the process limit is %v, want 256", limit)
 	}
 	if len(config.Cgroups.Resources.Devices) != 0 {
 		t.Errorf("device rules are set (%d), which the control group manager of this build refuses", len(config.Cgroups.Resources.Devices))
+	}
+	var shmData string
+	for _, mount := range config.Mounts {
+		if mount.Destination == "/dev/shm" {
+			shmData = mount.Data
+			break
+		}
+	}
+	if shmData != "mode=1777,size=65536k" {
+		t.Errorf("/dev/shm mount options are %q, want mode=1777,size=65536k", shmData)
+	}
+}
+
+// TestDescriptionAppliesConfiguredLimits proves memory, shared-memory, cpu,
+// and process-limit from instanceConfig reach the libcontainer description.
+func TestDescriptionAppliesConfiguredLimits(t *testing.T) {
+	instance := instanceConfig{
+		name:            "limited",
+		enabled:         true,
+		memoryMiB:       256,
+		sharedMemoryMiB: 32,
+		cpuPercent:      150,
+		processLimit:    64,
+	}
+	config := describeContainer(instance, "/run/ze-container/root/limited", nil)
+	if config.Cgroups.Resources.Memory != 256<<20 {
+		t.Errorf("memory is %d, want %d", config.Cgroups.Resources.Memory, 256<<20)
+	}
+	if config.Cgroups.Resources.MemorySwap != 256<<20 {
+		t.Errorf("memory swap is %d, want %d", config.Cgroups.Resources.MemorySwap, 256<<20)
+	}
+	if config.Cgroups.Resources.CpuPeriod != 100000 {
+		t.Errorf("cpu period is %d, want 100000", config.Cgroups.Resources.CpuPeriod)
+	}
+	if config.Cgroups.Resources.CpuQuota != 150000 {
+		t.Errorf("cpu quota is %d, want 150000", config.Cgroups.Resources.CpuQuota)
+	}
+	if limit := config.Cgroups.Resources.PidsLimit; limit == nil || *limit != 64 {
+		t.Errorf("pids limit is %v, want 64", limit)
+	}
+	var shmData string
+	for _, mount := range config.Mounts {
+		if mount.Destination == "/dev/shm" {
+			shmData = mount.Data
+			break
+		}
+	}
+	if shmData != "mode=1777,size=32768k" {
+		t.Errorf("/dev/shm mount options are %q, want mode=1777,size=32768k", shmData)
 	}
 }
 
@@ -142,7 +200,10 @@ func TestDescriptionHasTheDefaultConfinement(t *testing.T) {
 // parent death signal: the patched library refuses one, because the standard
 // library would make init kill itself inside its new pid namespace.
 func TestDescriptionNeverSetsAParentDeathSignal(t *testing.T) {
-	for _, instance := range []instanceConfig{{name: "web", enabled: true}, {name: "db", enabled: false}} {
+	for _, instance := range []instanceConfig{
+		{name: "web", enabled: true, memoryMiB: memoryMiBDefault, sharedMemoryMiB: sharedMemoryMiBDefault, cpuPercent: cpuPercentDefault, processLimit: processLimitDefault},
+		{name: "db", enabled: false, memoryMiB: memoryMiBDefault, sharedMemoryMiB: sharedMemoryMiBDefault, cpuPercent: cpuPercentDefault, processLimit: processLimitDefault},
+	} {
 		if signal := describeContainer(instance, "/run/ze-container/root/"+instance.name, nil).ParentDeathSignal; signal != 0 {
 			t.Errorf("container %s is described with parent death signal %d, want none", instance.name, signal)
 		}
@@ -153,7 +214,7 @@ func TestDescriptionNeverSetsAParentDeathSignal(t *testing.T) {
 // network-device list stays empty: a container's link is made by a
 // participant at the created call, never moved in by the library.
 func TestDescriptionNeverFillsTheLibraryNetworkDevices(t *testing.T) {
-	if devices := describeContainer(instanceConfig{name: "web", enabled: true}, "/run/ze-container/root/web", nil).NetDevices; len(devices) != 0 {
+	if devices := describeContainer(instanceConfig{name: "web", enabled: true, memoryMiB: memoryMiBDefault, sharedMemoryMiB: sharedMemoryMiBDefault, cpuPercent: cpuPercentDefault, processLimit: processLimitDefault}, "/run/ze-container/root/web", nil).NetDevices; len(devices) != 0 {
 		t.Errorf("the description moves network devices into the container: %v", devices)
 	}
 }
@@ -171,9 +232,9 @@ func TestDescriptionMountsContributedFilesReadOnly(t *testing.T) {
 		{HostPath: "/run/ze-container/network/web/resolv.conf", ContainerPath: "/etc/resolv.conf"},
 		{HostPath: "/run/ze-container/network/web/hosts", ContainerPath: "/etc/hosts"},
 	}
-	config := describeContainer(instanceConfig{name: "web", enabled: true}, "/run/ze-container/root/web", contributed)
+	config := describeContainer(instanceConfig{name: "web", enabled: true, memoryMiB: memoryMiBDefault, sharedMemoryMiB: sharedMemoryMiBDefault, cpuPercent: cpuPercentDefault, processLimit: processLimitDefault}, "/run/ze-container/root/web", contributed)
 
-	defaults := len(defaultMounts())
+	defaults := len(defaultMounts(sharedMemoryMiBDefault))
 	if len(config.Mounts) != defaults+len(contributed) {
 		t.Fatalf("the description holds %d mounts, want the %d defaults and the %d contributions", len(config.Mounts), defaults, len(contributed))
 	}
@@ -194,7 +255,7 @@ func TestDescriptionMountsContributedFilesReadOnly(t *testing.T) {
 //
 // Method: each default mount's destination against the list.
 func TestRuntimeMountPointsCoverTheDefaultMounts(t *testing.T) {
-	for _, mount := range defaultMounts() {
+	for _, mount := range defaultMounts(sharedMemoryMiBDefault) {
 		covered := slices.ContainsFunc(runtimeMountPoints, func(point string) bool { return isAtOrUnder(mount.Destination, point) })
 		if !covered {
 			t.Errorf("the default mount at %s lies under no path of runtimeMountPoints %v", mount.Destination, runtimeMountPoints)

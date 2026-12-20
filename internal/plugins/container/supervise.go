@@ -9,6 +9,7 @@ package container
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"slices"
 	"strings"
@@ -134,6 +135,10 @@ type createdContainer interface {
 	// kill ends every process of the container at once, through its control
 	// group. It returns when the kill is sent; wait answers when init is gone.
 	kill() error
+	// events reads the container's cgroup v2 limit-hit counters
+	// (memory.events oom_kill and pids.events max). It MUST be safe to call
+	// while the container runs and after wait returned, before destroy.
+	events() (cgroupEvents, error)
 	// destroy kills what is left of the container and removes its control
 	// group and its root. It MUST be called once, after wait returned or in
 	// place of release.
@@ -158,6 +163,12 @@ type runningContainer struct {
 	// output is the buffer this run's output goes to, which the watcher
 	// quotes when the container ends on its own.
 	output *outputBuffer
+	// eventsMu guards lastOOMKills and lastPidsMaxHit so watch (before
+	// destroy) and answerDoctorCheck (while running) never race or
+	// double-count. Never hold s.mu while acquiring eventsMu.
+	eventsMu       sync.Mutex
+	lastOOMKills   uint64
+	lastPidsMaxHit uint64
 	// stopRequested is set before a stop signals or kills the container, so
 	// its watcher tells an end Ze asked for from one the entrypoint made on
 	// its own.
@@ -869,6 +880,8 @@ func (s *supervisor) watch(name string, running *runningContainer) {
 	if err != nil {
 		s.log.Warn("container: its exit could not be read", "name", name, "error", err, "code", codeCleanupIncomplete)
 	}
+	// Sample cgroup v2 limit events before cleanup destroys the control group.
+	s.sampleContainerEvents(name, running)
 	s.cleanup(name, running.created, running.releaseHold)
 	cause := endedCause(code, running.output.newest(endedOutputRows))
 	recorded := false
@@ -887,6 +900,67 @@ func (s *supervisor) watch(name string, running *runningContainer) {
 		s.log.Info("container: ended", "name", name, "exit", code)
 	}
 	close(running.ended)
+}
+
+// sampleContainerEvents reads the container's cgroup v2 memory.events and
+// pids.events counters, records problemOutOfMemory / problemProcessLimit on
+// any increase, logs at Warn under the corresponding doctor code, and adds the
+// delta to the OOM-kills Prometheus counter without double-counting across
+// live doctor queries and the exit sample.
+func (s *supervisor) sampleContainerEvents(name string, running *runningContainer) {
+	ev, err := running.created.events()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return
+		}
+		s.log.Warn("container: its control group events could not be read", "name", name, "error", err, "code", codeCgroupUnavailable)
+		return
+	}
+	var (
+		oomDelta uint64
+		newOOM   bool
+		newPids  bool
+	)
+	running.eventsMu.Lock()
+	if ev.oomKills > running.lastOOMKills {
+		oomDelta = ev.oomKills - running.lastOOMKills
+		running.lastOOMKills = ev.oomKills
+		newOOM = true
+	}
+	if ev.pidsMaxHit > running.lastPidsMaxHit {
+		running.lastPidsMaxHit = ev.pidsMaxHit
+		newPids = true
+	}
+	running.eventsMu.Unlock()
+
+	if newOOM {
+		addOOMKills(name, oomDelta)
+		// refuse-by-default: guards supervisor.recordProblem -- WARN logged under codeOutOfMemory below; recordProblem intentionally refuses unconfigured containers
+		if recErr := s.recordProblem(name, problemOutOfMemory); recErr != nil {
+			s.log.Debug("container: the problem of a container no longer configured is not recorded", "name", name)
+		}
+		s.log.Warn("container: killed by the kernel for memory",
+			"name", name, "oom-kills", ev.oomKills, "delta", oomDelta,
+			"fix", setInstanceStatement(name, leafMemory, "MEBIBYTES"), "code", codeOutOfMemory)
+	}
+	if newPids {
+		// refuse-by-default: guards supervisor.recordProblem -- WARN logged under codeProcessLimit below; recordProblem intentionally refuses unconfigured containers
+		if recErr := s.recordProblem(name, problemProcessLimit); recErr != nil {
+			s.log.Debug("container: the problem of a container no longer configured is not recorded", "name", name)
+		}
+		s.log.Warn("container: reached its process limit",
+			"name", name, "pids-max-events", ev.pidsMaxHit,
+			"fix", setInstanceStatement(name, leafProcessLimit, "COUNT"), "code", codeProcessLimit)
+	}
+}
+
+// sampleAllRunningEvents refreshes limit-hit records from every currently
+// running container before a doctor query reads problemsOf.
+func (s *supervisor) sampleAllRunningEvents() {
+	targets := s.runningTargets()
+	for _, target := range targets {
+		s.sampleContainerEvents(target.name, target.running)
+	}
 }
 
 // recordFailedExitLocked records, for the stopped check, a container that

@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/container/seccomp"
 )
 
@@ -24,12 +25,11 @@ import (
 // kernel lets it hand controllers to its children.
 const cgroupParent = "/ze-container"
 
-// The default limits of a container (the owner's ruling: limits are
-// mandatory, with defaults). The nodes that set them land with the limits
-// work; until then every container runs with these.
+// CPU bandwidth control constants for cgroup v2 cpu.max: a 100 ms period, and
+// 1000 us of quota per 1% of one processor.
 const (
-	memoryDefaultBytes  = 512 << 20
-	processLimitDefault = 256
+	cpuPeriodMicros    uint64 = 100000
+	cpuQuotaPerPercent int64  = 1000
 )
 
 // defaultCapabilities are the thirteen capabilities a container holds by
@@ -119,8 +119,9 @@ func defaultDevice(path string, major, minor int64) *devices.Device {
 // work. Until then the device nodes are made, no device access is denied, and
 // the container holds no CAP_MKNOD to make a node of its own.
 func describeContainer(instance instanceConfig, rootfs string, contributed []FileMount) *configs.Config {
-	memory := int64(memoryDefaultBytes)
-	processLimit := int64(processLimitDefault)
+	memory := int64(instance.memoryMiB) << 20
+	processLimit := int64(instance.processLimit)
+	cpuQuota := int64(instance.cpuPercent) * cpuQuotaPerPercent
 	return &configs.Config{
 		Rootfs: rootfs,
 		Namespaces: configs.Namespaces([]configs.Namespace{
@@ -141,7 +142,7 @@ func describeContainer(instance instanceConfig, rootfs string, contributed []Fil
 		// so it is built from the set the container holds.
 		Seccomp:  seccomp.DefaultProfile(defaultCapabilities),
 		Hostname: instance.name,
-		Mounts:   append(defaultMounts(), contributedMounts(contributed)...),
+		Mounts:   append(defaultMounts(instance.sharedMemoryMiB), contributedMounts(contributed)...),
 		Devices: []*devices.Device{
 			defaultDevice("/dev/null", 1, 3),
 			defaultDevice("/dev/zero", 1, 5),
@@ -161,6 +162,8 @@ func describeContainer(instance instanceConfig, rootfs string, contributed []Fil
 				Memory: memory,
 				// Equal to Memory: no swap beyond the memory limit.
 				MemorySwap: memory,
+				CpuPeriod:  cpuPeriodMicros,
+				CpuQuota:   cpuQuota,
 				PidsLimit:  &processLimit,
 			},
 		},
@@ -171,15 +174,23 @@ func describeContainer(instance instanceConfig, rootfs string, contributed []Fil
 // directory and of shared memory.
 const filesystemTmpfs = "tmpfs"
 
+// shmMountData builds the mount options for /dev/shm sized to sharedMemoryMiB.
+func shmMountData(sharedMemoryMiB uint32) string {
+	var tb textbuf.Buffer
+	tb.Str("mode=1777,size=").Uint(uint64(sharedMemoryMiB) * 1024).Byte('k')
+	return tb.String()
+}
+
 // defaultMounts are the mounts of the runtime library's default description:
-// proc, a device directory with its pseudo-terminals, shared memory and
-// message queues, sysfs and the container's own cgroup tree, both read-only.
-func defaultMounts() []*configs.Mount {
+// proc, a device directory with its pseudo-terminals, shared memory sized to
+// sharedMemoryMiB and message queues, sysfs and the container's own cgroup
+// tree, both read-only.
+func defaultMounts(sharedMemoryMiB uint32) []*configs.Mount {
 	return []*configs.Mount{
 		{Source: "proc", Destination: "/proc", Device: "proc", Flags: defaultMountFlags},
 		{Source: filesystemTmpfs, Destination: "/dev", Device: filesystemTmpfs, Flags: unix.MS_NOSUID | unix.MS_STRICTATIME, Data: "mode=755,size=65536k"},
 		{Source: "devpts", Destination: "/dev/pts", Device: "devpts", Flags: unix.MS_NOSUID | unix.MS_NOEXEC, Data: "newinstance,ptmxmode=0666,mode=0620,gid=5"},
-		{Source: "shm", Destination: "/dev/shm", Device: filesystemTmpfs, Flags: defaultMountFlags, Data: "mode=1777,size=65536k"},
+		{Source: "shm", Destination: "/dev/shm", Device: filesystemTmpfs, Flags: defaultMountFlags, Data: shmMountData(sharedMemoryMiB)},
 		{Source: "mqueue", Destination: "/dev/mqueue", Device: "mqueue", Flags: defaultMountFlags},
 		{Source: "sysfs", Destination: "/sys", Device: "sysfs", Flags: defaultMountFlags | unix.MS_RDONLY},
 		{Source: "cgroup", Destination: "/sys/fs/cgroup", Device: "cgroup", Flags: defaultMountFlags | unix.MS_RELATIME | unix.MS_RDONLY},

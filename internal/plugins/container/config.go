@@ -7,6 +7,7 @@ package container
 import (
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/configvalue"
@@ -19,14 +20,44 @@ import (
 // The words of the container config root, as the plugin's YANG module spells
 // them (yang/ze-container-conf.yang).
 const (
-	configRoot   = "container"
-	listInstance = "instance"
-	leafEnabled  = "enabled"
-	leafImage    = "image"
+	configRoot       = "container"
+	listInstance     = "instance"
+	leafEnabled      = "enabled"
+	leafImage        = "image"
+	leafMemory       = "memory"
+	leafSharedMemory = "shared-memory"
+	leafCPU          = "cpu"
+	leafProcessLimit = "process-limit"
 )
 
-// enabledDefault is the YANG default of the enabled leaf.
-const enabledDefault = true
+// The ranges and defaults of the resource limit leaves (yang/ze-container-conf.yang
+// and spec-container-4-operator-surface.md table S-1). Zero is rejected for
+// every limit because every container carries a mandatory bound.
+const (
+	memoryMiBMin           uint32 = 64
+	memoryMiBMax           uint32 = 1048576
+	memoryMiBDefault       uint32 = 512
+	sharedMemoryMiBMin     uint32 = 1
+	sharedMemoryMiBMax     uint32 = 1048576
+	sharedMemoryMiBDefault uint32 = 64
+	cpuPercentMin          uint32 = 1
+	cpuPercentMax          uint32 = 102400
+	cpuPercentDefault      uint32 = 100
+	processLimitMin        uint32 = 1
+	processLimitMax        uint32 = 32768
+	processLimitDefault    uint32 = 256
+)
+
+// hostCPUCount answers the number of processors on this host for rule V-8.
+// Tests replace it to exercise the host-capacity boundary deterministically.
+var hostCPUCount = runtime.NumCPU
+
+// enabledDefault is the YANG default of the enabled leaf, and boolFalse is the
+// string spelling of boolean false in parsed config trees.
+const (
+	enabledDefault = true
+	boolFalse      = "false"
+)
 
 // instanceNameLengthMax is the longest container name the schema accepts.
 const instanceNameLengthMax = 63
@@ -51,6 +82,14 @@ type instanceConfig struct {
 	// stopSignal is the stop-signal leaf, or stopSignalFromImage when the
 	// config names none.
 	stopSignal stopSignal
+	// memoryMiB is the memory limit in mebibytes (memory leaf, default 512).
+	memoryMiB uint32
+	// sharedMemoryMiB is the /dev/shm tmpfs size in mebibytes (shared-memory leaf, default 64).
+	sharedMemoryMiB uint32
+	// cpuPercent is the hard CPU limit in percent of one core (cpu leaf, default 100).
+	cpuPercent uint32
+	// processLimit is the maximum number of processes and threads (process-limit leaf, default 256).
+	processLimit uint32
 }
 
 // containerConfig is the whole container root: its instances, sorted by name,
@@ -167,7 +206,124 @@ func parseInstance(entry configvalue.ListEntry) (instanceConfig, error) {
 		}
 		signal = value
 	}
-	return instanceConfig{name: entry.Key, enabled: enabled, image: image, stopTimeout: stopTimeout, stopSignal: signal}, nil
+	memoryMiB, err := parseUint32Limit(entry, leafMemory, memoryMiBMin, memoryMiBMax, memoryMiBDefault, "mebibytes", "MEBIBYTES")
+	if err != nil {
+		return instanceConfig{}, err
+	}
+	sharedMemoryMiB, err := parseUint32Limit(entry, leafSharedMemory, sharedMemoryMiBMin, sharedMemoryMiBMax, sharedMemoryMiBDefault, "mebibytes", "MEBIBYTES")
+	if err != nil {
+		return instanceConfig{}, err
+	}
+	cpuPercent, err := parseUint32Limit(entry, leafCPU, cpuPercentMin, cpuPercentMax, cpuPercentDefault, "percent", "PERCENT")
+	if err != nil {
+		return instanceConfig{}, err
+	}
+	processLimit, err := parseUint32Limit(entry, leafProcessLimit, processLimitMin, processLimitMax, processLimitDefault, "", "COUNT")
+	if err != nil {
+		return instanceConfig{}, err
+	}
+	if err := checkInstanceLimits(entry.Key, memoryMiB, sharedMemoryMiB, cpuPercent); err != nil {
+		return instanceConfig{}, err
+	}
+	return instanceConfig{
+		name:            entry.Key,
+		enabled:         enabled,
+		image:           image,
+		stopTimeout:     stopTimeout,
+		stopSignal:      signal,
+		memoryMiB:       memoryMiB,
+		sharedMemoryMiB: sharedMemoryMiB,
+		cpuPercent:      cpuPercent,
+		processLimit:    processLimit,
+	}, nil
+}
+
+// memoryBackedMiB answers the total size in mebibytes of an instance's
+// memory-backed mounts. Phase 6 adds the instance's tmpfs sizes here.
+func memoryBackedMiB(sharedMemoryMiB uint32) uint32 {
+	return sharedMemoryMiB
+}
+
+// checkInstanceLimits enforces the cross-leaf and host-capacity limit rules:
+// V-3 (memory-backed mounts must fit inside memory) and V-8 (cpu must not
+// exceed 100 times the host's processors).
+func checkInstanceLimits(name string, memoryMiB, sharedMemoryMiB, cpuPercent uint32) error {
+	backed := memoryBackedMiB(sharedMemoryMiB)
+	if backed > memoryMiB {
+		var problem textbuf.Buffer
+		problem.Str("container ").Str(name).Str(": its memory-backed mounts need ").
+			Uint32(backed).Str(" mebibytes and its memory limit is ").Uint32(memoryMiB)
+		var fix textbuf.Buffer
+		fix.Str(setInstanceStatement(name, leafMemory, "")).Uint32(backed)
+		return opererr.New(
+			problem.String(),
+			"those mounts are counted in the memory limit, so the container would be killed when they fill",
+			fix.String(),
+		)
+	}
+	cpus := hostCPUCount()
+	if cpus < 1 {
+		return opererr.New(
+			"container "+name+": cannot determine the number of processors on this host",
+			"the cpu limit is checked against the host's capacity, so ze refuses a limit it cannot compare",
+			setInstanceStatement(name, leafCPU, "100"),
+		)
+	}
+	maxCPU := uint64(cpus) * 100
+	if uint64(cpuPercent) > maxCPU {
+		var problem textbuf.Buffer
+		problem.Str("container ").Str(name).Str(": cpu ").Uint32(cpuPercent).
+			Str(" is more than the ").Int(int64(cpus)).Str(" processors of this host give")
+		var fix textbuf.Buffer
+		fix.Str(setInstanceStatement(name, leafCPU, "")).Uint(maxCPU)
+		return opererr.New(
+			problem.String(),
+			"a limit above the host's capacity limits nothing",
+			fix.String(),
+		)
+	}
+	return nil
+}
+
+// parseUint32Limit reads one mandatory-with-default uint32 resource limit leaf
+// from entry. The schema refuses values outside minVal..maxVal; this is the
+// second check of the pair.
+func parseUint32Limit(entry configvalue.ListEntry, leaf string, minVal, maxVal, defaultVal uint32, unit, placeholder string) (uint32, error) {
+	raw, present := entry.Fields[leaf]
+	// refuse-by-default: guards parseInstance -- an absent optional YANG leaf takes its declared schema default
+	if !present {
+		return defaultVal, nil
+	}
+	value, read := configvalue.Int(raw)
+	if !read {
+		return 0, refuseLimit(entry.Key, leaf, minVal, maxVal, unit, placeholder, "it is not a whole number")
+	}
+	if value < int64(minVal) {
+		var defect textbuf.Buffer
+		defect.Int(value).Str(" is below ").Uint32(minVal)
+		return 0, refuseLimit(entry.Key, leaf, minVal, maxVal, unit, placeholder, defect.String())
+	}
+	if value > int64(maxVal) {
+		var defect textbuf.Buffer
+		defect.Int(value).Str(" is above ").Uint32(maxVal)
+		return 0, refuseLimit(entry.Key, leaf, minVal, maxVal, unit, placeholder, defect.String())
+	}
+	return uint32(value), nil
+}
+
+func refuseLimit(name, leaf string, minVal, maxVal uint32, unit, placeholder, defect string) error {
+	var problem textbuf.Buffer
+	problem.Str("container ").Str(name).Str(": ").Str(leaf).Str(" must be between ").
+		Uint32(minVal).Str(" and ").Uint32(maxVal)
+	if unit != "" {
+		problem.Byte(' ').Str(unit)
+	}
+	problem.Str(": ").Str(defect)
+	return opererr.New(
+		problem.String(),
+		"every container carries a mandatory resource bound within the supported range, and zero is not accepted",
+		setInstanceStatement(name, leaf, placeholder),
+	)
 }
 
 // parseImage reads the mandatory image leaf of one entry. The schema refuses
@@ -213,6 +369,7 @@ func refuseImage(name, defect string) error {
 // the second check of the pair.
 func parseStopTimeout(entry configvalue.ListEntry) (time.Duration, error) {
 	raw, present := entry.Fields[leafStopTimeout]
+	// refuse-by-default: guards parseInstance -- an absent optional YANG stop-timeout leaf takes its declared schema default
 	if !present {
 		return stopTimeoutSecondsDefault * time.Second, nil
 	}

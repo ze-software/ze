@@ -69,7 +69,7 @@ func containerInUse(tree *config.Tree) bool {
 		}
 		// A value the rule set would refuse still counts: only a stated
 		// false says the container does not run.
-		if enabled, _ := instance.Get(leafEnabled); enabled != "false" {
+		if enabled, _ := instance.Get(leafEnabled); enabled != boolFalse {
 			return true
 		}
 	}

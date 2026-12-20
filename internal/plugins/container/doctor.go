@@ -211,6 +211,12 @@ func (s *supervisor) answerDoctorCheck(name string) ([]rpc.DoctorCheckDiagnostic
 		if check.decl.Name != name {
 			continue
 		}
+		if check.kind == problemOutOfMemory {
+			s.sampleAllRunningEvents()
+		}
+		if check.kind == problemProcessLimit {
+			s.sampleAllRunningEvents()
+		}
 		records := s.problemsOf(check.kind)
 		findings := make([]rpc.DoctorCheckDiagnostic, 0, len(records))
 		for _, record := range records {

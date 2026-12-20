@@ -171,8 +171,9 @@ func (c *talkingContainer) initProcessID() int          { return 7 }
 func (c *talkingContainer) networkNamespacePath() string {
 	return ""
 }
-func (c *talkingContainer) release() error { return nil }
-func (c *talkingContainer) destroy() error { return nil }
+func (c *talkingContainer) release() error                { return nil }
+func (c *talkingContainer) events() (cgroupEvents, error) { return cgroupEvents{}, nil }
+func (c *talkingContainer) destroy() error                { return nil }
 
 // endWithin makes created exit with code and waits for the watcher of the
 // named container to end its cleanup.

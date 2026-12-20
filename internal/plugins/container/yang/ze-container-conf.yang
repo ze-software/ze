@@ -12,6 +12,11 @@ module ze-container-conf {
          package of the plugin adds the nodes it realizes to this module, with
          the names, types and help texts that table gives them.";
 
+    revision 2026-12-20 {
+        description "Resource limit leaves of an instance: memory, shared-memory, cpu
+                     and process-limit.";
+    }
+
     revision 2026-11-17 {
         description "The network list, the image leaf and the network attachment and
                      published port lists of an instance, and the registry list with
@@ -98,6 +103,53 @@ module ze-container-conf {
                              leaf is absent, the signal the image declares is sent, or the
                              termination signal when the image declares none.";
                 ze:help "Signal that asks the container to stop.";
+            }
+
+            leaf memory {
+                type uint32 {
+                    range "64..1048576";
+                }
+                units "mebibytes";
+                default 512;
+                description "The container's hard memory cap, with no swap beyond it. Memory-backed
+                             mounts (shared-memory and tmpfs) count against this limit. Zero is
+                             not accepted because every container carries a mandatory bound.";
+                ze:help "Memory limit for the container, enforced by the kernel.";
+            }
+
+            leaf shared-memory {
+                type uint32 {
+                    range "1..1048576";
+                }
+                units "mebibytes";
+                default 64;
+                description "Size of the tmpfs mounted at /dev/shm inside the container. It is
+                             charged to the container's memory limit, so it and any tmpfs mounts
+                             together must not exceed memory.";
+                ze:help "Size of the shared-memory mount, counted in the memory limit.";
+            }
+
+            leaf cpu {
+                type uint32 {
+                    range "1..102400";
+                }
+                units "percent";
+                default 100;
+                description "Hard CPU bandwidth limit enforced through cpu.max on a 100 ms period,
+                             expressed as a percentage of one processor (150 is one and a half
+                             cores). It must not exceed 100 times the processors on the host.";
+                ze:help "Hard CPU limit in percent of one core.";
+            }
+
+            leaf process-limit {
+                type uint32 {
+                    range "1..32768";
+                }
+                default 256;
+                description "Maximum number of processes and threads allowed in the container's
+                             control group (pids.max). New forks beyond this cap fail with EAGAIN
+                             while existing processes keep running.";
+                ze:help "Most processes and threads the container holds at once.";
             }
 
             list network {

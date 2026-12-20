@@ -17,7 +17,7 @@ daemon left is swept at the next start; and every container runs under the
 default system-call filter. A container's standard output and standard
 error are captured into a bounded buffer, and a container that ends on its
 own with a failure is reported by doctor with its last lines ("The output",
-below). What is not built yet: the device filter, the limit and grant nodes,
+below). What is not built yet: the device filter, the grant nodes,
 the restart policy, the `log` setting and the commands that read the output,
 and the state view. A build with `ze_container`, the default daemon build and
 the appliance build included, links the image store package, so its store
@@ -172,7 +172,7 @@ The plugin is `container`, in `internal/plugins/container`, gated by
 
 | Piece | What it does today |
 |-------|--------------------|
-| Config root | `container instance NAME` with `image` (mandatory, 1 to 255 characters: a short name, a whole reference or a reference by digest), `enabled`, `stop-timeout` (1 to 30 seconds, default 10) and `stop-signal` (`term`, `int`, `quit`, `hup`, `usr1`, `usr2`; absent, the image's signal, else `term`). Every other node of the container work lands with the package that realizes it |
+| Config root | `container instance NAME` with `image` (mandatory, 1 to 255 characters: a short name, a whole reference or a reference by digest), `enabled`, `stop-timeout` (1 to 30 seconds, default 10), `stop-signal` (`term`, `int`, `quit`, `hup`, `usr1`, `usr2`; absent, the image's signal, else `term`), `memory` (64 to 1048576 mebibytes, default 512), `shared-memory` (1 to 1048576 mebibytes, default 64), `cpu` (1 to 102400 percent of one core, default 100), and `process-limit` (1 to 32768, default 256). Cross-leaf and host rules enforce V-3 (`shared-memory` must not exceed `memory`; `tmpfs` sizes join in Phase 6) and V-8 (`cpu` must not exceed 100 times the host's processors). Every other node of the container work lands with the package that realizes it |
 | The image leaf | The schema refuses an instance without it. `parseImage` is the second check of the pair and also runs the store's reference grammar (`registry.ParseReference`), so a reference the store could not complete is refused at the commit, with `set container instance NAME image REFERENCE` as the fix. The runtime parses the leaf, not the image store, because the supervisor builds the resolve request: the value is its `Reference`, as written, and the store completes it again at each resolve. A changed image does not restart a running container: the worker starts a container only when it neither runs nor waits, so the new image is resolved at the container's next start |
 | One rule set | `parseContainerSections` parses and judges a delivery: the runtime's own nodes, then the parse of each config sibling, which judges the sibling's nodes ("The seams inside the plugin", below). The registration's static verifier, the reload's verify and the boot configure all call it, so `ze config validate` accepts exactly what starts |
 | A removed root | Arrives as an empty body and parses to a config with no container. Installing that config stops every container. Only a delivery with no container section means "unchanged" |
@@ -233,7 +233,7 @@ worker, the restart command and the store's notices never interleave.
 | Hold | The store keeps the image and the folders until the cleanup ended |
 | Contribute | Each participant may add read-only file mounts |
 | Root | `mountRoot` mounts an overlay: the image folder is the read-only lower layer, and the upper and work directories are in the writable folder, so what the container writes lands on disk and the image never changes. The mount point is `/run/ze-container/root/NAME` |
-| Describe | `describeContainer` fills the library's description: its own pid, mount, network, ipc, uts and cgroup namespaces, the library's default mounts, masked and read-only paths and device nodes, thirteen capabilities (the fourteen published images expect, less `CAP_MKNOD`, which is withheld until the control group's device allowlist exists: without the allowlist, root in the container could make a node for any host device and open it; the library's init makes the default nodes before it drops to this set, and `/dev/ptmx` is a symlink into the container's own devpts), no-new-privileges, the default system-call profile of that capability set ("The system-call filter"), the instance name as host name, the loopback device, and the control group `/ze-container/NAME` with the default limits, 512 MiB of memory with no swap beyond it and 256 processes. `describeEntrypoint` runs the image's entrypoint followed by its command, with its variables, working directory and numeric user |
+| Describe | `describeContainer` fills the library's description: its own pid, mount, network, ipc, uts and cgroup namespaces, the library's default mounts, masked and read-only paths and device nodes, thirteen capabilities (the fourteen published images expect, less `CAP_MKNOD`, which is withheld until the control group's device allowlist exists: without the allowlist, root in the container could make a node for any host device and open it; the library's init makes the default nodes before it drops to this set, and `/dev/ptmx` is a symlink into the container's own devpts), no-new-privileges, the default system-call profile of that capability set ("The system-call filter"), the instance name as host name, the loopback device, and the control group `/ze-container/NAME` with the configured limits (`Memory` and `MemorySwap` equal to `memory`, `PidsLimit` equal to `process-limit`, `CpuPeriod` 100000 us and `CpuQuota` equal to `cpu` times 1000 us) and `/dev/shm` sized to `shared-memory`. `describeEntrypoint` runs the image's entrypoint followed by its command, with its variables, working directory and numeric user |
 | Claim | The kernel tunable `net.core.fb_tunnels_only_for_init_net` is claimed at 1 (below), under the lock that keeps a release from falling between the claim and the create |
 | Create | `libcontainer.Create`, then `Container.Start`: the patched parent clones `ze` into the namespaces and the control group, and init blocks before the entrypoint |
 | Created call | Each participant gets the init process id and the network namespace path |
@@ -434,7 +434,15 @@ is tmpfs there and on the appliance. The probe's `reset` mode runs before the
 daemon starts and removes the store, so a report an earlier run left behind
 cannot pass the test. It refuses any path outside `/run/ze-container-test-*`.
 
+`ze-containerprobe` also provides `run-oom`, `run-forkbomb` (with `hold`), and `run-cpuburn` for container names prefixed `oom`, `forkbomb`, and `cpuburn`, paired with the host verifiers `limit-finding`, `process-limit-ok`, and `cpu-limit` (`internal/test/containerprobe/limits.go`).
+
 <!-- source: internal/plugins/container/storeseam_zetest.go -- engineStoreFactory, testStore.Resolve, installProbe -->
+<!-- source: internal/plugins/container/cgroup_events.go -- cgroupEvents, readCgroupEvents, parseCgroupEventKey -->
+<!-- source: internal/plugins/container/metrics.go -- bindMetrics, addOOMKills, metricOOMKillsTotal -->
+<!-- source: internal/test/containerprobe/limits.go -- runOOM, runForkbomb, runHold, runCPUBurn, limitFinding, processLimitOK, cpuLimit -->
+<!-- test: internal/plugins/container/cgroup_events_test.go TestParseCgroupEventKey, TestReadCgroupEventsFromDirectory, TestSupervisorRecordsOOMAndPidsEventsAndCountsOOMKills -->
+<!-- test: internal/plugins/container/config_test.go TestConfigRulesRefuseALimitBelowItsFloor, TestConfigRulesOfTheVerifyTable -->
+<!-- test: internal/plugins/container/describe_linux_test.go TestDescriptionAppliesConfiguredLimits -->
 <!-- source: internal/plugins/container/storeseam_engine.go -- engineStoreFactory -->
 <!-- source: internal/test/containerprobe/main.go -- observe, verify, reset, storePrefix -->
 <!-- source: internal/test/containerprobe/confinement_linux.go -- observeConfinement, confined -->
@@ -450,7 +458,7 @@ explains each one.
 | Code | Problem | Reported by |
 |------|---------|-------------|
 | `doctor-container-not-privileged` | The process that judged a container config does not run as root | No check yet |
-| `doctor-container-cgroup-unavailable` | The cgroup v2 hierarchy is not at `/sys/fs/cgroup`, or a controller cannot be enabled | No check yet |
+| `doctor-container-cgroup-unavailable` | The cgroup v2 hierarchy is not at `/sys/fs/cgroup`, or a controller cannot be enabled | Post-config check `container-cgroup` |
 | `doctor-container-seal-copies-binary` | The init binary can only be sealed by copying it into memory | No check yet |
 | `doctor-container-out-of-memory` | A container was killed for memory | Runtime check `container-out-of-memory` |
 | `doctor-container-process-limit` | A container reached its process limit | Runtime check `container-process-limit` |
@@ -461,8 +469,9 @@ explains each one.
 | `doctor-container-port-blocked` | A published port is blocked by the operator's firewall policy: a base chain at the forward hook has policy drop and no accepting term names the network's bridge or the container's address | The network package's check `container-port-blocked`, as a warning, with the accepting term as `set firewall` lines (`network.md`, "The firewall policy and the port-blocked check") |
 | `doctor-container-kernel-cpu-limit-unavailable`, `doctor-container-kernel-cpu-limit-unknown` | The kernel has no hard CPU limit, or Ze could not tell | The kernel enrolment `container-cpu-limit` |
 
-The first three codes are registered and explained. No doctor check reports
-them today: their checks arrive with the code that reads the host.
+The privilege and seal codes are registered and explained; their checks
+arrive with the code that reads them. The cgroup check (`container-cgroup`)
+runs in the `post-config` phase on Linux whenever a container is enabled.
 
 ### Runtime checks
 
@@ -496,11 +505,7 @@ container. Ze starts a failed container again at the next configuration commit
 and at the restart command. The stop writes the `container-stop-killed`
 record when it kills a container at its stop timeout, and the sweep keeps
 each leftover it could not remove for the `container-cleanup-incomplete`
-check (above). The out-of-memory and process-limit records need the code
-that reads the control group's events, which does not exist yet, so those two
-checks answer no finding, and the statements their fixes name (`memory`,
-`process-limit`) are not in the schema yet; each arrives with the code that
-writes its record.
+check (above). The out-of-memory and process-limit records are populated by sampling cgroup v2 `memory.events` (`oom_kill`) and `pids.events` (`max`) in `supervisor.sampleContainerEvents` (`cgroup_events.go`): once in `watch` after `wait()` returns and before `destroy()` removes the control group, and live from `answerDoctorCheck` whenever `container-out-of-memory` or `container-process-limit` is queried for running containers. Newly observed `oom_kill` deltas also increment the Prometheus counter `ze_container_instance_oom_kills_total` (labelled by `name`, registered via `Registration.ConfigureMetrics` in `metrics.go`) without double-counting across live doctor queries and exit sampling.
 
 <!-- source: internal/plugins/container/doctor.go -- containerDiagnosticCodes, runtimeDoctorChecks, runtimeDoctorCheckDecls, supervisor.answerDoctorCheck -->
 <!-- source: internal/plugins/container/register.go -- registerContainerDiagnosticCodes -->

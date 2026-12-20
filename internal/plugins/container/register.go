@@ -15,6 +15,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	containeryang "github.com/ze-software/ze/internal/plugins/container/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -68,6 +69,9 @@ func registerContainer() {
 		// verifier is the same rule set the reload's verify and the boot
 		// configure run, so what validate accepts is what starts.
 		InProcessConfigVerifier: verifyContainerSections,
+		ConfigureMetrics: func(reg metrics.Registry) {
+			bindMetrics(reg)
+		},
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},

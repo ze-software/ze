@@ -5,6 +5,7 @@ package container
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 
@@ -356,5 +357,153 @@ func TestInstanceNameRule(t *testing.T) {
 		if (err == nil) != tc.valid {
 			t.Errorf("checkInstanceName(%q) answered %v, want valid=%v", tc.name, err, tc.valid)
 		}
+	}
+}
+
+// sectionWithFields answers a delivery of container web carrying image plus fields.
+func sectionWithFields(t *testing.T, fields map[string]any) string {
+	t.Helper()
+	instance := map[string]any{leafImage: testImage}
+	maps.Copy(instance, fields)
+	data, err := json.Marshal(map[string]any{
+		configRoot: map[string]any{listInstance: map[string]any{"web": instance}},
+	})
+	if err != nil {
+		t.Fatalf("the test delivery could not be built: %v", err)
+	}
+	return string(data)
+}
+
+// TestConfigRulesRefuseALimitBelowItsFloor covers both sides of each numeric
+// resource limit bound (memory, shared-memory, process-limit, cpu): the exact
+// floor and ceiling pass, one below the floor and one above the ceiling fail
+// with an operator error naming the offending value and the set statement.
+//
+// VALIDATES: spec-container-1-runtime Boundary Tests table for Phase 5 limits.
+func TestConfigRulesRefuseALimitBelowItsFloor(t *testing.T) {
+	saved := hostCPUCount
+	hostCPUCount = func() int { return 1024 }
+	t.Cleanup(func() { hostCPUCount = saved })
+
+	cases := []struct {
+		leaf    string
+		value   any
+		valid   bool
+		problem string
+	}{
+		{leafMemory, "63", false, "63 is below 64"},
+		{leafMemory, "64", true, ""},
+		{leafMemory, "1048576", true, ""},
+		{leafMemory, "1048577", false, "1048577 is above 1048576"},
+		{leafSharedMemory, "0", false, "0 is below 1"},
+		{leafSharedMemory, "1", true, ""},
+		{leafSharedMemory, "1048576", true, ""},
+		{leafSharedMemory, "1048577", false, "1048577 is above 1048576"},
+		{leafProcessLimit, "0", false, "0 is below 1"},
+		{leafProcessLimit, "1", true, ""},
+		{leafProcessLimit, "32768", true, ""},
+		{leafProcessLimit, "32769", false, "32769 is above 32768"},
+		{leafCPU, "0", false, "0 is below 1"},
+		{leafCPU, "1", true, ""},
+		{leafCPU, "102400", true, ""},
+		{leafCPU, "102401", false, "102401 is above 102400"},
+	}
+
+	for _, tc := range cases {
+		fields := map[string]any{tc.leaf: tc.value}
+		// Keep V-3 satisfied when testing the upper bound of shared-memory.
+		if tc.leaf == leafSharedMemory && tc.value == "1048576" {
+			fields[leafMemory] = "1048576"
+		}
+		cfg, _, err := parseContainerSections(containerSections(sectionWithFields(t, fields)))
+		if tc.valid {
+			if err != nil {
+				t.Errorf("%s=%v refused unexpectedly: %v", tc.leaf, tc.value, err)
+				continue
+			}
+			if len(cfg.instances) != 1 {
+				t.Errorf("%s=%v parsed %d instances, want 1", tc.leaf, tc.value, len(cfg.instances))
+			}
+			continue
+		}
+		refusal, isOper := errors.AsType[*opererr.Error](err)
+		if !isOper {
+			t.Errorf("%s=%v answered %v, want *opererr.Error", tc.leaf, tc.value, err)
+			continue
+		}
+		if !strings.Contains(refusal.Problem(), tc.problem) {
+			t.Errorf("%s=%v problem %q does not contain %q", tc.leaf, tc.value, refusal.Problem(), tc.problem)
+		}
+		if !strings.HasPrefix(refusal.Fix(), "set container instance web "+tc.leaf+" ") {
+			t.Errorf("%s=%v fix %q does not target %s", tc.leaf, tc.value, refusal.Fix(), tc.leaf)
+		}
+	}
+}
+
+// TestConfigRulesOfTheVerifyTable validates the Phase 5 cross-leaf and
+// host-capacity verify rules: V-3 (shared-memory exceeding memory) and V-8
+// (cpu exceeding 100 times host processors), including an indeterminate host
+// processor count. Phase 6 extends this test with V-2, V-7, and V-10.
+func TestConfigRulesOfTheVerifyTable(t *testing.T) {
+	saved := hostCPUCount
+	hostCPUCount = func() int { return 4 }
+	t.Cleanup(func() { hostCPUCount = saved })
+
+	// Default config parses with all mandatory defaults populated.
+	defCfg, _, err := parseContainerSections(containerSections(sectionDefaultWeb))
+	if err != nil {
+		t.Fatalf("default instance refused: %v", err)
+	}
+	inst := defCfg.instances[0]
+	if inst.memoryMiB != 512 || inst.sharedMemoryMiB != 64 || inst.cpuPercent != 100 || inst.processLimit != 256 {
+		t.Fatalf("unexpected default limits: %+v", inst)
+	}
+
+	// V-3: equal passes, one over fails with table E-1 wording.
+	if _, _, err := parseContainerSections(containerSections(sectionWithFields(t, map[string]any{
+		leafMemory: "128", leafSharedMemory: "128",
+	}))); err != nil {
+		t.Errorf("V-3 refused equal memory and shared-memory: %v", err)
+	}
+	_, _, err = parseContainerSections(containerSections(sectionWithFields(t, map[string]any{
+		leafMemory: "128", leafSharedMemory: "129",
+	})))
+	refusal, isOper := errors.AsType[*opererr.Error](err)
+	if !isOper {
+		t.Fatalf("V-3 answered %v, want *opererr.Error", err)
+	}
+	wantV3Problem := "container web: its memory-backed mounts need 129 mebibytes and its memory limit is 128"
+	if refusal.Problem() != wantV3Problem {
+		t.Errorf("V-3 problem = %q, want %q", refusal.Problem(), wantV3Problem)
+	}
+	if refusal.Fix() != "set container instance web memory 129" {
+		t.Errorf("V-3 fix = %q, want %q", refusal.Fix(), "set container instance web memory 129")
+	}
+
+	// V-8: 400 passes on a 4-CPU host, 401 fails with table E-1 wording.
+	if _, _, err := parseContainerSections(containerSections(sectionWithFields(t, map[string]any{
+		leafCPU: "400",
+	}))); err != nil {
+		t.Errorf("V-8 refused cpu=400 on 4-CPU host: %v", err)
+	}
+	_, _, err = parseContainerSections(containerSections(sectionWithFields(t, map[string]any{
+		leafCPU: "401",
+	})))
+	refusal, isOper = errors.AsType[*opererr.Error](err)
+	if !isOper {
+		t.Fatalf("V-8 answered %v, want *opererr.Error", err)
+	}
+	wantV8Problem := "container web: cpu 401 is more than the 4 processors of this host give"
+	if refusal.Problem() != wantV8Problem {
+		t.Errorf("V-8 problem = %q, want %q", refusal.Problem(), wantV8Problem)
+	}
+	if refusal.Fix() != "set container instance web cpu 400" {
+		t.Errorf("V-8 fix = %q, want %q", refusal.Fix(), "set container instance web cpu 400")
+	}
+
+	// Unknown host CPU count refuses rather than defaulting.
+	hostCPUCount = func() int { return 0 }
+	if _, _, err := parseContainerSections(containerSections(sectionDefaultWeb)); err == nil {
+		t.Error("expected refusal when host CPU count is 0")
 	}
 }

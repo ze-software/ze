@@ -46,7 +46,7 @@ func containerInstanceListInUse(list string) func(*config.Tree) bool {
 			if len(instance.GetList(list)) == 0 {
 				continue
 			}
-			if enabled, _ := instance.Get(leafEnabled); enabled != "false" {
+			if enabled, _ := instance.Get(leafEnabled); enabled != boolFalse {
 				return true
 			}
 		}
@@ -60,7 +60,7 @@ func containerMasqueradeInUse(tree *config.Tree) bool {
 		return false
 	}
 	for _, network := range root.GetList("network") {
-		if enabled, _ := network.Get("masquerade"); enabled != "false" {
+		if enabled, _ := network.Get("masquerade"); enabled != boolFalse {
 			return true
 		}
 	}
@@ -77,12 +77,12 @@ func containerTableInUse(ipv4 bool) func(*config.Tree) bool {
 		}
 		networks := root.GetList("network")
 		for _, network := range networks {
-			if enabled, _ := network.Get("masquerade"); enabled != "false" && networkHasFamily(network, ipv4) {
+			if enabled, _ := network.Get("masquerade"); enabled != boolFalse && networkHasFamily(network, ipv4) {
 				return true
 			}
 		}
 		for _, instance := range root.GetList(listInstance) {
-			if enabled, _ := instance.Get(leafEnabled); enabled == "false" {
+			if enabled, _ := instance.Get(leafEnabled); enabled == boolFalse {
 				continue
 			}
 			links := instance.GetListOrdered("network")

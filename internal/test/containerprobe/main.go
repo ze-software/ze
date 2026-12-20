@@ -227,8 +227,10 @@ const (
 )
 
 // usage names every mode.
-const usage = "usage: ze-containerprobe run | run-ignoring-stop | run-networked | run-serving | run-talking | reset STORE | verify STORE NAME" +
-	" | stopped-finding NAME SECONDS" +
+const usage = "usage: ze-containerprobe run | run-ignoring-stop | run-networked | run-serving | run-talking" +
+	" | run-oom | run-forkbomb | hold | run-cpuburn | reset STORE | verify STORE NAME" +
+	" | stopped-finding NAME SECONDS | limit-finding NAME CODE FIX SECONDS" +
+	" | process-limit-ok STORE NAME SECONDS | cpu-limit STORE NAME QUOTA_US" +
 	" | confined STORE NAME | networked STORE NAME ADDRESS GATEWAY MTU | host-end BRIDGE OWNER FILE" +
 	" | published ADDRESS PORT | refused ADDRESS PORT | blocked ADDRESS PORT | resp ADDRESS PORT [save|kept]" +
 	" | adopt CONFIG REPLACEMENT" +
@@ -301,6 +303,53 @@ func main() {
 		}
 	case "run-talking":
 		os.Exit(talk())
+	case "run-oom":
+		if err := runOOM(); err != nil {
+			fail("probe run-oom: " + err.Error())
+		}
+	case "run-forkbomb":
+		if err := runForkbomb(); err != nil {
+			fail("probe run-forkbomb: " + err.Error())
+		}
+	case "hold":
+		runHold()
+	case "run-cpuburn":
+		if err := runCPUBurn(); err != nil {
+			fail("probe run-cpuburn: " + err.Error())
+		}
+	case "limit-finding":
+		if len(os.Args) != 6 {
+			fail("usage: ze-containerprobe limit-finding NAME CODE FIX SECONDS")
+		}
+		seconds, err := strconv.Atoi(os.Args[5])
+		if err != nil {
+			fail("probe limit-finding: SECONDS is not a number: " + err.Error())
+		}
+		if !limitFinding(os.Args[2], os.Args[3], os.Args[4], time.Duration(seconds)*time.Second) {
+			os.Exit(1)
+		}
+	case "process-limit-ok":
+		if len(os.Args) != 5 {
+			fail("usage: ze-containerprobe process-limit-ok STORE NAME SECONDS")
+		}
+		seconds, err := strconv.Atoi(os.Args[4])
+		if err != nil {
+			fail("probe process-limit-ok: SECONDS is not a number: " + err.Error())
+		}
+		if !processLimitOK(os.Args[2], os.Args[3], time.Duration(seconds)*time.Second) {
+			os.Exit(1)
+		}
+	case "cpu-limit":
+		if len(os.Args) != 5 {
+			fail("usage: ze-containerprobe cpu-limit STORE NAME QUOTA_US")
+		}
+		quota, err := strconv.ParseUint(os.Args[4], 10, 64)
+		if err != nil {
+			fail("probe cpu-limit: QUOTA_US is not a number: " + err.Error())
+		}
+		if !cpuLimit(os.Args[2], os.Args[3], quota) {
+			os.Exit(1)
+		}
 	case "stopped-finding":
 		if len(os.Args) != 4 {
 			fail("usage: ze-containerprobe stopped-finding NAME SECONDS")

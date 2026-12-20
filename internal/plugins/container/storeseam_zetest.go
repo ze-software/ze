@@ -53,7 +53,14 @@ const (
 	// the operator reads why a container ended.
 	talkingPrefix        = "talking"
 	probeTalkingArgument = "run-talking"
-	testDigest           = "sha256:7a65000000000000000000000000000000000000000000000000000000000001"
+	// Prefixes for the resource-limit functional tests (AC-3, AC-4, AC-5).
+	oomPrefix             = "oom"
+	probeOOMArgument      = "run-oom"
+	forkbombPrefix        = "forkbomb"
+	probeForkbombArgument = "run-forkbomb"
+	cpuburnPrefix         = "cpuburn"
+	probeCPUBurnArgument  = "run-cpuburn"
+	testDigest            = "sha256:7a65000000000000000000000000000000000000000000000000000000000001"
 )
 
 var _ = env.MustRegister(env.EnvEntry{
@@ -108,6 +115,12 @@ func (testStore) Resolve(_ context.Context, request ResolveRequest) (Resolution,
 		argument = probeServingArgument
 	case strings.HasPrefix(request.Instance, talkingPrefix):
 		argument = probeTalkingArgument
+	case strings.HasPrefix(request.Instance, oomPrefix):
+		argument = probeOOMArgument
+	case strings.HasPrefix(request.Instance, forkbombPrefix):
+		argument = probeForkbombArgument
+	case strings.HasPrefix(request.Instance, cpuburnPrefix):
+		argument = probeCPUBurnArgument
 	}
 	return Ready{
 		Digest:           testDigest,

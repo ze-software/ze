@@ -9,12 +9,28 @@
 
 package container
 
-import "github.com/ze-software/ze/internal/component/kernelcap"
+import (
+	"github.com/ze-software/ze/internal/component/kernelcap"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+)
 
-//nolint:gochecknoinits // registration: the kernel capability registry names no feature, so the capability's owner enrolls it
+//nolint:gochecknoinits // registration: the kernel capability and doctor registries name no feature, so the owner enrolls them
 func init() {
 	caps := containerKernelCapabilities()
 	for i := range caps {
 		kernelcap.MustRegister(caps[i])
+	}
+	cgroupCheck := diagnostic.DoctorCheck{
+		Name:         "container-cgroup",
+		Phase:        diagnostic.DoctorPhasePostConfig,
+		Order:        789,
+		Component:    pluginName,
+		Dependencies: []string{"filesystem"},
+		Platforms:    []string{"linux"},
+		Codes:        []string{codeCgroupUnavailable},
+		Check:        checkContainerCgroup,
+	}
+	if err := diagnostic.RegisterDoctorCheck(cgroupCheck); err != nil {
+		panic("BUG: container: doctor check container-cgroup registration failed: " + err.Error())
 	}
 }
