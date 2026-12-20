@@ -1,0 +1,24 @@
+# End-to-end QEMU coverage of appliance persistent storage growth
+# (spec-appliance-perm-grows-at-install Phase 5C).
+#
+# Drives internal/le/test/qemu/install_storage_grow.go, which builds a native
+# credentialed appliance image, copies it onto a disk 512 MiB larger than the
+# image, boots it in QEMU, asserts `show doctor | json` warns with
+# `doctor-storage-not-grown` and fix `request system storage grow`, asserts
+# `show host | storage | json` reports `not-grown`, runs
+# `request system storage grow | json` twice (first resizes, second reports
+# already grown), verifies doctor clears and `show host | storage | json`
+# reports `grown`, reboots, and verifies the grown sizes and cleared doctor
+# finding persist across the reboot.
+#
+# Unit tests cannot decide this because the growth path crosses the real GPT
+# rewrite, BLKPG_RESIZE_PARTITION, online ext4 resize, doctor check, and
+# gokrazy reboot lifecycle on a booted appliance image.
+#
+# Missing QEMU self-skips with exit 0; hardware-accelerated and software runs
+# both emit APPLIANCE-STORAGE-QEMU: PASS on success.
+
+option=timeout:value=900s
+cmd=foreground:seq=1:exec=le test qemu appliance-storage
+expect=exit:code=0
+expect=stdout:pattern=APPLIANCE-STORAGE-QEMU: (PASS|SKIP)

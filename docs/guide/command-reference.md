@@ -1761,10 +1761,13 @@ the JSON shapes are identical either way.
 
 `ze request system storage grow` is the command that grows the persistent
 storage of an appliance to the size of its disk. The daemon serves it on every
-command surface. On an appliance it extends the GPT partition, updates the
-kernel's partition size with `BLKPG_RESIZE_PARTITION`, and grows the mounted
-ext4 filesystem online. On a system that is not a Ze appliance it refuses and
-changes no disk.
+command surface. On an appliance with an ext4 `/perm` partition on a
+512-byte-sector GPT disk it extends the GPT partition, updates the kernel's
+partition size with `BLKPG_RESIZE_PARTITION`, and grows the mounted ext4
+filesystem online. It returns `changed`, `message`, `device`, `disk-bytes`,
+`partition-bytes-before`, `partition-bytes-after`, `filesystem-bytes-before`,
+`filesystem-bytes-after`, and `duration-ms`. On a system that is not a Ze
+appliance (or fails those checks) it refuses and changes no disk.
 
 <!-- source: internal/plugins/host-cmd/yang/ze-host-request-cmd.yang -- request system storage grow -->
 <!-- source: internal/plugins/host-cmd/cmd/storage_grow_linux.go -- handleStorageGrow -->
@@ -1779,7 +1782,7 @@ changes no disk.
 | `dmi` | `system-vendor`, `system-product`, `board-*`, `bios-*`, `chassis-*` |
 | `memory` | `total-bytes`, `free-bytes`, `available-bytes`, `buffers-bytes`, `cached-bytes`, `swap-total-bytes`, `swap-free-bytes`, `hugepages-total`, `hugepages-free`, `hugepage-size-bytes`, `ecc-correctable-errors`, `ecc-uncorrectable-errors`, `ecc-present` |
 | `thermal` | `sensors[]` (hwmon: `name`, `device`, `temp-mc`, `alarm`; a reading of 0 is listed as 0), `throttle[]` (per-CPU `core-throttle-count`, `package-throttle-count`), `errors[]` (`path`, `error`: a hwmon channel whose value could not be read, so it has no entry in `sensors[]`) |
-| `storage` | `devices[]` with `name`, `size-bytes`, `model`, `serial`, `transport` (`nvme`/`sata`/`mmc`/`virtio`/`unknown`), `rotational`, `nvme-firmware-version` (NVMe only), `smart` (via direct ioctl, no smartctl binary: `healthy`, `temp-celsius`, `power-on-hours`, `error-count`, `percent-used` (NVMe), `available-spare` (NVMe); `unavailable` + `unavailable-note` when device lacks SMART or insufficient privileges) |
+| `storage` | `devices[]` with `name`, `size-bytes`, `model`, `serial`, `transport` (`nvme`/`sata`/`mmc`/`virtio`/`unknown`), `rotational`, `nvme-firmware-version` (NVMe only), `smart` (via direct ioctl, no smartctl binary: `healthy`, `temp-celsius`, `power-on-hours`, `error-count`, `percent-used` (NVMe), `available-spare` (NVMe); `unavailable` + `unavailable-note` when device lacks SMART or insufficient privileges); `persistent` (when `/perm` is mounted or unreadable: `device`, `disk-bytes`, `partition-bytes`, `filesystem-bytes`, `growth` (`grown`/`not-grown`/`unknown`), `growth-error` (when unreadable), `project-quota` (`enforced`/`not-enforced`/`no-feature`/`unknown`/`unspecified`)) |
 | `kernel` | `release`, `version`, `architecture`, `cmdline`, `boot-time` (RFC3339), `boot-time-unix`, `microcode-revision`, `arch-flags[]` (security-relevant subset: `smep`, `smap`, `ibt`, `user_shstk`, `ibrs`, `ibrs_enhanced`, `ssbd`) |
 
 All temperatures are reported in **millicelsius** (kernel hwmon convention).

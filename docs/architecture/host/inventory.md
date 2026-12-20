@@ -76,7 +76,10 @@ than its disk"). It has three answers, and a caller keeps them apart:
 - Any other error when the state could not be read. It is never read as
   storage that is absent or grown.
 - The device and its disk, partition and filesystem sizes, with
-  `PersistentGrowth` (`grown`, `not-grown`, or `unknown` with `GrowthError`).
+  `PersistentGrowth` (`grown`, `not-grown`, or `unknown` with `GrowthError`) and
+  `ProjectQuota` (`project-quota` from `projquota.Probe`). `DetectStorage`
+  attaches this object as `persistent`, omits it on `ErrNoPersistentStorage`,
+  and reports any other error with `growth` `unknown` and `growth-error`.
 
 `ResolvePersistentMount` resolves `/perm` from `/proc/self/mountinfo` to its
 canonical partition node, parent whole disk, partition number, and sysfs sizes.
@@ -86,9 +89,10 @@ the appliance platform, calls `ResolvePersistentMount`, extends the GPT table
 seeded with the kernel's current `PartBytes`), and grows the mounted ext4
 filesystem (`ext4fs.Resize`).
 
-<!-- source: internal/component/host/storage_linux.go -- DetectPersistentStorage, ResolvePersistentMount -->
+<!-- source: internal/component/host/storage_linux.go -- DetectStorage, DetectPersistentStorage, ResolvePersistentMount -->
 <!-- source: internal/component/host/storage_other.go -- DetectPersistentStorage -->
 <!-- source: internal/component/host/inventory.go -- PersistentStorage, PersistentGrowth, PersistentMount, ErrNoPersistentStorage -->
+<!-- source: internal/core/projquota/quota.go -- State.String -->
 <!-- source: internal/plugins/host-cmd/cmd/storage_grow_linux.go -- handleStorageGrow -->
 
 ## Traps

@@ -33,10 +33,15 @@ the previous image.
 The A/B guarantee applies to the root filesystem. The boot filesystem is shared
 by both root slots, so an interrupted boot write still requires recovery media.
 `--testboot` tests the inactive root before making it permanent; it does not
-create a second boot partition. Keep a known-good installer image and a backup
-of the appliance's configuration and secrets.
+create a second boot partition. A device whose persistent partition was grown
+(at install or with `request system storage grow`) has a GPT table and
+persistent partition larger than the pushed image; both survive every OTA push
+unchanged because push writes only the inactive root slot, the shared boot
+filesystem, and the first 440 MBR bytes. Keep a known-good installer image and a
+backup of the appliance's configuration and secrets.
 <!-- source: internal/appliance/push_image.go -- readPushImage, readPushPartitions, readPushBoot, readPushRoot -->
 <!-- source: internal/appliance/cmd_push.go -- doPushUpdater, refusePushRedirect -->
+<!-- source: internal/le/test/qemu/install_ota.go -- executeApplianceOTA -->
 
 ## Trap
 

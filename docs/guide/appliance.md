@@ -421,7 +421,10 @@ Or import into Proxmox:
 qm importdisk <vmid> "$ZE_IMAGE" <storage>
 ```
 
-The machine boots to a serial console (115200 baud). On first boot Ze explicitly
+The machine boots to a serial console (115200 baud). Writing the raw image
+directly leaves the persistent partition at the image's built size even on a
+larger disk; see [Persistent storage](#persistent-storage) to grow it online
+with `ze request system storage grow`. On first boot Ze explicitly
 imports `/perm/ze/database.zefs` into `/perm/ze/database/`, logs the import, and
 retires the seed as `database.zefs.replaced-*`. Subsequent starts use the live
 tree. Ze gets a DHCP address and loads its active configuration from that tree.
@@ -631,6 +634,32 @@ The `/perm` partition (ext4) survives image updates. The configuration folder
 Credentials, TLS material and config history are keys in that tree, with 0700
 directories and 0600 frame files owned by the daemon user. The retired seed
 remains beside it for recovery.
+
+After writing a whole image, both the PXE and ISO installers extend partition 4
+to the end of the disk (`gptdisk.Grow` in a five-step synced write order) and
+resize its ext4 filesystem online (`ext4fs.Resize`) while it is mounted. If
+either growth step fails, the installer logs an error under
+`doctor-storage-not-grown`, finishes the install on the image-sized partition,
+and the booted device reports the warning in `ze doctor`.
+<!-- source: internal/install/disk/run.go -- runHTTP, runISO, growInstalledTable, growInstalledFS, reportStorageNotGrown -->
+<!-- source: internal/install/disk/grow_linux.go -- sysGrowPermTable, sysGrowPermFS -->
+
+An ungrown system (for example, a raw image written directly to a larger disk or
+a virtual disk enlarged later) reports `doctor-storage-not-grown` in `ze doctor`
+and `growth: "not-grown"` in `ze show host | storage`. Run
+`ze request system storage grow` to extend the GPT entry, update the kernel
+partition size (`BLKPG_RESIZE_PARTITION`), and grow the mounted ext4 filesystem
+online without a reboot. The `project-quota` field in `ze show host | storage`
+reports what the running filesystem supports (`enforced`, `not-enforced`,
+`no-feature`, or `unknown`); it reports `enforced` once images are built with
+the stored project-quota option from `internal/appliance/permformat`
+(`spec-appliance-perm-format.md`). Currently `injectZeFS` formats `/perm` with
+`-O ^metadata_csum` and does not call `permformat`.
+<!-- source: internal/plugins/host-cmd/cmd/storage_grow_linux.go -- handleStorageGrow -->
+<!-- source: internal/plugins/host-cmd/cmd/storage_grown_doctor.go -- checkStorageGrown -->
+<!-- source: internal/component/host/storage_linux.go -- DetectPersistentStorage -->
+<!-- source: internal/core/projquota/quota.go -- State.String -->
+<!-- source: internal/appliance/cmd_build.go -- injectZeFS -->
 
 ## Repo layout
 
@@ -1091,12 +1120,13 @@ The ISO is an installer envelope around the existing raw gokrazy image. The imag
 is gzip-compressed inside the ISO to reduce media size (a 2 GiB image with ~100
 MiB of content compresses to roughly 100 MiB). The installer initrd decompresses
 the image during installation. The ISO does not rebuild the appliance, regenerate
-credentials, fetch a separate ZeFS database, or mutate `/perm` after writing the
-disk image. The installed disk receives the selected image bytes, including the
+credentials, fetch a separate ZeFS database, or change files inside `/perm`.
+The installed disk receives the selected image bytes, including the
 `/perm/ze/database.zefs` and `/perm/ze/build.json` manifest that `build` already
-injected.
+injected; after writing the image, the installer extends partition 4 to fill the
+disk and mounts `/perm` only to resize its ext4 filesystem online.
 <!-- source: internal/appliance/cmd_iso.go -- stageISO -->
-<!-- source: internal/install/disk/run.go -- runISO -->
+<!-- source: internal/install/disk/run.go -- runISO, growInstalledTable, growISOPerm -->
 <!-- source: internal/appliance/cmd_build.go -- injectZeFS -->
 
 The ISO boot path accepts an optional explicit target disk. If no target is set,
