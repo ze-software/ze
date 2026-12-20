@@ -76,7 +76,7 @@ None. Every row of "Owner decisions" below was decided on 2026-11-16, and the on
   → Decision: the container init role is selected by the library's own environment key before command dispatch. The second-process role is selected the same way
   → Constraint: the library seals the `ze` binary before each start of the init role and marks every descriptor of the calling process close-on-exec. Both happen again at each shell
   → Constraint: user namespaces, namespace paths at create and time offsets are refused by the diff. The container's namespaces are pid, network, ipc, uts, mount and cgroup
-- [ ] `plan/post-release/features/spec-container-1-runtime.md` (a draft; its task, diff table, seams, lifecycle states, data flow, wire census, risks and file lists were read) - what this child builds on
+- [ ] `spec-container-1-runtime` (closed in 4457f6a7a8) (a draft; its task, diff table, seams, lifecycle states, data flow, wire census, risks and file lists were read) - what this child builds on
   → Constraint: its hunk H-3 makes `newSetnsProcess` refuse and names this child as the owner of entering a running container. This child rewrites that hunk
   → Constraint: the series is one patch file per hunk, under a review stamp and a named guard test, and the filter is Ze code behind a registration seam (H-6). This child's hunks follow both
   → Constraint: a container is killed through its cgroup, never by process group, and the daemon stop reaches containers only in the stop-drain call, whose budget is declared at Stage 1
