@@ -1565,6 +1565,163 @@ to the single document the record path would have carried.";
         }
     }
 
+    // Runtime: Interactive command sessions (engine to plugin).
+
+    rpc interactive-open {
+        ze:method "ze-plugin-callback:interactive-open";
+        ze:help "Open one interactive command session in the plugin.";
+        description "Starts a bidirectional interactive session identified by session-id. The plugin returns the idle and absolute timeout limits it holds, or refuses with an error.";
+        input {
+            leaf session-id {
+                type string { length "1..128"; }
+                mandatory true;
+                ze:help "Engine-assigned session identifier.";
+                description "Unique identifier scoped to this plugin connection.";
+            }
+            leaf command {
+                type string { length "1..256"; }
+                mandatory true;
+                ze:help "Registered interactive command prefix.";
+                description "The matched interactive command path.";
+            }
+            leaf-list args {
+                type string;
+                ordered-by user;
+                ze:help "Validated command arguments.";
+                description "Ordered argument tokens validated against the command model.";
+            }
+            leaf caller {
+                type string { length "1..256"; }
+                mandatory true;
+                ze:help "Authenticated caller name.";
+                description "Identity of the operator or client opening the session.";
+            }
+            leaf surface {
+                type string { length "1..64"; }
+                mandatory true;
+                ze:help "Originating command surface.";
+                description "Surface name such as ssh, cli, grpc, rest, web, or mcp.";
+            }
+            container terminal {
+                presence "Present when the caller requested a terminal.";
+                ze:help "Requested terminal parameters.";
+                description "Absent for non-terminal piped or bounded runs.";
+                leaf term {
+                    type string { length "1..128"; }
+                    ze:help "Terminal type.";
+                    description "Terminal name such as xterm-256color.";
+                }
+                leaf cols {
+                    type uint16 { range "1..1000"; }
+                    mandatory true;
+                    ze:help "Initial terminal width in columns.";
+                }
+                leaf rows {
+                    type uint16 { range "1..1000"; }
+                    mandatory true;
+                    ze:help "Initial terminal height in rows.";
+                }
+            }
+        }
+        output {
+            leaf idle-timeout-seconds {
+                type uint32 { range "30..86400"; }
+                mandatory true;
+                ze:help "Idle timeout in seconds.";
+                description "Session idle limit enforced by the engine (30 to 86400 seconds).";
+            }
+            leaf absolute-timeout-seconds {
+                type uint32 { range "60..86400"; }
+                mandatory true;
+                ze:help "Absolute timeout in seconds.";
+                description "Session absolute lifetime limit enforced by the engine (60 to 86400 seconds).";
+            }
+        }
+    }
+
+    rpc interactive-input {
+        ze:method "ze-plugin-callback:interactive-input";
+        ze:help "Deliver one ordered input chunk to an active interactive session.";
+        description "Carries 1 to 16384 raw bytes encoded as standard base64, or empty data only when eof is true. The engine waits for acknowledgment before sending the next chunk.";
+        input {
+            leaf session-id {
+                type string { length "1..128"; }
+                mandatory true;
+                ze:help "Active interactive session identifier.";
+            }
+            leaf data {
+                type string { length "0..21848"; }
+                ze:help "Base64-encoded input bytes.";
+                description "Standard base64 encoding of 1 to 16384 raw bytes; empty is allowed only when eof is true.";
+            }
+            leaf eof {
+                type boolean;
+                default false;
+                ze:help "End-of-input indicator.";
+                description "When true, closes the session input stream after delivering data.";
+            }
+        }
+    }
+
+    rpc interactive-resize {
+        ze:method "ze-plugin-callback:interactive-resize";
+        ze:help "Update terminal dimensions for an active interactive session.";
+        description "Sent when the caller terminal window changes size.";
+        input {
+            leaf session-id {
+                type string { length "1..128"; }
+                mandatory true;
+                ze:help "Active interactive session identifier.";
+            }
+            leaf cols {
+                type uint16 { range "1..1000"; }
+                mandatory true;
+                ze:help "New terminal width in columns.";
+            }
+            leaf rows {
+                type uint16 { range "1..1000"; }
+                mandatory true;
+                ze:help "New terminal height in rows.";
+            }
+        }
+    }
+
+    rpc interactive-signal {
+        ze:method "ze-plugin-callback:interactive-signal";
+        ze:help "Deliver one signal from the closed set to an active interactive session.";
+        description "Forwards the named signal to the session process.";
+        input {
+            leaf session-id {
+                type string { length "1..128"; }
+                mandatory true;
+                ze:help "Active interactive session identifier.";
+            }
+            leaf signal {
+                type engine:interactive-signal;
+                mandatory true;
+                ze:help "Signal name from the closed set.";
+            }
+        }
+    }
+
+    rpc interactive-close {
+        ze:method "ze-plugin-callback:interactive-close";
+        ze:help "Close an active interactive session and end its process.";
+        description "Instructs the plugin to stop the session for the stated reason and release its resources.";
+        input {
+            leaf session-id {
+                type string { length "1..128"; }
+                mandatory true;
+                ze:help "Active interactive session identifier.";
+            }
+            leaf reason {
+                type engine:interactive-end-reason;
+                mandatory true;
+                ze:help "Why the session is being closed.";
+            }
+        }
+    }
+
     // Shutdown: Clean termination.
 
     rpc bye {

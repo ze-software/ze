@@ -336,6 +336,16 @@ func (p *Plugin) OnDecodeNLRI(fn DecodeNLRIHandler) {
 	}
 }
 
+// OnInteractiveOpen sets the handler for interactive command sessions
+// (ze-plugin-callback:interactive-open). Registering a non-nil handler routes
+// all five interactive callbacks through per-session FIFO worker goroutines on
+// both socket and DirectBridge transports.
+func (p *Plugin) OnInteractiveOpen(fn InteractiveOpenHandler) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.onInteractiveOpen = fn
+}
+
 // OnExecuteCommand sets the handler for command execution requests.
 // The handler receives serial, command, args, peer and returns (status, data, error).
 // The SDK marshals the data value into ExecuteCommandOutput.Data as json.RawMessage,

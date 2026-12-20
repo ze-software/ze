@@ -847,6 +847,7 @@ type Dispatcher struct {
 	registry         *CommandRegistry                 // Plugin commands
 	pending          *PendingRequests                 // In-flight plugin requests
 	subsystems       *SubsystemManager                // Forked subsystem processes
+	sessions         *SessionManager                  // Interactive command sessions
 	authorizer       aaa.Authorizer                   // Authorization checker (nil = allow all)
 	accountant       aaa.Accountant                   // Accounting recorder (nil = disabled)
 	audit            audit.Recorder                   // Local audit recorder (nil = disabled)
@@ -862,6 +863,7 @@ func NewDispatcher() *Dispatcher {
 		registry:    newCommandRegistry(),
 		pending:     newPendingRequests(),
 		subsystems:  NewSubsystemManager(),
+		sessions:    newSessionManager(),
 	}
 }
 
@@ -1924,15 +1926,25 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		}
 
 		// Authorization check, after command resolution, before execution.
+		// Interactive commands are state-changing sessions and always authorize
+		// with readOnly=false.
+		_, isInteractive := InteractiveOneShot(matchedCmd.Name)
+		authzReadOnly := matchedCmd.ReadOnly
+		if isInteractive {
+			authzReadOnly = false
+		}
 		if matchedCmd.RequireExplicitAuthz {
-			if !d.isAuthorizedExplicit(ctx, matchedCmd.Name, line.TypedTokens(), matchedCmd.ReadOnly) {
+			if !d.isAuthorizedExplicit(ctx, matchedCmd.Name, line.TypedTokens(), authzReadOnly) {
 				d.recordCommandAuditOutcome(ctx, matchedCmd.AuditAction, input, audit.OutcomeDenied)
 				return &plugin.Response{
 					Status: plugin.StatusError,
 					Error:  unauthorizedError(input),
 				}, ErrUnauthorized
 			}
-		} else if !d.isAuthorized(ctx, input, line.TypedTokens(), matchedCmd.ReadOnly) {
+		} else if !d.isAuthorized(ctx, input, line.TypedTokens(), authzReadOnly) {
+			if isInteractive {
+				recordSessionAudit(d, ctx, sessionSurface(ctx, ""), audit.ActionSessionStart, input, audit.OutcomeDenied)
+			}
 			return &plugin.Response{
 				Status: plugin.StatusError,
 				Error:  unauthorizedError(input),
@@ -2015,6 +2027,13 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 			}, refusal
 		}
 
+		// Interactive commands run their derived bounded form on one-shot
+		// dispatch routes. SessionManager records session-start/session-end
+		// audit entries, so recordCommandAudit does not run again here.
+		if isInteractive {
+			return d.dispatchInteractiveBounded(ctx, matchedCmd.Name, input, validated)
+		}
+
 		// A line that selects a protocol provider is answered by the
 		// provider's hidden command, never by the command's own handler.
 		if protocol, hidden, selected := line.Provider(); selected {
@@ -2061,6 +2080,26 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 	if subsystemHandler == nil {
 		matchedPlugin = d.matchPluginCommand(pluginLower)
 		if matchedPlugin == nil {
+			// An interactive command registered without a builtin RPC still
+			// answers its derived bounded form on Dispatch.
+			if _, prefix := matchInteractiveCommand(commandPart); prefix != "" {
+				if !d.isAuthorized(ctx, input, line.TypedTokens(), false) {
+					recordSessionAudit(d, ctx, sessionSurface(ctx, ""), audit.ActionSessionStart, input, audit.OutcomeDenied)
+					return &plugin.Response{
+						Status: plugin.StatusError,
+						Error:  unauthorizedError(input),
+					}, ErrUnauthorized
+				}
+				argWords := interactiveArgWords(line.Words(), prefix)
+				validated, argErr := validateInteractiveArgs(d, prefix, argWords)
+				if argErr != nil {
+					return &plugin.Response{
+						Status: plugin.StatusError,
+						Error:  argErr.Error(),
+					}, argErr
+				}
+				return d.dispatchInteractiveBounded(ctx, prefix, input, validated)
+			}
 			// dispatchPlugin re-resolves and logs the registry contents.
 			return d.dispatchPlugin(ctx, pluginInput, pluginLower, peerSelector)
 		}
@@ -2068,7 +2107,16 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 
 	// The command exists. Authorization applies to these paths too; treat as
 	// non-read-only (write), as before.
+	var dynamicInteractivePrefix string
+	if matchedPlugin != nil {
+		if _, prefix := d.sessions.matchDynamicInteractive(matchedPlugin.Name); prefix != "" {
+			dynamicInteractivePrefix = prefix
+		}
+	}
 	if !d.isAuthorized(ctx, input, line.TypedTokens(), false) {
+		if dynamicInteractivePrefix != "" {
+			recordSessionAudit(d, ctx, sessionSurface(ctx, ""), audit.ActionSessionStart, input, audit.OutcomeDenied)
+		}
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  unauthorizedError(input),
@@ -2084,6 +2132,17 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		if refusal := internalOnlyCommandRefusal(ctx, matchedPlugin.Name); refusal != nil {
 			return plugin.OperatorErrorResponse(refusal), refusal
 		}
+	}
+	if dynamicInteractivePrefix != "" {
+		argWords := interactiveArgWords(line.Words(), dynamicInteractivePrefix)
+		validated, argErr := validateInteractiveArgs(d, dynamicInteractivePrefix, argWords)
+		if argErr != nil {
+			return &plugin.Response{
+				Status: plugin.StatusError,
+				Error:  argErr.Error(),
+			}, argErr
+		}
+		return d.dispatchInteractiveBounded(ctx, dynamicInteractivePrefix, input, validated)
 	}
 	if protocol, hidden, selected := line.Provider(); selected {
 		name := commandPart

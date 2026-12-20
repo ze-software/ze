@@ -47,3 +47,42 @@ func streamingPathsOff(s command.Surface) []string {
 	}
 	return off
 }
+
+// interactiveRegistration is an interactive command as the surface predicate
+// reads it. Its one-shot route is the derived bounded run under the same path.
+func interactiveRegistration(path string) (command.CommandRegistration, bool) {
+	oneShot, ok := pluginserver.InteractiveOneShot(path)
+	if !ok {
+		return command.CommandRegistration{}, false
+	}
+	if oneShot != pluginserver.InteractiveOneShotBounded {
+		return command.CommandRegistration{}, false
+	}
+	return command.CommandRegistration{
+		Path:        path,
+		Kind:        command.KindBuiltin,
+		Interactive: true,
+	}, true
+}
+
+// interactivePathsOff answers the interactive commands surface s must not
+// offer, as the surface predicate decides.
+func interactivePathsOff(s command.Surface) []string {
+	var off []string
+	for _, prefix := range pluginserver.InteractivePrefixes() {
+		reg, ok := interactiveRegistration(prefix)
+		if !ok {
+			continue // unregistered between the two reads
+		}
+		listed, err := command.OffersCommand(reg, s)
+		if err != nil {
+			// The registration carries its kind and an interactive handler, so
+			// only a defect in the predicate lands here.
+			panic("BUG: interactivePathsOff: " + err.Error())
+		}
+		if !listed {
+			off = append(off, prefix)
+		}
+	}
+	return off
+}

@@ -469,6 +469,11 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 	registerReactorQuiescer(s, reactor)
 	// And the inbound half: what ze owes its plugins (see quiesce.go).
 	registerPluginEventQuiescer(s)
+	// Interactive command sessions end before Stop returns, after context
+	// cancellation and plugin teardown hooks.
+	if _, err := s.OnStop(s.dispatcher.sessions.Stop); err != nil {
+		return nil, fmt.Errorf("interactive session stop hook: %w", err)
+	}
 
 	// Wire the plugin write-watchdog counter. When a write on a non-deadline
 	// transport (SSH channel, io.Pipe) stalls past the watchdog window, the rpc

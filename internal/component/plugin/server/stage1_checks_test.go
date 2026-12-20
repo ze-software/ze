@@ -134,6 +134,15 @@ func stage1Cases() map[string]stage1Case {
 				return "invalid doctor check: " + mustFail(t, validateDoctorCheckDecls(in.DoctorChecks))
 			},
 		},
+		"interactive-commands": {
+			failing: &rpc.DeclareRegistrationInput{
+				ProtocolVersion: rpc.ProtocolVersion,
+				Commands:        []rpc.CommandDecl{{Name: "request container shell", Interactive: true}},
+			},
+			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
+				return "invalid interactive command: " + stage1Subject + ": " + mustFail(t, validateInteractiveDecls(in.Commands))
+			},
+		},
 		"drift-subsystems": {
 			failing: &rpc.DeclareRegistrationInput{
 				ProtocolVersion: rpc.ProtocolVersion,

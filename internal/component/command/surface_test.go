@@ -192,3 +192,98 @@ func TestAnswerSurfaceOfflineRootOnAttachedCLI(t *testing.T) {
 		}
 	}
 }
+
+// TestAnswerSurfaceInteractive verifies what AnswerSurface owes an interactive
+// command across every surface, hidden registrations, invalid combinations,
+// and ListedOnDaemonSurfaces.
+//
+// VALIDATES: spec-container-5-shell — terminal surfaces (SSH, ze cli, gRPC)
+// receive OfferInteractive, one-shot surfaces (MCP, REST, web admin, web
+// completion, shell) receive OfferMust, hidden returns OfferMustNot, and
+// invalid combinations with Streaming/StreamingOnly/TUIOnly/KindView are
+// refused.
+// PREVENTS: an interactive command being dropped from a one-shot surface,
+// offered as streaming/read-only, or combined with incompatible flags.
+func TestAnswerSurfaceInteractive(t *testing.T) {
+	want := map[Surface]Offer{
+		SurfaceSSH:           OfferInteractive,
+		SurfaceCLI:           OfferInteractive,
+		SurfaceGRPC:          OfferInteractive,
+		SurfaceMCP:           OfferMust,
+		SurfaceREST:          OfferMust,
+		SurfaceWebAdmin:      OfferMust,
+		SurfaceWebCompletion: OfferMust,
+		SurfaceShell:         OfferMust,
+	}
+
+	reg := CommandRegistration{Path: "request container shell", Kind: KindBuiltin, Interactive: true}
+	for _, s := range Surfaces() {
+		got, err := AnswerSurface(reg, s)
+		if err != nil {
+			t.Fatalf("interactive on %s: %v", s, err)
+		}
+		if got.Offer != want[s] {
+			t.Errorf("interactive on %s: got %s, want %s", s, got.Offer, want[s])
+		}
+		if got.Reason == "" {
+			t.Errorf("interactive on %s: empty reason", s)
+		}
+		if !got.Offer.Listed() {
+			t.Errorf("interactive on %s: Offer.Listed() = false, want true", s)
+		}
+		listed, err := OffersCommand(reg, s)
+		if err != nil {
+			t.Fatalf("OffersCommand interactive on %s: %v", s, err)
+		}
+		if !listed {
+			t.Errorf("OffersCommand interactive on %s = false, want true", s)
+		}
+	}
+
+	hidden := CommandRegistration{Path: "request container shell", Kind: KindBuiltin, Interactive: true, Hidden: true}
+	for _, s := range Surfaces() {
+		got, err := AnswerSurface(hidden, s)
+		if err != nil {
+			t.Fatalf("hidden interactive on %s: %v", s, err)
+		}
+		if got.Offer != OfferMustNot {
+			t.Errorf("hidden interactive on %s: got %s, want %s", s, got.Offer, OfferMustNot)
+		}
+	}
+
+	listed, err := ListedOnDaemonSurfaces(reg)
+	if err != nil {
+		t.Fatalf("ListedOnDaemonSurfaces interactive: %v", err)
+	}
+	if !listed {
+		t.Error("ListedOnDaemonSurfaces interactive = false, want true")
+	}
+	hiddenListed, err := ListedOnDaemonSurfaces(hidden)
+	if err != nil {
+		t.Fatalf("ListedOnDaemonSurfaces hidden interactive: %v", err)
+	}
+	if hiddenListed {
+		t.Error("ListedOnDaemonSurfaces hidden interactive = true, want false")
+	}
+
+	if got := OfferInteractive.String(); got != "must offer, interactive" {
+		t.Errorf("OfferInteractive.String() = %q, want %q", got, "must offer, interactive")
+	}
+
+	invalid := []struct {
+		name string
+		reg  CommandRegistration
+	}{
+		{"streaming", CommandRegistration{Path: "a b", Kind: KindBuiltin, Interactive: true, Streaming: true}},
+		{"streaming-only", CommandRegistration{Path: "a b", Kind: KindBuiltin, Interactive: true, StreamingOnly: true}},
+		{"tui-only", CommandRegistration{Path: "a b", Kind: KindBuiltin, Interactive: true, TUIOnly: true}},
+		{"view kind", CommandRegistration{Path: "a b", Kind: KindView, Interactive: true}},
+	}
+	for _, tc := range invalid {
+		for _, s := range Surfaces() {
+			if _, err := AnswerSurface(tc.reg, s); err == nil {
+				t.Errorf("invalid interactive+%s on %s was accepted, want refusal", tc.name, s)
+			}
+		}
+	}
+}

@@ -309,6 +309,8 @@ const (
 	MethodInjectWireRoute     = "ze-plugin-engine:inject-wire-route"
 	MethodBatchValidate       = "ze-plugin-engine:batch-validate"
 	MethodResolveDNS          = "ze-plugin-engine:resolve-dns"
+	MethodInteractiveOutput   = "ze-plugin-engine:interactive-output"
+	MethodInteractiveExit     = "ze-plugin-engine:interactive-exit"
 )
 
 // MethodDeclareRegistration is the Stage 1 startup method, the first request a
@@ -332,6 +334,15 @@ const MethodParticipantFilter = "ze-plugin-callback:participant-filter"
 // DeferRoutingActivate at Stage 1, delivered in ascending configured
 // rib/distance order after management (interfaces and SSH) is ready.
 const MethodRoutingActivate = "ze-plugin-callback:routing-activate"
+
+// Engine->plugin interactive command session callback methods.
+const (
+	MethodInteractiveOpen   = "ze-plugin-callback:interactive-open"
+	MethodInteractiveInput  = "ze-plugin-callback:interactive-input"
+	MethodInteractiveResize = "ze-plugin-callback:interactive-resize"
+	MethodInteractiveSignal = "ze-plugin-callback:interactive-signal"
+	MethodInteractiveClose  = "ze-plugin-callback:interactive-close"
+)
 
 // RoutingActivateInput is the input for MethodRoutingActivate.
 type RoutingActivateInput struct{}
@@ -876,6 +887,16 @@ type CommandDecl struct {
 	// RedirectWhyLenMax or holds a control character, and a key the command's
 	// `| limit` operation does not declare.
 	LeftoverRedirect []RedirectEntryDecl `json:"leftover-redirect,omitempty"`
+
+	// Interactive declares that this command holds a bidirectional session with
+	// input, resize, signals, and ordered output. When true, InteractiveOneShot
+	// MUST name a supported one-shot form (InteractiveOneShotBounded).
+	Interactive bool `json:"interactive,omitempty"`
+
+	// InteractiveOneShot names the one-shot answer form derived for an
+	// interactive command on non-terminal surfaces (e.g. "bounded"). MUST be
+	// empty when Interactive is false.
+	InteractiveOneShot string `json:"interactive-one-shot,omitempty"`
 }
 
 // CommandTimeoutCeilingSeconds is the largest bound a plugin command may

@@ -261,6 +261,19 @@ var stage1Checks = []stage1Check{
 		},
 	},
 	{
+		// Interactive commands must declare a supported one-shot form so every
+		// non-terminal surface can offer the bounded run; non-interactive
+		// commands must not carry a stray one-shot declaration.
+		name: "interactive-commands", section: sectionStage1, phase: stage1PhaseSink,
+		isolated: func(_ string, input *rpc.DeclareRegistrationInput, _ stage1Site) error {
+			return validateInteractiveDecls(input.Commands)
+		},
+		wrap: func(plugin string, err error) error {
+			return fmt.Errorf("invalid interactive command: %s: %w", plugin, err)
+		},
+		refusalLog: "plugin interactive command declaration refused",
+	},
+	{
 		name: "drift-subsystems", section: sectionStage1, phase: stage1PhaseSink,
 		isolated: func(_ string, input *rpc.DeclareRegistrationInput, _ stage1Site) error {
 			return validateDriftSubsystemDecls(input.DriftSubsystems)
@@ -641,4 +654,23 @@ func JudgeDeclaration(name string, declaration *rpc.DeclareRegistrationInput) pl
 		})
 	}
 	return judgement
+}
+
+// validateInteractiveDecls refuses any interactive command without a supported
+// one-shot form and any non-interactive command carrying a stray one-shot form.
+func validateInteractiveDecls(commands []rpc.CommandDecl) error {
+	for i := range commands {
+		c := &commands[i]
+		if c.Interactive {
+			if err := rpc.ValidateInteractiveOneShot(c.InteractiveOneShot); err != nil {
+				return fmt.Errorf("command %q: %w", clampDeclared(c.Name), err)
+			}
+			continue
+		}
+		if c.InteractiveOneShot != "" {
+			return fmt.Errorf("command %q: interactive-one-shot %q is only valid when interactive is true",
+				clampDeclared(c.Name), clampDeclared(c.InteractiveOneShot))
+		}
+	}
+	return nil
 }

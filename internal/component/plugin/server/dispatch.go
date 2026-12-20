@@ -1130,6 +1130,10 @@ func (s *Server) cleanupProcess(proc *process.Process) {
 			s.dispatcher.Registry().unregisterAll(proc)
 			s.dispatcher.Pending().CancelAll(proc)
 		}
+		if sessions := s.Sessions(); sessions != nil {
+			sessions.UnregisterDynamicPluginInteractive(proc.Name())
+			sessions.EndPluginSessions(proc.Name())
+		}
 
 		// Clear all subscriptions for this process.
 		if s.subscriptions != nil {

@@ -602,6 +602,10 @@ func collectCommandRegistrations(t *testing.T, schema *yangloader.Resolved, view
 	for _, prefix := range pluginserver.StreamingPrefixes() {
 		streaming[strings.ToLower(prefix)] = true
 	}
+	interactive := make(map[string]bool)
+	for _, prefix := range pluginserver.InteractivePrefixes() {
+		interactive[strings.ToLower(prefix)] = true
+	}
 	commandTree := yangloader.BuildCommandTree(schema)
 	add := func(reg command.CommandRegistration) {
 		if command.HiddenAtPath(commandTree, strings.Fields(reg.Path)) {
@@ -616,6 +620,9 @@ func collectCommandRegistrations(t *testing.T, schema *yangloader.Resolved, view
 		if reg.Streaming {
 			oneShot, _ := pluginserver.StreamingOneShot(key)
 			reg.StreamingOnly = oneShot == pluginserver.OneShotStreamingOnly
+		}
+		if interactive[key] {
+			reg.Interactive = true
 		}
 		regs = append(regs, reg)
 	}
@@ -670,6 +677,14 @@ func collectCommandRegistrations(t *testing.T, schema *yangloader.Resolved, view
 		if !seen[strings.ToLower(prefix)] {
 			t.Errorf("streaming command %q has no one-shot registration, so no kind answers its surfaces", prefix)
 		}
+	}
+	for _, prefix := range pluginserver.InteractivePrefixes() {
+		if !seen[strings.ToLower(prefix)] {
+			t.Errorf("interactive command %q has no one-shot registration, so no kind answers its surfaces", prefix)
+		}
+	}
+	if off := interactivePathsOff(command.SurfaceMCP); len(off) > 0 {
+		t.Errorf("bounded interactive command(s) unexpectedly omitted from MCP: %v", off)
 	}
 	for _, v := range views {
 		add(viewRegistration(v))

@@ -1226,8 +1226,23 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		logger().Error("plugin command examples refused", "plugin", reg.Name, "error", err, "code", diagnostic.CodeDoctorPluginStopped)
 		return fmt.Errorf("command examples refused: %s: %w", reg.Name, err)
 	}
+	if err := s.registerPluginInteractiveCommands(reg.Name, input.Commands); err != nil {
+		command.UnregisterPluginExamples(owner)
+		command.UnregisterPluginFailures(owner)
+		command.UnregisterPluginShapes(owner)
+		command.UnregisterPluginCommandDeclarations(owner)
+		command.UnregisterPluginAliases(owner)
+		command.UnregisterPluginPipeFilters(owner)
+		command.UnregisterPluginProtocolProviders(owner)
+		s.registry.Unregister(reg.Name)
+		startupRegistrationMu.Unlock()
+		logger().Error("plugin interactive command refused", "plugin", reg.Name, "error", err,
+			"code", diagnostic.CodeDoctorPluginStopped)
+		return fmt.Errorf("interactive command refused: %s: %w", reg.Name, err)
+	}
 	addedFamilies, err := registerPluginFamilies(input.Families)
 	if err != nil {
+		s.Sessions().UnregisterDynamicPluginInteractive(reg.Name)
 		command.UnregisterPluginExamples(owner)
 		command.UnregisterPluginFailures(owner)
 		command.UnregisterPluginShapes(owner)
@@ -1242,6 +1257,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	}
 	if err := s.registerDeclaredBusSends(reg.Name, input.Sends); err != nil {
 		family.UnregisterFamilyBatch(addedFamilies)
+		s.Sessions().UnregisterDynamicPluginInteractive(reg.Name)
 		command.UnregisterPluginExamples(owner)
 		command.UnregisterPluginFailures(owner)
 		command.UnregisterPluginShapes(owner)
@@ -1258,6 +1274,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	if err := s.registerPluginDriftSubsystems(proc, input.DriftSubsystems); err != nil {
 		s.unregisterDeclaredBusSends(reg.Name)
 		family.UnregisterFamilyBatch(addedFamilies)
+		s.Sessions().UnregisterDynamicPluginInteractive(reg.Name)
 		command.UnregisterPluginExamples(owner)
 		command.UnregisterPluginFailures(owner)
 		command.UnregisterPluginShapes(owner)
@@ -1285,6 +1302,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		command.UnregisterPluginCommandDeclarations(owner)
 		command.UnregisterPluginFailures(owner)
 		command.UnregisterPluginExamples(owner)
+		s.Sessions().UnregisterDynamicPluginInteractive(reg.Name)
 		return nil
 	})
 	// OnStop refuses only once the daemon's stop has begun, and then there is

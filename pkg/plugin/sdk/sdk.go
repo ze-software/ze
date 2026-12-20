@@ -134,6 +134,10 @@ type Plugin struct {
 	onCurrentSelection      CurrentSelectionHandler
 	onCurrentExportOffer    CurrentExportOfferHandler
 	onOriginAdmissionLookup OriginAdmissionLookupHandler
+	onInteractiveOpen       InteractiveOpenHandler
+
+	interactiveMu       sync.Mutex
+	interactiveSessions map[string]*InteractiveSession
 
 	// resolverCaches is the Stage 1 declaration OnResolverCacheClear records:
 	// the resolver caches whose clear this plugin answers.
@@ -861,6 +865,7 @@ func (p *Plugin) activateBridge() {
 	onStructuredFn := p.onStructuredEvent
 	onExecuteFn := p.onExecuteCommand
 	onFilterFn := p.onFilter
+	onInteractiveFn := p.onInteractiveOpen
 	p.mu.Unlock()
 
 	p.bridge.SetDeliverEvents(func(events []string) error {
@@ -891,6 +896,9 @@ func (p *Plugin) activateBridge() {
 				Serial: serial, Command: command, Args: args, Peer: peer, Pipe: pipe,
 			})
 		})
+	}
+	if onInteractiveFn != nil {
+		p.installInteractiveBridge()
 	}
 	p.bridge.SetReady()
 }

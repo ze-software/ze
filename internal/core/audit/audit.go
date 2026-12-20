@@ -33,6 +33,13 @@ const (
 	// ActionDataConfigImport is a config imported into the daemon's store
 	// through the daemon, as a new version of that config.
 	ActionDataConfigImport = "data-config-import"
+	// ActionSessionStart is an interactive command session opened through the
+	// daemon. It records the session metadata and never session bytes.
+	ActionSessionStart = "session-start"
+	// ActionSessionEnd is an interactive command session ended through the
+	// daemon, recording exit status or signal, duration, byte counts, and end
+	// reason, never session bytes.
+	ActionSessionEnd = "session-end"
 )
 
 const (

@@ -235,6 +235,7 @@ func (p *Plugin) bridgeEventLoop(ctx context.Context) error {
 		p.failBridgeCallbacks(fmt.Errorf("%w: %w", rpc.ErrBridgeFailed, err))
 	})
 	defer workers.stop()
+	defer p.stopInteractiveSessions()
 
 	for {
 		select {
@@ -251,6 +252,13 @@ func (p *Plugin) bridgeEventLoop(ctx context.Context) error {
 				}); err != nil {
 					result <- rpc.BridgeCallbackResult{Err: err}
 				}
+				continue
+			}
+			if isInteractiveCallback(cb.Method) {
+				result := cb.Result
+				p.dispatchInteractiveCallback(ctx, cb.Method, cb.Params, func(receipt json.RawMessage, err error) {
+					result <- rpc.BridgeCallbackResult{Data: receipt, Err: err}
+				})
 				continue
 			}
 			stop, err := p.handleBridgeCallback(cb)
@@ -294,6 +302,7 @@ func (p *Plugin) eventLoop(ctx context.Context) error {
 		p.engineMux.Close() //nolint:errcheck // the failure is returned by the loop, not by Close
 	})
 	defer workers.stop()
+	defer p.stopInteractiveSessions()
 
 	for {
 		req, err := p.readCallback(ctx)
@@ -321,6 +330,13 @@ func (p *Plugin) eventLoop(ctx context.Context) error {
 					return workers.callbackWriteFailure(ctx, sendErr)
 				}
 			}
+			continue
+		}
+		if isInteractiveCallback(req.Method) {
+			id := req.ID
+			p.dispatchInteractiveCallback(ctx, req.Method, req.Params, func(receipt json.RawMessage, err error) {
+				p.answerInteractiveCallback(ctx, id, receipt, err)
+			})
 			continue
 		}
 

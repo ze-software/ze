@@ -23,6 +23,9 @@ import (
 // value ValidateArgs returned for the words after the streaming prefix, so a
 // handler never sees a token its command's model refuses, carrying the pipe
 // operations the command declares (GetStreamingHandlerRendered).
+// Commands that accept input after start use the sibling interactive registry
+// (interactive.go, InteractiveHandler) instead: streaming commands are reads,
+// whereas interactive commands are state-changing sessions.
 type StreamingHandler func(ctx context.Context, s *Server, w io.Writer, username string, args command.ValidatedArgs) error
 
 // MonitorProvider creates a TUI monitor session for a streaming command.

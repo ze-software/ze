@@ -1,0 +1,69 @@
+# Test: an external plugin dying mid-session ends the session with plugin-stopped
+#
+# Question: when an external plugin with failure-policy ignore terminates
+# abruptly while holding an interactive session, does the daemon end the session
+# cleanly, report the plugin-stopped reason to the operator, and keep running
+# according to failure-policy ignore?
+# Why not a unit test: unit tests call EndPluginSessions directly, while only a
+# real external plugin killed with SIGKILL mid-session proves the daemon detects
+# connection loss, runs cleanupProcess, terminates the active session, surfaces
+# plugin-stopped to the caller, and applies failure-policy ignore.
+#
+# VALIDATES: spec-container-5-shell interactive-command-plugin-dies lifecycle scenario.
+# PREVENTS: a caller hanging forever or receiving a silent success when an
+#   external plugin dies during an interactive session.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=interactive-echo-die.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint interactive-echo {
+		external {
+			run "le test fixture plugin/interactive-echo die-on-input";
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start interactive-echo-die.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=FIXTURE: interactive-echo ready
+expect=stderr:contains=FIXTURE: interactive-echo dying-on-input
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+
+cmd=foreground:seq=3:exec=ze cli -c "request interactive-echo run input boom | json":exit=1
+expect=stderr:contains=plugin stopped during interactive command
+
+# Daemon stays up under failure-policy ignore and reports the stopped plugin.
+cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains=doctor-plugin-stopped
+expect=stdout:contains=interactive-echo
+expect=stdout:contains=failure policy ignore

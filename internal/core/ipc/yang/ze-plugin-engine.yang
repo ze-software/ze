@@ -2573,6 +2573,100 @@ matching namespace and event-type.";
         }
     }
 
+    typedef interactive-signal {
+        type enumeration {
+            enum HUP { ze:help "Hang up."; }
+            enum INT { ze:help "Interrupt."; }
+            enum QUIT { ze:help "Quit."; }
+            enum TERM { ze:help "Terminate."; }
+            enum KILL { ze:help "Kill."; }
+            enum USR1 { ze:help "User-defined signal 1."; }
+            enum USR2 { ze:help "User-defined signal 2."; }
+            enum WINCH { ze:help "Window size change."; }
+            enum STOP { ze:help "Stop process."; }
+            enum CONT { ze:help "Continue process."; }
+        }
+        description "Closed set of signals accepted by an interactive session.";
+    }
+
+    typedef interactive-end-reason {
+        type enumeration {
+            enum exited { ze:help "Program exited normally."; }
+            enum signaled { ze:help "Program ended by a signal."; }
+            enum client-closed { ze:help "Caller closed the session."; }
+            enum idle-timeout { ze:help "Session exceeded its idle limit."; }
+            enum absolute-timeout { ze:help "Session exceeded its absolute limit."; }
+            enum daemon-stopping { ze:help "Daemon is stopping or restarting."; }
+            enum plugin-stopped { ze:help "Owning plugin stopped."; }
+            enum operator-closed { ze:help "Administrator closed the session."; }
+            enum container-stopped { ze:help "Target container stopped or restarted."; }
+            enum error { ze:help "Session ended because of an error."; }
+        }
+        description "Closed set of reasons an interactive session ended.";
+    }
+
+    // Runtime: Interactive command session output and exit (plugin to engine).
+
+    rpc interactive-output {
+        ze:method "ze-plugin-engine:interactive-output";
+        ze:help "Send one ordered output chunk for an active interactive session.";
+        description "Carries 1 to 16384 raw output bytes encoded as standard base64 on one stream. The plugin waits for acknowledgment before sending the next chunk.";
+        input {
+            leaf session-id {
+                type string { length "1..128"; }
+                mandatory true;
+                ze:help "Active interactive session identifier.";
+                description "Identifier assigned by the engine in interactive-open.";
+            }
+            leaf stream {
+                type enumeration {
+                    enum pty { ze:help "Merged terminal stream."; }
+                    enum stdout { ze:help "Standard output stream."; }
+                    enum stderr { ze:help "Standard error stream."; }
+                }
+                mandatory true;
+                ze:help "Output stream carrying this chunk.";
+                description "Must be pty for a terminal session or stdout/stderr for a non-terminal session.";
+            }
+            leaf data {
+                type string { length "4..21848"; }
+                mandatory true;
+                ze:help "Base64-encoded output bytes.";
+                description "Standard base64 encoding of 1 to 16384 raw bytes. Empty output chunks are refused.";
+            }
+        }
+    }
+
+    rpc interactive-exit {
+        ze:method "ze-plugin-engine:interactive-exit";
+        ze:help "Report that an interactive session has ended.";
+        description "Sent once when the session's underlying process or handler finishes. No further session messages follow for this session-id.";
+        input {
+            leaf session-id {
+                type string { length "1..128"; }
+                mandatory true;
+                ze:help "Interactive session identifier.";
+                description "Identifier assigned by the engine in interactive-open.";
+            }
+            leaf exit-status {
+                type int32;
+                ze:help "Process exit status.";
+                description "Set when the program exited with a status code; absent when ended by a signal.";
+            }
+            leaf signal {
+                type interactive-signal;
+                ze:help "Terminating signal.";
+                description "Set when the program ended because of a signal; absent when exit-status is set.";
+            }
+            leaf reason {
+                type interactive-end-reason;
+                mandatory true;
+                ze:help "Why the interactive session ended.";
+                description "Closed reason value recorded by the engine and audit log.";
+            }
+        }
+    }
+
     // Error identities.
 
     identity registration-conflict {

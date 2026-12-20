@@ -1,0 +1,68 @@
+# Test: an external plugin interactive command runs end-to-end through the daemon
+#
+# Question: when an external plugin declares an interactive command with
+# interactive-one-shot bounded, does `ze cli -c "request interactive-echo run input hello | json"`
+# open the session over the plugin process protocol, send the input, receive the
+# echoed output, and return the bounded JSON record with echo:hello, exit-status 0,
+# truncated false, timed-out false, and a duration?
+# Why not a unit test: unit tests in internal/component/plugin/server prove the
+# forwarding handle and engineOps handlers in isolation, while only two real
+# processes prove Stage 1 schema join, dynamic interactive registration, SSH/CLI
+# dispatch, TLS RPC framing, and bounded JSON serialization end-to-end.
+#
+# VALIDATES: spec-container-5-shell AC-18.
+# PREVENTS: an external interactive command falling through to execute-command
+#   or failing to return the bounded JSON answer.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=interactive-echo.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint interactive-echo {
+		external {
+			run "le test fixture plugin/interactive-echo";
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start interactive-echo.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=FIXTURE: interactive-echo ready
+expect=stderr:contains=FIXTURE: interactive-echo open command=request interactive-echo run
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+
+cmd=foreground:seq=3:exec=ze cli -c "request interactive-echo run input hello | json":exit=0
+expect=stdout:contains=echo:hello
+expect=stdout:contains="exit-status": 0
+expect=stdout:contains="truncated": false
+expect=stdout:contains="timed-out": false
+expect=stdout:contains="duration"

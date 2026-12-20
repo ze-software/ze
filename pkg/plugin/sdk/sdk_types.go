@@ -13,6 +13,9 @@
 package sdk
 
 import (
+	"context"
+	"time"
+
 	"github.com/ze-software/ze/pkg/plugin"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -372,3 +375,40 @@ const (
 	CapEncodingBase64      = rpc.CapEncodingBase64
 	CapEncodingText        = rpc.CapEncodingText
 )
+
+// InteractiveTerminal describes the terminal requested for an interactive
+// session.
+type InteractiveTerminal struct {
+	Term string
+	Cols int
+	Rows int
+}
+
+// InteractiveRequest carries the validated metadata passed to
+// InteractiveOpenHandler.
+type InteractiveRequest struct {
+	SessionID string
+	Command   string
+	Args      []string
+	Caller    string
+	Surface   string
+	Terminal  *InteractiveTerminal
+}
+
+// InteractiveLimits carries the idle and absolute session limits returned on
+// interactive-open.
+type InteractiveLimits struct {
+	IdleTimeout     time.Duration
+	AbsoluteTimeout time.Duration
+}
+
+// InteractiveExit describes how a plugin-side interactive session ended.
+type InteractiveExit struct {
+	ExitStatus *int
+	Signal     string
+	Reason     string
+}
+
+// InteractiveOpenHandler opens one plugin-side interactive command session.
+// Register callbacks on session before returning its limits.
+type InteractiveOpenHandler func(ctx context.Context, session *InteractiveSession, req InteractiveRequest) (InteractiveLimits, error)

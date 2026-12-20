@@ -281,6 +281,26 @@ var engineOps = []engineOp{
 		// No typed manager slot: the receive-store owner may be forked. Both
 		// SDK rails use this context-aware operation and the registered command.
 	},
+	{
+		method:          rpc.MethodInteractiveOutput,
+		BusExemptReason: "delivers output bytes for caller's own active interactive session",
+		handle:          (*Server).opInteractiveOutput,
+		typedWire: func(s *Server, proc *process.Process, b *rpc.DirectBridge) {
+			b.SetInteractiveOutput(func(ctx context.Context, input rpc.InteractiveOutputInput) error {
+				return s.handleInteractiveOutput(ctx, proc, input)
+			})
+		},
+	},
+	{
+		method:          rpc.MethodInteractiveExit,
+		BusExemptReason: "reports exit for caller's own active interactive session",
+		handle:          (*Server).opInteractiveExit,
+		typedWire: func(s *Server, proc *process.Process, b *rpc.DirectBridge) {
+			b.SetInteractiveExit(func(ctx context.Context, input rpc.InteractiveExitInput) error {
+				return s.handleInteractiveExit(ctx, proc, input)
+			})
+		},
+	},
 }
 
 // engineOpTable indexes builtins and owner operations by method for O(1)

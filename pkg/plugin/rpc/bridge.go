@@ -87,6 +87,20 @@ type DirectBridge struct {
 	hasOriginAdmissionLookup atomic.Bool
 	runtimeInspect           RuntimeInspectHandler
 	hasRuntimeInspect        atomic.Bool
+	interactiveOpen          InteractiveOpenHandler
+	hasInteractiveOpen       atomic.Bool
+	interactiveInput         InteractiveInputHandler
+	hasInteractiveInput      atomic.Bool
+	interactiveResize        InteractiveResizeHandler
+	hasInteractiveResize     atomic.Bool
+	interactiveSignal        InteractiveSignalHandler
+	hasInteractiveSignal     atomic.Bool
+	interactiveClose         InteractiveCloseHandler
+	hasInteractiveClose      atomic.Bool
+	interactiveOutput        InteractiveOutputHandler
+	hasInteractiveOutput     atomic.Bool
+	interactiveExit          InteractiveExitHandler
+	hasInteractiveExit       atomic.Bool
 	injectWireRoute          InjectWireRouteHandler      // Typed fast path (no JSON) -- bmp-6
 	hasInjectWireRoute       atomic.Bool                 // set atomically when injectWireRoute is written
 	updateRouteSel           UpdateRouteSelResultHandler // Typed fast path with *selector.Selector
@@ -1273,4 +1287,238 @@ func NewBridgedConn(conn net.Conn, bridge *DirectBridge) net.Conn {
 // Bridge returns the DirectBridge reference carried by this connection.
 func (bc *BridgedConn) Bridge() *DirectBridge {
 	return bc.bridge
+}
+
+// SetInteractiveOpen registers the plugin-side typed interactive-open handler.
+func (b *DirectBridge) SetInteractiveOpen(fn InteractiveOpenHandler) {
+	b.interactiveOpen = fn
+	b.hasInteractiveOpen.Store(fn != nil)
+}
+
+// HasInteractiveOpen reports whether the typed interactive-open handler is ready.
+func (b *DirectBridge) HasInteractiveOpen() bool {
+	return b.ready.Load() && b.hasInteractiveOpen.Load()
+}
+
+// InteractiveOpen calls the plugin-side typed interactive-open handler directly.
+func (b *DirectBridge) InteractiveOpen(ctx context.Context, input InteractiveOpenInput) (*InteractiveOpenOutput, error) {
+	if !b.beginDelivery() {
+		return nil, ErrBridgeClosed
+	}
+	defer b.deliveryWG.Done()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !b.ready.Load() {
+		return nil, ErrBridgeClosed
+	}
+	if !b.hasInteractiveOpen.Load() {
+		return nil, errors.New("interactive-open handler not set")
+	}
+	if err := input.Validate(); err != nil {
+		return nil, err
+	}
+	out, err := b.interactiveOpen(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	if out == nil {
+		return nil, errors.New("interactive-open handler returned no limits")
+	}
+	if err := out.Validate(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SetInteractiveInput registers the plugin-side typed interactive-input handler.
+func (b *DirectBridge) SetInteractiveInput(fn InteractiveInputHandler) {
+	b.interactiveInput = fn
+	b.hasInteractiveInput.Store(fn != nil)
+}
+
+// HasInteractiveInput reports whether the typed interactive-input handler is ready.
+func (b *DirectBridge) HasInteractiveInput() bool {
+	return b.ready.Load() && b.hasInteractiveInput.Load()
+}
+
+// InteractiveInput calls the plugin-side typed interactive-input handler directly.
+func (b *DirectBridge) InteractiveInput(ctx context.Context, input InteractiveInputInput) error {
+	if !b.beginDelivery() {
+		return ErrBridgeClosed
+	}
+	defer b.deliveryWG.Done()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !b.ready.Load() {
+		return ErrBridgeClosed
+	}
+	if !b.hasInteractiveInput.Load() {
+		return errors.New("interactive-input handler not set")
+	}
+	if err := input.Validate(); err != nil {
+		return err
+	}
+	return b.interactiveInput(ctx, input)
+}
+
+// SetInteractiveResize registers the plugin-side typed interactive-resize handler.
+func (b *DirectBridge) SetInteractiveResize(fn InteractiveResizeHandler) {
+	b.interactiveResize = fn
+	b.hasInteractiveResize.Store(fn != nil)
+}
+
+// HasInteractiveResize reports whether the typed interactive-resize handler is ready.
+func (b *DirectBridge) HasInteractiveResize() bool {
+	return b.ready.Load() && b.hasInteractiveResize.Load()
+}
+
+// InteractiveResize calls the plugin-side typed interactive-resize handler directly.
+func (b *DirectBridge) InteractiveResize(ctx context.Context, input InteractiveResizeInput) error {
+	if !b.beginDelivery() {
+		return ErrBridgeClosed
+	}
+	defer b.deliveryWG.Done()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !b.ready.Load() {
+		return ErrBridgeClosed
+	}
+	if !b.hasInteractiveResize.Load() {
+		return errors.New("interactive-resize handler not set")
+	}
+	if err := input.Validate(); err != nil {
+		return err
+	}
+	return b.interactiveResize(ctx, input)
+}
+
+// SetInteractiveSignal registers the plugin-side typed interactive-signal handler.
+func (b *DirectBridge) SetInteractiveSignal(fn InteractiveSignalHandler) {
+	b.interactiveSignal = fn
+	b.hasInteractiveSignal.Store(fn != nil)
+}
+
+// HasInteractiveSignal reports whether the typed interactive-signal handler is ready.
+func (b *DirectBridge) HasInteractiveSignal() bool {
+	return b.ready.Load() && b.hasInteractiveSignal.Load()
+}
+
+// InteractiveSignal calls the plugin-side typed interactive-signal handler directly.
+func (b *DirectBridge) InteractiveSignal(ctx context.Context, input InteractiveSignalInput) error {
+	if !b.beginDelivery() {
+		return ErrBridgeClosed
+	}
+	defer b.deliveryWG.Done()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !b.ready.Load() {
+		return ErrBridgeClosed
+	}
+	if !b.hasInteractiveSignal.Load() {
+		return errors.New("interactive-signal handler not set")
+	}
+	if err := input.Validate(); err != nil {
+		return err
+	}
+	return b.interactiveSignal(ctx, input)
+}
+
+// SetInteractiveClose registers the plugin-side typed interactive-close handler.
+func (b *DirectBridge) SetInteractiveClose(fn InteractiveCloseHandler) {
+	b.interactiveClose = fn
+	b.hasInteractiveClose.Store(fn != nil)
+}
+
+// HasInteractiveClose reports whether the typed interactive-close handler is ready.
+func (b *DirectBridge) HasInteractiveClose() bool {
+	return b.ready.Load() && b.hasInteractiveClose.Load()
+}
+
+// InteractiveClose calls the plugin-side typed interactive-close handler directly.
+func (b *DirectBridge) InteractiveClose(ctx context.Context, input InteractiveCloseInput) error {
+	if !b.beginDelivery() {
+		return ErrBridgeClosed
+	}
+	defer b.deliveryWG.Done()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !b.ready.Load() {
+		return ErrBridgeClosed
+	}
+	if !b.hasInteractiveClose.Load() {
+		return errors.New("interactive-close handler not set")
+	}
+	if err := input.Validate(); err != nil {
+		return err
+	}
+	return b.interactiveClose(ctx, input)
+}
+
+// SetInteractiveOutput registers the engine-side typed interactive-output handler.
+func (b *DirectBridge) SetInteractiveOutput(fn InteractiveOutputHandler) {
+	b.interactiveOutput = fn
+	b.hasInteractiveOutput.Store(fn != nil)
+}
+
+// HasInteractiveOutput reports whether the typed interactive-output handler is ready.
+func (b *DirectBridge) HasInteractiveOutput() bool {
+	return b.ready.Load() && b.hasInteractiveOutput.Load()
+}
+
+// InteractiveOutput calls the engine-side typed interactive-output handler directly.
+func (b *DirectBridge) InteractiveOutput(ctx context.Context, input InteractiveOutputInput) error {
+	if !b.beginDispatch() {
+		return ErrBridgeClosed
+	}
+	defer b.endDispatch()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !b.ready.Load() {
+		return ErrBridgeClosed
+	}
+	if !b.hasInteractiveOutput.Load() {
+		return errors.New("interactive-output handler not set")
+	}
+	if err := input.Validate(); err != nil {
+		return err
+	}
+	return b.interactiveOutput(ctx, input)
+}
+
+// SetInteractiveExit registers the engine-side typed interactive-exit handler.
+func (b *DirectBridge) SetInteractiveExit(fn InteractiveExitHandler) {
+	b.interactiveExit = fn
+	b.hasInteractiveExit.Store(fn != nil)
+}
+
+// HasInteractiveExit reports whether the typed interactive-exit handler is ready.
+func (b *DirectBridge) HasInteractiveExit() bool {
+	return b.ready.Load() && b.hasInteractiveExit.Load()
+}
+
+// InteractiveExit calls the engine-side typed interactive-exit handler directly.
+func (b *DirectBridge) InteractiveExit(ctx context.Context, input InteractiveExitInput) error {
+	if !b.beginDispatch() {
+		return ErrBridgeClosed
+	}
+	defer b.endDispatch()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !b.ready.Load() {
+		return ErrBridgeClosed
+	}
+	if !b.hasInteractiveExit.Load() {
+		return errors.New("interactive-exit handler not set")
+	}
+	if err := input.Validate(); err != nil {
+		return err
+	}
+	return b.interactiveExit(ctx, input)
 }

@@ -117,6 +117,10 @@ type CommandRegistration struct {
 	// answer (pluginserver.OneShotStreamingOnly): its stream is a sequence of
 	// events, so a one-shot surface does not offer it. Set only with Streaming.
 	StreamingOnly bool
+	// Interactive says an interactive handler (RegisterInteractiveHandler)
+	// serves the path, so terminal surfaces (SSH, `ze cli`, gRPC) hold a live
+	// session and one-shot surfaces run the derived bounded form.
+	Interactive bool
 	// TUIOnly says the command's view registration (cli.RegisterView) declares
 	// that only the interactive CLI can render it.
 	TUIOnly bool
@@ -144,6 +148,7 @@ const (
 	OfferMustNot           // listed nowhere on this surface
 	OfferStreaming         // listed, and running it streams live until the operator stops it
 	OfferTUIOnly           // listed, and running it opens the interactive CLI's live view
+	OfferInteractive       // listed, and running it holds a live session with input
 )
 
 // String names the offer for a check's failure line.
@@ -159,6 +164,8 @@ func (o Offer) String() string {
 		return "must offer, streaming"
 	case OfferTUIOnly:
 		return "must offer, TUI-only"
+	case OfferInteractive:
+		return "must offer, interactive"
 	}
 	return "offer(" + strconv.Itoa(int(o)) + ")"
 }
@@ -166,7 +173,7 @@ func (o Offer) String() string {
 // Listed answers whether a surface owing o lists the command.
 func (o Offer) Listed() bool {
 	switch o {
-	case OfferMust, OfferStreaming, OfferTUIOnly:
+	case OfferMust, OfferStreaming, OfferTUIOnly, OfferInteractive:
 		return true
 	case OfferUnspecified, OfferMustNot:
 		return false
@@ -183,17 +190,19 @@ type SurfaceAnswer struct {
 
 // The reasons AnswerSurface gives. A check prints them, so each says why.
 const (
-	reasonHidden       = "declared hidden: it runs when typed in full and is listed nowhere"
-	reasonServed       = "served by the daemon under its YANG path and locally by `ze <verb>`"
-	reasonStreaming    = "a monitor command streams live on the local terminal, browser CLI, `ze cli` and SSH"
-	reasonPluginDaemon = "a plugin command exists in a running daemon's registry, and every daemon surface reads it"
-	reasonPluginShell  = "a plugin command exists only in a running daemon's registry, and shell completion answers with no daemon"
-	reasonStreamingOff = "declared streaming-only: its stream is a sequence of events, so a one-shot surface has no answer to give"
-	reasonTUIOnly      = "declared TUI-only on its view: only the interactive CLI renders it"
-	reasonTUIOnlyOff   = "declared TUI-only on its view: a one-shot surface cannot render it"
-	reasonOfflineRoot  = "a local command at an offline root, run by `ze <root>` with no daemon"
-	reasonDaemonPath   = "a local command at an offline root: the daemon surfaces offer its declared daemon path instead"
-	reasonDaemonOnly   = "a daemon protocol or bridge builtin (not a canonical CLI verb): offered on every daemon surface, not by shell completion"
+	reasonHidden         = "declared hidden: it runs when typed in full and is listed nowhere"
+	reasonServed         = "served by the daemon under its YANG path and locally by `ze <verb>`"
+	reasonStreaming      = "a monitor command streams live on the local terminal, browser CLI, `ze cli` and SSH"
+	reasonPluginDaemon   = "a plugin command exists in a running daemon's registry, and every daemon surface reads it"
+	reasonPluginShell    = "a plugin command exists only in a running daemon's registry, and shell completion answers with no daemon"
+	reasonStreamingOff   = "declared streaming-only: its stream is a sequence of events, so a one-shot surface has no answer to give"
+	reasonTUIOnly        = "declared TUI-only on its view: only the interactive CLI renders it"
+	reasonTUIOnlyOff     = "declared TUI-only on its view: a one-shot surface cannot render it"
+	reasonOfflineRoot    = "a local command at an offline root, run by `ze <root>` with no daemon"
+	reasonDaemonPath     = "a local command at an offline root: the daemon surfaces offer its declared daemon path instead"
+	reasonDaemonOnly     = "a daemon protocol or bridge builtin (not a canonical CLI verb): offered on every daemon surface, not by shell completion"
+	reasonInteractive    = "an interactive command holds a live session with input on SSH, `ze cli` and gRPC"
+	reasonInteractiveRun = "an interactive command runs its bounded one-shot form with a time and size bound"
 )
 
 // AnswerSurface answers what surface s owes reg, and why. It is the one place
@@ -210,6 +219,9 @@ const (
 //     (SSH, browser CLI, `ze cli`, shell); a one-shot surface does not offer one declared
 //     streaming-only, and answers any other by its kind (its one-shot RPC
 //     answers one sample);
+//   - an interactive command holds a live session on SSH, `ze cli` and gRPC,
+//     and runs its derived bounded form on every one-shot surface (MCP, REST,
+//     web admin, web completion, shell);
 //   - a local or local-data command at an offline root declares the YANG path
 //     that answers it on the daemon (DaemonPath): shell completion offers the
 //     root, and every daemon surface (the attached console `SurfaceCLI`
@@ -237,8 +249,28 @@ func AnswerSurface(reg CommandRegistration, s Surface) (SurfaceAnswer, error) {
 			return SurfaceAnswer{}, fmt.Errorf("command %q: kind %s is declared daemon-only; only a builtin command may be", reg.Path, reg.Kind)
 		}
 	}
+	if reg.Interactive {
+		if reg.Streaming {
+			return SurfaceAnswer{}, fmt.Errorf("command %q: declared both interactive and streaming", reg.Path)
+		}
+		if reg.StreamingOnly {
+			return SurfaceAnswer{}, fmt.Errorf("command %q: declared both interactive and streaming-only", reg.Path)
+		}
+		if reg.TUIOnly {
+			return SurfaceAnswer{}, fmt.Errorf("command %q: declared both interactive and TUI-only", reg.Path)
+		}
+		if reg.Kind == KindView {
+			return SurfaceAnswer{}, fmt.Errorf("command %q: a view cannot be declared interactive", reg.Path)
+		}
+	}
 	if reg.Hidden {
 		return SurfaceAnswer{Offer: OfferMustNot, Reason: reasonHidden}, nil
+	}
+	if reg.Interactive {
+		if s.interactiveTerminal() {
+			return SurfaceAnswer{Offer: OfferInteractive, Reason: reasonInteractive}, nil
+		}
+		return SurfaceAnswer{Offer: OfferMust, Reason: reasonInteractiveRun}, nil
 	}
 	if reg.Kind == KindView {
 		return answerView(reg, s)
@@ -320,6 +352,19 @@ func (s Surface) terminal() bool {
 		return false
 	}
 	panic("BUG: Surface.terminal: surface outside the declared set, unchecked by AnswerSurface")
+}
+
+// interactiveTerminal answers whether s carries a live interactive session with
+// input: SSH, `ze cli` and gRPC. Every other surface runs the derived bounded
+// one-shot form.
+func (s Surface) interactiveTerminal() bool {
+	switch s {
+	case SurfaceSSH, SurfaceCLI, SurfaceGRPC:
+		return true
+	case SurfaceUnspecified, SurfaceWebAdmin, SurfaceWebCompletion, SurfaceMCP, SurfaceREST, SurfaceShell:
+		return false
+	}
+	panic("BUG: Surface.interactiveTerminal: surface outside the declared set, unchecked by AnswerSurface")
 }
 
 // OffersCommand answers whether surface s lists reg: AnswerSurface's offer,
