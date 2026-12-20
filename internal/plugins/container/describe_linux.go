@@ -1,12 +1,14 @@
 // Design: docs/architecture/container/runtime.md -- the container description
 // Related: library_linux.go -- the runtime library that creates from the description
+// Related: devices_linux.go -- default and configured cgroup v2 device allowlist rules
+// Related: user_linux.go -- root-scoped image user and group resolution
 // Related: rootfs_linux.go -- the root the description names
 
 package container
 
 import (
 	"path/filepath"
-	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/opencontainers/cgroups"
@@ -32,28 +34,22 @@ const (
 	cpuQuotaPerPercent int64  = 1000
 )
 
-// defaultCapabilities are the thirteen capabilities a container holds by
-// default: the set published images expect (the owner's ruling), less
-// CAP_MKNOD.
-//
-// CAP_MKNOD is withheld until the control group's device allowlist lands with
-// the devices work: with no allowlist, root in the container could make a node
-// for any host device and open it. The default device nodes need no grant: the
-// library's init makes them while it prepares the root (prepareRootfs), before
-// it drops to this set (finalizeNamespace), and /dev/ptmx is a symlink into
-// the container's own devpts mount.
+// defaultCapabilities are the fourteen capabilities a container holds by
+// default (the owner's ruling), including CAP_MKNOD now that the cgroup v2
+// eBPF device allowlist (devices_linux.go) enforces default-deny.
 var defaultCapabilities = []string{
 	"CAP_AUDIT_WRITE",
-	"CAP_CHOWN",
+	capChown,
 	"CAP_DAC_OVERRIDE",
 	"CAP_FOWNER",
 	"CAP_FSETID",
 	"CAP_KILL",
-	"CAP_NET_BIND_SERVICE",
-	"CAP_NET_RAW",
+	capMknod,
+	capNetBindService,
+	capNetRaw,
 	"CAP_SETFCAP",
 	"CAP_SETGID",
-	"CAP_SETPCAP",
+	capSetpcap,
 	"CAP_SETUID",
 	"CAP_SYS_CHROOT",
 }
@@ -91,71 +87,96 @@ const defaultMountFlags = unix.MS_NOEXEC | unix.MS_NOSUID | unix.MS_NODEV
 // container's device directory.
 func defaultDevice(path string, major, minor int64) *devices.Device {
 	return &devices.Device{
-		Type:        devices.CharDevice,
-		Major:       major,
-		Minor:       minor,
-		Permissions: "rwm",
-		Allow:       true,
-		Path:        path,
-		FileMode:    0o666,
+		Rule: devices.Rule{ //nolint:modernize // explicit embedded struct type required for clarity across external devices package
+			Type:        devices.CharDevice,
+			Major:       major,
+			Minor:       minor,
+			Permissions: devPermsAll,
+			Allow:       true,
+		},
+		Path:     path,
+		FileMode: 0o666,
 	}
 }
 
-// describeContainer is the library's description of one container whose root
-// is mounted at rootfs: its own pid, mount, network, ipc, uts and cgroup
-// namespaces, the default mounts, masked and read-only paths and devices, the
-// thirteen capabilities, no-new-privileges, the default system-call profile
-// selected by those capabilities, its host name, its loopback device and its
-// control group with the default limits. After the default mounts it mounts
-// each file the participants contributed, read-only, at its path in the
-// container; the supervisor admitted each one (checkFileMount).
+// describeContainer builds the library's description of one container whose
+// root is mounted at rootfs: its namespaces (minus any shared host namespace),
+// the default mounts plus contributed files, tmpfs mounts and store-provided
+// volumes, masked and read-only paths, the default and granted device nodes,
+// the resulting capability set, no-new-privileges, the default system-call
+// profile for that bounding set, its hostname, any per-namespace sysctls, the
+// loopback device (when it holds a private network namespace), and its control
+// group with limits and the default-deny cgroup v2 device allowlist.
 //
 // It never sets a parent death signal, which the patched library refuses,
 // and never fills the library's network-device list: a container's link is
 // made by a participant at the created call.
-//
-// The device filter of the control group is not set: the cgroups module's
-// filter package links the systemd driver, and it lands with the devices
-// work. Until then the device nodes are made, no device access is denied, and
-// the container holds no CAP_MKNOD to make a node of its own.
-func describeContainer(instance instanceConfig, rootfs string, contributed []FileMount) *configs.Config {
+func describeContainer(instance *instanceConfig, rootfs string, contributed []FileMount, volumes []VolumeFolder, extraDevices []*devices.Device) *configs.Config {
 	memory := int64(instance.memoryMiB) << 20
 	processLimit := int64(instance.processLimit)
 	cpuQuota := int64(instance.cpuPercent) * cpuQuotaPerPercent
+
+	caps := effectiveCapabilities(instance)
+	hostname := instance.hostname
+	if hostname == "" {
+		hostname = instance.name
+	}
+
+	mounts := defaultMounts(instance.sharedMemoryMiB)
+	mounts = append(mounts, contributedMounts(contributed)...)
+	mounts = append(mounts, configuredTmpfsMounts(instance.tmpfs)...)
+	mounts = append(mounts, configuredVolumeMounts(instance.volumes, volumes)...)
+
+	devNodes := make([]*devices.Device, 0, 6+len(extraDevices))
+	devNodes = append(devNodes,
+		defaultDevice("/dev/null", 1, 3),
+		defaultDevice("/dev/zero", 1, 5),
+		defaultDevice("/dev/full", 1, 7),
+		defaultDevice("/dev/random", 1, 8),
+		defaultDevice("/dev/urandom", 1, 9),
+		defaultDevice("/dev/tty", 5, 0),
+	)
+	devRules := defaultDeviceRules()
+	for _, dev := range extraDevices {
+		devNodes = append(devNodes, dev)
+		rule := dev.Rule
+		devRules = append(devRules, &rule)
+	}
+
+	var networks []*configs.Network
+	if !instance.hostNamespaces.network {
+		// The library's init brings the loopback device up at the start of
+		// its sequence, before it blocks.
+		networks = []*configs.Network{{Type: "loopback"}}
+	}
+
+	var sysctls map[string]string
+	if len(instance.sysctls) > 0 {
+		sysctls = make(map[string]string, len(instance.sysctls))
+		for _, entry := range instance.sysctls {
+			sysctls[entry.name] = entry.value
+		}
+	}
+
 	return &configs.Config{
-		Rootfs: rootfs,
-		Namespaces: configs.Namespaces([]configs.Namespace{
-			{Type: configs.NEWNS},
-			{Type: configs.NEWUTS},
-			{Type: configs.NEWIPC},
-			{Type: configs.NEWPID},
-			{Type: configs.NEWNET},
-			{Type: configs.NEWCGROUP},
-		}),
+		Rootfs:     rootfs,
+		Namespaces: describeNamespaces(instance.hostNamespaces),
 		Capabilities: &configs.Capabilities{
-			Bounding:  defaultCapabilities,
-			Effective: defaultCapabilities,
-			Permitted: defaultCapabilities,
+			Bounding:  caps,
+			Effective: caps,
+			Permitted: caps,
 		},
 		NoNewPrivileges: true,
 		// The profile's capability rules are selected by the bounding set,
 		// so it is built from the set the container holds.
-		Seccomp:  seccomp.DefaultProfile(defaultCapabilities),
-		Hostname: instance.name,
-		Mounts:   append(defaultMounts(instance.sharedMemoryMiB), contributedMounts(contributed)...),
-		Devices: []*devices.Device{
-			defaultDevice("/dev/null", 1, 3),
-			defaultDevice("/dev/zero", 1, 5),
-			defaultDevice("/dev/full", 1, 7),
-			defaultDevice("/dev/random", 1, 8),
-			defaultDevice("/dev/urandom", 1, 9),
-			defaultDevice("/dev/tty", 5, 0),
-		},
+		Seccomp:       seccomp.DefaultProfile(caps),
+		Hostname:      hostname,
+		Sysctl:        sysctls,
+		Mounts:        mounts,
+		Devices:       devNodes,
 		MaskPaths:     defaultMaskedPaths,
 		ReadonlyPaths: defaultReadonlyPaths,
-		// The library's init brings the loopback device up at the start of
-		// its sequence, before it blocks.
-		Networks: []*configs.Network{{Type: "loopback"}},
+		Networks:      networks,
 		Cgroups: &cgroups.Cgroup{
 			Path: filepath.Join(cgroupParent, instance.name),
 			Resources: &cgroups.Resources{
@@ -165,19 +186,66 @@ func describeContainer(instance instanceConfig, rootfs string, contributed []Fil
 				CpuPeriod:  cpuPeriodMicros,
 				CpuQuota:   cpuQuota,
 				PidsLimit:  &processLimit,
+				Devices:    devRules,
 			},
 		},
 	}
 }
 
+// describeNamespaces returns the private namespaces of a container, omitting
+// any namespace explicitly shared with the host.
+func describeNamespaces(shared hostNamespaceSet) configs.Namespaces {
+	ns := make([]configs.Namespace, 0, 6)
+	ns = append(ns,
+		configs.Namespace{Type: configs.NEWNS},
+		configs.Namespace{Type: configs.NEWUTS},
+		configs.Namespace{Type: configs.NEWIPC},
+	)
+	if !shared.pid {
+		ns = append(ns, configs.Namespace{Type: configs.NEWPID})
+	}
+	if !shared.network {
+		ns = append(ns, configs.Namespace{Type: configs.NEWNET})
+	}
+	if !shared.cgroup {
+		ns = append(ns, configs.Namespace{Type: configs.NEWCGROUP})
+	}
+	return configs.Namespaces(ns)
+}
+
+// effectiveCapabilities computes the sorted capability set for instance:
+// start from the fourteen defaults, clear all if capability-drop includes all
+// (else remove each dropped capability), then add each configured capability.
+func effectiveCapabilities(instance *instanceConfig) []string {
+	set := make(map[string]struct{}, len(defaultCapabilities)+len(instance.capabilities))
+	if !instance.capabilityDropAll {
+		for _, c := range defaultCapabilities {
+			set[c] = struct{}{}
+		}
+		for _, drop := range instance.capabilityDrops {
+			delete(set, drop)
+		}
+	}
+	for _, add := range instance.capabilities {
+		set[add] = struct{}{}
+	}
+	out := make([]string, 0, len(set))
+	for c := range set {
+		out = append(out, c)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // filesystemTmpfs is the memory-backed filesystem type of the device
-// directory and of shared memory.
+// directory, shared memory and configured tmpfs mounts.
 const filesystemTmpfs = "tmpfs"
 
-// shmMountData builds the mount options for /dev/shm sized to sharedMemoryMiB.
-func shmMountData(sharedMemoryMiB uint32) string {
+// shmMountData builds the mount options for /dev/shm and configured tmpfs
+// mounts sized in mebibytes.
+func shmMountData(sizeMiB uint32) string {
 	var tb textbuf.Buffer
-	tb.Str("mode=1777,size=").Uint(uint64(sharedMemoryMiB) * 1024).Byte('k')
+	tb.Str("mode=1777,size=").Uint(uint64(sizeMiB) * 1024).Byte('k')
 	return tb.String()
 }
 
@@ -193,7 +261,7 @@ func defaultMounts(sharedMemoryMiB uint32) []*configs.Mount {
 		{Source: "shm", Destination: "/dev/shm", Device: filesystemTmpfs, Flags: defaultMountFlags, Data: shmMountData(sharedMemoryMiB)},
 		{Source: "mqueue", Destination: "/dev/mqueue", Device: "mqueue", Flags: defaultMountFlags},
 		{Source: "sysfs", Destination: "/sys", Device: "sysfs", Flags: defaultMountFlags | unix.MS_RDONLY},
-		{Source: "cgroup", Destination: "/sys/fs/cgroup", Device: "cgroup", Flags: defaultMountFlags | unix.MS_RELATIME | unix.MS_RDONLY},
+		{Source: fsCgroup, Destination: "/sys/fs/cgroup", Device: fsCgroup, Flags: defaultMountFlags | unix.MS_RELATIME | unix.MS_RDONLY},
 	}
 }
 
@@ -222,33 +290,91 @@ func contributedMounts(contributed []FileMount) []*configs.Mount {
 	return mounts
 }
 
+// configuredTmpfsMounts builds the library's tmpfs mounts for an instance's
+// tmpfs configuration entries.
+func configuredTmpfsMounts(entries []tmpfsConfig) []*configs.Mount {
+	mounts := make([]*configs.Mount, 0, len(entries))
+	for _, entry := range entries {
+		mounts = append(mounts, &configs.Mount{
+			Source:      filesystemTmpfs,
+			Destination: entry.destination,
+			Device:      filesystemTmpfs,
+			Flags:       defaultMountFlags,
+			Data:        shmMountData(entry.sizeMiB),
+		})
+	}
+	return mounts
+}
+
+// configuredVolumeMounts builds bind mounts for store-provided volume folders.
+// Image-declared volumes absent from instance.volumes are never mounted here
+// and stay inside the container's writable overlay layer.
+func configuredVolumeMounts(configured []volumeConfig, resolved []VolumeFolder) []*configs.Mount {
+	if len(configured) == 0 {
+		return nil
+	}
+	if len(resolved) == 0 {
+		return nil
+	}
+	readOnlyByName := make(map[string]bool, len(configured))
+	for _, v := range configured {
+		readOnlyByName[v.name] = v.readOnly
+	}
+	mounts := make([]*configs.Mount, 0, len(resolved))
+	for _, folder := range resolved {
+		ro, declared := readOnlyByName[folder.Name]
+		if !declared {
+			continue
+		}
+		flags := unix.MS_BIND | unix.MS_NOSUID | unix.MS_NODEV
+		if ro {
+			flags |= unix.MS_RDONLY
+		}
+		mounts = append(mounts, &configs.Mount{
+			Source:      folder.Folder,
+			Destination: folder.Destination,
+			Device:      deviceBind,
+			Flags:       flags,
+		})
+	}
+	return mounts
+}
+
 // defaultPath is the search path of an entrypoint whose image declares none.
 const defaultPath = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-// describeEntrypoint is the library's description of a container's
-// entrypoint, from the image's configuration as the store fetched it: the
-// entrypoint followed by the command, the image's variables, its working
-// directory and its user. It refuses an image that declares nothing to run,
-// and a user given by name, which is resolved in the image's own account
-// files by the work that reads them.
-func describeEntrypoint(name string, ready Ready) (*libcontainer.Process, error) {
-	args := make([]string, 0, len(ready.Entrypoint)+len(ready.Command))
-	args = append(args, ready.Entrypoint...)
-	args = append(args, ready.Command...)
+// describeEntrypoint builds the library's description of a container's
+// entrypoint by merging the image configuration with the container config:
+// configured entrypoint and argument each replace the corresponding image
+// field independently when non-empty, configured environment overrides image
+// variables by name, and configured user/group override the image's user (with
+// any remaining name resolved inside rootfs).
+func describeEntrypoint(name, rootfs string, instance *instanceConfig, ready Ready) (*libcontainer.Process, error) {
+	entrypoint := ready.Entrypoint
+	if len(instance.entrypoint) > 0 {
+		entrypoint = instance.entrypoint
+	}
+	command := ready.Command
+	if len(instance.arguments) > 0 {
+		command = instance.arguments
+	}
+	args := make([]string, 0, len(entrypoint)+len(command))
+	args = append(args, entrypoint...)
+	args = append(args, command...)
 	if len(args) == 0 {
 		return nil, opererr.New(
 			"container "+name+": its image declares no entrypoint and no command",
 			"a container runs the program its image names, and this image names none",
-			"ze show config running",
+			setInstanceStatement(name, leafEntrypoint, "PROGRAM"),
 		)
 	}
-	uid, gid, err := numericUser(name, ready.User)
+	uid, gid, err := resolveProcessUser(name, rootfs, ready.User, instance.user, instance.group)
 	if err != nil {
 		return nil, err
 	}
-	env := ready.Environment
+	env := mergeEnvironment(ready.Environment, instance.environment)
 	if !declaresPath(env) {
-		env = append(append(make([]string, 0, len(env)+1), env...), defaultPath)
+		env = append(env, defaultPath)
 	}
 	cwd := ready.WorkingDirectory
 	if cwd == "" {
@@ -264,6 +390,36 @@ func describeEntrypoint(name string, ready Ready) (*libcontainer.Process, error)
 	}, nil
 }
 
+// mergeEnvironment overlays configured variables onto image variables,
+// replacing matching key names in place and preserving order.
+func mergeEnvironment(imageEnv []string, configured []envVar) []string {
+	merged := make([]string, 0, len(imageEnv)+len(configured))
+	indexByKey := make(map[string]int, len(imageEnv)+len(configured))
+	for _, entry := range imageEnv {
+		key, _, hasEq := strings.Cut(entry, "=")
+		if !hasEq {
+			merged = append(merged, entry)
+			continue
+		}
+		if idx, exists := indexByKey[key]; exists {
+			merged[idx] = entry
+			continue
+		}
+		indexByKey[key] = len(merged)
+		merged = append(merged, entry)
+	}
+	for _, v := range configured {
+		line := v.name + "=" + v.value
+		if idx, exists := indexByKey[v.name]; exists {
+			merged[idx] = line
+			continue
+		}
+		indexByKey[v.name] = len(merged)
+		merged = append(merged, line)
+	}
+	return merged
+}
+
 // declaresPath answers whether env holds a PATH variable.
 func declaresPath(env []string) bool {
 	for _, variable := range env {
@@ -272,35 +428,4 @@ func declaresPath(env []string) bool {
 		}
 	}
 	return false
-}
-
-// numericUser reads the image's user as written: empty is root, a number is
-// used as it is, and a number with a number for its group sets both. A name
-// is refused: it is resolved in the image's account files, which this build
-// does not read yet.
-func numericUser(name, user string) (int, int, error) {
-	if user == "" {
-		return 0, 0, nil
-	}
-	userPart, groupPart, hasGroup := strings.Cut(user, ":")
-	uid, err := strconv.ParseUint(userPart, 10, 31)
-	if err != nil {
-		return 0, 0, refuseImageUser(name, user)
-	}
-	if !hasGroup {
-		return int(uid), int(uid), nil
-	}
-	gid, err := strconv.ParseUint(groupPart, 10, 31)
-	if err != nil {
-		return 0, 0, refuseImageUser(name, user)
-	}
-	return int(uid), int(gid), nil
-}
-
-func refuseImageUser(name, user string) error {
-	return opererr.New(
-		"container "+name+": its image runs as the user "+strconv.Quote(user)+", which ze cannot resolve yet",
-		"a user given by name is looked up in the image's own account files, which this build does not read",
-		"set container instance "+name+" enabled false",
-	)
 }

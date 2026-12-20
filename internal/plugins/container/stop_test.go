@@ -35,9 +35,9 @@ func stopFixture(t *testing.T, ignoresStop bool, instances ...instanceConfig) (*
 	if err := sup.install(configOf(instances...)); err != nil {
 		t.Fatalf("install failed: %v", err)
 	}
-	for _, instance := range instances {
-		if _, err := sup.start(context.Background(), instance.name); err != nil {
-			t.Fatalf("the start of %s failed: %v", instance.name, err)
+	for i := range instances {
+		if _, err := sup.start(context.Background(), instances[i].name); err != nil {
+			t.Fatalf("the start of %s failed: %v", instances[i].name, err)
 		}
 	}
 	return sup, library, events

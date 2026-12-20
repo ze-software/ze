@@ -89,9 +89,9 @@ func (s *supervisor) containerRows() ([]ContainerRow, error) {
 	// images holds the configured image leaf of each row, at the same index,
 	// completed once the lock is released.
 	images := make([]string, 0, len(s.desired))
-	for name, instance := range s.desired {
+	for name := range s.desired {
 		rows = append(rows, s.containerRowLocked(name))
-		images = append(images, instance.image)
+		images = append(images, s.desired[name].image)
 	}
 	s.mu.Unlock()
 

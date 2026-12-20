@@ -26,7 +26,7 @@ func init() {
 		Order:        789,
 		Component:    pluginName,
 		Dependencies: []string{"filesystem"},
-		Platforms:    []string{"linux"},
+		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codeCgroupUnavailable},
 		Check:        checkContainerCgroup,
 	}

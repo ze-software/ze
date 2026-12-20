@@ -1,0 +1,34 @@
+# Question: when a container configured with cpu 50 runs a busy loop on every
+# processor, does cgroup v2 cpu.max enforce 50000 100000, show nr_throttled
+# above zero, and keep CPU usage over ten seconds at most half the elapsed
+# window plus one period (spec-container-1-runtime AC-5, the
+# container-cpu-limit test)?
+#
+# A unit test cannot decide it: only a real kernel with CONFIG_CFS_BANDWIDTH
+# exposes cpu.max and throttles runnable threads via CFS bandwidth control.
+#
+# Method: configure container cpuburn with cpu 50. The test store runs
+# ze-containerprobe run-cpuburn, which spins one worker per processor. The host
+# cpu-limit mode checks cpu.max and measures cpu.stat across a 10-second window.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=60s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+
+stdin=config:terminator=EOF_CONFIG
+container {
+	instance cpuburn {
+		image probe
+		cpu 50
+	}
+}
+EOF_CONFIG
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze -:stdin=config
+cmd=foreground:seq=3:exec=ze-containerprobe cpu-limit /run/ze-container-test-$PORT cpuburn 50000:timeout=50s:exit=0
+expect=stdout:contains=probe: the cpuburn started
+expect=stdout:contains=probe: cpu.max matches 50000 100000
+expect=stdout:contains=probe: throttled periods increased above zero
+expect=stdout:contains=probe: cpu usage stays within limit plus one period
+reject=stdout:contains=probe: FAIL

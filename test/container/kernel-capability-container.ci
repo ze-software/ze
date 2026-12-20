@@ -1,0 +1,54 @@
+# Question: when CONFIG_CFS_BANDWIDTH (container-cpu-limit) is absent on the
+# host kernel, do ze config validate, ze doctor config, and daemon start all
+# refuse an enabled container naming CONFIG_CFS_BANDWIDTH while still accepting
+# a config whose only container is disabled (spec-container-1-runtime AC-13,
+# the kernel-capability-container test)?
+#
+# A unit test cannot decide it: the enrolment must wire through the real
+# Linux-only init() registration into config validate, doctor config, and hub
+# startup together.
+#
+# Method: force container-cpu-limit absent via ze.test.kernelcap.force (zetest
+# builds only) so the refusal path runs even on a kernel built with
+# CONFIG_CFS_BANDWIDTH.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=60s
+option=env:var=ze.test.kernelcap.force:value=container-cpu-limit=absent
+
+tmpfs=container-cpu-cap.conf:terminator=EOF_ENABLED
+container {
+	instance web {
+		image probe
+	}
+}
+EOF_ENABLED
+
+tmpfs=container-disabled.conf:terminator=EOF_DISABLED
+container {
+	instance web {
+		image probe
+		enabled false
+	}
+}
+EOF_DISABLED
+
+cmd=foreground:seq=1:exec=ze config validate container-cpu-cap.conf:exit=1
+expect=stdout:contains=CONFIG_CFS_BANDWIDTH
+
+cmd=foreground:seq=2:exec=ze cli -c "show config validation container-cpu-cap.conf | json":exit=1
+expect=stdout:contains=config-kernel-capability
+expect=stdout:contains=CONFIG_CFS_BANDWIDTH
+
+cmd=foreground:seq=3:exec=ze doctor config container-cpu-cap.conf | json:exit=1
+expect=stdout:contains=doctor-container-kernel-cpu-limit-unavailable
+expect=stdout:contains=CONFIG_CFS_BANDWIDTH
+
+cmd=foreground:seq=4:exec=ze start container-cpu-cap.conf:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=error: kernel capability:
+expect=stderr:contains=container-cpu-limit
+expect=stderr:contains=CONFIG_CFS_BANDWIDTH
+
+cmd=foreground:seq=5:exec=ze config validate container-disabled.conf:exit=0
+expect=stdout:contains=configuration valid: container-disabled.conf

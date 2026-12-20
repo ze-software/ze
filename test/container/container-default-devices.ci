@@ -1,0 +1,28 @@
+# Question: does a container with the default description see no-new-privileges
+# set, masked paths empty, writes to read-only paths refused, exactly the six
+# default device nodes under /dev, and its configured hostname
+# (spec-container-1-runtime AC-8)?
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=60s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+
+stdin=config:terminator=EOF_CONFIG
+container {
+	instance defaults {
+		image probe
+		hostname custom-box
+	}
+}
+EOF_CONFIG
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze -:stdin=config
+cmd=foreground:seq=3:exec=ze-containerprobe defaults /run/ze-container-test-$PORT defaults custom-box:timeout=45s:exit=0
+expect=stdout:contains=probe: no-new-privileges is set
+expect=stdout:contains=probe: /proc/kcore reads empty
+expect=stdout:contains=probe: /sys/firmware reads empty
+expect=stdout:contains=probe: /proc/sysrq-trigger refuses writes
+expect=stdout:contains=probe: /dev holds exactly the default devices
+expect=stdout:contains=probe: hostname matches expected
+reject=stdout:contains=probe: FAIL

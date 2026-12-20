@@ -13,8 +13,8 @@ module ze-container-conf {
          the names, types and help texts that table gives them.";
 
     revision 2026-12-20 {
-        description "Resource limit leaves of an instance: memory, shared-memory, cpu
-                     and process-limit.";
+        description "Resource limit leaves (memory, shared-memory, cpu, process-limit) and
+                     Phase 6 execution, grant, sysctl, device, tmpfs and volume nodes.";
     }
 
     revision 2026-11-17 {
@@ -150,6 +150,293 @@ module ze-container-conf {
                              control group (pids.max). New forks beyond this cap fail with EAGAIN
                              while existing processes keep running.";
                 ze:help "Most processes and threads the container holds at once.";
+            }
+
+            leaf-list entrypoint {
+                type string {
+                    length "1..4096";
+                }
+                ordered-by user;
+                description "Executable and leading words that replace the image's entrypoint.
+                             When absent, the entrypoint declared by the image is used.";
+                ze:help "Words that replace the image entrypoint.";
+            }
+
+            leaf-list argument {
+                type string {
+                    length "0..4096";
+                }
+                ordered-by user;
+                description "Words passed after the entrypoint, replacing the image's default
+                             command. When absent, the command declared by the image is used.";
+                ze:help "Words passed to the entrypoint, replacing the image default.";
+            }
+
+            list environment {
+                key "name";
+                description "Environment variables passed into the container process. Entries
+                             override variables of the same name from the image configuration.";
+                ze:help "An environment variable of the workload.";
+
+                leaf name {
+                    type string {
+                        length "1..255";
+                        pattern "[A-Za-z_][A-Za-z0-9_]*";
+                    }
+                    description "Name of the environment variable: a letter or underscore,
+                                 followed by letters, digits or underscores.";
+                    ze:help "Name of the environment variable.";
+                }
+
+                choice env-value {
+                    mandatory true;
+                    description "Whether the variable value is stored plain or masked.";
+
+                    leaf value {
+                        type string {
+                            length "0..4096";
+                        }
+                        description "Plain text value passed to the container process.";
+                        ze:help "Plain text value of the environment variable.";
+                    }
+
+                    leaf secret {
+                        type string {
+                            length "1..4096";
+                        }
+                        ze:sensitive;
+                        description "Sensitive value passed to the container process and masked
+                                     on every configuration display.";
+                        ze:help "Sensitive value masked on configuration display.";
+                    }
+                }
+            }
+
+            leaf hostname {
+                type string {
+                    length "1..253";
+                    pattern "[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?";
+                }
+                description "Host name set inside the container's own UTS namespace. When
+                             absent, the container instance name is used.";
+                ze:help "Host name inside the container.";
+            }
+
+            leaf-list capability {
+                type enumeration {
+                    enum chown;
+                    enum mknod;
+                    enum net-admin;
+                    enum net-bind-service;
+                    enum net-raw;
+                    enum setpcap;
+                    enum sys-admin;
+                    enum sys-nice;
+                    enum sys-rawio;
+                    enum sys-time;
+                }
+                description "Linux capability added to the container's default capability set.
+                             A capability already in the default set is accepted unchanged.
+                             Kernel module loading is excluded.";
+                ze:help "Linux capability added to the default set.";
+            }
+
+            leaf-list capability-drop {
+                type enumeration {
+                    enum all;
+                    enum audit-write;
+                    enum chown;
+                    enum dac-override;
+                    enum fowner;
+                    enum fsetid;
+                    enum kill;
+                    enum mknod;
+                    enum net-bind-service;
+                    enum net-raw;
+                    enum setfcap;
+                    enum setgid;
+                    enum setpcap;
+                    enum setuid;
+                    enum sys-chroot;
+                }
+                description "Linux capability removed from the container's default set. The
+                             value all clears the entire default set before capability entries
+                             add back explicitly named grants.";
+                ze:help "Linux capability removed from the default set.";
+            }
+
+            leaf-list host-namespace {
+                type enumeration {
+                    enum network;
+                    enum pid;
+                    enum cgroup;
+                }
+                description "Host namespace shared with the container instead of creating a
+                             private namespace. Sharing network omits the participant created
+                             call while keeping contributions and the ended call.";
+                ze:help "Host namespace the container shares in place of its own.";
+            }
+
+            leaf user {
+                type uint32 {
+                    range "0..65535";
+                }
+                description "Numeric user ID the container entrypoint runs as, overriding the
+                             user declared by the image and skipping account file lookup.";
+                ze:help "Numeric user the entrypoint runs as.";
+            }
+
+            leaf group {
+                type uint32 {
+                    range "0..65535";
+                }
+                description "Numeric group ID the container entrypoint runs as, overriding the
+                             group declared by the image.";
+                ze:help "Numeric group the entrypoint runs as.";
+            }
+
+            list sysctl {
+                key "name";
+                description "Kernel tunable written inside the container's own namespaces.
+                             Only per-namespace settings are permitted so a container cannot
+                             alter the router itself.";
+                ze:help "Kernel setting inside the container's own namespaces.";
+
+                leaf name {
+                    type string {
+                        length "1..255";
+                        pattern "[A-Za-z0-9_.-]+";
+                    }
+                    description "Dotted name of the per-namespace kernel setting.";
+                    ze:help "Dotted kernel setting name.";
+                }
+
+                leaf value {
+                    type string {
+                        length "1..255";
+                    }
+                    mandatory true;
+                    description "Value written to the kernel setting inside the container.";
+                    ze:help "Value of the kernel setting.";
+                }
+            }
+
+            list device {
+                key "name";
+                description "Host device node created inside the container and permitted by
+                             its cgroup v2 device filter. Missing or non-device host paths
+                             fail container start.";
+                ze:help "Host device node the container opens.";
+
+                leaf name {
+                    type string {
+                        length "1..63";
+                        pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
+                    }
+                    description "Identifier of this device grant within the container.";
+                    ze:help "Name of the device grant.";
+                }
+
+                leaf host-path {
+                    type string {
+                        length "1..4096";
+                        pattern "/dev/.+";
+                    }
+                    mandatory true;
+                    description "Path of the character or block device on the host under /dev.";
+                    ze:help "Host device path under /dev.";
+                }
+
+                leaf container-path {
+                    type string {
+                        length "1..4096";
+                        pattern "/.*";
+                    }
+                    description "Absolute path of the device node inside the container. When
+                                 absent, host-path is used.";
+                    ze:help "Device path inside the container.";
+                }
+            }
+
+            list tmpfs {
+                key "name";
+                description "Memory-backed tmpfs mount inside the container, mounted with
+                             nosuid, nodev, noexec and mode 1777. Its size counts against the
+                             container's memory limit.";
+                ze:help "Memory-backed mount inside the container.";
+
+                leaf name {
+                    type string {
+                        length "1..63";
+                        pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
+                    }
+                    description "Identifier of this tmpfs mount within the container.";
+                    ze:help "Name of the tmpfs mount.";
+                }
+
+                leaf destination {
+                    type string {
+                        length "1..4096";
+                        pattern "/.*";
+                    }
+                    mandatory true;
+                    description "Absolute mount path inside the container.";
+                    ze:help "Mount path inside the container.";
+                }
+
+                leaf size {
+                    type uint32 {
+                        range "1..1048576";
+                    }
+                    units "mebibytes";
+                    mandatory true;
+                    description "Maximum size of the tmpfs mount in mebibytes. All tmpfs sizes
+                                 plus shared-memory must not exceed memory.";
+                    ze:help "Size of the tmpfs mount in mebibytes.";
+                }
+            }
+
+            list volume {
+                key "name";
+                description "Ze-managed persistent volume resolved by the image store and bind
+                             mounted into the container so data survives image updates.";
+                ze:help "Storage that survives image updates.";
+
+                leaf name {
+                    type string {
+                        length "1..63";
+                        pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
+                    }
+                    description "Identifier of the volume within the container.";
+                    ze:help "Name of the volume.";
+                }
+
+                leaf destination {
+                    type string {
+                        length "1..4096";
+                        pattern "/.*";
+                    }
+                    mandatory true;
+                    description "Absolute mount path of the volume inside the container.";
+                    ze:help "Mount path of the volume inside the container.";
+                }
+
+                leaf size {
+                    type uint32 {
+                        range "1..1048576";
+                    }
+                    units "mebibytes";
+                    default 64;
+                    description "Size cap of the volume in mebibytes, requested from the store.";
+                    ze:help "Size cap of the volume in mebibytes.";
+                }
+
+                leaf read-only {
+                    type boolean;
+                    default false;
+                    description "Mount the volume read-only inside the container when true.";
+                    ze:help "Mount the volume read-only.";
+                }
             }
 
             list network {

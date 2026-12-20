@@ -17,7 +17,7 @@ daemon left is swept at the next start; and every container runs under the
 default system-call filter. A container's standard output and standard
 error are captured into a bounded buffer, and a container that ends on its
 own with a failure is reported by doctor with its last lines ("The output",
-below). What is not built yet: the device filter, the grant nodes,
+below). What is not built yet:
 the restart policy, the `log` setting and the commands that read the output,
 and the state view. A build with `ze_container`, the default daemon build and
 the appliance build included, links the image store package, so its store
@@ -172,7 +172,7 @@ The plugin is `container`, in `internal/plugins/container`, gated by
 
 | Piece | What it does today |
 |-------|--------------------|
-| Config root | `container instance NAME` with `image` (mandatory, 1 to 255 characters: a short name, a whole reference or a reference by digest), `enabled`, `stop-timeout` (1 to 30 seconds, default 10), `stop-signal` (`term`, `int`, `quit`, `hup`, `usr1`, `usr2`; absent, the image's signal, else `term`), `memory` (64 to 1048576 mebibytes, default 512), `shared-memory` (1 to 1048576 mebibytes, default 64), `cpu` (1 to 102400 percent of one core, default 100), and `process-limit` (1 to 32768, default 256). Cross-leaf and host rules enforce V-3 (`shared-memory` must not exceed `memory`; `tmpfs` sizes join in Phase 6) and V-8 (`cpu` must not exceed 100 times the host's processors). Every other node of the container work lands with the package that realizes it |
+| Config root | `container instance NAME` with `image` (mandatory, 1 to 255 characters: a short name, a whole reference or a reference by digest), `enabled`, `stop-timeout` (1 to 30 seconds, default 10), `stop-signal` (`term`, `int`, `quit`, `hup`, `usr1`, `usr2`; absent, the image's signal, else `term`), `memory` (64 to 1048576 mebibytes, default 512), `shared-memory` (1 to 1048576 mebibytes, default 64), `cpu` (1 to 102400 percent of one core, default 100), `process-limit` (1 to 32768, default 256), `entrypoint`, `argument`, `environment` (key `name`, choice `value` or sensitive `secret`), `hostname`, `capability`, `capability-drop`, `host-namespace` (`network`, `pid`, `cgroup`), `user`, `group`, `sysctl`, `device`, `tmpfs`, and `volume`. Cross-leaf and host rules enforce V-2 (per-namespace sysctl allowlist: `kernel.shm*`, `kernel.msg*`, `kernel.sem`, `kernel.hostname`, `kernel.domainname`, `fs.mqueue.*`, `net.*`), V-3 (`shared-memory` plus all `tmpfs` sizes must not exceed `memory`), V-7 (unique cleaned container paths across `volume`/`tmpfs`/`device`, absolute, no `..`), V-8 (`cpu` must not exceed 100 times the host's processors), and V-10 (no capability in both `capability` and `capability-drop`; `all` clears defaults before `capability` adds back). Every other node of the container work lands with the package that realizes it |
 | The image leaf | The schema refuses an instance without it. `parseImage` is the second check of the pair and also runs the store's reference grammar (`registry.ParseReference`), so a reference the store could not complete is refused at the commit, with `set container instance NAME image REFERENCE` as the fix. The runtime parses the leaf, not the image store, because the supervisor builds the resolve request: the value is its `Reference`, as written, and the store completes it again at each resolve. A changed image does not restart a running container: the worker starts a container only when it neither runs nor waits, so the new image is resolved at the container's next start |
 | One rule set | `parseContainerSections` parses and judges a delivery: the runtime's own nodes, then the parse of each config sibling, which judges the sibling's nodes ("The seams inside the plugin", below). The registration's static verifier, the reload's verify and the boot configure all call it, so `ze config validate` accepts exactly what starts |
 | A removed root | Arrives as an empty body and parses to a config with no container. Installing that config stops every container. Only a delivery with no container section means "unchanged" |
@@ -233,7 +233,7 @@ worker, the restart command and the store's notices never interleave.
 | Hold | The store keeps the image and the folders until the cleanup ended |
 | Contribute | Each participant may add read-only file mounts |
 | Root | `mountRoot` mounts an overlay: the image folder is the read-only lower layer, and the upper and work directories are in the writable folder, so what the container writes lands on disk and the image never changes. The mount point is `/run/ze-container/root/NAME` |
-| Describe | `describeContainer` fills the library's description: its own pid, mount, network, ipc, uts and cgroup namespaces, the library's default mounts, masked and read-only paths and device nodes, thirteen capabilities (the fourteen published images expect, less `CAP_MKNOD`, which is withheld until the control group's device allowlist exists: without the allowlist, root in the container could make a node for any host device and open it; the library's init makes the default nodes before it drops to this set, and `/dev/ptmx` is a symlink into the container's own devpts), no-new-privileges, the default system-call profile of that capability set ("The system-call filter"), the instance name as host name, the loopback device, and the control group `/ze-container/NAME` with the configured limits (`Memory` and `MemorySwap` equal to `memory`, `PidsLimit` equal to `process-limit`, `CpuPeriod` 100000 us and `CpuQuota` equal to `cpu` times 1000 us) and `/dev/shm` sized to `shared-memory`. `describeEntrypoint` runs the image's entrypoint followed by its command, with its variables, working directory and numeric user |
+| Describe | `describeContainer` fills the library's description: its own pid, mount, network, ipc, uts and cgroup namespaces (omitting any namespace named in `host-namespace`; sharing `network` also omits the loopback setup and skips the participant `created` call while keeping contributions and `ended`), the library's default mounts plus contributed files, `tmpfs` mounts (`mode=1777,size=<N>k,nosuid,nodev,noexec`), and store-provided `volume` bind mounts (`read-only` respected; undeclared image volumes stay in the writable layer), masked and read-only paths, the default and operator-configured device nodes, fourteen capabilities (including `CAP_MKNOD` alongside the default-deny cgroup v2 eBPF device allowlist; `capability-drop` removes named grants or clears all before `capability` adds back), no-new-privileges, the default system-call profile of that capability set ("The system-call filter"), the configured `hostname` or instance name, configured `sysctl` entries, the loopback device, and the control group `/ze-container/NAME` with the configured limits (`Memory` and `MemorySwap` equal to `memory`, `PidsLimit` equal to `process-limit`, `CpuPeriod` 100000 us and `CpuQuota` equal to `cpu` times 1000 us), the cgroup v2 device rules, and `/dev/shm` sized to `shared-memory`. `describeEntrypoint` merges configured `entrypoint`/`argument` (each replacing the image field independently when non-empty) and `environment` (config overrides image by name), with the image's working directory and `resolveProcessUser` (config `user`/`group` override image; named image users/groups resolve inside the mounted overlay root via `os.OpenRoot(rootfs)` refusing symlinks escaping root and failing start naming the unknown user/group) |
 | Claim | The kernel tunable `net.core.fb_tunnels_only_for_init_net` is claimed at 1 (below), under the lock that keeps a release from falling between the claim and the create |
 | Create | `libcontainer.Create`, then `Container.Start`: the patched parent clones `ze` into the namespaces and the control group, and init blocks before the entrypoint |
 | Created call | Each participant gets the init process id and the network namespace path |
@@ -247,16 +247,30 @@ wrapper itself: the patched parent made the control group before init started,
 and the library's own cleanup is not in place yet at that point. A destroy
 that fails is recorded as `doctor-container-cleanup-incomplete`.
 
-The device filter of the control group is not set: the cgroups module's filter
-package links the systemd driver, and the filter arrives with the devices
-work. Until then the device nodes are made and no device access is denied. An
-image user given by name is refused until the image's account files are read.
+The cgroup v2 device allowlist is implemented in pure Go (`devices_linux.go`)
+using `github.com/cilium/ebpf`, `ebpf/asm`, and `ebpf/link` (`ebpf.CGroupDevice`,
+`link.AttachCgroup` with `ebpf.AttachCGroupDevice`), registered into
+`cgroups.DevicesSetV2` from `register_devices_linux.go`. It enforces
+default-deny in last-match-wins order while allowing the six default char
+devices (`/dev/null` 1:3, `/dev/zero` 1:5, `/dev/full` 1:7, `/dev/random` 1:8,
+`/dev/urandom` 1:9, `/dev/tty` 5:0), `/dev/ptmx` (5:2), `/dev/pts/*` (136:*),
+and any operator-configured `device` nodes resolved from the host with
+`os.Stat` at start. Attached `link.Link` handles are retained per cgroup path
+for the container's lifetime and closed on failure or in `libraryContainer.destroy()`.
+Named image users and groups are resolved inside the mounted rootfs via
+`os.OpenRoot(rootfs)` (`user_linux.go`), refusing symlinks that escape the root
+and failing start with an operator error naming the unknown user or group.
 
 <!-- source: internal/plugins/container/supervise.go -- supervisor.work, supervisor.converge, supervisor.startLocked, supervisor.run, supervisor.watch, supervisor.cleanup, supervisor.stopLocked -->
 <!-- source: internal/plugins/container/library_linux.go -- patchedLibrary.create, libraryContainer.kill, libraryContainer.destroy -->
-<!-- source: internal/plugins/container/describe_linux.go -- describeContainer, describeEntrypoint -->
+<!-- source: internal/plugins/container/describe_linux.go -- describeContainer, describeNamespaces, effectiveCapabilities, describeEntrypoint, mergeEnvironment -->
+<!-- source: internal/plugins/container/devices_linux.go -- defaultDeviceRules, resolveHostDevice, setDevicesV2, closeDeviceFilter, buildDeviceFilterInstructions -->
+<!-- source: internal/plugins/container/register_devices_linux.go -- init -->
+<!-- source: internal/plugins/container/user_linux.go -- resolveProcessUser, lookupPasswdInRoot, lookupGroupInRoot -->
+<!-- source: internal/plugins/container/config_grants.go -- parseInstanceGrants, isNamespacedSysctl, checkUniqueContainerPaths -->
 <!-- source: internal/plugins/container/rootfs_linux.go -- mountRoot, unmountRoot -->
-<!-- test: internal/plugins/container/describe_linux_test.go TestDescriptionHasTheDefaultConfinement -->
+<!-- test: internal/plugins/container/describe_linux_test.go TestDescriptionHasTheDefaultConfinement, TestDescriptionSharesOnlyTheNamedHostNamespaces, TestImageConfigurationMergesWithTheConfig, TestImageUserNameIsResolvedInsideTheRoot, TestDeclaredVolumeWithoutConfigIsNotMounted, TestDescriptionDropsNamedCapabilities -->
+<!-- test: internal/plugins/container/devices_linux_test.go TestBuildDeviceFilterInstructionsCoversDefaultsAndWildcards, TestResolveHostDeviceRefusesMissingAndRegularFiles -->
 
 ### The output
 
@@ -446,6 +460,15 @@ cannot pass the test. It refuses any path outside `/run/ze-container-test-*`.
 <!-- source: internal/plugins/container/storeseam_engine.go -- engineStoreFactory -->
 <!-- source: internal/test/containerprobe/main.go -- observe, verify, reset, storePrefix -->
 <!-- source: internal/test/containerprobe/confinement_linux.go -- observeConfinement, confined -->
+<!-- source: test/container/container-default-confinement.ci -- default confinement functional test (14 capabilities incl. CAP_MKNOD) -->
+<!-- source: test/container/container-memory-limit.ci -- AC-3 memory OOM kill and doctor finding functional test -->
+<!-- source: test/container/container-process-limit.ci -- AC-4 process-limit EAGAIN and doctor finding functional test -->
+<!-- source: test/container/container-cpu-limit.ci -- AC-5 CFS bandwidth cpu.max throttling functional test -->
+<!-- source: test/container/kernel-capability-container.ci -- AC-13 forced-absent CONFIG_CFS_BANDWIDTH refusal functional test -->
+<!-- source: test/container/container-default-devices.ci -- AC-8 masked/read-only paths, default devices, no-new-privileges, hostname test -->
+<!-- source: test/container/container-root-and-volumes.ci -- AC-9 overlay writable layer, undeclared volume, tmpfs reset test -->
+<!-- source: test/container/container-grants.ci -- AC-6 host-namespace pid, device grant, and namespaced sysctl functional test -->
+<!-- source: test/container/container-image-user.ci -- AC-21 root-scoped passwd user resolution and unknown user failure test -->
 <!-- source: internal/test/containerprobe/network.go -- observeNetwork, reachFact, defaultRoute, judgeNetwork, hostEnd, unlinked -->
 
 ## Doctor codes, runtime checks and the kernel requirement

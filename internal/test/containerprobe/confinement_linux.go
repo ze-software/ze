@@ -14,10 +14,9 @@ import (
 )
 
 // defaultCapabilityMask is the effective and bounding mask of a container
-// with no capability grant: the thirteen default capabilities. CAP_MKNOD
-// (bit 27) returns with the control group's device allowlist, and the mask
-// is then 00000000a80425fb.
-const defaultCapabilityMask = "00000000a00425fb"
+// with no capability grant: the fourteen default capabilities, including
+// CAP_MKNOD (bit 27) alongside the cgroup v2 eBPF device allowlist.
+const defaultCapabilityMask = "00000000a80425fb"
 
 // callAboveTheProfile is a call number above the largest the default
 // profile names on both shipped architectures (listns since Linux 6.18), so

@@ -1,0 +1,52 @@
+# Question: when a container allocates memory past its configured memory limit,
+# does the kernel OOM-kill inside the container and does show doctor report
+# doctor-container-out-of-memory with the set statement that raises memory
+# (spec-container-1-runtime AC-3, the container-memory-limit test)?
+#
+# A unit test cannot decide it: only a real kernel with cgroup v2 memory
+# accounting enforces Memory/MemorySwap and increments memory.events oom_kill
+# when the workload faults pages past the limit.
+#
+# Method: configure container oom with memory 64. The test store runs
+# ze-containerprobe run-oom, which allocates and dirties 1 MiB chunks up to
+# 256 MiB. On the host, limit-finding polls show doctor | json until it holds
+# doctor-container-out-of-memory for container oom with the memory fix.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=90s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance oom {
+		image probe
+		memory 64
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe limit-finding oom doctor-container-out-of-memory "set container instance oom memory" 45:timeout=55s:exit=0
+expect=stdout:contains=probe: the doctor answer holds doctor-container-out-of-memory for oom
+reject=stdout:contains=probe: FAIL

@@ -506,4 +506,86 @@ func TestConfigRulesOfTheVerifyTable(t *testing.T) {
 	if _, _, err := parseContainerSections(containerSections(sectionDefaultWeb)); err == nil {
 		t.Error("expected refusal when host CPU count is 0")
 	}
+	hostCPUCount = func() int { return 4 }
+
+	// V-3 with tmpfs: shared-memory (64) + tmpfs (100) > memory (128) fails.
+	_, _, err = parseContainerSections(containerSections(sectionWithFields(t, map[string]any{
+		leafMemory: "128",
+		listTmpfs: map[string]any{
+			"scratch": map[string]any{leafDestination: "/scratch", leafSize: "100"},
+		},
+	})))
+	refusal, isOper = errors.AsType[*opererr.Error](err)
+	if !isOper {
+		t.Fatalf("V-3 with tmpfs answered %v, want *opererr.Error", err)
+	}
+	if refusal.Problem() != "container web: its memory-backed mounts need 164 mebibytes and its memory limit is 128" {
+		t.Errorf("V-3 tmpfs problem = %q", refusal.Problem())
+	}
+
+	// V-2: allowlisted per-namespace sysctl passes; host sysctl fails with table E-1 wording.
+	if _, _, err := parseContainerSections(containerSections(sectionWithFields(t, map[string]any{
+		listSysctl: map[string]any{
+			"net.ipv4.ip_forward": map[string]any{leafSysctlValue: "1"},
+			"kernel.shmmax":       map[string]any{leafSysctlValue: "67108864"},
+			"fs.mqueue.msg_max":   map[string]any{leafSysctlValue: "10"},
+		},
+	}))); err != nil {
+		t.Errorf("V-2 refused allowlisted sysctls: %v", err)
+	}
+	_, _, err = parseContainerSections(containerSections(sectionWithFields(t, map[string]any{
+		listSysctl: map[string]any{
+			"vm.swappiness": map[string]any{leafSysctlValue: "0"},
+		},
+	})))
+	refusal, isOper = errors.AsType[*opererr.Error](err)
+	if !isOper {
+		t.Fatalf("V-2 answered %v, want *opererr.Error", err)
+	}
+	if refusal.Problem() != "container web: kernel setting vm.swappiness is not a setting of the container's own namespaces" {
+		t.Errorf("V-2 problem = %q", refusal.Problem())
+	}
+
+	// V-7: duplicate path across volume, tmpfs, and device fails; ".." segment fails.
+	_, _, err = parseContainerSections(containerSections(sectionWithFields(t, map[string]any{
+		listVolume: map[string]any{
+			"data": map[string]any{leafDestination: "/data"},
+		},
+		listTmpfs: map[string]any{
+			"dup": map[string]any{leafDestination: "/data/", leafSize: "8"},
+		},
+	})))
+	refusal, isOper = errors.AsType[*opererr.Error](err)
+	if !isOper {
+		t.Fatalf("V-7 duplicate answered %v, want *opererr.Error", err)
+	}
+	if refusal.Problem() != "container web: path /data is named by two of its volumes, memory-backed mounts and devices" {
+		t.Errorf("V-7 problem = %q", refusal.Problem())
+	}
+	if _, _, err := parseContainerSections(containerSections(sectionWithFields(t, map[string]any{
+		listVolume: map[string]any{
+			"esc": map[string]any{leafDestination: "/data/../etc"},
+		},
+	}))); err == nil {
+		t.Error("V-7 accepted path with .. segment")
+	}
+
+	// V-10: capability in both add and drop fails; drop all + add back succeeds.
+	_, _, err = parseContainerSections(containerSections(sectionWithFields(t, map[string]any{
+		leafCapability:     []string{"net-raw"},
+		leafCapabilityDrop: []string{"net-raw"},
+	})))
+	refusal, isOper = errors.AsType[*opererr.Error](err)
+	if !isOper {
+		t.Fatalf("V-10 answered %v, want *opererr.Error", err)
+	}
+	if refusal.Problem() != "container web: capability net-raw is both added and dropped" {
+		t.Errorf("V-10 problem = %q", refusal.Problem())
+	}
+	if _, _, err := parseContainerSections(containerSections(sectionWithFields(t, map[string]any{
+		leafCapabilityDrop: "all",
+		leafCapability:     []string{"net-bind-service"},
+	}))); err != nil {
+		t.Errorf("V-10 refused capability-drop all with capability net-bind-service: %v", err)
+	}
 }

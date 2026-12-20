@@ -60,7 +60,12 @@ const (
 	probeForkbombArgument = "run-forkbomb"
 	cpuburnPrefix         = "cpuburn"
 	probeCPUBurnArgument  = "run-cpuburn"
-	testDigest            = "sha256:7a65000000000000000000000000000000000000000000000000000000000001"
+	// Prefixes for Phase 6 functional tests (AC-9, AC-21).
+	volumesPrefix        = "volumes"
+	probeVolumesArgument = "run-volumes"
+	namedUserPrefix      = "nameduser"
+	badUserPrefix        = "baduser"
+	testDigest           = "sha256:7a65000000000000000000000000000000000000000000000000000000000001"
 )
 
 var _ = env.MustRegister(env.EnvEntry{
@@ -106,6 +111,8 @@ func (testStore) Resolve(_ context.Context, request ResolveRequest) (Resolution,
 		return nil, err
 	}
 	argument := probeArgument
+	user := ""
+	var declaredVolumes []string
 	switch {
 	case strings.HasPrefix(request.Instance, stubbornPrefix):
 		argument = probeStubbornArgument
@@ -121,6 +128,26 @@ func (testStore) Resolve(_ context.Context, request ResolveRequest) (Resolution,
 		argument = probeForkbombArgument
 	case strings.HasPrefix(request.Instance, cpuburnPrefix):
 		argument = probeCPUBurnArgument
+	case strings.HasPrefix(request.Instance, volumesPrefix):
+		argument = probeVolumesArgument
+		declaredVolumes = []string{"/declared-vol"}
+	case strings.HasPrefix(request.Instance, namedUserPrefix):
+		if err := installTestPasswd(image); err != nil {
+			return nil, err
+		}
+		upperDir := filepath.Join(directory, "layer", request.Instance, "upper")
+		if err := os.MkdirAll(upperDir, 0o750); err != nil {
+			return nil, err
+		}
+		if err := os.Chown(upperDir, 1234, 1235); err != nil {
+			return nil, err
+		}
+		user = "probeuser"
+	case strings.HasPrefix(request.Instance, badUserPrefix):
+		if err := installTestPasswd(image); err != nil {
+			return nil, err
+		}
+		user = "nosuchuser"
 	}
 	return Ready{
 		Digest:           testDigest,
@@ -130,7 +157,24 @@ func (testStore) Resolve(_ context.Context, request ResolveRequest) (Resolution,
 		Command:          []string{argument},
 		Environment:      []string{"PATH=/"},
 		WorkingDirectory: "/",
+		User:             user,
+		DeclaredVolumes:  declaredVolumes,
 	}, nil
+}
+
+// installTestPasswd writes a minimal etc/passwd inside the fixture image for
+// AC-21 root-scoped user resolution tests.
+func installTestPasswd(image string) error {
+	etcDir := filepath.Join(image, "etc")
+	if err := os.MkdirAll(etcDir, 0o750); err != nil {
+		return err
+	}
+	passwdPath := filepath.Join(etcDir, "passwd")
+	if _, err := os.Stat(passwdPath); err == nil {
+		return nil
+	}
+	content := "root:x:0:0::/:/bin/sh\nprobeuser:x:1234:1235::/:/bin/sh\n"
+	return os.WriteFile(passwdPath, []byte(content), 0o644) //nolint:gosec // test fixture passwd file inside image dir
 }
 
 // Hold holds nothing: the fixture image is never removed while a test runs.

@@ -123,3 +123,40 @@ func TestCreatedCallFailureDestroysTheContainer(t *testing.T) {
 		t.Fatalf("the failed start made these calls:\n  %v\nwant:\n  %v", got, want)
 	}
 }
+
+// TestHostNetworkSkipsCreatedCallButCallsContributeAndEnded proves a container
+// sharing the host network namespace (empty networkNamespacePath) skips the
+// participant created call while still receiving Contribute before create and
+// Ended after destroy.
+func TestHostNetworkSkipsCreatedCallButCallsContributeAndEnded(t *testing.T) {
+	events := &eventLog{}
+	store := &fakeStore{}
+	store.setAnswer(readyImage())
+	library := &fakeLibrary{events: events, initProcess: 4242, networkNamespace: ""}
+	participant := &fakeParticipant{name: "network", events: events}
+	sup := newSupervisor(slogutil.DiscardLogger(), library, storeFactoryOf(store), []Participant{participant})
+	inst := instanceConfig{name: "hostnet", enabled: true}
+	inst.hostNamespaces.network = true
+	if err := sup.install(configOf(inst)); err != nil {
+		t.Fatalf("install failed: %v", err)
+	}
+
+	ctx := context.Background()
+	if _, err := sup.start(ctx, "hostnet"); err != nil {
+		t.Fatalf("start failed: %v", err)
+	}
+	if err := sup.stop(ctx, "hostnet"); err != nil {
+		t.Fatalf("stop failed: %v", err)
+	}
+
+	want := []string{
+		"contribute hostnet",
+		"create hostnet",
+		"release hostnet",
+		"destroy hostnet",
+		"ended hostnet",
+	}
+	if got := events.all(); !slices.Equal(got, want) {
+		t.Fatalf("host-network events = %v, want %v", got, want)
+	}
+}

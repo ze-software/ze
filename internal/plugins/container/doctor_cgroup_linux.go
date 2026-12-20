@@ -55,8 +55,7 @@ func checkContainerCgroup(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagno
 		return nil
 	}
 	fix := "mount -t cgroup2 none " + cgroupMount
-	var probeErr *cgroupProbeError
-	if errors.As(err, &probeErr) {
+	if probeErr, ok := errors.AsType[*cgroupProbeError](err); ok {
 		fix = probeErr.fix
 	}
 	return []diagnostic.Diagnostic{{

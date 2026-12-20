@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/opencontainers/cgroups"
+	devices "github.com/opencontainers/cgroups/devices/config"
 	"github.com/opencontainers/runc/libcontainer"
 
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -47,15 +48,24 @@ func newRuntimeLibrary(*slog.Logger) runtimeLibrary {
 // and the library's own cleanup is not in place yet when the start fails).
 func (patchedLibrary) create(_ context.Context, request *startRequest) (createdContainer, error) {
 	name := request.instance.name
-	process, err := describeEntrypoint(name, request.ready)
-	if err != nil {
-		return nil, err
+	extraDevices := make([]*devices.Device, 0, len(request.instance.devices))
+	for _, devCfg := range request.instance.devices {
+		dev, err := resolveHostDevice(name, devCfg)
+		if err != nil {
+			return nil, err
+		}
+		extraDevices = append(extraDevices, dev)
 	}
 	rootfs, err := mountRoot(name, request.ready)
 	if err != nil {
 		return nil, err
 	}
-	container, err := libcontainer.Create(libraryStateRoot, name, describeContainer(request.instance, rootfs, request.mounts))
+	process, err := describeEntrypoint(name, rootfs, &request.instance, request.ready)
+	if err != nil {
+		return nil, errors.Join(err, unmountRoot(rootfs))
+	}
+	cgPath := filepath.Join(cgroupMount, cgroupParent, name)
+	container, err := libcontainer.Create(libraryStateRoot, name, describeContainer(&request.instance, rootfs, request.mounts, request.ready.Volumes, extraDevices))
 	if err != nil {
 		return nil, errors.Join(createFailed(name, "the runtime library refused its description", err), unmountRoot(rootfs))
 	}
@@ -67,36 +77,54 @@ func (patchedLibrary) create(_ context.Context, request *startRequest) (createdC
 	// answered: a copy left open would keep the readers from their end.
 	startErr := container.Start(process)
 	if closeErr := output.closeWriteEnds(); closeErr != nil {
+		destroyErr := container.Destroy()
+		closeDeviceFilter(cgPath)
 		return nil, errors.Join(createFailed(name, "the daemon's end of its output pipes did not close", closeErr), startErr,
-			container.Destroy(), unmountRoot(rootfs))
+			destroyErr, unmountRoot(rootfs))
 	}
 	if startErr != nil {
-		return nil, errors.Join(createFailed(name, "its init did not start", startErr), container.Destroy(), unmountRoot(rootfs))
+		destroyErr := container.Destroy()
+		closeDeviceFilter(cgPath)
+		return nil, errors.Join(createFailed(name, "its init did not start", startErr), destroyErr, unmountRoot(rootfs))
 	}
 	pid, err := process.Pid()
 	if err != nil {
-		return nil, errors.Join(createFailed(name, "its init has no process id", err), container.Destroy(), unmountRoot(rootfs))
+		destroyErr := container.Destroy()
+		closeDeviceFilter(cgPath)
+		return nil, errors.Join(createFailed(name, "its init has no process id", err), destroyErr, unmountRoot(rootfs))
 	}
-	return &libraryContainer{name: name, container: container, process: process, output: output, rootfs: rootfs, pid: pid}, nil
+	return &libraryContainer{
+		name:        name,
+		container:   container,
+		process:     process,
+		output:      output,
+		rootfs:      rootfs,
+		pid:         pid,
+		hostNetwork: request.instance.hostNamespaces.network,
+	}, nil
 }
 
 // libraryContainer is one container the runtime library created. Its methods
 // follow the order createdContainer states; it is used by one supervisor
 // worker and its watcher, never by two callers of one method at once.
 type libraryContainer struct {
-	name      string
-	container *libcontainer.Container
-	process   *libcontainer.Process
-	output    *containerOutput
-	rootfs    string
-	pid       int
+	name        string
+	container   *libcontainer.Container
+	process     *libcontainer.Process
+	output      *containerOutput
+	rootfs      string
+	pid         int
+	hostNetwork bool
 }
 
 func (c *libraryContainer) initProcessID() int { return c.pid }
 
-// networkNamespacePath names the network namespace of init, which every
-// container has of its own.
+// networkNamespacePath names the network namespace of init, or empty when the
+// container shares the host's network namespace.
 func (c *libraryContainer) networkNamespacePath() string {
+	if c.hostNetwork {
+		return ""
+	}
 	return "/proc/" + strconv.Itoa(c.pid) + "/ns/net"
 }
 
@@ -160,8 +188,10 @@ func (c *libraryContainer) kill() error {
 // container wrote is in its buffer. A destroy that failed does not wait: a
 // process may still hold a pipe.
 func (c *libraryContainer) destroy() error {
-	if err := errors.Join(c.container.Destroy(), unmountRoot(c.rootfs)); err != nil {
-		return err
+	err := c.container.Destroy()
+	closeDeviceFilter(filepath.Join(cgroupMount, cgroupParent, c.name))
+	if joined := errors.Join(err, unmountRoot(c.rootfs)); joined != nil {
+		return joined
 	}
 	return c.output.wait()
 }

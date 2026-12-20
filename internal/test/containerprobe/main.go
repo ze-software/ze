@@ -228,7 +228,9 @@ const (
 
 // usage names every mode.
 const usage = "usage: ze-containerprobe run | run-ignoring-stop | run-networked | run-serving | run-talking" +
-	" | run-oom | run-forkbomb | hold | run-cpuburn | reset STORE | verify STORE NAME" +
+	" | run-oom | run-forkbomb | hold | run-cpuburn | run-volumes | reset STORE | verify STORE NAME" +
+	" | defaults STORE NAME HOSTNAME | grants STORE NAME SHMMAX granted|baseline" +
+	" | volumes-ok STORE NAME | image-user-ok STORE NAME UID GID" +
 	" | stopped-finding NAME SECONDS | limit-finding NAME CODE FIX SECONDS" +
 	" | process-limit-ok STORE NAME SECONDS | cpu-limit STORE NAME QUOTA_US" +
 	" | confined STORE NAME | networked STORE NAME ADDRESS GATEWAY MTU | host-end BRIDGE OWNER FILE" +
@@ -316,6 +318,42 @@ func main() {
 	case "run-cpuburn":
 		if err := runCPUBurn(); err != nil {
 			fail("probe run-cpuburn: " + err.Error())
+		}
+	case "run-volumes":
+		if err := runVolumes(); err != nil {
+			fail("probe run-volumes: " + err.Error())
+		}
+	case "defaults":
+		if len(os.Args) != 5 {
+			fail("usage: ze-containerprobe defaults STORE NAME HOSTNAME")
+		}
+		if !defaults(os.Args[2], os.Args[3], os.Args[4]) {
+			os.Exit(1)
+		}
+	case "grants":
+		if len(os.Args) != 6 {
+			fail("usage: ze-containerprobe grants STORE NAME SHMMAX granted|baseline")
+		}
+		wantGranted := os.Args[5] == "granted"
+		if !wantGranted && os.Args[5] != "baseline" {
+			fail("probe grants: mode must be granted or baseline")
+		}
+		if !grants(os.Args[2], os.Args[3], os.Args[4], wantGranted) {
+			os.Exit(1)
+		}
+	case "volumes-ok":
+		if len(os.Args) != 4 {
+			fail("usage: ze-containerprobe volumes-ok STORE NAME")
+		}
+		if !volumesOK(os.Args[2], os.Args[3]) {
+			os.Exit(1)
+		}
+	case "image-user-ok":
+		if len(os.Args) != 6 {
+			fail("usage: ze-containerprobe image-user-ok STORE NAME UID GID")
+		}
+		if !imageUserOK(os.Args[2], os.Args[3], os.Args[4], os.Args[5]) {
+			os.Exit(1)
 		}
 	case "limit-finding":
 		if len(os.Args) != 6 {
@@ -703,6 +741,11 @@ func observe() (string, error) {
 		return "", err
 	}
 	report.WriteString(confinement)
+	defFacts, err := observeDefaults()
+	if err != nil {
+		return "", err
+	}
+	report.WriteString(defFacts)
 	return report.String(), nil
 }
 

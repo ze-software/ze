@@ -311,7 +311,8 @@ func (s *supervisor) install(cfg containerConfig) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, instance := range cfg.instances {
+	for i := range cfg.instances {
+		instance := cfg.instances[i]
 		desired[instance.name] = instance
 		if !instance.enabled {
 			states[instance.name] = StateDisabled
@@ -698,7 +699,18 @@ func (s *supervisor) startLocked(ctx context.Context, name string) (State, error
 	if s.store == nil {
 		return StateUnspecified, noImageStore(name)
 	}
-	answer, err := s.store.Resolve(ctx, ResolveRequest{Instance: name, Reference: instance.image})
+	var volumeRequests []VolumeRequest
+	if len(instance.volumes) > 0 {
+		volumeRequests = make([]VolumeRequest, 0, len(instance.volumes))
+		for _, v := range instance.volumes {
+			volumeRequests = append(volumeRequests, VolumeRequest{
+				Name:          v.name,
+				Destination:   v.destination,
+				SizeMebibytes: v.sizeMiB,
+			})
+		}
+	}
+	answer, err := s.store.Resolve(ctx, ResolveRequest{Instance: name, Reference: instance.image, Volumes: volumeRequests})
 	if err != nil {
 		return StateUnspecified, opererr.Wrap(err,
 			"container "+name+": the image store could not answer",
@@ -714,7 +726,7 @@ func (s *supervisor) startLocked(ctx context.Context, name string) (State, error
 		s.setState(name, StateWaitingImage)
 		return StateWaitingImage, nil
 	case Ready:
-		return s.run(ctx, instance, resolved)
+		return s.run(ctx, &instance, resolved)
 	}
 	// Resolution is sealed to Ready and Absent, so only a nil answer with no
 	// error reaches here: a store defect, refused rather than read as absent.
@@ -725,7 +737,7 @@ func (s *supervisor) startLocked(ctx context.Context, name string) (State, error
 // contributions, the create, the created calls and the release. A failure
 // after the create destroys the container, makes the ended calls and releases
 // the hold, so a failed start leaves nothing behind.
-func (s *supervisor) run(ctx context.Context, instance instanceConfig, ready Ready) (State, error) {
+func (s *supervisor) run(ctx context.Context, instance *instanceConfig, ready Ready) (State, error) {
 	name := instance.name
 	signal, err := stopSignalOf(name, instance.stopSignal, ready.StopSignal)
 	if err != nil {
@@ -737,7 +749,7 @@ func (s *supervisor) run(ctx context.Context, instance instanceConfig, ready Rea
 		releaseHold()
 		return StateUnspecified, err
 	}
-	request := &startRequest{instance: instance, ready: ready, mounts: mounts, output: s.outputs.of(name)}
+	request := &startRequest{instance: *instance, ready: ready, mounts: mounts, output: s.outputs.of(name)}
 	created, err := s.createWithTunables(ctx, request)
 	if err != nil {
 		releaseHold()
@@ -825,8 +837,8 @@ func (s *supervisor) releaseTunablesWhenIdle() {
 func (s *supervisor) anyEnabled() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, instance := range s.desired {
-		if instance.enabled {
+	for name := range s.desired {
+		if s.desired[name].enabled {
 			return true
 		}
 	}

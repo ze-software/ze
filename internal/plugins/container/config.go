@@ -90,6 +90,8 @@ type instanceConfig struct {
 	cpuPercent uint32
 	// processLimit is the maximum number of processes and threads (process-limit leaf, default 256).
 	processLimit uint32
+	// Phase 6 execution, grant, sysctl, device, tmpfs and volume settings.
+	instanceGrants
 }
 
 // containerConfig is the whole container root: its instances, sorted by name,
@@ -222,7 +224,11 @@ func parseInstance(entry configvalue.ListEntry) (instanceConfig, error) {
 	if err != nil {
 		return instanceConfig{}, err
 	}
-	if err := checkInstanceLimits(entry.Key, memoryMiB, sharedMemoryMiB, cpuPercent); err != nil {
+	grants, err := parseInstanceGrants(entry)
+	if err != nil {
+		return instanceConfig{}, err
+	}
+	if err := checkInstanceLimits(entry.Key, memoryMiB, sharedMemoryMiB, grants.tmpfs, cpuPercent); err != nil {
 		return instanceConfig{}, err
 	}
 	return instanceConfig{
@@ -235,26 +241,31 @@ func parseInstance(entry configvalue.ListEntry) (instanceConfig, error) {
 		sharedMemoryMiB: sharedMemoryMiB,
 		cpuPercent:      cpuPercent,
 		processLimit:    processLimit,
+		instanceGrants:  grants,
 	}, nil
 }
 
 // memoryBackedMiB answers the total size in mebibytes of an instance's
-// memory-backed mounts. Phase 6 adds the instance's tmpfs sizes here.
-func memoryBackedMiB(sharedMemoryMiB uint32) uint32 {
-	return sharedMemoryMiB
+// memory-backed mounts: /dev/shm plus every configured tmpfs mount.
+func memoryBackedMiB(sharedMemoryMiB uint32, tmpfs []tmpfsConfig) uint64 {
+	total := uint64(sharedMemoryMiB)
+	for _, mount := range tmpfs {
+		total += uint64(mount.sizeMiB)
+	}
+	return total
 }
 
 // checkInstanceLimits enforces the cross-leaf and host-capacity limit rules:
 // V-3 (memory-backed mounts must fit inside memory) and V-8 (cpu must not
 // exceed 100 times the host's processors).
-func checkInstanceLimits(name string, memoryMiB, sharedMemoryMiB, cpuPercent uint32) error {
-	backed := memoryBackedMiB(sharedMemoryMiB)
-	if backed > memoryMiB {
+func checkInstanceLimits(name string, memoryMiB, sharedMemoryMiB uint32, tmpfs []tmpfsConfig, cpuPercent uint32) error {
+	backed := memoryBackedMiB(sharedMemoryMiB, tmpfs)
+	if backed > uint64(memoryMiB) {
 		var problem textbuf.Buffer
 		problem.Str("container ").Str(name).Str(": its memory-backed mounts need ").
-			Uint32(backed).Str(" mebibytes and its memory limit is ").Uint32(memoryMiB)
+			Uint(backed).Str(" mebibytes and its memory limit is ").Uint32(memoryMiB)
 		var fix textbuf.Buffer
-		fix.Str(setInstanceStatement(name, leafMemory, "")).Uint32(backed)
+		fix.Str(setInstanceStatement(name, leafMemory, "")).Uint(backed)
 		return opererr.New(
 			problem.String(),
 			"those mounts are counted in the memory limit, so the container would be killed when they fill",

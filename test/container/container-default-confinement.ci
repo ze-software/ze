@@ -21,9 +21,8 @@
 # container can only be the filter's answers. It prints one line per check
 # and exits 1 when one fails.
 #
-# The capability mask is the thirteen defaults, 00000000a00425fb: CAP_MKNOD
-# is withheld until the control group's device allowlist lands (phase 6 of
-# the spec), and the mask is then 00000000a80425fb with the fourteenth.
+# The capability mask is the fourteen defaults, 00000000a80425fb, including
+# CAP_MKNOD alongside the default-deny cgroup v2 eBPF device allowlist.
 #
 # The store lives under /run, not in the test's work directory: in the QEMU
 # guest that directory is on the 9p share of the checkout, and an overlay

@@ -1,0 +1,57 @@
+# Question: when a container forks past its configured process-limit, does the
+# kernel refuse the fork with EAGAIN while the container keeps running, and does
+# show doctor report doctor-container-process-limit with the set statement that
+# raises process-limit (spec-container-1-runtime AC-4, the
+# container-process-limit test)?
+#
+# A unit test cannot decide it: only a real kernel with cgroup v2 pids.max
+# enforcement returns EAGAIN on clone and increments pids.events max while
+# keeping the container alive.
+#
+# Method: configure container forkbomb with process-limit 32. The test store
+# runs ze-containerprobe run-forkbomb, which spawns hold children until EAGAIN,
+# records the result in /report, and stays alive. process-limit-ok checks
+# /report, pids.events max > 0, cgroup.events populated 1, and show doctor.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=90s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance forkbomb {
+		image probe
+		process-limit 32
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe process-limit-ok /run/ze-container-test-$PORT forkbomb 45:timeout=55s:exit=0
+expect=stdout:contains=probe: a fork failed with EAGAIN
+expect=stdout:contains=probe: at least one child started before EAGAIN
+expect=stdout:contains=probe: pids.events max is above zero
+expect=stdout:contains=probe: the container keeps running after EAGAIN
+expect=stdout:contains=probe: the doctor answer holds doctor-container-process-limit for forkbomb
+reject=stdout:contains=probe: FAIL
