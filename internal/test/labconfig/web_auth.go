@@ -20,7 +20,10 @@ const webAuthProfiles = `	authorization {
 		}
 		profile wb-reader {
 			run { default-action allow }
-			edit { default-action deny }
+			edit {
+				default-action deny
+				entry 5 { action allow; match "config enter"; }
+			}
 		}
 	}
 }

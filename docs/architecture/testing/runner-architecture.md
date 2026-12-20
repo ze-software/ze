@@ -651,7 +651,9 @@ Unknown directives or kinds fail parsing immediately.
 The daemon browser runner and repository config corpus use that same baseline
 producer, including each parsed plugin declaration. `WebDaemonWithAuth` extends
 it with the parsed synthetic identities, bcrypt password hashes and explicit
-admin/reader run/edit profiles. Both consumers share `WebAuthNeedsDaemon` when a
+admin/reader run/edit profiles. The reader's edit section allows `config enter`
+alone, because the web terminal authorizes that command before it opens the
+editor: a reader may enter the editor and changes nothing. Both consumers share `WebAuthNeedsDaemon` when a
 default `web` case needs roles the standalone power-user login cannot represent.
 Unknown roles and duplicate identities refuse fixture setup. The zefs power
 administrator is a declared admin or a separate synthetic identity whose name

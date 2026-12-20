@@ -69,6 +69,11 @@ func TestWebDaemonAuthProfiles(t *testing.T) {
 			if got := policy.AuthorizeWithProfiles(declared.Name, result.Profiles, "config commit", false); got != wantEdit {
 				t.Errorf("edit decision = %v, want %v", got, wantEdit)
 			}
+			// The web terminal authorizes `config enter` before it opens the
+			// editor, so every role, the reader included, may enter it.
+			if got := policy.AuthorizeWithProfiles(declared.Name, result.Profiles, "config enter", false); got != authz.Allow {
+				t.Errorf("editor entry decision = %v, want %v", got, authz.Allow)
+			}
 			if _, err := local.Authenticate(authz.AuthRequest{Username: declared.Name, Password: "incorrect"}); err == nil {
 				t.Fatal("incorrect fixture password authenticated")
 			}
