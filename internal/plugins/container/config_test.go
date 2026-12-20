@@ -190,6 +190,10 @@ func TestDisabledContainerTakesTheDisabledState(t *testing.T) {
 // library that worker's start is refused, which changes neither verdict nor
 // the installed value, and close ends it.
 func TestEnabledContainerIsAccepted(t *testing.T) {
+	prevEuid := currentEuid
+	currentEuid = func() int { return 0 }
+	t.Cleanup(func() { currentEuid = prevEuid })
+
 	reg := registry.Lookup(pluginName)
 	if reg == nil {
 		t.Fatal("the container plugin is not registered")

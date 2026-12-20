@@ -122,9 +122,10 @@ func registerContainerDiagnosticCodes() {
 }
 
 // verifyContainerSections is the side-effect-free verifier the engine calls
-// at `ze config validate` and at commit. It is parseContainerSections with
-// its config dropped: one rule set, one verdict.
+// at `ze config validate` and at commit. It runs parseContainerSections plus
+// the V-11 host privilege check so non-root validation refuses enabled
+// containers and names the user it judged.
 func verifyContainerSections(sections []sdk.ConfigSection) error {
-	_, _, err := parseContainerSections(sections)
+	_, _, err := parseContainerSectionsWithPrivilege(sections)
 	return err
 }

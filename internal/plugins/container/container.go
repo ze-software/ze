@@ -164,17 +164,21 @@ func runContainerEngine(conn net.Conn) int {
 	}()
 
 	// One parser serves the boot configure, the reload's verify and the
-	// static verifier of the registration, so the three give one verdict.
-	// The install applies the siblings' part, then installs the desired set
-	// and wakes each container's worker; it never waits for a start.
-	tx := sdk.NewConfigTx(containerConfig{}, parseContainerSections, func(cfg containerConfig) error {
+	// static verifier of the registration, with V-11 host privilege enforced
+	// whenever an enabled container is configured. The install applies the
+	// siblings' part, then installs the desired set and wakes each container's
+	// worker; it never waits for a start.
+	tx := sdk.NewConfigTx(containerConfig{}, parseContainerSectionsWithPrivilege, func(cfg containerConfig) error {
 		_, inst, _ := ensureInitialized()
 		return inst.install(cfg)
 	})
 	tx.Register(p)
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if err := tx.Configure(sections); err != nil {
+			return err
+		}
 		ensureInitialized()
-		return tx.Configure(sections)
+		return nil
 	})
 
 	// A worker's tunable claim and a sibling's apply are calls to the engine,

@@ -177,9 +177,9 @@ The plugin is `container`, in `internal/plugins/container`, gated by
 
 | Piece | What it does today |
 |-------|--------------------|
-| Config root | `container instance NAME` with `image` (mandatory, 1 to 255 characters: a short name, a whole reference or a reference by digest), `enabled`, `restart` (`never`, `on-failure`, `always`, default `on-failure`), `log` (`buffer`, `system`, `none`, default `buffer`), `stop-timeout` (1 to 30 seconds, default 10), `stop-signal` (`term`, `int`, `quit`, `hup`, `usr1`, `usr2`; absent, the image's signal, else `term`), `memory` (64 to 1048576 mebibytes, default 512), `shared-memory` (1 to 1048576 mebibytes, default 64), `cpu` (1 to 102400 percent of one core, default 100), `process-limit` (1 to 32768, default 256), `entrypoint`, `argument`, `environment` (key `name`, choice `value` or sensitive `secret`), `hostname`, `capability`, `capability-drop`, `host-namespace` (`network`, `pid`, `cgroup`), `user`, `group`, `sysctl`, `device`, `tmpfs`, and `volume`. Cross-leaf and host rules enforce V-2 (per-namespace sysctl allowlist: `kernel.shm*`, `kernel.msg*`, `kernel.sem`, `kernel.hostname`, `kernel.domainname`, `fs.mqueue.*`, `net.*`), V-3 (`shared-memory` plus all `tmpfs` sizes must not exceed `memory`), V-7 (unique cleaned container paths across `volume`/`tmpfs`/`device`, absolute, no `..`), V-8 (`cpu` must not exceed 100 times the host's processors), and V-10 (no capability in both `capability` and `capability-drop`; `all` clears defaults before `capability` adds back). Every other node of the container work lands with the package that realizes it |
+| Config root | `container instance NAME` with `image` (mandatory, 1 to 255 characters: a short name, a whole reference or a reference by digest), `enabled`, `restart` (`never`, `on-failure`, `always`, default `on-failure`), `log` (`buffer`, `system`, `none`, default `buffer`), `stop-timeout` (1 to 30 seconds, default 10), `stop-signal` (`term`, `int`, `quit`, `hup`, `usr1`, `usr2`; absent, the image's signal, else `term`), `memory` (64 to 1048576 mebibytes, default 512), `shared-memory` (1 to 1048576 mebibytes, default 64), `cpu` (1 to 102400 percent of one core, default 100), `process-limit` (1 to 32768, default 256), `entrypoint`, `argument`, `environment` (key `name`, choice `value` or sensitive `secret`), `hostname`, `capability`, `capability-drop`, `host-namespace` (`network`, `pid`, `cgroup`), `user`, `group`, `sysctl`, `device`, `tmpfs`, and `volume`. Cross-leaf and host rules enforce V-2 (per-namespace sysctl allowlist: `kernel.shm*`, `kernel.msg*`, `kernel.sem`, `kernel.hostname`, `kernel.domainname`, `fs.mqueue.*`, `net.*`), V-3 (`shared-memory` plus all `tmpfs` sizes must not exceed `memory`), V-7 (unique cleaned container paths across `volume`/`tmpfs`/`device`, absolute, no `..`), V-8 (`cpu` must not exceed 100 times the host's processors), V-10 (no capability in both `capability` and `capability-drop`; `all` clears defaults before `capability` adds back), and V-11 (any enabled container requires effective UID 0, naming the judged account and UID in the refusal). Every other node of the container work lands with the package that realizes it |
 | The image leaf | The schema refuses an instance without it. `parseImage` is the second check of the pair and also runs the store's reference grammar (`registry.ParseReference`), so a reference the store could not complete is refused at the commit, with `set container instance NAME image REFERENCE` as the fix. The runtime parses the leaf, not the image store, because the supervisor builds the resolve request: the value is its `Reference`, as written, and the store completes it again at each resolve. A changed image does not restart a running container: the worker starts a container only when it neither runs nor waits, so the new image is resolved at the container's next start |
-| One rule set | `parseContainerSections` parses and judges a delivery: the runtime's own nodes, then the parse of each config sibling, which judges the sibling's nodes ("The seams inside the plugin", below). The registration's static verifier, the reload's verify and the boot configure all call it, so `ze config validate` accepts exactly what starts |
+| One rule set | `parseContainerSections` parses and judges a delivery: the runtime's own nodes, then the parse of each config sibling, which judges the sibling's nodes ("The seams inside the plugin", below). `parseContainerSectionsWithPrivilege` runs that parser and then enforces V-11 whenever an enabled container is present; the registration's static verifier (`verifyContainerSections`), reload verify, and boot configure all call it, so `ze config validate` accepts exactly what starts and a non-root process refuses enabled containers while accepting disabled-only or empty configs. On boot configure, `tx.Configure` runs before `ensureInitialized`, so a refused config never triggers the start-up sweep |
 | A removed root | Arrives as an empty body and parses to a config with no container. Installing that config stops every container. Only a delivery with no container section means "unchanged" |
 | Apply | Each config sibling applies its part first, then the supervisor records the desired set, wakes the worker of each container concerned and returns. It never waits for a start. The boot configure arrives before the startup handshake ends, when the engine refuses a worker's calls, so it only records: the plugin's `OnStarted` callback applies the siblings' part, then wakes the workers (`configInstaller.begin`, `supervisor.begin`) |
 | Dependency | The `sysctl` plugin, which writes the kernel tunable a container's network namespace needs (below) |
@@ -486,6 +486,10 @@ cannot pass the test. It refuses any path outside `/run/ze-container-test-*`.
 <!-- source: test/container/container-output.ci -- AC-16 log system and log none functional test -->
 <!-- source: test/container/container-state-survives-restart.ci -- AC-20 persistent exit status across daemon restart test -->
 <!-- source: test/container/container-reload-keeps-unchanged.ci -- AC-18 reload keeps unchanged container running test -->
+<!-- source: test/container/container-not-privileged-refused.ci -- AC-15 V-11 non-root refusal across validate, doctor, start, and reload -->
+<!-- source: test/container/container-external-plugin.ci -- AC-17 forked container plugin lifecycle test -->
+<!-- source: test/container/container-plugin-killed-external.ci -- AC-17 and AC-12 killed forked plugin sweep and restart test -->
+<!-- source: test/container/container-then-external-plugin.ci -- AC-19 no leaked fds and external plugin restart after container start -->
 <!-- source: internal/test/containerprobe/network.go -- observeNetwork, reachFact, defaultRoute, judgeNetwork, hostEnd, unlinked -->
 
 ## Doctor codes, runtime checks and the kernel requirement
@@ -497,9 +501,9 @@ explains each one.
 
 | Code | Problem | Reported by |
 |------|---------|-------------|
-| `doctor-container-not-privileged` | The process that judged a container config does not run as root | No check yet |
+| `doctor-container-not-privileged` | The process that judged a container config does not run as root | Post-config check `container-privilege` |
 | `doctor-container-cgroup-unavailable` | The cgroup v2 hierarchy is not at `/sys/fs/cgroup`, or a controller cannot be enabled | Post-config check `container-cgroup` |
-| `doctor-container-seal-copies-binary` | The init binary can only be sealed by copying it into memory | No check yet |
+| `doctor-container-seal-copies-binary` | The init binary can only be sealed by copying it into memory | Post-config check `container-seal` |
 | `doctor-container-out-of-memory` | A container was killed for memory | Runtime check `container-out-of-memory` |
 | `doctor-container-process-limit` | A container reached its process limit | Runtime check `container-process-limit` |
 | `doctor-container-stop-killed` | A container ignored its stop signal and was killed | Runtime check `container-stop-killed` |
@@ -509,9 +513,42 @@ explains each one.
 | `doctor-container-port-blocked` | A published port is blocked by the operator's firewall policy: a base chain at the forward hook has policy drop and no accepting term names the network's bridge or the container's address | The network package's check `container-port-blocked`, as a warning, with the accepting term as `set firewall` lines (`network.md`, "The firewall policy and the port-blocked check") |
 | `doctor-container-kernel-cpu-limit-unavailable`, `doctor-container-kernel-cpu-limit-unknown` | The kernel has no hard CPU limit, or Ze could not tell | The kernel enrolment `container-cpu-limit` |
 
-The privilege and seal codes are registered and explained; their checks
-arrive with the code that reads them. The cgroup check (`container-cgroup`)
-runs in the `post-config` phase on Linux whenever a container is enabled.
+The three host checks (`container-privilege`, `container-seal`, and
+`container-cgroup`) run in the `post-config` phase on Linux whenever a
+container is enabled (`containerInUse`). `container-privilege` shares
+`checkHostPrivilege` with V-11 and reports `doctor-container-not-privileged`
+at error severity, naming the account (or decimal UID fallback) and UID it
+judged. `container-seal` returns silently for non-root callers (where
+`container-privilege` owns the error) and otherwise probes whether
+`/proc/self/exe` is already a sealed memfd (`exeseal.IsSelfExeCloned`) or
+whether a read-only lower-only `fsopen("overlay")` mount succeeds without
+copying the binary; failure emits `doctor-container-seal-copies-binary` at
+warning severity.
+
+<!-- source: internal/plugins/container/privilege.go -- currentEuid, currentUsername, checkHostPrivilege, checkContainerPrivilege, parseContainerSectionsWithPrivilege -->
+<!-- source: internal/plugins/container/doctor_host_linux.go -- registerHostDoctorChecks, checkContainerPrivilegeDoctor, checkContainerSeal, probeInitSeal, probeOverlaySeal -->
+<!-- source: internal/plugins/container/doctor_cgroup_linux.go -- checkContainerCgroup, probeCgroupV2, checkCgroupControllers -->
+<!-- source: internal/plugins/container/register_kernelcap_linux.go -- init -->
+<!-- test: internal/plugins/container/privilege_test.go TestHostPrivilegeRefusesNonRootWithEnabledContainer -->
+<!-- test: internal/plugins/container/doctor_host_linux_test.go TestContainerHostDoctorChecksAreRegistered, TestContainerPrivilegeDoctorCheck, TestContainerSealDoctorCheck -->
+<!-- test: internal/plugins/container/doctor_cgroup_linux_test.go TestContainerCgroupDoctorCheckIsRegistered, TestContainerCgroupDoctorCheckReportsMissingControllers -->
+
+### Library integration tests
+
+`internal/plugins/container/library_integration_linux_test.go` (build tag
+`integration && linux`, included in the QEMU integration package list) runs
+directly against the patched `libcontainer` with a `TestMain` that calls
+`earlyrole.Dispatch()` so the re-executed test binary enters the container
+init role:
+
+| Test | Verifies |
+|------|----------|
+| `TestPatchedLibraryRefusesAParentDeathSignal` | H-1 refuses a container config with `ParentDeathSignal` set |
+| `TestPatchedLibraryRefusesToEnterAContainer` | H-3 refuses starting a non-init process (`Init: false`) inside an existing container |
+| `TestContainerInitRunsFromASealedBinary` | At the created call (before `Exec`), init's `/proc/<pid>/exe` neither resolves to nor matches the on-disk test binary |
+| `TestContainerInitFootprintIsBelowTheMemoryFloor` | Init's cgroup v2 `memory.peak` before `Exec` stays below the 64 MiB memory floor |
+
+<!-- test: internal/plugins/container/library_integration_linux_test.go TestPatchedLibraryRefusesAParentDeathSignal, TestPatchedLibraryRefusesToEnterAContainer, TestContainerInitRunsFromASealedBinary, TestContainerInitFootprintIsBelowTheMemoryFloor -->
 
 ### Runtime checks
 

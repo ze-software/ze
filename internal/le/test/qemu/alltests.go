@@ -451,6 +451,7 @@ var integrationPackages = []string{
 	// the CoS integration tests (ze_l2tp, a gate the integration tags carry)
 	// write and read back the kernel's CoS maps through netlink in
 	// a namespace of their own (internal/test/userns): what this guest gives.
+	"./internal/plugins/container",
 	"./internal/plugins/container/imagestore",
 	"./internal/plugins/cos",
 	// Added 2026-12-18 with kernel_integration_linux_test.go, which proves a

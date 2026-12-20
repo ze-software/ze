@@ -1,0 +1,127 @@
+# Question: under an unprivileged account (uid 65534), do ze config validate,
+# ze doctor config, daemon start, and reload each refuse a configuration with
+# an enabled container, naming the user it judged and its fix, while still
+# accepting a config with only disabled containers or no container at all
+# (spec-container-1-runtime AC-15, V-11)?
+#
+# VALIDATES: V-11 and the container-privilege post-config doctor check across
+#   validate, doctor, start, and reload under a real non-root UID, plus the
+#   permitted survivors (disabled-only and container-free configs).
+# PREVENTS: an unprivileged daemon or validate command accepting a container
+#   config it cannot start, or omitting the judged user from the refusal.
+#
+# Method: prepare world-readable config files under /run/ze-nonpriv-$PORT and a
+# data directory owned by uid 65534, then invoke ze via sudo -u '#65534' (which
+# works even when /etc/passwd holds no nobody entry). For the reload check,
+# start ze as uid 65534 on the container-free SSH config, overwrite that file
+# with the enabled container config, and confirm request reload refuses naming
+# 65534.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=as65534.py:terminator=EOF_AS
+import os
+import sys
+
+os.setgroups([])
+os.setgid(65534)
+os.setuid(65534)
+os.execvp(sys.argv[1], sys.argv[1:])
+EOF_AS
+
+tmpfs=enabled.conf:terminator=EOF_ENABLED
+container {
+	instance web {
+		image probe
+	}
+}
+EOF_ENABLED
+
+tmpfs=disabled.conf:terminator=EOF_DISABLED
+container {
+	instance web {
+		image probe
+		enabled false
+	}
+}
+EOF_DISABLED
+
+tmpfs=no-container.conf:terminator=EOF_NOCONT
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+EOF_NOCONT
+
+tmpfs=reload-enabled.conf:terminator=EOF_RELOAD_ENABLED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance web {
+		image probe
+	}
+}
+EOF_RELOAD_ENABLED
+
+cmd=foreground:seq=1:exec=sh -c 'ZE=$(command -v ze); rm -rf /run/ze-nonpriv-$PORT && mkdir -p /run/ze-nonpriv-$PORT/data && cp "$ZE" /run/ze-nonpriv-$PORT/ze && cp enabled.conf disabled.conf no-container.conf reload-enabled.conf /run/ze-nonpriv-$PORT/ && cp no-container.conf /run/ze-nonpriv-$PORT/running.conf && chmod 755 /run/ze-nonpriv-$PORT /run/ze-nonpriv-$PORT/ze && chmod 644 /run/ze-nonpriv-$PORT/*.conf && chown 65534:65534 /run/ze-nonpriv-$PORT/data':exit=0
+
+cmd=foreground:seq=2:exec=sh -c 'exec env ze.data.dir=/run/ze-nonpriv-$PORT/data python3 as65534.py /run/ze-nonpriv-$PORT/ze config validate /run/ze-nonpriv-$PORT/enabled.conf':exit=1
+expect=stdout:contains=65534
+expect=stdout:contains=root
+
+cmd=foreground:seq=3:exec=sh -c 'exec env ze.data.dir=/run/ze-nonpriv-$PORT/data python3 as65534.py /run/ze-nonpriv-$PORT/ze doctor config /run/ze-nonpriv-$PORT/enabled.conf "|" json':exit=1
+expect=stdout:contains=doctor-container-not-privileged
+expect=stdout:contains=65534
+expect=stdout:contains=run the daemon as root
+
+cmd=foreground:seq=4:exec=sh -c 'exec env ze.data.dir=/run/ze-nonpriv-$PORT/data python3 as65534.py /run/ze-nonpriv-$PORT/ze start /run/ze-nonpriv-$PORT/enabled.conf':timeout=20s:exit=1
+expect=stderr:contains=65534
+expect=stderr:contains=root
+
+cmd=foreground:seq=5:exec=sh -c 'exec env ze.data.dir=/run/ze-nonpriv-$PORT/data python3 as65534.py /run/ze-nonpriv-$PORT/ze config validate /run/ze-nonpriv-$PORT/disabled.conf':exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=6:exec=sh -c 'exec env ze.data.dir=/run/ze-nonpriv-$PORT/data python3 as65534.py /run/ze-nonpriv-$PORT/ze config validate /run/ze-nonpriv-$PORT/no-container.conf':exit=0
+expect=stdout:contains=configuration valid
+
+cmd=background:seq=7:exec=sh -c 'exec env ze.data.dir=/run/ze-nonpriv-$PORT/data python3 as65534.py /run/ze-nonpriv-$PORT/ze start /run/ze-nonpriv-$PORT/running.conf':name=daemon:ready=Ze running.
+
+cmd=foreground:seq=8:exec=sh -c 'cp /run/ze-nonpriv-$PORT/reload-enabled.conf /run/ze-nonpriv-$PORT/running.conf && chmod 644 /run/ze-nonpriv-$PORT/running.conf':exit=0
+
+cmd=foreground:seq=9:exec=ze cli -c "request reload":timeout=30s:exit=1
+expect=stderr:contains=65534
+expect=stderr:contains=root
+
+cmd=stop:seq=10:name=daemon:signal=term

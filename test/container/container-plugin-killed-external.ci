@@ -1,0 +1,45 @@
+# Question: when the forked container plugin process is killed with SIGKILL,
+# does the next plugin generation sweep the leftover container it left behind
+# and start a fresh single instance with a warning naming it
+# (spec-container-1-runtime AC-17, AC-12)?
+#
+# VALIDATES: FailureRestart of the forked container plugin triggers the
+#   Stage 2 sweep before starting the configured container again, leaving one
+#   process in the container's control group and logging the leftover warning.
+# PREVENTS: orphaned containers or stuck state directories after a forked
+#   container plugin crash.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+
+stdin=config:terminator=EOF_CONFIG
+bus {
+	endpoint container {
+		internal container;
+		process separate;
+		encoding json;
+	}
+}
+container {
+	instance probe {
+		image probe
+	}
+}
+EOF_CONFIG
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze -:stdin=config:name=daemon:ready=Ze running.
+expect=stderr:contains=a previous run left this container running
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-$PORT probe:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=4:exec=sh -c 'for p in /proc/[0-9]*; do pid="${p#/proc/}"; [ -r "$p/cmdline" ] || continue; cmd=$(tr "\0" " " < "$p/cmdline" 2>/dev/null); case "$cmd" in *" plugin container "*|*" plugin container") kill -9 "$pid"; echo "killed container plugin pid=$pid"; exit 0;; esac; done; echo "container plugin child not found" >&2; exit 1':exit=0
+expect=stdout:contains=killed container plugin pid=
+
+cmd=foreground:seq=5:exec=ze-containerprobe starts /run/ze-container-test-$PORT probe 2:timeout=60s:exit=0
+expect=stdout:contains=probe: the container started 2 times
+expect=stdout:contains=probe: one process runs in its control group
+reject=stdout:contains=probe: FAIL
+
+cmd=stop:seq=6:name=daemon:signal=term

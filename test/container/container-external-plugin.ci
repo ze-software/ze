@@ -1,0 +1,70 @@
+# Question: when the container plugin runs as a separate forked process
+# (process separate), do start, listing, restart, and stop all work with the
+# same observations as when it runs internal (spec-container-1-runtime AC-17)?
+#
+# VALIDATES: running `internal container; process separate;` crosses the RPC
+#   boundary cleanly for start, show container list, request container restart,
+#   and drain stop cleanup.
+# PREVENTS: container runtime logic that silently works only in-process.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=90s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint container {
+		internal container;
+		process separate;
+		encoding json;
+	}
+}
+container {
+	instance probe {
+		image probe
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-$PORT probe:timeout=45s:exit=0
+expect=stdout:contains=probe: pid 1 in its own pid namespace
+expect=stdout:contains=probe: its own cgroup reads as the root
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=4:exec=ze cli -c "show container list | json":exit=0
+expect=stdout:pattern="name":\s*"probe"
+expect=stdout:pattern="state":\s*"running"
+
+cmd=foreground:seq=5:exec=ze cli -c "request container restart name probe | json":timeout=30s:exit=0
+expect=stdout:pattern="state":\s*"running"
+
+cmd=foreground:seq=6:exec=ze-containerprobe starts /run/ze-container-test-$PORT probe 2:timeout=45s:exit=0
+expect=stdout:contains=probe: the container started 2 times
+expect=stdout:contains=probe: one process runs in its control group
+reject=stdout:contains=probe: FAIL
+
+cmd=stop:seq=7:name=daemon:signal=term
+cmd=foreground:seq=8:exec=ze-containerprobe gone /run/ze-container-test-$PORT probe:timeout=30s:exit=0
+reject=stdout:contains=probe: FAIL
