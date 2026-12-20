@@ -1,9 +1,11 @@
+// Design: docs/architecture/ddos/cp-survival-5-detect-0-umbrella.md -- ddos-flowtriq plugin registration and lifecycle
+// Related: reporter.go -- incident state the detector events drive
+
 package flowtriq
 
 import (
 	"fmt"
 	"net"
-	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -11,18 +13,13 @@ import (
 	"github.com/ze-software/ze/internal/core/slogutil"
 	flowtriqyang "github.com/ze-software/ze/internal/plugins/ddos/flowtriq/yang"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
-	"github.com/ze-software/ze/pkg/ze"
 )
 
-var eventBusPtr atomic.Pointer[ze.EventBus]
-
-func loadBus() (ze.EventBus, error) {
-	p := eventBusPtr.Load()
-	if p == nil {
-		return nil, fmt.Errorf("ddos-flowtriq: event bus not configured")
-	}
-	return *p, nil
-}
+// newReporterClient builds the API client a configuration asks for. Production
+// always uses newClient. A test replaces it to post to an httptest server,
+// which verify refuses as an api-base because it is not https, and restores it
+// in its cleanup.
+var newReporterClient = newClient
 
 func init() {
 	reg := registry.Registration{
@@ -31,12 +28,12 @@ func init() {
 		Features:    "yang",
 		YANG:        flowtriqyang.ZeDdosFlowtriqConf,
 		ConfigRoots: []string{configRoot},
-		RunEngine:   runEngine,
+		// The detector's events reach the reporter only as declared receptions,
+		// delivered over the plugin protocol in the daemon and when forked alike.
+		Receives:  ddosevent.DetectorReceives(),
+		RunEngine: runEngine,
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
-		},
-		ConfigureEventBus: func(eb ze.EventBus) {
-			eventBusPtr.Store(&eb)
 		},
 	}
 	reg.CLIHandler = func(args []string) int {
@@ -67,6 +64,14 @@ func runEngine(conn net.Conn) int {
 		unsubCleared       func()
 	)
 
+	// bus is the plugin's own dispatch of the detector's events, for its whole
+	// run. The daemon delivers each declared event over the plugin protocol,
+	// whether the plugin runs in the daemon or as its own process, and OnEvent
+	// re-emits it here (ddosevent.Deliver). The daemon's EventBus is a Go value
+	// a forked plugin never holds, so subscribing on it left a forked reporter
+	// unable to start.
+	bus := ddosevent.NewLocalBus()
+
 	parseSections := func(sections []sdk.ConfigSection) (*Config, error) {
 		for _, s := range sections {
 			if s.Root != configRoot {
@@ -87,8 +92,8 @@ func runEngine(conn net.Conn) int {
 	// The four handles are written here and read by unsubscribe, and both run
 	// on the SDK's reader goroutine (OnConfigure, OnConfigApply, and the tail of
 	// this function once Run has returned). The incident state the callbacks
-	// share with the detector's goroutines lives in reporter, which guards it.
-	subscribe := func(bus ze.EventBus) {
+	// share with the delivering goroutine lives in reporter, which guards it.
+	subscribe := func() {
 		unsubDetected = ddosevent.Detected.Subscribe(bus, rep.onDetected)
 		unsubCharacterized = ddosevent.Characterized.Subscribe(bus, rep.onCharacterized)
 		unsubOngoing = ddosevent.Ongoing.Subscribe(bus, rep.onOngoing)
@@ -118,12 +123,8 @@ func runEngine(conn net.Conn) int {
 			return err
 		}
 		if cfg.Enabled {
-			rep.swapClient(newClient(cfg.APIBase, cfg.APIKey, cfg.NodeUUID))
-			bus, busErr := loadBus()
-			if busErr != nil {
-				return busErr
-			}
-			subscribe(bus)
+			rep.swapClient(newReporterClient(cfg.APIBase, cfg.APIKey, cfg.NodeUUID))
+			subscribe()
 			log.Info("ddos-flowtriq: enabled, reporting to Flowtriq API")
 		}
 		return nil
@@ -146,28 +147,37 @@ func runEngine(conn net.Conn) int {
 		}
 		// pendingCfg needs no lock: OnConfigVerify writes it and this reads it,
 		// and both are SDK callbacks the one reader goroutine runs in sequence.
-		// The incident state is the part a detector goroutine also touches, and
+		// The incident state is the part a delivery also touches, and
 		// swapClient is what orders this apply against a delivery in flight.
 		unsubscribe()
 		if !cfg.Enabled {
 			rep.swapClient(nil)
 			return nil
 		}
-		rep.swapClient(newClient(cfg.APIBase, cfg.APIKey, cfg.NodeUUID))
-		bus, busErr := loadBus()
-		if busErr != nil {
-			return busErr
-		}
-		subscribe(bus)
+		rep.swapClient(newReporterClient(cfg.APIBase, cfg.APIKey, cfg.NodeUUID))
+		subscribe()
 		return nil
 	})
 
 	p.OnConfigRollback(func(_ string) error { return nil })
 
+	// The detector's events arrive over the plugin protocol on both transports,
+	// enveloped so the four events can be told apart (ddosevent.Deliver). With
+	// reporting disabled nothing is subscribed, and a delivered event reaches
+	// nobody.
+	p.SetEnvelope(true)
+	p.OnEvent(func(text string) error {
+		if err := ddosevent.Deliver(bus, text); err != nil {
+			return fmt.Errorf("ddos-flowtriq: %w", err)
+		}
+		return nil
+	})
+
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:  []string{configRoot},
+		Receives:     ddosevent.DetectorReceives(),
 		VerifyBudget: 2,
 		// 20 rather than 10 because an apply now waits for a delivery already
 		// inside a callback before it takes the lock, and a callback holds it

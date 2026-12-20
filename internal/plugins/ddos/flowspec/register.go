@@ -6,14 +6,10 @@ package flowspec
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net"
-	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -23,10 +19,8 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/ddosevent"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/statestore"
-	"github.com/ze-software/ze/internal/core/textbuf"
 	flowspecyang "github.com/ze-software/ze/internal/plugins/ddos/flowspec/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -53,149 +47,12 @@ var announcementKey = zefs.MustRegister(zefs.KeyEntry{
 	Description: "DDoS FlowSpec rule announced to the BGP peers and not yet withdrawn (JSON)",
 })
 
-// localEventBus is the plugin's own dispatch of the detector's events, inside
-// its process, whichever way it runs. The daemon delivers each event it
-// receives for this plugin over the plugin protocol (ddosFlowspecReceives,
-// OnEvent, deliverDDoSEvent), on DirectBridge in the daemon and over the
-// connection when forked, and deliverDDoSEvent re-emits it here. The responder
-// subscribes here, so OnAllPluginsReady, OnConfigure, OnConfigApply and the exit keep
-// one subscription lifecycle: an event that arrives while no responder is
-// subscribed reaches nobody.
-//
-// A plugin-local bus fed by nothing was the defect this replaced: run forked,
-// ddos-flowspec started cleanly and never responded to an attack, because the
-// daemon's bus is a Go value only a plugin in the daemon's own process can hold.
-//
-// Safe for concurrent use.
-type localEventBus struct {
-	mu   sync.Mutex
-	next uint64
-	subs map[string]map[uint64]func(any)
-}
-
-var _ ze.EventBus = (*localEventBus)(nil)
-
-func newLocalEventBus() *localEventBus {
-	return &localEventBus{subs: make(map[string]map[uint64]func(any))}
-}
-
-func localBusKey(namespace, eventType string) string {
-	var tb textbuf.Buffer
-	return tb.Str(namespace).Byte('/').Str(eventType).String()
-}
-
-// Emit delivers payload synchronously to local subscribers of (namespace,
-// eventType) in subscription order. Returns 0 because a process-local bus has
-// no external plugin-process subscribers.
-func (b *localEventBus) Emit(namespace, eventType string, payload any) (int, error) {
-	key := localBusKey(namespace, eventType)
-	b.mu.Lock()
-	bucket := b.subs[key]
-	if len(bucket) == 0 {
-		b.mu.Unlock()
-		return 0, nil
-	}
-	ids := slices.Sorted(maps.Keys(bucket))
-	handlers := make([]func(any), 0, len(ids))
-	for _, id := range ids {
-		handlers = append(handlers, bucket[id])
-	}
-	b.mu.Unlock()
-	for _, h := range handlers {
-		h(payload)
-	}
-	return 0, nil
-}
-
-// Subscribe registers handler for (namespace, eventType) and returns an
-// idempotent unsubscribe function. A nil handler registers nothing.
-func (b *localEventBus) Subscribe(namespace, eventType string, handler func(any)) func() {
-	if handler == nil {
-		return func() {}
-	}
-	key := localBusKey(namespace, eventType)
-	b.mu.Lock()
-	b.next++
-	id := b.next
-	bucket := b.subs[key]
-	if bucket == nil {
-		bucket = make(map[uint64]func(any))
-		b.subs[key] = bucket
-	}
-	bucket[id] = handler
-	b.mu.Unlock()
-
-	return func() {
-		b.mu.Lock()
-		if cur := b.subs[key]; cur != nil {
-			delete(cur, id)
-			if len(cur) == 0 {
-				delete(b.subs, key)
-			}
-		}
-		b.mu.Unlock()
-	}
-}
-
-// newEventDispatch builds the dispatch runEngine subscribes its responder on.
-// Production always uses a localEventBus. A test replaces it to count the
-// subscriptions, or to drive the responder without the plugin protocol, and
-// restores it in its cleanup.
-var newEventDispatch = func() ze.EventBus { return newLocalEventBus() }
-
-// ddosFlowspecReceives declares the detector's four events, the only input the
-// responder acts on. The daemon activates a declared reception at Stage 5 for
-// an in-daemon and a forked run alike, so the responder hears the detector
-// however either of them runs. The registration and the Stage 1 declaration
-// runEngine sends both carry this list, so the delivery graph and `| implied`
-// show the same wiring for both runs.
-func ddosFlowspecReceives() []rpc.MessageReceiveDecl {
-	return []rpc.MessageReceiveDecl{
-		{Message: ddosevent.Namespace + ":" + ddosevent.Detected.EventType()},
-		{Message: ddosevent.Namespace + ":" + ddosevent.Characterized.EventType()},
-		{Message: ddosevent.Namespace + ":" + ddosevent.Ongoing.EventType()},
-		{Message: ddosevent.Namespace + ":" + ddosevent.Cleared.EventType()},
-	}
-}
-
-// deliverDDoSEvent decodes one event the daemon delivered (an rpc.EventEnvelope,
-// SetEnvelope) into its registered ddosevent type and emits it on dispatch, where
-// the subscribed responder handles it before this returns. An event this plugin
-// did not declare, or a payload that does not decode, is refused with an error
-// the SDK answers the daemon with, never dropped in silence.
-func deliverDDoSEvent(dispatch ze.EventBus, text string) error {
-	envelope, err := rpc.ParseEventEnvelope(text)
-	if err != nil {
-		return fmt.Errorf("ddos-flowspec: decode the delivered event envelope: %w", err)
-	}
-	if envelope.Namespace != ddosevent.Namespace {
-		return fmt.Errorf("ddos-flowspec: delivered event %s/%s was not declared in its receives",
-			envelope.Namespace, envelope.Event)
-	}
-	switch envelope.Event {
-	case ddosevent.Detected.EventType():
-		return emitDelivered(dispatch, ddosevent.Detected, envelope.Payload)
-	case ddosevent.Characterized.EventType():
-		return emitDelivered(dispatch, ddosevent.Characterized, envelope.Payload)
-	case ddosevent.Ongoing.EventType():
-		return emitDelivered(dispatch, ddosevent.Ongoing, envelope.Payload)
-	case ddosevent.Cleared.EventType():
-		return emitDelivered(dispatch, ddosevent.Cleared, envelope.Payload)
-	}
-	return fmt.Errorf("ddos-flowspec: delivered event %s/%s was not declared in its receives",
-		envelope.Namespace, envelope.Event)
-}
-
-// emitDelivered decodes payload as the event's registered type and emits it on
-// dispatch.
-func emitDelivered[T any](dispatch ze.EventBus, event *events.Event[*T], payload json.RawMessage) error {
-	var value T
-	if err := json.Unmarshal(payload, &value); err != nil {
-		return fmt.Errorf("ddos-flowspec: decode delivered %s/%s: %w", event.Namespace(), event.EventType(), err)
-	}
-	_, err := event.Emit(dispatch, &value)
-	return err
-}
+// newEventDispatch builds the dispatch runEngine subscribes its responder on:
+// the plugin's own ddosevent.LocalBus, which OnEvent feeds with the detector
+// events the daemon delivers (ddosevent.Deliver). Production always uses one.
+// A test replaces it to count the subscriptions, or to drive the responder
+// without the plugin protocol, and restores it in its cleanup.
+var newEventDispatch = func() ze.EventBus { return ddosevent.NewLocalBus() }
 
 func ddosFlowspecSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
@@ -230,7 +87,7 @@ func init() {
 			Providers: []string{bgpPlugin},
 		}},
 		Sends:     ddosFlowspecSends(),
-		Receives:  ddosFlowspecReceives(),
+		Receives:  ddosevent.DetectorReceives(),
 		RunEngine: runEngine,
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
@@ -893,16 +750,19 @@ func runEngine(conn net.Conn) int {
 	})
 
 	// The detector's events arrive over the plugin protocol on both transports,
-	// enveloped so the four events can be told apart (deliverDDoSEvent).
+	// enveloped so the four events can be told apart (ddosevent.Deliver).
 	p.SetEnvelope(true)
 	p.OnEvent(func(text string) error {
-		return deliverDDoSEvent(bus, text)
+		if err := ddosevent.Deliver(bus, text); err != nil {
+			return fmt.Errorf("ddos-flowspec: %w", err)
+		}
+		return nil
 	})
 
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:  []string{configRoot},
 		Sends:        ddosFlowspecSends(),
-		Receives:     ddosFlowspecReceives(),
+		Receives:     ddosevent.DetectorReceives(),
 		VerifyBudget: 2,
 		ApplyBudget:  10,
 		DoctorChecks: []rpc.DoctorCheckDecl{orphanRuntimeCheckDecl},

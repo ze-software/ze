@@ -13,15 +13,15 @@ import (
 // every transition of it. The four detector events and a configuration apply
 // are its five writers, and they arrive on different goroutines.
 //
-// The detector publishes from two goroutines: `(*detector).emitPending` fires
-// from the trafficstat rate tick and `emitDetected` / `emitCharacterized` from
-// the characterization goroutine that `(*detector).onAttackStart` starts.
-// `Event[T].Emit` (internal/core/events/typed.go) delivers inline on whichever
-// one publishes, so a callback runs on the publisher's goroutine. The
-// detector's own `emitMu` orders those callbacks against each other and reaches
-// no further. A configuration apply arrives on a third goroutine: the plugin
-// SDK invokes `OnConfigApply` from its reader loop, `(*Plugin).eventLoop`
-// (pkg/plugin/sdk/sdk_dispatch.go).
+// The detector's events reach this plugin over the plugin protocol (the
+// receptions it declares, ddosevent.DetectorReceives), and the plugin's OnEvent
+// re-emits each one on its own ddosevent.LocalBus, which runs the callback
+// inline (register.go). In the daemon the delivery is DirectBridge's direct
+// call to the SDK's event handler (`Plugin.onEvent`, pkg/plugin/sdk), on the
+// daemon goroutine that delivers the event; forked, it is the
+// `deliver-event` callback. A configuration apply arrives from the SDK's
+// reader loop, `(*Plugin).eventLoop` (pkg/plugin/sdk/sdk_dispatch.go), which is
+// not the delivering goroutine in the daemon.
 //
 // Nothing ordered an apply against a delivery, which is what this type exists
 // to fix.

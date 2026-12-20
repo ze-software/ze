@@ -14,7 +14,7 @@ Related pages: [characterization and the responder split](cp-survival-5-detect-5
 
 | Package | Role |
 |---------|------|
-| `internal/core/ddosevent` | the shared event contract, a core leaf |
+| `internal/core/ddosevent` | the shared event contract, a core leaf, and the delivery a responder uses to hear it from any process (`DetectorReceives`, `Deliver`, `LocalBus`) |
 | `internal/plugins/ddos/detect` | the two-stage detector |
 | `internal/plugins/ddos/local` | the on-host nftables responder |
 | `internal/plugins/ddos/flowspec` | the FlowSpec and RTBH upstream responder |
@@ -23,6 +23,14 @@ Related pages: [characterization and the responder split](cp-survival-5-detect-5
 
 The event contract sits in a core leaf so a responder imports the leaf and never
 the detector. The plugin packages are independent and individually removable.
+
+A responder never subscribes on the daemon's EventBus, a Go value a forked
+plugin is never handed. It declares the four events as receptions
+(`DetectorReceives`, on its registration and its Stage 1 declaration), the
+daemon delivers them over the plugin protocol in the daemon and when forked
+alike, and its `OnEvent` re-emits each one on its own `LocalBus` (`Deliver`),
+where its handlers subscribe. `ddos-flowspec` and `ddos-flowtriq` both do.
+<!-- source: internal/core/ddosevent/delivery.go -- LocalBus, DetectorReceives, Deliver -->
 
 ## Decisions
 

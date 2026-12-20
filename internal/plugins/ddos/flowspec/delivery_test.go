@@ -1,5 +1,5 @@
 // Design: docs/guide/ddos-mitigation.md -- the detector's events reach the responder however the plugin runs
-// Related: register.go (ddosFlowspecReceives, deliverDDoSEvent, runEngine), exit_test.go (engineStub)
+// Related: register.go (runEngine), internal/core/ddosevent/delivery.go (DetectorReceives, Deliver), exit_test.go (engineStub)
 
 package flowspec
 
@@ -21,7 +21,7 @@ import (
 // the detector's four events as receptions, the only way the daemon delivers
 // them to the plugin.
 //
-// VALIDATES: ddosFlowspecReceives on the registry registration.
+// VALIDATES: ddosevent.DetectorReceives on the registry registration.
 // PREVENTS: a ddos-flowspec the daemon never delivers an attack to.
 func TestRegistrationReceivesTheDetectorEvents(t *testing.T) {
 	reg := registry.Lookup(Name)
@@ -100,7 +100,7 @@ func (e *engineStub) deliverEvent(ctx context.Context, namespace, event string, 
 // plugin's Stage 1 declaration carries the four receptions, the declaration the
 // daemon activates the delivery from.
 //
-// VALIDATES: deliverDDoSEvent and the Stage 1 Receives, over the transport a
+// VALIDATES: ddosevent.Deliver and the Stage 1 Receives, over the transport a
 // forked plugin has.
 // PREVENTS: a forked ddos-flowspec that starts cleanly and never responds to an
 // attack, because its responder listens on a bus nothing in its process feeds
@@ -186,10 +186,11 @@ func TestForkedResponderActsOnDeliveredAttackAfterReload(t *testing.T) {
 // TestDeliveredEventOutsideTheReceivesIsRefused proves that an event the
 // plugin did not declare is answered with an error, never dropped in silence.
 //
-// VALIDATES: deliverDDoSEvent's refusal of an undeclared event.
+// VALIDATES: ddosevent.Deliver's refusal of an undeclared event, on the
+// dispatch runEngine builds.
 // PREVENTS: a delivery the plugin cannot act on reading as handled.
 func TestDeliveredEventOutsideTheReceivesIsRefused(t *testing.T) {
-	bus := newLocalEventBus()
+	bus := newEventDispatch()
 	for _, envelope := range []rpc.EventEnvelope{
 		{Namespace: "bgp", Event: "update", Payload: json.RawMessage(`{}`)},
 		{Namespace: ddosevent.Namespace, Event: "attack-unknown", Payload: json.RawMessage(`{}`)},
@@ -198,8 +199,8 @@ func TestDeliveredEventOutsideTheReceivesIsRefused(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marshal envelope: %v", err)
 		}
-		if err := deliverDDoSEvent(bus, string(text)); err == nil {
-			t.Errorf("deliverDDoSEvent(%s/%s) = nil, want a refusal", envelope.Namespace, envelope.Event)
+		if err := ddosevent.Deliver(bus, string(text)); err == nil {
+			t.Errorf("ddosevent.Deliver(%s/%s) = nil, want a refusal", envelope.Namespace, envelope.Event)
 		}
 	}
 }

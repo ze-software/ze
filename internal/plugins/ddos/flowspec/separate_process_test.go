@@ -1,5 +1,5 @@
 // Design: docs/architecture/ddos/cp-survival-5-detect-0-umbrella.md -- separate-process lifecycle for ddos-flowspec
-// Related: register.go (CLIHandler, localEventBus, runEngine), exit_test.go (engineStub), delivery_test.go (event delivery)
+// Related: register.go (CLIHandler, newEventDispatch, runEngine), exit_test.go (engineStub), delivery_test.go (event delivery)
 
 package flowspec
 
@@ -91,19 +91,19 @@ func TestCLIHandlerSupportsSeparateProcessEntry(t *testing.T) {
 }
 
 // TestLocalEventBusDispatchesUntilUnsubscribed proves that the dispatch
-// runEngine builds is the plugin's own localEventBus, and that it runs a
+// runEngine builds is the plugin's own ddosevent.LocalBus, and that it runs a
 // subscribed handler on every Emit until that handler is unsubscribed.
 //
 // VALIDATES: newEventDispatch, the dispatch runEngine subscribes its responder
-// on and deliverDDoSEvent re-emits the daemon's deliveries on: a nil handler
+// on and ddosevent.Deliver re-emits the daemon's deliveries on: a nil handler
 // registers nothing, Emit reaches a subscribed handler and counts no
 // plugin-process subscriber, and an unsubscribe is idempotent.
 // PREVENTS: a responder that stays subscribed after unsubscribe, and so acts
 // on a detector event a reload or the plugin's exit had detached it from.
 func TestLocalEventBusDispatchesUntilUnsubscribed(t *testing.T) {
 	bus := newEventDispatch()
-	if _, ok := bus.(*localEventBus); !ok {
-		t.Fatalf("newEventDispatch() = %T, want *localEventBus", bus)
+	if _, ok := bus.(*ddosevent.LocalBus); !ok {
+		t.Fatalf("newEventDispatch() = %T, want *ddosevent.LocalBus", bus)
 	}
 
 	evType := ddosevent.Detected.EventType()

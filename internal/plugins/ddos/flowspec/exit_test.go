@@ -30,10 +30,10 @@ const exitTestVictim = "192.0.2.9/32"
 
 // exitTestBus stands in for the plugin's own dispatch (register.go
 // newEventDispatch), the bus runEngine subscribes its responder on. Emit runs
-// every handler on the caller's goroutine, as localEventBus does, so an event
+// every handler on the caller's goroutine, as ddosevent.LocalBus does, so an event
 // the test emits has been handled when Emit returns. The plugin holds no bus
 // of the daemon's: in production the daemon delivers the detector's events
-// over the plugin protocol and deliverDDoSEvent re-emits them on that
+// over the plugin protocol and ddosevent.Deliver re-emits them on that
 // dispatch, which delivery_test.go proves.
 type exitTestBus struct {
 	mu   sync.Mutex
