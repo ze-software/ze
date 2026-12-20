@@ -1262,7 +1262,18 @@ func grpcPeerAddr(ctx context.Context, fallback string) string {
 // sessionStatusError maps config session errors to gRPC status codes.
 // ErrSessionForbidden becomes PermissionDenied, other errors become InvalidArgument.
 func sessionStatusError(err error) error {
+	code := codes.InvalidArgument
 	if errors.Is(err, api.ErrSessionForbidden) {
+		code = codes.PermissionDenied
+	}
+	// A refusal that already ends with its own fix (a config editor refusal
+	// naming the set command that corrects the value) is passed on whole:
+	// wrapping it again would append a second, generic fix after the one that
+	// corrects it, and the operator's fix would no longer be the last line.
+	if rendered, notRendered := opererr.FromRendered(err.Error()); notRendered == nil {
+		return status.Error(code, rendered.Error())
+	}
+	if code == codes.PermissionDenied {
 		return status.Error(codes.PermissionDenied, opererr.New(
 			err.Error(),
 			"the caller does not own or cannot access this configuration session",
