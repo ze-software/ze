@@ -1,19 +1,19 @@
 {
-  "note": "Independent re-judgment at HEAD (audit-b). RFC 8277 Section 2.5: \"If I1 is the same as I2, UPDATE U2 MUST be interpreted as meaning that L2 is now bound to P at N1 and that L1 is no longer bound to P at N1. UPDATE U1 is implicitly withdrawn.\" TestRFC8277AddPathSameNextHopKeepsIndependentLabels, TestLabeledImplicitWithdrawalAddPath, and TestRFC8277AddPathLabelsBoundPerPath prove re-advertising the same Path Identifier at the same next hop N1 replaces the path's label alone without adding a route, while a different Path Identifier adds a separate path and leaves the earlier route and label intact.",
+  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 8277 Section 2.5: \"If I1 is the same as I2, UPDATE U2 MUST be interpreted as meaning that L2 is now bound to P at N1 and that L1 is no longer bound to P at N1.\" 64cfbe2ee4 (unparam lint) only dropped the constant owner argument of labelsFor (now labeledPeerOwner = 1) in TestRFC8277AddPathSameNextHopKeepsIndependentLabels, TestLabeledImplicitWithdrawalAddPath and TestRFC8277AddPathLabelsBoundPerPath; route counts and exact label assertions (same identifier replaces the label with no added route, a different identifier adds a path and leaves the earlier label) are unchanged. Verdict remains enforced.",
   "requirement_sha": "44d0d337cb26bea6",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go::TestRFC8277AddPathSameNextHopKeepsIndependentLabels": "10f0db3f2151ada1",
-    "internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go::TestRFC8277AddPathSameNextHopKeepsIndependentLabels#2": "10f0db3f2151ada1",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalAddPath": "b025cff1556368a0",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalAddPath#2": "b025cff1556368a0",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestRFC8277AddPathLabelsBoundPerPath": "b025cff1556368a0"
+    "internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go::TestRFC8277AddPathSameNextHopKeepsIndependentLabels": "d22027b83f06864d",
+    "internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go::TestRFC8277AddPathSameNextHopKeepsIndependentLabels#2": "d22027b83f06864d",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalAddPath": "28e5c2bcb1fedfa8",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalAddPath#2": "28e5c2bcb1fedfa8",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestRFC8277AddPathLabelsBoundPerPath": "28e5c2bcb1fedfa8"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go::TestRFC8277AddPathSameNextHopKeepsIndependentLabels": "b08fd0eedfd12526",
-    "internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go::TestRFC8277AddPathSameNextHopKeepsIndependentLabels#2": "b08fd0eedfd12526",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalAddPath": "73ce5300fcbfc378",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalAddPath#2": "73ce5300fcbfc378",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestRFC8277AddPathLabelsBoundPerPath": "8f1d763c1219c867"
+    "internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go::TestRFC8277AddPathSameNextHopKeepsIndependentLabels": "454ee8ba0072677d",
+    "internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go::TestRFC8277AddPathSameNextHopKeepsIndependentLabels#2": "454ee8ba0072677d",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalAddPath": "0c4b5ed1a071b01c",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalAddPath#2": "0c4b5ed1a071b01c",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestRFC8277AddPathLabelsBoundPerPath": "614c387e31c1bed3"
   },
   "verdict": "enforced"
 }

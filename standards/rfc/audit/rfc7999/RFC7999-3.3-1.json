@@ -1,23 +1,23 @@
 {
-  "note": "Independent re-judgment at HEAD against RFC 7999 Section 3.3 ('The announced prefix is covered by an equal or shorter prefix that the neighboring network is authorized to advertise.'). Verified coveredByAuthorized, blackholeRouteType, and blackholeRouteTypeForBest (rib_blackhole.go) enforce a.Bits() <= route.Bits() && a.Contains(route.Addr()) alongside session agreement and community presence. Positives assert exact routetype.Blackhole on best-path change and Loc-RIB for equal (/24), more-specific (/32), and dynamic-group sessions (TestRFC7999BlackholeHonoredOnAnEqualAuthorizedPrefix, TestBlackholeRouteTypeStampedOnBestPath, TestBlackholeRuleForDynamicGroup, TestBlackholeGroupIdentityArrivesOnAStructuredEvent) and kernel discard in checkRFC7999Blackhole. Negatives hold agreement true and assert exact routetype.Type(0) for a longer /25 authorization over a /24 announcement (TestRFC7999BlackholeRefusedUnderALongerAuthorizedPrefix), an outside prefix (TestBlackholeNotStampedOutsideAuthorization), and positive kernel forwarding in checkRFC7999Blackhole. Q1-Q4 pass.",
+  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 7999 Section 3.3, condition 1: the announced prefix is covered by an equal or shorter prefix the neighbor is authorized to advertise. 64cfbe2ee4 (unparam lint) removed the owner argument of the announce helper, which every caller passed as blackholePeerOwner and which the helper now uses directly; no input, prefix, authorization or assertion changed. Positives still assert exact routetype.Blackhole for equal (/24), more-specific (/32) and dynamic-group sessions; negatives still hold agreement true and assert routetype.Type(0) for a longer /25 authorization over a /24 announcement and for an outside prefix. Verdict remains enforced.",
   "requirement_sha": "7dede92b94f02a8a",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc7999_equal_cover_test.go::TestRFC7999BlackholeHonoredOnAnEqualAuthorizedPrefix": "2fa41517b37b9587",
-    "internal/component/bgp/plugins/rib/rfc7999_equal_cover_test.go::TestRFC7999BlackholeRefusedUnderALongerAuthorizedPrefix": "2fa41517b37b9587",
+    "internal/component/bgp/plugins/rib/rfc7999_equal_cover_test.go::TestRFC7999BlackholeHonoredOnAnEqualAuthorizedPrefix": "eaecba7e69d4e731",
+    "internal/component/bgp/plugins/rib/rfc7999_equal_cover_test.go::TestRFC7999BlackholeRefusedUnderALongerAuthorizedPrefix": "eaecba7e69d4e731",
     "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_dynamic_test.go::TestBlackholeGroupIdentityArrivesOnAStructuredEvent": "0b2d504ac5ad8da1",
-    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeNotStampedOutsideAuthorization": "40fde84b18ee32d3",
-    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeRouteTypeStampedOnBestPath": "40fde84b18ee32d3",
-    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeRuleForDynamicGroup": "40fde84b18ee32d3",
-    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7999Blackhole": "7aa0ef34755a56dc",
-    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7999Blackhole#2": "7aa0ef34755a56dc"
+    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeNotStampedOutsideAuthorization": "35a0de1ec3b71982",
+    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeRouteTypeStampedOnBestPath": "35a0de1ec3b71982",
+    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeRuleForDynamicGroup": "35a0de1ec3b71982",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7999Blackhole": "f011d1886f914560",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7999Blackhole#2": "f011d1886f914560"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc7999_equal_cover_test.go::TestRFC7999BlackholeHonoredOnAnEqualAuthorizedPrefix": "fd9c1fa5f8ede175",
-    "internal/component/bgp/plugins/rib/rfc7999_equal_cover_test.go::TestRFC7999BlackholeRefusedUnderALongerAuthorizedPrefix": "a433093a71ff407d",
+    "internal/component/bgp/plugins/rib/rfc7999_equal_cover_test.go::TestRFC7999BlackholeHonoredOnAnEqualAuthorizedPrefix": "164b38553eca273c",
+    "internal/component/bgp/plugins/rib/rfc7999_equal_cover_test.go::TestRFC7999BlackholeRefusedUnderALongerAuthorizedPrefix": "7f86374c76dceef0",
     "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_dynamic_test.go::TestBlackholeGroupIdentityArrivesOnAStructuredEvent": "a492bdc8d21ce93b",
-    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeNotStampedOutsideAuthorization": "a5dc7ccb849dbe41",
-    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeRouteTypeStampedOnBestPath": "225edaae9ba75b3d",
-    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeRuleForDynamicGroup": "a0e5164af59fd6b6",
+    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeNotStampedOutsideAuthorization": "9633c39cd56ef6b3",
+    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeRouteTypeStampedOnBestPath": "26f4141c5ee504dd",
+    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeRuleForDynamicGroup": "22fa06422ee59e01",
     "internal/le/interoplab/bgp/check_rfc.go::checkRFC7999Blackhole": "b9baf6f830c148ce",
     "internal/le/interoplab/bgp/check_rfc.go::checkRFC7999Blackhole#2": "b9baf6f830c148ce"
   },

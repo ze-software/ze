@@ -1,19 +1,19 @@
 {
-  "note": "Independent re-audit at HEAD against RFC 8669 Section 6: \"Similarly, if a recognized TLV appears more than once in a BGP Prefix-SID attribute while the specification only allows for a single occurrence, then all the occurrences of the TLV other than the first one SHALL be discarded and the Prefix-SID attribute will continue to be processed.\" test/plugin/prefixsid-duplicate-tlv-relay.ci migrated from plugin/attach to bus { endpoint ... } with rs-client true (065e6e2d16) while preserving all three wire inputs and exact relay expectations: repeated unknown TLV (seq=1) and off-labeled-unicast repeated Label-Index TLV (seq=2) relay byte-identically, while repeated SRv6 L3 Service TLV (seq=3) drops the second occurrence while keeping the first, trailing unknown TLV, and COMMUNITIES attribute. All four Go unit tests in rib/pool and reactor remain intact. Verdict remains enforced.",
+  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 8669 Section 6: duplicate occurrences of a single-occurrence recognized TLV other than the first SHALL be discarded and the Prefix-SID attribute continues to be processed. e75ac5a2d2 only added option=linger:value=true to test/plugin/prefixsid-duplicate-tlv-relay.ci (sessions held until the observer stops the daemon); the three wire inputs and exact relay expectations are unchanged: repeated unknown TLV and off-labeled-unicast repeated Label-Index TLV relay byte-identically, while the repeated SRv6 L3 Service TLV loses its second occurrence and keeps the first, the trailing unknown TLV and COMMUNITIES. Go unit tests unchanged. Verdict remains enforced.",
   "requirement_sha": "f72d6db1a19968f4",
   "tests": {
     "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVCannotOverrideFirst": "e6242727c44278cf",
     "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVFirstWins": "e6242727c44278cf",
     "internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go::TestRFC8669DuplicateServiceTLVDiscardedOnReceive": "0d07d0f8e423f328",
     "internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go::TestRFC8669SingleOccurrencePrefixSIDKeptWhole": "0d07d0f8e423f328",
-    "test/plugin/prefixsid-duplicate-tlv-relay.ci": "d22dab0921a63325"
+    "test/plugin/prefixsid-duplicate-tlv-relay.ci": "2ae10fffcb94d63b"
   },
   "units": {
     "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVCannotOverrideFirst": "98375fef4cd15f32",
     "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVFirstWins": "99938dd144ab230b",
     "internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go::TestRFC8669DuplicateServiceTLVDiscardedOnReceive": "2ad093df191738bb",
     "internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go::TestRFC8669SingleOccurrencePrefixSIDKeptWhole": "f15712c567723ab4",
-    "test/plugin/prefixsid-duplicate-tlv-relay.ci": "d22dab0921a63325"
+    "test/plugin/prefixsid-duplicate-tlv-relay.ci": "2ae10fffcb94d63b"
   },
   "verdict": "enforced"
 }

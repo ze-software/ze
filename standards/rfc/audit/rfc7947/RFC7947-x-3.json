@@ -1,17 +1,17 @@
 {
-  "note": "Independent source rejudgment 2026-11-25 against RFC 7947 Section 2.2.3 (rfc/full/rfc7947.txt): \"Contrary to Section 5.1.4 of [RFC4271], if applied to an NLRI UPDATE sent to a route server, this attribute SHOULD be propagated to other route server clients, and the route server SHOULD NOT modify its value.\" Verified all changes since 109395f25d: f6710d6e5f updated makeRSPeer bus wiring for TestReactorForwardRSTransparent without changing its byte-identical MED 100 assertion; b1eba99cf9 migrated med-not-propagated-across-as.ci from plugin/attach blocks to bus (bgp-rs for rs-client-receiver, bgp-rib for plain-ebgp-receiver with local IP 127.0.0.13 and NEXT_HOP 7F00000D); 1f82b2727d reworded only the Linux-only netlink comment in med-not-propagated-across-as.ci. Positive (conn=2 byte-identical UPDATE preserving MED 100 80040400000064, plus TestForwardKeepsMEDForRouteServerClient and TestReactorForwardRSTransparent) and confining negative (conn=3 non-RS eBGP receiver stripped of MED) remain intact. Source rejudgment only; no test or gate executed.",
+  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 7947 Section 2.2.3: \"Contrary to Section 5.1.4 of [RFC4271], if applied to an NLRI UPDATE sent to a route server, this attribute SHOULD be propagated to other route server clients, and the route server SHOULD NOT modify its value.\" 274284d4f8 only added option=linger:value=true to test/plugin/med-not-propagated-across-as.ci so the three sessions stay up until the observer stops the daemon; no sent or expected wire hex changed. Positive (conn=2 rs-client receives the byte-identical UPDATE with MED 100, 80040400000064, plus TestForwardKeepsMEDForRouteServerClient and TestReactorForwardRSTransparent) and the confining negative (conn=3 ordinary eBGP receiver gets no MED) remain intact. Verdict remains enforced.",
   "requirement_sha": "91cb65f9bb46cfd0",
   "tests": {
     "internal/component/bgp/reactor/forward_med_test.go::TestForwardKeepsMEDForRouteServerClient": "e2ddf92a893ba162",
     "internal/component/bgp/reactor/rfc7947_forward_rs_test.go::TestReactorForwardRSTransparent": "c5fb4ef7883380a3",
-    "test/plugin/med-not-propagated-across-as.ci": "2a620a7d4e8175b0",
-    "test/plugin/med-not-propagated-across-as.ci#2": "2a620a7d4e8175b0"
+    "test/plugin/med-not-propagated-across-as.ci": "f7a147539468a51a",
+    "test/plugin/med-not-propagated-across-as.ci#2": "f7a147539468a51a"
   },
   "units": {
     "internal/component/bgp/reactor/forward_med_test.go::TestForwardKeepsMEDForRouteServerClient": "35e5ce69bc0a0fa6",
     "internal/component/bgp/reactor/rfc7947_forward_rs_test.go::TestReactorForwardRSTransparent": "5db9c0d60e46ade8",
-    "test/plugin/med-not-propagated-across-as.ci": "2a620a7d4e8175b0",
-    "test/plugin/med-not-propagated-across-as.ci#2": "2a620a7d4e8175b0"
+    "test/plugin/med-not-propagated-across-as.ci": "f7a147539468a51a",
+    "test/plugin/med-not-propagated-across-as.ci#2": "f7a147539468a51a"
   },
   "verdict": "enforced"
 }

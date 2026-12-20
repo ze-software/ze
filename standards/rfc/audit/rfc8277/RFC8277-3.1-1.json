@@ -2,7 +2,7 @@
   "code": {
     "internal/component/bgp/plugins/rib/bestpath.go::SelectBest": "1a85108312068087",
     "internal/component/bgp/plugins/rib/bestpath_selection.go::selectBestCandidates": "a14c6115d5271b89",
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "2d2b5a8c82e03a07",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "dbb84631edd5f259",
     "internal/component/bgp/plugins/rib/rib_bestchange.go::routeIdentity": "3fe1794e12b4a68a",
     "internal/component/bgp/plugins/rib/rib_commands.go::gatherCandidatesLocked": "95223f66340c4eeb",
     "internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesForLocked": "3ef781171a1810be",
@@ -12,21 +12,21 @@
     "internal/component/bgp/plugins/rib/storage/familyrib_opaque.go::RouteKey": "ade35a4de934ef1d",
     "internal/core/bgp/nlri/nlrisplit/prefix_key.go::keyVPN": "88f5b8497f1f9e06"
   },
-  "note": "Independent re-judgment against RFC 8277 Section 3.1 (\"These two routes MUST be considered to be comparable, even if they specify different labels.\"). Re-read standards/rfc/full/rfc8277.txt Section 3.1 and reviewed diffs across all 4 tagged test units (5 tags) and 11 cited producers since the prior verdict. All tagged test bodies are unchanged (only header comment path updates). Changes in rib_bestchange.go::checkRouteBestChange and rib_commands.go::gather*Candidates* cover stack-backed scratch/unresolved slices, self-next-hop tracking, replay ordering locks, and doctor diagnostics only; none partitions election keys by label. All 11 producer guard keys retained. Verdict unchanged: enforced.",
+  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 8277 Section 3.1: \"These two routes MUST be considered to be comparable, even if they specify different labels.\" Stale only because e78b5dc8b7 changed rib_bestchange.go::checkRouteBestChange: it now calls selectMultipathInto (bestpath.go), whose primary is still selectBestCandidates's winner over all gathered candidates, and records multipath siblings and unrecorded elections. Candidate gathering (gather*CandidatesLocked), routeIdentity, RouteKey and keyVPN are unchanged, so routes that differ only in label still share one election key and compete in one decision process. Tagged test bodies are unchanged. Verdict remains enforced; producer guard keys retained.",
   "requirement_sha": "688242e75d18672d",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc8277_addpath_comparable_test.go::TestRFC8277AddPathRoutesOnOneSessionAreComparable": "8c7edb2da7e59be5",
-    "internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go::TestAddPathOpaqueMixedModeMeetInOneElection": "a37f9d65da38636d",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable": "b025cff1556368a0",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable#2": "b025cff1556368a0",
-    "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_addpath_test.go::TestRFC8277VPNAddPathLabelsAreOneElection": "7aa9129dd5876ca8"
+    "internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go::TestAddPathOpaqueMixedModeMeetInOneElection": "2d584c9bc3cb3003",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable": "28e5c2bcb1fedfa8",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable#2": "28e5c2bcb1fedfa8",
+    "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_addpath_test.go::TestRFC8277VPNAddPathLabelsAreOneElection": "49d4c5ed7e624968"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc8277_addpath_comparable_test.go::TestRFC8277AddPathRoutesOnOneSessionAreComparable": "46ae27b0727f0d68",
-    "internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go::TestAddPathOpaqueMixedModeMeetInOneElection": "30d273ad923af501",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable": "e5df00031b19571f",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable#2": "e5df00031b19571f",
-    "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_addpath_test.go::TestRFC8277VPNAddPathLabelsAreOneElection": "aec2cd493673d5d3"
+    "internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go::TestAddPathOpaqueMixedModeMeetInOneElection": "81def6317cba66bd",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable": "e65bd893d947620e",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable#2": "e65bd893d947620e",
+    "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_addpath_test.go::TestRFC8277VPNAddPathLabelsAreOneElection": "b5f8575d5272408d"
   },
   "verdict": "enforced"
 }

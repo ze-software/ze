@@ -1,14 +1,14 @@
 {
-  "note": "Independent re-judgment at HEAD (audit-b). RFC 8277 Section 2.5: \"If [RFC7911] is not being used, UPDATE U2 MUST be interpreted as meaning that L2 is now bound to P at N1 and that L1 is no longer bound to P at N1. That is, the UPDATE U1 is implicitly withdrawn and is replaced by UPDATE U2.\" TestLabeledImplicitWithdrawalNoAddPath (SAFI 4, pos+neg) proves relabeling at N1 keeps one binding with L2 alone while a different prefix leaves the first binding intact; TestRFC8277VPNRelabelReplacesTheRoute (SAFI 128, pos) proves VPN relabel replaces the stored route and publishes the new label as best.",
+  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 8277 Section 2.5 without RFC 7911: U2 binds L2 to P at N1 and implicitly withdraws U1. 64cfbe2ee4 (unparam lint) only replaced labelsFor(r, 1, key) with labelsFor(r, key) reading labeledPeerOwner (1) in TestLabeledImplicitWithdrawalNoAddPath; the positive (relabel keeps one binding, label 200 alone) and negative (a different prefix leaves the first binding and its label) assertions are unchanged. Verdict remains enforced.",
   "requirement_sha": "57e1a0588d672167",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath": "b025cff1556368a0",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath#2": "b025cff1556368a0",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath": "28e5c2bcb1fedfa8",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath#2": "28e5c2bcb1fedfa8",
     "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go::TestRFC8277VPNRelabelReplacesTheRoute": "308bc08784c6583a"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath": "109c711c49c3648f",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath#2": "109c711c49c3648f",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath": "c46a90c4749bbea1",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath#2": "c46a90c4749bbea1",
     "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go::TestRFC8277VPNRelabelReplacesTheRoute": "0bba4484062f0a55"
   },
   "verdict": "enforced"

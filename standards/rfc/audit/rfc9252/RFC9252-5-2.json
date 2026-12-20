@@ -1,17 +1,17 @@
 {
-  "note": "Independent re-audit against RFC 9252 Section 5 (\"Therefore, the ingress PE MUST perform a resolvability check for the SRv6 Service SID before considering the received prefix for the BGP best path computation.\") after lint unparam cleanup in TestResolvabilityUsesMergedTransposedSID (64cfbe2ee4, inlining constant owner/admission helper args) and pipe-syntax migration of checkSRv6ResolvabilityFRR (show bgp rib best -> show bgp rib | best) plus untagged TestSRv6UnresolvableVisibilityShowAndDoctor. All 10 tagged assertions (both polarities across unit tests covering CIDR admission/exclusion, transposed VPNv4 merged-SID resolution, IPv6 prospective self-capture and cross-family IPv4-over-SRv6, 8-vs-9 hop recursion/discard/loop bounds, and live FRR interop excluding unresolvable VPN routes from best-path and frr-sink until the covering locator resolves) remain intact and isolate SRv6 Service SID resolvability from NEXT_HOP reachability. Verdict remains enforced.",
+  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9252 Section 5: \"Therefore, the ingress PE MUST perform a resolvability check for the SRv6 Service SID before considering the received prefix for the BGP best path computation.\" e78b5dc8b7 moved checkSRv6ResolvabilityFRR from `show bgp rib | received/best` to `show rib bgp | received/best` and replaced its ad-hoc row structs with decodeZeBGPRoutes (ze_piped_rows.go), which refuses rows lacking prefix, family, attributes.peer or direction. Excluded is now hidden=true with hidden-reason srv6-sid-unresolvable (exclusion() errors on a missing key or a hidden/reason disagreement); resolved is now not hidden at all, stricter than the old absent-flag check; best presence now requires attributes.best=true for the FRR peer (winner()), so a multipath sibling no longer counts. Both polarities hold: the unresolvable VPN route is excluded from best-path and frr-sink until the covering locator resolves, then it wins. Unit tags are unchanged. Verdict remains enforced.",
   "requirement_sha": "0ca22049adacc6ff",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestGatherCandidatesAdmitsResolvableSRv6SID": "9cf0a3bbbb7ad751",
-    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestGatherCandidatesSkipsUnresolvableSRv6SID": "9cf0a3bbbb7ad751",
-    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestResolvabilityUsesMergedTransposedSID": "9cf0a3bbbb7ad751",
-    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestResolvabilityUsesMergedTransposedSID#2": "9cf0a3bbbb7ad751",
-    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily": "9cf0a3bbbb7ad751",
-    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily#2": "9cf0a3bbbb7ad751",
-    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestSRv6ResolvabilityRecursionDepthAndDiscard": "9cf0a3bbbb7ad751",
-    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestSRv6ResolvabilityRecursionDepthAndDiscard#2": "9cf0a3bbbb7ad751",
-    "internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR": "feafdb302325cebf",
-    "internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR#2": "feafdb302325cebf"
+    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestGatherCandidatesAdmitsResolvableSRv6SID": "f3ed29f1506125ec",
+    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestGatherCandidatesSkipsUnresolvableSRv6SID": "f3ed29f1506125ec",
+    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestResolvabilityUsesMergedTransposedSID": "f3ed29f1506125ec",
+    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestResolvabilityUsesMergedTransposedSID#2": "f3ed29f1506125ec",
+    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily": "f3ed29f1506125ec",
+    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily#2": "f3ed29f1506125ec",
+    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestSRv6ResolvabilityRecursionDepthAndDiscard": "f3ed29f1506125ec",
+    "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestSRv6ResolvabilityRecursionDepthAndDiscard#2": "f3ed29f1506125ec",
+    "internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR": "671a0feeaebb069b",
+    "internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR#2": "671a0feeaebb069b"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestGatherCandidatesAdmitsResolvableSRv6SID": "f2f9812a4f647de9",
@@ -22,8 +22,8 @@
     "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily#2": "9ab7a4e51b5b4896",
     "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestSRv6ResolvabilityRecursionDepthAndDiscard": "d305d3fb4a331095",
     "internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go::TestSRv6ResolvabilityRecursionDepthAndDiscard#2": "d305d3fb4a331095",
-    "internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR": "27d5e68865d5c74a",
-    "internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR#2": "27d5e68865d5c74a"
+    "internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR": "e8dd109ba21304cc",
+    "internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR#2": "e8dd109ba21304cc"
   },
   "verdict": "enforced"
 }

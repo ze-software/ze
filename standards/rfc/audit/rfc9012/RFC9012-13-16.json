@@ -1,8 +1,8 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "2d2b5a8c82e03a07"
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "dbb84631edd5f259"
   },
-  "note": "Independent re-judgment against RFC 9012 Section 13 (\"Sub-TLVs of this sort MUST be disregarded.\" / \"That is, they MUST NOT affect the creation of the encapsulation header.\"). Re-read standards/rfc/full/rfc9012.txt Section 13, standards/rfc/short/rfc9012.md, and internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange; searched internal/plugins/fib/, internal/component/sysrib/, and internal/component/bgp/plugins/rib/. Recent diffs in rib_bestchange.go add no attribute-23 encapsulation header consumer. The declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Guard key retained. Verdict unchanged: unimplemented.",
+  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9012 Section 13: \"Sub-TLVs of this sort MUST be disregarded.\" Stale only because e78b5dc8b7 changed checkRouteBestChange (multipath sibling recording, unrecorded elections); it adds no encapsulation-header consumer, and none exists in fib, sysrib or the bgp-rib plugin. The {gap} owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Verdict remains unimplemented; guard key retained.",
   "requirement_sha": "6eb9e53c070a2d18",
   "verdict": "unimplemented"
 }

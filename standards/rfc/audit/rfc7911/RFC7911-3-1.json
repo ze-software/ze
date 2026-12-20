@@ -1,5 +1,5 @@
 {
-  "note": "Independent re-judgement 2026-12-06 against RFC 7911 Section 3 (\"In order to carry the Path Identifier in an UPDATE message, the NLRI encoding MUST be extended by prepending the Path Identifier field, which is of four octets.\"). Commit 0c97d3b675 changed AppendMessage(nil, &peer, msg, content) to &msg in withdrawOnlyAddPathEvent (rfc7911_withdraw_only_test.go) without changing TestWithdrawOnlyUpdateKeepsPathIdentifier's JSON or text path-id 7 assertions. Commits 065e6e2d16 and ce33b20113 migrated test/plugin/adj-rib-in-replay-addpath-source.ci to bus/endpoint, policy statement/default deny, and export filter next-hop:unchanged syntax without changing any sent or expected wire hex: dest-addpath still asserts 00000000180A0000 and 00000002180A0000 (4-octet Path Identifier prepended) on live, replay and collision arrivals, while dest-plain still asserts 180A0000 (no Path Identifier). All other 5 tagged units (cmd/update, nlri/rfc7911_base_len_test.go, nlri/rfc7911_inet_test.go) are unchanged.",
+  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 7911 Section 3: \"In order to carry the Path Identifier in an UPDATE message, the NLRI encoding MUST be extended by prepending the Path Identifier field, which is of four octets.\" test/plugin/adj-rib-in-replay-addpath-source.ci changed in 809041d234 (expected local identifiers 0/2 became 2/3 because mintLocked now reserves 0), 6c8967905d (pipe grammar in fixtures) and 3b29e26390 (adj-rib-in endpoint now fed by every peer; bgp-rs owns peer-up replay). dest-addpath still asserts exact wire hex with the four-octet Path Identifier prepended (00000002180A0000 on live seq=1 and replay seq=2, 00000003180A0000 on the collision seq=3), and dest-plain still asserts 180A0000 with no Path Identifier from the same source UPDATE, so the four octets follow the negotiation. The other tagged units (format/rfc7911_withdraw_only_test.go, cmd/update/rfc7911_addpath_pathid_test.go, nlri/rfc7911_base_len_test.go, nlri/rfc7911_inet_test.go) are unchanged. Verdict remains enforced.",
   "requirement_sha": "dcb729e55dfcd284",
   "tests": {
     "internal/component/bgp/format/rfc7911_withdraw_only_test.go::TestWithdrawOnlyUpdateKeepsPathIdentifier": "b34644ace4a9e9c9",
@@ -8,8 +8,8 @@
     "internal/core/bgp/nlri/rfc7911_base_len_test.go::TestWriteNLRI_AddPath": "e4e5e1acc9b0eefe",
     "internal/core/bgp/nlri/rfc7911_base_len_test.go::TestWriteNLRI_WithStoredPathID": "e4e5e1acc9b0eefe",
     "internal/core/bgp/nlri/rfc7911_inet_test.go::TestINETWithAddPath": "03444d2e201594dd",
-    "test/plugin/adj-rib-in-replay-addpath-source.ci": "8583e2dbd6a43116",
-    "test/plugin/adj-rib-in-replay-addpath-source.ci#2": "8583e2dbd6a43116"
+    "test/plugin/adj-rib-in-replay-addpath-source.ci": "0b36e13f143fa88c",
+    "test/plugin/adj-rib-in-replay-addpath-source.ci#2": "0b36e13f143fa88c"
   },
   "units": {
     "internal/component/bgp/format/rfc7911_withdraw_only_test.go::TestWithdrawOnlyUpdateKeepsPathIdentifier": "4eaf9b45eb83dbcd",
@@ -18,8 +18,8 @@
     "internal/core/bgp/nlri/rfc7911_base_len_test.go::TestWriteNLRI_AddPath": "7c7e0fc6e2745667",
     "internal/core/bgp/nlri/rfc7911_base_len_test.go::TestWriteNLRI_WithStoredPathID": "75c82fcd72af3798",
     "internal/core/bgp/nlri/rfc7911_inet_test.go::TestINETWithAddPath": "df8dfeb8242762a2",
-    "test/plugin/adj-rib-in-replay-addpath-source.ci": "8583e2dbd6a43116",
-    "test/plugin/adj-rib-in-replay-addpath-source.ci#2": "8583e2dbd6a43116"
+    "test/plugin/adj-rib-in-replay-addpath-source.ci": "0b36e13f143fa88c",
+    "test/plugin/adj-rib-in-replay-addpath-source.ci#2": "0b36e13f143fa88c"
   },
   "verdict": "enforced"
 }
