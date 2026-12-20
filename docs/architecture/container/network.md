@@ -9,7 +9,7 @@ plugin runs internal or forked. The container package never imports it: it
 fills the plugin's seams from its own `init()`.
 
 This page describes the complete implementation of
-`plan/post-release/features/spec-container-3-network.md`, verified by the
+`spec-container-3-network`, verified by the
 promoted `test/container/` functional tests (63 `.ci` tests total, including
 the 22 network functional tests promoted in `5664588467`). It covers V-1, V-9
 (listener conflict contribution against Ze's own listeners), name resolution,

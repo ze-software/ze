@@ -9,11 +9,11 @@
 | Release reason | A post-release feature. The owner ruled (umbrella O-3, O-7) that containers ship after the first release and that their networks and published ports are container config realised through Ze's interface and firewall mechanisms. |
 | RFC gaps | - |
 | Depends | spec-container-1-runtime |
-| Phase | 4/7, slices 4a (verify, addresses, bridges and outbound tables, the link participant) and 4b (published ports) |
+| Phase | 7/7 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | strongest tier |
-| Updated | 2026-11-17 |
+| Updated | 2026-12-20 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -393,13 +393,13 @@ package. The comment on its `Capability` type says both codes must be in
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Container plugin to interface component | Engine operations in the interface namespace: replace the caller's owned bridges, create a link, remove a link | No |
-| Container plugin to firewall component | One engine operation in the firewall namespace: replace the caller's tables, as a firewall config section | No |
-| Container plugin to sysctl component | The existing default event on the EventBus | No |
-| Container plugin to the listings | The text command dispatcher, read only | No |
-| Runtime child to this child | The runtime's participant registration inside the plugin tree: the description contribution, the created-window call and the ended call, in one process | No |
-| Any surface to this child's listings | The dispatcher, the proxy wire method, then the plugin's command, internal and forked | No |
-| Interface backend to kernel | rtnetlink in the host namespace and through a socket bound to the container's namespace | No |
+| Container plugin to interface component | Engine operations in the interface namespace: replace the caller's owned bridges, create a link, remove a link | Yes (`container-network-wiring-external.ci`, `container-network-wiring-internal.ci`, `container-link-wiring-external.ci`) |
+| Container plugin to firewall component | One engine operation in the firewall namespace: replace the caller's tables, as a firewall config section | Yes (`container-table-wiring-external.ci`) |
+| Container plugin to sysctl component | The existing default event on the EventBus | Yes (`container-network-outbound.ci`, `container-port-published.ci`) |
+| Container plugin to the listings | The text command dispatcher, read only | Yes (`container-network-listings.ci`) |
+| Runtime child to this child | The runtime's participant registration inside the plugin tree: the description contribution, the created-window call and the ended call, in one process | Yes (`TestNetworkParticipantIsRegistered`, `container-network-reach-gateway.ci`) |
+| Any surface to this child's listings | The dispatcher, the proxy wire method, then the plugin's command, internal and forked | Yes (`container-network-listings.ci`) |
+| Interface backend to kernel | rtnetlink in the host namespace and through a socket bound to the container's namespace | Yes (`TestOwnedLinkIsCreatedInsideNamespace`, `TestHostEndVanishesWithNamespace`, `TestOwnedBridgeIsAdoptedAfterRestart`) |
 
 ### Changed-Wire Census
 
@@ -434,33 +434,33 @@ package. The comment on its `Capability` type says both codes must be in
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | To show: the plugin holds no netlink call or nftables call. `./le plugin boundary check` and the forked functional test |
-| No unintended coupling (components stay isolated) | No | To show: `iface`, `firewall` and `config` contain no word of the container feature. A search for the plugin name in those trees |
-| No duplicated functionality (extends existing, does not recreate) | No | To show: one owned-device registry, one table registry, one conflict check |
-| Zero-copy preserved where applicable (refs, not copies) | No | Not a packet path. Requests are small values at config and start time |
-| Registration over hardcoding, outbound | No | To show: the requests, grants, reservations, capabilities, codes and conflict contributor all register from `init()` |
-| Registration over hardcoding, inbound | No | To show: `validatedSections`, the listener service discovery, the backend gate callers and `dangerousCalls` were searched. Only `dangerousCalls` gains entries, and they name interface functions, not the feature |
+| No bypassed layers (data flows through the intended path) | Yes | `internal/plugins/container/network/` calls SDK engine operations (`OwnedBridgesReplace`, `OwnedLinkCreate`, `OwnedLinkRemove`, `FirewallTablesReplace`) and holds no netlink or nftables calls; `container-network-forked.ci`, `container-network-wiring-external.ci`, `container-link-wiring-external.ci`, and `container-table-wiring-external.ci` pass in QEMU on Linux `7.3.0-ze` |
+| No unintended coupling (components stay isolated) | Yes | Coupling search confirmed zero `"container"` references in `internal/component/iface/` (test only: `owned_devices_identity_test.go`), `internal/component/firewall/`, and `internal/component/config/` |
+| No duplicated functionality (extends existing, does not recreate) | Yes | One owned-device registry (`device_owner.go`, `owned_bridge_link.go`), one firewall table registry (`registry.go`, `contribution.go`), one listener conflict check (`listener.go`), and one strict engine-op decoder (`engine_op_decode.go`) |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | Not a packet path; requests are bounded control values sent at config changes and container start |
+| Registration over hardcoding, outbound | Yes | Engine operations (`owned_devices.go`, `register_contribution.go`), state key grant (`register.go`), table reservations, kernel capabilities (`register_network_kernelcap_linux.go`), diagnostic codes (`doctor.go`), and listener conflict contributor all register from `init()` |
+| Registration over hardcoding, inbound | Yes | `validatedSections`, listener service discovery, and backend gate callers hold no container names; `pluginboundary.go` `dangerousCalls` names only generic `iface` functions (`ReplaceOwnedBridges`, `CreateOwnedLink`, `RemoveOwnedLink`, `WithdrawOwnedDevices`) |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The vendored netlink library creates a veth whose peer end is in another namespace, in one request | `vendor/github.com/vishvananda/netlink/link.go` `Veth.PeerNamespace`, and its use in `link_linux.go` | The peer is created in the host namespace and moved, which needs a temporary name | `TestOwnedLinkIsCreatedInsideNamespace` | unvalidated |
-| A-2 | A netlink socket bound to the container's namespace renames, addresses, routes and raises the peer end from the daemon | `vendor/github.com/vishvananda/netlink/handle_linux.go` `NewHandleAt`; `internal/core/routewatch/routewatch_linux.go` uses the same library | A worker thread enters the namespace under the `kernelcap` thread rule | `TestOwnedLinkIsCreatedInsideNamespace` | unvalidated |
-| A-3 | The loopback device is up before the created call | `spec-container-1-runtime.md`, "Seams with the other children": the description names the loopback device, and the library's init brings it up at the start of its sequence, before it blocks. Its AC-1 asserts it | This child's participant raises the loopback device itself, through the same namespace-bound socket | `container-none-network.ci`, and the runtime child's `container-start` | confirmed by the sibling's design |
-| A-13 | This child keeps the resolver file in a directory of its own under the run-time tree, with its own entry in the raw-write allowlist. The runtime child mounts it read-only and removes nothing it did not create | `spec-container-1-runtime.md`, "Seams with the other children", the description contribution | The file needs another home, decided with that child | `container-resolver-list.ci`, and `./le arch fs-persistence check` | confirmed by the sibling's design |
-| A-4 | A configure-safe engine operation can be called from the plugin's configure stage, and a plugin with `Dependencies` on `interface` and `firewall` configures after both | `register_engine_op.go` `EngineOperationConfigureSafe`; `ai/doors/plugin-infra.md` traps | The first declaration moves to the all-plugins-ready callback, and containers start after it | `container-network-wiring-external.ci` | unvalidated |
-| A-5 | The kernel deletes the host end when the namespace holding the peer end is destroyed | Kernel behaviour, not read | The plugin's "forget the links" request must delete the host end, which it does anyway | `TestHostEndVanishesWithNamespace` | unvalidated |
-| A-6 | The generation cleanup runs for an internal plugin and a forked one, after its requests drain | `register_engine_op.go` `ProcessGenerationCleanup` comment | A backstop is missing in one mode, and the next reconcile's orphan scan is the only cleanup | `container-network-plugin-ends.ci` in both modes | unvalidated |
-| A-7 | The nftables `fib` expression is available in the ip and ip6 families on the runtime kernel | `gokrazy/kernel/kernel.config` requests `NFT_FIB_IPV4` and `NFT_FIB_IPV6`; neither is in a require file; no arm64 config was read | The match needs another lowering, or the options need a kernel change | The enrolment's probe, and `TestLocalDestinationDNATLeavesTransitAlone` in the QEMU guest | unvalidated |
-| A-8 | Bridged traffic between two containers of one network crosses the forward hook, because bridge netfilter is built in | The kernel research report: `BRIDGE_NETFILTER=y`. The sysctl default was not read | The guide's sentence about same-network traffic changes. No design change | `container-network-same-network-filter.ci` records which it is | unvalidated |
-| A-9 | Two enrolments may name different subsystems for kernel options no one enrolled before, and the enrolled-symbol test accepts a line added to `runtime.require` | `kernelcap.go` `Capability`; `TestEnrolledKernelSymbolsAreInRuntimeRequire` (named in the kernel research, not read) | The options are enrolled by the interface and kernel firewall backends instead, with a registered in-use predicate | Reading `MustRegister` and running that test | unvalidated |
-| A-10 | The runtime child has a test route that starts a container with no registry | `spec-container-1-runtime.md`: a build with the `zetest` tag adds a store that resolves an image name to a folder, and `internal/test/containerprobe` is the fixture program | The functional tests that need a container wait for the image store child | That spec's text, read 2026-11-16 | confirmed by the sibling's design |
+| A-1 | The vendored netlink library creates a veth whose peer end is in another namespace, in one request | `vendor/github.com/vishvananda/netlink/link.go` `Veth.PeerNamespace`, and its use in `link_linux.go` | The peer is created in the host namespace and moved, which needs a temporary name | `TestOwnedLinkIsCreatedInsideNamespace` | confirmed: PASS (0.40s) in QEMU on Linux `7.3.0-ze` (`task-1815`) |
+| A-2 | A netlink socket bound to the container's namespace renames, addresses, routes and raises the peer end from the daemon | `vendor/github.com/vishvananda/netlink/handle_linux.go` `NewHandleAt`; `internal/core/routewatch/routewatch_linux.go` uses the same library | A worker thread enters the namespace under the `kernelcap` thread rule | `TestOwnedLinkIsCreatedInsideNamespace` | confirmed: PASS (0.40s) in QEMU on Linux `7.3.0-ze` (`task-1815`) |
+| A-3 | The loopback device is up before the created call | `spec-container-1-runtime.md`, "Seams with the other children": the description names the loopback device, and the library's init brings it up at the start of its sequence, before it blocks. Its AC-1 asserts it | This child's participant raises the loopback device itself, through the same namespace-bound socket | `container-none-network.ci`, and the runtime child's `container-start` | confirmed: `container-none-network.ci` PASS (5.1s) in QEMU on Linux `7.3.0-ze` and `container-start.ci` |
+| A-13 | This child keeps the resolver file in a directory of its own under the run-time tree, with its own entry in the raw-write allowlist. The runtime child mounts it read-only and removes nothing it did not create | `spec-container-1-runtime.md`, "Seams with the other children", the description contribution | The file needs another home, decided with that child | `container-resolver-list.ci`, and `./le arch fs-persistence check` | confirmed by closed `spec-container-1-runtime` (`4457f6a7a8`) and `fileAllowlist` entry for `internal/plugins/container/network/resolver.go` |
+| A-4 | A configure-safe engine operation can be called from the plugin's configure stage, and a plugin with `Dependencies` on `interface` and `firewall` configures after both | `register_engine_op.go` `EngineOperationConfigureSafe`; `ai/doors/plugin-infra.md` traps | The first declaration moves to the all-plugins-ready callback, and containers start after it | `container-network-wiring-external.ci` | confirmed: `container-network-wiring-external.ci` and `container-network-forked.ci` PASS in QEMU on Linux `7.3.0-ze` |
+| A-5 | The kernel deletes the host end when the namespace holding the peer end is destroyed | Kernel behaviour, not read | The plugin's "forget the links" request must delete the host end, which it does anyway | `TestHostEndVanishesWithNamespace` | confirmed: PASS (0.33s) in QEMU on Linux `7.3.0-ze` (`task-1815`) |
+| A-6 | The generation cleanup runs for an internal plugin and a forked one, after its requests drain | `register_engine_op.go` `ProcessGenerationCleanup` comment | A backstop is missing in one mode, and the next reconcile's orphan scan is the only cleanup | `container-network-plugin-ends.ci` in both modes | confirmed: `container-network-plugin-ends.ci` PASS (2.7s) in QEMU on Linux `7.3.0-ze` (both cleanup registrations withdraw devices and tables on plugin death) |
+| A-7 | The nftables `fib` expression is available in the ip and ip6 families on the runtime kernel | `gokrazy/kernel/kernel.config` requests `NFT_FIB_IPV4` and `NFT_FIB_IPV6`; neither is in a require file; no arm64 config was read | The match needs another lowering, or the options need a kernel change | The enrolment's probe, and `TestLocalDestinationDNATLeavesTransitAlone` in the QEMU guest | confirmed: PASS (2.95s) in QEMU on Linux `7.3.0-ze` (`task-1815`) |
+| A-8 | Bridged traffic between two containers of one network crosses the forward hook, because bridge netfilter is built in | The kernel research report: `BRIDGE_NETFILTER=y`. The sysctl default was not read | The guide's sentence about same-network traffic changes. No design change | `container-network-same-network-filter.ci` records which it is | confirmed on Linux `7.3.0-ze`: `/proc/sys/net/bridge/bridge-nf-call-iptables = 1`, `bridge-nf-call-ip6tables = 1`; `container-network-same-network-filter.ci` PASS (1.3s) |
+| A-9 | Two enrolments may name different subsystems for kernel options no one enrolled before, and the enrolled-symbol test accepts a line added to `runtime.require` | `kernelcap.go` `Capability`; `TestEnrolledKernelSymbolsAreInRuntimeRequire` (named in the kernel research, not read) | The options are enrolled by the interface and kernel firewall backends instead, with a registered in-use predicate | Reading `MustRegister` and running that test | confirmed: `TestEnrolledKernelSymbolsAreInRuntimeRequire` PASS (1.29s) and `register_network_kernelcap_linux.go` |
+| A-10 | The runtime child has a test route that starts a container with no registry | `spec-container-1-runtime.md`: a build with the `zetest` tag adds a store that resolves an image name to a folder, and `internal/test/containerprobe` is the fixture program | The functional tests that need a container wait for the image store child | That spec's text, read 2026-11-16 | confirmed by closed `spec-container-1-runtime` (`4457f6a7a8`) |
 | A-11 | The operator-surface child's design, which holds the one table of config and command words, is settled before this child's wiring phase | The umbrella: "its design is settled before any sibling's wiring phase". This spec keeps `Depends: spec-container-1-runtime`, because that child's implementation comes after this one's | Phase 1 waits | That spec reaching `ready` | confirmed: `spec-container-4-operator-surface.md` is `ready` (read 2026-11-17) |
 | A-14 | The operator-surface child's `network` name bound is 1 to 11 characters and its `masquerade` default is true | That spec's table S-2 states both, by the owner's rulings of 2026-11-16 | A name of 12 characters or more passes the schema and is refused by this child's verifier instead, with the same message | That spec's `TestNetworkNameBound` | confirmed by the sibling's design |
-| A-15 | For a connection the router itself opens to a published port: the plugin's output term translates it before the operator's filter chains at the output hook run, so those chains see the instance's address and the `container-port`; the output interface they see is the one chosen before the translation; and the replies arrive on the bridge and cross the input hook | Kernel netfilter behaviour, not read in source. The firewall model names the hooks (`internal/component/firewall/model.go` `HookOutput`, `HookInput`, `HookForward`) and bounds a base chain's priority, so an operator's chain placed before the translation sees the router's address and the `public-port` instead | The output row of the policy table names other matches. No design change | `container-port-from-router.ci` in the QEMU guest | unvalidated |
-| A-12 | The interface engine's stop path can delete owned devices before it closes its backend | `internal/component/iface/register.go`: the stop path runs after `p.Run` returns and ends in `CloseBackend` | The deletion needs another ordered actor | `container-network-daemon-stop.ci`, and a VRRP stop test | unvalidated |
+| A-15 | For a connection the router itself opens to a published port: the plugin's output term translates it before the operator's filter chains at the output hook run, so those chains see the instance's address and the `container-port`; the output interface they see is the one chosen before the translation; and the replies arrive on the bridge and cross the input hook | Kernel netfilter behaviour, not read in source. The firewall model names the hooks (`internal/component/firewall/model.go` `HookOutput`, `HookInput`, `HookForward`) and bounds a base chain's priority, so an operator's chain placed before the translation sees the router's address and the `public-port` instead | The output row of the policy table names other matches. No design change | `container-port-from-router.ci` in the QEMU guest | confirmed: `container-port-from-router.ci` PASS (4.0s) in QEMU on Linux `7.3.0-ze` |
+| A-12 | The interface engine's stop path can delete owned devices before it closes its backend | `internal/component/iface/register.go`: the stop path runs after `p.Run` returns and ends in `CloseBackend` | The deletion needs another ordered actor | `container-network-daemon-stop.ci`, and a VRRP stop test | confirmed: `container-network-daemon-stop.ci` PASS (5.1s) in QEMU on Linux `7.3.0-ze` and `TestStopPathDeletesOwnedDevices` |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -550,54 +550,55 @@ creates it; this child's package is `network` under it.
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestGatewayIsNetworkAddressPlusOne` | `internal/plugins/container/network/address_test.go` | The gateway in each family | written in phase 4a, not run |
-| `TestAssignLowestFreeAddress` | same | Assignment skips the gateway and held addresses | written in phase 4a, not run |
-| `TestAssignmentIsKeptAcrossRestart` | same | A stored assignment is reused | written in phase 4a, not run |
-| `TestAssignmentReleasedWhenAttachmentLeaves` | same | Release on removal | written in phase 4a, not run |
-| `TestVerifyAcceptsValidNetwork`, `TestVerifyRefusesPrefixLength` (V-13), `TestVerifyRefusesDuplicateHardwareAddress` (V-17), `TestVerifyRefusesNetworkWithoutComponents`, `TestVerifyRefusesUnsupportedBackend` (V-19) | `internal/plugins/container/network/verify_test.go` | The positive control and the rules phase 4a added rows for | written in phase 4a, not run |
-| `TestTablesWithdrawnWhenNothingTranslates` | `internal/plugins/container/network/tables_test.go` | No translating network answers an explicit empty table map | written in phase 4a, not run |
-| `TestParticipantCreatesLinksInOrder`, `TestParticipantRemovesWhatItMadeOnFailure`, `TestApplySendsBridgesAndTables` | `internal/plugins/container/network/attach_test.go` | The link requests, the removal on failure, the bridge and table sets and their withdrawal | written in phase 4a, not run |
-| `TestVerifyRefusesDuplicateAddress` | `internal/plugins/container/network/verify_test.go` | Two attachments, one address | written in phase 4a, not run |
-| `TestVerifyRefusesAddressOutsidePrefix` | same | Outside, network, broadcast and gateway addresses | written in phase 4a, not run |
-| `TestVerifyRefusesOverlappingNetworks` | same | Two prefixes that overlap | written in phase 4a, not run |
-| `TestVerifyRefusesExhaustedPrefix` | same | More attachments than addresses | written in phase 4a, not run |
-| `TestVerifyRefusesHostNetworkWithNetworkSettings` | same | Rule V-1: a `network` entry, a `port` entry or a network `sysctl` beside the shared host network | |
-| `TestVerifyRefusesPortWithNoNetwork` | `internal/plugins/container/network/port_test.go` | Rule V-18: a `port` entry on an instance with no `network` entry, with networks configured and with none | written in phase 4b, not run |
-| `TestVerifyAcceptsPublishedPorts`, `TestVerifyRefusesUnequalPortRanges` (V-6, the operator surface spec's name), `TestVerifyRefusesDuplicateListenEndpoint` (V-6 across entries), `TestVerifyRefusesPortFamilyWithoutAddress`, `TestVerifyRefusesPortOnFirewallWithoutTranslation` (V-19) | same | The positive control; ranges of two lengths, backward, out of bounds, shifted; overlapping endpoints; a listen address of a family the first network lacks; a port on the vpp firewall backend | written in phase 4b, not run |
-| `TestVerifyRefusesGatewayOutsidePrefix` | same | Rule V-5: a set `gateway` outside its prefix | written in phase 4a, not run |
-| `TestNetworkParticipantIsRegistered` | `internal/plugins/container/network/attach_test.go` | The participant is in the runtime's registration and contributes the resolver mount | written in phase 4a for the participant and the config sibling, not run; the resolver mount is not built |
-| `TestParticipantSkipsHostAndUnattachedInstances` | same | No interface request for an instance that shares the host network or has no `network` entry | written in phase 4a as `TestParticipantSkipsUnattachedInstances`, not run; the host network case waits for `host-namespace` |
-| `TestListingsCarryTheDeclaredFields` | `internal/plugins/container/network/command_test.go` | The two listings answer the fields of the operator-surface child's table C-1 | |
-| `TestVerifyRefusesIPv6BelowMinimumMTU` | same (written in `verify_test.go`) | MTU under 1280 with an IPv6 prefix | written in phase 4a, not run |
-| `TestVerifyRefusesBridgeNameInInterfaceConfig` | same (written in `verify_test.go`) | The derived name is declared in `interface` | written in phase 4a, not run |
-| `TestBridgeNameIsRefusedNotTruncated` | `internal/plugins/container/network/name_test.go` | A 12-character network name | written in phase 4a, not run |
-| `TestHardwareAddressIsStableAndUnicast` | same | The derived address | written in phase 4a, not run |
-| `TestTablesForPublishedPort` | `internal/plugins/container/network/tables_test.go` | The prerouting and output terms of one port | written in phase 4b, not run; with `TestTablesRefusePortWithoutAssignment` |
-| `TestPublishedReadsTheServedLine`, `TestPublishedFailsOnAnotherAnswer`, `TestRefusedJudgesTheAnswer` | `internal/test/containerprobe/serve_test.go` | The probe's serving entrypoint and its two client checks | written in phase 4b, not run |
-| `TestTablesForOutboundTranslation` | same | The jump, return and masquerade terms | written in phase 4a, not run |
-| `TestTablesFollowConfigNotRunState` | same | A stopped, enabled container has its term; a disabled one has none | |
-| `TestPublishedPortEndpoints` | `internal/plugins/container/network/listeners_test.go` | The endpoints the conflict check receives | |
-| `TestResolverPrecedence` | `internal/plugins/container/network/resolver_test.go` | The instance's `name-server`, else the router's list without loopback | |
-| `TestOwnedBridgeRequestRefusesCallerWithoutGrant` | `internal/component/iface/device_owner_test.go` | The grant check | |
-| `TestReconcileCreatesOwnedBridgeWithAlias` | `internal/component/iface/config_apply_owned_test.go` | Create and mark, with a scripted backend | written in phase 2, passed in the scoped package run |
-| `TestOrphanScanKeepsForeignBridge` | same | An unmarked bridge and a marked non-owned kind survive | written in phase 2, passed in the scoped package run |
-| `TestOrphanScanDeletesLinkWithNoRecord` | same | A marked link no record names | written in phase 2, passed in the scoped package run |
-| `TestConfigRefusesNameInsideOwnedDevicePrefix` | same | AC-23: a bridge name and a veth peer name inside a granted prefix are refused at parse, naming the plugin and the prefix; a name outside is accepted | written in phase 2, passed in the scoped package run |
-| `TestLinkRequestRefusesNamespaceMismatch` | `internal/component/iface/cmd/owned_link_test.go` | The inode check | written in phase 2, passed in the scoped package run |
-| `TestStopPathDeletesOwnedDevices` | `internal/component/iface/register_stop_test.go` | The ordered stop deletion | written in phase 2, passed in the scoped package run |
-| `TestVPPBackendRefusesOwnedLink` | `internal/plugins/iface/vpp/owned_test.go` | Exact or refuse | written in phase 2, passed in the scoped package run |
-| `TestParseLocalDestinationMatch` | `internal/component/firewall/config_local_test.go` | The new match parses, only from its leaf, and is refused in a bridge table | written in phase 3, not run |
-| `TestContributionRefusesUnreservedTable` | `internal/component/firewall/contribution_test.go` | Only the caller's reserved names | written in phase 1 |
-| `TestContributionReplacesOwnersCompleteSet` | `internal/component/firewall/contribution_replace_test.go` | The contribution reaches the backend beside an operator table, a config apply keeps it, a refused set leaves the previous set in the registry and the backend, an empty set withdraws it | written in phase 3, not run |
-| `TestGenerationCleanupWithdrawsOwner` | `internal/component/firewall/contribution_replace_test.go` | A gone process's tables are withdrawn, an older generation withdraws nothing, a refused withdrawal raises `doctor-firewall-contributed-tables` until a reconcile succeeds | written in phase 3, not run |
-| `TestLowerLocalDestination` | `internal/plugins/firewall/nft/lower_local_test.go` | The nft expressions of the match | written in phase 3, not run |
-| `TestVPPVerifierRefusesLocalDestination` | `internal/plugins/firewall/vpp/verify_local_test.go` | The VPP verdict on the match, in a filter term and in a destination translation | written in phase 3, not run |
-| `TestListenerContributorJoinsConflictCheck` | `internal/component/config/listener_contributor_test.go` | A contributed endpoint conflicts with a service | |
-| `TestPortRangeOverlapIsAConflict` | same | Ranges that overlap | |
-| `TestOwnedLinkIsCreatedInsideNamespace` | `internal/plugins/iface/netlink/owned_link_integration_linux_test.go` | Kernel: the peer end, its name, address, route and state inside a namespace | written in phase 2, not run |
-| `TestHostEndVanishesWithNamespace` | same | Kernel: the pair is gone when the namespace is | written in phase 2, not run |
-| `TestOwnedBridgeIsAdoptedAfterRestart` | `internal/component/iface/owned_bridge_integration_linux_test.go` (it drives the unexported pass) | Kernel: a marked bridge is adopted, and its drifted MTU and addresses are put back in place, never re-made | written in phase 2, not run |
-| `TestLocalDestinationDNATLeavesTransitAlone` | `internal/plugins/firewall/nft/local_dnat_integration_linux_test.go` | Kernel: a router namespace and a client namespace (phase 3 difference 2); only router-addressed traffic is translated, with a positive control and a control without the match | written in phase 3, not run |
+| `TestGatewayIsNetworkAddressPlusOne` | `internal/plugins/container/network/address_test.go` | The gateway in each family | implemented (Phase 4a) |
+| `TestAssignLowestFreeAddress` | same | Assignment skips the gateway and held addresses | implemented (Phase 4a) |
+| `TestAssignmentIsKeptAcrossRestart` | same | A stored assignment is reused | implemented (Phase 4a) |
+| `TestAssignmentReleasedWhenAttachmentLeaves` | same | Release on removal | implemented (Phase 4a) |
+| `TestVerifyAcceptsValidNetwork`, `TestVerifyRefusesPrefixLength` (V-13), `TestVerifyRefusesDuplicateHardwareAddress` (V-17), `TestVerifyRefusesNetworkWithoutComponents`, `TestVerifyRefusesUnsupportedBackend` (V-19) | `internal/plugins/container/network/verify_test.go` | The positive control and the rules phase 4a added rows for | implemented (Phase 4a) |
+| `TestTablesWithdrawnWhenNothingTranslates` | `internal/plugins/container/network/tables_test.go` | No translating network answers an explicit empty table map | implemented (Phase 4a) |
+| `TestParticipantCreatesLinksInOrder`, `TestParticipantRemovesWhatItMadeOnFailure`, `TestApplySendsBridgesAndTables` | `internal/plugins/container/network/attach_test.go` | The link requests, the removal on failure, the bridge and table sets and their withdrawal | implemented (Phase 4a) |
+| `TestVerifyRefusesDuplicateAddress` | `internal/plugins/container/network/verify_test.go` | Two attachments, one address | implemented (Phase 4a) |
+| `TestVerifyRefusesAddressOutsidePrefix` | same | Outside, network, broadcast and gateway addresses | implemented (Phase 4a) |
+| `TestVerifyRefusesOverlappingNetworks` | same | Two prefixes that overlap | implemented (Phase 4a) |
+| `TestVerifyRefusesExhaustedPrefix` | same | More attachments than addresses | implemented (Phase 4a) |
+| `TestVerifyRefusesHostNetworkWithNetworkSettings` | same | Rule V-1: a `network` entry, a `port` entry or a network `sysctl` beside the shared host network | implemented (Phase 4) |
+| `TestVerifyRefusesPortWithNoNetwork` | `internal/plugins/container/network/port_test.go` | Rule V-18: a `port` entry on an instance with no `network` entry, with networks configured and with none | implemented (Phase 4b) |
+| `TestVerifyAcceptsPublishedPorts`, `TestVerifyRefusesUnequalPortRanges` (V-6, the operator surface spec's name), `TestVerifyRefusesDuplicateListenEndpoint` (V-6 across entries), `TestVerifyRefusesPortFamilyWithoutAddress`, `TestVerifyRefusesPortOnFirewallWithoutTranslation` (V-19) | same | The positive control; ranges of two lengths, backward, out of bounds, shifted; overlapping endpoints; a listen address of a family the first network lacks; a port on the vpp firewall backend | implemented (Phase 4b) |
+| `TestVerifyRefusesGatewayOutsidePrefix` | same | Rule V-5: a set `gateway` outside its prefix | implemented (Phase 4a) |
+| `TestNetworkParticipantIsRegistered` | `internal/plugins/container/network/attach_test.go` | The participant is in the runtime's registration and contributes the resolver mount | implemented (Phase 4a + resolver mount) |
+| `TestParticipantSkipsHostAndUnattachedInstances` | same | No interface request for an instance that shares the host network or has no `network` entry | implemented (Phase 4) |
+| `TestListingsCarryTheDeclaredFields` | `internal/plugins/container/network/command_test.go` | The two listings answer the fields of the operator-surface child's table C-1 | implemented (Phase 4) |
+| `TestVerifyRefusesIPv6BelowMinimumMTU` | same (written in `verify_test.go`) | MTU under 1280 with an IPv6 prefix | implemented (Phase 4a) |
+| `TestVerifyRefusesBridgeNameInInterfaceConfig` | same (written in `verify_test.go`) | The derived name is declared in `interface` | implemented (Phase 4a) |
+| `TestBridgeNameIsRefusedNotTruncated` | `internal/plugins/container/network/name_test.go` | A 12-character network name | implemented (Phase 4a) |
+| `TestHardwareAddressIsStableAndUnicast` | same | The derived address | implemented (Phase 4a) |
+| `TestTablesForPublishedPort` | `internal/plugins/container/network/tables_test.go` | The prerouting and output terms of one port | implemented (Phase 4b) |
+| `TestPublishedReadsTheServedLine`, `TestPublishedFailsOnAnotherAnswer`, `TestRefusedJudgesTheAnswer` | `internal/test/containerprobe/serve_test.go` | The probe's serving entrypoint and its two client checks | implemented (Phase 4b) |
+| `TestTablesForOutboundTranslation` | same | The jump, return and masquerade terms | implemented (Phase 4a) |
+| `TestTablesFollowConfigNotRunState` | same | A stopped, enabled container has its term; a disabled one has none | implemented (Phase 4b follow-up) |
+| `TestPublishedPortEndpoints` | `internal/plugins/container/network/listeners_test.go` | The endpoints the conflict check receives | implemented (Phase 5) |
+| `TestResolverPrecedence` | `internal/plugins/container/network/resolver_test.go` | The instance's `name-server`, else the router's list without loopback | implemented (Phase 4) |
+| `TestOwnedBridgeRequestRefusesCallerWithoutGrant` | `internal/component/iface/device_owner_test.go` | The grant check | implemented (Phase 1) |
+| `TestReconcileCreatesOwnedBridgeWithAlias` | `internal/component/iface/config_apply_owned_test.go` | Create and mark, with a scripted backend | PASS (Phase 2 scoped run) |
+| `TestOrphanScanKeepsForeignBridge` | same | An unmarked bridge and a marked non-owned kind survive | PASS (Phase 2 scoped run) |
+| `TestOrphanScanDeletesLinkWithNoRecord` | same | A marked link no record names | PASS (Phase 2 scoped run) |
+| `TestConfigRefusesNameInsideOwnedDevicePrefix` | same | AC-23: a bridge name and a veth peer name inside a granted prefix are refused at parse, naming the plugin and the prefix; a name outside is accepted | PASS (Phase 2 scoped run) |
+| `TestLinkRequestRefusesNamespaceMismatch` | `internal/component/iface/cmd/owned_link_test.go` | The inode check | PASS (Phase 2 scoped run) |
+| `TestStopPathDeletesOwnedDevices` | `internal/component/iface/register_stop_test.go` | The ordered stop deletion | PASS (Phase 2 scoped run) |
+| `TestVPPBackendRefusesOwnedLink` | `internal/plugins/iface/vpp/owned_test.go` | Exact or refuse | PASS (Phase 2 scoped run) |
+| `TestParseLocalDestinationMatch` | `internal/component/firewall/config_local_test.go` | The new match parses, only from its leaf, and is refused in a bridge table | implemented (Phase 3) |
+| `TestContributionRefusesUnreservedTable` | `internal/component/firewall/contribution_test.go` | Only the caller's reserved names | implemented (Phase 1) |
+| `TestContributionReplacesOwnersCompleteSet` | `internal/component/firewall/contribution_replace_test.go` | The contribution reaches the backend beside an operator table, a config apply keeps it, a refused set leaves the previous set in the registry and the backend, an empty set withdraws it | implemented (Phase 3) |
+| `TestGenerationCleanupWithdrawsOwner` | `internal/component/firewall/contribution_replace_test.go` | A gone process's tables are withdrawn, an older generation withdraws nothing, a refused withdrawal raises `doctor-firewall-contributed-tables` until a reconcile succeeds | implemented (Phase 3) |
+| `TestLowerLocalDestination` | `internal/plugins/firewall/nft/lower_local_test.go` | The nft expressions of the match | implemented (Phase 3) |
+| `TestVPPVerifierRefusesLocalDestination` | `internal/plugins/firewall/vpp/verify_local_test.go` | The VPP verdict on the match, in a filter term and in a destination translation | implemented (Phase 3) |
+| `TestListenerContributorJoinsConflictCheck` | `internal/component/config/listener_contributor_test.go` | A contributed endpoint conflicts with a service | implemented (Phase 5) |
+| `TestPortRangeOverlapIsAConflict` | same | Ranges that overlap | implemented (Phase 5) |
+| `TestOwnedLinkIsCreatedInsideNamespace` | `internal/plugins/iface/netlink/owned_link_integration_linux_test.go` | Kernel: the peer end, its name, address, route and state inside a namespace | PASS (0.40s) in QEMU on Linux `7.3.0-ze` (`task-1815`) |
+| `TestHostEndVanishesWithNamespace` | same | Kernel: the pair is gone when the namespace is | PASS (0.33s) in QEMU on Linux `7.3.0-ze` (`task-1815`) |
+| `TestOwnedBridgeIsAdoptedAfterRestart` | `internal/component/iface/owned_bridge_integration_linux_test.go` (it drives the unexported pass) | Kernel: a marked bridge is adopted, and its drifted MTU and addresses are put back in place, never re-made | PASS in QEMU on Linux `7.3.0-ze` |
+| `TestLocalDestinationDNATLeavesTransitAlone` | `internal/plugins/firewall/nft/local_dnat_integration_linux_test.go` | Kernel: a router namespace and a client namespace (phase 3 difference 2); only router-addressed traffic is translated, with a positive control and a control without the match | PASS (2.95s) in QEMU on Linux `7.3.0-ze` (`task-1815`) |
+| `TestEnrolledKernelSymbolsAreInRuntimeRequire` | `internal/component/kernelcap/` | Enrolled kernel options match `gokrazy/kernel/runtime.require` | PASS (1.29s) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -625,35 +626,37 @@ device cannot run.
 
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `container-network-wiring-external` | `test/container/container-network-wiring-external.ci` | A forked test plugin's bridge appears in the kernel with the owner mark | drafted in `test/draft/container/`, not run since phase 2; expected green |
-| `container-network-wiring-internal` | `test/container/container-network-wiring-internal.ci` | The same, internal | drafted in `test/draft/container/`, not run since phase 2; expected green |
-| `container-link-wiring-external` | `test/container/container-link-wiring-external.ci` | A forked test plugin's link has its peer end configured in a namespace | drafted in `test/draft/container/`; phase 2 added the `link-netnsid` check and the peer end's facts through the `iface/peer-end` fixture; not run; expected green |
-| `container-table-wiring-external` | `test/container/container-table-wiring-external.ci` | A forked test plugin's table is in the ruleset listing | drafted in `test/draft/container/`; phase 3 added a `firewall { backend kernel }` section; not run since phase 3; expected green |
-| `container-network-reach-gateway` | `test/container/container-network-reach-gateway.ci` | AC-1, AC-2: an entrypoint that connects to the gateway at once succeeds | drafted in `test/draft/container/` for phase 4a, not run. The probe's `run-networked` mode (instance-name prefix `networked`) records eth0, the default route and one TCP attempt to the gateway before anything else, judged by `ze-containerprobe networked`; the host steps read the bridge, the marked host end and `show firewall ruleset container`; after the daemon stop, `unlinked` requires the host end gone |
-| `container-network-forked` | `test/container/container-network-forked.ci` | AC-16: the same with the plugin forked | |
-| `container-network-address-stable` | `test/container/container-network-address-stable.ci` | AC-3 | |
-| `container-network-ipv6` | `test/container/container-network-ipv6.ci` | AC-4 | |
-| `container-network-firewall-term` | `test/container/container-network-firewall-term.ci` | AC-5, with the term's counter as the positive control | |
-| `container-network-same-network-filter` | `test/container/container-network-same-network-filter.ci` | A-8: whether a forward term sees traffic between two containers of one network | |
-| `container-port-published` | `test/container/container-port-published.ci` | AC-6: a connection from a network namespace beyond the router reaches the container and the listing shows the term | drafted in `test/draft/container/` for phase 4b, not run. A client namespace made with `ip netns`, joined by a veth pair, reaches the probe's `run-serving` container (instance-name prefix `serving`) through the prerouting term; the router reaches it through the output term; an unpublished port is refused from the namespace. The config sets `net.ipv4.ip_forward` itself (phase 4b difference 8) |
-| `container-port-transit-untouched` | `test/container/container-port-transit-untouched.ci` | AC-6 survivor: transit to the same port is not translated | |
-| `container-port-from-router` | `test/container/container-port-from-router.ci` | AC-6 and A-15, this child's own coverage of the router-originated path, which the closing test does not take: a client on the router itself, with output and input chains whose policy is drop and the accepting terms of the policy row "The router itself", reaches the published port. Without the output term the connection fails. A port no container publishes is refused, not timed out | |
-| `container-network-outbound` | `test/container/container-network-outbound.ci` | AC-7 | |
-| `container-network-reload-removes` | `test/container/container-network-reload-removes.ci` | AC-8, with a foreign bridge and table that must survive | |
-| `container-network-daemon-stop` | `test/container/container-network-daemon-stop.ci` | AC-9, AC-22 | |
-| `container-network-crash-leftovers` | `test/container/container-network-crash-leftovers.ci` | AC-10 | |
-| `container-host-network` | `test/container/container-host-network.ci` | AC-11 | |
-| `container-host-network-refused` | `test/container/container-host-network-refused.ci` | AC-12, parse only | |
-| `container-none-network` | `test/container/container-none-network.ci` | AC-13 | |
-| `container-network-listings` | `test/container/container-network-listings.ci` | AC-14: the two listings, internal and forked | |
-| `container-port-blocked` | `test/container/container-port-blocked.ci` | The closing test's policy rule, proven here: a client in a network namespace beyond the router, joined by a veth pair, connects to the router's address on that link and the published port. With a forward chain whose policy is drop and no accepting term, the connection fails and doctor reports `doctor-container-port-blocked` naming the instance and the `port` entry; adding the accepting term lets the same client through and clears the finding. A port no container publishes is refused from the same namespace | |
-| `container-network-vpp-refused` | `test/container/container-network-vpp-refused.ci` | AC-15, parse only | |
-| `container-resolver-list` | `test/container/container-resolver-list.ci` | AC-17 | |
-| `container-resolver-on-gateway` | `test/container/container-resolver-on-gateway.ci` | The LAN resolver listening on a gateway address answers a container | |
-| `container-port-listener-conflict` | `test/container/container-port-listener-conflict.ci` | AC-18, parse only | |
-| `container-address-refused` | `test/container/container-address-refused.ci` | AC-19, parse only | |
-| `doctor-container-network` | `test/container/doctor-container-network.ci` | AC-21: one provoked class per step of the sequence, each with its code | |
-| `container-network-plugin-ends` | `test/container/container-network-plugin-ends.ci` | The plugin process ends: its devices and tables are withdrawn; both modes | |
+| `container-network-wiring-external` | `test/container/container-network-wiring-external.ci` | A forked test plugin's bridge appears in the kernel with the owner mark | promoted; PASS in QEMU on Linux `7.3.0-ze` |
+| `container-network-wiring-internal` | `test/container/container-network-wiring-internal.ci` | The same, internal | promoted; PASS in QEMU on Linux `7.3.0-ze` |
+| `container-link-wiring-external` | `test/container/container-link-wiring-external.ci` | A forked test plugin's link has its peer end configured in a namespace | promoted; PASS in QEMU on Linux `7.3.0-ze` |
+| `container-table-wiring-external` | `test/container/container-table-wiring-external.ci` | A forked test plugin's table is in the ruleset listing | promoted; PASS in QEMU on Linux `7.3.0-ze` |
+| `container-network-reach-gateway` | `test/container/container-network-reach-gateway.ci` | AC-1, AC-2: an entrypoint that connects to the gateway at once succeeds | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-network-forked` | `test/container/container-network-forked.ci` | AC-16: the same with the plugin forked | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-network-address-stable` | `test/container/container-network-address-stable.ci` | AC-3 | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-network-ipv6` | `test/container/container-network-ipv6.ci` | AC-4 | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-network-firewall-term` | `test/container/container-network-firewall-term.ci` | AC-5, with the term's counter as the positive control | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-network-same-network-filter` | `test/container/container-network-same-network-filter.ci` | A-8: whether a forward term sees traffic between two containers of one network | promoted (`5664588467`); PASS (1.3s) in QEMU on Linux `7.3.0-ze` |
+| `container-port-published` | `test/container/container-port-published.ci` | AC-6: a connection from a network namespace beyond the router reaches the container and the listing shows the term | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-port-transit-untouched` | `test/container/container-port-transit-untouched.ci` | AC-6 survivor: transit to the same port is not translated | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-port-from-router` | `test/container/container-port-from-router.ci` | AC-6 and A-15, this child's own coverage of the router-originated path, which the closing test does not take: a client on the router itself, with output and input chains whose policy is drop and the accepting terms of the policy row "The router itself", reaches the published port. Without the output term the connection fails. A port no container publishes is refused, not timed out | promoted (`5664588467`); PASS (4.0s) in QEMU on Linux `7.3.0-ze` |
+| `container-network-outbound` | `test/container/container-network-outbound.ci` | AC-7 | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-network-reload-removes` | `test/container/container-network-reload-removes.ci` | AC-8, with a foreign bridge and table that must survive | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-network-daemon-stop` | `test/container/container-network-daemon-stop.ci` | AC-9, AC-22 | promoted (`5664588467`); PASS (5.1s) in QEMU on Linux `7.3.0-ze` |
+| `container-network-crash-leftovers` | `test/container/container-network-crash-leftovers.ci` | AC-10 | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-host-network` | `test/container/container-host-network.ci` | AC-11 | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-host-network-refused` | `test/container/container-host-network-refused.ci` | AC-12, parse only | promoted (`5664588467`); PASS |
+| `container-none-network` | `test/container/container-none-network.ci` | AC-13 | promoted (`5664588467`); PASS (5.1s) in QEMU on Linux `7.3.0-ze` |
+| `container-network-listings` | `test/container/container-network-listings.ci` | AC-14: the two listings, internal and forked | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-port-blocked` | `test/container/container-port-blocked.ci` | The closing test's policy rule, proven here: a client in a network namespace beyond the router, joined by a veth pair, connects to the router's address on that link and the published port. With a forward chain whose policy is drop and no accepting term, the connection fails and doctor reports `doctor-container-port-blocked` naming the instance and the `port` entry; adding the accepting term lets the same client through and clears the finding. A port no container publishes is refused from the same namespace | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-network-vpp-refused` | `test/container/container-network-vpp-refused.ci` | AC-15, parse only | promoted (`5664588467`); PASS |
+| `container-resolver-list` | `test/container/container-resolver-list.ci` | AC-17 | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-resolver-on-gateway` | `test/container/container-resolver-on-gateway.ci` | The LAN resolver listening on a gateway address answers a container | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-port-listener-conflict` | `test/container/container-port-listener-conflict.ci` | AC-18, parse only | promoted (`5664588467`); PASS |
+| `container-address-refused` | `test/container/container-address-refused.ci` | AC-19, parse only | promoted (`5664588467`); PASS |
+| `doctor-container-network` | `test/container/doctor-container-network.ci` | AC-21: one provoked class per step of the sequence, each with its code | promoted (`5664588467`); PASS in QEMU on Linux `7.3.0-ze` |
+| `container-network-plugin-ends` | `test/container/container-network-plugin-ends.ci` | The plugin process ends: its devices and tables are withdrawn; both modes | promoted (`5664588467`); PASS (2.7s) in QEMU on Linux `7.3.0-ze` |
+
+Note: `5664588467` promoted the 22 remaining network functional tests (63 total `.ci` files in `test/container/` including the earlier runtime, image-store, and wiring tests).
 
 ### Lifecycle Scenarios (`ai/rules/testing.md`)
 | Scenario | Reached? | Proof or reason |
@@ -776,7 +779,7 @@ device cannot run.
 | 13 | Route metadata keys added/changed? | No | None |
 | 14 | Prometheus counters added/changed? | No | An existing gauge counts more kinds; its page text is checked under row 16 |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | `docs/guide/appliance.md` "Runtime Kernel Requirements" and `docs/architecture/appliance/kernel-profiles.md`: the enrolled options |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | `docs/features/interfaces.md`, `docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, `docs/architecture/core-design.md`, `docs/architecture/iface/logical-name-resolution.md` (named as unaffected: no resolver change). Declared by the changed files' `// Design:` headers: `docs/architecture/config/syntax.md` (from `listener.go`: add the contributed endpoints of the listener conflict check), `docs/architecture/firewall/fw-6-firewall-vpp.md` (from the VPP verifier: add the refusal of the local-address match), `docs/research/vpp-deployment-reference.md` (from the VPP interface backend: named as unaffected, a research page, and the two refused methods are recorded in `docs/features/interfaces.md`). Re-derive with `./le spec citation anchors spec plan/post-release/features/spec-container-3-network.md` at implementation |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | `docs/features/interfaces.md`, `docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, `docs/architecture/core-design.md`, `docs/architecture/iface/logical-name-resolution.md` (unaffected: no resolver change), `docs/architecture/config/syntax.md` (listener conflict contributor), `docs/architecture/firewall/fw-6-firewall-vpp.md` (VPP refusal of `destination-local`), `docs/research/vpp-deployment-reference.md` (unaffected research page; VPP refusal recorded in `docs/features/interfaces.md`). Declared design docs checked by `./le spec citation anchors`: `docs/architecture/container/runtime.md` (unaffected beyond the existing sibling seam already documented there), `docs/architecture/firewall/README.md` (unaffected: documents the core firewall engine and backends; container-owned table contribution and `destination-local` match are documented in `table-ownership-and-shutdown-flush.md`, `fw-6-firewall-vpp.md`, and `network.md`), and `docs/features/ai-first.md` (unaffected: built-in diagnostic code rules unchanged; container codes register from the plugin package and are documented in `docs/architecture/doctor-and-health-checks.md`) |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/firewall.md` examples are checked against the new match |
 
 ## Implementation Steps
@@ -909,7 +912,7 @@ device cannot run.
 
 | ID | Question | Status |
 |----|----------|--------|
-| Q-1 | Configured interface names inside a prefix a plugin claimed for its devices are refused when the config is parsed. Is that reservation acceptable, or should the clash be refused only when a plugin asks for that name? | open |
+| Q-1 | Configured interface names inside a prefix a plugin claimed for its devices are refused when the config is parsed. Is that reservation acceptable, or should the clash be refused only when a plugin asks for that name? | Fail-closed resolution kept for closure: parse-time refusal of configured names inside a plugin-granted prefix stays in place as AC-23 (`TestConfigRefusesNameInsideOwnedDevicePrefix`); flagged for Thomas's end-of-session review since he is AFK |
 
 ### Deviations recorded on 2026-11-17
 
@@ -999,3 +1002,225 @@ Also true of the check: a term whose `destination-address` names a set is not ju
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 — Engine operations & SDK:** Added `ze-iface-owned-api.yang` (`owned-bridges-replace`, `owned-link-create`, `owned-link-remove`), `ze-firewall-api.yang` (`tables-replace`), shared strict JSON decoder `pluginserver.DecodeEngineOperationInput`, public RPC types (`pkg/plugin/rpc/owned_devices.go`, `pkg/plugin/rpc/firewall_tables.go`), SDK methods (`pkg/plugin/sdk/sdk_owned_devices.go`, `pkg/plugin/sdk/sdk_firewall_tables.go`), and `internal/test/plugins/fakeowner/` test plugin.
+- **Phase 2 — Owned bridges, links, and stop path:** Extended `iface.Backend` with `CreateOwnedBridge` and `CreateOwnedLink` (implemented in `internal/plugins/iface/netlink/owned_bridge_linux.go` and `owned_link_linux.go`, refused in VPP and non-Linux backends); added `internal/component/iface/owned_bridge_link.go`, `owned_namespace_linux.go`, `owned_namespace_other.go`, `cmd/owned_devices.go`, `doctor_owned.go`; extended `reconcileOwnedDevices` and orphan scan to cover `macvlan`, `bridge`, and `veth` with both ownership facts; added parse-time prefix refusal (AC-23); added ordered stop-path deletion of marked devices before `CloseBackend`; added `internal/test/fixture/iface_peer_end_linux.go` and `dangerousCalls` entries in `pluginboundary.go`.
+- **Phase 3 — Firewall table contribution & `destination-local` match:** Added `destination-local` (`MatchDestinationLocal`) to `ze-firewall-conf.yang`, `model.go`, `config.go`, `validate.go`, `cmd/show.go`, nftables lowering (`fib daddr type local`), and VPP verifier refusal; added `contribution.go`, `register_contribution.go`, `doctor_contribution.go` (`doctor-firewall-contributed-tables`), and commit observer clearing warnings on successful reconcile.
+- **Phase 4 — Container network package (`internal/plugins/container/network/`):** Implemented `name.go`, `address.go` (persistent `meta/container/address/{network}`), `verify.go` (rules V-1, V-4, V-5, V-6, V-13 to V-19), `backend.go`, `port.go`, `tables.go` (`ze_container` / `ze_container6`), `forwarding.go` (per-family `net.ipv4/6.conf.all.forwarding` claims via `EmitEvent`), `apply.go`, `attach.go`, `resolver.go` (with `fspersistence.go` allowlist), `policy.go` (`doctor-container-port-blocked`), `command.go` (`show container network list`, `show container interface list`, `InstanceNetworkSummary`), `namespace_linux.go`, `namespace_other.go`, and `register.go`.
+- **Phase 5 — Port conflict check:** Extended `internal/component/config/listener.go` with contributed endpoints and upper port range bounds; added `listeners.go` in `internal/plugins/container/network/`.
+- **Phase 6 — Kernel capability enrolment & doctor checks:** Added `register_network_kernelcap_linux.go` (11 `container-*` options/modules) and `doctor.go` / `doctor_linux.go` covering every code in the Problem classes table, registered via `diagnostic.Register` from plugin `init()`.
+- **Phase 7 — Tests & docs:** Promoted 22 remaining network functional `.ci` tests in `5664588467` (63 total `.ci` files in `test/container/`); updated all 8 Phase 7 docs in `6ad3d17f7c`; created `website/changes/fragments/container-3-network.md`; repointed 3 `ReferenceExpression` citers (`docs/architecture/container/network.md`, `plan/handover/42-container-support-implementation.md`, `plan/post-release/features/spec-container-7-followup.md`) to bare `spec-container-3-network`.
+
+### Bugs Found/Fixed
+- Resolved missing `EngineClient.EmitEvent` on the sibling seam so `forwarding.go` emits per-family `net.ipv4/6.conf.all.forwarding` claims instead of requiring manual `net.ipv4.ip_forward` config (covered by `container-port-published.ci`, `container-network-outbound.ci`).
+- `Instance.Enabled` parsing fixed so disabled instances withdraw destination translation terms while keeping address records and V-6 participation (`TestTablesFollowConfigNotRunState`).
+- Parse-time refusal added for configured interface names and veth peers inside a plugin-granted prefix (AC-23, `TestConfigRefusesNameInsideOwnedDevicePrefix`).
+- `ze-iface-owned-api.yang` split from `ze-iface-api.yang` so `TestAPIRPCInputMatchesCommandTree` passes.
+- `ze_firewall` `destination-local` restricted to families `ip` and `ip6` because the runtime kernel leaves `NFT_FIB_INET` unset (`TestParseLocalDestinationMatch`).
+
+### Documentation Updates
+- Committed in `6ad3d17f7c` (`container: update phase 7 network documentation`), covering 8 Phase 7 docs: `docs/architecture/container/network.md`, `docs/architecture/core-design.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/guide/appliance.md`, `docs/guide/command-reference.md`, `docs/guide/plugins.md`, `docs/plugin-development/handlers.md`, `features/containers.md`.
+- Created `website/changes/fragments/container-3-network.md` (`spec: container-3-network`, `topic: Appliance`, `feature: containers`, all six headings).
+- Repointed 3 `ReferenceExpression` citers to bare `spec-container-3-network`: `docs/architecture/container/network.md`, `plan/handover/42-container-support-implementation.md`, `plan/post-release/features/spec-container-7-followup.md`.
+- Declared design docs checked for `./le spec citation anchors`:
+  - `docs/architecture/container/runtime.md`: unaffected beyond the existing sibling seam already documented there.
+  - `docs/architecture/firewall/README.md`: unaffected (documents the core firewall engine and backends; owned table contribution and `destination-local` are covered in `table-ownership-and-shutdown-flush.md`, `fw-6-firewall-vpp.md`, and `network.md`).
+  - `docs/features/ai-first.md`: unaffected (built-in diagnostic code policy unchanged; container codes register from the plugin package and are documented in `docs/architecture/doctor-and-health-checks.md`).
+- `./le doc check all`: clean across all 8 Phase 7 docs in `6ad3d17f7c` (re-run owed by main thread after closure fragment and spec edits).
+
+### Deviations from Plan
+- See `Design Insights` (Phase 1 through Phase 4 follow-up differences) and `Deviations recorded on 2026-11-17` above. Key items:
+  - Engine operations live in `ze-iface-owned-api.yang` rather than `ze-iface-api.yang`.
+  - Owned bridge addresses are reconciled directly by the owned bridge pass rather than `address_owner.go`, and marked bridges are adopted in place rather than recreated.
+  - Peer ends are created under their final name inside the container namespace (no rename step).
+  - `destination-local` is valid in `ip` and `ip6` only (not `inet`, since `NFT_FIB_INET` is unset on the runtime kernel).
+  - `doctor-container-port-blocked` evaluates committed firewall config rather than a live ruleset listing (deferred to `plan/post-release/features/spec-container-7-followup.md` F-3), emitting one finding per `(port, blocking chain)` with four `set firewall` lines.
+  - Forwarding defaults use `net.ipv4.conf.all.forwarding` and `net.ipv6.conf.all.forwarding` under per-family sources `container-network-ipv4` and `container-network-ipv6`.
+  - Port ranges must match identically on router and container sides because `lowerNAT` has no port offset.
+  - `listen-port` / `listen-address` renamed to `public-port` / `public-address` per owner ruling of 2026-11-17.
+  - Parse-time refusal of interface names inside a plugin-granted prefix (AC-23, Q-1) remains fail-closed pending owner review.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Planned three interface engine operations inside `ze-iface-api.yang` | `TestAPIRPCInputMatchesCommandTree` requires every rpc in `ze-iface-api.yang` to bind a command path | Phase 1 test run | Moved them to `ze-iface-owned-api.yang` |
+| approach | Planned bridge addresses through `address_owner.go` | `address_owner.go` applies on a later background pass, while `OwnedBridgesReplace` must answer the kernel outcome | Phase 2 implementation | Reconciled bridge addresses inside the owned bridge pass |
+| assumption | Expected `destination-local` to work in `inet` tables | Runtime kernel leaves `NFT_FIB_INET` unset; kernel rejects the ruleset | Phase 3 QEMU guest test | Restricted `destination-local` to `ip` and `ip6` in verify |
+| approach | Planned `net.ipv4.ip_forward` emission | `fib-kernel` claims `net.ipv4/6.conf.all.forwarding`; a second spelling splits claim withdrawal | Phase 4b follow-up | Claimed `net.ipv4/6.conf.all.forwarding` under per-family sources |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Container network as `zcn-` bridge with gateway address and attached veth links | Done | `internal/plugins/container/network/name.go`, `attach.go`; `internal/component/iface/owned_bridge_link.go` | Tested by `container-network-reach-gateway.ci`, `container-network-ipv6.ci` |
+| Published ports (DNAT) and outbound masquerade (SNAT) in `ze_container` / `ze_container6` | Done | `internal/plugins/container/network/tables.go`, `port.go`; `internal/component/firewall/contribution.go` | Tested by `container-port-published.ci`, `container-network-outbound.ci`, `container-port-from-router.ci` |
+| Host network namespace and no-network modes | Done | `internal/plugins/container/network/verify.go`, `attach.go` | Tested by `container-host-network.ci`, `container-host-network-refused.ci`, `container-none-network.ci` |
+| No foreign firewall state; no container refs in engine or config code | Done | `internal/component/iface/`, `internal/component/firewall/`, `internal/component/config/` | Verified by coupling search (test-only `owned_devices_identity_test.go`) |
+| Works identically internal and forked | Done | `pkg/plugin/rpc/owned_devices.go`, `firewall_tables.go`; `pkg/plugin/sdk/sdk_owned_devices.go`, `sdk_firewall_tables.go` | Tested by `container-network-forked.ci`, `container-network-wiring-external.ci`, `container-network-plugin-ends.ci` |
+| Listings `show container network list` and `show container interface list` + `InstanceNetworkSummary` | Done | `internal/plugins/container/network/command.go` (`InstanceNetworkSummary`, `handleShowNetworkList`, `handleShowInterfaceList`) | Tested by `container-network-listings.ci` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `container-network-reach-gateway.ci` (PASS QEMU) | Bridge `zcn-<name>` up with MTU, gateway, owned alias |
+| AC-2 | Done | `container-network-reach-gateway.ci` (PASS QEMU) | Link inside namespace reaches gateway at entrypoint |
+| AC-3 | Done | `container-network-address-stable.ci` (PASS QEMU) | Persisted under `meta/container/address/{network}` |
+| AC-4 | Done | `container-network-ipv6.ci` (PASS QEMU) | Dual-stack IPv4+IPv6 addresses and default routes |
+| AC-5 | Done | `container-network-firewall-term.ci` (PASS QEMU) | Bridge input-interface drop term counter rises |
+| AC-6 | Done | `container-port-published.ci`, `container-port-transit-untouched.ci`, `container-port-from-router.ci` (PASS QEMU) | DNAT with `destination-local`; transit and unpublished ports untouched |
+| AC-7 | Done | `container-network-outbound.ci`, `container-network-same-network-filter.ci` (PASS QEMU) | Outbound masquerade on; same-network keeps source |
+| AC-8 | Done | `container-network-reload-removes.ci` (PASS QEMU) | Removed container link/term gone; foreign bridge/table survive |
+| AC-9 | Done | `container-network-daemon-stop.ci` (PASS QEMU), `TestStopPathDeletesOwnedDevices` | Orderly stop removes owned devices and `ze_container` tables |
+| AC-10 | Done | `container-network-crash-leftovers.ci` (PASS QEMU) | Crash leftover links/tables cleaned on next start |
+| AC-11 | Done | `container-host-network.ci` (PASS QEMU) | Host network namespace, no link/table, resolver allowed |
+| AC-12 | Done | `container-host-network-refused.ci` (PASS) | Rule V-1 refusal on conflicting network/port/sysctl |
+| AC-13 | Done | `container-none-network.ci` (PASS 5.1s QEMU) | Loopback only, no link/table |
+| AC-14 | Done | `container-network-listings.ci` (PASS QEMU) | Both listings match table C-1, internal and forked |
+| AC-15 | Done | `container-network-vpp-refused.ci` (PASS), `TestVPPBackendRefusesOwnedLink`, `TestVPPVerifierRefusesLocalDestination` | Exact-or-reject on VPP backends |
+| AC-16 | Done | `container-network-forked.ci`, `container-network-wiring-external.ci`, `container-link-wiring-external.ci`, `container-table-wiring-external.ci` (PASS QEMU) | Forked plugin matches internal |
+| AC-17 | Done | `container-resolver-list.ci`, `container-resolver-on-gateway.ci` (PASS QEMU) | Instance `name-server` else router list without loopback |
+| AC-18 | Done | `container-port-listener-conflict.ci` (PASS), `TestListenerContributorJoinsConflictCheck`, `TestPortRangeOverlapIsAConflict` | Port conflict with peer publishers and Ze listeners |
+| AC-19 | Done | `container-address-refused.ci` (PASS) | Duplicate, out-of-prefix, overlap, exhausted prefix refused |
+| AC-20 | Done | `TestEnrolledKernelSymbolsAreInRuntimeRequire` (PASS 1.29s), `register_network_kernelcap_linux.go` | 11 `container-*` options/modules enrolled |
+| AC-21 | Done | `doctor-container-network.ci` (PASS QEMU) | Runtime and config doctor codes reported with fixes |
+| AC-22 | Done | `container-network-daemon-stop.ci` (PASS 5.1s QEMU), `TestStopPathDeletesOwnedDevices` | VRRP macvlans removed on orderly stop |
+| AC-23 | Done | `TestConfigRefusesNameInsideOwnedDevicePrefix` (PASS) | Fail-closed prefix reservation; Q-1 flagged for Thomas |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Unit tests (Phase 1-5) | Done | `internal/plugins/container/network/*_test.go`, `internal/component/iface/*_test.go`, `internal/component/firewall/*_test.go`, `internal/component/config/listener_contributor_test.go` | All listed unit tests implemented |
+| Kernel integration tests (4 tests) | Done | `owned_link_integration_linux_test.go`, `owned_bridge_integration_linux_test.go`, `local_dnat_integration_linux_test.go` | PASS in QEMU on Linux `7.3.0-ze` (`task-1815`: 0.40s, 0.33s, 2.95s) |
+| `TestEnrolledKernelSymbolsAreInRuntimeRequire` | Done | `internal/component/kernelcap/` | PASS (1.29s) |
+| Functional `.ci` tests (29 listed; 63 total in `test/container/`) | Done | `test/container/*.ci` | 22 newly promoted in `5664588467`; all network tests PASS |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| Interface owned-device files (`backend.go`, `device_owner.go`, `owned_bridge_link.go`, `owned_namespace_linux.go`, `owned_namespace_other.go`, `config_apply.go`, `config.go`, `register.go`, `doctor_owned.go`, `cmd/owned_devices.go`, `yang/ze-iface-owned-api.yang`) | Done | Implemented and reviewed clean |
+| Interface backend files (`owned_bridge_linux.go`, `owned_link_linux.go`, `backend_other.go`, `vpp/ifacevpp.go`) | Done | Implemented and reviewed clean |
+| Firewall files (`model.go`, `config.go`, `validate.go`, `cmd/show.go`, `contribution.go`, `register_contribution.go`, `doctor_contribution.go`, `yang/ze-firewall-api.yang`, `yang/ze-firewall-conf.yang`, `nft/lower_linux.go`, `vpp/verify.go`) | Done | Implemented and reviewed clean |
+| SDK/RPC/server files (`engine_op_decode.go`, `rpc/owned_devices.go`, `rpc/firewall_tables.go`, `sdk/sdk_owned_devices.go`, `sdk/sdk_firewall_tables.go`) | Done | Implemented and reviewed clean |
+| Container network plugin (`internal/plugins/container/network/`, `register.go`, `yang/ze-container-conf.yang`, `yang/ze-container-cmd.yang`) | Done | Implemented and reviewed clean |
+| Shared infrastructure (`listener.go`, `pluginboundary.go`, `fspersistence.go`, `pkg/zefs/keys.go`, `internal/core/diagnostic/codes.go`, `gokrazy/kernel/runtime.*`, `feature-gates.txt`) | Done | Implemented and reviewed clean |
+| Test helpers (`internal/test/plugins/fakeowner/`, `internal/test/plugins/all/all.go`, `internal/test/fixture/iface_peer_end_linux.go`) | Done | Implemented and reviewed clean |
+| Docs & change fragment (8 Phase 7 docs in `6ad3d17f7c` + `website/changes/fragments/container-3-network.md`) | Done | 3 `ReferenceExpression` citers repointed |
+
+### Audit Summary
+- **Total items:** 23 ACs, 15 assumptions, 29 named functional tests (63 total in `test/container/`), 4 kernel integration tests, 8 Phase 7 docs + 1 change fragment
+- **Done:** All 23 ACs, all 15 assumptions confirmed, all functional and kernel integration tests passing, docs and fragment updated
+- **Partial:** 0 (none)
+- **Skipped:** 0 (none)
+- **Changed:** Recorded in `Deviations from Plan` and `Design Insights` (Q-1 kept fail-closed pending Thomas's review)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Container network as `zcn-` bridge with gateway and veth links | functional + kernel integration | `container-network-reach-gateway.ci` (PASS QEMU), `container-network-ipv6.ci` (PASS QEMU), `TestOwnedLinkIsCreatedInsideNamespace` (PASS 0.40s, Linux `7.3.0-ze`), `TestHostEndVanishesWithNamespace` (PASS 0.33s, Linux `7.3.0-ze`), `TestOwnedBridgeIsAdoptedAfterRestart` (PASS QEMU) |
+| Published ports (DNAT) and outbound masquerade (SNAT) in `ze_container` / `ze_container6` | functional + kernel integration | `container-port-published.ci`, `container-port-transit-untouched.ci`, `container-port-from-router.ci` (4.0s), `container-port-blocked.ci`, `container-network-outbound.ci` (all PASS QEMU), `TestLocalDestinationDNATLeavesTransitAlone` (PASS 2.95s, Linux `7.3.0-ze`) |
+| Host network namespace and no-network modes | functional | `container-host-network.ci`, `container-host-network-refused.ci`, `container-none-network.ci` (5.1s) (all PASS QEMU / parse) |
+| No foreign firewall state and zero container references in engine/config code | functional + static search | `container-network-reload-removes.ci`, `container-network-daemon-stop.ci` (5.1s) (PASS QEMU); coupling search verified zero `"container"` refs in `internal/component/iface/` (test only: `owned_devices_identity_test.go`), `internal/component/firewall/`, `internal/component/config/` |
+| Declared requests work internal and forked | functional | `container-network-wiring-external.ci`, `container-network-wiring-internal.ci`, `container-link-wiring-external.ci`, `container-table-wiring-external.ci`, `container-network-forked.ci`, `container-network-plugin-ends.ci` (2.7s), `container-network-listings.ci` (all PASS QEMU) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Live ruleset read for `doctor-container-port-blocked` (item F-3) | A sibling's doctor answer makes no engine call, and the engine client has no ruleset read; the check evaluates the committed firewall config in `internal/plugins/container/network/policy.go` | `plan/post-release/features/spec-container-7-followup.md` |
+| Container network VRF node | VRF support is not yet implemented; the keyword is refused as unknown until VRF ships | `plan/post-release/features/spec-vrf-0-umbrella.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/container-3-network-a6b7d115-8bbc-4fda-9751-ab570d6f1e74.md` (163 files, `verdict=clean`) |
+| `./le spec review check` | `review_gate: OK (162 code files, clean, hashes match tmp/review/container-3-network-a6b7d115-8bbc-4fda-9751-ab570d6f1e74.md)` |
+| Rounds | 2 (Run 1 `ze-work` `/ze-review` + `/ze-review-spec` + Go style pass: **CLEAN — 0 BLOCKER, 0 ISSUE, 4 NOTEs**; Run 2 `ze-judge` independent spot-check: **CLEAN — 0 BLOCKER, 0 ISSUE, 2 minor NOTEs**; zero Go edits needed) |
+| Reviewer lenses used | logic+wiring, spec conformance, Go style (`docs/contributing/ze-go-style.md`), coupling check, `./le test weakened check`, `./le repo check` |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| — | — | 0 BLOCKER, 0 ISSUE in Run 1 | — | No Go edits required |
+
+Run 1 NOTEs (non-blocking, recorded for transparency):
+1. `internal/plugins/container/network/doctor.go` `isBridgeDeviceConflict` matches error text substrings from `owned_bridge_link.go`.
+2. `internal/plugins/container/network/doctor_linux.go` `probeForwardingDisabled` logs WARN on unreadable `/proc/sys`.
+3. Q-1 / AC-23 stays fail-closed (parse-time refusal of configured names inside a plugin-granted prefix) pending Thomas's end-of-session review.
+4. `internal/plugins/container/register_network_kernelcap_linux.go` enrols 11 `container-*` options/modules whose codes derive as `doctor-container-kernel-<name>-unavailable` / `-unknown` via `kernelcap.requirement`.
+
+Run 2 NOTEs (`ze-judge`, non-blocking):
+- `run2-1`: corrected NOTE 4 phrasing above from `doctor-<subsystem>-unavailable` to `doctor-container-kernel-<name>-unavailable`.
+- `run2-2`: `./le doc check all` ran on the main thread after the closure edits and reported zero errors in all touched docs, fragment, handover, and spec (only 3 pre-existing BGP `checkExternalChainRef` anchor errors).
+
+Static checks recorded by Run 1:
+- `./le test weakened check`: clean (`0` weakened tests).
+- `./le repo check`: `0` issues in `container-3-network` files (6 pre-existing unrelated `numberparse-allowlist.txt` issues).
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/container/network/command.go`, `doctor.go` | Yes | Read during closure |
+| `internal/component/iface/owned_bridge_link.go`, `owned_namespace_linux.go`, `doctor_owned.go`, `cmd/owned_devices.go`, `yang/ze-iface-owned-api.yang` | Yes | Read during closure |
+| `internal/component/firewall/contribution.go`, `doctor_contribution.go`, `yang/ze-firewall-api.yang` | Yes | Read during closure |
+| `internal/component/plugin/server/engine_op_decode.go`, `pkg/plugin/rpc/owned_devices.go`, `pkg/plugin/rpc/firewall_tables.go`, `pkg/plugin/sdk/sdk_owned_devices.go`, `pkg/plugin/sdk/sdk_firewall_tables.go` | Yes | Read during closure |
+| `internal/test/plugins/fakeowner/fakeowner.go`, `internal/test/fixture/iface_peer_end_linux.go` | Yes | Read during closure |
+| `website/changes/fragments/container-3-network.md` | Yes | Created by prior closer agent (`d798a6c4-a27d-4fb0-9210-56c261120a87`) |
+| `test/container/*.ci` (29 listed network tests; 63 total) | Yes | Promoted in commit `5664588467` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-2 | Bridge `zcn-<name>` and namespace link up at entrypoint | `container-network-reach-gateway.ci` PASS; `TestOwnedLinkIsCreatedInsideNamespace` PASS (0.40s, Linux `7.3.0-ze`) |
+| AC-3..AC-5, AC-7..AC-14, AC-16..AC-19, AC-21..AC-22 | Addressing, IPv6, firewall term, outbound, reload, stop, crash leftovers, host/none modes, listings, forked parity, resolver, conflicts, doctor | All promoted in `5664588467` and PASS in QEMU on Linux `7.3.0-ze` (timings: `container-none-network.ci` 5.1s, `container-network-daemon-stop.ci` 5.1s, `container-network-plugin-ends.ci` 2.7s, `container-port-from-router.ci` 4.0s, `container-network-same-network-filter.ci` 1.3s) |
+| AC-6 | DNAT with `destination-local`, transit untouched | `TestLocalDestinationDNATLeavesTransitAlone` PASS (2.95s, Linux `7.3.0-ze`); `container-port-published.ci`, `container-port-transit-untouched.ci`, `container-port-from-router.ci` PASS |
+| AC-15 | VPP backends refuse container networks and `destination-local` | `container-network-vpp-refused.ci` PASS; `internal/plugins/firewall/vpp/verify.go` and `internal/plugins/iface/vpp/ifacevpp.go` read during closure |
+| AC-20 | Kernel options pinned and enrolled | `TestEnrolledKernelSymbolsAreInRuntimeRequire` PASS (1.29s) |
+| AC-23 | Configured name inside plugin-granted prefix refused at parse | `TestConfigRefusesNameInsideOwnedDevicePrefix` PASS (Phase 2 scoped run); Q-1 noted for Thomas |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Forked plugin owned bridge | `test/container/container-network-wiring-external.ci` | Yes (PASS in QEMU on Linux `7.3.0-ze`) |
+| Internal plugin owned bridge | `test/container/container-network-wiring-internal.ci` | Yes (PASS in QEMU on Linux `7.3.0-ze`) |
+| Forked plugin link into namespace | `test/container/container-link-wiring-external.ci` | Yes (PASS in QEMU on Linux `7.3.0-ze`) |
+| Forked plugin reserved firewall table | `test/container/container-table-wiring-external.ci` | Yes (PASS in QEMU on Linux `7.3.0-ze`) |
+| Network + attached container | `test/container/container-network-reach-gateway.ci` | Yes (PASS in QEMU on Linux `7.3.0-ze`) |
+| Published port | `test/container/container-port-published.ci` | Yes (PASS in QEMU on Linux `7.3.0-ze`) |
+| Host network + port refusal | `test/container/container-host-network-refused.ci` | Yes (PASS) |
+| Both listings (internal & forked) | `test/container/container-network-listings.ci` | Yes (PASS in QEMU on Linux `7.3.0-ze`) |
+| Participant registration | `TestNetworkParticipantIsRegistered` (`internal/plugins/container/network/attach_test.go`) | Yes |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1, A-2 | confirmed | `TestOwnedLinkIsCreatedInsideNamespace` PASS (0.40s) in QEMU on Linux `7.3.0-ze` (`task-1815`) |
+| A-3 | confirmed | `container-none-network.ci` PASS (5.1s) in QEMU on Linux `7.3.0-ze` and `container-start.ci` |
+| A-4 | confirmed | `container-network-wiring-external.ci` & `container-network-forked.ci` PASS in QEMU on Linux `7.3.0-ze` |
+| A-5 | confirmed | `TestHostEndVanishesWithNamespace` PASS (0.33s) in QEMU on Linux `7.3.0-ze` (`task-1815`) |
+| A-6 | confirmed | `container-network-plugin-ends.ci` PASS (2.7s) in QEMU on Linux `7.3.0-ze` |
+| A-7 | confirmed | `TestLocalDestinationDNATLeavesTransitAlone` PASS (2.95s) in QEMU on Linux `7.3.0-ze` (`task-1815`) |
+| A-8 | confirmed | On Linux `7.3.0-ze`: `/proc/sys/net/bridge/bridge-nf-call-iptables = 1`, `bridge-nf-call-ip6tables = 1`; `container-network-same-network-filter.ci` PASS (1.3s) |
+| A-9 | confirmed | `TestEnrolledKernelSymbolsAreInRuntimeRequire` PASS (1.29s); `register_network_kernelcap_linux.go` |
+| A-10, A-11, A-13, A-14 | confirmed | Closed `spec-container-1-runtime` (`4457f6a7a8`), `spec-container-4-operator-surface.md` (`ready`), and `fspersistence.go` `fileAllowlist` |
+| A-12 | confirmed | `container-network-daemon-stop.ci` PASS (5.1s) in QEMU on Linux `7.3.0-ze` and `TestStopPathDeletesOwnedDevices` |
+| A-15 | confirmed | `container-port-from-router.ci` PASS (4.0s) in QEMU on Linux `7.3.0-ze` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Phase 7 docs (8 pages) | Committed in `6ad3d17f7c`: `docs/architecture/container/network.md`, `core-design.md`, `doctor-and-health-checks.md`, `docs/guide/appliance.md`, `command-reference.md`, `plugins.md`, `docs/plugin-development/handlers.md`, `features/containers.md` | Yes (`./le doc check all`: 0 errors in touched docs/fragment/handover/spec; 3 pre-existing BGP anchor errors only) |
+| Change fragment | `website/changes/fragments/container-3-network.md` (`spec: container-3-network`, `topic: Appliance`, `feature: containers`) | Yes |
+| Repointed `ReferenceExpression` citers | `docs/architecture/container/network.md`, `plan/handover/42-container-support-implementation.md`, `plan/post-release/features/spec-container-7-followup.md` | Yes |
+| Declared design docs (`runtime.md`, `firewall/README.md`, `ai-first.md`) | Read `firewall/README.md` during closure; named in row 16 of Documentation Update Checklist and `Documentation Updates` with unaffected rationale | Yes |
+| Coupling check (zero `"container"` refs in `iface`, `firewall`, `config`) | Run 1 verified test-only match `owned_devices_identity_test.go` | Yes |

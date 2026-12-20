@@ -52,7 +52,7 @@ Everything else is open and is decided at design: the order of the items, which 
   → Constraint: an item a child spec already owns is never restated in this spec
 - [ ] `plan/post-release/features/spec-container-2-image-store.md` - assumption A-7 and the Deviations on the command's time bound; the seed table under "The owner's closing test"
   → Constraint: the fetch command's bound is a declaration of the command, never a constant in the engine
-- [ ] `plan/post-release/features/spec-container-3-network.md` - "Published ports" and the judgment of `doctor-container-port-blocked`
+- [ ] `spec-container-3-network` (`docs/architecture/container/network.md`) - "Published ports" and the judgment of `doctor-container-port-blocked`
   → Constraint: the check judges two matches only (output interface the bridge, destination the instance's address), whatever it reads them from
 - [ ] `plan/handover/42-container-support-implementation.md` - the track states and "Owed housekeeping"
   → Decision: the handover is the source of F-4 and F-7 until this spec's research replaces it
