@@ -1,5 +1,5 @@
 ---
-spec: spec-container-4-operator-surface
+spec: container-4-operator-surface
 topic: CLI
 feature: containers
 ---
