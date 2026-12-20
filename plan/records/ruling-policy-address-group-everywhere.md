@@ -192,3 +192,15 @@ from decision 12, Thomas selected the recommended option for each:
 
 See [YANG config design](../../docs/architecture/config/yang-config-design.md#design-decisions)
 and [firewall ownership](../../docs/architecture/firewall/table-ownership-and-shutdown-flush.md#design-decisions).
+
+## Removal of `address-pair-group`, 2026-12-20
+
+Reviewing the TPROXY firewall feature, Thomas questioned adding a separate `policy address-pair-group` with `pair` entries and `when { source-destination-address @<name>; }` instead of matching on `source-address` and `destination-address` with ordinary `policy address-group` definitions. Confirming that separate terms replace paired lists cleanly ("yes this two term looks right to me") and approving the exact post-removal config ("LGTM"), he removed:
+
+- `policy address-pair-group` (its `pair` list, `address-pair-member` typedef, and `policy-address-pair-group` reference source),
+- firewall `when { source-destination-address ... }`, `external` augmented on `address-pair-group`, `SetFieldSrcDstAddr`, `SetTypeIPv4Pair`, `SetTypeIPv6Pair`, `SetElementPair`, `Set.PairElements`, and `MatchInSet.Invert`,
+- Linux `nf_tables` PIPAPO concatenated pair lowering/readback/show, VPP pair checks, and the `firewall-concat-interval` kernelcap check and doctor codes (`doctor-firewall-concat-interval-unavailable`, `doctor-firewall-concat-interval-unknown`).
+
+Unary `external` on `policy address-group` (`pg4_`/`pg6_`, single-table scoping, `invert yes` refusal, in-place reload/rollback preservation, live readback in `show firewall group` and `show firewall ruleset`, zero drift) stays unchanged. Firewall rules that need to match specific `(source, destination)` combinations use unary `policy address-group` definitions matched with `source-address` and `destination-address` (writing one `when` term per distinct source/destination combination when needed).
+
+See [YANG config design](../../docs/architecture/config/yang-config-design.md#design-decisions).
