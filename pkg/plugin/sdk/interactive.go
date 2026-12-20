@@ -598,11 +598,12 @@ func (p *Plugin) admitInteractiveClose(input rpc.InteractiveCloseInput, answer f
 
 func interactiveRequestFromRPC(input rpc.InteractiveOpenInput) InteractiveRequest {
 	req := InteractiveRequest{
-		SessionID: input.SessionID,
-		Command:   input.Command,
-		Args:      input.Args,
-		Caller:    input.Caller,
-		Surface:   input.Surface,
+		SessionID:     input.SessionID,
+		Command:       input.Command,
+		Args:          input.Args,
+		Caller:        input.Caller,
+		Surface:       input.Surface,
+		RemoteAddress: input.RemoteAddress,
 	}
 	if input.Terminal != nil {
 		req.Terminal = &InteractiveTerminal{

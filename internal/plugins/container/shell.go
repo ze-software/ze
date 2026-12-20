@@ -578,7 +578,7 @@ func handleShellOpen(
 	if err != nil {
 		return sdk.InteractiveLimits{}, err
 	}
-	sessionID, err := sup.sessions.admit(plan.container, req.Caller, req.Surface, "", plan.limits.sessionLimit)
+	sessionID, err := sup.sessions.admit(plan.container, req.Caller, req.Surface, req.RemoteAddress, plan.limits.sessionLimit)
 	if err != nil {
 		return sdk.InteractiveLimits{}, err
 	}

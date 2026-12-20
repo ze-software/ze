@@ -387,12 +387,13 @@ type InteractiveTerminal struct {
 // InteractiveRequest carries the validated metadata passed to
 // InteractiveOpenHandler.
 type InteractiveRequest struct {
-	SessionID string
-	Command   string
-	Args      []string
-	Caller    string
-	Surface   string
-	Terminal  *InteractiveTerminal
+	SessionID     string
+	Command       string
+	Args          []string
+	Caller        string
+	Surface       string
+	RemoteAddress string
+	Terminal      *InteractiveTerminal
 }
 
 // InteractiveLimits carries the idle and absolute session limits returned on

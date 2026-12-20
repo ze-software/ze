@@ -60,6 +60,9 @@ All families decode. Most encode. Use `ze show plugin list` to see the current s
 | ospf | Partial -- config schema, validators, event namespace, raw-socket enrolment skeleton |
 | dnsresolver (LAN DNS resolver) | Partial -- caching forwarder for LAN clients with `allow-from` and `deny-from`, failover, answer and negative caches and work limits; upstreams from its `forward dns-source` list (configured servers, then learned resolvers); no recursion from the root, no DNSSEC validation, no interop scenario yet |
 | system-dns-cmd (`show system dns`) | Working -- answers the learned resolver records and every `dns-source` consumer's selection from the daemon; functional test `test/plugin/show-system-dns.ci` |
+| container (`ze_container`) | Working (Linux) -- OCI container runtime, image store, networking, operator surface, and interactive/piped/bounded container shells (`request container shell name`, `show container session list`, `delete container session id`, `container shell` limits, doctor checks `809`–`810`, 16 `container-shell-*.ci` tests and 6 libcontainer root integration tests) |
+<!-- source: internal/plugins/container/register.go -- registerContainer -->
+<!-- source: internal/plugins/container/shell.go -- shellCommandDecl, sessionListCommandDecl, deleteSessionCommandDecl -->
 <!-- source: internal/plugins/ospf/register.go -- OSPF registry entry and lifecycle -->
 <!-- source: internal/plugins/dnsresolver/register.go -- dnsresolver registry entry -->
 <!-- source: internal/plugins/system-dns-cmd/cmd/show_dns.go -- registerShowSystemDNS -->

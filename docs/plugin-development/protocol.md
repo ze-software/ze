@@ -332,6 +332,8 @@ Each `CommandDecl` has these fields:
 | `failures` | `[]CommandFailureDecl` | Optional operational failure modes (`omitempty`). Each entry carries required `message`, optional `why` (`omitempty`), and required `fix` (the exact command or action alone, without a leading `fix: ` prefix). Maximum 64 entries per command, 1 to 512 bytes per field, one line with no control character, no duplicates. Pure value emitted in `ZE_PLUGIN_MODE=declare` |
 | `examples` | `[]CommandExampleDecl` | Each example gives a command line without a leading `ze ` and a one-line summary |
 | `timeout` | `int` | The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the `command-timeouts` check) and is never clamped. A long bound is no license to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end |
+| `interactive` | `bool` | Declares that this command holds a bidirectional session with input, resize, signals, and ordered output. Requires `interactive-one-shot` |
+| `interactive-one-shot` | `string` | One-shot answer form derived for an interactive command on non-terminal surfaces. Must be `"bounded"` when `interactive` is true and empty when `interactive` is false |
 | `default-selector` | `string` | What one word typed after the command stands for: a key of the command's `\| limit` operation (`show l2tp session 7` runs as `\| limit id 7`), or `first` for the count of `\| first <n>`. A selector naming neither, or one on a command whose `\| limit` operation declares no keys, fails Stage 1 (the `command-declarations` check) |
 | `default-selector-choices` | `[]SelectorChoiceDecl` | In place of `default-selector`, list two or more typed keys in order. The first key whose type accepts the word takes its value |
 | `leftover-redirect` | `[]RedirectEntryDecl` | Where a word left over after the command goes: each entry names a `\| limit` key, a value kind or both, and a one-line `why`. The first entry that takes the word decides the key the refusal's fix names. At most 16 entries; each `why` 1 to 512 bytes with no control character; each key one of the command's `\| limit` keys; each key and kind a lowercase token, no key twice, every entry naming a key or a kind, and each kind one ze registers. A longer list, a bad `why`, an undeclared key, a malformed entry or an unknown kind fails Stage 1 (the `command-declarations` check). Ze records the redirect under the plugin's name and removes it when the plugin stops |
@@ -1576,6 +1578,40 @@ firewall's orderly stop removes them with every other Ze table
 firewall table contribution").
 <!-- source: internal/component/iface/owned_bridge_link.go -- ReplaceOwnedBridges, CreateOwnedLink, WithdrawOwnedDevices -->
 <!-- source: internal/component/firewall/contribution.go -- replaceContributedTables, withdrawContributedTables -->
+
+### Interactive command sessions
+
+Commands declared with `"interactive": true` and `"interactive-one-shot": "bounded"`
+use seven RPC methods instead of `execute-command`:
+
+| Direction | Method | Fields |
+|-----------|--------|--------|
+| Engine -> Plugin | `ze-plugin-callback:interactive-open` | Request: `session-id`, `command`, `args` (optional), `caller`, `surface`, `remote-address` (optional, max 128 bytes), `terminal` (optional `{term, cols, rows}`). Reply: `idle-timeout-seconds` (`30..86400`), `absolute-timeout-seconds` (`60..86400`) |
+| Engine -> Plugin | `ze-plugin-callback:interactive-input` | `session-id`, `data` (standard strict base64, `1..16384` raw bytes), `eof` (optional bool; empty `data` allowed only when `eof` is true) |
+| Engine -> Plugin | `ze-plugin-callback:interactive-resize` | `session-id`, `cols` (`1..1000`), `rows` (`1..1000`) |
+| Engine -> Plugin | `ze-plugin-callback:interactive-signal` | `session-id`, `signal` (from the closed signal set below) |
+| Engine -> Plugin | `ze-plugin-callback:interactive-close` | `session-id`, `reason` (from the closed end-reason set below) |
+| Plugin -> Engine | `ze-plugin-engine:interactive-output` | `session-id`, `stream` (from the closed stream set below), `data` (standard strict base64, `1..16384` raw bytes) |
+| Plugin -> Engine | `ze-plugin-engine:interactive-exit` | `session-id`, `exit-status` (optional int), `signal` (optional string from the closed signal set), `reason` (from the closed end-reason set). `exit-status` and `signal` cannot both be set |
+
+**Closed sets** (validated strictly on both sides; unknown values are refused):
+
+| Field | Accepted values |
+|-------|-----------------|
+| `stream` | `pty`, `stdout`, `stderr` |
+| `signal` | `HUP`, `INT`, `QUIT`, `TERM`, `KILL`, `USR1`, `USR2`, `WINCH`, `STOP`, `CONT` |
+| `reason` | `exited`, `signaled`, `client-closed`, `idle-timeout`, `absolute-timeout`, `daemon-stopping`, `plugin-stopped`, `operator-closed`, `container-stopped`, `error` |
+| `interactive-one-shot` | `bounded` |
+
+All interactive messages must be single compact JSON lines with no embedded CR
+or LF, no unknown fields, and no trailing tokens (`DecodeInteractiveMessage`).
+Raw data chunks are capped at `1..16384` bytes (`InteractiveChunkMinBytes`..`InteractiveChunkMaxBytes`),
+and senders wait for each chunk's acknowledgment before sending the next.
+See [process-protocol.md](../architecture/api/process-protocol.md#interactive-command-session-rpc-messages)
+for session ownership, `DirectBridge` lifetime, and plugin-stop teardown.
+<!-- source: pkg/plugin/rpc/interactive.go -- InteractiveOpenInput, InteractiveOpenOutput, InteractiveInputInput, InteractiveResizeInput, InteractiveSignalInput, InteractiveCloseInput, InteractiveOutputInput, InteractiveExitInput, ValidateInteractiveStream, ValidateInteractiveSignal, ValidateInteractiveEndReason, ValidateInteractiveOneShot, ValidateInteractiveDimensions, EncodeInteractiveChunk, DecodeInteractiveChunk, DecodeInteractiveMessage -->
+<!-- source: pkg/plugin/rpc/types.go -- MethodInteractiveOpen, MethodInteractiveInput, MethodInteractiveResize, MethodInteractiveSignal, MethodInteractiveClose, MethodInteractiveOutput, MethodInteractiveExit -->
+<!-- source: internal/component/plugin/server/stage1_checks.go -- validateInteractiveDecls -->
 
 ## Message Flow Example
 

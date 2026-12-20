@@ -21,7 +21,7 @@ published Redis image as a container and reach the service from outside.
 | Image store: registry fetch, a folder per digest, the writable layer, volumes | `plan/post-release/features/spec-container-2-image-store.md` |
 | Network: container networks, published ports, a new firewall match | `spec-container-3-network` (`docs/architecture/container/network.md`) |
 | Operator surface: every config word and command word, and the closing Redis test | `plan/post-release/features/spec-container-4-operator-surface.md` |
-| Shell: a shell in a running container, and a general command with an input stream | `plan/post-release/features/spec-container-5-shell.md` |
+| Shell: a shell in a running container, and a general command with an input stream | `spec-container-5-shell` (`docs/guide/container-shell.md`, `docs/architecture/container/runtime.md`) |
 | Health check: a skeleton, a later child | `plan/post-release/features/spec-container-6-health-check.md` |
 | Upstream runtime source, for reference | `~/Code/github.com/opencontainers/runc` (read tag v1.5.3 with `git show v1.5.3:<path>`), `~/Code/github.com/opencontainers/cgroups` (tag v0.1.0) |
 

@@ -77,9 +77,9 @@ Key `name`: registry host (with optional port) matching image reference grammar.
 | `registry authentication` | presence container: mandatory `username`, mandatory `password` (`ze:sensitive`) | none | image store |
 | `registry description` | string 1..255 | none | operator surface |
 | `store largest-image` | uint32 1..65536 mebibytes | `1024` | image store |
-| `shell idle-timeout` | uint32 30..86400 seconds | `900` | owned by `spec-container-5-shell.md` (not yet implemented) |
-| `shell absolute-timeout` | uint32 60..86400 seconds | `28800` | owned by `spec-container-5-shell.md` (not yet implemented) |
-| `shell session-limit` | uint8 1..16 | `4` | owned by `spec-container-5-shell.md` (not yet implemented) |
+| `shell idle-timeout` | uint32 30..86400 seconds | `900` | shell ([runtime.md](runtime.md), [container-shell.md](../../guide/container-shell.md)) |
+| `shell absolute-timeout` | uint32 60..86400 seconds | `28800` | shell ([runtime.md](runtime.md), [container-shell.md](../../guide/container-shell.md)) |
+| `shell session-limit` | uint8 1..16 | `4` | shell ([runtime.md](runtime.md), [container-shell.md](../../guide/container-shell.md)) |
 
 ### S-4. Deliberately omitted concepts
 
@@ -120,9 +120,9 @@ Display commands keep pure noun paths and select/expand with pipe operators
 | `delete container volume name <vol> instance <name>` | `ze-container:delete-volume` | mandatory leaf `name`, mandatory `ze:keyword-only` leaf `instance` | document: `instance`, `name`, `size` | image store |
 | `clear container layer name <name>` | `ze-container:clear-layer` | mandatory leaf `name` | document: `name`, `cleared`, `restarted` | image store |
 | `request container restart name <name>` | `ze-container:request-restart` | mandatory leaf `name` | document: `name`, `state`, `process-id` | runtime |
-| `request container shell name <name>` | — | shell child leaves | shell session or bounded run | owned by `spec-container-5-shell.md` (not yet implemented) |
-| `show container session list` | — | none | open shell sessions | owned by `spec-container-5-shell.md` (not yet implemented) |
-| `delete container session id <id>` | — | session id leaf | close shell session | owned by `spec-container-5-shell.md` (not yet implemented) |
+| `request container shell name <name>` | `ze-container:request-shell` | mandatory `name`; optional `command`, `input`, `timeout` (`1..600`, default `30`) | live shell/piped session or bounded one-shot run (`exit-status`/`signal`, `stdout`, `stderr`, `truncated`, `timed-out`, `duration`) | shell ([runtime.md](runtime.md), [container-shell.md](../../guide/container-shell.md)) |
+| `show container session list` | `ze-container:show-session-list` | none | table (`sessions`): `id`, `container`, `user`, `surface`, `remote-address`, `started-at`, `idle-seconds` | shell ([runtime.md](runtime.md), [container-shell.md](../../guide/container-shell.md)) |
+| `delete container session id <id>` | `ze-container:delete-session` | mandatory `id` (`1..4294967295`) | document: `id`, `closed` | shell ([runtime.md](runtime.md), [container-shell.md](../../guide/container-shell.md)) |
 
 <!-- source: internal/plugins/container/list_cmd.go -- listCommandDecl, containerPipeDecls, listCommandRPC, answerContainerList -->
 <!-- source: internal/plugins/container/command_detail.go -- buildDetailRows, buildDetailRow, ContainerLimits, environmentNamesOnly -->

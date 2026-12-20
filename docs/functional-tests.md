@@ -6305,3 +6305,38 @@ old source address then supplies useful fresh output with a different
 connection, receipt and UPDATE ID. The expiry scenario waits for authoritative
 absence caused by the advertised 45-second GR timer, rather than a sleep.
 <!-- source: internal/test/fixture/bgp_best_route_retained_validation.go -- bgpRetainedScenario -->
+
+---
+
+### Interactive plugin and container shell tests
+
+Two plugin tests exercise the interactive command protocol end-to-end with an
+external plugin fixture (`le test fixture plugin/interactive-echo`, registered
+in `internal/test/fixture/register_interactive.go`):
+
+- `test/plugin/interactive-command-external-plugin.ci` proves Stage 1 schema
+  join, dynamic interactive registration (`interactive-one-shot: bounded`),
+  input forwarding, echoed output, and the bounded JSON record (`exit-status`,
+  `truncated`, `timed-out`, `duration`).
+- `test/plugin/interactive-command-plugin-dies.ci` runs the fixture with
+  `die-on-input` and `failure-policy: ignore`, proving connection loss triggers
+  `EndPluginSessions`, reports `plugin stopped during interactive command`, and
+  keeps the daemon running with `doctor-plugin-stopped`.
+
+The 16 Linux container shell tests (`test/container/container-shell-*.ci`)
+exercise terminal, piped, `ze cli`, held, and bounded REST, MCP (`2026-07-28`),
+and web terminal sessions using `ze-containerprobe`:
+
+- `internal/test/containerprobe/shell_modes.go` provides the container-side
+  mini-shell (`runProbeShell`, invoked as `/bin/sh` or `shell-run`) with
+  deterministic commands (`echo`, `pid`, `tty`, `size`, `confinement`, `sleep`,
+  `cat`, `flood`, `stderr`, `check-fds`, `poison-pts`, `ignore-hup`, `exit`).
+- `internal/test/containerprobe/shell_client.go` provides the host-side
+  clients (`runSSHTTY`, `runSSHPipe`, `runCLITTY`, `runSSHHold`,
+  `runRESTBounded`, `runMCPBounded`, `runWebBounded`) driving SSH PTY/piped
+  exec, host-PTY `ze cli`, held sessions, and bounded HTTP endpoints
+  (`/api/v1/execute`, `/mcp`, `/cli/terminal`).
+<!-- source: internal/test/fixture/register_interactive.go -- init -->
+<!-- source: internal/test/fixture/plugin_fixture_interactive.go -- interactiveEchoDeclaration, interactiveEchoServe -->
+<!-- source: internal/test/containerprobe/shell_modes.go -- runProbeShell, execShellCommand -->
+<!-- source: internal/test/containerprobe/shell_client.go -- runSSHTTY, runSSHPipe, runCLITTY, runSSHHold, runRESTBounded, runMCPBounded, runWebBounded -->

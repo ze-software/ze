@@ -1602,6 +1602,11 @@ to the single document the record path would have carried.";
                 ze:help "Originating command surface.";
                 description "Surface name such as ssh, cli, grpc, rest, web, or mcp.";
             }
+            leaf remote-address {
+                type string { length "0..128"; }
+                ze:help "Originating client network address.";
+                description "Remote address of the client opening the session, when available.";
+            }
             container terminal {
                 presence "Present when the caller requested a terminal.";
                 ze:help "Requested terminal parameters.";

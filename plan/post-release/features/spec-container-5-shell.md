@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | containers |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | strongest tier |
-| Updated | 2026-11-16 |
+| Updated | 2026-12-20 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -661,6 +661,7 @@ N-A: Scope is plugin. No protocol Ze implements changes. The SSH requests are th
 - The container plugin's `register.go` and command schema, created by `spec-container-1-runtime` and `spec-container-4-operator-surface` - the interactive registration and the three command nodes
 - `ai/allowed-system-commands.md` - the row for a program an operator names for a shell, authorised by the owner on 2026-11-16 (OA-1, R-9), in the commit that adds the code it names
 - `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`, `docs/plugin-development/handlers.md`, `docs/architecture/api/architecture.md`, `docs/guide/api.md`, `docs/guide/audit.md`, `docs/guide/command-reference.md` - the pages this work makes incomplete
+- `docs/architecture/container/runtime.md` (declared by `internal/plugins/container/shell.go`, `shell_sessions.go`, `shell_terminal_linux.go`, `shell_join_linux.go`) - affected: documents entry design A1, patches H-3 and H-7, console socket verification, `CAP_SYS_PTRACE` refusal, `/proc/<initPid>/mountinfo` devpts verification, relay drain, `closeByID` wait, and the two `shell_join_linux_test.go` integration tests
 - `docs/architecture/api/ipc_protocol.md` (declared by `pkg/plugin/rpc/types.go`) - affected: "SSH exec channel" says every session gets the answer frame on its error stream. An interactive command's channel carries the program's bytes and no frame, and the section gains that row
 - `docs/architecture/system-architecture.md` (declared by `internal/component/ssh/ssh.go`) - affected: "How CLI Works" describes one command and one response over SSH, and gains one sentence for a command that holds a session
 - `docs/architecture/hub-architecture.md` (declared by `cmd/ze/hub/service_ssh.go`) - named as unaffected: its status header says the process model it draws is not the live code, and the part read holds no statement about the SSH executor factories. The implementation phase confirms it against the "Command Handling" section, which this spec did not read
@@ -930,3 +931,195 @@ N-A: Scope is plugin. No RFC-enforcing code is added.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Entry design A1 confirmed by all seven `shellprobe` kernel probes in QEMU (`7.3.0-ze`), committed at `0e3ed8dd76`.
+- General interactive command mechanism usable by any internal or external plugin: `AnswerSurface` interactive offer (`internal/component/command/surface.go`), 7 bidirectional acknowledged plugin RPC messages (`pkg/plugin/rpc/interactive.go`, `internal/core/ipc/yang/ze-plugin-callback.yang`, `ze-plugin-engine.yang`), SDK `OnInteractiveOpen` and `InteractiveSession` (`pkg/plugin/sdk/interactive.go`), server registry, limits, stop hook, Stage 1 validation, and derived bounded one-shot runner (`internal/component/plugin/server/interactive.go`, `interactive_bounded.go`, `interactive_plugin.go`).
+- Live surfaces and wiring: SSH exec PTY/piped routing and server-initiated close notices (`internal/component/ssh/interactive.go`), Bubble Tea `tea.Exec` with `sshSessionInput.DivertInput` single-reader `os.Pipe` hand-off (`internal/component/ssh/ssh.go`, `cmd/ze/hub/service_ssh.go`), `ze cli -c` PTY forwarding (`internal/component/cli/client/main.go`, `sshclient/client.go`), gRPC bidirectional `Session` (`api/proto/ze.proto`, `internal/component/api/session.go`, `internal/component/api/grpc/server.go`), and audit actions `session-start`/`session-end` without keystrokes (`internal/core/audit/audit.go`).
+- Container shell plugin integration: runc patches `runc-03-refuse-setns.patch` (rewritten) and `runc-07-second-process-start.patch` (H-7), sealed second-process init role (`internal/plugins/container/initrole_linux.go`, `register_initrole_linux.go`), disposable-thread namespace join (`shell_join_linux.go`), console socket and PTY master verification (`shell_terminal_linux.go`), `CAP_SYS_PTRACE`/`all` refusal, `/proc/<initPid>/mountinfo` devpts check, R-10 bare one-shot refusal (`shell.go`), session table and caps (`shell_sessions.go`), doctor checks 809–810 (`doctor.go`), and 5 `ze_container_shell_*` metrics (`metrics.go`).
+- Tests and docs: 6 libcontainer root integration tests passing in QEMU, 2 promoted plugin suite tests (`test/plugin/interactive-command-{external-plugin,plugin-dies}.ci`), 16 promoted container shell tests (`test/container/container-shell-*.ci`, 16/16 passing in QEMU), `docs/guide/container-shell.md`, updated architecture/guide/plugin-development docs, `ai/rules/plugins.md`, and `website/changes/fragments/container-5-shell.md`.
+
+### Bugs Found/Fixed
+- `DirectBridge` lifetime context bug: `installInteractiveBridge` passed the per-RPC `InteractiveOpen` context into `admitInteractiveOpen`, canceling `sess.Context()` before `WriteOutput` ran. Fixed via `sessionParentContext()` reading `p.runCtx`; covered by `TestBridgeInteractiveSessionSurvivesOpenCancel`.
+- `interactiveOpenArgs` lost inline container selector tokens validated before `ValidateCommandArgs`. Fixed by rescanning `req.CommandLine` in `internal/component/plugin/server/interactive_plugin.go`.
+- `verifyPTSDirInRoot` checked host rootfs before `devpts` mount. Fixed with `verifyContainerPTS` and `hasDevptsMountAt` checking `/proc/<initPid>/mountinfo` and `/proc/<initPid>/root/dev/pts`; covered by `shell_linux_test.go`.
+- `linuxShellProcess.wait` closed pipe/PTY descriptors before `relayWG.Wait()`. Fixed to drain pipes to EOF before closing (250 ms `time.AfterFunc` drain on PTY master).
+- `shellSessionTable.closeByID` returned before the waiter removed the session. Fixed to wait up to `shellDrainGrace + 1s` on `entry.ended`.
+- Bubble Tea `tea.Exec` SSH input hand-off lost post-shell keystrokes because `uv.NewCancelReader(pipeR)` calls `pipeR.Fd()`, detaching `pipeR` from Go's netpoller so `SetReadDeadline` returned `os.ErrNoDeadline`. Fixed via single-reader `sshSessionInput.DivertInput`; covered by `TestSSHSessionInputDivertInput` and `test/container/container-shell-from-cli-session.ci`.
+- Server-initiated close notices (`idle-timeout`, `absolute-timeout`, `operator-closed`, `container-stopped`, `daemon-stopping`, `plugin-stopped`) were silent on SSH/CLI. Fixed via `interactiveEndNotice` and `cliInteractiveEndNotice`; covered by `internal/component/ssh/interactive_test.go` and `container-shell-idle-limit.ci`.
+- `repo-1`: `answerDeleteSession` in `internal/plugins/container/shell_sessions.go` flagged by `numberparse` check (parses session id, not an AS number). Fixed by adding entry to `internal/le/repo/numberparse-allowlist.txt`.
+- `code-1`: `remote-address` was dropped between `SessionManager.Open` and `handleShellOpen`. Fixed by adding optional `remote-address` (max 128 bytes) to `ze-plugin-callback.yang`, `rpc.InteractiveOpenInput`, `sdk.InteractiveRequest`, `openPluginInteractiveSession`, `interactiveRequestFromRPC`, and `handleShellOpen`; covered by `pkg/plugin/rpc/interactive_test.go`, `internal/plugins/container/shell_sessions_test.go`, and `test/container/container-shell-session-list-and-close.ci`.
+
+### Documentation Updates
+- Created `docs/guide/container-shell.md` and linked from `docs/guide/README.md`.
+- Updated `features/containers.md`, `docs/guide/{containers,configuration,command-reference,plugins,api,status}.md`, `docs/plugin-overview.md`, `docs/features/plugins.md`, `docs/architecture/container/{runtime,operator-surface}.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/api/{commands,process-protocol}.md`, `docs/architecture/core-design.md`, `docs/plugin-development/{protocol,handlers,metrics}.md`, `docs/functional-tests.md`, `ai/rules/points/plugins/directives/declare-interactive-one-shot-bounded.md`, `ai/rules/points/plugins/manifest.md`, `ai/rules/plugins.md`, `ai/rules/CORE.md`, `ai/rules/TRIGGERS.md`, and `website/changes/fragments/container-5-shell.md`.
+- Repointed/cleared citers in `internal/test/containerprobe/shellprobe/main.go`, `ai/allowed-system-commands.md`, `plan/handover/42-container-support-implementation.md`, `plan/post-release/features/spec-container-0-umbrella.md`, and `plan/post-release/features/spec-container-6-health-check.md`.
+- `./le doc check all`: passed (exit 0, 0 drift, 583 YANG commands validated, 3,198 digest anchors resolved).
+- `./le doc index update`: regenerated `ai/DOCS-TO-CODE.md` and `ai/CODE-TO-DOCS.md`.
+
+### Deviations from Plan
+- Added `RegisterPluginInteractiveProxy` in `internal/component/plugin/server/interactive_plugin.go` so `ze cli -c` and surface parity checks observe `request container shell name` before Stage 1 completes, with idempotent Stage 1 restatement for the owning plugin.
+- Added R-10 bare invocation refusal in `handleShellOpen` for one-shot surfaces (`web`, `rest`, `mcp`) naming `command` and live terminal surfaces (`SSH`, `ze cli`, `gRPC Session`), while keeping piped default `/bin/sh` allowed on SSH.
+- Added optional `remote-address` to `interactive-open` (Review Gate `code-1`) so `show container session list` satisfies AC-12 with the originating client address.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `installInteractiveBridge` passed the per-RPC open context into `admitInteractiveOpen` | `DirectBridge` cancels the open context on return, canceling `sess.Context()` before any output write | QEMU run 3 empty stdout on all interactive sessions | Added `sessionParentContext()` using `p.runCtx` and `TestBridgeInteractiveSessionSurvivesOpenCancel` |
+| approach | `runCLIInteractiveSession` tried `SetReadDeadline` on `pipeR` after `uv.NewCancelReader(pipeR)` | `uv.NewCancelReader` calls `pipeR.Fd()`, detaching `pipeR` from Go's netpoller so `SetReadDeadline` returns `os.ErrNoDeadline` | QEMU run 6 `container-shell-from-cli-session` lost post-shell keystrokes | Implemented single-reader `sshSessionInput.DivertInput` and `TestSSHSessionInputDivertInput` |
+| approach | `handleShellOpen` passed empty string `""` for `remote-address` | `InteractiveOpenInput` omitted `remote-address`, leaving AC-12 session listing blank | Review Gate Run 1 (`code-1`) | Added optional `remote-address` end-to-end across YANG, RPC, SDK, server, plugin, and tests |
+| approach | `answerDeleteSession` triggered `numberparse` repo check | Session ID is a 32-bit integer, not an AS number | Review Gate Run 1 (`repo-1`) | Added allowlist entry in `internal/le/repo/numberparse-allowlist.txt` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| General interactive command mechanism (internal and external plugins) | Done | `internal/component/plugin/server/interactive.go`, `pkg/plugin/rpc/interactive.go`, `pkg/plugin/sdk/interactive.go` | 7 framed RPCs with ordered chunk acknowledgments |
+| Derived bounded one-shot form on REST, MCP, web, gRPC `Execute` | Done | `internal/component/plugin/server/interactive_bounded.go` | Returns `exit-status`/`signal`, `stdout`, `stderr`, `truncated`, `timed-out`, `duration` |
+| Live terminal surfaces (SSH exec PTY, `ze cli`, gRPC `Session`) | Done | `internal/component/ssh/interactive.go`, `internal/component/cli/model_interactive.go`, `internal/component/api/grpc/server.go` | Plus piped non-TTY SSH |
+| Entry design A1 with patches H-3/H-7 and `CAP_SYS_PTRACE` refusal | Done | `internal/le/vendorpatch/patches/runc-03-refuse-setns.patch`, `runc-07-second-process-start.patch`, `internal/plugins/container/shell_join_linux.go`, `shell.go` | Verified by `shellprobe` and 6 QEMU integration tests |
+| Container shell commands, config leaves, session table, doctor checks, metrics | Done | `internal/plugins/container/yang/`, `shell.go`, `shell_sessions.go`, `doctor.go`, `metrics.go` | Commands, limits, checks 809–810, 5 metrics |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/container/container-shell-ssh-terminal.ci` | Prompt, resize `120x40`, exit status `3` |
+| AC-2 | Done | `test/container/container-shell-from-cli-session.ci` | Terminal release/restore, `session exited with status 0`, post-shell `show container list` |
+| AC-3 | Done | `test/container/container-shell-ssh-piped.ci` | Piped stdin, separated stdout/stderr, exit status `7` |
+| AC-4 | Done | `test/container/container-shell-bounded-{mcp,rest,web}.ci` | Kebab-case bounded record across MCP, REST, web, CLI |
+| AC-5 | Done | `test/container/container-shell-bounded-mcp.ci`, `interactive_bounded_test.go` | `timeout 2` sets `timed-out: true` |
+| AC-6 | Done | `test/container/container-shell-bounded-rest.ci`, `interactive_bounded_test.go` | 1 MiB cap with `truncated: true` |
+| AC-7 | Done | `internal/component/api/grpc/session_test.go` | Bidirectional gRPC `Session` frames |
+| AC-8 | Done | `test/container/container-shell-ssh-terminal.ci` | `nnp=1`, `unshare=EPERM`, `syscall470=ENOSYS`, namespaces/cgroup |
+| AC-9 | Done | `test/container/container-shell-denied.ci`, `interactive_test.go` | Authz denial and audit without keystrokes |
+| AC-10 | Done | `test/container/container-shell-idle-limit.ci`, `interactive_limits_test.go` | 30s idle close notice naming `container shell idle-timeout` |
+| AC-11 | Done | `test/container/container-shell-session-list-and-close.ci`, `shell_sessions_test.go` | Cap of 4 per container, 16 daemon-wide |
+| AC-12 | Done | `test/container/container-shell-session-list-and-close.ci`, `shell_sessions_test.go` | Lists id/container/user/surface/remote-address/started-at/idle-seconds; single close |
+| AC-13 | Done | `test/container/container-shell-container-restart.ci`, `shell_sessions_test.go` | Ends session on restart; container restarts cleanly |
+| AC-14 | Done | `test/container/container-shell-reload-and-stop.ci`, `interactive_stop_test.go` | Survives unrelated reload; drains on stop |
+| AC-15 | Done | `test/container/container-shell-no-shell-binary.ci`, `shell_refusal_test.go` | Missing program refused before session creation |
+| AC-16 | Done | `test/container/container-shell-not-running.ci`, `shell_refusal_test.go` | Non-running states refused with state and fix |
+| AC-17 | Done | `test/container/container-shell-no-pts.ci`, `shell_refusal_test.go` | Missing `devpts` refuses TTY, allows non-TTY |
+| AC-18 | Done | `test/plugin/interactive-command-external-plugin.ci`, `interactive_plugin_test.go` | External plugin echoes identically across transports |
+| AC-19 | Done | `internal/component/plugin/server/interactive_test.go` | Stage 1 refuses interactive without `one-shot: bounded` |
+| AC-20 | Done | `cmd/ze/hub/build_tag_container_absent_test.go` | `TestShellAbsentWithoutContainerGate` |
+| AC-21 | Done | `internal/plugins/container/shell_terminal_test.go` | `TestTerminalDescriptorIsVerified` |
+| AC-22 | Done | `test/container/container-shell-orphan-doctor.ci`, `doctor_test.go` | Doctor code `doctor-container-session-process-survived` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| All 22 planned unit tests + 3 regression tests (`TestBridgeInteractiveSessionSurvivesOpenCancel`, `TestSSHSessionInputDivertInput`, `TestShellRefusesBareOneShotSurfaces`) | Done | `internal/component/command/`, `plugin/server/`, `pkg/plugin/rpc/`, `pkg/plugin/sdk/`, `internal/component/ssh/`, `internal/plugins/container/`, `cmd/ze/hub/` | All passing |
+| 6 libcontainer root integration tests | Done | `internal/plugins/container/library_integration_linux_test.go`, `shell_join_linux_test.go` | All passing in QEMU `7.3.0-ze` |
+| 2 plugin functional tests | Done | `test/plugin/interactive-command-{external-plugin,plugin-dies}.ci` | Promoted and passing |
+| 16 container shell functional tests | Done | `test/container/container-shell-*.ci` | 16/16 passing in QEMU `7.3.0-ze` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All files listed under `## Files to Modify` and `## Files to Create` | Done | Plus `internal/component/plugin/server/interactive_plugin.go`, `internal/test/containerprobe/{register,shell_client,shell_modes}.go`, `docs/architecture/container/runtime.md`, and `website/changes/fragments/container-5-shell.md` |
+
+### Audit Summary
+- **Total items:** 5 requirements, 22 ACs, 44+ tests
+- **Done:** All
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 documented deviations above
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Interactive command mechanism usable by any plugin on all surfaces | Functional + unit tests | `test/plugin/interactive-command-{external-plugin,plugin-dies}.ci`, `TestSessionMessagesRoundTrip`, `TestSessionChunksAreAcknowledgedInOrder`, `TestEveryCommandOnEverySurface` |
+| Operator shell inside a running container on SSH, `ze cli`, gRPC, and bounded REST/MCP/web | Functional QEMU tests | 16/16 `test/container/container-shell-*.ci` PASS (`136.3s` in QEMU `7.3.0-ze`), plus `container-shell-session-list-and-close.ci` rerun for `remote-address` |
+| Preserved container confinement and A1 entry safety | Root integration + QEMU tests | `TestPatchedLibraryStartsSecondProcessInContainer`, `TestShellRunsFromASealedBinary`, `TestNoDaemonThreadStaysInContainerNamespaces`, `TestTerminalDescriptorIsVerified`, `container-shell-hostile-container.ci` |
+| Session accounting, limits, doctor checks, and zero keystroke leakage | Functional + unit tests | `container-shell-denied.ci`, `container-shell-idle-limit.ci`, `container-shell-orphan-doctor.ci`, `doctor_test.go`, `TestShellAbsentWithoutContainerGate` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Container health checks using the bounded run | Explicitly excluded from this spec by owner scope decision | `plan/post-release/features/spec-container-6-health-check.md` |
+| Live browser terminal (O-4) and live REST session (O-5) | Explicitly deferred by owner decisions O-4 and O-5; both surfaces run the bounded form | `plan/post-release/features/spec-container-7-followup.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/container-5-shell-a6b7d115-8bbc-4fda-9751-ab570d6f1e74.md` |
+| `./le spec review check` | clean (hash-pinned over Commit A files) |
+| Rounds | 2 (Run 1 found `code-1` and `repo-1`; Run 2 `9109ab9f-fb2b-4ccd-ae84-96cf27504cc3` CLEAN) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, Go 7-question style pass, Design documents lens |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| repo-1 | ISSUE | `answerDeleteSession` parses session ID and triggered `numberparse` repo check | `internal/plugins/container/shell_sessions.go` | Allowlisted in `internal/le/repo/numberparse-allowlist.txt` |
+| code-1 | ISSUE | `show container session list` always emitted empty `remote-address` | `ze-plugin-callback.yang`, `pkg/plugin/rpc/interactive.go`, `pkg/plugin/sdk/sdk_types.go`, `pkg/plugin/sdk/interactive.go`, `internal/component/plugin/server/interactive_plugin.go`, `internal/plugins/container/shell.go` | Added optional `remote-address` end-to-end with unit and QEMU `.ci` assertions |
+
+### Run 1 (`7ee6e7e7-002e-47da-80ad-8e0c551d1efe`)
+- Verdict: NOT CLEAN (`code-1` open ISSUE, `repo-1` fixed ISSUE, `spec-1` closure template append pending).
+- 7-question Go style pass: no socket-reachable `panic()`, bounded loops/queues/buffers, paired obligations documented.
+- NOTEs: `note-1` (non-`// Design:` comments in `config.go`/`shell.go`), `note-2` (`shell_sessions.go`/`shell_terminal_linux.go` mirror `rpc` bounds locally), `note-3` (unrelated dirty `test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci`), `note-4` (`linuxShellProcess.terminate` closes `p.ptyMaster` outside `p.closeMu`).
+
+### Run 2 (`9109ab9f-fb2b-4ccd-ae84-96cf27504cc3`)
+- Verdict: **CLEAN** (0 BLOCKER, 0 ISSUE, 6 NOTE).
+- `repo-1` resolved (`internal/le/repo/numberparse-allowlist.txt` covers `answerDeleteSession`).
+- `code-1` resolved (optional `remote-address` length `0..128` wired end-to-end; unit tests + QEMU `container-shell-session-list-and-close.ci` PASS `16.8s`).
+- `spec-1` resolved (`docs/architecture/container/runtime.md` named; all `TEMPLATE-CLOSURE.md` sections populated).
+- 7-question Go style pass on `code-1` diff: no peer-reachable `panic()`, UTF-8 byte bound matches YANG `length "0..128"`, no secret leakage, no new loops/goroutines.
+- NOTEs: 7 exported symbols from `./le repo check` confirmed intentional API / intra-package helpers; `note-1..4` remain non-blocking NOTEs.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/container/container-shell-*.ci` (16 files) | Yes | Promoted in `119c752fa4`; `ls -1 test/container/container-shell-*.ci | wc -l` returned `16` |
+| `docs/guide/container-shell.md` | Yes | Created in Wave 5, linked from `docs/guide/README.md` |
+| `website/changes/fragments/container-5-shell.md` | Yes | Created in Wave 5, conforms to `website/changes/fragments/README.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-22 | All 22 acceptance criteria verified | `119c752fa4`: 16/16 `test/container/container-shell-*.ci` PASS in QEMU `7.3.0-ze`, 6/6 libcontainer root integration tests PASS, scoped unit tests PASS across all touched packages, `code-1` rerun verified below |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| SSH PTY exec | `test/container/container-shell-ssh-terminal.ci` | PASS in QEMU `7.3.0-ze` |
+| `ze cli` shell hand-off | `test/container/container-shell-from-cli-session.ci` | PASS in QEMU `7.3.0-ze` |
+| Piped SSH exec | `test/container/container-shell-ssh-piped.ci` | PASS in QEMU `7.3.0-ze` |
+| Bounded MCP/REST/web | `test/container/container-shell-bounded-{mcp,rest,web}.ci` | PASS in QEMU `7.3.0-ze` |
+| Session list, `remote-address`, cap, delete | `test/container/container-shell-session-list-and-close.ci` | PASS in QEMU `7.3.0-ze` (`16.8s`, verified `"remote-address": "127.0.0.1:`) |
+| External plugin interactive | `test/plugin/interactive-command-{external-plugin,plugin-dies}.ci` | Promoted and PASS |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `shellprobe` A-1 PASS in QEMU `7.3.0-ze` (`0e3ed8dd76`) |
+| A-2 | confirmed | `shellprobe` A-2 PASS in QEMU `7.3.0-ze` (`0e3ed8dd76`) |
+| A-3 | confirmed | `shellprobe` A-3 PASS in QEMU `7.3.0-ze` (`0e3ed8dd76`) |
+| A-4 | confirmed | `shellprobe` A-4 PASS + `TestNoDaemonThreadStaysInContainerNamespaces` (100 joins, 0 leaks) |
+| A-5 | confirmed | `shellprobe` A-5 PASS in QEMU `7.3.0-ze` (`0e3ed8dd76`) |
+| A-6 | confirmed | `container-shell-ssh-terminal.ci` (`nnp=1`, `unshare=EPERM`, `syscall470=ENOSYS`) |
+| A-7 | confirmed | `shellprobe` A-7 PASS in QEMU `7.3.0-ze` (`0e3ed8dd76`) |
+| A-8 | confirmed | `shellprobe` A-8 PASS in QEMU `7.3.0-ze` (`0e3ed8dd76`) — entry design A1 confirmed |
+| A-9 | confirmed | `internal/component/ssh/interactive_test.go` + `container-shell-from-cli-session.ci` PASS |
+| A-10 | confirmed | `container-shell-no-pts.ci` PASS (refuses TTY, allows non-TTY) |
+| A-11 | confirmed | `container-shell-ssh-terminal.ci` PASS |
+| A-12 | confirmed | Built against `spec-container-1-runtime` (`4a904a3563`) |
+| A-13 | confirmed | `TestShellRunsFromASealedBinary` PASS in QEMU `7.3.0-ze` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| All Documentation Update Checklist items 1–17 + `docs/architecture/container/runtime.md` | `./le doc check all` exit 0 (0 drift, 583 commands, 3,198 digest anchors) | Yes |
+| `website/changes/fragments/container-5-shell.md` | Checked against `website/changes/fragments/README.md` (front matter + 6 fixed headings) | Yes |
+| `spec-container-5-shell.md` citers cleared | `shellprobe/main.go`, `ai/allowed-system-commands.md`, `plan/handover/42-container-support-implementation.md`, `spec-container-0-umbrella.md`, `spec-container-6-health-check.md` | Yes |

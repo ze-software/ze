@@ -132,12 +132,16 @@ commands require read authorization; mutating verbs require edit authorization.
 | `delete container volume name <vol> instance <name>` | Delete an orphaned, unheld volume (`instance` keyword is mandatory) |
 | `clear container layer name <name>` | Empty a configured container's writable layer (restarting it if running) or remove an orphaned layer folder |
 
-Interactive container shells (`request container shell`, `show container session
-list`, `delete container session id`) belong to the separate shell child
-(`spec-container-5-shell.md`) and are not yet implemented.
+Interactive container shells, piped exec sessions, and bounded one-shot runs
+are implemented via `request container shell name <name>`,
+`show container session list`, and `delete container session id <id>` (with
+limits under `container shell`: `idle-timeout`, `absolute-timeout`, and
+`session-limit`, plus the daemon-wide cap of `16`). See
+[Container Shell Sessions](container-shell.md).
 
 <!-- source: internal/plugins/container/image_cmd.go -- imageCommandDecls, imageCommandHandlers -->
 <!-- source: internal/plugins/container/network/command.go -- networkListDecl, interfaceListDecl -->
+<!-- source: internal/plugins/container/shell.go -- shellCommandDecl, sessionListCommandDecl, deleteSessionCommandDecl -->
 
 ## Container states
 
@@ -212,6 +216,8 @@ and network (`798`–`805`) checks:
 | `container-stopped` | 797 | `doctor-container-stopped` | warning | Container exited on its own with non-zero status and stays stopped | `ze request container restart name NAME` |
 | `container-failed` | 795 | `doctor-container-failed` | error | Container failed five consecutive starts and is in `failed` | Cause-specific command or `ze request container restart name NAME` |
 | `container-store-orphan` | 808 | `doctor-container-store-orphan` | warning | Store retains a writable layer or volume no longer in config | `ze clear container layer name NAME` or `ze delete container volume name VOLUME instance NAME` |
+| `container-session-process-survived` | 809 | `doctor-container-session-process-survived` | warning | A shell session process survived `SIGHUP` and `SIGKILL` | `ze request container restart name NAME` |
+| `container-terminal-refused` | 810 | `doctor-container-terminal-refused` | warning | Container sent an invalid non-PTY-master descriptor on the console socket | `ze show container log \| limit name NAME` |
 | `container-port-blocked` | 798 | `doctor-container-port-blocked` | warning | Forward-hook drop chain blocks a published port | `set firewall ...` term lines printed by the finding |
 
 Use `ze show diagnostic <code>` for the full explanation of any code. For
@@ -227,7 +233,7 @@ runtime checks (`container-out-of-memory`, `container-process-limit`,
 ## Prometheus metrics
 
 When `telemetry prometheus enabled true` is configured, the `container` plugin
-exports five metrics:
+exports ten metrics (five instance metrics and five shell session metrics):
 
 | Metric | Type | Labels | Meaning |
 |--------|------|--------|---------|
@@ -236,6 +242,11 @@ exports five metrics:
 | `ze_container_instance_restarts_total` | counter | `name` | Total automatic restarts after the first start |
 | `ze_container_instance_last_exit_status` | gauge | `name` | Last exit code, or `128 + signal` when ended by a signal (deleted when unset) |
 | `ze_container_instance_oom_kills_total` | counter | `name` | Cumulative cgroup v2 `memory.events` `oom_kill` count for the instance |
+| `ze_container_shell_sessions_open` | gauge | `name` | Currently open shell sessions for the container |
+| `ze_container_shell_sessions_started_total` | counter | `name` | Total shell sessions started for the container |
+| `ze_container_shell_sessions_ended_total` | counter | `reason` | Total shell sessions ended across containers, by end reason |
+| `ze_container_shell_bytes_in_total` | counter | `name` | Total input bytes relayed into shell sessions for the container |
+| `ze_container_shell_bytes_out_total` | counter | `name` | Total output bytes relayed out of shell sessions for the container |
 
 Per-instance series are deleted when a container leaves the configuration.
 

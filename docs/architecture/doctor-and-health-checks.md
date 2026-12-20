@@ -334,8 +334,8 @@ logs at `Debug`.
 <!-- test: internal/component/l2tp/plugins/shaper/doctor_test.go TestShaperSessionDownClearsNotAppliedOfUnshapedSession -->
 
 The `container` plugin, in a build with `ze_container`, declares six runtime
-checks over its supervisor records (`791`–`795`, `797`) plus three spanning
-runtime checks (`806`–`808`). Each reads state inside the plugin's process, and
+checks over its supervisor records (`791`–`795`, `797`) plus five spanning
+runtime checks (`806`–`810`). Each reads state inside the plugin's process, and
 its finding names the container and the command that fixes it:
 
 | Check | Order | Reports | Code |
@@ -349,12 +349,16 @@ its finding names the container and the command that fixes it:
 | `container-image-absent` | 806 | a container in `waiting-image` whose image is not in the store, with `ze create container image reference REFERENCE` as fix | `doctor-container-image-absent` |
 | `container-restarting` | 807 | a container that restarted 3 or more times since its last 60 s stable run, with `ze show container log \| limit name NAME` as fix | `doctor-container-restarting` |
 | `container-store-orphan` | 808 | a writable layer or persistent volume in the store that the configuration no longer declares, with `ze clear container layer name NAME` or `ze delete container volume name VOLUME instance NAME` as fix | `doctor-container-store-orphan` |
+| `container-session-process-survived` | 809 | a shell session process that survived `SIGHUP` and `SIGKILL` after its session ended, with `ze request container restart name NAME` as fix | `doctor-container-session-process-survived` |
+| `container-terminal-refused` | 810 | a container that sent an invalid non-PTY-master descriptor over the console socket during shell setup, with `ze show container log \| limit name NAME` as fix | `doctor-container-terminal-refused` |
 
-The three spanning checks (`container-image-absent`, `container-restarting`, and
-`container-store-orphan`) also register their event codes on the report bus so
-active findings raise and clear consistently
-(`docs/architecture/container/operator-surface.md`, "Spanning doctor checks").
-<!-- source: internal/plugins/container/doctor.go -- runtimeDoctorChecks, spanningDoctorChecks, orderImageAbsent, orderRestarting, orderStoreOrphan, registerSpanningEventCodes, supervisor.answerDoctorCheck -->
+The five spanning checks (`container-image-absent`, `container-restarting`,
+`container-store-orphan`, `container-session-process-survived`, and
+`container-terminal-refused`) also register their event codes on the report bus
+so active findings raise and clear consistently
+(`docs/architecture/container/operator-surface.md`, "Spanning doctor checks";
+`docs/architecture/container/runtime.md`, "Entering a running container").
+<!-- source: internal/plugins/container/doctor.go -- runtimeDoctorChecks, spanningDoctorChecks, orderImageAbsent, orderRestarting, orderStoreOrphan, orderSessionProcessSurvived, orderTerminalRefused, registerSpanningEventCodes, supervisor.answerDoctorCheck -->
 
 A sixth runtime check (`Order: 796`) reads the image store rather than the
 supervisor's records, through the store's side of the seam (`StoreChecker`),

@@ -63,9 +63,23 @@ plugin registry (`registry.Seal`) before it dispatches, so a registration made
 after the `init()` functions ran is refused. Before command dispatch,
 `dispatchMain` checks the always-on early-role leaf (`internal/core/earlyrole`,
 see [system-architecture.md](system-architecture.md), "A role taken before command dispatch").
+
+Commands that outlive a single request-response register beside the normal
+dispatcher in `internal/component/plugin/server`: streaming commands
+(`RegisterStreamingHandler`, `RegisterPluginStreamingHandler`) deliver live
+events with an explicit one-shot declaration (`OneShotSample` or
+`OneShotStreamingOnly`), and interactive commands (`RegisterInteractiveHandler`,
+`RegisterPluginInteractiveHandler`, `RegisterPluginInteractiveProxy`, and
+dynamic Stage 1 `RegisterDynamicPluginInteractive`) hold a bidirectional
+session with input, resize, signals, and ordered output while deriving a
+bounded one-shot run (`InteractiveOneShotBounded`) on non-terminal surfaces
+([commands.md](api/commands.md), "A command that holds a session").
 <!-- source: cmd/ze/ze_le_personality_test.go -- TestNormalZeLinksNoInternalLe -->
 <!-- source: cmd/ze/main.go -- main -->
 <!-- source: internal/le/le/root/leroot.go -- Owns, CommandPath -->
+<!-- source: internal/component/plugin/server/handler.go -- RegisterStreamingHandler, RegisterPluginStreamingHandler -->
+<!-- source: internal/component/plugin/server/interactive.go -- RegisterInteractiveHandler, RegisterPluginInteractiveHandler, InteractiveOneShotBounded -->
+<!-- source: internal/component/plugin/server/interactive_plugin.go -- RegisterPluginInteractiveProxy, SessionManager.RegisterDynamicPluginInteractive -->
 
 Committed plugin metadata uses a different population from the running registry.
 `repoinventory.ReadCommitted` resolves HEAD once, retains its Git source blobs,

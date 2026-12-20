@@ -2,7 +2,7 @@
 
 How Ze runs an OCI container itself: the upstream `runc` library
 (`github.com/opencontainers/runc/libcontainer`) used whole as a vendored Go
-module, behind a series of six patches, with the container's init role inside
+module, behind a series of seven patches, with the container's init role inside
 the one `ze` binary.
 
 **Status: runtime complete (Phases 1–9).** The patch series and its guard test,
@@ -74,12 +74,15 @@ bump shows which concern broke.
 |-------|---------------------------|-----------------|
 | `runc-01-direct-init.patch` | `container_linux.go` `newInitProcess` | Sets the clone flags of the init command from the configured namespaces, and a new session. Creates the container cgroup with no process, opens its directory and has the standard library clone init into it. Builds no bootstrap data |
 | `runc-02-start-without-bootstrap.patch` | `process_linux.go` `initProcess.start` | Removes the write of the bootstrap data, the read of the child pid and the wait for the first child. The started process is init. Writes init's out-of-memory score, which the C stage wrote |
-| `runc-03-refuse-setns.patch` | `container_linux.go` `newSetnsProcess` | Refuses, with an error that names the missing namespace join. The upstream body is kept under `newSetnsProcessWithJoin`, which nothing calls |
+| `runc-03-refuse-setns.patch` | `container_linux.go` `newSetnsProcess` | Rewritten under entry design A1 to prepare a second process entering a running container: sets `_LIBCONTAINER_INITTYPE=setns`, enables `Setsid`, builds no bootstrap data, verifies `state.InitProcessPid > 0`, opens `/proc/<initPid>/ns/mnt` (`O_RDONLY|O_CLOEXEC`) into `p.clonedExes` and `cmd.ExtraFiles`, and passes its descriptor number in `_ZE_CONTAINER_MNTNS_FD` |
 | `runc-04-cgroup-v2-manager.patch` | `factory_linux.go` `Create`, `Load` | Builds the cgroup v2 manager directly, so the package that links the systemd driver and the cgroup v1 manager is not imported |
 | `runc-05-criu-constraint.patch` | `criu_linux.go`, `criu_disabled_linux.go` | The checkpoint client compiles only under the tag `runc_criu`, which no Ze build sets. Upstream builds it unless `runc_nocriu` is set |
 | `runc-06-seccomp-seam.patch` | `seccomp/seccomp_unsupported.go` | `RegisterInit` stores the function that builds and loads a filter, and `InitSeccomp` calls it for a profile |
+| `runc-07-second-process-start.patch` | `process_linux.go` `RegisterSecondProcessStarter`, `setnsProcess.startWithCgroupFD`, `setnsProcess.start` | Adds the registration seam for entering a running container's namespaces in Go code (panics on nil or double registration; refuses when unregistered), removes bootstrap data copy and `execSetns` wait/pid-read, sets `p.process.ops = p`, and writes `OomScoreAdj` when configured |
 
 <!-- source: internal/le/vendorpatch/runc_direct_init_patch_test.go -- TestRuncDirectInitPatchApplied, runcDirectInitSeries -->
+<!-- source: internal/le/vendorpatch/patches/runc-03-refuse-setns.patch -- newSetnsProcess -->
+<!-- source: internal/le/vendorpatch/patches/runc-07-second-process-start.patch -- RegisterSecondProcessStarter, startWithCgroupFD, start -->
 
 ### What the patched library refuses
 
@@ -93,7 +96,7 @@ description asked for.
 | Time namespace offsets | `runc-01` | Nothing writes them before init runs |
 | User and group identity mappings | `runc-01` | Nothing writes them before init runs. Upstream's validation accepts a user namespace only with a path or mappings, so a user namespace is refused too |
 | A parent death signal | `runc-01` | The standard library makes the child compare its parent pid with the one read before the clone. Inside a new pid namespace that pid reads 0, so init would kill itself at once |
-| A process started inside a running container | `runc-03` | It needs the namespace join |
+| A process started inside a running container without a registered starter | `runc-07` | Entering a running container requires the Go second-process starter registered by `register_initrole_linux.go` |
 | A cgroup config that asks for the systemd driver | `runc-04` | Only the cgroup v2 filesystem manager is built |
 | A host that is not in cgroup v2 unified mode | `runc-04` | The same |
 | A seccomp profile when no filter is registered | `runc-06` | As upstream does with cgo off |
@@ -181,6 +184,68 @@ the library, so a build without `ze_container` holds no such role. The init
 role links the filter package, because it is the process that loads a filter.
 
 <!-- source: internal/plugins/container/register_initrole_linux.go -- libraryInitKey, runInitRole -->
+
+## Entering a running container (entry design A1)
+
+Container shell sessions (`request container shell name`,
+`show container session list`, `delete container session id`, documented for
+operators in [docs/guide/container-shell.md](../../guide/container-shell.md))
+enter a running container as a second `ze` process (`Init: false`) using the
+rewritten `runc-03-refuse-setns.patch` and `runc-07-second-process-start.patch`:
+
+- **Disposable locked OS thread (`shell_join_linux.go`):**
+  `register_initrole_linux.go` registers `startSecondProcess` via
+  `libcontainer.RegisterSecondProcessStarter`. It opens a `pidfd` for `initPid`,
+  locks a goroutine to its OS thread (if scheduled onto `m0`, keeps `m0` clean
+  and delegates to a nested goroutine), joins `net`, `ipc`, `uts`, `cgroup`,
+  and `pid` via `setns` (falling back to opening all `/proc/<initPid>/ns/*`
+  descriptors with `O_RDONLY|O_CLOEXEC` first on `EINVAL`/`ENOSYS`), calls
+  `cmd.Start()`, and returns without unlocking so Go destroys the tainted
+  thread.
+- **Sealed binary and mount namespace entry (`initrole_linux.go`,
+  `shell_join_linux.go`):** The child runs from a sealed copy of `ze` with
+  `_LIBCONTAINER_INITTYPE=setns`. Before calling `libcontainer.Init`,
+  `prepareSecondProcessInit` sets `PR_SET_DUMPABLE` to `0`, locks its main
+  thread and unshares `CLONE_FS`, reads and unsets `_ZE_CONTAINER_MNTNS_FD`,
+  joins `CLONE_NEWNS`, closes the descriptor, and `chdir("/")`s. Runtime
+  descriptors are opened with `O_CLOEXEC` and higher inherited descriptors are
+  swept by `libcontainer/utils.CloseExecFrom`.
+- **`CAP_SYS_PTRACE` / `all` refusal (`shell.go`):** Because a trace-capable
+  container could attach to an entering process under A1 before privileges drop,
+  `traceCapableGrant` refuses shells into any container granting
+  `CAP_SYS_PTRACE` or `all` (`CAP_ALL`).
+- **`/dev/pts` mountinfo verification (`shell_linux.go`):** When a PTY is
+  requested, `verifyContainerPTS` parses `/proc/<initPid>/mountinfo` and
+  requires the last mount at `/dev/pts` to be `devpts` (`hasDevptsMountAt`), so
+  a `tmpfs` shadowing `/dev/pts` is refused, and confirms `/dev/pts` is a
+  directory.
+- **Console socket and PTY master verification (`shell_terminal_linux.go`):**
+  `listenConsoleSocket` creates a mode-`0700` Unix socket directory.
+  `receiveConsoleMaster` reads with `MSG_CMSG_CLOEXEC`, rejects truncated
+  control messages or descriptor counts other than `1`, and calls
+  `verifyTerminalMaster` (`S_IFCHR`, `TCGETS`, `TIOCGPTN`). Invalid descriptors
+  are closed immediately, the entering process is killed via `pidfd`/signal, and
+  the refusal records `doctor-container-terminal-refused`.
+- **Relay drain and `closeByID` wait (`shell_linux.go`, `shell_sessions.go`):**
+  `linuxShellProcess.wait` drains piped `stdout` and `stderr` relays to EOF
+  before closing read ends (for PTYs, gives the relay up to `250 ms` to hit
+  `EIO` before force-closing). `shellSessionTable.closeByID` invokes `closeFn`
+  and waits up to `shellDrainGrace + 1s` on the session's `ended` channel so an
+  immediate `show container session list` reflects the closed session.
+- **Shutdown drain (`supervise.go`, `shell_sessions.go`):**
+  `supervisor.drain` calls `sessions.drainAll(ctx, shellDrainGrace)` first (2 s
+  budget reserved in the 37 s drain budget) before stopping containers.
+
+<!-- source: internal/plugins/container/register_initrole_linux.go -- init, runInitRole -->
+<!-- source: internal/plugins/container/initrole_linux.go -- runLibraryInit -->
+<!-- source: internal/plugins/container/shell.go -- shellCommandDecl, checkShellPreconditions, traceCapableGrant, handleShellOpen -->
+<!-- source: internal/plugins/container/shell_join_linux.go -- startSecondProcess, startSecondProcessLocked, joinNonMountNamespaces, prepareSecondProcessInit -->
+<!-- source: internal/plugins/container/shell_linux.go -- linuxShellLauncher.start, linuxShellLauncher.startTTY, linuxShellLauncher.startPiped, linuxShellProcess.wait, verifyContainerPTS, hasDevptsMountAt -->
+<!-- source: internal/plugins/container/shell_terminal_linux.go -- listenConsoleSocket, receiveConsoleMaster, verifyTerminalMaster, resizeTerminal -->
+<!-- source: internal/plugins/container/shell_sessions.go -- shellSessionTable.admit, shellSessionTable.closeByID, shellSessionTable.drainAll -->
+<!-- source: internal/plugins/container/supervise.go -- supervisor.drain -->
+<!-- source: vendor/github.com/opencontainers/runc/libcontainer/utils/utils_unix.go -- CloseExecFrom -->
+<!-- source: test/container/container-shell-session-list-and-close.ci -- session list, remote-address, cap of 4, and single-session delete -->
 
 ## The plugin
 
@@ -569,6 +634,8 @@ explains each one.
 | `doctor-container-image-absent` | A container is in `waiting-image` because its image is absent from the store | Spanning runtime check `container-image-absent` (order 806), as a warning, with `ze create container image reference REFERENCE` as fix |
 | `doctor-container-restarting` | A container restarted three or more times since its last 60 s stable run | Spanning runtime check `container-restarting` (order 807), as a warning, with `ze show container log \| limit name NAME` as fix |
 | `doctor-container-store-orphan` | The image store holds a writable layer or volume that the configuration no longer declares | Spanning runtime check `container-store-orphan` (order 808), as a warning, with `ze clear container layer name NAME` or `ze delete container volume name VOLUME instance NAME` as fix |
+| `doctor-container-session-process-survived` | A shell session process remained alive after `SIGHUP` and `SIGKILL` | Spanning runtime check `container-session-process-survived` (order 809), as a warning, with `ze request container restart name NAME` as fix |
+| `doctor-container-terminal-refused` | A container sent a non-PTY-master descriptor on the console socket | Spanning runtime check `container-terminal-refused` (order 810), as a warning, with `ze show container log \| limit name NAME` as fix |
 | `doctor-container-kernel-cpu-limit-unavailable`, `doctor-container-kernel-cpu-limit-unknown` | The kernel has no hard CPU limit, or Ze could not tell | The kernel enrolment `container-cpu-limit` |
 
 The three host checks (`container-privilege`, `container-seal`, and
@@ -593,8 +660,9 @@ warning severity.
 
 ### Library integration tests
 
-`internal/plugins/container/library_integration_linux_test.go` (build tag
-`integration && linux`, included in the QEMU integration package list) runs
+`internal/plugins/container/library_integration_linux_test.go` and
+`internal/plugins/container/shell_join_linux_test.go` (build tag
+`integration && linux`, included in the QEMU integration package list) run
 directly against the patched `libcontainer` with a `TestMain` that calls
 `earlyrole.Dispatch()` so the re-executed test binary enters the container
 init role:
@@ -605,8 +673,11 @@ init role:
 | `TestPatchedLibraryStartsSecondProcessInContainer` | H-3 and H-7 start a non-init process (`Init: false`) inside an existing container in its non-mount namespaces |
 | `TestContainerInitRunsFromASealedBinary` | At the created call (before `Exec`), init's `/proc/<pid>/exe` neither resolves to nor matches the on-disk test binary |
 | `TestContainerInitFootprintIsBelowTheMemoryFloor` | Init's cgroup v2 `memory.peak` before `Exec` stays below the 64 MiB memory floor |
+| `TestShellRunsFromASealedBinary` | Entering a running container (`Init: false`) runs from a sealed binary rather than the on-disk binary |
+| `TestNoDaemonThreadStaysInContainerNamespaces` | After 100 joins, no live OS thread of the parent process remains in a container namespace |
 
 <!-- test: internal/plugins/container/library_integration_linux_test.go TestPatchedLibraryRefusesAParentDeathSignal, TestPatchedLibraryStartsSecondProcessInContainer, TestContainerInitRunsFromASealedBinary, TestContainerInitFootprintIsBelowTheMemoryFloor -->
+<!-- test: internal/plugins/container/shell_join_linux_test.go TestShellRunsFromASealedBinary, TestNoDaemonThreadStaysInContainerNamespaces -->
 
 ### Runtime checks
 

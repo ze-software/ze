@@ -120,6 +120,7 @@ Parent: [Ze Documentation](../README.md)
 | [gNMI](gnmi.md) | YANG-modeled configuration management over gNMI |
 | [Docker](docker.md) | Two container images: the scratch deployment image and the alpine lab image |
 | [Containers](containers.md) | Run OCI containers inside Ze under the `container` configuration root |
+| [Container Shell Sessions](container-shell.md) | Open interactive shells, piped commands, and bounded one-shot runs in running containers |
 | [netlab](netlab.md) | Run Ze as a netlab daemon device under containerlab |
 | [VM Appliance](appliance.md) | Bootable x86_64 image for N100 PCs using gokrazy |
 | [MCP Remote Access](mcp/remote-access.md) | SSH tunnels and WireGuard for remote MCP access |

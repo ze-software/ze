@@ -524,6 +524,47 @@ the `peer-name` session fact, on the session condition `peer-name`
 <!-- source: internal/test/plugins/fakefilter/fakefilter.go -- FilterInsertions, sessionInsertion -->
 <!-- source: internal/component/config/schema_origin.go -- CheckFilterInsertionPaths -->
 
+### OnInteractiveOpen
+
+Register `OnInteractiveOpen` before `Run()` to serve commands declared with
+`Interactive: true` and `InteractiveOneShot: rpc.InteractiveOneShotBounded`
+([protocol.md](protocol.md#interactive-command-sessions)). The SDK runs open,
+input, resize, signal, and close callbacks strictly in FIFO order on a
+per-session worker goroutine (`interactiveSessionQueueDepth = 64`), and parents
+the session context under the plugin's `runCtx`.
+
+```go
+p.OnInteractiveOpen(func(ctx context.Context, sess *sdk.InteractiveSession, req sdk.InteractiveRequest) (sdk.InteractiveLimits, error) {
+    sess.OnInput(func(data []byte, eof bool) error { ... })
+    sess.OnResize(func(cols, rows int) error { ... })
+    sess.OnSignal(func(sig string) error { ... })
+    sess.OnClose(func(reason string) error { ... })
+    return sdk.InteractiveLimits{
+        IdleTimeout:     60 * time.Second,
+        AbsoluteTimeout: 120 * time.Second,
+    }, nil
+})
+```
+
+Register `sess.OnInput`, `sess.OnResize`, `sess.OnSignal`, and `sess.OnClose`
+inside `OnInteractiveOpen` before returning limits.
+
+| Type | Key fields / methods |
+|------|----------------------|
+| `sdk.InteractiveRequest` | `SessionID`, `Command`, `Args`, `Caller`, `Surface`, `RemoteAddress`, `Terminal` (`*sdk.InteractiveTerminal`: `Term`, `Cols`, `Rows`) |
+| `sdk.InteractiveLimits` | `IdleTimeout` (`30s..24h`), `AbsoluteTimeout` (`60s..24h`) |
+| `sdk.InteractiveExit` | `ExitStatus` (`*int`), `Signal` (`string`), `Reason` (`string`) |
+| `sdk.InteractiveSession` | `ID()`, `Context()`, `OnInput`, `OnResize`, `OnSignal`, `OnClose`, `WriteOutput(stream, data)` (waits for each chunk's ack), `SendExit(exit)` (ordered after in-flight output), `Close()` |
+
+For compiled-in plugins that need surface parity and `ze cli -c` discovery
+before Stage 1 completes, register a static proxy from `init()` with
+`pluginserver.RegisterPluginInteractiveProxy(pluginName, commandPrefix, pluginserver.InteractiveOneShotBounded)`.
+Stage 1 restatement from the same plugin is idempotent.
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnInteractiveOpen -->
+<!-- source: pkg/plugin/sdk/sdk_types.go -- InteractiveTerminal, InteractiveRequest, InteractiveLimits, InteractiveExit, InteractiveOpenHandler -->
+<!-- source: pkg/plugin/sdk/interactive.go -- InteractiveSession, InteractiveSession.ID, InteractiveSession.Context, InteractiveSession.OnInput, InteractiveSession.OnResize, InteractiveSession.OnSignal, InteractiveSession.OnClose, InteractiveSession.WriteOutput, InteractiveSession.SendExit, InteractiveSession.Close -->
+<!-- source: internal/component/plugin/server/interactive_plugin.go -- RegisterPluginInteractiveProxy -->
+
 ### OnBye
 
 Called when the engine sends `bye`: when it removes the plugin while the

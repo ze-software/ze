@@ -516,11 +516,12 @@ func openPluginInteractiveSession(
 		surface = audit.CLI
 	}
 	openIn := rpc.InteractiveOpenInput{
-		SessionID: req.SessionID,
-		Command:   pluginCmd,
-		Args:      interactiveOpenArgs(req, pluginCmd),
-		Caller:    caller,
-		Surface:   surface,
+		SessionID:     req.SessionID,
+		Command:       pluginCmd,
+		Args:          interactiveOpenArgs(req, pluginCmd),
+		Caller:        caller,
+		Surface:       surface,
+		RemoteAddress: req.RemoteAddr,
 	}
 	if req.Terminal != nil {
 		openIn.Terminal = &rpc.InteractiveTerminalDecl{

@@ -143,6 +143,8 @@
 # parseUint32Range reads the address-group refresh and retry intervals and the TTL floor, numbers of seconds, not AS numbers.
 1 internal/plugins/addressgroup/config.go
 1 internal/plugins/as112/config.go
+# answerDeleteSession parses a container shell session id (1..4294967295), not an AS number.
+1 internal/plugins/container/shell_sessions.go
 1 internal/plugins/copp/config.go
 1 internal/plugins/cos/config.go
 1 internal/plugins/dhcpserver/config.go

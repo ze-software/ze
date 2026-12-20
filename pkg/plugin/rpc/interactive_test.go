@@ -29,11 +29,12 @@ func TestSessionMessagesRoundTrip(t *testing.T) {
 	t.Run("interactive-open", func(t *testing.T) {
 		t.Parallel()
 		in := InteractiveOpenInput{
-			SessionID: "sess-1",
-			Command:   "request container shell",
-			Args:      []string{"name", "web"},
-			Caller:    "admin",
-			Surface:   "ssh",
+			SessionID:     "sess-1",
+			Command:       "request container shell",
+			Args:          []string{"name", "web"},
+			Caller:        "admin",
+			Surface:       "ssh",
+			RemoteAddress: "192.0.2.10:51234",
 			Terminal: &InteractiveTerminalDecl{
 				Term: "xterm-256color",
 				Cols: 120,
@@ -47,6 +48,10 @@ func TestSessionMessagesRoundTrip(t *testing.T) {
 		got, decErr := DecodeInteractiveMessage[InteractiveOpenInput](line)
 		require.NoError(t, decErr)
 		assert.Equal(t, in, got)
+
+		tooLong := in
+		tooLong.RemoteAddress = string(bytes.Repeat([]byte{'a'}, 129))
+		require.Error(t, tooLong.Validate())
 
 		out := InteractiveOpenOutput{
 			IdleTimeoutSeconds:     900,

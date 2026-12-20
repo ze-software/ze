@@ -276,13 +276,13 @@ func TestSessionListAndDeleteSingle(t *testing.T) {
 	b1 := newFakeShellSessionBridge()
 	b2 := newFakeShellSessionBridge()
 	if _, err := handleShellOpen(context.Background(), sup, launcher, b1, sdk.InteractiveRequest{
-		Args: []string{"web"}, Caller: "alice", Surface: "ssh",
+		Args: []string{"web"}, Caller: "alice", Surface: "ssh", RemoteAddress: "192.0.2.10:51234",
 	}); err != nil {
 		t.Fatalf("open 1: %v", err)
 	}
 	clock.advance(5 * time.Second)
 	if _, err := handleShellOpen(context.Background(), sup, launcher, b2, sdk.InteractiveRequest{
-		Args: []string{"web"}, Caller: "bob", Surface: "grpc",
+		Args: []string{"web"}, Caller: "bob", Surface: "grpc", RemoteAddress: "192.0.2.20:51235",
 	}); err != nil {
 		t.Fatalf("open 2: %v", err)
 	}
@@ -308,6 +308,12 @@ func TestSessionListAndDeleteSingle(t *testing.T) {
 		if _, ok := decoded.Sessions[0][key]; !ok {
 			t.Errorf("session row missing key %q: %v", key, decoded.Sessions[0])
 		}
+	}
+	if got := decoded.Sessions[0]["remote-address"]; got != "192.0.2.10:51234" {
+		t.Errorf("first session remote-address = %v, want 192.0.2.10:51234", got)
+	}
+	if got := decoded.Sessions[1]["remote-address"]; got != "192.0.2.20:51235" {
+		t.Errorf("second session remote-address = %v, want 192.0.2.20:51235", got)
 	}
 	idle, ok := decoded.Sessions[0]["idle-seconds"].(float64)
 	if !ok {

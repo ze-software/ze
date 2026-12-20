@@ -6073,7 +6073,18 @@ caps the expanded bytes of any single fetched image:
 | Statement | Meaning |
 |-----------|---------|
 | `store largest-image <mib>` | Maximum decompressed bytes applied for one image (`uint32` `1..65536` MiB, default `1024` MiB). Persistent volumes and writable layers remain uncapped while Phase 6 capped storage is deferred post-release |
-<!-- source: internal/plugins/container/yang/ze-container-conf.yang -- list registry, leaf trust-anchor, container store, leaf largest-image -->
+
+The `shell` container sets timeouts and concurrency caps for interactive shell
+sessions and bounded command runs inside running containers. Changing these
+values does not restart running containers or end open sessions:
+
+| Statement | Type and range | Default | Meaning |
+|-----------|----------------|---------|---------|
+| `shell idle-timeout <seconds>` | `uint32` `30..86400` | `900` | Ends a shell session after this long with no input and no output. Must not exceed `absolute-timeout` |
+| `shell absolute-timeout <seconds>` | `uint32` `60..86400` | `28800` | Ends a shell session after this total duration regardless of activity. Must be greater than or equal to `idle-timeout` |
+| `shell session-limit <count>` | `uint8` `1..16` | `4` | Maximum concurrent shell sessions per container. The daemon also enforces a global cap of `16` open sessions across all containers |
+<!-- source: internal/plugins/container/yang/ze-container-conf.yang -- list registry, leaf trust-anchor, container store, leaf largest-image, container shell, leaf idle-timeout, leaf absolute-timeout, leaf session-limit -->
+<!-- source: internal/plugins/container/config.go -- shellIdleTimeoutSecondsDefault, shellAbsoluteTimeoutSecondsDefault, shellSessionLimitDefault, shellDaemonSessionCap -->
 <!-- source: internal/plugins/container/imagestore/registry_list.go -- parseRegistrySections, resolveTrustAnchors, checkRegistryName, parseMirror, parseAuthentication, listedClientConfig -->
 <!-- source: internal/plugins/container/imagestore/config_snapshot.go -- parseLargestImageMiB, largestImageBytes -->
 <!-- source: internal/plugins/container/registry/client.go -- New, mirrorPrefix -->

@@ -368,13 +368,18 @@ Generic command execution and discovery.
 
 | RPC | Type | Purpose |
 |-----|------|---------|
-| `Execute` | unary | Run a command, get result |
+| `Execute` | unary | Run a command and get the result. For interactive commands such as `request container shell name`, runs a bounded non-terminal invocation (`timeout` `1..600` s default `30` s, `1 MiB` per output stream) returning `exit-status`/`signal`, `stdout`, `stderr`, `truncated`, `timed-out`, and `duration` |
 | `Stream` | server-stream | Stream a registered streaming command, for example `monitor event`, over a gRPC server stream. It uses the same handler registry, authorization, and accounting path as SSH monitor commands. |
+| `Session` | bidirectional stream | Run a live interactive command session (for example `request container shell name`). First client frame MUST be `SessionClientMessage.open` (`command`, optional `params`, optional `terminal`); server sends `SessionOpened` (`session-id`, `idle-timeout-seconds`, `absolute-timeout-seconds`), zero or more `SessionOutput` (`pty`, `stdout`, or `stderr`), and a final `SessionExit` (`exit-status`/`signal`, `reason`, optional `error`). Subsequent client frames send `input`, `resize`, `signal`, or `close` |
 | `ListCommands` | unary | Enumerate all commands |
 | `DescribeCommand` | unary | Metadata for one command |
 | `Complete` | unary | Tab completion (future) |
 
 `CommandResponse.data` is JSON-encoded bytes for identical content with REST.
+
+<!-- source: api/proto/ze.proto -- rpc Execute, rpc Session, SessionClientMessage, SessionServerMessage, SessionOpened, SessionOutput, SessionExit -->
+<!-- source: internal/component/api/grpc/server.go -- zeServiceImpl.Session, handleSessionClientMessage -->
+<!-- source: internal/component/plugin/server/interactive_bounded.go -- InteractiveBoundedResult, dispatchInteractiveBounded -->
 
 `DescribeCommand` answers a path that no command has with `NOT_FOUND`. Its
 message is an operator error, as REST's `404` for the same path: the path

@@ -245,6 +245,7 @@ recorded nothing is listed as `unknown`.
 | `l2tp-auth-radius` | RADIUS authentication, accounting and CoA/Disconnect for L2TP and PPPoE subscriber sessions |
 | `l2tp-pool` | IPv4 and IPv6 pool allocation for L2TP and PPPoE subscriber sessions |
 | `l2tp-shaper` | Traffic shaping for L2TP and PPPoE subscriber sessions |
+| `container` | OCI container runtime (`ze_container`, Linux): image store, bridge networking, operator surface, and shell sessions (`request container shell name`, `show container session list`, `delete container session id`) <!-- source: internal/plugins/container/shell.go -- shellCommandDecl, sessionListCommandDecl, deleteSessionCommandDecl --> |
 <!-- source: internal/plugins/ -- infrastructure plugin implementations -->
 <!-- source: internal/component/l2tp/plugins/authradius/acct.go -- radiusAcct.subscribeEventBus -->
 <!-- source: internal/component/l2tp/plugins/pool/register.go -- poolPlugin.setEventBus -->

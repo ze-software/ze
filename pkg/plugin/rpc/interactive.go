@@ -36,12 +36,13 @@ const (
 
 // InteractiveOpenInput is the input for MethodInteractiveOpen.
 type InteractiveOpenInput struct {
-	SessionID string                   `json:"session-id"`
-	Command   string                   `json:"command"`
-	Args      []string                 `json:"args,omitempty"`
-	Caller    string                   `json:"caller"`
-	Surface   string                   `json:"surface"`
-	Terminal  *InteractiveTerminalDecl `json:"terminal,omitempty"`
+	SessionID     string                   `json:"session-id"`
+	Command       string                   `json:"command"`
+	Args          []string                 `json:"args,omitempty"`
+	Caller        string                   `json:"caller"`
+	Surface       string                   `json:"surface"`
+	RemoteAddress string                   `json:"remote-address,omitempty"`
+	Terminal      *InteractiveTerminalDecl `json:"terminal,omitempty"`
 }
 
 // InteractiveTerminalDecl describes the terminal requested for an interactive
@@ -232,6 +233,9 @@ func (m InteractiveOpenInput) Validate() error {
 	}
 	if m.Surface == "" {
 		return errors.New("interactive-open: surface is required")
+	}
+	if len(m.RemoteAddress) > 128 {
+		return fmt.Errorf("interactive-open: remote-address length %d exceeds maximum 128", len(m.RemoteAddress))
 	}
 	if m.Terminal != nil {
 		if err := m.Terminal.Validate(); err != nil {

@@ -47,6 +47,7 @@ cmd=foreground:seq=11:exec=ze-containerprobe wait-file /run/ze-container-test-sh
 cmd=foreground:seq=12:exec=ze cli -c "show container session list | json":exit=0
 expect=stdout:contains="container": "shell-list"
 expect=stdout:contains="user": "admin"
+expect=stdout:contains="remote-address": "127.0.0.1:
 expect=stdout:contains="idle-seconds"
 cmd=foreground:seq=13:exec=ze-containerprobe ssh-pipe 127.0.0.1:$PORT admin testpass -cmd 'request container shell name shell-list command "/bin/sh echo fifth"' -expect-exit 1 -timeout 30s:timeout=45s:exit=0
 expect=stdout:contains=show container session list

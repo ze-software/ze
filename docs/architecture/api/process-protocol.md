@@ -6523,6 +6523,66 @@ surface for CLI and external plugin callers. The typed args API routes by exact
 registered plugin command and sends the existing `execute-command` callback to
 the target plugin with `args []string`.
 <!-- source: internal/component/plugin/server/command.go -- ForwardToPlugin -->
+
+### Interactive command session RPC messages
+
+A plugin command that holds a live bidirectional session declares
+`"interactive": true` and `"interactive-one-shot": "bounded"` in its Stage 1
+`CommandDecl` (`ze-plugin-engine:declare-registration`). The Stage 1
+`interactive-commands` check (`validateInteractiveDecls`) refuses an interactive
+command without a supported `interactive-one-shot` form, and refuses
+`interactive-one-shot` on a non-interactive command. When Stage 1 succeeds,
+`registerPluginInteractiveCommands` registers each interactive command on the
+server's `SessionManager` via `RegisterDynamicPluginInteractive`.
+
+Seven RPC methods carry a live session between the engine and the plugin:
+
+| Direction | Method | Payload type | Purpose |
+|-----------|--------|--------------|---------|
+| Engine -> Plugin | `ze-plugin-callback:interactive-open` | `InteractiveOpenInput` -> `InteractiveOpenOutput` | Open a session with `session-id`, `command`, `args`, `caller`, `surface`, optional `remote-address` (max 128 bytes), and optional `terminal` (`term`, `cols`, `rows`); plugin replies with `idle-timeout-seconds` and `absolute-timeout-seconds` |
+| Engine -> Plugin | `ze-plugin-callback:interactive-input` | `InteractiveInputInput` | Deliver one base64-encoded input chunk (`1..16384` raw bytes) or `eof: true` (empty data allowed only when `eof` is true) |
+| Engine -> Plugin | `ze-plugin-callback:interactive-resize` | `InteractiveResizeInput` | Update terminal `cols` and `rows` (`1..1000`) |
+| Engine -> Plugin | `ze-plugin-callback:interactive-signal` | `InteractiveSignalInput` | Forward one signal from the closed set (`HUP`, `INT`, `QUIT`, `TERM`, `KILL`, `USR1`, `USR2`, `WINCH`, `STOP`, `CONT`) |
+| Engine -> Plugin | `ze-plugin-callback:interactive-close` | `InteractiveCloseInput` | Request session close with one end reason from the closed set |
+| Plugin -> Engine | `ze-plugin-engine:interactive-output` | `InteractiveOutputInput` | Deliver one base64-encoded output chunk (`1..16384` raw bytes) on `pty`, `stdout`, or `stderr` |
+| Plugin -> Engine | `ze-plugin-engine:interactive-exit` | `InteractiveExitInput` | Report session exit with `reason` and at most one of `exit-status` or `signal` |
+
+**Ordered chunk acknowledgments:** Both directions split streams at
+`rpc.InteractiveChunkMaxBytes` (`16384` raw bytes, standard strict base64 via
+`EncodeInteractiveChunk` / `DecodeInteractiveChunk`) and wait for chunk *N*'s
+RPC acknowledgment before sending chunk *N+1* (`pluginInteractiveHandle.WriteInput`
+and `sdk.InteractiveSession.WriteOutput`). Every message is decoded strictly
+(`DecodeInteractiveMessage`: compact JSON, no embedded CR/LF, no unknown fields,
+no trailing tokens) and validated before dispatch.
+
+**Per-session FIFO worker and `DirectBridge` lifetime:** The Go SDK executes
+open, input, resize, signal, and close callbacks strictly in FIFO order on a
+per-session worker goroutine (`interactiveSessionQueueDepth = 64`). On
+`DirectBridge`, `installInteractiveBridge` registers typed handlers for all
+five engine-to-plugin methods and parents every session under
+`p.sessionParentContext()` (the plugin's `runCtx`, falling back to
+`context.Background()`), so a session's lifetime is bound to the plugin run
+rather than to a single RPC call's deadline. `SendExit` orders exit after any
+in-flight `WriteOutput` chunk under `writeMu`, uses `exitCallContext` bounded
+by `rpc.CallbackAnswerWriteMax`, and closes session state without deadlocking
+the worker.
+
+**Ownership checks and plugin-stop teardown:** `openPluginInteractiveSession`
+registers the active handle before sending `interactive-open` so early
+`interactive-output` or `interactive-exit` frames find it.
+`lookupActivePluginSession` fails closed unless the calling `*process.Process`
+matches the exact generation that opened `session-id`. When a plugin exits,
+`cleanupProcess` calls `UnregisterDynamicPluginInteractive(proc.Name())` and
+`EndPluginSessions(proc.Name())`, terminating every active session owned by
+that plugin with `InteractiveEndPluginStopped` so waiters unblock immediately.
+
+<!-- source: pkg/plugin/rpc/interactive.go -- InteractiveChunkMinBytes, InteractiveChunkMaxBytes, InteractiveOpenInput, InteractiveOpenOutput, InteractiveInputInput, InteractiveResizeInput, InteractiveSignalInput, InteractiveCloseInput, InteractiveOutputInput, InteractiveExitInput, EncodeInteractiveChunk, DecodeInteractiveChunk, DecodeInteractiveMessage -->
+<!-- source: pkg/plugin/rpc/types.go -- MethodInteractiveOpen, MethodInteractiveInput, MethodInteractiveResize, MethodInteractiveSignal, MethodInteractiveClose, MethodInteractiveOutput, MethodInteractiveExit, CommandDecl -->
+<!-- source: internal/component/plugin/server/stage1_checks.go -- validateInteractiveDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginInteractiveCommands -->
+<!-- source: internal/component/plugin/server/interactive_plugin.go -- openPluginInteractiveSession, pluginInteractiveHandle.WriteInput, lookupActivePluginSession, SessionManager.EndPluginSessions, opInteractiveOutput, opInteractiveExit -->
+<!-- source: internal/component/plugin/server/dispatch.go -- cleanupProcess -->
+<!-- source: pkg/plugin/sdk/interactive.go -- interactiveSessionQueueDepth, InteractiveSession.WriteOutput, InteractiveSession.SendExit, Plugin.sessionParentContext, Plugin.installInteractiveBridge -->
 ---
 
 ## Config Reload Protocol

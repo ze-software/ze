@@ -1,6 +1,6 @@
 //go:build linux
 
-// Design: plan/post-release/features/spec-container-5-shell.md -- Gate before phase 1 kernel probes for A-1 to A-8
+// Design: docs/architecture/container/runtime.md -- Entering a running container (entry design A1)
 // Related: ../../../plugins/container/config_grants.go -- defaultCapabilities bitmask mirrored in Case 8a/8b
 // Related: ../main.go -- sibling standalone container probe binary
 //

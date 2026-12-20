@@ -1150,6 +1150,64 @@ command answers one of these refusals:
 <!-- source: internal/plugins/container/library_linux.go -- createFailed -->
 <!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- YANG schema -->
 
+### request container shell name
+
+Opens an interactive shell or runs one program inside a running container
+(`ze-container:request-shell`). The command exists in a build with the
+`ze_container` tag and runs on Linux only. See
+[Container Shell Sessions](container-shell.md).
+
+```
+ze request container shell name <name> [command "<program args>"] [input "<text>"] [timeout <1..600>]
+```
+
+- Mandatory leaf: `name` (1..63 characters, matching `[a-z0-9]([a-z0-9-]*[a-z0-9])?`).
+- Optional leaf: `command` (1..4096 characters), split by Ze's quoted-word
+  grammar without a host shell. Defaults to `/bin/sh` when omitted.
+- Optional leaf: `input` (0..65536 characters), delivered to stdin before
+  closing input on bounded one-shot surfaces.
+- Optional leaf: `timeout` (`uint16` `1..600` seconds, default `30`), bounding
+  one-shot runs.
+
+On SSH (with or without PTY), `ze cli`, and gRPC `ZeService.Session`, Ze opens
+a live session. On REST, MCP, web, and gRPC `ZeService.Execute`, Ze runs a
+bounded non-terminal invocation returning `exit-status`/`signal`, `stdout`,
+`stderr`, `truncated`, `timed-out`, and `duration` (bare invocation without
+`command` or `input` is refused on web, REST, and MCP).
+
+<!-- source: internal/plugins/container/shell.go -- shellCommandDecl, handleShellOpen, checkShellPreconditions -->
+<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- request container shell name -->
+
+### show container session list
+
+Lists every open container shell session across containers, sorted by ascending
+session ID, under the `sessions` key (`ze-container:show-session-list`).
+
+```
+ze show container session list
+```
+
+Columns: `id`, `container`, `user`, `surface`, `remote-address`, `started-at`,
+and `idle-seconds`.
+
+<!-- source: internal/plugins/container/shell_sessions.go -- shellSessionRecord, answerSessionList -->
+<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- show container session list -->
+
+### delete container session id
+
+Force-closes one open container shell session with reason `operator-closed`,
+leaving other sessions and the container running (`ze-container:delete-session`).
+
+```
+ze delete container session id <id>     # <id> is 1..4294967295
+```
+
+Returns `id` and `closed: true`. An unknown ID is refused with
+`ze show container session list`.
+
+<!-- source: internal/plugins/container/shell_sessions.go -- answerDeleteSession, shellSessionTable.closeByID -->
+<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- delete container session id -->
+
 ### show container list
 
 Lists every configured container, sorted by name, under the `containers` key

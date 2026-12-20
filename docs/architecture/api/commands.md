@@ -1003,6 +1003,7 @@ kind and the expected answer.
 | Local or local-data at an offline root, with a declared daemon path | Not offered: the daemon path is, as its own registration (only `ze cli -c` still answers local-data in its own process) | Offered | Not offered: the daemon path is, as its own registration |
 | Plugin command (Stage 1 declaration) of an external plugin: the path of a `ze:command` node in a module the plugin brings (Stage 1 refuses a command that is no node path, `commands-are-nodes`), which the shipped schema does not hold. Each command a compiled-in plugin declares is the path of a shipped `ze:command` node (`TestEveryPluginCommandIsItsNodePath`), so its builtin registration classifies it | Offered | Not offered: no plugin runs in the shell's process | Offered |
 | Streaming (`RegisterStreamingHandler`) | Offered as a stream | Offered as a stream | By its one-shot declaration: `OneShotSample` offered, `OneShotStreamingOnly` not ("One-shot answer of a streaming command") |
+| Interactive (`RegisterInteractiveHandler`) | Offered as a live session (`OfferInteractive`) on SSH and `ze cli` | Runs its derived bounded one-shot form (`OfferMust`) | gRPC holds a live session (`OfferInteractive`); REST, MCP, web admin and web completion run the derived bounded one-shot form (`OfferMust`) |
 | A live view with no RPC | Offered as TUI-only, when `cli.RegisterView` declares it | Not offered | Not offered. An undeclared one fails the check. No view is TUI-only today |
 
 The producers that ask it: the SSH and web admin trees, the web terminal
@@ -1628,6 +1629,64 @@ denied detail request.
 | SSH interactive and the `ze cli` TUI | The model opens a registered live view first (the dashboard for the bare `monitor bgp` only, `isDashboardCommand` in `internal/component/cli/model_dashboard.go`, and the `monitor ping` and `monitor traceroute` views). The typed line is admitted before the view starts (`openTypedView`, `internal/component/cli/view_admission.go`), through the session's live-view admission (`sshLiveViewAdmission`, `cmd/ze/hub/ssh_monitor_session.go`), which is `admitSSHStream` over the line read as a client that presents it (`StreamRenderingClientPresentation`, because the view presents its own chain, `\| save` included): accounted and authorized as read under the session's identity, and looked up. A refused line shows the refusal and opens no view, so a profile that denies `monitor bgp` but allows `show bgp` gets no dashboard and no poll. The accounting interval stays open while the view runs and closes when it ends, whichever path ends it: the view holds the interval (`viewAccounting`, embedded in every live view), `Model.Update` closes it once a message takes the view off the screen, `openTypedView` closes the interval of a view it replaces, and the session's end closes any left open. The attached console (`ze start --cli`) authenticates nobody and installs no admission. Any other streaming line, a `monitor bgp` line with a pipe operation or a word after it included, goes whole, chain included, to the session's monitor factory (`sshMonitorSessionFactory`, `cmd/ze/hub/ssh_monitor_session.go`). The factory admits it as the SSH exec executor does (`admitSSHStream`: read with the dispatcher's resolver, accounted and authorized as read under the session's identity, looked up once) and runs the handler registered for the typed command, so `monitor bgp \| limit direction received` runs the BGP monitor narrowed to received events and `monitor system netlink` the kernel event monitor. The session states the terminal rendering, as SSH exec does, and each line the handler writes is one line of the scrollback. A command that registers a `MonitorProvider` (`monitor traffic stat`) is drawn full-screen by its provider after the same admission, with the declared operations on its context |
 | `ze monitor ...` | A registered local handler runs its live loop in-process (`monitor ping`, `monitor traceroute`), and any other command goes through `ze cli -c` |
 | Browser CLI | `/cli/stream` checks the same streaming registry, then runs the judged raw handler through `serverStreamDispatcher`. A consumer negotiating `application/x-ze-cli-view+ndjson` can instead drive the registered shared view. Both use `serverStreamCommand` admission with the browser identity, accepted authorization policy and command accounting; other commands keep the normal terminal response |
+
+### A command that holds a session
+
+A command that attaches an operator to a live interactive program (such as a container shell) registers in the interactive command registry beside the streaming registry. One registry backs every surface:
+
+| Registration helper | When to use |
+|---------------------|-------------|
+| `RegisterInteractiveHandler(prefix, oneShot, h)` | Built-in or host-owned interactive command served directly by the daemon |
+| `RegisterPluginInteractiveHandler(prefix, oneShot, pluginCommand, h)` | Built-in interactive command whose handler forwards to `pluginCommand` in a plugin process |
+| `RegisterPluginInteractiveProxy(pluginName, commandPrefix, oneShot)` | Static proxy registered before Stage 1 so `ze cli -c` and surface parity checks see a plugin-served interactive command before the plugin completes startup; Stage 1 restatement from the same plugin is idempotent |
+| `(*SessionManager).RegisterDynamicPluginInteractive(pluginName, commandPrefix, oneShot)` | Dynamic Stage 1 registration of an external plugin's interactive command, removed by `UnregisterDynamicPluginInteractive` when the plugin exits |
+
+Every interactive registration requires `oneShot` to be `InteractiveOneShotBounded` (`"bounded"`); empty or unknown forms are refused at registration and at Stage 1 (`validateInteractiveDecls`). Stage 1 also refuses `interactive-one-shot` on a non-interactive command.
+
+<!-- source: internal/component/plugin/server/interactive.go -- InteractiveOneShotForm, InteractiveOneShotBounded, RegisterInteractiveHandler, RegisterPluginInteractiveHandler, validateInteractiveOneShot, SessionManager, SessionManager.Open -->
+<!-- source: internal/component/plugin/server/interactive_plugin.go -- RegisterPluginInteractiveProxy, SessionManager.RegisterDynamicPluginInteractive, SessionManager.UnregisterDynamicPluginInteractive, SessionManager.EndPluginSessions -->
+<!-- source: internal/component/plugin/server/stage1_checks.go -- validateInteractiveDecls -->
+
+#### Derived bounded one-shot run
+
+On one-shot surfaces (`SurfaceWebAdmin`, `SurfaceWebCompletion`, `SurfaceMCP`, `SurfaceREST`, `SurfaceShell`, and piped invocations on SSH exec or `ze cli`), `Dispatcher.Dispatch` runs `dispatchInteractiveBounded` through `SessionManager.runBounded`. It opens the session with no terminal (`Terminal: nil`), writes optional `input` text followed by EOF, enforces an optional `timeout` (`1..600` seconds, default `30` seconds via `InteractiveBoundedTimeoutDefault`), caps each output stream at 1 MiB (`InteractiveBoundedStreamLimitBytes`), and returns `InteractiveBoundedResult` with kebab-case fields: `exit-status` (omitted when signaled), `signal` (omitted when exited by status), `stdout`, `stderr`, `truncated`, `timed-out`, and `duration`. A plugin that dies mid-run fails the command with an operator error naming the plugin stop rather than returning partial output as success.
+
+<!-- source: internal/component/plugin/server/interactive_bounded.go -- InteractiveBoundedResult, parseBoundedTimeout, Dispatcher.dispatchInteractiveBounded, SessionManager.runBounded -->
+<!-- source: internal/component/plugin/server/interactive.go -- InteractiveBoundedTimeoutMinSec, InteractiveBoundedTimeoutMaxSec, InteractiveBoundedTimeoutDefaultSec, InteractiveBoundedStreamLimitBytes -->
+
+#### Session limits, authorization, and lifecycle
+
+`SessionManager.Open` accounts every command entered (RFC 8907 Section 8.3), refuses unquoted pipe chains on live sessions, checks authorization with `readOnly=false` (interactive sessions can change state on the target), validates arguments and terminal dimensions (`1..1000` cols and rows), validates handler-returned `InteractiveLimits`, records `audit.ActionSessionStart` before releasing `startGate` so no output byte leaves ahead of the start audit record, and starts idle and absolute timers. Limits are bounded to:
+
+| Limit | Minimum | Maximum | Default |
+|-------|---------|---------|---------|
+| Terminal columns / rows | `1` | `1000` | surface default (`80x24` when omitted on CLI) |
+| Idle timeout | `30s` | `86400s` (24 h) | `15m` (`InteractiveIdleTimeoutDefault`) |
+| Absolute timeout | `60s` | `86400s` (24 h) | `8h` (`InteractiveAbsoluteTimeoutDefault`) |
+
+Input resets the idle timer; output resets the idle timer as well. `SessionManager.Stop` closes all active sessions with `InteractiveEndDaemonStopping` and blocks until every relay, audit record (`audit.ActionSessionEnd`), and accounting interval finishes. Closed end reasons are `exited`, `signaled`, `client-closed`, `idle-timeout`, `absolute-timeout`, `daemon-stopping`, `plugin-stopped`, `operator-closed`, `container-stopped`, and `error`.
+
+<!-- source: internal/component/plugin/server/interactive.go -- InteractiveTerminal, InteractiveLimits, InteractiveEndReason, InteractiveStream, InteractiveSignal, DefaultInteractiveLimits, SessionManager.Stop, InteractiveSession.WriteInput, InteractiveSession.onIdleTimer, InteractiveSession.onAbsoluteTimer, InteractiveSession.finalize -->
+
+#### Where an interactive command runs
+
+`command.AnswerSurface` classifies interactive commands separately from streaming commands: `SurfaceSSH`, `SurfaceCLI`, and `SurfaceGRPC` return `OfferInteractive`, while `SurfaceWebAdmin`, `SurfaceWebCompletion`, `SurfaceMCP`, `SurfaceREST`, and `SurfaceShell` return `OfferMust` (running the derived bounded one-shot form). Declaring a command both interactive and streaming, streaming-only, or TUI-only, or declaring a view interactive, is refused.
+
+| Surface | Route |
+|---------|-------|
+| SSH exec (`ssh router <cmd>`) | `execMiddleware` checks `!hasExecPipeChain(input) && s.isInteractiveCommand(input)` and hands unpiped lines to `runInteractiveExec`. PTY requests carry `Term`, `Cols`, and `Rows`; piped exec lines stay raw stdin/stdout/stderr with no width-framed answer envelopes. Piped lines containing an unquoted `\|` fall through to one-shot dispatch so the derived bounded record can be formatted |
+| SSH interactive and `ze cli` TUI | `wrapSessionModelWithInteractive` installs `cli.Model.SetInteractiveRunner`. When entered without a pipe chain, `startInteractiveSession` hands an `interactiveExecCmd` to Bubble Tea's `tea.Exec` so the terminal is released and restored around the session; because Bubble Tea v2 passes `os.Stderr` to `SetStderr` even over SSH, `interactiveExecCmd.Run` redirects stderr to stdout whenever a released stdout writer is attached. `teaProgramHandler` wraps SSH input in an `os.Pipe` read by a single `pumpSSHInput` goroutine, and `runCLIInteractiveSession` calls `sshSessionInput.DivertInput` to redirect bytes (and EOF) directly to the live session without stealing keystrokes during terminal hand-off |
+| gRPC (`ZeService.Session`) | Bidirectional stream `zeServiceImpl.Session` requires an `open` message first, opens the handle via `s.engine.OpenSession`, returns `SessionOpened` with the active idle/absolute limits, relays input/resize/signal/close from `sessionRecvLoop`, streams output chunks, and sends the final `SessionExit` |
+| REST, MCP, web terminal, shell | One-shot dispatch through `Dispatcher.Dispatch` runs `dispatchInteractiveBounded` and returns `InteractiveBoundedResult` |
+
+When a session ends for a server-initiated reason (`idle-timeout`, `absolute-timeout`, `operator-closed`, `container-stopped`, `daemon-stopping`, or `plugin-stopped`), both SSH exec (`interactiveEndNotice`) and the interactive CLI (`cliInteractiveEndNotice`) write a plain-text close notice to stderr naming the reason (and the timeout setting to adjust for idle/absolute expiry).
+
+<!-- source: internal/component/command/surface.go -- AnswerSurface, Surface.interactiveTerminal, OfferInteractive -->
+<!-- source: internal/component/ssh/ssh.go -- execMiddleware, sshSessionInput, sshSessionInput.DivertInput, pumpSSHInput, teaProgramHandler -->
+<!-- source: internal/component/ssh/interactive.go -- hasExecPipeChain, runInteractiveExec, interactiveEndNotice, interactiveExitCode -->
+<!-- source: internal/component/cli/model_interactive.go -- interactiveExecCmd, interactiveExecCmd.Run, SetInteractiveRunner, startInteractiveSession -->
+<!-- source: cmd/ze/hub/service_ssh.go -- sshInteractiveExecutorFactory, wrapSessionModelWithInteractive, inputDiverter, runCLIInteractiveSession, cliInteractiveEndNotice -->
+<!-- source: internal/component/api/grpc/server.go -- zeServiceImpl.Session, zeServiceImpl.sessionRecvLoop -->
 
 #### The stream route partitions in one lookup
 
