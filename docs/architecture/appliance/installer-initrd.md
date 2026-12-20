@@ -96,12 +96,17 @@ so it carries no fault code.
 
 ## Traps
 
-**The initrd cache key ignores build tags.** `initrdCacheVariant` keys on
-version, architecture, and a hash of a fixed source-file list. A fault build and
-a normal build therefore collide on one cache path, and a fault build can be
-served a cached normal initrd. The QEMU harness isolates them with a per-variant
-`XDG_CACHE_HOME`. If you ever add a real build-tag dimension to the initrd, fold
-it into the cache key rather than working around it again.
+**The initrd cache key does not name build tags in its variant string.** `initrdCacheVariant` keys on
+version, architecture, and a hash of the Go and embedded files of every package
+of this module that the installer's import graph names under the initrd's tag
+and target (falling back to version and architecture when the import graph
+cannot be read). Under `ZE_INITRD_FAULT=1`, `initrdSourceFiles` includes
+`ze_installer_fault` in the `go list` tags so `fault_linux.go` is hashed
+instead of `fault_stub_linux.go`, but the variant string itself still carries
+no tag name, so a fallback to version and architecture still lets a fault build
+and a normal build collide on one cache path. The QEMU harness isolates them
+with a per-variant `XDG_CACHE_HOME`. If you ever add a real build-tag dimension
+to the initrd, fold it into the cache key rather than working around it again.
 
 <!-- source: internal/appliance/cache.go -- initrdCacheVariant, initrdSourceFiles -->
 

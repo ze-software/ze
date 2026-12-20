@@ -284,19 +284,116 @@ func TestInitrdCacheVariantHashesAllDiskSources(t *testing.T) {
 	}
 }
 
+// VALIDATES: initrd cache key hashes Go files from every package of this module
+// that ./cmd/ze-installer imports under GOOS=linux and ze_installer, including
+// transitive dependencies such as internal/core/fetch, while ignoring test files
+// and unimported packages.
+// PREVENTS: serving a stale cached initrd after editing a transitive installer
+// dependency outside cmd/ze-installer and internal/install/disk.
+func TestInitrdCacheKeyCoversEveryImportedPackage(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	createInitrdCacheInputs(t, dir, "v1")
+
+	unimported := filepath.Join(dir, "internal", "core", "unused", "unused.go")
+	if err := os.MkdirAll(filepath.Dir(unimported), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unimported, []byte("package unused\n\n// v1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	files, ok := initrdSourceFiles(runtime.GOARCH)
+	if !ok {
+		t.Fatal("initrdSourceFiles returned ok=false on valid module fixture")
+	}
+	wantSuffixes := []string{
+		filepath.ToSlash(filepath.Join("cmd", "ze-installer", "main.go")),
+		filepath.ToSlash(filepath.Join("internal", "install", "disk", "initrd_linux.go")),
+		filepath.ToSlash(filepath.Join("internal", "core", "fetch", "fetch.go")),
+	}
+	for _, want := range wantSuffixes {
+		found := false
+		for _, got := range files {
+			if strings.HasSuffix(filepath.ToSlash(got), want) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("initrdSourceFiles missing %q; got %v", want, files)
+		}
+	}
+	for _, got := range files {
+		if strings.Contains(filepath.ToSlash(got), "internal/core/unused") {
+			t.Errorf("initrdSourceFiles must not include unimported package file %q", got)
+		}
+	}
+
+	base := initrdCacheVariant(defaultInitrdVersion, runtime.GOARCH)
+
+	fetchFile := filepath.Join(dir, "internal", "core", "fetch", "fetch.go")
+	if err := os.WriteFile(fetchFile, []byte("package fetch\n\n// v2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterFetch := initrdCacheVariant(defaultInitrdVersion, runtime.GOARCH)
+	if afterFetch == base {
+		t.Fatal("editing internal/core/fetch/fetch.go must change the initrd cache variant")
+	}
+
+	diskFile := filepath.Join(dir, "internal", "install", "disk", "initrd_linux.go")
+	if err := os.WriteFile(diskFile, []byte("package disk\n\nimport _ \"github.com/ze-software/ze/internal/core/fetch\"\n\n// v2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterDisk := initrdCacheVariant(defaultInitrdVersion, runtime.GOARCH)
+	if afterDisk == afterFetch {
+		t.Fatal("editing internal/install/disk/initrd_linux.go must change the initrd cache variant")
+	}
+
+	testFile := filepath.Join(dir, "internal", "core", "fetch", "fetch_test.go")
+	if err := os.WriteFile(testFile, []byte("package fetch\n\n// test v1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := initrdCacheVariant(defaultInitrdVersion, runtime.GOARCH); got != afterDisk {
+		t.Fatal("adding internal/core/fetch/fetch_test.go must not change the initrd cache variant")
+	}
+	if err := os.WriteFile(testFile, []byte("package fetch\n\n// test v2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := initrdCacheVariant(defaultInitrdVersion, runtime.GOARCH); got != afterDisk {
+		t.Fatal("editing internal/core/fetch/fetch_test.go must not change the initrd cache variant")
+	}
+
+	if err := os.WriteFile(unimported, []byte("package unused\n\n// v2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := initrdCacheVariant(defaultInitrdVersion, runtime.GOARCH); got != afterDisk {
+		t.Fatal("editing an unimported package file must not change the initrd cache variant")
+	}
+}
+
 func createInitrdCacheInputs(t *testing.T, root, version string) {
 	t.Helper()
-	for _, rel := range []string{
-		"cmd/ze-installer/main.go",
-		"internal/install/disk/initrd_linux.go",
-		"internal/install/disk/bootstrap_linux.go",
-		"internal/install/disk/rescue_linux.go",
-	} {
+	files := map[string]string{
+		"go.mod": "module github.com/ze-software/ze\n",
+		"cmd/ze-installer/main.go": "//go:build linux && ze_installer\n\n" +
+			"package main\n\n" +
+			"import _ \"github.com/ze-software/ze/internal/install/disk\"\n\n" +
+			"// " + version + "\n" +
+			"func main() {}\n",
+		"internal/install/disk/initrd_linux.go": "package disk\n\n" +
+			"import _ \"github.com/ze-software/ze/internal/core/fetch\"\n\n" +
+			"// " + version + "\n",
+		"internal/install/disk/bootstrap_linux.go": "package disk\n\n// " + version + "\n",
+		"internal/install/disk/rescue_linux.go":    "package disk\n\n// " + version + "\n",
+		"internal/core/fetch/fetch.go":             "package fetch\n\n// " + version + "\n",
+	}
+	for rel, content := range files {
 		path := filepath.Join(root, rel)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(version), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

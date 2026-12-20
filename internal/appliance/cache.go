@@ -3,15 +3,19 @@
 package appliance
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"go/parser"
 	"go/token"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -19,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -35,7 +40,16 @@ const (
 	checksumHexLen        = 64
 	minArtifactBytes      = 1
 	evictKeepDefault      = 2
+	initrdFaultKey        = "ze.initrd.fault"
+	initrdListTimeout     = 2 * time.Minute
+	initrdListOutputMax   = 32 << 20
 )
+
+var _ = env.MustRegister(env.EnvEntry{
+	Key:         initrdFaultKey,
+	Type:        envTypeString,
+	Description: "Set to 1 to include the ze_installer_fault build tag (fault-injection evidence builds only)",
+})
 
 var httpGetFn = defaultHTTPGet
 
@@ -334,46 +348,120 @@ func cacheFileHash(root string, paths []string) (string, error) {
 	return hash, nil
 }
 
-// initrdSourceDirs are the first-party source directories the installer initrd
-// binary is compiled from: `go build ./cmd/ze-installer` (tag ze_installer)
-// pulls in all of internal/install/disk. The cache variant hashes EVERY non-test
-// .go file under these dirs, not a hand-picked subset, so any installer source
-// edit (DHCP, rtnetlink, download, ...) invalidates the cached initrd instead of
-// silently serving a stale binary. Regression that motivated this: a
-// dhcp_linux.go fix was masked because the old 4-file hash omitted it.
-var initrdSourceDirs = []string{
-	"cmd/ze-installer",
-	"internal/install/disk",
+type initrdListedPackage struct {
+	Dir        string   `json:"Dir"`
+	GoFiles    []string `json:"GoFiles"`
+	EmbedFiles []string `json:"EmbedFiles"`
+	Module     *struct {
+		Main bool `json:"Main"`
+	} `json:"Module"`
 }
 
-// initrdSourceFiles lists every non-test .go file under initrdSourceDirs, sorted
-// so the hash is stable regardless of directory walk order. ok is false if any
-// dir cannot be read, so the caller falls back to a source-independent variant.
-func initrdSourceFiles() (paths []string, ok bool) {
-	for _, dir := range initrdSourceDirs {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
+// initrdSourceFiles asks `go list -deps -json` for every package of this
+// module that `./cmd/ze-installer` compiles under the initrd's target
+// (GOOS=linux, GOARCH=arch, CGO_ENABLED=0) and build tags (`ze_installer`, plus
+// `ze_installer_fault` when ZE_INITRD_FAULT=1, matching defaultInitrdMakeBuild).
+// It returns the sorted, deduplicated full paths of every Go and embedded file
+// those packages list. ok is false when go.mod is absent, `go` cannot run or
+// fails, the output exceeds initrdListOutputMax, or no files are listed, so the
+// caller falls back to a source-independent variant.
+func initrdSourceFiles(arch string) ([]string, bool) {
+	if _, err := os.Stat("go.mod"); err != nil {
+		return nil, false
+	}
+	root, err := filepath.Abs(".")
+	if err != nil {
+		return nil, false
+	}
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
+
+	tags := "ze_installer"
+	if env.Get(initrdFaultKey) == "1" {
+		tags += ",ze_installer_fault"
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), initrdListTimeout)
+	defer cancel()
+
+	var tb textbuf.Buffer
+	goArch := tb.Str("GOARCH=").Str(arch).String()
+	cmd := exec.CommandContext(ctx, "go", "list", //nolint:gosec // args are compile-time constants plus caller arch and fault tag
+		"-deps", "-json",
+		"-tags", tags,
+		"./cmd/ze-installer",
+	)
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GOOS=linux", goArch, "CGO_ENABLED=0")
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, false
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, false
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(pipe, initrdListOutputMax+1))
+	if readErr != nil {
+		cancel()
+		_ = pipe.Close() //nolint:errcheck // best-effort cleanup before wait
+		_ = cmd.Wait()   //nolint:errcheck // process failed or canceled
+		return nil, false
+	}
+	if len(raw) > initrdListOutputMax {
+		cancel()
+		_ = pipe.Close() //nolint:errcheck // best-effort cleanup before wait
+		_ = cmd.Wait()   //nolint:errcheck // process canceled after output overflow
+		return nil, false
+	}
+	if err := cmd.Wait(); err != nil {
+		return nil, false
+	}
+
+	var paths []string
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	for {
+		var pkg initrdListedPackage
+		if err := dec.Decode(&pkg); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
 			return nil, false
 		}
-		for _, e := range entries {
-			if e.IsDir() {
-				continue
-			}
-			name := e.Name()
-			if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
-				paths = append(paths, filepath.Join(dir, name))
-			}
+		if pkg.Module == nil {
+			continue
+		}
+		if !pkg.Module.Main {
+			continue
+		}
+		if pkg.Dir == "" {
+			return nil, false
+		}
+		for _, name := range pkg.GoFiles {
+			paths = append(paths, filepath.Join(pkg.Dir, name))
+		}
+		for _, name := range pkg.EmbedFiles {
+			paths = append(paths, filepath.Join(pkg.Dir, name))
 		}
 	}
+	if len(paths) == 0 {
+		return nil, false
+	}
 	slices.Sort(paths)
-	return paths, true
+	return slices.Compact(paths), true
 }
 
 func initrdCacheVariant(version, arch string) string {
-	if paths, ok := initrdSourceFiles(); ok {
-		if hash, hok := cacheFileHashPaths(".", paths); hok {
-			var tb textbuf.Buffer
-			return tb.Str(version).Byte('-').Str(arch).Byte('-').Str(hash).String()
+	if paths, ok := initrdSourceFiles(arch); ok {
+		root, err := filepath.Abs(".")
+		if err == nil {
+			if resolved, err := filepath.EvalSymlinks(root); err == nil {
+				root = resolved
+			}
+			if hash, hok := cacheFileHashPaths(root, paths); hok {
+				var tb textbuf.Buffer
+				return tb.Str(version).Byte('-').Str(arch).Byte('-').Str(hash).String()
+			}
 		}
 	}
 	var tb textbuf.Buffer
