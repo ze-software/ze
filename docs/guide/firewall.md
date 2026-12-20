@@ -1971,7 +1971,7 @@ An external daemon or control-plane feed can populate a Ze-owned nftables set
 directly over netlink by declaring `external` on a `policy address-group`
 (`pg4_<name>` / `pg6_<name>`):
 
-```
+```ze
 policy {
     address-group bypass-targets {
         external {
