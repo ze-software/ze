@@ -127,6 +127,36 @@ func checkLimitPipe(cmdPath string, args []string) error {
 	return fmt.Errorf("pipe | limit %s is not registered on command %q", key, cmdPath)
 }
 
+func isCommandPipeFilter(cmdPath string, args []string) bool {
+	if len(args) != 1 {
+		return false
+	}
+	name := args[0]
+	for _, filter := range command.PipeFiltersForCommand(cmdPath) {
+		if filter.Name != name {
+			continue
+		}
+		if filter.Argument == command.ArgNone {
+			return true
+		}
+	}
+	reg := pluginregistry.Lookup(container.PluginName)
+	if reg != nil {
+		for _, decl := range reg.Pipes {
+			if decl.Command != cmdPath {
+				continue
+			}
+			if decl.Name != name {
+				continue
+			}
+			if decl.Argument == "none" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func validateOperationalLine(cmdMeta configyang.CommandMetadata, segment string) error {
 	trimmed := strings.TrimPrefix(segment, "ze ")
 	normalized := substitutePlaceholders(trimmed)
@@ -217,6 +247,9 @@ func validateOperationalLine(cmdMeta configyang.CommandMetadata, segment string)
 				if err := checkLimitPipe(bestPath, pipeWords[1:]); err != nil {
 					return err
 				}
+				continue
+			}
+			if isCommandPipeFilter(bestPath, pipeWords) {
 				continue
 			}
 			globalParts = append(globalParts, trimmedPart)

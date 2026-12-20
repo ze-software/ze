@@ -1,0 +1,111 @@
+# Question: with `start-period` configured and an absent marker file, does a
+# failing probe stay `starting` during grace while counting `unhealthy` probe
+# results, transition to `unhealthy` after `retries` once past `start-period`
+# without restarting the container (same PID and `since`), raise
+# `doctor-container-unhealthy` with its `| extensive` fix, and clear the
+# warning and flip `ze_container_instance_healthy` to `1` once the marker file
+# is created inside the container (spec-container-6-health-check AC-4, AC-5, AC-6)?
+#
+# VALIDATES: start-period grace behavior, retries transition, report-only
+# unhealthy semantics (no restart), doctor/report-bus warning raise and clear,
+# A1 shell interaction (`touch /health-ok`), and Prometheus gauge transitions.
+# PREVENTS: premature unhealthy warnings during startup grace, automatic
+# container restarts on probe failure, stale doctor findings after recovery, or
+# missing result counters during grace.
+#
+# A unit test cannot decide it: it requires real timers, real A1 probe and
+# shell execution inside a Linux container, live `ze show doctor` output, and
+# HTTP Prometheus scraping across all three health states.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=180s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-hc-doc-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true
+		netdata {
+			enabled false
+		}
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+container {
+	instance shell-hc-doctor {
+		image probe
+		health-check {
+			command "/bin/sh health-file /health-ok";
+			interval 2;
+			timeout 1;
+			retries 2;
+			start-period 8;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-hc-doc-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-hc-doc-$PORT shell-hc-doctor:timeout=45s:exit=0
+
+# During start-period: at least one failing probe runs while status stays starting and failures stay 0.
+cmd=foreground:seq=4:exec=ze-containerprobe health-wait shell-hc-doctor 30 state=running status=starting last-check=present last-exit-status=1 failures=0 save=/run/ze-container-test-hc-doc-$PORT/run.snap:timeout=45s:exit=0
+expect=stdout:contains=health=starting
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=5:exec=ze-containerprobe metrics-wait http://127.0.0.1:$PORT2/metrics 15 'ze_container_instance_healthy{name="shell-hc-doctor"} 0' 'ze_container_instance_health_checks_total{name="shell-hc-doctor",result="unhealthy"}':timeout=30s:exit=0
+expect=stdout:contains=probe: metrics present
+reject=stdout:contains=probe: FAIL
+
+# After start-period and retries: transitions to unhealthy with state=running and the same PID/since.
+cmd=foreground:seq=6:exec=ze-containerprobe health-wait shell-hc-doctor 45 state=running status=unhealthy min-failures=2 last-exit-status=1 same-run=/run/ze-container-test-hc-doc-$PORT/run.snap:timeout=60s:exit=0
+expect=stdout:contains=health=unhealthy
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=7:exec=ze-containerprobe limit-finding shell-hc-doctor doctor-container-unhealthy "ze show container list | limit name shell-hc-doctor | extensive" 30:timeout=45s:exit=0
+expect=stdout:contains=doctor-container-unhealthy
+reject=stdout:contains=probe: FAIL
+
+# Make the probe pass using the A1 shell path and confirm recovery clears doctor and flips the gauge.
+cmd=foreground:seq=8:exec=ze-containerprobe ssh-pipe 127.0.0.1:$PORT admin testpass -cmd 'request container shell name shell-hc-doctor command "/bin/sh touch /health-ok"' -expect-exit 0 -timeout 30s:timeout=45s:exit=0
+cmd=foreground:seq=9:exec=ze-containerprobe health-wait shell-hc-doctor 30 state=running status=healthy failures=0 last-exit-status=0 last-output=health=ok same-run=/run/ze-container-test-hc-doc-$PORT/run.snap:timeout=45s:exit=0
+expect=stdout:contains=health=healthy
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=10:exec=ze-containerprobe doctor-absent doctor-container-unhealthy shell-hc-doctor 30:timeout=45s:exit=0
+expect=stdout:contains=doctor finding doctor-container-unhealthy absent
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=11:exec=ze-containerprobe metrics-wait http://127.0.0.1:$PORT2/metrics 15 'ze_container_instance_healthy{name="shell-hc-doctor"} 1':timeout=30s:exit=0
+expect=stdout:contains=probe: metrics present
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=12:exec=ze-containerprobe starts /run/ze-container-test-hc-doc-$PORT shell-hc-doctor 1:timeout=30s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+reject=stdout:contains=probe: FAIL
+
+cmd=stop:seq=13:name=daemon:signal=term

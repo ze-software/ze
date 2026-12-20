@@ -23,7 +23,24 @@ const (
 	keyEnvironment    = "environment"
 	keyAttachments    = "attachments"
 	keyPorts          = "ports"
+	keyHealthCheck    = "health-check"
 )
+
+// healthCheckDetail exposes health-check configuration and live probe state on
+// `show container list | extensive`.
+type healthCheckDetail struct {
+	Command             string    `json:"command"`
+	Interval            uint16    `json:"interval"`
+	Timeout             uint16    `json:"timeout"`
+	Retries             uint8     `json:"retries"`
+	StartPeriod         uint16    `json:"start-period,omitempty"`
+	Status              string    `json:"status,omitempty"`
+	ConsecutiveFailures int       `json:"consecutive-failures"`
+	LastCheck           time.Time `json:"last-check,omitzero"`
+	LastExitStatus      *int      `json:"last-exit-status,omitempty"`
+	LastOutput          string    `json:"last-output,omitempty"`
+	LastError           string    `json:"last-error,omitempty"`
+}
 
 // ContainerLimits holds the effective resource limits and stop settings of one
 // configured container for `show container list | extensive`.
@@ -104,6 +121,9 @@ func buildDetailRow(
 		}
 		m[keyCapabilities] = effectiveCapabilities(&cfg)
 		m[keyEnvironment] = environmentNamesOnly(cfg.environment)
+	}
+	if detail := sup.healthDetailSnapshot(row.Name); detail != nil {
+		m[keyHealthCheck] = detail
 	}
 
 	// Default empty arrays so structured answers always expose the keys even

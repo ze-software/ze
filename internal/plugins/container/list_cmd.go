@@ -45,7 +45,7 @@ func listCommandDecl() sdk.CommandDecl {
 		Name: cmdShowList,
 		// The rows are under "containers" (answerContainerList).
 		Shape:           shapeTable,
-		Columns:         []string{keyName, keyState, "reason", "image", "digest", "restart-count", "last-exit-status", "since"},
+		Columns:         []string{keyName, keyState, "health", "reason", "image", "digest", "restart-count", "last-exit-status", "since"},
 		AddressFields:   []string{"address"},
 		DefaultSelector: leafName,
 	}
@@ -90,6 +90,9 @@ func listCommandRPC() pluginserver.RPCRegistration {
 type ContainerRow struct {
 	Name  string `json:"name"`
 	State string `json:"state"`
+	// Health reports the live health-check status (starting, healthy, or
+	// unhealthy) when health-check is configured and the container is running.
+	Health string `json:"health,omitempty"`
 	// Reason is one sentence in the operator's terms: why a container waits
 	// for its image, why it failed, or that no start of it has ended yet.
 	Reason string `json:"reason,omitempty"`
@@ -195,6 +198,11 @@ func (s *supervisor) containerRowLocked(name string) ContainerRow {
 		if running, recorded := s.running[name]; recorded {
 			row.Digest = running.digest
 			row.Since = running.since
+		}
+		if inst, configured := s.desired[name]; configured && inst.healthCheck != nil {
+			if h, ok := s.health[name]; ok && h.status != "" {
+				row.Health = h.status
+			}
 		}
 	case StateWaitingImage:
 		absent, recorded := s.waiting[name]

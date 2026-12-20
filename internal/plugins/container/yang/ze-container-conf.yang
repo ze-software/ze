@@ -17,7 +17,8 @@ module ze-container-conf {
                      Phase 6 execution, grant, sysctl, device, tmpfs and volume nodes,
                      Phase 7 restart and log leaves, registry trust-anchor, store
                      largest-image, shell limit leaves (idle-timeout, absolute-timeout,
-                     session-limit), and description leaves on instance and network.";
+                     session-limit), health-check presence container on instance, and
+                     description leaves on instance and network.";
     }
 
     revision 2026-11-17 {
@@ -582,6 +583,73 @@ module ze-container-conf {
                     description "One port, or a first-last range, of the same length as the
                                  public port. A range is published onto the same range.";
                     ze:help "Port of the container the connection reaches.";
+                }
+            }
+
+            container health-check {
+                presence "Run a periodic health check inside the running container.";
+                description "Runs a periodic probe command inside the running container to
+                             report workload health separately from process state. Health
+                             status is report-only and never restarts the container. Editing
+                             or removing this block live-reconfigures probing without
+                             restarting the running container.";
+                ze:help "Periodic health check run inside the running container.";
+
+                leaf command {
+                    type string {
+                        length "1..4096";
+                    }
+                    mandatory true;
+                    description "Probe command executed directly inside the running container
+                                 using Ze's quoted-word grammar without a host shell. Exit
+                                 status 0 reports healthy; any non-zero status, signal,
+                                 timeout, or launch failure counts as a failed probe.";
+                    ze:help "Probe command split into words with no host shell.";
+                }
+
+                leaf interval {
+                    type uint16 {
+                        range "1..3600";
+                    }
+                    units "seconds";
+                    default 30;
+                    description "Wait time in seconds between container start or reload, or
+                                 the end of one probe, and the start of the next probe. Probes
+                                 never overlap for one container.";
+                    ze:help "Seconds between the end of one probe and the next.";
+                }
+
+                leaf timeout {
+                    type uint16 {
+                        range "1..300";
+                    }
+                    units "seconds";
+                    default 5;
+                    description "Maximum duration in seconds that one probe may run before Ze
+                                 terminates its process group. Must not exceed interval.";
+                    ze:help "Maximum seconds a single probe may run.";
+                }
+
+                leaf retries {
+                    type uint8 {
+                        range "1..20";
+                    }
+                    default 3;
+                    description "Number of consecutive failed probes required after any
+                                 start-period grace before reporting the container unhealthy.";
+                    ze:help "Consecutive failed probes before reporting unhealthy.";
+                }
+
+                leaf start-period {
+                    type uint16 {
+                        range "1..3600";
+                    }
+                    units "seconds";
+                    description "Optional startup grace period in seconds after container
+                                 start or health-check reload. Failed probes during this
+                                 window keep health in starting without advancing the failure
+                                 count, while a passing probe marks the container healthy.";
+                    ze:help "Grace seconds after start before failures count.";
                 }
             }
         }

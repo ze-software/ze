@@ -28,12 +28,14 @@ operator surface ([operator-surface.md](operator-surface.md)): the full
 `show container list` state view (`restart-count`, `last-exit-status`,
 `| limit name <name>`, and `| extensive`), `show container log`,
 `monitor container log` (streaming over SSH/CLI, one-shot sample on REST, gRPC,
-MCP, and web), container name completion, the three spanning runtime doctor
-checks (`container-image-absent` 806, `container-restarting` 807,
-`container-store-orphan` 808), and the four state metrics
+MCP, and web), container name completion, the six spanning runtime doctor checks (`container-image-absent` 806,
+`container-restarting` 807, `container-store-orphan` 808,
+`container-session-process-survived` 809, `container-terminal-refused` 810,
+`container-unhealthy` 811), and the six state and health metrics
 (`ze_container_instances`, `ze_container_instance_running`,
 `ze_container_instance_restarts_total`,
-`ze_container_instance_last_exit_status`). The `test/container/` functional suite exercises these paths on
+`ze_container_instance_last_exit_status`, `ze_container_instance_healthy`,
+`ze_container_instance_health_checks_total`). The `test/container/` functional suite exercises these paths on
 Linux 7.3.0-ze, and the appliance boot proof (`./le test qemu container-boot`,
 `test/appliance/appliance-container-qemu.ci`) checks cgroup v2, zero-copy
 overlay exe sealing, and root privilege on a booted appliance image. A build with
@@ -246,6 +248,66 @@ rewritten `runc-03-refuse-setns.patch` and `runc-07-second-process-start.patch`:
 <!-- source: internal/plugins/container/supervise.go -- supervisor.drain -->
 <!-- source: vendor/github.com/opencontainers/runc/libcontainer/utils/utils_unix.go -- CloseExecFrom -->
 <!-- source: test/container/container-shell-session-list-and-close.ci -- session list, remote-address, cap of 4, and single-session delete -->
+
+## Periodic health-check probes
+
+An instance with a `health-check` presence container (`command`, `interval`
+`1..3600` s default `30`, `timeout` `1..300` s default `5` with
+`timeout <= interval`, `retries` `1..20` default `3`, optional `start-period`
+`1..3600` s) runs periodic probes inside the running container without
+introducing a second namespace-entry path (`health_config.go`, `health_probe.go`,
+`health.go`).
+
+- **Reuses A1 piped entry (`shell_linux.go`, `shell_other.go`):**
+  `newHealthProbeLauncher` returns a `linuxShellLauncher` whose
+  `runHealthProbe` calls `startPipedProcess` (`Init: false`, `Setsid: true`,
+  sealed runtime binary) and closes `stdin` immediately. On non-Linux hosts,
+  `otherShellLauncher.runHealthProbe` refuses with an operator error.
+- **No operator shell session footprint:** Probes run directly from the
+  supervisor without touching `shellSessionTable`, `show container session list`,
+  shell session caps (`session-limit` and daemon cap `16`), shell audit records,
+  or `ze_container_shell_*` metrics.
+- **Refuses trace-capable containers:** `parseHealthCheck` calls
+  `refuseHealthCheckTraceCapable` (via `traceCapableGrant`) at config parse and
+  verify, and the runtime probe runner refuses again before launching if a
+  trace-capable grant is present.
+- **Bounded capture and sanitized output (`health_probe.go`):** Each stream
+  reader (`drainPipeBounded`) writes into a `boundedCapture` capped at
+  `healthOutputCapBytes = 4096` bytes per stream, discarding excess bytes so a
+  noisy probe never stalls on a full pipe. `formatHealthProbeOutput` sanitizes
+  via `outputText` (replacing invalid UTF-8 and stripping control characters
+  other than tab) and truncates on a UTF-8 rune boundary to at most
+  `endedOutputLineBytesMax = 200` bytes for `last-output` and doctor findings.
+- **Process-group kill and bounded drain (`shell_linux.go`):** Because
+  `runc-03-refuse-setns.patch` sets `Setsid: true`, each probe leads its own
+  session and process group (`pgid == pid`). On timeout or cancellation,
+  `waitHealthProbe` invokes `killProcessGroup` (`SIGKILL` to `-pgid`, never
+  pid `<= 1` or `initPid`). `waitHealthRelays` caps post-exit pipe draining to
+  `healthDrainGrace = 250ms` before closing read ends so a detached grandchild
+  holding stdout or stderr open cannot stall the probe loop, container stop, or
+  the 37-second drain budget.
+- **Supervisor loop, live reload, and ephemeral state (`health.go`):**
+  `startHealthLoopLocked`, `scheduleHealthProbeLocked`, `fireHealthProbe`,
+  `launchHealthProbeLocked`, and `execHealthProbe` run single-flight probes
+  using `s.now()` and `s.afterFunc`, guarded by a monotonic generation counter
+  (`gen`) so stale completions never overwrite newer state. `health-check` is
+  excluded from `instanceConfigEqual` and compared via `healthCheckEqual` in
+  `supervisor.install`, so editing `health-check` live-reconfigures probes and
+  resets status to `starting` (measuring `start-period` from reload time)
+  without restarting the running container. Removing `health-check` calls
+  `stopHealthLoopLocked`, clears `codeUnhealthy`, and deletes both health
+  metrics. `supervisor.drain` cancels active probe loops and calls
+  `waitProbeDones` within the shared 2-second pre-stop grace window alongside
+  `sessions.drainAll`. `classifyHealthProbeResult` maps outcomes into
+  `healthy`, `unhealthy`, `timeout`, or `error`; `applyHealthOutcomeLocked`
+  applies report-only transitions (never restarting the container). Health state
+  is strictly in memory and is never persisted in `meta/container/state/{name}`.
+
+<!-- source: internal/plugins/container/health_config.go -- healthConfig, parseHealthCheckField, parseHealthCheck, healthCheckEqual, refuseHealthCheckTraceCapable -->
+<!-- source: internal/plugins/container/health_probe.go -- healthOutputCapBytes, healthDrainGrace, healthProbeSpec, healthProbeResult, healthProbeLauncher, boundedCapture, formatHealthProbeOutput -->
+<!-- source: internal/plugins/container/shell_linux.go -- newHealthProbeLauncher, linuxShellLauncher.runHealthProbe, startPipedProcess, waitHealthProbe, drainPipeBounded, waitHealthRelays, killProcessGroup -->
+<!-- source: internal/plugins/container/shell_other.go -- otherShellLauncher.runHealthProbe -->
+<!-- source: internal/plugins/container/health.go -- healthRuntime, startHealthLoopLocked, stopHealthLoopLocked, scheduleHealthProbeLocked, fireHealthProbe, launchHealthProbeLocked, execHealthProbe, classifyHealthProbeResult, applyHealthOutcomeLocked, healthDetailSnapshot, waitProbeDones -->
 
 ## The plugin
 
@@ -570,6 +632,15 @@ own"), so what such a helper did is a probe mode, named in one table
 | `inside NAME read\|blocked ADDRESS PORT`, `inside NAME resolve SERVER QNAME ADDRESS`, `read ADDRESS PORT` | Dial or query from the container's network namespace, entered by `setns` on the probe's locked thread, or from the namespace `ip netns exec` started the probe in (`inside.go`) |
 | `peer-line ADDRESS PORT LINE`, `peer-source ADDRESS PORT` | A peer for `ip netns exec`, answering each connection with LINE or with the address it came from |
 | `layers mark\|updated\|rolled-back\|cleared DATA NAME MARKER`, `volume-kept write\|updated\|rolled-back DATA NAME`, `image-delete ready\|check UNUSED USED NAME` | Judge the writable layers, a volume and the image listing across an image update, its rollback, a layer clear and an image deletion (`generations.go`) |
+| `health-wait NAME SECS [KEY=VAL...]`, `doctor-absent CODE NAME SECS`, `session-count COUNT NAME`, `metrics-wait URL SECS SUBSTR...`, `metrics-absent URL SECS SUBSTR...` | Host-side health-check verifiers (`health.go`): poll `show container list \| limit name NAME \| extensive \| json` for matching health/detail/same-run predicates, poll `show doctor \| json` until a finding disappears, verify `show container session list \| json` count and owner, and poll Prometheus `/metrics` until required series appear or removed series disappear |
+
+Inside the container mini-shell (`shell_modes.go`), health-check tests also use
+five built-in subcommands: `health-file <path>` (exits `0` with `health=ok` when
+the path exists, `1` with `health=missing` otherwise), `touch <path>`,
+`rm <path>`, `health-noisy <exit-code>` (emits >4 KiB per stream with ANSI
+escapes and an invalid UTF-8 byte before exiting with `<exit-code>`), and
+`health-hang-grandchild <ms>` (spawns a detached `Setsid` child holding stdout
+and stderr open while both sleep `<ms>` milliseconds).
 
 <!-- source: internal/plugins/container/storeseam_zetest.go -- engineStoreFactory, testStore.Resolve, installProbe -->
 <!-- source: internal/plugins/container/cgroup_events.go -- cgroupEvents, readCgroupEvents, parseCgroupEventKey -->
@@ -585,6 +656,8 @@ own"), so what such a helper did is a probe mode, named in one table
 <!-- source: internal/test/containerprobe/inside.go -- inside, insideRead, resolve, dnsQuery, dnsAnswers, peer -->
 <!-- source: internal/test/containerprobe/netns_linux.go -- enterNetwork -->
 <!-- source: internal/test/containerprobe/generations.go -- layers, volumeKept, imageDelete -->
+<!-- source: internal/test/containerprobe/health.go -- runHealthWait, runDoctorAbsent, runSessionCount, runMetricsAbsent -->
+<!-- source: internal/test/containerprobe/shell_modes.go -- shellHealthFile, shellTouch, shellRm, shellHealthNoisy, shellHealthHangGrandchild -->
 <!-- test: internal/test/containerprobe/hostcheck_test.go TestFdAllowed, TestHoldsRunAndDeclaring, TestResolverChecks, TestBridgeCounterAndAgreement, TestDNSQueryAndAnswers, TestImageListingJudges, TestLayerJudges, TestExtraModesTable -->
 <!-- source: internal/test/containerprobe/confinement_linux.go -- observeConfinement, confined -->
 <!-- source: test/container/container-default-confinement.ci -- default confinement functional test (14 capabilities incl. CAP_MKNOD) -->
@@ -636,6 +709,7 @@ explains each one.
 | `doctor-container-store-orphan` | The image store holds a writable layer or volume that the configuration no longer declares | Spanning runtime check `container-store-orphan` (order 808), as a warning, with `ze clear container layer name NAME` or `ze delete container volume name VOLUME instance NAME` as fix |
 | `doctor-container-session-process-survived` | A shell session process remained alive after `SIGHUP` and `SIGKILL` | Spanning runtime check `container-session-process-survived` (order 809), as a warning, with `ze request container restart name NAME` as fix |
 | `doctor-container-terminal-refused` | A container sent a non-PTY-master descriptor on the console socket | Spanning runtime check `container-terminal-refused` (order 810), as a warning, with `ze show container log \| limit name NAME` as fix |
+| `doctor-container-unhealthy` | A running container's configured `health-check` reached `retries` consecutive failures past `start-period` | Spanning runtime check `container-unhealthy` (order 811), as a warning, with `ze show container list \| limit name NAME \| extensive` as fix |
 | `doctor-container-kernel-cpu-limit-unavailable`, `doctor-container-kernel-cpu-limit-unknown` | The kernel has no hard CPU limit, or Ze could not tell | The kernel enrolment `container-cpu-limit` |
 
 The three host checks (`container-privilege`, `container-seal`, and
@@ -713,19 +787,22 @@ record when it kills a container at its stop timeout, and the sweep keeps
 each leftover it could not remove for the `container-cleanup-incomplete`
 check (above). The out-of-memory and process-limit records are populated by sampling cgroup v2 `memory.events` (`oom_kill`) and `pids.events` (`max`) in `supervisor.sampleContainerEvents` (`cgroup_events.go`): once in `watch` after `wait()` returns and before `destroy()` removes the control group, and live from `answerDoctorCheck` whenever `container-out-of-memory` or `container-process-limit` is queried for running containers. Newly observed `oom_kill` deltas also increment the Prometheus counter `ze_container_instance_oom_kills_total` (labelled by `name`, registered via `Registration.ConfigureMetrics` in `metrics.go`) without double-counting across live doctor queries and exit sampling.
 
-The three spanning runtime checks (`container-image-absent`, order 806;
-`container-restarting`, order 807; `container-store-orphan`, order 808) are
-declared in `spanningDoctorChecks` beside `runtimeDoctorChecks` and
-`storeDoctorChecks`, with report-bus event codes registered by
-`registerSpanningEventCodes`. Alongside `ze_container_instance_oom_kills_total`,
-`metrics.go` exports the four state metrics (`ze_container_instances`,
-`ze_container_instance_running`, `ze_container_instance_restarts_total`, and
-`ze_container_instance_last_exit_status`) updated by `syncStateMetrics` and
-cleaned up by `deleteInstanceMetrics`
-([operator-surface.md](operator-surface.md)).
+The six spanning runtime checks (`container-image-absent`, order 806;
+`container-restarting`, order 807; `container-store-orphan`, order 808;
+`container-session-process-survived`, order 809; `container-terminal-refused`,
+order 810; `container-unhealthy`, order 811) are declared in
+`spanningDoctorChecks` beside `runtimeDoctorChecks` and `storeDoctorChecks`,
+with report-bus event codes registered by `registerSpanningEventCodes`.
+Alongside `ze_container_instance_oom_kills_total`, `metrics.go` exports the
+state and health metrics (`ze_container_instances`,
+`ze_container_instance_running`, `ze_container_instance_restarts_total`,
+`ze_container_instance_last_exit_status`, `ze_container_instance_healthy`, and
+`ze_container_instance_health_checks_total`) updated by `syncStateMetrics` and
+probe completion, and cleaned up by `deleteInstanceMetrics` and
+`deleteInstanceHealthMetrics` ([operator-surface.md](operator-surface.md)).
 
-<!-- source: internal/plugins/container/doctor.go -- containerDiagnosticCodes, runtimeDoctorChecks, spanningDoctorChecks, orderImageAbsent, orderRestarting, orderStoreOrphan, registerSpanningEventCodes, runtimeDoctorCheckDecls, supervisor.answerDoctorCheck -->
-<!-- source: internal/plugins/container/metrics.go -- bindMetrics, syncStateMetrics, deleteInstanceMetrics, addOOMKills, incRestarts -->
+<!-- source: internal/plugins/container/doctor.go -- containerDiagnosticCodes, runtimeDoctorChecks, spanningDoctorChecks, orderImageAbsent, orderRestarting, orderStoreOrphan, orderUnhealthy, codeUnhealthy, registerSpanningEventCodes, runtimeDoctorCheckDecls, supervisor.answerDoctorCheck, supervisor.answerUnhealthy -->
+<!-- source: internal/plugins/container/metrics.go -- bindMetrics, syncStateMetrics, deleteInstanceMetrics, setInstanceHealthy, incInstanceHealthCheck, deleteInstanceHealthMetrics, addOOMKills, incRestarts -->
 <!-- source: internal/plugins/container/register.go -- registerContainerDiagnosticCodes -->
 <!-- source: internal/plugins/container/container.go -- engineRegistration -->
 <!-- source: internal/plugins/container/supervise.go -- supervisor.recordProblem, supervisor.problemsOf, supervisor.setFailed, failureDetail -->

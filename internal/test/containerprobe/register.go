@@ -2,9 +2,11 @@
 // Related: hostcheck.go -- extraModes table populated here
 // Related: shell_modes.go -- container-side mini-shell handler
 // Related: shell_client.go -- host-side SSH, CLI, REST, MCP, and web probe handlers
+// Related: health.go -- host-side health-check verification handlers
 //
-// Registers the container-5 shell probe modes into extraModes without editing
-// hostcheck.go, keeping init() inside register.go as Ze requires.
+// Registers the container-5 shell and container-6 health-check probe modes into
+// extraModes without editing hostcheck.go, keeping init() inside register.go
+// as Ze requires.
 
 package main
 
@@ -62,5 +64,35 @@ func init() {
 		argsMin: 2,
 		argsMax: 2,
 		run:     runWaitFile,
+	}
+	extraModes["health-wait"] = extraMode{
+		usage:   "NAME SECONDS [KEY=VALUE...]",
+		argsMin: 2,
+		argsMax: argsUnbounded,
+		run:     runHealthWait,
+	}
+	extraModes["doctor-absent"] = extraMode{
+		usage:   "CODE NAME SECONDS",
+		argsMin: 3,
+		argsMax: 3,
+		run:     runDoctorAbsent,
+	}
+	extraModes["session-count"] = extraMode{
+		usage:   "COUNT CONTAINER",
+		argsMin: 2,
+		argsMax: 2,
+		run:     runSessionCount,
+	}
+	extraModes["metrics-wait"] = extraMode{
+		usage:   "URL SECONDS SUBSTR...",
+		argsMin: 3,
+		argsMax: argsUnbounded,
+		run:     runMetricsWait,
+	}
+	extraModes["metrics-absent"] = extraMode{
+		usage:   "URL SECONDS SUBSTR...",
+		argsMin: 3,
+		argsMax: argsUnbounded,
+		run:     runMetricsAbsent,
 	}
 }

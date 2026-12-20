@@ -328,6 +328,12 @@ type supervisor struct {
 	// sessions tracks open shell sessions, surviving processes, and refused
 	// terminal descriptors across running containers.
 	sessions *shellSessionTable
+	// healthProbes executes bounded non-terminal health-check probes inside
+	// running containers without touching operator shell sessions.
+	healthProbes healthProbeLauncher
+	// health holds in-memory periodic health-check state per configured
+	// container. Never persisted in containerStateRecord.
+	health map[string]*healthRuntime
 	// desired holds the config of every configured container, by name.
 	desired map[string]instanceConfig
 	// states holds the state of each container that has one. An enabled
@@ -411,6 +417,7 @@ func newSupervisor(log *slog.Logger, library runtimeLibrary, buildStore StoreFac
 		lifecycles:     map[string]*sync.Mutex{},
 		workers:        map[string]chan struct{}{},
 		meta:           map[string]*containerMeta{},
+		health:         map[string]*healthRuntime{},
 		raisedIssues:   map[issueKey]struct{}{},
 		restartPending: map[string]bool{},
 		now:            time.Now,
@@ -419,6 +426,7 @@ func newSupervisor(log *slog.Logger, library runtimeLibrary, buildStore StoreFac
 		},
 	}
 	s.sessions = newShellSessionTable(log, func() time.Time { return s.now() })
+	s.healthProbes = newHealthProbeLauncher(log)
 	if buildStore != nil {
 		s.store = buildStore(s)
 	}
@@ -436,8 +444,9 @@ func (s *supervisor) install(cfg containerConfig) error {
 
 	s.mu.Lock()
 	var (
-		removed []string
-		clears  []pendingIssue
+		removed       []string
+		healthRemoved []string
+		clears        []pendingIssue
 	)
 	previousDesired := s.desired
 	for i := range cfg.instances {
@@ -446,6 +455,15 @@ func (s *supervisor) install(cfg containerConfig) error {
 		prev, existed := previousDesired[instance.name]
 		if !instance.enabled {
 			s.cancelRetryLocked(instance.name)
+			if clear, cleared, _ := s.stopHealthLoopLocked(instance.name); cleared {
+				clears = append(clears, clear)
+			}
+			if instance.healthCheck == nil {
+				delete(s.health, instance.name)
+				if existed && prev.healthCheck != nil {
+					healthRemoved = append(healthRemoved, instance.name)
+				}
+			}
 			if m, ok := s.meta[instance.name]; ok {
 				m.haltedByPolicy = false
 				m.failedStarts = 0
@@ -473,6 +491,13 @@ func (s *supervisor) install(cfg containerConfig) error {
 			// A container the config enables again has left the disabled state
 			// and holds no other until a start is made for it.
 			s.cancelRetryLocked(instance.name)
+			if prev.healthCheck != nil && instance.healthCheck == nil {
+				if clear, cleared, _ := s.stopHealthLoopLocked(instance.name); cleared {
+					clears = append(clears, clear)
+				}
+				delete(s.health, instance.name)
+				healthRemoved = append(healthRemoved, instance.name)
+			}
 			if m, ok := s.meta[instance.name]; ok {
 				m.haltedByPolicy = false
 				m.failedStarts = 0
@@ -489,6 +514,13 @@ func (s *supervisor) install(cfg containerConfig) error {
 			// Config changed for this container: clear retry/halt latches and
 			// restart it if currently running (AC-18).
 			s.cancelRetryLocked(instance.name)
+			if prev.healthCheck != nil && instance.healthCheck == nil {
+				if clear, cleared, _ := s.stopHealthLoopLocked(instance.name); cleared {
+					clears = append(clears, clear)
+				}
+				delete(s.health, instance.name)
+				healthRemoved = append(healthRemoved, instance.name)
+			}
 			if m, ok := s.meta[instance.name]; ok {
 				m.haltedByPolicy = false
 				m.failedStarts = 0
@@ -514,6 +546,37 @@ func (s *supervisor) install(cfg containerConfig) error {
 			}
 			continue
 		}
+		// Only health-check changed (or nothing changed): live-reconfigure the
+		// probe loop without restarting a running container.
+		if !healthCheckEqual(prev.healthCheck, instance.healthCheck) {
+			switch {
+			case instance.healthCheck == nil:
+				if clear, cleared, _ := s.stopHealthLoopLocked(instance.name); cleared {
+					clears = append(clears, clear)
+				}
+				delete(s.health, instance.name)
+				healthRemoved = append(healthRemoved, instance.name)
+			case known && previous == StateRunning:
+				if _, isRunning := s.running[instance.name]; isRunning {
+					if h, ok := s.health[instance.name]; ok {
+						if clear, cleared := s.clearHealthIssueLocked(instance.name, h); cleared {
+							clears = append(clears, clear)
+						}
+					}
+					s.startHealthLoopLocked(instance.name, s.now(), instance.healthCheck)
+				} else {
+					if clear, cleared, _ := s.stopHealthLoopLocked(instance.name); cleared {
+						clears = append(clears, clear)
+					}
+					delete(s.health, instance.name)
+				}
+			default:
+				if clear, cleared, _ := s.stopHealthLoopLocked(instance.name); cleared {
+					clears = append(clears, clear)
+				}
+				delete(s.health, instance.name)
+			}
+		}
 		if !known {
 			continue
 		}
@@ -527,6 +590,10 @@ func (s *supervisor) install(cfg containerConfig) error {
 			continue
 		}
 		s.cancelRetryLocked(name)
+		if clear, cleared, _ := s.stopHealthLoopLocked(name); cleared {
+			clears = append(clears, clear)
+		}
+		delete(s.health, name)
 		delete(s.meta, name)
 		delete(s.restartPending, name)
 		removed = append(removed, name)
@@ -583,6 +650,9 @@ func (s *supervisor) install(cfg containerConfig) error {
 	s.mu.Unlock()
 	for _, name := range removed {
 		s.sessions.clearContainer(name)
+	}
+	for _, name := range healthRemoved {
+		deleteInstanceHealthMetrics(name)
 	}
 	deleteInstanceMetrics(removed)
 	syncStateMetrics(counts, snaps)
@@ -742,16 +812,23 @@ func (s *supervisor) converge(name string) {
 // close only ends the goroutines of this run of the plugin. MUST be called
 // once, after the last apply.
 func (s *supervisor) close() {
+	var clears []pendingIssue
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.closed = true
 	for name := range s.meta {
 		s.cancelRetryLocked(name)
+	}
+	for name := range s.health {
+		if clear, cleared, _ := s.stopHealthLoopLocked(name); cleared {
+			clears = append(clears, clear)
+		}
 	}
 	for name, wake := range s.workers {
 		close(wake)
 		delete(s.workers, name)
 	}
+	s.mu.Unlock()
+	s.dispatchIssueChanges(clears)
 }
 
 // metaLocked answers the metadata entry for name, allocating one if absent.
@@ -986,12 +1063,20 @@ func (s *supervisor) metricSnapshotLocked() ([len(allContainerStates)]int, []ins
 	var counts [len(allContainerStates)]int
 	snaps := make([]instanceMetricSnapshot, 0, len(s.desired))
 	for name := range s.desired {
+		inst := s.desired[name]
 		state := s.states[name]
 		if state == StateUnspecified {
 			state = StateStopped
 		}
 		counts[stateMetricIndex(state)]++
-		snap := instanceMetricSnapshot{name: name, state: state}
+		snap := instanceMetricSnapshot{
+			name:           name,
+			state:          state,
+			hasHealthCheck: inst.healthCheck != nil,
+		}
+		if h, ok := s.health[name]; ok && h.status == healthStatusHealthy && state == StateRunning {
+			snap.healthy = true
+		}
 		if m, ok := s.meta[name]; ok && m.lastExitStatus != nil {
 			snap.hasExitStatus = true
 			snap.lastExitStatus = *m.lastExitStatus
@@ -1048,6 +1133,8 @@ func (s *supervisor) dispatchIssueChanges(changes []pendingIssue) {
 				s.log.Warn(change.message, "subject", change.subject, "fix", change.fix, "code", codeRestarting)
 			case codeStoreOrphan:
 				s.log.Warn(change.message, "subject", change.subject, "fix", change.fix, "code", codeStoreOrphan)
+			case codeUnhealthy:
+				s.log.Warn(change.message, "subject", change.subject, "fix", change.fix, "code", codeUnhealthy)
 			default:
 				s.log.Warn(change.message, "subject", change.subject, "fix", change.fix, "code", diagnostic.CodeDoctorInternalDefect)
 			}
@@ -1381,6 +1468,20 @@ func (s *supervisor) run(ctx context.Context, instance *instanceConfig, ready Re
 	s.mu.Unlock()
 	s.sessions.clearSurvived(name)
 	s.setState(name, StateRunning)
+	var healthClears []pendingIssue
+	s.mu.Lock()
+	if s.running[name] == running && !s.stopping && !s.closed && s.states[name] == StateRunning {
+		if cfg, configured := s.desired[name]; configured && cfg.healthCheck != nil {
+			if h, ok := s.health[name]; ok {
+				if clear, cleared := s.clearHealthIssueLocked(name, h); cleared {
+					healthClears = append(healthClears, clear)
+				}
+			}
+			s.startHealthLoopLocked(name, running.since, cfg.healthCheck)
+		}
+	}
+	s.mu.Unlock()
+	s.dispatchIssueChanges(healthClears)
 	s.persistState(name)
 	s.log.Info("container: running", "name", name, "pid", created.initProcessID(), "digest", ready.Digest)
 	go s.watch(name, running)
@@ -1487,6 +1588,15 @@ func (s *supervisor) watch(name string, running *runningContainer) {
 	if s.sessions != nil {
 		s.sessions.endForContainer(name, shellEndReasonContainerStopped)
 	}
+	var earlyHealthClears []pendingIssue
+	s.mu.Lock()
+	if s.running[name] == running {
+		if clear, cleared, _ := s.stopHealthLoopLocked(name); cleared {
+			earlyHealthClears = append(earlyHealthClears, clear)
+		}
+	}
+	s.mu.Unlock()
+	s.dispatchIssueChanges(earlyHealthClears)
 	if err != nil {
 		s.log.Warn("container: its exit could not be read", "name", name, "error", err, "code", codeCleanupIncomplete)
 	}
@@ -1508,6 +1618,11 @@ func (s *supervisor) watch(name string, running *runningContainer) {
 		issueChanges []pendingIssue
 	)
 	s.mu.Lock()
+	if s.running[name] == running {
+		if clear, cleared, _ := s.stopHealthLoopLocked(name); cleared {
+			issueChanges = append(issueChanges, clear)
+		}
+	}
 	delete(s.running, name)
 	instance, configured := s.desired[name]
 	if s.states[name] == StateRunning {
@@ -1750,6 +1865,15 @@ const (
 // every target.
 func (s *supervisor) stopTogether(ctx context.Context, targets []stopTarget) error {
 	signaled := time.Now()
+	var healthClears []pendingIssue
+	s.mu.Lock()
+	for _, target := range targets {
+		if clear, cleared, _ := s.stopHealthLoopLocked(target.name); cleared {
+			healthClears = append(healthClears, clear)
+		}
+	}
+	s.mu.Unlock()
+	s.dispatchIssueChanges(healthClears)
 	for _, target := range targets {
 		if s.sessions != nil {
 			s.sessions.endForContainer(target.name, shellEndReasonContainerStopped)
@@ -1915,21 +2039,44 @@ func (s *supervisor) waitingReference(name, configuredImage string) string {
 // When ctx ends first, because a second signal aborted the drain or the
 // connection closed, every container still running is killed at once.
 func (s *supervisor) drain(ctx context.Context, _ rpc.DrainInput) error {
+	var (
+		healthClears []pendingIssue
+		probeDones   []chan struct{}
+	)
 	s.mu.Lock()
 	s.stopping = true
 	for name := range s.meta {
 		s.cancelRetryLocked(name)
+	}
+	for name := range s.health {
+		clear, cleared, done := s.stopHealthLoopLocked(name)
+		if cleared {
+			healthClears = append(healthClears, clear)
+		}
+		if done != nil {
+			probeDones = append(probeDones, done)
+		}
 	}
 	names := make([]string, 0, len(s.lifecycles))
 	for name := range s.lifecycles {
 		names = append(names, name)
 	}
 	s.mu.Unlock()
-	// End open shell sessions FIRST, before stopping containers, within the
-	// 2s grace reserved in drainBudgetSeconds (spec-container-5-shell AC-14).
+	s.dispatchIssueChanges(healthClears)
+	// End open shell sessions and wait for active health probes concurrently,
+	// sharing the 2s pre-stop grace reserved in drainBudgetSeconds
+	// (spec-container-5-shell AC-14, spec-container-6 AC-12).
+	preStopDeadline := time.Now().Add(shellDrainGrace)
+	var preStopWG sync.WaitGroup
+	if len(probeDones) > 0 {
+		preStopWG.Go(func() {
+			waitProbeDones(ctx, probeDones, preStopDeadline)
+		})
+	}
 	if s.sessions != nil {
 		s.sessions.drainAll(ctx, shellDrainGrace)
 	}
+	preStopWG.Wait()
 	slices.Sort(names)
 	// The locks are taken in name order, and every other sequence holds one
 	// lock at a time, so no two holders wait for each other.
@@ -1967,9 +2114,16 @@ func (s *supervisor) runningTargets() []stopTarget {
 // It takes no lifecycle lock, so a start that hangs cannot hold the exit, and
 // from its start no container starts. MUST be called once, before close.
 func (s *supervisor) killRunning() {
+	var healthClears []pendingIssue
 	s.mu.Lock()
 	s.stopping = true
+	for name := range s.health {
+		if clear, cleared, _ := s.stopHealthLoopLocked(name); cleared {
+			healthClears = append(healthClears, clear)
+		}
+	}
 	s.mu.Unlock()
+	s.dispatchIssueChanges(healthClears)
 	targets := s.runningTargets()
 	for _, target := range targets {
 		s.log.Info("container: killed at once, because the plugin is stopping", "name", target.name)

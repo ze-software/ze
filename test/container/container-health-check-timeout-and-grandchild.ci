@@ -1,0 +1,94 @@
+# Question: when a health-check probe hangs past `timeout` and spawns a
+# detached grandchild keeping stdout and stderr open for 30 seconds, does Ze
+# kill the probe promptly, record `result="timeout"` and `last-error` without
+# hanging subsequent probes, and stop the daemon cleanly well inside
+# `drainBudgetSeconds = 37` with no leftover container resources
+# (spec-container-6-health-check AC-7 and AC-12)?
+#
+# VALIDATES: -pgid SIGKILL on probe timeout, bounded pipe drain against an
+# escaped setsid grandchild holding stdio write ends open, continued probe
+# scheduling after timeout, and timely daemon drain with full cgroup cleanup.
+# PREVENTS: probe-loop hangs, stalled daemon shutdown past 37 s, or leaked
+# cgroup/mount/state artifacts caused by long-lived grandchildren.
+#
+# A unit test cannot decide it: it requires real Linux process groups, setsid
+# grandchildren inheriting real pipe write ends across A1 setns, and a real
+# daemon SIGTERM drain with cgroup.kill cleanup.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=150s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-hc-timeout-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true
+		netdata {
+			enabled false
+		}
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+container {
+	instance shell-hc-timeout {
+		image probe
+		stop-timeout 2;
+		health-check {
+			command "/bin/sh health-hang-grandchild 30000";
+			interval 2;
+			timeout 1;
+			retries 1;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-hc-timeout-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-hc-timeout-$PORT shell-hc-timeout:timeout=45s:exit=0
+
+# First timeout completes promptly without waiting for the 30s grandchild.
+cmd=foreground:seq=4:exec=ze-containerprobe health-wait shell-hc-timeout 30 state=running status=unhealthy min-failures=1 last-error=present last-exit-status=absent:timeout=45s:exit=0
+expect=stdout:contains=health=unhealthy
+reject=stdout:contains=probe: FAIL
+
+# A second probe fires and times out too, proving the loop did not wedge.
+cmd=foreground:seq=5:exec=ze-containerprobe health-wait shell-hc-timeout 30 state=running status=unhealthy min-failures=2 last-error=present last-exit-status=absent:timeout=45s:exit=0
+expect=stdout:contains=health=unhealthy
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=6:exec=ze-containerprobe metrics-wait http://127.0.0.1:$PORT2/metrics 15 'ze_container_instance_health_checks_total{name="shell-hc-timeout",result="timeout"}':timeout=30s:exit=0
+expect=stdout:contains=probe: metrics present
+reject=stdout:contains=probe: FAIL
+
+# Daemon stop cancels any in-flight probe and cleans up well inside drainBudgetSeconds = 37.
+cmd=stop:seq=7:name=daemon:signal=term
+cmd=foreground:seq=8:exec=ze-containerprobe gone /run/ze-container-test-hc-timeout-$PORT shell-hc-timeout less-than 37:timeout=50s:exit=0
+expect=stdout:contains=probe: its control group is gone
+expect=stdout:contains=probe: its root mount is gone
+expect=stdout:contains=probe: its runtime library state is gone
+expect=stdout:contains=probe: it ended less than 37s after its stop signal
+reject=stdout:contains=probe: FAIL

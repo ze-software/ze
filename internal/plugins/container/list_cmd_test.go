@@ -57,7 +57,7 @@ func TestContainerListIsDeclaredOnEverySurface(t *testing.T) {
 	if decl.Shape != shapeTable {
 		t.Errorf("the listing declares shape %q, want rows (%q)", decl.Shape, shapeTable)
 	}
-	wantColumns := []string{"name", "state", "reason", "image", "digest", "restart-count", "last-exit-status", "since"}
+	wantColumns := []string{"name", "state", "health", "reason", "image", "digest", "restart-count", "last-exit-status", "since"}
 	if !slices.Equal(decl.Columns, wantColumns) {
 		t.Errorf("the listing declares columns %v, want %v", decl.Columns, wantColumns)
 	}

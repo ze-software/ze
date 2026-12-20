@@ -1,0 +1,188 @@
+# Question: when a config reload edits `health-check` leaves on an unhealthy
+# running container, does the container keep its exact PID and `since` without
+# restarting while resetting health to `starting` and clearing
+# `doctor-container-unhealthy`, and when a second reload removes `health-check`,
+# does the container still keep running while omitting `health` and
+# `health-check` and deleting both health Prometheus metric families
+# (spec-container-6-health-check AC-9 and AC-10)?
+#
+# VALIDATES: live reload exclusion from `instanceConfigEqual`, `healthGen`
+# cancellation and reset, doctor/report-bus cleanup on edit and removal, and
+# Prometheus series deletion for both healthy gauge and all result counters.
+# PREVENTS: unnecessary container restarts on health-check edits, stale
+# unhealthy warnings after reload, or leaked metric series after removal.
+#
+# A unit test cannot decide it: it requires real SIGHUP config reloads on a
+# live Linux container, real PID/start-count verification, live `ze show doctor`
+# checks, and real Prometheus HTTP scrape before and after series deletion.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=180s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-hc-reload-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true
+		netdata {
+			enabled false
+		}
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+container {
+	instance shell-hc-reload {
+		image probe
+		health-check {
+			command "/bin/sh health-file /health-ok";
+			interval 2;
+			timeout 1;
+			retries 1;
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=edited.conf:terminator=EOF_EDIT
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true
+		netdata {
+			enabled false
+		}
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+container {
+	instance shell-hc-reload {
+		image probe
+		health-check {
+			command "/bin/sh health-file /health-ok";
+			interval 30;
+			timeout 1;
+			retries 3;
+			start-period 60;
+		}
+	}
+}
+EOF_EDIT
+
+tmpfs=removed.conf:terminator=EOF_REMOVE
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true
+		netdata {
+			enabled false
+		}
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+container {
+	instance shell-hc-reload {
+		image probe
+	}
+}
+EOF_REMOVE
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-hc-reload-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-hc-reload-$PORT shell-hc-reload:timeout=45s:exit=0
+
+# Reach unhealthy and record initial PID and since.
+cmd=foreground:seq=4:exec=ze-containerprobe health-wait shell-hc-reload 30 state=running status=unhealthy min-failures=1 save=/run/ze-container-test-hc-reload-$PORT/run.snap:timeout=45s:exit=0
+cmd=foreground:seq=5:exec=ze-containerprobe limit-finding shell-hc-reload doctor-container-unhealthy "ze show container list | limit name shell-hc-reload | extensive" 30:timeout=45s:exit=0
+cmd=foreground:seq=6:exec=ze-containerprobe metrics-wait http://127.0.0.1:$PORT2/metrics 15 'ze_container_instance_healthy{name="shell-hc-reload"} 0':timeout=30s:exit=0
+expect=stdout:contains=probe: metrics present
+reject=stdout:contains=probe: FAIL
+
+# Edit health-check: no restart, status resets to starting, doctor warning clears, new values apply.
+cmd=foreground:seq=7:exec=ze-containerprobe adopt running.conf edited.conf:timeout=60s:exit=0
+expect=stdout:contains=probe: the daemon reloaded its configuration
+cmd=foreground:seq=8:exec=ze-containerprobe health-wait shell-hc-reload 30 state=running status=starting failures=0 interval=30 retries=3 same-run=/run/ze-container-test-hc-reload-$PORT/run.snap:timeout=45s:exit=0
+expect=stdout:contains=health=starting
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=9:exec=ze-containerprobe doctor-absent doctor-container-unhealthy shell-hc-reload 30:timeout=45s:exit=0
+cmd=foreground:seq=10:exec=ze-containerprobe starts /run/ze-container-test-hc-reload-$PORT shell-hc-reload 1:timeout=30s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=11:exec=ze-containerprobe metrics-wait http://127.0.0.1:$PORT2/metrics 15 'ze_container_instance_healthy{name="shell-hc-reload"} 0':timeout=30s:exit=0
+expect=stdout:contains=probe: metrics present
+reject=stdout:contains=probe: FAIL
+
+# Remove health-check: still no restart, health/health-check omitted, health metrics deleted.
+cmd=foreground:seq=12:exec=ze-containerprobe adopt running.conf removed.conf:timeout=60s:exit=0
+expect=stdout:contains=probe: the daemon reloaded its configuration
+cmd=foreground:seq=13:exec=ze-containerprobe health-wait shell-hc-reload 30 state=running status=absent same-run=/run/ze-container-test-hc-reload-$PORT/run.snap:timeout=45s:exit=0
+expect=stdout:contains=health=absent
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=14:exec=ze-containerprobe starts /run/ze-container-test-hc-reload-$PORT shell-hc-reload 1:timeout=30s:exit=0
+expect=stdout:contains=probe: the container started 1 times
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=15:exec=ze-containerprobe metrics-absent http://127.0.0.1:$PORT2/metrics 15 ze_container_instance_healthy{name="shell-hc-reload"} ze_container_instance_health_checks_total{name="shell-hc-reload",:timeout=30s:exit=0
+expect=stdout:contains=probe: metrics absent
+reject=stdout:contains=probe: FAIL
+
+cmd=stop:seq=16:name=daemon:signal=term

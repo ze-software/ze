@@ -46,6 +46,7 @@ func TestContainerDiagnosticCodesRegisterFromThePlugin(t *testing.T) {
 		codeStoreOrphan,
 		codeSessionProcessSurvived,
 		codeTerminalRefused,
+		codeUnhealthy,
 		codeKernelCPULimitUnavailable,
 		codeKernelCPULimitUnknown,
 	}

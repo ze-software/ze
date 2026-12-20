@@ -51,6 +51,7 @@ Key `name`: string, 1..63, pattern `[a-z0-9]([a-z0-9-]*[a-z0-9])?`.
 | `volume` | list keyed `name`, mandatory `destination` (`/.*`), `size` (1..1048576 mebibytes), `read-only` (boolean) | `size 64`, `read-only false` | image store (mounted uncapped while `F-8` is deferred) |
 | `port` | list keyed `name`, `protocol` (`tcp`/`udp`), `public-address` (`zt:ip-address`), mandatory `public-port`, mandatory `container-port` | `protocol tcp` | network |
 | `network` | ordered list keyed `name` (1..11, matching `container network`), `address` (`zt:ip-address`), `mac-address` | none | network |
+| `health-check` | presence container: mandatory `command` (string `1..4096`, Ze quoted-word grammar), `interval` (`uint16` `1..3600` s), `timeout` (`uint16` `1..300` s, `<= interval`), `retries` (`uint8` `1..20`), optional `start-period` (`uint16` `1..3600` s) | `interval 30`, `timeout 5`, `retries 3`, no `start-period` | runtime |
 
 ### S-2. `container network <name>`
 
@@ -87,7 +88,6 @@ Key `name`: registry host (with optional port) matching image reference grammar.
 - Container labels (no Ze consumer reads them).
 - Unconfined "all privileges" flags (grants use closed keyword lists only).
 - Kernel module loading capability (`CAP_SYS_MODULE`).
-- Health checks (deferred to `spec-container-6-health-check.md`).
 - Per-network DNS toggle and VRF leaf (no per-network DNS server or VRF support yet).
 - Network type selector (bridge is the sole kind).
 - Host-path bind volumes, mount propagation, and tmpfs ownership flags.
@@ -103,8 +103,8 @@ Display commands keep pure noun paths and select/expand with pipe operators
 
 | Command (exact implemented form) | Wire method | Leaves / pipes | Answer shape and fields | Owner / Status |
 |----------------------------------|-------------|----------------|-------------------------|----------------|
-| `show container list` | `ze-container:show-list` | `\| limit name <name>` (default selector `name`), `\| extensive` | table (`containers`): `name`, `state`, `reason`, `image`, `digest`, `restart-count`, `last-exit-status`, `since` | operator surface |
-| `show container list \| limit name <name> \| extensive` | `ze-container:show-list` | `\| limit name <name>` (or positional `<name>`), `\| extensive` | table (`containers`): list fields plus `process-id`, `previous-digest`, `description`, `limits`, `storage-used`, `capabilities`, `environment` (names only), `attachments`, `ports`, `volumes` | operator surface |
+| `show container list` | `ze-container:show-list` | `\| limit name <name>` (default selector `name`), `\| extensive` | table (`containers`): `name`, `state`, `health` (optional: `starting`, `healthy`, `unhealthy`), `reason`, `image`, `digest`, `restart-count`, `last-exit-status`, `since` | operator surface |
+| `show container list \| limit name <name> \| extensive` | `ze-container:show-list` | `\| limit name <name>` (or positional `<name>`), `\| extensive` | table (`containers`): list fields plus `process-id`, `previous-digest`, `description`, `limits`, `storage-used`, `capabilities`, `environment` (names only), `attachments`, `ports`, `volumes`, and `health-check` (optional object: `command`, `interval`, `timeout`, `retries`, `start-period`, `status`, `consecutive-failures`, `last-check`, `last-exit-status`, `last-output`, `last-error`) | operator surface |
 | `show container log` | `ze-container:show-log` | `lines` (uint16 1..10000, default 100), `after` (uint64); `\| limit name <name>` (default selector `name`) | table (`rows`): `sequence`, `time`, `stream`, `line` | operator surface |
 | `monitor container log` | `ze-container:monitor-log` | `\| limit name <name>` (default selector `name`); `ze:task-support required` | stream of `LogRow` JSON lines (250 ms poll with `after`); one-shot sample of newest 100 rows | operator surface |
 | `show container image list` | `ze-container:show-image-list` | none | table (`images`): `reference`, `digest`, `size`, `fetched`, `state`, `received`, `used-by`, `error`, `code` | image store |
@@ -125,7 +125,9 @@ Display commands keep pure noun paths and select/expand with pipe operators
 | `delete container session id <id>` | `ze-container:delete-session` | mandatory `id` (`1..4294967295`) | document: `id`, `closed` | shell ([runtime.md](runtime.md), [container-shell.md](../../guide/container-shell.md)) |
 
 <!-- source: internal/plugins/container/list_cmd.go -- listCommandDecl, containerPipeDecls, listCommandRPC, answerContainerList -->
-<!-- source: internal/plugins/container/command_detail.go -- buildDetailRows, buildDetailRow, ContainerLimits, environmentNamesOnly -->
+<!-- source: internal/plugins/container/command_detail.go -- buildDetailRows, buildDetailRow, ContainerLimits, healthCheckDetail, keyHealthCheck, environmentNamesOnly -->
+<!-- source: internal/plugins/container/health_config.go -- healthConfig, parseHealthCheckField, parseHealthCheck, healthCheckEqual, refuseHealthCheckTraceCapable -->
+<!-- source: internal/plugins/container/health.go -- healthRuntime, healthDetailSnapshot -->
 <!-- source: internal/plugins/container/command_log.go -- logCommandDecl, logCommandRPC, forwardLog, answerContainerLog, parseLogArgs -->
 <!-- source: internal/plugins/container/register_shapes.go -- init -->
 <!-- source: internal/plugins/container/register_stream.go -- init, handleMonitorContainerLog, streamContainerLog -->
@@ -175,15 +177,17 @@ declare their codes in `registerContainerDiagnosticCodes`.
 | `container-stopped` | 797 | `doctor-container-stopped` | warning | `container NAME ended on its own and stays stopped until it is started again: ...` | `ze request container restart name NAME` |
 | `container-failed` | 795 | `doctor-container-failed` | error | `container NAME cannot run: ...` | Cause-specific fix or `ze request container restart name NAME` |
 | `container-store-orphan` | 808 | `doctor-container-store-orphan` | warning | `the image store holds SIZE for NAME, which the configuration no longer declares` (or `for volume VOLUME of instance NAME`) | `ze clear container layer name NAME` or `ze delete container volume name VOLUME instance NAME` |
+| `container-unhealthy` | 811 | `doctor-container-unhealthy` | warning | `container NAME is unhealthy: COUNT consecutive failed health checks...` | `ze show container list \| limit name NAME \| extensive` |
 | `container-port-blocked` | 798 | `doctor-container-port-blocked` | warning | Published port blocked by forward-hook drop chain (network sibling) | Accepting `set firewall` term lines |
 
-`container-image-absent`, `container-restarting`, and `container-store-orphan`
-are declared in `spanningDoctorChecks` (`doctor.go`), with event codes
-registered by `registerSpanningEventCodes` so report-bus issues stay visible
-and clear cleanly when the condition resolves (`syncOrphanIssues` and
-`queueIssueClearLocked`).
+`container-image-absent`, `container-restarting`, `container-store-orphan`,
+`container-session-process-survived`, `container-terminal-refused`, and
+`container-unhealthy` are declared in `spanningDoctorChecks` (`doctor.go`), with
+event codes registered by `registerSpanningEventCodes` so report-bus issues
+stay visible and clear cleanly when the condition resolves (`syncOrphanIssues`,
+`queueIssueClearLocked`, and `clearHealthIssueLocked`).
 
-<!-- source: internal/plugins/container/doctor.go -- spanningDoctorChecks, orderImageAbsent, orderRestarting, orderStoreOrphan, restartingDoctorThreshold, supervisor.answerImageAbsent, supervisor.answerRestarting, supervisor.answerStoreOrphan, supervisor.syncOrphanIssues, registerSpanningEventCodes -->
+<!-- source: internal/plugins/container/doctor.go -- spanningDoctorChecks, orderImageAbsent, orderRestarting, orderStoreOrphan, orderUnhealthy, codeUnhealthy, restartingDoctorThreshold, supervisor.answerImageAbsent, supervisor.answerRestarting, supervisor.answerStoreOrphan, supervisor.answerUnhealthy, supervisor.syncOrphanIssues, registerSpanningEventCodes -->
 
 ## Operator errors (Table E-1)
 
@@ -220,12 +224,16 @@ the runtime resource counter `ze_container_instance_oom_kills_total`:
 | `ze_container_instance_running` | gauge | `name` | `1` when `state` is `running`, `0` otherwise |
 | `ze_container_instance_restarts_total` | counter | `name` | Automatic restarts after the first start |
 | `ze_container_instance_last_exit_status` | gauge | `name` | Last exit code, or `128 + signal` (deleted when unset) |
+| `ze_container_instance_healthy` | gauge | `name` | `1` when health status is `healthy`, `0` when `health-check` is configured and status is `starting`, `unhealthy`, or not running (deleted on container or `health-check` removal) |
+| `ze_container_instance_health_checks_total` | counter | `name`, `result` | Total completed health-check probes by outcome (`healthy`, `unhealthy`, `timeout`, `error`); all four label series deleted on container or `health-check` removal |
 
 `syncStateMetrics` runs whenever state changes without holding `supervisor.mu`,
-and `deleteInstanceMetrics` drops per-instance series when a container leaves
-the configuration.
+and `deleteInstanceMetrics` drops per-instance series (including health series
+via `deleteInstanceHealthMetrics`) when a container leaves the configuration.
+Removing `health-check` on reload calls `deleteInstanceHealthMetrics` while
+keeping the container's other metrics.
 
-<!-- source: internal/plugins/container/metrics.go -- bindMetrics, allContainerStates, stateMetricIndex, syncStateMetrics, deleteInstanceMetrics, incRestarts -->
+<!-- source: internal/plugins/container/metrics.go -- bindMetrics, allContainerStates, stateMetricIndex, metricInstanceHealthy, metricInstanceHealthChecksTotal, healthCheckResultLabels, syncStateMetrics, deleteInstanceMetrics, setInstanceHealthy, incInstanceHealthCheck, deleteInstanceHealthMetrics, incRestarts -->
 
 ## Key design decisions
 

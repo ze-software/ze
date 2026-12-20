@@ -42,6 +42,10 @@ func newShellLauncher(log *slog.Logger) shellLauncher {
 	return linuxShellLauncher{log: log}
 }
 
+func newHealthProbeLauncher(log *slog.Logger) healthProbeLauncher {
+	return linuxShellLauncher{log: log}
+}
+
 func (l linuxShellLauncher) start(_ context.Context, spec shellLaunchSpec) (shellProcess, error) {
 	ctr, ok := spec.containerHandle.(*libcontainer.Container)
 	if !ok {
@@ -162,37 +166,10 @@ func (l linuxShellLauncher) startTTY(ctr *libcontainer.Container, proc *libconta
 }
 
 func (l linuxShellLauncher) startPiped(ctr *libcontainer.Container, proc *libcontainer.Process, spec shellLaunchSpec) (shellProcess, error) {
-	stdinR, stdinW, err := os.Pipe()
+	stdinW, stdoutR, stderrR, pid, err := startPipedProcess(ctr, proc, spec.container)
 	if err != nil {
-		return nil, opererr.Wrap(err, "container "+spec.container+": cannot create stdin pipe", "piped shell sessions require OS pipes", restartCommand(spec.container))
+		return nil, err
 	}
-	stdoutR, stdoutW, err := os.Pipe()
-	if err != nil {
-		closeFiles(stdinR, stdinW)
-		return nil, opererr.Wrap(err, "container "+spec.container+": cannot create stdout pipe", "piped shell sessions require OS pipes", restartCommand(spec.container))
-	}
-	stderrR, stderrW, err := os.Pipe()
-	if err != nil {
-		closeFiles(stdinR, stdinW, stdoutR, stdoutW)
-		return nil, opererr.Wrap(err, "container "+spec.container+": cannot create stderr pipe", "piped shell sessions require OS pipes", restartCommand(spec.container))
-	}
-	proc.Stdin = stdinR
-	proc.Stdout = stdoutW
-	proc.Stderr = stderrW
-
-	startErr := ctr.Start(proc)
-	closeFiles(stdinR, stdoutW, stderrW)
-	if startErr != nil {
-		closeFiles(stdinW, stdoutR, stderrR)
-		return nil, opererr.Wrap(
-			startErr,
-			"container "+spec.container+": shell process did not start",
-			"the runtime library could not spawn the second process inside the container",
-			restartCommand(spec.container),
-		)
-	}
-
-	pid, _ := proc.Pid() //nolint:errcheck // pidfd fallback handles zero pid safely
 	lp := &linuxShellProcess{
 		log:       l.log,
 		proc:      proc,
@@ -207,6 +184,249 @@ func (l linuxShellLauncher) startPiped(ctr *libcontainer.Container, proc *libcon
 	lp.startRelay("stdout", stdoutR)
 	lp.startRelay("stderr", stderrR)
 	return lp, nil
+}
+
+// startPipedProcess attaches fresh stdin, stdout, and stderr OS pipes to proc,
+// starts proc inside ctr via the A1 second-process entry (Setsid: true), and
+// closes the child pipe ends in the parent.
+func startPipedProcess(ctr *libcontainer.Container, proc *libcontainer.Process, containerName string) (stdinW, stdoutR, stderrR *os.File, pid int, err error) {
+	stdinR, stdinW, err := os.Pipe()
+	if err != nil {
+		return nil, nil, nil, 0, opererr.Wrap(err, "container "+containerName+": cannot create stdin pipe", "piped shell sessions require OS pipes", restartCommand(containerName))
+	}
+	stdoutR, stdoutW, err := os.Pipe()
+	if err != nil {
+		closeFiles(stdinR, stdinW)
+		return nil, nil, nil, 0, opererr.Wrap(err, "container "+containerName+": cannot create stdout pipe", "piped shell sessions require OS pipes", restartCommand(containerName))
+	}
+	stderrR, stderrW, err := os.Pipe()
+	if err != nil {
+		closeFiles(stdinR, stdinW, stdoutR, stdoutW)
+		return nil, nil, nil, 0, opererr.Wrap(err, "container "+containerName+": cannot create stderr pipe", "piped shell sessions require OS pipes", restartCommand(containerName))
+	}
+	proc.Stdin = stdinR
+	proc.Stdout = stdoutW
+	proc.Stderr = stderrW
+
+	startErr := ctr.Start(proc)
+	closeFiles(stdinR, stdoutW, stderrW)
+	if startErr != nil {
+		closeFiles(stdinW, stdoutR, stderrR)
+		return nil, nil, nil, 0, opererr.Wrap(
+			startErr,
+			"container "+containerName+": shell process did not start",
+			"the runtime library could not spawn the second process inside the container",
+			restartCommand(containerName),
+		)
+	}
+	pid, _ = proc.Pid() //nolint:errcheck // callers guard pid > 1 before process-group signaling
+	return stdinW, stdoutR, stderrR, pid, nil
+}
+
+// runHealthProbe runs one bounded non-terminal probe inside ctr using the A1
+// second-process entry (startPipedProcess). It closes stdin immediately,
+// captures up to healthOutputCapBytes per stream while draining excess bytes,
+// kills -pgid on timeout or cancellation, and bounds pipe drain so detached
+// grandchildren cannot stall container stop or daemon drain.
+func (l linuxShellLauncher) runHealthProbe(ctx context.Context, spec healthProbeSpec) healthProbeResult {
+	if len(spec.argv) == 0 {
+		return healthProbeResult{err: opererr.New(
+			"container "+spec.container+": health-check command is empty",
+			"a health-check probe requires an executable name",
+			setHealthCheckStatement(spec.container, leafHealthCommand, "\"PROGRAM\""),
+		)}
+	}
+	ctr, ok := spec.containerHandle.(*libcontainer.Container)
+	if !ok {
+		return healthProbeResult{err: noRuntimeHandleError(spec.container)}
+	}
+	if ctr == nil {
+		return healthProbeResult{err: noRuntimeHandleError(spec.container)}
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return probeContextResult(ctxErr, nil, nil)
+	}
+	proc := &libcontainer.Process{
+		Args: spec.argv,
+		Env:  spec.env,
+		Cwd:  spec.cwd,
+		UID:  int(spec.uid),
+		GID:  int(spec.gid),
+		Init: false,
+	}
+	stdinW, stdoutR, stderrR, pid, err := startPipedProcess(ctr, proc, spec.container)
+	if err != nil {
+		return healthProbeResult{err: err}
+	}
+	closeFiles(stdinW)
+	killFn := func(pgid, initPid int) error {
+		killErr := killProcessGroup(pgid, initPid)
+		if killErr == nil {
+			return nil
+		}
+		if initPid > 0 {
+			if pgid == initPid {
+				return killErr
+			}
+		}
+		killProcessImmediate(proc)
+		return killErr
+	}
+	return waitHealthProbe(ctx, proc.Wait, pid, spec.initPid, stdoutR, stderrR, healthDrainGrace, killFn)
+}
+
+type probeWaitOutcome struct {
+	state *os.ProcessState
+	err   error
+}
+
+// awaitProbeProcess is the single process-wait bridge goroutine for one health
+// probe; it always exits when waitFn returns and writes into a buffered
+// channel so it can never block on send.
+func awaitProbeProcess(waitFn func() (*os.ProcessState, error), waitCh chan<- probeWaitOutcome) {
+	state, err := waitFn()
+	waitCh <- probeWaitOutcome{state: state, err: err}
+}
+
+// waitHealthProbe drains stdoutR and stderrR into bounded captures, waits for
+// waitFn while honoring ctx cancellation, kills -pgid on timeout or cancel,
+// and bounds post-exit pipe draining to drainGrace.
+func waitHealthProbe(
+	ctx context.Context,
+	waitFn func() (*os.ProcessState, error),
+	pgid, initPid int,
+	stdoutR, stderrR *os.File,
+	drainGrace time.Duration,
+	killFn func(pgid, initPid int) error,
+) healthProbeResult {
+	outCap := newBoundedCapture(healthOutputCapBytes)
+	errCap := newBoundedCapture(healthOutputCapBytes)
+	stdoutDone := make(chan struct{})
+	stderrDone := make(chan struct{})
+	go drainPipeBounded(stdoutR, outCap, stdoutDone)
+	go drainPipeBounded(stderrR, errCap, stderrDone)
+
+	waitCh := make(chan probeWaitOutcome, 1)
+	go awaitProbeProcess(waitFn, waitCh)
+
+	var res healthProbeResult
+	select {
+	case outcome := <-waitCh:
+		waitHealthRelays(stdoutR, stderrR, stdoutDone, stderrDone, drainGrace)
+		res = classifyProbeWait(outcome.state, outcome.err)
+	case <-ctx.Done():
+		ctxErr := ctx.Err()
+		if killFn != nil {
+			//nolint:errcheck // best-effort group kill before waiting and bounding pipe drain
+			_ = killFn(pgid, initPid)
+		}
+		<-waitCh
+		waitHealthRelays(stdoutR, stderrR, stdoutDone, stderrDone, drainGrace)
+		res = probeContextResult(ctxErr, outCap, errCap)
+		return res
+	}
+	res.stdout = outCap.String()
+	res.stderr = errCap.String()
+	res.stdoutTruncated = outCap.truncated
+	res.stderrTruncated = errCap.truncated
+	return res
+}
+
+func drainPipeBounded(r *os.File, capture *boundedCapture, done chan struct{}) {
+	defer close(done)
+	if r == nil {
+		return
+	}
+	var buf [healthOutputCapBytes]byte
+	for {
+		n, err := r.Read(buf[:])
+		if n > 0 {
+			//nolint:errcheck // boundedCapture.Write never returns an error
+			_, _ = capture.Write(buf[:n])
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func waitHealthRelays(stdoutR, stderrR *os.File, stdoutDone, stderrDone <-chan struct{}, drainGrace time.Duration) {
+	timer := time.NewTimer(drainGrace)
+	defer timer.Stop()
+	remaining := 2
+	for remaining > 0 {
+		select {
+		case <-stdoutDone:
+			stdoutDone = nil
+			remaining--
+		case <-stderrDone:
+			stderrDone = nil
+			remaining--
+		case <-timer.C:
+			closeFiles(stdoutR, stderrR)
+			if stdoutDone != nil {
+				<-stdoutDone
+			}
+			if stderrDone != nil {
+				<-stderrDone
+			}
+			return
+		}
+	}
+	closeFiles(stdoutR, stderrR)
+}
+
+func killProcessGroup(pgid, initPid int) error {
+	if pgid <= 1 {
+		return nil
+	}
+	if initPid > 0 && pgid == initPid {
+		return nil
+	}
+	err := unix.Kill(-pgid, unix.SIGKILL)
+	if errors.Is(err, unix.ESRCH) {
+		return nil
+	}
+	return err
+}
+
+func probeContextResult(ctxErr error, outCap, errCap *boundedCapture) healthProbeResult {
+	var res healthProbeResult
+	if outCap != nil {
+		res.stdout = outCap.String()
+		res.stdoutTruncated = outCap.truncated
+	}
+	if errCap != nil {
+		res.stderr = errCap.String()
+		res.stderrTruncated = errCap.truncated
+	}
+	if errors.Is(ctxErr, context.DeadlineExceeded) {
+		res.timedOut = true
+	} else {
+		res.canceled = true
+	}
+	res.err = ctxErr
+	return res
+}
+
+func classifyProbeWait(state *os.ProcessState, err error) healthProbeResult {
+	if state == nil {
+		if err != nil {
+			return healthProbeResult{err: err}
+		}
+		zero := 0
+		return healthProbeResult{exitStatus: &zero}
+	}
+	var exitErr *exec.ExitError
+	if err != nil && !errors.As(err, &exitErr) {
+		return healthProbeResult{err: err}
+	}
+	ws, ok := state.Sys().(syscall.WaitStatus)
+	if ok && ws.Signaled() {
+		return healthProbeResult{signaled: true, signal: int(ws.Signal())}
+	}
+	code := state.ExitCode()
+	return healthProbeResult{exitStatus: &code}
 }
 
 type linuxShellProcess struct {

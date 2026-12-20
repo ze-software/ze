@@ -334,8 +334,8 @@ logs at `Debug`.
 <!-- test: internal/component/l2tp/plugins/shaper/doctor_test.go TestShaperSessionDownClearsNotAppliedOfUnshapedSession -->
 
 The `container` plugin, in a build with `ze_container`, declares six runtime
-checks over its supervisor records (`791`–`795`, `797`) plus five spanning
-runtime checks (`806`–`810`). Each reads state inside the plugin's process, and
+checks over its supervisor records (`791`–`795`, `797`) plus six spanning
+runtime checks (`806`–`811`). Each reads state inside the plugin's process, and
 its finding names the container and the command that fixes it:
 
 | Check | Order | Reports | Code |
@@ -351,14 +351,16 @@ its finding names the container and the command that fixes it:
 | `container-store-orphan` | 808 | a writable layer or persistent volume in the store that the configuration no longer declares, with `ze clear container layer name NAME` or `ze delete container volume name VOLUME instance NAME` as fix | `doctor-container-store-orphan` |
 | `container-session-process-survived` | 809 | a shell session process that survived `SIGHUP` and `SIGKILL` after its session ended, with `ze request container restart name NAME` as fix | `doctor-container-session-process-survived` |
 | `container-terminal-refused` | 810 | a container that sent an invalid non-PTY-master descriptor over the console socket during shell setup, with `ze show container log \| limit name NAME` as fix | `doctor-container-terminal-refused` |
+| `container-unhealthy` | 811 | a running container whose configured `health-check` reached `retries` consecutive failures past `start-period`, with `ze show container list \| limit name NAME \| extensive` as fix | `doctor-container-unhealthy` |
 
-The five spanning checks (`container-image-absent`, `container-restarting`,
-`container-store-orphan`, `container-session-process-survived`, and
-`container-terminal-refused`) also register their event codes on the report bus
-so active findings raise and clear consistently
+The six spanning checks (`container-image-absent`, `container-restarting`,
+`container-store-orphan`, `container-session-process-survived`,
+`container-terminal-refused`, and `container-unhealthy`) also register their
+event codes on the report bus so active findings raise and clear consistently
 (`docs/architecture/container/operator-surface.md`, "Spanning doctor checks";
-`docs/architecture/container/runtime.md`, "Entering a running container").
-<!-- source: internal/plugins/container/doctor.go -- runtimeDoctorChecks, spanningDoctorChecks, orderImageAbsent, orderRestarting, orderStoreOrphan, orderSessionProcessSurvived, orderTerminalRefused, registerSpanningEventCodes, supervisor.answerDoctorCheck -->
+`docs/architecture/container/runtime.md`, "Entering a running container" and
+"Periodic health-check probes").
+<!-- source: internal/plugins/container/doctor.go -- runtimeDoctorChecks, spanningDoctorChecks, orderImageAbsent, orderRestarting, orderStoreOrphan, orderSessionProcessSurvived, orderTerminalRefused, orderUnhealthy, codeUnhealthy, registerSpanningEventCodes, supervisor.answerDoctorCheck, supervisor.answerUnhealthy -->
 
 A sixth runtime check (`Order: 796`) reads the image store rather than the
 supervisor's records, through the store's side of the seam (`StoreChecker`),

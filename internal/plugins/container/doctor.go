@@ -41,6 +41,7 @@ const (
 	codeStoreOrphan            = "doctor-container-store-orphan"
 	codeSessionProcessSurvived = "doctor-container-session-process-survived"
 	codeTerminalRefused        = "doctor-container-terminal-refused"
+	codeUnhealthy              = "doctor-container-unhealthy"
 )
 
 // restartingDoctorThreshold is the number of restarts since the last 60-second
@@ -48,13 +49,15 @@ const (
 const restartingDoctorThreshold uint64 = 3
 
 // Orders of the spanning runtime doctor checks (spec-container-4-operator-surface
-// table D-1 and spec-container-5-shell), following the network checks (798 to 805).
+// table D-1, spec-container-5-shell, and spec-container-6-health-check),
+// following the network checks (798 to 805).
 const (
 	orderImageAbsent            = 806
 	orderRestarting             = 807
 	orderStoreOrphan            = 808
 	orderSessionProcessSurvived = 809
 	orderTerminalRefused        = 810
+	orderUnhealthy              = 811
 )
 
 // issueReporter is the minimal subset of EngineClient used to raise and clear
@@ -227,6 +230,12 @@ func logCommand(name string) string {
 	return "ze " + cmdShowLog + " | " + pipeOpLimit + " " + leafName + " " + name
 }
 
+// extensiveListCommand answers the command that shows full detail including
+// health-check status for the named container.
+func extensiveListCommand(name string) string {
+	return "ze " + cmdShowList + " | " + pipeOpLimit + " " + leafName + " " + name + " | " + pipeOpExtensive
+}
+
 // clearLayerCommand answers the command that clears the named container's
 // writable layer.
 func clearLayerCommand(name string) string {
@@ -267,6 +276,10 @@ var spanningDoctorChecks = []spanningDoctorCheck{
 	{
 		decl:   rpc.DoctorCheckDecl{Name: "container-terminal-refused", Phase: rpc.DoctorPhaseRuntime, Order: orderTerminalRefused, Codes: []string{codeTerminalRefused}},
 		answer: (*supervisor).answerTerminalRefused,
+	},
+	{
+		decl:   rpc.DoctorCheckDecl{Name: "container-unhealthy", Phase: rpc.DoctorPhaseRuntime, Order: orderUnhealthy, Codes: []string{codeUnhealthy}},
+		answer: (*supervisor).answerUnhealthy,
 	},
 }
 
@@ -601,6 +614,68 @@ func (s *supervisor) answerTerminalRefused() ([]rpc.DoctorCheckDiagnostic, error
 	return s.sessions.terminalRefusedFindings(), nil
 }
 
+// unhealthyMessage formats the doctor-container-unhealthy finding message.
+func unhealthyMessage(name string, failures int, lastError, lastOutput string) string {
+	var tb textbuf.Buffer
+	tb.Str("container ").Str(name).Str(" is unhealthy: ").Int(int64(failures)).Str(" consecutive failed health checks")
+	if lastError != "" {
+		tb.Str(": ").Str(lastError)
+	}
+	if lastOutput != "" {
+		tb.Str("; last output: ").Str(lastOutput)
+	}
+	return tb.String()
+}
+
+// answerUnhealthy reports every currently running container with a configured
+// health check whose status is unhealthy, sorted by name.
+func (s *supervisor) answerUnhealthy() ([]rpc.DoctorCheckDiagnostic, error) {
+	type unhealthyEntry struct {
+		name       string
+		failures   int
+		lastError  string
+		lastOutput string
+	}
+	s.mu.Lock()
+	entries := make([]unhealthyEntry, 0, len(s.health))
+	for name, h := range s.health {
+		if h.status != healthStatusUnhealthy {
+			continue
+		}
+		if s.states[name] != StateRunning {
+			continue
+		}
+		cfg, configured := s.desired[name]
+		if !configured {
+			continue
+		}
+		if cfg.healthCheck == nil {
+			continue
+		}
+		entries = append(entries, unhealthyEntry{
+			name:       name,
+			failures:   h.consecutiveFailures,
+			lastError:  h.lastError,
+			lastOutput: h.lastOutput,
+		})
+	}
+	s.mu.Unlock()
+
+	slices.SortFunc(entries, func(a, b unhealthyEntry) int {
+		return strings.Compare(a.name, b.name)
+	})
+	findings := make([]rpc.DoctorCheckDiagnostic, 0, len(entries))
+	for _, entry := range entries {
+		findings = append(findings, rpc.DoctorCheckDiagnostic{
+			Code:     codeUnhealthy,
+			Severity: severityWarning,
+			Message:  unhealthyMessage(entry.name, entry.failures, entry.lastError, entry.lastOutput),
+			Fix:      extensiveListCommand(entry.name),
+		})
+	}
+	return findings, nil
+}
+
 // registerSpanningEventCodes declares the spanning doctor codes raised on the
 // report bus so recent-events and doctor-coverage see them.
 func registerSpanningEventCodes() error {
@@ -610,6 +685,7 @@ func registerSpanningEventCodes() error {
 		diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeStoreOrphan}),
 		diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeSessionProcessSurvived}),
 		diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeTerminalRefused}),
+		diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeUnhealthy}),
 	)
 }
 
@@ -793,6 +869,12 @@ var containerDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "A container sent an invalid terminal descriptor",
 		Description: "While opening an interactive shell session, the process inside the container sent a descriptor over the console socket that was not a verified PTY master device. Ze closed the descriptor, killed the entering process, and refused the session. Inspect the container image and logs before retrying.",
 		Examples:    []string{exampleShowDoctor, "ze show container log | limit name NAME", "ze show diagnostic " + codeTerminalRefused},
+	},
+	{
+		Code:        codeUnhealthy,
+		Title:       "A running container failed its health check",
+		Description: "A running container configured with health-check failed the configured number of consecutive probes after its start period. Ze keeps the container running and reports the failure without restarting it. Inspect the latest probe result with ze show container list | limit name NAME | extensive.",
+		Examples:    []string{exampleShowDoctor, "ze show container list | limit name NAME | extensive", "ze show diagnostic " + codeUnhealthy},
 	},
 	{
 		Code:         codeKernelCPULimitUnavailable,

@@ -246,6 +246,11 @@ type instanceConfig struct {
 	restart restartPolicy
 	// log is the output log mode leaf (default buffer).
 	log logMode
+	// healthCheck is the optional periodic probe configuration (health-check
+	// presence container). It is excluded from instanceConfigEqual so editing
+	// or removing it live-reconfigures the probe loop without restarting a
+	// running container.
+	healthCheck *healthConfig
 	// Phase 6 execution, grant, sysctl, device, tmpfs and volume settings.
 	instanceGrants
 }
@@ -310,6 +315,8 @@ func instanceConfigEqual(a, b *instanceConfig) bool {
 	if a.log != b.log {
 		return false
 	}
+	// description and healthCheck are excluded so editing them never restarts a
+	// running container.
 	return instanceGrantsEqual(&a.instanceGrants, &b.instanceGrants)
 }
 
@@ -592,6 +599,13 @@ func parseInstance(entry configvalue.ListEntry) (instanceConfig, error) {
 	if err != nil {
 		return instanceConfig{}, err
 	}
+	var healthCheck *healthConfig
+	if _, present := entry.Fields[containerHealthCheck]; present {
+		healthCheck, err = parseHealthCheckField(&entry, &grants)
+		if err != nil {
+			return instanceConfig{}, err
+		}
+	}
 	if err := checkInstanceLimits(entry.Key, memoryMiB, sharedMemoryMiB, grants.tmpfs, cpuPercent); err != nil {
 		return instanceConfig{}, err
 	}
@@ -608,6 +622,7 @@ func parseInstance(entry configvalue.ListEntry) (instanceConfig, error) {
 		processLimit:    processLimit,
 		restart:         policy,
 		log:             mode,
+		healthCheck:     healthCheck,
 		instanceGrants:  grants,
 	}, nil
 }

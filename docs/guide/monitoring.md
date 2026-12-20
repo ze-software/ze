@@ -930,9 +930,11 @@ Untrusted wire parse errors and IKE datagram send failures are counted here rath
 ### Container Metrics
 
 In builds with the `ze_container` tag, the `container` plugin exports runtime
-state and out-of-memory kill metrics for configured container instances. Per-instance
-series are removed when a container leaves the configuration. See
-[Containers](containers.md#prometheus-metrics) for operator context.
+state, health-check, and out-of-memory kill metrics for configured container
+instances. Per-instance series are removed when a container leaves the
+configuration, and health-check series are also removed when `health-check` is
+removed on reload. See [Containers](containers.md#prometheus-metrics) for
+operator context.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
@@ -941,8 +943,10 @@ series are removed when a container leaves the configuration. See
 | `ze_container_instance_restarts_total` | counter | `name` | Total automatic restarts after the first start |
 | `ze_container_instance_last_exit_status` | gauge | `name` | Last recorded exit code, or `128 + signal` when ended by a signal (deleted when unset) |
 | `ze_container_instance_oom_kills_total` | counter | `name` | Total out-of-memory kills recorded in each container's control group |
+| `ze_container_instance_healthy` | gauge | `name` | `1` when health status is `healthy`, `0` when `health-check` is configured and status is `starting`, `unhealthy`, or not running |
+| `ze_container_instance_health_checks_total` | counter | `name`, `result` | Total completed health-check probes by outcome (`healthy`, `unhealthy`, `timeout`, `error`) |
 
-<!-- source: internal/plugins/container/metrics.go -- bindMetrics, syncStateMetrics, deleteInstanceMetrics, addOOMKills, incRestarts -->
+<!-- source: internal/plugins/container/metrics.go -- bindMetrics, syncStateMetrics, deleteInstanceMetrics, setInstanceHealthy, incInstanceHealthCheck, deleteInstanceHealthMetrics, addOOMKills, incRestarts -->
 
 ---
 

@@ -105,7 +105,7 @@ Three filter categories:
 | cos | 802.1p class-of-service profile definitions. Named QoS maps, dynamic per-subscriber CoS via RADIUS. |
 | dnsresolver | LAN DNS resolver (`service dns-resolver`): a caching forwarder that checks `allow-from` and `deny-from` before answering recursive queries on the configured listeners. No recursion from the root, no DNSSEC validation. [Guide](../guide/dns-resolver.md) |
 | crashes | Crash capture: recovers the kernel crash record the previous boot left, once at daemon start, and serves `show crashes`. Its engine is a no-op that nothing auto-loads. |
-| container | OCI container runtime (`ze_container`, Linux): patched `libcontainer` supervision, digest-addressed image store, bridge networking, operator surface, and interactive/piped/bounded container shells (`request container shell name`, `show container session list`, `delete container session id`). [Guide](../guide/containers.md), [Shell Guide](../guide/container-shell.md) |
+| container | OCI container runtime (`ze_container`, Linux): patched `libcontainer` supervision, digest-addressed image store, bridge networking, operator surface, periodic report-only `health-check` probes (doctor check `container-unhealthy` order `811`, `ze_container_instance_healthy` and `ze_container_instance_health_checks_total`), and interactive/piped/bounded container shells (`request container shell name`, `show container session list`, `delete container session id`). [Guide](../guide/containers.md), [Shell Guide](../guide/container-shell.md) |
 | bgp-nlri-srpolicy | SR-Policy NLRI (SAFI 73) with Tunnel Encapsulation attribute. |
 
 <!-- source: internal/plugins/addressgroup/register.go -- address-group -->

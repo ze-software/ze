@@ -13,9 +13,11 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -27,16 +29,21 @@ import (
 )
 
 const (
-	probeShellPrompt   = "ze-sh$ "
-	probeFloodLineSize = 128
-	probeFloodMaxLines = 1000000
-	probeSleepMaxMs    = 3600000
-	probePtsMuxPath    = "/dev/pts/ptmx"
-	probePtsLinkTarget = "/etc/passwd"
-	probeProcSelfFD    = "/proc/self/fd"
-	probeStatusFile    = "/proc/self/status"
-	probeCgroupFile    = "/proc/self/cgroup"
-	probeIgnoreHupWait = time.Second
+	probeShellPrompt     = "ze-sh$ "
+	probeFloodLineSize   = 128
+	probeFloodMaxLines   = 1000000
+	probeSleepMaxMs      = 3600000
+	probeNoisyBytes      = 8192
+	probeSelfExe         = "/proc/self/exe"
+	probePtsMuxPath      = "/dev/pts/ptmx"
+	probePtsLinkTarget   = "/etc/passwd"
+	probeProcSelfFD      = "/proc/self/fd"
+	probeStatusFile      = "/proc/self/status"
+	probeCgroupFile      = "/proc/self/cgroup"
+	probeIgnoreHupWait   = time.Second
+	probeNoisyAnsiPrefix = "\x1b[31mnoisy-"
+	probeNoisyAnsiReset  = "\x1b[0m "
+	probeBadUTF8Byte     = 0xff
 )
 
 // runProbeShell runs one command when args are given, or an interactive
@@ -158,6 +165,16 @@ func execShellCommand(words []string, stdin io.Reader, stdout, stderr io.Writer)
 	case "ignore-hup":
 		shellIgnoreHup(stdout)
 		return 0, true
+	case "health-file":
+		return shellHealthFile(words[1:], stdout, stderr), false
+	case "touch":
+		return shellTouch(words[1:], stderr), false
+	case "rm":
+		return shellRm(words[1:], stderr), false
+	case "health-noisy":
+		return shellHealthNoisy(words[1:], stdout, stderr), false
+	case "health-hang-grandchild":
+		return shellHealthHangGrandchild(words[1:], stderr), false
 	case "exit":
 		return shellExit(words[1:], stderr)
 	default:
@@ -413,4 +430,138 @@ func shellExit(args []string, stderr io.Writer) (int, bool) {
 		return 2, false
 	}
 	return code, true
+}
+
+func shellHealthFile(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		writeBestEffort(stderr, "ze-sh: usage: health-file <path>\n")
+		return 2
+	}
+	_, err := os.Stat(args[0])
+	if err == nil {
+		writeBestEffort(stdout, "health=ok\n")
+		return 0
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		writeBestEffort(stdout, "health=missing\n")
+		return 1
+	}
+	writeBestEffort(stderr, "ze-sh: health-file: "+err.Error()+"\n")
+	return 1
+}
+
+func shellTouch(args []string, stderr io.Writer) int {
+	if len(args) != 1 {
+		writeBestEffort(stderr, "ze-sh: usage: touch <path>\n")
+		return 2
+	}
+	file, err := os.OpenFile(args[0], os.O_CREATE|os.O_WRONLY, 0o644) //nolint:gosec // test fixture mini-shell creates the path named by the test
+	if err != nil {
+		writeBestEffort(stderr, "ze-sh: touch: "+err.Error()+"\n")
+		return 1
+	}
+	if err := file.Close(); err != nil {
+		writeBestEffort(stderr, "ze-sh: touch: "+err.Error()+"\n")
+		return 1
+	}
+	return 0
+}
+
+func shellRm(args []string, stderr io.Writer) int {
+	if len(args) != 1 {
+		writeBestEffort(stderr, "ze-sh: usage: rm <path>\n")
+		return 2
+	}
+	err := os.Remove(args[0])
+	if err == nil {
+		return 0
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return 0
+	}
+	writeBestEffort(stderr, "ze-sh: rm: "+err.Error()+"\n")
+	return 1
+}
+
+func shellHealthNoisy(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		writeBestEffort(stderr, "ze-sh: usage: health-noisy <exit-code>\n")
+		return 2
+	}
+	code, err := strconv.Atoi(args[0])
+	if err != nil {
+		writeBestEffort(stderr, "ze-sh: health-noisy: invalid exit code: "+args[0]+"\n")
+		return 2
+	}
+	if code < 0 {
+		writeBestEffort(stderr, "ze-sh: health-noisy: exit code must be 0..255\n")
+		return 2
+	}
+	if code > 255 {
+		writeBestEffort(stderr, "ze-sh: health-noisy: exit code must be 0..255\n")
+		return 2
+	}
+	if _, err := stdout.Write(buildNoisyPayload("stdout", 'a')); err != nil {
+		writeBestEffort(stderr, "ze-sh: health-noisy: stdout: "+err.Error()+"\n")
+		return 1
+	}
+	if _, err := stderr.Write(buildNoisyPayload("stderr", 'b')); err != nil {
+		return 1
+	}
+	return code
+}
+
+func buildNoisyPayload(stream string, fill byte) []byte {
+	buf := make([]byte, probeNoisyBytes)
+	n := copy(buf, probeNoisyAnsiPrefix)
+	n += copy(buf[n:], stream)
+	n += copy(buf[n:], probeNoisyAnsiReset)
+	buf[n] = probeBadUTF8Byte
+	n++
+	buf[n] = ' '
+	n++
+	for i := n; i < probeNoisyBytes-1; i++ {
+		buf[i] = fill
+	}
+	buf[probeNoisyBytes-1] = '\n'
+	return buf
+}
+
+// shellHealthHangGrandchild spawns a detached session child that inherits
+// stdout and stderr while sleeping ms milliseconds, then sleeps ms itself so a
+// probe timeout exercises both -pgid termination and bounded pipe draining.
+func shellHealthHangGrandchild(args []string, stderr io.Writer) int {
+	if len(args) != 1 {
+		writeBestEffort(stderr, "ze-sh: usage: health-hang-grandchild <ms>\n")
+		return 2
+	}
+	ms, err := strconv.Atoi(args[0])
+	if err != nil {
+		writeBestEffort(stderr, "ze-sh: health-hang-grandchild: invalid milliseconds: "+args[0]+"\n")
+		return 2
+	}
+	if ms < 0 {
+		writeBestEffort(stderr, "ze-sh: health-hang-grandchild: milliseconds must be 0.."+strconv.Itoa(probeSleepMaxMs)+"\n")
+		return 2
+	}
+	if ms > probeSleepMaxMs {
+		writeBestEffort(stderr, "ze-sh: health-hang-grandchild: milliseconds must be 0.."+strconv.Itoa(probeSleepMaxMs)+"\n")
+		return 2
+	}
+	// Dispatch via shell-run because /proc/self/exe does not carry basename "sh".
+	cmd := exec.CommandContext(context.Background(), probeSelfExe, "shell-run", "sleep", strconv.Itoa(ms)) // #nosec G204 G702 -- self-exec of the fixture probe inside its container
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.Stdin = nil
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		writeBestEffort(stderr, "ze-sh: health-hang-grandchild: start child: "+err.Error()+"\n")
+		return 1
+	}
+	time.Sleep(time.Duration(ms) * time.Millisecond)
+	if err := cmd.Wait(); err != nil {
+		writeBestEffort(stderr, "ze-sh: health-hang-grandchild: wait child: "+err.Error()+"\n")
+		return 1
+	}
+	return 0
 }

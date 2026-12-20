@@ -1,0 +1,82 @@
+# Question: when `shell { session-limit 1; }` is configured and one live
+# operator shell session fills the container's sole session slot, do periodic
+# health checks keep executing and passing while `show container session list`
+# reports only the single operator session with zero probe rows
+# (spec-container-6-health-check AC-11)?
+#
+# VALIDATES: complete isolation between internal health probes and
+# `shellSessionTable` admission/listing.
+# PREVENTS: health checks consuming operator shell slots, failing under full
+# shell capacity, or polluting `show container session list`.
+#
+# A unit test cannot decide it: it requires a real SSH operator shell holding
+# the live container's sole session slot while real A1 health-check probes
+# execute repeatedly inside the same Linux container.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=150s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-hc-slot-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	shell {
+		session-limit 1;
+	}
+	instance shell-hc-slot {
+		image probe
+		health-check {
+			command "/bin/sh health-noisy 0";
+			interval 2;
+			timeout 1;
+			retries 2;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-hc-slot-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-hc-slot-$PORT shell-hc-slot:timeout=45s:exit=0
+
+# Occupy the sole shell session slot and confirm a second operator shell is refused.
+cmd=background:seq=4:exec=ze-containerprobe ssh-hold 127.0.0.1:$PORT admin testpass -cmd "request container shell name shell-hc-slot" -ready-file /run/ze-container-test-hc-slot-$PORT/r1 -timeout 90s:name=s1
+cmd=foreground:seq=5:exec=ze-containerprobe wait-file /run/ze-container-test-hc-slot-$PORT/r1 20:timeout=30s:exit=0
+cmd=foreground:seq=6:exec=ze-containerprobe ssh-pipe 127.0.0.1:$PORT admin testpass -cmd 'request container shell name shell-hc-slot command "/bin/sh echo second"' -expect-exit 1 -timeout 30s:timeout=45s:exit=0
+expect=stdout:contains=show container session list
+expect=stdout:contains=delete container session id
+
+# Verify two consecutive health checks complete while the sole slot remains held.
+cmd=foreground:seq=7:exec=ze-containerprobe health-wait shell-hc-slot 30 state=running status=healthy last-exit-status=0 last-check=present save=/run/ze-container-test-hc-slot-$PORT/c1.snap:timeout=45s:exit=0
+expect=stdout:contains=health=healthy
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=8:exec=ze-containerprobe health-wait shell-hc-slot 30 state=running status=healthy last-exit-status=0 check-after=/run/ze-container-test-hc-slot-$PORT/c1.snap:timeout=45s:exit=0
+expect=stdout:contains=health=healthy
+reject=stdout:contains=probe: FAIL
+
+# Exactly one session row exists: the operator session, zero probe rows.
+cmd=foreground:seq=9:exec=ze-containerprobe session-count 1 shell-hc-slot:timeout=30s:exit=0
+expect=stdout:contains=session count=1 container=shell-hc-slot
+reject=stdout:contains=probe: FAIL
+
+cmd=stop:seq=10:name=s1:signal=term
+cmd=stop:seq=11:name=daemon:signal=term

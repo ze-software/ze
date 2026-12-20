@@ -18,13 +18,31 @@ const (
 	metricInstanceRunning           = "ze_container_instance_running"
 	metricInstanceRestartsTotal     = "ze_container_instance_restarts_total"
 	metricInstanceLastExitStatus    = "ze_container_instance_last_exit_status"
+	metricInstanceHealthy           = "ze_container_instance_healthy"
+	metricInstanceHealthChecksTotal = "ze_container_instance_health_checks_total"
 	metricShellSessionsOpen         = "ze_container_shell_sessions_open"
 	metricShellSessionsStartedTotal = "ze_container_shell_sessions_started_total"
 	metricShellSessionsEndedTotal   = "ze_container_shell_sessions_ended_total"
 	metricShellBytesInTotal         = "ze_container_shell_bytes_in_total"
 	metricShellBytesOutTotal        = "ze_container_shell_bytes_out_total"
 	labelReason                     = "reason"
+	labelResult                     = "result"
 )
+
+// Closed result label set for ze_container_instance_health_checks_total.
+const (
+	healthResultHealthy   = "healthy"
+	healthResultUnhealthy = "unhealthy"
+	healthResultTimeout   = "timeout"
+	healthResultError     = "error"
+)
+
+var healthCheckResultLabels = [...]string{
+	healthResultHealthy,
+	healthResultUnhealthy,
+	healthResultTimeout,
+	healthResultError,
+}
 
 // allContainerStates lists the six operator-visible states from table T-1 so
 // ze_container_instances explicitly reports 0 for unused states on every sync.
@@ -44,6 +62,8 @@ type instanceMetricSnapshot struct {
 	state          State
 	hasExitStatus  bool
 	lastExitStatus int
+	hasHealthCheck bool
+	healthy        bool
 }
 
 // containerMetrics holds the Prometheus instruments owned by the container
@@ -54,6 +74,8 @@ type containerMetrics struct {
 	running            metrics.GaugeVec
 	restartsTotal      metrics.CounterVec
 	lastExitStatus     metrics.GaugeVec
+	healthy            metrics.GaugeVec
+	healthChecksTotal  metrics.CounterVec
 	shellSessionsOpen  metrics.GaugeVec
 	shellSessionsStart metrics.CounterVec
 	shellSessionsEnded metrics.CounterVec
@@ -95,6 +117,16 @@ func bindMetrics(reg metrics.Registry) {
 			metricInstanceLastExitStatus,
 			"Last recorded exit code for each container, or 128 plus the signal number when ended by a signal.",
 			[]string{keyName},
+		),
+		healthy: reg.GaugeVec(
+			metricInstanceHealthy,
+			"Whether each container with a configured health check is currently healthy (1 for healthy, 0 otherwise).",
+			[]string{keyName},
+		),
+		healthChecksTotal: reg.CounterVec(
+			metricInstanceHealthChecksTotal,
+			"Total number of health-check probes completed for each container, by instance name and result.",
+			[]string{keyName, labelResult},
 		),
 		shellSessionsOpen: reg.GaugeVec(
 			metricShellSessionsOpen,
@@ -181,6 +213,46 @@ func addOOMKills(name string, count uint64) {
 	}
 }
 
+// setInstanceHealthy sets ze_container_instance_healthy for instance name.
+// Safe to call before bindMetrics runs.
+func setInstanceHealthy(name string, healthy bool) {
+	m := containerMetricsPtr.Load()
+	if m == nil {
+		return
+	}
+	val := 0.0
+	if healthy {
+		val = 1.0
+	}
+	m.healthy.With(name).Set(val)
+}
+
+// incInstanceHealthCheck increments ze_container_instance_health_checks_total
+// for instance name and result. Safe to call before bindMetrics runs.
+func incInstanceHealthCheck(name, result string) {
+	if m := containerMetricsPtr.Load(); m != nil {
+		m.healthChecksTotal.With(name, result).Inc()
+	}
+}
+
+// deleteInstanceHealthMetrics removes ze_container_instance_healthy and all
+// four closed result series of ze_container_instance_health_checks_total for
+// instance name. Safe to call before bindMetrics runs.
+func deleteInstanceHealthMetrics(name string) {
+	m := containerMetricsPtr.Load()
+	if m == nil {
+		return
+	}
+	deleteInstanceHealthMetricsFrom(m, name)
+}
+
+func deleteInstanceHealthMetricsFrom(m *containerMetrics, name string) {
+	m.healthy.Delete(name)
+	for _, result := range healthCheckResultLabels {
+		m.healthChecksTotal.Delete(name, result)
+	}
+}
+
 // incRestarts increments the automatic restart counter for instance name by 1.
 // It is safe to call before bindMetrics runs.
 func incRestarts(name string) {
@@ -231,6 +303,13 @@ func syncStateMetrics(counts [len(allContainerStates)]int, snapshots []instanceM
 		} else {
 			m.lastExitStatus.Delete(snap.name)
 		}
+		if snap.hasHealthCheck {
+			healthVal := 0.0
+			if snap.state == StateRunning && snap.healthy {
+				healthVal = 1.0
+			}
+			m.healthy.With(snap.name).Set(healthVal)
+		}
 	}
 }
 
@@ -248,6 +327,7 @@ func deleteInstanceMetrics(names []string) {
 		m.running.Delete(name)
 		m.restartsTotal.Delete(name)
 		m.lastExitStatus.Delete(name)
+		deleteInstanceHealthMetricsFrom(m, name)
 		m.shellSessionsOpen.Delete(name)
 		m.shellSessionsStart.Delete(name)
 		m.shellBytesInTotal.Delete(name)

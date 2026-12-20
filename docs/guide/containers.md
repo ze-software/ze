@@ -104,8 +104,8 @@ commands require read authorization; mutating verbs require edit authorization.
 
 | Command | Purpose |
 |---------|---------|
-| `show container list` | List every configured container (`name`, `state`, `reason`, `image`, `digest`, `restart-count`, `last-exit-status`, `since`) |
-| `show container list \| limit name <name> \| extensive` | Full detail for one container, adding `process-id`, `previous-digest`, `description`, `limits`, `storage-used`, `capabilities`, `environment` (names only), `attachments`, `ports`, and `volumes`. `show container list <name> \| extensive` also works |
+| `show container list` | List every configured container (`name`, `state`, `health` when configured and running, `reason`, `image`, `digest`, `restart-count`, `last-exit-status`, `since`) |
+| `show container list \| limit name <name> \| extensive` | Full detail for one container, adding `process-id`, `previous-digest`, `description`, `limits`, `storage-used`, `capabilities`, `environment` (names only), `attachments`, `ports`, `volumes`, and `health-check` (when configured, with all 11 fields listed below). `show container list <name> \| extensive` also works |
 | `show container log [lines <1..10000>] [after <seq>] [\| limit name <name>]` | Read sanitized stdout/stderr rows (`name`, `sequence`, `time`, `stream`, `line`), newest last (default `lines 100`). Omit `\| limit name` to merge newest rows across all containers that retain output; `after` requires `\| limit name <name>`. `show container log <name>` also works |
 | `monitor container log [\| limit name <name>]` | Stream new log rows as they arrive over SSH/CLI (all containers retaining output when `\| limit name` is omitted). Returns a one-shot sample of the newest 100 rows on REST, gRPC, MCP, and web |
 | `request container restart name <name>` | Stop and start a `running` container (resetting backoff), or start a `stopped`/`failed` container. Refuses `disabled` and `waiting-image` |
@@ -159,6 +159,68 @@ limits under `container shell`: `idle-timeout`, `absolute-timeout`, and
 <!-- source: internal/plugins/container/state.go -- ContainerFacts -->
 <!-- source: internal/plugins/container/list_cmd.go -- containerRowLocked, restartingReason, stoppedReason, waitingReason -->
 
+## Periodic health checks
+
+Configure a `health-check` block under `container instance <name>` to verify
+that the workload inside a running container is healthy without altering its
+`restart` policy:
+
+```
+set container instance cache health-check command "/usr/bin/redis-cli ping"
+set container instance cache health-check interval 15
+set container instance cache health-check timeout 3
+set container instance cache health-check retries 3
+set container instance cache health-check start-period 30
+commit now
+```
+
+| Leaf | Type and range | Default | Notes |
+|------|----------------|---------|-------|
+| `command` | string `1..4096` | mandatory | Parsed with Ze's quoted-word grammar and executed directly inside the container (no host shell) |
+| `interval` | `uint16` `1..3600` seconds | `30` | Pause after one probe finishes before the next starts (no overlapping probes) |
+| `timeout` | `uint16` `1..300` seconds | `5` | Maximum probe duration; must satisfy `timeout <= interval` |
+| `retries` | `uint8` `1..20` | `3` | Consecutive failures after `start-period` required to enter `unhealthy` |
+| `start-period` | `uint16` `1..3600` seconds | unset | Startup grace window where failures increment metrics without marking `unhealthy` |
+
+Health checks are **report-only**: an `unhealthy` container keeps `state: running`
+and is never automatically restarted. Editing any `health-check` leaf on a
+running container live-reconfigures the probe loop without restarting the
+container, resetting `health` to `starting` (and measuring `start-period` from
+reload time). Removing `health-check` stops probing, clears any active
+`doctor-container-unhealthy` warning, and removes per-instance health metrics.
+Health state is kept in memory only and resets to `starting` after a daemon
+restart.
+
+Health probes do not consume operator shell session slots, do not appear in
+`show container session list`, emit no shell audit records, and do not update
+`ze_container_shell_*` metrics. Because probes enter the container under entry
+design A1, `health-check` is refused on containers that grant `CAP_SYS_PTRACE`
+or `all`.
+
+When `health-check` is configured and the container is running,
+`show container list` carries `health` (`starting`, `healthy`, or `unhealthy`),
+omitting it otherwise. `show container list | limit name <name> | extensive`
+adds a `health-check` object whenever `health-check` is configured:
+
+| Field | Presence | Meaning |
+|-------|----------|---------|
+| `command` | always | Configured probe command |
+| `interval` | always | Configured interval in seconds |
+| `timeout` | always | Configured timeout in seconds |
+| `retries` | always | Configured retry threshold |
+| `start-period` | when configured | Startup grace window in seconds |
+| `status` | when running | `starting`, `healthy`, or `unhealthy` |
+| `consecutive-failures` | always | Consecutive non-healthy probes since last healthy result or grace end |
+| `last-check` | after first probe | RFC 3339 completion timestamp |
+| `last-exit-status` | on normal exit | Exit status code (omitted on timeout, error, or signal) |
+| `last-output` | when non-empty | Sanitized, UTF-8-valid snippet capped at 200 bytes from a 4 KiB per-stream capture |
+| `last-error` | when non-empty | Timeout, signal, or launch/precondition error text |
+
+<!-- source: internal/plugins/container/health_config.go -- healthConfig, parseHealthCheck, healthCheckEqual, refuseHealthCheckTraceCapable -->
+<!-- source: internal/plugins/container/health_probe.go -- healthOutputCapBytes, healthDrainGrace, boundedCapture, formatHealthProbeOutput -->
+<!-- source: internal/plugins/container/health.go -- healthRuntime, startHealthLoopLocked, applyHealthOutcomeLocked, healthDetailSnapshot -->
+<!-- source: internal/plugins/container/command_detail.go -- healthCheckDetail, keyHealthCheck -->
+
 ## Reading and streaming logs
 
 Each container's `log` setting controls stdout and stderr capture:
@@ -193,19 +255,20 @@ rows.
   **names only**, never values or secrets.
 - Ze never logs environment variable values, secrets, or registry credentials
   in listings, doctor findings, or its own diagnostic messages.
-- **Warning about workload logs:** `show container log` and
-  `monitor container log` capture whatever the container writes to stdout and
-  stderr. If a workload prints an environment secret or token to its own output,
-  that text appears in the log buffer to any user authorized to read container
-  logs. Treat read access to container logs with the same care as workload
-  output.
+- **Warning about workload logs and health-check output:** `show container log`,
+  `monitor container log`, and health-check `last-output` capture whatever the
+  workload or probe writes to stdout and stderr. If a workload or health-check
+  probe prints an environment secret or token, that text appears in the log
+  buffer, `show container list | extensive`, or `doctor-container-unhealthy`
+  findings to any user authorized to read them. Do not print secrets from
+  health-check probes.
 
 <!-- source: internal/plugins/container/yang/ze-container-conf.yang -- leaf secret, leaf password -->
 <!-- source: internal/plugins/container/command_detail.go -- environmentNamesOnly -->
 
 ## Doctor checks and fixes
 
-All container doctor codes start with `doctor-container-`. The three spanning
+All container doctor codes start with `doctor-container-`. The six spanning
 runtime checks run alongside the runtime (`791`–`795`, `797`), store (`796`),
 and network (`798`–`805`) checks:
 
@@ -218,6 +281,7 @@ and network (`798`–`805`) checks:
 | `container-store-orphan` | 808 | `doctor-container-store-orphan` | warning | Store retains a writable layer or volume no longer in config | `ze clear container layer name NAME` or `ze delete container volume name VOLUME instance NAME` |
 | `container-session-process-survived` | 809 | `doctor-container-session-process-survived` | warning | A shell session process survived `SIGHUP` and `SIGKILL` | `ze request container restart name NAME` |
 | `container-terminal-refused` | 810 | `doctor-container-terminal-refused` | warning | Container sent an invalid non-PTY-master descriptor on the console socket | `ze show container log \| limit name NAME` |
+| `container-unhealthy` | 811 | `doctor-container-unhealthy` | warning | Running container's `health-check` reached `retries` consecutive failures past `start-period` | `ze show container list \| limit name NAME \| extensive` |
 | `container-port-blocked` | 798 | `doctor-container-port-blocked` | warning | Forward-hook drop chain blocks a published port | `set firewall ...` term lines printed by the finding |
 
 Use `ze show diagnostic <code>` for the full explanation of any code. For
@@ -233,7 +297,7 @@ runtime checks (`container-out-of-memory`, `container-process-limit`,
 ## Prometheus metrics
 
 When `telemetry prometheus enabled true` is configured, the `container` plugin
-exports ten metrics (five instance metrics and five shell session metrics):
+exports twelve metrics (seven instance metrics and five shell session metrics):
 
 | Metric | Type | Labels | Meaning |
 |--------|------|--------|---------|
@@ -242,6 +306,8 @@ exports ten metrics (five instance metrics and five shell session metrics):
 | `ze_container_instance_restarts_total` | counter | `name` | Total automatic restarts after the first start |
 | `ze_container_instance_last_exit_status` | gauge | `name` | Last exit code, or `128 + signal` when ended by a signal (deleted when unset) |
 | `ze_container_instance_oom_kills_total` | counter | `name` | Cumulative cgroup v2 `memory.events` `oom_kill` count for the instance |
+| `ze_container_instance_healthy` | gauge | `name` | `1` when health status is `healthy`, `0` when `health-check` is configured and status is `starting`, `unhealthy`, or not running |
+| `ze_container_instance_health_checks_total` | counter | `name`, `result` | Total completed health-check probes by outcome (`healthy`, `unhealthy`, `timeout`, `error`) |
 | `ze_container_shell_sessions_open` | gauge | `name` | Currently open shell sessions for the container |
 | `ze_container_shell_sessions_started_total` | counter | `name` | Total shell sessions started for the container |
 | `ze_container_shell_sessions_ended_total` | counter | `reason` | Total shell sessions ended across containers, by end reason |
@@ -249,8 +315,11 @@ exports ten metrics (five instance metrics and five shell session metrics):
 | `ze_container_shell_bytes_out_total` | counter | `name` | Total output bytes relayed out of shell sessions for the container |
 
 Per-instance series are deleted when a container leaves the configuration.
+`ze_container_instance_healthy` and all four
+`ze_container_instance_health_checks_total{name,result}` series are also deleted
+when `health-check` is removed on reload.
 
-<!-- source: internal/plugins/container/metrics.go -- bindMetrics, syncStateMetrics, deleteInstanceMetrics, addOOMKills, incRestarts -->
+<!-- source: internal/plugins/container/metrics.go -- bindMetrics, syncStateMetrics, deleteInstanceMetrics, setInstanceHealthy, incInstanceHealthCheck, deleteInstanceHealthMetrics, addOOMKills, incRestarts -->
 
 ## Mapping from a common router container model
 

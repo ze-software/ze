@@ -101,6 +101,8 @@ func SpanningDoctorFixesForTest(name, ref, volume string) []DoctorFixEntry {
 			entries = append(entries, DoctorFixEntry{Source: "spanningDoctorChecks:" + checkName, Line: restartCommand(name)})
 		case "container-terminal-refused":
 			entries = append(entries, DoctorFixEntry{Source: "spanningDoctorChecks:" + checkName, Line: logCommand(name)})
+		case "container-unhealthy":
+			entries = append(entries, DoctorFixEntry{Source: "spanningDoctorChecks:" + checkName, Line: extensiveListCommand(name)})
 		default:
 			panic("BUG: container: spanningDoctorChecks entry missing from SpanningDoctorFixesForTest: " + checkName)
 		}

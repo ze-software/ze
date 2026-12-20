@@ -1,0 +1,95 @@
+# Question: when a running container configures a passing `health-check` whose
+# command writes >4 KiB with ANSI escape bytes and invalid UTF-8 to both stdout
+# and stderr, does Ze report `health: "healthy"` in `show container list`,
+# populate the sanitized bounded `health-check` object in `| extensive`, and
+# expose `ze_container_instance_healthy 1` and
+# `ze_container_instance_health_checks_total` on Prometheus `/metrics`
+# (spec-container-6-health-check AC-3 and AC-8)?
+#
+# VALIDATES: YANG config parsing through A1 second-process execution, bounded
+# 4 KiB capture and output sanitization (UTF-8 valid, control chars stripped,
+# <=200 bytes), listing/extensive JSON shape, and Prometheus metrics wiring.
+# PREVENTS: missing health-check wiring, unbounded probe output buffering,
+# control-character or invalid UTF-8 leakage into CLI JSON, or missing metrics.
+#
+# A unit test cannot decide it: it requires the real daemon parsing
+# ze-container-conf.yang, running `/bin/sh health-noisy 0` inside a real Linux
+# container through A1 setns, answering `show container list` over CLI, and
+# serving Prometheus `/metrics` over HTTP.
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-hc-basic-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true
+		netdata {
+			enabled false
+		}
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+container {
+	instance shell-hc-basic {
+		image probe
+		health-check {
+			command "/bin/sh health-noisy 0";
+			interval 2;
+			timeout 1;
+			retries 2;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-hc-basic-$PORT:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=ze-containerprobe verify /run/ze-container-test-hc-basic-$PORT shell-hc-basic:timeout=45s:exit=0
+cmd=foreground:seq=4:exec=ze-containerprobe health-wait shell-hc-basic 30 state=running status=healthy failures=0 interval=2 retries=2 last-exit-status=0 last-output=noisy last-output-max-bytes=200 last-output-clean=true last-check=present:timeout=45s:exit=0
+expect=stdout:contains=health=healthy
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=5:exec=ze cli -c "show container list | json":exit=0
+expect=stdout:pattern="name":\s*"shell-hc-basic"
+expect=stdout:pattern="state":\s*"running"
+expect=stdout:pattern="health":\s*"healthy"
+
+cmd=foreground:seq=6:exec=ze cli -c "show container list | limit name shell-hc-basic | extensive | json":exit=0
+expect=stdout:contains="health-check"
+expect=stdout:pattern="command":\s*"/bin/sh health-noisy 0"
+expect=stdout:pattern="interval":\s*2
+expect=stdout:pattern="timeout":\s*1
+expect=stdout:pattern="retries":\s*2
+expect=stdout:pattern="status":\s*"healthy"
+expect=stdout:pattern="consecutive-failures":\s*0
+expect=stdout:contains="last-check"
+expect=stdout:pattern="last-exit-status":\s*0
+expect=stdout:contains="last-output"
+
+http=wait:seq=1:url=http://127.0.0.1:$PORT2/metrics:status=200:contains=ze_container_instance_healthy{name="shell-hc-basic"} 1:timeout=15s
+http=get:seq=1:url=http://127.0.0.1:$PORT2/metrics:status=200:contains=ze_container_instance_health_checks_total{name="shell-hc-basic",result="healthy"}
