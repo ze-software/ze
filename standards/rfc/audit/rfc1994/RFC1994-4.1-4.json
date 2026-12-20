@@ -1,19 +1,19 @@
 {
-  "note": "Rejudge 2026-11-08: TestRFC1994PeerTransmitsResponseForEveryChallenge and TestRFC1994PeerSendsNoResponseWithoutChallenge changed only by passing t to runCHAPClient, which now feeds frames through testFrameReader and the shared Identifier counter. Positive: two Challenges (0x42, 0x43) draw exactly two CHAP packets, Code 2, each with its Challenge's Identifier. Negative: Code 2 and Code 5 packets draw no CHAP packet (len == 0). The IPCP-window and network-phase positives of the earlier verdict are unchanged.",
+  "note": "Rejudged after c2c098981c changed TestRFC1994IPCPWindowChallengeAnswered and TestRFC1994IPCPWindowNoResponseWithoutChallenge: each replaces a bare <-done after close(stop) with a check that negotiateIPCP returned errStopDuringIPCP, the sentinel runIPCP now returns on stopCh (independent test judge approval in that commit). Re-read RFC 1994 Section 4.1 ('Whenever a Challenge packet is received, the peer MUST transmit a CHAP packet with the Code field set to 2 (Response).'). Every earlier assertion stays: positive, a Challenge (Identifier 0x55) received while IPCP negotiates draws exactly one CHAP packet, Code 2, Identifier 0x55, Value-Size 16, the MD5 of Identifier, secret and Challenge value, and Name 'user', with negotiation still running before stop; negative, a Code 2 and a Code 5 CHAP packet draw no CHAP packet (len == 0). The new check adds that negotiation ended only through the stop, so neither test can pass on a negotiateIPCP that returned early for another reason. The network-phase pair (keepaliveLoop), the Authentication-phase pair (TestRFC1994PeerTransmitsResponseForEveryChallenge: two Challenges 0x42/0x43 draw two Code 2 packets with their Identifiers; TestRFC1994PeerSendsNoResponseWithoutChallenge: Code 2 and Code 5 draw none) and the buildCHAPResponse pair are byte-identical.",
   "requirement_sha": "d8f32281ecc9458f",
   "tests": {
-    "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994IPCPWindowChallengeAnswered": "75ff1b2797ceec71",
-    "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994IPCPWindowNoResponseWithoutChallenge": "75ff1b2797ceec71",
-    "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994NetworkPhaseChallengeAnswered": "75ff1b2797ceec71",
-    "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994NetworkPhaseNoResponseWithoutChallenge": "75ff1b2797ceec71",
+    "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994IPCPWindowChallengeAnswered": "0d5ce085aaffc190",
+    "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994IPCPWindowNoResponseWithoutChallenge": "0d5ce085aaffc190",
+    "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994NetworkPhaseChallengeAnswered": "0d5ce085aaffc190",
+    "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994NetworkPhaseNoResponseWithoutChallenge": "0d5ce085aaffc190",
     "internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go::TestRFC1994PeerSendsNoResponseWithoutChallenge": "29625207beabd3ce",
     "internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go::TestRFC1994PeerTransmitsResponseForEveryChallenge": "29625207beabd3ce",
     "internal/component/l2tp/pppoeclient/session_test.go::TestBuildCHAPResponse": "50a2fa5b77fbaf66",
     "internal/component/l2tp/pppoeclient/session_test.go::TestBuildCHAPResponseMalformed": "50a2fa5b77fbaf66"
   },
   "units": {
-    "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994IPCPWindowChallengeAnswered": "bda8c100a2cee0bc",
-    "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994IPCPWindowNoResponseWithoutChallenge": "2c9ac2414832a1a4",
+    "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994IPCPWindowChallengeAnswered": "e98cf4034381b37f",
+    "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994IPCPWindowNoResponseWithoutChallenge": "2c78a53535885618",
     "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994NetworkPhaseChallengeAnswered": "72820710d623d026",
     "internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go::TestRFC1994NetworkPhaseNoResponseWithoutChallenge": "f5b3dff100b44d7e",
     "internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go::TestRFC1994PeerSendsNoResponseWithoutChallenge": "d9c34324d546e196",
