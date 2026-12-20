@@ -56,9 +56,9 @@ func TestGokHelperCompletionStopsImagePostwork(t *testing.T) {
 			for _, name := range []string{"helper-a", "helper-b"} {
 				pinTestApplianceHostArch(t, dir, name)
 			}
-			oldMkfs, oldDebugfs := e2fsMkfs, e2fsDebugfs
-			e2fsMkfs, e2fsDebugfs = "fixture-mkfs", "fixture-debugfs"
-			t.Cleanup(func() { e2fsMkfs, e2fsDebugfs = oldMkfs, oldDebugfs })
+			oldMkfs, oldDebugfs, oldTune2fs, oldE2fsck := e2fsMkfs, e2fsDebugfs, e2fsTune2fs, e2fsE2fsck
+			e2fsMkfs, e2fsDebugfs, e2fsTune2fs, e2fsE2fsck = "fixture-mkfs", "fixture-debugfs", "fixture-tune2fs", "fixture-e2fsck"
+			t.Cleanup(func() { e2fsMkfs, e2fsDebugfs, e2fsTune2fs, e2fsE2fsck = oldMkfs, oldDebugfs, oldTune2fs, oldE2fsck })
 			oldExecute, oldExternal := gokExecuteFn, runExternalFn
 			calls := 0
 			var prepared string

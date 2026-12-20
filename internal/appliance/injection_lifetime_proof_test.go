@@ -51,7 +51,7 @@ func TestInjectionConsumerCancellationJoinsDescendants(t *testing.T) {
 		t.Fatal(err)
 	}
 	later := filepath.Join(work, "later")
-	for _, name := range []string{"debugfs", "e2fsck"} {
+	for _, name := range []string{"debugfs", "tune2fs", "e2fsck"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nprintf reached >> \"$INJECT_LIFETIME_LATER\"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}

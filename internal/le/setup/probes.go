@@ -374,8 +374,8 @@ func cellarNewerFirst(a, b string) bool {
 	return len(left) > len(right)
 }
 
-// e2fsprogsDirs returns every directory that can contain mkfs.ext4 and debugfs.
-// It orders the best directory first.
+// e2fsprogsDirs returns every directory that can contain mkfs.ext4, debugfs,
+// tune2fs, and e2fsck. It orders the best directory first.
 //
 // e2fsprogs is keg-only, so Homebrew does not link it to PATH. Therefore, a
 // PATH lookup fails even when e2fsprogs is installed correctly. Its binaries
@@ -402,15 +402,16 @@ func (s *Setup) e2fsprogsDirs() []string {
 	return append(dirs, "/usr/sbin", "/sbin")
 }
 
-// probeE2fsprogs reports whether ONE directory contains BOTH e2fsprogs tools.
-//
-// Both tools are required. The appliance image build formats /perm with
-// mkfs.ext4 and then injects credentials with debugfs. A one-tool probe can pass
-// when the directory contains only the first tool, and the build then fails
-// later in `runGokBuild` (`internal/appliance`).
+// probeE2fsprogs reports whether ONE directory contains all four e2fsprogs
+// tools required for appliance image builds: mkfs.ext4, debugfs, tune2fs, and
+// e2fsck. A partial probe can pass when the directory lacks one of the tools,
+// and the build then fails later in `runGokBuild` (`internal/appliance`).
 func (s *Setup) probeE2fsprogs() bool {
 	for _, dir := range s.e2fsprogsDirs() {
-		if isFile(filepath.Join(dir, "mkfs.ext4")) && isFile(filepath.Join(dir, "debugfs")) {
+		if isFile(filepath.Join(dir, "mkfs.ext4")) &&
+			isFile(filepath.Join(dir, "debugfs")) &&
+			isFile(filepath.Join(dir, "tune2fs")) &&
+			isFile(filepath.Join(dir, "e2fsck")) {
 			return true
 		}
 	}

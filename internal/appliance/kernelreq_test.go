@@ -420,3 +420,47 @@ func TestEnforceHardwareKMSFirmware(t *testing.T) {
 		t.Fatalf("enforceKernelRequirements with firmware: %v", err)
 	}
 }
+
+// VALIDATES: AC-3 of spec-appliance-perm-format.md. Both kernel floors,
+// fragments, and require manifests hold CONFIG_QUOTA and CONFIG_QFMT_V2.
+// PREVENTS: a runtime or installer kernel dropping quota support and failing
+// to mount the persistent partition read-write.
+func TestKernelFloorsRequireQuota(t *testing.T) {
+	quotaSymbols := []string{"CONFIG_QUOTA", "CONFIG_QFMT_V2"}
+	for _, symbol := range quotaSymbols {
+		if !slices.Contains(universalKernelRequirements, symbol) {
+			t.Errorf("universalKernelRequirements missing %s", symbol)
+		}
+		if !slices.Contains(runtimeKernelRequirements, symbol) {
+			t.Errorf("runtimeKernelRequirements missing %s", symbol)
+		}
+	}
+	for _, fragment := range []string{
+		filepath.Join("..", "..", "deploy", "kernel", "installer", "kernel.config"),
+		filepath.Join("..", "..", "deploy", "kernel", "runtime", "kernel.config"),
+	} {
+		enabled, _, err := readKernelConfig(fragment)
+		if err != nil {
+			t.Fatalf("readKernelConfig(%s): %v", fragment, err)
+		}
+		for _, symbol := range quotaSymbols {
+			if !enabled[symbol] {
+				t.Errorf("%s does not enable %s=y", fragment, symbol)
+			}
+		}
+	}
+	for _, manifest := range []string{
+		filepath.Join("..", "..", "deploy", "kernel", "installer", "kernel.require"),
+		filepath.Join("..", "..", "deploy", "kernel", "runtime", "kernel.require"),
+	} {
+		required, err := readKernelRequireManifest(manifest)
+		if err != nil {
+			t.Fatalf("readKernelRequireManifest(%s): %v", manifest, err)
+		}
+		for _, symbol := range quotaSymbols {
+			if !slices.Contains(required, symbol) {
+				t.Errorf("%s missing %s", manifest, symbol)
+			}
+		}
+	}
+}

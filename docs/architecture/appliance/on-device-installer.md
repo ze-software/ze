@@ -248,8 +248,9 @@ reachable but unprovisioned state, gated on `ze.gokrazy.enabled`.
   writes at a file offset, the other writes to a block device. They share the
   verifiers, the validators, and the codebase, and they do not share one inject
   function. A change to one is not a change to the other.
-- `e2fsck` structural check and the loopback mount verify are extra layers.
-  The first is best-effort, the second is root-only.
+- The `e2fsck` structural check is required for the persistent partition: a
+  build host without `e2fsck` fails the build and names the tool. The loopback
+  mount verify stays root-only.
 
 ## Trap
 

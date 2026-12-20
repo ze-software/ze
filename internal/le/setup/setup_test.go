@@ -1158,12 +1158,13 @@ func TestTheApplianceRowsCarryTheDoctorsDependencies(t *testing.T) {
 	}
 
 	for name, want := range map[string]struct {
-		probe  []string
-		doctor string
+		probe    []string
+		probeAny bool
+		doctor   string
 	}{
-		"grub":      {[]string{"grub-mkstandalone", "grub2-mkstandalone"}, "appliance-grub"},
-		"xorriso":   {[]string{"xorriso"}, "appliance-xorriso"},
-		"e2fsprogs": {[]string{"mkfs.ext4", "debugfs"}, "appliance-e2fsprogs"},
+		"grub":      {[]string{"grub-mkstandalone", "grub2-mkstandalone"}, true, "appliance-grub"},
+		"xorriso":   {[]string{"xorriso"}, false, "appliance-xorriso"},
+		"e2fsprogs": {[]string{"mkfs.ext4", "debugfs", "tune2fs", "e2fsck"}, false, "appliance-e2fsprogs"},
 	} {
 		tool, ok := byName[name]
 		if !ok {
@@ -1172,6 +1173,9 @@ func TestTheApplianceRowsCarryTheDoctorsDependencies(t *testing.T) {
 		}
 		if !slices.Equal(tool.Probe, want.probe) {
 			t.Errorf("%s probes %v, want %v", name, tool.Probe, want.probe)
+		}
+		if tool.ProbeAny != want.probeAny {
+			t.Errorf("%s ProbeAny = %v, want %v", name, tool.ProbeAny, want.probeAny)
 		}
 		if tool.DoctorCheck != want.doctor {
 			t.Errorf("%s names doctor check %q, want %q", name, tool.DoctorCheck, want.doctor)

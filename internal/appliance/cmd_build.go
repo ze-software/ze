@@ -17,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/appliance/instance"
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/appliance/permformat"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/gptdisk"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -32,20 +33,49 @@ func init() {
 const (
 	// gptSectorSize is the sector the boot partition's FAT header is checked
 	// against before a push (readPushBoot): the table's sector.
-	gptSectorSize = gptdisk.SectorBytes
-	buildTimeout  = 10 * time.Minute
+	gptSectorSize   = gptdisk.SectorBytes
+	buildTimeout    = 10 * time.Minute
+	e2fsDebugfsTool = "debugfs"
+	e2fsInstallFix  = "install e2fsprogs 1.43 or later (e2fsprogs-extra on Alpine, brew install e2fsprogs on macOS)"
 )
 
 var (
 	// Each e2fsprogs tool is resolved on its own; see ResolveE2FSTool for why a
 	// single shared directory was the wrong assumption.
-	e2fsMkfs      = ResolveE2FSTool("mkfs.ext4")
-	e2fsDebugfs   = ResolveE2FSTool("debugfs")
-	e2fsE2fsck    = ResolveE2FSTool("e2fsck")
+	e2fsMkfs      = ResolveE2FSTool(permformat.FormatTool)
+	e2fsDebugfs   = ResolveE2FSTool(e2fsDebugfsTool)
+	e2fsTune2fs   = ResolveE2FSTool(permformat.QuotaTool)
+	e2fsE2fsck    = ResolveE2FSTool(permformat.CheckTool)
 	runExternalFn = runExternal
 	gokBuildFn    = runGokInProcess
 	gokExecuteFn  = ExecuteGok
 )
+
+func missingE2FSTools() []string {
+	var missing []string
+	for _, tool := range []struct {
+		name string
+		path string
+	}{
+		{name: permformat.FormatTool, path: e2fsMkfs},
+		{name: e2fsDebugfsTool, path: e2fsDebugfs},
+		{name: permformat.QuotaTool, path: e2fsTune2fs},
+		{name: permformat.CheckTool, path: e2fsE2fsck},
+	} {
+		if tool.path == "" {
+			missing = append(missing, tool.name)
+		}
+	}
+	return missing
+}
+
+func missingE2FSToolsError() error {
+	missing := missingE2FSTools()
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("e2fsprogs tools not found (%s); %s", strings.Join(missing, ", "), e2fsInstallFix)
+}
 
 // buildOutcome preserves the builders' established 0/1 success/failure
 // contract while carrying helper completion without claiming an image exists.
@@ -219,12 +249,12 @@ func buildOne(name string) buildOutcome {
 		defer ZeroBytes(passphrase)
 	}
 
-	// Name the tool that is missing: "e2fsprogs not found" sent readers looking
-	// for the package when, on a split-package distribution, only debugfs was
-	// absent (Alpine keeps it in e2fsprogs-extra).
-	if e2fsMkfs == "" || e2fsDebugfs == "" {
-		fmt.Fprintf(os.Stderr, "error: e2fsprogs tools not found (mkfs.ext4=%q debugfs=%q); install e2fsprogs (and e2fsprogs-extra on Alpine, brew install e2fsprogs on macOS)\n",
-			e2fsMkfs, e2fsDebugfs)
+	// Name every missing tool: split-package distributions ship some tools in
+	// separate packages (Alpine keeps debugfs in e2fsprogs-extra), and the
+	// persistent partition format requires tune2fs and e2fsck from e2fsprogs 1.43+.
+	if err := missingE2FSToolsError(); err != nil {
+		var errBuf textbuf.Buffer
+		errBuf.Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // CLI error
 		return exitError
 	}
 
@@ -578,22 +608,28 @@ func injectZeFS(
 		return exitError
 	}
 
-	perm4K := permSize / 4096
-	// Filesystem size in 4096-byte blocks. mkfs is forced to -b 4096 below, so
-	// the block count must be in 4096-byte units. Using permSize/1024 here with
-	// 4096-byte blocks would format a filesystem 4x the partition, overrunning
-	// /perm so it fails to mount on the target.
-	permBlocks := perm4K
+	if err := missingE2FSToolsError(); err != nil {
+		var errBuf textbuf.Buffer
+		errBuf.Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // CLI error
+		return exitError
+	}
+
+	// Filesystem size in permformat.BlockSize-byte blocks. FormatArgs sets the
+	// matching block size, so the block count must use the same unit.
+	permBlocks := permSize / permformat.BlockSize
 
 	mkfs := e2fsMkfs
 	debugfs := e2fsDebugfs
+	tune2fs := e2fsTune2fs
 
 	fmt.Fprintf(os.Stderr, "formatting /perm partition...\n")
-	if err := runInjectionCommand(ctx, execute, mkfs, "-q", "-F", "-O", "^metadata_csum",
-		"-b", "4096",
-		"-E", "offset="+strconv.FormatInt(permOff, 10),
-		imgPath, strconv.FormatInt(permBlocks, 10)); err != nil {
-		fmt.Fprintf(os.Stderr, "error: mkfs.ext4: %v\n", err)
+	var tbOff, tbBlocks textbuf.Buffer
+	offsetOpt := tbOff.Str("offset=").Int(permOff).String()
+	blocksArg := tbBlocks.Int(permBlocks).String()
+	mkfsArgs := append(permformat.FormatArgs(offsetOpt), imgPath, blocksArg)
+	if err := runInjectionCommand(ctx, execute, mkfs, mkfsArgs...); err != nil {
+		var errBuf textbuf.Buffer
+		errBuf.Str("error: ").Str(permformat.FormatTool).Str(": ").Err(err).Str(" (").Str(e2fsInstallFix).Str(")\n").StdErr() //nolint:errcheck // CLI error
 		return exitError
 	}
 
@@ -655,6 +691,13 @@ func injectZeFS(
 			}
 			slog.Warn("bake build.json into image failed (non-fatal)", "error", err)
 		}
+	}
+
+	quotaArgs := append(permformat.QuotaStepArgs(), permImg)
+	if err := runInjectionCommand(ctx, execute, tune2fs, quotaArgs...); err != nil {
+		var errBuf textbuf.Buffer
+		errBuf.Str("error: ").Str(permformat.QuotaTool).Str(": ").Err(err).Str(" (").Str(e2fsInstallFix).Str(")\n").StdErr() //nolint:errcheck // CLI error
+		return exitError
 	}
 
 	if err := verifyInject(ctx, permImg, dbPath, execute); err != nil {

@@ -2,7 +2,7 @@
 
 // Package permformat declares the format of the appliance's persistent
 // partition once: the arguments of the format step and of the quota step that
-// follows it.
+// follows it, the structural check tool, and the superblock verification check.
 //
 // The filesystem keeps its build-time properties for life, because a device
 // grows it with the kernel's online resize and never formats it again. A
@@ -10,31 +10,36 @@
 // per-device difference nobody can see, so every property is named here.
 //
 // Every formatter of a persistent partition derives its arguments from this
-// package and names no property of its own. Today the one caller is the ext4
-// fixture set the QEMU guest tests attach (internal/test/ext4fixture). The
-// appliance build (internal/appliance injectZeFS), the docker-host lab image
-// (internal/le/setup/docker/host formatPerm) and the list of properties the
-// build checks in the superblock join it with the build-format and own-system
-// guest phases of plan/post-release/features/spec-appliance-perm-grows-at-install.md.
+// package and names no property of its own: the ext4 fixture set the QEMU
+// guest tests attach (internal/test/ext4fixture), the appliance build
+// (internal/appliance injectZeFS), and the docker-host lab image
+// (internal/le/setup/docker/host formatPerm), as specified in
+// plan/post-release/features/spec-appliance-perm-format.md.
 //
-// The package holds declarations only and runs nothing. Safe for concurrent
-// use.
+// The package holds declarations and pure superblock verification only and
+// runs no external tool. Safe for concurrent use.
 package permformat
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/ze-software/ze/internal/core/ext4fs"
 )
 
-// The e2fsprogs programs the two steps run. Each caller resolves the path
-// itself (appliance.ResolveE2FSTool on a build host).
+// The e2fsprogs programs the format, quota, and check steps run. Each caller
+// resolves the path itself (appliance.ResolveE2FSTool on a build host).
 const (
 	// FormatTool makes the filesystem.
 	FormatTool = "mkfs.ext4"
 	// QuotaTool adds the quota feature and stores the mount option, after
 	// the files the build injects are written.
 	QuotaTool = "tune2fs"
+	// CheckTool verifies filesystem structure, quota accounting, and metadata
+	// checksums.
+	CheckTool = "e2fsck"
 )
 
 // The properties of the format.
@@ -63,8 +68,17 @@ const (
 	MountOption = "prjquota"
 )
 
-// features is the whole feature list of the format step. Metadata checksums
-// are absent, as in the build before this definition existed.
+type featureFlag struct {
+	name string
+	bit  uint32
+}
+
+// features is the whole feature list of the format step. uninit_bg
+// (RO_COMPAT_GDT_CSUM) is never named because it must not be set beside
+// metadata_csum.
+// LINUX-EXT4-DISK-LAYOUT-Super-13: "0x10 - Has reserved GDT blocks for filesystem expansion (COMPAT_RESIZE_INODE). Requires RO_COMPAT_SPARSE_SUPER."
+// LINUX-EXT4-DISK-LAYOUT-Super-16: "0x400 - This filesystem supports metadata checksumming."
+// LINUX-EXT4-DISK-LAYOUT-Super-18: "0x2000 - Filesystem tracks project quotas. (RO_COMPAT_PROJECT)"
 var features = []string{
 	"has_journal",
 	"extent",
@@ -80,6 +94,32 @@ var features = []string{
 	"dir_index",
 	"ext_attr",
 	"project",
+	"metadata_csum",
+}
+
+var requiredCompatFeatures = []featureFlag{
+	{name: "has_journal", bit: ext4fs.CompatHasJournal},
+	{name: "ext_attr", bit: ext4fs.CompatExtAttr},
+	{name: "resize_inode", bit: ext4fs.CompatResizeInode},
+	{name: "dir_index", bit: ext4fs.CompatDirIndex},
+}
+
+var requiredIncompatFeatures = []featureFlag{
+	{name: "filetype", bit: ext4fs.IncompatFiletype},
+	{name: "extent", bit: ext4fs.IncompatExtents},
+	{name: "64bit", bit: ext4fs.Incompat64Bit},
+	{name: "flex_bg", bit: ext4fs.IncompatFlexBG},
+}
+
+var requiredROCompatFeatures = []featureFlag{
+	{name: "sparse_super", bit: ext4fs.ROCompatSparseSuper},
+	{name: "large_file", bit: ext4fs.ROCompatLargeFile},
+	{name: "huge_file", bit: ext4fs.ROCompatHugeFile},
+	{name: "dir_nlink", bit: ext4fs.ROCompatDirNlink},
+	{name: "extra_isize", bit: ext4fs.ROCompatExtraIsize},
+	{name: "quota", bit: ext4fs.ROCompatQuota},
+	{name: "metadata_csum", bit: ext4fs.ROCompatMetadataCsum},
+	{name: "project", bit: ext4fs.ROCompatProject},
 }
 
 // Features answers the feature list of the format step, in order. The caller
@@ -128,4 +168,62 @@ func MountOptionArgs() []string {
 // which the caller appends.
 func QuotaStepArgs() []string {
 	return append(QuotaFeatureArgs(), MountOptionArgs()...)
+}
+
+// VerifySuperblock checks that sb holds every property required for the
+// appliance persistent partition.
+func VerifySuperblock(sb ext4fs.Superblock) error {
+	if sb.BlockSize != BlockSize {
+		return fmt.Errorf("permformat: superblock block size is %d bytes, want %d", sb.BlockSize, BlockSize)
+	}
+	if sb.InodeSize != InodeSize {
+		return fmt.Errorf("permformat: superblock inode size is %d bytes, want %d", sb.InodeSize, InodeSize)
+	}
+	// LINUX-EXT4-DISK-LAYOUT-Super-17: "This filesystem supports metadata checksumming. (RO_COMPAT_METADATA_CSUM; implies RO_COMPAT_GDT_CSUM, though GDT_CSUM must not be set)"
+	if sb.FeatureROCompat&ext4fs.ROCompatMetadataCsum != 0 {
+		if sb.FeatureROCompat&ext4fs.ROCompatGDTCsum != 0 {
+			return fmt.Errorf("permformat: superblock sets gdt_csum (uninit_bg, 0x%x) beside metadata_csum", ext4fs.ROCompatGDTCsum)
+		}
+	}
+	if err := checkFeatures("compat", sb.FeatureCompat, requiredCompatFeatures); err != nil {
+		return err
+	}
+	if err := checkFeatures("incompat", sb.FeatureIncompat, requiredIncompatFeatures); err != nil {
+		return err
+	}
+	if err := checkFeatures("ro_compat", sb.FeatureROCompat, requiredROCompatFeatures); err != nil {
+		return err
+	}
+	if sb.ReservedGDTBlocks == 0 {
+		return fmt.Errorf("permformat: superblock reserved GDT blocks is 0, want > 0")
+	}
+	if sb.JournalInum == 0 {
+		return fmt.Errorf("permformat: superblock journal inode is 0, want non-zero")
+	}
+	if sb.ProjectQuotaInum == 0 {
+		return fmt.Errorf("permformat: superblock project quota inode is 0, want non-zero")
+	}
+	if sb.BlocksPerGroup == 0 {
+		return fmt.Errorf("permformat: superblock blocks per group is 0, want > 0")
+	}
+	if sb.InodesPerGroup == 0 {
+		return fmt.Errorf("permformat: superblock inodes per group is 0, want > 0")
+	}
+	wantInodesPerGroup := (uint64(sb.BlocksPerGroup) * uint64(sb.BlockSize)) / BytesPerInode
+	if uint64(sb.InodesPerGroup) != wantInodesPerGroup {
+		return fmt.Errorf("permformat: superblock inodes per group is %d, want %d for %d bytes per inode", sb.InodesPerGroup, wantInodesPerGroup, BytesPerInode)
+	}
+	if !slices.Contains(strings.Split(sb.MountOpts, ","), MountOption) {
+		return fmt.Errorf("permformat: superblock mount options %q do not contain %q", sb.MountOpts, MountOption)
+	}
+	return nil
+}
+
+func checkFeatures(set string, got uint32, required []featureFlag) error {
+	for _, f := range required {
+		if got&f.bit == 0 {
+			return fmt.Errorf("permformat: superblock missing %s feature %s (0x%x)", set, f.name, f.bit)
+		}
+	}
+	return nil
 }

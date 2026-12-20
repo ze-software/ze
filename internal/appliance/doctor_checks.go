@@ -249,13 +249,16 @@ func checkXorrisoBinary(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic
 }
 
 func checkE2fsprogs(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	if e2fsMkfs != "" && e2fsDebugfs != "" {
+	missing := missingE2FSTools()
+	if len(missing) == 0 {
 		return nil
 	}
 	return []diagnostic.Diagnostic{{
 		Code:     "doctor-appliance-e2fsprogs",
 		Severity: diagnostic.SeverityWarning,
-		Message:  "e2fsprogs not found (mkfs.ext4 + debugfs); install e2fsprogs for appliance builds",
+		Message:  "e2fsprogs tools missing (" + strings.Join(missing, ", ") + ")",
+		Help:     "appliance builds format and verify the persistent partition with e2fsprogs 1.43 or later",
+		Fix:      e2fsInstallFix,
 	}}
 }
 

@@ -11,17 +11,25 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"github.com/ze-software/ze/internal/appliance/permformat"
+	"github.com/ze-software/ze/internal/core/ext4fs"
 )
 
 // verifyInject runs all build-side verification tiers on the perm image:
-// content read-back (mandatory), e2fsck structural check, loopback mount
-// (Linux root only). Logs and returns the first error found.
+// content read-back (mandatory), superblock property check (mandatory),
+// e2fsck structural check (mandatory), and loopback mount (Linux root only).
+// Logs and returns the first error found.
 func verifyInject(ctx context.Context, permImg, dbPath string, execute func(context.Context, string, ...string) ([]byte, error)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := verifyInjectedDB(permImg, dbPath); err != nil {
 		slog.Error("inject verification failed", "error", err)
+		return err
+	}
+	if err := verifySuperblockProperties(permImg); err != nil {
+		slog.Error("perm superblock verification failed", "error", err)
 		return err
 	}
 	if err := verifyE2fsck(ctx, permImg, execute); err != nil {
@@ -33,6 +41,24 @@ func verifyInject(ctx context.Context, permImg, dbPath string, execute func(cont
 		return err
 	}
 	return ctx.Err()
+}
+
+// verifySuperblockProperties reads the ext4 superblock from permImg and checks
+// that it holds every property declared in permformat.
+func verifySuperblockProperties(permImg string) error {
+	f, err := os.Open(permImg) //nolint:gosec // build-controlled path
+	if err != nil {
+		return fmt.Errorf("open perm image for superblock check: %w", err)
+	}
+	defer f.Close() //nolint:errcheck // read-only
+	sb, err := ext4fs.ReadSuperblock(f)
+	if err != nil {
+		return fmt.Errorf("read perm superblock: %w", err)
+	}
+	if err := permformat.VerifySuperblock(sb); err != nil {
+		return fmt.Errorf("perm superblock check failed: %w", err)
+	}
+	return nil
 }
 
 // verifyInjectedDB reads the perm image and checks that the source
@@ -61,22 +87,20 @@ func verifyInjectedDB(permImg, dbPath string) error {
 }
 
 // verifyE2fsck runs e2fsck -fn on the perm image to check ext4 structural
-// integrity. Skips with a warning if e2fsck is not found. Fails the build
-// if e2fsck runs and reports errors.
+// integrity, quota accounting, and metadata checksums. It is required: a missing
+// e2fsck binary fails the build.
 func verifyE2fsck(ctx context.Context, permImg string, execute func(context.Context, string, ...string) ([]byte, error)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	e2fsck := e2fsE2fsck
 	if e2fsck == "" {
-		slog.Warn("e2fsck not found, skipping structural check")
-		return nil
+		return fmt.Errorf("%s not found; %s is required to verify filesystem structure, quota accounting, and metadata checksums; %s", permformat.CheckTool, permformat.CheckTool, e2fsInstallFix)
 	}
 	// Still stat it: the path was resolved at process start, and a test (or a
 	// package removal) can leave it pointing at something that is no longer there.
 	if _, statErr := os.Stat(e2fsck); statErr != nil {
-		slog.Warn("e2fsck not found, skipping structural check")
-		return nil //nolint:nilerr // intentional: skip when e2fsck not installed
+		return fmt.Errorf("%s not found at %s: %w; %s is required to verify filesystem structure, quota accounting, and metadata checksums; %s", permformat.CheckTool, e2fsck, statErr, permformat.CheckTool, e2fsInstallFix)
 	}
 	if err := runInjectionCommand(ctx, execute, e2fsck, "-f", "-n", permImg); err != nil {
 		return fmt.Errorf("ext4 structural check failed: %w", err)

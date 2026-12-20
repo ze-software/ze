@@ -253,8 +253,8 @@ func requiredTools() []Tool {
 		},
 		{
 			Name:        toolE2fsprogs,
-			Probe:       []string{"mkfs.ext4", "debugfs"},
-			ProbeAny:    true,
+			Probe:       []string{"mkfs.ext4", "debugfs", "tune2fs", "e2fsck"},
+			ProbeAny:    false,
 			Brew:        toolE2fsprogs,
 			Apt:         toolE2fsprogs,
 			Required:    true,

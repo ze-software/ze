@@ -1,13 +1,16 @@
 package appliance
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/appliance/permformat"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
 	"github.com/ze-software/ze/internal/test/gptfixture"
 )
@@ -48,15 +51,16 @@ func fakeLoopbackMount(name string, args []string, dbContent []byte) {
 // therefore has to redirect each one, which is all this does.
 func useE2FSDir(t *testing.T, dir string) {
 	t.Helper()
-	oldMkfs, oldDebugfs, oldE2fsck := e2fsMkfs, e2fsDebugfs, e2fsE2fsck
+	oldMkfs, oldDebugfs, oldTune2fs, oldE2fsck := e2fsMkfs, e2fsDebugfs, e2fsTune2fs, e2fsE2fsck
 	if dir == "" {
-		e2fsMkfs, e2fsDebugfs, e2fsE2fsck = "", "", ""
+		e2fsMkfs, e2fsDebugfs, e2fsTune2fs, e2fsE2fsck = "", "", "", ""
 	} else {
-		e2fsMkfs = filepath.Join(dir, "mkfs.ext4")
-		e2fsDebugfs = filepath.Join(dir, "debugfs")
-		e2fsE2fsck = filepath.Join(dir, "e2fsck")
+		e2fsMkfs = filepath.Join(dir, permformat.FormatTool)
+		e2fsDebugfs = filepath.Join(dir, e2fsDebugfsTool)
+		e2fsTune2fs = filepath.Join(dir, permformat.QuotaTool)
+		e2fsE2fsck = filepath.Join(dir, permformat.CheckTool)
 	}
-	t.Cleanup(func() { e2fsMkfs, e2fsDebugfs, e2fsE2fsck = oldMkfs, oldDebugfs, oldE2fsck })
+	t.Cleanup(func() { e2fsMkfs, e2fsDebugfs, e2fsTune2fs, e2fsE2fsck = oldMkfs, oldDebugfs, oldTune2fs, oldE2fsck })
 }
 
 func TestEnsureModcacheRW(t *testing.T) {
@@ -364,16 +368,16 @@ func TestInjectZeFSUsesRunExternalFn(t *testing.T) {
 	}
 
 	e2fs := t.TempDir()
-	if err := os.WriteFile(filepath.Join(e2fs, "mkfs.ext4"), nil, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(e2fs, "debugfs"), nil, 0o755); err != nil {
-		t.Fatal(err)
+	for _, tool := range []string{"mkfs.ext4", "debugfs", "tune2fs", "e2fsck"} {
+		if err := os.WriteFile(filepath.Join(e2fs, tool), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	useE2FSDir(t, e2fs)
 
 	// debugfs write is mocked: simulate success by injecting db bytes into
-	// the perm temp file so verifyInjectedDB (bytes.Contains) passes.
+	// the perm temp file so verifyInjectedDB (bytes.Contains) passes, and write
+	// a valid superblock from tune2fs so verifySuperblockProperties passes.
 	runExternalFn = func(_ context.Context, name string, args ...string) ([]byte, error) {
 		base := filepath.Base(name)
 		calledNames = append(calledNames, base)
@@ -394,6 +398,9 @@ func TestInjectZeFSUsesRunExternalFn(t *testing.T) {
 				}
 			}
 		}
+		if base == "tune2fs" {
+			writeValidPermSuperblock(t, args[len(args)-1], nil)
+		}
 		return nil, nil
 	}
 
@@ -404,12 +411,18 @@ func TestInjectZeFSUsesRunExternalFn(t *testing.T) {
 
 	hasMkfs := false
 	hasDebugfs := false
+	hasTune2fs := false
+	hasE2fsck := false
 	for _, n := range calledNames {
-		if n == "mkfs.ext4" {
+		switch n {
+		case "mkfs.ext4":
 			hasMkfs = true
-		}
-		if n == "debugfs" {
+		case "debugfs":
 			hasDebugfs = true
+		case "tune2fs":
+			hasTune2fs = true
+		case "e2fsck":
+			hasE2fsck = true
 		}
 	}
 	if !hasMkfs {
@@ -417,6 +430,12 @@ func TestInjectZeFSUsesRunExternalFn(t *testing.T) {
 	}
 	if !hasDebugfs {
 		t.Error("injectZeFS did not call debugfs via runExternalFn")
+	}
+	if !hasTune2fs {
+		t.Error("injectZeFS did not call tune2fs via runExternalFn")
+	}
+	if !hasE2fsck {
+		t.Error("injectZeFS did not call e2fsck via runExternalFn")
 	}
 
 	// mkfs.ext4 must force 4096-byte blocks. For partition LBA 8..15:
@@ -447,14 +466,12 @@ func TestInjectZeFSFailsWhenWriteSilentlyDropped(t *testing.T) {
 	}
 
 	e2fs := t.TempDir()
-	if err := os.WriteFile(filepath.Join(e2fs, "mkfs.ext4"), nil, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(e2fs, "debugfs"), nil, 0o755); err != nil {
-		t.Fatal(err)
+	for _, tool := range []string{"mkfs.ext4", "debugfs", "tune2fs", "e2fsck"} {
+		if err := os.WriteFile(filepath.Join(e2fs, tool), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	useE2FSDir(t, e2fs)
-
 	old := runExternalFn
 	runExternalFn = func(_ context.Context, _ string, _ ...string) ([]byte, error) {
 		return nil, nil
@@ -484,11 +501,10 @@ func TestInjectZeFSMkfsArgsPinned(t *testing.T) {
 	}
 
 	e2fs := t.TempDir()
-	if err := os.WriteFile(filepath.Join(e2fs, "mkfs.ext4"), nil, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(e2fs, "debugfs"), nil, 0o755); err != nil {
-		t.Fatal(err)
+	for _, tool := range []string{"mkfs.ext4", "debugfs", "tune2fs", "e2fsck"} {
+		if err := os.WriteFile(filepath.Join(e2fs, tool), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	useE2FSDir(t, e2fs)
 
@@ -511,6 +527,9 @@ func TestInjectZeFSMkfsArgsPinned(t *testing.T) {
 				}
 			}
 		}
+		if filepath.Base(name) == "tune2fs" {
+			writeValidPermSuperblock(t, args[len(args)-1], nil)
+		}
 		return nil, nil
 	}
 	defer func() { runExternalFn = old }()
@@ -521,12 +540,7 @@ func TestInjectZeFSMkfsArgsPinned(t *testing.T) {
 	}
 
 	// Partition LBA 8..15: permOff=4096, permBlocks=1
-	wantArgs := []string{
-		"-q", "-F", "-O", "^metadata_csum",
-		"-b", "4096",
-		"-E", "offset=4096",
-		imgPath, "1",
-	}
+	wantArgs := append(permformat.FormatArgs("offset=4096"), imgPath, "1")
 	if len(mkfsArgs) != len(wantArgs) {
 		t.Fatalf("mkfs.ext4 args = %v, want %v", mkfsArgs, wantArgs)
 	}
@@ -603,7 +617,7 @@ func TestInjectZeFSBakesManifest(t *testing.T) {
 	}
 
 	e2fs := t.TempDir()
-	for _, tool := range []string{"mkfs.ext4", "debugfs"} {
+	for _, tool := range []string{permformat.FormatTool, e2fsDebugfsTool, permformat.QuotaTool, permformat.CheckTool} {
 		if err := os.WriteFile(filepath.Join(e2fs, tool), nil, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -617,8 +631,9 @@ func TestInjectZeFSBakesManifest(t *testing.T) {
 	var writes []string
 	old := runExternalFn
 	runExternalFn = func(_ context.Context, name string, args ...string) ([]byte, error) {
-		fakeLoopbackMount(filepath.Base(name), args, dbContent)
-		if filepath.Base(name) == "debugfs" {
+		base := filepath.Base(name)
+		fakeLoopbackMount(base, args, dbContent)
+		if base == e2fsDebugfsTool {
 			for _, a := range args {
 				if len(a) > 6 && a[:6] == "write " {
 					writes = append(writes, a)
@@ -630,6 +645,9 @@ func TestInjectZeFSBakesManifest(t *testing.T) {
 					}
 				}
 			}
+		}
+		if base == permformat.QuotaTool {
+			writeValidPermSuperblock(t, args[len(args)-1], nil)
 		}
 		return nil, nil
 	}
@@ -670,7 +688,7 @@ func TestInjectZeFSNoManifest(t *testing.T) {
 	}
 
 	e2fs := t.TempDir()
-	for _, tool := range []string{"mkfs.ext4", "debugfs"} {
+	for _, tool := range []string{permformat.FormatTool, e2fsDebugfsTool, permformat.QuotaTool, permformat.CheckTool} {
 		if err := os.WriteFile(filepath.Join(e2fs, tool), nil, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -684,8 +702,9 @@ func TestInjectZeFSNoManifest(t *testing.T) {
 	sawManifest := false
 	old := runExternalFn
 	runExternalFn = func(_ context.Context, name string, args ...string) ([]byte, error) {
-		fakeLoopbackMount(filepath.Base(name), args, dbContent)
-		if filepath.Base(name) == "debugfs" {
+		base := filepath.Base(name)
+		fakeLoopbackMount(base, args, dbContent)
+		if base == e2fsDebugfsTool {
 			for _, a := range args {
 				if len(a) > 6 && a[:6] == "write " {
 					if hasSuffix(a, "ze/build.json") {
@@ -699,6 +718,9 @@ func TestInjectZeFSNoManifest(t *testing.T) {
 					}
 				}
 			}
+		}
+		if base == permformat.QuotaTool {
+			writeValidPermSuperblock(t, args[len(args)-1], nil)
 		}
 		return nil, nil
 	}
@@ -825,4 +847,193 @@ func captureStderr(t *testing.T, fn func()) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// VALIDATES: AC-1 of spec-appliance-perm-format.md — injectZeFS passes every
+// property from permformat.FormatArgs (including metadata_csum and never
+// ^metadata_csum or uninit_bg) and runs tune2fs with QuotaStepArgs after the
+// debugfs writes.
+func TestInjectFormatsPersistentPartition(t *testing.T) {
+	imgDir := t.TempDir()
+	imgPath := filepath.Join(imgDir, "test.img")
+	writeInjectTestImage(t, imgPath)
+
+	dbContent := []byte("format-test-db")
+	dbPath := filepath.Join(imgDir, "database.zefs")
+	if err := os.WriteFile(dbPath, dbContent, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifestPath := filepath.Join(imgDir, ".build.json.baked")
+	if err := os.WriteFile(manifestPath, []byte(`{"image":"ze-test.img"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	e2fs := t.TempDir()
+	for _, tool := range []string{permformat.FormatTool, e2fsDebugfsTool, permformat.QuotaTool, permformat.CheckTool} {
+		if err := os.WriteFile(filepath.Join(e2fs, tool), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	useE2FSDir(t, e2fs)
+
+	type call struct {
+		tool string
+		args []string
+	}
+	var calls []call
+	execStub := func(_ context.Context, name string, args ...string) ([]byte, error) {
+		base := filepath.Base(name)
+		calls = append(calls, call{tool: base, args: append([]string(nil), args...)})
+		fakeLoopbackMount(base, args, dbContent)
+		if base == e2fsDebugfsTool {
+			for _, a := range args {
+				if strings.HasPrefix(a, "write ") {
+					f, err := os.OpenFile(args[len(args)-1], os.O_APPEND|os.O_WRONLY, 0) //nolint:gosec // test fixture
+					if err == nil {
+						_, _ = f.Write(dbContent)
+						_ = f.Close()
+					}
+				}
+			}
+		}
+		if base == permformat.QuotaTool {
+			writeValidPermSuperblock(t, args[len(args)-1], nil)
+		}
+		return nil, nil
+	}
+
+	if code := injectZeFS(t.Context(), imgPath, dbPath, manifestPath, execStub); code != exitOK {
+		t.Fatalf("injectZeFS returned %d, want %d", code, exitOK)
+	}
+
+	wantMkfs := append(permformat.FormatArgs("offset=4096"), imgPath, "1")
+	mkfsIdx, lastDebugfsIdx, tuneIdx, fsckIdx := -1, -1, -1, -1
+	var mkfsArgs, tuneArgs []string
+	for i, c := range calls {
+		switch c.tool {
+		case permformat.FormatTool:
+			mkfsIdx, mkfsArgs = i, c.args
+		case e2fsDebugfsTool:
+			lastDebugfsIdx = i
+		case permformat.QuotaTool:
+			tuneIdx, tuneArgs = i, c.args
+		case permformat.CheckTool:
+			fsckIdx = i
+		}
+	}
+	if mkfsIdx < 0 {
+		t.Fatalf("mkfs.ext4 was not called: %v", calls)
+	}
+	if !slices.Equal(mkfsArgs, wantMkfs) {
+		t.Errorf("mkfs.ext4 args = %v, want %v", mkfsArgs, wantMkfs)
+	}
+	joinedMkfs := strings.Join(mkfsArgs, " ")
+	if !strings.Contains(joinedMkfs, "metadata_csum") {
+		t.Errorf("mkfs.ext4 args missing metadata_csum: %v", mkfsArgs)
+	}
+	if strings.Contains(joinedMkfs, "^metadata_csum") {
+		t.Errorf("mkfs.ext4 args must never contain ^metadata_csum: %v", mkfsArgs)
+	}
+	if strings.Contains(joinedMkfs, "uninit_bg") {
+		t.Errorf("mkfs.ext4 args must never contain uninit_bg: %v", mkfsArgs)
+	}
+	for _, feat := range permformat.Features() {
+		if !strings.Contains(joinedMkfs, feat) {
+			t.Errorf("mkfs.ext4 args missing feature %q: %v", feat, mkfsArgs)
+		}
+	}
+	if tuneIdx < 0 {
+		t.Fatalf("tune2fs was not called: %v", calls)
+	}
+	if tuneIdx <= lastDebugfsIdx {
+		t.Errorf("tune2fs (index %d) ran before last debugfs call (index %d)", tuneIdx, lastDebugfsIdx)
+	}
+	wantQuotaPrefix := permformat.QuotaStepArgs()
+	if len(tuneArgs) != len(wantQuotaPrefix)+1 || !slices.Equal(tuneArgs[:len(wantQuotaPrefix)], wantQuotaPrefix) {
+		t.Errorf("tune2fs args = %v, want prefix %v followed by perm image path", tuneArgs, wantQuotaPrefix)
+	}
+	if fsckIdx <= tuneIdx {
+		t.Errorf("e2fsck (index %d) must run after tune2fs (index %d)", fsckIdx, tuneIdx)
+	}
+}
+
+// VALIDATES: A-7 of spec-appliance-perm-format.md — with real host e2fsprogs
+// tools, injectZeFS formats a 256 MiB persistent partition, writes the seed and
+// manifest, runs tune2fs quota step, passes verifySuperblockProperties, and
+// passes strict e2fsck -fn.
+func TestInjectedImagePassesStructuralCheck(t *testing.T) {
+	mkfs := ResolveE2FSTool(permformat.FormatTool)
+	debugfs := ResolveE2FSTool(e2fsDebugfsTool)
+	tune2fs := ResolveE2FSTool(permformat.QuotaTool)
+	e2fsck := ResolveE2FSTool(permformat.CheckTool)
+	for _, tool := range []struct{ name, path string }{
+		{permformat.FormatTool, mkfs},
+		{e2fsDebugfsTool, debugfs},
+		{permformat.QuotaTool, tune2fs},
+		{permformat.CheckTool, e2fsck},
+	} {
+		if tool.path == "" {
+			t.Fatalf("host missing %s; %s", tool.name, e2fsInstallFix)
+		}
+	}
+
+	oldMkfs, oldDebugfs, oldTune2fs, oldE2fsck := e2fsMkfs, e2fsDebugfs, e2fsTune2fs, e2fsE2fsck
+	e2fsMkfs, e2fsDebugfs, e2fsTune2fs, e2fsE2fsck = mkfs, debugfs, tune2fs, e2fsck
+	t.Cleanup(func() { e2fsMkfs, e2fsDebugfs, e2fsTune2fs, e2fsE2fsck = oldMkfs, oldDebugfs, oldTune2fs, oldE2fsck })
+
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "appliance.img")
+	const permBytes = 256 * 1024 * 1024
+	layout := gptfixture.Appliance(permBytes / gptfixture.SectorBytes)
+	f, err := os.Create(imgPath) //nolint:gosec // test fixture
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(int64(layout.DiskSectors * gptfixture.SectorBytes)); err != nil { //nolint:gosec // 256 MiB test image
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := layout.Write(f); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	dbContent := []byte("ze-perm-format-real-e2fsprogs-seed-payload")
+	dbPath := filepath.Join(dir, "database.zefs")
+	if err := os.WriteFile(dbPath, dbContent, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifestPath := filepath.Join(dir, ".build.json.baked")
+	if err := os.WriteFile(manifestPath, []byte(`{"appliance":"test","image":"appliance.img"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := injectZeFS(t.Context(), imgPath, dbPath, manifestPath, runExternal); code != exitOK {
+		t.Fatalf("injectZeFS with real host e2fsprogs returned %d, want %d", code, exitOK)
+	}
+
+	permOff, permSize, err := findLastPartition(imgPath)
+	if err != nil {
+		t.Fatalf("findLastPartition: %v", err)
+	}
+	permData, err := extractPartition(imgPath, permOff, permSize)
+	if err != nil {
+		t.Fatalf("extractPartition: %v", err)
+	}
+	if !bytes.Contains(permData, dbContent) {
+		t.Fatal("seed database bytes not found in injected persistent partition")
+	}
+	permCheck := filepath.Join(dir, "perm-check.img")
+	if err := os.WriteFile(permCheck, permData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifySuperblockProperties(permCheck); err != nil {
+		t.Fatalf("verifySuperblockProperties failed: %v", err)
+	}
+	if _, err := runExternal(t.Context(), e2fsck, "-f", "-n", permCheck); err != nil {
+		t.Fatalf("strict e2fsck -fn failed: %v", err)
+	}
 }

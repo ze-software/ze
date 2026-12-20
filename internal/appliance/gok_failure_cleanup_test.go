@@ -58,9 +58,9 @@ func runGokPackingFailureChild(t *testing.T) {
 	underPatchedTree(t, patchedTreeFixture(t, true))
 	dir := initTestAppliance(t, "failure-device", nil)
 	pinTestApplianceHostArch(t, dir, "failure-device")
-	oldMkfs, oldDebugfs := e2fsMkfs, e2fsDebugfs
-	e2fsMkfs, e2fsDebugfs = "fixture-mkfs", "fixture-debugfs"
-	t.Cleanup(func() { e2fsMkfs, e2fsDebugfs = oldMkfs, oldDebugfs })
+	oldMkfs, oldDebugfs, oldTune2fs, oldE2fsck := e2fsMkfs, e2fsDebugfs, e2fsTune2fs, e2fsE2fsck
+	e2fsMkfs, e2fsDebugfs, e2fsTune2fs, e2fsE2fsck = "fixture-mkfs", "fixture-debugfs", "fixture-tune2fs", "fixture-e2fsck"
+	t.Cleanup(func() { e2fsMkfs, e2fsDebugfs, e2fsTune2fs, e2fsE2fsck = oldMkfs, oldDebugfs, oldTune2fs, oldE2fsck })
 	if code := runBuild([]string{"failure-device"}); code != exitError {
 		t.Fatalf("appliance build code=%d, want packing failure", code)
 	}
