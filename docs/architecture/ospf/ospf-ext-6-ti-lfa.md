@@ -28,7 +28,7 @@ post-convergence path. This is a COMPUTE, CARRY-THROUGH and INSTALL feature. RFC
   ([ospf-8-spf-rib.md](ospf-8-spf-rib.md), step 4) is never used, because its link can be
   one that RFC 5286 Section 3.5 bars. If P has no other next hop, there is no repair.
   <!-- source: internal/plugins/ospf/spf/tilfa.go -- buildTILFA, tilfaBackup -->
-  <!-- test: internal/plugins/ospf/spf/parallel_links_test.go TestTILFANeverTakesABorrowedAddress -->
+  <!-- test: internal/plugins/ospf/spf/rfc5286_parallel_links_test.go TestTILFANeverTakesABorrowedAddress -->
   <!-- source: internal/plugins/ospf/spf/graph.go -- Graph -->
 - **A backup is PER-PRIMARY, never an ECMP sibling.** The route entry carries
   backups parallel to next-hops, the Loc-RIB path carries the backup next-hop

@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/ike/engine/rfc4301_esp_test.go::TestRFC4301ChildSAIsInstalledAsESP": "2679aa133463d7e2",
     "internal/plugins/ospf/ipsec_install_test.go::TestIPsecSAProtocolNumber": "55dee93c9574577a",
-    "internal/plugins/ospf/rfc4303_esp_probe_linux_test.go::TestRFC4303ESPPacketOnTheWireCarriesProtocol50": "1b959a720a9dcc8e",
-    "internal/plugins/ospf/rfc4303_esp_probe_linux_test.go::TestRFC4303IntegrityOnlyESPOnTheWireIsNotAH": "1b959a720a9dcc8e"
+    "internal/plugins/ospf/rfc4303_esp_probe_linux_test.go::TestRFC4303ESPPacketOnTheWireCarriesProtocol50": "8a7e866d3628e9cc",
+    "internal/plugins/ospf/rfc4303_esp_probe_linux_test.go::TestRFC4303IntegrityOnlyESPOnTheWireIsNotAH": "8a7e866d3628e9cc"
   },
   "units": {
     "internal/component/ike/engine/rfc4301_esp_test.go::TestRFC4301ChildSAIsInstalledAsESP": "a696d6f37369aabe",

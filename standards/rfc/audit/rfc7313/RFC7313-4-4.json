@@ -8,7 +8,7 @@
   "tests": {
     "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "5307f4fd9bb74422",
     "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "5307f4fd9bb74422",
-    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR": "99ccd563ddf7791d",
+    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR": "7853872d2e06d7d0",
     "internal/component/bgp/reactor/rfc7313_received_set_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet": "392870bbf8ea5b2c"
   },
   "units": {

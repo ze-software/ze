@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/ike/engine/rfc4303_inbound_key_linux_test.go::TestRFC4303InboundESPToAnotherLocalAddressMapsToNoSA": "90865ada3de27b8f",
     "internal/component/ike/engine/rfc4303_inbound_key_test.go::TestRFC4303InboundChildSAKeyedOnNegotiatedSPIAndLocalAddress": "63bae684c341d65f",
-    "internal/plugins/ospf/rfc4303_esp_probe_linux_test.go::TestRFC4303InboundESPMapsByConfiguredDestination": "1b959a720a9dcc8e",
-    "internal/plugins/ospf/rfc4303_esp_probe_linux_test.go::TestRFC4303InboundESPToUnconfiguredDestinationMapsToNoSA": "1b959a720a9dcc8e",
+    "internal/plugins/ospf/rfc4303_esp_probe_linux_test.go::TestRFC4303InboundESPMapsByConfiguredDestination": "8a7e866d3628e9cc",
+    "internal/plugins/ospf/rfc4303_esp_probe_linux_test.go::TestRFC4303InboundESPToUnconfiguredDestinationMapsToNoSA": "8a7e866d3628e9cc",
     "internal/plugins/ospf/rfc4303_esp_test.go::TestRFC4303InboundESPSAKeyedOnConfiguredDestination": "01b10f93731e39a0"
   },
   "units": {

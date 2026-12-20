@@ -2,8 +2,8 @@
   "note": "after the collector closes a session the sender reconnects, and not before the base wait since the first session",
   "requirement_sha": "7b983ab8eba0bf8a",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited": "94e84131af3555be",
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited#2": "94e84131af3555be"
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited": "960c1e1155cd2b97",
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited#2": "960c1e1155cd2b97"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited": "08ff67d65f4e1ea6",

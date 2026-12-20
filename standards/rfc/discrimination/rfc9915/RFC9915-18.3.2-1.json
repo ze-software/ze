@@ -2,7 +2,7 @@
   {
     "rid": "RFC9915-18.3.2-1",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/ppp/ipv6_prefix_binding_test.go::TestSolicitAndRequestAnswerEveryIAPD",
+    "unit": "internal/component/l2tp/ppp/rfc9915_ipv6_prefix_binding_test.go::TestSolicitAndRequestAnswerEveryIAPD",
     "unit-sha": "be4121ee1593573c",
     "claim-sha": "7d6a7ea01432c945",
     "route": "mutant",
@@ -13,7 +13,7 @@
   {
     "rid": "RFC9915-18.3.2-1",
     "polarity": "negative",
-    "unit": "internal/component/l2tp/ppp/ipv6_prefix_binding_test.go::TestSolicitCreatesNoBinding",
+    "unit": "internal/component/l2tp/ppp/rfc9915_ipv6_prefix_binding_test.go::TestSolicitCreatesNoBinding",
     "unit-sha": "9a366869870591b9",
     "claim-sha": "bd12ed3c9a129fb7",
     "route": "mutant",

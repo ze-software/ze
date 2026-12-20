@@ -67,7 +67,7 @@
   nothing from it: it is never an LFA or TI-LFA alternate, and another link to the same
   neighbor does not protect it. A link to another router still can.
   <!-- source: internal/plugins/ospf/spf/lfa.go -- neighborLinks, selectLFA -->
-  <!-- test: internal/plugins/ospf/spf/parallel_links_test.go TestParallelLinkWithoutItsAdjacencyKeepsTheRoute -->
+  <!-- test: internal/plugins/ospf/spf/rfc5286_parallel_links_test.go TestParallelLinkWithoutItsAdjacencyKeepsTheRoute -->
 
   Two cases stay open. With two links in one subnet, of which the neighbor's end
   of one is unnumbered, step 2 finds one address in the subnet and gives it to

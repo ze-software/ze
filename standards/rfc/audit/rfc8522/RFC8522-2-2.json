@@ -2,8 +2,8 @@
   "note": "Re-audited against RFC 8522 Section 2 ('The client must not be able to execute random commands on the targeting router.') and handler_rfc8522.go (handleRFC8522 closed switch, validateRFC8522Host, parsePrefixLookup) after commits 63f3a8c948 and 7823db2e84. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive allowlisted GET /.well-known/looking-glass/v1/ping/192.0.2.1 returns HTTP 200 and dispatches exact [\"show ping 192.0.2.1\"]; negative unknown commands, arbitrary show, bare prefix, POST method, semicolon/pipe/space injection payloads, and unknown router/routerindex all return HTTP 400 JSend error with len(calls) == 0.",
   "requirement_sha": "b31938d699a143b3",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "30b9af19c554f9da",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "30b9af19c554f9da"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "d4a96cdba12b6f0f",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "d4a96cdba12b6f0f"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "e51e94a50739ec09",

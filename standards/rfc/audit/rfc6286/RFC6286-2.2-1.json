@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/bgp/message/open_test.go::TestOpenValidateBGPIdentifier": "f521e1893abce145",
     "internal/component/bgp/message/open_test.go::TestOpenValidateBGPIdentifier#2": "f521e1893abce145",
-    "internal/component/bgp/reactor/rfc6286_session_open_validation_test.go::TestHandleOpenRejectsBadBGPIdentifier": "407c5a8dbcd7ea26",
-    "internal/component/bgp/reactor/rfc6286_session_open_validation_test.go::TestProcessOpenRejectsBadBGPIdentifier": "407c5a8dbcd7ea26"
+    "internal/component/bgp/reactor/rfc6286_session_open_validation_test.go::TestHandleOpenRejectsBadBGPIdentifier": "1c6caa69df9fc11e",
+    "internal/component/bgp/reactor/rfc6286_session_open_validation_test.go::TestProcessOpenRejectsBadBGPIdentifier": "1c6caa69df9fc11e"
   },
   "units": {
     "internal/component/bgp/message/open_test.go::TestOpenValidateBGPIdentifier": "8b0aae630fe94931",

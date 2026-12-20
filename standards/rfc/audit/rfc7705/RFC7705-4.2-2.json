@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/bgp/reactor/rfc7705_reactor_b_test.go::TestRFC7705MigratingPeerEstablishesAsIBGP": "d715a5b49c437051",
     "internal/component/bgp/reactor/rfc7705_reactor_b_test.go::TestRFC7705MigratingPeerEstablishesAsIBGP#2": "d715a5b49c437051",
-    "internal/component/bgp/reactor/rfc7705_session_as_migration_test.go::TestMigrationAcceptsEitherASN": "6810b781c07b2afe",
-    "internal/component/bgp/reactor/rfc7705_session_as_migration_test.go::TestMigrationAcceptsEitherASN#2": "6810b781c07b2afe"
+    "internal/component/bgp/reactor/rfc7705_session_as_migration_test.go::TestMigrationAcceptsEitherASN": "9ace02059af70262",
+    "internal/component/bgp/reactor/rfc7705_session_as_migration_test.go::TestMigrationAcceptsEitherASN#2": "9ace02059af70262"
   },
   "units": {
     "internal/component/bgp/reactor/rfc7705_reactor_b_test.go::TestRFC7705MigratingPeerEstablishesAsIBGP": "003a1f67dbd4d0ea",

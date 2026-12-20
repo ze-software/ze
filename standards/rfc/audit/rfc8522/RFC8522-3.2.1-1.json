@@ -2,8 +2,8 @@
   "note": "Re-audited against RFC 8522 Section 3.2.1 ('Implementation of the \"show route\" command is mandatory.') and handler_rfc8522.go (handleRFC8522ShowRoute dispatching show route | limit prefix / show route lookup) after commits 1f9d2214f7 (pipe command spelling), 63f3a8c948 (rfc8522Data checked helper), and 7823db2e84. TestRFC8522MandatoryCommands proves both polarities: positive IPv4/IPv6 CIDR and bare IP lookups assert HTTP 200, jsendSuccess, and expected prefix/gateway in data.output while missing routes return jsendFail; negative malformed address and protocol mismatch return HTTP 400 JSend error.",
   "requirement_sha": "5f70b5ae9969ba35",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "30b9af19c554f9da",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "30b9af19c554f9da"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "d4a96cdba12b6f0f",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "d4a96cdba12b6f0f"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "1033e31a1f787118",

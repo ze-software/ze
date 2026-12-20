@@ -6,7 +6,7 @@
   "requirement_sha": "e986c74c0b7c1e46",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_incoming_candidate_lifecycle_test.go::TestIncomingCandidateFailureKeepsPeerRetryHistory": "6c09b5b0df73ee74",
-    "internal/component/bgp/reactor/rfc4271_incoming_listener_test.go::TestRFC4271ListenerIncomingDuringOutgoingOpenSentSendsOpen": "94bed051f991682b",
+    "internal/component/bgp/reactor/rfc4271_incoming_listener_test.go::TestRFC4271ListenerIncomingDuringOutgoingOpenSentSendsOpen": "291ec5f0f73b46ec",
     "internal/component/bgp/reactor/rfc4271_incoming_preestablished_update_test.go::TestIncomingBeforeOpenUpdateCannotPublishIncumbentWithdrawal": "fc9d8e9bc116c397"
   },
   "units": {

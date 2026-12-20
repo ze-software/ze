@@ -2,8 +2,8 @@
   "note": "Re-audited against RFC 8522 Section 2.3.3 ('The response message must set the \"status\" field to \"error\" and must contain the \"message\" key, which keeps a meaningful message, explaining what went wrong.') and handler_rfc8522.go (writeRFC8522Error, writeRFC8522JSON) / auth.go after commits 63f3a8c948 (rfc8522String checked helper) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive checks assert exact status \"error\", strict JSend error keys, and cause-specific non-empty messages across 400 (host), 401 (unauthorized), 500 (non-empty), 502 (redacted engine error), and 504 (timed out); negative success and fail responses assert \"success\" or \"fail\", never \"error\".",
   "requirement_sha": "d5b52909230dd933",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "30b9af19c554f9da",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "30b9af19c554f9da"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "d4a96cdba12b6f0f",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "d4a96cdba12b6f0f"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "caac136fa5a59a0a",

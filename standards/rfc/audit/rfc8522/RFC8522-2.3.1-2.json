@@ -2,7 +2,7 @@
   "note": "Re-audited against RFC 8522 Section 2.3.1 ('It must also contain a \"data\" object including the following information:') and handler_rfc8522.go (writeRFC8522Success, rfc8522BaseData) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming asserts a non-null JSON data object via assertJSendKeys and rfc8522Data on recOK, recRouteOK, recRouters, and recDetails, verifying performed_at, runtime, router, format, and non-empty output inside data. {single-polarity: positive} holds because writeRFC8522Success unconditionally emits a non-nil data object.",
   "requirement_sha": "89b9c95dc2120d03",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "30b9af19c554f9da"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "d4a96cdba12b6f0f"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "caac136fa5a59a0a"

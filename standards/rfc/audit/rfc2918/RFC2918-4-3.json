@@ -19,8 +19,8 @@
   "tests": {
     "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918ConfigStaticRetainedForRefresh": "601cdad230b16410",
     "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918RefreshDoesNotSendToDownPeer": "601cdad230b16410",
-    "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_InternalState": "b0307b3ad87cce85",
-    "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_PeerNotUp": "b0307b3ad87cce85",
+    "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_InternalState": "3d3a31e6c0f15a8b",
+    "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_PeerNotUp": "3d3a31e6c0f15a8b",
     "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRFC2918RefreshRunsCurrentExportPolicy": "63c44b4ec45cecbf",
     "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRFC2918RefreshRunsCurrentExportPolicy#2": "63c44b4ec45cecbf",
     "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRefreshSentFeedbackRetainsReplayOrigin": "63c44b4ec45cecbf",

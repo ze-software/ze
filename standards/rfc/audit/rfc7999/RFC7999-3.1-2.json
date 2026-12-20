@@ -2,14 +2,14 @@
   "note": "Re-judged against RFC 7999 Section 3.1 ('In a bilateral peering relationship, use of the BLACKHOLE community MUST be agreed upon by the two networks before advertising it.') after commit e861e1c4a9 changed carriesBlackhole to take *bgptypes.NLRIBatch and updated the three call sites in TestAnnounceBlackholeReachesAnAgreedPeer, TestAnnounceUnicastWithBlackholeCommunityNarrowsToAgreedPeers, and TestAnnounceBlackholeReachesAMemberOfADynamicGroup from rctr.batches[0] to &rctr.batches[0] (pure hugeParam lint fix). Read standards/rfc/full/rfc7999.txt Section 3.1, standards/rfc/short/rfc7999.md, and rfc7999_blackhole_agreement_test.go in full. All assertions, inputs, and both origination and re-advertisement polarities are unchanged and continue to prove bilateral BLACKHOLE agreement gating on send bgp blackhole, send bgp unicast ... community 65535:666, dynamic group members, and filter_community egress re-advertisement.",
   "requirement_sha": "5bd800aa9f0fea81",
   "tests": {
-    "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceBlackholeIsWithheldFromAPeerThatDidNotAgree": "ee70fedbcad3d545",
-    "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceBlackholeIsWithheldFromASessionOutsideTheGroup": "ee70fedbcad3d545",
-    "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceBlackholeReachesAMemberOfADynamicGroup": "ee70fedbcad3d545",
-    "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceBlackholeReachesAnAgreedPeer": "ee70fedbcad3d545",
-    "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceUnicastWithBlackholeCommunityMeetsTheSameGate": "ee70fedbcad3d545",
-    "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceUnicastWithBlackholeCommunityNarrowsToAgreedPeers": "ee70fedbcad3d545",
-    "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go::TestRFC7999ReadvertiseReachesAgreedAndExemptDestinations": "4e857458a7f7c86b",
-    "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go::TestRFC7999ReadvertiseWithheldWithoutAgreement": "4e857458a7f7c86b"
+    "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceBlackholeIsWithheldFromAPeerThatDidNotAgree": "2aab063422414281",
+    "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceBlackholeIsWithheldFromASessionOutsideTheGroup": "2aab063422414281",
+    "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceBlackholeReachesAMemberOfADynamicGroup": "2aab063422414281",
+    "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceBlackholeReachesAnAgreedPeer": "2aab063422414281",
+    "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceUnicastWithBlackholeCommunityMeetsTheSameGate": "2aab063422414281",
+    "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceUnicastWithBlackholeCommunityNarrowsToAgreedPeers": "2aab063422414281",
+    "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go::TestRFC7999ReadvertiseReachesAgreedAndExemptDestinations": "d9785bc4c8352a82",
+    "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go::TestRFC7999ReadvertiseWithheldWithoutAgreement": "d9785bc4c8352a82"
   },
   "units": {
     "internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go::TestAnnounceBlackholeIsWithheldFromAPeerThatDidNotAgree": "3aa332b197213e4d",

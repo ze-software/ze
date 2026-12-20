@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/bgp/reactor/rfc6396_wire_capture_test.go::TestRFC6396WireCaptureIgnoresSemanticSynthesis": "f1dddd84d813b33e",
     "internal/component/bgp/reactor/rfc6396_wire_capture_test.go::TestRFC6396WireMessagesNeverCoalesce": "f1dddd84d813b33e",
-    "internal/plugins/mrt/rfc6396_component_test.go::TestOneBGPMessagePerBGP4MPRecord": "636b862c584e8a10"
+    "internal/plugins/mrt/rfc6396_component_test.go::TestOneBGPMessagePerBGP4MPRecord": "d6ad5b91fef97ab5"
   },
   "units": {
     "internal/component/bgp/reactor/rfc6396_wire_capture_test.go::TestRFC6396WireCaptureIgnoresSemanticSynthesis": "b918b21405e739ce",

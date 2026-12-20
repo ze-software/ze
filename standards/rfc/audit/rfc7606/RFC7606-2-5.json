@@ -9,8 +9,8 @@
   "note": "Independent re-judgment against RFC 7606 Section 2 ('thus causing them to be removed from the Adj-RIB-In according to the procedures of [RFC4271].'). Read standards/rfc/full/rfc7606.txt Section 2, standards/rfc/short/rfc7606.md, TestAdjRIBInRFC7606TreatAsWithdrawRemovesRoute (positive and negative tags), and producers. installStructuredNLRIsWithFilter (plugins/adj_rib_in/rib.go) only replaced time.Now() with r.now() on the RPKI pending branch; handleReceivedStructured added an early return for rib-to-disable peers that store no routes in ribIn. SynthesizeWithdraw, installStructuredNLRIs, removeStructuredNLRIs, removeReceivedLocked, and the tagged test are unchanged and still prove valid UPDATE installation (Len==1) followed by malformed-ORIGIN SynthesizeWithdraw removal (Len==0).",
   "requirement_sha": "f7819b0688b55da6",
   "tests": {
-    "internal/component/bgp/plugins/adj_rib_in/rfc7606_rib_test.go::TestAdjRIBInRFC7606TreatAsWithdrawRemovesRoute": "b378d3352aeb8aa4",
-    "internal/component/bgp/plugins/adj_rib_in/rfc7606_rib_test.go::TestAdjRIBInRFC7606TreatAsWithdrawRemovesRoute#2": "b378d3352aeb8aa4"
+    "internal/component/bgp/plugins/adj_rib_in/rfc7606_rib_test.go::TestAdjRIBInRFC7606TreatAsWithdrawRemovesRoute": "c1ab85602d9a7feb",
+    "internal/component/bgp/plugins/adj_rib_in/rfc7606_rib_test.go::TestAdjRIBInRFC7606TreatAsWithdrawRemovesRoute#2": "c1ab85602d9a7feb"
   },
   "units": {
     "internal/component/bgp/plugins/adj_rib_in/rfc7606_rib_test.go::TestAdjRIBInRFC7606TreatAsWithdrawRemovesRoute": "2ca567d97de8a672",

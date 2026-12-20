@@ -2,8 +2,8 @@
   "note": "Re-audited against RFC 8522 Section 2 ('There must not be any direct communication between the client and the router.') and handler_rfc8522.go (Upgrade rejection, CommandDispatcher mediation, writeRFC8522EngineFailure redaction) after commits 63f3a8c948 (checked string assertion on errPayload[\"message\"]) and 7823db2e84. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive recPing dispatches solely via CommandDispatcher with empty Location header and recErr returns HTTP 502 with string message not leaking raw errRFC8522TestEngineFailed; negative Upgrade: websocket request returns HTTP 400 JSend error with len(calls) == 0.",
   "requirement_sha": "4aba6937c2af7c95",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "30b9af19c554f9da",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "30b9af19c554f9da"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "d4a96cdba12b6f0f",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "d4a96cdba12b6f0f"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "e51e94a50739ec09",

@@ -2,8 +2,8 @@
   "note": "Re-audited against RFC 8522 Section 2.3.3 ('Code 504 should be used when a command timed out.') and handler_rfc8522.go (writeRFC8522EngineFailure) after commits 63f3a8c948 (checked JSON helpers) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive command execution timeout (runtime=0.02) asserts exact HTTP 504, JSend error, \"timed out\" message, and valid performed_at/runtime; negative non-timeout router dispatch error (recRouter) asserts exact HTTP 502 rather than 504.",
   "requirement_sha": "2eedc2112680dad8",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "30b9af19c554f9da",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "30b9af19c554f9da"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "d4a96cdba12b6f0f",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "d4a96cdba12b6f0f"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "caac136fa5a59a0a",

@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/bgp/reactor/rfc9687_test.go::TestRFC9687NoSendHoldExpiryLeavesTheSessionIntact": "a442764bdb7e95a3",
     "internal/component/bgp/reactor/rfc9687_test.go::TestRFC9687SendHoldExpiryRunsTheEvent29ActionList": "a442764bdb7e95a3",
-    "internal/component/bgp/reactor/session_wedge_test.go::TestSendHoldExpiryClosesBehindStuckWriter": "9592f848ba0f0a6a"
+    "internal/component/bgp/reactor/session_wedge_test.go::TestSendHoldExpiryClosesBehindStuckWriter": "d43556a63717061b"
   },
   "units": {
     "internal/component/bgp/reactor/rfc9687_test.go::TestRFC9687NoSendHoldExpiryLeavesTheSessionIntact": "d962e371f1fc6714",

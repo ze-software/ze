@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go::TestRFC4271AcceptedGenerationRemainsAnnounced": "e42b508cac02042a",
     "internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go::TestRFC4271ExportExclusionWithdrawsPreviouslyAdvertisedRoute": "e42b508cac02042a",
-    "internal/component/bgp/reactor/rfc4271_selected_advertisement_test.go::TestRFC4271OrdinarySelectedExportDenialWithdraws": "aa840bb979329625",
+    "internal/component/bgp/reactor/rfc4271_selected_advertisement_test.go::TestRFC4271OrdinarySelectedExportDenialWithdraws": "6e7badf28dd2fa49",
     "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute": "0c02ae31de672aa0",
     "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute": "0c02ae31de672aa0",
     "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271SelectedExclusionAllowsAcceptedControl": "0c02ae31de672aa0",

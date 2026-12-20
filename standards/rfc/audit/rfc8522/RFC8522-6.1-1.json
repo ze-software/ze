@@ -2,8 +2,8 @@
   "note": "Re-audited against RFC 8522 Section 6.1 ('It is recommended that implementers of the Looking Glass API take steps to mitigate the above described abuse.') and handler_rfc8522.go (rfc8522RateLimiter.allow, handleRFC8522) after commits 63f3a8c948 (rfc8522String checked helper on rateBody[\"message\"]) and 7823db2e84. TestRFC8522RateLimiting proves both polarities: positive requests within client A's per-minute limit and a request from distinct client B while client A is throttled return HTTP 200 JSend success; negative 3rd request from client A (different ephemeral port) returns HTTP 400 JSend error naming rate limit.",
   "requirement_sha": "cef09e2b8a37d204",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "30b9af19c554f9da",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2": "30b9af19c554f9da"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "d4a96cdba12b6f0f",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2": "d4a96cdba12b6f0f"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "5382b4915b94cdcd",

@@ -8,9 +8,9 @@
     "internal/component/bgp/reactor/rfc8654_bad_length_session_test.go::TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling": "a1acece001388bd1",
     "internal/component/bgp/reactor/rfc8654_fatal_length_cleanup_test.go::TestRFC8654FatalLengthReleasesInstalledRoutes": "412949fdf3b63123",
     "internal/component/bgp/reactor/rfc8654_fatal_length_cleanup_test.go::TestRFC8654ValidLengthRetainsInstalledRoutes": "412949fdf3b63123",
-    "internal/component/bgp/reactor/rfc8654_fatal_owner_order_test.go::TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission": "e62d185a2f6ed7d5",
-    "internal/component/bgp/reactor/rfc8654_fatal_owner_order_test.go::TestRFC8654FatalLengthOrdinaryRIBHoldsSourceOwnerUntilSelectedOutput": "e62d185a2f6ed7d5",
-    "internal/component/bgp/reactor/rfc8654_rib_recovery_test.go::TestRFC8654FatalLengthReelectsAlternateBest": "d6903c1dc1f3ec29"
+    "internal/component/bgp/reactor/rfc8654_fatal_owner_order_test.go::TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission": "7812e0414d68f5e9",
+    "internal/component/bgp/reactor/rfc8654_fatal_owner_order_test.go::TestRFC8654FatalLengthOrdinaryRIBHoldsSourceOwnerUntilSelectedOutput": "7812e0414d68f5e9",
+    "internal/component/bgp/reactor/rfc8654_rib_recovery_test.go::TestRFC8654FatalLengthReelectsAlternateBest": "432f1f609b1cb1e5"
   },
   "units": {
     "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax": "6d34dfe53245e5aa",

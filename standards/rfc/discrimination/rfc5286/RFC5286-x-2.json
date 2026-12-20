@@ -2,7 +2,7 @@
   {
     "rid": "RFC5286-x-2",
     "polarity": "negative",
-    "unit": "internal/plugins/ospf/spf/parallel_links_test.go::TestParallelLinkReverseCostIsItsOwn",
+    "unit": "internal/plugins/ospf/spf/rfc5286_parallel_links_test.go::TestParallelLinkReverseCostIsItsOwn",
     "unit-sha": "fbd1f4eb6c7217ab",
     "claim-sha": "e94a4c32a60ec79e",
     "route": "revert",

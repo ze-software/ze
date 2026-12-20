@@ -5,8 +5,8 @@
   "tests": {
     "internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams": "f521e1893abce145",
     "internal/component/bgp/message/rfc9072_extended_open_test.go::TestTheExtendedEnvelopeAndItsParametersAgree": "aebb78b3029f919e",
-    "internal/component/bgp/reactor/rfc9072_optional_params_boundary_test.go::TestRFC9072OptionalParamsBoundary": "074fa12285ca56f1",
-    "internal/component/bgp/reactor/rfc9072_optional_params_boundary_test.go::TestRFC9072OptionalParamsBoundary#2": "074fa12285ca56f1"
+    "internal/component/bgp/reactor/rfc9072_optional_params_boundary_test.go::TestRFC9072OptionalParamsBoundary": "715aa4a09308a9ed",
+    "internal/component/bgp/reactor/rfc9072_optional_params_boundary_test.go::TestRFC9072OptionalParamsBoundary#2": "715aa4a09308a9ed"
   },
   "units": {
     "internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams": "cbb4380d23e4e649",

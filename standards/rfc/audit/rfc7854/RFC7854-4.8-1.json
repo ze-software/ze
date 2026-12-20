@@ -2,8 +2,8 @@
   "note": "unknown stat type 60000 and a 3-octet counter are consumed and the session survives; a stat length past the report end still ends it",
   "requirement_sha": "e0b26d25f5b889b7",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854TruncatedStatEndsSession": "94e84131af3555be",
-    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854UnrecognizedStatTypeIgnored": "94e84131af3555be"
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854TruncatedStatEndsSession": "960c1e1155cd2b97",
+    "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854UnrecognizedStatTypeIgnored": "960c1e1155cd2b97"
   },
   "units": {
     "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854TruncatedStatEndsSession": "f0f9424c360f3a49",
