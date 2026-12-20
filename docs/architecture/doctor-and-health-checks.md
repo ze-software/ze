@@ -829,8 +829,8 @@ Further checks in the kernel firewall backend include
 `firewall-fib-inet` probes `nft_fib_ipv4`, `nft_fib_ipv6`, and `nft_fib_inet`
 and activates whenever any term in a `family inet` firewall table uses
 `destination-local` or `fib` on the `kernel` firewall backend.
-<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallKernelCapabilities, firewallConcatIntervalInUse, firewallConcatIntervalProbe, probeConcatIntervalSet, firewallFIBInetInUse, firewallFIBInetProbe -->
-<!-- source: internal/plugins/firewall/nft/register_doctor_codes.go -- codeFirewallConcatIntervalUnavailable, codeFirewallConcatIntervalUnknown, codeFirewallFIBInetUnavailable, codeFirewallFIBInetUnknown -->
+<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallKernelCapabilities, firewallFIBInetInUse, firewallFIBInetProbe -->
+<!-- source: internal/plugins/firewall/nft/register_doctor_codes.go -- codeFirewallFIBInetUnavailable, codeFirewallFIBInetUnknown -->
 
 None of these needs a privilege except the xfrm interface probe. rtnetlink
 answers `ENODEV` to a request without `NLM_F_CREATE` before it looks at the

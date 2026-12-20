@@ -2016,7 +2016,7 @@ To match flows where source and destination must satisfy specific pairs, write s
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container external, grouping external-set-leaves -->
 <!-- source: internal/plugins/firewall/nft/backend_linux.go -- findSurvivingStatefulSets, statefulSetCompatible, incompatibleExternalSetError, applyTableInPlace -->
 <!-- source: internal/plugins/firewall/nft/restore_linux.go -- PrepareTableRestore, stageNftRestoreBatchInPlace -->
-<!-- source: internal/plugins/firewall/nft/readback_linux.go -- readLiveSetFromKernel, raiseKernelSet, raisePairIntervalElements, raiseAddressIntervalElements -->
+<!-- source: internal/plugins/firewall/nft/readback_linux.go -- readLiveSetFromKernel, raiseKernelSet, raiseAddressIntervalElements -->
 <!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallGroup, handleShowFirewallRuleset -->
 
 ## VPP Backend: Compatibility and Limits
