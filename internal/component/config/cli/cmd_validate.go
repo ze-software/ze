@@ -916,7 +916,11 @@ func asnFromSession(tree map[string]any, leaf string) uint32 {
 func listenerConflictRelated(c *config.ListenerConflict) []diagnostic.Related {
 	format := func(ep config.ListenerEndpoint) string {
 		var tb textbuf.Buffer
-		return tb.Str(config.ProtocolLabel(ep.Protocol)).Byte(' ').Str(ep.IP.String()).Byte(':').Uint16(ep.Port).String()
+		tb.Str(config.ProtocolLabel(ep.Protocol)).Byte(' ').Str(ep.IP.String()).Byte(':').Uint16(ep.Port)
+		if ep.EndPort > ep.Port {
+			tb.Byte('-').Uint16(ep.EndPort)
+		}
+		return tb.String()
 	}
 	return []diagnostic.Related{
 		{Path: c.A.Service, Message: format(c.A)},

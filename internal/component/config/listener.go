@@ -6,6 +6,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -28,7 +29,10 @@ type ListenerEndpoint struct {
 	Service  string // Human-readable service name (e.g., "web", "looking-glass", "bgp peer 10.0.0.1")
 	Protocol string // ProtocolTCP or ProtocolUDP
 	IP       net.IP // Parsed IP address; nil or unspecified means wildcard
-	Port     uint16 // Listening port number
+	Port     uint16 // Listening port number (or first port of a range when EndPort > Port)
+	// EndPort is the inclusive upper port of a range when greater than Port.
+	// Zero means a single port (Port).
+	EndPort uint16
 	// Freebind is set when the service binds with IP_FREEBIND
 	// (RegisterListenerFreebind), so on Linux its address may be absent from
 	// the host and still bind.
@@ -338,9 +342,66 @@ func listenerV6OnlyFor(serviceName string) bool {
 	return ok
 }
 
+// ListenerContributor returns extra listener endpoints derived from a config
+// tree for services that do not use the ze:listener list shape.
+type ListenerContributor func(tree *Tree, schema *Schema) []ListenerEndpoint
+
+var (
+	listenerContributorsMu sync.RWMutex
+	listenerContributors   = map[string]ListenerContributor{}
+)
+
+// RegisterListenerContributor registers a named function called by
+// CollectListeners to include endpoints whose config shape is not a
+// ze:listener list. Contributors run in sorted name order so conflict reports
+// are deterministic.
+//
+// Call from init() in the owning package. Panics on an empty name, a nil
+// contributor, or a duplicate name, as those are compile-time registration
+// defects.
+func RegisterListenerContributor(name string, fn ListenerContributor) {
+	if name == "" {
+		panic("BUG: config: listener contributor name is empty")
+	}
+	if fn == nil {
+		panic("BUG: config: listener contributor " + name + " is nil")
+	}
+	listenerContributorsMu.Lock()
+	defer listenerContributorsMu.Unlock()
+	if _, dup := listenerContributors[name]; dup {
+		panic("BUG: config: duplicate listener contributor " + name)
+	}
+	listenerContributors[name] = fn
+}
+
+// collectContributedListeners runs registered contributors in sorted name order
+// and returns their endpoints. Safe for concurrent use: it snapshots the
+// functions before calling them so a contributor cannot deadlock against the
+// registry lock.
+func collectContributedListeners(tree *Tree, schema *Schema) []ListenerEndpoint {
+	listenerContributorsMu.RLock()
+	names := make([]string, 0, len(listenerContributors))
+	for name := range listenerContributors {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	fns := make([]ListenerContributor, len(names))
+	for i, name := range names {
+		fns[i] = listenerContributors[name]
+	}
+	listenerContributorsMu.RUnlock()
+
+	endpoints := make([]ListenerEndpoint, 0, len(fns))
+	for _, fn := range fns {
+		endpoints = append(endpoints, fn(tree, schema)...)
+	}
+	return endpoints
+}
+
 // CollectListeners walks the config tree and collects all listener endpoints
-// from services marked with ze:listener in the YANG schema. Services with
-// enabled=false are skipped.
+// from services marked with ze:listener in the YANG schema, plus endpoints
+// returned by functions registered through RegisterListenerContributor. Services
+// with enabled=false are skipped.
 //
 // Note: YANG refine defaults (ip/port) are not present in the raw Tree.
 // Conflict detection only covers endpoints with explicitly configured ip+port.
@@ -409,6 +470,7 @@ func CollectListeners(tree *Tree, schema *Schema) []ListenerEndpoint {
 		}
 	}
 
+	endpoints = append(endpoints, collectContributedListeners(tree, schema)...)
 	return endpoints
 }
 
@@ -469,12 +531,12 @@ type ListenerConflict struct {
 }
 
 // ValidateListenerConflicts checks a slice of endpoints for overlapping
-// protocol:ip:port bindings. Wildcard addresses (0.0.0.0 for IPv4, :: for IPv6)
-// conflict with any address in the same family. `::` on a service that did not
-// register RegisterListenerV6Only is dual-stack and conflicts with every IPv4
-// address too; otherwise IPv4 and IPv6 addresses do not conflict.
-// Cross-protocol (TCP:N vs UDP:N) never conflicts. Returns an error naming both
-// conflicting entries, and the fix, if a conflict is found.
+// protocol:ip:port (or inclusive port-range) bindings. Wildcard addresses
+// (0.0.0.0 for IPv4, :: for IPv6) conflict with any address in the same family.
+// `::` on a service that did not register RegisterListenerV6Only is dual-stack
+// and conflicts with every IPv4 address too; otherwise IPv4 and IPv6 addresses
+// do not conflict. Cross-protocol (TCP:N vs UDP:N) never conflicts. Returns an
+// error naming both conflicting entries, and the fix, if a conflict is found.
 func ValidateListenerConflicts(endpoints []ListenerEndpoint) error {
 	if c := FindListenerConflict(endpoints); c != nil {
 		return c.Err
@@ -509,14 +571,14 @@ func ProtocolLabel(p string) string {
 }
 
 // conflicts returns true if two endpoints bind to overlapping
-// protocol:ip:port bindings. Endpoints on different protocols never clash
-// at the kernel level even if they share ip:port. An empty Protocol field
-// is treated as TCP.
+// protocol:ip:port (or inclusive port-range) bindings. Endpoints on different
+// protocols never clash at the kernel level even if they share ip:port. An
+// empty Protocol field is treated as TCP.
 func conflicts(a, b ListenerEndpoint) bool {
 	if ProtocolLabel(a.Protocol) != ProtocolLabel(b.Protocol) {
 		return false
 	}
-	if a.Port != b.Port {
+	if !portsOverlap(a, b) {
 		return false
 	}
 	if _, _, ok := dualStackPair(a, b); ok {
@@ -525,26 +587,60 @@ func conflicts(a, b ListenerEndpoint) bool {
 	return ipsConflict(a.IP, b.IP)
 }
 
+// endPort returns the inclusive upper port of e. Zero means a single port, and
+// a value below Port is treated as Port so a malformed range cannot hide the
+// base port.
+func endPort(e ListenerEndpoint) uint16 {
+	if e.EndPort > e.Port {
+		return e.EndPort
+	}
+	return e.Port
+}
+
+// portsOverlap reports whether the inclusive port ranges of a and b intersect.
+func portsOverlap(a, b ListenerEndpoint) bool {
+	if endPort(a) < b.Port {
+		return false
+	}
+	return endPort(b) >= a.Port
+}
+
 // conflictError says why two conflicting endpoints cannot both bind, and for the
 // dual-stack case what to remove. Both entries are named so the operator finds
 // them in the config.
 func conflictError(a, b ListenerEndpoint) error {
 	protocol := ProtocolLabel(a.Protocol)
 	if wide, v4, ok := dualStackPair(a, b); ok {
+		portDesc := "port " + endpointPortLabel(wide)
+		if wide.EndPort > wide.Port {
+			portDesc = "ports " + endpointPortLabel(wide)
+		}
 		return fmt.Errorf("listener conflict: %s (%s %s) and %s (%s %s) cannot both bind: "+
-			"`::` on %s is dual-stack and already accepts IPv4 on port %d, so the IPv4 bind fails "+
+			"`::` on %s is dual-stack and already accepts IPv4 on %s, so the IPv4 bind fails "+
 			"with \"address already in use\"; remove `%s` from %s, or replace `::` with the IPv6 addresses to serve",
 			wide.Service, protocol, endpointHostPort(wide), v4.Service, protocol, endpointHostPort(v4),
-			wide.Service, wide.Port, v4.IP, v4.Service)
+			wide.Service, portDesc, v4.IP, v4.Service)
 	}
 	return fmt.Errorf("listener conflict: %s (%s %s) and %s (%s %s) bind to the same endpoint",
 		a.Service, protocol, endpointHostPort(a), b.Service, ProtocolLabel(b.Protocol), endpointHostPort(b))
 }
 
+// endpointPortLabel formats e's port as "N" for a single port or "N-M" for an
+// inclusive range.
+func endpointPortLabel(e ListenerEndpoint) string {
+	var tb textbuf.Buffer
+	tb.Uint16(e.Port)
+	if e.EndPort > e.Port {
+		tb.Byte('-').Uint16(e.EndPort)
+	}
+	return tb.String()
+}
+
 // endpointHostPort renders an endpoint the way the operator writes it to a
-// client, with an IPv6 address in brackets.
+// client, with an IPv6 address in brackets and an inclusive port range as
+// start-end.
 func endpointHostPort(e ListenerEndpoint) string {
-	return net.JoinHostPort(e.IP.String(), textbuf.StringUint16(e.Port))
+	return net.JoinHostPort(e.IP.String(), endpointPortLabel(e))
 }
 
 // dualStackPair reports whether one endpoint is `::` bound dual-stack and the
@@ -553,7 +649,7 @@ func endpointHostPort(e ListenerEndpoint) string {
 // IPv4 as mapped addresses and owns the IPv4 port N: a second bind of any IPv4
 // address on N fails with EADDRINUSE, whichever comes first. A service that
 // registered RegisterListenerV6Only binds `::` IPv6-only and is not dual-stack.
-// The caller has already matched protocol and port.
+// The caller has already matched protocol and overlapping ports.
 func dualStackPair(a, b ListenerEndpoint) (wide, v4 ListenerEndpoint, ok bool) {
 	if isDualStackWildcard(a) && isIPv4(b.IP) {
 		return a, b, true
@@ -808,6 +904,7 @@ func CollectListenersWithDefaults(tree *Tree, schema *Schema) []ListenerEndpoint
 		}
 	}
 
+	endpoints = append(endpoints, collectContributedListeners(tree, schema)...)
 	return endpoints
 }
 

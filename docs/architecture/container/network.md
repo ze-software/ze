@@ -8,12 +8,12 @@ components only through the engine client, so it behaves the same whether the
 plugin runs internal or forked. The container package never imports it: it
 fills the plugin's seams from its own `init()`.
 
-This page describes what exists after slices 4a, 4b, and 4c of
-`plan/post-release/features/spec-container-3-network.md`, with V-1, name
-resolution, the two network listings, the forwarding defaults, and the
-`enabled` rule of the tables. The conflict check against Ze's own listeners,
-the kernel enrolments, and the remaining network doctor checks are not built
-yet.
+This page describes what exists after slices 4a, 4b, 4c, and Phase 5 of
+`plan/post-release/features/spec-container-3-network.md`, with V-1, V-9
+(listener conflict contribution against Ze's own listeners), name resolution,
+the two network listings, the forwarding defaults, and the `enabled` rule of
+the tables. The kernel enrolments and the remaining network doctor checks are
+not built yet.
 
 ## Config
 
@@ -69,6 +69,14 @@ family. A range is accepted only onto the same range: a destination
 translation to a port range keeps a connection's port when it lies inside the
 range and has no form that shifts it, so `8000-8010` onto `5000-5010` would
 not be exact and is refused.
+
+Published ports also join Ze's listener conflict check through
+`config.RegisterListenerContributor` (rule V-9). Enabled instances contribute
+one endpoint per `public-address`, or `0.0.0.0` for an IPv4 prefix and `::`
+with `V6Only: true` for an IPv6 prefix on the instance's first configured
+network when `public-address` is empty. Disabled instances are skipped, ranges
+set `EndPort`, and `Service` is `container INSTANCE port PORT`, so a clash
+against any `ze:listener` service fails validation naming both.
 
 ## Addresses and names
 
@@ -223,6 +231,7 @@ The production manager sweeps stale `.conf` and `.tmp` files from `/run/ze-conta
 <!-- source: internal/plugins/container/network/tables.go -- buildTables, familyTable, publishedTerms, portTerms, translationTarget, publishes -->
 <!-- source: internal/plugins/container/network/forwarding.go -- forwardingWanted, forward, claimForwarding, withdrawForwarding -->
 <!-- source: internal/plugins/container/network/port.go -- parsePorts, checkRanges, checkPorts, portEndpoints -->
+<!-- source: internal/plugins/container/network/listeners.go -- containerPortEndpoints, portEntryEndpoints, portBindAddresses -->
 <!-- source: internal/test/containerprobe/serve.go -- serve, published, refused -->
 <!-- source: internal/plugins/container/network/attach.go -- participant, created, ended -->
 <!-- source: internal/plugins/container/network/namespace_linux.go -- namespaceInode -->

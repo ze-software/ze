@@ -12,6 +12,7 @@
 package network
 
 import (
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -44,6 +45,7 @@ func init() {
 	container.RegisterConfigSibling(participantName, parseSections, registered.apply)
 	container.RegisterEngineClientReceiver(registered.receive)
 	container.RegisterParticipant(&participant{manager: registered})
+	config.RegisterListenerContributor(participantName, containerPortEndpoints)
 	container.RegisterSiblingCommand(&container.SiblingCommand{
 		Decl:       networkListDecl(),
 		WireMethod: wireShowNetworkList,
