@@ -303,7 +303,8 @@ func runCheck(arguments leaction.Arguments) (any, int) {
 		}
 		report.Publication = &publication
 	}
-	return report, report.exit()
+	code := report.exit()
+	return report, code
 }
 
 // checkSiteArtifact keeps one check population for normal checks and receipt

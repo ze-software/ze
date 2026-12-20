@@ -463,7 +463,7 @@ func lineTCPDport(line string, fields []string) (int, bool) {
 		if fields[i] != "dport" {
 			continue
 		}
-		isTCP := fields[i-1] == "tcp"
+		isTCP := fields[i-1] == protocolTCP
 		isGenericTCP := fields[i-1] == "th" && strings.Contains(line, "meta l4proto tcp")
 		if !isTCP && !isGenericTCP {
 			continue

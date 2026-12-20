@@ -321,6 +321,26 @@ func setupUmbrellaTopology(t *testing.T) umbrellaTopology {
 
 	enableUmbrellaRouterDataplane(t, routerH)
 
+	// The global addresses above carry IFA_F_NODAD, but the link-local address
+	// the kernel makes when a link comes up does not, and it stays tentative
+	// until DAD ends. A router that forwards a packet whose source is not its
+	// own solicits the next hop from its link-local address, and sends no
+	// solicitation while that address is tentative (ndisc_solicit,
+	// ndisc_send_ns). The first forwarded IPv6 flow, the bypass to the origin,
+	// then waits on an unresolved neighbor past the dial timeout. Every link
+	// is ready only once its link-local address has left DAD.
+	for _, link := range []struct {
+		handle *netlink.Handle
+		dev    string
+	}{
+		{routerH, umbrellaDevRouterClient},
+		{routerH, umbrellaDevRouterOrigin},
+		{clientH, umbrellaDevClient},
+		{originH, umbrellaDevOrigin},
+	} {
+		waitLinkLocalReady(t, link.handle, link.dev)
+	}
+
 	return umbrellaTopology{
 		routerNS: routerNS,
 		clientNS: clientNS,
@@ -417,6 +437,53 @@ func addDefaultRoutes(t *testing.T, h *netlink.Handle, dev, gwV4, gwV6 string) {
 	if err := h.RouteAdd(&netlink.Route{LinkIndex: idx, Gw: net.ParseIP(gwV6)}); err != nil {
 		t.Fatalf("add ipv6 default route on %s via %s: %v", dev, gwV6, err)
 	}
+}
+
+// umbrellaLinkLocalWait bounds the wait for a link-local address to leave DAD.
+// One DAD probe, after the kernel's random start delay of up to one second and
+// its one-second retransmit interval, ends well inside it.
+const umbrellaLinkLocalWait = 10 * time.Second
+
+// waitLinkLocalReady returns once dev holds a link-local IPv6 address that is
+// no longer tentative, and fails the test when DAD failed on it or did not end
+// within umbrellaLinkLocalWait.
+func waitLinkLocalReady(t *testing.T, h *netlink.Handle, dev string) {
+	t.Helper()
+
+	link, err := h.LinkByName(dev)
+	if err != nil {
+		t.Fatalf("find %s for link-local readiness: %v", dev, err)
+	}
+	const interval = 20 * time.Millisecond
+	const attempts = int(umbrellaLinkLocalWait/interval) + 1
+	var addresses []netlink.Addr
+	// Read the address state first, then wait only between reads. The attempt
+	// count bounds the loop.
+	for attempt := range attempts {
+		addresses, err = h.AddrList(link, netlink.FAMILY_V6)
+		if err != nil {
+			t.Fatalf("list IPv6 addresses of %s: %v", dev, err)
+		}
+		for _, address := range addresses {
+			if address.IPNet == nil {
+				continue
+			}
+			if !address.IP.IsLinkLocalUnicast() {
+				continue
+			}
+			if address.Flags&unix.IFA_F_DADFAILED != 0 {
+				t.Fatalf("the link-local address %s of %s failed DAD", address.IP, dev)
+			}
+			if address.Flags&unix.IFA_F_TENTATIVE != 0 {
+				continue
+			}
+			return
+		}
+		if attempt+1 < attempts {
+			time.Sleep(interval)
+		}
+	}
+	t.Fatalf("%s holds no link-local IPv6 address out of DAD after %s: %+v", dev, umbrellaLinkLocalWait, addresses)
 }
 
 func enableUmbrellaRouterDataplane(t *testing.T, h *netlink.Handle) {

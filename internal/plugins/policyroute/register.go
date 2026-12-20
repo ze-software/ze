@@ -25,6 +25,11 @@ const (
 	configRootPolicy = "policy"
 )
 
+// pluginName is the registered name of the plugin. The same name owns its
+// firewall tables, names its SDK connection, and is the component its kernel
+// capabilities and doctor check report under.
+const pluginName = "policy-routes"
+
 func init() {
 	config.MustRegisterMisplacedBlock([]string{"policy", "route", "rule"}, "from", "when")
 	if err := config.RegisterServiceBlock("policy/route[*]", "policy route"); err != nil {
@@ -32,7 +37,7 @@ func init() {
 	}
 
 	reg := registry.Registration{
-		Name:        "policy-routes",
+		Name:        pluginName,
 		Description: "Policy-based routing: nftables packet marking and ip rule table selection",
 		Features:    "yang",
 		YANG:        policyrouteyang.ZePolicyrouteConf,
@@ -179,7 +184,7 @@ func applyStagedPolicies(pending *pendingPolicies, mu *sync.Mutex, install func(
 func runPolicyRoutePlugin(conn net.Conn) int {
 	logger().Debug("policy-routes plugin starting")
 
-	p := sdk.NewWithConn("policy-routes", conn)
+	p := sdk.NewWithConn(pluginName, conn)
 	defer func() { _ = p.Close() }()
 
 	alloc := newAllocator()
@@ -381,11 +386,11 @@ func applyPolicies(alloc *allocator, policies []PolicyRoute, oldResult *translat
 	restoreTables := func() {
 		// The previous tables were registered under this owner before, so
 		// re-registering them cannot be refused; nil is a withdraw.
-		_ = firewall.RegisterTables("policy-routes", previousTables)
+		_ = firewall.RegisterTables(pluginName, previousTables)
 		_ = firewall.ApplyAll()
 	}
 
-	if err := firewall.RegisterTables("policy-routes", result.Tables); err != nil {
+	if err := firewall.RegisterTables(pluginName, result.Tables); err != nil {
 		return err
 	}
 	if err := firewall.ApplyAll(); err != nil {
@@ -408,7 +413,7 @@ func applyPolicies(alloc *allocator, policies []PolicyRoute, oldResult *translat
 }
 
 func cleanupOnShutdown(result *translationResult) {
-	_ = firewall.RegisterTables("policy-routes", nil) // a withdraw registers no name, so it cannot be refused
+	_ = firewall.RegisterTables(pluginName, nil) // a withdraw registers no name, so it cannot be refused
 	_ = firewall.ApplyAll()
 
 	if result == nil {

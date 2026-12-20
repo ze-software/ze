@@ -84,7 +84,7 @@ func serviceClientDNSQuery(ctx context.Context, args []string) error {
 		return errors.New("client/dns-query needs four arguments: [tls://]<address:port> <name> <type> <expected text>")
 	}
 	server, name, typeName, want := args[0], mdns.Fqdn(args[1]), strings.ToUpper(args[2]), args[3]
-	client := &mdns.Client{Net: "udp", Timeout: serviceClientExchangeTimeout}
+	client := &mdns.Client{Net: protocolUDP, Timeout: serviceClientExchangeTimeout}
 	address, overTLS := strings.CutPrefix(server, dnsOverTLSScheme)
 	if overTLS {
 		// The server under test presents the ephemeral self-signed certificate

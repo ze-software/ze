@@ -40,7 +40,7 @@ func (c *runToFileCall) target(keyword string) *string {
 		return &c.stdout
 	case "stderr":
 		return &c.stderr
-	case "status":
+	case wordStatus:
 		return &c.status
 	default: // an author can write any word
 		return nil

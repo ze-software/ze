@@ -347,7 +347,7 @@ func sysribExecutionPluginArgs(args []string, pluginName string) bool {
 	if len(args) < 3 {
 		return false
 	}
-	if args[1] != "plugin" {
+	if args[1] != argPlugin {
 		return false
 	}
 	return args[2] == pluginName

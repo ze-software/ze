@@ -21,6 +21,8 @@ const (
 	// inspectSameProcess is the claim that an answer comes from the external
 	// process the first answer named.
 	inspectSameProcess = "the answer is that of the same external process"
+	// inspectPIDAboveZero is the claim that an answer names a real process id.
+	inspectPIDAboveZero = "pid is above 0"
 )
 
 // inspectIdentity is what every `| limit plugin` answer says about the process
@@ -100,7 +102,7 @@ func inspectInDaemon(ctx context.Context) (int, error) {
 	if err := answer.require(
 		liveClaim{"plugin is in-hostname", memory.Plugin == endpointInDaemon},
 		liveClaim{"process-mode is internal", memory.ProcessMode == pluginModeInternal},
-		liveClaim{"pid is above 0", memory.PID > 0},
+		liveClaim{inspectPIDAboveZero, memory.PID > 0},
 		liveClaim{"alloc is above 0", memory.Alloc > 0},
 		liveClaim{"num-goroutines is above 0", memory.NumGoroutines > 0},
 	); err != nil {
@@ -133,7 +135,7 @@ func inspectSeparate(ctx context.Context, daemonPID int) (int, error) {
 	if err := answer.require(
 		liveClaim{"plugin is my-ddos", summary.Plugin == endpointSeparate},
 		liveClaim{"process-mode is external", summary.ProcessMode == pluginModeExternal},
-		liveClaim{"pid is above 0", pid > 0},
+		liveClaim{inspectPIDAboveZero, pid > 0},
 		liveClaim{"pid is not the daemon's", pid != daemonPID},
 		liveClaim{"total is above 0", summary.Total > 0},
 		liveClaim{"by-state holds a state", len(summary.ByState) > 0},
@@ -237,7 +239,7 @@ func inspectNoInspect(ctx context.Context, daemonPID, separatePID int) (int, err
 		liveClaim{"fallback is true", goroutines.Fallback},
 		liveClaim{"fallback-reason is unsupported", goroutines.Reason == "unsupported"},
 		liveClaim{"process-mode is external", goroutines.ProcessMode == pluginModeExternal},
-		liveClaim{"pid is above 0", pid > 0},
+		liveClaim{inspectPIDAboveZero, pid > 0},
 		liveClaim{"pid is not the daemon's", pid != daemonPID},
 		liveClaim{"pid is not that of my-ddos", pid != separatePID},
 		liveClaim{"running is true", goroutines.Running},

@@ -337,7 +337,7 @@ func lsMCPToolCall(ctx context.Context, port, token string) (lsMCPResponse, erro
 		"jsonrpc": "2.0",
 		"id":      1,
 		"method":  "tools/call",
-		"params": map[string]any{
+		fieldParams: map[string]any{
 			"_meta": map[string]any{
 				"io.modelcontextprotocol/protocolVersion":    lsMCPVersion,
 				"io.modelcontextprotocol/clientCapabilities": map[string]any{},

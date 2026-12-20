@@ -109,14 +109,14 @@ func startupExclusions(ctx context.Context, args []string) error {
 	}
 
 	environment := childEnvironment(os.Environ(), map[string]string{
-		envConfigDirDotted: ".",
-		"XDG_DATA_HOME":    ".",
-		"ze.ssh.host":      addrLoopback,
-		"ze.ssh.port":      strconv.Itoa(reserved.Start),
-		"ze.ssh.username":  valueTestUser,
-		"ze.ssh.password":  valueTestPassword,
+		envConfigDirDotted:   ".",
+		"XDG_DATA_HOME":      ".",
+		"ze.ssh.host":        addrLoopback,
+		"ze.ssh.port":        strconv.Itoa(reserved.Start),
+		"ze.ssh.username":    valueTestUser,
+		envSSHPasswordDotted: valueTestPassword,
 	})
-	daemon, err := nativeFixture{}.Observe(ctx, []string{"ze", "start", config}, environment)
+	daemon, err := nativeFixture{}.Observe(ctx, []string{"ze", argStart, config}, environment)
 	if err != nil {
 		return fmt.Errorf("start ze: %w", err)
 	}

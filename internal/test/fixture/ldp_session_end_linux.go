@@ -84,7 +84,7 @@ func (k ldpSessionEventKind) String() string {
 	case ldpSessionEventDown:
 		return ldpSessionEventNameDown
 	case ldpSessionEventUnspecified:
-		return "unspecified"
+		return nameUnspecified
 	}
 	panic("BUG: invalid ldpSessionEventKind")
 }

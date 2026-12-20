@@ -273,7 +273,7 @@ func commitNotRefusedForARedDriver(ctx context.Context, args []string) error {
 	fmt.Fprintln(os.Stdout, "scratch-repo-ready") //nolint:errcheck // progress output
 	const sessionKeyword = "session"
 	runCreate := func(session string, extra ...string) (string, int, error) {
-		line := append([]string{argCommit, actionCreate, sessionKeyword, session, "subject", "fixture change", fieldFile, fileRunnerMine,
+		line := append([]string{argCommit, actionCreate, sessionKeyword, session, argSubject, "fixture change", fieldFile, fileRunnerMine,
 			"no-test", "mine.txt is a scratch-repo fixture for the commit workflow"}, extra...)
 		return rawCommand(ctx, repo, env, leBinary, line...)
 	}

@@ -56,13 +56,13 @@ const (
 func (k mrtDumpKind) String() string {
 	switch k {
 	case mrtDumpKindUnspecified:
-		return "unspecified"
+		return nameUnspecified
 	case mrtDumpStateChange:
 		return "state-change"
 	case mrtDumpReceived:
 		return "received"
 	case mrtDumpSent:
-		return "sent"
+		return directionSent
 	}
 	return "kind-" + strconv.Itoa(int(k))
 }

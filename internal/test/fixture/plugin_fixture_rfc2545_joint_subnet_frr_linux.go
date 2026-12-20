@@ -118,7 +118,7 @@ func parseJointSubnetFRRAccount(passwdData, groupData string) (userName, groupNa
 func (scenario jointSubnetFRRScenario) String() string {
 	switch scenario {
 	case jointSubnetFRRUnspecified:
-		return "unspecified"
+		return nameUnspecified
 	case jointSubnetFRRSameLink:
 		return jointSubnetCaseSameLink
 	case jointSubnetFRRSplitLink:
@@ -296,7 +296,7 @@ func runJointSubnetFRR(ctx context.Context, plan *jointSubnetFRRPlan, topology *
 		return err
 	}
 	captureWatch := &watchedProcesses{exits: make(chan processExit, 1)}
-	capture, err := startJointSubnetFRRProcess(context.WithoutCancel(ctx), []string{plan.tcpdump, "-i", "p0", "-nn", "-s", "0", "--immediate-mode", "-U", "-w", filepath.Join(plan.output, "recipient.pcap"), "tcp", "port", portArgument}, topology.path.router, orig, plan.output, "capture", captureWatch)
+	capture, err := startJointSubnetFRRProcess(context.WithoutCancel(ctx), []string{plan.tcpdump, "-i", "p0", "-nn", "-s", "0", "--immediate-mode", "-U", "-w", filepath.Join(plan.output, "recipient.pcap"), protocolTCP, "port", portArgument}, topology.path.router, orig, plan.output, "capture", captureWatch)
 	if err != nil {
 		return err
 	}
@@ -320,7 +320,7 @@ func runJointSubnetFRR(ctx context.Context, plan *jointSubnetFRRPlan, topology *
 	}); err != nil {
 		return fmt.Errorf("FRR capture setup: %w", err)
 	}
-	if _, err := startJointSubnetFRRProcess(ctx, []string{plan.ze, "start", filepath.Join(plan.output, "ze.conf")}, topology.path.sender, orig, plan.output, "ze", watched); err != nil {
+	if _, err := startJointSubnetFRRProcess(ctx, []string{plan.ze, argStart, filepath.Join(plan.output, "ze.conf")}, topology.path.sender, orig, plan.output, "ze", watched); err != nil {
 		return err
 	}
 	if err := pollJointSubnetFRR(ctx, watched, captureWatch, func() (bool, error) {

@@ -454,7 +454,7 @@ func leSpecStatusExpectedRecords(records []map[string]json.RawMessage, expected 
 		}
 		for key, want := range map[string]string{
 			fieldName: spec.name, "title": spec.name, "path": spec.dir + "/spec-" + spec.name + ".md",
-			"status": spec.status, leSpecFieldBucket: spec.bucket, "category": spec.category,
+			fieldStatus: spec.status, leSpecFieldBucket: spec.bucket, "category": spec.category,
 			"updated": spec.updated, "git-modified": spec.modified,
 			"phase": "fixture-phase", "depends": "fixture-dependency",
 			"priority": "P2", "release-reason": "Fixture contract",

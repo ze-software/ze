@@ -30,42 +30,43 @@ const (
 
 // Environment variables and build tags.
 const (
-	binaryLE           = "le"
-	buildTagLE         = repofeaturetags.LEBase
-	envCGOEnabled      = "CGO_ENABLED"
-	envCLIFormat       = "ze.cli.format"
-	envConfigDir       = "ZE_CONFIG_DIR"
-	envConfigDirDotted = "ze.config.dir"
-	envGitAuthorDate   = "GIT_AUTHOR_DATE"
-	envGitAuthorEmail  = "GIT_AUTHOR_EMAIL"
-	envGitAuthorName   = "GIT_AUTHOR_NAME"
-	envGitCommitDate   = "GIT_COMMITTER_DATE"
-	envGitCommitEmail  = "GIT_COMMITTER_EMAIL"
-	envGitCommitName   = "GIT_COMMITTER_NAME"
-	envGitConfigGlobal = "GIT_CONFIG_GLOBAL"
-	envGitConfigSystem = "GIT_CONFIG_NOSYSTEM"
-	envGoCache         = "GOCACHE"
-	envHome            = "HOME"
-	envLEBuildName     = "ZE_LE_BUILD_NAME"
-	envLogBFD          = "ze.log.bfd"
-	envLogBGP          = "ze.log.bgp"
-	envLogFIBVPP       = "ze.log.fib.vpp"
-	envLogHub          = "ze.log.hub"
-	envLogInterface    = "ze.log.interface"
-	envLogVPP          = "ze.log.vpp"
-	envNoColor         = "NO_COLOR"
-	envPath            = "PATH"
-	envReadyFile       = "ZE_READY_FILE"
-	envRepoRoot        = "ZE_REPO_ROOT"
-	envSSHEphemeral    = "ZE_SSH_EPHEMERAL"
-	envSSHHost         = "ZE_SSH_HOST"
-	envSSHPassword     = "ZE_SSH_PASSWORD"
-	envSSHPort         = "ZE_SSH_PORT"
-	envSSHUsername     = "ZE_SSH_USERNAME"
-	envTerm            = "TERM"
-	envTestBGPPort     = "ze_test_bgp_port"
-	envTypeString      = "string" // The value type an env.EnvEntry declares.
-	envXDGRuntimeDir   = "XDG_RUNTIME_DIR"
+	binaryLE             = "le"
+	buildTagLE           = repofeaturetags.LEBase
+	envCGOEnabled        = "CGO_ENABLED"
+	envCLIFormat         = "ze.cli.format"
+	envConfigDir         = "ZE_CONFIG_DIR"
+	envConfigDirDotted   = "ze.config.dir"
+	envGitAuthorDate     = "GIT_AUTHOR_DATE"
+	envGitAuthorEmail    = "GIT_AUTHOR_EMAIL"
+	envGitAuthorName     = "GIT_AUTHOR_NAME"
+	envGitCommitDate     = "GIT_COMMITTER_DATE"
+	envGitCommitEmail    = "GIT_COMMITTER_EMAIL"
+	envGitCommitName     = "GIT_COMMITTER_NAME"
+	envGitConfigGlobal   = "GIT_CONFIG_GLOBAL"
+	envGitConfigSystem   = "GIT_CONFIG_NOSYSTEM"
+	envGoCache           = "GOCACHE"
+	envHome              = "HOME"
+	envLEBuildName       = "ZE_LE_BUILD_NAME"
+	envLogBFD            = "ze.log.bfd"
+	envLogBGP            = "ze.log.bgp"
+	envLogFIBVPP         = "ze.log.fib.vpp"
+	envLogHub            = "ze.log.hub"
+	envLogInterface      = "ze.log.interface"
+	envLogVPP            = "ze.log.vpp"
+	envNoColor           = "NO_COLOR"
+	envPath              = "PATH"
+	envReadyFile         = "ZE_READY_FILE"
+	envRepoRoot          = "ZE_REPO_ROOT"
+	envSSHEphemeral      = "ZE_SSH_EPHEMERAL"
+	envSSHHost           = "ZE_SSH_HOST"
+	envSSHPassword       = "ZE_SSH_PASSWORD"
+	envSSHPasswordDotted = "ze.ssh.password" // The dotted spelling of envSSHPassword, as env.Get reads it.
+	envSSHPort           = "ZE_SSH_PORT"
+	envSSHUsername       = "ZE_SSH_USERNAME"
+	envTerm              = "TERM"
+	envTestBGPPort       = "ze_test_bgp_port"
+	envTypeString        = "string" // The value type an env.EnvEntry declares.
+	envXDGRuntimeDir     = "XDG_RUNTIME_DIR"
 	// termXterm is the TERM value a fixture gives a child that drives a
 	// terminal: one whose line editor runs, so a key such as Tab reaches it.
 	termXterm = "xterm"
@@ -189,6 +190,7 @@ const (
 	fieldOrigin              = "origin" // The ORIGIN field name in the filter protocol.
 	fieldName                = "name"   // The field in a payload.
 	fieldPackages            = "packages"
+	fieldParams              = "params" // The parameters member of a JSON-RPC or REST request body.
 	fieldPassed              = "passed"
 	fieldPath                = "path"
 	fieldPeer                = "peer"  // The field in a payload.
@@ -213,6 +215,7 @@ const (
 	fieldSessionID               = "session-id" // The L2TP session identifier in a payload or a diagnostic argument.
 	fieldSeverity                = "severity"   // The severity field of a diagnostic, a doctor check or a finding.
 	fieldSessions                = "sessions"   // The L2TP sessions field of an answer or of a tunnel row.
+	fieldShared                  = "shared"     // The `le build gosum` answer key counting the entries the root module also holds.
 	fieldSource                  = "source"     // The field in a payload.
 	fieldStage                   = "stage"
 	fieldState                   = "state" // State in a command answer or event payload.
@@ -337,10 +340,13 @@ const (
 	argHistory                   = "history" // The ze config subcommand that lists archived revisions.
 	argInit                      = "init"
 	argInterface                 = "interface"
-	argName                      = "name" // The command keyword.
+	argName                      = "name"   // The command keyword.
+	argPlugin                    = "plugin" // The ze subcommand word that addresses a plugin, as in `ze plugin <name>`.
 	argQuiet                     = "--quiet"
 	argShow                      = "show"
-	argType                      = "type" // The command keyword.
+	argStart                     = "start"   // The ze subcommand that starts the daemon, as in `ze start <config>`.
+	argSubject                   = "subject" // The `le commit create` keyword the subject line follows.
+	argType                      = "type"    // The command keyword.
 	cmdAnnounceFirstPrefix       = "update text nhop 101.1.101.1 nlri add 1.1.0.0/24"
 	cmdDocIndex                  = "doc index"
 	cmdRIBInject                 = "request bgp rib inject " // Followed by the peer, the family and the route.
@@ -512,6 +518,7 @@ const (
 	textUnknownCommand              = "unknown command" // The error a dispatcher answers for a command nothing registered.
 	wordWrites                      = "writes"
 	wordLint                        = "lint"
+	wordStatus                      = "status" // The run-to-file keyword that names the file the exit status goes to.
 )
 
 // Scenario, plugin, profile, mode and case names.
@@ -529,12 +536,14 @@ const (
 	modeAuthPool               = "auth-pool"
 	modeBoth                   = "both"
 	modeDecode                 = "decode"
+	modeJobAdmitsShared        = "shared" // The ui/le-job-admits helper mode that holds a shared run open.
 	modeStopCCN                = "stopccn"
 	nameNoSuchInterface        = "no-such-interface"
-	peerTypeExternal           = "external" // The peer-type of an eBGP peer.
-	peerTypeInternal           = "internal" // The peer-type of an iBGP peer.
-	pluginModeExternal         = "external" // A plugin that runs as a forked process.
-	pluginModeInternal         = "internal" // A plugin that runs as a goroutine in the daemon.
+	nameUnspecified            = "unspecified" // The name a fixture's kind enum gives its zero value.
+	peerTypeExternal           = "external"    // The peer-type of an eBGP peer.
+	peerTypeInternal           = "internal"    // The peer-type of an iBGP peer.
+	pluginModeExternal         = "external"    // A plugin that runs as a forked process.
+	pluginModeInternal         = "internal"    // A plugin that runs as a goroutine in the daemon.
 	pluginNameAddRemove        = "add-remove"
 	pluginNameDeliveryGraph    = "delivery-graph-test" // The plugin whose bus delivery graph the plugin fixtures observe.
 	profileFast                = "fast"
@@ -581,6 +590,8 @@ const (
 	headerHXRequest        = "HX-Request"
 	logZeRunning           = "Ze running" // The log line a daemon prints once it serves.
 	pemPrivateKey          = "PRIVATE KEY"
+	protocolTCP            = "tcp"     // The transport protocol, as a network name, an nftables or tcpdump word, or a transport word.
+	protocolUDP            = "udp"     // The transport protocol, as a network name or a transport word.
 	reloadOutcomeApplied   = "applied" // The last-outcome of a reload the daemon applied.
 	serviceGRPC            = "gRPC"    // The gRPC listener, as a readiness wait names it.
 	serviceREST            = "REST"    // The REST listener, as a readiness wait names it.

@@ -48,7 +48,7 @@ func inside(args []string) bool {
 	if err != nil {
 		return judge("the process of "+name+" is found", false, err.Error())
 	}
-	if err := enterNetwork(filepath.Join("/proc", pid, "ns", "net")); err != nil {
+	if err := enterNetwork(filepath.Join(procRoot, pid, "ns", "net")); err != nil {
 		return judge("the probe enters the network namespace of "+name, false, err.Error())
 	}
 	switch action {

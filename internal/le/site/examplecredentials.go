@@ -18,6 +18,11 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// stapleExampleKind is the fence label of an IPsec example whose peer
+// authenticates with a certificate (OCSP stapling): the validator supplies
+// the certificate names the published excerpt leaves out.
+const stapleExampleKind = "ze-staple"
+
 // siteCredentialInput supplies the values the reader must provide. Keep the
 // visible settings, including local-id, intact so the real validator sees
 // changes to them. The caller must keep the result out of pages and logs.
@@ -37,7 +42,7 @@ func siteCredentialInput(kind, body string) (string, error) {
 		return siteWireGuardInput(body, `private-key "$9$..."`, `preshared-key "$9$..."`, "<base64-32-byte-pubkey>")
 	case "ze-home":
 		return siteHomeInput(body)
-	case "ze-second-round", "ze-staple":
+	case "ze-second-round", stapleExampleKind:
 		return siteIPsecInput(kind, body)
 	default:
 		return "", fmt.Errorf("unknown site credential example %q", kind)
@@ -94,7 +99,7 @@ func siteIPsecInput(kind, body string) (string, error) {
         connection-type initiate;
         `
 	body = strings.Replace(body, auth, peer+auth, 1)
-	if kind == "ze-staple" {
+	if kind == stapleExampleKind {
 		body = strings.Replace(body, auth, auth+`
             certificate ze-device; ca-certificate site-ca;
             server-identity "vpn.example.com";`, 1)

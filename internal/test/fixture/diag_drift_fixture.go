@@ -242,7 +242,7 @@ func (m diagMCP) call(ctx context.Context, method, name string, params map[strin
 		"io.modelcontextprotocol/clientCapabilities": map[string]any{},
 	}}
 	maps.Copy(body, params)
-	encoded, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": body})
+	encoded, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, fieldParams: body})
 	if err != nil {
 		return fmt.Errorf("encode MCP %s: %w", method, err)
 	}

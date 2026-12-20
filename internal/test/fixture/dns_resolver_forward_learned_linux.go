@@ -261,7 +261,7 @@ func forwardAnswerName(ctx context.Context, listener netip.AddrPort, name string
 	query := new(mdns.Msg)
 	query.SetQuestion(name, mdns.TypeA)
 	query.RecursionDesired = true
-	client := &mdns.Client{Net: "udp", Timeout: forwardQueryTimeout}
+	client := &mdns.Client{Net: protocolUDP, Timeout: forwardQueryTimeout}
 	reply, _, err := client.ExchangeContext(ctx, query, listener.String())
 	if err != nil {
 		return netip.Addr{}, err

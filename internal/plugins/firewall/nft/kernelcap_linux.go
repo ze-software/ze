@@ -27,6 +27,8 @@ const (
 	subsystemFirewallNftables = "firewall-nftables"
 	configNFTables            = "CONFIG_NF_TABLES"
 	moduleNFTables            = "nf_tables"
+	nftFIBIPv4Module          = "nft_fib_ipv4"
+	nftFIBIPv6Module          = "nft_fib_ipv6"
 	containerWhen             = "when"
 )
 
@@ -92,7 +94,7 @@ func firewallKernelCapabilities() []kernelcap.Capability {
 			Kernel:       "CONFIG_NFT_FIB_INET",
 			ConfigLeaf:   "firewall table chain term when destination-local or fib",
 			ModuleSource: kernelcap.SourceModules,
-			Modules:      []string{"nft_fib_ipv4", "nft_fib_ipv6", "nft_fib_inet"},
+			Modules:      []string{nftFIBIPv4Module, nftFIBIPv6Module, "nft_fib_inet"},
 			CodeAbsent:   codeFirewallFIBInetUnavailable,
 			CodeUnknown:  codeFirewallFIBInetUnknown,
 			Order:        760,
@@ -244,8 +246,8 @@ func firewallFIBInetInUse(tree *config.Tree) bool {
 
 func firewallFIBInetProbe() kernelcap.Result {
 	return kernelcap.ProbeModules(
-		kernelcap.ModuleProbeSpec{Module: "nft_fib_ipv4", Config: "CONFIG_NFT_FIB_IPV4"},
-		kernelcap.ModuleProbeSpec{Module: "nft_fib_ipv6", Config: "CONFIG_NFT_FIB_IPV6"},
+		kernelcap.ModuleProbeSpec{Module: nftFIBIPv4Module, Config: "CONFIG_NFT_FIB_IPV4"},
+		kernelcap.ModuleProbeSpec{Module: nftFIBIPv6Module, Config: "CONFIG_NFT_FIB_IPV6"},
 		kernelcap.ModuleProbeSpec{Module: "nft_fib_inet", Config: "CONFIG_NFT_FIB_INET"},
 	)
 }

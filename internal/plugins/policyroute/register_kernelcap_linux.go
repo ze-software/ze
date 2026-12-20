@@ -13,12 +13,12 @@ import (
 
 func init() {
 	kernelcap.MustRegisterOption(kernelcap.Capability{
-		Subsystem: "policy-route-ipv4", Component: "policy-routes", Kernel: "CONFIG_IP_MULTIPLE_TABLES",
+		Subsystem: "policy-route-ipv4", Component: pluginName, Kernel: "CONFIG_IP_MULTIPLE_TABLES",
 		ConfigLeaf: "policy route selecting an IPv4 table or next hop", InUse: policyRuleInUse(false),
 		CodeAbsent: "doctor-policy-route-ipv4-unavailable", CodeUnknown: "doctor-policy-route-ipv4-unknown",
 	})
 	kernelcap.MustRegisterOption(kernelcap.Capability{
-		Subsystem: "policy-route-ipv6", Component: "policy-routes", Kernel: "CONFIG_IPV6_MULTIPLE_TABLES",
+		Subsystem: "policy-route-ipv6", Component: pluginName, Kernel: "CONFIG_IPV6_MULTIPLE_TABLES",
 		ConfigLeaf: "policy route selecting an IPv6 table", InUse: policyRuleInUse(true),
 		CodeAbsent: "doctor-policy-route-ipv6-unavailable", CodeUnknown: "doctor-policy-route-ipv6-unknown",
 	})

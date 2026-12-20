@@ -67,7 +67,7 @@ func leJobAdmits(ctx context.Context) error {
 	case "coded":
 		os.Exit(3)
 		return nil
-	case "shared":
+	case modeJobAdmitsShared:
 		root := os.Getenv("ZE_REPO_ROOT")
 		marker := filepath.Join(root, "tmp", "ran")
 		file, err := os.OpenFile(marker, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // the path is the fixture's own scratch file
@@ -178,7 +178,7 @@ func leJobAdmits(ctx context.Context) error {
 		return fmt.Errorf("a job that exited 3 answered %d: %s", coded.exitCode, coded.stderr)
 	}
 
-	sharedEnv := uiLeJobAdmitsWithEnv(environment, leJobAdmitsHelperEnv, "shared")
+	sharedEnv := uiLeJobAdmitsWithEnv(environment, leJobAdmitsHelperEnv, modeJobAdmitsShared)
 	holder := exec.CommandContext(ctx, binary, //nolint:gosec // the fixture chooses the program and its arguments
 		"job", "run", "label", leJobAdmitsSharedLabel, argCommand,
 		testBinary, "test", "fixture", "ui/le-job-admits",

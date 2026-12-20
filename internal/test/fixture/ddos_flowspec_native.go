@@ -62,7 +62,7 @@ func ddosFlowspecRunRestartUsing(ctx context.Context, args []string, run ddosFlo
 	if err != nil {
 		return err
 	}
-	if !slices.Equal(fix.argv, []string{"ze", ddosFlowspecRequestWord, "plugin", "restart", "ddos-flowspec"}) {
+	if !slices.Equal(fix.argv, []string{"ze", ddosFlowspecRequestWord, argPlugin, "restart", "ddos-flowspec"}) {
 		return fmt.Errorf("the orphan diagnostic printed no FlowSpec restart fix: %q", fix.line)
 	}
 	if err := ddosFlowspecReport("FIX-RUN: " + fix.line); err != nil {

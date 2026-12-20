@@ -184,7 +184,7 @@ func fds(name string) bool {
 	if err != nil {
 		return judge("the process of "+name+" is found", false, err.Error())
 	}
-	folder := filepath.Join("/proc", pid, "fd")
+	folder := filepath.Join(procRoot, pid, "fd")
 	entries, err := os.ReadDir(folder)
 	if err != nil {
 		return judge("the descriptors of "+name+" are listed", false, err.Error())
@@ -253,7 +253,7 @@ func resolver(args []string) bool {
 	if err != nil {
 		return judge("the process of "+name+" is found", false, err.Error())
 	}
-	inside, err := nonEmptyLines(filepath.Join("/proc", pid, "root", "etc", "resolv.conf"))
+	inside, err := nonEmptyLines(filepath.Join(procRoot, pid, "root", "etc", "resolv.conf"))
 	if err != nil {
 		return judge("the resolv.conf of "+name+" is read", false, err.Error())
 	}
@@ -329,11 +329,15 @@ func nonEmptyLines(path string) ([]string, error) {
 // the IP hooks, the forward chain among them.
 const bridgeSetting = "/proc/sys/net/bridge/bridge-nf-call-iptables"
 
+// bridgeSettingAbsent is the value bridgeFilter gives the setting on a host
+// whose kernel has no bridgeSetting file.
+const bridgeSettingAbsent = "absent"
+
 // bridgeFilter records whether the forward chain CHAIN of inet table TABLE
 // saw traffic bridged within BRIDGE, and requires its counter to agree with
 // bridgeSetting: packets counted when it is 1, none when it is 0 or absent.
 func bridgeFilter(table, chain, bridge string) bool {
-	setting := "absent"
+	setting := bridgeSettingAbsent
 	value, err := os.ReadFile(bridgeSetting)
 	if err == nil {
 		setting = strings.TrimSpace(string(value))
@@ -343,7 +347,7 @@ func bridgeFilter(table, chain, bridge string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), cliTimeout)
 	defer cancel()
-	listing, err := exec.CommandContext(ctx, "nft", "list", "chain", "inet", table, chain).Output() // #nosec G204 -- the table and chain the .ci step names
+	listing, err := exec.CommandContext(ctx, "nft", "list", "chain", "inet", table, chain).Output() // #nosec G204 G702 -- the table and chain the .ci step names
 	if err != nil {
 		return judge("nft lists chain "+chain+" of inet "+table, false, err.Error())
 	}
@@ -363,7 +367,7 @@ func bridgeFilter(table, chain, bridge string) bool {
 }
 
 // bridgeCounter answers the packets counted by the rule matching traffic in
-// and out of bridge, read from an nft listing.
+// and out of bridge, read from an nft ruleset listing.
 func bridgeCounter(listing, bridge string) (uint64, bool) {
 	quoted := regexp.QuoteMeta(`"` + bridge + `"`)
 	rule := regexp.MustCompile(`iifname ` + quoted + ` oifname ` + quoted + ` counter packets ([0-9]+)`)
@@ -384,7 +388,7 @@ func bridgeAgrees(setting string, packets uint64) bool {
 	switch setting {
 	case "1":
 		return packets > 0
-	case "0", "absent":
+	case "0", bridgeSettingAbsent:
 		return packets == 0
 	}
 	return false
@@ -401,7 +405,7 @@ func hostEndOf(args []string) bool {
 	if err != nil {
 		return judge("the process of "+name+" is found", false, err.Error())
 	}
-	iflink, err := os.ReadFile(filepath.Join("/proc", pid, "root", strings.TrimPrefix(sysClassNet, "/"), attachedLink, "iflink")) //nolint:gosec // the container the .ci step names
+	iflink, err := os.ReadFile(filepath.Join(procRoot, pid, "root", strings.TrimPrefix(sysClassNet, "/"), attachedLink, "iflink")) //nolint:gosec // the container the .ci step names
 	if err != nil {
 		return judge("the iflink of "+name+"'s "+attachedLink+" is read", false, err.Error())
 	}
@@ -555,7 +559,7 @@ func stageUnprivileged(args []string) bool {
 		return judge(dir+" is removed", false, err.Error())
 	}
 	data := filepath.Join(dir, "data")
-	if err := os.MkdirAll(data, 0o755); err != nil {
+	if err := os.MkdirAll(data, 0o750); err != nil {
 		return judge(data+" is made", false, err.Error())
 	}
 	if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // the account the test drops to must reach the copies
@@ -615,7 +619,7 @@ func asUser(args []string) int {
 	if err != nil {
 		fail("probe as: GID " + strconv.Quote(args[1]) + " is not a number")
 	}
-	child := exec.Command(args[2], args[3:]...) // #nosec G204 G702 -- the program the .ci step names, run under the account it names
+	child := exec.CommandContext(context.Background(), args[2], args[3:]...) // #nosec G204 G702 -- the program the .ci step names, run under the account it names
 	child.Stdin, child.Stdout, child.Stderr = os.Stdin, os.Stdout, os.Stderr
 	child.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: []uint32{}}}
 	stops := make(chan os.Signal, 2)

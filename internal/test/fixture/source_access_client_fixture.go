@@ -53,10 +53,10 @@ const (
 
 // sourceTransports answers, for each transport word, whether the client speaks
 // TLS over its TCP connection.
-var sourceTransports = map[string]bool{"tcp": false, "tls": true}
+var sourceTransports = map[string]bool{protocolTCP: false, "tls": true}
 
 // portProbes answers, for each transport word, the check that its port is free.
-var portProbes = map[string]func(context.Context, uint16) error{"tcp": tcpPortClosed, "udp": udpPortClosed}
+var portProbes = map[string]func(context.Context, uint16) error{protocolTCP: tcpPortClosed, protocolUDP: udpPortClosed}
 
 // sourceClientCall is one parsed command line: who dials what, and what it
 // says once connected. An empty request says nothing.

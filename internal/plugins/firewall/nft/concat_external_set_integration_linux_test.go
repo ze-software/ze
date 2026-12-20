@@ -12,7 +12,6 @@ package firewallnft
 import (
 	"context"
 	"errors"
-	"net"
 	"testing"
 	"time"
 
@@ -251,46 +250,4 @@ func loadAuditBackend(t *testing.T) *backend {
 		t.Fatalf("firewall.GetBackend() = %T, want *backend", be)
 	}
 	return b
-}
-
-func bindUDPListenerOn(t *testing.T, network, addr string) net.PacketConn {
-	t.Helper()
-
-	pc, err := new(net.ListenConfig).ListenPacket(t.Context(), network, addr)
-	if err != nil {
-		t.Fatalf("listen %s %s: %v", network, addr, err)
-	}
-	t.Cleanup(func() { pc.Close() }) //nolint:errcheck // test namespace cleanup
-	return pc
-}
-
-func sendAndCheckUDPOn(t *testing.T, listener net.PacketConn, network, srcIP, dstAddr string, wait time.Duration) bool {
-	t.Helper()
-
-	dialer := net.Dialer{
-		LocalAddr: &net.UDPAddr{IP: net.ParseIP(srcIP)},
-	}
-	conn, err := dialer.DialContext(t.Context(), network, dstAddr)
-	if err != nil {
-		t.Fatalf("dial %s %s -> %s: %v", network, srcIP, dstAddr, err)
-	}
-	defer conn.Close() //nolint:errcheck // test socket cleanup
-
-	if _, err := conn.Write([]byte("ze-udp-probe")); err != nil {
-		t.Fatalf("send %s %s -> %s: %v", network, srcIP, dstAddr, err)
-	}
-	if err := listener.SetReadDeadline(time.Now().Add(wait)); err != nil {
-		t.Fatalf("set read deadline: %v", err)
-	}
-	buf := make([]byte, 64)
-	_, _, err = listener.ReadFrom(buf)
-	if err == nil {
-		return true
-	}
-	var netErr net.Error
-	if errors.As(err, &netErr) && netErr.Timeout() {
-		return false
-	}
-	t.Fatalf("unexpected %s read error: %v", network, err)
-	return false
 }

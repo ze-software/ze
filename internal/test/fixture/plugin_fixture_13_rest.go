@@ -170,7 +170,7 @@ func restExecute13(ctx context.Context, args []string) error {
 			return fmt.Errorf("show version status=%v HTTP=%d err=%w", version["status"], result.status, err)
 		}
 		fmt.Fprintln(os.Stderr, "OK: REST execute returned status=done")
-		result, err = httpRequest13(ctx, http.MethodPost, base+"/execute", headers, map[string]any{fieldCommand: cmdShowBGPData, "params": map[string]any{}})
+		result, err = httpRequest13(ctx, http.MethodPost, base+"/execute", headers, map[string]any{fieldCommand: cmdShowBGPData, fieldParams: map[string]any{}})
 		if err != nil {
 			return err
 		}

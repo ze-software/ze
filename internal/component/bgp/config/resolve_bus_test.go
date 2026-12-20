@@ -199,6 +199,12 @@ bgp {
 		require.True(t, ok, "missing bus > receive on peer %s", peerName)
 		return s, r
 	}
+	childOf := func(parent map[string]any, key string) map[string]any {
+		t.Helper()
+		child, ok := parent[key].(map[string]any)
+		require.True(t, ok, "%s = %T, want a block", key, parent[key])
+		return child
+	}
 
 	t.Run("inherit_all keeps every group bus field", func(t *testing.T) {
 		s, r := busOf("inherit_all")
@@ -206,7 +212,7 @@ bgp {
 		assert.Equal(t, []string{"/bus/endpoint/bgp-rib", "/bus/endpoint/collector"}, s["to"])
 		assert.Equal(t, []string{"bgp:update", "bgp:refresh"}, r["allow"])
 		assert.Equal(t, []string{"/bus/endpoint/bgp-rib", "/bus/endpoint/collector"}, r["from"])
-		sMsgs := s["message"].(map[string]any)
+		sMsgs := childOf(s, "message")
 		assert.Contains(t, sMsgs, "bgp:update")
 		assert.Contains(t, sMsgs, "bgp:state")
 	})
@@ -238,23 +244,23 @@ bgp {
 	t.Run("override_messages replaces written message entry whole and inherits sibling messages", func(t *testing.T) {
 		s, r := busOf("override_messages")
 
-		sMsgs := s["message"].(map[string]any)
+		sMsgs := childOf(s, "message")
 		require.Contains(t, sMsgs, "bgp:update")
 		require.Contains(t, sMsgs, "bgp:state", "unwritten sibling send > message must inherit from group")
-		sUpdate := sMsgs["bgp:update"].(map[string]any)
+		sUpdate := childOf(sMsgs, "bgp:update")
 		assert.Equal(t, "/bus/endpoint/custom-sink", sUpdate["to"])
 		assert.NotContains(t, sUpdate, "tag", "replaced send > message entry must not inherit group's tag")
-		sState := sMsgs["bgp:state"].(map[string]any)
+		sState := childOf(sMsgs, "bgp:state")
 		assert.Equal(t, "/bus/endpoint/collector", sState["to"])
 
-		rMsgs := r["message"].(map[string]any)
+		rMsgs := childOf(r, "message")
 		require.Contains(t, rMsgs, "bgp:update")
 		require.Contains(t, rMsgs, "bgp:refresh", "unwritten sibling receive > message must inherit from group")
-		rUpdate := rMsgs["bgp:update"].(map[string]any)
+		rUpdate := childOf(rMsgs, "bgp:update")
 		assert.NotContains(t, rUpdate, "from", "replaced receive > message entry must not inherit group's from")
-		rTag := rUpdate["tag"].(map[string]any)["direction"].(map[string]any)
+		rTag := childOf(childOf(rUpdate, "tag"), "direction")
 		assert.Equal(t, "received", rTag["value"])
-		rRefresh := rMsgs["bgp:refresh"].(map[string]any)
+		rRefresh := childOf(rMsgs, "bgp:refresh")
 		assert.Equal(t, "/bus/endpoint/collector", rRefresh["from"])
 	})
 
@@ -271,16 +277,16 @@ bgp {
 			},
 		}
 		deepMergeMapsWithSchema(dst, src, nil, sendMsgList)
-		tags := dst["tag"].(map[string]any)
-		assert.Equal(t, "received", tags["direction"].(map[string]any)["value"])
-		assert.Equal(t, "bgp", tags["source"].(map[string]any)["value"], "unwritten sibling tag must stay inherited")
+		tags := childOf(dst, "tag")
+		assert.Equal(t, "received", childOf(tags, "direction")["value"])
+		assert.Equal(t, "bgp", childOf(tags, "source")["value"], "unwritten sibling tag must stay inherited")
 	})
 
 	t.Run("graceful-restart replaces group container whole via ze:replace-whole", func(t *testing.T) {
-		p := peers["override_gr"].(map[string]any)
-		gr := p["session"].(map[string]any)["capability"].(map[string]any)["graceful-restart"].(map[string]any)
+		p := childOf(peers, "override_gr")
+		gr := childOf(childOf(childOf(p, "session"), "capability"), "graceful-restart")
 		assert.Contains(t, gr, "short-lived")
-		assert.Equal(t, "45", gr["short-lived"].(map[string]any)["restart-time"])
+		assert.Equal(t, "45", childOf(gr, "short-lived")["restart-time"])
 		assert.NotContains(t, gr, "long-lived", "peer graceful-restart replaces group container whole")
 	})
 }

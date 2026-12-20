@@ -86,7 +86,7 @@ func checkSiteExamples(ctx context.Context, paths Paths, required map[string]int
 			var input string
 			var prepareErr error
 			switch kind {
-			case "ze-ospf-ipsec", "ze-home", "ze-wireguard", "ze-second-round", "ze-staple":
+			case "ze-ospf-ipsec", "ze-home", "ze-wireguard", "ze-second-round", stapleExampleKind:
 				input, prepareErr = siteCredentialInput(kind, body)
 			default:
 				input, prepareErr = siteExampleInput(kind, body)

@@ -153,7 +153,7 @@ func leVendorWebAnswers(parent context.Context) error {
 	if listing.stderr != "" {
 		return fmt.Errorf("FAIL: `le web vendor` wrote stderr: %q", listing.stderr)
 	}
-	for _, wanted := range []string{actionCheck, actionUpdate, "report", wordWrites, fieldChecks} {
+	for _, wanted := range []string{actionCheck, actionUpdate, actionReport, wordWrites, fieldChecks} {
 		if !strings.Contains(listing.stdout, wanted) {
 			return fmt.Errorf("FAIL: the listing does not name %q:\n%s", wanted, listing.stdout)
 		}

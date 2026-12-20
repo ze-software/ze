@@ -106,7 +106,7 @@ func runLEDevAnswers(ctx context.Context) error {
 	if err := json.Unmarshal(report.stdout, &gosum); err != nil {
 		return uiLeDevGatesAnswersFailf("`le build gosum | json` did not answer JSON: %v\n%s", err, uiLeDevGatesAnswersPrefix(report.stdout, 400))
 	}
-	for _, key := range []string{fieldFiles, "shared", "conflicts"} {
+	for _, key := range []string{fieldFiles, fieldShared, "conflicts"} {
 		if _, found := gosum[key]; !found {
 			return uiLeDevGatesAnswersFailf("the gate answered no %q key: %v", key, uiLeDevGatesAnswersSortedKeys(gosum))
 		}

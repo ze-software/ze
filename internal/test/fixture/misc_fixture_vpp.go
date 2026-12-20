@@ -491,9 +491,9 @@ func vppFIBDummyDriver(ctx context.Context, args []string) error {
 	cfg := cfgBuf.String()
 
 	cliEnv := miscEnvironment(map[string]string{
-		envConfigDir:      dir,
-		vppEnvXDGDataHome: dir,
-		"ze.ssh.password": valueTestPassword,
+		envConfigDir:         dir,
+		vppEnvXDGDataHome:    dir,
+		envSSHPasswordDotted: valueTestPassword,
 	})
 	var initStdin textbuf.Buffer
 	initStdin.Str("admin\n" + valueTestPassword + "\n127.0.0.1\n").Int(int64(sshPort)).Byte('\n')
@@ -505,12 +505,12 @@ func vppFIBDummyDriver(ctx context.Context, args []string) error {
 	}
 
 	ze, err := startVPPZe(ctx, cfg, map[string]string{
-		envConfigDir:      dir,
-		vppEnvXDGDataHome: dir,
-		envLogVPP:         logLevelInfo,
-		envLogBGP:         logLevelInfo,
-		envTestBGPPort:    strconv.Itoa(bgpPort),
-		"ze.ssh.password": valueTestPassword,
+		envConfigDir:         dir,
+		vppEnvXDGDataHome:    dir,
+		envLogVPP:            logLevelInfo,
+		envLogBGP:            logLevelInfo,
+		envTestBGPPort:       strconv.Itoa(bgpPort),
+		envSSHPasswordDotted: valueTestPassword,
 	})
 	if err != nil {
 		return err

@@ -106,7 +106,7 @@ const pluginCardContrast = `(() => {
         return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
     }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
     // The approved design carries the sky behind neutral translucent
-    // surfaces (style guide, "Contrast and space"), so a panel's own colour is
+    // surfaces (style guide, "Contrast and space"), so a panel's own color is
     // not what a reader sees. Laying the surface over pure black and over pure
     // white bounds the LUMINANCE of what a reader sees: every channel of any
     // backdrop lies between 0 and 255, so every blended channel, and hence the

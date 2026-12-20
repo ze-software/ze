@@ -7,12 +7,14 @@
 // Command shellprobe validates the Linux kernel assumptions behind Ze's pure-Go
 // container shell entry design (A-1 through A-8) before any product code is
 // written. It runs as root on the target Linux kernel with CGO_ENABLED=0, uses
-// only the Go standard library and golang.org/x/sys/unix, and re-executes only
-// /proc/self/exe with helper subcommands.
+// only the Go standard library, golang.org/x/sys/unix and Ze's crashlog.Exec
+// (which every execve in Ze goes through), and re-executes only /proc/self/exe
+// with helper subcommands.
 package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -30,6 +32,16 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/ze-software/ze/internal/core/crashlog"
+)
+
+// The identifiers of the probes whose results are reported in more than one
+// place.
+const (
+	probeA2 = "A-2"
+	probeA3 = "A-3"
+	probeA4 = "A-4"
 )
 
 const (
@@ -251,9 +263,9 @@ func runAllProbes() int {
 
 	s := summaryState{
 		a1:  probeResult{id: "A-1", label: "multithreaded join net/ipc/uts/cgroup/pid", detail: labelNotRun},
-		a2:  probeResult{id: "A-2", label: "single pidfd setns call", detail: labelNotRun},
-		a3:  probeResult{id: "A-3", label: "child inherits locked thread ns", detail: labelNotRun},
-		a4:  probeResult{id: "A-4", label: "no daemon thread leaks ns after 50 joins", detail: labelNotRun},
+		a2:  probeResult{id: probeA2, label: "single pidfd setns call", detail: labelNotRun},
+		a3:  probeResult{id: probeA3, label: "child inherits locked thread ns", detail: labelNotRun},
+		a4:  probeResult{id: probeA4, label: "no daemon thread leaks ns after 50 joins", detail: labelNotRun},
 		a5:  probeResult{id: "A-5", label: "multithreaded CLONE_FS+mntns join", detail: labelNotRun},
 		a7:  probeResult{id: "A-7", label: "UseCgroupFD with locked thread join", detail: labelNotRun},
 		a8:  probeResult{id: "A-8", label: "default caps cannot ptrace full-cap target", detail: labelNotRun},
@@ -338,7 +350,7 @@ func printProbeLine(r *probeResult) {
 
 func startTarget() (*targetHandle, error) {
 	cgDir := filepath.Join(cgroupRootDir, "ze-shellprobe-"+strconv.Itoa(os.Getpid()))
-	if err := os.Mkdir(cgDir, 0o755); err != nil {
+	if err := os.Mkdir(cgDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create cgroup leaf %s: %w", cgDir, err)
 	}
 
@@ -457,7 +469,7 @@ func launchTargetProcess(cgDir string, cgfd int, markerDir, markerVal string) (*
 }
 
 func startWithAttrs(attr *syscall.SysProcAttr, args ...string) (*exec.Cmd, io.WriteCloser, io.ReadCloser, error) {
-	cmd := exec.Command(selfExePath, args...)
+	cmd := exec.CommandContext(context.Background(), selfExePath, args...) //nolint:gosec // G204: re-executes this probe from /proc/self/exe with its own helper subcommand
 	cmd.SysProcAttr = attr
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
@@ -640,7 +652,7 @@ func runProbeJoin(env *joinEnv, target *targetInfo, s *summaryState) bool {
 	}
 	if atomicOK {
 		s.a2 = probeResult{
-			id:     "A-2",
+			id:     probeA2,
 			label:  s.a2.label,
 			pass:   true,
 			detail: "single unix.Setns(pidfd, CLONE_NEWNET|CLONE_NEWIPC|CLONE_NEWUTS|CLONE_NEWCGROUP|CLONE_NEWPID) returned nil",
@@ -652,7 +664,7 @@ func runProbeJoin(env *joinEnv, target *targetInfo, s *summaryState) bool {
 		}
 		writeLine("A-2 atomic pidfd setns failed: " + detail)
 		s.a2 = probeResult{
-			id:     "A-2",
+			id:     probeA2,
 			label:  s.a2.label,
 			pass:   false,
 			detail: detail,
@@ -714,14 +726,14 @@ func runProbeJoin(env *joinEnv, target *targetInfo, s *summaryState) bool {
 	nsMismatches := compareNamespaces(&rep.NS, &target.NS)
 	if len(nsMismatches) == 0 {
 		s.a3 = probeResult{
-			id:     "A-3",
+			id:     probeA3,
 			label:  s.a3.label,
 			pass:   true,
 			detail: "all 5 joined namespaces (net/ipc/uts/pidns/cgroupns) match target",
 		}
 	} else {
 		s.a3 = probeResult{
-			id:     "A-3",
+			id:     probeA3,
 			label:  s.a3.label,
 			pass:   false,
 			detail: "mismatches: " + strings.Join(nsMismatches, ", "),
@@ -958,7 +970,7 @@ func runProbeThreadLeak(env *joinEnv, target *targetInfo, s *summaryState) {
 	}
 	if len(leaks) > 0 {
 		s.a4 = probeResult{
-			id:     "A-4",
+			id:     probeA4,
 			label:  s.a4.label,
 			pass:   false,
 			detail: "checked=" + strconv.Itoa(checked) + " leaks=" + strings.Join(leaks, "; "),
@@ -966,7 +978,7 @@ func runProbeThreadLeak(env *joinEnv, target *targetInfo, s *summaryState) {
 		return
 	}
 	s.a4 = probeResult{
-		id:     "A-4",
+		id:     probeA4,
 		label:  s.a4.label,
 		pass:   true,
 		detail: "checked=" + strconv.Itoa(checked) + " threads after " + strconv.Itoa(threadLeakLoops) + " joins; all match parent namespaces",
@@ -1033,14 +1045,14 @@ func runProbeMntns(target *targetHandle, s *summaryState) {
 	}
 
 	mntNSPath := filepath.Join(procRootDir, strconv.Itoa(target.cmd.Process.Pid), "ns", nsMnt)
-	mntFile, err := os.Open(mntNSPath)
+	mntFile, err := os.Open(mntNSPath) //nolint:gosec // G304: the mount namespace of the target this probe started
 	if err != nil {
 		s.a5.detail = "open " + mntNSPath + ": " + err.Error()
 		return
 	}
 	defer closeCloserLog(mntFile, "target mntns file")
 
-	cmd := exec.Command(selfExePath, cmdChildMntns, markerPath, markerVal, target.info.NS.Mnt)
+	cmd := exec.CommandContext(context.Background(), selfExePath, cmdChildMntns, markerPath, markerVal, target.info.NS.Mnt) //nolint:gosec // G204: re-executes this probe from /proc/self/exe with its own helper subcommand
 	cmd.ExtraFiles = []*os.File{mntFile}
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
@@ -1116,7 +1128,7 @@ func readExpectedMarker(target *targetHandle) (string, error) {
 	// Read marker value from target's mount namespace through /proc/<pid>/root
 	// so the host never mounts or observes the private tmpfs directly.
 	hostView := filepath.Join(procRootDir, strconv.Itoa(target.cmd.Process.Pid), "root", target.info.MarkerPath)
-	data, err := os.ReadFile(hostView)
+	data, err := os.ReadFile(hostView) //nolint:gosec // G304: the marker inside the target this probe started, read through its /proc root
 	if err != nil {
 		return "", fmt.Errorf("read expected marker via %s: %w", hostView, err)
 	}
@@ -1175,7 +1187,7 @@ func runChildMntns(args []string) int {
 	}
 	rep.AfterMntNS = after
 
-	data, readErr := os.ReadFile(markerPath)
+	data, readErr := os.ReadFile(markerPath) //nolint:gosec // G304: the marker path the parent probe passed to its own helper
 	if readErr != nil {
 		rep.MarkerErr = readErr.Error()
 	} else {
@@ -1448,8 +1460,7 @@ func runPtraceTracer(args []string) int {
 	if attachErr != nil {
 		rep.Attached = false
 		rep.AttachErr = attachErr.Error()
-		var errno unix.Errno
-		if errors.As(attachErr, &errno) {
+		if errno, isErrno := errors.AsType[unix.Errno](attachErr); isErrno {
 			rep.AttachErrno = int(errno)
 		}
 		return emitPtraceReport(&rep, 0)
@@ -1577,7 +1588,7 @@ func runPtraceTargetExec() int {
 		writeErrLine("ptrace-target-exec: expected dumpable=0 before exec, got " + strconv.Itoa(got))
 		return 1
 	}
-	if err := unix.Exec(selfExePath, []string{selfExePath, cmdPrintDumpable}, os.Environ()); err != nil {
+	if err := crashlog.Exec(selfExePath, []string{selfExePath, cmdPrintDumpable}, os.Environ()); err != nil {
 		writeErrLine("ptrace-target-exec: exec: " + err.Error())
 		return 1
 	}
@@ -1661,13 +1672,13 @@ func readJSONLine[T any](r io.Reader) (T, error) {
 }
 
 func writeLine(s string) {
-	if _, err := io.WriteString(os.Stdout, s+"\n"); err != nil {
+	if _, err := os.Stdout.WriteString(s + "\n"); err != nil {
 		return
 	}
 }
 
 func writeErrLine(s string) {
-	if _, err := io.WriteString(os.Stderr, s+"\n"); err != nil {
+	if _, err := os.Stderr.WriteString(s + "\n"); err != nil {
 		return
 	}
 }

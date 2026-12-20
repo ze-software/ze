@@ -218,7 +218,7 @@ func leCompletionShellsInteractive(ctx context.Context, checkout string, env []s
 	if err != nil {
 		return fmt.Errorf("%s: %w", shell.name, err)
 	}
-	for _, live := range []string{"subject", "body", "file-list", fieldDryRun} {
+	for _, live := range []string{argSubject, "body", "file-list", fieldDryRun} {
 		if !strings.Contains(screen, live) {
 			return fmt.Errorf("%s: commit create does not list %q:\n%s", shell.name, live, screen)
 		}

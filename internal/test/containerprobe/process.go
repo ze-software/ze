@@ -24,6 +24,9 @@ const (
 	respawnWaitSteps = 50
 )
 
+// procRoot is the directory where the kernel lists every process by its pid.
+const procRoot = "/proc"
+
 // processMatch is one process whose arguments hold the words a mode names.
 type processMatch struct {
 	pid  int
@@ -105,7 +108,7 @@ func matchingProcesses(words []string) ([]processMatch, error) {
 		if pid == self {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "cmdline")) //nolint:gosec // a process the kernel lists
+		raw, err := os.ReadFile(filepath.Join(procRoot, entry.Name(), "cmdline")) //nolint:gosec // a process the kernel lists
 		if err != nil {
 			continue
 		}
@@ -113,7 +116,7 @@ func matchingProcesses(words []string) ([]processMatch, error) {
 		if !holdsRun(arguments, words) {
 			continue
 		}
-		environ, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "environ")) //nolint:gosec // a process the kernel lists
+		environ, err := os.ReadFile(filepath.Join(procRoot, entry.Name(), "environ")) //nolint:gosec // a process the kernel lists
 		if err != nil {
 			continue
 		}
@@ -176,7 +179,7 @@ func describeMatches(matches []processMatch) string {
 
 // awaitProcessEnd waits, a bounded time, until pid is gone or a zombie.
 func awaitProcessEnd(pid int) bool {
-	stat := filepath.Join("/proc", strconv.Itoa(pid), "stat")
+	stat := filepath.Join(procRoot, strconv.Itoa(pid), "stat")
 	for range endWaitSteps {
 		data, err := os.ReadFile(stat) //nolint:gosec // the process this probe killed
 		if errors.Is(err, os.ErrNotExist) {
@@ -193,11 +196,12 @@ func awaitProcessEnd(pid int) bool {
 // processState answers the state field of a /proc stat line, the first field
 // after the command name, which closes with the last parenthesis.
 func processState(stat string) string {
-	closing := strings.LastIndexByte(stat, ')')
-	if closing < 0 {
+	_, afterName, closed := strings.CutLast(stat, ")")
+	// refuse-by-default: guards awaitProcessEnd -- a line with no closing parenthesis names no state, and "" is never "Z", so the wait runs on to its bound
+	if !closed {
 		return ""
 	}
-	fields := strings.Fields(stat[closing+1:])
+	fields := strings.Fields(afterName)
 	if len(fields) == 0 {
 		return ""
 	}

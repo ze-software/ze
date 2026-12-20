@@ -91,7 +91,7 @@ func leRulesAnswers(ctx context.Context) error {
 		{"rules check metadata", []string{areaAIRules, actionCheck, rulesTargetMetadata}, []string{"rule point(s) state an RFC 2119 level"}},
 		{"rules check render", []string{areaAIRules, actionCheck, rulesTargetRender}, []string{"rules are fresh"}},
 		{"rules check points-roundtrip", []string{areaAIRules, actionCheck, "points-roundtrip"}, []string{"round-trip byte-identical"}},
-		{"rules report gate-map", []string{areaAIRules, "report", "gate-map"}, []string{"gate map: ", "PUBLISHED: "}},
+		{"rules report gate-map", []string{areaAIRules, actionReport, "gate-map"}, []string{"gate map: ", "PUBLISHED: "}},
 	}
 	for _, gate := range readOnly {
 		answer, err := le(root, gate.args...)
@@ -248,7 +248,7 @@ func leRulesAnswers(ctx context.Context) error {
 		return err
 	}
 
-	counted, err := le(root, areaAIRules, "report", "gate-map", "|", "count")
+	counted, err := le(root, areaAIRules, actionReport, "gate-map", "|", "count")
 	if err != nil {
 		return err
 	}
@@ -272,7 +272,7 @@ func leRulesAnswers(ctx context.Context) error {
 			return uiLeRulesAnswersFailf("the rules listing does not carry %q: %s", word, listing.stdout)
 		}
 	}
-	reports, err := le(root, areaAIRules, "report")
+	reports, err := le(root, areaAIRules, actionReport)
 	if err != nil {
 		return err
 	}
@@ -441,7 +441,7 @@ func leRulesAnswers(ctx context.Context) error {
 		return uiLeRulesAnswersFailf("the first per-task row carries no surfaced set: %v", first)
 	}
 
-	listing, err = le(root, areaAIRules, "report")
+	listing, err = le(root, areaAIRules, actionReport)
 	if err != nil {
 		return err
 	}
@@ -451,7 +451,7 @@ func leRulesAnswers(ctx context.Context) error {
 		}
 	}
 
-	refused, err = le(root, areaAIRules, "report", "router", dirPlan)
+	refused, err = le(root, areaAIRules, actionReport, "router", dirPlan)
 	if err != nil {
 		return err
 	}

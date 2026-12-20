@@ -189,12 +189,12 @@ func init() {
 			CodeAbsent: "doctor-firewall-fib-unavailable", CodeUnknown: "doctor-firewall-fib-unknown",
 		},
 		{
-			Subsystem: "firewall-fib-ipv4", Kernel: "CONFIG_NFT_FIB_IPV4", Modules: []string{"nft_fib_ipv4"},
+			Subsystem: "firewall-fib-ipv4", Kernel: "CONFIG_NFT_FIB_IPV4", Modules: []string{nftFIBIPv4Module},
 			ConfigLeaf: fib, InUse: firewallExpressionIn(firewallFIBTerm, "ip"),
 			CodeAbsent: "doctor-firewall-fib-ipv4-unavailable", CodeUnknown: "doctor-firewall-fib-ipv4-unknown",
 		},
 		{
-			Subsystem: "firewall-fib-ipv6", Kernel: "CONFIG_NFT_FIB_IPV6", Modules: []string{"nft_fib_ipv6"},
+			Subsystem: "firewall-fib-ipv6", Kernel: "CONFIG_NFT_FIB_IPV6", Modules: []string{nftFIBIPv6Module},
 			ConfigLeaf: fib, InUse: firewallExpressionIn(firewallFIBTerm, "ip6"),
 			CodeAbsent: "doctor-firewall-fib-ipv6-unavailable", CodeUnknown: "doctor-firewall-fib-ipv6-unknown",
 		},

@@ -121,7 +121,7 @@ func TestResolverChecks(t *testing.T) {
 // TestBridgeCounterAndAgreement proves the bridge-filter mode reads the
 // counter of the same-bridge rule and judges it against the kernel setting.
 //
-// VALIDATES: the counter is read from an nft listing; a setting of 1 needs
+// VALIDATES: the counter is read from an nft ruleset listing; a setting of 1 needs
 // packets, 0 or absent needs none.
 // PREVENTS: a listing with no such rule passing, or an unknown setting
 // passing.
@@ -182,7 +182,7 @@ func TestDNSQueryAndAnswers(t *testing.T) {
 	if _, _, err := dnsAnswers(query, 0x1201); err == nil {
 		t.Error("a query was accepted as an answer")
 	}
-	for cut := range len(answer) {
+	for cut := range answer {
 		if _, _, err := dnsAnswers(answer[:cut], 0x1201); err == nil {
 			t.Errorf("an answer cut at %d octets was accepted", cut)
 		}

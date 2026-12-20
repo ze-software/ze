@@ -61,7 +61,7 @@ func standaloneDriver(ctx context.Context, args []string) error {
 	script := args[1:]
 	ctx, cancel := context.WithTimeout(ctx, WaitBudget(standaloneExitPercent, standaloneExitFallback))
 	defer cancel()
-	argv := append([]string{"ze", "exabgp", "plugin", "--family", familyIPv4Unicast}, script...)
+	argv := append([]string{"ze", "exabgp", argPlugin, "--family", familyIPv4Unicast}, script...)
 	run, err := runStandalone(ctx, argv, standaloneEnvironment(os.Environ()))
 	if err != nil {
 		return err

@@ -57,7 +57,7 @@ var policyRouteDoctorCheck = diagnostic.DoctorCheck{
 	Name:         "policyroute-netlink",
 	Phase:        diagnostic.DoctorPhasePostConfig,
 	Order:        2080,
-	Component:    "policy-routes",
+	Component:    pluginName,
 	Dependencies: []string{"netlink"},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes:        []string{codePolicyRouteNetlink},
