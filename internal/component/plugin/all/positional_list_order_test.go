@@ -51,6 +51,18 @@ type positionalMeaningChangeReview struct {
 // hits were set-form paths (`set interface ethernet eth9 unit 0 ...`), which
 // address each value by keyword, and other daemons' configs.
 var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
+	"container/instance/environment": {
+		slots: "secret last:value -> value last:secret",
+		reason: "choice env-value declares leaf value before leaf secret, so " +
+			"definition order gives the first value to value where name order " +
+			"gave it to secret. Accepted with another meaning: environment FOO " +
+			"bar; set the masked secret under the old rule and sets the plain " +
+			"value under definition order. The list arrived with the container " +
+			"plugin on 2026-12-20, after definition order became the rule, and a " +
+			"census of 2026-12-20 over test/, examples/, docs/, website/, deploy/ " +
+			"and internal/ found no config writing a positional one-line " +
+			"container environment entry",
+	},
 	"environment/looking-glass/server": {
 		slots: "tls ip last:port -> ip port last:tls",
 		reason: "The listener grouping is declared before tls. Its ip and port " +
@@ -176,8 +188,8 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 }
 
 // TestPositionalListOrderChangesInFullBuild: every keyed list of the full
-// build, all of which accept the positional one-line entry
-// (parseListInlineEntry), sends each value of such a line to the same child
+// build that reads its one-line entry by slot (parseListInlineEntry; a list
+// with a ze:row-codec hands the line to its codec instead), sends each value of such a line to the same child
 // under the definition order as under the rule it replaced, or is named in
 // positionalMeaningChangesReviewed with exactly the slots it changes. Method:
 // walk the production schema beside goyang entries rebuilt independently
@@ -347,7 +359,11 @@ func (p *slotProbe) meaningChanges(node config.Node, definers []*gyang.Entry, pa
 	if !ok {
 		return
 	}
-	if list, isList := node.(*config.ListNode); isList && list.KeyName != "" && len(definers) > 0 {
+	// A list with a registered row codec never reads its one-line entry by
+	// slot: parseListInlineEntry hands the whole tail to the codec
+	// (parseCodecRow), so neither order reaches any child and no line
+	// changes meaning. Its children are still walked below.
+	if list, isList := node.(*config.ListNode); isList && list.KeyName != "" && list.RowCodec == "" && len(definers) > 0 {
 		before := p.positionalSlots(list, previousListOrder(definers, list))
 		after := p.positionalSlots(list, list.Children())
 		if !slices.Equal(before, after) {

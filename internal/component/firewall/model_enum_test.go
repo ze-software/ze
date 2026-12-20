@@ -12,10 +12,11 @@ import (
 // enumeration an operator writes the value into.
 //
 // The Go side is kept rather than derived, and the reason is the same for all
-// five sets: each name here is paired with a value the model does not hold, a
+// six sets: each name here is paired with a value the model does not hold, a
 // typed constant the kernel backend lowers to a netlink attribute value (lowerFamily,
-// lowerHook), the rp_filter value a source-validation word writes, or the
-// IANA number every backend programs for a protocol name. That makes the
+// lowerHook), the rp_filter value a source-validation word writes, the
+// IANA number every backend programs for a protocol name, or the FIBTypeMask
+// bit lowerFIBTypeMatch lowers to a kernel RTN_* route type. That makes the
 // model the copy, and this test is what keeps the copy honest in both
 // directions.
 //
@@ -43,6 +44,7 @@ func TestParsedNamesMatchTheModel(t *testing.T) {
 		{"chain type", "firewall/table/chain/type", nameSet(chainTypeByName)},
 		{"source validation", "firewall/global-options/source-validation", nameSet(sourceValidationValues)},
 		{"term protocol", "firewall/table/chain/term/when/protocol", ProtocolNames()},
+		{"fib route type", "firewall/table/chain/term/when/fib/type", nameSet(fibTypeByName)},
 	}
 
 	for _, c := range cases {

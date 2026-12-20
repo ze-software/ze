@@ -201,17 +201,17 @@ func linkToInfo(link netlink.Link) iface.InterfaceInfo {
 	return info
 }
 
-// macvlanModeName maps the kernel macvlan mode to the canonical string used by
-// iface.MacvlanMode.String(), so the reconcile drift check compares like for
-// like. Only the two modes ze creates are named; anything else reads back as
-// "other", which never equals a desired mode and so triggers a re-create
-// (fail safe).
+// macvlanModeName maps the kernel macvlan mode to the canonical string
+// iface.MacvlanMode.String() produces, taken from that method so the reconcile
+// drift check compares like for like with one declaration of each name. Only
+// the two modes ze creates are named; anything else reads back as "other",
+// which never equals a desired mode and so triggers a re-create (fail safe).
 func macvlanModeName(mode netlink.MacvlanMode) string {
 	switch mode {
 	case netlink.MACVLAN_MODE_PRIVATE:
-		return "private"
+		return iface.MacvlanModePrivate.String()
 	case netlink.MACVLAN_MODE_BRIDGE:
-		return "bridge"
+		return iface.MacvlanModeBridge.String()
 	case netlink.MACVLAN_MODE_DEFAULT, netlink.MACVLAN_MODE_VEPA,
 		netlink.MACVLAN_MODE_PASSTHRU, netlink.MACVLAN_MODE_SOURCE:
 		return "other"

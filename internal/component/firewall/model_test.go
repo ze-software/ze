@@ -9,7 +9,8 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-func repeatByte(b byte, n int) string { return strings.Repeat(string(b), n) }
+// repeatByte returns a name of n bytes, every one of them 'a'.
+func repeatByte(n int) string { return strings.Repeat("a", n) }
 
 // Phase 1: Enums and base types.
 
@@ -276,8 +277,8 @@ func TestTermNameValidation(t *testing.T) {
 		{"valid", "allow-ssh", false},
 		{"valid underscore", "allow_ssh", false},
 		{"valid alphanumeric", "rule1", false},
-		{"at kernel limit", repeatByte('a', 255), false},
-		{"over kernel limit", repeatByte('a', 256), true},
+		{"at kernel limit", repeatByte(255), false},
+		{"over kernel limit", repeatByte(256), true},
 		{"empty", "", true},
 		{"space", "has space", true},
 		{"slash", "has/slash", true},
@@ -317,12 +318,12 @@ func TestTableValidation(t *testing.T) {
 		},
 		{
 			"longest name with the ze_ prefix",
-			Table{Name: "ze_" + repeatByte('a', 252), Family: FamilyInet},
+			Table{Name: "ze_" + repeatByte(252), Family: FamilyInet},
 			false,
 		},
 		{
 			"name one character too long with the ze_ prefix",
-			Table{Name: "ze_" + repeatByte('a', 253), Family: FamilyInet},
+			Table{Name: "ze_" + repeatByte(253), Family: FamilyInet},
 			true,
 		},
 	}

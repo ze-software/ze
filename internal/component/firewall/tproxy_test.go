@@ -235,7 +235,7 @@ func TestParseAndValidateTProxyAndSocketTransparent(t *testing.T) {
 
 		makeSingleBase := func(fam TableFamily, ctype ChainType, hook ChainHook, matches []Match, actions []Action) []Table {
 			return []Table{{
-				Name:   "ze_test",
+				Name:   "ze_tproxy",
 				Family: fam,
 				Chains: []Chain{{
 					Name:   "c1",
@@ -290,7 +290,7 @@ func TestParseAndValidateTProxyAndSocketTransparent(t *testing.T) {
 			{
 				name: "tproxy in regular chain reachable from input",
 				tables: []Table{{
-					Name:   "ze_test",
+					Name:   "ze_tproxy",
 					Family: FamilyInet,
 					Chains: []Chain{
 						{
@@ -321,7 +321,7 @@ func TestParseAndValidateTProxyAndSocketTransparent(t *testing.T) {
 			{
 				name: "tproxy in regular chain reachable from nat prerouting",
 				tables: []Table{{
-					Name:   "ze_test",
+					Name:   "ze_tproxy",
 					Family: FamilyInet,
 					Chains: []Chain{
 						{

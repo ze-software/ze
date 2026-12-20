@@ -47,6 +47,19 @@ func TestNegotiatedToDecodedFQDN(t *testing.T) {
 	})
 }
 
+// negotiatedObject decodes the JSON event out and returns its bgp.negotiated object, failing
+// the test when the event does not parse or either level is not an object.
+func negotiatedObject(t *testing.T, out string) map[string]any {
+	t.Helper()
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal([]byte(out), &doc))
+	bgp, ok := doc["bgp"].(map[string]any)
+	require.True(t, ok, "event JSON should contain a bgp object: %s", out)
+	neg, ok := bgp["negotiated"].(map[string]any)
+	require.True(t, ok, "bgp should contain a negotiated object: %s", out)
+	return neg
+}
+
 func TestJSONEncoderNegotiatedFQDN(t *testing.T) {
 	t.Parallel()
 	enc := NewJSONEncoder("1.0")
@@ -66,10 +79,7 @@ func TestJSONEncoderNegotiatedFQDN(t *testing.T) {
 			Families:     []string{"ipv4/unicast"},
 			FQDN:         &DecodedFQDN{Hostname: "edge01", DomainName: "example.net"},
 		})
-		var doc map[string]any
-		require.NoError(t, json.Unmarshal([]byte(out), &doc))
-		bgp := doc["bgp"].(map[string]any)
-		neg := bgp["negotiated"].(map[string]any)
+		neg := negotiatedObject(t, out)
 		fqdn, ok := neg["fqdn"].(map[string]any)
 		require.True(t, ok, "negotiated JSON should contain fqdn: %s", out)
 		assert.Equal(t, "edge01", fqdn["hostname"])
@@ -85,9 +95,7 @@ func TestJSONEncoderNegotiatedFQDN(t *testing.T) {
 			Families:     []string{"ipv4/unicast"},
 			FQDN:         &DecodedFQDN{Hostname: "edge01"},
 		})
-		var doc map[string]any
-		require.NoError(t, json.Unmarshal([]byte(out), &doc))
-		neg := doc["bgp"].(map[string]any)["negotiated"].(map[string]any)
+		neg := negotiatedObject(t, out)
 		fqdn, ok := neg["fqdn"].(map[string]any)
 		require.True(t, ok)
 		assert.Equal(t, "edge01", fqdn["hostname"])
@@ -104,9 +112,7 @@ func TestJSONEncoderNegotiatedFQDN(t *testing.T) {
 			Families:     []string{"ipv4/unicast"},
 			FQDN:         &DecodedFQDN{DomainName: "example.net"},
 		})
-		var doc map[string]any
-		require.NoError(t, json.Unmarshal([]byte(out), &doc))
-		neg := doc["bgp"].(map[string]any)["negotiated"].(map[string]any)
+		neg := negotiatedObject(t, out)
 		fqdn, ok := neg["fqdn"].(map[string]any)
 		require.True(t, ok)
 		assert.Equal(t, "example.net", fqdn["domain"])
@@ -123,9 +129,7 @@ func TestJSONEncoderNegotiatedFQDN(t *testing.T) {
 			Families:     []string{"ipv4/unicast"},
 			FQDN:         &DecodedFQDN{},
 		})
-		var doc map[string]any
-		require.NoError(t, json.Unmarshal([]byte(out), &doc))
-		neg := doc["bgp"].(map[string]any)["negotiated"].(map[string]any)
+		neg := negotiatedObject(t, out)
 		_, hasFQDN := neg["fqdn"]
 		assert.False(t, hasFQDN, "empty FQDN struct must not emit an empty object: %s", out)
 	})
@@ -138,9 +142,7 @@ func TestJSONEncoderNegotiatedFQDN(t *testing.T) {
 			RouteRefresh: "absent",
 			Families:     []string{"ipv4/unicast"},
 		})
-		var doc map[string]any
-		require.NoError(t, json.Unmarshal([]byte(out), &doc))
-		neg := doc["bgp"].(map[string]any)["negotiated"].(map[string]any)
+		neg := negotiatedObject(t, out)
 		_, hasFQDN := neg["fqdn"]
 		assert.False(t, hasFQDN, "absent fqdn must not emit an empty key: %s", out)
 	})

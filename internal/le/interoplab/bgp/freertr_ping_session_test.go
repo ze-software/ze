@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,7 +64,7 @@ func playFreeRtrPing(answerPath, sentPath, command, result string) (err error) {
 	if err := readConsoleLine(input, "exit"); err != nil {
 		return err
 	}
-	if _, err := io.WriteString(answer, result); err != nil {
+	if _, err := answer.WriteString(result); err != nil {
 		return err
 	}
 	return readConsoleLine(input, "exit")

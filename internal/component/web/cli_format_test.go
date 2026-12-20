@@ -20,7 +20,7 @@ import (
 // Permit browsing without granting any configuration changes.
 type formatViewer struct{}
 
-func (formatViewer) Authorize(user, _ string, permission string, readOnly bool) bool {
+func (formatViewer) Authorize(user, _, permission string, readOnly bool) bool {
 	return readOnly || (user == "alice" && permission == plugin.ConfigAuthEnter)
 }
 

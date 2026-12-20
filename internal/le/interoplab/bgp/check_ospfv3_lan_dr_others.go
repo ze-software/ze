@@ -118,7 +118,7 @@ func ospfv3LANRoles(output, ze string) error {
 
 // ospfv3LANRoute accepts one kernel route through nextHop on the LAN interface.
 func ospfv3LANRoute(output string, nextHop netip.Addr) error {
-	want := []string{ospfv3LANPrefix, "via", nextHop.String(), "dev", containerInterface}
+	want := []string{ospfv3LANPrefix, kernelViaKeyword, nextHop.String(), "dev", containerInterface}
 	fields := strings.Fields(output)
 	if len(fields) < len(want) {
 		return fmt.Errorf("no kernel route to %s on Ze", ospfv3LANPrefix)

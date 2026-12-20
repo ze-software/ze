@@ -53,12 +53,12 @@ var (
 	// SRLB (15000), as a pop out of the interface the neighbor is on. A next
 	// hop that lost its interface is refused by the label writer, so the row
 	// would be missing rather than different.
-	ospfv3SRAdjacencyRoute = []string{"15000", "via", "inet6", ospfv3SRFreeRtrNextHop, ipOptionDevice, containerInterface}
+	ospfv3SRAdjacencyRoute = []string{"15000", kernelViaKeyword, "inet6", ospfv3SRFreeRtrNextHop, ipOptionDevice, containerInterface}
 
 	// ospfv3SRPrefixRoute is Ze's label for freeRouter's prefix (16000 + 100)
 	// swapped to freeRouter's own (30000 + 100). It exists only when Ze read
 	// freeRouter's Prefix-SID and its SRGB.
-	ospfv3SRPrefixRoute = []string{"16100", "as", "to", "30100", "via", "inet6", ospfv3SRFreeRtrNextHop, ipOptionDevice, containerInterface}
+	ospfv3SRPrefixRoute = []string{"16100", "as", "to", "30100", kernelViaKeyword, "inet6", ospfv3SRFreeRtrNextHop, ipOptionDevice, containerInterface}
 
 	// ospfv3SROwnRoute is the pop of Ze's own Prefix-SID. The entry has no next hop,
 	// so the kernel's mpls_dump_route (net/mpls/af_mpls.c) sends no RTA_VIA and

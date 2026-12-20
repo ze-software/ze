@@ -396,6 +396,9 @@ type fibTypeEntry struct {
 	name string
 }
 
+// fibTypeOrder pairs each route-type name with the FIBTypeMask bit the kernel
+// backend lowers to its RTN_* value, in display order.
+// enumeration: gated by TestParsedNamesMatchTheModel
 var fibTypeOrder = []fibTypeEntry{
 	{FIBTypeLocal, "local"},
 	{FIBTypeUnicast, "unicast"},

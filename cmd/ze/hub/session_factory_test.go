@@ -470,7 +470,8 @@ func TestSessionFactoryConfigEntry(t *testing.T) {
 	}
 	m, err := factory(t.Context(), "observer", "192.0.2.1:22", policy, zessh.SessionRequest{Mode: sshclient.CLIModeEdit, ConfigName: "branch.conf"})
 	require.NoError(t, err)
-	model := m.(cli.Model)
+	model, ok := m.(cli.Model)
+	require.True(t, ok, "session model type = %T, want cli.Model", m)
 	t.Cleanup(func() { _ = model.Close() })
 	require.Equal(t, cli.ModeConfig, model.Mode())
 	model = typeSessionLine(t, &model, "set system host denied-host")
@@ -481,7 +482,8 @@ func TestSessionFactoryConfigEntry(t *testing.T) {
 	t.Cleanup(env.ResetCache)
 	m, err = factory(t.Context(), "observer", "192.0.2.1:22", policy, zessh.SessionRequest{})
 	require.NoError(t, err)
-	plain := m.(cli.Model)
+	plain, ok := m.(cli.Model)
+	require.True(t, ok, "session model type = %T, want cli.Model", m)
 	t.Cleanup(func() { _ = plain.Close() })
 	require.Equal(t, cli.ModeOperational, plain.Mode())
 }
