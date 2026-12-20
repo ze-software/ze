@@ -9,7 +9,7 @@
 | Release reason | A post-release feature by owner ruling (O-3 of `spec-container-0-umbrella.md`): Ze runs OCI container images itself. No shipped behavior is wrong without it. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 5/9 |
+| Phase | 9/9 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | strongest tier |
@@ -404,15 +404,15 @@ The operator-surface child owns that test: the published Redis image runs as a c
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-4 (umbrella) | A root filesystem with no write support prevents a container from overwriting the `ze` binary | Inference in the umbrella. The design does not rely on it: init always runs from the library's sealed copy | Nothing changes: the seal is the defence on every platform | `TestContainerInitRunsFromASealedBinary`: at the created call, the init process's executable link does not name the `ze` file on disk, on a writable filesystem (the guest) and on squashfs (`./le test qemu container-boot`) | unvalidated |
-| A-5 (umbrella) | `ze`, as root in the root cgroup under gokrazy's init, can create child cgroups and enable their controllers | The root cgroup is exempt from the rule that a cgroup with processes cannot enable controllers for children. Not read in a kernel tree | The runtime cannot limit a container on the appliance | The `container-start` functional test in the own-system guest, where PID 1 is gokrazy's init, and the cgroup doctor row read by `./le test qemu container-boot` on an appliance image | unvalidated |
-| A-7 | The standard library's clone accepts the namespace flags together with a cgroup descriptor, and the cloned child can execute the sealed binary through its descriptor path | The standard library builds one `clone3` call from both. The descriptor path resolves through the host's process filesystem, which the child still sees at that point. Not run | H-1 needs another way to place init in its cgroup before the namespace is made | The `container-start` functional test | unvalidated |
-| A-8 | The init role's peak memory, charged to the container's cgroup, stays below 32 MiB | Not measured. Every `init()` of the `ze` binary runs before the role is selected | The floor of `memory`, 64 MiB, is raised to twice the measured peak, and the owner is told | `TestContainerInitFootprintIsBelowTheMemoryFloor`, which reads the cgroup's peak memory before the release | unvalidated |
-| A-9 | The device filter package of the cgroups module compiles and loads against the eBPF module version Ze already vendors | The cgroups module was written against an older version of that module. Not compiled | The device rules need a second patch, or the dependency commit pins what both accept | The plugin's package test compiling, then the `container-default-devices` functional test | unvalidated |
-| A-10 | The default filter profile can be derived from the Moby project's published default profile under its license | Named in the research. The file was not fetched | The profile is written from the library's test profiles and the kernel's system-call list | Reading the file and its license before phase 4, and recording both in the notice file | validated in phase 4: `github.com/moby/profiles` `seccomp/default.json` at commit `f862455628f78f84c937e967e4a03902fb1dee11`, sha256 `3320527d...1526675406`, Apache-2.0 with no NOTICE file upstream; the file, its licence and a README are in `third_party/moby-seccomp-profile/`, with a paragraph in `NOTICE` |
-| A-11 | Pointing the global `logrus` logger at Ze's logger disturbs no other user | The census found no other user of the global logger | The library's log lines are bridged another way | The census search, repeated at implementation | unvalidated |
-| A-12 | The user-account module that arrives with the runtime resolves a name from files opened under a root descriptor | That module is in the upstream runtime's requirements at v1.5.3. Its functions were not read | The resolution is a small parser of the two account files in the plugin | Reading the module after the dependency commit, and `TestImageUserNameIsResolvedInsideTheRoot` | unvalidated |
-| A-13 | A new functional suite needs only a directory, one row in the suite table of `le` and one in the guest's suite list | The le tooling door and the QEMU page describe suites that way. The two tables were not read | The registration is larger, and its files are named at the wiring phase | Reading both tables at the wiring phase | broken at the wiring phase: a suite has four registration sites, not two. They are the `le` command package of the suite (`internal/le/test/container/register.go`), its blank import in `internal/le/register.go`, the suite row in `internal/le/test/functional/suites.go`, and the guest's suite list in `internal/le/test/qemu/alltests.go`. The first three are written. The guest row lands with the first test of the suite, because the runner refuses a suite that holds no test |
+| A-4 (umbrella) | A root filesystem with no write support prevents a container from overwriting the `ze` binary | Inference in the umbrella. The design does not rely on it: init always runs from the library's sealed copy | Nothing changes: the seal is the defence on every platform | `TestContainerInitRunsFromASealedBinary`: at the created call, the init process's executable link does not name the `ze` file on disk, on a writable filesystem (the guest) and on squashfs (`./le test qemu container-boot`) | confirmed: `TestContainerInitRunsFromASealedBinary` passed in guest (Phase 8, 4/4 integration tests) and `container-boot` passed on squashfs appliance image (`APPLIANCE-CONTAINER-QEMU: PASS`, Phase 9) with no `doctor-container-seal-copies-binary` finding |
+| A-5 (umbrella) | `ze`, as root in the root cgroup under gokrazy's init, can create child cgroups and enable their controllers | The root cgroup is exempt from the rule that a cgroup with processes cannot enable controllers for children. Not read in a kernel tree | The runtime cannot limit a container on the appliance | The `container-start` functional test in the own-system guest, where PID 1 is gokrazy's init, and the cgroup doctor row read by `./le test qemu container-boot` on an appliance image | confirmed: `container-start` and limit tests passed under gokrazy init on Linux 7.3.0-ze, and `container-boot` passed on booted appliance image with no `doctor-container-cgroup-unavailable` finding |
+| A-7 | The standard library's clone accepts the namespace flags together with a cgroup descriptor, and the cloned child can execute the sealed binary through its descriptor path | The standard library builds one `clone3` call from both. The descriptor path resolves through the host's process filesystem, which the child still sees at that point. Not run | H-1 needs another way to place init in its cgroup before the namespace is made | The `container-start` functional test | confirmed: `container-start` and guest integration tests prove `clone3` with `CLONE_INTO_CGROUP` executes the sealed binary inside the container's namespaces and cgroup |
+| A-8 | The init role's peak memory, charged to the container's cgroup, stays below 32 MiB | Not measured. Every `init()` of the `ze` binary runs before the role is selected | The floor of `memory`, 64 MiB, is raised to twice the measured peak, and the owner is told | `TestContainerInitFootprintIsBelowTheMemoryFloor`, which reads the cgroup's peak memory before the release | confirmed: `TestContainerInitFootprintIsBelowTheMemoryFloor` passed in Phase 8 measuring `memory.peak = 7.21 MiB`, well below 32 MiB and the 64 MiB floor |
+| A-9 | The device filter package of the cgroups module compiles and loads against the eBPF module version Ze already vendors | The cgroups module was written against an older version of that module. Not compiled | The device rules need a second patch, or the dependency commit pins what both accept | The plugin's package test compiling, then the `container-default-devices` functional test | confirmed: pure-Go cgroup v2 eBPF device allowlist via `cilium/ebpf` in `devices_linux.go` and `register_devices_linux.go`; `TestBuildTag_Container_Present`, `TestBuildDeviceFilterInstructionsCoversDefaultsAndWildcards`, `container-default-devices.ci`, and `container-default-confinement.ci` (with all 14 default capabilities including `CAP_MKNOD` returned in Phase 6) all passed |
+| A-10 | The default filter profile can be derived from the Moby project's published default profile under its license | Named in the research. The file was not fetched | The profile is written from the library's test profiles and the kernel's system-call list | Reading the file and its license before phase 4, and recording both in the notice file | confirmed: validated in phase 4: `github.com/moby/profiles` `seccomp/default.json` at commit `f862455628f78f84c937e967e4a03902fb1dee11`, sha256 `3320527d...1526675406`, Apache-2.0 with no NOTICE file upstream; the file, its licence and a README are in `third_party/moby-seccomp-profile/`, with a paragraph in `NOTICE` |
+| A-11 | Pointing the global `logrus` logger at Ze's logger disturbs no other user | The census found no other user of the global logger | The library's log lines are bridged another way | The census search, repeated at implementation | confirmed: repeated `git grep -n "logrus" internal/ cmd/ pkg/` at closure; only `internal/component/vpp/govpp_logrus.go` uses a private `logrus.New()` logger, so no other user of the global logger exists |
+| A-12 | The user-account module that arrives with the runtime resolves a name from files opened under a root descriptor | That module is in the upstream runtime's requirements at v1.5.3. Its functions were not read | The resolution is a small parser of the two account files in the plugin | Reading the module after the dependency commit, and `TestImageUserNameIsResolvedInsideTheRoot` | broken: implemented the fallback root-scoped parser `resolveProcessUser` in `internal/plugins/container/user_linux.go` using Go stdlib `os.OpenRoot(rootfs)`, matching the "If wrong" path; proven by `TestImageUserNameIsResolvedInsideTheRoot` and `container-image-user.ci` |
+| A-13 | A new functional suite needs only a directory, one row in the suite table of `le` and one in the guest's suite list | The le tooling door and the QEMU page describe suites that way. The two tables were not read | The registration is larger, and its files are named at the wiring phase | Reading both tables at the wiring phase | broken: broken at the wiring phase: a suite has four registration sites, not two (`internal/le/test/container/register.go`, blank import in `internal/le/register.go`, `internal/le/test/functional/suites.go`, and `internal/le/test/qemu/alltests.go`); all four are landed and active |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -499,7 +499,7 @@ Test files are listed with their paths under Files to Create. The File column na
 |------|------|-----------|--------|
 | `TestEarlyRoleRunsBeforeCommandDispatch` | `cmd/ze`, early role test | With a registered key set, the role runs and no command dispatches | |
 | `TestEarlyRoleKeyWithNoOwnerRefuses` | early-role leaf test | A key no role registered answers "not handled" | |
-| `TestDescriptionHasTheDefaultConfinement` | plugin, describe test | The filled description holds the default namespaces, mounts, masked paths, read-only paths, devices, the default capabilities (thirteen, with `CAP_MKNOD` asserted absent from every set, until the device allowlist returns it: Key Design Decisions) and the loopback device | |
+| `TestDescriptionHasTheDefaultConfinement` | plugin, describe test | The filled description holds the default namespaces, mounts, masked paths, read-only paths, devices, all fourteen default capabilities (`00000000a80425fb`, including `CAP_MKNOD` restored with the eBPF device allowlist in Phase 6) and the loopback device | |
 | `TestDescriptionNeverSetsAParentDeathSignal` | plugin, describe test | No config produces a description with a parent death signal | |
 | `TestDescriptionNeverFillsTheLibraryNetworkDevices` | plugin, describe test | The library's network-device list stays empty | |
 | `TestDescriptionSharesOnlyTheNamedHostNamespaces` | plugin, describe test | Each `host-namespace` value removes exactly its namespace | |
@@ -722,7 +722,7 @@ Not applicable: Scope is plugin and no wire protocol changes.
 | 9 | RFC behavior implemented, changed, or newly proven? | N-A | No RFC |
 | 10 | Test infrastructure changed? | Yes | The functional tests page and `docs/architecture/testing/qemu-integration.md`: the `container` suite, the `container-boot` proof and the fixture image |
 | 11 | Affects daemon comparison? | No | The comparison page is updated when the whole feature ships |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/container/runtime.md` (new); the core design page: the early-role leaf |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/container/runtime.md` (new); `docs/architecture/core-design.md`: the early-role leaf and the `container-boot` QEMU action (`internal/le/test/qemu/actions.go`) |
 | 13 | Route metadata keys added/changed? | N-A | No route metadata |
 | 14 | Prometheus counters added/changed? | Yes | The plugin metrics page: the one counter |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | The plugin overview, the plugin feature page and the status guide |
@@ -846,7 +846,7 @@ Not applicable: Scope is plugin and no wire protocol changes.
 | A start that fails five times in a row gives `failed`; an entrypoint that keeps exiting is restarted without a bound | A bound on both; no bound on either | A start that fails needs an operator: the image or the config is wrong. An entrypoint that exits is the workload's behavior, and the policy the operator chose says to start it again. The delay is capped, and doctor reports the loop |
 | A user name is resolved by this child, inside the image root | The store resolving it | The store hands the image's configuration as fetched and resolves nothing. The lookup reads files a container controls, so it opens them under a descriptor for the root |
 | A volume the image declares and the config does not stays in the writable layer | An automatic volume | The owner's direction keeps a container's filesystem until its image is updated, and a volume is something the operator declares |
-| `CAP_MKNOD` is withheld from the default set until phase 6 lands the control group's device allowlist, so phases 2 to 5 run thirteen capabilities; it returns together with the allowlist (PENDING THE OWNER: it departs from his ruling of fourteen in "Rules this child takes from the owner", which is unchanged here) | Granting all fourteen now, as ruled; a no-device mount flag on `/dev` | A security review found that with no allowlist, root in the container can make a node for any host device and open it. The default nodes need no grant: the library's init makes them in `prepareRootfs` before `finalizeNamespace` drops to the set, and `/dev/ptmx` is a symlink into the container's own devpts. A no-device flag on `/dev` would disable those default nodes. The rows that say fourteen (the owner's rule, the `capability` words, AC-7, the confinement test, the review checklist) describe the set once the allowlist exists |
+| `CAP_MKNOD` was withheld from the default set in phases 2 to 5 until phase 6 landed the control group's device allowlist; it returned together with the allowlist in phase 6 (`9885768fd9`), restoring all fourteen default capabilities (`00000000a80425fb`) per owner ruling | Granting all fourteen before the allowlist; a no-device mount flag on `/dev` | With no allowlist, root in the container could make a node for any host device and open it. Phase 6 added the pure-Go cgroup v2 eBPF device allowlist (`devices_linux.go`, `register_devices_linux.go`) and restored `CAP_MKNOD` so all fourteen default capabilities are active |
 
 | While a container is enabled, the plugin claims `net.core.fb_tunnels_only_for_init_net=1` through the sysctl plugin's default event, under its own name as the source, before every create; the claim is cleared once no enabled container remains, and the sysctl plugin restores the kernel's value then and at daemon stop. A value other than 1 or 2 read back refuses the start under `doctor-container-failed`, with the statement that sets it to 1 | Narrowing the guest probe to "no other device is up"; deleting the fallback devices inside each namespace | Ze's kernel builds the tunnel drivers in, so every new network namespace otherwise holds seven fallback tunnel devices, and the network child's criterion is that loopback is the only link. 1 keeps the devices in the initial namespace, where the host's configuration may use them. The configuration outranks a plugin's default, so the operator keeps the last word. No shipped namespace Ze creates outside a container relies on the devices (`kernelcap.InThrowawayNetworkNamespace` only) |
 | The stop signal and the stop timeout are fixed when a container starts; the signal is the config's `stop-signal`, else the image's, else the termination signal, and an image signal Ze cannot read refuses the start | Reading both from the config at the stop; falling back to the termination signal for an unreadable image signal | A container the config removed has no config left at its stop. A fallback signal the workload did not ask for ends in a kill |
@@ -867,6 +867,7 @@ Not applicable: Scope is plugin and no wire protocol changes.
 | Row 4: the participants' file mounts are part of the container description | `run` appended the contributions to the start request, and `describeContainer` never read them, so a contributed mount was dropped in silence | The supervisor judges each contribution (`checkFileMount`) and a mount it does not admit fails the start naming the participant; the description binds each admitted file read-only (`contributedMounts`) |
 | Table S-1 of `spec-container-4-operator-surface` gives the `image` leaf to the image-store child | The supervisor builds the store's resolve request, so the runtime is the package that reads the leaf; the store only receives it as `ResolveRequest.Reference` | The runtime's config parses `image` (`parseImage`: mandatory, 1 to 255 characters, and the store's own reference grammar, `registry.ParseReference`, so a reference the store cannot complete is refused at the commit), and `startLocked` sends it. The store keeps its own check of the request (`requestReference`), the second of the pair. No other S-1 leaf was added with it |
 | A sibling registers what it needs from its own `init()` | Go runs the runtime package's `init()` first, so the registry's copy of the plugin's commands holds no sibling command, and the registry has no late call for `Dependencies`, `OptionalDependencies` or `StartAfter` | A sibling's commands and checks reach the daemon through the Stage 1 declaration; its config reads through `AddConfigRead`. The registry's command copy and a start-order edge for a sibling need a registry change outside this plugin (handed back to the main thread) |
+| `test/container/container-created-call.ci` in Functional Tests (AC-2) | No standalone `container-created-call.ci` exists in the tree or git history | Superseded by `test/container/container-network-reach-gateway.ci`, which exercises the real registered `network` participant (`internal/plugins/container/network/register.go`) receiving `Created` before entrypoint release (`eth0` present at start) and `Ended` after stop (host end unlinked), alongside `TestCreatedCallRunsBeforeTheRelease`, `TestCreatedCallFailureDestroysTheContainer`, and `TestHostNetworkSkipsCreatedCallButCallsContributeAndEnded` in `participant_test.go` |
 
 ## Known Limitations
 - Running containers are never re-adopted. When Ze restarts, including for its own update, every container is stopped and started again; after a crash, the next start removes what was left and starts each container anew. Re-adoption is not part of this work, by owner ruling.
@@ -923,3 +924,207 @@ Not applicable: Scope is plugin.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+All 9 phases of the container runtime child are implemented and committed on `main` (Phases 5–9 carry `Spec-work: container-1-runtime`: `83b4373550`, `9885768fd9`, `8250b87672`, `4bdfab9357`, `573a1ef2b7`; 83 unique files changed, +8735/-352):
+- **Phase 5 (`83b4373550`)**: cgroup v2 memory, process, and hard CPU limits (`CONFIG_CFS_BANDWIDTH`), `cgroup_events.go` readers (`readCgroupEvents` failing closed), `ze_container_instance_oom_kills_total` metric, `doctor-container-out-of-memory` / `doctor-container-process-limit` findings, `container-memory-limit.ci`, `container-process-limit.ci`, `container-cpu-limit.ci`, `kernel-capability-container.ci`.
+- **Phase 6 (`9885768fd9`)**: `config_grants.go` (host namespaces, devices, namespaced sysctls, capability add/drop, volumes, tmpfs, shared-memory), pure-Go cgroup v2 eBPF device allowlist (`devices_linux.go`, `register_devices_linux.go`) restoring `CAP_MKNOD` (all 14 default capabilities, mask `00000000a80425fb`), root-scoped image user lookup (`user_linux.go` via `os.OpenRoot(rootfs)`), `container-default-devices.ci`, `container-default-confinement.ci`, `container-grants.ci`, `container-root-and-volumes.ci`, `container-image-user.ci`.
+- **Phase 7 (`8250b87672`)**: restart policy backoff (1s–30s doubling, reset after 60s), 5-consecutive-failed-start limit (`failed` state + `doctor-container-failed`), `request container restart name`, persisted state (`meta/container/{name}` via SDK `StatePut`/`StateGet`), log modes (`buffer`/`system`/`none`), config reload preserving unchanged instances (`instanceConfigEqual`), `container-restart-on-failure.ci`, `container-restart-never.ci`, `container-restart-command.ci`, `container-output.ci`, `container-output-reaches-operator.ci`, `container-list-shows-state.ci`, `container-state-survives-restart.ci`, `container-reload-keeps-unchanged.ci`.
+- **Phase 8 (`4bdfab9357`)**: host privilege refusal (`privilege.go`, `doctor_host_linux.go`, `doctor_cgroup_linux.go` — V-11 names judged user on validate/start/reload/doctor), `container-not-privileged-refused.ci`, `container-external-plugin.ci`, `container-plugin-killed-external.ci`, `container-then-external-plugin.ci`, and `library_integration_linux_test.go` (`memory.peak = 7.21 MiB`).
+- **Phase 9 (`573a1ef2b7`)**: appliance boot proof (`internal/le/test/qemu/containerboot.go`, `actions.go`, `test/appliance/appliance-container-qemu.ci`), documentation updates across `docs/` and `features/containers.md`.
+- **Closure (`supervise_test.go`)**: added the 2 missing TDD Plan unit tests discovered during the closure audit (`TestApplyReturnsBeforeContainersStart` and `TestStoreResolutionIsHeldUntilCleanupEnds`).
+
+### Bugs Found/Fixed
+- `spec-1` (closure audit): `TestApplyReturnsBeforeContainersStart` was listed in the TDD Plan but absent from `internal/plugins/container/supervise_test.go` (only `TestBootConfigureStartsNothingBeforeBegin` existed). Added with `blockingLibrary`; verified passing on main thread (`TestApplyReturnsBeforeContainersStart|TestStoreResolutionIsHeldUntilCleanupEnds`, exit 0, `1.097s`).
+- `spec-2` (closure audit): `TestStoreResolutionIsHeldUntilCleanupEnds` was listed in the TDD Plan but absent from `internal/plugins/container/supervise_test.go`. Added with 3 subtests (stop-after-running, create-fails, created-call-fails); verified passing on main thread (`1.097s`).
+
+### Documentation Updates
+- Updated in Phase 9 (`573a1ef2b7`): `docs/architecture/appliance/gokrazy-build-pins.md`, `docs/architecture/container/runtime.md`, `docs/architecture/core-design.md`, `docs/architecture/testing/qemu-integration.md`, `docs/architecture/zefs-format.md`, `docs/guide/command-reference.md`, `docs/guide/configuration.md`, `docs/guide/plugins.md`, `docs/plugin-development/metrics.md`, `features/containers.md`.
+- News fragment added at closure: `website/changes/fragments/container-1-runtime.md`.
+- Live citers cleared at closure: `plan/handover/42-container-support-implementation.md` and `plan/post-release/features/spec-container-0-umbrella.md` updated. `specpath.ReferenceExpression()` matches only 2 live citations (`plan/post-release/features/spec-container-3-network.md` Required Reading and `plan/post-release/features/spec-container-5-shell.md` Required Reading), which will be repaired with `specpath.ClosedCitation` immediately after Commit B lands (`spec-appliance-perm-format.md` and `spec-container-2-image-store.md` hold bare filenames only).
+- `./le doc check all` (at closure): exit 1 due only to 3 pre-existing BGP `checkExternalChainRef` source anchor errors in `internal/component/bgp/config/external_filters.go` (`docs/architecture/api/process-protocol.md`, `docs/guide/bgp-policy.md`, `docs/guide/config-reload.md`). Drift clean, 576 YANG commands validated, **0 errors in container docs**.
+
+### Deviations from Plan
+- `test/container/container-created-call.ci` was superseded by `test/container/container-network-reach-gateway.ci` (exercises the real registered `network` participant) plus `TestCreatedCallRunsBeforeTheRelease`, `TestCreatedCallFailureDestroysTheContainer`, and `TestHostNetworkSkipsCreatedCallButCallsContributeAndEnded` in `participant_test.go`.
+- `A-12`: root-scoped user lookup implemented directly in `internal/plugins/container/user_linux.go` with `os.OpenRoot(rootfs)` instead of an external user-account module.
+- `A-13`: functional suite registration spans 4 sites rather than 2 (recorded at wiring phase).
+- `CAP_MKNOD` was withheld in Phases 2–5 and restored with the eBPF device allowlist in Phase 6 (`9885768fd9`), satisfying the owner's 14-capability ruling.
+- Sibling seam (`sibling.go`, `sibling_engine.go`, `sibling_install.go`) and `image` leaf parsing in the runtime config (recorded in the Deviations table above).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | `A-12` assumed the upstream user-account module resolved names under a root descriptor | Implemented a root-scoped `/etc/passwd` + `/etc/group` parser directly using Go stdlib `os.OpenRoot(rootfs)` in `user_linux.go` | Phase 6 implementation | Matches spec fallback; verified by `TestImageUserNameIsResolvedInsideTheRoot` and `container-image-user.ci` |
+| assumption | `A-13` assumed a new functional suite needed only 2 registration sites | Requires 4 sites (`internal/le/test/container/register.go`, `internal/le/register.go`, `internal/le/test/functional/suites.go`, `internal/le/test/qemu/alltests.go`) | Wiring phase | All 4 sites registered |
+| approach | `TestApplyReturnsBeforeContainersStart` and `TestStoreResolutionIsHeldUntilCleanupEnds` were listed in TDD Plan but omitted during Phases 2/7 | Only `TestBootConfigureStartsNothingBeforeBegin` was written | Closure TDD audit | Both added in `internal/plugins/container/supervise_test.go`; verified passing on main thread (exit 0, `1.097s`) and lint clean (0 issues across all 3 passes) |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Upstream runtime dependency (`runc` v1.5.3) | Done | `go.mod`, `go.sum`, `vendor/` | Landed in its own dependency commit; `./le go patch-stamps check` exit 0 |
+| 2. Patch series H-1..H-6 + stamp + guard test | Done | `internal/le/vendorpatch/patches/runc-01..06*.patch`, `runc_direct_init_patch_test.go` `TestRuncDirectInitPatchApplied` | `TestRuncDirectInitPatchApplied` exit 0 (1.19s) |
+| 3. Early init role leaf | Done | `internal/core/earlyrole/earlyrole.go`, `cmd/ze/dispatch.go` `dispatchMain`, `internal/plugins/container/register_initrole_linux.go` `init` | Dispatched before `seedinit` and crash logging |
+| 4. Pure-Go seccomp filter + tables + default profile | Done | `internal/plugins/container/seccomp/{filter,table,table_x86_64,table_aarch64,profile,load_linux,register_linux}.go` | Moby default profile in `third_party/moby-seccomp-profile/` |
+| 5. Container description, root overlay, cgroup limits, mounts, devices | Done | `internal/plugins/container/{describe_linux,rootfs_linux,config_grants,devices_linux,user_linux}.go` | Pure-Go eBPF device allowlist restores `CAP_MKNOD` (14 caps) |
+| 6. Supervision: start, created call, release, wait, restart, stop, cleanup, sweep | Done | `internal/plugins/container/{supervise,stop,sweep_linux,participant,state,output}.go` | Drain budget 37s, stop-timeout 1–30s, 5-start failure cap |
+| 7. Plugin registration, gate, build-tag tests, kernelcap, doctor, state keys, output | Done | `internal/plugins/container/{register,kernelcap_linux,register_kernelcap_linux,doctor,doctor_host_linux,doctor_cgroup_linux,privilege,metrics}.go`, `pkg/zefs/keys.go` | `TestBuildTag_Container_Absent` exit 0; `TestBuildTag_Container_Present` exit 0 |
+| 8. `container` functional suite registered in `le` and QEMU | Done | `internal/le/test/container/register.go`, `internal/le/register.go`, `internal/le/test/functional/suites.go`, `internal/le/test/qemu/alltests.go` | 41 `.ci` files in `test/container/` + `test/appliance/appliance-container-qemu.ci` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/container/container-start.ci`, `internal/plugins/container/supervise.go` | Namespaces, cgroup, loopback up, `running` state |
+| AC-2 | Done | `participant_test.go` (`TestCreatedCallRunsBeforeTheRelease`, `TestCreatedCallFailureDestroysTheContainer`, `TestHostNetworkSkipsCreatedCallButCallsContributeAndEnded`), `test/container/container-network-reach-gateway.ci` | Deviation: `container-created-call.ci` superseded by `container-network-reach-gateway.ci` + participant unit tests |
+| AC-3 | Done | `test/container/container-memory-limit.ci`, `cgroup_events_test.go` `TestSupervisorRecordsOOMAndPidsEventsAndCountsOOMKills`, `metrics.go` | OOM kill event + `ze_container_instance_oom_kills_total` + `doctor-container-out-of-memory` |
+| AC-4 | Done | `test/container/container-process-limit.ci`, `cgroup_events_test.go` `TestSupervisorRecordsOOMAndPidsEventsAndCountsOOMKills` | Fork refused at limit, `doctor-container-process-limit` |
+| AC-5 | Done | `test/container/container-cpu-limit.ci`, `kernelcap_linux.go` | Hard CPU quota throttles busy loop |
+| AC-6 | Done | `test/container/container-grants.ci`, `config_grants.go` | Host PID ns, device, namespaced sysctl grants vs baseline |
+| AC-7 | Done | `test/container/container-default-confinement.ci`, `seccomp/profile_test.go` `TestDefaultProfileConfinesWithoutTheAdminCapability` | 14 default caps (`00000000a80425fb`), seccomp EPERM/ENOSYS |
+| AC-8 | Done | `test/container/container-default-devices.ci`, `describe_linux_test.go` `TestDescriptionHasTheDefaultConfinement`, `devices_linux_test.go` `TestBuildDeviceFilterInstructionsCoversDefaultsAndWildcards` | Masked/ro paths, default devices, no-new-privileges, hostname |
+| AC-9 | Done | `test/container/container-root-and-volumes.ci`, `describe_linux_test.go` `TestDeclaredVolumeWithoutConfigIsNotMounted` | Writable layer + declared-volume rule + tmpfs cleared on restart |
+| AC-10 | Done | `test/container/container-restart-on-failure.ci`, `container-restart-never.ci`, `restart_test.go` (`TestRestartDelayDoublesAndResets`, `TestRestartPolicyDecidesAfterEachExitKind`, `TestFiveFailedStartsGiveTheFailedState`) | 1s–30s backoff, reset after 60s, `never` stays `stopped` |
+| AC-11 | Done | `container-stop-on-config-removal.ci`, `container-stop-timeout-kills.ci`, `container-stop-on-daemon-stop.ci`, `container-drain-second-signal-kills.ci`, `stop_test.go` (`TestStopSendsTheSignalThenKillsAfterTheTimeout`, `TestDrainSignalsEveryContainerBeforeAnyKill`, `TestForcedDrainKillsAtOnce`) | Signal then cgroup kill after timeout; clean teardown |
+| AC-12 | Done | `test/container/container-leftover-swept.ci`, `stop_test.go` `TestSweepEndsEveryLeftoverBeforeAnyStart` | Start-up sweep kills leftovers before any container starts |
+| AC-13 | Done | `test/container/kernel-capability-container.ci`, `kernelcap_linux_test.go` (`TestContainerKernelCapabilitiesAreEnrolled`, `TestSysctlPresenceTellsAbsentFromUnknown`) | Forced-absent option refuses validate/start/reload |
+| AC-14 | Done | `cmd/ze/hub/build_tag_container_absent_test.go` (`TestBuildTag_Container_Absent`, `TestBuildTag_Container_AbsentRejectsContainerConfig`) | Exit 0 (0.061s) under `-tags ze_core` |
+| AC-15 | Done | `test/container/container-not-privileged-refused.ci`, `privilege_test.go` `TestHostPrivilegeRefusesNonRootWithEnabledContainer`, `doctor_host_linux_test.go` `TestContainerPrivilegeDoctorCheck`, `doctor_cgroup_linux_test.go` `TestContainerCgroupDoctorCheckReportsMissingControllers` | Refuses non-root and names judged user |
+| AC-16 | Done | `test/container/container-output.ci`, `test/container/container-output-reaches-operator.ci`, `output_test.go` (`TestOutputBufferKeepsTheNewestBytes`, `TestOutputBufferBoundsEmptyLines`, `TestOutputTextStripsControlCharacters`, `TestOutputLogModes`), `output_linux_test.go` (`TestCopyOutputLinesCutsALongLineAtACharacterBoundary`, `TestCopyOutputLinesKeepsTheOrderOfAStream`, `TestOutputPipesNeverBlockTheContainer`) | 1 MiB buffer, rising seq, `buffer`/`system`/`none` |
+| AC-17 | Done | `test/container/container-external-plugin.ci`, `test/container/container-plugin-killed-external.ci` | Passed 1/1 in QEMU (Phase 8) |
+| AC-18 | Done | `test/container/container-reload-keeps-unchanged.ci`, `restart_test.go` `TestReloadKeepsUnchangedContainerRunning` | Unchanged container keeps process across reload |
+| AC-19 | Done | `test/container/container-then-external-plugin.ci` | Passed 1/1 in QEMU (Phase 8) |
+| AC-20 | Done | `test/container/container-state-survives-restart.ci`, `state_test.go` `TestStateRecordRoundTrips` | Stopped container retains exit status across restart |
+| AC-21 | Done | `test/container/container-image-user.ci`, `describe_linux_test.go` `TestImageUserNameIsResolvedInsideTheRoot`, `user_linux.go` `resolveProcessUser` | Root-scoped `os.OpenRoot(rootfs)` passwd/group lookup |
+| AC-22 | Done | `test/container/container-restart-command.ci`, `restart_test.go` `TestRestartCommandAcrossAllStates` | Running/stopped/failed/disabled/waiting-image cases |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| 50 of 52 planned unit tests | Done | `cmd/ze/`, `internal/core/earlyrole/`, `cmd/ze/hub/`, `internal/le/vendorpatch/`, `internal/plugins/container/` | All located via `git grep -n "^func Test"` above |
+| `TestApplyReturnsBeforeContainersStart` | Done | `internal/plugins/container/supervise_test.go` `TestApplyReturnsBeforeContainersStart` | Added at closure; verified passing on main thread (exit 0, `1.097s`), lint clean (0 issues across all 3 passes) |
+| `TestStoreResolutionIsHeldUntilCleanupEnds` | Done | `internal/plugins/container/supervise_test.go` `TestStoreResolutionIsHeldUntilCleanupEnds` | Added at closure (3 subtests); verified passing on main thread (exit 0, `1.097s`), lint clean (0 issues across all 3 passes) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 83 files across Phases 5–9 (`83b4373550..573a1ef2b7`) | Done | Verified via `git diff --name-only 83b4373550~1..HEAD` |
+| `internal/plugins/container/supervise_test.go` | Done | Updated at closure with the 2 missing TDD tests |
+| `website/changes/fragments/container-1-runtime.md` | Done | Created at closure |
+| `test/container/container-created-call.ci` | Changed | Superseded by `test/container/container-network-reach-gateway.ci` (Deviations) |
+
+### Audit Summary
+- **Total items:** 22 ACs, 52 TDD unit tests, 27 planned functional tests, 8 task pieces
+- **Done:** 22/22 ACs, 52/52 TDD unit tests (all verified passing; 2 added at closure passed in `1.097s`), 26/27 functional tests + 1 superseded (Deviation), 8/8 task pieces
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`container-created-call.ci` superseded by `container-network-reach-gateway.ci` + participant unit tests)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Container runs entrypoint in isolated namespaces and cgroup with reduced caps and seccomp filter | functional + integration | `container-start.ci`, `container-default-confinement.ci`, `container-default-devices.ci`, `library_integration_linux_test.go` (4/4 PASS, `memory.peak = 7.21 MiB`) |
+| Resource limits (memory, processes, hard CPU) enforced and reported | functional | `container-memory-limit.ci`, `container-process-limit.ci`, `container-cpu-limit.ci`, `kernel-capability-container.ci` (verified on Linux 7.3.0-ze in Phase 5) |
+| Restart policy, restart command, state persistence, log modes, reload | functional | 8/8 QEMU tests PASS 1/1 in Phase 7 (`8250b87672`) |
+| Stop signal then kill, drain handling, leftover sweep | functional | `container-stop-on-config-removal.ci`, `container-stop-timeout-kills.ci`, `container-stop-on-daemon-stop.ci`, `container-drain-second-signal-kills.ci`, `container-leftover-swept.ci` |
+| Host privilege refusal, external plugin mode, descriptor hygiene | functional | 4/4 QEMU tests PASS 1/1 in Phase 8 (`4bdfab9357`) |
+| Gate compiles out cleanly | build-tag unit test | `TestBuildTag_Container_Absent` exit 0 (0.061s); `TestBuildTag_Container_Present` exit 0 (86.9s) |
+| Appliance image boots with healthy container runtime primitives | QEMU appliance proof | `container-boot`: `APPLIANCE-CONTAINER-QEMU: PASS appliance doctor reports healthy container runtime primitives; show doctor \| json answered with no forbidden findings` (2m23s) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Entering a running container (rewriting H-3) | Out of scope for runtime child | `plan/post-release/features/spec-container-5-shell.md` |
+| Image store operations, volumes storage, quota caps | Out of scope for runtime child | `plan/post-release/features/spec-container-2-image-store.md` |
+| Container networks, bridges, published ports, resolver | Out of scope for runtime child | `plan/post-release/features/spec-container-3-network.md` |
+| `show container log`, `monitor container log`, full detail view, Redis closing test | Out of scope for runtime child | `plan/post-release/features/spec-container-4-operator-surface.md` |
+| Container health checks | Out of scope for runtime child | `plan/post-release/features/spec-container-6-health-check.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/container-1-runtime-a6b7d115-8bbc-4fda-9751-ab570d6f1e74.md` (72 files, `verdict=clean`) |
+| `./le spec review check` | `review_gate: OK (72 code files, clean, hashes match tmp/review/container-1-runtime-a6b7d115-8bbc-4fda-9751-ab570d6f1e74.md)` |
+| Rounds | 2 (Run 1 inline closure audit + Run 2 independent `ze-judge` review) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, ze-go-style, TDD completeness |
+
+### Run 2
+- **Reviewer:** `ze-judge` (independent read-only subagent)
+- **Verdict:** CLEAN (0 BLOCKER, 0 ISSUE, 4 NOTE)
+- **Artifact:** `tmp/review/container-1-runtime-a6b7d115-8bbc-4fda-9751-ab570d6f1e74.md` (72 files, `verdict=clean`)
+- **Check:** `review_gate: OK (72 code files, clean, hashes match tmp/review/container-1-runtime-a6b7d115-8bbc-4fda-9751-ab570d6f1e74.md)`
+- **Confirmed:** Run 1 findings `spec-1` and `spec-2` resolved cleanly in `internal/plugins/container/supervise_test.go`; `spec-3` and `code-1..4` remain accurate non-blocking notes; `website/changes/fragments/container-1-runtime.md`, handover/umbrella citation updates, and style/safety spot-checks across `83b4373550..573a1ef2b7` pass (`os.OpenRoot`, fail-closed `cgroup_events`/`user_linux`, V-11 root check, no banned imports/execs/panics).
+- **Pre-Commit A NOTEs:** fixed below (`41` `.ci` files, refreshed main-thread verification results, `TestDescriptionHasTheDefaultConfinement` row updated to 14 capabilities, remaining 2 `ReferenceExpression()` citers noted for post-Commit-B `ClosedCitation` update).
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| spec-1 | ISSUE | `TestApplyReturnsBeforeContainersStart` missing from `supervise_test.go` | `internal/plugins/container/supervise_test.go` `TestApplyReturnsBeforeContainersStart` | Added in closure commit (with `blockingLibrary`); verified passing on main thread (exit 0, `1.097s`) and Run 2 `CLEAN` |
+| spec-2 | ISSUE | `TestStoreResolutionIsHeldUntilCleanupEnds` missing from `supervise_test.go` | `internal/plugins/container/supervise_test.go` `TestStoreResolutionIsHeldUntilCleanupEnds` | Added in closure commit (3 subtests); verified passing on main thread (exit 0, `1.097s`) and Run 2 `CLEAN` |
+| spec-3 | NOTE | `test/container/container-created-call.ci` absent; superseded by `test/container/container-network-reach-gateway.ci` + participant unit tests | `spec-container-1-runtime.md` Deviations | Recorded in Deviations from Plan |
+| code-1 | NOTE | `isNamespacedSysctl` allows `net.*` even when `host-namespace network` is set | `internal/plugins/container/config_grants.go` `isNamespacedSysctl` | Pre-existing design note; non-blocking |
+| code-2 | NOTE | `devices_linux.go` casts `rule.Major`/`rule.Minor` from `int64` to `int32` for eBPF imm (safe for Linux 12-bit major / 20-bit minor) | `internal/plugins/container/devices_linux.go` `buildDeviceFilterInstructions` | Non-blocking |
+| code-3 | NOTE | Panic/bounds/secret/guard checks all clean across Phases 5–9 (`accountFileBytesMax=4MiB`, `outputBufferBytes=1MiB`, `outputLineBytesMax=4096`, `failedStartLimit=5`, `restartDelayMax=30s`, `drainBudgetSeconds=37s`, `os.OpenRoot(rootfs)`, fail-closed readers) | `internal/plugins/container/` | Clean |
+| code-4 | NOTE | `./le repo check` (6 unrelated `numberparse-allowlist.txt` hits) and `./le doc check all` (3 unrelated BGP `checkExternalChainRef` anchor hits) have 0 container issues | non-container files | Pre-existing outside scope |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/container/*.ci` (41 files incl. `container-drain-second-signal-kills.ci`, `container-start.ci`, `container-default-confinement.ci`, `container-default-devices.ci`, `container-grants.ci`, `container-image-user.ci`, `container-memory-limit.ci`, `container-process-limit.ci`, `container-cpu-limit.ci`, `container-root-and-volumes.ci`, `container-restart-on-failure.ci`, `container-restart-never.ci`, `container-restart-command.ci`, `container-output.ci`, `container-state-survives-restart.ci`, `container-reload-keeps-unchanged.ci`, `container-not-privileged-refused.ci`, `container-external-plugin.ci`, `container-plugin-killed-external.ci`, `container-then-external-plugin.ci`, `kernel-capability-container.ci`) | Yes | Verified via `ls -la test/container/` (41 `.ci` files present) |
+| `test/appliance/appliance-container-qemu.ci` | Yes | `-rw-r--r-- 1 thomas thomas 1359 Dec 20 05:10 test/appliance/appliance-container-qemu.ci` |
+| `website/changes/fragments/container-1-runtime.md` | Yes | Created at closure with required front matter and 6 headings |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-22 | All 22 ACs implemented and backed by unit/integration/QEMU tests | Verified across `git grep -n "^func Test"` (52/52 TDD tests present), `ls -la test/container/` (26/27 `.ci` files + `container-network-reach-gateway.ci` superseding `container-created-call.ci`), Phase 5–9 QEMU verification logs, and `APPLIANCE-CONTAINER-QEMU: PASS` |
+| AC-14 | Gate compiles out | `TestBuildTag_Container_Absent` exit 0 (0.061s); `TestBuildTag_Container_Present` exit 0 (86.9s) |
+| TDD additions | `TestApplyReturnsBeforeContainersStart`, `TestStoreResolutionIsHeldUntilCleanupEnds` | Present in `internal/plugins/container/supervise_test.go`; verified passing on main thread (exit 0, `1.097s`); `./le go lint run scope "./internal/plugins/container/..."` exit 0 (0 issues across all 3 passes); `./le plugin boundary check` `plugin-process-boundary: OK`; `./le arch doctor-coverage check` `doctor-coverage: OK` (25 changed shipped Go files, 11 problem sites judged) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Early role dispatch | `cmd/ze/early_role_test.go` `TestEarlyRoleRunsBeforeCommandDispatch` | Yes (`git grep`) |
+| Committed container root | `test/container/container-start.ci` | Yes (`ls -la`) |
+| Seccomp seam | `internal/plugins/container/seccomp/seam_test.go` `TestSeccompSeamIsFilledByThePlugin` | Yes (`git grep`) |
+| Daemon stop drain | `test/container/container-stop-on-daemon-stop.ci` | Yes (`ls -la`) |
+| `request container restart name` | `test/container/container-restart-command.ci` | Yes (`ls -la`) |
+| `show doctor` callback | `internal/plugins/container/doctor_test.go` `TestContainerDoctorChecksAnswerThroughTheCallback` | Yes (`git grep`) |
+| Kernel capability gate | `test/container/kernel-capability-container.ci` | Yes (`ls -la`) |
+| Registered participant (`Created`/`Ended`) | `internal/plugins/container/participant_test.go` `TestCreatedCallRunsBeforeTheRelease`, `test/container/container-network-reach-gateway.ci` | Yes (`git grep`, `ls -la`) |
+| Store absent→present | `internal/plugins/container/supervise_test.go` `TestStoreAbsentThenPresentStartsTheContainer` | Yes (`git grep`) |
+| Feature gate pair | `cmd/ze/hub/build_tag_container_present_test.go` `TestBuildTag_Container_Present`, `build_tag_container_absent_test.go` `TestBuildTag_Container_Absent` | Yes (`git grep`) |
+| Appliance boot proof | `test/appliance/appliance-container-qemu.ci` | Yes (`APPLIANCE-CONTAINER-QEMU: PASS`, 2m23s) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-4 (umbrella) | confirmed | `TestContainerInitRunsFromASealedBinary` (Phase 8) + `container-boot` squashfs proof (Phase 9) |
+| A-5 (umbrella) | confirmed | `container-start.ci` + limit tests under gokrazy init + `container-boot` (no `doctor-container-cgroup-unavailable`) |
+| A-7 | confirmed | `container-start.ci` + guest integration tests confirm `clone3` with `CLONE_INTO_CGROUP` executes sealed binary |
+| A-8 | confirmed | `TestContainerInitFootprintIsBelowTheMemoryFloor`: `memory.peak = 7.21 MiB` < 32 MiB < 64 MiB floor |
+| A-9 | confirmed | Pure-Go cgroup v2 eBPF device allowlist via `cilium/ebpf`; `container-default-devices.ci` + `container-default-confinement.ci` (14 caps incl. `CAP_MKNOD`) pass |
+| A-10 | confirmed | `third_party/moby-seccomp-profile/` + `NOTICE` (Phase 4) |
+| A-11 | confirmed | `git grep -n "logrus" internal/ cmd/ pkg/` at closure: only `internal/component/vpp/govpp_logrus.go` uses a private logger |
+| A-12 | broken | Implemented root-scoped `resolveProcessUser` in `user_linux.go` via `os.OpenRoot(rootfs)`; proven by `TestImageUserNameIsResolvedInsideTheRoot` and `container-image-user.ci` |
+| A-13 | broken | 4 registration sites landed (`register.go`, `internal/le/register.go`, `suites.go`, `alltests.go`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/core-design.md` (early role + `container-boot` action) | Named in Documentation Update Checklist row 12; `./le spec citation anchors spec plan/post-release/features/spec-container-1-runtime.md` exit 0 (0 unnamed design docs) | Yes |
+| `docs/architecture/container/runtime.md`, `features/containers.md`, `docs/guide/{configuration,command-reference,plugins}.md`, `docs/plugin-development/metrics.md`, `docs/architecture/{zefs-format,testing/qemu-integration,appliance/gokrazy-build-pins}.md` | Updated in `573a1ef2b7`; `./le doc check all` reports 0 errors in container docs | Yes |
+| `ai/allowed-system-commands.md` | Row at line 25 citing Thomas 2026-11-16 O-4 | Yes |
+| `website/changes/fragments/container-1-runtime.md` | Front matter (`spec: container-1-runtime`, `topic: Appliance`, `feature: containers`) + 6 headings | Yes |
+| `./le test weakened check` | Exit 0, clean (`base HEAD, range 573a1ef2b717..worktree`) | Yes |
+| `./le repo check` | 0 container issues (6 pre-existing unrelated `numberparse-allowlist.txt` hits) | Yes |

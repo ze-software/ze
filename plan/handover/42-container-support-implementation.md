@@ -17,7 +17,7 @@ published Redis image as a container and reach the service from outside.
 |-------|-------|
 | Umbrella: the approved design, every owner ruling, the corrections table | `plan/post-release/features/spec-container-0-umbrella.md` |
 | Persistent partition grows at install; a format the kernel can cap a folder on | `plan/post-release/features/spec-appliance-perm-grows-at-install.md` |
-| Runtime: the upstream runtime library as a dependency, the patch series, the filter, limits, supervision | `plan/post-release/features/spec-container-1-runtime.md` |
+| Runtime: the upstream runtime library as a dependency, the patch series, the filter, limits, supervision | `spec-container-1-runtime` (`docs/architecture/container/runtime.md`) |
 | Image store: registry fetch, a folder per digest, the writable layer, volumes | `plan/post-release/features/spec-container-2-image-store.md` |
 | Network: container networks, published ports, a new firewall match | `plan/post-release/features/spec-container-3-network.md` |
 | Operator surface: every config word and command word, and the closing Redis test | `plan/post-release/features/spec-container-4-operator-surface.md` |
@@ -215,7 +215,7 @@ the owner's authorisation of 2026-11-17 to work in the worktree:
 
 - The session's claim, in the shared checkout's state, is the runtime spec,
   which is in progress. It was set once with `./le spec claim
-  plan/post-release/features/spec-container-1-runtime.md` run from the shared
+  spec-container-1-runtime` run from the shared
   checkout; it changes no tracked file there.
 - Agents do NOT run `./le spec claim`. They read the doors and
   `docs/contributing/ze-go-style.md` from the SHARED checkout's absolute paths

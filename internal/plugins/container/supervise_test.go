@@ -498,3 +498,199 @@ func TestBootConfigureStartsNothingBeforeBegin(t *testing.T) {
 		t.Fatalf("begin left %d workers, want one for the configured container", count)
 	}
 }
+
+// blockingLibrary holds create open until releaseCreate is closed, signaling
+// entered once a worker reached create.
+type blockingLibrary struct {
+	entered       chan struct{}
+	releaseCreate chan struct{}
+	enterOnce     sync.Once
+	events        *eventLog
+}
+
+func (b *blockingLibrary) sweep() []leftover { return nil }
+
+func (b *blockingLibrary) create(_ context.Context, request *startRequest) (createdContainer, error) {
+	b.enterOnce.Do(func() { close(b.entered) })
+	<-b.releaseCreate
+	b.events.add("create " + request.instance.name)
+	return &fakeCreated{library: &fakeLibrary{events: b.events}, name: request.instance.name, exited: make(chan struct{})}, nil
+}
+
+// TestApplyReturnsBeforeContainersStart proves apply installs the desired set
+// and returns immediately while a container start is blocked in the runtime
+// library.
+//
+// Method: begin first so apply wakes workers, block create on a channel, and
+// require apply to return before unblocking create.
+func TestApplyReturnsBeforeContainersStart(t *testing.T) {
+	events := &eventLog{}
+	store := &fakeStore{}
+	store.setAnswer(readyImage())
+	library := &blockingLibrary{
+		entered:       make(chan struct{}),
+		releaseCreate: make(chan struct{}),
+		events:        events,
+	}
+	sup := newSupervisor(slogutil.DiscardLogger(), library, storeFactoryOf(store), nil)
+	sup.begin()
+	t.Cleanup(func() {
+		sup.close()
+	})
+
+	if err := sup.apply(configOf(instanceConfig{name: "web", enabled: true})); err != nil {
+		t.Fatalf("apply failed: %v", err)
+	}
+	if _, configured := sup.instance("web"); !configured {
+		t.Fatal("apply returned without recording the desired container")
+	}
+	select {
+	case <-library.entered:
+	case <-time.After(2 * time.Second):
+		close(library.releaseCreate)
+		t.Fatal("worker did not reach create while apply had already returned")
+	}
+	if sup.isRunning("web") {
+		close(library.releaseCreate)
+		t.Fatal("container reported running while create was still blocked")
+	}
+
+	close(library.releaseCreate)
+	deadline := time.Now().Add(2 * time.Second)
+	for !sup.isRunning("web") {
+		if !time.Now().Before(deadline) {
+			t.Fatal("container did not reach running after create was unblocked")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := sup.stop(context.Background(), "web"); err != nil {
+		t.Fatalf("stop failed: %v", err)
+	}
+}
+
+type holdRecordingStore struct {
+	events *eventLog
+	ready  Ready
+}
+
+func (s *holdRecordingStore) Resolve(context.Context, ResolveRequest) (Resolution, error) {
+	return s.ready, nil
+}
+
+func (s *holdRecordingStore) Hold(name string, _ Ready) func() {
+	s.events.add("hold " + name)
+	return func() {
+		s.events.add("release-hold " + name)
+	}
+}
+
+type failingCreateLibrary struct {
+	events *eventLog
+	err    error
+}
+
+func (f *failingCreateLibrary) sweep() []leftover { return nil }
+
+func (f *failingCreateLibrary) create(_ context.Context, request *startRequest) (createdContainer, error) {
+	f.events.add("create-fail " + request.instance.name)
+	return nil, f.err
+}
+
+type holdRecordingParticipant struct {
+	events     *eventLog
+	createdErr error
+}
+
+func (p *holdRecordingParticipant) Name() string { return "network" }
+
+func (p *holdRecordingParticipant) Contribute(context.Context, string) ([]FileMount, error) {
+	return nil, nil
+}
+
+func (p *holdRecordingParticipant) Created(_ context.Context, call CreatedCall) error {
+	p.events.add("created " + call.Instance)
+	return p.createdErr
+}
+
+func (p *holdRecordingParticipant) Ended(_ context.Context, instance string) {
+	p.events.add("ended " + instance)
+}
+
+// TestStoreResolutionIsHeldUntilCleanupEnds proves the supervisor holds the
+// image store resolution from before create until after destroy and participant
+// ended calls complete, on normal stop, create failure, and created-call
+// failure paths.
+func TestStoreResolutionIsHeldUntilCleanupEnds(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("stop after running", func(t *testing.T) {
+		events := &eventLog{}
+		store := &holdRecordingStore{events: events, ready: readyImage()}
+		library := &fakeLibrary{events: events, initProcess: 101, networkNamespace: "/proc/101/ns/net"}
+		participant := &holdRecordingParticipant{events: events}
+		sup := newSupervisor(slogutil.DiscardLogger(), library, storeFactoryOf(store), []Participant{participant})
+		if err := sup.install(configOf(instanceConfig{name: "web", enabled: true})); err != nil {
+			t.Fatalf("install failed: %v", err)
+		}
+		if _, err := sup.start(ctx, "web"); err != nil {
+			t.Fatalf("start failed: %v", err)
+		}
+		if err := sup.stop(ctx, "web"); err != nil {
+			t.Fatalf("stop failed: %v", err)
+		}
+		want := []string{
+			"hold web",
+			"create web",
+			"created web",
+			"release web",
+			"destroy web",
+			"ended web",
+			"release-hold web",
+		}
+		if got := events.all(); !slices.Equal(got, want) {
+			t.Fatalf("stop path events = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("create fails", func(t *testing.T) {
+		events := &eventLog{}
+		store := &holdRecordingStore{events: events, ready: readyImage()}
+		library := &failingCreateLibrary{events: events, err: noRuntime("web")}
+		sup := newSupervisor(slogutil.DiscardLogger(), library, storeFactoryOf(store), nil)
+		if err := sup.install(configOf(instanceConfig{name: "web", enabled: true})); err != nil {
+			t.Fatalf("install failed: %v", err)
+		}
+		if _, err := sup.start(ctx, "web"); err == nil {
+			t.Fatal("start succeeded unexpectedly when create failed")
+		}
+		want := []string{"hold web", "create-fail web", "release-hold web"}
+		if got := events.all(); !slices.Equal(got, want) {
+			t.Fatalf("create-failure path events = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("created call fails", func(t *testing.T) {
+		events := &eventLog{}
+		store := &holdRecordingStore{events: events, ready: readyImage()}
+		library := &fakeLibrary{events: events, initProcess: 102, networkNamespace: "/proc/102/ns/net"}
+		participant := &holdRecordingParticipant{events: events, createdErr: noRuntime("web")}
+		sup := newSupervisor(slogutil.DiscardLogger(), library, storeFactoryOf(store), []Participant{participant})
+		if err := sup.install(configOf(instanceConfig{name: "web", enabled: true})); err != nil {
+			t.Fatalf("install failed: %v", err)
+		}
+		if _, err := sup.start(ctx, "web"); err == nil {
+			t.Fatal("start succeeded unexpectedly when created call failed")
+		}
+		want := []string{
+			"hold web",
+			"create web",
+			"created web",
+			"destroy web",
+			"ended web",
+			"release-hold web",
+		}
+		if got := events.all(); !slices.Equal(got, want) {
+			t.Fatalf("created-call failure path events = %v, want %v", got, want)
+		}
+	})
+}
