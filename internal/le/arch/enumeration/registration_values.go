@@ -50,10 +50,14 @@ func newRegistrationValues(files []*ast.File) *registrationValueGraph {
 		elements:     map[*repoinventory.ParsedBinding]bool{},
 		packageNames: map[string]bool{},
 	}
+	// Every name is recorded first, because a call reads them to tell a builtin
+	// from a package function another file declares.
 	for _, file := range files {
 		for _, decl := range file.Decls {
 			values.declareNames(decl)
 		}
+	}
+	for _, file := range files {
 		ast.Inspect(file, func(node ast.Node) bool {
 			switch typed := node.(type) {
 			case *ast.ValueSpec:
@@ -82,6 +86,10 @@ func newRegistrationValues(files []*ast.File) *registrationValueGraph {
 				}
 			case *ast.IncDecStmt:
 				values.modify(file, typed.X)
+			case *ast.CallExpr:
+				if values.writesFirstArgument(file, typed) {
+					values.modify(file, typed.Args[0])
+				}
 			}
 			return true
 		})
@@ -194,6 +202,8 @@ func (values *registrationValueGraph) target(file *ast.File, target ast.Expr) *r
 			target = typed.X
 		case *ast.IndexExpr:
 			target = typed.X
+		case *ast.SliceExpr:
+			target = typed.X
 		case *ast.StarExpr:
 			target = typed.X
 		case *ast.ParenExpr:
@@ -302,6 +312,26 @@ func (values *registrationValueGraph) measures(file *ast.File, call *ast.CallExp
 	switch name.Name {
 	case "len", "cap":
 	default:
+		return false
+	}
+	return values.builtin(file, name)
+}
+
+// writesFirstArgument reports whether call is the builtin delete, clear or
+// copy, each of which changes the elements its first operand holds. A write
+// inside any other function the table is handed to is not seen.
+func (values *registrationValueGraph) writesFirstArgument(file *ast.File, call *ast.CallExpr) bool {
+	name, named := call.Fun.(*ast.Ident)
+	if !named {
+		return false
+	}
+	// enumeration: exempt (these are the Go builtins that write to an operand, not CLI verbs)
+	switch name.Name {
+	case "delete", "clear", "copy":
+	default:
+		return false
+	}
+	if len(call.Args) == 0 {
 		return false
 	}
 	return values.builtin(file, name)

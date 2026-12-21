@@ -292,6 +292,49 @@ func TestAListRegisteredByNameIsDeclared(t *testing.T) {
 	}
 }
 
+// wantLiteralsAt asserts the whole answer: one literal finding for each place
+// in want, spelled `<file>:<line> <symbol>` in file and line order, and no
+// other finding.
+func wantLiteralsAt(t *testing.T, found Findings, want ...string) {
+	t.Helper()
+	places := make([]string, 0, len(found))
+	for _, finding := range found {
+		if finding.Kind != KindLiteral {
+			t.Fatalf("want literal findings only, got %+v", finding)
+		}
+		places = append(places, markerKey(finding.File, finding.Line)+" "+finding.Symbol)
+	}
+	if !slices.Equal(places, want) {
+		t.Fatalf("the findings stand at %q, want %q:\n%s", places, want, found.Text())
+	}
+}
+
+// TestAMapReadByKeyIsDeclared
+//
+// VALIDATES: a package map whose entries reach the registrar one key at a time
+// is the declaration of what they hold, and the list beside it stays reported.
+// PREVENTS: the doctor codes of the nft table families being reported as a copy
+// of the registry `MustRegisterOption(tableFamilyOptions[family])` feeds.
+func TestAMapReadByKeyIsDeclared(t *testing.T) {
+	found := registrationValueFindings(t, "registration-keyed-values", registrationValueCorpus())
+	wantLiteralsAt(t, found, "codes.go:9 unrelatedCopy")
+}
+
+// TestAWrittenMapReadByKeyStaysReported
+//
+// VALIDATES: the same map stays reported once the package writes to it, by an
+// assignment to an entry or by the builtin delete, clear or copy.
+// PREVENTS: a table crediting the values its literal spells when the registrar
+// is handed others.
+func TestAWrittenMapReadByKeyStaysReported(t *testing.T) {
+	assigned := registrationValueFindings(t, "registration-keyed-written-values", registrationValueCorpus())
+	wantLiteralsAt(t, assigned, "codes.go:4 codeTable", "codes.go:8 unrelatedCopy")
+
+	builtin := registrationValueFindings(t, "registration-keyed-builtin-written-values", registrationValueCorpus())
+	wantLiteralsAt(t, builtin,
+		"codes.go:6 removedCodes", "codes.go:10 clearedCodes", "codes.go:14 overwrittenCodes")
+}
+
 // TestShadowedLocalWritesKeepPackageDeclarations mutates only a local table,
 // then registers the same-named package table and retains an unrelated copy.
 func TestShadowedLocalWritesKeepPackageDeclarations(t *testing.T) {

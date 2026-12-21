@@ -575,11 +575,18 @@ gate follows the arguments of every `Register*` call and every literal of a
   code two plugins share lives in a core leaf both may import.
 - A list named by a package variable (`Dependencies: rrDependencies`) is
   declared by that variable, as it would be written inside the registration.
+- A package map read by key (`MustRegisterOption(options[family])`) is declared
+  by that map. The gate does not evaluate the key, so one read credits the whole
+  literal, its keys and the entries no read names included. A map the package
+  writes to, by an assignment or by `delete`, `clear` or `copy`, is reported. A
+  write inside a function the map is handed to (`maps.Copy(options, more)`) is
+  not seen.
 
 Only what the registration names is credited. A constant, a list or a const
 block beside it that nothing registers is still reported, and so is a variable
 the package writes to after its initializer.
 <!-- source: internal/le/arch/enumeration/registration_credit.go -- packageCredit, registrationValueGraph.follow, scan.creditHanded -->
+<!-- source: internal/le/arch/enumeration/registration_values.go -- registrationValueGraph.invalidateWrites, registrationValueGraph.writesFirstArgument -->
 
 The same committed inventory retains `Registration.DataPlane`. The generated
 table maps each gated forwarding backend to its declared writer, so startup
