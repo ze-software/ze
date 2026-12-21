@@ -71,6 +71,24 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
+      # TestRegistryInteropRedis pushes the pinned Redis seed from
+      # cache/container-seed/redis into the local Distribution container and
+      # fails loudly when the seed is absent. Restore, verify, and save the
+      # seed cache keyed on all *.pin files, matching qemu-nightly.yml.
+      - name: Restore the container seed cache
+        id: container-seed-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: cache/container-seed
+          key: ${{ runner.os }}-container-seed-${{ hashFiles('test/interop-container/*.pin') }}
+      - name: Seed the pinned container images for registry interop
+        run: ./le test container-seed fetch
+      - name: Save the container seed cache
+        if: steps.container-seed-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: cache/container-seed
+          key: ${{ runner.os }}-container-seed-${{ hashFiles('test/interop-container/*.pin') }}
       - name: Package tests against real servers in Docker
         run: ./le test integration docker-peers
 
