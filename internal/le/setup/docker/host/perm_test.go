@@ -259,3 +259,38 @@ func TestFormatPermRefusesAHostWithoutE2fsck(t *testing.T) {
 		t.Fatalf("formatPerm error %q does not name %s", err.Error(), permformat.CheckTool)
 	}
 }
+
+// TestFormatPermRoundsDownTrailingSectors verifies formatPerm rounds a
+// partition ending on a non-4096-byte sector boundary down to whole blocks,
+// matching gok's 33-sector backup GPT layout.
+//
+// VALIDATES: ./le setup docker host build formats a real 64 GiB gok image
+// whose partition 4 ends 3072 bytes past a 4096-byte block boundary.
+// PREVENTS: docker-host image builds failing on sector-aligned partition 4.
+func TestFormatPermRoundsDownTrailingSectors(t *testing.T) {
+	requireHostE2fsTools(t)
+	// Add 6 trailing 512-byte sectors (3072 bytes), matching gok's backup GPT offset.
+	image := writeGPTImage(t, 2048, 2048+permPartitionSectors-1+6, linuxDataTypeGUID)
+	if err := formatPerm(image); err != nil {
+		t.Fatalf("formatPerm failed on trailing sectors: %v", err)
+	}
+	span, err := permPartition(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(image) //nolint:gosec // test image in TempDir
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close() //nolint:errcheck // read-only
+	sb, err := ext4fs.ReadSuperblock(io.NewSectionReader(file, span.offset, span.size))
+	if err != nil {
+		t.Fatalf("read superblock: %v", err)
+	}
+	if err := permformat.VerifySuperblock(sb); err != nil {
+		t.Fatalf("VerifySuperblock failed: %v", err)
+	}
+	if want := uint64(permPartitionSectors * 512 / permformat.BlockSize); sb.BlockCount != want {
+		t.Fatalf("BlockCount = %d, want %d", sb.BlockCount, want)
+	}
+}

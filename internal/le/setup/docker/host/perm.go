@@ -46,12 +46,14 @@ func formatPerm(image string) error {
 	if err != nil {
 		return err
 	}
-	if span.size <= 0 {
-		return fmt.Errorf("/perm in %s has invalid size %d bytes", image, span.size)
+	blockCount := span.size / permformat.BlockSize
+	if blockCount <= 0 {
+		return fmt.Errorf("/perm in %s has size %d bytes, smaller than one %d-byte block", image, span.size, permformat.BlockSize)
 	}
-	if span.size%permformat.BlockSize != 0 {
-		return fmt.Errorf("/perm in %s has size %d bytes, not a multiple of %d-byte blocks", image, span.size, permformat.BlockSize)
-	}
+	// gok sizes partition 4 to the last usable sector before the 33-sector
+	// backup GPT, so the trailing sectors need not fill a whole 4096-byte
+	// block. Round down to whole blocks, matching injectZeFS.
+	fsSize := blockCount * permformat.BlockSize
 	mkfs, err := findE2fsTool(permformat.FormatTool)
 	if err != nil {
 		return err
@@ -66,13 +68,13 @@ func formatPerm(image string) error {
 	}
 
 	tmpPath := image + ".perm.tmp"
-	if err := createSparseFile(tmpPath, span.size); err != nil {
+	if err := createSparseFile(tmpPath, fsSize); err != nil {
 		return fmt.Errorf("create temporary /perm file %s: %w", tmpPath, err)
 	}
 	defer os.Remove(tmpPath) //nolint:errcheck // best-effort cleanup of build temp file
 
 	var tb textbuf.Buffer
-	blocks := tb.Int(span.size / permformat.BlockSize).String()
+	blocks := tb.Int(blockCount).String()
 	mkfsArgs := append(permformat.FormatArgs(), tmpPath, blocks)
 	if output, err := exec.Command(mkfs, mkfsArgs...).CombinedOutput(); err != nil { //nolint:gosec,noctx // local formatter over the build's own image
 		return fmt.Errorf("%s over /perm in %s failed: %w: %s", mkfs, image, err, bytes.TrimSpace(output))
@@ -87,7 +89,7 @@ func formatPerm(image string) error {
 	if output, err := exec.Command(e2fsck, "-f", "-n", tmpPath).CombinedOutput(); err != nil { //nolint:gosec,noctx // local checker over the build's own image
 		return fmt.Errorf("%s over /perm in %s failed: %w: %s", e2fsck, image, err, bytes.TrimSpace(output))
 	}
-	if err := copySparseAt(tmpPath, image, span.offset, span.size); err != nil {
+	if err := copySparseAt(tmpPath, image, span.offset, fsSize); err != nil {
 		return fmt.Errorf("copy /perm into %s at offset %d: %w", image, span.offset, err)
 	}
 	return nil
