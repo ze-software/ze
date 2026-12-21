@@ -49,6 +49,27 @@ func (e *exporter) Stop() { e.stop() }
 // ExportFlowSample feeds one sampled packet, as the sampling worker does.
 func (e *exporter) ExportFlowSample(sample FlowSample) { e.exportFlowSample(sample) }
 
+// StartSampling runs the sampling worker over cfgs, as startFlowSubsystems does.
+// exp.Stop stops it.
+func (e *exporter) StartSampling(cfgs []SamplingConfig) {
+	worker := newSamplingWorker(e, cfgs)
+	worker.Start()
+	e.addStopper(worker.Stop)
+}
+
+// Run is the unexported exporterRun, named for the external test package.
+type Run = exporterRun
+
+// Apply replaces the running exporter by exp, as a configuration applied to the
+// running plugin does. The caller MUST call Close.
+func (r *exporterRun) Apply(exp *Exporter, cfg *Config) {
+	r.stage(exp, cfg)
+	r.activate(nil)
+}
+
+// Close stops the running exporter, as the end of the plugin does.
+func (r *exporterRun) Close() { r.stop() }
+
 // Epoch is the instant the exporter's sysUpTime and sFlow uptime count from.
 func (e *exporter) Epoch() time.Time { return e.startTime }
 

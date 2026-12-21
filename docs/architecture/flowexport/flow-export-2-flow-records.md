@@ -71,20 +71,170 @@ of statistical convergence or independence of the kernel's random draws.
 <!-- source: internal/plugins/flowexport/sampling/tc_linux.go -- buildSampleFilter -->
 <!-- source: internal/plugins/flowexport/sampling/tc_sflow_v5_linux_test.go -- TestSampleFilterKernelLifecycle -->
 
-Ze reads four attributes of a psample message. Linux numbers them from zero in
+### The filter across a reload and a reconnect
+
+Linux knows a filter by its interface and priority, not by the worker that
+installed it. `exporterRun.activate` therefore stops the old exporter before it
+starts the workers of the new one. In the other order the old worker deleted the
+filter the new one had just installed, and Linux sampled nothing. The stop removes
+each filter, so an interface that left the configuration keeps none, and a changed
+rate or group needs no case of its own. A configuration that cannot start, because
+a collector socket does not open, is refused by `newExporter` before `activate`
+runs, and the old exporter keeps running. The packets that arrive between the stop
+and the start are not sampled.
+
+The rejected design let the old worker skip an interface the new one holds. It
+needs the two workers to know each other, and a new worker that failed to install
+its filter would leave the interface sampled at the old rate.
+
+When another plugin refuses the commit, flow export goes back to the configuration it
+ran before, also when the commit removed the section. `sdk.ConfigTx` keeps that
+configuration and installs it again, as a new exporter
+([rollback](../config/transaction-protocol.md#phase-3-rollback-conditional)).
+<!-- source: internal/plugins/flowexport/register.go -- exporterRun.activate, exporterRun.serve -->
+<!-- test: internal/plugins/flowexport/config_rollback_test.go TestRollbackPutsThePreviousConfigurationBack -->
+<!-- test: internal/plugins/flowexport/sampling_reload_test.go TestReloadKeepsTheSamplingFiltersOfTheNewConfiguration -->
+<!-- test: internal/plugins/flowexport/sampling_lifecycle_integration_linux_test.go TestSamplingSurvivesAReload -->
+
+Linux deletes the filter with its interface, and an interface that is created again
+under the same name has another index. A PPP interface does so at each reconnect.
+The worker subscribes to the link events of each configured name
+(`iface.Subscribe`, [interface management](../iface/management.md)), with one
+goroutine for each. When the name no longer resolves, `linkChanged` drops the old
+index, which Linux can give to another interface, and removes the filter. When the
+name resolves to another index, it installs the filter there. An interface that does
+not exist at the start is sampled when it appears. The subscription is a call inside
+the daemon's process, which flow export already needs (`RunsInProcessOnly`).
+
+The worker removes a filter by the index it installed it on, not by name. The device
+can still be there when its name is not: it was renamed, a selector now matches
+another device, or a lookup failed. "No such device" is success, because Linux
+deleted the filter with the device. The worker tries again at its stop to remove a
+filter that Linux did not remove. When two sampled interfaces swap names, each
+installs its filter over the other's, so the worker records one owner for each index
+and makes one change at a time (`setFilter`). Without that, one interface would
+remove the new filter of the other.
+<!-- source: internal/plugins/flowexport/sampling_worker.go -- samplingWorker.linkChanged, samplingWorker.forget, samplingWorker.removeFilter -->
+<!-- source: internal/plugins/flowexport/sampling/tc_linux.go -- RemoveSampleFilter -->
+<!-- test: internal/plugins/flowexport/sampling_reload_test.go TestSamplingFilterFollowsTheDeviceAndNotTheName -->
+<!-- test: internal/plugins/flowexport/sampling_reload_test.go TestSamplingFilterRemovalIsTriedAgainAtTheStop -->
+
+An interface Ze cannot sample is told once for each cause, under
+`doctor-flowexport-sampling-setup-failed` in the log and on the report bus.
+<!-- source: internal/plugins/flowexport/sampling_worker.go -- samplingWorker.follow, samplingWorker.install, samplingWorker.tellSetupFailure -->
+<!-- test: internal/plugins/flowexport/sampling_reload_test.go TestSamplingFollowsAnInterfaceCreatedAgain -->
+<!-- test: internal/plugins/flowexport/sampling_lifecycle_integration_linux_test.go TestSamplingFollowsAnInterfaceThatIsCreatedAgain -->
+
+### What Ze reads of a sample
+
+Ze reads nine attributes of a psample message. Linux numbers them from zero in
 `include/uapi/linux/psample.h`, and `psample_sample_packet` sets their widths:
 
 | Attribute | Number | Width |
 |-----------|--------|-------|
 | `PSAMPLE_ATTR_IIFINDEX` | 0 | 2 octets, absent when Linux knows no ingress interface |
+| `PSAMPLE_ATTR_OIFINDEX` | 1 | 2 octets, present when Linux knows the egress interface: tc gives it for a packet sampled as it left, and a switch driver (`mlxsw_sp_psample_md_init`) also for one sampled as it arrived |
 | `PSAMPLE_ATTR_ORIGSIZE` | 2 | 4 octets |
+| `PSAMPLE_ATTR_SAMPLE_GROUP` | 3 | 4 octets |
+| `PSAMPLE_ATTR_GROUP_SEQ` | 4 | 4 octets |
 | `PSAMPLE_ATTR_SAMPLE_RATE` | 5 | 4 octets |
 | `PSAMPLE_ATTR_DATA` | 6 | the sampled octets, at most `trunc-size` |
+| `PSAMPLE_ATTR_PROTO` | 14 | 2 octets, the packet's EtherType |
+| `PSAMPLE_ATTR_SAMPLE_PROBABILITY` | 16 | none: its presence marks the rate as a probability |
 
 The parser tests build their messages from these numbers and not from Ze's
-constants, so a wrong constant fails them. `decodeIfIndex` also accepts an ifindex
-of four octets, for a kernel that widens it. A sample taken on an interface whose
-index is above 65535 carries only the low 16 bits of that index.
+constants, so a wrong constant fails them.
+
+Open vSwitch gives the rate as a probability scaled to 2^32-1, and never tc.
+`rateOfProbability` turns it into the nearest 1-in-N rate, the only form sFlow has.
+<!-- source: internal/plugins/flowexport/sampling/psample.go -- rateOfProbability -->
+
+### The interface of a sample
+
+Linux gives only the low 16 bits of an index. The worker knows the whole index and
+the group of each interface it samples. A sample is Ze's when its group is the one Ze
+gave the interface and its ingress index matches (`ownLink`). Two interfaces of one
+group that match are an error: a sample under the wrong interface is worse than none.
+An egress index does not make the sample another program's, because a switch driver
+can name both interfaces of a packet it sampled as it arrived. The egress interface
+is then the output of the sample, or 0 when Ze cannot tell it (`otherEnd`).
+
+Any other sample came from another program. It is exported too, and its interface is
+looked up among all interfaces of the host (`foreignLink`), where an index that two
+of them share is an error. Without the group, a sample another program took on
+interface 65543 would be exported under interface 7 whenever Ze samples interface 7.
+
+A packet that another program samples as it leaves starts as the egress interface
+sends it. That interface is then the data source and the output, and its link type
+decides the header. The input is the ingress interface, or 0 when Linux names none
+(the host sent the packet) or Ze cannot tell it: sFlow v5 Section 5 gives "0 if
+interface is not known". A sample that names neither interface is refused.
+
+Linux lists every interface to answer for one, and the goroutine that reads the
+samples asks. `hostLinks` therefore lists them at most once a second, a list that
+failed included. It holds at most one entry for each value of the 16 bits. A sample
+of an interface created since the last list is refused until the next one.
+`decodeIfIndex` also accepts an index of four octets, for a kernel that widens it.
+<!-- source: internal/plugins/flowexport/sampling_source.go -- samplingWorker.ownLink, samplingWorker.foreignLink, samplingWorker.otherEnd -->
+<!-- source: internal/plugins/flowexport/sampling_host.go -- hostLinks -->
+<!-- source: internal/plugins/flowexport/sampling/link_linux.go -- ResolveLink, ListLinks -->
+<!-- test: internal/plugins/flowexport/sampling_lifecycle_integration_linux_test.go TestSamplingExportsAnotherProgramsEgressSample -->
+
+The interface's link type decides what a sample starts with (`linkOf`):
+
+| Link type | A sample starts at | `header_protocol` | FCS octets added |
+|-----------|--------------------|-------------------|------------------|
+| Ethernet, loopback | the Ethernet header | 1 | 4 |
+| none (WireGuard, tun), PPP, IPIP, IPv6 tunnel, SIT, GRE | the IP header | 11 or 12, by `PSAMPLE_ATTR_PROTO` | 0 |
+| any other | not known to Ze | the worker refuses the interface by name | |
+
+A packet on a link without an Ethernet header that is neither IPv4 nor IPv6 (MPLS
+over GRE, for example) is refused with an error that names the interface.
+<!-- source: internal/plugins/flowexport/sampling/link_linux.go -- linkOf -->
+<!-- source: internal/plugins/flowexport/sflow/flow_adapter.go -- headerProtocol -->
+
+### Lost samples
+
+`PSAMPLE_ATTR_GROUP_SEQ` numbers the messages of one group, so a gap counts the
+samples Linux took and Ze did not receive. It does not say which interface lost
+them. `groupSequence` therefore gives a gap to an interface only while that
+interface is the only one that samples into the group. In a group that several
+configured interfaces share, `drops` stays 0, which sFlow v5 Section 5 prescribes
+for an agent that cannot detect drops. When another program samples into the group
+of one interface, Ze can no longer tell from its first sample on. `drops` then keeps
+the value it had until the next reload: a counter that went back to 0 would read as
+a wrap. A sample of an interface that is gone does not count as another program's,
+because Ze's own filter can have taken it just before.
+
+`drops` and `sample_pool` agree: `EncodeFlowSample` adds the rate to the pool once
+for the sample and once for each lost one. Two CPUs can number their samples in one
+order and queue them in the other, so a sample can arrive up to 64 behind the newest
+one. It takes back the loss that its gap counted. When an exported sample has told
+that loss already, the next loss pays for it, because `drops` never goes back. Until
+then `drops` is one too high.
+
+Further behind, the group was created again and started from zero, which is no loss.
+A group that starts again with 64 samples or fewer behind it looks like late samples.
+`groupSequence` therefore keeps which of the last 64 numbers it received, as an
+anti-replay window does: a late sample brings a number not yet received, and a group
+that started again repeats numbers already received, which change nothing. A number
+that was lost before such a restart is taken back when the new group reaches it. The
+numbers behind the first sample of a worker count as received, because no gap counted
+them: the losses before it are unknown. A sample Ze received and refused is not a loss.
+
+Two designs were rejected. One group's drops reported under each of its interfaces
+counts a loss several times. A separate group for each interface, chosen by Ze,
+contradicts the `group` leaf.
+<!-- source: internal/plugins/flowexport/sampling_source.go -- groupSequence, samplingWorker.flowSample -->
+
+### What Linux changed before the sample
+
+`act_sample` runs at the ingress hook, which `__netif_receive_skb_core` calls after
+two changes that Ze cannot undo. `skb_vlan_untag` has moved a VLAN tag out of the
+frame, and psample has no attribute for it. Generic receive offload has merged the
+frames of one flow, because `napi_gro_receive` runs before that function. The
+sampled length is then the length of the merged packet.
+<!-- test: internal/plugins/flowexport/sampling_worker_integration_linux_test.go TestSamplingWorkerExportsAVLANFrameWithoutItsTag -->
 
 `PsampleReader.Read` refuses a sample with no sampling rate or no original packet
 size. Linux writes both in every sample and neither is ever zero, so a zero means
@@ -99,8 +249,11 @@ on the report bus (`ze show errors`). It counts the failures after that and tell
 them, with the last cause, in one warning a minute later at the earliest. It looks
 for a warning that is due after each read that returns, failed or not, and it
 tells what is left when it stops. A burst followed by no sample at all is
-therefore told whole only at the next read or at the stop. After ten failures in a
-row the worker waits 100 ms before each further read.
+therefore told whole only at the next read or at the stop. After ten failed reads in
+a row the worker waits 100 ms before each further read. A sample that was read and
+then refused is told the same way, but never makes the worker wait. The fix follows
+the last cause: for a sample another program took (`foreignSampleError`) it names no
+Ze setting, because none stops that sample.
 <!-- source: internal/plugins/flowexport/sampling_worker.go -- samplingWorker.run, readFailures -->
 <!-- test: internal/plugins/flowexport/sampling_worker_read_test.go TestSamplingWorkerTellsABurstAfterASuccessfulRead -->
 <!-- test: internal/plugins/flowexport/sampling_worker_read_test.go TestSamplingWorkerTellsTheRestWhenItStops -->
@@ -108,7 +261,10 @@ row the worker waits 100 ms before each further read.
 `TestSampledHeaderHoldsTheFrameAndNothingAfterIt`
 runs from the filter to the datagram in a namespace: it samples a frame on a veth
 link, reads it with `PsampleReader`, encodes it, and compares the exported header
-with the frame that was sent. It does not run `samplingWorker`. No test shows a
+with the frame that was sent. `sampling_worker_integration_linux_test.go` runs the
+whole path through `samplingWorker` to a UDP collector: an interface whose index is
+above 65535, a frame longer than `trunc-size`, a VLAN-tagged frame and a tun
+interface. No test shows a
 NIC removing the frame check sequence: a veth pair carries none, so the four
 octets Ze adds for it rest on the NIC driver removing them before Linux samples
 the frame.
@@ -196,11 +352,13 @@ sample occupies 120 bytes; the expanded flow sample header occupies 52 bytes.
 sFlow caps each captured header to the configured bound minus its overhead.
 `trunc-size` accepts up to 1500 bytes, but the exported header can be shorter.
 The Ethernet sample adds four FCS bytes to both `frame_length` and `stripped`,
-because the kernel packet length excludes the FCS.
+because the kernel packet length excludes the FCS. A sample that starts at the IP
+header adds none.
 
-Each data source keeps its `sequence_number` and `sample_pool` together in one
-per-`ifIndex` struct. Both values are created and reset together. `sample_pool`
-accumulates each sample's `Rate` in unsigned 32-bit arithmetic modulo `2^32`. It
+Each data source keeps its `sequence_number`, `sample_pool` and `drops` together in
+one per-`ifIndex` struct. They are created and reset together. `sample_pool`
+accumulates the `Rate` of each sample, the lost ones included ("Lost samples"
+above), in unsigned 32-bit arithmetic modulo `2^32`. It
 never saturates at `0xFFFFFFFF`, which sFlow v5 Section 5 reserves for an
 unavailable counter.
 <!-- source: internal/plugins/flowexport/sflow/flow_adapter.go -- FlowEncoder.EncodeFlowSample, ethernetFCSOctets, sourceState -->

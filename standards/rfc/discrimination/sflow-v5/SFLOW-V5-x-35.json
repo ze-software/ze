@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "SFLOW-V5-x-35",
+    "polarity": "positive",
+    "unit": "internal/plugins/flowexport/sflow/sflow_v5_stripped_test.go::TestSFlowV5FCSIsCountedAsStripped",
+    "unit-sha": "a30d880df6647936",
+    "claim-sha": "e5b444a9b2319f26",
+    "route": "mutant",
+    "producer": "internal/plugins/flowexport/sflow/flow_adapter.go::headerProtocol",
+    "producer-sha": "b7e7cb89bd961122",
+    "break": "line 67: \"ethernetFCSOctets\" -\u003e \"0\""
+  },
+  {
+    "rid": "SFLOW-V5-x-35",
+    "polarity": "negative",
+    "unit": "internal/plugins/flowexport/sflow/sflow_v5_stripped_test.go::TestSFlowV5HeaderHoldsNothingAfterTheFrame",
+    "unit-sha": "8058f647bc4db344",
+    "claim-sha": "87325a43ae4a0c6a",
+    "route": "mutant",
+    "producer": "internal/plugins/flowexport/sflow/flow.go::writeSampledHeader",
+    "producer-sha": "062f65e244f22633",
+    "break": "line 137: \"uint32(len(header))\" -\u003e \"(uint32(len(header)) + 3) \u0026^ 3\""
+  }
+]

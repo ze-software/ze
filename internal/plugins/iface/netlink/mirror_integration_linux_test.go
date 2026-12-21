@@ -264,7 +264,7 @@ func TestIntegrationMirrorTeardownToleratesOnlyAnAbsentFilter(t *testing.T) {
 		// The kernel answers a FilterDel with no qdisc at ffff: with EINVAL, and
 		// a FilterDel on a present qdisc whose hook holds no filter at that
 		// priority with ENOENT. Both must be tolerated, which is why ENOENT
-		// alone (what RemoveSampling gates on) is not enough here.
+		// alone is not enough here.
 		sel := &netlink.MatchAll{
 			LinkIndex: idx,
 			Parent:    netlink.HANDLE_MIN_INGRESS,

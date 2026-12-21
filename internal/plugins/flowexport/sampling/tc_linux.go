@@ -8,10 +8,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/ze-software/ze/internal/component/iface"
-
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
+
+	"github.com/ze-software/ze/internal/component/iface"
 )
 
 // resolveIfaceIndex maps a logical interface name to its kernel ifindex via the
@@ -92,26 +92,27 @@ func buildSampleFilter(linkIndex int, rate, group, truncSize uint32) *netlink.Ma
 	}
 }
 
-// RemoveSampling removes the sample filter (priority 100) from the named
-// interface. The clsact qdisc is left in place because mirror filters
-// at priority 1 may still be active.
-func RemoveSampling(ifaceName string) error {
-	linkIndex, err := resolveIfaceIndex(ifaceName)
-	if err != nil {
-		return err
-	}
-
-	filter := &netlink.MatchAll{
-		LinkIndex: linkIndex,
+// RemoveSampleFilter removes the sample filter (priority 100) from the interface
+// with the index linkIndex. It takes the index and not the name, because the name
+// can belong to another interface by then. An interface that is gone took its filter
+// with it, so that is no error. The clsact qdisc is left in place because mirror
+// filters at priority 1 may still be active.
+func RemoveSampleFilter(linkIndex uint32) error {
+	err := netlink.FilterDel(&netlink.MatchAll{
+		LinkIndex: int(linkIndex),
 		Parent:    netlink.HANDLE_MIN_INGRESS,
 		Priority:  SampleFilterPriority,
 		Protocol:  unix.ETH_P_ALL,
+	})
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, unix.ENOENT): // no filter
+		return nil
+	case errors.Is(err, unix.ENODEV): // no interface
+		return nil
+	case errors.Is(err, unix.EINVAL): // no clsact qdisc, so no filter
+		return nil
 	}
-	if err := netlink.FilterDel(filter); err != nil {
-		if !errors.Is(err, unix.ENOENT) {
-			return fmt.Errorf("sampling: remove sample filter on %q: %w", ifaceName, err)
-		}
-	}
-
-	return nil
+	return fmt.Errorf("sampling: remove sample filter on the interface with index %d: %w", linkIndex, err)
 }

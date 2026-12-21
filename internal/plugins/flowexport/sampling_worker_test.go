@@ -5,6 +5,7 @@ package flowexport
 import (
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -43,12 +44,12 @@ func (s *stubPsampleReader) Close() error {
 // succeeded.
 func testSamplingTeardownWarnAndRaise(t *testing.T) {
 	origSetup := setupSamplingFn
-	origRemove := removeSamplingFn
+	origRemove := removeFilterFn
 	origReader := newPsampleReaderFn
 	origLogger := loggerPtr.Load()
 	t.Cleanup(func() {
 		setupSamplingFn = origSetup
-		removeSamplingFn = origRemove
+		removeFilterFn = origRemove
 		newPsampleReaderFn = origReader
 		loggerPtr.Store(origLogger)
 	})
@@ -60,15 +61,19 @@ func testSamplingTeardownWarnAndRaise(t *testing.T) {
 		installedIface   = "eth-installed0"
 		uninstalledIface = "eth-uninstalled0"
 	)
+	// Both interfaces exist: only the installation of the filter fails.
+	stubLinks(t,
+		sampling.Link{Index: 7, Name: installedIface, Ethernet: true},
+		sampling.Link{Index: 8, Name: uninstalledIface, Ethernet: true})
 	setupSamplingFn = func(ifName string, _, _, _ uint32) error {
 		if ifName == uninstalledIface {
 			return errors.New("device not found")
 		}
 		return nil
 	}
-	var removed []string
-	removeSamplingFn = func(ifName string) error {
-		removed = append(removed, ifName)
+	var removed []uint32
+	removeFilterFn = func(index uint32) error {
+		removed = append(removed, index)
 		return errors.New("netlink permission denied")
 	}
 	newPsampleReaderFn = func() (psampleReader, error) {
@@ -88,8 +93,8 @@ func testSamplingTeardownWarnAndRaise(t *testing.T) {
 	w.Stop()
 	q.Flush()
 
-	if len(removed) != 1 || removed[0] != installedIface {
-		t.Fatalf("RemoveSampling called for %v, want only [%s]", removed, installedIface)
+	if want := []uint32{7}; !slices.Equal(removed, want) {
+		t.Fatalf("the filters removed are on the interfaces with index %v, want only %v (%s)", removed, want, installedIface)
 	}
 
 	warnOut := logBuf.String()

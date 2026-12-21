@@ -136,6 +136,50 @@ sFlow v5 reserves for an unavailable counter, and resets with `sequence_number`
 when the encoder restarts.
 <!-- source: internal/plugins/flowexport/sflow/flow_adapter.go -- FlowEncoder.EncodeFlowSample, sourceState -->
 
+What a collector receives for a sampled packet:
+
+| Case | What the sample says |
+|------|----------------------|
+| Ethernet interface | The Ethernet frame (`header_protocol` 1). `frame_length` and `stripped` count the 4 octets of the frame check sequence, which the network card removed |
+| WireGuard, tun, PPP, IPIP, SIT or GRE interface | The IP packet (`header_protocol` 11 for IPv4, 12 for IPv6), with nothing stripped. Any other packet on these interfaces, such as MPLS, is not exported |
+| Interface of another link type, such as InfiniBand | Nothing. Ze logs `flow-export: tc sample setup failed` with the name of the interface, and `ze show errors` lists it under `doctor-flowexport-sampling-setup-failed` |
+| Frame with a VLAN tag | The frame without its outer tag, and a `frame_length` without the 4 octets of that tag. Linux removes the tag before it samples the frame, and does not tell Ze the VLAN |
+| Receive offload (GRO) is on | One packet as long as all the frames Linux merged, which can be far longer than the MTU. The rate then counts merged packets, not frames. Set `offload { gro false; }` on the interface to sample frames as they arrived, at a cost in CPU time. A network card can also merge frames itself (LRO), which `lro false` turns off |
+
+`drops` counts the samples that Linux took and Ze did not receive, and
+`sample_pool` counts the packets they stood for. Linux numbers the samples of a
+`group`, not of an interface, so Ze can count drops only for an interface that is
+alone in its group. Interfaces that share a group, as they do with the default,
+report 0, and their `sample_pool` leaves out the packets of lost samples. **Give each sampled interface its own `group` to see its drops.**
+Use a group that no other program on the host samples into. From the first sample
+of another program in the group, Ze can no longer tell whose samples are lost, and
+`drops` keeps the value it had until the next flow-export reload. When Linux takes
+samples on several CPUs, two of them can arrive in the wrong order. `drops` then
+counts the late one, and leaves out the next loss to correct it.
+<!-- source: internal/plugins/flowexport/sampling_source.go -- groupSequence, samplingWorker.flowSample -->
+
+An interface that is deleted and created again, such as a PPP interface that
+reconnects, is sampled again when it comes back. An interface that does not exist
+yet is sampled when it appears. Neither needs a reload. A flow-export reload stops
+sampling for a moment, and then samples with the new settings. When another part of
+Ze refuses the commit, flow export goes back to the settings it had.
+<!-- source: internal/plugins/flowexport/sampling_worker.go -- samplingWorker.linkChanged -->
+<!-- source: internal/plugins/flowexport/register.go -- exporterRun.activate -->
+
+Linux gives Ze only the low 16 bits of the interface index. Ze finds the whole
+index among the interfaces it samples into the same `group`. If the indexes of two
+of them differ by a multiple of 65536, Ze cannot tell which one a sample is from and
+does not export it: give each of the two interfaces its own `group`.
+<!-- source: internal/plugins/flowexport/sampling_source.go -- samplingWorker.ownLink -->
+
+Ze also exports the samples that another program takes on the same host, such as
+Open vSwitch, when it can tell their interface. A packet that the other program
+samples as it leaves is exported under the interface it leaves by. Its input is the
+interface it arrived on, or 0 when the host sent it or Ze cannot tell. Open vSwitch
+gives a probability in place of a rate, and Ze exports the nearest whole 1-in-N rate.
+<!-- source: internal/plugins/flowexport/sampling_source.go -- samplingWorker.foreignLink, samplingWorker.otherEnd -->
+<!-- source: internal/plugins/flowexport/sampling/psample.go -- rateOfProbability -->
+
 Because packet sampling installs a Linux kernel traffic-control filter,
 configuring `flow-export sampling` under `interface backend vpp` is refused at
 `ze config validate`, commit, reload, and daemon start (and reported by
@@ -148,7 +192,7 @@ configuring `flow-export sampling` under `interface backend vpp` is refused at
 | `name` | - | Interface to sample (list key) |
 | `rate` | - | Sampling rate, 1-in-N packets (1-1000000) |
 | `trunc-size` | 128 | Bytes of each sampled packet header to capture (64-1500) |
-| `group` | 1 | psample group ID (1-2147483647) |
+| `group` | 1 | psample group ID (1-2147483647). Use one group per interface to count its drops |
 
 ```ze
 flow-export {
@@ -162,7 +206,8 @@ flow-export {
 }
 ```
 
-When Ze cannot read a sample from Linux, collectors do not receive it. Ze logs
+When Ze cannot read a sample from Linux, or cannot tell its interface or its
+header, collectors do not receive it. Ze logs
 `flow-export could not read a packet sample from Linux` with the last cause, the
 fix and the number of failed reads: at the first failure, then at most once a
 minute, and when sampling stops if some failures are not told yet. Run

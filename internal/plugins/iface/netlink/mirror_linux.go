@@ -165,7 +165,7 @@ func (b *netlinkBackend) RemoveMirror(srcIface string) error {
 	// not know who created the qdisc, and a teardown is not the moment to guess.
 	//
 	// Listing the remaining filters and deleting on an empty answer looks safe
-	// and is not. RemoveSampling (internal/plugins/flowexport/sampling/tc_linux.go)
+	// and is not. RemoveSampleFilter (internal/plugins/flowexport/sampling/tc_linux.go)
 	// deletes its filter and deliberately leaves the qdisc, so an interface with
 	// sampling configured presents both hooks empty for the length of a
 	// reconfigure. Deleting there takes a qdisc SetupSampling created: its own

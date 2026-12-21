@@ -12,6 +12,8 @@ import (
 	"github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
 	"golang.org/x/sys/unix"
+
+	"github.com/ze-software/ze/internal/test/userns"
 )
 
 // TestSampleFilterKernelLifecycle checks the filter consumed by Linux, not just
@@ -19,6 +21,9 @@ import (
 // installed sampler intact; removal must leave its sibling intact as well.
 // This is not a statistical conformance test of Linux's sampling algorithm.
 func TestSampleFilterKernelLifecycle(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
 	runtime.LockOSThread()
 	original, err := netns.Get()
 	if err != nil {

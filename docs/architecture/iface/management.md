@@ -155,8 +155,9 @@ addresses. An administrative bounce needs no configuration reload.
 
 A second subscriber reads the same three events: the logical-name resolver. It
 invalidates its cached binding for every logical name the device backs, then
-fans a `LinkEvent` out to that name's subscribers. Those are the IS-IS, OSPF,
-OSPFv3, LDP and VRRP transports, and the router-advertisement sender.
+fans a `LinkEvent` out to that name's subscribers. Among them are the IS-IS, OSPF,
+OSPFv3, LDP and VRRP transports, the router-advertisement sender, and the
+flow-export sampling worker, which resolves the name again at each event.
 
 It does no I/O either, for the same reason. Until 2026-08-22 it asked the
 backend for the device's hardware MAC on every `up` and `appeared` event, so a

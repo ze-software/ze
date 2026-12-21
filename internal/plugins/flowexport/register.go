@@ -74,14 +74,21 @@ func (r *exporterRun) stage(next *exporter, cfg *Config) {
 	r.config = cfg
 }
 
+// activate replaces the running exporter by the staged one.
+//
+// The old workers MUST stop before the new ones start. Linux knows a sampling
+// filter by its interface and priority, not by the worker that installed it, so
+// an old worker that stops last deletes the filter of the new one. A
+// configuration that cannot start never comes here: newExporter refuses it first,
+// and the running exporter keeps running.
 func (r *exporterRun) activate(issues *issuequeue.Queue) {
 	if r.next == nil {
 		return
 	}
-	startFlowSubsystems(r.next, r.config, issues)
 	if old := activeExporter.Swap(r.next); old != nil {
 		old.stop()
 	}
+	startFlowSubsystems(r.next, r.config, issues)
 	r.active = r.next
 	r.next = nil
 	r.config = nil
@@ -269,13 +276,13 @@ func (r *exporterRun) serve(conn net.Conn) int {
 		collectSubID = iface.SubscribeCollectNotify(notifyFromRateTracker)
 	}
 
-	// configure builds (or tears down) the exporter from a parsed config.
-	// Shared by OnConfigure (boot) and OnConfigApply (reload): a reload that
-	// adds or changes the flow-export section is driven through verify+apply,
-	// not OnConfigure, so the exporter must be (re)built here too. A nil or
-	// empty cfg tears the exporter down (a reload that removed the section).
+	// configure builds (or tears down) the exporter from a parsed config. The
+	// config transaction calls it at boot, for a reload, and for the rollback of
+	// a reload that another plugin refused. An empty cfg tears the exporter down
+	// (a reload that removed the section). A cfg that fails changes nothing.
 	configure := func(cfg *Config) error {
-		if cfg == nil || cfg.IsEmpty() {
+		ensureInit()
+		if cfg.IsEmpty() {
 			wasActive := r.active != nil
 			r.stop()
 			if wasActive {
@@ -319,42 +326,32 @@ func (r *exporterRun) serve(conn net.Conn) int {
 	}
 
 	// parseSections extracts and validates the flow-export config from the
-	// delivered sections. Returns a nil cfg when no flow-export section is
-	// present (boot without the section); an empty Config when the section is
-	// present but empty (a reload that removed it, delivered as "{}").
-	parseSections := func(sections []sdk.ConfigSection) (*Config, error) {
+	// delivered sections. A reload that removed the section delivers it as "{}",
+	// which is an empty Config. A delivery without the section is an empty Config
+	// too, and so always present: the plugin reads no other root, so nothing else
+	// can cause one.
+	parseSections := func(sections []sdk.ConfigSection) (cfg *Config, present bool, err error) {
 		for _, s := range sections {
 			if s.Root != configRootFlowExport {
 				continue
 			}
-			cfg, err := ParseConfig(s.Data)
+			cfg, err = ParseConfig(s.Data)
 			if err != nil {
-				return nil, fmt.Errorf("flow-export config: %w", err)
+				return nil, false, err
 			}
-			if err := cfg.Validate(); err != nil {
-				return nil, fmt.Errorf("flow-export config: %w", err)
+			if err = cfg.Validate(); err != nil {
+				return nil, false, fmt.Errorf("flow-export config: %w", err)
 			}
-			return cfg, nil
+			return cfg, true, nil
 		}
-		// No flow-export section present: an empty Config drives configure()
-		// down the idle/teardown path, same as a nil would.
-		return &Config{}, nil
+		return &Config{}, true, nil
 	}
 
-	// pendingCfg carries the verified reload config from OnConfigVerify into
-	// OnConfigApply: the reload transaction delivers only a diff to apply, so
-	// the full verified config is stashed here. Config transactions are
-	// serialized by the engine, so a plain captured variable is safe.
-	var pendingCfg *Config
+	// tx keeps the configuration an apply replaced, so a commit that another
+	// plugin refuses puts it back.
+	tx := sdk.NewConfigTx(&Config{}, parseSections, configure)
 
-	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		cfg, err := parseSections(sections)
-		if err != nil {
-			return err
-		}
-		ensureInit()
-		return configure(cfg)
-	})
+	p.OnConfigure(tx.Configure)
 
 	p.OnStarted(func(context.Context) error {
 		ensureInit()
@@ -364,25 +361,17 @@ func (r *exporterRun) serve(conn net.Conn) int {
 	})
 
 	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
-		cfg, err := parseSections(sections)
-		if err != nil {
+		if err := tx.Verify(sections); err != nil {
 			return opererr.Wrap(err, "flow-export config verify failed",
 				"the proposed flow-export settings could not be read or validated",
 				"correct the reported flow-export setting and run commit verify again")
 		}
-		pendingCfg = cfg
 		return nil
 	})
 
-	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
-		cfg := pendingCfg
-		pendingCfg = nil
-		return configure(cfg)
-	})
+	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error { return tx.Apply() })
 
-	p.OnConfigRollback(func(_ string) error {
-		return nil
-	})
+	p.OnConfigRollback(func(_ string) error { return tx.Rollback() })
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()

@@ -149,6 +149,7 @@ func startScriptedWorker(t *testing.T, issues *issuequeue.Queue, reads []scripte
 	t.Cleanup(func() { newPsampleReaderFn = origReader })
 	reader := &scriptedPsampleReader{stubPsampleReader: newStubPsampleReader(), reads: reads}
 	newPsampleReaderFn = func() (psampleReader, error) { return reader, nil }
+	stubLinks(t, sampling.Link{Index: 7, Name: "eth7", Ethernet: true}) // where the scripted samples come from
 	w := newSamplingWorker(&exporter{}, nil)
 	w.setIssueQueue(issues)
 	w.Start()

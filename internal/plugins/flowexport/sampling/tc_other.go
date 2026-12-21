@@ -9,4 +9,6 @@ import "errors"
 var errSamplingNotSupported = errors.New("sampling: not supported on this platform")
 
 func SetupSampling(_ string, _, _, _ uint32) error { return errSamplingNotSupported }
-func RemoveSampling(_ string) error                { return errSamplingNotSupported }
+func RemoveSampleFilter(_ uint32) error            { return errSamplingNotSupported }
+func ResolveLink(_ string) (Link, error)           { return Link{}, errSamplingNotSupported }
+func ListLinks() ([]HostLink, error)               { return nil, errSamplingNotSupported }

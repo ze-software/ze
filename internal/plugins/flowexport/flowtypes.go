@@ -10,12 +10,27 @@ import "net/netip"
 // ready for sFlow flow_sample encoding. Value type, no shared pointers
 // across the iface/kernel boundary: Header is an owned copy.
 type FlowSample struct {
-	IfIndex  uint32
-	Rate     uint32 // 1-in-N sampling rate
-	OrigSize uint32 // kernel packet length before sampling, excluding Ethernet FCS
-	Output   uint32 // egress ifIndex, 0 if unknown
-	Header   []byte // first trunc-size bytes of the sampled frame
+	IfIndex  uint32       // the interface that was sampled: where the packet arrived, or left when Egress
+	Rate     uint32       // 1-in-N sampling rate
+	OrigSize uint32       // kernel packet length before sampling, excluding Ethernet FCS
+	Output   uint32       // egress ifIndex, 0 if unknown. Not read when Egress
+	Egress   bool         // the packet was sampled as it left IfIndex
+	Input    uint32       // ingress ifIndex when Egress, 0 if unknown. Not read otherwise
+	Lost     uint32       // samples of IfIndex lost since the last one exported, 0 if Ze cannot tell
+	Start    HeaderFormat // what Header starts with
+	Header   []byte       // first trunc-size bytes of the sampled packet
 }
+
+// HeaderFormat names the protocol a sampled packet's first octet belongs to.
+type HeaderFormat uint8
+
+const (
+	// HeaderEthernet is the zero value: a packet starts at its Ethernet header
+	// on every interface but the ones without one.
+	HeaderEthernet HeaderFormat = iota
+	HeaderIPv4
+	HeaderIPv6
+)
 
 // ConntrackFlow is a per-flow record sourced from a conntrack entry with
 // optional BGP enrichment, ready for NetFlow v9 / IPFIX flow encoding.

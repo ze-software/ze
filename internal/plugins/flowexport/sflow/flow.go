@@ -20,6 +20,10 @@ const (
 
 	// HeaderProtocolEthernet is the header_protocol value for Ethernet (IEEE 802.3).
 	HeaderProtocolEthernet uint32 = 1
+	// HeaderProtocolIPv4 is the header_protocol value for a bare IPv4 packet.
+	HeaderProtocolIPv4 uint32 = 11
+	// HeaderProtocolIPv6 is the header_protocol value for a bare IPv6 packet.
+	HeaderProtocolIPv6 uint32 = 12
 )
 
 // flowSampleHeaderSize includes the expanded sample tag and length.
@@ -107,7 +111,7 @@ func backfillFlowSample(buf []byte, sampleLengthOff, numRecordsOff, endOff int, 
 // sFlow v5: sampled_header = enterprise 0, format 1.
 // XDR encoding: header bytes are prefixed with a 4-byte count and padded to
 // a 4-byte boundary.
-func writeSampledHeader(buf []byte, off int, frameLength, stripped uint32, header []byte) int {
+func writeSampledHeader(buf []byte, off int, protocol, frameLength, stripped uint32, header []byte) int {
 	// Record data_format
 	binary.BigEndian.PutUint32(buf[off:], DataFormatSampledHeader)
 	off += 4
@@ -116,8 +120,8 @@ func writeSampledHeader(buf []byte, off int, frameLength, stripped uint32, heade
 	recordLengthOff := off
 	off += 4
 
-	// header_protocol: Ze samples Ethernet frames only.
-	binary.BigEndian.PutUint32(buf[off:], HeaderProtocolEthernet)
+	// header_protocol
+	binary.BigEndian.PutUint32(buf[off:], protocol)
 	off += 4
 
 	// frame_length (original frame size on wire)

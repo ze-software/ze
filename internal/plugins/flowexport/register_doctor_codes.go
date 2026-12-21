@@ -9,6 +9,7 @@ const (
 	codeDoctorFlowexportConntrackKernelUnavailable  = "doctor-flowexport-conntrack-kernel-unavailable"
 	codeDoctorFlowexportConntrackKernelUnknown      = "doctor-flowexport-conntrack-kernel-unknown"
 	codeDoctorFlowexportConntrackDestroyUnavailable = "doctor-flowexport-conntrack-destroy-unavailable"
+	codeDoctorFlowexportSamplingSetupFailed         = "doctor-flowexport-sampling-setup-failed"
 	codeDoctorFlowexportSamplingTeardownFailed      = "doctor-flowexport-sampling-teardown-failed"
 	codeDoctorFlowexportSampleReadFailed            = "doctor-flowexport-sample-read-failed"
 	codeDoctorFlowexportBootClockUnread             = "doctor-flowexport-boot-clock-unread"
@@ -48,6 +49,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples:    []string{exampleDoctorJSON, exampleShowWarnings, exampleShowDiagPrefix + codeDoctorFlowexportConntrackDestroyUnavailable},
 	},
 	{
+		Code:        codeDoctorFlowexportSamplingSetupFailed,
+		Title:       "flow-export does not sample an interface",
+		Description: "flow-export could not install the tc sample filter on an interface named in flow-export sampling, so sFlow collectors receive no packet samples from it. The message names the interface and the cause. If the interface does not exist yet, do nothing: Ze samples it when it appears. If its link type is not supported, remove it from flow-export sampling. For any other cause, do what it says and check `ze show doctor`.",
+		Examples:    []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorFlowexportSamplingSetupFailed},
+	},
+	{
 		Code:        codeDoctorFlowexportSamplingTeardownFailed,
 		Title:       "flow-export tc packet-sampling filter teardown failed",
 		Description: "flow-export failed to remove an installed tc ingress sample filter when stopping or reloading packet sampling. A stale kernel tc sample filter may remain on the interface until removed manually or replaced by the next sampling configuration. Inspect the interface filters and check `ze show doctor`.",
@@ -56,7 +63,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeDoctorFlowexportSampleReadFailed,
 		Title:       "flow-export could not read packet samples from Linux",
-		Description: "flow-export reads the packets Linux samples from the psample netlink group, and one or more reads failed, so sFlow collectors did not receive the samples those reads held. The message carries the last cause. If it is \"no buffer space available\", Linux took samples faster than Ze read them: raise the sampling rate value (flow-export sampling interface <name> rate) so that Linux takes fewer. For any other cause, report it to the Ze project with the kernel version.",
+		Description: "flow-export reads the packets Linux samples from the psample netlink group, and one or more reads failed, so sFlow collectors did not receive the samples those reads held. The message carries the last cause. If it is \"no buffer space available\", Linux took samples faster than Ze read them: raise the sampling rate value (flow-export sampling interface <name> rate) so that Linux takes fewer. If it names an interface, Ze read the sample and could not tell its interface or its header: do what the cause says, or remove the interface from flow-export sampling. If it says that another program took the sample, no Ze setting stops it: do what the cause says, or stop that program from sampling the traffic. For any other cause, report it to the Ze project with the kernel version.",
 		Examples:    []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorFlowexportSampleReadFailed},
 	},
 	{
@@ -70,6 +77,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 // doctorEventCodes declares the transient report-bus event codes this package raises.
 var doctorEventCodes = []diagnostic.EventCode{
 	{Code: codeDoctorFlowexportConntrackDestroyUnavailable},
+	{Code: codeDoctorFlowexportSamplingSetupFailed},
 	{Code: codeDoctorFlowexportSamplingTeardownFailed},
 	{Code: codeDoctorFlowexportSampleReadFailed},
 }
