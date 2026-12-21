@@ -217,7 +217,6 @@ var selectorDecisionCopies = struct {
 		"plan/post-release/features/spec-fleet-9-device-command-relay.md":                           true,
 		"plan/post-release/features/spec-fleet-ui-4-device-tabs-and-console.md":                     true,
 		"plan/post-release/features/spec-network-services-2-firewall-policyroute-defects.md":        true,
-		"plan/post-release/features/spec-onie-2-relative-partitions.md":                             true,
 		"plan/post-release/features/spec-onie-3-installer.md":                                       true,
 		"plan/post-release/features/spec-ospf-max-metric-startup-shutdown-windows.md":               true,
 		"plan/post-release/features/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md": true,

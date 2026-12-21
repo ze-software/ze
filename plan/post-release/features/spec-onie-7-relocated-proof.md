@@ -16,7 +16,7 @@
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-Parent: `spec-onie-0-umbrella.md` (owner decision D-4). One of five children cut from the former onie-2 on 2026-11-29 (`spec-onie-2-relative-partitions.md` names all five). AC, test, assumption and user story ids are the former spec's.
+Parent: `spec-onie-0-umbrella.md` (owner decision D-4). One of five children cut from the former onie-2 on 2026-11-29 (`spec-onie-2-relative-partitions` names all five). AC, test, assumption and user story ids are the former spec's.
 
 ## Task
 

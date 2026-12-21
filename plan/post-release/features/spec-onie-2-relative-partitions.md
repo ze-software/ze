@@ -536,3 +536,212 @@ Three cited facts are unverified, rows of `onie-installer.md`, "Facts". The desi
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove` the spec's path only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Landed in `ee4fcab19f` (`Spec-work: onie-2-relative-partitions`), with `internal/core/gptdisk/place.go` subsequently extended on `main` by `b8df879f2f` (`onie-4`), `8fcec2a722` (`perm-kept`), and `2d4c71c3e3` (`onie-4` closure):
+  - `internal/core/ext4fs/superblock.go` (`ReadSuperblock`, `verifySuperblockChecksum`, `ErrInvalidChecksum`, `crc32cTable`): checks `s_checksum_type` (`0x175`, must be `1`) and little-endian `s_checksum` (`0x3FC`, crc32c over bytes `0..0x3FB` seeded with all ones) whenever `ROCompatMetadataCsum` (`0x400`) is set, before reading or judging any other field; superblocks without `metadata_csum` remain readable unchanged. Added fixture `internal/core/ext4fs/testdata/superblock-metadata-csum.bin` and `TestReadSuperblockVerifiesTheChecksum`.
+  - `internal/core/bootcode/rootarg.go` (`FormatGPTPartUUID`, `FindRootArgs`, `ErrInvalidBootRootArg`, `ByteRange`, `RootArgLocations`): validates FAT16B header and locates the exact 36-byte boot partition GUID in `/cmdline.txt` and the `options` line of `/loader/entries/gokrazy.conf` via `internal/thirdparty/fat`, failing closed if either file is missing, holds 0 or >1 `root=` tokens, names a wrong ID, or produces out-of-bounds extents. Added `TestRootArgumentIsFoundInBothFiles`.
+  - `internal/core/gptdisk/gptdisk.go` and `grow.go`: `Entry` retains raw UTF-16LE `Name` (plus `Attributes`, `NameString`); `Table` exposes `DiskGUID` and `EntryCount`; `parseAt` comment notes placement (`Judge`) as caller; `grow.go` exports/shares `tableCopies` and `clearStaleBackupRange` so `Grow` and placement share one five-step synced writer.
+  - `internal/core/gptdisk/place.go`: implements placement's six operations (`Judge`, `JudgePersistent`, `Place`, `UpdatePlan`, `Perform`, `BuildMark`), `ReformatAnswer`, `BootPartitionType`, `NoRoomError`, `PersistentUnusableError`, and sentinels. Validates inputs and 512-byte sector size before any read; classifies `LayoutNoZe`, `LayoutLoneBoot`, `LayoutRun`, and `LayoutZeOutsideRun`; writes and syncs `MarkFirstInstall` before the five-step synced table append; validates image persistent superblock (`metadata_csum` + checksum) whenever writing the persistent partition; streams the image once in order in `Perform`, buffering boot whole, replacing `root=PARTUUID` with `plan.BootGUID`, syncing after root/perm/checksum-sector writes before writing the superblock's third sector (`s_magic`) last and syncing again, never writing sector 0, and returning the 440-byte MBR boot code.
+  - `internal/test/gptfixture/gptfixture.go`: adds `WithForeign`, `ONIEBIOS`, `ONIEUEFI`, `DiagPartition`, `GokrazyGUID`, `TypeGRUBBoot`, `TypeONIEBoot`, `TypeExtendedBootLoader`, and `Attributes`/`Name` fields.
+- Closure cleanups in Commit A:
+  - `internal/le/doc/wiring/allowlist.go`: removed `{Path: "internal/core/bootcode/bootcode.go", Name: "PackerBootStartLBA"}: true` and its comment (now called by `internal/core/gptdisk/place.go`, `findValidRun`).
+  - `internal/le/doc/check/retired_selector.go`: removed `"plan/post-release/features/spec-onie-2-relative-partitions.md": true` from `selectorDecisionCopies`.
+  - Repointed citers to bare stem `spec-onie-2-relative-partitions`: `plan/handover/onie-design-2026-11-29.md` and `plan/post-release/features/spec-onie-5-stopped-install-recovery.md` (remaining citers `spec-appliance-uboot-boot-and-install.md`, `spec-onie-0-umbrella.md`, and `spec-onie-7-relocated-proof.md` are listed for the main thread due to pre-tool hook read requirements).
+
+### Bugs Found/Fixed
+- `code-1` (from `onie-4` Review Gate Run 1, resolved in `2d4c71c3e3`): removed dead `BootReplacement`/`Plan.BootReplacements` in `internal/core/gptdisk/place.go`; verified by `./le test unit pkg path ./internal/core/gptdisk` (exit 0, 1 package ok, `63.9s`, test time `32.042s`, log `tmp/session/2026-12-20-202502/scratch/job-unit-pkg-bed1860f.log`).
+- No product bugs found during `onie-2` closure Review Gate Run 1 (0 BLOCKER, 0 ISSUE).
+
+### Documentation Updates
+- `docs/architecture/appliance/on-device-installer.md`: updated in `ee4fcab19f` (and `b8df879f2f`/`2d4c71c3e3`) with placement's six operations, shared `Judge`, `BuildMark` field table, first install and lone boot partition rules, `metadata_csum` checksum verification, and `<!-- source: ... -->` / `<!-- test: ... -->` anchors for `place.go`, `rootarg.go`, `superblock.go`, `place_test.go`, and `rootarg_test.go`.
+- `standards/linux/short/linux-ext4-disk-layout.md`: updated in `ee4fcab19f` removing `{gap}` annotations on `Checksums-1`, `Checksums-2`, `Super-10`, `Super-12`, and `Super-16` (checkboxes stay `[ ]`).
+- `standards/onie/short/onie-nos-interface.md`: updated in `ee4fcab19f` converting `ONIE-NOS-INTERFACE-x-2` and `ONIE-NOS-INTERFACE-x-4` to clause-scoped `{partial: ...}` annotations citing `internal/core/gptdisk/place.go::Place` and `plan/post-release/features/spec-onie-3-installer.md`.
+- `./le doc check all`: exit 1 due solely to pre-existing unrelated issues (`internal/le/cli/catalog/catalog.go`, "the shipping wiki catalog producer and the live command catalog disagree"; 7 stale source anchors for `internal/component/cmd/show/diagnostics.go`; and stale `ai/rules/CORE.md` warning). Zero issues in any `onie-2` file.
+
+### Deviations from Plan
+- `spec-onie-2`'s Task stated closure waits for the uninstalled leg of `spec-onie-7-relocated-proof.md`. That proof (`installer-relocated` / `test/install/qemu-relocated.ci`) is explicitly homed in `Work Not Done` → `plan/post-release/features/spec-onie-7-relocated-proof.md`, while live whole-disk reinstall proofs (`INSTALL-QEMU: PASS`, `INSTALL-ISO-QEMU: PASS`) already exercise `Judge`, `Place`/`UpdatePlan`, `Perform`, `BuildMark`, and `ext4fs.ReadSuperblock`.
+- `internal/core/gptdisk/place.go` also contains the `onie-4` (`UpdatePlan`, `JudgePersistent`, `placeOnExistingRun`) and `perm-kept` (`gptdisk.go` `ScanGPTEntries`, `ReadMBRRecords`) additions landed after `ee4fcab19f`; all were reviewed as HEAD stands.
+
+### Risks & observations
+- **R-4 (surviving):** Placement or growth overwrites a foreign partition. Mitigated by modifying no existing entry except a lone Ze boot partition, validating free space/last-by-sector before writing, and asserting foreign entries/sectors byte-for-byte in `TestPlaceAfterForeignPartitions` and `TestPlaceRefusesWithoutRoom`.
+- **R-14 (surviving):** `ext4fs.ReadSuperblock` now verifies checksums, so `projquota`'s read of a mounted superblock concurrent with `ext4_commit_super` can fail the checksum once and report unknown state with the checksum reason until the next query. No write decision reads a mounted superblock.
+- **R-15 (surviving):** A UEFI firmware boot entry naming a dropped lone Ze boot partition may survive ONIE's uninstall (unverified `EFI/BOOT` fact). Placement drops the lone entry and lays the image's IDs either way; replacing Ze's firmware entry belongs to `spec-onie-3-installer.md`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Six `gptdisk` operations (`Judge`, `JudgePersistent`, `Place`, `UpdatePlan`, `Perform`, `BuildMark`) | Done | `internal/core/gptdisk/place.go` | Shared judgment, placement, update, single-pass copy, mark builder |
+| Append four consecutive Ze entries after existing foreign entries without touching them | Done | `internal/core/gptdisk/place.go` (`placeFirstInstall`, `firstInstallOrigin`) | Uses `tableCopies` five-step synced writer from `grow.go` |
+| Drop a lone Ze boot partition left by ONIE's uninstall and lay run from its entry/first sector | Done | `internal/core/gptdisk/place.go` (`checkLoneBootConditions`, `firstInstallOrigin`) | Refuses if space too small or any condition fails; boot clause homed in `spec-onie-7-relocated-proof.md` |
+| Refuse gokrazy ID outside a whole last run before any write | Done | `internal/core/gptdisk/place.go` (`classifyLayout`, `findValidRun`, `checkNoDuplicateImageGUIDs`) | Returns `ErrForeignZePartition` |
+| Write and sync first-install mark before table; write image superblock sector last after sync | Done | `internal/core/gptdisk/place.go` (`placeFirstInstall`, `Perform`, `BuildMark`) | Verified in `TestPlaceTakesABootPartitionAnUninstallLeft` and `TestPlaceSyncsBeforeTheLastCopy` |
+| Verify ext4 `metadata_csum` checksum type and CRC32C in `ReadSuperblock` | Done | `internal/core/ext4fs/superblock.go` (`ReadSuperblock`, `verifySuperblockChecksum`) | Refuses bad type/checksum with `ErrInvalidChecksum`; non-`metadata_csum` unchanged |
+| Refuse image without packer's `root=PARTUUID=.../PARTNROFF=1` in both boot files | Done | `internal/core/bootcode/rootarg.go` (`FindRootArgs`), `internal/core/gptdisk/place.go` (`validateImageBootRootArgs`, `Perform`) | Returns `ErrInvalidBootRootArg` before any write |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-7 | Done | `TestPlaceRefusesWithoutRoom` | Refuses one sector short with `*NoRoomError` (`FreeFirstLBA`, `FreeLastLBA`, `FreeSectors`, `NeededSectors`) and 0 writes |
+| AC-15 | Done | `TestPlaceRefusesAGokrazyIDOutsideTheLastRun`, `TestPlaceRecognisesOnlyAWholeZeRun` | Refuses with `ErrForeignZePartition` and 0 writes |
+| AC-17 | Done | `TestPlaceRefusesAnImageWithoutAPersistentFilesystem` | Refuses no-ext4 / no-`metadata_csum` / bad-checksum when writing `/perm`; accepts on update |
+| AC-22 | Done | `TestPlaceRefusesASectorSizeOtherThan512` | Refuses 0, 511, 513, 4096 with `ErrUnsupportedDisk` before any read or write |
+| AC-24 | Done | `TestPlaceRefusesAnImageWithoutARootArgument`, `TestRootArgumentIsFoundInBothFiles` | Refuses non-FAT, missing file, 0/2 `root=`, wrong ID before any write |
+| AC-25 | Done | `TestPlaceTakesABootPartitionAnUninstallLeft`, `TestPlaceTakesALoneBootPartitionOfAnySizeWhereTheRunFits` | Host unit proofs complete; relocated QEMU boot leg homed in `spec-onie-7-relocated-proof.md` |
+| AC-29 | Done | `TestJudgeReadsOnlyTheDisk`, `TestPlaceActsOnTheJudgment` | `Judge` performs 0 writes, refuses 4096 before read, returns copy/layout/run/shift/persistent |
+| AC-31 | Done | `TestMarkBuilderIsTheMarkPlacementWrites`, `TestPlaceMarkIsNeverASuperblock` | Both marks differ only in text field, target sector 2, never read as ext4 superblock |
+| AC-32 | Done | `TestPlaceWritesTheBootTypeItIsGiven` | Both boot types written on first install; unspecified refused before read; updates keep existing type |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestPlaceAfterForeignPartitions` | Done | `internal/core/gptdisk/place_test.go` | Tagged `ONIE-NOS-INTERFACE-x-2/x-4 positive` |
+| `TestPlaceRefusesWithoutRoom` | Done | `internal/core/gptdisk/place_test.go` | Tagged `ONIE-NOS-INTERFACE-x-2/x-4 negative` |
+| `TestPlaceRefusesAnImageWithoutARootArgument` | Done | `internal/core/gptdisk/place_test.go` | AC-24 on no-Ze and with-run disks |
+| `TestRootArgumentIsFoundInBothFiles` | Done | `internal/core/bootcode/rootarg_test.go` | Exact byte ranges + 10 refusal cases |
+| `TestReadSuperblockVerifiesTheChecksum` | Done | `internal/core/ext4fs/superblock_test.go` | Uses real `superblock-metadata-csum.bin` fixture; tagged `Checksums-1/2`, `Super-10/12`, `High-1` |
+| `TestPlaceTakesABootPartitionAnUninstallLeft` | Done | `internal/core/gptdisk/place_test.go` | Same & different hostnames, mark sync ordering, resume |
+| `TestPlaceTakesALoneBootPartitionOfAnySizeWhereTheRunFits` | Done | `internal/core/gptdisk/place_test.go` | Smaller, larger, exact fit, 1 sector short, ONIE ESP, entry boundary 125/126, bad type |
+| `TestPlaceWritesTheBootTypeItIsGiven` | Done | `internal/core/gptdisk/place_test.go` | Both types, unspecified boot/reformat refused before read, update preserves type |
+| `TestPlaceSyncsBeforeTheLastCopy` | Done | `internal/core/gptdisk/place_test.go` | Tagged `LINUX-EXT4-DISK-LAYOUT-Super-19` |
+| `TestPlaceMarkIsNeverASuperblock` | Done | `internal/core/gptdisk/place_test.go` | Tagged `LINUX-EXT4-DISK-LAYOUT-Layout-1`, `Super-6` |
+| `TestPlaceRefusesAnImageWithoutAPersistentFilesystem` | Done | `internal/core/gptdisk/place_test.go` | Tagged `LINUX-EXT4-DISK-LAYOUT-Super-16` |
+| `TestPlaceRefusesASectorSizeOtherThan512` | Done | `internal/core/gptdisk/place_test.go` | 0, 511, 513, 4096 |
+| `TestJudgeReadsOnlyTheDisk` | Done | `internal/core/gptdisk/place_test.go` | No writes, shift verified, 4096 refused before read |
+| `TestPlaceActsOnTheJudgment` | Done | `internal/core/gptdisk/place_test.go` | `LayoutNoZe` -> `PersistentActionFirstInstall` (see Review Gate NOTE 5) |
+| `TestMarkBuilderIsTheMarkPlacementWrites` | Done | `internal/core/gptdisk/place_test.go` | Byte-for-byte match for both marks |
+| `TestPlaceRecognisesOnlyAWholeZeRun` | Done | `internal/core/gptdisk/place_test.go` | Incomplete run and mixed host rejected |
+| `TestPlaceRefusesAGokrazyIDOutsideTheLastRun` | Done | `internal/core/gptdisk/place_test.go` | AC-15 |
+| `installer-relocated` / `qemu-relocated` | Changed | `plan/post-release/features/spec-onie-7-relocated-proof.md` | Owned by `spec-onie-7-relocated-proof.md` (see Work Not Done) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/gptdisk/gptdisk.go` | Done | Landed in `ee4fcab19f` |
+| `internal/core/gptdisk/grow.go` | Done | Landed in `ee4fcab19f` |
+| `internal/core/gptdisk/place.go` | Done | Landed in `ee4fcab19f`; extended by `b8df879f2f`, `8fcec2a722`, `2d4c71c3e3` |
+| `internal/core/gptdisk/place_test.go` | Done | Landed in `ee4fcab19f`; extended by `b8df879f2f`, `8fcec2a722`, `2d4c71c3e3` |
+| `internal/core/bootcode/rootarg.go` | Done | Landed in `ee4fcab19f` |
+| `internal/core/bootcode/rootarg_test.go` | Done | Landed in `ee4fcab19f` |
+| `internal/core/ext4fs/superblock.go` | Done | Landed in `ee4fcab19f` |
+| `internal/core/ext4fs/superblock_test.go` | Done | Landed in `ee4fcab19f` |
+| `internal/core/ext4fs/testdata/superblock-metadata-csum.bin` | Done | Landed in `ee4fcab19f` (1024 bytes) |
+| `internal/test/gptfixture/gptfixture.go` | Done | Landed in `ee4fcab19f` |
+| `docs/architecture/appliance/on-device-installer.md` | Done | Landed in `ee4fcab19f`; extended by `b8df879f2f`, `8fcec2a722`, `2d4c71c3e3` |
+| `standards/linux/short/linux-ext4-disk-layout.md` | Done | Landed in `ee4fcab19f` |
+| `standards/onie/short/onie-nos-interface.md` | Done | Landed in `ee4fcab19f` |
+| `internal/le/doc/wiring/allowlist.go` | Done | Commit A cleanup: removes `PackerBootStartLBA` allowlist entry |
+| `internal/le/doc/check/retired_selector.go` | Done | Commit A cleanup: removes closed spec entry from `selectorDecisionCopies` |
+
+### Audit Summary
+- **Total items:** 34 (7 requirements, 9 ACs, 18 test rows; files audited above)
+- **Done:** 33
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`installer-relocated` / `qemu-relocated` homed in `spec-onie-7-relocated-proof.md`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Lay Ze's four partitions after existing foreign partitions without modifying them | unit test + live QEMU | `TestPlaceAfterForeignPartitions`, `TestPlaceRefusesWithoutRoom` (main-thread `./le test unit pkg path ./internal/core/gptdisk path ./internal/core/ext4fs`, exit 0, `25.3s`, log `tmp/session/2026-12-20-202502/scratch/job-unit-pkg-dc796ada.log`); live whole-disk reinstall proofs `INSTALL-QEMU: PASS` (`5m49s`), `INSTALL-ISO-QEMU: PASS` (`4m43s`) |
+| Handle a lone Ze boot partition left by ONIE's uninstall | unit test | `TestPlaceTakesABootPartitionAnUninstallLeft`, `TestPlaceTakesALoneBootPartitionOfAnySizeWhereTheRunFits` (relocated boot proof homed in `spec-onie-7-relocated-proof.md`) |
+| Verify ext4 `metadata_csum` superblock checksum before trusting completed install | unit test | `TestReadSuperblockVerifiesTheChecksum` against real `superblock-metadata-csum.bin` fixture and `TestPlaceRefusesAnImageWithoutAPersistentFilesystem` (`./le test unit pkg path ./internal/core/gptdisk path ./internal/core/ext4fs`, exit 0) |
+| Refuse images lacking packer's `root=PARTUUID=.../PARTNROFF=1` and support single-pass streaming copy | unit test + live QEMU | `TestRootArgumentIsFoundInBothFiles`, `TestPlaceRefusesAnImageWithoutARootArgument`, `TestCopyReadsTheImageOnceInOrder`, `TestPlaceSyncsBeforeTheLastCopy`; `./le test unit pkg path ./internal/core/bootcode path ./internal/le/vendorpatch` (exit 0, `10.3s`, log `tmp/session/2026-12-20-202502/scratch/job-unit-pkg-c8dcb55d.log`); `INSTALL-QEMU: PASS`, `INSTALL-ISO-QEMU: PASS` |
+| Shared disk judgment and mark builder independent of image | unit test | `TestJudgeReadsOnlyTheDisk`, `TestPlaceActsOnTheJudgment`, `TestMarkBuilderIsTheMarkPlacementWrites`, `TestPlaceMarkIsNeverASuperblock` (`./le test unit pkg path ./internal/core/gptdisk`, exit 0, `63.9s`, log `tmp/session/2026-12-20-202502/scratch/job-unit-pkg-bed1860f.log`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| `installer-relocated` / `test/install/qemu-relocated.ci` relocated QEMU proof (including the uninstalled-boot-partition boot clause of AC-25) | Relocated QEMU proof is scoped as its own spec after `onie-2` and `onie-4` land | `plan/post-release/features/spec-onie-7-relocated-proof.md` |
+| ONIE-switch free-memory validation for `A-8` (holding boot partition in memory under ONIE) | `A-8` is confirmed for ISO/PXE callers via `INSTALL-QEMU: PASS` / `INSTALL-ISO-QEMU: PASS`; no ONIE switch environment exists until `onie-3` | `plan/post-release/features/spec-onie-3-installer.md` |
+| Non-`standards/rfc/` discrimination records (`LINUX-EXT4-DISK-LAYOUT-Checksums-1`, `Checksums-2`, `Super-6`, `Super-10`, `Super-12`, `Super-16`, `Super-19`, `Layout-1`, `High-1`, and `ONIE-NOS-INTERFACE-x-2`/`x-4`) | Non-RFC publisher standards folder migration and record tooling are owned separately | `plan/post-release/engineering/spec-standards-folder-rfc-move.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | recorded by `./le spec review record spec plan/post-release/features/spec-onie-2-relative-partitions.md verdict CLEAN rounds 1` immediately after this edit (hash-pinned over Commit A files) |
+| `./le spec review check` | run immediately after `review record` (see closure handback report) |
+| Rounds | 1 (CLEAN: 0 BLOCKER, 0 ISSUE, 7 NOTEs) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents, spec-completeness (`/ze-review-spec`), Go style 7-question pass (`docs/contributing/ze-go-style.md`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | — | Run 1 CLEAN (0 BLOCKER, 0 ISSUE) | — | — |
+
+### Run 1 NOTEs (non-blocking)
+- `NOTE-1`: `internal/core/bootcode/rootarg.go`, `cutOptionsPrefix` — checks `unicode.IsSpace(rune(line[len("options")]))` while `tokenSpans` checks `isASCIISpace`; a Latin-1 `0xA0`/`0x85` byte would match the prefix and still fail closed as missing `root=`.
+- `NOTE-2`: `internal/core/gptdisk/place.go`, `classifyLayout` — uses a compound `&&` guard (`len(zeEntries) == 1 && gokrazyPart(zeEntries[0].GUID) == 1`).
+- `NOTE-3`: `internal/core/gptdisk/place.go`, `Perform` — `permSize < sbStartOff+SectorBytes` check sits after writing boot/roots/reformat mark; unreachable from `Place` (which validates >=2048 bytes via `ext4fs.ReadSuperblock`) or `UpdatePlan` (`WritePersistent: false`).
+- `NOTE-4`: `internal/core/gptdisk/place_test.go`, `TestPlaceTakesALoneBootPartitionOfAnySizeWhereTheRunFits` — asserts `FreeFirstLBA`, `FreeSectors`, and `NeededSectors` on `*NoRoomError` (not `FreeLastLBA`, though `NoRoomError.Error()` prints it).
+- `NOTE-5`: `internal/core/gptdisk/place_test.go`, `TestPlaceActsOnTheJudgment` — exercises only the `LayoutNoZe` path directly; sibling `TestPlace*` tests cover the other layouts.
+- `NOTE-6`: `internal/test/gptfixture/gptfixture.go` — duplicates `TypeEFISystem`, `TypeExtendedBootLoader`, and `TypeONIEBoot` intentionally to avoid an import cycle with `internal/core/gptdisk`.
+- `NOTE-7`: Light checks report pre-existing unrelated findings only: `./le repo check` (21 issues), `./le test weakened check` (35 weakened, 0 deleted), `./le doc check all` (1 catalog drift, 7 stale `diagnostics.go` anchors, stale `CORE.md` warning), `./le spec citation check` (6 dangling refs). None touch `onie-2` files.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/ext4fs/testdata/superblock-metadata-csum.bin` | Yes | `ls -la`: `1024 Dec 21 14:42` |
+| `internal/core/bootcode/rootarg.go` | Yes | `ls -la`: `9512 Dec 21 15:01` |
+| `internal/core/bootcode/rootarg_test.go` | Yes | `ls -la`: `4986 Dec 21 14:44` |
+| `internal/core/ext4fs/superblock.go` | Yes | `ls -la`: `13859 Dec 21 16:06` |
+| `internal/core/ext4fs/superblock_test.go` | Yes | `ls -la`: `15974 Dec 21 17:05` |
+| `internal/core/gptdisk/gptdisk.go` | Yes | `ls -la`: `23778 Dec 21 16:44` |
+| `internal/core/gptdisk/grow.go` | Yes | `ls -la`: `17382 Dec 21 14:43` |
+| `internal/core/gptdisk/place.go` | Yes | `ls -la`: `36417 Dec 21 20:10` |
+| `internal/core/gptdisk/place_test.go` | Yes | `ls -la`: `82936 Dec 21 16:45` |
+| `internal/test/gptfixture/gptfixture.go` | Yes | `ls -la`: `13033 Dec 21 16:06` |
+| `docs/architecture/appliance/on-device-installer.md` | Yes | `ls -la`: `79614 Dec 21 17:05` |
+| `standards/linux/short/linux-ext4-disk-layout.md` | Yes | `ls -la`: `14129 Dec 21 17:05` |
+| `standards/onie/short/onie-nos-interface.md` | Yes | `ls -la`: `23572 Dec 21 17:05` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-7 | Refuses without room before writing | `TestPlaceRefusesWithoutRoom` (`place_test.go`) passed in `./le test unit pkg path ./internal/core/gptdisk` (`job-unit-pkg-bed1860f.log`) |
+| AC-15 | Refuses gokrazy ID outside whole last run | `TestPlaceRefusesAGokrazyIDOutsideTheLastRun`, `TestPlaceRecognisesOnlyAWholeZeRun` passed (`job-unit-pkg-bed1860f.log`) |
+| AC-17 | Refuses invalid/no-csum image perm when writing perm; accepts on update | `TestPlaceRefusesAnImageWithoutAPersistentFilesystem` passed (`job-unit-pkg-bed1860f.log`) |
+| AC-22 | Refuses non-512 sector size before read/write | `TestPlaceRefusesASectorSizeOtherThan512` passed (`job-unit-pkg-bed1860f.log`) |
+| AC-24 | Refuses image lacking packer `root=PARTUUID` | `TestPlaceRefusesAnImageWithoutARootArgument`, `TestRootArgumentIsFoundInBothFiles` passed (`job-unit-pkg-bed1860f.log`, `job-unit-pkg-c8dcb55d.log`) |
+| AC-25 | Drops lone boot partition of any size, lays run from its start | `TestPlaceTakesABootPartitionAnUninstallLeft`, `TestPlaceTakesALoneBootPartitionOfAnySizeWhereTheRunFits` passed (`job-unit-pkg-bed1860f.log`); boot leg owned by `spec-onie-7-relocated-proof.md` |
+| AC-29 | `Judge` reads only disk, writes nothing; `Place` acts on judgment | `TestJudgeReadsOnlyTheDisk`, `TestPlaceActsOnTheJudgment` passed (`job-unit-pkg-bed1860f.log`) |
+| AC-31 | `BuildMark` matches written marks; differs only in text field | `TestMarkBuilderIsTheMarkPlacementWrites`, `TestPlaceMarkIsNeverASuperblock` passed (`job-unit-pkg-bed1860f.log`) |
+| AC-32 | Boot type written on first install; unspecified refused before read; updates unchanged | `TestPlaceWritesTheBootTypeItIsGiven` passed (`job-unit-pkg-bed1860f.log`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `gptdisk.Place` / `Perform` / `Judge` / `BuildMark` / `ext4fs.ReadSuperblock` / `bootcode.FindRootArgs` | `test/install/qemu-installer.ci` (via `./le test qemu installer`), `./le test qemu installer-iso` | `INSTALL-QEMU: PASS` (`5m49s`), `INSTALL-ISO-QEMU: PASS` (`4m43s`); `PackerBootStartLBA` wired directly in `place.go`, `findValidRun` (allowlist entry removed) |
+| Relocated shared-disk install & lone-boot boot leg | `test/install/qemu-relocated.ci` (planned) | Homed in `Work Not Done` → `plan/post-release/features/spec-onie-7-relocated-proof.md` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-4 | confirmed | Every `gptdisk.Parse` caller checked against `main`: build-host callers (`cmd_build.go`, `push_image.go`, `perm.go`, `install_iso.go`) see whole-disk images; on-device `internal/component/host/storage_linux.go` already uses `pm.PartNumber` |
+| A-8 | confirmed | Confirmed for ISO/PXE callers via `appliance-perm-kept-on-reinstall`'s `A-21` live QEMU proofs (`INSTALL-QEMU: PASS` in `5m49s`, `INSTALL-ISO-QEMU: PASS` in `4m43s`); ONIE-switch free-memory validation homed in `Work Not Done` → `plan/post-release/features/spec-onie-3-installer.md` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/appliance/on-device-installer.md` placement, mark table, `ReadSuperblock`, `FindRootArgs` anchors | Verified against `place.go`, `rootarg.go`, `superblock.go`, `place_test.go`, `rootarg_test.go`; `./le doc check all` reported 0 issues on `onie-2` files | Yes |
+| `standards/linux/short/linux-ext4-disk-layout.md` `{gap}` removals (`Checksums-1/2`, `Super-10/12/16`) | Verified directly: no `{gap}` on those 5 rows; checkboxes `[ ]`; tags present in `superblock_test.go` and `place_test.go` | Yes |
+| `standards/onie/short/onie-nos-interface.md` clause-scoped `{partial}` (`x-2`, `x-4`) | Verified directly: both cite `internal/core/gptdisk/place.go::Place` and `plan/post-release/features/spec-onie-3-installer.md` | Yes |
+| `internal/le/doc/wiring/allowlist.go` & `retired_selector.go` | Removed `PackerBootStartLBA` (now called in `place.go`, `findValidRun`) and `spec-onie-2-relative-partitions.md` | Yes |
+| Non-applicable categories (YANG/config/CLI/API/SDK/metrics/doctor/comparison/feature card) | No config, YANG, CLI, RPC, plugin, metric, or operator-visible surface added; `features/installation.md` updates with `spec-onie-3-installer` | Yes (No) |

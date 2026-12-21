@@ -8,7 +8,7 @@
 | Subsystem | appliance |
 | Release reason | Post-release platform support; first release ships amd64/arm64 UEFI appliances and ISO/PXE installers. Adding U-Boot boot and dual UEFI+U-Boot USB installer media extends platform reach without holding the first release. |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-onie-1-hardware-model.md` (amended for `u-boot` firmware mode and optional `dtb`), `plan/post-release/features/spec-onie-1-model-console-and-iso.md` (amended for `usb` firmware check), `plan/post-release/features/spec-onie-2-relative-partitions.md` (implemented on `main`, `bootcode.FindRootArgs` + `gptdisk.Perform`), `spec-onie-6-relative-runtime` (closed on `main`, relative partition runtime) |
+| Depends | `plan/post-release/features/spec-onie-1-hardware-model.md` (amended for `u-boot` firmware mode and optional `dtb`), `plan/post-release/features/spec-onie-1-model-console-and-iso.md` (amended for `usb` firmware check), `spec-onie-2-relative-partitions` (closed on `main`, `bootcode.FindRootArgs` + `gptdisk.Perform`), `spec-onie-6-relative-runtime` (closed on `main`, relative partition runtime) |
 | Phase | DESIGN |
 | Handoff | - |
 | Design tier | strongest tier |

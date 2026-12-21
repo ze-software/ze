@@ -16,11 +16,11 @@
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-Parent: `spec-onie-0-umbrella.md` (owner decisions D-4 and D-6). One of five children cut from the former onie-2 on 2026-11-29 (`spec-onie-2-relative-partitions.md` names all five). AC, test, risk, assumption and choice ids are the former spec's; Data Flow names the former steps 5, 7 and 8 it extends.
+Parent: `spec-onie-0-umbrella.md` (owner decisions D-4 and D-6). One of five children cut from the former onie-2 on 2026-11-29 (`spec-onie-2-relative-partitions` names all five). AC, test, risk, assumption and choice ids are the former spec's; Data Flow names the former steps 5, 7 and 8 it extends.
 
 ## Task
 
-A first install (`spec-onie-2-relative-partitions.md`, step 7) writes, in order: the in-progress mark into the superblock sector of the persistent partition to come, synced; the table, in the growth writer's five synced steps (`spec-appliance-perm-grows-at-install.md`, C-5); then the copy, the superblock sector last. A power cut can stop it at any of those writes, and the next placement, run again on the same disk, must finish what it started and never take a partly written install for a finished one, nor a finished one for a stopped one.
+A first install (`spec-onie-2-relative-partitions`, step 7) writes, in order: the in-progress mark into the superblock sector of the persistent partition to come, synced; the table, in the growth writer's five synced steps (`spec-appliance-perm-grows-at-install.md`, C-5); then the copy, the superblock sector last. A power cut can stop it at any of those writes, and the next placement, run again on the same disk, must finish what it started and never take a partly written install for a finished one, nor a finished one for a stopped one.
 
 After every write of the five steps the primary passes the kernel's checks and describes either the table as found or the table with the run: the second step points the primary header at the backup's entry array while the third writes the primary's own array, so no reader that follows the header reads a half-written array. Only a header sector torn part way by the cut, on a disk that does not write one sector whole (A-6), leaves a primary that fails its checksum, beside a backup that already holds the run; the next placement, finding this disk's mark in the run that backup describes, writes the primary again from it and resumes. A primary it finds intermediate, beside this disk's mark, it finishes. Any other primary it cannot read is refused before any write.
 
@@ -139,9 +139,9 @@ The clauses of AC-14, AC-21 and AC-26 that the device boots are proven by the st
 | GPT | reader | the intermediate primary, through `Parse` (phase 5 of `spec-appliance-perm-grows-at-install.md`) | `gptdisk.go` | new: finished only beside this disk's mark, otherwise left for `request system storage grow` |
 | GPT | reader | the Linux kernel, UEFI firmware | outside the repository | preserved: a valid GPT after every write of the five steps, the intermediate primary included, which Linux 7.3 reads through the header's pointer; only at a torn header does the kernel hold no partition; whether UEFI firmware takes the backup then, or refuses the intermediate primary, is unverified (R-16, A-7) |
 | GPT | reader | ONIE's GRUB 2.04 on a BIOS switch | outside the repository; two rows of `onie-installer.md`, "Facts" | preserved: it follows the header's pointer with no checksum, so at every stop it lists ONIE's entries unchanged; at a torn header what it reads is not known (R-16) |
-| ext4 superblock | writer | the copy's last write, which a stop can tear (spec-onie-2) | `spec-onie-2-relative-partitions.md`, step 9 | preserved by this spec: the order is spec-onie-2's |
+| ext4 superblock | writer | the copy's last write, which a stop can tear (spec-onie-2) | `spec-onie-2-relative-partitions`, step 9 | preserved by this spec: the order is spec-onie-2's |
 | ext4 superblock | reader | placement judging the sector a stopped last write left (new) | new | new: every sector that is neither the mark nor the image's whole sector is refused |
-| in-progress mark | writer | placement, a first install's mark before the table (spec-onie-2) | `spec-onie-2-relative-partitions.md`, step 7 | preserved by this spec |
+| in-progress mark | writer | placement, a first install's mark before the table (spec-onie-2) | `spec-onie-2-relative-partitions`, step 7 | preserved by this spec |
 | in-progress mark | reader | placement's resume of a first install (new) | new | new: only this disk's first-install mark resumes, whatever the answer |
 
 ### Integration Points
