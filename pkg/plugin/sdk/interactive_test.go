@@ -121,8 +121,8 @@ func TestSessionChunksAreAcknowledgedInOrder(t *testing.T) {
 		}()
 
 		select {
-		case <-secondAck:
-			t.Fatal("second input chunk was acknowledged before first chunk finished")
+		case ackErr := <-secondAck:
+			t.Fatalf("second input chunk was answered before first chunk finished (answer error: %v)", ackErr)
 		case <-time.After(50 * time.Millisecond):
 		}
 
@@ -287,8 +287,8 @@ func TestSessionChunksAreAcknowledgedInOrder(t *testing.T) {
 		}()
 
 		select {
-		case <-secondAck:
-			t.Fatal("second bridge input chunk completed before first finished")
+		case ackErr := <-secondAck:
+			t.Fatalf("second bridge input chunk completed before first finished (answer error: %v)", ackErr)
 		case <-time.After(50 * time.Millisecond):
 		}
 

@@ -75,7 +75,7 @@ func TestEditorSuiteNativeCapabilityTarget(t *testing.T) {
 	t.Cleanup(func() {
 		cancel()
 		if !suite.joined {
-			<-suite.done
+			<-suite.done //nolint:errcheck // The cancel above kills the target; the case that stopped before join already reported why.
 		}
 		if suite.writer >= 0 {
 			if err := syscall.Close(suite.writer); err != nil {

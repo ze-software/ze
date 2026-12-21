@@ -512,14 +512,14 @@ func closeAndReap(cmd *exec.Cmd, stdin io.WriteCloser) {
 	timer := time.NewTimer(time.Second)
 	defer timer.Stop()
 	select {
-	case <-waitDone:
+	case <-waitDone: //nolint:errcheck // The child ended on its closed stdin; this teardown judges no exit status.
 	case <-timer.C:
 		if err := cmd.Process.Kill(); err != nil {
 			if !errors.Is(err, os.ErrProcessDone) {
 				writeErrLine("shellprobe: kill child failed: " + err.Error())
 			}
 		}
-		<-waitDone
+		<-waitDone //nolint:errcheck // The kill above ended the child, so its status says only that.
 	}
 }
 

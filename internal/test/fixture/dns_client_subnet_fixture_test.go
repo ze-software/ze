@@ -109,7 +109,7 @@ func TestDNSClientSubnetAgainstALiveServer(t *testing.T) {
 	go func() { ended <- server.ActivateAndServe() }()
 	t.Cleanup(func() {
 		_ = packetConn.Close() //nolint:errcheck // ends the server
-		<-ended
+		assert.ErrorIs(t, <-ended, net.ErrClosed, "the server ended for another reason than the close above")
 	})
 	address := packetConn.LocalAddr().String()
 

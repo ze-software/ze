@@ -22,7 +22,7 @@ const (
 	containerResolvPath   = "/etc/resolv.conf"
 	resolvConfSuffix      = ".conf"
 	resolvTempSuffix      = ".tmp"
-	resolvDirMode         = 0o755
+	resolvDirMode         = 0o750
 	resolvFileMode        = 0o644
 	instanceNameLenMax    = 63
 	emptyResolversHeader  = "# no resolvers configured\n"
@@ -166,6 +166,8 @@ func formatResolvConf(servers []netip.Addr) []byte {
 // writeResolverFile writes <resolvBaseDir>/<instance>.conf atomically using a
 // temp file in the same directory, sync, chmod 0644, and rename.
 func writeResolverFile(instance string, servers []netip.Addr) (string, error) {
+	// Only root walks this directory: the runtime binds each file into its
+	// container before the entrypoint runs, and the container reads the bind.
 	if err := os.MkdirAll(resolvBaseDir, resolvDirMode); err != nil {
 		return "", err
 	}
