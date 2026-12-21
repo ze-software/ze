@@ -87,7 +87,7 @@ All on-disk fields are little-endian; the journal (jbd2) is big-endian
 | 0xFE | __le16 | s_desc_size | group descriptor size with 64bit | `ReadSuperblock` |
 | 0x150 | __le32 | s_blocks_count_hi | block count, high half with 64bit | `ReadSuperblock` |
 | 0x175 | __u8 | s_checksum_type | 1, crc32c, the only valid value | owed |
-| 0x200 | __u8 | s_mount_opts[64] | ASCIIZ mount option string | `ReadSuperblock` + `MountOptionArgs` (`tune2fs` stores `prjquota`) |
+| 0x200 | __u8 | s_mount_opts[64] | ASCIIZ mount option string | `ReadSuperblock` + `mountOptionArgs` (`tune2fs` stores `prjquota`) |
 | 0x26C | __le32 | s_prj_quota_inum | project quota inode | `ReadSuperblock` |
 | 0x270 | __le32 | s_checksum_seed | crc32c(~0, original UUID), with `csum_seed` | none |
 | 0x3FC | __le32 | s_checksum | superblock checksum | owed |

@@ -633,6 +633,22 @@ func TestRegistryInteropRedis(t *testing.T) {
 		t.Fatalf("seed index.json holds no manifest entry")
 	}
 	pinnedIndexDesc := rootIndex.Manifests[0]
+	pinPath := filepath.Join(root, "test", "interop-container", "redis.pin")
+	pinRaw, err := os.ReadFile(pinPath)
+	if err != nil {
+		t.Fatalf("read redis pin %s: %v", pinPath, err)
+	}
+	pinRef, err := ParseReference(strings.TrimSpace(string(pinRaw)))
+	if err != nil {
+		t.Fatalf("ParseReference(%q) from %s: %v", strings.TrimSpace(string(pinRaw)), pinPath, err)
+	}
+	pinDigest, ok := pinRef.Digest()
+	if !ok {
+		t.Fatalf("redis pin %s has no digest: %s", pinPath, pinRef)
+	}
+	if pinnedIndexDesc.Digest != pinDigest.String() {
+		t.Fatalf("seed index.json digest = %s, want %s from %s; run %s", pinnedIndexDesc.Digest, pinDigest, pinPath, ociregistry.SeedCommand)
+	}
 	pinnedIndexBytes, err := readLayoutBlob(layout, pinnedIndexDesc.Digest)
 	if err != nil {
 		t.Fatalf("read pinned index %s: %v", pinnedIndexDesc.Digest, err)
