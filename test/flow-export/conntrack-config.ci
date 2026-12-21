@@ -14,8 +14,9 @@
 # Scope note (mirrors sampling-config.ci): live conntrack table access and real
 # destroy-event reception need root + the nf_conntrack / nf_conntrack_netlink
 # modules, which CI runners do not grant reliably. The worker degrades
-# gracefully and logs exactly one of three lines at startup: "destroy listener
-# active" (full path up), "destroy listener unavailable; dump-only mode"
+# gracefully and logs exactly one of three lines at startup: "conntrack destroy
+# listener active" (full path up), "could not subscribe to kernel conntrack
+# destroy events; falling back to periodic table dumps" with its doctor code
 # (table reader up, event subscription denied), or "conntrack reader
 # unavailable" (no conntrack at all). This test asserts one of those appears,
 # proving the config is wired end to end. The ctnetlink event parser itself is
@@ -75,6 +76,6 @@ EOF_CONF
 option=env:var=ze.log.flow.export:value=info
 
 cmd=background:seq=1:exec=ze -:stdin=ze-conf
-expect=stderr:pattern=conntrack (destroy listener active|destroy listener unavailable|reader unavailable)
+expect=stderr:pattern=(conntrack destroy listener active|could not subscribe to kernel conntrack destroy events; falling back to periodic table dumps.* code=doctor-flowexport-conntrack-destroy-unavailable |conntrack reader unavailable)
 cmd=foreground:seq=2:exec=le test fixture flow-export/conntrack-config:timeout=10s
 expect=exit:code=0

@@ -8,16 +8,14 @@
 #            worker (the pre-flow-export-2 state: config accepted, nothing
 #            programmed, no log emitted).
 #
-# Scope note (spec-flow-export-2 deviation): kernel-state verification of the
-# installed `tc sample` action (and real psample packet reception) is deferred
-# because it needs CAP_NET_ADMIN + the kernel psample module, which CI runners
-# do not grant reliably. The worker degrades gracefully on a runner without
-# those capabilities: it logs either "packet sampling enabled" (setup
-# succeeded) or "psample reader unavailable; sampling idle" (degraded). This
-# test asserts one of those two log lines appears, proving the wiring, exactly
-# as traffic/traffic-boot-apply.ci asserts the reactor log line rather than traffic control
-# qdisc state. The kernel Apply path itself is covered by the Linux unit tests
-# in internal/plugins/flowexport/sampling/*_linux_test.go.
+# Scope note: this test proves the wiring only. The tc sample action and psample
+# need CAP_NET_ADMIN and kernel modules that a CI runner does not grant reliably,
+# so the worker logs either "packet sampling enabled" (setup succeeded) or
+# "psample reader unavailable; sampling idle" (degraded), and this test asserts
+# one of the two. What the worker does with packets Linux really samples is
+# proven in a network namespace: from the interface to a UDP collector in
+# internal/plugins/flowexport/sampling_worker_integration_linux_test.go, and the
+# installed filter in internal/plugins/flowexport/sampling/*_linux_test.go.
 
 stdin=ze-conf:terminator=EOF_CONF
 environment {
