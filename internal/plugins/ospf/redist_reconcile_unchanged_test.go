@@ -6,6 +6,7 @@ package ospf
 
 import (
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,8 +18,9 @@ import (
 
 // reconcileEngine builds an ASBR attached to the backbone (interface "a") and to NSSA
 // 0.0.0.7 (interface "b"), so one redistributed prefix yields both a Type-5 and a Type-7.
-// The LSDB clock is the returned pointer, so a test can step past MinLSInterval.
-func reconcileEngine(t *testing.T, f nssaTestFamily) (*engine, *time.Time) {
+// The returned function moves the LSDB clock on, so a test can step past MinLSInterval.
+// The clock is atomic because the engine's SPF timer reads it from its own goroutine.
+func reconcileEngine(t *testing.T, f nssaTestFamily) (*engine, func(time.Duration)) {
 	t.Helper()
 	cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.7.1","areas":{"area":{"0.0.0.0":{"area-id":"0.0.0.0","area-type":"normal"},"0.0.0.7":{"area-id":"0.0.0.7","area-type":"nssa"}}},"redistribute":{"static":{"source":"static"}}}}`), nil)
 	if err != nil {
@@ -30,8 +32,9 @@ func reconcileEngine(t *testing.T, f nssaTestFamily) (*engine, *time.Time) {
 	}
 	eng := newEngineWithCodecAF(transport.New(&fakeBackend{}), codec, f.af)
 	t.Cleanup(eng.shutdown)
-	now := time.Unix(1000, 0)
-	eng.lsdb = ospflsdb.New(func() time.Time { return now })
+	var seconds atomic.Int64
+	seconds.Store(1000)
+	eng.lsdb = ospflsdb.New(func() time.Time { return time.Unix(seconds.Load(), 0) })
 	eng.setConfig(cfg)
 	eng.running["a"] = interfaceConfig{Name: "a", AreaID: types.BackboneArea}
 	eng.running["b"] = interfaceConfig{Name: "b", AreaID: types.AreaID{0, 0, 0, 7}}
@@ -41,7 +44,7 @@ func reconcileEngine(t *testing.T, f nssaTestFamily) (*engine, *time.Time) {
 		}
 		return netip.MustParseAddr("2001:db8:7::2"), true
 	}
-	return eng, &now
+	return eng, func(step time.Duration) { seconds.Add(int64(step / time.Second)) }
 }
 
 // reconcileType5Header returns the header of this router's AS-wide external LSA for prefix.
@@ -75,7 +78,7 @@ func reconcileType5Header(t *testing.T, eng *engine, f nssaTestFamily, prefix ne
 func TestReconcileUnchangedImportOriginatesNothing(t *testing.T) {
 	for _, f := range nssaTestFamilies {
 		t.Run(f.name, func(t *testing.T) {
-			eng, now := reconcileEngine(t, f)
+			eng, advance := reconcileEngine(t, f)
 			prefix := nssaImportPrefix(f)
 			if err := eng.InjectExternal(prefix, "static", staticExternal(77)); err != nil {
 				t.Fatal(err)
@@ -90,7 +93,7 @@ func TestReconcileUnchangedImportOriginatesNothing(t *testing.T) {
 			eng.lsdb.SetOnChange(func(types.AreaID) { installs++ })
 			for pass := 1; pass <= 2; pass++ {
 				installs = 0
-				*now = now.Add(6 * time.Second)
+				advance(6 * time.Second)
 				eng.reconcileExternalImports()
 				if after := reconcileType5Header(t, eng, f, prefix); after.Sequence != type5.Sequence {
 					t.Fatalf("pass %d re-originated the unchanged Type-5: sequence %v -> %v", pass, type5.Sequence, after.Sequence)
@@ -110,7 +113,7 @@ func TestReconcileUnchangedImportOriginatesNothing(t *testing.T) {
 			imported.ext.Tag = 91
 			eng.externalImports[prefix] = imported
 			eng.nssaMu.Unlock()
-			*now = now.Add(6 * time.Second)
+			advance(6 * time.Second)
 			eng.reconcileExternalImports()
 			if after := reconcileType5Header(t, eng, f, prefix); after.Sequence != type5.Sequence.Next() {
 				t.Fatalf("changed tag did not re-originate the Type-5: sequence %v -> %v", type5.Sequence, after.Sequence)
