@@ -127,7 +127,7 @@ func TestRollupLeadingIntoACycleIsUnsettled(t *testing.T) {
 		rollup("RFC1-5-3", "RFC1-5-4"),
 		rollup("RFC1-5-4", "RFC1-5-3"),
 	}
-	proof := []DiscriminationVerdict{nextVerdict("x.go::f")}
+	proof := []DiscriminationVerdict{nextVerdict()}
 	corpus := &gapCorpus{priority: nextCorpusOf(rows, proof, acceptEveryExclusion{}),
 		rows: map[string]*Requirement{}, mandatory: map[string][]string{}, rollups: map[string][]string{}}
 	corpus.add(rows)
