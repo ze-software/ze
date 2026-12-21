@@ -44,7 +44,7 @@ func traceDispatcher(t *testing.T) (*pluginserver.Dispatcher, *[]armedTrace) {
 // TestTraceStartArmsTheTypedCapture dispatches show vpp trace start and reads
 // the capture VPP is asked for.
 //
-// VALIDATES: node and count reach VPP in either order, with dpdk-input and
+// VALIDATES: node and packets reach VPP in either order, with dpdk-input and
 // 100 when absent.
 // PREVENTS: the dispatcher refusing the two keywords the handler reads.
 func TestTraceStartArmsTheTypedCapture(t *testing.T) {
@@ -55,9 +55,9 @@ func TestTraceStartArmsTheTypedCapture(t *testing.T) {
 	}{
 		{"", armedTrace{"dpdk-input", 100}},
 		{" node ip4-input", armedTrace{"ip4-input", 100}},
-		{" count 1", armedTrace{"dpdk-input", 1}},
-		{" node ip4-input count 50", armedTrace{"ip4-input", 50}},
-		{" count 10000 node ip4-input", armedTrace{"ip4-input", 10000}},
+		{" packets 1", armedTrace{"dpdk-input", 1}},
+		{" node ip4-input packets 50", armedTrace{"ip4-input", 50}},
+		{" packets 10000 node ip4-input", armedTrace{"ip4-input", 10000}},
 	} {
 		*armed = nil
 		resp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpp trace start"+tc.words)
@@ -69,13 +69,13 @@ func TestTraceStartArmsTheTypedCapture(t *testing.T) {
 
 // TestTraceStartRefusesABadCapture dispatches values VPP must not be asked for.
 //
-// VALIDATES: a count outside 1 to 10000, a bad node name, a keyword with no
-// value and a bare word are refused, and nothing is captured.
-// PREVENTS: a bad count silently capturing 100 packets, or 10000.
+// VALIDATES: a packets value outside 1 to 10000, a bad node name, a keyword
+// with no value and a bare word are refused, and nothing is captured.
+// PREVENTS: a bad value silently capturing 100 packets, or 10000.
 func TestTraceStartRefusesABadCapture(t *testing.T) {
 	d, armed := traceDispatcher(t)
 	for _, words := range []string{
-		"count 0", "count abc", "count 10001", "count", "node", "node a.b", "ip4-input", "50",
+		"packets 0", "packets abc", "packets 10001", "packets", "node", "node a.b", "ip4-input", "50",
 	} {
 		resp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpp trace start "+words)
 		if err == nil {

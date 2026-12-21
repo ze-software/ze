@@ -9,20 +9,26 @@ import (
 	"bytes"
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
+// vppBondDeploymentImage is the VPP image `./le build vpp deployment` builds.
 const vppBondDeploymentImage = "ze-vpp-deployment:latest"
 
+// vppBondCLISocket is VPP's command-line socket inside the container.
+const vppBondCLISocket = "/run/vpp/cli.sock"
+
 func TestVPPBondLACPDeployment(t *testing.T) {
-	if _, err := exec.LookPath("docker"); err != nil {
+	docker := interoplab.NewDocker()
+	if err := docker.Probe(t.Context()); err != nil {
 		t.Fatalf("docker is required for %s: %v", t.Name(), err)
 	}
 	sockDir := t.TempDir()
@@ -61,42 +67,50 @@ func TestVPPBondLACPDeployment(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	// #nosec G204 -- fixed test image and freshly created temp socket dir
-	out, err := exec.CommandContext(ctx, "docker", "run", "--rm", "-d", "--privileged",
-		"-v", sockDir+":/run/vpp",
-		"-v", sockDir+":/var/log/vpp",
-		vppBondDeploymentImage,
-		"/usr/bin/vpp", "-c", "/run/vpp/startup.conf",
-	).CombinedOutput()
-	if err != nil {
-		t.Fatalf("start %s: %v (%s)", vppBondDeploymentImage, err, out)
-	}
-	cid := strings.TrimSpace(string(out))
+	container := "ze-vpp-bond-" + strconv.Itoa(os.Getpid())
 	t.Cleanup(func() {
 		if t.Failed() {
 			if logBytes, lErr := os.ReadFile(filepath.Join(sockDir, "vpp.log")); lErr == nil { //nolint:gosec // test-owned log file in t.TempDir()
 				t.Logf("vpp.log:\n%s", logBytes)
 			}
 		}
-		rmCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		rmCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		_ = exec.CommandContext(rmCtx, "docker", "rm", "-f", cid).Run() //nolint:gosec // test-owned container ID
+		if err := docker.RemoveContainer(rmCtx, container); err != nil {
+			t.Errorf("remove %s: %v", container, err)
+		}
 	})
+	// NET_ADMIN and SYS_ADMIN are what the PPPoE VPP lab grants for the same
+	// veth pairs, TAP pairs and sysctls. IPC_LOCK lets VPP lock its AF_PACKET
+	// rings, which that lab allows through a memlock limit instead.
+	if err := docker.RunDetached(ctx, interoplab.DetachedContainer{
+		Name:         container,
+		Image:        vppBondDeploymentImage,
+		Capabilities: []string{"NET_ADMIN", "SYS_ADMIN", "IPC_LOCK"},
+		Devices:      []string{"/dev/net/tun", "/dev/vhost-net"},
+		Mounts: []interoplab.Mount{
+			{Source: sockDir, Target: "/run/vpp"},
+			{Source: sockDir, Target: "/var/log/vpp"},
+		},
+		Entrypoint: "/usr/bin/vpp",
+		Command:    []string{"-c", "/run/vpp/startup.conf"},
+	}); err != nil {
+		t.Fatalf("start %s: %v. Fix: `./le build vpp deployment` builds the image", vppBondDeploymentImage, err)
+	}
 
 	vppctl := func(args ...string) string {
 		t.Helper()
-		cmdArgs := append([]string{"exec", cid, "vppctl", "-s", "/run/vpp/cli.sock"}, args...)
-		res, cmdErr := exec.CommandContext(ctx, "docker", cmdArgs...).CombinedOutput() //nolint:gosec // fixed container ID and test args
-		if cmdErr != nil {
-			t.Fatalf("vppctl %v: %v (%s)", args, cmdErr, res)
+		result, execErr := docker.Exec(ctx, container, append([]string{"vppctl", "-s", vppBondCLISocket}, args...), nil)
+		if execErr != nil {
+			t.Fatalf("vppctl %v: %v (%s)", args, execErr, result.Stdout)
 		}
-		return string(res)
+		return result.Stdout
 	}
 	execShell := func(script string) {
 		t.Helper()
-		res, cmdErr := exec.CommandContext(ctx, "docker", "exec", cid, "sh", "-c", script).CombinedOutput() //nolint:gosec // fixed container ID and constant test script
-		if cmdErr != nil {
-			t.Fatalf("container sh %q: %v (%s)", script, cmdErr, res)
+		result, execErr := docker.Exec(ctx, container, []string{"sh", "-c", script}, nil)
+		if execErr != nil {
+			t.Fatalf("container sh %q: %v (%s)", script, execErr, result.Stdout)
 		}
 	}
 

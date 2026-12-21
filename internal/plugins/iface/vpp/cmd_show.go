@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// What `show vpp trace start` captures when it names no node and no count, and
+// What `show vpp trace start` captures when it names no node and no packets, and
 // the most one trace holds: the bounds ze-vpp-cmd.yang declares.
 const (
 	defaultTraceNode  = "dpdk-input"
@@ -26,16 +26,16 @@ const (
 // and the count a typed command arms, with no VPP running.
 var traceStart = vppcomp.TraceStart
 
-// parseTraceStart reads `[node <node>] [count <n>]`, the keyword leaves of
+// parseTraceStart reads `[node <node>] [packets <n>]`, the keyword leaves of
 // show vpp trace start. A value it cannot use is refused, never replaced by a
 // default, so the capture is the one the operator typed.
 func parseTraceStart(args []string) (string, int, *opererr.Error) {
-	const grammar = "the command takes node and count, each followed by its value"
+	const grammar = "the command takes node and packets, each followed by its value"
 	node, count := defaultTraceNode, defaultTraceCount
 	for i := 0; i < len(args); i += 2 {
 		if i+1 == len(args) {
 			return "", 0, opererr.New("show vpp trace start holds a word with no value: "+args[i], grammar,
-				"show vpp trace start node dpdk-input count 100")
+				"show vpp trace start node dpdk-input packets 100")
 		}
 		value := args[i+1]
 		switch args[i] {
@@ -46,10 +46,10 @@ func parseTraceStart(args []string) (string, int, *opererr.Error) {
 					"show vpp trace start node dpdk-input")
 			}
 			node = value
-		case "count":
-			refusal := opererr.New("invalid count: "+value,
+		case "packets":
+			refusal := opererr.New("invalid packets: "+value,
 				"one trace captures 1 to 10000 packets",
-				"show vpp trace start node "+node+" count 100")
+				"show vpp trace start node "+node+" packets 100")
 			n, err := strconv.Atoi(value)
 			if err != nil {
 				return "", 0, refusal
@@ -63,7 +63,7 @@ func parseTraceStart(args []string) (string, int, *opererr.Error) {
 			count = n
 		default:
 			return "", 0, opererr.New("show vpp trace start does not take "+args[i], grammar,
-				"show vpp trace start node dpdk-input count 100")
+				"show vpp trace start node dpdk-input packets 100")
 		}
 	}
 	return node, count, nil

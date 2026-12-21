@@ -3,7 +3,7 @@ module ze-vpp-cmd {
     prefix vppcmd;
     import ze-extensions { prefix ze; }
     description "show vpp ... command tree. Owned by the VPP backend plugin so that removing the VPP surface removes these command nodes together with the handlers. See ai/rules/plugin-self-containment.md.";
-    revision 2026-12-21 { description "Declare the node and count keywords of show vpp trace start."; }
+    revision 2026-12-21 { description "Declare the node and packets keywords of show vpp trace start."; }
     revision 2026-06-03 { description "Relocated show vpp ... out of the central show schema (plugin self-containment)."; }
 
     container show {
@@ -26,9 +26,9 @@ module ze-vpp-cmd {
                 container start {
                     config false;
                     ze:command "ze-iface:show-vpp-trace-start";
-                    description "Default input node is dpdk-input, default count is 100 (max 10000). After
-starting, use 'show vpp trace show' to retrieve the captured packets. Requires
-the VPP backend.";
+                    description "Default input node is dpdk-input, default capture is 100 packets (max 10000).
+After starting, use 'show vpp trace show' to retrieve the captured packets.
+Requires the VPP backend.";
                     ze:help "Start capturing packets in the VPP dataplane.";
                     leaf node {
                         type string { pattern '[a-zA-Z0-9_-]+'; }
@@ -37,10 +37,10 @@ the VPP backend.";
 dpdk-input or ip4-input. Absent, the node is dpdk-input.";
                         ze:help "VPP graph node to trace.";
                     }
-                    leaf count {
+                    leaf packets {
                         type uint32 { range "1..10000"; }
                         ze:keyword-only;
-                        description "The capture stops after this many packets. Absent, the count is 100.";
+                        description "The capture stops after this many packets. Absent, it stops after 100.";
                         ze:help "Number of packets to capture.";
                     }
                 }

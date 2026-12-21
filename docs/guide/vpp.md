@@ -579,7 +579,7 @@ Two places expose VPP state through ze:
    | Command | Purpose |
    |---------|---------|
    | `show vpp runtime` | Statistics for each graph node, to find the node that limits throughput |
-   | `show vpp trace start [node <node>] [count <n>]` | Trace the next `<n>` packets that enter at `<node>`: 1 to 10000, 100 by default, at `dpdk-input` by default |
+   | `show vpp trace start [node <node>] [packets <n>]` | Trace the next `<n>` packets that enter at `<node>`: 1 to 10000, 100 by default, at `dpdk-input` by default |
    | `show vpp trace show` | Show the packets captured since the start |
    | `show vpp trace clear` | Discard them |
 <!-- source: internal/plugins/iface/vpp/cmd_show.go -- handleVPPRuntime, handleVPPTraceStart, handleVPPTraceShow, handleVPPTraceClear -->
