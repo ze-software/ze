@@ -198,6 +198,27 @@ are built from it. Restart ze to change it.
 4. **Ingress** records the downstream label and the LSP comes up.
 5. Soft-state is maintained by periodic PATH refresh; `PathTear` removes it.
 
+A PATH, `PathTear` or `ResvConf` addressed to another node whose IP TTL is zero or
+one goes no further: Ze drops it and logs `rsvp-te: IP TTL exhausted in transit,
+dropping` with the source, the destination and the TTL. The path is then longer than
+the sender's TTL allows, or it loops.
+
+Ze also drops a message when it cannot read this router's own addresses, and logs
+`rsvp-te: local address lookup failed, message dropped` with the cause.
+
+Run `ze show doctor` to see both kinds of loss for one hour after the last dropped
+message, with the count, the last source and destination, and the command to run next.
+`ze show errors` keeps an event for each kind, at most one in ten minutes.
+`ze show diagnostic <code>` explains each code:
+
+| Code | What to do |
+|------|------------|
+| `doctor-rsvpte-ttl-exhausted` | Run `ze show traceroute` to the destination. If a router appears twice, correct the routes that loop. Otherwise raise the TTL on the sender or shorten the path |
+| `doctor-rsvpte-address-lookup-failed` | Run `ze show interface`. If it fails too, run `ze request restart` |
+
+<!-- source: internal/plugins/rsvpte/engine.go -- handlePacket -->
+<!-- source: internal/plugins/rsvpte/dropped_messages.go -- droppedMessages -->
+
 Admission control reserves the requested bandwidth per interface. If a RESV
 exceeds the available bandwidth, Ze sends a `ResvErr` (admission-control failure).
 

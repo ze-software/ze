@@ -281,6 +281,7 @@ plugin's process:
 | `bgp-rpki-runtime` | `bgp-rpki` | VRP, ASPA, or revalidation tracker tables at the 1,000,000 cap and RTR session groups with no cache in sync | `doctor-rpki-table-full`, `doctor-rpki-cache-down` |
 | `ldp-label-entries` | `ldp` | an egress pop or transit swap LDP wants on `mpls-fib` that no writer carried out (remote bindings reach table-0 IP routes via `sysrib`, where FIB failures raise `fib-sync-failure`) | `doctor-fib-mpls-no-writer` |
 | `rsvp-te-label-entries` | `rsvp-te` | a transit swap/pop or private-table facility-backup bypass (`TableID != 0`) on `mpls-fib` that a writer refused on apply or a replay did not restore, until a later apply of the same slot succeeds (table-0 ingress LSPs reach the FIB via `locrib` / `sysrib`) | `doctor-fib-mpls-no-writer` |
+| `rsvp-te-dropped-messages` | `rsvp-te` | RSVP messages dropped, the last one less than an hour ago, because their IP TTL ran out in transit or because this router's addresses could not be read, with the count since the engine started and the last source and destination (warning). Each code is also raised as an error event, at most once in ten minutes | `doctor-rsvpte-ttl-exhausted`, `doctor-rsvpte-address-lookup-failed` |
 | `ospf-sr-label-entries` | `ospf` | a Segment Routing transit swap, pop, or Adj-SID pop on `mpls-fib` that no writer carried out, or transit labels OSPF cannot program on `mpls-fib` when forked (primary Prefix-SID pushes ride on OSPF's `locrib.Path` via `routeinstall.Sink` when forked, with FIB failures under `fib-sync-failure`) | `doctor-fib-mpls-no-writer` |
 | `bgp-epe-label-entries` | `bgp-epe` | a PeerNode SID label no writer installed or removed as EPE wants | `doctor-fib-mpls-no-writer` |
 | `fib-vpp-label-entries` | `fib-vpp` | label entries installed without their path MTU; a label route a previous run left in VPP that could not be removed | `doctor-fib-vpp-mpls-path-mtu`, `doctor-fib-vpp-mpls-stale-label` |
@@ -303,6 +304,7 @@ ownership-restore behavior behind `doctor-fib-vpp-srv6-refused` is in
 `docs/architecture/fib/fib-depth-4-srv6.md`, "Ownership and restart".
 <!-- source: internal/plugins/ldp/doctor_label.go -- labelEntriesCheckDecl -->
 <!-- source: internal/plugins/rsvpte/doctor_label.go -- labelEntriesCheckName -->
+<!-- source: internal/plugins/rsvpte/dropped_messages.go -- droppedMessages.findings -->
 <!-- source: internal/plugins/fib/vpp/doctor_label.go -- labelEntriesCheckDecl -->
 <!-- source: internal/plugins/fib/vpp/doctor_route.go -- staleRoutesCheckDecl -->
 <!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6CheckDecl, srv6DoctorFindings -->

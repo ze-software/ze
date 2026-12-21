@@ -17,6 +17,7 @@ bandwidth reservation.
 | Component registration, config, reconcile | `register.go` |
 | `show rsvp-te ...` proxies and data builders | `cmd_show.go`, `show_data.go` |
 | Raw-socket readiness check | `doctor.go` |
+| Dropped-message events and their doctor check | `dropped_messages.go` |
 
 Fast Reroute (RFC 4090) is a separate layer: see
 [`mpls-rsvp-te-fast-reroute.md`](mpls-rsvp-te-fast-reroute.md).
@@ -529,6 +530,67 @@ the session endpoint, and reverse-path filtering that
 accepts that preserved source. Creating the sockets needs `CAP_NET_RAW`;
 setting a bypass packet mark also needs `CAP_NET_ADMIN` on kernels before 5.17.
 The doctor check probes raw-socket capability, not these forwarding conditions.
+
+Ze judges the IP TTL of an intercepted message itself. Linux `ip_forward` gives a
+Router Alert datagram to the socket (`ip_call_ra_chain`) before it compares the TTL
+with one, so an expired PATH, PathTear or ResvConf still reaches the plugin.
+`handlePacket` drops a message addressed to another node whose IP TTL is zero or one,
+before it decodes the message, and logs `rsvp-te: IP TTL exhausted in transit,
+dropping`. RFC 792: "If the gateway processing
+a datagram finds the time to live field is zero it must discard the datagram." A
+message addressed to one of this node's own addresses is received whatever its TTL.
+The check is on the IP header. The Send_TTL inside the RSVP header is a second bound,
+which a PATH or ResvConf relay lowers by one.
+
+The check applies although RFC 2205 Section 3.11.5 has such messages "diverted to the
+RSVP program for processing, without being forwarded." RFC 792 places the discard on
+the gateway "processing a datagram", not only on one that forwards it, and RFC 791
+Section 3.1 has "every module that processes a datagram" lower the TTL. The relay also
+sends the message on to the same IP destination, so it does the work of a forwarder,
+and Linux has left the TTL to it. Section 3.11.5 itself requires that the "IP TTL with
+which it arrived, must also be available to the RSVP process."
+
+A message with TTL zero or one whose destination cannot be judged, because the node's
+addresses cannot be read, is dropped too, one for this node included. The log line is
+`rsvp-te: local address lookup failed, message dropped`, with the source, the
+destination and the TTL. An address dump the kernel reports as interrupted is repeated
+up to three times first, so a changing address table does not cause the drop by itself.
+A PATH, RESV or ResvConf with a higher TTL also needs those addresses, and a failed read
+drops it with the same line.
+
+Each drop is logged under a doctor code and raised on the report bus as an error event
+under the same code, through the plugin report queue:
+
+| Code | Subject | Fix |
+|------|---------|-----|
+| `doctor-rsvpte-ttl-exhausted` | `messages in transit` | `ze show traceroute <destination of the last message>` |
+| `doctor-rsvpte-address-lookup-failed` | `local address lookup` | `ze show interface` |
+
+A sender chooses how many of these messages arrive and which addresses they carry, so
+neither may reach the bus unbounded. The subject is a constant, the addresses are in the
+message, and each code raises at most one event in ten minutes (`dropEventInterval`).
+Ze keeps one fixed-size record for each code: the count since the engine started, and the
+time, source, destination and cause of the last drop. The log keeps one line for each
+dropped message.
+
+The runtime doctor check `rsvp-te-dropped-messages` reads those records and answers one
+warning for each code whose last drop is less than an hour old. `show doctor` also lists
+the event, because an event is history that no check replaces.
+
+**Limit.** Ze sends no ICMP Time Exceeded for a message it discards here, and it owes
+one. RFC 1812 Section 5.2.7.3: "A router MUST generate a Time Exceeded message Code 0
+(In Transit) when it discards a packet due to an expired TTL field." Section 5.3.1
+repeats the MUST. Linux sends it for every other datagram whose TTL it finds exhausted.
+`plan/post-release/features/spec-rsvpte-non-rsvp-neighbors.md` (AC-8) owns the missing message.
+
+<!-- source: internal/plugins/rsvpte/engine.go -- handlePacket, handlePathTransit -->
+<!-- source: internal/plugins/rsvpte/transport_linux.go -- completeDump, rawTransport.LocalAddresses -->
+<!-- source: internal/plugins/rsvpte/confirmation.go -- handleResvConf -->
+<!-- source: internal/plugins/rsvpte/dropped_messages.go -- droppedMessages, noteTTLExhausted, noteAddressLookupFailed -->
+<!-- source: internal/plugins/rsvpte/register_doctor_codes.go -- droppedMessagesCheckDecl, doctorEventCodes -->
+<!-- test: internal/plugins/rsvpte/dropped_messages_test.go TestTTLExhaustedFloodRaisesOneEventPerInterval -->
+<!-- source: internal/plugins/rsvpte/rfc792_transit_ttl_test.go -- TestRFC792TransitDiscardsExpiredRSVPDatagram -->
+<!-- source: internal/plugins/rsvpte/router_alert_ttl_integration_linux_test.go -- TestIntegrationRSVPRouterAlertExpiredTTL -->
 
 The ERO resolver records both the native lookup destination and its adjacent next
 hop. Ordinary PATH carriage uses that next hop for the Linux route query and

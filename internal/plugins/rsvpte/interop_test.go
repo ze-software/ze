@@ -58,12 +58,14 @@ func (fab *fabric) attach(self netip.Addr) *fabricPort {
 	return p
 }
 
+// Send carries msg with the IP TTL the raw transport gives it: the Send_TTL of
+// the RSVP common header (RFC 2205 Section 3.1). SendPath does the same.
 func (p *fabricPort) Send(dst netip.Addr, msg []byte) error {
-	return p.deliver(dst, Packet{Src: p.self, Dst: dst, Payload: append([]byte(nil), msg...)})
+	return p.deliver(dst, Packet{Src: p.self, Dst: dst, TTL: msg[4], Payload: append([]byte(nil), msg...)})
 }
 
 func (p *fabricPort) SendPath(route PathRoute, msg []byte) error {
-	return p.deliver(route.NextHop, Packet{Src: route.Source, Dst: route.Destination, Payload: append([]byte(nil), msg...)})
+	return p.deliver(route.NextHop, Packet{Src: route.Source, Dst: route.Destination, TTL: msg[4], Payload: append([]byte(nil), msg...)})
 }
 
 func (p *fabricPort) deliver(dst netip.Addr, pkt Packet) error {

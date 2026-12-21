@@ -336,17 +336,33 @@ func (t *rawTransport) SendPath(route PathRoute, msg []byte) error {
 	return nil
 }
 
+// dumpRetries is how many times completeDump asks again. Three covers a table
+// that is merely churning; one that changes under four dumps is worth reporting.
+const dumpRetries = 3
+
+// completeDump repeats a netlink dump while the kernel reports it interrupted:
+// the table changed during the walk, so the answer can lack an entry it holds.
+func completeDump[T any](dump func() ([]T, error)) ([]T, error) {
+	for range dumpRetries + 1 {
+		entries, err := dump()
+		if !errors.Is(err, netlink.ErrDumpInterrupted) {
+			return entries, err
+		}
+	}
+	return nil, fmt.Errorf("table still changing after %d dumps: %w", dumpRetries+1, netlink.ErrDumpInterrupted)
+}
+
 func (t *rawTransport) LocalAddresses() ([]InterfaceAddress, error) {
 	t.sendMu.Lock()
 	defer t.sendMu.Unlock()
 	if t.closed {
 		return nil, os.ErrClosed
 	}
-	assigned, err := t.routes.AddrList(nil, unix.AF_INET)
+	assigned, err := completeDump(func() ([]netlink.Addr, error) { return t.routes.AddrList(nil, unix.AF_INET) })
 	if err != nil {
 		return nil, fmt.Errorf("rsvp-te: local interface addresses: %w", err)
 	}
-	links, err := t.routes.LinkList()
+	links, err := completeDump(t.routes.LinkList)
 	if err != nil {
 		return nil, fmt.Errorf("rsvp-te: local interfaces: %w", err)
 	}

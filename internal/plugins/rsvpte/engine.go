@@ -90,8 +90,8 @@ type engine struct {
 	peers     peerIdentity
 	control   sync.Mutex // Serializes signaling, config reconciliation and link failure.
 	stopped   atomic.Bool
-	// cfgPtr holds the active config behind an atomic pointer so OnConfigApply can
-	// swap in a reloaded config (new interfaces, bypasses, refresh period) while the
+	drops     droppedMessages
+	// cfgPtr holds the active config. OnConfigApply swaps in a reloaded one while the
 	// run loop reads it. Read it via e.cfg(); never store the struct directly.
 	cfgPtr atomic.Pointer[rsvpteConfig]
 	log    *slog.Logger
@@ -173,6 +173,27 @@ func (e *engine) handlePacket(pkt Packet) {
 		return
 	}
 	e.handlingFrom, e.handling = pkt.Src, nil
+	// Linux hands a Router Alert datagram to this plugin from ip_forward before
+	// it reads the TTL, so the discard a gateway owes is made here, ahead of
+	// everything the message could change or relay.
+	// RFC 792, Time Exceeded: "If the gateway processing a datagram finds the
+	// time to live field is zero it must discard the datagram."
+	// TTL one reaches zero on this node. RFC 791 Section 3.1: "every module that
+	// processes a datagram must decrease the TTL by at least one".
+	// A datagram for one of this node's own addresses ends here whatever its
+	// TTL. A Packet with no Dst did not come from an IP socket.
+	if pkt.Dst.IsValid() && pkt.TTL <= 1 {
+		if err := e.refreshLocalAddresses(); err != nil {
+			e.log.Warn("rsvp-te: local address lookup failed, message dropped", "src", pkt.Src, "dest", pkt.Dst, "ttl", pkt.TTL, "error", err, "code", codeDoctorRSVPTEAddressLookupFailed)
+			e.noteAddressLookupFailed(pkt, err)
+			return
+		}
+		if !e.isLocalAddress(pkt.Dst) {
+			e.log.Warn("rsvp-te: IP TTL exhausted in transit, dropping", "src", pkt.Src, "dest", pkt.Dst, "ttl", pkt.TTL, "code", codeDoctorRSVPTETTLExhausted)
+			e.noteTTLExhausted(pkt)
+			return
+		}
+	}
 	msg, err := DecodeMessage(pkt.Payload)
 	if err != nil {
 		e.log.Warn("rsvp-te: decode failed", "src", pkt.Src, "error", err)
@@ -196,7 +217,8 @@ func (e *engine) handlePacket(pkt Packet) {
 	switch msg.Header.MsgType {
 	case MsgTypePath, MsgTypeResv, MsgTypeResvConf:
 		if err := e.refreshLocalAddresses(); err != nil {
-			e.log.Warn("rsvp-te: local address lookup failed", "error", err)
+			e.log.Warn("rsvp-te: local address lookup failed, message dropped", "src", pkt.Src, "dest", pkt.Dst, "ttl", pkt.TTL, "error", err, "code", codeDoctorRSVPTEAddressLookupFailed)
+			e.noteAddressLookupFailed(pkt, err)
 			return
 		}
 	}

@@ -2,6 +2,28 @@
   {
     "rid": "RFC792-TimeExceeded-1",
     "polarity": "positive",
+    "unit": "internal/plugins/rsvpte/rfc792_transit_ttl_test.go::TestRFC792TransitDiscardsExpiredRSVPDatagram",
+    "unit-sha": "47a72ee7b3ea18ae",
+    "claim-sha": "4fd1584c76f15bb0",
+    "route": "mutant",
+    "producer": "internal/plugins/rsvpte/engine.go::handlePacket",
+    "producer-sha": "6fce9d1d5df40dbc",
+    "break": "line 185: \"pkt.TTL \u003c= 1\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC792-TimeExceeded-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/rsvpte/rfc792_transit_ttl_test.go::TestRFC792TransitDiscardsExpiredRSVPDatagram",
+    "unit-sha": "47a72ee7b3ea18ae",
+    "claim-sha": "4754e139d9947a99",
+    "route": "mutant",
+    "producer": "internal/plugins/rsvpte/engine.go::handlePacket",
+    "producer-sha": "6fce9d1d5df40dbc",
+    "break": "line 185: \"\u003c= 1\" -\u003e \"\u003c= 2\""
+  },
+  {
+    "rid": "RFC792-TimeExceeded-1",
+    "polarity": "positive",
     "unit": "internal/plugins/vrrp/rfc792_gateway_icmp_integration_linux_test.go::TestGatewayICMPTTLDiscard",
     "unit-sha": "b162d0c6b59927d4",
     "claim-sha": "31f983b95e36384f",

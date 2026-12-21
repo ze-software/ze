@@ -3,6 +3,7 @@
 // Related: fsm.go -- per-LSP state machine
 // Related: admission.go -- bandwidth admission control
 // Related: events.go -- event bus handles
+// Related: dropped_messages.go -- the record the rsvp-te-dropped-messages check reads
 //
 // Package rsvpte implements RSVP-TE (RFC 3209) for explicitly-routed
 // MPLS LSPs with bandwidth reservation. RSVP runs on raw IP (protocol 46).
@@ -25,6 +26,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
@@ -751,6 +753,18 @@ func (s *rsvpteTxState) routerIDDoctorFindings() []rpc.DoctorCheckDiagnostic {
 	}}
 }
 
+// droppedMessageFindings answers the rsvp-te-dropped-messages check.
+func (s *rsvpteTxState) droppedMessageFindings() []rpc.DoctorCheckDiagnostic {
+	s.mu.Lock()
+	running := s.eng
+	s.mu.Unlock()
+	// refuse-by-default: guards runRSVPTEEngine -- with no engine RSVP-TE receives no message, so it dropped none
+	if running == nil {
+		return nil
+	}
+	return running.drops.findings(time.Now())
+}
+
 func (s *rsvpteTxState) attachEngine(e *engine, fib *busFIB) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -798,10 +812,14 @@ func runRSVPTEEngine(conn net.Conn) int {
 	var workers sync.WaitGroup
 	var workersMu sync.Mutex
 	var stopWorkers context.CancelFunc
+	// issues carries the engine's events to the daemon's report bus. It stops
+	// after the engine that reports through it, and before p closes.
+	var issues *issuequeue.Queue
 	var activated bool
 	defer func() {
 		workersMu.Lock()
 		stop := stopWorkers
+		queue := issues
 		workersMu.Unlock()
 		if stop != nil {
 			stop()
@@ -809,6 +827,9 @@ func runRSVPTEEngine(conn net.Conn) int {
 		workers.Wait()
 		if running := tx.detachEngine(); running != nil {
 			running.shutdown()
+		}
+		if queue != nil {
+			queue.Stop()
 		}
 	}()
 
@@ -863,6 +884,8 @@ func runRSVPTEEngine(conn net.Conn) int {
 		var cancelWorkers context.CancelFunc
 		ctx, cancelWorkers = context.WithCancel(ctx) //nolint:gosec // the deferred cleanup at the top of this function calls stopWorkers
 		stopWorkers = cancelWorkers
+		issues = issuequeue.Start(p)
+		reports := issues
 		activated = true
 		workersMu.Unlock()
 
@@ -884,6 +907,7 @@ func runRSVPTEEngine(conn net.Conn) int {
 			}
 			fib := &busFIB{bus: getEventBus(), loc: loc, remote: remote}
 			e := newEngine(t, lspTable, admission, fib, cfg, log)
+			e.drops.issues = reports
 			e.startPeerIdentity(ctx)
 			tx.attachEngine(e, fib)
 			eng = e
@@ -979,6 +1003,8 @@ func runRSVPTEEngine(conn net.Conn) int {
 			return fib.labelDoctorFindings(), nil
 		case routerIDRestartCheckName:
 			return tx.routerIDDoctorFindings(), nil
+		case droppedMessagesCheckName:
+			return tx.droppedMessageFindings(), nil
 		default:
 			return nil, fmt.Errorf("unknown rsvp-te doctor check %s", name)
 		}
@@ -993,7 +1019,7 @@ func runRSVPTEEngine(conn net.Conn) int {
 		ApplyBudget:        1,
 		Commands:           commandDecls(),
 		Sends:              rsvpteSends(),
-		DoctorChecks:       []rpc.DoctorCheckDecl{labelEntriesCheckDecl, routerIDRestartCheckDecl},
+		DoctorChecks:       []rpc.DoctorCheckDecl{labelEntriesCheckDecl, routerIDRestartCheckDecl, droppedMessagesCheckDecl},
 	})
 	if err != nil {
 		log.Error("rsvp-te engine failed", "error", err)
