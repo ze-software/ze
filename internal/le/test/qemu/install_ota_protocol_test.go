@@ -115,6 +115,13 @@ func TestApplianceOTASignedVerificationSteps(t *testing.T) {
 	}
 }
 
+// otaGrowResponse and otaGrownStorage are what an appliance answers once its
+// persistent storage grew: the sizes agree, and stay the same on every boot.
+const (
+	otaGrowResponse = `{"changed":true,"message":"grown","device":"/dev/vda4","disk-bytes":2684354560,"partition-bytes-before":536870912,"partition-bytes-after":1526726656,"filesystem-bytes-before":536870912,"filesystem-bytes-after":1526726656,"duration-ms":12}`
+	otaGrownStorage = `{"persistent":{"device":"/dev/vda4","disk-bytes":2684354560,"partition-bytes":1526726656,"filesystem-bytes":1526726656,"growth":"grown","project-quota":"enforced"}}`
+)
+
 type otaProtocolFixture struct {
 	mu               sync.Mutex
 	installer        *Installer
@@ -491,6 +498,10 @@ func (fixture *otaProtocolFixture) sshConnection(connection net.Conn, config *ss
 			case command.Command == HostnameQuery:
 				fixture.hostnameQueries[fixture.runtime]++
 				_, _ = fmt.Fprintf(channel, `{"host":{"hostname":%q}}`, fixture.host)
+			case command.Command == storageGrowCommand:
+				_, _ = io.WriteString(channel, otaGrowResponse)
+			case command.Command == storageQueryCommand:
+				_, _ = io.WriteString(channel, otaGrownStorage)
 			case command.Command == "show health | json":
 				fixture.healthBoots = append(fixture.healthBoots, fixture.runtime)
 				output, ok := fixture.healthOutput[fixture.runtime]
