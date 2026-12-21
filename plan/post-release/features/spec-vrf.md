@@ -6,7 +6,7 @@
 | Priority | P3 |
 | Subsystem | forwarding |
 | Release reason | Full VRF isolation is not yet offered; the August correction refuses the formerly silent schema-only leaf, so that old defect is not deferred again. |
-| Depends | spec-vrf-2-route-tables.md, spec-fib-nexthop-objects-vpp-metric.md (Track B), spec-bgp-netns.md |
+| Depends | spec-vrf-2-route-tables.md, spec-bgp-netns.md |
 | Phase | 3 |
 | Updated | 2026-12-21 |
 
@@ -24,7 +24,7 @@
 
 ## Task
 
-Phase 3 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Lands **after** Phase 1 (config, nested delivery, `DataPlaneFeature` walk, 15-char instance names) and Phase 2 (`locrib` + `sysrib` + unambiguous wire `TableID` + `fib-kernel`/`fib-vpp` per-table keys), and **before** Phase 4 (protocols and services), so no routing protocol runs inside an instance before its devices, tables, rules, sysctls, and `vrfnet` socket helper exist.
+Phase 3 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Lands **after** Phase 1 (config, nested delivery, `DataPlaneFeature` walk, 15-char instance names) and Phase 2 (`spec-vrf-2-route-tables.md`: `locrib` + forked-plugin RPCs + `sysrib` + unambiguous wire `TableID` + `fib-kernel`/`fib-vpp` per-table keys), and **before** Phase 4 (protocols and services), so no routing protocol runs inside an instance before its devices, tables, rules, sysctls, and `vrfnet` socket helper exist. **Lifts Phase 1's verify refusal on named `network { instance }` blocks** (nested `bgp`/`ospf`/`isis`/`static` remain refused until Phase 4, `import` until Phase 6, and `route-distinguisher`/`route-target` until Phase 8b).
 
 Interfaces stay VRF-free under top-level `interface { ... }` (owner choice, 2026-12-21). Membership lives in `network { instance <name> { table <1000..1999>; interface [ <unit> ... ]; } }`, so this spec **deletes** the schema-only stub `leaf vrf` in `ze-iface-conf.yang`, `unimplementedVRFValidator`, its registration, and `validators_vrf_test.go`.
 
@@ -34,8 +34,8 @@ Interfaces stay VRF-free under top-level `interface { ... }` (owner choice, 2026
   - Create Linux `netlink.Vrf` master devices with manual `Table: N` (`1000..1999` from `iprule.VRFTables`; `default` is `RT_TABLE_MAIN` `254` with no device) and enslave member units via `LinkSetMaster`. Instance names MUST be at most 15 bytes (Linux `IFNAMSIZ-1`), MUST NOT be reserved names `default` or `all`, and MUST NOT collide with any configured interface name.
   - Enforce socket-isolation sysctls via `sysctl`: `net.ipv4.tcp_l3mdev_accept=0`, `net.ipv4.udp_l3mdev_accept=0`, and `net.ipv4.raw_l3mdev_accept=0` (note `raw_l3mdev_accept` defaults to `1` in Linux, so leaving it untouched leaks non-default instance packets to unbound raw sockets in `default`, e.g., OSPF/BFD).
   - **Unified Linux FIB rule priority layout (fixes overlapping IPs, PBR inside an instance, MPLS `1`/`2`, operator rules, and IPsec `30000` together):**
-    - Applied **only when at least one non-default `network { instance }` is configured**; routers with zero non-default instances keep `pref 0 lookup local` and MPLS `1`/`2` untouched. When the last non-default instance is deleted (Phase 5), Ze restores `pref 0 lookup local` **before** deleting `pref 1001` (make-before-break) and restores MPLS ordering cleanly.
-    - `pref 100..999`: `policyroute` ONLY (max **900** rules; config verify refuses > 900 `policyroute` `ip rule` entries so rules never reach `1000`; guarded by nftables `fib daddr type != local` so PBR never steals local router packets; runs BEFORE `l3mdev` so PBR works **inside** non-default instances too).
+    - Applied **only when at least one non-default `network { instance }` is configured**; routers with zero non-default instances keep `pref 0 lookup local`, MPLS `1`/`2`, and no 900-rule PBR cap untouched. Live transitions serialize inside `mplsContextState.mu` and delete each old selector before adding the replacement (because `ensureMPLSSelector` refuses a second rule for the same table, keeping a guard active fail-closed). When the last non-default instance is deleted (Phase 5), Ze restores `pref 0 lookup local` marked with **`Protocol: unix.RTPROT_KERNEL`** (so `ensureMPLSSelector`'s kernel-local exemption accepts it) **before** deleting `pref 1001` (make-before-break) and swaps MPLS rules back cleanly.
+    - `pref 100..999`: `policyroute` ONLY (max **900** rules **only when >= 1 non-default instance is configured**; config verify refuses > 900 `policyroute` `ip rule` entries when any non-default instance exists so rules never reach `1000`; guarded by nftables `fib daddr type != local` so PBR never steals local router packets; runs BEFORE `l3mdev` so PBR works **inside** non-default instances too).
     - `pref 1000`: `lookup [l3mdev-table]` (keeps overlapping IPs inside their instance).
     - `pref 1001`: `lookup local` (moved from `pref 0`, delivering `default` local traffic before MPLS and IPsec).
     - `pref 1010` / `pref 1011`: MPLS `mplsContextPriority` and `mplsGuardPriority` (moved from `1` / `2` in `internal/plugins/fib/kernel/mplscontext_linux.go` so they stay after `lookup local`). **The conflict check in `mplscontext_linux.go` MUST also be updated** (it currently exempts only `Priority == 0 && Table == RT_TABLE_LOCAL && Protocol == RTPROT_KERNEL` and refuses any unmarked rule `<= mplsGuardPriority`) so it exempts Ze's `l3mdev` (`1000`) and moved `local` (`1001`) rules.
@@ -43,8 +43,9 @@ Interfaces stay VRF-free under top-level `interface { ... }` (owner choice, 2026
     - `pref 30000`: `IPsecSourceGuardPriority` (unchanged, after `lookup local`).
     - `pref 32766`: `lookup main`.
     - Reserve `1000..1019` alongside `30000` in `internal/plugins/routingtable/yang/ze-routing-table-conf.yang`, and enforce the `>= 1020` floor whenever any non-default instance is configured.
-  - **IPv6 RA default route with `route-priority`:** update `internal/component/iface/register.go` (`applyLinkEvent` / `raRoutePriority`) to pass the owning unit's `network { instance }` table ID when Ze installs an IPv6 router-advertised default route itself (otherwise an uplink in `red` with `route-priority` installs `::/0` into `main`).
-  - **Firewall `iif` Phase 3..7 guard:** when Phase 3 enslaves `eth0.100` to `red`, Linux reports forwarded packets as `iif = red`, which would silently bypass an existing firewall rule matching `eth0.100`. Phase 3 refuses at config verify any `firewall` rule matching an interface unit enslaved to a non-default `network { instance }`; Phase 7 lifts that refusal once `from/to { network-instance }` and VRF-aware `iif` handling land.
+  - **IPv6 RA and PPPoE client default routes (shared with `plan/post-release/features/spec-dhcp-learned-routes-table-and-next-hop.md`):** update `internal/component/iface/register.go` (`handleRouterDiscovered`, `handleRouterLost`, `handleLinkDownIPv6`, and `handleLinkUpIPv6`) so install, remove, and metric-change ALL carry the owning unit's `network { instance }` table ID (otherwise an uplink in `red` leaves stale routes or writes `::/0` into `main`). Update `internal/component/iface/pppoe_native_write.go` (`addNativeRoute` / `removeNativeRoute`) identically for PPPoE client IPv4 `0.0.0.0/0`. Coordinate with `spec-dhcp-learned-routes-table-and-next-hop.md` so RA/DHCP/PPPoE table placement is shared, not implemented twice.
+  - **Firewall `iif` Phase 3..7 guard:** when Phase 3 enslaves `eth0.100` to `red`, Linux reports forwarded packets as `iif = red`, which would silently bypass an existing firewall rule matching `eth0.100`. Phase 3 refuses at config verify any `firewall` rule matching an enslaved unit — **both exact interface names and wildcard patterns such as `eth0*`** — and Phase 7 lifts that refusal once `from/to { network-instance }` and VRF-aware `iif` handling land.
+  - **IPsec docs:** update `docs/guide/ipsec.md` and `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` where both state Ze `"never moves the local rule"`.
   - Install high-metric `unreachable 0.0.0.0/0` and `unreachable ::/0` routes in every non-default Linux VRF table so lookup misses never fall through to `main`.
   - Support `interface cross-connect <name>` (`port <name>` x 2, lowered to Linux `veth` pairs, leaving existing kernel-only `interface veth` untouched) including `vlan-id` units, 3+-instance `interface bridge` + `cross-connect`, and BGP peering.
   - Coordinate WireGuard `fwmark` rules without colliding with `policyroute`'s fwmark range (`0x50000..0x5FFFF`).
@@ -62,7 +63,7 @@ Interfaces stay VRF-free under top-level `interface { ... }` (owner choice, 2026
   - Separate WireGuard and tunnel inner overlay instance (`sw_interface_set_table`) from outer underlay table (`WireguardPeer.TableID`, `GreTunnel.OuterTableID`, `IpipTunnel.TableID`, `VxlanAddDelTunnelV3.EncapVrfID`), and refuse Linux `wireguard fwmark` under `vpp`.
   - **Option A `interface cross-connect` boundaries (owner choice, 2026-12-21):** implement VPP `pipe` pairs (`pipe_create` / `pipe_delete`, vendoring GoVPP's `pipe` binapi in a separate dependency commit) behind `interface cross-connect <name>` (`port <name>` x 2, `ze:backend "kernel vpp"`) for **untagged 2-instance point-to-point L3 links**, registering both `port` names as `configured-interface` targets. Pinned VPP `v26.06` `pipe` source confirms `"we do not support the tagged traffic"`; refuse `vlan-id` units on `cross-connect`, 3+-instance bridging over `cross-connect`, and BGP/LCP across `cross-connect` at verify under `vpp` (tracked in Phase 9, `spec-vrf-vpp-advanced.md`).
 
-Route table isolation (`locrib` + `sysrib`), relaxing `route_view_output.go`, unambiguous wire `TableID` and `NextHopTableID` (`254` = `default`, `0` = missing/unset), and table-scoped VPP stale sweeping belong to Phase 2 (`spec-fib-nexthop-objects-vpp-metric.md` Track B). Services and outbound clients belong to Phase 4 (`spec-vrf-4-protocols-and-services.md`, `spec-vrf-management-listeners.md`).
+Route table isolation (`locrib` + forked-plugin RPCs + `sysrib`), relaxing `route_view_output.go`, unambiguous wire `TableID` and `NextHopTableID` (`254` = `default`, `0` = missing/unset), and table-scoped VPP stale sweeping belong to Phase 2 (`spec-vrf-2-route-tables.md`). Services and outbound clients belong to Phase 4 (`spec-vrf-4-protocols-and-services.md`, `spec-vrf-management-listeners.md`).
 
 ## Required Reading
 
@@ -73,6 +74,8 @@ Route table isolation (`locrib` + `sysrib`), relaxing `route_view_output.go`, un
 - [ ] `internal/plugins/iface/vpp/` - VPP interface, LCP, tunnel, WireGuard, and FIB readback code
 - [ ] `internal/component/vpp/startupconf.go` - `linux_nl_plugin.so` loading
 - [ ] `docs/research/vpp-deployment-reference.md` and `docs/features/interfaces.md`
+- [ ] `docs/guide/ipsec.md` and `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - `"never moves the local rule"` claims updated in Phase 3
+- [ ] `plan/post-release/features/spec-dhcp-learned-routes-table-and-next-hop.md` - shared ownership of RA/DHCP/PPPoE learned routes
 - [ ] `ai/rules/platform-linux.md` - Linux integration tests mandatory (`option=needs-linux`)
 
 ### RFC Summaries
@@ -82,8 +85,8 @@ Route table isolation (`locrib` + `sysrib`), relaxing `route_view_output.go`, un
 
 **Source files verified:**
 - [x] `internal/component/iface/yang/ze-iface-conf.yang` - carries stub per-unit `leaf vrf` with `ze:validate "unimplemented-vrf"`; no `list cross-connect`; `list veth` is kernel-only with unaddressed peer (`register_kind_veth.go`); `list bridge` is `ze:backend "kernel"` even though `ifacevpp.go` implements `CreateBridge` / `BridgeAddPort`.
-- [x] `internal/plugins/fib/kernel/mplscontext_linux.go` - defines `mplsContextPriority = 1` and `mplsGuardPriority = 2`, relying on `lookup local` running first at `pref 0`, and its conflict check exempts only `Priority == 0 && Table == RT_TABLE_LOCAL && Protocol == RTPROT_KERNEL`, refusing any unmarked rule with `Priority <= mplsGuardPriority`.
-- [x] `internal/component/iface/register.go` (`applyLinkEvent`, `raRoutePriority`) - installs IPv6 router-advertised default routes without passing a table ID when `route-priority` is set.
+- [x] `internal/plugins/fib/kernel/mplscontext_linux.go` - defines `mplsContextPriority = 1` and `mplsGuardPriority = 2`, refuses a second selector rule for the same `key.tableID` (`unix.EEXIST`), and its conflict check exempts only `Priority == 0 && Table == RT_TABLE_LOCAL && Protocol == RTPROT_KERNEL`, refusing any unmarked rule with `Priority <= mplsGuardPriority`.
+- [x] `internal/component/iface/register.go` (`handleRouterDiscovered`, `handleRouterLost`, `handleLinkDownIPv6`, `handleLinkUpIPv6`) and `internal/component/iface/pppoe_native_write.go` (`addNativeRoute`, `removeNativeRoute`) - install, remove, and change metrics on IPv6 RA and PPPoE client IPv4 default routes without passing a table ID.
 - [x] `internal/component/vpp/startupconf.go` (`buildStartupConf`) - unconditionally loads `linux_nl_plugin.so` whenever `vpp.lcp.enabled` is true and does not know whether `fib vpp` is configured.
 - [x] `internal/component/iface/config_apply.go` (`applyConfigPass`) - calls `SetupLCPPair` only for `dummy` and `bond` (never `ethernet`); calls `BridgeSetSTP` whenever `BridgeSTPUnreported`.
 - [x] `internal/core/iprule/iprule.go` (`VRFTables`, `PolicyRouteAutoTables`, `IPsecSourceGuardTables`, `IPsecSourceGuardPriority`) - reserves `1000..1999`, `2000..2999`, `3000..3999`, priority `30000`.
@@ -113,7 +116,7 @@ Route table isolation (`locrib` + `sysrib`), relaxing `route_view_output.go`, un
 
 ### Transformation Path
 1. Receive validated `network { instance }` registry from Phase 1 (instance names 1..15 bytes, not `default`/`all`, no collision with interface names, unique `table` IDs `1000..1999`, unique unit membership).
-2. **Kernel apply:** enforce `tcp/udp/raw_l3mdev_accept=0`; **when at least one non-default instance is configured**, install `pref 1000 l3mdev`, `pref 1001 lookup local`, move MPLS rules to `pref 1010`/`1011` (with updated conflict check), remove `pref 0` local default (when the last non-default instance is deleted in Phase 5, restore `pref 0 lookup local` before deleting `pref 1001` make-before-break); create `netlink.Vrf` (`Table: N`); install high-metric `unreachable 0.0.0.0/0` and `unreachable ::/0` in every non-default table; enslave member units (`LinkSetMaster`); pass owning table ID in `applyLinkEvent`/`raRoutePriority` for IPv6 RA `route-priority` defaults; create `veth` pairs for `interface cross-connect` and Linux `bridge` for 3+-instance stitching.
+2. **Kernel apply:** enforce `tcp/udp/raw_l3mdev_accept=0`; **when at least one non-default instance is configured**, install `pref 1000 l3mdev`, `pref 1001 lookup local`, swap MPLS rules to `pref 1010`/`1011` inside `mplsContextState.mu` (deleting each old selector before adding its replacement, with updated conflict check), remove `pref 0` local default (when the last non-default instance is deleted in Phase 5, restore `pref 0 lookup local` with `Protocol: unix.RTPROT_KERNEL` before deleting `pref 1001` make-before-break); create `netlink.Vrf` (`Table: N`); install high-metric `unreachable 0.0.0.0/0` and `unreachable ::/0` in every non-default table; enslave member units (`LinkSetMaster`); pass owning table ID in `handleRouterDiscovered`/`handleRouterLost`/`handleLinkDownIPv6`/`handleLinkUpIPv6` and `pppoe_native_write.go` (`addNativeRoute`/`removeNativeRoute`); create `veth` pairs for `interface cross-connect` and Linux `bridge` for 3+-instance stitching.
 3. **VPP apply:** configure multicast-safe `linux-nl` / `fib-vpp` startup behavior; create IPv4+IPv6 tables (`ip_table_add_del`) before binding (`sw_interface_set_table` for both AFs), and bind before adding addresses; create untagged `pipe` pairs (`pipe_create`) for `interface cross-connect`; extend `SetupLCPPair` to `ethernet` + VLAN subinterfaces; set tunnel underlay table IDs; skip `BridgeSetSTP(..., false)` on `BridgeSTPUnreported`.
 4. **VPP live reload rebind:** remove addresses, call `sw_interface_set_table` for both AFs, re-add addresses.
 5. **VPP reconnect reconciliation:** reconcile tables and bindings via `ip_table_dump` and `sw_interface_get_table`.
@@ -124,14 +127,14 @@ Route table isolation (`locrib` + `sysrib`), relaxing `route_view_output.go`, un
 | Boundary | How | Verified |
 |----------|-----|----------|
 | Config <-> single shared `iface` | `network { instance }` registry -> Linux l3mdev or VPP IP tables | [ ] |
-| `iface` <-> `sysrib` / `fib` | explicit `TableID` owned by `spec-fib-nexthop-objects-vpp-metric.md` Track B | [ ] |
+| `iface` <-> `sysrib` / `fib` | explicit `TableID` owned by `spec-vrf-2-route-tables.md` | [ ] |
 | `iface/vpp` <-> VPP startup | multicast-safe `linux-nl` / `fib-vpp` config wired to active FIB backend | [ ] |
 | `iface/vpp` <-> Linux l3mdev (LCP) | TAP shadow enslaved to mirrored Linux VRF device (`vpp.lcp.netns == ""`) | [ ] |
 | Phase 4 protocols/services <-> kernel | `internal/core/vrfnet/` `SO_BINDTODEVICE` | [ ] |
 
 ### Integration Points
 - `internal/core/vrfnet/` (new) - shared `SO_BINDTODEVICE` helper for Phase 4.
-- `internal/component/iface/` - delete stub `leaf vrf`, add `list cross-connect` (`port` x 2, `configured-interface` target), pass owning instance table ID in `register.go` (`applyLinkEvent` / `raRoutePriority`), extend `SetupLCPPair` to `ethernet`, skip `BridgeSetSTP(..., false)` on VPP when `BridgeSTPUnreported`.
+- `internal/component/iface/` - delete stub `leaf vrf`, add `list cross-connect` (`port` x 2, `configured-interface` target), pass owning instance table ID in `register.go` (`handleRouterDiscovered`, `handleRouterLost`, `handleLinkDownIPv6`, `handleLinkUpIPv6`) and `pppoe_native_write.go` (`addNativeRoute`, `removeNativeRoute`), extend `SetupLCPPair` to `ethernet`, skip `BridgeSetSTP(..., false)` on VPP when `BridgeSTPUnreported`.
 - `internal/component/vpp/startupconf.go` - multicast-safe `linux-nl` / `fib-vpp` resolution aware of active FIB backend.
 - `internal/plugins/fib/kernel/mplscontext_linux.go` - move `mplsContextPriority`/`mplsGuardPriority` from `1`/`2` to `1010`/`1011` and update the conflict check to exempt `1000` `l3mdev` and `1001` `local`.
 - `internal/plugins/iface/netlink/` - `netlink.Vrf`, `l3mdev` sysctls, `pref 1000`/`1001` rule manager (active only when >= 1 non-default instance exists), unreachable default guard, capability checks, `cross-connect` (`veth`) + `bridge`.
@@ -162,7 +165,7 @@ Route table isolation (`locrib` + `sysrib`), relaxing `route_view_output.go`, un
 |-------|-------------------|-------------------|
 | AC-1 | Non-default `network { instance red { table 1001; interface [ eth0.100 ]; } }` | Kernel creates `netlink.Vrf` (`table 1001`) and enslaves `eth0.100`; stub `leaf vrf` and `unimplementedVRFValidator` are deleted |
 | AC-2 | Table ID outside `1000..1999`, duplicated, unit in two instances, instance name `default` or `all`, name > 15 bytes, or name clashing with an interface | Refused at config verify and `ze config validate` |
-| AC-3 | Linux overlapping IP, PBR inside `red`, MPLS context/guard, operator `routing { rule }`, IPsec guard, and zero-instance routers | With zero non-default instances, `pref 0 lookup local` and MPLS `1`/`2` stay untouched (deleting the last non-default instance restores `pref 0` before deleting `pref 1001`). With >= 1 non-default instance: `pref 100..999` PBR only (max 900 rules; `fib daddr type != local`), `pref 1000 l3mdev`, `pref 1001 lookup local`, `pref 1010`/`1011` MPLS (conflict check updated to exempt `1000`/`1001`), `pref 1020..32765` operator rules (`< 1020` refused), `pref 30000` IPsec |
+| AC-3 | Linux overlapping IP, PBR inside `red`, MPLS context/guard, operator `routing { rule }`, IPsec guard, and zero-instance routers | With zero non-default instances, `pref 0 lookup local`, MPLS `1`/`2`, and no 900-rule PBR cap stay untouched (deleting the last non-default instance restores `pref 0` with `Protocol: unix.RTPROT_KERNEL` before deleting `pref 1001` and swaps MPLS back cleanly under `mplsContextState.mu`). With >= 1 non-default instance: `pref 100..999` PBR only (max 900 rules; `fib daddr type != local`), `pref 1000 l3mdev`, `pref 1001 lookup local`, `pref 1010`/`1011` MPLS (live swap deletes old selector before adding new; conflict check updated to exempt `1000`/`1001`), `pref 1020..32765` operator rules (`< 1020` refused), `pref 30000` IPsec |
 | AC-4 | `l3mdev` socket isolation sysctls | `net.ipv4.tcp_l3mdev_accept=0`, `udp_l3mdev_accept=0`, and `raw_l3mdev_accept=0` enforced; unbound raw socket in `default` receives no packets from `red` |
 | AC-5 | Non-default Linux VRF table miss | High-metric `unreachable 0.0.0.0/0` and `unreachable ::/0` prevent fallthrough to `main` |
 | AC-6 | Ze kernel config in `deploy/kernel/runtime/` | `CONFIG_NET_L3_MASTER_DEV=y`, `CONFIG_NET_VRF=y`, and `CONFIG_NF_CONNTRACK_ZONES=y` enabled; capability check reports missing options cleanly |
@@ -175,8 +178,8 @@ Route table isolation (`locrib` + `sysrib`), relaxing `route_view_output.go`, un
 | AC-13 | `interface cross-connect <name>` (`port` x 2) on `vpp` (Option A) | Lowers to VPP `pipe` pair (`pipe_create` / `pipe_delete`) for untagged 2-instance point-to-point L3 links with TTL decrement and atomic teardown; refuses `vlan-id` units (`v26.06` `"we do not support the tagged traffic"`), 3+-instance bridging over `cross-connect`, and BGP/LCP across `cross-connect` at verify |
 | AC-14 | `iface/vpp/fib.go` readbacks | `ListKernelRoutes`, `RouteLookup`, and `AddressIsLocal` accept and query a table ID instead of hardcoding `0` |
 | AC-15 | `internal/core/vrfnet/` helper | `Listen` and `Dial` bind `SO_BINDTODEVICE` for non-default instances and bind nothing for `default` |
-| AC-16 | Top-level `firewall` rule matching an interface unit enslaved to a non-default `network { instance }` (Phase 3..7 gap) | Refused at config verify in Phase 3 (explaining Linux `iif` switch from unit to instance device); lifted in Phase 7 |
-| AC-17 | Uplink in a non-default `network { instance }` with `route-priority` set | `iface/register.go` (`applyLinkEvent` / `raRoutePriority`) installs the IPv6 RA default route (`::/0`) into the owning instance's table, never `main` |
+| AC-16 | Top-level `firewall` rule matching an enslaved unit (exact name or wildcard such as `eth0*`, Phase 3..7 gap) | Refused at config verify in Phase 3 (explaining Linux `iif` switch from unit to instance device); lifted in Phase 7 |
+| AC-17 | Uplink in a non-default `network { instance }` with IPv6 RA `route-priority` or PPPoE client default route | `handleRouterDiscovered`, `handleRouterLost`, `handleLinkDownIPv6`, `handleLinkUpIPv6` (`register.go`) and `addNativeRoute`/`removeNativeRoute` (`pppoe_native_write.go`) install, remove, and change metrics in the owning instance's table, leaving no stale routes in `main` (shared with `spec-dhcp-learned-routes-table-and-next-hop.md`) |
 
 ## TDD Test Plan
 
@@ -187,9 +190,11 @@ Route table isolation (`locrib` + `sysrib`), relaxing `route_view_output.go`, un
 | `TestVRFEnslaveRuleOrderAndSysctls` | `internal/plugins/iface/netlink/vrf_test.go` | AC-1, AC-3, AC-4, AC-5 (`1000`/`1001`, zero-instance no-op, make-before-break revert, `tcp/udp/raw_l3mdev_accept=0`, unreachable defaults) | |
 | `TestMPLSContextRulePriorities` | `internal/plugins/fib/kernel/mplscontext_test.go` | AC-3 (`1010`/`1011` after `1001` `local`) | |
 | `TestMPLSContextConflictCheckWithVRFAndMovedLocal` | `internal/plugins/fib/kernel/mplscontext_test.go` | AC-3 (conflict check exempts Ze's `1000` `l3mdev` and `1001` `local`, still refuses unrelated unmarked rules `<= 1011`) | |
-| `TestPolicyRouteMax900CapAndOperatorRuleFloor` | `internal/plugins/routingtable/validate_test.go` | AC-3 (> 900 `policyroute` rules refused; operator `routing { rule }` `< 1020` refused when >= 1 non-default instance exists) | |
-| `TestFirewallRuleOnEnslavedUnitRefusedUntilPhase7` | `internal/component/iface/network_instance_test.go` | AC-16 | |
-| `TestIPv6RADefaultRoutePriorityUsesInstanceTable` | `internal/component/iface/register_ra_test.go` | AC-17 | |
+| `TestMPLSContextLiveReprioritizeAndKernelLocalRestore` | `internal/plugins/fib/kernel/mplscontext_test.go` | AC-3 (deletes old selector before adding new under `mplsContextState.mu`; restored `pref 0` carries `Protocol: unix.RTPROT_KERNEL`) | |
+| `TestPolicyRouteMax900CapAndOperatorRuleFloor` | `internal/plugins/routingtable/validate_test.go` | AC-3 (> 900 `policyroute` rules and operator `routing { rule }` `< 1020` refused only when >= 1 non-default instance exists) | |
+| `TestFirewallRuleOnEnslavedUnitRefusedUntilPhase7` | `internal/component/iface/network_instance_test.go` | AC-16 (exact names and wildcards such as `eth0*`) | |
+| `TestIPv6RADefaultRouteLifecycleUsesInstanceTable` | `internal/component/iface/register_ra_test.go` | AC-17 (`handleRouterDiscovered`, `handleRouterLost`, `handleLinkDownIPv6`, `handleLinkUpIPv6`) | |
+| `TestPPPoEClientDefaultRouteUsesInstanceTable` | `internal/component/iface/pppoe_native_consumer_test.go` | AC-17 (`addNativeRoute`, `removeNativeRoute`) | |
 | `TestVRFNetListenAndDial` | `internal/core/vrfnet/vrfnet_test.go` | AC-15 | |
 | `TestSetupLCPPairEthernet` | `internal/component/iface/config_apply_test.go` | AC-10 | |
 | `TestBridgeSTPSkippedOnVPPUnreported` | `internal/component/iface/config_apply_test.go` | AC-11 | |
@@ -203,7 +208,7 @@ Route table isolation (`locrib` + `sysrib`), relaxing `route_view_output.go`, un
 |-------|-------|------------|---------------|---------------|
 | `network instance table` | `1000..1999` | `1999` | `999` | `2000` |
 | `network instance name` | `1..15` bytes | 15 bytes | 0 bytes | 16 bytes |
-| `policyroute ip rule count` | `1..900` (`pref 100..999`) | `900` | N/A | `901` |
+| `policyroute ip rule count` (when >= 1 non-default instance) | `1..900` (`pref 100..999`) | `900` | N/A | `901` |
 | `routing rule priority` (operator, when >= 1 non-default instance) | `1020..32765` (excl. `30000` IPsec) | `32765` | `1019` | `32766` |
 
 ### Functional Tests
@@ -221,7 +226,9 @@ Route table isolation (`locrib` + `sysrib`), relaxing `route_view_output.go`, un
 - `internal/component/iface/yang/ze-iface-conf.yang` - delete stub `leaf vrf` and its `ze:validate "unimplemented-vrf"`; add `list cross-connect` (`ze:backend "kernel vpp"`, `list port` with `min-elements 2; max-elements 2;`); tighten `leaf fwmark` to `ze:backend "kernel"`
 - `internal/component/config/validators.go`, `validators_register.go`, `validators_vrf_test.go` - delete `unimplementedVRFValidator`, its registration, and its test
 - `internal/component/iface/config_apply.go` - extend `SetupLCPPair` to `ethernet` + VLAN subinterfaces; skip `BridgeSetSTP(..., false)` when `BridgeSTPUnreported` under `vpp`
-- `internal/component/iface/register.go` - pass owning instance table ID in `applyLinkEvent` / `raRoutePriority` for IPv6 RA `route-priority` default routes
+- `internal/component/iface/register.go` - pass owning instance table ID in `handleRouterDiscovered`, `handleRouterLost`, `handleLinkDownIPv6`, and `handleLinkUpIPv6`
+- `internal/component/iface/pppoe_native_write.go` - pass owning instance table ID in `addNativeRoute` and `removeNativeRoute`
+- `docs/guide/ipsec.md` and `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - update `"never moves the local rule"` claims
 - `internal/component/vpp/startupconf.go` - multicast-safe `linux-nl` / `fib-vpp` config aware of active FIB backend
 - `internal/plugins/fib/kernel/mplscontext_linux.go` - move `mplsContextPriority`/`mplsGuardPriority` to `1010`/`1011` and update conflict check to exempt `1000` `l3mdev` and `1001` `local`
 - `internal/plugins/routingtable/yang/ze-routing-table-conf.yang` - reserve rule priorities `1000..1019`, enforce `>= 1020` for operator rules when any non-default instance exists, and cap `policyroute` at 900 rules (`100..999`)

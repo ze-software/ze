@@ -8,10 +8,10 @@
 | Subsystem | bgp |
 | Release reason | Adds a capability absent from the supported release: EVPN instances (EVI) with Route-Target import and export, including a `both` form. Ze carries EVPN routes as a BGP speaker and reflector today; the PE procedures of RFC 7432 that need an instance stay owed gaps (`standards/rfc/short/rfc7432.md`). |
 | RFC gaps | - |
-| Depends | plan/post-release/features/spec-vrf-0-umbrella.md (phase 9 for the IP-VRF side of a symmetric IRB instance) |
+| Depends | plan/post-release/features/spec-vrf-8a-l3vpn-dataplane.md, plan/post-release/features/spec-vrf-8b-l3vpn-pe.md |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-08 |
+| Updated | 2026-12-21 |
 
 ## Task
 
@@ -40,7 +40,7 @@ never disagree with what is applied.
 - [ ] `standards/rfc/short/rfc7432.md` - which PE procedures Ze lacks
 - [ ] `docs/architecture/wire/nlri-evpn.md` - the EVPN NLRI plugin
 - [ ] `plan/post-release/features/spec-bgp-evpn-route-type-match.md` - route-type policy, a separate need
-- [ ] `plan/post-release/features/spec-vrf-0-umbrella.md` - phase 9, the L3VPN RT model to share
+- [ ] `plan/post-release/features/spec-vrf-8a-l3vpn-dataplane.md`, `plan/post-release/features/spec-vrf-8b-l3vpn-pe.md` - Phases 8a/8b, the L3VPN RT model to share
 
 ## Current Behavior
 
@@ -53,7 +53,7 @@ never disagree with what is applied.
 |-----------|-------|--------------------|-----------|
 | EVPN NLRI codec | `internal/component/bgp/plugins/nlri/evpn` | Encodes and decodes route types 1 to 5 | Reused: the instance originates and imports through it |
 | Extended community codec | `internal/core/bgp/attribute` | Reads and writes Route-Target communities | Reused for import matching and export stamping |
-| L3VPN RT model | `spec-vrf-0-umbrella.md` phase 9 (planned) | Per-VRF RD, import and export RTs, `both` | Shared: one RT import/export model for L3VPN and EVPN, not two |
+| L3VPN RT model | `spec-vrf-8a-l3vpn-dataplane.md`, `spec-vrf-8b-l3vpn-pe.md` (Phases 8a/8b, planned) | Per-VRF RD, import and export RTs, `both` | Shared: one RT import/export model for L3VPN and EVPN, not two |
 | Route reflection | `internal/component/bgp/plugins/rr` | Reflects EVPN routes | Unchanged |
 
 ## Design questions owed
