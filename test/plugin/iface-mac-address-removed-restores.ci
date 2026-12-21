@@ -43,63 +43,22 @@ interface {
 }
 EOF_REMOVED_CONF
 
-tmpfs=setup-veth.sh:mode=755:terminator=EOF_SETUP
-#!/bin/sh
-set -eu
-ip link del zemacrest0 2>/dev/null || true
-ip link add zemacrest0 address 02:5a:45:00:ca:01 type veth peer name zemacrest0p
-cp macrest-override.conf macrest.conf
-echo "OK: prepared zemacrest0 with 02:5a:45:00:ca:01"
-EOF_SETUP
+cmd=foreground:seq=1:exec=ip link add zemacrest0 address 02:5a:45:00:ca:01 type veth peer name zemacrest0p:exit=0
 
-tmpfs=check-mac.sh:mode=755:terminator=EOF_CHECK
-#!/bin/sh
-set -eu
-dev="$1"
-want="$2"
-i=0
-last=""
-while [ "$i" -lt 100 ]; do
-	last="$(ip link show dev "${dev}" 2>/dev/null || true)"
-	got="$(printf '%s\n' "${last}" | sed -n 's/.*link\/ether \([0-9a-fA-F:]*\).*/\1/p' | head -n 1)"
-	if [ "${got}" = "${want}" ]; then
-		echo "OK: ${dev} mac ${got}"
-		exit 0
-	fi
-	i=$((i + 1))
-	sleep 0.1
-done
-echo "FAIL: ${dev} mac is ${got:-missing}, want ${want} (ip link: ${last})" >&2
-exit 1
-EOF_CHECK
-
-tmpfs=switch-conf.sh:mode=755:terminator=EOF_SWITCH
-#!/bin/sh
-set -eu
-cp macrest-removed.conf macrest.conf
-echo "OK: switched macrest.conf to mac address removed"
-EOF_SWITCH
-
-tmpfs=cleanup-veth.sh:mode=755:terminator=EOF_CLEANUP
-#!/bin/sh
-set -eu
-ip link del zemacrest0 2>/dev/null || true
-echo "OK: cleaned up zemacrest0"
-EOF_CLEANUP
-
-cmd=foreground:seq=1:exec=./setup-veth.sh
-expect=stdout:contains=OK: prepared zemacrest0 with 02:5a:45:00:ca:01
-cmd=background:seq=2:name=ze1:exec=ze start macrest.conf:ready=Ze running.
-cmd=foreground:seq=3:exec=./check-mac.sh zemacrest0 02:5a:45:00:ca:aa
-expect=stdout:contains=OK: zemacrest0 mac 02:5a:45:00:ca:aa
+# The kernel apply ends before the daemon says it runs, so one read of the
+# device after that line judges what the daemon wrote.
+cmd=background:seq=2:name=ze1:exec=ze start macrest-override.conf:ready=Ze running.
+cmd=foreground:seq=3:exec=ip link show dev zemacrest0:exit=0
+expect=stdout:contains=link/ether 02:5a:45:00:ca:aa
 cmd=stop:seq=4:name=ze1:signal=term
-cmd=foreground:seq=5:exec=./switch-conf.sh
-expect=stdout:contains=OK: switched macrest.conf to mac address removed
-cmd=background:seq=6:name=ze2:exec=ze start macrest.conf:ready=Ze running.
-cmd=foreground:seq=7:exec=./check-mac.sh zemacrest0 02:5a:45:00:ca:01
-expect=stdout:contains=OK: zemacrest0 mac 02:5a:45:00:ca:01
-cmd=stop:seq=8:name=ze2:signal=term
-cmd=foreground:seq=9:exec=./cleanup-veth.sh
-expect=stdout:contains=OK: cleaned up zemacrest0
+
+# The second daemon runs on the store the first one wrote, with the address gone
+# from its configuration.
+cmd=background:seq=5:name=ze2:exec=ze start macrest-removed.conf:ready=Ze running.
+cmd=foreground:seq=6:exec=ip link show dev zemacrest0:exit=0
+expect=stdout:contains=link/ether 02:5a:45:00:ca:01
+cmd=stop:seq=7:name=ze2:signal=term
+
+cmd=foreground:seq=8:exec=ip link del zemacrest0:exit=0
 reject=stderr:pattern=panic
 reject=stderr:pattern=fatal error
