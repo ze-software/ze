@@ -23,6 +23,7 @@ const (
 	rsvpteEvents    = "internal/plugins/rsvpte/events.go"
 	isisEvents      = "internal/plugins/isis/events.go"
 	l2tpEvents      = "internal/component/l2tp/events/events.go"
+	gptPlacement    = "internal/core/gptdisk/place.go"
 )
 
 // allowKey identifies one exempt declaration.
@@ -52,15 +53,15 @@ var wiringAllowlist = map[allowKey]bool{
 	// plan/post-release/features/spec-onie-3-installer.md ("Placement and the
 	// run"), which removes this entry when it lands. Until then only the
 	// package's own tests write an image with it.
-	{Path: "internal/core/gptdisk/place.go", Name: "Perform"}: true,
+	{Path: gptPlacement, Name: "Perform"}: true,
 
 	// The plan of an update in place, and the two repairs of a partition table
 	// that a plan's record names. Their caller is the updater of
 	// plan/post-release/features/spec-onie-4-update-in-place.md, which removes
 	// these entries when it lands.
-	{Path: "internal/core/gptdisk/place.go", Name: "UpdatePlan"}:                   true,
-	{Path: "internal/core/gptdisk/place.go", Name: "TableWritePrimaryFromBackup"}:  true,
-	{Path: "internal/core/gptdisk/place.go", Name: "TableWriteFinishIntermediate"}: true,
+	{Path: gptPlacement, Name: "UpdatePlan"}:                   true,
+	{Path: gptPlacement, Name: "TableWritePrimaryFromBackup"}:  true,
+	{Path: gptPlacement, Name: "TableWriteFinishIntermediate"}: true,
 
 	// The first sector the gokrazy packer gives a boot partition. Its caller is
 	// the shift of plan/post-release/features/spec-onie-2-relative-partitions.md
