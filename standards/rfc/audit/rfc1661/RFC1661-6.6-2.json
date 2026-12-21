@@ -1,23 +1,22 @@
 {
   "code": {
     "internal/component/l2tp/ppp/session_run.go::writeFrame": "a486dcdc8ce51932",
-    "internal/le/interoplab/l2tp/ppp_code_reject.go::pppInformation": "33d0cb65fe4895e2",
-    "internal/le/interoplab/l2tp/ppp_framing.go::acknowledgedPPPMagic": "5028446b56a88821",
-    "internal/le/interoplab/l2tp/ppp_framing.go::compressedPPPInformation": "5724b9f7f16d8daa",
-    "internal/le/interoplab/l2tp/ppp_framing.go::negotiatedPPPFraming": "7f34bcd6c16e87b3",
+    "internal/component/l2tp/rfc1661_address_control_integration_linux_test.go::lcpPacket": "9013068048e20192",
     "internal/le/interoplab/l2tp/ppp_framing.go::readPPPFramingLog": "4e9fcdd82a3df485",
-    "internal/le/interoplab/l2tp/ppp_framing.go::requireCompressedPPPEcho": "654bab97992a1757",
-    "internal/le/interoplab/l2tp/ppp_framing.go::requirePPPFullSessionFraming": "bab14bdf527bb7b8"
+    "internal/le/interoplab/l2tp/ppp_framing.go::requireCompressedPPPEcho": "654bab97992a1757"
   },
-  "note": "Rejudged after e4ecb98678 added only a refuse-by-default comment to writeFrame: its behavior and the tagged units are unchanged, so the weak verdict and its reasons stand. Earlier judgement: Rejudged at HEAD after checkPPPCodeReject replaced fail(7, parseErr) with pppCodeRejectFailure(name, 7, parseErr) and session_run.go::writeFrame gained a transmit MRU length guard before writing to s.chanFile. Re-read RFC 1661 Section 6.6: 'The Address and Control fields MUST NOT be compressed when sending any LCP packet.' The writeFrame guard leaves Address/Control framing untouched. Assertion 7 checks uncompressed ff 03 on Ze's LCP packets only when ACFC is NOT negotiated, and assertion 8 observes Linux accepting one compressed Echo-Request (Section 6.6 permits silent discard) and Ze replying uncompressed. Sending LCP packets after ACFC has been negotiated and PPPoE framing remain unexercised, and relay-side breaks give no OS-verified credit for the {lower-layer} writeFrame attribution. Weak stands.",
+  "note": "Re-judged 2026-12-21 (independent judge) against RFC 1661 Section 6.6 in standards/rfc/full/rfc1661.txt: 'The Address and Control fields MUST NOT be compressed when sending any LCP packet.' The row is {lower-layer}: Linux's pppol2tp_xmit puts the two octets in front of the frame internal/component/l2tp/ppp/session_run.go::writeFrame hands to /dev/ppp, so a positive test of what the kernel does on what Ze installs proves it. The earlier weak verdict rested on two points. The first was that no LCP packet was seen after ACFC was negotiated. TestPPPFramesKeepAddressAndControl now covers it: Ze's real PPP driver runs LCP over a kernel L2TP session, acknowledges the peer's ACFC option with the exact Configure-Ack, and the peer then receives an Echo-Reply and a Code-Reject. lcpPacket fails the test on any received frame that does not start ff 03 c0 21, so a compressed LCP packet goes red. The second was that the recorded breaks sit in the relay and say nothing of the PPP writer. A {lower-layer} row owes no recorded break. PPPoE is outside the obligation: its framing has no such fields and Ze refuses ACFC there. The negative is the reception side: checkPPPCodeReject sends one LCP Echo-Request without ff 03 and Ze's correlated reply still carries it. LCP packets of other codes after ACFC are not driven; they leave through the same writeFrame and the same kernel path.",
   "requirement_sha": "fef865e8fdfa8efe",
   "tests": {
+    "internal/component/l2tp/rfc1661_address_control_integration_linux_test.go::TestPPPFramesKeepAddressAndControl": "f4de3a0172e7aa0b",
     "internal/le/interoplab/l2tp/ppp_code_reject.go::checkPPPCodeReject": "efd8340a13661503",
     "internal/le/interoplab/l2tp/ppp_code_reject.go::checkPPPCodeReject#2": "efd8340a13661503"
   },
   "units": {
+    "internal/component/l2tp/rfc1661_address_control_integration_linux_test.go::TestPPPFramesKeepAddressAndControl": "a956a1a801451afe",
     "internal/le/interoplab/l2tp/ppp_code_reject.go::checkPPPCodeReject": "0ef9501217309db2",
     "internal/le/interoplab/l2tp/ppp_code_reject.go::checkPPPCodeReject#2": "0ef9501217309db2"
   },
-  "verdict": "weak"
+  "upgrade_reason": "A new tagged test, TestPPPFramesKeepAddressAndControl, reads Ze's LCP packets on the wire after ACFC was negotiated, which the earlier verdict named as unexercised, and the owner ruling of 2026-12-21 lets a positive test prove a {lower-layer} row without a recorded break. The tagged checker itself is unchanged.",
+  "verdict": "enforced"
 }

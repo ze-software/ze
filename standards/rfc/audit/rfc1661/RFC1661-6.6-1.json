@@ -1,21 +1,23 @@
 {
   "code": {
     "internal/component/l2tp/ppp/session_run.go::writeFrame": "a486dcdc8ce51932",
-    "internal/le/interoplab/l2tp/ppp_code_reject.go::pppInformation": "33d0cb65fe4895e2",
-    "internal/le/interoplab/l2tp/ppp_framing.go::acknowledgedPPPMagic": "5028446b56a88821",
-    "internal/le/interoplab/l2tp/ppp_framing.go::compressedPPPInformation": "5724b9f7f16d8daa",
-    "internal/le/interoplab/l2tp/ppp_framing.go::negotiatedPPPFraming": "7f34bcd6c16e87b3",
+    "internal/component/l2tp/pppoe/rfc1661_address_control_integration_linux_test.go::addressControlPayload": "33069728eab5648c",
+    "internal/component/l2tp/rfc1661_address_control_integration_linux_test.go::lcpPacket": "9013068048e20192",
     "internal/le/interoplab/l2tp/ppp_framing.go::readPPPFramingLog": "4e9fcdd82a3df485",
-    "internal/le/interoplab/l2tp/ppp_framing.go::requireCompressedPPPEcho": "654bab97992a1757",
     "internal/le/interoplab/l2tp/ppp_framing.go::requirePPPFullSessionFraming": "bab14bdf527bb7b8"
   },
-  "note": "Rejudged after e4ecb98678 added only a refuse-by-default comment to writeFrame: its behavior and the tagged units are unchanged, so the weak verdict and its reasons stand. Earlier judgement: Rejudged at HEAD after checkPPPCodeReject replaced fail(7, parseErr) with pppCodeRejectFailure(name, 7, parseErr) and session_run.go::writeFrame gained a transmit MRU length guard before writing to s.chanFile. Re-read RFC 1661 Section 6.6: 'By default, all implementations MUST transmit frames with Address and Control fields appropriate to the link framing.' The transmit MRU guard in writeFrame does not alter Address/Control framing, and assertion 7 still verifies strict ff 03 framing across the full live L2TP session capture. However, the proof covers only the kernel L2TP path (not PPPoE's frameless RFC 2516 encapsulation), has only a positive tag without single-polarity, and relay-side breaks do not verify the kernel/PPP writer boundary under the {lower-layer} attribution. Weak stands.",
+  "note": "Re-judged 2026-12-21 (independent judge) against RFC 1661 Section 6.6 in standards/rfc/full/rfc1661.txt: 'By default, all implementations MUST transmit frames with Address and Control fields appropriate to the link framing.' The row is {lower-layer}: internal/component/l2tp/ppp/session_run.go::writeFrame hands the frame to /dev/ppp from the Protocol field on, and Linux adds what each link's framing carries, so a positive test of what the kernel does on what Ze installs proves it. The earlier weak verdict named three points. PPPoE was not covered: TestPPPoEFrameHasNoAddressAndControl now reads the Ethernet frame at the far end of a kernel PPPoE session and requires the LCP Protocol field directly after the PPPoE header, with an LCP Length that fills the PPPoE payload. There was one polarity: over PPPoE, whose framing has neither octet, the opposite outcome is the correct one, so that test shows ff 03 is tied to the link framing and is not put on every frame. The recorded breaks sat in the relay: a {lower-layer} row owes no recorded break. TestPPPFramesKeepAddressAndControl requires ff 03 on the first frame Ze sends over L2TP, before any option is negotiated, and on every later one. checkPPPCodeReject requires it on a whole live L2TP session, IPCP and IP traffic included.",
   "requirement_sha": "6305e61e8a9783b5",
   "tests": {
+    "internal/component/l2tp/pppoe/rfc1661_address_control_integration_linux_test.go::TestPPPoEFrameHasNoAddressAndControl": "d3ec8b8e0898f248",
+    "internal/component/l2tp/rfc1661_address_control_integration_linux_test.go::TestPPPFramesKeepAddressAndControl": "2906fce49ac6d8f1",
     "internal/le/interoplab/l2tp/ppp_code_reject.go::checkPPPCodeReject": "efd8340a13661503"
   },
   "units": {
+    "internal/component/l2tp/pppoe/rfc1661_address_control_integration_linux_test.go::TestPPPoEFrameHasNoAddressAndControl": "87f43f599b993a8e",
+    "internal/component/l2tp/rfc1661_address_control_integration_linux_test.go::TestPPPFramesKeepAddressAndControl": "a956a1a801451afe",
     "internal/le/interoplab/l2tp/ppp_code_reject.go::checkPPPCodeReject": "0ef9501217309db2"
   },
-  "verdict": "weak"
+  "upgrade_reason": "Two new tagged tests read Ze's frames on both link types on a real kernel, PPPoE included, which the earlier verdict named as missing, and the owner ruling of 2026-12-21 lets a positive test prove a {lower-layer} row without a recorded break. The tagged checker itself is unchanged.",
+  "verdict": "enforced"
 }
