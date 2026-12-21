@@ -2,6 +2,7 @@
 package site
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,9 +76,72 @@ func TestDocsManifestNamesEachSourceOnce(t *testing.T) {
 		seen[row.Source] = true
 	}
 	// 115 recovered rows, plus ai-development.md, the Docker deployment guide,
-	// the AI agent guide and the features-by-data-plane guide.
-	if len(docsManifest) != 119 {
-		t.Errorf("the manifest holds %d rows, want the 115 recovered rows plus ai-development.md, Docker, guide/ai-agent.md and guide/dataplane-features.md", len(docsManifest))
+	// the AI agent guide, the features-by-data-plane guide and the 11 guides
+	// TestEveryGuideIsPublished found left off the site.
+	if len(docsManifest) != 130 {
+		t.Errorf("the manifest holds %d rows, want the 115 recovered rows plus ai-development.md, Docker, guide/ai-agent.md, guide/dataplane-features.md and 11 more guides", len(docsManifest))
+	}
+}
+
+// unpublishedGuides names each page under docs/guide/ the site leaves out, and
+// why. A guide that is neither here nor in docsManifest is one nobody decided
+// about, which is what TestEveryGuideIsPublished refuses.
+var unpublishedGuides = map[string]string{
+	"guide/README.md":            "the repository's own index; website/guides/index.md is the site's",
+	"guide/mcp/README.md":        "the repository's own index; website/guides/index.md is the site's",
+	"guide/REVIEW-LOG.md":        "a record of documentation reviews, not a guide",
+	"guide/command-catalogue.md": "generated from the binary; the site renders its own command pages",
+	"guide/status.md":            "the site publishes the generated feature status at reference/feature-status/",
+	"guide/ssh-ai-assistant.md":  "the assistant is behind the ze_ai build tag, which no shipped build sets",
+}
+
+// VALIDATES: every guide reaches the site, and a reader can find it there.
+//
+// The site publishes only the sources docsManifest names, so a guide written
+// without a row was left off with nothing to say so: 11 were by 2026-12-21.
+func TestEveryGuideIsPublished(t *testing.T) {
+	root := repositoryRoot(t)
+	manifest, err := docsLinkManifest()
+	if err != nil {
+		t.Fatalf("manifest: %v", err)
+	}
+	hub := string(readSource(t, "website/guides/index.md"))
+	docs := filepath.Join(root, "docs")
+	guides := 0
+	err = filepath.WalkDir(filepath.Join(docs, "guide"), func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filepath.Ext(name) != ".md" {
+			return err
+		}
+		relative, err := filepath.Rel(docs, name)
+		if err != nil {
+			return err
+		}
+		guides++
+		source := filepath.ToSlash(relative)
+		destination, published := manifest[source]
+		_, leftOut := unpublishedGuides[source]
+		switch {
+		case published && leftOut:
+			t.Errorf("docs/%s is published, and unpublishedGuides still says it is not: remove it there", source)
+		case !published && !leftOut:
+			t.Errorf("docs/%s is not on the website: add its row to docsManifest (docsmanifest.go) and its link to website/guides/index.md, or say in unpublishedGuides why the site leaves it out", source)
+		}
+		page, isGuide := strings.CutPrefix(destination, "guides/")
+		if isGuide && !strings.Contains(hub, "("+page+"/)") {
+			t.Errorf("website/guides/index.md does not link %s/, so a reader of the guides page cannot find docs/%s", page, source)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk docs/guide: %v", err)
+	}
+	if guides == 0 {
+		t.Fatal("docs/guide holds no page, so this test checked nothing")
+	}
+	for source := range unpublishedGuides {
+		if _, err := os.Stat(filepath.Join(docs, filepath.FromSlash(source))); err != nil {
+			t.Errorf("unpublishedGuides names docs/%s: %v", source, err)
+		}
 	}
 }
 
@@ -97,9 +161,9 @@ func TestEveryDocsProducerSourceExists(t *testing.T) {
 	// 148 recovered pages, less project/roadmap/, project/ and
 	// reference/feature-status/ (owned by their dedicated producers), plus
 	// legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP
-	// use cases, and guides/dataplane-features/.
-	if len(pages) != 155 {
-		t.Errorf("the docs producer publishes %d pages, want 155 (145 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, and guides/dataplane-features/)", len(pages))
+	// use cases, guides/dataplane-features/ and 11 more guides.
+	if len(pages) != 166 {
+		t.Errorf("the docs producer publishes %d pages, want 166 (145 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, guides/dataplane-features/ and 11 more guides)", len(pages))
 	}
 	destinations := map[string]string{}
 	for _, page := range pages {
@@ -204,8 +268,8 @@ func publishedArtifactRoutes(t *testing.T) []string {
 	t.Helper()
 	content := readTestdata(t, "published-routes.txt")
 	routes := strings.Split(strings.TrimSpace(content), "\n")
-	if len(routes) != 724 {
-		t.Fatalf("the published route fixture holds %d routes, want the 712 at 2fa8fa2ad plus /legal/, /project/ai-development/, /guides/docker/, /guides/netlab/, /guides/ai-agent/, the 5 non-BGP use-case routes, /guides/dataplane-features/ and /project/first-release/", len(routes))
+	if len(routes) != 735 {
+		t.Fatalf("the published route fixture holds %d routes, want the 712 at 2fa8fa2ad plus /legal/, /project/ai-development/, /guides/docker/, /guides/netlab/, /guides/ai-agent/, the 5 non-BGP use-case routes, /guides/dataplane-features/, /project/first-release/ and 11 more guides", len(routes))
 	}
 	return routes
 }
