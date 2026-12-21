@@ -3,12 +3,12 @@
     "rid": "RFC2328-8.2-5",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/rfc2328_active_neighbor_test.go::TestRFC2328ActiveNeighborPacketsProcessed",
-    "unit-sha": "06e30da7778edb85",
+    "unit-sha": "518f995a9ec06847",
     "claim-sha": "3c8f4f296788a00b",
     "route": "revert",
     "producer": "internal/plugins/ospf/neighbor/table.go::AcceptsFlooding",
     "producer-sha": "2824e06c16337298",
-    "break": "body of AcceptsFlooding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of AcceptsFlooding replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2328-8.2-5",

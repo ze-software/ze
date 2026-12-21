@@ -174,6 +174,9 @@ func TestRFC2328NonHelloFromUnknownRouterDropped(t *testing.T) {
 // RFC requirement: RFC2328-13.7-1 positive -- a Link State Acknowledgment from a neighbor in state Exchange is processed: the summary-LSA this router originated was on 2.2.2.2's retransmission list (a retransmission tick resends it), and after 2.2.2.2 acknowledges it a later tick resends it no more (handleLSAck, ReceiveAck).
 func TestRFC2328ActiveNeighborPacketsProcessed(t *testing.T) {
 	eng, reg, sends, dispatch := activeNeighborEngine(t)
+	// SPF would flush the manually originated summary on this non-ABR,
+	// replacing the instance before its acknowledgment can arrive.
+	eng.spf.Stop()
 	peer := mustRouterID(t, "2.2.2.2")
 	header := packet.Header{RouterID: peer, AreaID: types.BackboneArea}
 	bringToExchange(t, eng, dispatch, header)
