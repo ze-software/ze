@@ -240,3 +240,112 @@ func TestStoreDoctorCheckReportsTheReserve(t *testing.T) {
 		t.Error("a space check that answered no operator error was reported as a finding, want a refusal naming the defect")
 	}
 }
+
+// usageCheckedStore implements Store and StoreUsageChecker for doctor tests.
+type usageCheckedStore struct {
+	findings []StorageUsageFinding
+	err      error
+}
+
+func (usageCheckedStore) Resolve(context.Context, ResolveRequest) (Resolution, error) {
+	return nil, errors.New("usageCheckedStore resolves nothing")
+}
+
+func (usageCheckedStore) Hold(string, Ready) func() { return func() {} }
+
+func (u usageCheckedStore) CheckStorageUsage() ([]StorageUsageFinding, error) {
+	return u.findings, u.err
+}
+
+// TestContainerStorageUsageDoctorCheck proves container-storage-usage is
+// declared at runtime phase order 812 under codeStorageFull, formats warning
+// findings and exact fixes for full writable layers and declared volumes,
+// answers empty when clean or when the store does not implement
+// StoreUsageChecker, and propagates store check errors.
+//
+// Method: engineRegistration declaration check, then answerDoctorCheck across
+// supervisors backed by usageCheckedStore and uncheckedStore.
+func TestContainerStorageUsageDoctorCheck(t *testing.T) {
+	const name = "container-storage-usage"
+	var decl *rpc.DoctorCheckDecl
+	for _, declared := range engineRegistration().DoctorChecks {
+		if declared.Name == name {
+			d := declared
+			decl = &d
+		}
+	}
+	if decl == nil {
+		t.Fatalf("check %s is not declared in the Stage 1 registration", name)
+	}
+	if decl.Phase != rpc.DoctorPhaseRuntime {
+		t.Errorf("check %s phase = %s, want %s", name, decl.Phase, rpc.DoctorPhaseRuntime)
+	}
+	if decl.Order != 812 {
+		t.Errorf("check %s order = %d, want 812", name, decl.Order)
+	}
+	if !slices.Equal(decl.Codes, []string{codeStorageFull}) {
+		t.Fatalf("check %s codes = %v, want [%s]", name, decl.Codes, codeStorageFull)
+	}
+	if diagnostic.Lookup(codeStorageFull) == nil {
+		t.Errorf("code %s is not registered in diagnostic registry", codeStorageFull)
+	}
+
+	answer := func(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
+		t.Helper()
+		sup := newSupervisor(slogutil.DiscardLogger(), nil, func(StoreNotices) Store { return store }, nil)
+		return sup.answerDoctorCheck(name)
+	}
+
+	t.Run("layer and volume warnings", func(t *testing.T) {
+		store := usageCheckedStore{
+			findings: []StorageUsageFinding{
+				{Instance: "app", Volume: "", UsedBytes: 2097152, LimitBytes: 2097152},
+				{Instance: "app", Volume: "data", UsedBytes: 1048576, LimitBytes: 1048576},
+			},
+		}
+		got, err := answer(store)
+		if err != nil {
+			t.Fatalf("answerDoctorCheck: %v", err)
+		}
+		if len(got) != 2 {
+			t.Fatalf("got %d findings, want 2: %+v", len(got), got)
+		}
+		wantLayerMsg := "container app writable layer reached its storage cap (2097152 of 2097152 bytes)"
+		wantLayerFix := "ze clear container layer name app"
+		if got[0].Code != codeStorageFull || got[0].Severity != severityWarning || got[0].Message != wantLayerMsg || got[0].Fix != wantLayerFix {
+			t.Errorf("layer finding = %+v, want code=%s severity=%s message=%q fix=%q", got[0], codeStorageFull, severityWarning, wantLayerMsg, wantLayerFix)
+		}
+		wantVolMsg := "container app volume data reached its storage cap (1048576 of 1048576 bytes)"
+		wantVolFix := "set container instance app volume data size <SIZE>"
+		if got[1].Code != codeStorageFull || got[1].Severity != severityWarning || got[1].Message != wantVolMsg || got[1].Fix != wantVolFix {
+			t.Errorf("volume finding = %+v, want code=%s severity=%s message=%q fix=%q", got[1], codeStorageFull, severityWarning, wantVolMsg, wantVolFix)
+		}
+	})
+
+	t.Run("empty findings", func(t *testing.T) {
+		got, err := answer(usageCheckedStore{})
+		if err != nil {
+			t.Fatalf("answerDoctorCheck: %v", err)
+		}
+		if len(got) != 0 {
+			t.Errorf("got %+v, want no findings", got)
+		}
+	})
+
+	t.Run("store without StoreUsageChecker", func(t *testing.T) {
+		got, err := answer(uncheckedStore{})
+		if err != nil {
+			t.Fatalf("answerDoctorCheck: %v", err)
+		}
+		if len(got) != 0 {
+			t.Errorf("got %+v, want no findings", got)
+		}
+	})
+
+	t.Run("error propagated", func(t *testing.T) {
+		wantErr := errors.New("quota read failed")
+		if _, err := answer(usageCheckedStore{err: wantErr}); !errors.Is(err, wantErr) {
+			t.Errorf("got err=%v, want %v", err, wantErr)
+		}
+	})
+}

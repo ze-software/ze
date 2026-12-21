@@ -362,16 +362,18 @@ event codes on the report bus so active findings raise and clear consistently
 "Periodic health-check probes").
 <!-- source: internal/plugins/container/doctor.go -- runtimeDoctorChecks, spanningDoctorChecks, orderImageAbsent, orderRestarting, orderStoreOrphan, orderSessionProcessSurvived, orderTerminalRefused, orderUnhealthy, codeUnhealthy, registerSpanningEventCodes, supervisor.answerDoctorCheck, supervisor.answerUnhealthy -->
 
-A sixth runtime check (`Order: 796`) reads the image store rather than the
-supervisor's records, through the store's side of the seam (`StoreChecker`),
-and the plugin also registers six fetch event codes on the report bus:
+Two runtime checks (`Order: 796` and `Order: 812`) read the image store
+rather than the supervisor's records, through the store's seams
+(`StoreChecker` and `StoreUsageChecker`), and the plugin also registers six
+fetch event codes on the report bus:
 
-| Check | Reports | Code |
-|-------|---------|------|
-| `container-store` | a store root under the data directory that cannot be used: no data directory, absent, a symbolic link, not a folder, owned by another user, open to group or others, on a read-only filesystem, or refusing writes (`checkStoreWritable`: `Fstatfs` `ST_RDONLY` + `Faccessat` `W_OK` on Linux; `Access` on non-Linux), as an error, with the store's own fix | `doctor-container-store-unwritable` |
-| `container-store` | for a usable root, a filesystem holding less free space than the store's reserve (the larger of 64 MiB and 5% of the filesystem), or whose free space cannot be read, as a warning naming the free bytes and the reserve, with the store's own fix | `doctor-container-store-full` |
+| Check | Order | Reports | Code |
+|-------|-------|---------|------|
+| `container-store` | 796 | a store root under the data directory that cannot be used: no data directory, absent, a symbolic link, not a folder, owned by another user, open to group or others, on a read-only filesystem, or refusing writes (`checkStoreWritable`: `Fstatfs` `ST_RDONLY` + `Faccessat` `W_OK` on Linux; `Access` on non-Linux), as an error, with the store's own fix | `doctor-container-store-unwritable` |
+| `container-store` | 796 | for a usable root, a filesystem holding less free space than the store's reserve (the larger of 64 MiB and 5% of the filesystem), or whose free space cannot be read, as a warning naming the free bytes and the reserve, with the store's own fix | `doctor-container-store-full` |
+| `container-storage-usage` | 812 | a capped writable layer or persistent volume whose kernel ext4 project-quota usage has reached its hard limit, as a warning naming the instance (and volume), used bytes, limit bytes, and `ze clear container layer name <inst>` or `set container instance <inst> volume <vol> size <SIZE>` | `doctor-container-storage-full` |
 
-The check opens and checks the root without creating or modifying any file. A
+The checks open and inspect the store without creating or modifying any file. A
 store with no folder of its own, such as the runtime's fixture store in a
 functional-test build, answers no finding. The reserve is the one a fetch
 refuses on, read by the same store function, and is a warning because the
@@ -386,8 +388,9 @@ as subject, and cleared on failure code change, fetch success, or image deletion
 report bus are logged at WARN under `diagnostic.CodeDoctorInternalDefect` with
 the event code in `issue` (`docs/architecture/container/image-store.md`,
 "Doctor codes").
-<!-- source: internal/plugins/container/doctor_store.go -- storeDoctorChecks, registerStoreEventCodes, answerStoreUsable, storeFinding -->
+<!-- source: internal/plugins/container/doctor_store.go -- storeDoctorChecks, registerStoreEventCodes, answerStoreUsable, answerStorageUsage, storeFinding -->
 <!-- source: internal/plugins/container/imagestore/store.go -- CheckStore, CheckStoreSpace -->
+<!-- source: internal/plugins/container/imagestore/quota.go -- CheckStorageUsage -->
 <!-- source: internal/plugins/container/imagestore/writable_linux.go -- checkStoreWritable -->
 <!-- source: internal/plugins/container/imagestore/writable_other.go -- checkStoreWritable -->
 <!-- source: internal/plugins/container/imagestore/fetch.go -- isFetchEventCode, reportFetchOutcome -->
@@ -799,14 +802,22 @@ an option. Run `ze doctor` to check the active configuration or
 <!-- source: internal/plugins/routingtable/register_kernelcap_linux.go -- routingRuleInUse -->
 <!-- source: internal/plugins/static/register_kernelcap_linux.go -- staticTableInUse, staticMultipathInUse -->
 
-The `container` plugin enrols `container-cpu-limit`
-(`CONFIG_CFS_BANDWIDTH`), in use when the configuration holds a container
-instance whose `enabled` is not false. Its probe reads whether
-`/proc/sys/kernel/sched_cfs_bandwidth_slice_us` exists. Its two codes register
-from the plugin's package, never from the always-on code table, because a
-build can leave the plugin out
-(`docs/architecture/container/runtime.md`, "The kernel requirement").
-<!-- source: internal/plugins/container/kernelcap_linux.go -- containerKernelCapabilities, containerInUse, cpuLimitProbe -->
+The `container` plugin enrols `container-cpu-limit` (`Order: 790`,
+`CONFIG_CFS_BANDWIDTH`) and `container-quota` (`Order: 791`, `CONFIG_QUOTA`),
+both in `DoctorPhasePostConfig` and in use when the configuration holds a
+container instance whose `enabled` is not false. `cpuLimitProbe` reads whether
+`/proc/sys/kernel/sched_cfs_bandwidth_slice_us` exists. `quotaProbe` calls
+`probeQuotaDir(paths.DefaultDataDir(), projquota.Probe)`, walking up to the
+nearest existing ancestor of the data directory (returning `unknown` when the
+data directory is unset without probing `"."`), reporting `present` for
+`StateEnforced`, `absent` for `StateNotEnforced` or `StateNoFeature` (with
+`export ZE_DATA_DIR=<ext4-with-prjquota>`), and `unknown` otherwise. Their
+codes (`doctor-container-kernel-cpu-limit-{unavailable,unknown}` and
+`doctor-container-kernel-quota-{unavailable,unknown}`) register from the
+plugin's package, never from the always-on code table, because a build can
+leave the plugin out (`docs/architecture/container/runtime.md`, "The kernel
+requirement"; `docs/architecture/container/image-store.md`, "Doctor codes").
+<!-- source: internal/plugins/container/kernelcap_linux.go -- containerKernelCapabilities, containerInUse, cpuLimitProbe, quotaProbe, probeQuotaDir -->
 
 The firewall checks the selected table family and the expressions each
 rule uses. These include connection tracking and marks, address translation,

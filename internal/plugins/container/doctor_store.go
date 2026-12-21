@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -152,11 +153,45 @@ func answerStoreUsable(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
 	return []rpc.DoctorCheckDiagnostic{}, nil
 }
 
-// answerStorageUsage is the Phase 1 wiring stub for container-storage-usage.
-// Phase 3 implements it against StoreUsageChecker to report capped layers and
-// volumes that have reached their hard limit under codeStorageFull.
-func answerStorageUsage(_ Store) ([]rpc.DoctorCheckDiagnostic, error) {
-	return []rpc.DoctorCheckDiagnostic{}, nil
+// answerStorageUsage answers container-storage-usage by reporting every
+// capped writable layer and persistent volume whose kernel quota usage has
+// reached its hard limit under codeStorageFull. A store that does not
+// implement StoreUsageChecker answers no finding (the same guard as
+// answerStoreUsable for fixture stores with no folder or quota tracking).
+func answerStorageUsage(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
+	checker, ok := store.(StoreUsageChecker)
+	// refuse-by-default: guards StoreUsageChecker -- fixture stores without folder quota tracking do not implement StoreUsageChecker and answer no storage-usage findings.
+	if !ok {
+		return []rpc.DoctorCheckDiagnostic{}, nil
+	}
+	findings, err := checker.CheckStorageUsage()
+	if err != nil {
+		return nil, err
+	}
+	if len(findings) == 0 {
+		return []rpc.DoctorCheckDiagnostic{}, nil
+	}
+	diagnostics := make([]rpc.DoctorCheckDiagnostic, 0, len(findings))
+	for _, f := range findings {
+		var msg textbuf.Buffer
+		var fix textbuf.Buffer
+		msg.Str("container ").Str(f.Instance)
+		if f.Volume == "" {
+			msg.Str(" writable layer")
+			fix.Str("ze clear container layer name ").Str(f.Instance)
+		} else {
+			msg.Str(" volume ").Str(f.Volume)
+			fix.Str("set container instance ").Str(f.Instance).Str(" volume ").Str(f.Volume).Str(" size <SIZE>")
+		}
+		msg.Str(" reached its storage cap (").Uint(f.UsedBytes).Str(" of ").Uint(f.LimitBytes).Str(" bytes)")
+		diagnostics = append(diagnostics, rpc.DoctorCheckDiagnostic{
+			Code:     codeStorageFull,
+			Severity: severityWarning,
+			Message:  msg.String(),
+			Fix:      fix.String(),
+		})
+	}
+	return diagnostics, nil
 }
 
 // storeFindings answers the one finding storeFinding builds for refused, or

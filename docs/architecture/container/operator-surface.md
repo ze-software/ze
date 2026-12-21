@@ -37,7 +37,7 @@ Key `name`: string, 1..63, pattern `[a-z0-9]([a-z0-9-]*[a-z0-9])?`.
 | `shared-memory` | uint32 1..1048576 mebibytes | `64` | runtime |
 | `cpu` | uint32 1..102400 percent | `100` | runtime |
 | `process-limit` | uint32 1..32768 | `256` | runtime |
-| `storage` | uint32 1..1048576 mebibytes | `256` | **deferred post-release (`F-8` in `spec-container-8-capped-storage.md`)** |
+| `storage` | uint32 1..1048576 mebibytes | `256` | image store |
 | `capability` | leaf-list enum: `chown`, `mknod`, `net-admin`, `net-bind-service`, `net-raw`, `setpcap`, `sys-admin`, `sys-nice`, `sys-rawio`, `sys-time` | none | runtime |
 | `capability-drop` | leaf-list enum: `all` and the 14 default capabilities | none | runtime |
 | `host-namespace` | leaf-list enum: `network`, `pid`, `cgroup` | none | runtime |
@@ -48,7 +48,7 @@ Key `name`: string, 1..63, pattern `[a-z0-9]([a-z0-9-]*[a-z0-9])?`.
 | `sysctl` | list keyed `name` (1..255), mandatory `value` (1..255) | none | runtime |
 | `device` | list keyed `name`, mandatory `host-path` (`/dev/.+`), optional `container-path` (`/.*`) | `host-path` | runtime |
 | `tmpfs` | list keyed `name`, mandatory `destination` (`/.*`), mandatory `size` (1..1048576 mebibytes) | none | runtime |
-| `volume` | list keyed `name`, mandatory `destination` (`/.*`), `size` (1..1048576 mebibytes), `read-only` (boolean) | `size 64`, `read-only false` | image store (mounted uncapped while `F-8` is deferred) |
+| `volume` | list keyed `name`, mandatory `destination` (`/.*`), `size` (1..1048576 mebibytes), `read-only` (boolean) | `size 64`, `read-only false` | image store |
 | `port` | list keyed `name`, `protocol` (`tcp`/`udp`), `public-address` (`zt:ip-address`), mandatory `public-port`, mandatory `container-port` | `protocol tcp` | network |
 | `network` | ordered list keyed `name` (1..11, matching `container network`), `address` (`zt:ip-address`), `mac-address` | none | network |
 | `health-check` | presence container: mandatory `command` (string `1..4096`, Ze quoted-word grammar), `interval` (`uint16` `1..3600` s), `timeout` (`uint16` `1..300` s, `<= interval`), `retries` (`uint8` `1..20`), optional `start-period` (`uint16` `1..3600` s) | `interval 30`, `timeout 5`, `retries 3`, no `start-period` | runtime |
@@ -192,8 +192,7 @@ stay visible and clear cleanly when the condition resolves (`syncOrphanIssues`,
 ## Operator errors (Table E-1)
 
 Every refusal uses `opererr.Error` (problem, why, fix alone on the last line).
-Cross-leaf rules V-1 through V-19 (except deferred V-12, `projquota` capped
-storage; `F-8` in `spec-container-8-capped-storage.md`) run from
+Cross-leaf rules V-1 through V-19 run from
 `parseContainerSectionsWithPrivilege` both offline (`InProcessConfigVerifier`)
 and at daemon start/reload. In addition, operator-surface commands emit:
 

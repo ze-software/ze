@@ -8,7 +8,9 @@ Container support is compiled into builds that carry the `ze_container` tag,
 including the default daemon and appliance builds. Ze uses its own patched
 `libcontainer` runtime with the container init role inside the `ze` binary.
 Containers run on Linux only, and any enabled container requires root
-(`euid 0`) and cgroup v2 with `CONFIG_CFS_BANDWIDTH`.
+(`euid 0`) and cgroup v2 with `CONFIG_CFS_BANDWIDTH`. When the data directory
+filesystem enforces ext4 project quotas (`CONFIG_QUOTA` with `prjquota`),
+writable layers and persistent volumes are hard-capped with project quotas.
 
 <!-- source: internal/plugins/container/yang/ze-container-conf.yang -- container container -->
 <!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- module ze-container-cmd -->
@@ -31,15 +33,20 @@ Containers run on Linux only, and any enabled container requires root
   content-addressed `sha256` digest.
 - **Limits are mandatory with positive defaults.** No resource limit accepts
   `0` as "unlimited". Every container starts with `memory 512`,
-  `shared-memory 64`, `cpu 100`, `process-limit 256`, and `stop-timeout 10`.
+  `shared-memory 64`, `cpu 100`, `process-limit 256`, `storage 256`, and
+  `stop-timeout 10`.
 - **Networks and published ports stay explicit.** Bridge networks are named
   `zcn-<name>` (up to 11 characters in `<name>`). Published ports add
   translation rules in Ze's own `ze_container` / `ze_container6` tables and
   still require an accepting rule in the operator's forward firewall policy.
-- **Persistent volumes are Ze-managed.** Declared `volume` entries live under
-  the store's `volumes/<instance>/<volume>/` directory (mode `0700`) and survive
-  image updates. Size-capped storage (`instance storage` and project quotas) is
-  deferred post-release (`F-8` in `spec-container-8-capped-storage.md`).
+- **Persistent volumes and writable layers are Ze-managed and capped.**
+  Declared `volume` entries live under the store's `volumes/<instance>/<volume>/`
+  directory (mode `0700`, default `size 64` MiB) and survive image updates.
+  Writable layers default to `storage 256` MiB (`1..1048576` MiB). When the
+  data directory filesystem enforces ext4 project quotas (`caps-enforced: true`
+  in `show container store`), Ze assigns project IDs from
+  `meta/container/project-id` and enforces hard limits on both; `ze doctor`
+  checks the filesystem with `container-quota` (`CONFIG_QUOTA`).
 
 <!-- source: internal/plugins/container/supervise.go -- supervisor.startLocked, supervisor.restart -->
 <!-- source: internal/plugins/container/config.go -- parseContainerSections -->
@@ -120,7 +127,7 @@ commands require read authorization; mutating verbs require edit authorization.
 | Command | Purpose |
 |---------|---------|
 | `show container image list` | List stored images (`present`, `previous`), in-flight fetches (`fetching` with `received` bytes), and up to 16 failed fetches (`failed` with `error` and `code`) |
-| `show container store` | Show store `path`, filesystem `total`, `free`, `reserve`, `caps-enforced` (`false` while capped storage is deferred), and per-instance `layers` |
+| `show container store` | Show store `path`, filesystem `total`, `free`, `reserve`, `caps-enforced` (live ext4 project-quota state), and per-instance `layers` |
 | `show container volume list` | List declared (`in-use`) and undeclared (`orphan`) volumes with configured `size` and measured `used` bytes |
 | `show container network list` | List configured networks with `prefix`, `gateway`, bridge `interface`, `mtu`, `masquerade`, and `attached` count |
 | `show container interface list` | List container attachments with `instance`, `network`, host-end `interface`, assigned `address`, `mac-address`, and `state` |
@@ -282,7 +289,9 @@ and network (`798`–`805`) checks:
 | `container-session-process-survived` | 809 | `doctor-container-session-process-survived` | warning | A shell session process survived `SIGHUP` and `SIGKILL` | `ze request container restart name NAME` |
 | `container-terminal-refused` | 810 | `doctor-container-terminal-refused` | warning | Container sent an invalid non-PTY-master descriptor on the console socket | `ze show container log \| limit name NAME` |
 | `container-unhealthy` | 811 | `doctor-container-unhealthy` | warning | Running container's `health-check` reached `retries` consecutive failures past `start-period` | `ze show container list \| limit name NAME \| extensive` |
+| `container-storage-usage` | 812 | `doctor-container-storage-full` | warning | Capped writable layer or persistent volume reached its hard project-quota limit | `ze clear container layer name NAME` or `set container instance NAME volume VOLUME size <SIZE>` |
 | `container-port-blocked` | 798 | `doctor-container-port-blocked` | warning | Forward-hook drop chain blocks a published port | `set firewall ...` term lines printed by the finding |
+| `container-quota` | 791 (post-config) | `doctor-container-kernel-quota-unavailable`, `doctor-container-kernel-quota-unknown` | error / warning | Enabled container configured on a data directory that cannot enforce ext4 project quotas (or whose quota state could not be read) | `export ZE_DATA_DIR=<ext4-with-prjquota>` |
 
 Use `ze show diagnostic <code>` for the full explanation of any code. For
 runtime checks (`container-out-of-memory`, `container-process-limit`,

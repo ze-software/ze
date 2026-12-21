@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/projquota"
 )
 
 // TestContainerKernelCapabilitiesAreEnrolled proves every kernel capability
@@ -119,4 +120,146 @@ func TestSysctlPresenceTellsAbsentFromUnknown(t *testing.T) {
 	if got := sysctlPresence(missing); got.State != kernelcap.StateUnknown || got.Reason == nil {
 		t.Errorf("a directory that does not exist answered %s (reason %v), want unknown with a reason", got.State, got.Reason)
 	}
+}
+
+// TestContainerQuotaCapabilityStates proves probeQuotaDir maps every
+// projquota.State accurately, refuses an empty data directory without probing
+// ".", walks missing children up to the nearest existing ancestor, and that
+// container-quota is skipped when only disabled containers are configured.
+//
+// Method: direct calls to probeQuotaDir with a recording fake probe over temp
+// directories, plus inspection of the capabilityQuota enrolment entry.
+func TestContainerQuotaCapabilityStates(t *testing.T) {
+	dir := t.TempDir()
+
+	t.Run("enforced is present", func(t *testing.T) {
+		var probed string
+		got := probeQuotaDir(dir, func(p string) projquota.Status {
+			probed = p
+			return projquota.Status{State: projquota.StateEnforced}
+		})
+		if probed != dir {
+			t.Errorf("probed %q, want %q", probed, dir)
+		}
+		if got.State != kernelcap.StatePresent || got.Reason != nil {
+			t.Errorf("got %s (reason %v), want present with no reason", got.State, got.Reason)
+		}
+	})
+
+	for _, tc := range []struct {
+		name   string
+		status projquota.Status
+		want   string
+	}{
+		{
+			name:   "not-enforced is absent",
+			status: projquota.Status{State: projquota.StateNotEnforced},
+			want:   "not-enforced",
+		},
+		{
+			name:   "no-feature is absent",
+			status: projquota.Status{State: projquota.StateNoFeature},
+			want:   "no-feature",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := probeQuotaDir(dir, func(string) projquota.Status { return tc.status })
+			if got.State != kernelcap.StateAbsent {
+				t.Fatalf("got state %s, want absent", got.State)
+			}
+			if got.Reason == nil {
+				t.Fatal("got nil reason, want remediation naming ZE_DATA_DIR")
+			}
+			msg := got.Reason.Error()
+			if !strings.Contains(msg, "ZE_DATA_DIR") || !strings.Contains(msg, tc.want) {
+				t.Errorf("reason %q missing ZE_DATA_DIR or %q", msg, tc.want)
+			}
+		})
+	}
+
+	t.Run("unknown preserves reason", func(t *testing.T) {
+		const rawReason = "projquota: quotactl_fd failed: permission denied"
+		got := probeQuotaDir(dir, func(string) projquota.Status {
+			return projquota.Status{State: projquota.StateUnknown, Reason: rawReason}
+		})
+		if got.State != kernelcap.StateUnknown {
+			t.Fatalf("got state %s, want unknown", got.State)
+		}
+		if got.Reason == nil || !strings.Contains(got.Reason.Error(), rawReason) {
+			t.Errorf("reason %v does not preserve %q", got.Reason, rawReason)
+		}
+	})
+
+	t.Run("unspecified is unknown", func(t *testing.T) {
+		got := probeQuotaDir(dir, func(string) projquota.Status {
+			return projquota.Status{State: projquota.StateUnspecified}
+		})
+		if got.State != kernelcap.StateUnknown {
+			t.Fatalf("got state %s, want unknown", got.State)
+		}
+		if got.Reason == nil || !strings.Contains(got.Reason.Error(), "unspecified") {
+			t.Errorf("reason %v does not describe unspecified state", got.Reason)
+		}
+	})
+
+	t.Run("empty dataDir returns unknown without probing", func(t *testing.T) {
+		called := false
+		got := probeQuotaDir("", func(string) projquota.Status {
+			called = true
+			return projquota.Status{State: projquota.StateEnforced}
+		})
+		if called {
+			t.Fatal("probe was called for an empty data directory; must never probe '.'")
+		}
+		if got.State != kernelcap.StateUnknown {
+			t.Fatalf("got state %s, want unknown", got.State)
+		}
+		if got.Reason == nil || !strings.Contains(got.Reason.Error(), "ZE_DATA_DIR") {
+			t.Errorf("reason %v does not name ZE_DATA_DIR", got.Reason)
+		}
+	})
+
+	t.Run("missing child walks up to existing parent", func(t *testing.T) {
+		nested := filepath.Join(dir, "missing", "child")
+		var probed string
+		got := probeQuotaDir(nested, func(p string) projquota.Status {
+			probed = p
+			return projquota.Status{State: projquota.StateEnforced}
+		})
+		if got.State != kernelcap.StatePresent {
+			t.Fatalf("got state %s (reason %v), want present", got.State, got.Reason)
+		}
+		if probed != dir {
+			t.Errorf("probed %q, want existing ancestor %q", probed, dir)
+		}
+	})
+
+	t.Run("disabled-only config skips container-quota", func(t *testing.T) {
+		var quotaCap *kernelcap.Capability
+		caps := containerKernelCapabilities()
+		for i := range caps {
+			if caps[i].Subsystem == capabilityQuota {
+				quotaCap = &caps[i]
+				break
+			}
+		}
+		if quotaCap == nil {
+			t.Fatalf("capability %s is not enrolled", capabilityQuota)
+		}
+		if quotaCap.Order != 791 || quotaCap.Kernel != "CONFIG_QUOTA" {
+			t.Errorf("got order=%d kernel=%q, want order=791 kernel=CONFIG_QUOTA", quotaCap.Order, quotaCap.Kernel)
+		}
+		disabled := config.NewTree()
+		stopped := config.NewTree()
+		stopped.Set(leafEnabled, "false")
+		disabled.GetOrCreateContainer(configRoot).AddListEntry(listInstance, "web", stopped)
+		if quotaCap.InUse(disabled) {
+			t.Errorf("capability %s reported in use for disabled-only config", capabilityQuota)
+		}
+		enabled := config.NewTree()
+		enabled.GetOrCreateContainer(configRoot).AddListEntry(listInstance, "web", config.NewTree())
+		if !quotaCap.InUse(enabled) {
+			t.Errorf("capability %s did not report in use for enabled instance", capabilityQuota)
+		}
+	})
 }

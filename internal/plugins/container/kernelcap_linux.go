@@ -20,6 +20,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	"github.com/ze-software/ze/internal/core/paths"
+	"github.com/ze-software/ze/internal/core/projquota"
 )
 
 // capabilityCPULimit is the hard CPU limit of a container, its cpu statement.
@@ -99,10 +101,69 @@ func cpuLimitProbe() kernelcap.Result {
 	return sysctlPresence(kernelcap.ProcPath("sys", "kernel"))
 }
 
-// quotaProbe is the Phase 1 wiring stub for container-quota. Phase 3 replaces
-// it with probeQuotaDir calling projquota.Probe on the data directory.
+// quotaDirEnvHint is the operator remediation naming the environment variable
+// that selects an ext4 data directory with project quotas enabled.
+const quotaDirEnvHint = "export ZE_DATA_DIR=<ext4-with-prjquota>"
+
+// quotaProbe reports whether the data directory filesystem enforces ext4
+// project quotas for container writable layers and volumes.
 func quotaProbe() kernelcap.Result {
-	return kernelcap.Result{State: kernelcap.StatePresent}
+	return probeQuotaDir(paths.DefaultDataDir(), projquota.Probe)
+}
+
+// probeQuotaDir walks up from dataDir to the nearest existing ancestor and
+// probes ext4 project-quota enforcement with probe. An empty dataDir returns
+// StateUnknown without probing "." so a missing path never reports another
+// filesystem's quota state.
+func probeQuotaDir(dataDir string, probe func(string) projquota.Status) kernelcap.Result {
+	if dataDir == "" {
+		return kernelcap.Result{
+			State:  kernelcap.StateUnknown,
+			Reason: errors.New("data directory is not set; " + quotaDirEnvHint),
+		}
+	}
+	cur := filepath.Clean(dataDir)
+	// Bounded by the filesystem root (or ".") where filepath.Dir(cur) == cur.
+	for {
+		_, err := os.Stat(cur)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return kernelcap.Result{State: kernelcap.StateUnknown, Reason: err}
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return kernelcap.Result{State: kernelcap.StateUnknown, Reason: err}
+		}
+		cur = parent
+	}
+	status := probe(cur)
+	switch status.State {
+	case projquota.StateEnforced:
+		return kernelcap.Result{State: kernelcap.StatePresent}
+	case projquota.StateNotEnforced, projquota.StateNoFeature:
+		return kernelcap.Result{
+			State:  kernelcap.StateAbsent,
+			Reason: errors.New("filesystem holding " + dataDir + " does not enforce ext4 project quotas (" + status.State.String() + "); " + quotaDirEnvHint),
+		}
+	case projquota.StateUnknown, projquota.StateUnspecified:
+		return quotaUnknownResult(status)
+	default:
+		// projquota.State is an open set at this call boundary; unknown future
+		// states fail closed as StateUnknown rather than assuming enforcement.
+		return quotaUnknownResult(status)
+	}
+}
+
+// quotaUnknownResult converts an unknown or unspecified projquota.Status into
+// a StateUnknown kernelcap.Result while preserving status.Reason when set.
+func quotaUnknownResult(status projquota.Status) kernelcap.Result {
+	reason := status.Reason
+	if reason == "" {
+		reason = "project quota state is " + status.State.String()
+	}
+	return kernelcap.Result{State: kernelcap.StateUnknown, Reason: errors.New(reason)}
 }
 
 // sysctlPresence reports whether the CPU bandwidth setting exists in

@@ -9,11 +9,11 @@ this page describes what the tree holds today.
 
 ## Where it is today
 
-The store lands in phases. All phases except Phase 6 capped storage are in the
-tree. The wiring: the seam, the commands, the doctor codes, the state keys and
-the data directory. The layout: the store root and its folders, staging emptied
-at start, non-mutating read-only/unwritable root probing, publication of an
-image folder by one rename, and the image listing. The registry client:
+The store lands in phases, and all phases including capped storage are now in
+the tree. The wiring: the seam, the commands, the doctor codes, the state keys
+and the data directory. The layout: the store root and its folders, staging
+emptied at start, non-mutating read-only/unwritable root probing, publication
+of an image folder by one rename, and the image listing. The registry client:
 references, manifests, platform selection, trust anchors, and blobs checked as
 they arrive. Layer application: the archives of an image applied into a staged
 root by the rules of its section below. The fetch: `create container image
@@ -21,32 +21,31 @@ reference` runs on the store's one worker, enforces `store largest-image`, keeps
 the blobs it checked, refuses a fetch that would cross the free-space reserve,
 logs mirror fallback warnings, raises and clears the six fetch event codes on
 the report bus, and publishes the image; the listing shows fetches in flight
-and failed ones (the section "The fetch"). Generations, deletion, uncapped
-volumes, and store totals: `update container image name`, `update container
-image rollback name`, `clear container layer name`, `delete container image
-digest`, `delete container image all`, `show container volume list`, `delete
-container volume name`, and `show container store` (with `caps-enforced:
-false`) all answer.
+and failed ones (the section "The fetch"). Generations, deletion, capped
+volumes and writable layers, and store totals: `update container image name`,
+`update container image rollback name`, `clear container layer name`, `delete
+container image digest`, `delete container image all`, `show container volume
+list`, `delete container volume name`, and `show container store` (with
+`caps-enforced` read live from `projquota.Probe`) all answer.
 
-By the 2026-11-17 owner ruling, Phase 6 capped storage (`projquota`,
-`container-quota`, `doctor-container-kernel-quota-unavailable`,
-`doctor-container-kernel-quota-unknown`, `doctor-container-storage-full`,
-`instance storage`, AC-15, AC-16, AC-22) is deferred post-release to
-`spec-appliance-perm-grows-at-install` and
-`plan/post-release/features/spec-container-8-capped-storage.md`; volumes are uncapped
-and `caps-enforced` is `false`. Docker and live registry interop tests
-(`TestRegistryInteropDistribution`, `TestRegistryInteropRedis`,
-`TestRegistryLivePublicPull`) are also deferred to
+Capped storage enforces `instance storage` (default `256` MiB) and declared
+`volume` sizes (default `64` MiB) with ext4 project quotas (`projquota`,
+project IDs allocated from `meta/container/project-id` starting at `1000`,
+`container-quota` kernel capability at order `791`, `container-storage-usage`
+runtime check at order `812`, `doctor-container-kernel-quota-unavailable`,
+`doctor-container-kernel-quota-unknown`, and `doctor-container-storage-full`).
+Docker and live registry interop tests (`TestRegistryInteropDistribution`,
+`TestRegistryInteropRedis`, `TestRegistryLivePublicPull`) remain deferred to
 `plan/post-release/features/spec-container-9-registry-interop.md`.
 
 | Piece | Where | Today |
 |-------|-------|-------|
-| The store package | `internal/plugins/container/imagestore`, gated by `ze_container` | `Store` answers all ten image store commands (`show container image list`, `show container store` with `caps-enforced: false`, `show container volume list`, `create container image reference`, `update container image name`, `update container image rollback name`, `delete container image digest`, `delete container image all`, `delete container volume name`, `clear container layer name`), uncapped volumes, `registry trust-anchor`, `store largest-image`, report-bus fetch events, and non-mutating writability checks. Phase 6 capped storage is deferred post-release |
+| The store package | `internal/plugins/container/imagestore`, gated by `ze_container` | `Store` answers all ten image store commands (`show container image list`, `show container store` with live `caps-enforced`, `show container volume list`, `create container image reference`, `update container image name`, `update container image rollback name`, `delete container image digest`, `delete container image all`, `delete container volume name`, `clear container layer name`), ext4 project-quota caps on writable layers and volumes (`quota.go`), `registry trust-anchor`, `store largest-image`, report-bus fetch events, and non-mutating writability checks |
 | The seam the runtime asks | `storeseam.go`: `Store`, `SetStoreFactory`, `StoreNotices` (`WithStoppedInstance`, `RestartOnNewGeneration`) | The store package installs its factory from its own `init()`; the runtime package never imports it |
-| The seam the commands ask | `storeseam_operations.go`: `ImageOperations` | A store MAY also be an `ImageOperations`; an image command refuses, naming why, when it is not |
+| The seam the commands ask | `storeseam_operations.go`: `ImageOperations`, `StoreChecker`, `StoreDetail`, `StoreUsageChecker` | A store MAY also implement each optional interface; an image command refuses, naming why, when it is not an `ImageOperations` |
 | The store a daemon builds | `engineStoreFactory`, `storeseam_engine.go` and `storeseam_zetest.go` | A shipped build builds the store package's store. A `zetest` daemon builds the runtime's fixture store when `ze.test.container.store` is set, and the real store otherwise |
 | The commands | `image_cmd.go`, `yang/ze-container-cmd.yang` | Ten command nodes, each proxied to the plugin's process |
-| The doctor codes | `doctor_store.go` | Eight codes registered from the plugin's package: two for `container-store` (order 796) and six fetch event codes raised/cleared on the report bus |
+| The doctor codes | `doctor_store.go` | Eleven codes registered from the plugin's package: two for `container-store` (order `796`), two for `container-quota` (order `791`, `DoctorPhasePostConfig`), one for `container-storage-usage` (order `812`, `DoctorPhaseRuntime`), and six fetch event codes raised/cleared on the report bus |
 | The state keys | `pkg/zefs/keys.go` | Three patterns under `meta/container/`, granted to the plugin |
 | The data directory | `internal/core/paths/paths.go` | `ze.data.dir` wins. Without it the directory follows the binary's location, as the config directory does (the table below) |
 | The registry client | `internal/plugins/container/registry`, gated by `ze_container` | Resolves a reference and fetches checked blobs (the section below), for the fetch worker |
@@ -89,7 +88,7 @@ so a name never changes once shipped.
 | `container/` | The store root. Owned by the user Ze runs as, with no access for group or others, so no local user reaches a set-user file of an image |
 | `container/images/sha256-<64 hex digits>/` | One published image: `rootfs/`, `manifest.json`, `config.json`, and the completion mark `complete` |
 | `container/layers/` | The writable layers, by container and digest (`layers/<instance>/sha256-<hex>/`, mode `0700`) |
-| `container/volumes/` | The uncapped persistent volumes, by container and volume name (`volumes/<instance>/<volume>/`, mode `0700`) |
+| `container/volumes/` | The persistent volumes, by container and volume name (`volumes/<instance>/<volume>/`, mode `0700`), capped by ext4 project quota when enforced |
 | `container/blobs/sha256-<64 hex digits>` | The checked blobs of the one fetch that stopped before it published |
 | `container/staging/` | What is not checked, not applied or not removed yet |
 
@@ -547,7 +546,7 @@ the store answers folders and the image's configuration.
 
 | Step | What the store does |
 |------|---------------------|
-| The request | The container name and each declared volume name must each name one folder (and, for the instance, one state key): not empty, no separator, no two dots, no comma, colon or backslash (the overlay mount cannot carry them). Declared volumes are created under `volumes/<instance>/<volume>/` with mode `0700` and returned uncapped in `Ready.Volumes`. The storage size is not read while Phase 6 capped storage is deferred post-release |
+| The request | The container name and each declared volume name must each name one folder (and, for the instance, one state key): not empty, no separator, no two dots, no comma, colon or backslash (the overlay mount cannot carry them). Declared volumes are created under `volumes/<instance>/<volume>/` with mode `0700` and returned in `Ready.Volumes`. `StorageMebibytes` defaults to `256` MiB and each volume's `SizeMebibytes` defaults to `64` MiB. After closing the store directory handle, `applyFolderCap` assigns a project ID from `meta/container/project-id` (starting at `1000`, reading any existing ID via `projquota.ReadProject` and refusing `ErrFolderNotEmpty` on uncapped non-empty folders) and calls `SetLimit` when `projquota.Probe` reports `StateEnforced` |
 | The reference | Completed by the reference table. An empty reference is an error naming the container and the `image` statement that sets it, never a short name of the hub. One that does not complete is an error with the same fix |
 | The state | Read through the engine client. A store the plugin handed no client, or a key the engine did not answer, is an error, never read as no binding |
 | The generation | The record of the container (`meta/container/generation/{container}`) holds the reference, the current digest, the optional previous digest, and up to 20 transition events. When it names the request's reference, it decides the digest, whatever the binding names now: a re-fetch of a tag that moved changes nothing for a container that started. A record of another reference is a config that names another image: the binding of the new reference decides, the old current digest becomes `previous`, and a `switch` event is recorded |
@@ -580,6 +579,8 @@ Verified against the published `redis:8.10.3` image in
 `{"6379/tcp": {}}`, and there are no `Volumes`, `User`, or `StopSignal` fields.
 
 <!-- source: internal/plugins/container/imagestore/resolve.go -- Resolve, resolveRecorded, resolveBound, unbound, readyAnswer, makeWritableFolder, makeVolumeFolder, makeFolder, checkInstance, checkVolume, requestReference -->
+<!-- source: internal/plugins/container/imagestore/quota.go -- quotaOps, allocateProjectID, applyFolderCap, folderUsage, CheckStorageUsage -->
+<!-- source: internal/core/projquota/quota_linux.go -- Probe, AssignProject, ReadProject, SetLimit, ReadUsage -->
 <!-- source: internal/plugins/container/imagestore/imageconfig.go -- readImageConfiguration, parseImageConfiguration, checkProcessConfiguration -->
 <!-- source: internal/plugins/container/imagestore/state.go -- engineLink, bindingKey, writeBinding, readBinding, generationRecord, generationEvent, generationEventsMax, appendGenerationEvent, readGeneration, writeFullGeneration, writeGeneration -->
 <!-- source: internal/plugins/container/imagestore/fetch.go -- standing -->
@@ -615,10 +616,11 @@ Verified against the published `redis:8.10.3` image in
   `StoreNotices.WithStoppedInstance` to stop the container (waiting for cleanup
   and `Hold` release), moves `layers/<instance>/<current>` into staging and
   removes it, recreates an empty folder with mode `0700` while leaving
-  `volumes/` untouched, and restarts the container only if it was running
-  beforehand and the clear succeeded. For an unconfigured (orphan) container,
-  it refuses if held, removes `layers/<instance>` via staging, and recreates
-  no folder.
+  `volumes/` untouched, reapplies the configured writable-layer project-quota
+  cap (default `256` MiB) outside `withRoot` via `applyFolderCap`, and restarts
+  the container only if it was running beforehand and the clear succeeded. For
+  an unconfigured (orphan) container, it refuses if held, removes
+  `layers/<instance>` via staging, and recreates no folder.
 
 <!-- source: internal/plugins/container/imagestore/generations.go -- fetchSync, UpdateImage, removeDisplacedLayer, RollbackImage, ClearLayer -->
 <!-- source: internal/plugins/container/supervise.go -- WithStoppedInstance -->
@@ -627,7 +629,7 @@ Verified against the published `redis:8.10.3` image in
 <!-- source: test/container/container-volume-survives-update.ci -- volume data survives update and rollback -->
 <!-- test: internal/plugins/container/imagestore/generations_test.go TestUpdateWritesGenerationBeforeRestartAndRetention, TestRollbackImageAndRefusals, TestGenerationSwitchAndEventCap, TestClearLayerConfiguredAndOrphan -->
 
-## Deletion, uncapped volumes, and store totals
+## Deletion, capped volumes, and store totals
 
 `delete.go` implements image removal, volume listing and deletion, and store
 totals:
@@ -646,43 +648,41 @@ totals:
 - **`ListVolumes`**: merges configured volumes (`in-use`, with configured size
   in bytes) and on-disk directories under `volumes/<instance>/<volume>/` not
   declared in config (`orphan`), sorted by instance then name, computing `used`
-  via iterative, symlink-safe `dirSize`.
+  via `folderUsage` (`projquota.ReadUsage` when project quota is enforced and
+  the folder carries a project ID, falling back to iterative symlink-safe
+  `dirSize` otherwise).
 - **`DeleteVolume`**: refuses a volume still declared in config naming
   `delete container instance <inst> volume <vol>`, refuses while the instance
   holds an active runtime `Hold`, removes the orphan volume via
-  `moveToStagingAndRemove`, and removes the parent `volumes/<instance>` folder
-  if empty.
+  `moveToStagingAndRemove` (reporting `dirSize`), and removes the parent
+  `volumes/<instance>` folder if empty.
 - **`StoreTotals`**: returns `path`, filesystem `total`/`free`/`reserve` from
-  `readSpace`, `CapsEnforced: false` (capped storage deferred post-release),
-  and per-instance writable layers with `used` computed by `dirSize`.
+  `readSpace`, `CapsEnforced` live from `projquota.Probe`, and per-instance
+  writable layers with `used` computed by `folderUsage`.
 
 <!-- source: internal/plugins/container/imagestore/delete.go -- moveToStagingAndRemove, dirSize, protectedImages, DeleteImage, DeleteAllImages, clearDeletedImageIssue, emptyBlobsViaStaging, ListVolumes, DeleteVolume, StoreTotals -->
+<!-- source: internal/plugins/container/imagestore/quota.go -- allocateProjectID, applyFolderCap, folderUsage, CheckStorageUsage -->
 <!-- source: test/container/container-image-delete-in-use-refused.ci -- delete refuses current/previous generations and delete-all keeps them while removing unused images -->
 <!-- source: test/container/container-volume-delete.ci -- volume list in-use/orphan transitions, declared volume refusal, orphan volume deletion -->
 <!-- test: internal/plugins/container/imagestore/delete_test.go TestDeleteImageAndDeleteAllProtection, TestDeleteAllImagesFailsClosedWhenStateUnreadable, TestStoreTotalsReportsCapsNotEnforcedAndLayers -->
 <!-- test: internal/plugins/container/imagestore/volumes_test.go TestVolumesSurviveUpdateAndRollback, TestListAndDeleteVolumes -->
+<!-- test: internal/plugins/container/imagestore/quota_test.go TestAllocateProjectIDSkipsUsedIDs, TestApplyFolderCapAssignsAndResizes, TestClearLayerReappliesCap, TestStoreTotalsAndVolumesReportQuota, TestCheckStorageUsageReportsFullFolders -->
 
 ## Doctor codes
 
 The plugin registers the store's codes beside the runtime's, from its own
 package (`registerContainerDiagnosticCodes`), so a build without `ze_container`
 holds none of them. The six codes of a fetch's failures are also declared as
-event codes (`registerStoreEventCodes`), after their explanations.
-
-The store sets no size cap on a writable layer or a volume, and measures
-neither, so it registers no code for them. Phase 6 capped storage — the kernel
-capability `container-quota` (`doctor-container-kernel-quota-unavailable`,
-`doctor-container-kernel-quota-unknown`), `instance storage`, and the runtime
-check `container-storage-usage` (`doctor-container-storage-full`) — is deferred
-post-release by the 2026-11-17 owner ruling to
-`spec-appliance-perm-grows-at-install` and
-`plan/post-release/features/spec-container-8-capped-storage.md`. Each code is
-registered with the probe or the check that reports it.
+event codes (`registerStoreEventCodes`), after their explanations. The three
+storage-cap codes are registered on every platform alongside the store codes.
 
 | Code | Problem | Reported by |
 |------|---------|-------------|
 | `doctor-container-store-unwritable` | The store folder is absent, on a read-only filesystem, cannot be written, or is open to group or others | The runtime check `container-store`, from the store's `CheckStore`: no data directory, an absent root, a symbolic link, not a folder, another owner, access for group or others, or a non-mutating writability failure (`checkStoreWritable`: `Fstatfs` `ST_RDONLY` + `Faccessat` `W_OK` on Linux; `Access` on non-Linux). Also the WARN line of a start whose preparation failed |
 | `doctor-container-store-full` | The data filesystem is below the store's reserve | The runtime check `container-store`, as a warning, from the store's `CheckStoreSpace`, for a root `CheckStore` accepts: the free bytes, the reserve and `ze delete container image all`. A space that cannot be read (statfs failed, a filesystem of zero bytes, a byte count past 64 bits) is the same warning, with `ze show system kernel-log`, never no finding. The reserve is read by `readSpace`, the one reading a fetch refuses on (`doctor-container-fetch-no-space`) |
+| `doctor-container-kernel-quota-unavailable` | The data directory filesystem does not enforce ext4 project quotas | The post-config kernel capability enrolment `container-quota` (order `791`, `CONFIG_QUOTA`), from `probeQuotaDir(paths.DefaultDataDir(), projquota.Probe)` when `projquota.StateNotEnforced` or `StateNoFeature` is returned with an enabled container in config. Refuses start/validate/reload and names `export ZE_DATA_DIR=<ext4-with-prjquota>` |
+| `doctor-container-kernel-quota-unknown` | Ze cannot determine whether the data directory enforces ext4 project quotas | The same `container-quota` enrolment when `dataDir` is empty (without probing `"."`), ancestor `os.Stat` fails, or `projquota.Probe` returns `StateUnknown` or `StateUnspecified` (warning) |
+| `doctor-container-storage-full` | A container writable layer or persistent volume reached its hard project-quota cap | The runtime check `container-storage-usage` (order `812`), from `StoreUsageChecker.CheckStorageUsage`, as a warning naming the instance (and volume), used bytes, limit bytes, and `ze clear container layer name <inst>` or `set container instance <inst> volume <vol> size <SIZE>` |
 | `doctor-container-registry-unreachable` | A fetch could not reach the registry | Raised on the report bus at warning severity by `reportFetchOutcome` (`fetch.go`), cleared on code change, success, or image deletion (`delete.go`) |
 | `doctor-container-registry-auth-refused` | The registry refused the credentials or the access | Same report-bus lifecycle |
 | `doctor-container-image-not-found` | The registry holds no such image or tag | Same report-bus lifecycle |
@@ -698,10 +698,13 @@ image the store does not hold is refused, as `ze doctor` warns below 5% free
 on the config filesystem. The space is read only once the root is usable:
 an unusable root is already the error, and its path may name no folder.
 
-<!-- source: internal/plugins/container/doctor_store.go -- storeDiagnosticCodes, registerStoreEventCodes, storeDoctorChecks, answerStoreUsable, storeFinding -->
+<!-- source: internal/plugins/container/doctor_store.go -- storeDiagnosticCodes, registerStoreEventCodes, storeDoctorChecks, answerStoreUsable, answerStorageUsage, storeFinding -->
+<!-- source: internal/plugins/container/kernelcap_linux.go -- capabilityQuota, quotaProbe, probeQuotaDir -->
+<!-- source: internal/plugins/container/storeseam_operations.go -- StorageUsageFinding, StoreUsageChecker -->
 <!-- source: internal/plugins/container/imagestore/store.go -- CheckStore, CheckStoreSpace -->
 <!-- source: internal/plugins/container/imagestore/fetch_steps.go -- readSpace, storeReserve -->
-<!-- test: internal/plugins/container/doctor_store_check_test.go TestStoreDoctorCheckAnswersTheStoresRefusal, TestStoreDoctorCheckReportsTheReserve -->
+<!-- test: internal/plugins/container/doctor_store_check_test.go TestStoreDoctorCheckAnswersTheStoresRefusal, TestStoreDoctorCheckReportsTheReserve, TestContainerStorageUsageDoctorCheck -->
+<!-- test: internal/plugins/container/kernelcap_linux_test.go TestContainerQuotaCapabilityStates -->
 <!-- test: internal/plugins/container/imagestore/space_test.go TestCheckStoreSpaceAnswersTheReserve -->
 <!-- source: internal/plugins/container/register.go -- registerContainerDiagnosticCodes -->
 <!-- test: internal/plugins/container/doctor_store_test.go TestStoreDiagnosticCodesRegisterFromThePlugin -->
