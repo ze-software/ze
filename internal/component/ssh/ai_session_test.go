@@ -36,11 +36,13 @@ func TestSetenvValidationRefusesBadMetadata(t *testing.T) {
 	model129 := strings.Repeat("m", sshclient.MaxAIModelBytes+1)
 
 	cases := []struct {
-		name        string
-		environ     []string
-		wantEnabled bool
-		wantWarning bool
-		wantModel   string
+		name         string
+		environ      []string
+		wantEnabled  bool
+		wantWarning  bool
+		wantProvider string
+		wantModel    string
+		wantWarnSubs []string
 	}{
 		{
 			name:        "absent",
@@ -89,13 +91,28 @@ func TestSetenvValidationRefusesBadMetadata(t *testing.T) {
 			wantWarning: true,
 		},
 		{
-			name: "provider anthropic",
+			name: "valid anthropic",
 			environ: []string{
 				sshclient.EnvAIForward + "=" + sshclient.AIForwardEnabled,
-				sshclient.EnvAIProvider + "=anthropic",
+				sshclient.EnvAIProvider + "=" + sshclient.AIProviderAnthropic,
 				sshclient.EnvAIModel + "=claude-sonnet-4-6",
 			},
-			wantWarning: true,
+			wantEnabled:  true,
+			wantWarning:  false,
+			wantProvider: sshclient.AIProviderAnthropic,
+			wantModel:    "claude-sonnet-4-6",
+		},
+		{
+			name: "valid openai",
+			environ: []string{
+				sshclient.EnvAIForward + "=" + sshclient.AIForwardEnabled,
+				sshclient.EnvAIProvider + "=" + sshclient.AIProviderOpenAI,
+				sshclient.EnvAIModel + "=gpt-4.1",
+			},
+			wantEnabled:  true,
+			wantWarning:  false,
+			wantProvider: sshclient.AIProviderOpenAI,
+			wantModel:    "gpt-4.1",
 		},
 		{
 			name: "provider bogus",
@@ -105,6 +122,11 @@ func TestSetenvValidationRefusesBadMetadata(t *testing.T) {
 				sshclient.EnvAIModel + "=qwen2.5:32b",
 			},
 			wantWarning: true,
+			wantWarnSubs: []string{
+				sshclient.AIProviderOpenAICompat,
+				sshclient.AIProviderAnthropic,
+				sshclient.AIProviderOpenAI,
+			},
 		},
 		{
 			name: "empty model",
@@ -216,15 +238,26 @@ func TestSetenvValidationRefusesBadMetadata(t *testing.T) {
 			if meta.Enabled != tc.wantEnabled {
 				t.Fatalf("Enabled = %v, want %v (warn=%q)", meta.Enabled, tc.wantEnabled, warn)
 			}
-			if tc.wantWarning && warn == "" {
-				t.Fatalf("expected non-empty warning for %s", tc.name)
+			if tc.wantWarning {
+				if warn == "" {
+					t.Fatalf("expected non-empty warning for %s", tc.name)
+				}
+				for _, sub := range tc.wantWarnSubs {
+					if !strings.Contains(warn, sub) {
+						t.Errorf("warning %q missing expected substring %q", warn, sub)
+					}
+				}
 			}
 			if !tc.wantWarning && warn != "" {
 				t.Fatalf("unexpected warning for %s: %q", tc.name, warn)
 			}
 			if tc.wantEnabled {
-				if meta.Provider != sshclient.AIProviderOpenAICompat {
-					t.Errorf("Provider = %q, want %q", meta.Provider, sshclient.AIProviderOpenAICompat)
+				wantProvider := tc.wantProvider
+				if wantProvider == "" {
+					wantProvider = sshclient.AIProviderOpenAICompat
+				}
+				if meta.Provider != wantProvider {
+					t.Errorf("Provider = %q, want %q", meta.Provider, wantProvider)
 				}
 				if meta.Model != tc.wantModel {
 					t.Errorf("Model = %q, want %q", meta.Model, tc.wantModel)

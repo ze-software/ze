@@ -83,10 +83,13 @@ func parseSessionAIForward(environ []string) (AIForwardMeta, string) {
 	if !providerSeen {
 		return AIForwardMeta{}, aiDisabledWarning("missing " + sshclient.EnvAIProvider)
 	}
-	if providerVal != sshclient.AIProviderOpenAICompat {
+	if !sshclient.IsSupportedAIProvider(providerVal) {
 		var tb textbuf.Buffer
 		return AIForwardMeta{}, aiDisabledWarning(
-			tb.Str("unsupported ").Str(sshclient.EnvAIProvider).Byte('=').Quoted(providerVal).Str(" (supported: ").Str(sshclient.AIProviderOpenAICompat).Byte(')').String(),
+			tb.Str("unsupported ").Str(sshclient.EnvAIProvider).Byte('=').Quoted(providerVal).Str(" (supported: ").
+				Str(sshclient.AIProviderOpenAICompat).Str(", ").
+				Str(sshclient.AIProviderAnthropic).Str(", ").
+				Str(sshclient.AIProviderOpenAI).Byte(')').String(),
 		)
 	}
 	if !modelSeen {

@@ -437,6 +437,394 @@ func TestZeCLIAISessionHandshakeAndRelay(t *testing.T) {
 	}
 }
 
+// TestRelayAnthropicAndOpenAIHeaderInjection verifies provider-specific auth
+// header injection, vendor header preservation, /v1 path deduplication,
+// X-Api-Key same-origin redirect preservation vs cross-origin blocking, and
+// SSE streaming for anthropic and openai profiles.
+//
+// VALIDATES: AC-3 -- native anthropic and openai relay header injection and
+// URL rewrite rules.
+// PREVENTS: sending Authorization to Anthropic, sending X-Api-Key to OpenAI,
+// stripping anthropic-version/anthropic-beta, producing /v1/v1/ paths, losing
+// X-Api-Key on same-origin redirects, or leaking X-Api-Key cross-origin.
+func TestRelayAnthropicAndOpenAIHeaderInjection(t *testing.T) {
+	t.Run("rewriteAIRelayURL deduplicates single overlapping /v1 segment", func(t *testing.T) {
+		cases := []struct {
+			name     string
+			baseURL  string
+			reqPath  string
+			wantPath string
+		}{
+			{
+				name:     "openai /v1 plus /v1/chat/completions",
+				baseURL:  "https://api.openai.com/v1",
+				reqPath:  "/v1/chat/completions",
+				wantPath: "/v1/chat/completions",
+			},
+			{
+				name:     "corporate proxy /openai/v1 plus /v1/chat/completions",
+				baseURL:  "https://proxy.corp.example/openai/v1",
+				reqPath:  "/v1/chat/completions",
+				wantPath: "/openai/v1/chat/completions",
+			},
+			{
+				name:     "preserves /v1 plus /echo",
+				baseURL:  "https://api.openai.com/v1",
+				reqPath:  "/echo",
+				wantPath: "/v1/echo",
+			},
+			{
+				name:     "preserves empty base plus /v1/messages",
+				baseURL:  "https://api.anthropic.com",
+				reqPath:  "/v1/messages",
+				wantPath: "/v1/messages",
+			},
+			{
+				name:     "preserves /anthropic plus /v1/messages",
+				baseURL:  "https://proxy.corp.example/anthropic",
+				reqPath:  "/v1/messages",
+				wantPath: "/anthropic/v1/messages",
+			},
+			{
+				name:     "deduplicates only a single overlapping /v1 segment",
+				baseURL:  "https://api.openai.com/v1",
+				reqPath:  "/v1/v1/chat/completions",
+				wantPath: "/v1/v1/chat/completions",
+			},
+			{
+				name:     "does not strip suffix that is not a /v1 segment",
+				baseURL:  "https://proxy.corp.example/myv1",
+				reqPath:  "/v1/chat/completions",
+				wantPath: "/myv1/v1/chat/completions",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				baseURL, err := url.Parse(tc.baseURL)
+				if err != nil {
+					t.Fatalf("parse baseURL %q: %v", tc.baseURL, err)
+				}
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, tc.reqPath, http.NoBody)
+				if err != nil {
+					t.Fatalf("new request %q: %v", tc.reqPath, err)
+				}
+				req.RequestURI = tc.reqPath
+				got, _, err := rewriteAIRelayURL(baseURL, req)
+				if err != nil {
+					t.Fatalf("rewriteAIRelayURL(%q, %q): %v", tc.baseURL, tc.reqPath, err)
+				}
+				if got.Path != tc.wantPath {
+					t.Errorf("path = %q, want %q", got.Path, tc.wantPath)
+				}
+			})
+		}
+	})
+
+	t.Run("anthropic injects X-Api-Key, preserves vendor headers, redirects safely, and streams SSE", func(t *testing.T) {
+		const (
+			envName = "ZE_TEST_AI_ANTHROPIC_KEY"
+			keyVal  = "synthetic-anthropic-token-001" // secret-scan: allow
+			verHdr  = "2023-06-01"
+			betaHdr = "prompt-caching-2024-07-31"
+		)
+		t.Setenv(envName, keyVal)
+
+		var crossOriginSawCred atomic.Bool
+		otherOrigin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get(aiXAPIKeyHeader) != "" || r.Header.Get(aiAuthorizationHeader) != "" {
+				crossOriginSawCred.Store(true)
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, "other-origin") //nolint:errcheck // test fixture response
+		}))
+		t.Cleanup(otherOrigin.Close)
+
+		firstChunkSeen := make(chan struct{})
+		var closeSeenOnce sync.Once
+		markFirstSeen := func() { closeSeenOnce.Do(func() { close(firstChunkSeen) }) }
+		t.Cleanup(markFirstSeen)
+
+		var lastAuth atomic.Value
+		var lastXAPIKey atomic.Value
+		var lastProxyAuth atomic.Value
+		var lastVersion atomic.Value
+		var lastBeta atomic.Value
+		var lastPath atomic.Value
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1/messages":
+				lastAuth.Store(r.Header.Get(aiAuthorizationHeader))
+				lastXAPIKey.Store(r.Header.Get(aiXAPIKeyHeader))
+				lastProxyAuth.Store(r.Header.Get("Proxy-Authorization"))
+				lastVersion.Store(r.Header.Get("Anthropic-Version"))
+				lastBeta.Store(r.Header.Get("Anthropic-Beta"))
+				lastPath.Store(r.URL.RequestURI())
+				if r.URL.Query().Get("stream") == "1" {
+					flusher, ok := w.(http.Flusher)
+					if !ok {
+						http.Error(w, "no flusher", http.StatusInternalServerError)
+						return
+					}
+					w.Header().Set("Content-Type", "text/event-stream")
+					w.WriteHeader(http.StatusOK)
+					_, _ = io.WriteString(w, "data: chunk-1\n\n") //nolint:errcheck // test fixture SSE chunk
+					flusher.Flush()
+					select {
+					case <-firstChunkSeen:
+					case <-r.Context().Done():
+						return
+					}
+					_, _ = io.WriteString(w, "data: chunk-2\n\n") //nolint:errcheck // test fixture SSE chunk
+					flusher.Flush()
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"id":"msg_test"}`) //nolint:errcheck // test fixture response
+			case "/v1/redirect-same":
+				http.Redirect(w, r, "/v1/messages?redirected=1", http.StatusFound)
+			case "/v1/redirect-cross":
+				http.Redirect(w, r, otherOrigin.URL+"/stolen", http.StatusFound)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		t.Cleanup(upstream.Close)
+
+		baseURL, err := url.Parse(upstream.URL)
+		if err != nil {
+			t.Fatalf("parse baseURL: %v", err)
+		}
+		pair := startInProcessSSH(t)
+		cleanup, err := RegisterAIRelay(t.Context(), pair.client, &AIForwardConfig{
+			Provider:   AIProviderAnthropic,
+			BaseURL:    baseURL,
+			Model:      "claude-sonnet-4-6",
+			APIKeyEnv:  envName,
+			HTTPClient: upstream.Client(),
+		})
+		if err != nil {
+			t.Fatalf("RegisterAIRelay: %v", err)
+		}
+		t.Cleanup(cleanup)
+
+		rawReq := "POST /v1/messages HTTP/1.1\r\n" +
+			"Host: ze-ai-relay.invalid\r\n" +
+			"Content-Type: application/json\r\n" +
+			"Authorization: Bearer router-spoofed\r\n" + // secret-scan: allow
+			"X-Api-Key: router-spoofed-key\r\n" + // secret-scan: allow
+			"Proxy-Authorization: Basic cm91dGVy\r\n" + // secret-scan: allow
+			"anthropic-version: " + verHdr + "\r\n" +
+			"anthropic-beta: " + betaHdr + "\r\n" +
+			"Content-Length: 2\r\n\r\n{}"
+		status, body := doRawRelayRequest(t, pair.serverConn, rawReq)
+		if status != http.StatusOK {
+			t.Fatalf("anthropic status = %d, want 200 (body=%q)", status, body)
+		}
+		if got, _ := lastXAPIKey.Load().(string); got != keyVal {
+			t.Errorf("upstream X-Api-Key = %q, want %q", got, keyVal)
+		}
+		if got, _ := lastAuth.Load().(string); got != "" {
+			t.Errorf("upstream Authorization = %q, want empty for anthropic", got)
+		}
+		if got, _ := lastProxyAuth.Load().(string); got != "" {
+			t.Errorf("upstream Proxy-Authorization = %q, want empty", got)
+		}
+		if got, _ := lastVersion.Load().(string); got != verHdr {
+			t.Errorf("upstream anthropic-version = %q, want %q", got, verHdr)
+		}
+		if got, _ := lastBeta.Load().(string); got != betaHdr {
+			t.Errorf("upstream anthropic-beta = %q, want %q", got, betaHdr)
+		}
+		if got, _ := lastPath.Load().(string); got != "/v1/messages" {
+			t.Errorf("upstream RequestURI = %q, want /v1/messages", got)
+		}
+
+		// Same-origin redirect preserves X-Api-Key without adding Authorization.
+		rawSame := "GET /v1/redirect-same HTTP/1.1\r\nHost: ze-ai-relay.invalid\r\n\r\n"
+		status, body = doRawRelayRequest(t, pair.serverConn, rawSame)
+		if status != http.StatusOK {
+			t.Fatalf("anthropic same-origin redirect status = %d, want 200 (body=%q)", status, body)
+		}
+		if got, _ := lastXAPIKey.Load().(string); got != keyVal {
+			t.Errorf("same-origin redirect X-Api-Key = %q, want %q", got, keyVal)
+		}
+		if got, _ := lastAuth.Load().(string); got != "" {
+			t.Errorf("same-origin redirect Authorization = %q, want empty", got)
+		}
+		if got, _ := lastPath.Load().(string); got != "/v1/messages?redirected=1" {
+			t.Errorf("same-origin redirect path = %q, want /v1/messages?redirected=1", got)
+		}
+
+		// Cross-origin redirect returns 403 and never leaks X-Api-Key.
+		rawCross := "GET /v1/redirect-cross HTTP/1.1\r\nHost: ze-ai-relay.invalid\r\n\r\n"
+		status, body = doRawRelayRequest(t, pair.serverConn, rawCross)
+		if status != http.StatusForbidden {
+			t.Fatalf("anthropic cross-origin redirect status = %d, want 403 (body=%q)", status, body)
+		}
+		if !strings.Contains(body, otherOrigin.URL+"/stolen") {
+			t.Errorf("cross-origin refusal %q does not name target %s", body, otherOrigin.URL+"/stolen")
+		}
+		if crossOriginSawCred.Load() {
+			t.Fatal("anthropic X-Api-Key leaked to cross-origin redirect target")
+		}
+
+		// SSE streaming flushes chunk-1 before upstream sends chunk-2.
+		httpClient := newRelayHTTPClient(pair.serverConn)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://ze-ai-relay.invalid/v1/messages?stream=1", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatalf("new SSE request: %v", err)
+		}
+		req.Header.Set("anthropic-version", verHdr)
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			t.Fatalf("anthropic SSE Do: %v", err)
+		}
+		defer resp.Body.Close() //nolint:errcheck // test cleanup
+		reader := bufio.NewReader(resp.Body)
+		line1, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read first anthropic SSE chunk: %v", err)
+		}
+		if line1 != "data: chunk-1\n" {
+			t.Fatalf("first anthropic SSE line = %q, want %q", line1, "data: chunk-1\n")
+		}
+		markFirstSeen()
+		rest, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatalf("read remaining anthropic SSE stream: %v", err)
+		}
+		if !strings.Contains(string(rest), "data: chunk-2\n") {
+			t.Fatalf("remaining anthropic SSE body = %q, want data: chunk-2", string(rest))
+		}
+	})
+
+	t.Run("openai injects Bearer, deduplicates /v1/v1 path, and streams SSE", func(t *testing.T) {
+		const (
+			envName = "ZE_TEST_AI_OPENAI_KEY"
+			keyVal  = "synthetic-openai-token-001" // secret-scan: allow
+		)
+		t.Setenv(envName, keyVal)
+
+		firstChunkSeen := make(chan struct{})
+		var closeSeenOnce sync.Once
+		markFirstSeen := func() { closeSeenOnce.Do(func() { close(firstChunkSeen) }) }
+		t.Cleanup(markFirstSeen)
+
+		var lastAuth atomic.Value
+		var lastXAPIKey atomic.Value
+		var lastProxyAuth atomic.Value
+		var lastPath atomic.Value
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/v1/chat/completions" {
+				http.Error(w, "unexpected path "+r.URL.Path, http.StatusNotFound)
+				return
+			}
+			lastAuth.Store(r.Header.Get(aiAuthorizationHeader))
+			lastXAPIKey.Store(r.Header.Get(aiXAPIKeyHeader))
+			lastProxyAuth.Store(r.Header.Get("Proxy-Authorization"))
+			lastPath.Store(r.URL.RequestURI())
+			if r.URL.Query().Get("stream") == "1" {
+				flusher, ok := w.(http.Flusher)
+				if !ok {
+					http.Error(w, "no flusher", http.StatusInternalServerError)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.WriteHeader(http.StatusOK)
+				_, _ = io.WriteString(w, "data: openai-1\n\n") //nolint:errcheck // test fixture SSE chunk
+				flusher.Flush()
+				select {
+				case <-firstChunkSeen:
+				case <-r.Context().Done():
+					return
+				}
+				_, _ = io.WriteString(w, "data: openai-2\n\n") //nolint:errcheck // test fixture SSE chunk
+				flusher.Flush()
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"id":"chatcmpl_test"}`) //nolint:errcheck // test fixture response
+		}))
+		t.Cleanup(upstream.Close)
+
+		baseURL, err := url.Parse(upstream.URL + "/v1")
+		if err != nil {
+			t.Fatalf("parse baseURL: %v", err)
+		}
+		pair := startInProcessSSH(t)
+		cleanup, err := RegisterAIRelay(t.Context(), pair.client, &AIForwardConfig{
+			Provider:   AIProviderOpenAI,
+			BaseURL:    baseURL,
+			Model:      "gpt-4.1",
+			APIKeyEnv:  envName,
+			HTTPClient: upstream.Client(),
+		})
+		if err != nil {
+			t.Fatalf("RegisterAIRelay: %v", err)
+		}
+		t.Cleanup(cleanup)
+
+		rawReq := "POST /v1/chat/completions HTTP/1.1\r\n" +
+			"Host: ze-ai-relay.invalid\r\n" +
+			"Content-Type: application/json\r\n" +
+			"Authorization: Bearer router-spoofed\r\n" + // secret-scan: allow
+			"X-Api-Key: router-spoofed-key\r\n" + // secret-scan: allow
+			"Proxy-Authorization: Basic cm91dGVy\r\n" + // secret-scan: allow
+			"Content-Length: 2\r\n\r\n{}"
+		status, body := doRawRelayRequest(t, pair.serverConn, rawReq)
+		if status != http.StatusOK {
+			t.Fatalf("openai status = %d, want 200 (body=%q)", status, body)
+		}
+		wantAuth := "Bearer " + keyVal
+		if got, _ := lastAuth.Load().(string); got != wantAuth {
+			t.Errorf("upstream Authorization = %q, want %q", got, wantAuth)
+		}
+		if got, _ := lastXAPIKey.Load().(string); got != "" {
+			t.Errorf("upstream X-Api-Key = %q, want empty for openai", got)
+		}
+		if got, _ := lastProxyAuth.Load().(string); got != "" {
+			t.Errorf("upstream Proxy-Authorization = %q, want empty", got)
+		}
+		if got, _ := lastPath.Load().(string); got != "/v1/chat/completions" {
+			t.Errorf("upstream RequestURI = %q, want /v1/chat/completions", got)
+		}
+
+		// SSE streaming flushes openai-1 before upstream sends openai-2.
+		httpClient := newRelayHTTPClient(pair.serverConn)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://ze-ai-relay.invalid/v1/chat/completions?stream=1", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatalf("new SSE request: %v", err)
+		}
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			t.Fatalf("openai SSE Do: %v", err)
+		}
+		defer resp.Body.Close() //nolint:errcheck // test cleanup
+		reader := bufio.NewReader(resp.Body)
+		line1, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read first openai SSE chunk: %v", err)
+		}
+		if line1 != "data: openai-1\n" {
+			t.Fatalf("first openai SSE line = %q, want %q", line1, "data: openai-1\n")
+		}
+		markFirstSeen()
+		rest, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatalf("read remaining openai SSE stream: %v", err)
+		}
+		if !strings.Contains(string(rest), "data: openai-2\n") {
+			t.Fatalf("remaining openai SSE body = %q, want data: openai-2", string(rest))
+		}
+	})
+}
+
 type sshTestPair struct {
 	client     *gossh.Client
 	serverConn *gossh.ServerConn

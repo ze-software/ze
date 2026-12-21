@@ -17,15 +17,17 @@ import (
 )
 
 const (
-	aiConfigFileName  = "ai.conf"
-	aiConfigMaxBytes  = 1 << 20 // 1 MiB cap on laptop ai.conf.
-	aiTokenMaxCount   = 8192
-	aiFlagProfile     = "--ai-profile"
-	aiFlagEndpoint    = "--ai-endpoint"
-	aiFlagModel       = "--ai-model"
-	aiExampleEndpoint = "http://127.0.0.1:11434/v1"
-	aiFixEndpointFlag = "ze cli --ai-endpoint http://127.0.0.1:11434/v1"
-	aiFixModelFlag    = "ze cli --ai-model <model>"
+	aiConfigFileName          = "ai.conf"
+	aiConfigMaxBytes          = 1 << 20 // 1 MiB cap on laptop ai.conf.
+	aiTokenMaxCount           = 8192
+	aiFlagProfile             = "--ai-profile"
+	aiFlagEndpoint            = "--ai-endpoint"
+	aiFlagModel               = "--ai-model"
+	aiExampleEndpoint         = "http://127.0.0.1:11434/v1"
+	aiDefaultAnthropicBaseURL = "https://api.anthropic.com"
+	aiDefaultOpenAIBaseURL    = "https://api.openai.com/v1"
+	aiFixEndpointFlag         = "ze cli --ai-endpoint http://127.0.0.1:11434/v1"
+	aiFixModelFlag            = "ze cli --ai-model <model>"
 )
 
 type aiCLIOptions struct {
@@ -399,12 +401,12 @@ func (p *aiConfigParser) parseProfileBlock(cfg *aiConfigFile) error {
 			if err != nil {
 				return err
 			}
-			if valTok.val != sshclient.AIProviderOpenAICompat {
+			if !sshclient.IsSupportedAIProvider(valTok.val) {
 				var tb textbuf.Buffer
 				return opererr.New(
 					tb.Str(p.path).Str(" line ").Int(int64(valTok.line)).Str(": unsupported AI profile type ").Quoted(valTok.val).Str(" in profile ").Quoted(nameTok.val).String(),
-					"only openai-compatible is supported by this build",
-					"set type openai-compatible; in "+p.path,
+					"supported AI profile types are openai-compatible, anthropic, and openai",
+					"set type openai-compatible;, type anthropic;, or type openai; in "+p.path,
 				)
 			}
 			spec.provider = valTok.val
@@ -466,11 +468,18 @@ func (p *aiConfigParser) parseProfileBlock(cfg *aiConfigFile) error {
 
 	if !sawType {
 		var tb textbuf.Buffer
-		return p.syntaxErr(nameTok.line, tb.Str("profile ").Quoted(nameTok.val).Str(" is missing required key type").String(), "add type openai-compatible; inside profile "+nameTok.val+" in "+p.path)
+		return p.syntaxErr(nameTok.line, tb.Str("profile ").Quoted(nameTok.val).Str(" is missing required key type").String(), "add type openai-compatible;, type anthropic;, or type openai; inside profile "+nameTok.val+" in "+p.path)
 	}
 	if !sawBaseURL {
-		var tb textbuf.Buffer
-		return p.syntaxErr(nameTok.line, tb.Str("profile ").Quoted(nameTok.val).Str(" is missing required key base-url").String(), "add base-url \""+aiExampleEndpoint+"\"; inside profile "+nameTok.val+" in "+p.path)
+		switch spec.provider {
+		case sshclient.AIProviderAnthropic:
+			rawBaseURL = aiDefaultAnthropicBaseURL
+		case sshclient.AIProviderOpenAI:
+			rawBaseURL = aiDefaultOpenAIBaseURL
+		default:
+			var tb textbuf.Buffer
+			return p.syntaxErr(nameTok.line, tb.Str("profile ").Quoted(nameTok.val).Str(" is missing required key base-url").String(), "add base-url \""+aiExampleEndpoint+"\"; inside profile "+nameTok.val+" in "+p.path)
+		}
 	}
 	var urlField textbuf.Buffer
 	urlField.Str(p.path).Str(": profile ").Quoted(nameTok.val).Str(" base-url")

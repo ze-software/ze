@@ -31,6 +31,8 @@ const (
 	EnvAIModel              = "ZE_AI_MODEL"
 	AIForwardEnabled        = "1"
 	AIProviderOpenAICompat  = "openai-compatible"
+	AIProviderAnthropic     = "anthropic"
+	AIProviderOpenAI        = "openai"
 	ChannelTypeAIForward    = "ze-ai-forward@ze-software.com"
 	MaxAIConcurrentChannels = 4
 	MaxAIModelBytes         = 128
@@ -41,8 +43,21 @@ const (
 	aiMaxRedirects          = 10
 	aiResponseHeaderTimeout = 60 * time.Second
 	aiRefusalReasonPrefix   = "AI relay refused request: "
+	aiAuthorizationHeader   = "Authorization"
+	aiXAPIKeyHeader         = "X-Api-Key" //nolint:gosec // HTTP header name, not a credential.
 	aiContentLengthHeader   = "Content-Length"
 )
+
+// IsSupportedAIProvider reports whether provider names a supported SSH AI
+// forwarding backend.
+func IsSupportedAIProvider(provider string) bool {
+	switch provider {
+	case AIProviderOpenAICompat, AIProviderAnthropic, AIProviderOpenAI:
+		return true
+	default:
+		return false
+	}
+}
 
 var (
 	// errAICrossOriginRedirect marks an upstream redirect targeting a different
@@ -65,8 +80,8 @@ var (
 	// requests before forwarding so router-supplied credentials never reach
 	// the upstream LLM endpoint.
 	aiStrippedRequestHeaders = []string{
-		"Authorization",
-		"X-Api-Key",
+		aiAuthorizationHeader,
+		aiXAPIKeyHeader,
 		"Proxy-Authorization",
 		"Host",
 	}
@@ -87,8 +102,9 @@ func (e *aiCrossOriginRedirectError) Is(target error) bool {
 // AIForwardConfig holds a validated laptop AI forwarding profile.
 //
 // Provider, Model, and BaseURL must be validated before dialing. APIKeyEnv
-// names an optional laptop environment variable holding the bearer token to
-// inject into upstream requests; it is never sent to the router.
+// names an optional laptop environment variable holding the API key to inject
+// into upstream requests (X-Api-Key for anthropic, Authorization: Bearer for
+// openai and openai-compatible); it is never sent to the router.
 type AIForwardConfig struct {
 	Provider              string
 	BaseURL               *url.URL
@@ -255,10 +271,15 @@ func buildAIRelayHTTPClient(baseURL *url.URL, override *http.Client) *http.Clien
 		if !sameAIOrigin(baseURL, req.URL) {
 			return &aiCrossOriginRedirectError{target: req.URL.String()}
 		}
-		// Preserve laptop-injected Authorization across same-origin redirects.
-		if auth := via[0].Header.Get("Authorization"); auth != "" {
-			if req.Header.Get("Authorization") == "" {
-				req.Header.Set("Authorization", auth) //nolint:gosec // sameAIOrigin(baseURL, req.URL) above verifies the redirect stays on the configured backend origin.
+		// Preserve laptop-injected credentials across same-origin redirects.
+		if auth := via[0].Header.Get(aiAuthorizationHeader); auth != "" {
+			if req.Header.Get(aiAuthorizationHeader) == "" {
+				req.Header.Set(aiAuthorizationHeader, auth) //nolint:gosec // sameAIOrigin(baseURL, req.URL) above verifies the redirect stays on the configured backend origin.
+			}
+		}
+		if apiKey := via[0].Header.Get(aiXAPIKeyHeader); apiKey != "" {
+			if req.Header.Get(aiXAPIKeyHeader) == "" {
+				req.Header.Set(aiXAPIKeyHeader, apiKey) //nolint:gosec // sameAIOrigin(baseURL, req.URL) above verifies the redirect stays on the configured backend origin.
 			}
 		}
 		return nil
@@ -325,7 +346,7 @@ func handleAIChannel(relayCtx context.Context, ch gossh.Channel, cfg *AIForwardC
 	outReq.ContentLength = outLen
 	outReq.Host = targetURL.Host
 	copySanitizedAIHeaders(outReq.Header, inReq.Header)
-	injectAIAPIKey(outReq.Header, cfg.APIKeyEnv)
+	injectAIAPIKey(outReq.Header, cfg.Provider, cfg.APIKeyEnv)
 
 	resp, err := httpClient.Do(outReq)
 	if err != nil {
@@ -382,6 +403,14 @@ func rewriteAIRelayURL(baseURL *url.URL, req *http.Request) (*url.URL, string, e
 
 	cleanedRel := path.Clean(reqPath)
 	basePath := strings.TrimRight(baseURL.Path, "/")
+	// Deduplicate a single overlapping /v1 segment when both the configured
+	// base URL (such as https://api.openai.com/v1) and the request path (such
+	// as /v1/chat/completions) carry it.
+	if strings.HasSuffix(basePath, "/v1") {
+		if strings.HasPrefix(cleanedRel, "/v1/") {
+			cleanedRel = strings.TrimPrefix(cleanedRel, "/v1")
+		}
+	}
 	joinedPath := basePath + cleanedRel
 	if cleanedRel == "/" {
 		if basePath == "" {
@@ -483,15 +512,28 @@ func connectionHeaderNames(hdr http.Header) map[string]struct{} {
 	return skip
 }
 
-func injectAIAPIKey(hdr http.Header, apiKeyEnv string) {
+func injectAIAPIKey(hdr http.Header, provider, apiKeyEnv string) {
 	if apiKeyEnv == "" {
 		return
 	}
 	// api-key-env is an arbitrary user-named laptop environment variable
-	// (such as OPENAI_API_KEY or OLLAMA_API_KEY) that cannot be pre-registered
-	// in internal/core/env.
-	if token, ok := os.LookupEnv(apiKeyEnv); ok && token != "" {
-		hdr.Set("Authorization", "Bearer "+token)
+	// (such as OPENAI_API_KEY or ANTHROPIC_API_KEY) that cannot be
+	// pre-registered in internal/core/env.
+	token, ok := os.LookupEnv(apiKeyEnv)
+	if !ok {
+		return
+	}
+	if token == "" {
+		return
+	}
+	switch provider {
+	case AIProviderAnthropic:
+		hdr.Set(aiXAPIKeyHeader, token)
+	case AIProviderOpenAI, AIProviderOpenAICompat:
+		hdr.Set(aiAuthorizationHeader, "Bearer "+token)
+	default:
+		// Never guess an auth header scheme for an unrecognized provider.
+		return
 	}
 }
 

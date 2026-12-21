@@ -183,6 +183,68 @@ ai {
 		}
 	})
 
+	t.Run("anthropic and openai accept default and custom base-url", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", tmp)
+		t.Setenv("XDG_CONFIG_DIRS", tmp)
+		writeTestAIConf(t, tmp, 0o600, `
+ai {
+    profile claude-default {
+        type anthropic;
+        model "claude-sonnet-4-6";
+        api-key-env "ANTHROPIC_API_KEY";
+    }
+
+    profile claude-proxy {
+        type anthropic;
+        base-url "https://anthropic.corp.example/gateway";
+        model "claude-sonnet-4-6";
+        api-key-env "ANTHROPIC_API_KEY";
+    }
+
+    profile openai-default {
+        type openai;
+        model "gpt-4.1";
+        api-key-env "OPENAI_API_KEY";
+    }
+
+    profile openai-proxy {
+        type openai;
+        base-url "https://openai.corp.example/v1";
+        model "gpt-4.1";
+        api-key-env "OPENAI_API_KEY";
+    }
+}
+`)
+		cases := []struct {
+			profile  string
+			provider string
+			baseURL  string
+		}{
+			{profile: "claude-default", provider: sshclient.AIProviderAnthropic, baseURL: aiDefaultAnthropicBaseURL},
+			{profile: "claude-proxy", provider: sshclient.AIProviderAnthropic, baseURL: "https://anthropic.corp.example/gateway"},
+			{profile: "openai-default", provider: sshclient.AIProviderOpenAI, baseURL: aiDefaultOpenAIBaseURL},
+			{profile: "openai-proxy", provider: sshclient.AIProviderOpenAI, baseURL: "https://openai.corp.example/v1"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.profile, func(t *testing.T) {
+				cfg, enabled, err := loadAndResolveAI(aiCLIOptions{Profile: tc.profile})
+				if err != nil {
+					t.Fatalf("load profile %q: %v", tc.profile, err)
+				}
+				if !enabled || cfg == nil {
+					t.Fatalf("profile %q returned disabled", tc.profile)
+				}
+				if cfg.Provider != tc.provider {
+					t.Errorf("provider = %q, want %q", cfg.Provider, tc.provider)
+				}
+				if cfg.BaseURL.String() != tc.baseURL {
+					t.Errorf("base-url = %q, want %q", cfg.BaseURL.String(), tc.baseURL)
+				}
+			})
+		}
+	})
+
 	t.Run("unknown profile and unknown keys refused", func(t *testing.T) {
 		tmp := t.TempDir()
 		t.Setenv("XDG_CONFIG_HOME", tmp)
@@ -208,8 +270,11 @@ ai {
 		_, err = parseAIConfig("ai.conf", `other { }`)
 		assertOperErrContains(t, err, "other", "ai")
 
-		_, err = parseAIConfig("ai.conf", `ai { profile p { type anthropic; base-url "https://api.anthropic.com"; model "m"; } }`)
-		assertOperErrContains(t, err, "anthropic", "openai-compatible")
+		_, err = parseAIConfig("ai.conf", `ai { profile p { type openai-compatible; model "m"; } }`)
+		assertOperErrContains(t, err, "base-url", aiExampleEndpoint)
+
+		_, err = parseAIConfig("ai.conf", `ai { profile p { type gemini; base-url "https://example.invalid"; model "m"; } }`)
+		assertOperErrContains(t, err, "gemini", sshclient.AIProviderOpenAICompat, sshclient.AIProviderAnthropic, sshclient.AIProviderOpenAI)
 
 		_, err = parseAIConfig("ai.conf", `ai { profile p { type openai-compatible; base-url "http://127.0.0.1:1/v1"; model "m"; api-key-env "123BAD"; } }`)
 		assertOperErrContains(t, err, "123BAD", "OPENAI_API_KEY")
