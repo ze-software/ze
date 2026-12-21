@@ -1,0 +1,391 @@
+Ze-Reviewed-Against: github.com/gokrazy/gokrazy v0.0.0-20260703061218-a4a45a20149d
+
+Upstream pull request: none opened yet.
+
+Re-target BIOS MBR boot code inside signedUpdateVerifier.handleMBR after
+signature verification and before writing to disk: on a relocated GPT device,
+add the boot partition's sector shift to both 32-bit LBA fields and write only
+the first 440 bytes while preserving bytes 440..511 and answering the digest of
+the received signed payload.
+
+Design: docs/architecture/appliance/ota-push.md and
+docs/architecture/appliance/gokrazy-build-pins.md.
+
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
+index d1c5f37890..ed96f66e7f 100644
+--- a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go
+@@ -4,39 +4,48 @@ import (
+ 	"bytes"
+ 	"crypto/sha256"
+ 	"encoding/base64"
++	"encoding/binary"
+ 	"encoding/hex"
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
+ 	"hash"
+ 	"hash/crc32"
+ 	"io"
+ 	"log/slog"
++	"math"
+ 	"net/http"
+ 	"os"
+ 	"path/filepath"
+ 	"runtime"
+ 	"strconv"
+ 	"strings"
+ 	"sync"
+ 	"time"
+ 
++	"github.com/gokrazy/internal/deviceconfig"
++	"github.com/gokrazy/internal/gpt"
+ 	"github.com/gokrazy/internal/rootdev"
+ 	"ze.invalid/updatesig"
+ )
+ 
+ const (
+ 	imageSigningKeysPath    = "/etc/ze/image-signing.pub"
+ 	imageStatementFloorPath = "/perm/ze/image-statement.json"
+ 	buildManifestPath       = "/perm/ze/build.json"
+ 
+ 	// maxStatementEnvelopeBytes bounds the PUT /update/ze-statement JSON body.
+ 	maxStatementEnvelopeBytes = updatesig.MaxStatementBytes + updatesig.MaxSignatureBytes + 4096
+ 	// maxBootPayloadBytes caps in-memory buffering of /update/boot and /update/bootonly
+ 	// before disk write so a signed statement cannot exhaust appliance RAM.
+ 	maxBootPayloadBytes int64 = 128 * 1024 * 1024
+ 	// maxMBRPayloadBytes caps MBR boot-code payloads to one 512-byte sector.
+ 	maxMBRPayloadBytes int64 = 512
++	// mbrBootCodeBytes is the length of BIOS MBR boot code before the disk
++	// signature and partition table.
++	mbrBootCodeBytes   = 440
++	mbrKernelLBAOffset = 432
++	mbrCmdLBAOffset    = 436
+ 
+ 	// divertDisabledMessage is the operator refusal for /divert and /uploadtemp/.
+ 	divertDisabledMessage = "gokrazy run and divert are disabled on Ze images\n" +
+@@ -70,18 +79,20 @@ type signedUpdateVerifier struct {
+ 	switchRootFn     func(newRootPartition int) error
+ 	enableTestbootFn func() error
+ 	activeRootFn     func() int
++	bootPartUUIDFn   func() string
+ 	pending          *signedUpdateSession
+ }
+ 
+ func newSignedUpdateVerifier() *signedUpdateVerifier {
+ 	return &signedUpdateVerifier{
+ 		keysPath:         imageSigningKeysPath,
+ 		floorPath:        imageStatementFloorPath,
+ 		buildManifest:    buildManifestPath,
+ 		arch:             runtime.GOARCH,
+ 		switchRootFn:     switchRootPartition,
+ 		enableTestbootFn: enableTestboot,
+ 		activeRootFn:     rootdev.ActiveRootPartition,
++		bootPartUUIDFn:   rootdev.PARTUUID,
+ 	}
+ }
+ 
+@@ -479,17 +490,78 @@ func (v *signedUpdateVerifier) handleMBR(dest string) http.HandlerFunc {
+ 			return
+ 		}
+ 
+-		if err := streamRequestTo(dest, 0, bytes.NewReader(buf)); err != nil {
++		var bootPartUUID string
++		if v.bootPartUUIDFn != nil {
++			bootPartUUID = v.bootPartUUIDFn()
++		}
++		shift, err := bootPartitionShift(dest, bootPartUUID)
++		if err != nil {
++			slog.Error("determining boot partition shift failed", "dest", dest, "error", err)
++			http.Error(w, err.Error(), http.StatusInternalServerError)
++			return
++		}
++		toWrite, err := retargetMBRCode(buf, shift)
++		if err != nil {
++			slog.Error("retargeting mbr boot code failed", "dest", dest, "shift", shift, "error", err)
++			http.Error(w, err.Error(), http.StatusInternalServerError)
++			return
++		}
++		if err := streamRequestTo(dest, 0, bytes.NewReader(toWrite)); err != nil {
+ 			slog.Error("updating mbr failed", "dest", dest, "error", err)
+ 			http.Error(w, err.Error(), http.StatusInternalServerError)
+ 			return
+ 		}
+ 
+ 		v.pending.mbrMatched = true
+ 		writeUpdateDigest(w, r.Header.Get("X-Gokrazy-Update-Hash"), buf, sum[:])
+ 	}
+ }
+ 
++func bootPartitionShift(dest, bootPartUUID string) (uint64, error) {
++	if !strings.Contains(bootPartUUID, "-") {
++		return 0, nil
++	}
++	f, err := os.Open(dest)
++	if err != nil {
++		return 0, fmt.Errorf("open %s for GPT boot partition shift: %w", dest, err)
++	}
++	defer f.Close()
++	entries, err := gpt.PartitionEntries(f)
++	if err != nil {
++		return 0, fmt.Errorf("read GPT entries from %s: %w", dest, err)
++	}
++	for _, entry := range entries {
++		if !strings.EqualFold(gpt.GUIDFromBytes(entry.GUID[:]), bootPartUUID) {
++			continue
++		}
++		base := uint64(deviceconfig.DefaultBootPartitionStartLBA)
++		if entry.FirstLBA < base {
++			return 0, fmt.Errorf("boot partition %s starts at sector %d, before packer default %d", bootPartUUID, entry.FirstLBA, base)
++		}
++		return entry.FirstLBA - base, nil
++	}
++	return 0, fmt.Errorf("boot partition %s not found in GPT on %s", bootPartUUID, dest)
++}
++
++func retargetMBRCode(code []byte, shift uint64) ([]byte, error) {
++	if shift == 0 {
++		return code, nil
++	}
++	if len(code) < mbrBootCodeBytes {
++		return nil, fmt.Errorf("mbr payload is %d bytes, shorter than %d-byte boot code", len(code), mbrBootCodeBytes)
++	}
++	out := make([]byte, mbrBootCodeBytes)
++	copy(out, code[:mbrBootCodeBytes])
++	for _, offset := range []int{mbrKernelLBAOffset, mbrCmdLBAOffset} {
++		orig := uint64(binary.LittleEndian.Uint32(out[offset : offset+4]))
++		if shift > uint64(math.MaxUint32)-orig {
++			return nil, fmt.Errorf("mbr sector %d + shift %d overflows uint32", orig, shift)
++		}
++		binary.LittleEndian.PutUint32(out[offset:offset+4], uint32(orig+shift))
++	}
++	return out, nil
++}
++
+ func writeUpdateDigest(w http.ResponseWriter, updateHashHeader string, payload, sha256Sum []byte) {
+ 	if updateHashHeader == "crc32" {
+ 		h := crc32.NewIEEE()
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update_test.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update_test.go
+new file mode 100644
+index 0000000000..cb7ec80dca
+--- /dev/null
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update_test.go
+@@ -0,0 +1,207 @@
++package gokrazy
++
++import (
++	"bufio"
++	"bytes"
++	"crypto/sha256"
++	"encoding/binary"
++	"encoding/hex"
++	"math"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"runtime"
++	"strconv"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/gokrazy/internal/deviceconfig"
++	"github.com/gokrazy/internal/gpt"
++	"github.com/gokrazy/internal/mbr"
++	"ze.invalid/updatesig"
++)
++
++type retargetVector struct {
++	name       string
++	vmlinuzLBA uint32
++	cmdlineLBA uint32
++	shift      uint64
++	inputHex   string
++	expectHex  string
++}
++
++func parseRetargetVectors(t *testing.T, path string) []retargetVector {
++	t.Helper()
++	f, err := os.Open(path)
++	if err != nil {
++		t.Fatalf("open %s: %v", path, err)
++	}
++	defer f.Close()
++	var out []retargetVector
++	sc := bufio.NewScanner(f)
++	for sc.Scan() {
++		line := strings.TrimSpace(sc.Text())
++		if line == "" || strings.HasPrefix(line, "#") {
++			continue
++		}
++		fields := strings.Fields(line)
++		if len(fields) != 6 {
++			t.Fatalf("vector line %q has %d fields, want 6", line, len(fields))
++		}
++		vm, err := strconv.ParseUint(fields[1], 10, 32)
++		if err != nil {
++			t.Fatalf("parse vmlinuzLBA in %q: %v", line, err)
++		}
++		cmd, err := strconv.ParseUint(fields[2], 10, 32)
++		if err != nil {
++			t.Fatalf("parse cmdlineLBA in %q: %v", line, err)
++		}
++		shift, err := strconv.ParseUint(fields[3], 10, 64)
++		if err != nil {
++			t.Fatalf("parse shift in %q: %v", line, err)
++		}
++		out = append(out, retargetVector{
++			name:       fields[0],
++			vmlinuzLBA: uint32(vm),
++			cmdlineLBA: uint32(cmd),
++			shift:      shift,
++			inputHex:   fields[4],
++			expectHex:  fields[5],
++		})
++	}
++	if err := sc.Err(); err != nil {
++		t.Fatalf("scan %s: %v", path, err)
++	}
++	if len(out) == 0 {
++		t.Fatalf("no vectors found in %s", path)
++	}
++	return out
++}
++
++func TestRetargetVectorsAreWhatConfigureReturns(t *testing.T) {
++	vectors := parseRetargetVectors(t, filepath.Join("testdata", "retarget-vectors.txt"))
++	for _, v := range vectors {
++		t.Run(v.name, func(t *testing.T) {
++			inFull := mbr.Configure(v.vmlinuzLBA, v.cmdlineLBA, 0)
++			wantFull := mbr.Configure(uint32(uint64(v.vmlinuzLBA)+v.shift), uint32(uint64(v.cmdlineLBA)+v.shift), 0)
++			inHex := hex.EncodeToString(inFull[:mbrBootCodeBytes])
++			wantHex := hex.EncodeToString(wantFull[:mbrBootCodeBytes])
++			if v.inputHex != inHex || v.expectHex != wantHex {
++				t.Fatalf("vector mismatch for %s; Configure gives:\n%s %d %d %d %s %s",
++					v.name, v.name, v.vmlinuzLBA, v.cmdlineLBA, v.shift, inHex, wantHex)
++			}
++			got, err := retargetMBRCode(inFull[:mbrBootCodeBytes], v.shift)
++			if err != nil {
++				t.Fatalf("retargetMBRCode: %v", err)
++			}
++			if !bytes.Equal(got, wantFull[:mbrBootCodeBytes]) {
++				t.Fatalf("retargetMBRCode output mismatch for %s", v.name)
++			}
++		})
++	}
++	overflowSample := mbr.Configure(8218, 8225, 0)
++	if _, err := retargetMBRCode(overflowSample[:mbrBootCodeBytes], uint64(math.MaxUint32)-8224); err == nil {
++		t.Fatal("retargetMBRCode accepted overflowing shift")
++	}
++}
++
++func buildRelocatedTestDisk(t *testing.T, bootEntry int, bootGUID [16]byte, bootFirstLBA uint64) (string, [72]byte) {
++	t.Helper()
++	const sectorSize = 512
++	const entrySize = 128
++	const entryCount = 128
++	disk := make([]byte, (2+(entryCount*entrySize)/sectorSize)*sectorSize)
++	var tail [72]byte
++	for i := range tail {
++		tail[i] = byte(0xA0 + i)
++	}
++	copy(disk[mbrBootCodeBytes:sectorSize], tail[:])
++	copy(disk[sectorSize:], "EFI PART")
++	binary.LittleEndian.PutUint64(disk[sectorSize+72:sectorSize+80], 2)
++	binary.LittleEndian.PutUint32(disk[sectorSize+80:sectorSize+84], entryCount)
++	binary.LittleEndian.PutUint32(disk[sectorSize+84:sectorSize+88], entrySize)
++	off := 2*sectorSize + (bootEntry-1)*entrySize
++	copy(disk[off+16:off+32], bootGUID[:])
++	binary.LittleEndian.PutUint64(disk[off+32:off+40], bootFirstLBA)
++	binary.LittleEndian.PutUint64(disk[off+40:off+48], bootFirstLBA+2047)
++	path := filepath.Join(t.TempDir(), "disk.img")
++	if err := os.WriteFile(path, disk, 0o600); err != nil {
++		t.Fatal(err)
++	}
++	return path, tail
++}
++
++func TestPushHandlerWritesAtMost440BytesWhenRelocated(t *testing.T) {
++	pub, priv, err := updatesig.GenerateKey()
++	if err != nil {
++		t.Fatalf("GenerateKey: %v", err)
++	}
++	dir := t.TempDir()
++	keysPath := filepath.Join(dir, "image-signing.pub")
++	if err := os.WriteFile(keysPath, []byte(pub.AuthorizedKey()+"\n"), 0o600); err != nil {
++		t.Fatal(err)
++	}
++
++	bootGUID := [16]byte{0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x01}
++	bootID := gpt.GUIDFromBytes(bootGUID[:])
++	const shift = uint64(262144)
++	const vmLBA = uint32(8218)
++	const cmdLBA = uint32(8220)
++	base := uint64(deviceconfig.DefaultBootPartitionStartLBA)
++
++	for _, tc := range []struct {
++		name     string
++		bootLBA  uint64
++		payLen   int
++		wantShft uint64
++	}{
++		{name: "relocated-446-gok-update", bootLBA: base + shift, payLen: 446, wantShft: shift},
++		{name: "relocated-440-ze-push", bootLBA: base + shift, payLen: 440, wantShft: shift},
++		{name: "whole-disk-440-unchanged", bootLBA: base, payLen: 440, wantShft: 0},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			diskPath, tail := buildRelocatedTestDisk(t, 3, bootGUID, tc.bootLBA)
++			raw := mbr.Configure(vmLBA, cmdLBA, 0x12345678)
++			payload := raw[:tc.payLen]
++			sum := sha256.Sum256(payload)
++
++			_, envBody := buildSignedImageEnvelope(t, priv, updatesig.NamespaceImage, "lab", runtime.GOARCH, time.Now().UTC().Truncate(time.Second), []byte("root"), []byte("boot"), payload)
++
++			v := &signedUpdateVerifier{
++				keysPath:       keysPath,
++				floorPath:      filepath.Join(dir, "floor-"+tc.name+".json"),
++				buildManifest:  filepath.Join(dir, "missing-build.json"),
++				arch:           runtime.GOARCH,
++				bootPartUUIDFn: func() string { return bootID },
++			}
++			stmtRec := httptest.NewRecorder()
++			v.handleStatement(stmtRec, httptest.NewRequest(http.MethodPut, "/update/ze-statement", bytes.NewReader(envBody)))
++			if stmtRec.Code != http.StatusOK {
++				t.Fatalf("handleStatement status %d: %s", stmtRec.Code, stmtRec.Body.String())
++			}
++
++			mbrRec := httptest.NewRecorder()
++			v.handleMBR(diskPath)(mbrRec, httptest.NewRequest(http.MethodPut, "/update/mbr", bytes.NewReader(payload)))
++			if mbrRec.Code != http.StatusOK {
++				t.Fatalf("handleMBR status %d: %s", mbrRec.Code, mbrRec.Body.String())
++			}
++			if got := strings.TrimSpace(mbrRec.Body.String()); got != hex.EncodeToString(sum[:]) {
++				t.Fatalf("response digest = %q, want received payload digest %q", got, hex.EncodeToString(sum[:]))
++			}
++
++			diskAfter, err := os.ReadFile(diskPath)
++			if err != nil {
++				t.Fatal(err)
++			}
++			want := mbr.Configure(uint32(uint64(vmLBA)+tc.wantShft), uint32(uint64(cmdLBA)+tc.wantShft), 0)
++			if !bytes.Equal(diskAfter[:mbrBootCodeBytes], want[:mbrBootCodeBytes]) {
++				t.Fatalf("MBR boot code bytes mismatch for %s", tc.name)
++			}
++			if !bytes.Equal(diskAfter[mbrBootCodeBytes:512], tail[:]) {
++				t.Fatalf("bytes 440..511 changed on %s", tc.name)
++			}
++		})
++	}
++}
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/testdata/retarget-vectors.txt b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/testdata/retarget-vectors.txt
+new file mode 100644
+index 0000000000..eee8c896dd
+--- /dev/null
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/testdata/retarget-vectors.txt
+@@ -0,0 +1,5 @@
++# Known-answer vectors for BIOS MBR boot-code re-targeting.
++# Columns: name vmlinuzLBA cmdlineLBA shift inputHex expectHex
++zero-shift 8218 8220 0 fa31c08ed88ed0bc007cb800108ec0fb66b80100000031dbb9001e66beb47d0000e8f60066b80100000031dbb9001066beb07d0000e8e2006631c026a0f10183f8007503b80400bb0002b9001066beb07d0000e8c40026813e060204020f82f50026f6061102010f84eb0026c6061002e126800e11028026c706240200de26c6062702012666c706280200e00100fc26668b16f40166c1e2046683fa0074656681fa00fe0000723366b87f00000031dbb9002066beb07d0000e85e00b9007fe880006681ea00fe00008106877d00fe8016897d0080168c7d00ebbe6689d066c1e80966f7c2ff0100007402664031dbb9002066beb07d0000e81f006689d166d1e9e83e00fab800108ed88ec08ee08ee88ed0bc00e0ea000020106652a39f7d891ea17d890ea37d66678b16668916a57d66670106b442be9d7db280cd137217665ac366520631c08ec0b487be6d7dcd15720407665ac3bead7dacb40ebb0700cd109031c0cd16cd19eaf0ff00f000000000000000000000000000000000ffff000002930000ffff00001093000000000000000000000000000000000000100000000000000000000000000000006572001a2000001c200000 fa31c08ed88ed0bc007cb800108ec0fb66b80100000031dbb9001e66beb47d0000e8f60066b80100000031dbb9001066beb07d0000e8e2006631c026a0f10183f8007503b80400bb0002b9001066beb07d0000e8c40026813e060204020f82f50026f6061102010f84eb0026c6061002e126800e11028026c706240200de26c6062702012666c706280200e00100fc26668b16f40166c1e2046683fa0074656681fa00fe0000723366b87f00000031dbb9002066beb07d0000e85e00b9007fe880006681ea00fe00008106877d00fe8016897d0080168c7d00ebbe6689d066c1e80966f7c2ff0100007402664031dbb9002066beb07d0000e81f006689d166d1e9e83e00fab800108ed88ec08ee08ee88ed0bc00e0ea000020106652a39f7d891ea17d890ea37d66678b16668916a57d66670106b442be9d7db280cd137217665ac366520631c08ec0b487be6d7dcd15720407665ac3bead7dacb40ebb0700cd109031c0cd16cd19eaf0ff00f000000000000000000000000000000000ffff000002930000ffff00001093000000000000000000000000000000000000100000000000000000000000000000006572001a2000001c200000
++relocated-128mib 8218 8220 262144 fa31c08ed88ed0bc007cb800108ec0fb66b80100000031dbb9001e66beb47d0000e8f60066b80100000031dbb9001066beb07d0000e8e2006631c026a0f10183f8007503b80400bb0002b9001066beb07d0000e8c40026813e060204020f82f50026f6061102010f84eb0026c6061002e126800e11028026c706240200de26c6062702012666c706280200e00100fc26668b16f40166c1e2046683fa0074656681fa00fe0000723366b87f00000031dbb9002066beb07d0000e85e00b9007fe880006681ea00fe00008106877d00fe8016897d0080168c7d00ebbe6689d066c1e80966f7c2ff0100007402664031dbb9002066beb07d0000e81f006689d166d1e9e83e00fab800108ed88ec08ee08ee88ed0bc00e0ea000020106652a39f7d891ea17d890ea37d66678b16668916a57d66670106b442be9d7db280cd137217665ac366520631c08ec0b487be6d7dcd15720407665ac3bead7dacb40ebb0700cd109031c0cd16cd19eaf0ff00f000000000000000000000000000000000ffff000002930000ffff00001093000000000000000000000000000000000000100000000000000000000000000000006572001a2000001c200000 fa31c08ed88ed0bc007cb800108ec0fb66b80100000031dbb9001e66beb47d0000e8f60066b80100000031dbb9001066beb07d0000e8e2006631c026a0f10183f8007503b80400bb0002b9001066beb07d0000e8c40026813e060204020f82f50026f6061102010f84eb0026c6061002e126800e11028026c706240200de26c6062702012666c706280200e00100fc26668b16f40166c1e2046683fa0074656681fa00fe0000723366b87f00000031dbb9002066beb07d0000e85e00b9007fe880006681ea00fe00008106877d00fe8016897d0080168c7d00ebbe6689d066c1e80966f7c2ff0100007402664031dbb9002066beb07d0000e81f006689d166d1e9e83e00fab800108ed88ec08ee08ee88ed0bc00e0ea000020106652a39f7d891ea17d890ea37d66678b16668916a57d66670106b442be9d7db280cd137217665ac366520631c08ec0b487be6d7dcd15720407665ac3bead7dacb40ebb0700cd109031c0cd16cd19eaf0ff00f000000000000000000000000000000000ffff000002930000ffff00001093000000000000000000000000000000000000100000000000000000000000000000006572001a2004001c200400
++max-uint32-boundary 8218 8225 4294959070 fa31c08ed88ed0bc007cb800108ec0fb66b80100000031dbb9001e66beb47d0000e8f60066b80100000031dbb9001066beb07d0000e8e2006631c026a0f10183f8007503b80400bb0002b9001066beb07d0000e8c40026813e060204020f82f50026f6061102010f84eb0026c6061002e126800e11028026c706240200de26c6062702012666c706280200e00100fc26668b16f40166c1e2046683fa0074656681fa00fe0000723366b87f00000031dbb9002066beb07d0000e85e00b9007fe880006681ea00fe00008106877d00fe8016897d0080168c7d00ebbe6689d066c1e80966f7c2ff0100007402664031dbb9002066beb07d0000e81f006689d166d1e9e83e00fab800108ed88ec08ee08ee88ed0bc00e0ea000020106652a39f7d891ea17d890ea37d66678b16668916a57d66670106b442be9d7db280cd137217665ac366520631c08ec0b487be6d7dcd15720407665ac3bead7dacb40ebb0700cd109031c0cd16cd19eaf0ff00f000000000000000000000000000000000ffff000002930000ffff00001093000000000000000000000000000000000000100000000000000000000000000000006572001a20000021200000 fa31c08ed88ed0bc007cb800108ec0fb66b80100000031dbb9001e66beb47d0000e8f60066b80100000031dbb9001066beb07d0000e8e2006631c026a0f10183f8007503b80400bb0002b9001066beb07d0000e8c40026813e060204020f82f50026f6061102010f84eb0026c6061002e126800e11028026c706240200de26c6062702012666c706280200e00100fc26668b16f40166c1e2046683fa0074656681fa00fe0000723366b87f00000031dbb9002066beb07d0000e85e00b9007fe880006681ea00fe00008106877d00fe8016897d0080168c7d00ebbe6689d066c1e80966f7c2ff0100007402664031dbb9002066beb07d0000e81f006689d166d1e9e83e00fab800108ed88ec08ee08ee88ed0bc00e0ea000020106652a39f7d891ea17d890ea37d66678b16668916a57d66670106b442be9d7db280cd137217665ac366520631c08ec0b487be6d7dcd15720407665ac3bead7dacb40ebb0700cd109031c0cd16cd19eaf0ff00f000000000000000000000000000000000ffff000002930000ffff0000109300000000000000000000000000000000000010000000000000000000000000000000657200f8ffffffffffffff

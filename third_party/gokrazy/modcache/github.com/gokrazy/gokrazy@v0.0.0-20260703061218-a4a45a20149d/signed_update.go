@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"hash/crc32"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,6 +23,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gokrazy/internal/deviceconfig"
+	"github.com/gokrazy/internal/gpt"
 	"github.com/gokrazy/internal/rootdev"
 	"ze.invalid/updatesig"
 )
@@ -37,6 +41,11 @@ const (
 	maxBootPayloadBytes int64 = 128 * 1024 * 1024
 	// maxMBRPayloadBytes caps MBR boot-code payloads to one 512-byte sector.
 	maxMBRPayloadBytes int64 = 512
+	// mbrBootCodeBytes is the length of BIOS MBR boot code before the disk
+	// signature and partition table.
+	mbrBootCodeBytes   = 440
+	mbrKernelLBAOffset = 432
+	mbrCmdLBAOffset    = 436
 
 	// divertDisabledMessage is the operator refusal for /divert and /uploadtemp/.
 	divertDisabledMessage = "gokrazy run and divert are disabled on Ze images\n" +
@@ -70,6 +79,7 @@ type signedUpdateVerifier struct {
 	switchRootFn     func(newRootPartition int) error
 	enableTestbootFn func() error
 	activeRootFn     func() int
+	bootPartUUIDFn   func() string
 	pending          *signedUpdateSession
 }
 
@@ -82,6 +92,7 @@ func newSignedUpdateVerifier() *signedUpdateVerifier {
 		switchRootFn:     switchRootPartition,
 		enableTestbootFn: enableTestboot,
 		activeRootFn:     rootdev.ActiveRootPartition,
+		bootPartUUIDFn:   rootdev.PARTUUID,
 	}
 }
 
@@ -479,7 +490,23 @@ func (v *signedUpdateVerifier) handleMBR(dest string) http.HandlerFunc {
 			return
 		}
 
-		if err := streamRequestTo(dest, 0, bytes.NewReader(buf)); err != nil {
+		var bootPartUUID string
+		if v.bootPartUUIDFn != nil {
+			bootPartUUID = v.bootPartUUIDFn()
+		}
+		shift, err := bootPartitionShift(dest, bootPartUUID)
+		if err != nil {
+			slog.Error("determining boot partition shift failed", "dest", dest, "error", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		toWrite, err := retargetMBRCode(buf, shift)
+		if err != nil {
+			slog.Error("retargeting mbr boot code failed", "dest", dest, "shift", shift, "error", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if err := streamRequestTo(dest, 0, bytes.NewReader(toWrite)); err != nil {
 			slog.Error("updating mbr failed", "dest", dest, "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -488,6 +515,51 @@ func (v *signedUpdateVerifier) handleMBR(dest string) http.HandlerFunc {
 		v.pending.mbrMatched = true
 		writeUpdateDigest(w, r.Header.Get("X-Gokrazy-Update-Hash"), buf, sum[:])
 	}
+}
+
+func bootPartitionShift(dest, bootPartUUID string) (uint64, error) {
+	if !strings.Contains(bootPartUUID, "-") {
+		return 0, nil
+	}
+	f, err := os.Open(dest)
+	if err != nil {
+		return 0, fmt.Errorf("open %s for GPT boot partition shift: %w", dest, err)
+	}
+	defer f.Close()
+	entries, err := gpt.PartitionEntries(f)
+	if err != nil {
+		return 0, fmt.Errorf("read GPT entries from %s: %w", dest, err)
+	}
+	for _, entry := range entries {
+		if !strings.EqualFold(gpt.GUIDFromBytes(entry.GUID[:]), bootPartUUID) {
+			continue
+		}
+		base := uint64(deviceconfig.DefaultBootPartitionStartLBA)
+		if entry.FirstLBA < base {
+			return 0, fmt.Errorf("boot partition %s starts at sector %d, before packer default %d", bootPartUUID, entry.FirstLBA, base)
+		}
+		return entry.FirstLBA - base, nil
+	}
+	return 0, fmt.Errorf("boot partition %s not found in GPT on %s", bootPartUUID, dest)
+}
+
+func retargetMBRCode(code []byte, shift uint64) ([]byte, error) {
+	if shift == 0 {
+		return code, nil
+	}
+	if len(code) < mbrBootCodeBytes {
+		return nil, fmt.Errorf("mbr payload is %d bytes, shorter than %d-byte boot code", len(code), mbrBootCodeBytes)
+	}
+	out := make([]byte, mbrBootCodeBytes)
+	copy(out, code[:mbrBootCodeBytes])
+	for _, offset := range []int{mbrKernelLBAOffset, mbrCmdLBAOffset} {
+		orig := uint64(binary.LittleEndian.Uint32(out[offset : offset+4]))
+		if shift > uint64(math.MaxUint32)-orig {
+			return nil, fmt.Errorf("mbr sector %d + shift %d overflows uint32", orig, shift)
+		}
+		binary.LittleEndian.PutUint32(out[offset:offset+4], uint32(orig+shift))
+	}
+	return out, nil
 }
 
 func writeUpdateDigest(w http.ResponseWriter, updateHashHeader string, payload, sha256Sum []byte) {

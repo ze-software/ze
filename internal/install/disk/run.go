@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/fetch"
+	"github.com/ze-software/ze/internal/core/gptdisk"
 	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -156,7 +157,7 @@ func runHTTP(cfg installConfig) int {
 	}
 	slog.Info("image written, partition table re-read")
 
-	part4 := partitionPath(disk, 4)
+	part4 := partitionPath(disk, gptdisk.PersistentPartition)
 	slog.Info("waiting for partition node", "partition", part4, "timeout", defaultPartPollWait)
 	if err := waitForPartitionNode(part4, defaultPartPollWait); err != nil {
 		slog.Error("partition not found", "partition", part4, "error", err)
@@ -260,7 +261,7 @@ func growInstalledFS(mountPoint, partition string) {
 // and unmounts it. It answers the first step that failed; the unmount runs
 // whenever the mount succeeded.
 func growISOPerm(disk string) error {
-	part4 := partitionPath(disk, 4)
+	part4 := partitionPath(disk, gptdisk.PersistentPartition)
 	if err := waitForPartitionNode(part4, defaultPartPollWait); err != nil {
 		return err
 	}

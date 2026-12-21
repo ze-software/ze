@@ -10,6 +10,8 @@
 !github.com/gokrazy/
 !github.com/gokrazy/gokrazy@*/
 !github.com/gokrazy/gokrazy@*/**
+!github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/
+!github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/**
 
 # Re-ignore non-source dirs within the gokrazy module (photos, fonts).
 github.com/gokrazy/gokrazy@*/docs/

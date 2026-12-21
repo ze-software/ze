@@ -887,3 +887,119 @@ func TestGrowBeyondThirtyTwoBitSectors(t *testing.T) {
 		t.Fatalf("partition 4 ends at sector %d (%d bytes), want sector %d", four.LastLBA, growth.PartitionBytesAfter, want)
 	}
 }
+
+func makeRelocatedFixture(permSectors, extraSectors uint64) gptfixture.Layout {
+	const step = 2048
+	foreign1 := gptfixture.Partition{Type: gptfixture.TypeEFISystem, GUID: [16]byte{0xf1}, First: step, Last: 2*step - 1}
+	foreign2 := gptfixture.Partition{Type: gptfixture.TypeLinuxFilesystem, GUID: [16]byte{0xf2}, First: 2 * step, Last: 3*step - 1}
+	boot := gptfixture.Partition{Type: gptfixture.TypeEFISystem, GUID: [16]byte{0x01}, First: 3 * step, Last: 4*step - 1}
+	rootA := gptfixture.Partition{Type: gptfixture.TypeLinuxRootAMD64, GUID: [16]byte{0x02}, First: 4 * step, Last: 5*step - 1}
+	rootB := gptfixture.Partition{Type: gptfixture.TypeLinuxFilesystem, GUID: [16]byte{0x03}, First: 5 * step, Last: 6*step - 1}
+	permFirst := uint64(6 * step)
+	permLast := permFirst + permSectors - 1
+	return gptfixture.Layout{
+		DiskSectors: permLast + 2 + 32 + 1 + extraSectors,
+		EntryCount:  128,
+		FirstUsable: 34,
+		DiskGUID:    [16]byte{0xaa},
+		Partitions:  []gptfixture.Partition{foreign1, foreign2, boot, rootA, rootB, {Type: gptfixture.TypeLinuxFilesystem, GUID: [16]byte{0x04}, First: permFirst, Last: permLast}},
+	}
+}
+
+// VALIDATES: AC-6 of spec-onie-6-relative-runtime: Grow extends the entry
+// number it is given (4 on a whole disk, 6 after two foreign partitions) and
+// reports that number in Growth.Partition while preserving foreign and earlier
+// entries byte for byte.
+// PREVENTS: hardcoding entry 4 in Grow or modifying foreign partitions on a
+// shared disk.
+func TestGrowExtendsTheEntryItIsGiven(t *testing.T) {
+	t.Run("entry-4", func(t *testing.T) {
+		layout := gptfixture.Appliance(1024)
+		layout.DiskSectors += 512
+		disk := memDisk(layout.Image())
+		before := slices.Clone(disk)
+		growth, err := Grow(disk, geometry(uint64(len(disk))), PersistentPartition)
+		if err != nil {
+			t.Fatalf("Grow(4): %v", err)
+		}
+		if growth.Partition != PersistentPartition || !growth.Written {
+			t.Fatalf("growth = %+v, want Partition=4 Written=true", growth)
+		}
+		requireUnchangedOutsideEntryFour(t, before, disk)
+	})
+
+	t.Run("entry-6", func(t *testing.T) {
+		layout := makeRelocatedFixture(1024, 512)
+		disk := memDisk(layout.Image())
+		before := slices.Clone(disk)
+		growth, err := Grow(disk, geometry(uint64(len(disk))), 6)
+		if err != nil {
+			t.Fatalf("Grow(6): %v", err)
+		}
+		if growth.Partition != 6 || !growth.Written {
+			t.Fatalf("growth = %+v, want Partition=6 Written=true", growth)
+		}
+		table, err := Parse(disk, uint64(len(disk)))
+		if err != nil {
+			t.Fatalf("Parse after Grow(6): %v", err)
+		}
+		entry6, ok := table.Partition(6)
+		if !ok {
+			t.Fatal("entry 6 missing after Grow(6)")
+		}
+		const diskLastOffset = 33
+		wantLast := layout.Partitions[5].First + (uint64(len(disk))/SectorBytes-1-diskLastOffset-layout.Partitions[5].First+1)/blockSectors*blockSectors - 1
+		if entry6.LastLBA != wantLast || growth.PartitionBytesAfter != entry6.SizeBytes() {
+			t.Fatalf("entry 6 last = %d (%d bytes), want %d", entry6.LastLBA, growth.PartitionBytesAfter, wantLast)
+		}
+		// Entries 1..5 and entry 6's type/GUID/first LBA must be unchanged.
+		entries := 2 * SectorBytes
+		six := entries + 5*entryBytes
+		if !bytes.Equal(before[entries:six+40], disk[entries:six+40]) {
+			t.Error("entries 1..5 or entry 6 header changed")
+		}
+		if !bytes.Equal(before[six+48:entries+128*entryBytes], disk[six+48:entries+128*entryBytes]) {
+			t.Error("entry 6 attributes/name or a later entry changed")
+		}
+		if !bytes.Equal(before[:SectorBytes], disk[:SectorBytes]) {
+			t.Error("MBR changed")
+		}
+	})
+}
+
+// VALIDATES: AC-6 and boundary tests of spec-onie-6-relative-runtime: Grow
+// refuses an entry that is not last, zero, or past entry count before any
+// write.
+// PREVENTS: overwriting a foreign partition following the persistent entry or
+// indexing outside the GPT entry array.
+func TestGrowRefusesAnEntryThatIsNotLast(t *testing.T) {
+	layout := makeRelocatedFixture(1024, 512)
+	trailing := layout.Partitions[5]
+	trailing.GUID = [16]byte{0x07}
+	trailing.First = trailing.Last + 1
+	trailing.Last = trailing.First + 1023
+	layout.Partitions = append(layout.Partitions, trailing)
+	layout.DiskSectors = trailing.Last + 2 + 32 + 1 + 512
+	base := layout.Image()
+
+	for _, tc := range []struct {
+		name string
+		part int
+	}{
+		{name: "not-last-entry-6", part: 6},
+		{name: "zero", part: 0},
+		{name: "negative", part: -1},
+		{name: "past-entry-count", part: 129},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			disk := memDisk(slices.Clone(base))
+			before := slices.Clone(disk)
+			if _, err := Grow(disk, geometry(uint64(len(disk))), tc.part); !errors.Is(err, ErrUnsupportedDisk) {
+				t.Fatalf("Grow(%d) err = %v, want ErrUnsupportedDisk", tc.part, err)
+			}
+			if !bytes.Equal(before, disk) {
+				t.Fatalf("Grow(%d) modified disk on refusal", tc.part)
+			}
+		})
+	}
+}

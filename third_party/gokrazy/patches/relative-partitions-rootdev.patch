@@ -1,0 +1,532 @@
+Ze-Reviewed-Against: github.com/gokrazy/internal v0.0.0-20260625065634-6994f9152c44
+
+Upstream pull request: none opened yet.
+
+Extend gokrazy's GPT reader to decode all entries declared by the GPT header
+(bounded to 128-byte entries and at most 128 entries) and update rootdev to
+locate the boot partition at any GPT entry index and number Boot, Root2,
+Root3, and Perm relative to that base entry.
+
+Design: docs/architecture/appliance/gokrazy-build-pins.md and
+docs/architecture/appliance/on-device-installer.md.
+
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/gpt/gpt.go b/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/gpt/gpt.go
+index 0616d7bc90..845dee67c0 100644
+--- a/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/gpt/gpt.go
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/gpt/gpt.go
+@@ -6,32 +6,64 @@ package gpt
+ import (
+ 	"bytes"
+ 	"encoding/binary"
++	"errors"
+ 	"fmt"
+ 	"io"
++	"math"
++)
++
++const gptSectorSize = 512
++
++// Matched against internal/core/gptdisk/gptdisk.go (entryBytes, entryCountMax)
++// by TestGokrazyInternalGPTLimitsMatchGptdisk.
++const (
++	gptEntryBytes    = 128
++	gptEntryCountMax = 128
+ )
+ 
+ type PartitionEntry struct {
+ 	TypeGUID   [16]byte
+ 	GUID       [16]byte
+ 	FirstLBA   uint64
+ 	LastLBA    uint64
+ 	Attributes uint64
+ 	Name       [72]byte
+ }
+ 
+ func readPartitionEntries(r io.Reader) ([]PartitionEntry, error) {
+-	// 512 bytes MBR
+-	// 512 bytes GPT header
+-	// 512 bytes GPT partition entries
+-	buf := make([]byte, 3*512)
+-	if _, err := r.Read(buf); err != nil {
++	// 512 bytes MBR + 512 bytes primary GPT header.
++	var head [2 * gptSectorSize]byte
++	if _, err := io.ReadFull(r, head[:]); err != nil {
+ 		return nil, err
+ 	}
++	hdr := head[gptSectorSize:]
++	if !bytes.Equal(hdr[0:8], []byte("EFI PART")) {
++		return nil, nil
++	}
++	entryArrayLBA := binary.LittleEndian.Uint64(hdr[72:80])
++	entryCount := binary.LittleEndian.Uint32(hdr[80:84])
++	entrySize := binary.LittleEndian.Uint32(hdr[84:88])
++	if entrySize != gptEntryBytes || entryCount == 0 || entryCount > gptEntryCountMax || entryArrayLBA < 2 {
++		return nil, nil
++	}
++	if entryArrayLBA > 2 {
++		rs, ok := r.(io.ReadSeeker)
++		if !ok || entryArrayLBA > math.MaxInt64/gptSectorSize {
++			return nil, nil
++		}
++		if _, err := rs.Seek(int64(entryArrayLBA*gptSectorSize), io.SeekStart); err != nil {
++			return nil, err
++		}
++	}
+ 
+-	// TODO: gokrazy always writes exactly 4 partitions, but it would be better
+-	// to detect the number of partitions
+-	parts := make([]PartitionEntry, 4)
+-	rd := bytes.NewReader(buf[2*512:])
++	entriesBuf := make([]byte, int(entryCount)*gptEntryBytes)
++	n, err := io.ReadFull(r, entriesBuf)
++	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
++		return nil, err
++	}
++	count := n / gptEntryBytes
++	parts := make([]PartitionEntry, count)
++	rd := bytes.NewReader(entriesBuf[:count*gptEntryBytes])
+ 	for idx := range parts {
+ 		if err := binary.Read(rd, binary.LittleEndian, &parts[idx]); err != nil {
+ 			return nil, err
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/gpt/gpt_test.go b/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/gpt/gpt_test.go
+index 2a8c419c7c..3648750abc 100644
+--- a/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/gpt/gpt_test.go
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/gpt/gpt_test.go
+@@ -1,12 +1,127 @@
+ package gpt
+ 
+ import (
++	"bytes"
++	"encoding/binary"
++	"io"
+ 	"os"
+ 	"testing"
+ 
+ 	"github.com/google/go-cmp/cmp"
+ )
+ 
++func buildTestGPT(entryArrayLBA uint64, entryCount, entrySize uint32, sig string, entryGUIDs [][16]byte) []byte {
++	arrayBytes := int(entryCount) * int(entrySize)
++	if entryCount == 0 || entrySize == 0 {
++		arrayBytes = 0
++	}
++	totalSectors := int(entryArrayLBA) + (arrayBytes+gptSectorSize-1)/gptSectorSize
++	if totalSectors < 2 {
++		totalSectors = 2
++	}
++	disk := make([]byte, totalSectors*gptSectorSize)
++	copy(disk[gptSectorSize:], sig)
++	binary.LittleEndian.PutUint64(disk[gptSectorSize+72:gptSectorSize+80], entryArrayLBA)
++	binary.LittleEndian.PutUint32(disk[gptSectorSize+80:gptSectorSize+84], entryCount)
++	binary.LittleEndian.PutUint32(disk[gptSectorSize+84:gptSectorSize+88], entrySize)
++	base := int(entryArrayLBA) * gptSectorSize
++	for i, guid := range entryGUIDs {
++		if i >= int(entryCount) {
++			break
++		}
++		off := base + i*int(entrySize)
++		copy(disk[off+16:off+32], guid[:])
++	}
++	return disk
++}
++
++type countingReader struct {
++	r    *bytes.Reader
++	read int
++}
++
++func (c *countingReader) Read(p []byte) (int, error) {
++	n, err := c.r.Read(p)
++	c.read += n
++	return n, err
++}
++
++func (c *countingReader) Seek(offset int64, whence int) (int64, error) {
++	return c.r.Seek(offset, whence)
++}
++
++var _ io.ReadSeeker = (*countingReader)(nil)
++
++func TestPartitionUUIDsReadsEveryEntryOfTheHeader(t *testing.T) {
++	guids := make([][16]byte, 6)
++	var wantPrefix []string
++	for i := range guids {
++		guids[i][0] = byte(i + 1)
++		guids[i][15] = 0xAA
++		wantPrefix = append(wantPrefix, GUIDFromBytes(guids[i][:]))
++	}
++	disk := buildTestGPT(2, 128, gptEntryBytes, "EFI PART", guids)
++	got := PartitionUUIDs(bytes.NewReader(disk))
++	if len(got) != 128 {
++		t.Fatalf("len(PartitionUUIDs) = %d, want 128", len(got))
++	}
++	if diff := cmp.Diff(wantPrefix, got[:6]); diff != "" {
++		t.Fatalf("first 6 partition UUIDs mismatch (-want +got):\n%s", diff)
++	}
++
++	// Non-standard entry array LBA (> 2) seeks to the header's sector.
++	relocated := buildTestGPT(5, 8, gptEntryBytes, "EFI PART", guids)
++	gotReloc := PartitionUUIDs(bytes.NewReader(relocated))
++	if len(gotReloc) != 8 {
++		t.Fatalf("relocated len(PartitionUUIDs) = %d, want 8", len(gotReloc))
++	}
++	if diff := cmp.Diff(wantPrefix, gotReloc[:6]); diff != "" {
++		t.Fatalf("relocated first 6 partition UUIDs mismatch (-want +got):\n%s", diff)
++	}
++}
++
++func TestPartitionUUIDsRefusesAnUnboundedHeader(t *testing.T) {
++	for _, tc := range []struct {
++		name       string
++		sig        string
++		entryCount uint32
++		entrySize  uint32
++		arrayLBA   uint64
++	}{
++		{name: "no signature", sig: "NOPE!!!!", entryCount: 4, entrySize: 128, arrayLBA: 2},
++		{name: "entry size 127", sig: "EFI PART", entryCount: 4, entrySize: 127, arrayLBA: 2},
++		{name: "entry size 129", sig: "EFI PART", entryCount: 4, entrySize: 129, arrayLBA: 2},
++		{name: "entry count 0", sig: "EFI PART", entryCount: 0, entrySize: 128, arrayLBA: 2},
++		{name: "entry count 129", sig: "EFI PART", entryCount: 129, entrySize: 128, arrayLBA: 2},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			disk := make([]byte, 4*gptSectorSize)
++			copy(disk[gptSectorSize:], tc.sig)
++			binary.LittleEndian.PutUint64(disk[gptSectorSize+72:gptSectorSize+80], tc.arrayLBA)
++			binary.LittleEndian.PutUint32(disk[gptSectorSize+80:gptSectorSize+84], tc.entryCount)
++			binary.LittleEndian.PutUint32(disk[gptSectorSize+84:gptSectorSize+88], tc.entrySize)
++			cr := &countingReader{r: bytes.NewReader(disk)}
++			if got := PartitionUUIDs(cr); len(got) != 0 {
++				t.Fatalf("PartitionUUIDs(%s) = %d entries, want 0", tc.name, len(got))
++			}
++			if cr.read > 2*gptSectorSize {
++				t.Fatalf("PartitionUUIDs(%s) read %d bytes, want <= %d", tc.name, cr.read, 2*gptSectorSize)
++			}
++		})
++	}
++
++	// Last valid boundary: 128 entries of 128 bytes = 16384 bytes read whole.
++	disk := buildTestGPT(2, 128, 128, "EFI PART", nil)
++	cr := &countingReader{r: bytes.NewReader(disk)}
++	got := PartitionUUIDs(cr)
++	if len(got) != 128 {
++		t.Fatalf("128x128 PartitionUUIDs = %d entries, want 128", len(got))
++	}
++	if cr.read != 2*gptSectorSize+128*128 {
++		t.Fatalf("128x128 read %d bytes, want %d", cr.read, 2*gptSectorSize+128*128)
++	}
++}
++
+ func TestPartitionUUIDs(t *testing.T) {
+ 	f, err := os.Open("testdata/snapshot.gpt.bin")
+ 	if err != nil {
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/rootdev/rootdev.go b/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/rootdev/rootdev.go
+index 70bfb43f90..b088446bcf 100644
+--- a/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/rootdev/rootdev.go
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/rootdev/rootdev.go
+@@ -21,7 +21,11 @@ import (
+ 	"github.com/gokrazy/internal/gpt"
+ )
+ 
+-var cmdlineFile = "/proc/cmdline" // for testing
++var (
++	cmdlineFile = "/proc/cmdline" // for testing
++	sysBlockDir = "/sys/block"    // for testing
++	devDir      = "/dev"          // for testing
++)
+ 
+ // Matches https://github.com/gokrazy/gokrazy#sd-card-contents
+ const (
+@@ -43,61 +47,57 @@ var (
+ 		`(?:root|ubd0)=(PARTUUID=[0-9a-fA-F-]+)/PARTNROFF=([123])`)
+ )
+ 
+-func findGPTPartUUID(uuid string, offset int) (_ string, partition int, _ error) {
++func findGPTPartUUID(uuid string, offset int) (_ string, base int, partition int, _ error) {
+ 	var dev string
+ 	uuid = strings.ToLower(uuid)
+-	err := filepath.Walk("/sys/block", func(path string, info os.FileInfo, err error) error {
++	err := filepath.Walk(sysBlockDir, func(path string, info os.FileInfo, err error) error {
+ 		if err != nil {
+ 			log.Printf("findGPTPartUUID: %v", err)
+ 			return nil
+ 		}
+ 		if info.Mode()&os.ModeSymlink == 0 {
+ 			return nil
+ 		}
+-		devname := "/dev/" + filepath.Base(path)
++		devname := filepath.Join(devDir, filepath.Base(path))
+ 		f, err := os.Open(devname)
+ 		if err != nil {
+ 			log.Printf("findGPTPartUUID: %v", err)
+ 			return nil
+ 		}
+ 		defer f.Close()
+ 		partUUIDs := gpt.PartitionUUIDs(f)
+-		if len(partUUIDs) > 1 {
+-			// Check only the first partition id, as that is all that gokrazy
+-			// currently can ever match.
+-			partUUIDs = partUUIDs[:1]
+-		}
+ 		for idx, partUUID := range partUUIDs {
+ 			if strings.ToLower(partUUID) != uuid {
+ 				continue
+ 			}
+ 			dev = devname
+-			partition = (idx + 1) + offset
++			base = idx + 1
++			partition = base + offset
+ 			// TODO: abort early with sentinel error code
+-			return nil
++			break
+ 		}
+ 		return nil
+ 	})
+ 	if err != nil {
+-		return "", 0, err
++		return "", 0, 0, err
+ 	}
+ 	if dev == "" {
+-		return "", 0, fmt.Errorf("PARTUUID=%s not found", uuid)
++		return "", 0, 0, fmt.Errorf("PARTUUID=%s not found", uuid)
+ 	}
+-	return dev, partition, nil
++	return dev, base, partition, nil
+ }
+ 
+ func findPartUUID(uuid string) (string, error) {
+ 	var dev string
+-	err := filepath.Walk("/sys/block", func(path string, info os.FileInfo, err error) error {
++	err := filepath.Walk(sysBlockDir, func(path string, info os.FileInfo, err error) error {
+ 		if err != nil {
+ 			log.Printf("findPartUUID: %v", err)
+ 			return nil
+ 		}
+ 		if info.Mode()&os.ModeSymlink == 0 {
+ 			return nil
+ 		}
+-		devname := "/dev/" + filepath.Base(path)
++		devname := filepath.Join(devDir, filepath.Base(path))
+ 		f, err := os.Open(devname)
+ 		if err != nil {
+ 			log.Printf("findPartUUID: %v", err)
+@@ -160,48 +160,50 @@ func findRaw() (dev string, partition string) {
+ 	return matches[1], matches[2]
+ }
+ 
+-func findDev() (dev string, partition string) {
++func findDev() (dev string, base int, partition string) {
+ 	dev, partition = findRaw()
+ 	if strings.HasPrefix(dev, "PARTUUID=") && strings.Contains(dev, "-") {
+ 		offset, _ := strconv.Atoi(partition)
+ 		var err error
+-		var partition int
+-		dev, partition, err = findGPTPartUUID(strings.TrimPrefix(dev, "PARTUUID="), offset)
++		var partNum int
++		dev, base, partNum, err = findGPTPartUUID(strings.TrimPrefix(dev, "PARTUUID="), offset)
+ 		if err != nil {
+ 			panic(err)
+ 		}
+-		return dev, strconv.Itoa(partition)
++		return dev, base, strconv.Itoa(partNum)
+ 	}
+ 	if strings.HasPrefix(dev, "PARTUUID=") {
+ 		var err error
+ 		dev, err = findPartUUID(strings.TrimPrefix(dev, "PARTUUID="))
+ 		if err != nil {
+ 			panic(err)
+ 		}
+-		return dev, strings.TrimPrefix(partition, "0")
++		return dev, 1, strings.TrimPrefix(partition, "0")
+ 	}
+-	return dev, partition
++	return dev, 1, partition
+ }
+ 
+ // BlockDevice returns the file system path identifying the block device from
+ // which gokrazy was booted.
+ func BlockDevice() string {
+-	dev, _ := findDev()
++	dev, _, _ := findDev()
+ 	return strings.TrimSuffix(dev, "p")
+ }
+ 
+ // ActiveRootPartition returns 2 or 3, depending on which partition is the
+ // currently active root file system.
+ func ActiveRootPartition() int {
+-	_, partition := findDev()
+-	switch partition {
+-	case "2":
+-		return 2
+-	case "3":
+-		return 3
+-	default:
+-		panic(fmt.Sprintf("root partition %q is unexpectedly neither 2 nor 3", partition))
++	_, base, partition := findDev()
++	partNum, err := strconv.Atoi(partition)
++	if err == nil {
++		switch slot := partNum - (base - 1); slot {
++		case Root2:
++			return Root2
++		case Root3:
++			return Root3
++		}
+ 	}
++	panic(fmt.Sprintf("root partition %q is unexpectedly neither 2 nor 3", partition))
+ }
+ 
+ // InactiveRootPartition returns 2 or 3, depending on which partition is
+@@ -222,14 +224,14 @@ func InactiveRootPartition() int {
+ //
+ // E.g. Partition(2) = /dev/mmcblk0p2
+ func Partition(number int) string {
+-	dev, _ := findDev()
++	dev, base, _ := findDev()
+ 	if (strings.HasPrefix(dev, "/dev/mmcblk") ||
+ 		strings.HasPrefix(dev, "/dev/loop") ||
+ 		strings.HasPrefix(dev, "/dev/nvme")) &&
+ 		!strings.HasSuffix(dev, "p") {
+ 		dev += "p"
+ 	}
+-	return dev + strconv.Itoa(number)
++	return dev + strconv.Itoa(base+number-1)
+ }
+ 
+ // PartitionCmdline returns the cmdline identifier (e.g. PARTUUID=aabbccdd-02,
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/rootdev/rootdev_test.go b/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/rootdev/rootdev_test.go
+index f47916fe60..9cafc0a8d3 100644
+--- a/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/rootdev/rootdev_test.go
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/rootdev/rootdev_test.go
+@@ -1,12 +1,132 @@
+ package rootdev
+ 
+ import (
++	"encoding/binary"
+ 	"fmt"
+ 	"io/ioutil"
+ 	"os"
++	"path/filepath"
++	"strings"
+ 	"testing"
++
++	"github.com/gokrazy/internal/gpt"
+ )
+ 
++func buildGPTDisk(entryCount int, bootEntry int, bootGUID [16]byte) []byte {
++	const sectorSize = 512
++	const entrySize = 128
++	arraySectors := (entryCount*entrySize + sectorSize - 1) / sectorSize
++	disk := make([]byte, (2+arraySectors)*sectorSize)
++	copy(disk[sectorSize:], "EFI PART")
++	binary.LittleEndian.PutUint64(disk[sectorSize+72:sectorSize+80], 2)
++	binary.LittleEndian.PutUint32(disk[sectorSize+80:sectorSize+84], uint32(entryCount))
++	binary.LittleEndian.PutUint32(disk[sectorSize+84:sectorSize+88], entrySize)
++	off := 2*sectorSize + (bootEntry-1)*entrySize
++	copy(disk[off+16:off+32], bootGUID[:])
++	return disk
++}
++
++func TestRootdevFindsABootIDAtAnyEntry(t *testing.T) {
++	origCmdline := cmdlineFile
++	origSys := sysBlockDir
++	origDev := devDir
++	t.Cleanup(func() {
++		cmdlineFile = origCmdline
++		sysBlockDir = origSys
++		devDir = origDev
++	})
++
++	bootGUID := [16]byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x01}
++	bootID := gpt.GUIDFromBytes(bootGUID[:])
++
++	for _, base := range []int{1, 3, 6} {
++		t.Run(fmt.Sprintf("base-%d", base), func(t *testing.T) {
++			sys := t.TempDir()
++			dev := t.TempDir()
++			sysBlockDir = sys
++			devDir = dev
++
++			diskPath := filepath.Join(dev, "sda")
++			if err := os.WriteFile(diskPath, buildGPTDisk(128, base, bootGUID), 0o600); err != nil {
++				t.Fatal(err)
++			}
++			if err := os.Symlink(diskPath, filepath.Join(sys, "sda")); err != nil {
++				t.Fatal(err)
++			}
++
++			setCmdline(t, fmt.Sprintf("root=PARTUUID=%s/PARTNROFF=1", bootID))
++			if got := BlockDevice(); got != diskPath {
++				t.Fatalf("BlockDevice() = %q, want %q", got, diskPath)
++			}
++			if got := ActiveRootPartition(); got != Root2 {
++				t.Fatalf("ActiveRootPartition() = %d, want %d", got, Root2)
++			}
++			if got := InactiveRootPartition(); got != Root3 {
++				t.Fatalf("InactiveRootPartition() = %d, want %d", got, Root3)
++			}
++			for _, num := range []int{Boot, Root2, Root3, Perm} {
++				want := fmt.Sprintf("%s%d", diskPath, base+num-1)
++				if got := Partition(num); got != want {
++					t.Errorf("Partition(%d) = %q, want %q", num, got, want)
++				}
++			}
++
++			// Active root slot 3 (PARTNROFF=2).
++			setCmdline(t, fmt.Sprintf("root=PARTUUID=%s/PARTNROFF=2", bootID))
++			if got := ActiveRootPartition(); got != Root3 {
++				t.Fatalf("ActiveRootPartition() = %d, want %d", got, Root3)
++			}
++			if got := InactiveRootPartition(); got != Root2 {
++				t.Fatalf("InactiveRootPartition() = %d, want %d", got, Root2)
++			}
++		})
++	}
++
++	// Two disks carrying the same boot ID: the last disk walked wins (R-3).
++	t.Run("last-matching-disk-wins", func(t *testing.T) {
++		sys := t.TempDir()
++		dev := t.TempDir()
++		sysBlockDir = sys
++		devDir = dev
++
++		for _, name := range []string{"sda", "sdb"} {
++			diskPath := filepath.Join(dev, name)
++			if err := os.WriteFile(diskPath, buildGPTDisk(128, 6, bootGUID), 0o600); err != nil {
++				t.Fatal(err)
++			}
++			if err := os.Symlink(diskPath, filepath.Join(sys, name)); err != nil {
++				t.Fatal(err)
++			}
++		}
++		setCmdline(t, fmt.Sprintf("root=PARTUUID=%s/PARTNROFF=1", bootID))
++		want := filepath.Join(dev, "sdb")
++		if got := BlockDevice(); got != want {
++			t.Fatalf("BlockDevice() = %q, want last disk %q", got, want)
++		}
++	})
++
++	// Missing boot ID panics with PARTUUID=<lower> not found (AC-11).
++	t.Run("missing-boot-id", func(t *testing.T) {
++		sys := t.TempDir()
++		dev := t.TempDir()
++		sysBlockDir = sys
++		devDir = dev
++
++		missingGUID := [16]byte{0xde, 0xad, 0xbe, 0xef, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}
++		missingID := gpt.GUIDFromBytes(missingGUID[:])
++		setCmdline(t, fmt.Sprintf("root=PARTUUID=%s/PARTNROFF=1", missingID))
++
++		defer func() {
++			rec := recover()
++			want := fmt.Sprintf("PARTUUID=%s not found", strings.ToLower(missingID))
++			if rec == nil || fmt.Sprint(rec) != want {
++				t.Fatalf("panic = %v, want %q", rec, want)
++			}
++		}()
++		_ = BlockDevice()
++	})
++}
++
+ func setCmdline(t *testing.T, part string) {
+ 	t.Helper()
+ 	f, err := ioutil.TempFile("", "rootdevtest")

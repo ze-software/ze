@@ -104,7 +104,7 @@ counts needed their own map. 64 pages would otherwise report as 65536.
 
 ## Why a module cache is checked in
 
-The pinned runtime source carries two reviewed patches under `third_party/gokrazy/patches/`:
+The pinned runtime source carries three reviewed patches under `third_party/gokrazy/patches/`, and the pinned `github.com/gokrazy/internal` module carries one:
 
 - `third_party/gokrazy/patches/reboot-ack.patch`: its synchronous reboot handler
   acknowledges the request before stopping services that can remove management
@@ -120,17 +120,39 @@ The pinned runtime source carries two reviewed patches under `third_party/gokraz
   on commit), and disables `/divert` and `/uploadtemp/` with HTTP 403. It
   imports stdlib-only `pkg/updatesig` through the reserved `ze.invalid/updatesig`
   bridge module assembled during instance preparation.
+- `third_party/gokrazy/patches/relative-partitions-update.patch`: re-targets
+  BIOS MBR boot code inside `signedUpdateVerifier.handleMBR` after signature
+  verification and before disk write by adding the boot partition's sector shift
+  (from `deviceconfig.DefaultBootPartitionStartLBA`, 8192) to both 32-bit LBA
+  fields and writing only the first 440 bytes on a relocated disk while keeping
+  `writeUpdateDigest` over the received signed payload.
+- `third_party/gokrazy/patches/relative-partitions-rootdev.patch` (against
+  `github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44`): extends
+  `gpt.readPartitionEntries` to decode every entry declared by the GPT header
+  (bounded to 128-byte entries and at most 128 entries) and updates `rootdev`
+  to match the boot partition at any GPT entry index and number `Boot`,
+  `Root2`, `Root3`, and `Perm` relative to that base entry.
 
 The patch guard checks both instance pins, verifies each patch's review stamp
-and target scope, reverses `signed-update.patch` then `reboot-ack.patch`, and
-compares the complete maintained runtime source and assets with upstream. It
+and target scope, reverses `relative-partitions-update.patch`,
+`signed-update.patch`, then `reboot-ack.patch` for `github.com/gokrazy/gokrazy`,
+reverses `relative-partitions-rootdev.patch` for `github.com/gokrazy/internal`,
+and compares both complete maintained sources and assets with upstream. It
 excludes only the upstream top-level `docs/` and `website/` directories, which
 `third_party/gokrazy/modcache/.gitignore` intentionally leaves out of the tracked runtime.
 Embedded assets and nested directories named `docs` remain checked. A pin change
-requires a patch review against the new source.
+requires a patch review against the new source. `TestGokrazyInternalGPTLimitsMatchGptdisk`
+compares the patched `gpt` reader's entry bounds with `internal/core/gptdisk/gptdisk.go`,
+`TestBootcodePackerSectorMatchesDeviceconfig` compares `internal/core/bootcode.PackerBootStartLBA`
+with `vendor/github.com/gokrazy/internal/deviceconfig/config.go`, and
+`TestRetargetAgreesWithTheRuntimePatch` verifies both copies of `retarget-vectors.txt`
+match byte for byte.
 <!-- source: third_party/gokrazy/patches/reboot-ack.patch -- pinned runtime reboot and testboot change -->
 <!-- source: third_party/gokrazy/patches/signed-update.patch -- device-side signed OTA verification and /divert refusal -->
-<!-- source: internal/le/vendorpatch/gokrazy_runtime_patch_test.go -- TestGokrazyRuntimeRebootPatchApplied, TestSignedUpdatePatchApplies, TestPinnedGokrazyRuntimeMatchesUpstream -->
+<!-- source: third_party/gokrazy/patches/relative-partitions-update.patch -- MBR boot-code sector re-targeting in handleMBR -->
+<!-- source: third_party/gokrazy/patches/relative-partitions-rootdev.patch -- relative GPT/rootdev lookup for shared disks -->
+<!-- source: internal/le/vendorpatch/gokrazy_runtime_patch_test.go -- TestGokrazyRuntimeRebootPatchApplied, TestSignedUpdatePatchApplies, TestGokrazyRuntimeRelativeUpdatePatchApplied, TestGokrazyInternalRelativeRootdevPatchApplied, TestPinnedGokrazyRuntimeMatchesUpstream, TestGokrazyInternalGPTLimitsMatchGptdisk, TestBootcodePackerSectorMatchesDeviceconfig -->
+<!-- source: internal/le/vendorpatch/gokrazy_retarget_test.go -- TestRetargetAgreesWithTheRuntimePatch -->
 
 Go subprocesses use `GODEBUG=goindex=0` while building from this tracked module
 cache. These sources can change after a reviewed patch, so Go must scan them
