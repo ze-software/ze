@@ -113,11 +113,11 @@ func TestInteractiveLiveViewRefusedByProfile(t *testing.T) {
 }
 
 // TestSSHLiveViewAdmissionAdmitsAndEnforcesEditRBACForAI verifies that typed
-// `request ai <prompt>` and `request ai chat` lines are admitted through
+// `request ai prompt <text>` and `request ai chat` lines are admitted through
 // admitSSHAILiveView (edit RBAC + RFC 8907 accounting) instead of being
 // rejected by admitSSHStream as unknown streaming commands.
 //
-// VALIDATES: live SSH `request ai` and `request ai chat` admission under edit RBAC.
+// VALIDATES: live SSH `request ai prompt` and `request ai chat` admission under edit RBAC.
 // PREVENTS: admitSSHStream rejecting non-streaming AI live views or checking `run` instead of `edit`.
 func TestSSHLiveViewAdmissionAdmitsAndEnforcesEditRBACForAI(t *testing.T) {
 	store := authz.NewStore()
@@ -132,7 +132,7 @@ func TestSSHLiveViewAdmissionAdmitsAndEnforcesEditRBACForAI(t *testing.T) {
 		viewKey  string
 		waitCall bool
 	}{
-		{name: "one-shot", line: "request ai explain bgp", viewKey: cli.ViewKeyAI, waitCall: true},
+		{name: "one-shot", line: "request ai prompt explain bgp", viewKey: cli.ViewKeyAI, waitCall: true},
 		{name: "chat", line: "request ai chat", viewKey: cli.ViewKeyAIChat, waitCall: false},
 	}
 
@@ -203,7 +203,7 @@ func TestSSHLiveViewAdmissionAdmitsAndEnforcesEditRBACForAI(t *testing.T) {
 // production AAA bundle authorizer chain (liveAAABundleAuthorizer ->
 // liveLocalAuthorizer -> StoreAuthorizer, and liveAAABundleProfileAuthorizer ->
 // boundStoreAuthorizer) forwards the denying profile name through
-// aaa.DetailAuthorizer when refusing `request ai` and `request ai chat`.
+// aaa.DetailAuthorizer when refusing `request ai prompt` and `request ai chat`.
 //
 // VALIDATES: live SSH refusal names `"read-only"` instead of falling back to no applicable profile.
 // PREVENTS: wrapper structs dropping DetailAuthorizer between SSH login and admitSSHAILiveView.
@@ -231,7 +231,7 @@ func TestSSHLiveViewAdmissionNamesProfileThroughLiveAAABundle(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		for _, line := range []string{"request ai hello", "request ai chat"} {
+		for _, line := range []string{"request ai prompt hello", "request ai chat"} {
 			t.Run(tc.name+"/"+line, func(t *testing.T) {
 				server, accounting := startedMonitorServer(t)
 				var polls, pings atomic.Int32

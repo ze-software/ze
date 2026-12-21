@@ -10,7 +10,7 @@ module ze-ai-cmd {
          live exclusively on the engineer's ze cli client.";
 
     revision 2026-12-21 {
-        description "Add child container chat for multi-turn interactive AI overlay.";
+        description "Add request ai chat, and take a one-shot prompt after the keyword prompt.";
     }
 
     revision 2026-12-20 {
@@ -22,17 +22,24 @@ module ze-ai-cmd {
 
         container ai {
             config false;
-            ze:command "ze-ai:request";
-            ze:help "Run a prompt against the SSH-forwarded AI assistant.";
-            description "Runs one prompt against the LLM forwarded over the current interactive ze cli SSH session. Any configuration edits are staged in the session candidate tree and are never committed automatically. On builds without ze_ai, or on non-interactive surfaces without AI forwarding, Ze refuses the command with the exact fix.";
+            ze:help "Ask the SSH-forwarded AI assistant.";
+            description "Reaches the LLM forwarded over the current interactive ze cli SSH session: prompt runs one turn, chat opens a conversation.";
 
-            leaf prompt {
-                type string {
-                    length "1..16384";
+            container prompt {
+                config false;
+                ze:command "ze-ai:request";
+                ze:help "Run a prompt against the SSH-forwarded AI assistant.";
+                description "Runs one prompt against the LLM forwarded over the current interactive ze cli SSH session. Any configuration edits are staged in the session candidate tree and are never committed automatically. On builds without ze_ai, or on non-interactive surfaces without AI forwarding, Ze refuses the command with the exact fix.";
+
+                leaf text {
+                    type string {
+                        length "1..16384";
+                    }
+                    mandatory true;
+                    ze:rest-of-line;
+                    ze:help "Prompt text to send to the forwarded AI assistant.";
+                    description "Free-text prompt sent to the forwarded AI assistant: every word after 'request ai prompt', joined by one space. No word in it is interpreted as a command keyword.";
                 }
-                ze:rest-of-line;
-                ze:help "Prompt text to send to the forwarded AI assistant.";
-                description "Free-text prompt sent to the forwarded AI assistant: every word after 'request ai', or after the keyword prompt, joined by one space. No word in it is interpreted as a command keyword.";
             }
 
             container chat {

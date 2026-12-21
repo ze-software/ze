@@ -123,14 +123,14 @@ func validateRequest(req ai.Request) (providerSpec, ai.TurnLimits, error) {
 		return providerSpec{}, ai.TurnLimits{}, opererr.New(
 			"request ai has no tool bridge",
 			"the session cannot expose Ze reference, execution, or candidate tools without a ToolBridge",
-			"reconnect interactively with 'ze cli --remote <host:port>' and run 'request ai <prompt>' inside the session",
+			"reconnect interactively with 'ze cli --remote <host:port>' and run 'request ai prompt <text>' inside the session",
 		)
 	}
 	if strings.TrimSpace(req.Prompt) == "" {
 		return providerSpec{}, ai.TurnLimits{}, opererr.New(
 			"request ai prompt is empty",
 			"a non-empty prompt is required to start an AI turn",
-			"run 'request ai <prompt>' with a question or configuration request",
+			"run 'request ai prompt <text>' with a question or configuration request",
 		)
 	}
 	spec, ok := lookupProvider(req.Provider)
@@ -264,7 +264,7 @@ func wrapStreamError(turnCtx context.Context, provider string, err error) error 
 			ctxErr,
 			"request ai turn was canceled",
 			"the turn ended because the session or operator canceled the request",
-			"run 'request ai <prompt>' again when ready",
+			"run 'request ai prompt <text>' again when ready",
 		)
 	}
 	var why textbuf.Buffer

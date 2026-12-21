@@ -71,8 +71,8 @@ func TestHubAIToolBridgeExecuteReadOnlyAllowlist(t *testing.T) {
 	confirmCalls = nil
 	refused := []string{
 		"monitor ping 1.1.1.1",
-		"request ai nested prompt",
-		"REQUEST   AI  nested",
+		"request ai prompt nested prompt",
+		"REQUEST   AI  prompt nested",
 		"request commit",
 		"request data config commit",
 		"commit",

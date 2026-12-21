@@ -1581,8 +1581,8 @@ Usage: `plugin session ready`
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `request ai` | daemon | Run a prompt against the SSH-forwarded AI assistant. |
 | `request ai chat` | daemon | Open the multi-turn interactive AI chat overlay. |
+| `request ai prompt` | daemon | Run a prompt against the SSH-forwarded AI assistant. |
 | `request as112 healthcheck` | daemon | Send one authoritative query and check the AS112 answer. |
 | `request bgp adj-rib-in accept-routes` | daemon | Install one pending route under a validation state. |
 | `request bgp adj-rib-in batch-validate` | daemon | Apply a batch of validation decisions. |
@@ -1697,29 +1697,27 @@ Usage: `plugin session ready`
 | `request unsubscribe` | daemon | Stop receiving events you previously subscribed to. |
 | `request wireguard keypair` | daemon, offline | Generate a WireGuard keypair. |
 
-### `request ai`
-
-Runs one prompt against the LLM forwarded over the current interactive ze cli SSH session. Any configuration edits are staged in the session candidate tree and are never committed automatically. On builds without ze\_ai, or on non-interactive surfaces without AI forwarding, Ze refuses the command with the exact fix.
-
-Mode: daemon | Wire: `ze-ai:request`
-Usage: `request ai [prompt <prompt>]`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `prompt` | `string` |  |  | Prompt text to send to the forwarded AI assistant. | Free-text prompt sent to the forwarded AI assistant: every word after 'request ai', or after the keyword prompt, joined by one space. No word in it is interpreted as a command keyword. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-**Subcommands:** `chat`
-
 ### `request ai chat`
 
 Opens an interactive multi-turn chat overlay against the LLM forwarded over the current interactive ze cli SSH session. Any configuration edits are staged in the session candidate tree and are never committed automatically. On builds without ze\_ai, or on non-interactive surfaces without AI forwarding, Ze refuses the command with the exact fix.
 
 Mode: daemon | Wire: `ze-ai:chat`
 Usage: `request ai chat`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `request ai prompt`
+
+Runs one prompt against the LLM forwarded over the current interactive ze cli SSH session. Any configuration edits are staged in the session candidate tree and are never committed automatically. On builds without ze\_ai, or on non-interactive surfaces without AI forwarding, Ze refuses the command with the exact fix.
+
+Mode: daemon | Wire: `ze-ai:request`
+Usage: `request ai prompt <text>`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `text` | `string` | yes |  | Prompt text to send to the forwarded AI assistant. | Free-text prompt sent to the forwarded AI assistant: every word after 'request ai prompt', joined by one space. No word in it is interpreted as a command keyword. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -9574,9 +9572,9 @@ Answer shape: `doc`
 
 ### `show vpp trace start`
 
-Default input node is dpdk-input, default count is 100 (max 10000). After
-starting, use 'show vpp trace show' to retrieve the captured packets. Requires
-the VPP backend.
+Default input node is dpdk-input, default capture is 100 packets (max 10000).
+After starting, use 'show vpp trace show' to retrieve the captured packets.
+Requires the VPP backend.
 
 Mode: read-only | Wire: `ze-iface:show-vpp-trace-start`
 Usage: `show vpp trace start [node <node>] [packets <packets>]`
@@ -9587,7 +9585,7 @@ Answer shape: `doc`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `node` | `string` |  |  | VPP graph node to trace. | The VPP graph node whose incoming packets are captured, such as dpdk-input or ip4-input. Absent, the node is dpdk-input. |
-| `packets` | `uint` |  |  | Number of packets to capture. | The capture stops after this many packets. Absent, the count is 100. |
+| `packets` | `uint` |  |  | Number of packets to capture. | The capture stops after this many packets. Absent, it stops after 100. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 

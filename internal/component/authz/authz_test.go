@@ -1521,10 +1521,10 @@ func TestAuthzWithProfilesDetailNamesDenyingProfile(t *testing.T) {
 		wantProfile string
 	}{
 		{
-			name:        "read-only denies request ai show bgp",
+			name:        "read-only denies request ai prompt show bgp",
 			profiles:    []string{"read-only"},
 			username:    "ro-user",
-			command:     "request ai show bgp",
+			command:     "request ai prompt show bgp",
 			isReadOnly:  false,
 			wantAction:  Deny,
 			wantProfile: "read-only",
@@ -1659,9 +1659,9 @@ func TestAuthzWithProfilesDetailNamesDenyingProfile(t *testing.T) {
 	if !ok {
 		t.Fatal("StoreAuthorizer{Store: nil}.BindProfiles(read-only) did not return a DetailAuthorizer")
 	}
-	allowed, denying = nilROBound.AuthorizeDetail("ro-user", "192.0.2.1", "request ai show bgp", false)
+	allowed, denying = nilROBound.AuthorizeDetail("ro-user", "192.0.2.1", "request ai prompt show bgp", false)
 	if allowed || denying != "read-only" {
-		t.Errorf("nilROBound.AuthorizeDetail(read-only, request ai show bgp) = (%v, %q), want (false, %q)",
+		t.Errorf("nilROBound.AuthorizeDetail(read-only, request ai prompt show bgp) = (%v, %q), want (false, %q)",
 			allowed, denying, "read-only")
 	}
 }

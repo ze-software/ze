@@ -189,9 +189,9 @@ func TestSSHAIEndToEndStagesCandidateWithoutCommit(t *testing.T) {
 		Authorizer: e2eAllowAllAuthorizer{},
 	}))
 
-	// Submit via the real config-editor prompt (`run request ai ...`), which
+	// Submit via the real config-editor prompt (`run request ai prompt ...`), which
 	// dispatches through resolveView -> openTypedView -> startAIView.
-	cmd := typeAndEnterLine(t, &m, "run request ai add bgp peer edge2 192.0.2.2 remote-as 65002")
+	cmd := typeAndEnterLine(t, &m, "run request ai prompt add bgp peer edge2 192.0.2.2 remote-as 65002")
 	require.NotNil(t, cmd, "startAIView must return a poll timer command")
 
 	pumpModelTimers(t, &m, cmd, 10*time.Second)
@@ -330,7 +330,7 @@ func TestSSHAIActionCommandRequiresInteractiveConfirm(t *testing.T) {
 		Authorizer: e2eAllowAllAuthorizer{},
 	}))
 
-	cmd := typeAndEnterLine(t, &m, "run request ai clear and flush edge1")
+	cmd := typeAndEnterLine(t, &m, "run request ai prompt clear and flush edge1")
 	require.NotNil(t, cmd)
 
 	responded := make(map[string]bool)

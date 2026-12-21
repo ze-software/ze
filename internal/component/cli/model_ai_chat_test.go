@@ -192,13 +192,16 @@ func TestChatOverlayKeyBindings(t *testing.T) {
 		require.True(t, ok, "ViewKeyAIChat must be registered via RegisterView")
 		assert.Equal(t, ViewKeyAIChat, spec.key)
 
-		spec, ok = resolveView("request ai explain bgp")
+		spec, ok = resolveView("request ai prompt explain bgp")
 		require.True(t, ok)
 		assert.Equal(t, ViewKeyAI, spec.key)
 
-		spec, ok = resolveView("request ai chatter")
+		_, ok = resolveView("request ai chatter")
+		assert.False(t, ok, "word boundary must prevent 'chatter' matching 'chat', and no view answers free text after request ai")
+
+		spec, ok = resolveView("request ai prompt chat about bgp")
 		require.True(t, ok)
-		assert.Equal(t, ViewKeyAI, spec.key, "word boundary must prevent 'chatter' matching 'chat'")
+		assert.Equal(t, ViewKeyAI, spec.key, "a prompt that starts with the word chat stays a prompt")
 	})
 
 	t.Run("ctrl+c clears idle input and does not exit", func(t *testing.T) {

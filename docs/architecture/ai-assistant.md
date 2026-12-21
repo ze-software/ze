@@ -10,7 +10,7 @@
 > `ze-ai-cmd.yang` (`ze-ai:request` and `ze-ai:chat`), the opt-in
 > `internal/component/ai/runner` agent runner (`providers.go`), the compact
 > 7-tool bridge with read-only `ze_execute` plus interactive `[y/N]` action
-> confirmation, `request ai <prompt>` (`aiView`), multi-turn `request ai chat`
+> confirmation, `request ai prompt <text>` (`aiView`), multi-turn `request ai chat`
 > (`aiChatView`), pre-channel RBAC kill-switch enforcement naming the denying
 > profile (`Store.AuthorizeWithProfilesDetail`), and structured `ai-turn` /
 > `ai-tool-call` audit records.
@@ -191,13 +191,13 @@ without modifying `pluginimports.go`, `yangglue`, or `feature-gates.txt`:
   (`RegisterRunner` / `RegisteredRunner()`), bounded `ChatHistory`
   (`2..200` messages default `40`, `4096..524288` bytes default `65536`), the
   command-only (`config false`) YANG module
-  `internal/component/ai/yang/ze-ai-cmd.yang` (declaring `request ai` with a
-  `ze:rest-of-line` prompt leaf and child `container chat`, with zero `ai {}`
+  `internal/component/ai/yang/ze-ai-cmd.yang` (declaring `request ai prompt` with a
+  `ze:rest-of-line` text leaf, and `request ai chat`, with zero `ai {}`
   router configuration root), and the always-on `ze-ai:request` and `ze-ai:chat`
   RPC stubs that report `ze_ai` absent on default builds.
 <!-- source: internal/component/ai/seam.go -- RegisterRunner, RegisteredRunner, ChatHistory, DefaultChatMaxMessages, DefaultChatMaxBytes, AbsentFeatureError, InteractiveRequiredError -->
 <!-- source: internal/component/ai/register.go -- handleAIRequest -->
-<!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container ai, leaf prompt, container chat -->
+<!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container ai, container prompt, leaf text, container chat -->
 - `internal/component/ai/runner` (opt-in `ze_ai` package **outside**
   `feature-gates.txt`, matching `ze_fleet_ui` in
   [plugin/feature-gates.md](plugin/feature-gates.md)) holds all
@@ -276,7 +276,7 @@ The router CLI uses canonical verb-first commands (`docs/architecture/cli/comman
 
 | Command | Spec | Behavior |
 |---------|------|----------|
-| `request ai <prompt>` | Spec 1 | Runs one prompt against the forwarded LLM, streams output and tool progress, stages any config edits, and prints the pending diff |
+| `request ai prompt <text>` | Spec 1 | Runs one prompt against the forwarded LLM, streams output and tool progress, stages any config edits, and prints the pending diff |
 | `request ai chat` | Spec 2 | Opens a multi-turn interactive chat overlay inside the session editor |
 
 Terminal keys follow the existing editor decision in
@@ -292,7 +292,7 @@ to the previous mode (guarded by pending changes).
 | **Credentials** | API keys stay in the laptop's environment/config and are injected only by the laptop's relay handler; router-supplied `Authorization`, `X-Api-Key`, `Proxy-Authorization`, and `Host` headers are stripped; SSRF/path-traversal attempts return HTTP `400` and cross-origin redirects return HTTP `403` |
 | **Network exposure** | Router opens no TCP listener for AI and needs no internet route, external DNS, or external CA roots |
 | **Tool execution (`ze_execute`)** | Finite read-only verbs (`show`, `resolve`) execute directly; eligible `RoleAction` verbs (`clear`, `request`, `create`, `send`, `update`, `cache`, `debug`) require interactive `[y/N]` operator confirmation per command (redacted via `redact.Command`, fail-closed on `n`/`Esc`/`Enter` or nil confirmer); `commit`, `request commit`, `request data config commit`, recursive `request ai`, `set`/`delete`, `monitor`, unknown verbs, `LocalOnly` pipe operators (`| save`), continuous `| log`, empty pipe stages, and more than `16` pipe stages are unconditionally refused |
-| **Authorization** | `request ai` and `request ai chat` carry `command.VerbRequest` (`RoleAction`) and are evaluated under `authz` **`edit`** rules (built-in `read-only` denies them by default, while a custom profile can allow `request ai` in `edit` and still deny config mutations); every tool call runs under the authenticated SSH operator's `authz` profile; denying `request ai` blocks the turn before opening any reverse SSH channel and names the denying profile via `Store.AuthorizeWithProfilesDetail` (implemented) |
+| **Authorization** | `request ai prompt` and `request ai chat` carry `command.VerbRequest` (`RoleAction`) and are evaluated under `authz` **`edit`** rules (built-in `read-only` denies them by default, while a custom profile can allow `request ai` in `edit` and still deny config mutations); every tool call runs under the authenticated SSH operator's `authz` profile; denying `request ai` blocks the turn before opening any reverse SSH channel and names the denying profile via `Store.AuthorizeWithProfilesDetail` (implemented) |
 | **Audit attribution** | Structured `ai-turn` (`ActionAITurn`) and `ai-tool-call` (`ActionAIToolCall`) records are written through `internal/core/audit` with `Surface: audit.SSH`, authenticated `Actor`, `RemoteAddr`, `Outcome`, and single-line `redact.Command`-masked `via=ai ...` `Detail`, alongside the shared command dispatcher's AAA accounting hook (`docs/architecture/aaa-tacacs.md`) (implemented) |
 | **Change safety** | Candidate-config staging only; secret leaves and credential-like tool output values stay masked; human executes `commit` / `commit confirmed` |
 | **Session isolation** | Reverse channel belongs exclusively to one authenticated `gossh.Conn` (max `4` concurrent channels); concurrent engineers never collide or cross-talk |

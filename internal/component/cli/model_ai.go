@@ -79,7 +79,7 @@ func (m *Model) startAIView(input string) tea.Cmd {
 		m.setError(opererr.New(
 			"request ai prompt is empty",
 			"a non-empty prompt is required to start an AI turn",
-			"run 'request ai <prompt>' with a question or configuration request",
+			"run 'request ai prompt <text>' with a question or configuration request",
 		))
 		return nil
 	}
@@ -419,7 +419,7 @@ func (m *Model) handleAICandidateReq(req aiCandidateReq) (string, error) {
 		return "", opererr.New(
 			"invalid AI candidate operation",
 			"the AI worker submitted an unspecified candidate editor request",
-			"reconnect with 'ze cli --remote <host:port>' and retry 'request ai <prompt>'",
+			"reconnect with 'ze cli --remote <host:port>' and retry 'request ai prompt <text>'",
 		)
 	default:
 		panic("BUG: cli: unknown aiCandidateOp")

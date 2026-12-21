@@ -395,7 +395,7 @@ func unavailableCandidateOpError(name string) *opererr.Error {
 	return opererr.New(
 		name+" is unavailable in this session",
 		"the CLI model did not attach a candidate editor callback",
-		"enter configuration mode with 'configure' and retry 'request ai <prompt>'",
+		"enter configuration mode with 'configure' and retry 'request ai prompt <text>'",
 	)
 }
 
@@ -435,7 +435,7 @@ func runAISessionTurn(
 		return ai.InteractiveRequiredError()
 	}
 
-	authzCmd := "request ai"
+	authzCmd := "request ai prompt"
 	if mode == "chat" {
 		authzCmd = "request ai chat"
 	}

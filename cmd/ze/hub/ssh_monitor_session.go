@@ -114,7 +114,7 @@ func presentMonitorSession(input string) (monitorSessionPresentation, error) {
 // with the dispatcher's resolver, accounted and authorized as read under the
 // session's identity, and looked up, so a profile that denies the command
 // refuses the view as it refuses the stream. Non-streaming AI live views
-// (`request ai`, `request ai chat`) are accounted and authorized under `edit`
+// (`request ai prompt`, `request ai chat`) are accounted and authorized under `edit`
 // rules (isReadOnly false) via admitSSHAILiveView without requiring a daemon
 // streaming handler. A refused line is the error and opens no view; an
 // admitted one answers the close of its accounting interval, which the model
@@ -158,7 +158,7 @@ func isAILiveViewKey(key string) bool {
 	return key == cli.ViewKeyAI || key == cli.ViewKeyAIChat
 }
 
-// admitSSHAILiveView accounts and authorizes a typed request ai or
+// admitSSHAILiveView accounts and authorizes a typed request ai prompt or
 // request ai chat line under edit RBAC rules (VerbRequest is RoleAction),
 // failing closed with the denying profile name before the view opens.
 func admitSSHAILiveView(d *pluginserver.Dispatcher, caller *pluginserver.CommandContext, username, remoteAddr string, authorizer plugin.Authorizer, prefix, line string) (func(), error) {

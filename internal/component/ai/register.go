@@ -24,7 +24,7 @@ func init() {
 }
 
 // handleAIRequest refuses non-interactive and non-forwarded invocations of
-// request ai and request ai chat through the shared command dispatcher.
+// request ai prompt and request ai chat through the shared command dispatcher.
 // Interactive ze cli SSH sessions handle streaming turns through the
 // registered CLI view factory.
 func handleAIRequest(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {

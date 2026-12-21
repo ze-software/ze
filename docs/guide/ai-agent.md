@@ -151,7 +151,7 @@ The setup commands on this page configure an external coding agent (Claude
 Code, Codex, OpenCode, or Pi) that invokes `ze` locally or dials the router
 inbound over MCP (`ze_mcp`). If you instead manage an air-gapped router with no
 internet access, no API keys, and no extra listening TCP ports, build `ze` with
-`-tags "... ze_ai"` and use `request ai <prompt>` inside an interactive
+`-tags "... ze_ai"` and use `request ai prompt <text>` inside an interactive
 `ze cli` SSH session. The router opens a reverse SSH channel
 (`ze-ai-forward@ze-software.com`) back to your laptop's `ze cli` process, which
 injects your local credentials and calls your chosen OpenAI-compatible LLM. See

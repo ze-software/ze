@@ -754,11 +754,11 @@ plaintext is deliberately returned to the requesting caller.
 <!-- source: cmd/ze/hub/drain.go -- runStopDrain, requestRestartStop, requestRebootStop -->
 <!-- source: cmd/ze/hub/infra_setup.go -- infraSetup -->
 
-### request ai
+### request ai prompt
 
 Runs one prompt against the LLM forwarded over an interactive `ze cli` SSH
 session using a reverse SSH channel (`ze-ai-forward@ze-software.com`). The
-prompt leaf uses `ze:rest-of-line` (`1..16384` bytes), so words in the prompt
+text after `prompt` is one `ze:rest-of-line` leaf (`1..16384` bytes), so words in the prompt
 are never interpreted as command keywords.
 
 - **Opt-in build gate:** `ze_ai` is outside `feature-gates.txt`. Default builds
@@ -787,7 +787,7 @@ are never interpreted as command keywords.
   cancels an active turn (or clears input when idle), `Esc` or empty `Ctrl+D`
   closes back to the editor with any pending `show config diff`, and non-empty
   `Ctrl+D` forward-deletes.
-- **RBAC kill switch and audit attribution:** `request ai` and
+- **RBAC kill switch and audit attribution:** `request ai prompt` and
   `request ai chat` carry `VerbRequest` (`RoleAction`, evaluated under `authz`
   `edit` rules; built-in `read-only` denies them by default). Denying them
   blocks the turn before opening any reverse SSH channel and names the denying

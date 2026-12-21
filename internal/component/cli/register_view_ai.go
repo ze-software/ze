@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// ViewKeyAI is the registry/factory key for the request ai command view.
+// ViewKeyAI is the registry/factory key for the request ai prompt view.
 // Consumers inject an AIFactory under this key via SetViewFactory so this
 // package never imports internal/component/ai or charm.land/fantasy.
 const ViewKeyAI = "ai"
@@ -25,7 +25,7 @@ const ViewKeyAI = "ai"
 const ViewKeyAIChat = "ai-chat"
 
 // commandRequestAI is the command prefix the one-shot AI assistant view answers to.
-const commandRequestAI = "request ai"
+const commandRequestAI = "request ai prompt"
 
 // commandRequestAIChat is the command prefix the multi-turn AI chat overlay answers to.
 const commandRequestAIChat = "request ai chat"
@@ -117,7 +117,7 @@ func (m *Model) aiFactory() (AIFactory, error) {
 		return nil, opererr.New(
 			"request ai is unavailable in this session",
 			"no AI session factory was attached to this CLI model",
-			"connect interactively with 'ze cli --remote <host:port>' and an active profile in ~/.config/ze/ai.conf, then run 'request ai <prompt>'",
+			"connect interactively with 'ze cli --remote <host:port>' and an active profile in ~/.config/ze/ai.conf, then run 'request ai prompt <text>'",
 		)
 	}
 	f, ok := raw.(AIFactory)

@@ -97,9 +97,9 @@ func TestAIViewStreamsAndStagesWithoutCommit(t *testing.T) {
 		return nil
 	}))
 
-	spec, found := resolveView("request ai configure ai-edge")
+	spec, found := resolveView("request ai prompt configure ai-edge")
 	require.True(t, found, "ViewKeyAI must be registered via RegisterView")
-	cmd := spec.start(&m, "request ai configure ai-edge")
+	cmd := spec.start(&m, "request ai prompt configure ai-edge")
 	require.NotNil(t, cmd, "startAIView must schedule poll tick")
 
 	m = pumpAIView(t, m)
@@ -159,7 +159,7 @@ func TestAIViewCtrlCCancelsWithoutQuitting(t *testing.T) {
 		return ctx.Err()
 	}))
 
-	cmd := m.startAIView("request ai wait forever")
+	cmd := m.startAIView("request ai prompt wait forever")
 	require.NotNil(t, cmd)
 
 	select {
@@ -205,7 +205,7 @@ func TestAIViewCloseJoinsWorker(t *testing.T) {
 		return ctx.Err()
 	}))
 
-	cmd := m.startAIView("request ai hold open")
+	cmd := m.startAIView("request ai prompt hold open")
 	require.NotNil(t, cmd)
 
 	select {
@@ -265,7 +265,7 @@ func TestAIViewConfirmActionApproveDenyAndCancel(t *testing.T) {
 			return nil
 		}))
 
-		require.NotNil(t, m.startAIView("request ai run actions"))
+		require.NotNil(t, m.startAIView("request ai prompt run actions"))
 
 		steps := []struct {
 			key   tea.KeyPressMsg
@@ -325,7 +325,7 @@ func TestAIViewConfirmActionApproveDenyAndCancel(t *testing.T) {
 			return confirmErr
 		}))
 
-		require.NotNil(t, m.startAIView("request ai reload"))
+		require.NotNil(t, m.startAIView("request ai prompt reload"))
 		waitForPendingConfirm(t, &m)
 
 		updated, _ := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
@@ -356,7 +356,7 @@ func TestAIViewConfirmActionApproveDenyAndCancel(t *testing.T) {
 			return err
 		}))
 
-		require.NotNil(t, m.startAIView("request ai close pending"))
+		require.NotNil(t, m.startAIView("request ai prompt close pending"))
 		waitForPendingConfirm(t, &m)
 
 		require.NoError(t, orig.Close())

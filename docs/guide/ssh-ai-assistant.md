@@ -1,10 +1,10 @@
 # SSH-Forwarded AI Assistant
 
-The SSH-forwarded AI assistant lets you run `request ai <prompt>` or open a
+The SSH-forwarded AI assistant lets you run `request ai prompt <text>` or open a
 multi-turn `request ai chat` overlay inside an interactive `ze cli` SSH session
 against an air-gapped Ze router. The router needs zero `ai {}` configuration,
 zero API keys, zero internet access, zero external DNS, zero private CA trust
-stores, and zero extra listening TCP ports. When you invoke `request ai` or
+stores, and zero extra listening TCP ports. When you invoke `request ai prompt` or
 `request ai chat`, the router opens a reverse SSH channel
 (`ze-ai-forward@ze-software.com`) back to your laptop's `ze cli` process, which
 attaches your local credentials and forwards the request to your chosen LLM
@@ -84,7 +84,7 @@ Every turn follows five steps:
    channel handler on the SSH connection, and sends only `ZE_AI_FORWARD=1`,
    `ZE_AI_PROVIDER`, and `ZE_AI_MODEL` via RFC 4254 `Setenv` before the shell
    starts. Base URLs and API keys stay strictly on the laptop.
-2. **Pre-channel RBAC and accounting:** When the operator types `request ai` or
+2. **Pre-channel RBAC and accounting:** When the operator types `request ai prompt` or
    `request ai chat`, `sshLiveViewAdmission` routes the view to
    `admitSSHAILiveView`, which opens an RFC 8907 accounting interval and
    evaluates the operator's `authz` profile under `edit` rules
@@ -351,16 +351,16 @@ ordinary SSH login.
 <!-- source: internal/component/ssh/ai_forward.go -- parseSessionAIForward, aiDisabledWarning -->
 <!-- source: internal/component/ssh/ssh.go -- teaHandler -->
 
-## Using `request ai <prompt>`
+## Using `request ai prompt <text>`
 
 Inside an interactive `ze cli` SSH session with AI forwarding active:
 
 ```text
-request ai explain why BGP peer 198.51.100.1 is not established
-request ai stage an interface description "uplink to core" on eth0
+request ai prompt explain why BGP peer 198.51.100.1 is not established
+request ai prompt stage an interface description "uplink to core" on eth0
 ```
 
-`request ai` accepts a free-text prompt of `1..16384` bytes via
+`request ai prompt` accepts a free-text prompt of `1..16384` bytes via
 `ze:rest-of-line`, so words in the prompt are never parsed as command keywords.
 Non-interactive surfaces (REST, gRPC, MCP, `ze cli -c`, or plain SSH without
 `ZE_AI_FORWARD=1`) refuse the command with `request ai requires an interactive
@@ -391,7 +391,7 @@ committing candidate changes.
 Run `request ai chat` inside an interactive `ze cli` SSH session with AI
 forwarding active to open a full-screen multi-turn overlay inside the editor.
 `request ai chat` uses the same `ze-ai-forward@ze-software.com` relay, compact
-tool set, and staging-only invariant as `request ai <prompt>`, and passes a
+tool set, and staging-only invariant as `request ai prompt <text>`, and passes a
 bounded snapshot of prior turns on each prompt.
 <!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container chat -->
 <!-- source: internal/component/cli/model_ai_chat.go -- startAIChatView, aiChatView -->
@@ -424,7 +424,7 @@ bounded snapshot of prior turns on each prompt.
 
 ## RBAC Kill Switch and Audit Attribution
 
-`request ai` and `request ai chat` carry `command.VerbRequest`
+`request ai prompt` and `request ai chat` carry `command.VerbRequest`
 (`command.RoleAction`), so `authz` evaluates them under the profile's
 **`edit`** section. The built-in `read-only` profile denies them by default.
 <!-- source: internal/component/command/verbs.go -- VerbRequest, RoleAction -->
@@ -451,7 +451,7 @@ bounded snapshot of prior turns on each prompt.
 Audit entries record every AI turn and tool call through
 `internal/core/audit`:
 
-- `ActionAITurn` (`ai-turn`) records each `request ai` (`mode=prompt`) or
+- `ActionAITurn` (`ai-turn`) records each `request ai prompt` (`mode=prompt`) or
   `request ai chat` (`mode=chat`) turn with `Surface: audit.SSH`, authenticated
   `Actor`, `RemoteAddr`, `Outcome`, and a single-line redacted `Detail`
   (`via=ai mode=... provider=... model=... ...`).

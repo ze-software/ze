@@ -332,6 +332,6 @@ func InteractiveRequiredError() *opererr.Error {
 	return opererr.New(
 		"request ai requires an interactive ze cli SSH session with AI forwarding",
 		"the router holds no LLM credentials or outbound connection; prompts run only over a client-forwarded ze-ai-forward@ze-software.com SSH channel",
-		"connect interactively with 'ze cli --remote <host:port>' and an active profile in ~/.config/ze/ai.conf, then run 'request ai <prompt>' inside that session",
+		"connect interactively with 'ze cli --remote <host:port>' and an active profile in ~/.config/ze/ai.conf, then run 'request ai prompt <text>' inside that session",
 	)
 }
