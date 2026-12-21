@@ -175,35 +175,62 @@ func refuseGitIgnoredInputs(root string, canonicals []string) error {
 		return nil
 	}
 	slices.Sort(canonicals)
+	// git compares each path it is given with every entry of the index, so asking
+	// about every compiler input of this module took over 90 seconds. The ignore
+	// rules alone answer in under one, and they name every path git can ignore:
+	// the index only ever excuses a path, because a tracked file is never
+	// ignored. So only the paths the rules match are asked about again.
+	matched, err := gitIgnoredPaths(root, canonicals, "--no-index")
+	if err != nil {
+		return err
+	}
+	if len(matched) == 0 {
+		return nil
+	}
+	ignored, err := gitIgnoredPaths(root, matched)
+	if err != nil {
+		return err
+	}
+	if len(ignored) == 0 {
+		return nil
+	}
+	return fmt.Errorf("lint input %s is ignored by git, so the lint fingerprint never reads it and an edit to it would not void a shared verdict; give its directory its own go.mod to keep it out of lint, or stop ignoring it in .gitignore", strings.Join(ignored, ", "))
+}
+
+// gitIgnoredPaths answers the paths git check-ignore matches, asked with extra
+// options. An empty answer is git's own verdict that it matches none; a query
+// that could not run is an error.
+func gitIgnoredPaths(root string, paths []string, options ...string) ([]string, error) {
 	var input bytes.Buffer
-	for _, relative := range canonicals {
+	for _, relative := range paths {
 		input.WriteString(relative)
 		input.WriteByte(0)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
 
+	arguments := append([]string{"check-ignore", "-z", "--stdin"}, options...)
 	//nolint:gosec // every argument is a literal; only the directory and stdin vary
-	cmd := exec.CommandContext(ctx, "git", "check-ignore", "-z", "--stdin")
+	cmd := exec.CommandContext(ctx, "git", arguments...)
 	cmd.Dir = root
 	cmd.Stdin = &input
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if exit, isExit := errors.AsType[*exec.ExitError](err); isExit {
-		// refuse-by-default: guards CheckLintInputs -- exit 1 is git check-ignore's verdict that it ignores no selected input
+		// refuse-by-default: guards refuseGitIgnoredInputs -- exit 1 is git check-ignore's verdict that it matches no path
 		if exit.ExitCode() == 1 {
-			return nil
+			return nil, nil
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("ask git which lint inputs it ignores in %s: %w: %s", root, err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("ask git which lint inputs it ignores in %s: %w: %s", root, err, strings.TrimSpace(stderr.String()))
 	}
-	ignored := nulPaths(out)
-	if len(ignored) == 0 {
-		return fmt.Errorf("git check-ignore in %s reported ignored lint inputs and named none; rerun the lint", root)
+	matched := nulPaths(out)
+	if len(matched) == 0 {
+		return nil, fmt.Errorf("git check-ignore in %s reported ignored lint inputs and named none; rerun the lint", root)
 	}
-	return fmt.Errorf("lint input %s is ignored by git, so the lint fingerprint never reads it and an edit to it would not void a shared verdict; give its directory its own go.mod to keep it out of lint, or stop ignoring it in .gitignore", strings.Join(ignored, ", "))
+	return matched, nil
 }
 
 // InputHash returns the fingerprint of the inputs one label's work reads.

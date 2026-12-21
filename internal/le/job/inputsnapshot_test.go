@@ -94,6 +94,37 @@ func TestLintMeasuresIgnoredCompiledYANG(t *testing.T) {
 	}
 }
 
+// TestLintAcceptsATrackedFileTheIgnoreRulesMatch hands the guard a tracked file
+// a .gitignore pattern also matches, then an untracked one beside it.
+//
+// VALIDATES: git's index decides a path its ignore rules match, so the tracked
+// file is accepted and only the untracked one is refused by name.
+// PREVENTS: the quick query over the rules alone deciding the refusal, which
+// would refuse a file the fingerprint does read.
+func TestLintAcceptsATrackedFileTheIgnoreRulesMatch(t *testing.T) {
+	const tracked, untracked = "built/tracked.go", "built/untracked.go"
+	root := fixtureRepo(t)
+	write(t, root, tracked, "package built\n")
+	runGit(t, root, "add", tracked)
+	write(t, root, ".gitignore", "/built/*.go\n")
+	selected := map[string]bool{tracked: true}
+	if err := CheckLintInputs(root, selected, LintYANGInputs{}); err != nil {
+		t.Fatalf("a tracked file the ignore rules match was refused: %v", err)
+	}
+	write(t, root, untracked, "package built\n")
+	selected[untracked] = true
+	err := CheckLintInputs(root, selected, LintYANGInputs{})
+	if err == nil {
+		t.Fatalf("the ignored input %s was accepted", untracked)
+	}
+	if !strings.Contains(err.Error(), untracked) {
+		t.Errorf("the refusal does not name %s: %v", untracked, err)
+	}
+	if strings.Contains(err.Error(), tracked) {
+		t.Errorf("the refusal names the tracked file %s: %v", tracked, err)
+	}
+}
+
 // TestLintAdmitsOnlyPreparedYANGArtifacts verifies the actual generator's
 // files are the only ignored Go inputs the guard accepts.
 func TestLintAdmitsOnlyPreparedYANGArtifacts(t *testing.T) {
