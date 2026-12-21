@@ -166,9 +166,9 @@ func nextCorpusOf(rows []Requirement, verdicts []DiscriminationVerdict, exclusio
 		proven, evidence)
 }
 
-// nextVerdict answers a verified, proving record for rid that broke producer.
-func nextVerdict(rid, producer string) DiscriminationVerdict {
-	return DiscriminationVerdict{Record: DiscriminationRecord{RID: rid, Route: RouteRevert, Producer: producer},
+// nextVerdict answers a verified, proving record for RFC1-1-1 that broke producer.
+func nextVerdict(producer string) DiscriminationVerdict {
+	return DiscriminationVerdict{Record: DiscriminationRecord{RID: "RFC1-1-1", Route: RouteRevert, Producer: producer},
 		State: ProofVerified}
 }
 
@@ -195,7 +195,7 @@ func TestNextNamesAnOSTestingGapAsOwed(t *testing.T) {
 	declined := Requirement{RFC: "rfc1", RID: "RFC1-1-3", Level: levelMust,
 		Annotation: &Annotation{Kind: AnnotationFeatureDeclined, Reason: "the feature is not offered"}}
 	rows := []Requirement{{RFC: "rfc1", RID: "RFC1-1-1", Level: levelMust}, lowerLayerRow("RFC1-1-2"), declined}
-	report, err := nextCorpusOf(rows, []DiscriminationVerdict{nextVerdict("RFC1-1-1", "x.go::f")}, acceptEveryExclusion{}).next("core")
+	report, err := nextCorpusOf(rows, []DiscriminationVerdict{nextVerdict("x.go::f")}, acceptEveryExclusion{}).next("core")
 	if err != nil {
 		t.Fatalf("next core: %v", err)
 	}
@@ -236,7 +236,7 @@ func TestNextCompleteOnlyWhenEveryOwedRowIsProven(t *testing.T) {
 	declined := Requirement{RFC: "rfc1", RID: "RFC1-1-3", Level: levelMust,
 		Annotation: &Annotation{Kind: AnnotationFeatureDeclined, Reason: "the feature is not offered"}}
 	rows := []Requirement{{RFC: "rfc1", RID: "RFC1-1-1", Level: levelMust}, lowerLayerRow("RFC1-1-2"), declined}
-	verdicts := []DiscriminationVerdict{nextVerdict("RFC1-1-1", "x.go::f")}
+	verdicts := []DiscriminationVerdict{nextVerdict("x.go::f")}
 	report, err := nextCorpusOf(rows, verdicts, acceptEveryExclusion{}, "RFC1-1-2").next("core")
 	if err != nil {
 		t.Fatalf("next core: %v", err)
@@ -260,7 +260,7 @@ func TestNextNeverNamesANotEverRow(t *testing.T) {
 		Intent: &Intent{State: IntentNotEver, Quote: "x", Reason: "y"}}
 	notYet := Requirement{RFC: "rfc1", RID: "RFC1-1-3", Level: levelShould, Intent: &Intent{State: IntentNotYet}}
 	rows := []Requirement{{RFC: "rfc1", RID: "RFC1-1-1", Level: levelMust}, notEver, notYet}
-	report, err := nextCorpusOf(rows, []DiscriminationVerdict{nextVerdict("RFC1-1-1", "x.go::f")}, acceptEveryExclusion{}).next("core")
+	report, err := nextCorpusOf(rows, []DiscriminationVerdict{nextVerdict("x.go::f")}, acceptEveryExclusion{}).next("core")
 	if err != nil {
 		t.Fatalf("next core: %v", err)
 	}
@@ -305,7 +305,7 @@ func TestNextNamesABareNotApplicableRowAsZeCode(t *testing.T) {
 	bare := Requirement{RFC: "rfc1", RID: "RFC1-1-2", Level: levelMust,
 		Annotation: &Annotation{Kind: AnnotationNotApplicable, Reason: "Ze is not that role"}}
 	rows := []Requirement{{RFC: "rfc1", RID: "RFC1-1-1", Level: levelMust}, bare}
-	verdicts := []DiscriminationVerdict{nextVerdict("RFC1-1-1", "x.go::f")}
+	verdicts := []DiscriminationVerdict{nextVerdict("x.go::f")}
 
 	corpus := nextCorpusOf(rows, verdicts, newEvidenceReader(t.TempDir()))
 	report, err := corpus.next("core")
