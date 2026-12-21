@@ -5,10 +5,12 @@
 package runner
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -267,6 +269,10 @@ func parseOptionNeedsLinux(r *Record, ciFile string, kv map[string]string) error
 		return err
 	}
 	r.NetnsRootDaemon = rootDaemon
+	lacksTool, err := parseLacksTool(kv)
+	if err != nil {
+		return err
+	}
 	if runtime.GOOS != goosLinux {
 		var tb textbuf.Buffer
 		r.SkipReason = tb.Str("needs-linux: this host is GOOS=").Str(runtime.GOOS).
@@ -292,7 +298,63 @@ func parseOptionNeedsLinux(r *Record, ciFile string, kv map[string]string) error
 			return nil
 		}
 	}
-	return applyLacksCapsGate(r, caps, lacks)
+	if err := applyLacksCapsGate(r, caps, lacks); err != nil {
+		return err
+	}
+	if r.SkipReason != "" {
+		return nil
+	}
+	return applyLacksToolGate(r, ciFile, lacksTool, systemToolDirs)
+}
+
+// systemToolDirs are the directories a Ze command searches for a system tool
+// before PATH (appliance.ResolveE2FSTool): a test cannot hide a tool installed
+// there by the PATH it gives ze.
+var systemToolDirs = []string{"/usr/sbin", "/sbin", "/usr/local/sbin"}
+
+// toolName is what lacks-tool= accepts: a program's bare name.
+var toolName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
+
+// parseLacksTool reads lacks-tool=, one bare program name, or "" when the key
+// is absent. A path is refused: the runner owns the directories it looks in.
+func parseLacksTool(kv map[string]string) (string, error) {
+	name, given := kv[keyLacksTool]
+	// refuse-by-default: guards applyLacksToolGate -- "" is the absent key, and the gate skips nothing for it
+	if !given {
+		return "", nil
+	}
+	if !toolName.MatchString(name) {
+		return "", fmt.Errorf("option=needs-linux: lacks-tool=%q is not a program name; "+
+			"write the bare name of the tool the host must not have, such as lacks-tool=e2fsck", name)
+	}
+	return name, nil
+}
+
+// applyLacksToolGate skips a record whose lacks-tool= names a program the host
+// has in one of dirs. Such a test asserts what ze answers when the tool is not
+// installed, so a host that has it gives ze the other answer and the test goes
+// red for the host, not for ze. Ze's QEMU guest carries only what the image
+// installs, so the test's home is there. A directory that cannot be read is an
+// error, never permission to run.
+func applyLacksToolGate(r *Record, ciFile, tool string, dirs []string) error {
+	if tool == "" {
+		return nil
+	}
+	for _, dir := range dirs {
+		installed := filepath.Join(dir, tool)
+		_, err := os.Stat(installed)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("option=needs-linux lacks-tool=%s: admission failed: %w", tool, err)
+		}
+		var tb textbuf.Buffer
+		r.SkipReason = tb.Str("needs-linux lacks-tool=").Str(tool).Str(": this host has ").Str(installed).
+			Str(", which ze finds whatever PATH the test sets; ").Str(guestRouteAdvice(ciFile)).String()
+		return nil
+	}
+	return nil
 }
 
 // parseDaemonKey reads option=needs-linux's daemon= key. An absent key answers

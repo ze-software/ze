@@ -7,7 +7,9 @@
 # PREVENTS: `ze appliance build` shipping an image whose persistent partition skipped the required `e2fsck`
 #   structural, quota-accounting, and metadata-checksum check.
 
-option=needs-linux
+# Ze looks in /usr/sbin, /sbin and /usr/local/sbin before PATH, so a host with
+# e2fsck installed cannot show the refusal. The QEMU guest has none.
+option=needs-linux:lacks-tool=e2fsck
 option=timeout:value=40s
 option=env:var=ze_appliance_ssh_password:value=secret
 

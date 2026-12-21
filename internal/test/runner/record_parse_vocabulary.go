@@ -58,6 +58,7 @@ const (
 const (
 	keyCaps      = "caps"
 	keyLacksCaps = "lacks-caps"
+	keyLacksTool = "lacks-tool"
 	keyDaemon    = "daemon"
 	daemonRoot   = "root"
 )
@@ -132,7 +133,7 @@ var (
 		directiveTypeFile:   {keys: []string{"path"}, parse: parseOptionFile},
 		"needs-arch":        {keys: []string{keyValue}, parse: parseOptionNeedsArch},
 		optionNeedsBuildTag: {keys: []string{keyValue, "state"}, parse: parseOptionNeedsBuildTag, selectedDUT: true},
-		"needs-linux":       {keys: []string{keyCaps, keyLacksCaps, keyDaemon}, parse: parseOptionNeedsLinux, resource: true},
+		"needs-linux":       {keys: []string{keyCaps, keyLacksCaps, keyLacksTool, keyDaemon}, parse: parseOptionNeedsLinux, resource: true},
 		"needs-path":        {keys: []string{keyValue, "hint"}, parse: parseOptionNeedsPath},
 		"netns-conntrack":   {parse: parseOptionNetnsConntrack},
 		"netns-link":        {keys: []string{"name", keyPeer, "address", "vlan"}, parse: parseOptionNetnsLink},
