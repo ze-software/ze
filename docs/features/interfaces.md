@@ -386,14 +386,15 @@ During `ze init`, Ze discovers OS network interfaces and generates initial confi
 entries, written after the SSH listener the CLI reaches the daemon through. The
 `DiscoverInterfaces` function enumerates interfaces via `ListInterfaces`
 (netlink sockets on Linux, stdlib on other platforms) and classifies each by Ze type: ethernet,
-bridge, veth, dummy, or loopback. On Linux, the netlink link `device` type maps to ethernet
-(except `lo`, which maps to loopback). Results are sorted by type then name.
+bond, bridge, veth, dummy, tunnel, wireguard, xfrm, or loopback. On Linux, the netlink link
+`device` type maps to ethernet (except `lo`, which maps to loopback). Results are sorted by type
+then name. A tunnel or a bond is discovered and gets no generated entry.
 
 A managed client (`ze init --managed`) and an appliance seed (`ze init --seed`) skip
 discovery and write no initial config: the managed client takes its first config from
 its hub, and the appliance discovers on the device at first boot.
 
-By default `ze init` writes every device discovery finds, including the ones another
+By default `ze init` writes every other device discovery finds, including the ones another
 program owns (`docker0`, `br-*`, `virbr0`, container veths, `wg-quick` devices), and a
 root ze then manages each of them. `ze init --confirm` asks about each device the config
 can hold, the loopback included, and writes only the ones answered yes. Each question

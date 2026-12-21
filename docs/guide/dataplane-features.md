@@ -112,6 +112,26 @@ annotation are not restricted by this walk.
 | `/firewall/table/chain/term/when/hop-limit` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/when/socket-transparent` | `firewall backend` | `kernel` |
 | `/firewall/table/flowtable` | `firewall backend` | `kernel` |
+| `/interface/bond` | `interface backend` | `kernel`, `vpp` |
+| `/interface/bond/down-delay` | `interface backend` | `kernel` |
+| `/interface/bond/fail-over-mac` | `interface backend` | `kernel` |
+| `/interface/bond/lacp/select` | `interface backend` | `kernel` |
+| `/interface/bond/lacp/system-priority` | `interface backend` | `kernel` |
+| `/interface/bond/miimon` | `interface backend` | `kernel` |
+| `/interface/bond/min-links` | `interface backend` | `kernel` |
+| `/interface/bond/primary` | `interface backend` | `kernel` |
+| `/interface/bond/primary-reselect` | `interface backend` | `kernel` |
+| `/interface/bond/unit/ipv4/dhcp` | `interface backend` | `kernel` |
+| `/interface/bond/unit/ipv4/vrrp` | `interface backend` | `kernel` |
+| `/interface/bond/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
+| `/interface/bond/unit/ipv6/autoconf` | `interface backend` | `kernel` |
+| `/interface/bond/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
+| `/interface/bond/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
+| `/interface/bond/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
+| `/interface/bond/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
+| `/interface/bond/unit/ipv6/vrrp` | `interface backend` | `kernel` |
+| `/interface/bond/unit/mirror` | `interface backend` | `kernel`, `vpp` |
+| `/interface/bond/up-delay` | `interface backend` | `kernel` |
 | `/interface/bridge` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv4/dhcp` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv4/vrrp` | `interface backend` | `kernel` |

@@ -37,6 +37,17 @@ var wiringAllowlist = map[allowKey]bool{
 	// registered attr-mod handler in their own tests.
 	{Path: "internal/component/bgp/filterapi/filterapi.go", Name: "AttrModHandlerFor"}: true,
 
+	// Cross-package test API: the push check's own tests (internal/le/push) read
+	// a written record back and compare the commit HEAD named when the check
+	// ended. Production prints that commit inside the record package (Line).
+	{Path: "internal/le/push/record/record.go", Name: "EndCommit"}: true,
+
+	// The repair of a torn primary partition table. Its caller is the reinstall
+	// path of plan/post-release/features/spec-appliance-perm-kept-on-reinstall.md
+	// ("the writer's steps 2 to 4"), which removes this entry when it lands.
+	// Until then no installer calls it, and Grow refuses a torn primary.
+	{Path: "internal/core/gptdisk/grow.go", Name: "RewritePrimaryFromBackup"}: true,
+
 	// The sibling-collision rule needs sibling token names at one tree level.
 	// Only the static grammar gate sees the complete YANG command tree.
 	// Per-command registration cannot see siblings. This gate-only function has
