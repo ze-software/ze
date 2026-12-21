@@ -30,6 +30,7 @@ const (
 	leafSharedMemory    = "shared-memory"
 	leafCPU             = "cpu"
 	leafProcessLimit    = "process-limit"
+	leafStorage         = "storage"
 	leafRestart         = "restart"
 	leafLog             = "log"
 	leafDescription     = "description"
@@ -191,6 +192,9 @@ const (
 	processLimitMin        uint32 = 1
 	processLimitMax        uint32 = 32768
 	processLimitDefault    uint32 = 256
+	storageSizeMiBMin      uint32 = 1
+	storageSizeMiBMax      uint32 = 1048576
+	storageSizeMiBDefault  uint32 = 256
 )
 
 // hostCPUCount answers the number of processors on this host for rule V-8.
@@ -242,6 +246,8 @@ type instanceConfig struct {
 	cpuPercent uint32
 	// processLimit is the maximum number of processes and threads (process-limit leaf, default 256).
 	processLimit uint32
+	// storageMiB is the writable layer cap in mebibytes (storage leaf, default 256).
+	storageMiB uint32
 	// restart is the restart policy leaf (default on-failure).
 	restart restartPolicy
 	// log is the output log mode leaf (default buffer).
@@ -307,6 +313,9 @@ func instanceConfigEqual(a, b *instanceConfig) bool {
 		return false
 	}
 	if a.processLimit != b.processLimit {
+		return false
+	}
+	if a.storageMiB != b.storageMiB {
 		return false
 	}
 	if a.restart != b.restart {
@@ -583,6 +592,10 @@ func parseInstance(entry configvalue.ListEntry) (instanceConfig, error) {
 	if err != nil {
 		return instanceConfig{}, err
 	}
+	storageMiB, err := parseUint32Limit(entry, leafStorage, storageSizeMiBMin, storageSizeMiBMax, storageSizeMiBDefault, "mebibytes", "MEBIBYTES")
+	if err != nil {
+		return instanceConfig{}, err
+	}
 	policy, err := parseRestartLeaf(&entry)
 	if err != nil {
 		return instanceConfig{}, err
@@ -620,6 +633,7 @@ func parseInstance(entry configvalue.ListEntry) (instanceConfig, error) {
 		sharedMemoryMiB: sharedMemoryMiB,
 		cpuPercent:      cpuPercent,
 		processLimit:    processLimit,
+		storageMiB:      storageMiB,
 		restart:         policy,
 		log:             mode,
 		healthCheck:     healthCheck,

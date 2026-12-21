@@ -1368,7 +1368,12 @@ func (s *supervisor) startLocked(ctx context.Context, name string) (State, error
 			})
 		}
 	}
-	answer, err := s.store.Resolve(ctx, ResolveRequest{Instance: name, Reference: instance.image, Volumes: volumeRequests})
+	answer, err := s.store.Resolve(ctx, ResolveRequest{
+		Instance:         name,
+		Reference:        instance.image,
+		StorageMebibytes: instance.storageMiB,
+		Volumes:          volumeRequests,
+	})
 	if err != nil {
 		return StateUnspecified, opererr.Wrap(err,
 			"container "+name+": the image store could not answer",

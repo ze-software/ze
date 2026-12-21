@@ -21,6 +21,11 @@ func AssignProject(_ string, _ uint32) error {
 	return ErrUnsupported
 }
 
+// ReadProject answers ErrUnsupported.
+func ReadProject(_ string) (uint32, error) {
+	return 0, ErrUnsupported
+}
+
 // SetLimit answers ErrUnsupported.
 func SetLimit(_ string, _ uint32, _ uint64) error {
 	return ErrUnsupported

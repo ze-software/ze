@@ -23,9 +23,13 @@ import (
 )
 
 // capabilityCPULimit is the hard CPU limit of a container, its cpu statement.
-// Every capability this plugin enrolls is named container-NAME, and NAME is
-// the word its two codes carry.
-const capabilityCPULimit = "container-cpu-limit"
+// capabilityQuota is the ext4 project-quota storage cap of a container's
+// writable layer and volumes. Every capability this plugin enrolls is named
+// container-NAME, and NAME is the word its two codes carry.
+const (
+	capabilityCPULimit = "container-cpu-limit"
+	capabilityQuota    = "container-quota"
+)
 
 // cpuBandwidthSysctl is the kernel setting that exists only in a kernel built
 // with CONFIG_CFS_BANDWIDTH: kernel.sched_cfs_bandwidth_slice_us, which the
@@ -33,21 +37,34 @@ const capabilityCPULimit = "container-cpu-limit"
 const cpuBandwidthSysctl = "sched_cfs_bandwidth_slice_us"
 
 // containerKernelCapabilities answers every kernel capability this plugin
-// enrolls. It holds the hard CPU limit today: the options of the other limits
-// and of the confinement join it with the code that needs them.
+// enrolls: the hard CPU limit and ext4 project-quota storage caps.
 func containerKernelCapabilities() []kernelcap.Capability {
-	return []kernelcap.Capability{{
-		Subsystem:    capabilityCPULimit,
-		Component:    pluginName,
-		Kernel:       "CONFIG_CFS_BANDWIDTH",
-		ConfigLeaf:   "a container instance, for its cpu limit,",
-		ModuleSource: kernelcap.SourceBuiltIn,
-		CodeAbsent:   codeKernelCPULimitUnavailable,
-		CodeUnknown:  codeKernelCPULimitUnknown,
-		Order:        790,
-		InUse:        containerInUse,
-		Probe:        cpuLimitProbe,
-	}}
+	return []kernelcap.Capability{
+		{
+			Subsystem:    capabilityCPULimit,
+			Component:    pluginName,
+			Kernel:       "CONFIG_CFS_BANDWIDTH",
+			ConfigLeaf:   "a container instance, for its cpu limit,",
+			ModuleSource: kernelcap.SourceBuiltIn,
+			CodeAbsent:   codeKernelCPULimitUnavailable,
+			CodeUnknown:  codeKernelCPULimitUnknown,
+			Order:        790,
+			InUse:        containerInUse,
+			Probe:        cpuLimitProbe,
+		},
+		{
+			Subsystem:    capabilityQuota,
+			Component:    pluginName,
+			Kernel:       "CONFIG_QUOTA",
+			ConfigLeaf:   "a container instance, for its storage cap,",
+			ModuleSource: kernelcap.SourceBuiltIn,
+			CodeAbsent:   codeKernelQuotaUnavailable,
+			CodeUnknown:  codeKernelQuotaUnknown,
+			Order:        791,
+			InUse:        containerInUse,
+			Probe:        quotaProbe,
+		},
+	}
 }
 
 // containerInUse reports whether the configuration holds a container to run:
@@ -80,6 +97,12 @@ func containerInUse(tree *config.Tree) bool {
 // reads procfs and changes nothing.
 func cpuLimitProbe() kernelcap.Result {
 	return sysctlPresence(kernelcap.ProcPath("sys", "kernel"))
+}
+
+// quotaProbe is the Phase 1 wiring stub for container-quota. Phase 3 replaces
+// it with probeQuotaDir calling projquota.Probe on the data directory.
+func quotaProbe() kernelcap.Result {
+	return kernelcap.Result{State: kernelcap.StatePresent}
 }
 
 // sysctlPresence reports whether the CPU bandwidth setting exists in

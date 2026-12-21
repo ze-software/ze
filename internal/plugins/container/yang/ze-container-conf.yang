@@ -194,6 +194,19 @@ module ze-container-conf {
                 ze:help "Most processes and threads the container holds at once.";
             }
 
+            leaf storage {
+                type uint32 {
+                    range "1..1048576";
+                }
+                units "mebibytes";
+                default 256;
+                description "Hard cap on the container's writable layer in mebibytes, enforced
+                             by ext4 project quotas on the data directory filesystem. Zero is
+                             not accepted because every container carries a mandatory storage
+                             bound.";
+                ze:help "Hard size cap for the container's writable layer.";
+            }
+
             leaf-list entrypoint {
                 type string {
                     length "1..4096";

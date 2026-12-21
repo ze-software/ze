@@ -25,7 +25,9 @@ import (
 // Every lookup then answers nil, and the event codes refuse to register.
 func TestStoreDiagnosticCodesRegisterFromThePlugin(t *testing.T) {
 	owned := []string{
-		codeStoreUnwritable, codeStoreFull, codeRegistryUnreachable, codeRegistryAuthRefused,
+		codeStoreUnwritable, codeStoreFull,
+		codeKernelQuotaUnavailable, codeKernelQuotaUnknown, codeStorageFull,
+		codeRegistryUnreachable, codeRegistryAuthRefused,
 		codeImageNotFound, codeImageDigestMismatch, codeImageRefused, codeFetchNoSpace,
 	}
 	if len(storeDiagnosticCodes) != len(owned) {

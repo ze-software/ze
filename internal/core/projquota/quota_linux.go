@@ -302,6 +302,22 @@ func AssignProject(dir string, projectID uint32) error {
 	return nil
 }
 
+// ReadProject reads the project id currently assigned to dir via
+// FS_IOC_FSGETXATTR. It works on both empty and non-empty directories, and
+// returns 0 for a folder with no project assigned.
+func ReadProject(dir string) (uint32, error) {
+	folder, err := os.Open(filepath.Clean(dir))
+	if err != nil {
+		return 0, fmt.Errorf("projquota: %w", err)
+	}
+	defer folder.Close() //nolint:errcheck // a read-only descriptor opened only for the ioctl
+	var attr fsxattr
+	if err := ioctlPointer(folder, fsIocFSGetXAttr, unsafe.Pointer(&attr)); err != nil { //nolint:gosec // the kernel copies struct fsxattr (28 bytes, laid out above) during the call and keeps no reference
+		return 0, fmt.Errorf("projquota: read the project of %s: %w", dir, err)
+	}
+	return attr.ProjID, nil
+}
+
 // SetLimit sets limitBytes as the hard block limit of projectID on the
 // filesystem that holds path. The limit is at least LimitBytesMin and a whole
 // number of 1024-byte quota blocks.

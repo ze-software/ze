@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -685,6 +686,108 @@ func TestInstanceDescriptionParsedWithoutRestart(t *testing.T) {
 		}
 		if refusal.Fix() != "set container instance web description TEXT" {
 			t.Errorf("%s: fix = %q, want %q", name, refusal.Fix(), "set container instance web description TEXT")
+		}
+	}
+}
+
+// TestInstanceStorageConfigAndResolve verifies instance storage defaults to
+// 256 MiB, accepts 1..1048576, refuses values outside those bounds with an
+// operator error targeting storage, invalidates instanceConfigEqual on change,
+// and forwards StorageMebibytes in ResolveRequest.
+//
+// VALIDATES: spec-container-8-capped-storage instance storage wiring (S-1).
+// PREVENTS: zero/unbounded storage caps, missed restarts on resize, or lost
+// StorageMebibytes forwarding to the image store.
+func TestInstanceStorageConfigAndResolve(t *testing.T) {
+	defCfg, _, err := parseContainerSections(containerSections(sectionDefaultWeb))
+	if err != nil {
+		t.Fatalf("default config refused: %v", err)
+	}
+	if got := defCfg.instances[0].storageMiB; got != storageSizeMiBDefault {
+		t.Fatalf("default storageMiB = %d, want %d", got, storageSizeMiBDefault)
+	}
+
+	for _, tc := range []struct {
+		raw  string
+		want uint32
+	}{
+		{"1", 1},
+		{"512", 512},
+		{"1048576", 1048576},
+	} {
+		cfg, _, parseErr := parseContainerSections(containerSections(sectionWithFields(t, map[string]any{leafStorage: tc.raw})))
+		if parseErr != nil {
+			t.Fatalf("storage=%s refused unexpectedly: %v", tc.raw, parseErr)
+		}
+		if got := cfg.instances[0].storageMiB; got != tc.want {
+			t.Errorf("storage=%s parsed as %d, want %d", tc.raw, got, tc.want)
+		}
+	}
+
+	for _, tc := range []struct {
+		raw     string
+		problem string
+	}{
+		{"0", "0 is below 1"},
+		{"1048577", "1048577 is above 1048576"},
+	} {
+		_, _, parseErr := parseContainerSections(containerSections(sectionWithFields(t, map[string]any{leafStorage: tc.raw})))
+		refusal, isOper := errors.AsType[*opererr.Error](parseErr)
+		if !isOper {
+			t.Errorf("storage=%s answered %v, want *opererr.Error", tc.raw, parseErr)
+			continue
+		}
+		if !strings.Contains(refusal.Problem(), tc.problem) {
+			t.Errorf("storage=%s problem %q does not contain %q", tc.raw, refusal.Problem(), tc.problem)
+		}
+		if !strings.HasPrefix(refusal.Fix(), "set container instance web storage ") {
+			t.Errorf("storage=%s fix %q does not target storage", tc.raw, refusal.Fix())
+		}
+	}
+
+	resized, _, err := parseContainerSections(containerSections(sectionWithFields(t, map[string]any{leafStorage: "512"})))
+	if err != nil {
+		t.Fatalf("storage=512 refused: %v", err)
+	}
+	if instanceConfigEqual(&defCfg.instances[0], &resized.instances[0]) {
+		t.Fatal("changing storage left instanceConfigEqual true (would skip re-resolve/restart)")
+	}
+
+	store := &fakeStore{}
+	store.setAnswer(Absent{Reference: testImage, Reason: AbsentNeverFetched})
+	library := &fakeLibrary{events: &eventLog{}}
+	sup := newSupervisor(slogutil.DiscardLogger(), library, storeFactoryOf(store), nil)
+	if err := sup.install(resized); err != nil {
+		t.Fatalf("install failed: %v", err)
+	}
+	if _, err := sup.start(t.Context(), "web"); err != nil {
+		t.Fatalf("start answered %v, want waiting-image with no error", err)
+	}
+	got := store.requested()
+	if len(got) != 1 {
+		t.Fatalf("store received %d resolves, want 1", len(got))
+	}
+	if got[0].StorageMebibytes != 512 {
+		t.Errorf("ResolveRequest.StorageMebibytes = %d, want 512", got[0].StorageMebibytes)
+	}
+}
+
+// TestNoCapSysResourceInContainerCapabilities verifies CAP_SYS_RESOURCE and
+// sys-resource are absent from both defaultCapabilities and capabilityAddNames
+// because CAP_SYS_RESOURCE bypasses hard ext4 project quota limits.
+//
+// VALIDATES: spec-container-8-capped-storage AC-5 (assumption A-3).
+// PREVENTS: granting CAP_SYS_RESOURCE to a capped container and bypassing quotas.
+func TestNoCapSysResourceInContainerCapabilities(t *testing.T) {
+	if slices.Contains(defaultCapabilities, "CAP_SYS_RESOURCE") {
+		t.Fatal("defaultCapabilities contains CAP_SYS_RESOURCE, which bypasses project quota hard limits")
+	}
+	if _, exists := capabilityAddNames["sys-resource"]; exists {
+		t.Fatal("capabilityAddNames contains key sys-resource, which bypasses project quota hard limits")
+	}
+	for word, capName := range capabilityAddNames {
+		if capName == "CAP_SYS_RESOURCE" {
+			t.Fatalf("capabilityAddNames[%q] grants CAP_SYS_RESOURCE, which bypasses project quota hard limits", word)
 		}
 	}
 }

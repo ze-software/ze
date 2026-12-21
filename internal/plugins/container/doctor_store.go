@@ -15,16 +15,18 @@ import (
 // The doctor codes of the image store, one per problem class of its doctor
 // table (docs/architecture/container/image-store.md, "Doctor
 // checks and codes"). The image-absent and store-orphan codes are the
-// operator surface package's, so they are not here. The codes of the storage
-// cap (the kernel capability container-quota and the runtime check
-// container-storage-usage) are not here either: Ze sets no cap and measures no
-// layer or volume yet, and a code whose explanation describes a check that
-// never runs would tell the operator Ze enforces what it does not. Each lands
-// with the probe or the check that reports it.
+// operator surface package's, so they are not here. The storage-cap codes
+// (container-quota capability and container-storage-usage runtime check) are
+// registered here on every platform so the code table is identical wherever
+// the plugin is built.
 const (
 	// The state of the store, reported by the runtime check container-store.
 	codeStoreUnwritable = "doctor-container-store-unwritable"
 	codeStoreFull       = "doctor-container-store-full"
+	// The storage-cap check and kernel capability enrolment.
+	codeKernelQuotaUnavailable = "doctor-container-kernel-quota-unavailable"
+	codeKernelQuotaUnknown     = "doctor-container-kernel-quota-unknown"
+	codeStorageFull            = "doctor-container-storage-full"
 	// The failures of one fetch, each raised on the report bus.
 	codeRegistryUnreachable = "doctor-container-registry-unreachable"
 	codeRegistryAuthRefused = "doctor-container-registry-auth-refused"
@@ -91,10 +93,17 @@ type storeDoctorCheck struct {
 // container-store answers whether the store root can be used
 // (codeStoreUnwritable) and, for a root that can, whether its filesystem
 // holds the free-space reserve a fetch leaves (codeStoreFull).
+// container-storage-usage runs at order 812 (after orderUnhealthy = 811;
+// container-stopped owns 797 in DoctorPhaseRuntime) and reports capped
+// writable layers and volumes that have reached their limit (codeStorageFull).
 var storeDoctorChecks = []storeDoctorCheck{
 	{
 		decl:   rpc.DoctorCheckDecl{Name: "container-store", Phase: rpc.DoctorPhaseRuntime, Order: 796, Codes: []string{codeStoreUnwritable, codeStoreFull}},
 		answer: answerStoreUsable,
+	},
+	{
+		decl:   rpc.DoctorCheckDecl{Name: "container-storage-usage", Phase: rpc.DoctorPhaseRuntime, Order: 812, Codes: []string{codeStorageFull}},
+		answer: answerStorageUsage,
 	},
 }
 
@@ -140,6 +149,13 @@ func answerStoreUsable(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
 	if refused := checker.CheckStoreSpace(); refused != nil {
 		return storeFindings(refused, codeStoreFull, severityWarning)
 	}
+	return []rpc.DoctorCheckDiagnostic{}, nil
+}
+
+// answerStorageUsage is the Phase 1 wiring stub for container-storage-usage.
+// Phase 3 implements it against StoreUsageChecker to report capped layers and
+// volumes that have reached their hard limit under codeStorageFull.
+func answerStorageUsage(_ Store) ([]rpc.DoctorCheckDiagnostic, error) {
 	return []rpc.DoctorCheckDiagnostic{}, nil
 }
 
@@ -197,6 +213,28 @@ var storeDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "The container image store is below its free-space reserve",
 		Description: "The filesystem of the data directory holds less free space than the store keeps in reserve, the larger of 64 MiB and 5% of the filesystem, so a fetch of a new image is refused rather than fill the filesystem the configuration also lives on. The images the store holds still serve their containers. Delete the images no container holds. When the finding says the free space cannot be read, the fetch is refused for the same reason: read the kernel log for the filesystem's error.",
 		Examples:    []string{exampleShowDoctor, exampleDeleteAllImages, exampleShowKernelLog, "ze show diagnostic " + codeStoreFull},
+	},
+	{
+		Code:         codeKernelQuotaUnavailable,
+		Title:        "The data directory filesystem cannot enforce container storage caps",
+		Description:  "The configuration holds an enabled container instance, and the data directory filesystem does not enforce ext4 project quotas (CONFIG_QUOTA with the quota feature and prjquota enabled). Ze caps every writable layer and persistent volume with project quotas, so validate, start, and reload refuse enabled containers on a filesystem that cannot enforce them. Move the data directory to an ext4 filesystem formatted with project quotas by setting export ZE_DATA_DIR=<ext4-with-prjquota>, or disable the container.",
+		Examples:     []string{exampleShowDoctor, "ze show diagnostic " + codeKernelQuotaUnavailable},
+		RelatedCodes: []string{codeKernelQuotaUnknown},
+		HostVerdict:  true,
+	},
+	{
+		Code:         codeKernelQuotaUnknown,
+		Title:        "Cannot determine whether the data directory enforces container storage caps",
+		Description:  "The configuration holds an enabled container instance, and Ze could not determine whether the data directory filesystem enforces ext4 project quotas. This is a warning: the daemon starts, and resolving a container fails if the filesystem cannot enforce project quotas. Ensure the data directory is readable and on an ext4 filesystem with project quotas (export ZE_DATA_DIR=<ext4-with-prjquota>), then check ze show doctor again.",
+		Examples:     []string{exampleShowDoctor, "ze show diagnostic " + codeKernelQuotaUnknown},
+		RelatedCodes: []string{codeKernelQuotaUnavailable},
+		HostVerdict:  true,
+	},
+	{
+		Code:        codeStorageFull,
+		Title:       "A container writable layer or volume has reached its storage cap",
+		Description: "A container's writable layer or persistent volume has reached its configured hard project-quota limit, so further writes fail with EDQUOT until space is freed or the cap is raised. Clear a full writable layer with ze clear container layer name <instance>, or raise a full volume's cap with set container instance <instance> volume <vol> size <SIZE>.",
+		Examples:    []string{exampleShowDoctor, exampleShowContainerStore, "ze clear container layer name NAME", "set container instance NAME volume VOLUME size SIZE", "ze show diagnostic " + codeStorageFull},
 	},
 	{
 		Code:        codeRegistryUnreachable,

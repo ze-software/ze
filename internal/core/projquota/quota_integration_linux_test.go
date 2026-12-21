@@ -156,6 +156,48 @@ func TestProjectQuotaStateWithoutFeature(t *testing.T) {
 	}
 }
 
+// TestReadProjectMatchesAssignedID validates spec assumption A-2: ReadProject
+// reads 0 from a fresh folder, matches the project id assigned by
+// AssignProject, and keeps returning that id after entries are written inside
+// the folder.
+//
+// VALIDATES: spec-container-8-capped-storage A-2.
+// PREVENTS: ReadProject failing on non-empty folders or returning a stale id.
+func TestReadProjectMatchesAssignedID(t *testing.T) {
+	m := ext4fixture.Mount(t, ext4fixture.PermFormat)
+	dir := mkdir(t, m.Dir, "project-read")
+	got, err := projquota.ReadProject(dir)
+	if err != nil {
+		t.Fatalf("ReadProject before AssignProject: %v", err)
+	}
+	if got != 0 {
+		t.Fatalf("ReadProject before AssignProject = %d, want 0", got)
+	}
+
+	const project = 31
+	if err := projquota.AssignProject(dir, project); err != nil {
+		t.Fatalf("AssignProject(%d): %v", project, err)
+	}
+	got, err = projquota.ReadProject(dir)
+	if err != nil {
+		t.Fatalf("ReadProject after AssignProject: %v", err)
+	}
+	if got != project {
+		t.Fatalf("ReadProject after AssignProject = %d, want %d", got, project)
+	}
+
+	if _, err := writeFile(filepath.Join(dir, "entry"), chunkBytes); err != nil {
+		t.Fatalf("writeFile inside assigned dir: %v", err)
+	}
+	got, err = projquota.ReadProject(dir)
+	if err != nil {
+		t.Fatalf("ReadProject on non-empty dir: %v", err)
+	}
+	if got != project {
+		t.Fatalf("ReadProject on non-empty dir = %d, want %d", got, project)
+	}
+}
+
 // TestProjectQuotaRefusesBoundaries holds the refusals made before any kernel
 // call: project 0, a limit under one block, a limit that is no whole number of
 // quota blocks, a folder that is not empty.
