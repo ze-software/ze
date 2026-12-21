@@ -877,8 +877,10 @@ func applyIsOwed() bool {
 func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, deferred bool) {
 	log := loggerPtr.Load()
 	journal := sdk.NewJournal()
+	macTracker := newMACSnapshotTracker()
 
 	rollbackPartial := func() ([]error, bool) {
+		macTracker.rollback()
 		for _, err := range journal.Rollback() {
 			log.Warn("iface config: rollback partial apply", "err", err)
 			errs = append(errs, fmt.Errorf("rollback partial apply: %w", err))
@@ -1418,22 +1420,27 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	// A member that is a VLAN unit waits for the Phase 2 loop below, which is
 	// what creates its VLAN: enslaving it here named a device that did not
 	// exist yet on a fresh apply, and the apply rolled back.
+	macTracker.load()
 	targets := newInterfaceTargets(cfg, devices)
 	prevTargets := newInterfaceTargets(previous, previousDevices)
-	if stepErrs, deferred, stopped := releaseRemovedAggregatorMembers(cfg, previous, targets, prevTargets, infos, b, journal, record); stopped {
+	releasedBondMembers, stepErrs, deferred, stopped := releaseRemovedAggregatorMembers(cfg, previous, targets, prevTargets, infos, b, journal, record)
+	if stopped {
 		return stepErrs, deferred
 	}
 	releasedByReload, stepErrs, deferred, stopped := applyBondReload(cfg, previous, targets, prevTargets, infos, bondCreated, b, journal, record)
 	if stopped {
 		return stepErrs, deferred
 	}
-	if stepErrs, deferred, stopped := enslaveBondMembers(cfg, targets, releasedByReload, b, journal, record); stopped {
+	if stepErrs, deferred, stopped := enslaveBondMembers(cfg, targets, releasedByReload, infos, macTracker, b, journal, record); stopped {
 		return stepErrs, deferred
 	}
 	if stepErrs, deferred, stopped := enslaveBridgeMembers(cfg, targets, false, b, journal, record); stopped {
 		return stepErrs, deferred
 	}
 	bondMembers := bondMemberDevices(cfg, targets)
+	if stepErrs, deferred, stopped := restoreRemovedMACAddresses(cfg, previous, devices, previousDevices, releasedBondMembers, infos, b, journal, macTracker, record); stopped {
+		return stepErrs, deferred
+	}
 
 	allEntries := allIfaceEntries(cfg)
 
@@ -1551,6 +1558,9 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 				oldMAC = ""
 			}
 			if !sameMAC(oldMAC, e.MACAddress) {
+				if err := recordOriginalMACBeforeOverride(macTracker, device, permMACFromInfos(infos, device), oldMAC); err != nil {
+					return record(device+" record original mac", err)
+				}
 				if err := applyBackendStep(journal, func() error {
 					return b.SetMACAddress(device, e.MACAddress)
 				}, func() error {
@@ -1780,6 +1790,9 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		return rollbackPartial()
 	}
 
+	if err := macTracker.commit(); err != nil {
+		log.Warn("iface config: could not persist original-mac snapshot", "err", err, "code", codeDoctorIfaceStateUnread)
+	}
 	return errs, false
 }
 

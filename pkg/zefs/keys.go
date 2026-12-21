@@ -304,3 +304,12 @@ func IsFleetAuditProtectedKey(key string) bool {
 	}
 	return strings.HasPrefix(key, FleetAuditPrefix)
 }
+
+// KeyIfaceOriginalMAC holds boot-scoped pre-override MAC addresses for devices
+// whose backend reports no permanent hardware address (IFLA_PERM_ADDRESS),
+// such as Linux veths and VPP interfaces. Kept in its own declaration so
+// documentation drift checks isolate this key from other groups.
+var KeyIfaceOriginalMAC = MustRegister(KeyEntry{
+	Pattern:     "meta/iface/original-mac",
+	Description: "Boot-scoped pre-override MAC addresses for devices without IFLA_PERM_ADDRESS (JSON)",
+})

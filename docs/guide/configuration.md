@@ -3422,6 +3422,17 @@ the NIC it was written for. Discovery writes no override on an ethernet for this
 
 <!-- source: internal/component/iface/doctor_linux.go -- macOverrideBoundByName -->
 <!-- source: internal/component/iface/config_apply.go -- applyConfig, SetMACAddress -->
+<!-- source: internal/component/iface/mac_restore.go -- restoreRemovedMACAddresses, macSnapshotTracker -->
+
+Deleting `mac { address }`, removing the `ethernet` entry, or releasing a bond member
+restores the device's permanent hardware MAC (`IFLA_PERM_ADDRESS`). On virtual interfaces
+(and post-release VPP interfaces) that report no permanent address, Ze records the
+pre-override MAC in ZeFS under `meta/iface/original-mac` scoped to the current kernel boot ID
+(`/proc/sys/kernel/random/boot_id`), and restores it on removal (including across daemon
+restarts within the same boot). Snapshots from a previous kernel boot are discarded without
+modifying device addresses. Changing `mac { address }` directly from one value to another
+writes the new address without flashing through the permanent or recorded MAC, and a failed
+commit rolls back the restored MAC while keeping the snapshot intact.
 
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- unique "mac/address", container mac -->
 

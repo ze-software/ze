@@ -34,11 +34,13 @@ import (
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
+	"github.com/ze-software/ze/pkg/zefs"
 )
 
 func ifaceSends() []rpc.MessageSendDecl {
@@ -149,6 +151,7 @@ func GetEventBus() ze.EventBus {
 func init() {
 	registerDoctorCodes()
 	health.Register("iface", checkHealth)
+	statestore.RegisterPluginKeys(componentNameInterface, zefs.KeyIfaceOriginalMAC)
 
 	// RFC 2545 Section 3: BGP reads another router's Link-Local from this table,
 	// and hears when to read it again, through internal/core/network, never by
@@ -417,6 +420,12 @@ func runEngine(conn net.Conn) int {
 
 	p := sdk.NewWithConn(componentNameInterface, conn)
 	defer func() { _ = p.Close() }()
+	// Install p as the SDK state handle only once the startup handshake ends
+	// (OnStarted below). Stage 2 OnConfigure runs before ready, where the
+	// engine refuses ze-plugin-engine:state-* RPCs; because interface declares
+	// RunsInProcessOnly, mac_restore.go falls back to statestore directly
+	// during OnConfigure and uses p.State* on every subsequent reload.
+	defer setIfaceStatePlugin(nil)
 
 	// pendingCfg holds the validated config between verify and apply phases.
 	var pendingCfg *ifaceConfig
@@ -807,6 +816,7 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnStarted(func(startCtx context.Context) error {
+		setIfaceStatePlugin(p)
 		set := ensureInitialized()
 		// Existing clients can retain a failure from configuration or an earlier
 		// engine. Publish it only after the current SDK connection is ready.

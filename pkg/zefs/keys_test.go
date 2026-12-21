@@ -177,3 +177,21 @@ func TestFleetAuditKeysRegistered(t *testing.T) {
 		}
 	}
 }
+
+func TestIfaceOriginalMACKeyRegistered(t *testing.T) {
+	// VALIDATES: KeyIfaceOriginalMAC is registered with pattern
+	// meta/iface/original-mac and resolves through Lookup.
+	// PREVENTS: Plugin state grant registration panicking on an unregistered
+	// key or Lookup missing the boot-scoped pre-override MAC snapshot key.
+	const want = "meta/iface/original-mac"
+	if KeyIfaceOriginalMAC.Pattern != want {
+		t.Fatalf("KeyIfaceOriginalMAC.Pattern = %q, want %q", KeyIfaceOriginalMAC.Pattern, want)
+	}
+	looked, ok := Lookup(want)
+	if !ok {
+		t.Fatalf("Lookup(%q) returned false", want)
+	}
+	if looked.Pattern != want {
+		t.Fatalf("Lookup(%q).Pattern = %q, want %q", want, looked.Pattern, want)
+	}
+}

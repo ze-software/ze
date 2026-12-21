@@ -323,7 +323,8 @@ func indexInterfaceInfos(infos []InterfaceInfo) map[string]InterfaceInfo {
 // releaseRemovedAggregatorMembers implements Step 1 of Phase 2a: before any
 // BondAddMember or BridgeAddPort runs, release every member removed from a
 // previous bond or bridge so single-commit bond<->bond and bridge<->bond moves
-// never fail with EBUSY (AC-15).
+// never fail with EBUSY (AC-15). Returns the kernel device names released from
+// previous bonds so MAC restoration can run once bond membership settles.
 func releaseRemovedAggregatorMembers(
 	cfg, previous *ifaceConfig,
 	targets, prevTargets interfaceTargets,
@@ -331,15 +332,16 @@ func releaseRemovedAggregatorMembers(
 	b Backend,
 	journal *sdk.Journal,
 	record func(string, error) ([]error, bool),
-) (errs []error, deferred, stopped bool) {
+) (releasedBondMembers []string, errs []error, deferred, stopped bool) {
 	if previous == nil {
-		return nil, false, false
+		return nil, nil, false, false
 	}
 	byName := indexInterfaceInfos(infos)
-	if errs, deferred, stopped = releaseRemovedBondMembers(cfg, previous, targets, prevTargets, byName, b, journal, record); stopped {
-		return errs, deferred, true
+	if releasedBondMembers, errs, deferred, stopped = releaseRemovedBondMembers(cfg, previous, targets, prevTargets, byName, b, journal, record); stopped {
+		return releasedBondMembers, errs, deferred, true
 	}
-	return releaseRemovedBridgeMembers(cfg, previous, targets, prevTargets, byName, b, journal, record)
+	errs, deferred, stopped = releaseRemovedBridgeMembers(cfg, previous, targets, prevTargets, byName, b, journal, record)
+	return releasedBondMembers, errs, deferred, stopped
 }
 
 func releaseRemovedBondMembers(
@@ -349,9 +351,9 @@ func releaseRemovedBondMembers(
 	b Backend,
 	journal *sdk.Journal,
 	record func(string, error) ([]error, bool),
-) (errs []error, deferred, stopped bool) {
+) (released []string, errs []error, deferred, stopped bool) {
 	if len(previous.Bond) == 0 {
-		return nil, false, false
+		return nil, nil, false, false
 	}
 	staying := make(map[string]map[string]bool, len(cfg.Bond))
 	for i := range cfg.Bond {
@@ -396,11 +398,12 @@ func releaseRemovedBondMembers(
 			}); err != nil {
 				var tb textbuf.Buffer
 				errs, deferred = record(tb.Str("bond ").Str(bondName).Str(" release member ").Str(port).String(), err)
-				return errs, deferred, true
+				return released, errs, deferred, true
 			}
+			released = append(released, port)
 		}
 	}
-	return nil, false, false
+	return released, nil, false, false
 }
 
 func releaseRemovedBridgeMembers(
@@ -815,11 +818,14 @@ func enslaveBondMembers(
 	cfg *ifaceConfig,
 	targets interfaceTargets,
 	releasedByReload map[string]bool,
+	infos []InterfaceInfo,
+	macTracker *macSnapshotTracker,
 	b Backend,
 	journal *sdk.Journal,
 	record func(string, error) ([]error, bool),
 ) (errs []error, deferred, stopped bool) {
 	log := loggerPtr.Load()
+	byName := indexInterfaceInfos(infos)
 	for i := range cfg.Bond {
 		e := &cfg.Bond[i]
 		if e.Disable {
@@ -836,6 +842,19 @@ func enslaveBondMembers(
 			}
 			if !releasedByReload[port] && portInBond(b, bondName, port) {
 				continue
+			}
+			if macTracker != nil && !releasedByReload[port] {
+				if portInfo, ok := byName[port]; ok && portInfo.MasterIndex == 0 && portInfo.PermanentMAC == "" {
+					oldMAC, macErr := b.GetMACAddress(port)
+					if macErr != nil {
+						logUnreadState(port, macErr)
+					} else if oldMAC != "" {
+						if err := recordOriginalMACBeforeOverride(macTracker, port, "", oldMAC); err != nil {
+							errs, deferred = record(port+" record original mac", err)
+							return errs, deferred, true
+						}
+					}
+				}
 			}
 			if err := applyBackendStep(journal, func() error {
 				return b.BondAddMember(bondName, port, spec)

@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | forwarding |
 | Release reason | Removing `mac address` leaves the configured MAC on the NIC until reboot: accepted config whose removal has no effect is incorrect shipped behavior |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 3/3 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
@@ -282,7 +282,7 @@ No network wire format, RPC message, CLI command, or YANG leaf changes in this s
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | The VPP backend reports a permanent address (`PermanentMAC`) | Read `internal/plugins/iface/vpp/query.go` (`ListInterfaces`, `GetInterface`, `GetLink`, `detailsToInfo`) | VPP `SwInterfaceDetails` exposes only `L2Address` with no permanent hardware address field, so `PermanentMAC` is always empty on VPP | Source read (2026-12-21): VPP uses the exact same persisted pre-override snapshot path as Linux veths (AC-3) | broken (handled in design via C-1) |
-| A-2 | A virtio NIC in the QEMU guest carries `IFLA_PERM_ADDRESS` | Linux virtio-net driver sets `perm_addr` for device-assigned MAC | AC-1 integration test needs another device with `perm_addr` or relies on snapshot | Phase 1 QEMU test `TestIntegrationMACRestoredToPermanent` | unvalidated |
+| A-2 | A virtio NIC in the QEMU guest carries `IFLA_PERM_ADDRESS` | Linux virtio-net driver sets `perm_addr` for device-assigned MAC | AC-1 integration test needs another device with `perm_addr` or relies on snapshot | QEMU run (2026-12-21): Alpine guest `eth0` (`e1000`, `admin=1`) reports `IFLA_PERM_ADDRESS=52:54:00:12:34:56` (read-only; carries QEMU SLIRP SSH so never mutated); no free admin-down `IFLA_PERM_ADDRESS` NIC or `netdevsim` bus is exposed, so `TestIntegrationMACRestoredToPermanent` skips honestly while `TestIntegrationMACRestoredOnKernelVeth` passes on real Linux netlink (AC-3/AC-5/AC-6/AC-7) | confirmed (read-only on `eth0`; no free admin-down `perm_addr` NIC in Alpine guest) |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |

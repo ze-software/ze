@@ -358,6 +358,30 @@ that existed is ignored, as above.
 <!-- source: internal/plugins/iface/netlink/bridge_linux.go -- bridgeSTPFromAttrs -->
 <!-- source: internal/plugins/iface/netlink/show_linux.go -- linkToInfo AdminState, QoSMapsRead -->
 
+### Restoring the permanent or original MAC
+
+Deleting `mac { address }`, removing an `ethernet` entry, or releasing a bond
+member restores the device's permanent hardware address (`IFLA_PERM_ADDRESS`)
+unless the candidate config keeps an explicit `mac { address }` on that device
+or moves it into another bond.
+
+For devices that report no `IFLA_PERM_ADDRESS` (such as Linux veths and
+post-release VPP interfaces), Ze persists the pre-override MAC before the first
+override or first free-port bond enslavement under the registered ZeFS runtime
+key `meta/iface/original-mac` (`zefs.KeyIfaceOriginalMAC`), accessed through the
+plugin SDK `StateGet`/`StatePut`/`StateRemove` APIs and scoped to the running
+Linux kernel's `/proc/sys/kernel/random/boot_id`. On daemon start within the
+same boot ID, any recorded device without an explicit `mac { address }` in the
+config is restored; snapshots from a prior boot ID are discarded without
+changing device addresses. Each restore runs as a journaled step, and the
+snapshot entry is removed only after the apply succeeds so a rolled-back commit
+retains the original address. A corrupt or unreadable snapshot logs a warning
+and never prevents `ze start`.
+
+<!-- source: internal/component/iface/mac_restore.go -- macSnapshotTracker, recordOriginalMACBeforeOverride, restoreRemovedMACAddresses -->
+<!-- source: internal/component/iface/config_bond_apply.go -- releaseRemovedBondMembers, enslaveBondMembers -->
+<!-- source: pkg/zefs/keys.go -- KeyIfaceOriginalMAC -->
+
 ### Unnumbered IPv4 units
 
 A unit can borrow the IPv4 address of another interface instead of holding a
