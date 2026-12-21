@@ -2075,8 +2075,10 @@ takes it from his own terminal:
 
 `profile` is a file name of `standards/rfc/profiles/` without its `.md`, or
 `none`. The action refuses every caller whose stdin and stdout are not an
-interactive terminal, and prints the line for him. It writes two files, each
-replaced by an atomic rename, and a second run replaces both:
+interactive terminal, and prints the line for him. It also refuses a `use` or
+`words` still in the angle brackets of that line, because a form nobody filled
+in decides nothing. It writes two files, each replaced by an atomic rename, and
+a second run replaces both:
 
 | File | Holds | Tracked |
 |------|-------|---------|

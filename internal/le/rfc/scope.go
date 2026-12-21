@@ -257,6 +257,12 @@ func admitScope(root string, record *scopeRecord) *opererr.Error {
 				"each value is one cell of the record's table",
 				"write the value on one line, with no '|', and run the command again")
 		}
+		// scopeCommandLine prints each text to fill in as `<...>`.
+		if strings.HasPrefix(value.text, "<") && strings.HasSuffix(value.text, ">") {
+			return opererr.New(value.keyword+" is still the placeholder `"+value.text+"`",
+				"the printed line is a form, and a form nobody filled in decides nothing",
+				"write the text itself in place of the placeholder, with no '<' and '>' around it, and run the command again")
+		}
 	}
 	if !profileNameRE.MatchString(record.Profile) {
 		return opererr.New("`"+record.Profile+"` is not a profile's name",

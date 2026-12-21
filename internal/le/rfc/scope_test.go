@@ -183,6 +183,12 @@ func TestScopeRefusesAValueTheRecordCannotHold(t *testing.T) {
 				"fix: write stem as rfc and the number, such as rfc7600"},
 		{"no words", func(r *scopeRecord) { r.Decision = "" },
 			"words is empty\nthe record holds every field, and an empty one decides nothing\nfix: " + accountScopeLine},
+		{"the printed words", func(r *scopeRecord) { r.Decision = "<his decision>" },
+			"words is still the placeholder `<his decision>`\nthe printed line is a form, and a form nobody filled in decides nothing\n" +
+				"fix: write the text itself in place of the placeholder, with no '<' and '>' around it, and run the command again"},
+		{"the printed use", func(r *scopeRecord) { r.Use = "<what Ze's code does under the RFC>" },
+			"use is still the placeholder `<what Ze's code does under the RFC>`\nthe printed line is a form, and a form nobody filled in decides nothing\n" +
+				"fix: write the text itself in place of the placeholder, with no '<' and '>' around it, and run the command again"},
 		{"a cell break", func(r *scopeRecord) { r.Use = "sends | drops" },
 			"use holds a line break or a '|'\neach value is one cell of the record's table\n" +
 				"fix: write the value on one line, with no '|', and run the command again"},
